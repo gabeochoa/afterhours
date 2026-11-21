@@ -13,6 +13,7 @@
 #include "../color.h"
 #include "../texture_manager.h"
 #include "accessibility.h"
+#include "access_key.h"
 #include "components.h"
 #include "extension.h"
 #include "overlay.h"
@@ -71,6 +72,8 @@ struct ComponentConfig {
   bool padding_explicitly_set = false;
   Margin margin;
   std::string label;
+  // Byte index into label of the access-key glyph to underline; -1 = none.
+  int label_underline_index = -1;
   bool is_absolute = false;
   FlexDirection flex_direction = FlexDirection::Column;
   JustifyContent justify_content = JustifyContent::FlexStart;
@@ -295,6 +298,15 @@ struct ComponentConfig {
 
   ComponentConfig &with_label(const std::string &lbl) {
     label = lbl;
+    return *this;
+  }
+
+  // Label with an Alt-style access key: "&File" displays as "File" with the
+  // F underlined (see access_key.h). A label with no marker sets plain text.
+  ComponentConfig &with_access_label(const std::string &lbl) {
+    const auto parsed = parse_access_key(lbl);
+    label = parsed.display;
+    label_underline_index = parsed.underline_index;
     return *this;
   }
   ComponentConfig &with_size(const ComponentSize &sz) {
@@ -995,6 +1007,7 @@ struct ComponentConfig {
   ComponentConfig &with_styled_label(std::vector<TextSpan> spans) {
     styled_label = std::move(spans);
     label.clear();
+    label_underline_index = -1; // styled runs carry their own spans now
     for (const auto &s : styled_label)
       label += s.text;
     return *this;
@@ -1342,6 +1355,8 @@ struct ComponentConfig {
 
     if (!overrides.label.empty())
       if (merged.label != overrides.label) merged.label = overrides.label;
+    if (overrides.label_underline_index != -1)
+      merged.label_underline_index = overrides.label_underline_index;
 
     if (overrides.has_any_rounded_corners())
       merged.rounded_corners = overrides.rounded_corners;
