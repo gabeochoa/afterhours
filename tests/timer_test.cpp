@@ -1,3 +1,4 @@
+#define AFTER_HOURS_USE_NONE
 #include <afterhours/src/plugins/timer.h>
 
 #include <cmath>
