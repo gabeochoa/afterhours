@@ -422,6 +422,7 @@ lighting_zones_test \
 	house_of_cards_test \
 	frustum_test \
 	eye_position_test \
+	heightfield_test \
 	instance_batcher_test \
 	instance_batcher_persist_test \
 	lod_test \
