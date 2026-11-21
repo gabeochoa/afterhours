@@ -1,0 +1,174 @@
+#pragma once
+
+// Offscreen layers: draw into a render texture, then composite it back.
+//
+// A layer owns one render texture. Drawing between begin()/end() goes to
+// that texture instead of the current target; begin()/end() pairs nest, so
+// a layer can itself contain another layer. composite() draws the finished
+// layer with premultiplied-alpha blending, which is what translucent
+// content in a cleared texture needs: straight-alpha compositing squares
+// the alpha of translucent pixels and darkens their edges.
+//
+// General layer graphs (ordering, caching, invalidation) are deliberately
+// not modelled here; a layer is one texture the caller composites by hand.
+
+#include "drawing_helpers.h"
+#include "logging.h"
+
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+#include "graphics.h"
+#endif
+
+#include <optional>
+
+namespace afterhours {
+
+namespace detail {
+
+// Whether rt names a live render target on this backend. The none backend's
+// RenderTextureType is empty and its load_render_texture is @notimplemented,
+// so it never validates; PSX render textures are budget reservations with no
+// drawable target, so they do not validate either.
+inline bool render_texture_valid(const graphics::RenderTextureType &rt) {
+#if defined(AFTER_HOURS_USE_RAYLIB)
+  return rt.id != 0;
+#elif defined(AFTER_HOURS_SOKOL)
+  return rt.color_view_id != 0;
+#else
+  (void)rt;
+  return false;
+#endif
+}
+
+// graphics::clear_background exists only on the raylib/sokol graphics API;
+// graphics.h #errors on the none/PSX backends, so the clear is guarded the
+// same way instead of including it unconditionally.
+inline void clear_layer_background(Color clear) {
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  graphics::clear_background(clear);
+#else
+  (void)clear;
+  log_error("@notimplemented clear_background (offscreen layer clear)");
+#endif
+}
+
+} // namespace detail
+
+// RAII texture-mode scope; the non-owning half of OffscreenLayer, for
+// caller-owned render textures. A scope whose begin failed (unloaded
+// target, @notimplemented backend) ends nothing: ending anyway would pop
+// the caller's outer texture frame.
+struct TextureModeScope {
+  explicit TextureModeScope(graphics::RenderTextureType &rt)
+      : active_(begin_texture_mode(rt)) {}
+  ~TextureModeScope() { end(); }
+  TextureModeScope(const TextureModeScope &) = delete;
+  TextureModeScope &operator=(const TextureModeScope &) = delete;
+
+  void end() {
+    if (!active_)
+      return;
+    active_ = false;
+    end_texture_mode();
+  }
+  [[nodiscard]] bool active() const { return active_; }
+
+private:
+  bool active_ = false;
+};
+
+struct OffscreenLayer {
+  graphics::RenderTextureType rt{};
+  bool loaded = false;
+
+  OffscreenLayer() = default;
+  OffscreenLayer(int w, int h) { resize(w, h); }
+  ~OffscreenLayer() {
+    if (active_)
+      end();
+    unload();
+  }
+  OffscreenLayer(const OffscreenLayer &) = delete;
+  OffscreenLayer &operator=(const OffscreenLayer &) = delete;
+
+  [[nodiscard]] bool active() const { return active_; }
+
+  void resize(int w, int h) {
+    if (active_) {
+      log_error("OffscreenLayer::resize: layer is begun; end it first");
+      return;
+    }
+    if (w <= 0 || h <= 0) {
+      log_error("OffscreenLayer::resize: size must be positive, got {}x{}",
+                w, h);
+      return;
+    }
+    unload();
+    rt = load_render_texture(w, h);
+    loaded = detail::render_texture_valid(rt);
+    if (!loaded)
+      log_error("OffscreenLayer::resize: load_render_texture({}x{}) failed",
+                w, h);
+  }
+
+  void unload() {
+    if (active_) {
+      log_error("OffscreenLayer::unload: layer is begun; end it first");
+      return;
+    }
+    if (loaded)
+      unload_render_texture(rt);
+    loaded = false;
+  }
+
+  // Clears to transparent and draws with separate blend factors
+  // (blend::Separate{}: RGB src-over, alpha ONE / ONE_MINUS_SRC_ALPHA), so
+  // translucent content accumulates alpha instead of squaring it. The
+  // separate scope restores the prior blend on end(), including a prior
+  // CustomSeparate setting.
+  void begin(Color clear = Color{0, 0, 0, 0}) {
+    if (active_) {
+      log_error("OffscreenLayer::begin: layer is already begun");
+      return;
+    }
+    if (!loaded || !detail::render_texture_valid(rt)) {
+      log_error("OffscreenLayer::begin: layer has no loaded render texture");
+      return;
+    }
+    if (!begin_texture_mode(rt))
+      return;
+    active_ = true;
+    detail::clear_layer_background(clear);
+    layer_blend_.emplace(blend::Separate{});
+  }
+
+  void end() {
+    if (!active_) {
+      log_error("OffscreenLayer::end: layer is not begun");
+      return;
+    }
+    active_ = false;
+    layer_blend_.reset();
+    end_texture_mode();
+  }
+
+  void composite(float x, float y, Color tint = Color{255, 255, 255, 255}) {
+    if (active_) {
+      log_error("OffscreenLayer::composite: layer is begun; end it first");
+      return;
+    }
+    if (!loaded || !detail::render_texture_valid(rt)) {
+      log_error("OffscreenLayer::composite: layer has no loaded render "
+                "texture");
+      return;
+    }
+    blend_scope premultiplied(blend::Mode::AlphaPremultiply);
+    draw_render_texture(rt, x, y, tint);
+  }
+
+private:
+  bool active_ = false;
+  std::optional<blend_separate_scope> layer_blend_;
+};
+
+} // namespace afterhours

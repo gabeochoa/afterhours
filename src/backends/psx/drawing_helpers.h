@@ -350,8 +350,9 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
   rt = {};
 }
 
-inline void begin_texture_mode(graphics::RenderTextureType &) {
+inline bool begin_texture_mode(graphics::RenderTextureType &) {
   log_error("@notimplemented begin_texture_mode");
+  return false;
 }
 
 inline void end_texture_mode() {

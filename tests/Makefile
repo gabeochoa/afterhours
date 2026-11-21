@@ -564,6 +564,8 @@ RAYLIB_TESTS := \
 	bug_note_test \
 	blur_shader_test \
 	rounded_outline_mask_test \
+	offscreen_layer_test \
+	subtree_texture_test \
 	clipboard_test \
 	mk_cost_test \
 	capture_perf_test \
