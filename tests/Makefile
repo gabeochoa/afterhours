@@ -282,6 +282,8 @@ lighting_zones_test \
 	sound_playback_test \
 	headless_runconfig_test \
 	window_state_runconfig_test \
+	game_runner_test \
+	game_runner_raylib_test \
 	harness_spellings_test \
 	fit_content_test \
 	label_inset_test \
@@ -856,6 +858,10 @@ $(OUT)/sokol_lazy_gl_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_lazy_gl_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_lazy_gl_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_lazy_gl_test: ../src/backends/sokol/drawing_helpers.h ../src/backends/sokol/backend.h
+$(OUT)/game_runner_test: ../examples/web/sokol_impl.cc
+$(OUT)/game_runner_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/game_runner_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/game_runner_test: ../src/game.h
 $(OUT)/sokol_include_order_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_include_order_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_include_order_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -923,6 +929,10 @@ $(OUT)/texture_usable_metal_test: texture_usable_test.cpp ../examples/web/sokol_
 
 $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/game_runner_raylib_test: game_runner_test.cpp
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+$(OUT)/game_runner_raylib_test: ../src/game.h
 
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
