@@ -12,23 +12,22 @@ enum class BorderEdge { Top, Right, Bottom, Left, All };
 
 inline void draw_uniform_border(RectangleType rect, float roundness, int segments,
                                 std::bitset<4> corners, float thickness, Color color,
-                                BorderEdge edge = BorderEdge::All) {
+                                BorderEdge edge = BorderEdge::All,
+                                std::bitset<4> chamfer = std::bitset<4>().reset()) {
   const float shorter = std::min(rect.width, rect.height);
   if (shorter <= 0.f || thickness <= 0.f || color.a == 0) return;
   const float width = std::min(thickness, shorter * .5f);
   const float radius = std::clamp(roundness, 0.f, 1.f) * shorter * .5f;
   const int steps = std::max(4, segments);
-  const std::array<int, 4> bits{2, 0, 1, 3};
-  const auto draws = [edge](int side) {
-    return edge == BorderEdge::All || static_cast<int>(edge) == side;
-  };
+HEAD
   Vector2Type first_outer{}, first_inner{}, previous_outer{}, previous_inner{};
   const auto join = [&](Vector2Type outer, Vector2Type inner) {
     draw_triangle(previous_outer, previous_inner, outer, color);
     draw_triangle(outer, previous_inner, inner, color);
   };
   for (int corner = 0; corner < 4; ++corner) {
-    const float r = corners.test(bits[corner]) ? radius : 0.f;
+    const bool cut = chamfer.test(bits[corner]);
+    const float r = (corners.test(bits[corner]) || cut) ? radius : 0.f;
     const float inner_radius = std::max(0.f, r - width);
     const bool right = corner < 2;
     const bool bottom = corner == 1 || corner == 2;
@@ -43,7 +42,7 @@ inline void draw_uniform_border(RectangleType rect, float roundness, int segment
       if (edge == BorderEdge::Top || edge == BorderEdge::Bottom) inner_center.x = center.x;
       else inner_center.y = center.y;
     }
-    const int count = r > 0.f ? steps : 1;
+    const int count = r > 0.f ? (cut ? 1 : steps) : 1;
     for (int step = 0; step <= count; ++step) {
       const float angle = (static_cast<float>(corner - 1) +
                            static_cast<float>(step) / count) * PI * 0.5f;
