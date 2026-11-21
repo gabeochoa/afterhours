@@ -55,7 +55,7 @@ int main() {
   cfg.setup = [&] { setups++; };
   cfg.update = [&](float dt) {
     updates++;
-    moved += 60.f * dt; // 60px/s at the fixed step is 1px per update
+    moved += 60.f * dt;
   };
   cfg.draw = [&] {
     draws++;

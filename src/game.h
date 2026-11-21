@@ -59,8 +59,6 @@ inline int run(Config cfg) {
     for (int step = 0; step < cfg.run.step_count(); ++step)
       if (cfg.update) cfg.update(cfg.run.step_dt(dt));
 
-    // Direct-to-window bracket both backends expose; the offscreen
-    // begin_frame/end_frame pair belongs to graphics::init apps.
     graphics::begin_drawing();
     if (cfg.clear) graphics::clear_background(cfg.clear_color);
     if (cfg.draw) cfg.draw();
