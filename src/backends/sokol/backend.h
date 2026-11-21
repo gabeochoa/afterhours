@@ -90,7 +90,6 @@ extern "C" int metal_first_frame_early_attempt_count(void);
 extern "C" void metal_reset_first_frame_early_draw(void);
 #endif
 #if defined(__APPLE__)
-// Implemented in window_visibility_macos.h (via capture_impl.h).
 extern "C" void ah_sokol_install_hidden_start(void);
 extern "C" void ah_sokol_show_window(void);
 extern "C" void ah_sokol_hide_window(void);
