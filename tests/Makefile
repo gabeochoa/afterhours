@@ -347,6 +347,7 @@ lighting_zones_test \
 	focus_select_on_focus_test \
 	focus_fallback_test \
 	focus_shortcuts_test \
+	focus_cache_test \
 	cleanup_order_test \
 	attachment_test \
 	canonical_snapshot_test \
