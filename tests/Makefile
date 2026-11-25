@@ -391,6 +391,7 @@ lighting_zones_test \
 	pagination_test \
 	random_engine_test \
 	math_noise_helpers_test \
+	process_relaunch_test \
 	render_order_test \
 	draw_over_test \
 	imm_draw_order_test \
