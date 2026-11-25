@@ -104,6 +104,62 @@ int main() {
   CHECK(gfx::is_mouse_button_released(0));
   CHECK(input::is_mouse_button_released(0));
 
+  // Edge sampling in test mode goes through is_mouse_button_down, so
+  // buttons 0-2 follow the injector while buttons 3-7 stay false
+  // instead of leaking the real mouse, and sampling (which reads
+  // down-state only) never consumes the injector's press edge.
+  reset_test_mode();
+  input::reset_mouse_button_edges();
+  input::update_mouse_button_edges(1001);
+  for (int button = 3; button < 8; ++button) {
+    CHECK(!input::is_mouse_button_down(button));
+    CHECK(!input::is_mouse_button_pressed(button));
+    CHECK(input::is_mouse_button_up(button));
+  }
+
+  test_input::simulate_click(10.f, 10.f);
+  test_input::simulate_right_click(10.f, 10.f);
+  test_input::simulate_middle_click(10.f, 10.f);
+  input::update_mouse_button_edges(1002);
+  input::update_mouse_button_edges(1002);
+  CHECK(input::is_mouse_button_down(0));
+  CHECK(input::is_mouse_button_down(1));
+  CHECK(input::is_mouse_button_down(2));
+  CHECK(input::is_mouse_button_pressed(0));
+  CHECK(input::is_mouse_button_pressed(0));
+  CHECK(input::is_mouse_button_pressed(1));
+  CHECK(input::is_mouse_button_pressed(2));
+  for (int button = 3; button < 8; ++button) {
+    CHECK(!input::is_mouse_button_down(button));
+    CHECK(!input::is_mouse_button_pressed(button));
+    CHECK(input::is_mouse_button_up(button));
+  }
+  CHECK(!input::is_mouse_button_pressed(8));
+  CHECK(!input::is_mouse_button_down(-1));
+
+  // Advancing the edge frame expires sampled edges; buttons 3-7
+  // stay quiet across the advance and across injector frame resets.
+  input::advance_mouse_button_frame(1003);
+  for (int button = 3; button < 8; ++button)
+    CHECK(!input::is_mouse_button_pressed(button));
+
+  test_input::reset_frame();
+  input::update_mouse_button_edges(1003);
+  CHECK(!input::is_mouse_button_pressed(0));
+  CHECK(!input::is_mouse_button_pressed(1));
+  CHECK(!input::is_mouse_button_pressed(2));
+  CHECK(input::is_mouse_button_down(0));
+  for (int button = 3; button < 8; ++button) {
+    CHECK(!input::is_mouse_button_down(button));
+    CHECK(!input::is_mouse_button_pressed(button));
+  }
+
+  test_input::reset_frame();
+  input::update_mouse_button_edges(1004);
+  CHECK(!input::is_mouse_button_down(0));
+  for (int button = 3; button < 8; ++button)
+    CHECK(!input::is_mouse_button_pressed(button));
+
   test_input::detail::test_mode = false;
   test_input::reset_all();
 

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <concepts>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -636,7 +637,20 @@ struct SystemManager {
         profile_hook() = std::move(hook);
     }
 
+    // Frame identity for once-per-frame sampling (input mouse edges).
+    // Static like profile_hook: apps often have several managers, and a
+    // frame stamp has to mean the same thing to every reader in a run.
+    // run() advances it once, before any system ticks, so a system gated
+    // out of a run cannot latch per-frame state: readers in later runs
+    // see a newer frame than the one that state was stamped with.
+    static std::uint64_t frame_count() { return frame_count_storage(); }
+
    private:
+    static std::uint64_t &frame_count_storage() {
+        static std::uint64_t count = 0;
+        return count;
+    }
+
     struct ProfileScope {
         const SystemBase *sys = nullptr;
         SystemPhase phase{};
@@ -888,6 +902,7 @@ struct SystemManager {
     }
 
     void run(const float dt) {
+        ++frame_count_storage();
         auto &entities = EntityHelper::get_entities_for_mod();
         fixed_tick_all(entities, dt);
         tick_all(entities, dt);
