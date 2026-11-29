@@ -46,6 +46,16 @@ inline std::size_t component_mutation_gen(ComponentID id) {
   return COMPONENT_MUTATION_GENS[id].load(std::memory_order_relaxed);
 }
 
+// Public per-type membership-generation spelling of component_mutation_gen.
+[[nodiscard]] inline std::size_t component_generation(ComponentID id) {
+  return component_mutation_gen(id);
+}
+
+template <typename T>
+[[nodiscard]] std::size_t component_generation() {
+  return component_generation(components::get_type_id<T>());
+}
+
 struct Entity {
   EntityID id;
   int entity_type = 0;

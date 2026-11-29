@@ -143,7 +143,6 @@ inline void collect(const std::string &s, const Json &oldj, const Json &newj,
       edits.push_back({b, e, ""});
     }
     if (!inserts.empty()) {
-      size_t j = o.close;
       size_t k = o.close;
       while (k > vs && std::string(" \t\n\r").find(s[k - 1]) != std::string::npos) --k;
       bool empty = (k > vs && s[k - 1] == '{');
