@@ -36,6 +36,7 @@ struct RaylibHeadless {
   int logical_w_ = 0;
   int logical_h_ = 0;
   int render_scale_ = 1;
+  double simulated_time = 0.0;
 
   /// Initialize the headless backend with the given configuration.
   /// Creates a headless GL context, initializes rlgl, and sets up a render
@@ -48,6 +49,7 @@ struct RaylibHeadless {
     }
 
     config = cfg;
+    simulated_time = 0.0;
     logical_w_ = cfg.width;
     logical_h_ = cfg.height;
     render_scale_ =
@@ -147,7 +149,10 @@ struct RaylibHeadless {
   }
 
   /// End rendering to the render texture.
-  inline void end_frame() { raylib::EndTextureMode(); }
+  inline void end_frame() {
+    raylib::EndTextureMode();
+    simulated_time += static_cast<double>(get_delta_time());
+  }
 
   /// Clear the background with the specified color.
   inline void clear(raylib::Color color) { raylib::ClearBackground(color); }
@@ -187,6 +192,26 @@ struct RaylibHeadless {
 
   /// Get a reference to the underlying render texture.
   inline RenderTextureType &get_render_texture() { return render_texture; }
+
+  inline bool resize_render_target(int logical_w, int logical_h, int scale) {
+    if (!initialized || logical_w <= 0 || logical_h <= 0)
+      return false;
+    const int new_scale = scale <= 0 ? render_scale_ : scale;
+    if (logical_w == logical_w_ && logical_h == logical_h_ &&
+        new_scale == render_scale_)
+      return true;
+    RenderTextureType replacement =
+        raylib::LoadRenderTexture(logical_w * new_scale, logical_h * new_scale);
+    if (replacement.id == 0)
+      return false;
+    raylib::UnloadRenderTexture(render_texture);
+    render_texture = replacement;
+    logical_w_ = logical_w;
+    logical_h_ = logical_h;
+    render_scale_ = new_scale;
+    graphics::render_scale() = new_scale;
+    return true;
+  }
 };
 
 // Verify RaylibHeadless satisfies the GraphicsBackend concept

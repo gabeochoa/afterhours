@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
+#include <span>
 #include <filesystem>
 #include <unordered_map>
 #include <vector>
@@ -186,7 +187,7 @@ inline void draw_text_ex(const raylib::Font font, const char *content,
                     content);
   if (!font.glyphs || !font.recs || font.glyphCount <= 0)
     return;
-  if (font.texture.id == 0 && !font_gl_ready())
+  if (font.texture.id == 0)
     return;
   warn_on_missing_glyphs(font, content);
   std::string shown;
@@ -198,7 +199,7 @@ inline void draw_text_ex(const raylib::Font font, const char *content,
     float x = position.x;
     for (const FaceRun &run : runs) {
       if (!run.face.glyphs || !run.face.recs || run.face.glyphCount <= 0 ||
-          (run.face.texture.id == 0 && !font_gl_ready())) {
+          run.face.texture.id == 0) {
         x += estimate_text_size(run.text.c_str(), font_size).x + spacing;
         continue;
       }
@@ -352,7 +353,13 @@ inline void draw_rectangle_gradient_ex(const RectangleType rect, const Color tl,
 
 inline void draw_circle_gradient(int centerX, int centerY, float radius,
                                  Color inner, Color outer) {
+#if RAYLIB_VERSION_MAJOR >= 6
+  raylib::DrawCircleGradient(
+      raylib::Vector2{static_cast<float>(centerX), static_cast<float>(centerY)},
+      radius, inner, outer);
+#else
   raylib::DrawCircleGradient(centerX, centerY, radius, inner, outer);
+#endif
 }
 
 // Draw a rotated rounded rectangle
@@ -422,7 +429,68 @@ inline void draw_ring(float centerX, float centerY, float innerRadius,
 // logical coords by the supersample factor to match the render texture.
 // Skips the call when the mode is already active: rlSetBlendMode flushes the
 // GPU batch whenever it differs.
+inline int to_rl_factor(blend::Factor factor) {
+  switch (factor) {
+  case blend::Factor::Zero:
+    return RL_ZERO;
+  case blend::Factor::One:
+    return RL_ONE;
+  case blend::Factor::SrcColor:
+    return RL_SRC_COLOR;
+  case blend::Factor::OneMinusSrcColor:
+    return RL_ONE_MINUS_SRC_COLOR;
+  case blend::Factor::SrcAlpha:
+    return RL_SRC_ALPHA;
+  case blend::Factor::OneMinusSrcAlpha:
+    return RL_ONE_MINUS_SRC_ALPHA;
+  case blend::Factor::DstColor:
+    return RL_DST_COLOR;
+  case blend::Factor::OneMinusDstColor:
+    return RL_ONE_MINUS_DST_COLOR;
+  case blend::Factor::DstAlpha:
+    return RL_DST_ALPHA;
+  case blend::Factor::OneMinusDstAlpha:
+    return RL_ONE_MINUS_DST_ALPHA;
+  case blend::Factor::SrcAlphaSaturate:
+    return RL_SRC_ALPHA_SATURATE;
+  }
+  return RL_ONE;
+}
+
+inline int to_rl_equation(blend::Equation equation) {
+  switch (equation) {
+  case blend::Equation::Add:
+    return RL_FUNC_ADD;
+  case blend::Equation::Subtract:
+    return RL_FUNC_SUBTRACT;
+  case blend::Equation::ReverseSubtract:
+    return RL_FUNC_REVERSE_SUBTRACT;
+  case blend::Equation::Min:
+    return RL_MIN;
+  case blend::Equation::Max:
+    return RL_MAX;
+  }
+  return RL_FUNC_ADD;
+}
+
+inline void apply_blend_separate(const blend::Separate &separate) {
+  raylib::rlSetBlendFactorsSeparate(
+      to_rl_factor(separate.src_rgb), to_rl_factor(separate.dst_rgb),
+      to_rl_factor(separate.src_alpha), to_rl_factor(separate.dst_alpha),
+      to_rl_equation(separate.rgb_eq), to_rl_equation(separate.alpha_eq));
+  raylib::rlSetBlendMode(raylib::RL_BLEND_CUSTOM_SEPARATE);
+}
+
 inline void set_blend_mode(blend::Mode mode) {
+  if (mode == blend::Mode::CustomSeparate) {
+    if (mode == blend::detail::current_mode())
+      return;
+    const blend::Separate separate = blend::detail::current_separate();
+    blend::detail::current_mode() = mode;
+    blend::detail::transition_count()++;
+    apply_blend_separate(separate);
+    return;
+  }
   if (mode == blend::detail::current_mode())
     return;
   blend::detail::current_mode() = mode;
@@ -440,18 +508,56 @@ inline void set_blend_mode(blend::Mode mode) {
   case blend::Mode::AlphaPremultiply:
     raylib::rlSetBlendMode(raylib::RL_BLEND_ALPHA_PREMULTIPLY);
     break;
+  case blend::Mode::CustomSeparate:
+    break;
   }
+}
+
+inline void set_blend_mode_separate(const blend::Separate &separate) {
+  if (blend::detail::current_mode() == blend::Mode::CustomSeparate &&
+      blend::detail::current_separate() == separate)
+    return;
+  blend::detail::current_separate() = separate;
+  blend::detail::current_mode() = blend::Mode::CustomSeparate;
+  blend::detail::transition_count()++;
+  apply_blend_separate(separate);
 }
 
 // Restores the previous mode, so a scope inside a matching one is free.
 struct blend_scope {
   blend::Mode previous;
-  explicit blend_scope(blend::Mode mode) : previous(blend::current()) {
+  blend::Separate previous_separate;
+  explicit blend_scope(blend::Mode mode)
+      : previous(blend::current()),
+        previous_separate(blend::current_separate()) {
     set_blend_mode(mode);
   }
-  ~blend_scope() { set_blend_mode(previous); }
+  ~blend_scope() {
+    if (previous == blend::Mode::CustomSeparate)
+      set_blend_mode_separate(previous_separate);
+    else
+      set_blend_mode(previous);
+  }
   blend_scope(const blend_scope &) = delete;
   blend_scope &operator=(const blend_scope &) = delete;
+};
+
+struct blend_separate_scope {
+  blend::Mode previous;
+  blend::Separate previous_separate;
+  explicit blend_separate_scope(const blend::Separate &separate)
+      : previous(blend::current()),
+        previous_separate(blend::current_separate()) {
+    set_blend_mode_separate(separate);
+  }
+  ~blend_separate_scope() {
+    if (previous == blend::Mode::CustomSeparate)
+      set_blend_mode_separate(previous_separate);
+    else
+      set_blend_mode(previous);
+  }
+  blend_separate_scope(const blend_separate_scope &) = delete;
+  blend_separate_scope &operator=(const blend_separate_scope &) = delete;
 };
 
 inline void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_shader_mode(shader); }
@@ -804,6 +910,62 @@ inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
   raylib::SetTextureFilter(texture, filter);
   known_texture_filters()[texture.id] = filter;
   return texture;
+}
+
+inline bool update_texture_rgba(TextureType texture,
+                                std::span<const uint8_t> rgba,
+                                std::optional<RectangleType> rect = std::nullopt) {
+  if (texture.id == 0) return false;
+  int width = texture.width;
+  int height = texture.height;
+  if (rect) {
+    if (rect->x < 0 || rect->y < 0 || rect->width <= 0 || rect->height <= 0 ||
+        rect->x + rect->width > texture.width ||
+        rect->y + rect->height > texture.height) {
+      return false;
+    }
+    width = static_cast<int>(rect->width);
+    height = static_cast<int>(rect->height);
+  }
+  const auto needed =
+      static_cast<size_t>(width) * static_cast<size_t>(height) * 4;
+  if (rgba.size() < needed) return false;
+  if (rect) {
+    raylib::UpdateTextureRec(texture, *rect, rgba.data());
+  } else {
+    raylib::UpdateTexture(texture, rgba.data());
+  }
+  return true;
+}
+
+inline std::optional<RGBACapture>
+read_texture_rgba(TextureType texture,
+                  std::optional<RectangleType> rect = std::nullopt,
+                  bool flip = false) {
+  if (texture.id == 0) return std::nullopt;
+  raylib::Image img = raylib::LoadImageFromTexture(texture);
+  if (!img.data) return std::nullopt;
+  raylib::ImageFormat(&img, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+  if (!img.data || img.width <= 0 || img.height <= 0) {
+    raylib::UnloadImage(img);
+    return std::nullopt;
+  }
+  if (rect) {
+    if (rect->x < 0 || rect->y < 0 || rect->width <= 0 || rect->height <= 0 ||
+        rect->x + rect->width > img.width ||
+        rect->y + rect->height > img.height) {
+      raylib::UnloadImage(img);
+      return std::nullopt;
+    }
+    raylib::ImageCrop(&img, *rect);
+  }
+  if (flip) raylib::ImageFlipVertical(&img);
+  const auto *bytes = static_cast<const uint8_t *>(img.data);
+  const auto size =
+      static_cast<size_t>(img.width) * static_cast<size_t>(img.height) * 4;
+  RGBACapture result{img.width, img.height, {bytes, bytes + size}};
+  raylib::UnloadImage(img);
+  return result;
 }
 
 inline void unload_texture(TextureType &texture) {
