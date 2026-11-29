@@ -1,3 +1,4 @@
+#include <cmath>
 #define AFTER_HOURS_EXAMPLE_UI
 #include "../../../example_helper.h"
 #include "../../../../src/plugins/autolayout.h"
@@ -9,6 +10,7 @@ using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
 
 static EntityID panel_id = -1;
+static bool resolved_ok = false;
 
 struct BuildUI : System<DefaultUIContext> {
     void for_each_with(Entity &entity, DefaultUIContext &ctx, float) override {
@@ -42,6 +44,8 @@ struct PrintResolvedTree : System<> {
         used += cmp.gap * static_cast<float>(cmp.children.size() - 1);
         log_info("panel h={}, children + padding + gaps = {}", cmp.rect().height,
                  used);
+        resolved_ok = cmp.children.size() == 3 &&
+                      std::abs(cmp.rect().height - used) < 0.5f;
 
         std::string xml;
         testing::ui_commands::dump_ui_node(xml, panel, 0);
@@ -55,5 +59,5 @@ int main() {
     app.systems.register_update_system(
         std::make_unique<PrintResolvedTree>());
     app.run(1);
-    return 0;
+    return resolved_ok ? 0 : 1;
 }
