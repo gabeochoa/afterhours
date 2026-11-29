@@ -1,10 +1,12 @@
 #include <cstdio>
 #include <string>
 
-#include "../../../../ah.h"
+#define AFTER_HOURS_EXAMPLE_TEST_INPUT
+#include "../../../example_helper.h"
 #include "../../../../src/plugins/input_system.h"
 
 using namespace afterhours;
+using namespace afterhours::examples;
 namespace inj = testing::input_injector;
 
 enum Action { Undo, Redo };
@@ -26,32 +28,33 @@ static void press_z(bool shift) {
 
 int main() {
   using Chord = input::KeyChord;
-  testing::test_input::detail::test_mode = true;
+  testing::platform_input::set_test_mode(true);
   input::add_singleton_components(
-      EntityHelper::createPermanentEntity(),
+      EntityHelper::createEntity(),
       {{Undo, {Chord{keys::Z, Chord::MOD_CTRL}}},
        {Redo, {Chord{keys::Z, Chord::MOD_CTRL | Chord::MOD_SHIFT}}}});
 
-  SystemManager systems;
-  systems.register_update_system(std::make_unique<input::InputSystem>());
+  Checks checks;
+  auto systems = update_systems<input::InputSystem>();
 
   press_z(false);
-  systems.run(1.f / 60.f);
+  run_frames(systems, 1);
   const std::string ctrl_z = fired();
   const auto pressed_after_ctrl_z =
       input::get_input_collector().inputs_pressed().size();
 
   press_z(true);
-  systems.run(1.f / 60.f);
+  run_frames(systems, 1);
   const std::string ctrl_shift_z = fired();
   const auto pressed_after_ctrl_shift_z =
       input::get_input_collector().inputs_pressed().size();
 
   std::printf("Ctrl+Z fires %s, Ctrl+Shift+Z fires %s\n", ctrl_z.c_str(),
               ctrl_shift_z.c_str());
-  inj::reset_all();
-  return ctrl_z == "Undo" && ctrl_shift_z == "Redo" &&
-                 pressed_after_ctrl_z == 1 && pressed_after_ctrl_shift_z == 1
-             ? 0
-             : 1;
+  checks.check(ctrl_z == "Undo", "Ctrl+Z fires Undo");
+  checks.check(ctrl_shift_z == "Redo", "Ctrl+Shift+Z fires Redo");
+  checks.check(pressed_after_ctrl_z == 1, "Ctrl+Z records one press");
+  checks.check(pressed_after_ctrl_shift_z == 1,
+               "Ctrl+Shift+Z records one press");
+  return checks.finish("chord_specificity");
 }

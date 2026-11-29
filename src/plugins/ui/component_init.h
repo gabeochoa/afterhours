@@ -354,6 +354,8 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
       .set_text_inset(config.text_inset)
       .set_line_height(config.text_area_line_height)
       .set_spans(pseudo_localize_spans(config.styled_label, pseudo));
+  lbl.text_x_offset = config.text_x_offset;
+  lbl.text_y_offset = config.text_y_offset;
 
   // Set explicit text color if specified via with_text_color()
   if (config.text_color_usage == Theme::Usage::Custom &&
@@ -425,6 +427,11 @@ inline void apply_texture(Entity &entity, const ComponentConfig &config) {
 inline void apply_shadow(Entity &entity, const ComponentConfig &config) {
   if (auto *hs = entity.toggleComponent<HasShadow>(config.has_shadow()))
     hs->shadow = config.shadow_config.value();
+}
+
+inline void apply_glow(Entity &entity, const ComponentConfig &config) {
+  if (auto *hg = entity.toggleComponent<HasGlow>(config.has_glow()))
+    hg->glow = config.glow_config.value();
 }
 
 inline void apply_border(Entity &entity, const ComponentConfig &config) {
@@ -592,13 +599,14 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     prior.origin_y = 0.5f;
   }
   // Apply UI modifiers (scale, translate) if any are non-default
-  bool needs_modifiers = config.scale != 1.0f ||
+  bool needs_modifiers = config.scale != 1.0f || config.rotation != 0.0f ||
                          config.translate_x.value != 0.0f ||
                          config.translate_y.value != 0.0f;
   if (needs_modifiers) {
     auto &mods = entity.addComponentIfMissing<HasUIModifiers>();
     // Apply scale (visual scaling after layout - smooth for animations)
     mods.scale = config.scale;
+    mods.rotation = config.rotation;
     // Resolve each axis against its own screen dimension (720p
     // baseline without a resolution singleton). Both axes used the
     // height, so a width-referenced x (w1280) was scaled by the
@@ -733,6 +741,7 @@ Entity &parent, const ComponentConfig &config,
                       default_accessible_role(component_type));
   apply_texture(entity, config);
   apply_shadow(entity, config);
+  apply_glow(entity, config);
   apply_border(entity, config);
   apply_bevel(entity, config);
   apply_nine_slice(entity, config);

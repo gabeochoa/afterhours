@@ -12,6 +12,33 @@
 
 namespace afterhours::graphics {
 enum class DisplayMode { Windowed, Headless };
+
+enum class CursorMode { Free, Hidden, Captured };
+
+inline CursorMode &cursor_mode_state() {
+  static CursorMode mode = CursorMode::Free;
+  return mode;
+}
+
+#if defined(AFTER_HOURS_USE_NONE) || defined(AFTER_HOURS_USE_PSX)
+inline CursorMode get_cursor_mode() { return cursor_mode_state(); }
+
+inline void set_cursor_mode(CursorMode mode) {
+  if (cursor_mode_state() == mode) return;
+  cursor_mode_state() = mode;
+}
+#endif
+
+enum class TraceLogLevel {
+  All = 0,
+  Trace,
+  Debug,
+  Info,
+  Warning,
+  Error,
+  Fatal,
+  None
+};
 } // namespace afterhours::graphics
 
 #ifdef AFTER_HOURS_USE_RAYLIB
@@ -158,8 +185,10 @@ concept PlatformBackend = requires {
   { T::window_should_close() } -> std::same_as<bool>;
   { T::is_window_ready() } -> std::same_as<bool>;
   { T::is_window_fullscreen() } -> std::same_as<bool>;
+  { T::is_window_borderless_windowed() } -> std::same_as<bool>;
   { T::is_window_focused() } -> std::same_as<bool>;
   { T::toggle_fullscreen() } -> std::same_as<void>;
+  { T::toggle_borderless_windowed() } -> std::same_as<void>;
   { T::minimize_window() } -> std::same_as<void>;
   { T::set_window_size(int{}, int{}) } -> std::same_as<void>;
   { T::set_window_min_size(int{}, int{}) } -> std::same_as<void>;
@@ -173,6 +202,7 @@ concept PlatformBackend = requires {
   { T::set_target_fps(int{}) } -> std::same_as<void>;
   { T::set_exit_key(int{}) } -> std::same_as<void>;
   { T::set_trace_log_level(int{}) } -> std::same_as<void>;
+  { T::set_trace_log_level(TraceLogLevel{}) } -> std::same_as<void>;
 
   // ── Frame ──
   { T::begin_drawing() } -> std::same_as<void>;
@@ -326,6 +356,7 @@ struct BackendInterface {
   float (*get_delta_time)() = nullptr;
   bool (*is_headless)() = nullptr;
   RenderTextureType &(*get_render_texture)() = nullptr;
+  bool (*resize_render_target)(int, int, int) = nullptr;
 };
 
 namespace detail {
@@ -468,12 +499,27 @@ inline bool is_headless() {
 
 inline int get_frame_count() { return detail::frame_count(); }
 
+inline std::uint64_t &context_epoch() {
+  static std::uint64_t epoch = 0;
+  return epoch;
+}
+
+inline void bump_context_epoch() { ++context_epoch(); }
+
 inline RenderTextureType &get_render_texture() {
   auto &backend = get_backend();
   if (backend.get_render_texture) {
     return backend.get_render_texture();
   }
   return detail::dummy_texture();
+}
+
+inline bool resize_render_target(int logical_w, int logical_h, int scale = 0) {
+  auto &backend = get_backend();
+  if (backend.resize_render_target) {
+    return backend.resize_render_target(logical_w, logical_h, scale);
+  }
+  return false;
 }
 
 } // namespace afterhours::graphics

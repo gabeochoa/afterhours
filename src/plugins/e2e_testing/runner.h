@@ -108,9 +108,9 @@ constexpr bool contains(const std::array<T, N> &arr, std::string_view val) {
 
 // Command categories for argument parsing
 // clang-format off
-constexpr std::array<std::string_view, 7> coord_commands = {
+constexpr std::array<std::string_view, 8> coord_commands = {
     "click", "double_click", "triple_click", "mouse_move", "mouse_down",
-    "middle_click", "middle_down"
+    "middle_click", "middle_down", "right_down"
 };
 
 constexpr std::array<std::string_view, 19> single_arg_commands = {
@@ -132,9 +132,9 @@ constexpr std::array<std::string_view, 1> three_arg_commands = {
     "expect_input_selection"
 };
 
-constexpr std::array<std::string_view, 8> no_arg_commands = {
+constexpr std::array<std::string_view, 9> no_arg_commands = {
     "reset_test_state", "reset", "tab", "shift_tab", "enter", "escape",
-    "mouse_up", "middle_up"
+    "mouse_up", "middle_up", "right_up"
 };
 // clang-format on
 
@@ -188,6 +188,11 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
         if (cmd.name == "type") {
             cmd.args.push_back(args.rest());
             cmd.wait_seconds = (cmd.args[0].size() + 2) * frame;
+        } else if (cmd.name == "expect_unread_key") {
+            cmd.args.push_back(args.next());
+            if (key_from_name(cmd.args[0]) == 0 || !args.empty())
+                args.error = "expect_unread_key requires one key name";
+            cmd.wait_ticks = 3; // let the injected press expire before checking
         } else if (cmd.name == "key" || cmd.name == "select_all") {
             std::string arg = args.next();
             if (cmd.name == "select_all") {
@@ -314,8 +319,51 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             cmd.args.push_back(dir);
             cmd.wait_seconds = 2 * frame;
         } else if (detail::contains(detail::single_arg_commands, cmd.name)) {
-            if (!args.empty()) cmd.args.push_back(args.rest());
-            cmd.wait_seconds = 2 * frame;
+            const bool scoped_ui =
+                cmd.name == "click_ui" || cmd.name == "click_text" ||
+                cmd.name == "click_button" || cmd.name == "focus_ui" ||
+                cmd.name == "toggle_checkbox" || cmd.name == "expect_focused" ||
+                cmd.name == "right_click_ui" || cmd.name == "right_click_text";
+            if (scoped_ui && !args.empty()) {
+                const auto start = static_cast<size_t>(iss.tellg());
+                std::vector<std::string> tokens;
+                std::vector<size_t> starts;
+                const bool starts_quoted = args.input.peek() == '"';
+                while (!args.empty()) {
+                    starts.push_back(static_cast<size_t>(iss.tellg()));
+                    tokens.push_back(args.next());
+                }
+                std::vector<std::string> scopes;
+                while (tokens.size() > 1 &&
+                       (tokens.back().starts_with("under=") ||
+                        tokens.back().starts_with("in="))) {
+                    scopes.push_back(std::move(tokens.back()));
+                    tokens.pop_back();
+                }
+                if (starts_quoted) {
+                    for (auto &t : tokens) cmd.args.push_back(std::move(t));
+                } else if (!tokens.empty()) {
+                    // Free text is literal, including repeated spaces and quotes.
+                    const size_t end = scopes.empty() ? line.size() :
+                        line.find_last_not_of(" \t", starts[tokens.size()] - 1) + 1;
+                    cmd.args.push_back(line.substr(start, end - start));
+                }
+                for (auto it = scopes.rbegin(); it != scopes.rend(); ++it)
+                    cmd.args.push_back(std::move(*it));
+            } else if (!args.empty()) {
+                cmd.args.push_back(args.rest());
+            }
+            if (cmd.name == "click_ui" || cmd.name == "click_text" ||
+                cmd.name == "click_button" || cmd.name == "right_click_ui" ||
+                cmd.name == "right_click_text" ||
+                cmd.name == "toggle_checkbox") {
+                // simulate_click holds for press_frames=1 and auto-releases on
+                // the following frame, so settle needs 1 tick after consumption
+                // regardless of --time-scale.
+                cmd.wait_ticks = 1;
+            } else {
+                cmd.wait_seconds = 2 * frame;
+            }
         } else if (detail::contains(detail::two_arg_commands, cmd.name) ||
                    detail::contains(detail::three_arg_commands, cmd.name)) {
             const size_t count = detail::contains(detail::two_arg_commands, cmd.name) ? 2 : 3;
@@ -344,6 +392,24 @@ class E2ERunner {
     // that legitimately mid-run inserted a phantom boundary and every result
     // after it was attributed to the following script.
     static constexpr const char *kScriptBoundary = "__end_of_script";
+
+    struct ScriptInfo {
+        size_t index = 0;
+        std::string path;
+        std::string name;
+    };
+
+    std::optional<ScriptInfo> current_script() const {
+        if (!script_results_.empty()) {
+            if (current_script_idx_ >= script_results_.size())
+                return std::nullopt;
+            const auto &result = script_results_[current_script_idx_];
+            return ScriptInfo{current_script_idx_, result.path, result.name};
+        }
+        if (script_path_.empty()) return std::nullopt;
+        return ScriptInfo{0, script_path_,
+                          std::filesystem::path(script_path_).stem().string()};
+    }
 
     void load_script(const std::string &path) {
         commands_ = parse_script(path);
@@ -408,17 +474,31 @@ class E2ERunner {
                  script_results_.size(), commands_.size());
     }
 
+    std::optional<std::string> expected_unread;
+
     void fail_unread_presses() {
         for (const auto &label : input_injector::take_unread_presses()) {
+            if (expected_unread == label) {
+                expected_unread.reset();
+                continue;
+            }
             failed_ = true;
             current_script_errors_++;
             log_warn("[E2E ERROR] {} (line {}): injected press {} was never "
                      "read by any system",
                      current_script_name(), last_dispatched_line, label);
         }
+        if (expected_unread) {
+            failed_ = true;
+            current_script_errors_++;
+            log_warn("[E2E ERROR] {} (line {}): expected {} to expire unread",
+                     current_script_name(), last_dispatched_line, *expected_unread);
+            expected_unread.reset();
+        }
     }
 
     void reset() {
+        expected_unread.reset();
         test_input::reset_all();
         key_release_detail::reset();
         index_ = 0;
@@ -449,6 +529,10 @@ class E2ERunner {
         presented_screenshot_fn_ = as_screenshot_fn(std::move(fn));
     }
     void set_reset_callback(std::function<void()> fn) { clear_fn_ = fn; }
+
+    void set_reset_callback(std::function<void(const ScriptInfo &)> fn) {
+        clear_with_info_fn = std::move(fn);
+    }
     void set_results_path(std::string path) { results_path_ = std::move(path); }
     void set_property_getter(
         std::function<std::string(const std::string &)> fn) {
@@ -462,23 +546,31 @@ class E2ERunner {
 
         // Handle wait between commands - don't count explicit wait time
         // against the per-script timeout so that `wait 5` doesn't eat into
-        // the timeout budget.
-        if (wait_ticks_ > 0) {
-            wait_ticks_--;
-            return;
-        }
-        if (wait_time_ > 0) {
-            wait_time_ -= dt;
-            return;
+        // the timeout budget. Don't burn the post-command settle wait while
+        // the command itself is still pending (e.g. waiting on a render
+        // checkpoint).
+        if (wait_ticks_ > 0 || wait_time_ > 0) {
+            EntityHelper::get_default_collection().merge_entity_arrays();
+            if (!has_pending_commands()) {
+                if (wait_ticks_ > 0) {
+                    wait_ticks_--;
+                    return;
+                }
+                if (wait_time_ > 0) {
+                    wait_time_ -= dt;
+                    return;
+                }
+            }
         }
 
         fail_unread_presses();
 
-        if (!wall_deadline || std::chrono::steady_clock::now() >= *wall_deadline)
-            elapsed_time_ += dt;
-
-        // Timeout check (only active time, not wait time)
-        if (timeout_seconds_ > 0 && elapsed_time_ > timeout_seconds_) {
+        if (!wall_deadline) elapsed_time_ += dt;
+        // Cleanup observes a wall deadline on the next system update. Charge
+        // only real time past it, not a full simulated tick for that handoff.
+        const float wall_overrun = wall_deadline ? std::max(0.f,
+            std::chrono::duration<float>(std::chrono::steady_clock::now() - *wall_deadline).count()) : 0.f;
+        if (timeout_seconds_ > 0 && elapsed_time_ + wall_overrun > timeout_seconds_) {
             timed_out_ = true;
             failed_ = true;
             current_script_errors_++;
@@ -743,6 +835,10 @@ class E2ERunner {
         auto &pending = entity.addComponent<PendingE2ECommand>();
         pending_cmds_.push_back(EntityHelper::getEntityAsSharedPtr(entity));
         pending.name = cmd.name;
+        if (cmd.name == "expect_unread_key") {
+            pending.name = "key";
+            expected_unread = "key '" + key_to_name(key_from_name(cmd.args[0])) + "'";
+        }
         pending.args = cmd.args;
         pending.line_number = cmd.line_number;
         pending.wait_until_seconds = cmd.wait_until_seconds;
@@ -791,7 +887,7 @@ class E2ERunner {
         if (cmd.name == kScriptBoundary) {
             finalize_current_script();
             pending.consume();
-            if (clear_fn_) clear_fn_();
+            notify_reset_callbacks();
             test_input::reset_all();
             key_release_detail::reset();
             VisibleTextRegistry::instance().clear();
@@ -890,13 +986,23 @@ class E2ERunner {
         return script_path_.empty() ? "(unknown)" : script_path_;
     }
 
+    void notify_reset_callbacks() {
+        if (clear_fn_) clear_fn_();
+        if (!clear_with_info_fn) return;
+        if (script_results_.empty()) return;
+        const size_t next_index = current_script_idx_ + 1;
+        if (next_index >= script_results_.size()) return;
+        const auto &next = script_results_[next_index];
+        clear_with_info_fn(ScriptInfo{next_index, next.path, next.name});
+    }
+
     void skip_to_next_script() {
         test_input::reset_all();
         key_release_detail::reset();
         while (index_ < commands_.size()) {
             if (commands_[index_].name == kScriptBoundary) {
                 VisibleTextRegistry::instance().clear();
-                if (clear_fn_) clear_fn_();
+                notify_reset_callbacks();
                 current_script_idx_++;
                 current_script_errors_ = 0;
                 elapsed_time_ = 0.0f;
@@ -959,6 +1065,7 @@ class E2ERunner {
     ScreenshotFn presented_screenshot_fn_;
     std::string results_path_;
     std::function<void()> clear_fn_;
+    std::function<void(const ScriptInfo &)> clear_with_info_fn;
     std::function<std::string(const std::string &)> property_getter_;
 };
 

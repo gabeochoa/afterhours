@@ -50,7 +50,7 @@ INCLUDES_RAYLIB := -I$(RAYLIB_INCLUDE) $(INCLUDES)
 
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
-    LDFLAGS_RAYLIB := $(RAYLIB_LIB)/libraylib.a -framework OpenGL -framework CoreFoundation -framework Cocoa -framework IOKit -framework CoreGraphics -framework CoreVideo -lobjc
+    LDFLAGS_RAYLIB := $(RAYLIB_LIB)/libraylib.a -framework OpenGL -framework CoreFoundation -framework Cocoa -framework IOKit -framework CoreGraphics -framework CoreVideo -framework QuartzCore -framework CoreAudio -lobjc
 else ifeq ($(UNAME_S),Linux)
     LDFLAGS_RAYLIB := -L$(RAYLIB_LIB) -lraylib -lGL -lX11 -lEGL
 endif
@@ -61,14 +61,26 @@ OUT := $(realpath ..)/output
 $(shell mkdir -p $(OUT))
 
 ALL_TESTS := \
+	prompt_bar_test \
+	subtree_rotation_test \
+	window_events_test \
+	text_input_no_host_enum_test \
+	scroll_logical_anchor_test \
+	flex_shrink_test \
+	reorder_drag_test \
+	draw_context_scale_test \
+	focus_return_test \
 	border_width_test \
+	ui_glow_test \
 	border_only_test \
 	checkbox_mark_test \
 	touch_target_test \
 	touch_target_single_test \
 	font_tier_scaling_test \
+	text_scale_test \
 	text_visibility_test \
 	image_tint_test \
+	icon_row_test \
 	e2e_arguments_test \
 	scrollbar_render_test \
 	scroll_input_gate_test \
@@ -92,6 +104,8 @@ ALL_TESTS := \
 	glyph_placeholder_test \
 	monospace_cell_test \
 	font_memory_test \
+	font_unload_test \
+	font_unload_manager_test \
 	ui_texture_lifecycle_test \
 	ui_update_lifecycle_test \
 	ui_update_lifecycle_single_test \
@@ -112,6 +126,7 @@ ALL_TESTS := \
 	appearance_test \
 	frame_loop_test \
 	headless_cadence_test \
+	headless_time_test \
 	file_drop_test \
 	timer_test \
 	jobs_test \
@@ -123,13 +138,16 @@ ALL_TESTS := \
 	color_palette_none_test \
 	wrappers_test \
 	window_state_test \
+	cursor_mode_test \
 	animation_presets_test \
 	shimmer_test \
 	particles_test \
 	trigger_volume_test \
 	ui_modifiers_test \
+	rotation_hit_test \
 	ancestor_transform_test \
 	text_units_test \
+	utf8_sanitize_test \
 	text_fit_test \
 	none_measure_test \
 	triangle_winding_none_test \
@@ -140,9 +158,11 @@ ALL_TESTS := \
 	caption_test \
 	audio_plugin_test \
 	audio_stream_test \
+	music_stream_wrappers_test \
 	synth_beep_test \
 	settings_save_test \
 	settings_comment_test \
+	storage_codec_test \
 	settings_path_test \
 	settings_table_test \
 	files_test_roots_test \
@@ -157,12 +177,15 @@ ALL_TESTS := \
 	input_activity_snapshot_test \
 	input_chord_specificity_test \
 	input_enum_actions_test \
+	mouse_injection_parity_test \
 	input_repeat_test \
+	multi_click_test \
 	input_remap_test \
 	input_axis_edge_test \
 	file_watcher_test \
 	render_capture_test \
 	presented_frame_test \
+	resize_render_target_test \
 	triangle_winding_test \
 	bug_note_test \
 	charts_test \
@@ -181,6 +204,7 @@ ALL_TESTS := \
 	blur_shader_test \
 	rect_test \
 	math3d_test \
+	drawing_helpers_3d_test \
 	rounded_corners_test \
 	rounded_outline_mask_test \
 	viewport_test \
@@ -200,6 +224,7 @@ ALL_TESTS := \
 	get_unique_test \
 	singleton_add_test \
 	ui_idle_cost_test \
+	mk_cost_test \
 	cached_singleton_test \
 	press_delay_test \
 	graphics_key_injection_test \
@@ -224,6 +249,8 @@ ALL_TESTS := \
 	e2e_defer_unknown_test \
 	e2e_pending_list_test \
 	e2e_unread_press_test \
+	e2e_right_hold_test \
+	e2e_script_info_test \
 	e2e_results_test \
 	e2e_script_headers_test \
 	point_in_element_test \
@@ -267,12 +294,12 @@ lighting_zones_test \
 	scroll_anchor_test \
 	scroll_absolute_content_test \
 	measure_config_test \
-	scroll_anchor_test \
 	widget_retirement_test \
 	scroll_to_test \
 	text_line_edit_test \
 	grapheme_edit_test \
 	entity_mapping_test \
+	collection_binding_test \
 	files_atomic_write_test \
 	files_confined_path_test \
 	files_resource_path_test \
@@ -286,6 +313,7 @@ lighting_zones_test \
 	design_defaults_test \
 	default_theme_test \
 	entity_index_test \
+	component_generation_test \
 	index_scaling_test \
 	query_seed_test \
 	query_skip_mods_test \
@@ -294,6 +322,7 @@ lighting_zones_test \
 	draw_commands_test \
 	screen_luma_test \
 	color_contrast_test \
+	contrast_validation_test \
 	auto_text_color_test \
 	scissor_coalescing_test \
 	blend_batch_test \
@@ -329,9 +358,11 @@ lighting_zones_test \
 	two_trees_test \
 	text_selection_test \
 	selectable_text_test \
+	word_policy_test \
 	text_stroke_test \
 	text_stroke_render_test \
 	multiline_text_test \
+	curved_text_test \
 	subtree_hover_test \
 	hover_focus_name_test \
 	inert_test \
@@ -345,11 +376,11 @@ lighting_zones_test \
 	psx_backend_test \
 	pagination_test \
 	random_engine_test \
+	math_noise_helpers_test \
 	render_order_test \
 	draw_over_test \
 	imm_draw_order_test \
 	scroll_smoothing_test \
-	scroll_to_test \
 	scrollbar_gutter_test \
 	setup_test \
 	slot_at_creation_test \
@@ -381,11 +412,13 @@ lighting_zones_test \
 	lod_test \
 	blob_shadow_test \
 	world_label_test \
+	impostor_atlas_test \
 	render_view_test \
 	image_test \
 	image_raylib_test \
 	texture_usable_test \
 	texture_usable_raylib_test \
+	texture_rgba_io_test \
 	per_draw_filter_test \
 	stepper_test \
 	bg_inset_test \
@@ -399,7 +432,9 @@ lighting_zones_test \
 	shared_handlers_test \
 	default_font_test \
 	load_font_size_test \
+	glyph_packing_test \
 	edit_keys_test \
+	raw_text_edit_test \
 	tab_container_test \
 	tab_toggle_geometry_test \
 	small_components_test \
@@ -410,9 +445,11 @@ lighting_zones_test \
 	toast_test \
 	text_wrap_test \
 	label_word_wrap_test \
+	styled_ellipsis_test \
 	theme_io_test \
 	tree_view_test \
 	window_helpers_test \
+	disclosure_test \
 	skeletal_test \
 	translation_test \
 	layout_inspector_test \
@@ -453,20 +490,29 @@ ALL_TESTS += staging_texture_leak_test
 endif
 
 RAYLIB_TESTS := \
+	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
 	skeletal_test \
 	math3d_test \
+	drawing_helpers_3d_test \
 	value_types_test \
 	wrappers_test \
 	window_focus_test \
 	window_state_test \
+	cursor_mode_test \
 	click_count_test \
 	edit_keys_test \
+	raw_text_edit_test \
 	default_font_test \
 	font_display_size_test \
 	load_font_size_test \
+	glyph_packing_test \
+	prompt_bar_test \
+	subtree_rotation_test \
+	font_unload_manager_test \
 	border_width_test \
+	ui_glow_test \
 	border_only_test \
 	text_visibility_test \
 	image_tint_test \
@@ -477,12 +523,16 @@ RAYLIB_TESTS := \
 	command_picker_ui_test \
 	terminal_ui_test \
 	text_stroke_render_test \
+	curved_text_test \
 	input_device_activity_test \
 	input_activity_snapshot_test \
 	input_enum_actions_test \
+	mouse_injection_parity_test \
 	input_axis_edge_test \
 	render_capture_test \
+	texture_rgba_io_test \
 	presented_frame_test \
+	resize_render_target_test \
 	triangle_winding_test \
 	bug_note_test \
 	blur_shader_test \
@@ -531,6 +581,7 @@ RAYLIB_TESTS := \
 	label_inset_test \
 	fit_content_test \
 	headless_runconfig_test \
+	headless_time_test \
 	window_state_runconfig_test \
 	harness_spellings_test \
 	fixed_timestep_test \
@@ -547,8 +598,10 @@ RAYLIB_TESTS := \
 	e2e_gamepad_test \
 	text_wrap_test \
 	label_word_wrap_test \
+	styled_ellipsis_test \
 	theme_io_test \
 	tree_view_test \
+	disclosure_test \
 	layout_inspector_test
 
 ifeq ($(UNAME_S),Darwin)
@@ -593,12 +646,16 @@ $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_ax
 # Linux too).
 $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test: LDFLAGS_T = $(subst -lraylib,,$(subst $(RAYLIB_LIB)/libraylib.a,,$(LDFLAGS_RAYLIB)))
 
+$(OUT)/text_input_no_host_enum_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/middle_click_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/raw_text_edit_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test $(OUT)/input_activity_snapshot_test $(OUT)/e2e_gamepad_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/wheel_delta_kind_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test $(OUT)/input_activity_snapshot_test $(OUT)/e2e_gamepad_test $(OUT)/form_binding_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/e2e_right_hold_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/e2e_script_info_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
 
 # Filter to sources: the .d files list every header as a prerequisite, and a
 # bare $^ would hand them all to clang. .cc is the sokol implementation TU.
@@ -791,6 +848,7 @@ win-vulkan: $(WIN_VULKAN_BINS)
 # Runs every test even when one fails, then reports. The old loop dropped each
 # exit code, so only the last test's status escaped and a red suite read green.
 check-boundaries:
+	sh check_test_hygiene.sh
 	bash ../check_plugin_boundaries.sh
 	sh ui_boundary_check.sh
 	sh theme_bypass_check.sh
@@ -841,9 +899,12 @@ $(OUT)/font_prewarm_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/f
 $(OUT)/sokol_letter_spacing_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/font_points_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/glyph_placeholder_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/glyph_packing_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/load_font_size_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/font_display_size_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/font_memory_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/font_unload_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/font_unload_manager_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/headless_fallback_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/capture_perf_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/raylib_fallback_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
@@ -857,3 +918,5 @@ $(OUT)/sokol_mouse_pre_init_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_mouse_pre_init_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_mouse_pre_init_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mouse_pre_init_test: ../src/backends/sokol/backend.h
+
+$(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING

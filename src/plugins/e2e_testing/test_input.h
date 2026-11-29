@@ -138,6 +138,26 @@ inline void set_right_button_down(bool down) {
   input_injector::set_right_button_down(down);
 }
 
+inline void simulate_right_press(float x, float y) {
+  set_mouse_position(x, y);
+  auto &m = input_injector::detail::mouse;
+  m.right_down = true;
+  m.right_just_pressed = true;
+  m.right_press_read = false;
+  m.press_frames = 1;
+  m.auto_release = false;
+  m.active = true;
+}
+
+inline void simulate_right_release() {
+  auto &m = input_injector::detail::mouse;
+  m.right_down = false;
+  m.right_just_released = true;
+  m.press_frames = 0;
+  m.auto_release = false;
+  m.active = true;
+}
+
 // Middle click. Same one-frame hold and auto-release as the other two.
 inline void simulate_middle_click(float x, float y) {
   set_mouse_position(x, y);
@@ -348,11 +368,13 @@ template <typename BackendFn> inline int get_key_pressed(BackendFn backend_fn) {
   return backend_fn();
 }
 
-// Get mouse position (wraps backend call)
+// Get mouse position (wraps backend call). In test mode the injector
+// always answers, active or not: falling through to the OS mouse would
+// let a trackpad move move the cursor a script is asserting on.
 template <typename Vec2, typename BackendFn>
 inline Vec2 get_mouse_position(BackendFn backend_fn) {
   auto &m = input_injector::detail::mouse;
-  if (detail::test_mode && m.active) {
+  if (detail::test_mode) {
     return Vec2{m.pos.x, m.pos.y};
   }
   return backend_fn();
@@ -380,11 +402,11 @@ template <typename BackendFn>
 inline bool is_mouse_button_down(int button, BackendFn backend_fn) {
   if (detail::test_mode) {
     if (button == 0)
-      return input_injector::detail::mouse.left_down;
+      return input_injector::is_mouse_button_down();
     if (button == 1)
-      return input_injector::detail::mouse.right_down;
+      return input_injector::is_mouse_right_button_down();
     if (button == 2)
-      return input_injector::detail::mouse.middle_down;
+      return input_injector::is_mouse_middle_button_down();
     return false;
   }
   return backend_fn(button);
@@ -403,6 +425,20 @@ inline bool is_mouse_button_released(int button, BackendFn backend_fn) {
     return false;
   }
   return backend_fn(button);
+}
+
+template <typename BackendFn>
+inline bool is_mouse_button_up(int button, BackendFn backend_fn) {
+  if (detail::test_mode)
+    return !is_mouse_button_down(button, backend_fn);
+  return backend_fn(button);
+}
+
+template <typename BackendFn>
+inline float get_mouse_wheel_move(BackendFn backend_fn) {
+  if (detail::test_mode)
+    return input_injector::consume_wheel().y;
+  return backend_fn();
 }
 
 } // namespace test_input
