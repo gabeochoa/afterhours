@@ -8,6 +8,8 @@
 #include <bitset>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -132,14 +134,50 @@ inline void set_blend_mode(blend::Mode mode) {
   capture::record("blend", RectangleType{}, ColorType{});
 }
 
+inline void set_blend_mode_separate(const blend::Separate &separate) {
+  if (blend::detail::current_mode() == blend::Mode::CustomSeparate &&
+      blend::detail::current_separate() == separate)
+    return;
+  blend::detail::current_separate() = separate;
+  blend::detail::current_mode() = blend::Mode::CustomSeparate;
+  blend::detail::transition_count()++;
+  capture::record("blend_separate", RectangleType{}, ColorType{});
+}
+
 struct blend_scope {
   blend::Mode previous;
-  explicit blend_scope(blend::Mode mode) : previous(blend::current()) {
+  blend::Separate previous_separate;
+  explicit blend_scope(blend::Mode mode)
+      : previous(blend::current()),
+        previous_separate(blend::current_separate()) {
     set_blend_mode(mode);
   }
-  ~blend_scope() { set_blend_mode(previous); }
+  ~blend_scope() {
+    if (previous == blend::Mode::CustomSeparate)
+      set_blend_mode_separate(previous_separate);
+    else
+      set_blend_mode(previous);
+  }
   blend_scope(const blend_scope &) = delete;
   blend_scope &operator=(const blend_scope &) = delete;
+};
+
+struct blend_separate_scope {
+  blend::Mode previous;
+  blend::Separate previous_separate;
+  explicit blend_separate_scope(const blend::Separate &separate)
+      : previous(blend::current()),
+        previous_separate(blend::current_separate()) {
+    set_blend_mode_separate(separate);
+  }
+  ~blend_separate_scope() {
+    if (previous == blend::Mode::CustomSeparate)
+      set_blend_mode_separate(previous_separate);
+    else
+      set_blend_mode(previous);
+  }
+  blend_separate_scope(const blend_separate_scope &) = delete;
+  blend_separate_scope &operator=(const blend_separate_scope &) = delete;
 };
 
 inline void begin_shader_mode(graphics::ShaderType &) {
@@ -353,6 +391,19 @@ inline TextureType load_texture_from_rgba(const std::uint8_t *, int, int,
                                           int = TEXTURE_FILTER_BILINEAR) {
   log_error("@notimplemented load_texture_from_rgba");
   return TextureType{};
+}
+
+inline bool update_texture_rgba(TextureType, std::span<const uint8_t>,
+                                std::optional<RectangleType> = std::nullopt) {
+  log_error("@notimplemented update_texture_rgba");
+  return false;
+}
+
+inline std::optional<RGBACapture>
+read_texture_rgba(TextureType, std::optional<RectangleType> = std::nullopt,
+                  bool = false) {
+  warn_once(0, "@notimplemented read_texture_rgba on the none backend");
+  return std::nullopt;
 }
 
 inline void unload_texture(TextureType &) {

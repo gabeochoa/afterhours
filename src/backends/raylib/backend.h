@@ -11,6 +11,7 @@
 
 #include "../../file_drop.h"
 #include "../../graphics_common.h"
+#include "../../window_events.h"
 #include "headless.h"
 #include "windowed.h"
 
@@ -89,7 +90,32 @@ inline bool host_input_activity() {
   return active;
 }
 
+inline void poll_window_events() {
+  using namespace window_events;
+  static float last_dpi = 0.f;
+  static bool was_occluded = false;
+  if (!raylib::IsWindowReady())
+    return;
+  const auto dpi = raylib::GetWindowScaleDPI();
+  const float scale = dpi.x;
+  const bool occ = raylib::IsWindowHidden() || raylib::IsWindowMinimized();
+  if (occ != was_occluded) {
+    push({occ ? Type::Occluded : Type::Revealed, raylib::GetScreenWidth(),
+          raylib::GetScreenHeight(), scale});
+    was_occluded = occ;
+  }
+  if (raylib::IsWindowResized())
+    push({Type::Resized, raylib::GetScreenWidth(), raylib::GetScreenHeight(),
+          scale});
+  if (last_dpi > 0.f && scale > 0.f && scale != last_dpi)
+    push({Type::ScaleChanged, raylib::GetScreenWidth(),
+          raylib::GetScreenHeight(), scale});
+  if (scale > 0.f)
+    last_dpi = scale;
+}
+
 inline void raylib_begin_frame() {
+  poll_window_events();
   std::visit(
       [](auto &backend) {
         using T = std::decay_t<decltype(backend)>;
@@ -147,6 +173,18 @@ inline bool raylib_is_headless() {
       storage());
 }
 
+inline double raylib_simulated_time() {
+  return std::visit(
+      [](auto &backend) -> double {
+        using T = std::decay_t<decltype(backend)>;
+        if constexpr (std::is_same_v<T, RaylibHeadless>) {
+          return backend.simulated_time;
+        }
+        return 0.0;
+      },
+      storage());
+}
+
 inline RenderTextureType &raylib_get_render_texture() {
   static RenderTextureType dummy{};
   return std::visit(
@@ -156,6 +194,19 @@ inline RenderTextureType &raylib_get_render_texture() {
           return backend.get_render_texture();
         }
         return dummy;
+      },
+      storage());
+}
+
+inline bool raylib_resize_render_target(int logical_w, int logical_h,
+                                        int scale) {
+  return std::visit(
+      [&](auto &backend) -> bool {
+        using T = std::decay_t<decltype(backend)>;
+        if constexpr (!std::is_same_v<T, std::monostate>) {
+          return backend.resize_render_target(logical_w, logical_h, scale);
+        }
+        return false;
       },
       storage());
 }
@@ -176,11 +227,16 @@ inline bool raylib_capture_presented_frame(const std::filesystem::path &path,
   raylib::Image scaled = raylib::ImageCopy(canvas);
   raylib::ImageResize(&scaled, static_cast<int>(pf.dest_w),
                       static_cast<int>(pf.dest_h));
+#if RAYLIB_VERSION_MAJOR >= 6
+  raylib::ImageDrawImage(&presented, scaled, static_cast<int>(pf.dest_x),
+                         static_cast<int>(pf.dest_y), raylib::WHITE);
+#else
   raylib::ImageDraw(&presented, scaled,
                     raylib::Rectangle{0.f, 0.f, pf.dest_w, pf.dest_h},
                     raylib::Rectangle{pf.dest_x, pf.dest_y, pf.dest_w,
                                       pf.dest_h},
                     raylib::WHITE);
+#endif
   const bool ok = raylib::ExportImage(presented, path.string().c_str());
   raylib::UnloadImage(scaled);
   raylib::UnloadImage(presented);
@@ -203,6 +259,7 @@ inline void ensure_registered() {
     iface.get_delta_time = raylib_get_delta_time;
     iface.is_headless = raylib_is_headless;
     iface.get_render_texture = raylib_get_render_texture;
+    iface.resize_render_target = raylib_resize_render_target;
     register_backend(iface);
     registered = true;
   }
@@ -232,6 +289,8 @@ struct RaylibPlatformAPI {
   static constexpr unsigned int FLAG_WINDOW_RESIZABLE =
       raylib::FLAG_WINDOW_RESIZABLE;
   static constexpr unsigned int FLAG_VSYNC_HINT = raylib::FLAG_VSYNC_HINT;
+  static constexpr unsigned int FLAG_BORDERLESS_WINDOWED_MODE =
+      raylib::FLAG_BORDERLESS_WINDOWED_MODE;
   static constexpr int LOG_ERROR = raylib::LOG_ERROR;
   static constexpr int TEXTURE_FILTER_BILINEAR =
       raylib::TEXTURE_FILTER_BILINEAR;
@@ -256,6 +315,16 @@ struct RaylibPlatformAPI {
     return raylib::IsWindowReady() && raylib::IsWindowFocused();
   }
   static void toggle_fullscreen() { raylib::ToggleFullscreen(); }
+
+  static void toggle_borderless_windowed() {
+    raylib::ToggleBorderlessWindowed();
+    window_state_flags_ ^= FLAG_BORDERLESS_WINDOWED_MODE;
+  }
+
+  static bool is_window_borderless_windowed() {
+    return raylib::IsWindowState(raylib::FLAG_BORDERLESS_WINDOWED_MODE);
+  }
+
   static void minimize_window() { raylib::MinimizeWindow(); }
   static void set_window_size(int w, int h) { raylib::SetWindowSize(w, h); }
   static void set_window_min_size(int w, int h) {
@@ -282,6 +351,10 @@ struct RaylibPlatformAPI {
     raylib::SetTraceLogLevel(level);
   }
 
+  static void set_trace_log_level(TraceLogLevel level) {
+    set_trace_log_level(static_cast<int>(level));
+  }
+
   // ── Frame ──
   static void begin_drawing() { raylib::BeginDrawing(); }
   static void end_drawing() { raylib::EndDrawing(); }
@@ -294,7 +367,11 @@ struct RaylibPlatformAPI {
   static int get_screen_height() { return raylib::GetScreenHeight(); }
   static float get_frame_time() { return raylib::GetFrameTime(); }
   static float get_fps() { return static_cast<float>(raylib::GetFPS()); }
-  static double get_time() { return raylib::GetTime(); }
+  static double get_time() {
+    if (raylib_backend::raylib_is_headless())
+      return raylib_backend::raylib_simulated_time();
+    return raylib::GetTime();
+  }
 
   // ── Text measurement ──
   static int measure_text(const char *text, int fontSize) {

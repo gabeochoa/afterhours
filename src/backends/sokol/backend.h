@@ -11,10 +11,12 @@
 
 #ifdef AFTER_HOURS_SOKOL
 
+#include "../../blend.h"
 #include "../../file_drop.h"
 #include "../../graphics_common.h"
 #include "../../logging.h"
 #include "../../warn_once.h"
+#include "../../window_events.h"
 
 // The implementation must be compiled in exactly one .cpp/.mm file
 // with SOKOL_IMPL defined before including these headers.
@@ -131,6 +133,7 @@ inline uint32_t g_active_shader_id = 0;
 inline RenderTextureType g_headless_rt{};
 inline std::optional<std::pair<int, int>> g_pending_headless_size;
 inline std::optional<std::pair<int, int>> g_headless_min_size;
+inline int g_pending_headless_scale = 0;
 
 inline bool request_headless_resize(int width, int height) {
   if (!g_headless || !g_initialized || width <= 0 || height <= 0)
@@ -151,10 +154,14 @@ inline void apply_headless_resize() {
   if (!g_pending_headless_size || g_pass_active)
     return;
   const auto [width, height] = *g_pending_headless_size;
+  const int pending_scale = g_pending_headless_scale;
   g_pending_headless_size.reset();
-  if (width == g_headless_w && height == g_headless_h)
+  g_pending_headless_scale = 0;
+  const int scale =
+      pending_scale > 0 ? pending_scale : std::max(1, g_headless_rt.scale);
+  if (width == g_headless_w && height == g_headless_h &&
+      scale == std::max(1, g_headless_rt.scale))
     return;
-  const int scale = std::max(1, g_headless_rt.scale);
   auto replacement = ::afterhours::load_render_texture_with_samples(
       width * scale, height * scale, g_headless_rt.sample_count);
   if (replacement.color_img_id == 0)
@@ -164,6 +171,7 @@ inline void apply_headless_resize() {
   g_headless_rt = replacement;
   g_headless_w = width;
   g_headless_h = height;
+  graphics::render_scale() = scale;
 }
 
 // src-over for 2D drawing; sgl_defaults() loads a pipeline with blending off,
@@ -173,6 +181,93 @@ inline sgl_pipeline g_blend_pip{};
 inline sgl_pipeline g_blend_pip_additive{};
 inline sgl_pipeline g_blend_pip_multiplied{};
 inline sgl_pipeline g_blend_pip_premultiplied{};
+
+// Separate-factor mapping and pipeline cache. Pipelines are immutable, so
+// each distinct Separate gets its own, cached for the life of the process.
+inline sg_blend_factor to_sg_factor(blend::Factor factor) {
+  switch (factor) {
+  case blend::Factor::Zero:
+    return SG_BLENDFACTOR_ZERO;
+  case blend::Factor::One:
+    return SG_BLENDFACTOR_ONE;
+  case blend::Factor::SrcColor:
+    return SG_BLENDFACTOR_SRC_COLOR;
+  case blend::Factor::OneMinusSrcColor:
+    return SG_BLENDFACTOR_ONE_MINUS_SRC_COLOR;
+  case blend::Factor::SrcAlpha:
+    return SG_BLENDFACTOR_SRC_ALPHA;
+  case blend::Factor::OneMinusSrcAlpha:
+    return SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+  case blend::Factor::DstColor:
+    return SG_BLENDFACTOR_DST_COLOR;
+  case blend::Factor::OneMinusDstColor:
+    return SG_BLENDFACTOR_ONE_MINUS_DST_COLOR;
+  case blend::Factor::DstAlpha:
+    return SG_BLENDFACTOR_DST_ALPHA;
+  case blend::Factor::OneMinusDstAlpha:
+    return SG_BLENDFACTOR_ONE_MINUS_DST_ALPHA;
+  case blend::Factor::SrcAlphaSaturate:
+    return SG_BLENDFACTOR_SRC_ALPHA_SATURATED;
+  }
+  return SG_BLENDFACTOR_ONE;
+}
+
+inline sg_blend_op to_sg_equation(blend::Equation equation) {
+  switch (equation) {
+  case blend::Equation::Add:
+    return SG_BLENDOP_ADD;
+  case blend::Equation::Subtract:
+    return SG_BLENDOP_SUBTRACT;
+  case blend::Equation::ReverseSubtract:
+    return SG_BLENDOP_REVERSE_SUBTRACT;
+  case blend::Equation::Min:
+    return SG_BLENDOP_MIN;
+  case blend::Equation::Max:
+    return SG_BLENDOP_MAX;
+  }
+  return SG_BLENDOP_ADD;
+}
+
+inline std::unordered_map<std::string, sgl_pipeline> &separate_pipelines() {
+  static std::unordered_map<std::string, sgl_pipeline> cache;
+  return cache;
+}
+
+// Factors and equations fit in a few bits each; string key keeps the cache
+// obvious and allocation-free per lookup is not a concern here.
+inline std::string separate_key(const blend::Separate &separate) {
+  const auto f = [](blend::Factor factor) {
+    return static_cast<int>(factor);
+  };
+  const auto e = [](blend::Equation equation) {
+    return static_cast<int>(equation);
+  };
+  return std::to_string(f(separate.src_rgb)) + "," +
+         std::to_string(f(separate.dst_rgb)) + "," +
+         std::to_string(f(separate.src_alpha)) + "," +
+         std::to_string(f(separate.dst_alpha)) + "," +
+         std::to_string(e(separate.rgb_eq)) + "," +
+         std::to_string(e(separate.alpha_eq));
+}
+
+inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
+  auto &cache = separate_pipelines();
+  const std::string key = separate_key(separate);
+  const auto found = cache.find(key);
+  if (found != cache.end())
+    return found->second;
+  sg_pipeline_desc d{};
+  d.colors[0].blend.enabled = true;
+  d.colors[0].blend.src_factor_rgb = to_sg_factor(separate.src_rgb);
+  d.colors[0].blend.dst_factor_rgb = to_sg_factor(separate.dst_rgb);
+  d.colors[0].blend.src_factor_alpha = to_sg_factor(separate.src_alpha);
+  d.colors[0].blend.dst_factor_alpha = to_sg_factor(separate.dst_alpha);
+  d.colors[0].blend.op_rgb = to_sg_equation(separate.rgb_eq);
+  d.colors[0].blend.op_alpha = to_sg_equation(separate.alpha_eq);
+  const sgl_pipeline pip = sgl_make_pipeline(&d);
+  cache.emplace(key, pip);
+  return pip;
+}
 
 inline bool g_sgl_ready = false;
 
@@ -444,9 +539,43 @@ inline void sokol_event_cb(const sapp_event *ev) {
     case SAPP_EVENTTYPE_MOUSE_SCROLL:
     case SAPP_EVENTTYPE_RESIZED:
     case SAPP_EVENTTYPE_FILES_DROPPED:
+    case SAPP_EVENTTYPE_ICONIFIED:
     case SAPP_EVENTTYPE_FOCUSED:
     case SAPP_EVENTTYPE_RESTORED:
+    case SAPP_EVENTTYPE_SUSPENDED:
+    case SAPP_EVENTTYPE_RESUMED:
       frame_loop::request_frame();
+      break;
+    default:
+      break;
+    }
+  }
+
+  {
+    using namespace window_events;
+    const float scale = ev->window_width > 0
+                            ? static_cast<float>(ev->framebuffer_width) /
+                                  static_cast<float>(ev->window_width)
+                            : 0.f;
+    switch (ev->type) {
+    case SAPP_EVENTTYPE_RESIZED: {
+      const float prev = last_scale();
+      push({Type::Resized, ev->window_width, ev->window_height, scale});
+      if (prev > 0.f && scale > 0.f && scale != prev)
+        push({Type::ScaleChanged, ev->window_width, ev->window_height, scale});
+      break;
+    }
+    case SAPP_EVENTTYPE_ICONIFIED:
+      push({Type::Occluded, ev->window_width, ev->window_height, scale});
+      break;
+    case SAPP_EVENTTYPE_RESTORED:
+      push({Type::Revealed, ev->window_width, ev->window_height, scale});
+      break;
+    case SAPP_EVENTTYPE_SUSPENDED:
+      push({Type::Suspended, ev->window_width, ev->window_height, scale});
+      break;
+    case SAPP_EVENTTYPE_RESUMED:
+      push({Type::Resumed, ev->window_width, ev->window_height, scale});
       break;
     default:
       break;
@@ -544,6 +673,7 @@ struct MetalPlatformAPI {
   // ── Constants ──
   static constexpr unsigned int FLAG_WINDOW_RESIZABLE = 0x00000004;
   static constexpr unsigned int FLAG_VSYNC_HINT = 0x00000040;
+  static constexpr unsigned int FLAG_BORDERLESS_WINDOWED_MODE = 0x00008000;
   static constexpr int LOG_ERROR = 5;
   static constexpr int TEXTURE_FILTER_BILINEAR = 1;
   static constexpr int TEXTURE_FILTER_POINT = 0;
@@ -571,6 +701,13 @@ struct MetalPlatformAPI {
     return !metal_detail::g_headless && metal_detail::g_window_focused;
   }
   static void toggle_fullscreen() { sapp_toggle_fullscreen(); }
+
+  static void toggle_borderless_windowed() {
+    log_error("@notimplemented toggle_borderless_windowed");
+  }
+
+  static bool is_window_borderless_windowed() { return false; }
+
   static void minimize_window() {
     log_error("@notimplemented minimize_window");
   }
@@ -627,6 +764,10 @@ struct MetalPlatformAPI {
   }
   static void set_trace_log_level(int) { /* no-op: uses afterhours logging */ }
 
+  static void set_trace_log_level(TraceLogLevel) {
+    /* no-op: uses afterhours logging */
+  }
+
   // ── Frame ──
   static void begin_drawing() {
     metal_detail::ensure_sokol_gl_and_fonts();
@@ -674,6 +815,8 @@ struct MetalPlatformAPI {
     if (metal_detail::g_headless) {
       ::afterhours::end_texture_mode();
       sg_commit();
+      metal_detail::g_simulated_time +=
+          static_cast<double>(get_frame_time());
       return;
     }
 
@@ -742,6 +885,8 @@ struct MetalPlatformAPI {
     return dt > 0.0f ? 1.0f / dt : 0.0f;
   }
   static double get_time() {
+    if (metal_detail::g_headless)
+      return metal_detail::g_simulated_time;
     return stm_sec(stm_since(metal_detail::g_start_time));
   }
 
@@ -1141,6 +1286,7 @@ inline bool metal_init(const Config &cfg) {
     // set up sokol_gfx against it with no swapchain, and render into an
     // offscreen texture we can read back to PNG.
     metal_detail::g_pending_headless_size.reset();
+    metal_detail::g_pending_headless_scale = 0;
     metal_detail::g_headless_min_size.reset();
     metal_detail::g_headless = true;
     metal_detail::g_headless_w = cfg.width;
@@ -1189,6 +1335,7 @@ inline bool metal_init(const Config &cfg) {
     }
     stm_setup();
     metal_detail::g_start_time = stm_now();
+    metal_detail::g_simulated_time = 0.0;
     metal_detail::g_initialized = true;
 
     const int scale =
@@ -1215,6 +1362,7 @@ inline void metal_shutdown() {
   if (!metal_detail::g_headless)
     return;
   metal_detail::g_pending_headless_size.reset();
+  metal_detail::g_pending_headless_scale = 0;
   metal_detail::g_headless_min_size.reset();
   unload_render_texture(metal_detail::g_headless_rt);
   if (metal_detail::g_fons_ctx) {
@@ -1231,6 +1379,7 @@ inline void metal_shutdown() {
 #endif
   metal_detail::g_initialized = false;
   metal_detail::g_headless = false;
+  metal_detail::g_simulated_time = 0.0;
 }
 
 inline void metal_begin_frame() { MetalPlatformAPI::begin_drawing(); }
@@ -1270,6 +1419,28 @@ inline RenderTextureType &metal_get_render_texture() {
   return metal_detail::g_headless_rt;
 }
 
+inline bool metal_resize_render_target(int logical_w, int logical_h,
+                                       int scale) {
+  if (!metal_detail::g_headless || !metal_detail::g_initialized ||
+      logical_w <= 0 || logical_h <= 0)
+    return false;
+  const int new_scale =
+      scale <= 0 ? std::max(1, metal_detail::g_headless_rt.scale) : scale;
+  const int limit = sg_query_limits().max_image_size_2d / new_scale;
+  if (logical_w > limit || logical_h > limit)
+    return false;
+  if (logical_w == metal_detail::g_headless_w &&
+      logical_h == metal_detail::g_headless_h &&
+      new_scale == std::max(1, metal_detail::g_headless_rt.scale) &&
+      !metal_detail::g_pending_headless_size)
+    return true;
+  if (!metal_detail::request_headless_resize(logical_w, logical_h))
+    return false;
+  metal_detail::g_pending_headless_scale = new_scale;
+  metal_detail::apply_headless_resize();
+  return true;
+}
+
 inline void ensure_registered() {
   static bool registered = false;
   if (!registered) {
@@ -1282,6 +1453,7 @@ inline void ensure_registered() {
     iface.get_delta_time = metal_get_delta_time;
     iface.is_headless = metal_is_headless;
     iface.get_render_texture = metal_get_render_texture;
+    iface.resize_render_target = metal_resize_render_target;
     register_backend(iface);
     registered = true;
   }
