@@ -12,9 +12,11 @@
 #include "../../file_drop.h"
 #include "../../graphics_common.h"
 #include "../../window_events.h"
+#include "font_helper.h"
 #include "headless.h"
 #include "windowed.h"
 
+#include <cmath>
 #include <variant>
 
 namespace afterhours::graphics {
@@ -173,6 +175,18 @@ inline bool raylib_is_headless() {
       storage());
 }
 
+inline double raylib_simulated_time() {
+  return std::visit(
+      [](auto &backend) -> double {
+        using T = std::decay_t<decltype(backend)>;
+        if constexpr (std::is_same_v<T, RaylibHeadless>) {
+          return backend.simulated_time;
+        }
+        return 0.0;
+      },
+      storage());
+}
+
 inline RenderTextureType &raylib_get_render_texture() {
   static RenderTextureType dummy{};
   return std::visit(
@@ -182,6 +196,19 @@ inline RenderTextureType &raylib_get_render_texture() {
           return backend.get_render_texture();
         }
         return dummy;
+      },
+      storage());
+}
+
+inline bool raylib_resize_render_target(int logical_w, int logical_h,
+                                        int scale) {
+  return std::visit(
+      [&](auto &backend) -> bool {
+        using T = std::decay_t<decltype(backend)>;
+        if constexpr (!std::is_same_v<T, std::monostate>) {
+          return backend.resize_render_target(logical_w, logical_h, scale);
+        }
+        return false;
       },
       storage());
 }
@@ -202,11 +229,16 @@ inline bool raylib_capture_presented_frame(const std::filesystem::path &path,
   raylib::Image scaled = raylib::ImageCopy(canvas);
   raylib::ImageResize(&scaled, static_cast<int>(pf.dest_w),
                       static_cast<int>(pf.dest_h));
+#if RAYLIB_VERSION_MAJOR >= 6
+  raylib::ImageDrawImage(&presented, scaled, static_cast<int>(pf.dest_x),
+                         static_cast<int>(pf.dest_y), raylib::WHITE);
+#else
   raylib::ImageDraw(&presented, scaled,
                     raylib::Rectangle{0.f, 0.f, pf.dest_w, pf.dest_h},
                     raylib::Rectangle{pf.dest_x, pf.dest_y, pf.dest_w,
                                       pf.dest_h},
                     raylib::WHITE);
+#endif
   const bool ok = raylib::ExportImage(presented, path.string().c_str());
   raylib::UnloadImage(scaled);
   raylib::UnloadImage(presented);
@@ -229,6 +261,7 @@ inline void ensure_registered() {
     iface.get_delta_time = raylib_get_delta_time;
     iface.is_headless = raylib_is_headless;
     iface.get_render_texture = raylib_get_render_texture;
+    iface.resize_render_target = raylib_resize_render_target;
     register_backend(iface);
     registered = true;
   }
@@ -258,6 +291,8 @@ struct RaylibPlatformAPI {
   static constexpr unsigned int FLAG_WINDOW_RESIZABLE =
       raylib::FLAG_WINDOW_RESIZABLE;
   static constexpr unsigned int FLAG_VSYNC_HINT = raylib::FLAG_VSYNC_HINT;
+  static constexpr unsigned int FLAG_BORDERLESS_WINDOWED_MODE =
+      raylib::FLAG_BORDERLESS_WINDOWED_MODE;
   static constexpr int LOG_ERROR = raylib::LOG_ERROR;
   static constexpr int TEXTURE_FILTER_BILINEAR =
       raylib::TEXTURE_FILTER_BILINEAR;
@@ -269,10 +304,13 @@ struct RaylibPlatformAPI {
 
   // ── Window lifecycle ──
   static void init_window(int w, int h, const char *title) {
+    cursor_mode_state() = CursorMode::Free;
     raylib::InitWindow(w, h, title);
   }
+
   static void close_window() {
     raylib::CloseWindow();
+    cursor_mode_state() = CursorMode::Free;
     bump_context_epoch();
   }
   static bool window_should_close() { return raylib::WindowShouldClose(); }
@@ -282,6 +320,16 @@ struct RaylibPlatformAPI {
     return raylib::IsWindowReady() && raylib::IsWindowFocused();
   }
   static void toggle_fullscreen() { raylib::ToggleFullscreen(); }
+
+  static void toggle_borderless_windowed() {
+    raylib::ToggleBorderlessWindowed();
+    window_state_flags_ ^= FLAG_BORDERLESS_WINDOWED_MODE;
+  }
+
+  static bool is_window_borderless_windowed() {
+    return raylib::IsWindowState(raylib::FLAG_BORDERLESS_WINDOWED_MODE);
+  }
+
   static void minimize_window() { raylib::MinimizeWindow(); }
   static void set_window_size(int w, int h) { raylib::SetWindowSize(w, h); }
   static void set_window_min_size(int w, int h) {
@@ -298,6 +346,23 @@ struct RaylibPlatformAPI {
   }
   static unsigned int window_state() { return window_state_flags_; }
 
+  static void set_cursor_mode(CursorMode mode) {
+    if (!raylib::IsWindowReady()) return;
+    switch (mode) {
+    case CursorMode::Free:
+      raylib::EnableCursor();
+      raylib::ShowCursor();
+      break;
+    case CursorMode::Hidden:
+      raylib::EnableCursor();
+      raylib::HideCursor();
+      break;
+    case CursorMode::Captured:
+      raylib::DisableCursor();
+      break;
+    }
+  }
+
   // ── Config ──
   static void set_config_flags(unsigned int flags) {
     raylib::SetConfigFlags(flags);
@@ -306,6 +371,10 @@ struct RaylibPlatformAPI {
   static void set_exit_key(int key) { raylib::SetExitKey(key); }
   static void set_trace_log_level(int level) {
     raylib::SetTraceLogLevel(level);
+  }
+
+  static void set_trace_log_level(TraceLogLevel level) {
+    set_trace_log_level(static_cast<int>(level));
   }
 
   // ── Frame ──
@@ -320,11 +389,22 @@ struct RaylibPlatformAPI {
   static int get_screen_height() { return raylib::GetScreenHeight(); }
   static float get_frame_time() { return raylib::GetFrameTime(); }
   static float get_fps() { return static_cast<float>(raylib::GetFPS()); }
-  static double get_time() { return raylib::GetTime(); }
+  static double get_time() {
+    if (raylib_backend::raylib_is_headless())
+      return raylib_backend::raylib_simulated_time();
+    return raylib::GetTime();
+  }
 
   // ── Text measurement ──
   static int measure_text(const char *text, int fontSize) {
-    return raylib::MeasureText(text, fontSize);
+    if (!text || fontSize <= 0)
+      return 0;
+    const raylib::Font font = get_default_font();
+    if (!font.glyphs || font.glyphCount <= 0)
+      return 0;
+    return static_cast<int>(std::ceil(
+        raylib::MeasureTextEx(font, text, static_cast<float>(fontSize), 1.f)
+            .x));
   }
 
   // ── Screenshots ──

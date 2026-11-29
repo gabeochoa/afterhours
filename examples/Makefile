@@ -52,7 +52,7 @@ INCLUDES_RAYLIB := -I$(RAYLIB_INCLUDE) $(INCLUDES)
 # Platform-specific settings
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
-    LDFLAGS_RAYLIB := $(RAYLIB_LIB)/libraylib.a -framework OpenGL -framework CoreFoundation -framework Cocoa -framework IOKit -framework CoreGraphics -framework CoreVideo -lobjc
+    LDFLAGS_RAYLIB := $(RAYLIB_LIB)/libraylib.a -framework OpenGL -framework CoreFoundation -framework Cocoa -framework IOKit -framework CoreGraphics -framework CoreVideo -framework QuartzCore -framework CoreAudio -lobjc
 else ifeq ($(UNAME_S),Linux)
     LDFLAGS_RAYLIB := -L$(RAYLIB_LIB) -lraylib -lGL -lX11 -lEGL
 endif
@@ -75,7 +75,7 @@ $(EXAMPLE_BINS): %: $(OUT)/%
 
 all: $(addprefix $(OUT)/,graphics_example drawing_3d_example headless_validation text_input_placeholder perf_stress_test calendar_stress_test profile_harness)
 
-$(OUT)/graphics_example: graphics_example.cpp
+$(OUT)/graphics_example: graphics_example.cpp example_helper.h
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $(filter %.cpp,$^) $(LDFLAGS_RAYLIB) -o $@
 	@echo "Built: graphics_example"
 
@@ -91,17 +91,17 @@ $(OUT)/headless_validation: headless_validation.cpp
 # Placeholder repro - clicking a hint and typing used to abort the process.
 # Backend-free: it drives insert_char directly, so it needs no window and no
 # raylib, and runs anywhere.
-$(OUT)/text_input_placeholder: text_input_placeholder.cpp
+$(OUT)/text_input_placeholder: text_input_placeholder.cpp example_helper.h
 	$(CXX) $(CXXFLAGS) -DAFTER_HOURS_USE_NONE $(DEPFLAGS) -isystem $(INCLUDE_ROOT) -isystem $(BREW_PREFIX)/include $(filter %.cpp,$^) -o $@
 	@echo "Built: text_input_placeholder"
 
 # imm visual regression - renders imm UI to a hidden window, captures a PNG
-$(OUT)/imm_visual_check: imm_visual_check.cpp
+$(OUT)/imm_visual_check: imm_visual_check.cpp example_helper.h
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $(filter %.cpp,$^) $(LDFLAGS_RAYLIB) -o $@
 	@echo "Built: imm_visual_check"
 
 # on_draw example - pedagogical demo of with_on_draw_bg / with_on_draw_fg
-$(OUT)/on_draw_example: on_draw_example.cpp
+$(OUT)/on_draw_example: on_draw_example.cpp example_helper.h
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $(filter %.cpp,$^) $(LDFLAGS_RAYLIB) -o $@
 	@echo "Built: on_draw_example"
 
