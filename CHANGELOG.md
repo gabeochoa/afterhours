@@ -6,6 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
+- **Tier 2 core shrink: moved `key_codes.h`, `wheel_delta.h`, `text_cache.h`, `snapshot.h`, and `math3d.h` out of `src/core/` into `src/plugins/` (and `src/plugins/ui/` for `text_cache.h`).** Old paths remain as 2-line forwarding shims so downstream games keep building.
 - **Installable plugins + system stages.** `SystemManager` gains `Stage` (`PreUpdate`/`FixedUpdate`/`Update`/`PostUpdate`/`PreRender`/`Render`/`OverlayRender`) via `register_system(stage, ...)`, with the old `register_*_system` calls unchanged, and `PluginContext(systems).use(TimerPlugin{}).use(ToastPlugin<Action>{})` installs plugins with idempotent `ensure_singleton<T>()`; existing `timer`/`toast` plugins keep working. Covered by `plugin_context_test`.
 - **Tier 3 `src/` root cleanup:** moved `skeletal.h`, `model_library.h`, `polyline.h`, `attachment.h`, `log_file.h`, `incremental_loader.h`, `tunable.h`, and `byte_cache.h` from `src/` to `src/plugins/`; old `src/<name>.h` paths remain as forwarding shims, so no call sites change.
 - **Screen transitions (`src/plugins/screen_transition.h`).** `ScreenTransition` snapshots the outgoing frame into an offscreen target on `begin(texture)` and draws `CrossDissolve`, `FadeToBlack` or `WipeLeft` over the incoming frame; `tick(dt, snap)` advances it and any fresh press snaps it to done. The caller owns which edges dissolve and skips it in deterministic test mode.
