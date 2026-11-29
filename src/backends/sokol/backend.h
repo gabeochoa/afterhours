@@ -11,10 +11,12 @@
 
 #ifdef AFTER_HOURS_SOKOL
 
+#include "../../blend.h"
 #include "../../file_drop.h"
 #include "../../graphics_common.h"
 #include "../../logging.h"
 #include "../../warn_once.h"
+#include "../../window_events.h"
 
 // The implementation must be compiled in exactly one .cpp/.mm file
 // with SOKOL_IMPL defined before including these headers.
@@ -173,6 +175,93 @@ inline sgl_pipeline g_blend_pip{};
 inline sgl_pipeline g_blend_pip_additive{};
 inline sgl_pipeline g_blend_pip_multiplied{};
 inline sgl_pipeline g_blend_pip_premultiplied{};
+
+// Separate-factor mapping and pipeline cache. Pipelines are immutable, so
+// each distinct Separate gets its own, cached for the life of the process.
+inline sg_blend_factor to_sg_factor(blend::Factor factor) {
+  switch (factor) {
+  case blend::Factor::Zero:
+    return SG_BLENDFACTOR_ZERO;
+  case blend::Factor::One:
+    return SG_BLENDFACTOR_ONE;
+  case blend::Factor::SrcColor:
+    return SG_BLENDFACTOR_SRC_COLOR;
+  case blend::Factor::OneMinusSrcColor:
+    return SG_BLENDFACTOR_ONE_MINUS_SRC_COLOR;
+  case blend::Factor::SrcAlpha:
+    return SG_BLENDFACTOR_SRC_ALPHA;
+  case blend::Factor::OneMinusSrcAlpha:
+    return SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+  case blend::Factor::DstColor:
+    return SG_BLENDFACTOR_DST_COLOR;
+  case blend::Factor::OneMinusDstColor:
+    return SG_BLENDFACTOR_ONE_MINUS_DST_COLOR;
+  case blend::Factor::DstAlpha:
+    return SG_BLENDFACTOR_DST_ALPHA;
+  case blend::Factor::OneMinusDstAlpha:
+    return SG_BLENDFACTOR_ONE_MINUS_DST_ALPHA;
+  case blend::Factor::SrcAlphaSaturate:
+    return SG_BLENDFACTOR_SRC_ALPHA_SATURATED;
+  }
+  return SG_BLENDFACTOR_ONE;
+}
+
+inline sg_blend_op to_sg_equation(blend::Equation equation) {
+  switch (equation) {
+  case blend::Equation::Add:
+    return SG_BLENDOP_ADD;
+  case blend::Equation::Subtract:
+    return SG_BLENDOP_SUBTRACT;
+  case blend::Equation::ReverseSubtract:
+    return SG_BLENDOP_REVERSE_SUBTRACT;
+  case blend::Equation::Min:
+    return SG_BLENDOP_MIN;
+  case blend::Equation::Max:
+    return SG_BLENDOP_MAX;
+  }
+  return SG_BLENDOP_ADD;
+}
+
+inline std::unordered_map<std::string, sgl_pipeline> &separate_pipelines() {
+  static std::unordered_map<std::string, sgl_pipeline> cache;
+  return cache;
+}
+
+// Factors and equations fit in a few bits each; string key keeps the cache
+// obvious and allocation-free per lookup is not a concern here.
+inline std::string separate_key(const blend::Separate &separate) {
+  const auto f = [](blend::Factor factor) {
+    return static_cast<int>(factor);
+  };
+  const auto e = [](blend::Equation equation) {
+    return static_cast<int>(equation);
+  };
+  return std::to_string(f(separate.src_rgb)) + "," +
+         std::to_string(f(separate.dst_rgb)) + "," +
+         std::to_string(f(separate.src_alpha)) + "," +
+         std::to_string(f(separate.dst_alpha)) + "," +
+         std::to_string(e(separate.rgb_eq)) + "," +
+         std::to_string(e(separate.alpha_eq));
+}
+
+inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
+  auto &cache = separate_pipelines();
+  const std::string key = separate_key(separate);
+  const auto found = cache.find(key);
+  if (found != cache.end())
+    return found->second;
+  sg_pipeline_desc d{};
+  d.colors[0].blend.enabled = true;
+  d.colors[0].blend.src_factor_rgb = to_sg_factor(separate.src_rgb);
+  d.colors[0].blend.dst_factor_rgb = to_sg_factor(separate.dst_rgb);
+  d.colors[0].blend.src_factor_alpha = to_sg_factor(separate.src_alpha);
+  d.colors[0].blend.dst_factor_alpha = to_sg_factor(separate.dst_alpha);
+  d.colors[0].blend.op_rgb = to_sg_equation(separate.rgb_eq);
+  d.colors[0].blend.op_alpha = to_sg_equation(separate.alpha_eq);
+  const sgl_pipeline pip = sgl_make_pipeline(&d);
+  cache.emplace(key, pip);
+  return pip;
+}
 
 inline bool g_sgl_ready = false;
 
@@ -444,9 +533,43 @@ inline void sokol_event_cb(const sapp_event *ev) {
     case SAPP_EVENTTYPE_MOUSE_SCROLL:
     case SAPP_EVENTTYPE_RESIZED:
     case SAPP_EVENTTYPE_FILES_DROPPED:
+    case SAPP_EVENTTYPE_ICONIFIED:
     case SAPP_EVENTTYPE_FOCUSED:
     case SAPP_EVENTTYPE_RESTORED:
+    case SAPP_EVENTTYPE_SUSPENDED:
+    case SAPP_EVENTTYPE_RESUMED:
       frame_loop::request_frame();
+      break;
+    default:
+      break;
+    }
+  }
+
+  {
+    using namespace window_events;
+    const float scale = ev->window_width > 0
+                            ? static_cast<float>(ev->framebuffer_width) /
+                                  static_cast<float>(ev->window_width)
+                            : 0.f;
+    switch (ev->type) {
+    case SAPP_EVENTTYPE_RESIZED: {
+      const float prev = last_scale();
+      push({Type::Resized, ev->window_width, ev->window_height, scale});
+      if (prev > 0.f && scale > 0.f && scale != prev)
+        push({Type::ScaleChanged, ev->window_width, ev->window_height, scale});
+      break;
+    }
+    case SAPP_EVENTTYPE_ICONIFIED:
+      push({Type::Occluded, ev->window_width, ev->window_height, scale});
+      break;
+    case SAPP_EVENTTYPE_RESTORED:
+      push({Type::Revealed, ev->window_width, ev->window_height, scale});
+      break;
+    case SAPP_EVENTTYPE_SUSPENDED:
+      push({Type::Suspended, ev->window_width, ev->window_height, scale});
+      break;
+    case SAPP_EVENTTYPE_RESUMED:
+      push({Type::Resumed, ev->window_width, ev->window_height, scale});
       break;
     default:
       break;
@@ -544,6 +667,7 @@ struct MetalPlatformAPI {
   // ── Constants ──
   static constexpr unsigned int FLAG_WINDOW_RESIZABLE = 0x00000004;
   static constexpr unsigned int FLAG_VSYNC_HINT = 0x00000040;
+  static constexpr unsigned int FLAG_BORDERLESS_WINDOWED_MODE = 0x00008000;
   static constexpr int LOG_ERROR = 5;
   static constexpr int TEXTURE_FILTER_BILINEAR = 1;
   static constexpr int TEXTURE_FILTER_POINT = 0;
@@ -572,6 +696,13 @@ struct MetalPlatformAPI {
     return !metal_detail::g_headless && metal_detail::g_window_focused;
   }
   static void toggle_fullscreen() { sapp_toggle_fullscreen(); }
+
+  static void toggle_borderless_windowed() {
+    log_error("@notimplemented toggle_borderless_windowed");
+  }
+
+  static bool is_window_borderless_windowed() { return false; }
+
   static void minimize_window() {
     log_error("@notimplemented minimize_window");
   }
@@ -644,6 +775,10 @@ struct MetalPlatformAPI {
   static void set_exit_key(int) { /* no-op: Metal/Sokol handles quit via sapp */
   }
   static void set_trace_log_level(int) { /* no-op: uses afterhours logging */ }
+
+  static void set_trace_log_level(TraceLogLevel) {
+    /* no-op: uses afterhours logging */
+  }
 
   // ── Frame ──
   static void begin_drawing() {

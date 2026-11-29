@@ -50,7 +50,7 @@ INCLUDES_RAYLIB := -I$(RAYLIB_INCLUDE) $(INCLUDES)
 
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
-    LDFLAGS_RAYLIB := $(RAYLIB_LIB)/libraylib.a -framework OpenGL -framework CoreFoundation -framework Cocoa -framework IOKit -framework CoreGraphics -framework CoreVideo -lobjc
+    LDFLAGS_RAYLIB := $(RAYLIB_LIB)/libraylib.a -framework OpenGL -framework CoreFoundation -framework Cocoa -framework IOKit -framework CoreGraphics -framework CoreVideo -framework QuartzCore -framework CoreAudio -lobjc
 else ifeq ($(UNAME_S),Linux)
     LDFLAGS_RAYLIB := -L$(RAYLIB_LIB) -lraylib -lGL -lX11 -lEGL
 endif
@@ -61,12 +61,17 @@ OUT := $(realpath ..)/output
 $(shell mkdir -p $(OUT))
 
 ALL_TESTS := \
+	prompt_bar_test \
+	subtree_rotation_test \
+	window_events_test \
+	text_input_no_host_enum_test \
 	scroll_logical_anchor_test \
 	flex_shrink_test \
 	reorder_drag_test \
 	draw_context_scale_test \
 	focus_return_test \
 	border_width_test \
+	ui_glow_test \
 	border_only_test \
 	checkbox_mark_test \
 	touch_target_test \
@@ -152,6 +157,7 @@ ALL_TESTS := \
 	caption_test \
 	audio_plugin_test \
 	audio_stream_test \
+	music_stream_wrappers_test \
 	synth_beep_test \
 	settings_save_test \
 	settings_comment_test \
@@ -171,6 +177,7 @@ ALL_TESTS := \
 	input_chord_specificity_test \
 	input_enum_actions_test \
 	input_repeat_test \
+	multi_click_test \
 	input_remap_test \
 	input_axis_edge_test \
 	file_watcher_test \
@@ -402,6 +409,7 @@ lighting_zones_test \
 	image_raylib_test \
 	texture_usable_test \
 	texture_usable_raylib_test \
+	texture_rgba_io_test \
 	per_draw_filter_test \
 	stepper_test \
 	bg_inset_test \
@@ -417,6 +425,7 @@ lighting_zones_test \
 	load_font_size_test \
 	glyph_packing_test \
 	edit_keys_test \
+	raw_text_edit_test \
 	tab_container_test \
 	tab_toggle_geometry_test \
 	small_components_test \
@@ -472,6 +481,7 @@ ALL_TESTS += staging_texture_leak_test
 endif
 
 RAYLIB_TESTS := \
+	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
 	skeletal_test \
@@ -483,12 +493,16 @@ RAYLIB_TESTS := \
 	cursor_mode_test \
 	click_count_test \
 	edit_keys_test \
+	raw_text_edit_test \
 	default_font_test \
 	font_display_size_test \
 	load_font_size_test \
 	glyph_packing_test \
+	prompt_bar_test \
+	subtree_rotation_test \
 	font_unload_manager_test \
 	border_width_test \
+	ui_glow_test \
 	border_only_test \
 	text_visibility_test \
 	image_tint_test \
@@ -505,6 +519,7 @@ RAYLIB_TESTS := \
 	input_enum_actions_test \
 	input_axis_edge_test \
 	render_capture_test \
+	texture_rgba_io_test \
 	presented_frame_test \
 	triangle_winding_test \
 	bug_note_test \
@@ -618,7 +633,9 @@ $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_ax
 # Linux too).
 $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test: LDFLAGS_T = $(subst -lraylib,,$(subst $(RAYLIB_LIB)/libraylib.a,,$(LDFLAGS_RAYLIB)))
 
+$(OUT)/text_input_no_host_enum_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/middle_click_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/raw_text_edit_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test $(OUT)/input_activity_snapshot_test $(OUT)/e2e_gamepad_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/wheel_delta_kind_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
