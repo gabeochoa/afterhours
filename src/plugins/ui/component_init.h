@@ -190,6 +190,7 @@ inline AccessibleRole default_accessible_role(ComponentType type) {
   case ComponentType::TextInput: return AccessibleRole::TextInput;
   case ComponentType::CircularProgress: return AccessibleRole::ProgressBar;
   case ComponentType::Image: return AccessibleRole::Image;
+  case ComponentType::Breadcrumbs: return AccessibleRole::Group;
   case ComponentType::ButtonGroup:
   case ComponentType::Div:
   case ComponentType::Pagination:
