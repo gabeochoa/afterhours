@@ -939,6 +939,105 @@ ElementResult stepper(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 
+ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
+                     int max_value = 5,
+                     ComponentConfig config = ComponentConfig(),
+                     bool allow_clear = true) {
+  constexpr int MIN_MAX = 1;
+  constexpr int MAX_MAX = 10;
+  constexpr float DEFAULT_STAR = 36.f;
+  constexpr float STAR_GAP = 4.f;
+  constexpr float STAR_PI = 3.14159265f;
+
+  auto [entity, parent] = deref(ep_pair);
+
+  if (max_value < MIN_MAX || max_value > MAX_MAX) {
+    log_warn("rating max_value {} out of range [{},{}]; clamped "
+             "(component: {})",
+             max_value, MIN_MAX, MAX_MAX, config.debug_name.c_str());
+    max_value = std::clamp(max_value, MIN_MAX, MAX_MAX);
+  }
+  if (value < 0 || value > max_value) {
+    log_warn("rating value {} out of range [0,{}]; clamped "
+             "(component: {})",
+             value, max_value, config.debug_name.c_str());
+    value = std::clamp(value, 0, max_value);
+  }
+
+  float star = DEFAULT_STAR;
+  if (!config.size.is_default && config.size.y_axis.dim == Dim::Pixels &&
+      config.size.y_axis.value > 0.f)
+    star = config.size.y_axis.value;
+
+  std::string original_label = config.label;
+  config.label = "";
+  config.flex_direction = FlexDirection::Row;
+  config.align_items = AlignItems::Center;
+  config.with_gap(pixels(STAR_GAP));
+  if (config.size.is_default) {
+    config.with_size(ComponentSize{
+        children(star * max_value + STAR_GAP * (max_value - 1)),
+        pixels(star)});
+  }
+  init_component(ctx, ep_pair, config, ComponentType::Rating, false, "rating");
+
+  const Color filled_color = ctx.theme.accent;
+  const Color empty_color = ctx.theme.font_muted;
+  bool changed = false;
+  for (int i = 0; i < max_value; ++i) {
+    const bool filled = i < value;
+    auto star_config =
+        ComponentConfig::inherit_from(config, fmt::format("rating star {}", i))
+            .with_size(ComponentSize{pixels(star), pixels(star)})
+            .with_label("")
+            .with_background(Theme::Usage::None)
+            .with_disabled(config.disabled)
+            .with_debug_name(fmt::format("rating_star_{}", i))
+            .with_on_draw_fg([=](RectangleType r) {
+              const Vector2Type center{r.x + r.width * 0.5f,
+                                       r.y + r.height * 0.5f};
+              const float outer = std::min(r.width, r.height) * 0.45f;
+              const float inner = outer * 0.45f;
+              std::array<Vector2Type, 10> points;
+              for (int k = 0; k < 10; ++k) {
+                const float angle =
+                    -STAR_PI * 0.5f + static_cast<float>(k) * STAR_PI / 5.f;
+                const float radius = k % 2 == 0 ? outer : inner;
+                points[static_cast<size_t>(k)] =
+                    Vector2Type{center.x + std::cos(angle) * radius,
+                                center.y + std::sin(angle) * radius};
+              }
+              const Color color = filled ? filled_color : empty_color;
+              for (int k = 0; k < 10; ++k) {
+                const Vector2Type a =
+                    points[static_cast<size_t>(k)];
+                const Vector2Type b =
+                    points[static_cast<size_t>((k + 1) % 10)];
+                if (filled)
+                  draw_triangle(center, a, b, color);
+                else
+                  draw_triangle_lines(center, a, b, color);
+              }
+            });
+    if (button(ctx, mk(entity, i), star_config) && !config.disabled) {
+      int next = i + 1;
+      if (allow_clear && next == value)
+        next = 0;
+      if (next != value) {
+        value = next;
+        changed = true;
+      }
+    }
+  }
+
+  detail::apply_accessibility(
+      entity, config, AccessibleRole::Slider, original_label,
+      fmt::format("{} of {}", value, max_value));
+  entity.template addComponentIfMissing<FocusClusterRoot>();
+  return ElementResult{changed, entity, value};
+}
+
+
 } // namespace imm
 
 } // namespace ui

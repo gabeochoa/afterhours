@@ -96,6 +96,7 @@ enum struct ComponentType {
   SegmentedControl,
   DecorativeFrame,
   Stepper,
+  Rating,
   Tray,
   Alert,
 };
