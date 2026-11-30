@@ -463,6 +463,105 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 
+/// Segmented control - iOS-style row of equal segments inside an outer
+/// track, with the selected segment shown as a pill.
+///
+/// @param ctx The UI context
+/// @param ep_pair Entity-parent pair for hierarchy
+/// @param labels Container of segment label strings
+/// @param selected_index Reference to the currently selected index (owned by
+///        the caller, updated on change)
+/// @param config Component configuration
+///
+/// Features:
+/// - Equal-width segments (expand) inside a Secondary track
+/// - Selected segment drawn as a Surface pill with Font text; inactive
+///   segments are transparent with FontMuted text
+/// - Click another segment to select it; clicking the selected segment is a
+///   no-op (returns false)
+/// - Stale selected index is clamped; empty labels are safe
+///
+/// Usage:
+/// ```cpp
+/// size_t selected = 0;
+/// std::array<std::string_view, 3> options = {"Day", "Week", "Month"};
+///
+/// if (segmented_control(ctx, mk(parent), options, selected); selected == 1)
+/// {
+///   // Week selected
+/// }
+/// ```
+template <typename Container>
+ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
+                                const Container &labels,
+                                size_t &selected_index,
+                                ComponentConfig config = ComponentConfig()) {
+  auto [entity, parent] = deref(ep_pair);
+
+  if (labels.empty())
+    return {false, entity};
+
+  detail::clamp_selection_index(selected_index, labels.size(),
+                                "segmented_control");
+  const size_t current = selected_index;
+
+  // Apply styling defaults if available
+  if (config.size.is_default) {
+    auto &styling_defaults = UIStylingDefaults::get();
+    if (auto def = styling_defaults.find_component_config(
+            ComponentType::SegmentedControl)) {
+      config.size = def->size;
+    } else {
+      config.size = ComponentSize(percent(1.0f), pixels(40.f));
+    }
+  }
+
+  config.flex_direction = FlexDirection::Row;
+  config.with_no_wrap();
+  config.with_color_usage(Theme::Usage::Secondary);
+  const bool user_padding = config.padding_explicitly_set;
+  constexpr float TRACK_PAD = 3.f;
+  if (!user_padding)
+    config.with_padding(Padding::all(pixels(TRACK_PAD)));
+  Size segment_height = config.size.y_axis;
+  if (!user_padding && config.size.y_axis.dim == Dim::Pixels)
+    segment_height =
+        pixels(std::max(1.f, config.size.y_axis.value - TRACK_PAD * 2.f));
+  init_component(ctx, ep_pair, config, ComponentType::SegmentedControl, false,
+                 "segmented_control");
+  entity.template addComponentIfMissing<FocusClusterRoot>();
+
+  bool changed = false;
+  for (size_t i = 0; i < labels.size(); ++i) {
+    bool is_selected = (i == current);
+    auto segment_config =
+        ComponentConfig::inherit_from(
+            config, fmt::format("segmented_control_segment_{}", i))
+            .with_size(ComponentSize{expand(), segment_height})
+            .with_label(std::string(labels[i]))
+            .with_custom_background(is_selected ? ctx.theme.surface
+                                                : colors::transparent())
+            .with_custom_text_color(is_selected ? ctx.theme.font
+                                                : ctx.theme.font_muted)
+            .with_align_items(AlignItems::Center)
+            .with_justify_content(JustifyContent::Center)
+            .with_text_overflow(TextOverflow::Ellipsis);
+    if (config.rounded_corners)
+      segment_config.with_rounded_corners(*config.rounded_corners);
+    auto segment = button(ctx, mk(entity, i), segment_config);
+    segment.ent().template addComponentIfMissing<InFocusCluster>();
+    if (segment && !config.disabled && !is_selected) {
+      selected_index = i;
+      changed = true;
+    }
+  }
+
+  detail::apply_accessibility(entity, config, AccessibleRole::Tab, "",
+                              std::string(labels[current]));
+  return ElementResult{changed, entity, static_cast<int>(selected_index)};
+}
+
+
 /// Frame style variants for decorative_frame()
 enum struct DecorativeFrameStyle {
   KraftPaper, // Layered borders with corner accents (scrapbook feel)
