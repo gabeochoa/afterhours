@@ -96,6 +96,7 @@ enum struct ComponentType {
   DecorativeFrame,
   Stepper,
   Tray,
+  Alert,
 };
 
 // Forward declaration - ComponentConfig is defined in component_config.h

@@ -404,6 +404,130 @@ ElementResult tray(HasUIContext auto &ctx, EntityParent ep_pair,
   return ElementResult{false, entity};
 }
 
+enum struct AlertLevel { Info, Success, Warning, Error };
+
+inline Color alert_level_color(const Theme &theme, AlertLevel level) {
+  switch (level) {
+  case AlertLevel::Info: return theme.accent;
+  case AlertLevel::Success: return theme.success;
+  case AlertLevel::Warning: return theme.warning;
+  case AlertLevel::Error: return theme.error;
+  }
+  return theme.accent;
+}
+
+inline std::string_view alert_level_name(AlertLevel level) {
+  switch (level) {
+  case AlertLevel::Info: return "info";
+  case AlertLevel::Success: return "success";
+  case AlertLevel::Warning: return "warning";
+  case AlertLevel::Error: return "error";
+  }
+  return "info";
+}
+
+inline std::string_view alert_level_glyph(AlertLevel level) {
+  switch (level) {
+  case AlertLevel::Info: return "i";
+  case AlertLevel::Success: return "v";
+  case AlertLevel::Warning: return "!";
+  case AlertLevel::Error: return "x";
+  }
+  return "i";
+}
+
+/// Inline alert/callout: a persistent, full-width row distinct from the
+/// transient toast plugin. Caller owns visibility; returns true only on the
+/// frame the close button is clicked. A non-empty config.label is the title
+/// and message is the body; otherwise message is the sole text.
+ElementResult alert(HasUIContext auto &ctx, EntityParent ep_pair,
+                    std::string_view message, ComponentConfig config = {},
+                    AlertLevel level = AlertLevel::Info,
+                    bool dismissible = true) {
+  auto [entity, parent] = deref(ep_pair);
+  const Color LEVEL_COLOR = alert_level_color(ctx.theme, level);
+  const std::string TITLE = config.label;
+  const bool HAS_TITLE = !TITLE.empty();
+  const bool DISABLED = config.disabled;
+
+  if (config.size.is_default)
+    config.with_size(ComponentSize{percent(1.f), children()});
+  config.with_flex_direction(FlexDirection::Row)
+      .with_align_items(AlignItems::Center)
+      .with_justify_content(JustifyContent::FlexStart);
+  if (!config.has_padding() && !config.padding_explicitly_set)
+    config.with_padding(Padding::all(pixels(12.f)));
+  if (config.flex_gap.value == 0.f)
+    config.with_gap(pixels(12.f));
+  if (config.color_usage == Theme::Usage::Default &&
+      !config.custom_color.has_value())
+    config.with_custom_background(
+        colors::mix(ctx.theme.surface, LEVEL_COLOR, 0.22f));
+  if (!config.has_border())
+    config.with_border_left(LEVEL_COLOR, h720(4.f));
+  const std::string ACCESSIBLE_VALUE = fmt::format(
+      "{}: {}", alert_level_name(level),
+      HAS_TITLE ? fmt::format("{} {}", TITLE, message)
+                : std::string(message));
+  config.with_accessible(AccessibleRole::Text,
+                         HAS_TITLE ? TITLE : std::string("alert"))
+      .with_accessible_value(ACCESSIBLE_VALUE);
+  config.label = "";
+  if (config.debug_name.empty())
+    config.with_debug_name("alert");
+  init_component(ctx, ep_pair, config, ComponentType::Alert, false, "alert");
+
+  constexpr float ICON_SIZE = 28.f;
+  div(ctx, mk(entity, 0),
+      ComponentConfig{}
+          .with_label(std::string(alert_level_glyph(level)))
+          .with_size(ComponentSize{pixels(ICON_SIZE), pixels(ICON_SIZE)})
+          .with_custom_background(LEVEL_COLOR)
+          .with_custom_text_color(colors::auto_text_color(
+              LEVEL_COLOR, ctx.theme.font, ctx.theme.darkfont))
+          .with_auto_text_color(false)
+          .with_roundness(1.f)
+          .with_alignment(TextAlignment::Center)
+          .with_align_items(AlignItems::Center)
+          .with_justify_content(JustifyContent::Center)
+          .with_debug_name("alert_icon")
+          .with_ignore_pointer_events());
+
+  auto text_column =
+      div(ctx, mk(entity, 1),
+          ComponentConfig{}
+              .with_size(ComponentSize{expand(1.f), children()})
+              .with_flex_direction(FlexDirection::Column)
+              .with_background(Theme::Usage::None)
+              .with_debug_name("alert_text"));
+  int text_index = 0;
+  if (HAS_TITLE) {
+    label(ctx, mk(text_column.ent(), text_index++), TITLE,
+          ComponentConfig{}.with_debug_name("alert_title"));
+  }
+  label(ctx, mk(text_column.ent(), text_index), std::string(message),
+        ComponentConfig{}.with_debug_name("alert_message"));
+
+  bool dismissed = false;
+  if (dismissible) {
+    auto close =
+        div(ctx, mk(entity, 2),
+            ComponentConfig{}
+                .with_label("x")
+                .with_size(ComponentSize{pixels(32.f), pixels(32.f)})
+                .with_alignment(TextAlignment::Center)
+                .with_align_items(AlignItems::Center)
+                .with_justify_content(JustifyContent::Center)
+                .with_debug_name("alert_close"));
+    if (!DISABLED) {
+      close.ent().template addComponentIfMissing<HasClickListener>(
+          [](Entity &) {});
+      dismissed = close.ent().template get<HasClickListener>().down;
+    }
+  }
+  return ElementResult{dismissed, entity};
+}
+
 
 /// Orientation for separator widgets
 enum struct SeparatorOrientation {

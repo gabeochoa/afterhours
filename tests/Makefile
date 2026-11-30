@@ -451,6 +451,7 @@ lighting_zones_test \
 	tree_view_test \
 	window_helpers_test \
 	disclosure_test \
+	alert_test \
 	skeletal_test \
 	translation_test \
 	layout_inspector_test \
