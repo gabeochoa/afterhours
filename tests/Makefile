@@ -437,6 +437,7 @@ lighting_zones_test \
 	edit_keys_test \
 	raw_text_edit_test \
 	tab_container_test \
+	breadcrumbs_test \
 	tab_toggle_geometry_test \
 	small_components_test \
 	text_area_test \
