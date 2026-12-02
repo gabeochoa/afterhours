@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
-        run: brew install raylib fmt nlohmann-json
+        run: brew install raylib fmt
 
       - name: Check boundaries
         run: make -C tests check-boundaries

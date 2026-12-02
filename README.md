@@ -116,6 +116,8 @@ AFTER_HOURS_ENABLE_MCP
 - enables the MCP (Model Context Protocol) server for external tool integration
 - allows screenshot capture, input injection, UI tree inspection via JSON-RPC
 - useful for automated testing and AI-assisted development
+- compile `vendor/yyjson/yyjson.c` as C in the target (the JSON plugin is
+  `src/plugins/json.h`, backed by the vendored yyjson)
 
 AFTERHOURS_ENFORCE_MIN_FONT_SIZE
 - enables minimum accessible font size enforcement in the UI plugin
