@@ -85,6 +85,37 @@ int main() {
   }
   check(iterator_keys == "ab" && iterator_sum == 3, "iterator key/value");
 
+  check(parsed.type() == Json::value_t::object, "object value_t");
+  check(parsed["volume"].type() == Json::value_t::number_unsigned,
+        "unsigned value_t");
+  check(parsed["ratio"].type() == Json::value_t::number_float,
+        "float value_t");
+  check(parsed["muted"].type() == Json::value_t::boolean,
+        "boolean value_t");
+  check(parsed["name"].type() == Json::value_t::string, "string value_t");
+
+  const char range_text[] = R"({"range":[10,20,30]})";
+  Json ranged = Json::parse(range_text, range_text + sizeof(range_text) - 1,
+                            nullptr, true, false);
+  check(ranged["range"][1] == 20, "pointer-range parse");
+
+  Json erasable = Json::parse(R"({"keep":1,"drop":2,"tail":3})");
+  auto erase_it = erasable.find("drop");
+  check(erase_it != erasable.end() && erase_it.value() == 2, "object find");
+  auto after_erase = erasable.erase(erase_it);
+  check(!erasable.contains("drop") && erasable.size() == 2, "object erase");
+  check(after_erase != erasable.end() && after_erase.key() == "tail",
+        "object erase returns following iterator");
+
+  Json erasable_array = Json::array({10, 20, 30});
+  auto array_it = erasable_array.begin();
+  ++array_it;
+  auto array_after = erasable_array.erase(array_it);
+  check(erasable_array.size() == 2 && erasable_array[1] == 30,
+        "array erase");
+  check(array_after != erasable_array.end() && array_after.value() == 30,
+        "array erase returns following iterator");
+
   bool strict_threw = false;
   try {
     (void)Json::parse("{ /* nope */ \"a\": 1, }");

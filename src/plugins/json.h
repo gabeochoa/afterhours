@@ -170,6 +170,19 @@ public:
   using number_unsigned_t = uint64_t;
   using number_float_t = double;
 
+  enum class value_t {
+    null,
+    object,
+    array,
+    string,
+    boolean,
+    number_integer,
+    number_unsigned,
+    number_float,
+    binary,
+    discarded,
+  };
+
   Json() : doc_(make_doc()) { init_root(yyjson_mut_null(raw_doc())); }
   Json(std::nullptr_t) : Json() {}
 
@@ -289,6 +302,20 @@ public:
     return parse_impl(buffer.str(), options, allow_exceptions);
   }
 
+  static Json parse(const char *first, const char *last, std::nullptr_t,
+                    bool allow_exceptions = true,
+                    bool ignore_comments = false) {
+    JsonParseOptions options;
+    options.allow_comments = ignore_comments;
+    if (!first || last < first) {
+      if (!allow_exceptions) return Json();
+      throw JsonError("JSON parse error: invalid input range");
+    }
+    return parse_impl(
+        std::string_view(first, static_cast<size_t>(last - first)), options,
+        allow_exceptions);
+  }
+
   Json clone() const {
     auto doc = make_doc();
     yyjson_mut_val *copy = copy_into(doc->doc, *this);
@@ -339,6 +366,18 @@ public:
     return is_null() || is_boolean() || is_number() || is_string();
   }
   bool is_structured() const { return is_array() || is_object(); }
+
+  value_t type() const {
+    if (is_object()) return value_t::object;
+    if (is_array()) return value_t::array;
+    if (is_string()) return value_t::string;
+    if (is_boolean()) return value_t::boolean;
+    if (is_number_float()) return value_t::number_float;
+    if (is_number_unsigned()) return value_t::number_unsigned;
+    if (is_number_integer()) return value_t::number_integer;
+    if (is_null()) return value_t::null;
+    return value_t::discarded;
+  }
 
   std::string type_name() const {
     if (is_null()) return "null";
@@ -480,6 +519,8 @@ public:
   }
 
   class iterator {
+    friend class Json;
+
     DocPtr doc_;
     yyjson_mut_arr_iter arr_iter_{};
     yyjson_mut_obj_iter obj_iter_{};
@@ -554,6 +595,45 @@ public:
   }
   iterator end() { return iterator(); }
   iterator end() const { return iterator(); }
+
+  iterator find(std::string_view key) {
+    if (!is_object()) return end();
+    for (auto it = begin(); it != end(); ++it) {
+      if (it.key() == key) return it;
+    }
+    return end();
+  }
+
+  iterator find(std::string_view key) const {
+    if (!is_object()) return end();
+    for (auto it = begin(); it != end(); ++it) {
+      if (it.key() == key) return it;
+    }
+    return end();
+  }
+
+  iterator find(const char *key) {
+    return find(std::string_view(key ? key : ""));
+  }
+
+  iterator find(const char *key) const {
+    return find(std::string_view(key ? key : ""));
+  }
+
+  iterator erase(iterator pos) {
+    if (!pos.current_) return end();
+    if (pos.object_) {
+      if (!is_object() || pos.obj_iter_.obj != val_)
+        throw std::out_of_range("JSON object iterator out of range");
+      yyjson_mut_obj_iter_remove(&pos.obj_iter_);
+    } else {
+      if (!is_array() || pos.arr_iter_.arr != val_)
+        throw std::out_of_range("JSON array iterator out of range");
+      yyjson_mut_arr_iter_remove(&pos.arr_iter_);
+    }
+    pos.advance();
+    return pos;
+  }
 
   template <typename T> T get() const {
     using U = std::decay_t<T>;
