@@ -6,7 +6,11 @@
 // than to nlohmann::json's deep-copy value. Copies keep the backing yyjson
 // document alive and refer to the same node; assignment rewrites the node in
 // place, which is what makes `root["key"] = value` work. Use clone() when an
-// independent document is needed.
+// independent document is needed. Because handles refer to mutable nodes,
+// const does not deep-freeze a document: a mutable child obtained through a
+// const parent can still be assigned through. yyjson also preserves duplicate
+// object keys; lookups and assignment use the first matching key, unlike
+// nlohmann's map-backed last-wins model. A moved-from Json becomes null.
 //
 // Targets that use this header must also compile vendor/yyjson/yyjson.c as C.
 
@@ -88,8 +92,8 @@ class Json {
   void assign_from(const Json &other) {
     if (doc_ == other.doc_ && val_ == other.val_) return;
     if (!val_) {
-      doc_ = other.doc_;
-      val_ = other.val_;
+      doc_ = make_doc();
+      init_root(copy_into(raw_doc(), other));
       return;
     }
     yyjson_mut_val *copy = copy_into(raw_doc(), other);
@@ -223,10 +227,29 @@ public:
   }
 
   Json(const std::string &value) : Json(std::string_view(value)) {}
+
+  template <typename T>
+    requires(is_vector<std::decay_t<T>>::value)
+  Json(const T &values) : doc_(make_doc()) {
+    init_root(yyjson_mut_arr(raw_doc()));
+    for (const auto &value : values) push_back(Json(value));
+  }
+
+  template <typename T>
+    requires(is_string_map<std::decay_t<T>>::value)
+  Json(const T &values) : doc_(make_doc()) {
+    init_root(yyjson_mut_obj(raw_doc()));
+    for (const auto &[key, value] : values) (*this)[key] = Json(value);
+  }
+
   Json(std::initializer_list<Json> init) : Json(init, Force::Auto) {}
 
   Json(const Json &) = default;
-  Json(Json &&) = default;
+
+  Json(Json &&other) noexcept
+      : doc_(std::move(other.doc_)), val_(other.val_) {
+    other.val_ = nullptr;
+  }
 
   Json &operator=(const Json &other) {
     assign_from(other);
@@ -234,7 +257,16 @@ public:
   }
 
   Json &operator=(Json &&other) {
+    if (this == &other) return *this;
+    if (!val_) {
+      doc_ = std::move(other.doc_);
+      val_ = other.val_;
+      other.val_ = nullptr;
+      return *this;
+    }
     assign_from(other);
+    other.doc_.reset();
+    other.val_ = nullptr;
     return *this;
   }
 
@@ -348,7 +380,93 @@ public:
     }
     std::string result(text, length);
     std::free(text);
-    return result;
+
+    if (indent < 0) return result;
+    const bool native_two =
+        indent == 2 && indent_char == ' ';
+    const bool native_four = indent == 4 && indent_char == ' ';
+    if (native_two || native_four) return result;
+
+    auto reindent = [indent, indent_char](const std::string &input) {
+      std::string output;
+      output.reserve(input.size());
+      bool in_string = false;
+      bool escaped = false;
+      bool line_start = true;
+      size_t old_indent = 0;
+      for (char c : input) {
+        if (line_start) {
+          if (c == ' ') {
+            ++old_indent;
+            continue;
+          }
+          if (c == '\n') {
+            output.push_back(c);
+            old_indent = 0;
+            continue;
+          }
+          if (old_indent > 0) {
+            const size_t depth = old_indent / 4;
+            if (indent_char == '\t') {
+              output.append(depth * static_cast<size_t>(indent), '\t');
+            } else {
+              output.append(depth * static_cast<size_t>(indent), indent_char);
+            }
+          }
+          line_start = false;
+          old_indent = 0;
+        }
+        output.push_back(c);
+        if (in_string) {
+          if (escaped) escaped = false;
+          else if (c == '\\') escaped = true;
+          else if (c == '"') in_string = false;
+        } else if (c == '"') {
+          in_string = true;
+        } else if (c == '\n') {
+          line_start = true;
+        }
+      }
+      return output;
+    };
+    if (native_two) {
+      auto two_space = dump(2, ' ', ensure_ascii);
+      std::string adjusted;
+      adjusted.reserve(two_space.size());
+      bool in_string = false;
+      bool escaped = false;
+      bool line_start = true;
+      size_t old_indent = 0;
+      for (char c : two_space) {
+        if (line_start && c == ' ') {
+          ++old_indent;
+          continue;
+        }
+        if (line_start && c == '\n') {
+          adjusted.push_back(c);
+          old_indent = 0;
+          continue;
+        }
+        if (line_start) {
+          const size_t depth = old_indent / 2;
+          adjusted.append(depth * static_cast<size_t>(indent), indent_char);
+          line_start = false;
+          old_indent = 0;
+        }
+        adjusted.push_back(c);
+        if (in_string) {
+          if (escaped) escaped = false;
+          else if (c == '\\') escaped = true;
+          else if (c == '"') in_string = false;
+        } else if (c == '"') {
+          in_string = true;
+        } else if (c == '\n') {
+          line_start = true;
+        }
+      }
+      return adjusted;
+    }
+    return reindent(result);
   }
 
   bool is_null() const { return !val_ || yyjson_mut_is_null(val_); }
@@ -429,6 +547,10 @@ public:
   }
 
   Json operator[](std::string_view key) {
+    if (!val_) {
+      doc_ = make_doc();
+      init_root(yyjson_mut_obj(raw_doc()));
+    }
     if (is_null()) yyjson_mut_set_obj(val_);
     if (!is_object()) type_error("object");
     yyjson_mut_val *found = yyjson_mut_obj_getn(val_, key.data(), key.size());
@@ -456,9 +578,14 @@ public:
   }
 
   Json operator[](size_t index) {
+    if (!val_) {
+      doc_ = make_doc();
+      init_root(yyjson_mut_arr(raw_doc()));
+    }
+    if (is_null()) yyjson_mut_set_arr(val_);
     if (!is_array()) type_error("array");
+    while (size() <= index) push_back(Json());
     yyjson_mut_val *found = yyjson_mut_arr_get(val_, index);
-    if (!found) throw std::out_of_range("JSON array index out of range");
     return Json(doc_, found);
   }
 
@@ -472,6 +599,10 @@ public:
   }
 
   void push_back(const Json &value) {
+    if (!val_) {
+      doc_ = make_doc();
+      init_root(yyjson_mut_arr(raw_doc()));
+    }
     if (is_null()) yyjson_mut_set_arr(val_);
     if (!is_array()) type_error("array");
     if (!yyjson_mut_arr_append(val_, copy_into(raw_doc(), value)))
@@ -480,6 +611,10 @@ public:
 
   void update(const Json &other) {
     if (!other.is_object()) other.type_error("object");
+    if (!val_) {
+      doc_ = make_doc();
+      init_root(yyjson_mut_obj(raw_doc()));
+    }
     if (is_null()) yyjson_mut_set_obj(val_);
     if (!is_object()) type_error("object");
     for (auto &[key, value] : other.items()) (*this)[key] = value;

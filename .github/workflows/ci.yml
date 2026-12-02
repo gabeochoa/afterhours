@@ -64,3 +64,28 @@ jobs:
           else
             make -C examples all
           fi
+
+  windows-json:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile vendored yyjson
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force output | Out-Null
+          cl /c /O2 /std:c17 /nologo vendor/yyjson/yyjson.c /Fo:output/yyjson.obj
+
+      - name: Compile and run JSON/MCP/settings smoke tests
+        shell: pwsh
+        run: |
+          New-Item -ItemType SymbolicLink -Path tests/afterhours -Target .
+          cl /EHsc /std:c++20 /O2 /nologo /c tests/json_test.cpp /Itests /Ivendor /Fo:output/json_test.obj
+          cl /EHsc /std:c++20 /O2 /nologo /c tests/settings_comment_test.cpp /Itests /Ivendor /DAFTER_HOURS_USE_NONE /Fo:output/settings_comment_test.obj
+          cl /EHsc /std:c++20 /O2 /nologo /c tests/mcp_server_test.cpp /Itests /Ivendor /Fo:output/mcp_server_test.obj
+          cl /O2 /nologo output/json_test.obj output/yyjson.obj /Fe:output/json_test.exe
+          cl /O2 /nologo output/settings_comment_test.obj output/yyjson.obj /Fe:output/settings_comment_test.exe
+          cl /O2 /nologo output/mcp_server_test.obj output/yyjson.obj /Fe:output/mcp_server_test.exe
+          output/json_test.exe
+          output/settings_comment_test.exe
+          output/mcp_server_test.exe

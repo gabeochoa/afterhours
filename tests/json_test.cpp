@@ -2,9 +2,12 @@
 
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 using afterhours::Json;
@@ -146,6 +149,95 @@ int main() {
   independent["count"] = 1;
   check(built["count"] == 9 && independent["count"] == 1,
         "clone is independent");
+
+  Json move_source = Json::parse(R"({"value":7})");
+  Json moved_to = std::move(move_source);
+  check(moved_to["value"] == 7, "move construction transfers value");
+  check(move_source.is_null() && move_source.dump() == "null",
+        "moved-from Json is null");
+  move_source["reused"] = true;
+  check(move_source["reused"].get<bool>(), "moved-from object reuse");
+  move_source = Json::array({1, 2});
+  check(move_source[1] == 2, "moved-from assignment reuse");
+
+  Json move_assign_source = Json::parse(R"([3,4])");
+  Json move_assign_target = Json::parse(R"({"old":true})");
+  move_assign_target = std::move(move_assign_source);
+  check(move_assign_target[0] == 3, "move assignment transfers value");
+  check(move_assign_source.is_null(), "move assignment nulls source");
+
+  std::vector<Json> exchange_values;
+  exchange_values.emplace_back(Json::parse(R"({"n":1})"));
+  exchange_values.emplace_back(Json::parse(R"({"n":2})"));
+  exchange_values.reserve(8);
+  check(exchange_values[0]["n"] == 1 && exchange_values[1]["n"] == 2,
+        "vector<Json> growth preserves values");
+  Json exchanged = std::exchange(exchange_values[0], Json::parse(R"({"n":9})"));
+  check(exchanged["n"] == 1 && exchange_values[0]["n"] == 9,
+        "std::exchange Json");
+  std::optional<Json> optional_value = Json::parse(R"({"ok":true})");
+  check(optional_value->operator[]("ok").get<bool>(), "optional<Json>");
+
+  Json vector_built = std::vector<int>{1, 2, 3};
+  check(vector_built == Json::array({1, 2, 3}), "vector constructor");
+  Json nested_vector_built =
+      std::vector<std::vector<std::string>>{{"a"}, {"b", "c"}};
+  check(nested_vector_built[1][0].get<std::string>() == "b",
+        "nested vector constructor");
+  Json with_vector_member;
+  with_vector_member["ids"] = std::vector<int>{4, 5};
+  check(with_vector_member["ids"][1] == 5, "vector member assignment");
+
+  Json map_built = std::map<std::string, int>{{"a", 1}, {"b", 2}};
+  check(map_built["b"] == 2, "map constructor");
+  Json unordered_built =
+      std::unordered_map<std::string, std::string>{{"name", "yyjson"}};
+  check(unordered_built["name"].get<std::string>() == "yyjson",
+        "unordered_map constructor");
+  Json object_alias_built = Json::object_t{{"x", Json(3)}};
+  check(object_alias_built["x"] == 3, "object_t constructor");
+  Json array_alias_built = Json::array_t{Json(1), Json("two")};
+  check(array_alias_built.size() == 2, "array_t constructor");
+  Json with_map_member;
+  with_map_member["counts"] = std::map<std::string, int>{{"n", 6}};
+  check(with_map_member["counts"]["n"] == 6, "map member assignment");
+
+  Json grown = Json::array({1});
+  grown[3] = 7;
+  check(grown.size() == 4, "array subscript grows");
+  check(grown[1].is_null() && grown[2].is_null() && grown[3] == 7,
+        "array growth fills nulls");
+  Json grown_from_null;
+  grown_from_null[2] = "end";
+  check(grown_from_null.is_array() && grown_from_null.size() == 3 &&
+            grown_from_null[0].is_null(),
+        "null array subscript grows");
+
+  Json indented = Json::parse(R"({"outer":{"inner":1},"items":[1]})");
+  check(indented.dump(8).find("\n        \"outer\"") != std::string::npos,
+        "dump honors 8-space indent");
+  check(indented.dump(1).find("\n \"outer\"") != std::string::npos,
+        "dump honors 1-space indent");
+  check(indented.dump(1, '\t').find("\n\t\"outer\"") != std::string::npos,
+        "dump honors tab indent");
+  check(indented.dump(2, '\t').find("\n\t\t\"outer\"") != std::string::npos,
+        "dump honors two-tab indent");
+  check(Json::array({Json::array({"  keep"})}).dump(8).find("  keep") !=
+            std::string::npos,
+        "dump indent reflow preserves string spaces");
+
+  Json duplicates = Json::parse(R"({"a":1,"a":2})");
+  check(duplicates.size() == 2, "duplicate keys are preserved");
+  check(duplicates["a"] == 1, "duplicate key lookup is first-wins");
+  duplicates["a"] = 9;
+  check(duplicates.dump() == R"({"a":9,"a":2})",
+        "duplicate key assignment is first-wins");
+
+  const Json const_parent = Json::parse(R"({"child":1})");
+  Json mutable_child = const_parent["child"];
+  mutable_child = 2;
+  check(const_parent["child"] == 2,
+        "const handle still refers to mutable child");
 
   Json merged = Json::object();
   merged.update(built);
