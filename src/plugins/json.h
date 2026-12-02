@@ -161,6 +161,15 @@ class Json {
       : std::true_type {};
 
 public:
+  using value_type = Json;
+  using object_t = std::map<std::string, Json>;
+  using array_t = std::vector<Json>;
+  using string_t = std::string;
+  using boolean_t = bool;
+  using number_integer_t = int64_t;
+  using number_unsigned_t = uint64_t;
+  using number_float_t = double;
+
   Json() : doc_(make_doc()) { init_root(yyjson_mut_null(raw_doc())); }
   Json(std::nullptr_t) : Json() {}
 
@@ -183,6 +192,10 @@ public:
   Json(T value) : doc_(make_doc()) {
     init_root(yyjson_mut_real(raw_doc(), static_cast<double>(value)));
   }
+
+  template <typename T>
+    requires(std::is_enum_v<T>)
+  Json(T value) : Json(static_cast<std::underlying_type_t<T>>(value)) {}
 
   Json(const char *value) : doc_(make_doc()) {
     if (!value) {
@@ -254,6 +267,26 @@ public:
     JsonParseOptions options;
     options.allow_comments = ignore_comments;
     return parse_impl(text, options, allow_exceptions);
+  }
+
+  static Json parse(std::istream &input, JsonParseOptions options) {
+    std::stringstream buffer;
+    buffer << input.rdbuf();
+    return parse_impl(buffer.str(), options, true);
+  }
+
+  static Json parse(std::istream &input) {
+    return parse(input, JsonParseOptions{});
+  }
+
+  static Json parse(std::istream &input, std::nullptr_t,
+                    bool allow_exceptions = true,
+                    bool ignore_comments = false) {
+    JsonParseOptions options;
+    options.allow_comments = ignore_comments;
+    std::stringstream buffer;
+    buffer << input.rdbuf();
+    return parse_impl(buffer.str(), options, allow_exceptions);
   }
 
   Json clone() const {
@@ -485,6 +518,8 @@ public:
       return Json(doc_, value);
     }
 
+    Json value() const { return **this; }
+
     std::string key() const {
       if (!object_ || !current_) return {};
       return std::string(yyjson_mut_get_str(current_),
@@ -537,6 +572,8 @@ public:
     } else if constexpr (std::is_same_v<U, const char *>) {
       if (!is_string()) type_error("string");
       return yyjson_mut_get_str(val_);
+    } else if constexpr (std::is_enum_v<U>) {
+      return static_cast<U>(get<std::underlying_type_t<U>>());
     } else if constexpr (std::is_integral_v<U>) {
       if (!is_number()) type_error("number");
       if (yyjson_mut_is_uint(val_))
@@ -570,6 +607,15 @@ public:
     using U = std::decay_t<T>;
     if (is_object() && contains(key)) return at(key).template get<U>();
     return U(std::forward<T>(default_value));
+  }
+
+  operator std::string() const { return get<std::string>(); }
+
+  template <typename T>
+    requires(is_vector<std::decay_t<T>>::value ||
+             is_string_map<std::decay_t<T>>::value)
+  operator T() const {
+    return get<std::decay_t<T>>();
   }
 
   yyjson_mut_doc *raw_document() const { return raw_doc(); }

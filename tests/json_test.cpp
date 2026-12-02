@@ -2,11 +2,16 @@
 
 #include <cstdio>
 #include <map>
+#include <sstream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 using afterhours::Json;
 using afterhours::JsonParseOptions;
+
+enum InputType { Keyboard, Gamepad, GamepadWithAxis };
+enum class ScopedInputType { Keyboard = 4 };
 
 static int failures = 0;
 
@@ -42,6 +47,43 @@ int main() {
   check(parsed["window"].get<std::map<std::string, int>>() ==
             std::map<std::string, int>({{"h", 720}, {"w", 1280}}),
         "map get");
+
+  static_assert(std::is_same_v<Json::value_type, Json>);
+  static_assert(
+      std::is_same_v<Json::object_t, std::map<std::string, Json>>);
+  static_assert(std::is_same_v<Json::array_t, std::vector<Json>>);
+  Json::object_t object_map = parsed.get<Json::object_t>();
+  check(object_map.at("name").get<std::string>() == "afterhours",
+        "object_t get");
+  std::string implicit_string = parsed["name"];
+  std::vector<std::string> implicit_vector = parsed["tags"];
+  std::map<std::string, int> implicit_map = parsed["window"];
+  check(implicit_string == "afterhours", "implicit string conversion");
+  check(implicit_vector == std::vector<std::string>({"a", "b"}),
+        "implicit vector conversion");
+  check(implicit_map.at("w") == 1280, "implicit map conversion");
+
+  Json enum_built = {{"type", InputType::Gamepad},
+                     {"scoped", ScopedInputType::Keyboard}};
+  check(enum_built["type"].is_number_integer(), "unscoped enum is numeric");
+  check(enum_built["type"].get<InputType>() == InputType::Gamepad,
+        "unscoped enum get");
+  check(enum_built["scoped"].get<ScopedInputType>() ==
+            ScopedInputType::Keyboard,
+        "scoped enum get");
+
+  std::stringstream stream_input("{ /* yes */ \"stream\": true }");
+  Json streamed = Json::parse(stream_input, nullptr, true, true);
+  check(streamed["stream"].get<bool>(), "stream parse with comments");
+
+  int iterator_sum = 0;
+  std::string iterator_keys;
+  Json iterator_object = Json::parse(R"({"a":1,"b":2})");
+  for (auto it = iterator_object.begin(); it != iterator_object.end(); ++it) {
+    iterator_keys += it.key();
+    iterator_sum += it.value().get<int>();
+  }
+  check(iterator_keys == "ab" && iterator_sum == 3, "iterator key/value");
 
   bool strict_threw = false;
   try {
