@@ -756,7 +756,7 @@ $(OUT)/sokol_raw_draw_test: ../src/backends/sokol/drawing_helpers.h ../src/drawi
 $(OUT)/sokol_effect_uniforms_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_effect_uniforms_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_effect_uniforms_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-$(OUT)/sokol_effect_uniforms_test: ../src/plugins/effects.h ../src/backends/sokol/backend.h effect_uniforms_test.cpp
+$(OUT)/sokol_effect_uniforms_test: ../src/plugins/effects.h ../src/backends/sokol/backend.h
 $(OUT)/sokol_rounded_outline_mask_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_rounded_outline_mask_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_rounded_outline_mask_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
