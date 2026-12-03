@@ -322,6 +322,7 @@ lighting_zones_test \
 	capture_frame_boundary_test \
 	draw_commands_test \
 	raw_draw_test \
+	collision_queries_test \
 	screen_luma_test \
 	color_contrast_test \
 	contrast_validation_test \
@@ -607,7 +608,8 @@ RAYLIB_TESTS := \
 	tree_view_test \
 	disclosure_test \
 	layout_inspector_test \
-	raw_draw_test
+	raw_draw_test \
+	collision_queries_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test

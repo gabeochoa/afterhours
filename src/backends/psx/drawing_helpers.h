@@ -233,10 +233,17 @@ inline void draw_line_ex(Vector2Type start, Vector2Type end, float thickness,
 inline void draw_line_strip(Vector2Type *, int, Color) {
   log_error("@notimplemented draw_line_strip");
 }
-inline bool check_collision_point_line(Vector2Type, Vector2Type, Vector2Type,
-                                       float) {
-  log_error("@notimplemented check_collision_point_line");
-  return false;
+inline bool check_collision_point_line(Vector2Type point, Vector2Type p1,
+                                       Vector2Type p2, float threshold) {
+  const float dx = p2.x - p1.x, dy = p2.y - p1.y;
+  const float len_sq = dx * dx + dy * dy;
+  float t = len_sq > 0.f
+                ? ((point.x - p1.x) * dx + (point.y - p1.y) * dy) / len_sq
+                : 0.f;
+  t = std::clamp(t, 0.f, 1.f);
+  const float nx = p1.x + t * dx - point.x;
+  const float ny = p1.y + t * dy - point.y;
+  return nx * nx + ny * ny <= threshold * threshold;
 }
 inline bool check_collision_recs(RectangleType a, RectangleType b) {
   return (a.x < b.x + b.width) && (a.x + a.width > b.x) &&

@@ -312,6 +312,135 @@ inline void draw_texture_ex(const TextureType tex,
                    Vector2Type{0.f, 0.f}, rotation, tint);
 }
 
+// Collision queries (pure math, one implementation for every backend).
+// Edge semantics match raylib: point-in-rect is half-open
+// [x, x+width) x [y, y+height); circle tests are inclusive.
+
+inline bool check_collision_point_rec(const Vector2Type point,
+                                      const RectangleType rect) {
+  return point.x >= rect.x && point.x < rect.x + rect.width &&
+         point.y >= rect.y && point.y < rect.y + rect.height;
+}
+
+inline bool check_collision_point_circle(const Vector2Type point,
+                                         const Vector2Type center,
+                                         const float radius) {
+  const float dx = point.x - center.x, dy = point.y - center.y;
+  return dx * dx + dy * dy <= radius * radius;
+}
+
+inline bool check_collision_circles(const Vector2Type center1,
+                                    const float radius1,
+                                    const Vector2Type center2,
+                                    const float radius2) {
+  const float dx = center1.x - center2.x, dy = center1.y - center2.y;
+  const float r = radius1 + radius2;
+  return dx * dx + dy * dy <= r * r;
+}
+
+inline bool check_collision_circle_rec(const Vector2Type center,
+                                       const float radius,
+                                       const RectangleType rect) {
+  const float nx = std::clamp(center.x, rect.x, rect.x + rect.width);
+  const float ny = std::clamp(center.y, rect.y, rect.y + rect.height);
+  const float dx = center.x - nx, dy = center.y - ny;
+  return dx * dx + dy * dy <= radius * radius;
+}
+
+inline bool check_collision_circle_line(const Vector2Type center,
+                                        const float radius,
+                                        const Vector2Type p1,
+                                        const Vector2Type p2) {
+  const float dx = p2.x - p1.x, dy = p2.y - p1.y;
+  const float len_sq = dx * dx + dy * dy;
+  float t = len_sq > 0.f
+                ? ((center.x - p1.x) * dx + (center.y - p1.y) * dy) / len_sq
+                : 0.f;
+  t = std::clamp(t, 0.f, 1.f);
+  const float nx = p1.x + t * dx - center.x;
+  const float ny = p1.y + t * dy - center.y;
+  return nx * nx + ny * ny <= radius * radius;
+}
+
+inline bool check_collision_point_triangle(const Vector2Type point,
+                                           const Vector2Type p1,
+                                           const Vector2Type p2,
+                                           const Vector2Type p3) {
+  const auto sign = [](Vector2Type a, Vector2Type b, Vector2Type c) {
+    return (a.x - c.x) * (b.y - c.y) - (b.x - c.x) * (a.y - c.y);
+  };
+  const float d1 = sign(point, p1, p2);
+  const float d2 = sign(point, p2, p3);
+  const float d3 = sign(point, p3, p1);
+  const bool neg = d1 < 0.f || d2 < 0.f || d3 < 0.f;
+  const bool pos = d1 > 0.f || d2 > 0.f || d3 > 0.f;
+  return !(neg && pos);
+}
+
+inline bool check_collision_point_poly(const Vector2Type point,
+                                       const Vector2Type *points,
+                                       const int point_count) {
+  if (!points || point_count < 3)
+    return false;
+  bool inside = false;
+  for (int i = 0, j = point_count - 1; i < point_count; j = i++) {
+    const Vector2Type a = points[i], b = points[j];
+    if ((a.y > point.y) != (b.y > point.y) &&
+        point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x)
+      inside = !inside;
+  }
+  return inside;
+}
+
+// Segment/segment intersection; writes the crossing point when hit.
+inline bool check_collision_lines(const Vector2Type start1,
+                                  const Vector2Type end1,
+                                  const Vector2Type start2,
+                                  const Vector2Type end2,
+                                  Vector2Type *collision_point = nullptr) {
+  const float d1x = end1.x - start1.x, d1y = end1.y - start1.y;
+  const float d2x = end2.x - start2.x, d2y = end2.y - start2.y;
+  const float denom = d1x * d2y - d1y * d2x;
+  if (denom == 0.f)
+    return false;
+  const float t = ((start2.x - start1.x) * d2y - (start2.y - start1.y) * d2x) /
+                  denom;
+  const float u = ((start2.x - start1.x) * d1y - (start2.y - start1.y) * d1x) /
+                  denom;
+  if (t < 0.f || t > 1.f || u < 0.f || u > 1.f)
+    return false;
+  if (collision_point)
+    *collision_point = Vector2Type{start1.x + t * d1x, start1.y + t * d1y};
+  return true;
+}
+
+inline bool check_collision_spheres(const Vector3Type center1,
+                                    const float radius1,
+                                    const Vector3Type center2,
+                                    const float radius2) {
+  const float dx = center1.x - center2.x, dy = center1.y - center2.y,
+              dz = center1.z - center2.z;
+  const float r = radius1 + radius2;
+  return dx * dx + dy * dy + dz * dz <= r * r;
+}
+
+inline bool check_collision_boxes(const BoundingBoxType box1,
+                                  const BoundingBoxType box2) {
+  return box1.min.x <= box2.max.x && box1.max.x >= box2.min.x &&
+         box1.min.y <= box2.max.y && box1.max.y >= box2.min.y &&
+         box1.min.z <= box2.max.z && box1.max.z >= box2.min.z;
+}
+
+inline bool check_collision_box_sphere(const BoundingBoxType box,
+                                       const Vector3Type center,
+                                       const float radius) {
+  const float nx = std::clamp(center.x, box.min.x, box.max.x);
+  const float ny = std::clamp(center.y, box.min.y, box.max.y);
+  const float nz = std::clamp(center.z, box.min.z, box.max.z);
+  const float dx = center.x - nx, dy = center.y - ny, dz = center.z - nz;
+  return dx * dx + dy * dy + dz * dz <= radius * radius;
+}
+
 // RAII scissor: begins on construction, ends on destruction. Nesting
 // replaces rather than intersects, matching begin_scissor_mode.
 struct ScopedScissor {
