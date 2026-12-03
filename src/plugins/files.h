@@ -10,6 +10,7 @@
 #include <functional>
 #include <optional>
 #include <sstream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -19,6 +20,7 @@
 #include "../ecs.h"
 #include "../core/system.h"
 #include "../developer.h"
+#include "../file_drop.h"
 #include "../logging.h"
 
 #include <fcntl.h>
@@ -361,17 +363,94 @@ struct files : developer::Plugin {
     return true;
   }
 
-  // Whole file, or nullopt if missing/unreadable.
-  static std::optional<std::string> read_string(const fs::path &path) {
+  // Virtual-file seam: registered callbacks serve bytes/text for paths
+  // before disk is consulted (asset packs, embedded resources). Return
+  // nullopt to fall through to disk.
+  using LoadDataCallback =
+      std::function<std::optional<std::vector<std::uint8_t>>(const fs::path &)>;
+  using LoadTextCallback =
+      std::function<std::optional<std::string>(const fs::path &)>;
+  static LoadDataCallback &load_data_callback() {
+    static LoadDataCallback cb;
+    return cb;
+  }
+  static LoadTextCallback &load_text_callback() {
+    static LoadTextCallback cb;
+    return cb;
+  }
+  static void set_load_file_data_callback(LoadDataCallback cb) {
+    load_data_callback() = std::move(cb);
+  }
+  static void set_load_file_text_callback(LoadTextCallback cb) {
+    load_text_callback() = std::move(cb);
+  }
+
+  static bool file_exists(const fs::path &path) {
+    if (auto &cb = load_data_callback(); cb && cb(path))
+      return true;
+    if (auto &cb = load_text_callback(); cb && cb(path))
+      return true;
+    std::error_code ec;
+    return fs::is_regular_file(path, ec);
+  }
+
+  static bool directory_exists(const fs::path &path) {
+    std::error_code ec;
+    return fs::is_directory(path, ec);
+  }
+
+  static std::optional<std::vector<std::uint8_t>>
+  read_bytes(const fs::path &path) {
+    if (auto &cb = load_data_callback(); cb) {
+      if (auto served = cb(path))
+        return served;
+    }
     std::ifstream in(path, std::ios::binary);
     if (!in)
       return std::nullopt;
-    std::ostringstream ss;
-    ss << in.rdbuf();
+    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),
+                                    std::istreambuf_iterator<char>());
     if (in.bad())
       return std::nullopt;
-    return ss.str();
+    return bytes;
   }
+
+  // Whole file, or nullopt if missing/unreadable.
+  static std::optional<std::string> read_string(const fs::path &path) {
+    if (auto &cb = load_text_callback(); cb) {
+      if (auto served = cb(path))
+        return served;
+    }
+    if (auto bytes = read_bytes(path))
+      return std::string(bytes->begin(), bytes->end());
+    return std::nullopt;
+  }
+
+  static std::optional<std::vector<std::uint8_t>>
+  load_file_data(const fs::path &path) {
+    return read_bytes(path);
+  }
+
+  static std::optional<std::string> load_file_text(const fs::path &path) {
+    return read_string(path);
+  }
+
+  static bool save_file_data(const fs::path &path,
+                             std::span<const std::uint8_t> bytes) {
+    return write_string_atomic(
+        path, std::string_view(
+                  reinterpret_cast<const char *>(bytes.data()), bytes.size()));
+  }
+
+  static bool save_file_text(const fs::path &path, std::string_view text) {
+    return write_string_atomic(path, text);
+  }
+
+  static bool is_file_dropped() { return file_drop::has_dropped_files(); }
+  static std::vector<std::string> load_dropped_files() {
+    return file_drop::peek_dropped_files();
+  }
+  static void unload_dropped_files() { (void)file_drop::take_dropped_files(); }
 
   static long temp_writer_pid(std::string_view stem) {
     const size_t n_dot = stem.rfind('.');

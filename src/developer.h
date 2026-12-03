@@ -4,6 +4,7 @@
 #include <cassert>
 #include <concepts>
 #include <cstdint>
+#include <cstdarg>
 #include <cstdio>
 #include <memory>
 #include <string_view>
@@ -260,6 +261,35 @@ using afterhours::MatrixType;
 #endif // AFTER_HOURS_USE_RAYLIB
 
 namespace afterhours {
+// raylib MemAlloc/MemFree equivalents for interop with raylib-owned
+// buffers (LoadFileData-style APIs). Prefer std::vector in new code.
+inline void *mem_alloc(unsigned int size) { return std::malloc(size); }
+inline void mem_free(void *ptr) { std::free(ptr); }
+
+// printf-style formatting returning an owned string (raylib TextFormat
+// returns a shared static buffer; this cannot dangle).
+inline std::string text_format(const char *fmt, ...) {
+  char buf[1024];
+  va_list args;
+  va_start(args, fmt);
+  std::vsnprintf(buf, sizeof(buf), fmt, args);
+  va_end(args);
+  return std::string(buf);
+}
+
+// Codepoint count of UTF-8 text (raylib TextLength semantics).
+inline int text_length(const char *text) {
+  if (!text)
+    return 0;
+  int count = 0;
+  for (const unsigned char *p =
+           reinterpret_cast<const unsigned char *>(text);
+       *p; p++)
+    if ((*p & 0xC0) != 0x80)
+      count++;
+  return count;
+}
+
 constexpr float distance_sq(const Vector2Type a, const Vector2Type b) {
   return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
 }

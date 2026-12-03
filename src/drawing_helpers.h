@@ -105,6 +105,13 @@ inline void draw_rectangle_rounded_lines_px(const RectangleType rect,
 // in screen space, matching raylib.
 // ---------------------------------------------------------------------------
 
+// Color with alpha scaled by `alpha` (0..1), raylib Fade semantics.
+inline Color fade(Color color, float alpha) {
+  color.a = static_cast<unsigned char>(
+      std::clamp(alpha, 0.f, 1.f) * 255.f);
+  return color;
+}
+
 inline void draw_rectangle_rec(const RectangleType rect, const Color color) {
   draw_rectangle(rect, color);
 }

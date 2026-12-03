@@ -745,6 +745,11 @@ struct blend_scope {
   blend_scope &operator=(const blend_scope &) = delete;
 };
 
+// raylib-style begin/end pair over set_blend_mode (blend_scope is the
+// RAII form; prefer it). end restores Alpha.
+inline void begin_blend_mode(blend::Mode mode) { set_blend_mode(mode); }
+inline void end_blend_mode() { set_blend_mode(blend::Mode::Alpha); }
+
 struct blend_separate_scope {
   blend::Mode previous;
   blend::Separate previous_separate;

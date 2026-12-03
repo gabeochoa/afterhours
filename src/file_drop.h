@@ -44,6 +44,18 @@ inline void push_dropped_files(std::vector<std::string> paths) {
     s.pending.push_back(std::move(p));
 }
 
+inline bool has_dropped_files() {
+  auto &s = detail::state();
+  std::lock_guard lock(s.mutex);
+  return s.enabled && !s.pending.empty();
+}
+
+inline std::vector<std::string> peek_dropped_files() {
+  auto &s = detail::state();
+  std::lock_guard lock(s.mutex);
+  return s.pending;
+}
+
 inline std::vector<std::string> take_dropped_files() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);

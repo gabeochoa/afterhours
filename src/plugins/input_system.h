@@ -242,6 +242,17 @@ struct input : developer::Plugin {
 #endif
     }
 
+    static std::string get_gamepad_name(const GamepadID gamepad_id) {
+        const char *name = raylib::GetGamepadName(gamepad_id);
+        return name ? name : "";
+    }
+    static int get_gamepad_axis_count(const GamepadID gamepad_id) {
+        return raylib::GetGamepadAxisCount(gamepad_id);
+    }
+    static int get_gamepad_button_pressed() {
+        return raylib::GetGamepadButtonPressed();
+    }
+
     static void draw_text(const std::string &text, const int x, const int y,
                           const int fontSize) {
         ::afterhours::draw_text(text.c_str(), static_cast<float>(x),
@@ -730,6 +741,10 @@ struct input : developer::Plugin {
         return testing::test_input::is_gamepad_button_down(
             id, button.value, [](int, int) { return false; });
     }
+    // sokol_app has no gamepad API; name/count/pressed report unavailable.
+    static std::string get_gamepad_name(const GamepadID) { return ""; }
+    static int get_gamepad_axis_count(const GamepadID) { return 0; }
+    static int get_gamepad_button_pressed() { return -1; }
 #else
     static bool is_gamepad_available(const GamepadID) { return false; }
     static float get_gamepad_axis_mvt(const GamepadID, const GamepadAxis) {
@@ -742,6 +757,9 @@ struct input : developer::Plugin {
     static bool is_gamepad_button_down(const GamepadID, const GamepadButton) {
         return false;
     }
+    static std::string get_gamepad_name(const GamepadID) { return ""; }
+    static int get_gamepad_axis_count(const GamepadID) { return 0; }
+    static int get_gamepad_button_pressed() { return -1; }
 #endif
 
     static void draw_text(const std::string &, const int, const int,
@@ -854,6 +872,9 @@ struct input : developer::Plugin {
         log_error("@notimplemented is_gamepad_button_down");
         return false;
     }
+    static std::string get_gamepad_name(const GamepadID) { return ""; }
+    static int get_gamepad_axis_count(const GamepadID) { return 0; }
+    static int get_gamepad_button_pressed() { return -1; }
     static void draw_text(const std::string &, const int, const int,
                           const int) {
         log_error("@notimplemented draw_text");
