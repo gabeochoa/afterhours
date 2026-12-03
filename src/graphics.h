@@ -46,6 +46,24 @@ inline constexpr int SHADER_UNIFORM_IVEC3 = PlatformAPI::SHADER_UNIFORM_IVEC3;
 inline constexpr int SHADER_UNIFORM_IVEC4 = PlatformAPI::SHADER_UNIFORM_IVEC4;
 inline constexpr int SHADER_UNIFORM_SAMPLER2D =
     PlatformAPI::SHADER_UNIFORM_SAMPLER2D;
+// Mouse cursor shapes (raylib MOUSE_CURSOR_* numbering).
+inline constexpr int MOUSE_CURSOR_DEFAULT = PlatformAPI::MOUSE_CURSOR_DEFAULT;
+inline constexpr int MOUSE_CURSOR_ARROW = PlatformAPI::MOUSE_CURSOR_ARROW;
+inline constexpr int MOUSE_CURSOR_IBEAM = PlatformAPI::MOUSE_CURSOR_IBEAM;
+inline constexpr int MOUSE_CURSOR_CROSSHAIR =
+    PlatformAPI::MOUSE_CURSOR_CROSSHAIR;
+inline constexpr int MOUSE_CURSOR_POINTING_HAND =
+    PlatformAPI::MOUSE_CURSOR_POINTING_HAND;
+inline constexpr int MOUSE_CURSOR_RESIZE_EW = PlatformAPI::MOUSE_CURSOR_RESIZE_EW;
+inline constexpr int MOUSE_CURSOR_RESIZE_NS = PlatformAPI::MOUSE_CURSOR_RESIZE_NS;
+inline constexpr int MOUSE_CURSOR_RESIZE_NWSE =
+    PlatformAPI::MOUSE_CURSOR_RESIZE_NWSE;
+inline constexpr int MOUSE_CURSOR_RESIZE_NESW =
+    PlatformAPI::MOUSE_CURSOR_RESIZE_NESW;
+inline constexpr int MOUSE_CURSOR_RESIZE_ALL =
+    PlatformAPI::MOUSE_CURSOR_RESIZE_ALL;
+inline constexpr int MOUSE_CURSOR_NOT_ALLOWED =
+    PlatformAPI::MOUSE_CURSOR_NOT_ALLOWED;
 
 inline void init_window(int w, int h, const char *title) {
   PlatformAPI::init_window(w, h, title);
@@ -60,6 +78,72 @@ inline bool is_window_borderless_windowed() {
   return PlatformAPI::is_window_borderless_windowed();
 }
 inline bool is_window_focused() { return PlatformAPI::is_window_focused(); }
+inline bool is_window_state(unsigned int flags) {
+  return PlatformAPI::is_window_state(flags);
+}
+inline bool is_window_hidden() { return PlatformAPI::is_window_hidden(); }
+inline bool is_window_maximized() {
+  return PlatformAPI::is_window_maximized();
+}
+inline int get_monitor_count() { return PlatformAPI::get_monitor_count(); }
+inline int get_monitor_width(int monitor) {
+  return PlatformAPI::get_monitor_width(monitor);
+}
+inline int get_monitor_height(int monitor) {
+  return PlatformAPI::get_monitor_height(monitor);
+}
+inline Vector2Type get_monitor_position(int monitor) {
+  return PlatformAPI::get_monitor_position(monitor);
+}
+inline std::string get_monitor_name(int monitor) {
+  const char *name = PlatformAPI::get_monitor_name(monitor);
+  return name ? name : "";
+}
+inline int get_current_monitor() {
+  return PlatformAPI::get_current_monitor();
+}
+inline Vector2Type get_window_scale_dpi() {
+  return PlatformAPI::get_window_scale_dpi();
+}
+inline Vector2Type get_window_position() {
+  return PlatformAPI::get_window_position();
+}
+inline void set_window_position(int x, int y) {
+  PlatformAPI::set_window_position(x, y);
+}
+inline int get_render_width() { return PlatformAPI::get_render_width(); }
+inline int get_render_height() { return PlatformAPI::get_render_height(); }
+inline void hide_cursor() { PlatformAPI::hide_cursor(); }
+inline void show_cursor() { PlatformAPI::show_cursor(); }
+inline void enable_cursor() { PlatformAPI::enable_cursor(); }
+inline void disable_cursor() { PlatformAPI::disable_cursor(); }
+inline bool is_cursor_hidden() { return PlatformAPI::is_cursor_hidden(); }
+inline void set_mouse_cursor(int cursor) {
+  PlatformAPI::set_mouse_cursor(cursor);
+}
+inline void set_random_seed(unsigned int seed) {
+  PlatformAPI::set_random_seed(seed);
+}
+inline void set_shapes_texture(TextureType texture, RectangleType source) {
+  PlatformAPI::set_shapes_texture(texture, source);
+}
+// Opens an http/https/mailto URL in the platform browser. Other schemes
+// are rejected (returns false) rather than handed to a shell.
+inline bool open_url(const char *url) {
+  if (!url)
+    return false;
+  const std::string u(url);
+  const bool scheme_ok = u.starts_with("https://") ||
+                         u.starts_with("http://") ||
+                         u.starts_with("mailto:");
+  const bool has_bad_char =
+      u.find_first_of("'\"`$\\") != std::string::npos ||
+      u.find('\n') != std::string::npos ||
+      u.find('\r') != std::string::npos;
+  if (!scheme_ok || has_bad_char)
+    return false;
+  return PlatformAPI::open_url(url);
+}
 inline void toggle_fullscreen() { PlatformAPI::toggle_fullscreen(); }
 inline void toggle_borderless_windowed() {
   PlatformAPI::toggle_borderless_windowed();

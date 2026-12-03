@@ -236,6 +236,29 @@ concept PlatformBackend = requires {
   } -> std::same_as<void>;
   { T::load_shader_from_memory(std::declval<const char *>(), std::declval<const char *>()) } -> std::same_as<ShaderType>;
   { T::get_shader_location_attrib(std::declval<ShaderType &>(), std::declval<const char *>()) } -> std::same_as<int>;
+  { T::get_monitor_count() } -> std::same_as<int>;
+  { T::get_monitor_width(int{}) } -> std::same_as<int>;
+  { T::get_monitor_height(int{}) } -> std::same_as<int>;
+  { T::get_monitor_position(int{}) } -> std::same_as<Vector2Type>;
+  { T::get_monitor_name(int{}) } -> std::same_as<const char *>;
+  { T::get_current_monitor() } -> std::same_as<int>;
+  { T::get_window_scale_dpi() } -> std::same_as<Vector2Type>;
+  { T::get_window_position() } -> std::same_as<Vector2Type>;
+  { T::set_window_position(int{}, int{}) } -> std::same_as<void>;
+  { T::get_render_width() } -> std::same_as<int>;
+  { T::get_render_height() } -> std::same_as<int>;
+  { T::is_window_state(0u) } -> std::same_as<bool>;
+  { T::is_window_hidden() } -> std::same_as<bool>;
+  { T::is_window_maximized() } -> std::same_as<bool>;
+  { T::hide_cursor() } -> std::same_as<void>;
+  { T::show_cursor() } -> std::same_as<void>;
+  { T::enable_cursor() } -> std::same_as<void>;
+  { T::disable_cursor() } -> std::same_as<void>;
+  { T::is_cursor_hidden() } -> std::same_as<bool>;
+  { T::set_mouse_cursor(int{}) } -> std::same_as<void>;
+  { T::set_random_seed(0u) } -> std::same_as<void>;
+  { T::set_shapes_texture(std::declval<TextureType>(), std::declval<RectangleType>()) } -> std::same_as<void>;
+  { T::open_url(std::declval<const char *>()) } -> std::same_as<bool>;
   {
     T::set_shader_value_matrix(std::declval<ShaderType &>(), int{},
                                std::declval<MatrixType>())

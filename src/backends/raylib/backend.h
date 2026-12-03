@@ -293,6 +293,22 @@ struct RaylibPlatformAPI {
   static constexpr unsigned int FLAG_VSYNC_HINT = raylib::FLAG_VSYNC_HINT;
   static constexpr unsigned int FLAG_BORDERLESS_WINDOWED_MODE =
       raylib::FLAG_BORDERLESS_WINDOWED_MODE;
+  static constexpr int MOUSE_CURSOR_DEFAULT = raylib::MOUSE_CURSOR_DEFAULT;
+  static constexpr int MOUSE_CURSOR_ARROW = raylib::MOUSE_CURSOR_ARROW;
+  static constexpr int MOUSE_CURSOR_IBEAM = raylib::MOUSE_CURSOR_IBEAM;
+  static constexpr int MOUSE_CURSOR_CROSSHAIR = raylib::MOUSE_CURSOR_CROSSHAIR;
+  static constexpr int MOUSE_CURSOR_POINTING_HAND =
+      raylib::MOUSE_CURSOR_POINTING_HAND;
+  static constexpr int MOUSE_CURSOR_RESIZE_EW = raylib::MOUSE_CURSOR_RESIZE_EW;
+  static constexpr int MOUSE_CURSOR_RESIZE_NS = raylib::MOUSE_CURSOR_RESIZE_NS;
+  static constexpr int MOUSE_CURSOR_RESIZE_NWSE =
+      raylib::MOUSE_CURSOR_RESIZE_NWSE;
+  static constexpr int MOUSE_CURSOR_RESIZE_NESW =
+      raylib::MOUSE_CURSOR_RESIZE_NESW;
+  static constexpr int MOUSE_CURSOR_RESIZE_ALL =
+      raylib::MOUSE_CURSOR_RESIZE_ALL;
+  static constexpr int MOUSE_CURSOR_NOT_ALLOWED =
+      raylib::MOUSE_CURSOR_NOT_ALLOWED;
   static constexpr int LOG_ERROR = raylib::LOG_ERROR;
   static constexpr int TEXTURE_FILTER_BILINEAR =
       raylib::TEXTURE_FILTER_BILINEAR;
@@ -324,6 +340,62 @@ struct RaylibPlatformAPI {
   static bool is_window_fullscreen() { return raylib::IsWindowFullscreen(); }
   static bool is_window_focused() {
     return raylib::IsWindowReady() && raylib::IsWindowFocused();
+  }
+  static bool is_window_state(unsigned int flags) {
+    return raylib::IsWindowState(flags);
+  }
+  static bool is_window_hidden() { return raylib::IsWindowHidden(); }
+  static bool is_window_maximized() { return raylib::IsWindowMaximized(); }
+  static int get_monitor_count() { return raylib::GetMonitorCount(); }
+  static int get_monitor_width(int monitor) {
+    return raylib::GetMonitorWidth(monitor);
+  }
+  static int get_monitor_height(int monitor) {
+    return raylib::GetMonitorHeight(monitor);
+  }
+  static Vector2Type get_monitor_position(int monitor) {
+    return raylib::GetMonitorPosition(monitor);
+  }
+  static const char *get_monitor_name(int monitor) {
+    return raylib::GetMonitorName(monitor);
+  }
+  static int get_current_monitor() { return raylib::GetCurrentMonitor(); }
+  static Vector2Type get_window_scale_dpi() {
+    const Vector2Type dpi = raylib::GetWindowScaleDPI();
+    return dpi.x > 0.f ? dpi : Vector2Type{1.f, 1.f};
+  }
+  static Vector2Type get_window_position() {
+    return raylib::GetWindowPosition();
+  }
+  static void set_window_position(int x, int y) {
+    raylib::SetWindowPosition(x, y);
+  }
+  static int get_render_width() {
+    // Headless has no window framebuffer; the render target is the canvas.
+    return raylib_backend::raylib_is_headless()
+               ? raylib_backend::raylib_get_render_texture().texture.width
+               : raylib::GetRenderWidth();
+  }
+  static int get_render_height() {
+    return raylib_backend::raylib_is_headless()
+               ? raylib_backend::raylib_get_render_texture().texture.height
+               : raylib::GetRenderHeight();
+  }
+  static void hide_cursor() { raylib::HideCursor(); }
+  static void show_cursor() { raylib::ShowCursor(); }
+  static void enable_cursor() { raylib::EnableCursor(); }
+  static void disable_cursor() { raylib::DisableCursor(); }
+  static bool is_cursor_hidden() { return raylib::IsCursorHidden(); }
+  static void set_mouse_cursor(int cursor) { raylib::SetMouseCursor(cursor); }
+  static void set_random_seed(unsigned int seed) {
+    raylib::SetRandomSeed(seed);
+  }
+  static void set_shapes_texture(TextureType texture, RectangleType source) {
+    raylib::SetShapesTexture(texture, source);
+  }
+  static bool open_url(const char *url) {
+    raylib::OpenURL(url);
+    return true;
   }
   static void toggle_fullscreen() { raylib::ToggleFullscreen(); }
 

@@ -69,6 +69,7 @@ inline unsigned int g_window_state_flags = 0;
 // Last FOCUSED/UNFOCUSED event seen; sokol has no focus poll, so this is the
 // whole answer. False until the first FOCUSED arrives.
 inline bool g_window_focused = false;
+inline bool g_window_hidden = false;
 
 struct ShaderRuntimeState {
   bool ps1_enabled = false;

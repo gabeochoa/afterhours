@@ -328,6 +328,7 @@ lighting_zones_test \
 	cpu_image_test \
 	mesh3d_test \
 	audio_engine_test \
+	graphics_window_test \
 	screen_luma_test \
 	color_contrast_test \
 	contrast_validation_test \
@@ -483,6 +484,7 @@ ALL_TESTS += sokol_texture_raii_test
 ALL_TESTS += sokol_cpu_image_test
 ALL_TESTS += sokol_mesh3d_test
 ALL_TESTS += sokol_audio_engine_test
+ALL_TESTS += sokol_graphics_window_test
 ALL_TESTS += sokol_rounded_outline_mask_test
 # Own process: the Metal backend cannot be re-initialised, so this cannot be a
 # section of sokol_blend_test.
@@ -624,7 +626,8 @@ RAYLIB_TESTS := \
 	texture_raii_test \
 	cpu_image_test \
 	mesh3d_test \
-	audio_engine_test
+	audio_engine_test \
+	graphics_window_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
@@ -785,6 +788,10 @@ $(OUT)/sokol_audio_engine_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_audio_engine_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_audio_engine_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_audio_engine_test: ../src/plugins/audio_helpers.h
+$(OUT)/sokol_graphics_window_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_graphics_window_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_graphics_window_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_graphics_window_test: ../src/graphics.h ../src/backends/sokol/backend.h
 $(OUT)/sokol_rounded_outline_mask_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_rounded_outline_mask_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_rounded_outline_mask_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -855,6 +862,8 @@ $(OUT)/texture_raii_test: ../src/plugins/files.cpp
 $(OUT)/cpu_image_test: ../src/plugins/files.cpp
 $(OUT)/mesh3d_test: ../src/plugins/files.cpp
 $(OUT)/audio_engine_test: ../src/plugins/files.cpp
+$(OUT)/graphics_window_test: ../src/plugins/files.cpp
+$(OUT)/sokol_graphics_window_test: ../src/plugins/files.cpp
 $(OUT)/sokol_audio_engine_test: ../src/plugins/files.cpp
 $(OUT)/sokol_mesh3d_test: ../src/plugins/files.cpp
 $(OUT)/sokol_cpu_image_test: ../src/plugins/files.cpp
@@ -880,7 +889,7 @@ $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 # Header edits don't rebuild the .exes (no .d tracking here, same trap as
 # the Metal rules); delete output/win/ to force a rebuild.
 WIN_VULKAN_OUT := $(OUT)/win
-WIN_VULKAN_TESTS := sokol_blend_test sokol_geometry_test sokol_raw_draw_test sokol_effect_uniforms_test sokol_texture_raii_test sokol_cpu_image_test sokol_mesh3d_test sokol_audio_engine_test sokol_hidpi_test \
+WIN_VULKAN_TESTS := sokol_blend_test sokol_geometry_test sokol_raw_draw_test sokol_effect_uniforms_test sokol_texture_raii_test sokol_cpu_image_test sokol_mesh3d_test sokol_audio_engine_test sokol_graphics_window_test sokol_hidpi_test \
 	sokol_resize_test sokol_include_order_test
 WIN_VULKAN_BINS := $(addprefix $(WIN_VULKAN_OUT)/,$(addsuffix .exe,$(WIN_VULKAN_TESTS))) \
 	$(WIN_VULKAN_OUT)/render_capture_vulkan_test.exe

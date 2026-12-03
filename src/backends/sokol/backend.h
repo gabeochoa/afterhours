@@ -646,6 +646,12 @@ inline void sokol_event_cb(const sapp_event *ev) {
   case SAPP_EVENTTYPE_UNFOCUSED:
     g_window_focused = false;
     break;
+  case SAPP_EVENTTYPE_SUSPENDED:
+    g_window_hidden = true;
+    break;
+  case SAPP_EVENTTYPE_RESUMED:
+    g_window_hidden = false;
+    break;
   case SAPP_EVENTTYPE_FILES_DROPPED: {
     std::vector<std::string> paths;
     const int n = sapp_get_num_dropped_files();
@@ -672,10 +678,24 @@ struct MetalPlatformAPI {
 
   // ── Constants ──
   static constexpr unsigned int FLAG_WINDOW_RESIZABLE = 0x00000004;
+  static constexpr unsigned int FLAG_FULLSCREEN = 0x00000002;
+  static constexpr unsigned int FLAG_WINDOW_HIDDEN = 0x00000080;
   static constexpr unsigned int FLAG_VSYNC_HINT = 0x00000040;
   static constexpr unsigned int FLAG_BORDERLESS_WINDOWED_MODE = 0x00008000;
   static constexpr int LOG_ERROR = 5;
   static constexpr int TEXTURE_FILTER_BILINEAR = 1;
+  // Cursor shapes use raylib numbering; set_mouse_cursor maps to sapp.
+  static constexpr int MOUSE_CURSOR_DEFAULT = 0;
+  static constexpr int MOUSE_CURSOR_ARROW = 1;
+  static constexpr int MOUSE_CURSOR_IBEAM = 2;
+  static constexpr int MOUSE_CURSOR_CROSSHAIR = 3;
+  static constexpr int MOUSE_CURSOR_POINTING_HAND = 4;
+  static constexpr int MOUSE_CURSOR_RESIZE_EW = 5;
+  static constexpr int MOUSE_CURSOR_RESIZE_NS = 6;
+  static constexpr int MOUSE_CURSOR_RESIZE_NWSE = 7;
+  static constexpr int MOUSE_CURSOR_RESIZE_NESW = 8;
+  static constexpr int MOUSE_CURSOR_RESIZE_ALL = 9;
+  static constexpr int MOUSE_CURSOR_NOT_ALLOWED = 10;
   static constexpr int TEXTURE_FILTER_POINT = 0;
   static constexpr int SHADER_UNIFORM_VEC2 = 1;
   static constexpr int SHADER_UNIFORM_FLOAT = 0;
@@ -705,6 +725,82 @@ struct MetalPlatformAPI {
   static bool is_window_fullscreen() { return sapp_is_fullscreen(); }
   static bool is_window_focused() {
     return !metal_detail::g_headless && metal_detail::g_window_focused;
+  }
+  static bool is_window_state(unsigned int flags) {
+    if (flags & FLAG_WINDOW_HIDDEN)
+      return is_window_hidden();
+    if (flags & FLAG_FULLSCREEN)
+      return is_window_fullscreen();
+    return false;
+  }
+  static bool is_window_hidden() {
+    return !metal_detail::g_headless && metal_detail::g_window_hidden;
+  }
+  static bool is_window_maximized() { return false; }
+  // sokol_app exposes one implicit monitor (the window's).
+  static int get_monitor_count() { return 1; }
+  static int get_monitor_width(int) {
+    return static_cast<int>(sapp_width() / sapp_dpi_scale());
+  }
+  static int get_monitor_height(int) {
+    return static_cast<int>(sapp_height() / sapp_dpi_scale());
+  }
+  static Vector2Type get_monitor_position(int) { return {0, 0}; }
+  static const char *get_monitor_name(int) { return "primary"; }
+  static int get_current_monitor() { return 0; }
+  static Vector2Type get_window_scale_dpi() {
+    const float dpi = sapp_dpi_scale();
+    return dpi > 0.f ? Vector2Type{dpi, dpi} : Vector2Type{1.f, 1.f};
+  }
+  static Vector2Type get_window_position() { return {0, 0}; }
+  static void set_window_position(int, int) {
+    log_error("set_window_position: sokol_app has no window-position API");
+  }
+  static int get_render_width() {
+    return metal_detail::g_headless ? metal_detail::g_headless_rt.width
+                                     : sapp_width();
+  }
+  static int get_render_height() {
+    return metal_detail::g_headless ? metal_detail::g_headless_rt.height
+                                     : sapp_height();
+  }
+  static void hide_cursor() { sapp_show_mouse(false); }
+  static void show_cursor() { sapp_show_mouse(true); }
+  static void enable_cursor() { sapp_show_mouse(true); }
+  static void disable_cursor() { sapp_show_mouse(false); }
+  static bool is_cursor_hidden() { return !sapp_mouse_shown(); }
+  static void set_mouse_cursor(int cursor) {
+    static const sapp_mouse_cursor map[] = {
+        SAPP_MOUSECURSOR_DEFAULT,    SAPP_MOUSECURSOR_ARROW,
+        SAPP_MOUSECURSOR_IBEAM,      SAPP_MOUSECURSOR_CROSSHAIR,
+        SAPP_MOUSECURSOR_POINTING_HAND, SAPP_MOUSECURSOR_RESIZE_EW,
+        SAPP_MOUSECURSOR_RESIZE_NS,  SAPP_MOUSECURSOR_RESIZE_NWSE,
+        SAPP_MOUSECURSOR_RESIZE_NESW, SAPP_MOUSECURSOR_RESIZE_ALL,
+        SAPP_MOUSECURSOR_NOT_ALLOWED};
+    if (cursor >= 0 && cursor < 11)
+      sapp_set_mouse_cursor(map[cursor]);
+  }
+  static void set_random_seed(unsigned int seed) { std::srand(seed); }
+  static void set_shapes_texture(TextureType, RectangleType) {
+    log_error("set_shapes_texture: sokol shapes are untextured");
+  }
+  static bool open_url(const char *url) {
+    // Scheme/escaping validated by graphics::open_url before this call.
+    const std::string cmd = std::string(
+#if defined(__APPLE__)
+        "open '"
+#elif defined(_WIN32)
+        "start \"\" \""
+#else
+        "xdg-open '"
+#endif
+    ) + url +
+#if defined(_WIN32)
+        "\"";
+#else
+        "'";
+#endif
+    return std::system(cmd.c_str()) == 0;
   }
   static void toggle_fullscreen() { sapp_toggle_fullscreen(); }
 
