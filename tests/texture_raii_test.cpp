@@ -97,6 +97,13 @@ int main() {
   rt.ensure(8, 8);
   check(rt.width() == 8, "render target resizes");
 
+  {
+    auto borrowed = RenderTarget::borrow(rt.rt);
+    check(borrowed.valid(), "borrowed target views the original");
+    borrowed.reset();
+    check(rt.valid(), "borrow reset leaves the original alive");
+  }
+
   g::shutdown();
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   if (failures == 0)

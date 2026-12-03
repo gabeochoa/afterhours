@@ -530,19 +530,32 @@ struct OwnedTexture {
 // contents are lost on resize. Scope brackets begin/end_texture_mode.
 struct RenderTarget {
   graphics::RenderTextureType rt{};
+  bool owns = true;
+
+  // Non-owning view (e.g. the graphics backend's headless target):
+  // reset()/destruction leave the underlying target alive.
+  static RenderTarget borrow(graphics::RenderTextureType &target) {
+    RenderTarget out;
+    out.rt = target;
+    out.owns = false;
+    return out;
+  }
 
   RenderTarget() = default;
   ~RenderTarget() { reset(); }
   RenderTarget(const RenderTarget &) = delete;
   RenderTarget &operator=(const RenderTarget &) = delete;
-  RenderTarget(RenderTarget &&other) noexcept : rt(other.rt) {
+  RenderTarget(RenderTarget &&other) noexcept : rt(other.rt), owns(other.owns) {
     other.rt = graphics::RenderTextureType{};
+    other.owns = false;
   }
   RenderTarget &operator=(RenderTarget &&other) noexcept {
     if (this != &other) {
       reset();
       rt = other.rt;
+      owns = other.owns;
       other.rt = graphics::RenderTextureType{};
+      other.owns = false;
     }
     return *this;
   }
@@ -576,9 +589,10 @@ struct RenderTarget {
     rt = load_render_texture(w, h);
   }
   void reset() {
-    if (valid())
+    if (owns && valid())
       unload_render_texture(rt);
     rt = graphics::RenderTextureType{};
+    owns = true;
   }
   TextureType texture() { return texture_of(rt); }
 
