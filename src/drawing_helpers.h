@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <bitset>
+#include <optional>
+#include <span>
 
 #include "config.h"
 
@@ -440,6 +442,153 @@ inline bool check_collision_box_sphere(const BoundingBoxType box,
   const float dx = center.x - nx, dy = center.y - ny, dz = center.z - nz;
   return dx * dx + dy * dy + dz * dz <= radius * radius;
 }
+
+// The color texture of a render target, for draw_texture* calls.
+inline TextureType texture_of(graphics::RenderTextureType &rt) {
+#ifdef AFTER_HOURS_SOKOL
+  return TextureType{static_cast<float>(rt.width),
+                     static_cast<float>(rt.height), rt.color_img_id,
+                     rt.tex_view_id, rt.sampler_id};
+#else
+  return rt.texture;
+#endif
+}
+
+// Move-only owning texture. Unloads on destruction; update/readback go
+// through update_texture_rgba/read_texture_rgba on every backend.
+struct OwnedTexture {
+  TextureType handle{};
+
+  OwnedTexture() = default;
+  explicit OwnedTexture(TextureType tex) : handle(tex) {}
+  ~OwnedTexture() { reset(); }
+  OwnedTexture(const OwnedTexture &) = delete;
+  OwnedTexture &operator=(const OwnedTexture &) = delete;
+  OwnedTexture(OwnedTexture &&other) noexcept : handle(other.handle) {
+    other.handle = TextureType{};
+  }
+  OwnedTexture &operator=(OwnedTexture &&other) noexcept {
+    if (this != &other) {
+      reset();
+      handle = other.handle;
+      other.handle = TextureType{};
+    }
+    return *this;
+  }
+
+  static OwnedTexture load(const char *path) {
+    return OwnedTexture{load_texture(path)};
+  }
+  static OwnedTexture from_rgba(std::span<const uint8_t> rgba, int w, int h,
+                                int filter = TEXTURE_FILTER_BILINEAR) {
+    return OwnedTexture{load_texture_from_rgba(rgba.data(), w, h, filter)};
+  }
+
+  bool valid() const {
+#ifdef AFTER_HOURS_SOKOL
+    return handle.img_id != 0;
+#else
+    return handle.id != 0;
+#endif
+  }
+  int width() const { return static_cast<int>(handle.width); }
+  int height() const { return static_cast<int>(handle.height); }
+
+  void reset() {
+    if (valid())
+      unload_texture(handle);
+    handle = TextureType{};
+  }
+  TextureType release() {
+    TextureType out = handle;
+    handle = TextureType{};
+    return out;
+  }
+
+  bool update(std::span<const uint8_t> rgba,
+              std::optional<RectangleType> rect = std::nullopt) {
+    return update_texture_rgba(handle, rgba, rect);
+  }
+  std::optional<RGBACapture>
+  readback(std::optional<RectangleType> rect = std::nullopt,
+           bool flip = false) {
+    return read_texture_rgba(handle, rect, flip);
+  }
+  void set_filter(int filter) { set_texture_filter(handle, filter); }
+  void set_wrap(int wrap) { set_texture_wrap(handle, wrap); }
+  void gen_mipmaps() { gen_texture_mipmaps(handle); }
+};
+
+// Move-only owning render target. ensure() (re)creates at a size;
+// contents are lost on resize. Scope brackets begin/end_texture_mode.
+struct RenderTarget {
+  graphics::RenderTextureType rt{};
+
+  RenderTarget() = default;
+  ~RenderTarget() { reset(); }
+  RenderTarget(const RenderTarget &) = delete;
+  RenderTarget &operator=(const RenderTarget &) = delete;
+  RenderTarget(RenderTarget &&other) noexcept : rt(other.rt) {
+    other.rt = graphics::RenderTextureType{};
+  }
+  RenderTarget &operator=(RenderTarget &&other) noexcept {
+    if (this != &other) {
+      reset();
+      rt = other.rt;
+      other.rt = graphics::RenderTextureType{};
+    }
+    return *this;
+  }
+
+  bool valid() const {
+#ifdef AFTER_HOURS_SOKOL
+    return rt.color_img_id != 0;
+#else
+    return rt.id != 0;
+#endif
+  }
+  int width() const {
+#ifdef AFTER_HOURS_SOKOL
+    return rt.width;
+#else
+    return rt.texture.width;
+#endif
+  }
+  int height() const {
+#ifdef AFTER_HOURS_SOKOL
+    return rt.height;
+#else
+    return rt.texture.height;
+#endif
+  }
+
+  void ensure(int w, int h) {
+    if (valid() && width() == w && height() == h)
+      return;
+    reset();
+    rt = load_render_texture(w, h);
+  }
+  void reset() {
+    if (valid())
+      unload_render_texture(rt);
+    rt = graphics::RenderTextureType{};
+  }
+  TextureType texture() { return texture_of(rt); }
+
+  struct Scope {
+    bool active = false;
+    explicit Scope(RenderTarget &target) : active(target.valid()) {
+      if (active)
+        begin_texture_mode(target.rt);
+    }
+    ~Scope() {
+      if (active)
+        end_texture_mode();
+    }
+    Scope(const Scope &) = delete;
+    Scope &operator=(const Scope &) = delete;
+  };
+};
 
 // RAII scissor: begins on construction, ends on destruction. Nesting
 // replaces rather than intersects, matching begin_scissor_mode.

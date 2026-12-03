@@ -2018,14 +2018,19 @@ build_mip_chain(const unsigned char *rgba, int w, int h) {
 // load_texture_with_color_key. Returns an empty TextureType on failure.
 inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
                                             int h,
-                                            int filter = TEXTURE_FILTER_BILINEAR) {
+                                            int filter = TEXTURE_FILTER_BILINEAR,
+                                            bool dynamic = false) {
   if (rgba == nullptr || w <= 0 || h <= 0) {
     log_error("load_texture_from_pixels: invalid pixel data ({}x{})", w, h);
     return TextureType{};
   }
 
   sg_image_desc id{};
-  id.usage.immutable = true;
+  // Dynamic images take their pixels via sg_update_image below; immutable
+  // images bake them in at creation. from_rgba textures are dynamic so
+  // update_texture_rgba can rewrite them (raylib textures always can).
+  id.usage.immutable = !dynamic;
+  id.usage.dynamic_update = dynamic;
   id.width = w;
   id.height = h;
   id.pixel_format = SG_PIXELFORMAT_RGBA8;
@@ -2034,12 +2039,27 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
       static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
   const auto mips = build_mip_chain(rgba, w, h);
   id.num_mipmaps = 1 + static_cast<int>(mips.size());
-  for (size_t i = 0; i < mips.size(); i++) {
-    id.data.mip_levels[i + 1].ptr = mips[i].data();
-    id.data.mip_levels[i + 1].size = mips[i].size();
+  if (!dynamic) {
+    for (size_t i = 0; i < mips.size(); i++) {
+      id.data.mip_levels[i + 1].ptr = mips[i].data();
+      id.data.mip_levels[i + 1].size = mips[i].size();
+    }
+  } else {
+    id.data = sg_image_data{};
   }
   id.label = "tex-image";
   sg_image img = sg_make_image(&id);
+  if (dynamic && sg_query_image_state(img) == SG_RESOURCESTATE_VALID) {
+    sg_image_data data{};
+    data.mip_levels[0].ptr = rgba;
+    data.mip_levels[0].size =
+        static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
+    for (size_t i = 0; i < mips.size(); i++) {
+      data.mip_levels[i + 1].ptr = mips[i].data();
+      data.mip_levels[i + 1].size = mips[i].size();
+    }
+    sg_update_image(img, &data);
+  }
   if (sg_query_image_state(img) != SG_RESOURCESTATE_VALID) {
     // Image creation failed (e.g. GPU OOM or sokol image pool exhausted).
     // Bail before making the view/sampler — otherwise those GPU objects leak
@@ -2095,7 +2115,7 @@ inline TextureType load_texture(const char *path) {
               stbi_failure_reason());
     return TextureType{};
   }
-  TextureType tex = metal_texture_detail::load_texture_from_pixels(pixels, w, h);
+  TextureType tex = metal_texture_detail::load_texture_from_pixels(pixels, w, h, TEXTURE_FILTER_BILINEAR, /*dynamic=*/true);
   stbi_image_free(pixels);
   return tex;
 }
@@ -2112,21 +2132,131 @@ inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
     log_error("load_texture_from_rgba: invalid pixel data ({}x{})", w, h);
     std::abort();
   }
-  return metal_texture_detail::load_texture_from_pixels(rgba, w, h, filter);
-}
-
-inline bool update_texture_rgba(TextureType, std::span<const uint8_t>,
-                                std::optional<RectangleType> = std::nullopt) {
-  log_error("@notimplemented update_texture_rgba on the sokol backend "
-            "(sokol textures are immutable)");
-  return false;
+  return metal_texture_detail::load_texture_from_pixels(rgba, w, h, filter,
+                                                        /*dynamic=*/true);
 }
 
 inline std::optional<RGBACapture>
-read_texture_rgba(TextureType, std::optional<RectangleType> = std::nullopt,
-                  bool = false) {
-  log_error("@notimplemented read_texture_rgba on the sokol backend");
+read_texture_rgba(TextureType texture,
+                  std::optional<RectangleType> rect = std::nullopt,
+                  bool flip = false) {
+  if (texture.img_id == 0)
+    return std::nullopt;
+  const int w = static_cast<int>(texture.width);
+  const int h = static_cast<int>(texture.height);
+  uint8_t *data = nullptr;
+  int size = 0;
+#ifdef AFTER_HOURS_USE_VULKAN
+  if (!vulkan_capture_render_texture_to_memory(texture.img_id, w, h, &data,
+                                                &size))
+    return std::nullopt;
+#elif defined(SOKOL_METAL)
+  if (!metal_capture_render_texture_to_memory(texture.img_id, w, h, &data,
+                                              &size))
+    return std::nullopt;
+#else
   return std::nullopt;
+#endif
+  const auto expected = static_cast<size_t>(w) * static_cast<size_t>(h) * 4;
+  if (!data || size < 0 || static_cast<size_t>(size) != expected) {
+    free(data);
+    return std::nullopt;
+  }
+  RGBACapture result{w, h, {data, data + size}};
+  free(data);
+  if (rect) {
+    if (rect->x < 0 || rect->y < 0 || rect->width <= 0 || rect->height <= 0 ||
+        rect->x + rect->width > w || rect->y + rect->height > h)
+      return std::nullopt;
+    RGBACapture cropped{static_cast<int>(rect->width),
+                        static_cast<int>(rect->height), {}};
+    cropped.pixels.resize(static_cast<size_t>(cropped.width) *
+                          static_cast<size_t>(cropped.height) * 4);
+    for (int y = 0; y < cropped.height; y++) {
+      const size_t src = (static_cast<size_t>(rect->y + y) *
+                              static_cast<size_t>(w) +
+                          static_cast<size_t>(rect->x)) *
+                         4;
+      std::copy(result.pixels.begin() + src,
+                result.pixels.begin() + src +
+                    static_cast<size_t>(cropped.width) * 4,
+                cropped.pixels.begin() +
+                    static_cast<size_t>(y) *
+                        static_cast<size_t>(cropped.width) * 4);
+    }
+    result = std::move(cropped);
+  }
+  if (flip) {
+    const size_t row = static_cast<size_t>(result.width) * 4;
+    for (int y = 0; y < result.height / 2; y++)
+      std::swap_ranges(result.pixels.begin() + y * row,
+                       result.pixels.begin() + (y + 1) * row,
+                       result.pixels.begin() +
+                           static_cast<size_t>(result.height - 1 - y) * row);
+  }
+  return result;
+}
+
+inline bool update_texture_rgba(TextureType texture,
+                                std::span<const uint8_t> rgba,
+                                std::optional<RectangleType> rect = std::nullopt) {
+  if (texture.img_id == 0)
+    return false;
+  const int w = static_cast<int>(texture.width);
+  const int h = static_cast<int>(texture.height);
+  int uw = w, uh = h;
+  if (rect) {
+    if (rect->x < 0 || rect->y < 0 || rect->width <= 0 || rect->height <= 0 ||
+        rect->x + rect->width > w || rect->y + rect->height > h)
+      return false;
+    uw = static_cast<int>(rect->width);
+    uh = static_cast<int>(rect->height);
+  }
+  if (rgba.size() < static_cast<size_t>(uw) * static_cast<size_t>(uh) * 4)
+    return false;
+
+  // sg_update_image rewrites the whole image, so a rect update merges
+  // into a readback of the current pixels first.
+  std::vector<uint8_t> full;
+  const uint8_t *pixels = rgba.data();
+  if (rect) {
+    auto current = read_texture_rgba(texture);
+    if (!current)
+      return false;
+    full = std::move(current->pixels);
+    for (int y = 0; y < uh; y++) {
+      const size_t dst =
+          (static_cast<size_t>(rect->y + y) * static_cast<size_t>(w) +
+           static_cast<size_t>(rect->x)) *
+          4;
+      std::copy(rgba.begin() + static_cast<size_t>(y) * uw * 4,
+                rgba.begin() + static_cast<size_t>(y + 1) * uw * 4,
+                full.begin() + dst);
+    }
+    pixels = full.data();
+  }
+
+  sg_image img{texture.img_id};
+  if (!sg_query_image_desc(img).usage.dynamic_update) {
+    // Foreign immutable image (not created by our loaders, which are
+    // dynamic): sokol cannot rewrite it in place. Fail loud rather than
+    // swapping ids under the caller's handle.
+    log_error("update_texture_rgba: texture {} is immutable; recreate it "
+              "with load_texture_from_rgba to update it",
+              texture.img_id);
+    return false;
+  }
+
+  const auto mips = metal_texture_detail::build_mip_chain(pixels, w, h);
+  sg_image_data data{};
+  data.mip_levels[0].ptr = pixels;
+  data.mip_levels[0].size = static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
+  for (size_t i = 0; i < mips.size(); i++) {
+    data.mip_levels[i + 1].ptr = mips[i].data();
+    data.mip_levels[i + 1].size = mips[i].size();
+  }
+  sg_update_image(img, &data);
+  return true;
 }
 
 inline void unload_texture(TextureType &texture) {
@@ -2204,7 +2334,8 @@ load_texture_with_color_key(const char *path, const Color key,
     }
   }
   TextureType tex =
-      metal_texture_detail::load_texture_from_pixels(pixels, w, h, filter);
+      metal_texture_detail::load_texture_from_pixels(pixels, w, h, filter,
+                                                     /*dynamic=*/true);
   stbi_image_free(pixels);
   return tex;
 }

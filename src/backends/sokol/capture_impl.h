@@ -168,13 +168,17 @@ static uint8_t *metal_read_image_pixels(sg_image img_id, int width,
   [staged release];
 #endif
 
-  // BGRA -> RGBA in-place
-  size_t total = static_cast<size_t>(width) * static_cast<size_t>(height);
-  for (size_t i = 0; i < total; i++) {
-    size_t off = i * 4;
-    uint8_t tmp = bgra[off];
-    bgra[off] = bgra[off + 2];
-    bgra[off + 2] = tmp;
+  // BGRA -> RGBA in-place, only for BGRA textures (render targets);
+  // RGBA8 textures (load_texture_from_rgba) are already in order.
+  const MTLPixelFormat fmt = [read_tex pixelFormat];
+  if (fmt == MTLPixelFormatBGRA8Unorm || fmt == MTLPixelFormatBGRA8Unorm_sRGB) {
+    size_t total = static_cast<size_t>(width) * static_cast<size_t>(height);
+    for (size_t i = 0; i < total; i++) {
+      size_t off = i * 4;
+      uint8_t tmp = bgra[off];
+      bgra[off] = bgra[off + 2];
+      bgra[off + 2] = tmp;
+    }
   }
 
   return bgra;
