@@ -865,7 +865,7 @@ inline bool check_collision_point_line(Vector2Type point, Vector2Type p1,
   if (len_sq <= 1e-8f) {
     const float dx = point.x - p1.x;
     const float dy = point.y - p1.y;
-    return (dx * dx + dy * dy) <= (threshold * threshold);
+    return (dx * dx + dy * dy) < (threshold * threshold);
   }
 
   float t = ((point.x - p1.x) * vx + (point.y - p1.y) * vy) / len_sq;
@@ -878,7 +878,8 @@ inline bool check_collision_point_line(Vector2Type point, Vector2Type p1,
   const float proj_y = p1.y + t * vy;
   const float dx = point.x - proj_x;
   const float dy = point.y - proj_y;
-  return (dx * dx + dy * dy) <= (threshold * threshold);
+  // Strict < matches raylib's CheckCollisionPointLine boundary.
+  return (dx * dx + dy * dy) < (threshold * threshold);
 }
 
 inline bool check_collision_recs(RectangleType a, RectangleType b) {

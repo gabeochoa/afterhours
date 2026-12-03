@@ -164,13 +164,15 @@ static uint8_t *metal_read_image_pixels(sg_image img_id, int width,
          bytesPerRow:row_bytes
           fromRegion:region
          mipmapLevel:0];
+  // Read the format before releasing: read_tex aliases staged on the
+  // blit/resolve paths, so messaging it after release is use-after-free.
+  const MTLPixelFormat fmt = [read_tex pixelFormat];
 #if !__has_feature(objc_arc)
   [staged release];
 #endif
 
   // BGRA -> RGBA in-place, only for BGRA textures (render targets);
   // RGBA8 textures (load_texture_from_rgba) are already in order.
-  const MTLPixelFormat fmt = [read_tex pixelFormat];
   if (fmt == MTLPixelFormatBGRA8Unorm || fmt == MTLPixelFormatBGRA8Unorm_sRGB) {
     size_t total = static_cast<size_t>(width) * static_cast<size_t>(height);
     for (size_t i = 0; i < total; i++) {

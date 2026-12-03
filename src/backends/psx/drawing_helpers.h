@@ -243,7 +243,8 @@ inline bool check_collision_point_line(Vector2Type point, Vector2Type p1,
   t = std::clamp(t, 0.f, 1.f);
   const float nx = p1.x + t * dx - point.x;
   const float ny = p1.y + t * dy - point.y;
-  return nx * nx + ny * ny <= threshold * threshold;
+  // Strict < matches raylib's CheckCollisionPointLine boundary.
+  return nx * nx + ny * ny < threshold * threshold;
 }
 inline bool check_collision_recs(RectangleType a, RectangleType b) {
   return (a.x < b.x + b.width) && (a.x + a.width > b.x) &&

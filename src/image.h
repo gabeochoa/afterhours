@@ -206,6 +206,613 @@ encode_image(const Image &image) {
   return bytes;
 }
 
+// ---------------------------------------------------------------------------
+// CPU image operations. Image stays canonical RGBA8; format conversions
+// produce FormattedImage byte buffers for consumers that need packed
+// layouts (grayscale heightfields, atlas uploads, ...). All ops clip or
+// reject out-of-bounds input instead of aborting (pixel() above keeps
+// its aborting contract for checked access).
+// ---------------------------------------------------------------------------
+
+inline bool image_valid(const Image &image) {
+  return image.width > 0 && image.height > 0 &&
+         image.rgba.size() >= static_cast<std::size_t>(image.width) *
+                                      static_cast<std::size_t>(image.height) *
+                                      4;
+}
+
+inline std::optional<Color> try_pixel(const Image &image, int x, int y) {
+  if (!image_valid(image) || x < 0 || y < 0 || x >= image.width ||
+      y >= image.height)
+    return std::nullopt;
+  const std::uint8_t *p =
+      image.rgba.data() +
+      (static_cast<std::size_t>(y) * static_cast<std::size_t>(image.width) +
+       static_cast<std::size_t>(x)) *
+          4;
+  return Color{p[0], p[1], p[2], p[3]};
+}
+
+inline void draw_pixel(Image &image, int x, int y, Color color) {
+  if (!image_valid(image) || x < 0 || y < 0 || x >= image.width ||
+      y >= image.height)
+    return;
+  std::uint8_t *p =
+      image.rgba.data() +
+      (static_cast<std::size_t>(y) * static_cast<std::size_t>(image.width) +
+       static_cast<std::size_t>(x)) *
+          4;
+  p[0] = color.r;
+  p[1] = color.g;
+  p[2] = color.b;
+  p[3] = color.a;
+}
+
+inline void draw_rectangle_lines(Image &image, RectangleType rect,
+                                 float thickness, Color color) {
+  const int t = std::max(1, static_cast<int>(std::round(thickness)));
+  draw_rectangle(image, RectangleType{rect.x, rect.y, rect.width,
+                                      static_cast<float>(t)},
+                 color);
+  draw_rectangle(image,
+                 RectangleType{rect.x, rect.y + rect.height - t, rect.width,
+                               static_cast<float>(t)},
+                 color);
+  draw_rectangle(image,
+                 RectangleType{rect.x, rect.y, static_cast<float>(t),
+                               rect.height},
+                 color);
+  draw_rectangle(image,
+                 RectangleType{rect.x + rect.width - t, rect.y,
+                               static_cast<float>(t), rect.height},
+                 color);
+}
+
+inline void draw_circle(Image &image, int cx, int cy, float radius,
+                        Color color) {
+  if (!image_valid(image) || radius <= 0.f)
+    return;
+  const int x0 = std::max(0, static_cast<int>(std::floor(cx - radius)));
+  const int x1 = std::min(image.width - 1,
+                          static_cast<int>(std::ceil(cx + radius)));
+  const int y0 = std::max(0, static_cast<int>(std::floor(cy - radius)));
+  const int y1 = std::min(image.height - 1,
+                          static_cast<int>(std::ceil(cy + radius)));
+  for (int y = y0; y <= y1; y++)
+    for (int x = x0; x <= x1; x++) {
+      const float dx = x - cx, dy = y - cy;
+      if (dx * dx + dy * dy <= radius * radius)
+        draw_pixel(image, x, y, color);
+    }
+}
+
+inline void draw_circle_lines(Image &image, int cx, int cy, float radius,
+                              Color color) {
+  if (!image_valid(image) || radius <= 0.f)
+    return;
+  const int steps = std::max(8, static_cast<int>(radius * 8));
+  for (int i = 0; i < steps; i++) {
+    const float a = 2.f * PI * static_cast<float>(i) / steps;
+    draw_pixel(image, static_cast<int>(std::round(cx + std::cos(a) * radius)),
+               static_cast<int>(std::round(cy + std::sin(a) * radius)), color);
+  }
+}
+
+inline void draw_line_ex(Image &image, Vector2Type p1, Vector2Type p2,
+                         float thickness, Color color) {
+  if (!image_valid(image))
+    return;
+  const float half = std::max(0.5f, thickness * 0.5f);
+  const int x0 = std::max(
+      0, static_cast<int>(std::floor(std::min(p1.x, p2.x) - half - 1)));
+  const int x1 = std::min(
+      image.width - 1,
+      static_cast<int>(std::ceil(std::max(p1.x, p2.x) + half + 1)));
+  const int y0 = std::max(
+      0, static_cast<int>(std::floor(std::min(p1.y, p2.y) - half - 1)));
+  const int y1 = std::min(
+      image.height - 1,
+      static_cast<int>(std::ceil(std::max(p1.y, p2.y) + half + 1)));
+  // Rasterize by segment distance directly: raylib's
+  // CheckCollisionPointLine is strict (distance < threshold), which
+  // would drop pixel centres lying exactly on the line.
+  const float dx = p2.x - p1.x, dy = p2.y - p1.y;
+  const float len_sq = dx * dx + dy * dy;
+  for (int y = y0; y <= y1; y++)
+    for (int x = x0; x <= x1; x++) {
+      float t = len_sq > 0.f
+                    ? ((x - p1.x) * dx + (y - p1.y) * dy) / len_sq
+                    : 0.f;
+      t = std::clamp(t, 0.f, 1.f);
+      const float nx = p1.x + t * dx - x;
+      const float ny = p1.y + t * dy - y;
+      if (nx * nx + ny * ny <= half * half)
+        draw_pixel(image, x, y, color);
+    }
+}
+
+inline void flip_vertical(Image &image) {
+  if (!image_valid(image))
+    return;
+  const std::size_t row = static_cast<std::size_t>(image.width) * 4;
+  for (int y = 0; y < image.height / 2; y++)
+    std::swap_ranges(image.rgba.begin() + y * row,
+                     image.rgba.begin() + (y + 1) * row,
+                     image.rgba.begin() +
+                         static_cast<std::size_t>(image.height - 1 - y) * row);
+}
+
+inline void flip_horizontal(Image &image) {
+  if (!image_valid(image))
+    return;
+  for (int y = 0; y < image.height; y++)
+    for (int x = 0; x < image.width / 2; x++) {
+      const auto a = try_pixel(image, x, y);
+      const auto b = try_pixel(image, image.width - 1 - x, y);
+      if (a && b) {
+        draw_pixel(image, x, y, *b);
+        draw_pixel(image, image.width - 1 - x, y, *a);
+      }
+    }
+}
+
+inline void color_replace(Image &image, Color from, Color to) {
+  if (!image_valid(image))
+    return;
+  for (std::size_t i = 0; i + 3 < image.rgba.size(); i += 4)
+    if (image.rgba[i] == from.r && image.rgba[i + 1] == from.g &&
+        image.rgba[i + 2] == from.b && image.rgba[i + 3] == from.a) {
+      image.rgba[i] = to.r;
+      image.rgba[i + 1] = to.g;
+      image.rgba[i + 2] = to.b;
+      image.rgba[i + 3] = to.a;
+    }
+}
+
+inline void color_grayscale(Image &image) {
+  if (!image_valid(image))
+    return;
+  for (std::size_t i = 0; i + 3 < image.rgba.size(); i += 4) {
+    const auto g = static_cast<std::uint8_t>(
+        0.299f * image.rgba[i] + 0.587f * image.rgba[i + 1] +
+        0.114f * image.rgba[i + 2]);
+    image.rgba[i] = image.rgba[i + 1] = image.rgba[i + 2] = g;
+  }
+}
+
+inline void color_invert(Image &image) {
+  if (!image_valid(image))
+    return;
+  for (std::size_t i = 0; i + 3 < image.rgba.size(); i += 4) {
+    image.rgba[i] = 255 - image.rgba[i];
+    image.rgba[i + 1] = 255 - image.rgba[i + 1];
+    image.rgba[i + 2] = 255 - image.rgba[i + 2];
+  }
+}
+
+inline void color_tint(Image &image, Color tint) {
+  if (!image_valid(image))
+    return;
+  for (std::size_t i = 0; i + 3 < image.rgba.size(); i += 4) {
+    image.rgba[i] = static_cast<std::uint8_t>(image.rgba[i] * tint.r / 255);
+    image.rgba[i + 1] =
+        static_cast<std::uint8_t>(image.rgba[i + 1] * tint.g / 255);
+    image.rgba[i + 2] =
+        static_cast<std::uint8_t>(image.rgba[i + 2] * tint.b / 255);
+    image.rgba[i + 3] =
+        static_cast<std::uint8_t>(image.rgba[i + 3] * tint.a / 255);
+  }
+}
+
+// Contrast in raylib's -100..100 convention.
+inline void color_contrast(Image &image, float contrast) {
+  if (!image_valid(image))
+    return;
+  const float c = std::clamp(contrast, -100.f, 100.f) / 100.f;
+  const float factor = (1.f + c) / (1.f - c);
+  for (std::size_t i = 0; i + 3 < image.rgba.size(); i += 4)
+    for (int ch = 0; ch < 3; ch++) {
+      const float v = (image.rgba[i + ch] / 255.f - 0.5f) * factor + 0.5f;
+      image.rgba[i + ch] = static_cast<std::uint8_t>(
+          std::clamp(v, 0.f, 1.f) * 255.f);
+    }
+}
+
+inline void color_brightness(Image &image, int delta) {
+  if (!image_valid(image))
+    return;
+  for (std::size_t i = 0; i + 3 < image.rgba.size(); i += 4)
+    for (int ch = 0; ch < 3; ch++)
+      image.rgba[i + ch] = static_cast<std::uint8_t>(
+          std::clamp(image.rgba[i + ch] + delta, 0, 255));
+}
+
+inline bool crop(Image &image, RectangleType rect) {
+  if (!image_valid(image))
+    return false;
+  const int x0 = std::max(0, static_cast<int>(std::floor(rect.x)));
+  const int y0 = std::max(0, static_cast<int>(std::floor(rect.y)));
+  const int x1 = std::min(image.width,
+                          static_cast<int>(std::ceil(rect.x + rect.width)));
+  const int y1 = std::min(image.height,
+                          static_cast<int>(std::ceil(rect.y + rect.height)));
+  if (x1 <= x0 || y1 <= y0)
+    return false;
+  Image out{x1 - x0, y1 - y0,
+            std::vector<std::uint8_t>(
+                static_cast<std::size_t>(x1 - x0) *
+                static_cast<std::size_t>(y1 - y0) * 4)};
+  for (int y = y0; y < y1; y++)
+    std::copy(image.rgba.begin() + (static_cast<std::size_t>(y) * image.width +
+                                    x0) *
+                                        4,
+              image.rgba.begin() + (static_cast<std::size_t>(y) * image.width +
+                                    x1) *
+                                        4,
+              out.rgba.begin() + static_cast<std::size_t>(y - y0) *
+                                     static_cast<std::size_t>(out.width) * 4);
+  image = std::move(out);
+  return true;
+}
+
+inline std::optional<Image> from_image(const Image &image, RectangleType rect) {
+  Image copy = image;
+  if (!crop(copy, rect))
+    return std::nullopt;
+  return copy;
+}
+
+inline bool resize(Image &image, int new_width, int new_height,
+                   ImageLimits limits = {}) {
+  auto out = make_image(new_width, new_height, Color{0, 0, 0, 0}, limits);
+  if (!out || !image_valid(image))
+    return false;
+  for (int y = 0; y < new_height; y++) {
+    const float sy = (y + 0.5f) * image.height / new_height - 0.5f;
+    const int y0 = std::clamp(static_cast<int>(std::floor(sy)), 0, image.height - 1);
+    const int y1 = std::min(y0 + 1, image.height - 1);
+    const float fy = std::clamp(sy - y0, 0.f, 1.f);
+    for (int x = 0; x < new_width; x++) {
+      const float sx = (x + 0.5f) * image.width / new_width - 0.5f;
+      const int x0 = std::clamp(static_cast<int>(std::floor(sx)), 0, image.width - 1);
+      const int x1 = std::min(x0 + 1, image.width - 1);
+      const float fx = std::clamp(sx - x0, 0.f, 1.f);
+      const auto p00 = *try_pixel(image, x0, y0);
+      const auto p10 = *try_pixel(image, x1, y0);
+      const auto p01 = *try_pixel(image, x0, y1);
+      const auto p11 = *try_pixel(image, x1, y1);
+      const auto mix = [&](std::uint8_t a, std::uint8_t b, std::uint8_t c,
+                           std::uint8_t d) {
+        return static_cast<std::uint8_t>(
+            (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy);
+      };
+      draw_pixel(*out, x, y,
+                 Color{mix(p00.r, p10.r, p01.r, p11.r),
+                       mix(p00.g, p10.g, p01.g, p11.g),
+                       mix(p00.b, p10.b, p01.b, p11.b),
+                       mix(p00.a, p10.a, p01.a, p11.a)});
+    }
+  }
+  image = std::move(*out);
+  return true;
+}
+
+inline bool resize_nn(Image &image, int new_width, int new_height,
+                      ImageLimits limits = {}) {
+  auto out = make_image(new_width, new_height, Color{0, 0, 0, 0}, limits);
+  if (!out || !image_valid(image))
+    return false;
+  for (int y = 0; y < new_height; y++)
+    for (int x = 0; x < new_width; x++) {
+      const int sx = x * image.width / new_width;
+      const int sy = y * image.height / new_height;
+      if (auto p = try_pixel(image, sx, sy))
+        draw_pixel(*out, x, y, *p);
+    }
+  image = std::move(*out);
+  return true;
+}
+
+inline std::optional<Image> gen_image_checked(int width, int height,
+                                              int checks_x, int checks_y,
+                                              Color col1, Color col2,
+                                              ImageLimits limits = {}) {
+  auto image = make_image(width, height, col1, limits);
+  if (!image)
+    return std::nullopt;
+  for (int y = 0; y < height; y++)
+    for (int x = 0; x < width; x++) {
+      const int cx = checks_x > 0 ? x * checks_x / width : 0;
+      const int cy = checks_y > 0 ? y * checks_y / height : 0;
+      if ((cx + cy) % 2 == 1)
+        draw_pixel(*image, x, y, col2);
+    }
+  return image;
+}
+
+inline std::optional<Image> gen_image_gradient_radial(int width, int height,
+                                                      float density,
+                                                      Color inner, Color outer,
+                                                      ImageLimits limits = {}) {
+  auto image = make_image(width, height, outer, limits);
+  if (!image)
+    return std::nullopt;
+  const float cx = width * 0.5f, cy = height * 0.5f;
+  const float max_d = std::max(cx, cy);
+  for (int y = 0; y < height; y++)
+    for (int x = 0; x < width; x++) {
+      const float d = std::sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+      const float t = std::clamp(std::pow(d / max_d, density), 0.f, 1.f);
+      draw_pixel(*image, x, y,
+                 Color{static_cast<std::uint8_t>(inner.r + (outer.r - inner.r) * t),
+                       static_cast<std::uint8_t>(inner.g + (outer.g - inner.g) * t),
+                       static_cast<std::uint8_t>(inner.b + (outer.b - inner.b) * t),
+                       static_cast<std::uint8_t>(inner.a + (outer.a - inner.a) * t)});
+    }
+  return image;
+}
+
+// Deterministic value-noise fBm (afterhours' own noise; not raylib's
+// Perlin permutation, so bytes differ from GenImagePerlinNoise).
+inline std::optional<Image> gen_image_value_noise(int width, int height,
+                                                  int offset_x, int offset_y,
+                                                  float scale,
+                                                  ImageLimits limits = {}) {
+  auto image = make_image(width, height, Color{0, 0, 0, 255}, limits);
+  if (!image || scale <= 0.f)
+    return std::nullopt;
+  const auto hash = [](int x, int y) {
+    std::uint32_t h = static_cast<std::uint32_t>(x * 374761393 + y * 668265263);
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return static_cast<float>((h ^ (h >> 16)) & 0xffffff) / 16777215.f;
+  };
+  const auto noise = [&](float x, float y) {
+    const int x0 = static_cast<int>(std::floor(x));
+    const int y0 = static_cast<int>(std::floor(y));
+    const float fx = x - x0, fy = y - y0;
+    const float sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const float a = hash(x0, y0), b = hash(x0 + 1, y0), c = hash(x0, y0 + 1),
+                d = hash(x0 + 1, y0 + 1);
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  };
+  for (int y = 0; y < height; y++)
+    for (int x = 0; x < width; x++) {
+      float v = 0.f, amp = 0.5f, freq = scale;
+      for (int o = 0; o < 4; o++) {
+        v += amp * noise((x + offset_x) * freq / width * 8.f,
+                         (y + offset_y) * freq / height * 8.f);
+        amp *= 0.5f;
+        freq *= 2.f;
+      }
+      const auto g = static_cast<std::uint8_t>(
+          std::clamp(v, 0.f, 1.f) * 255.f);
+      draw_pixel(*image, x, y, Color{g, g, g, 255});
+    }
+  return image;
+}
+
+enum class PixelFormat { RGBA8, RGB8, Grayscale, GrayAlpha };
+
+struct FormattedImage {
+  int width = 0;
+  int height = 0;
+  PixelFormat format = PixelFormat::RGBA8;
+  std::vector<std::uint8_t> bytes;
+};
+
+inline int pixel_format_channels(PixelFormat format) {
+  switch (format) {
+  case PixelFormat::RGBA8: return 4;
+  case PixelFormat::RGB8: return 3;
+  case PixelFormat::GrayAlpha: return 2;
+  case PixelFormat::Grayscale: return 1;
+  }
+  return 4;
+}
+
+inline std::optional<FormattedImage> convert_format(const Image &image,
+                                                    PixelFormat format) {
+  if (!image_valid(image))
+    return std::nullopt;
+  FormattedImage out{image.width, image.height, format, {}};
+  out.bytes.resize(static_cast<std::size_t>(image.width) *
+                   static_cast<std::size_t>(image.height) *
+                   static_cast<std::size_t>(pixel_format_channels(format)));
+  for (int y = 0; y < image.height; y++)
+    for (int x = 0; x < image.width; x++) {
+      const Color c = *try_pixel(image, x, y);
+      std::uint8_t *dst =
+          out.bytes.data() +
+          (static_cast<std::size_t>(y) * static_cast<std::size_t>(image.width) +
+           static_cast<std::size_t>(x)) *
+              static_cast<std::size_t>(pixel_format_channels(format));
+      const auto gray = static_cast<std::uint8_t>(
+          0.299f * c.r + 0.587f * c.g + 0.114f * c.b);
+      switch (format) {
+      case PixelFormat::RGBA8:
+        dst[0] = c.r; dst[1] = c.g; dst[2] = c.b; dst[3] = c.a;
+        break;
+      case PixelFormat::RGB8:
+        dst[0] = c.r; dst[1] = c.g; dst[2] = c.b;
+        break;
+      case PixelFormat::GrayAlpha:
+        dst[0] = gray; dst[1] = c.a;
+        break;
+      case PixelFormat::Grayscale:
+        dst[0] = gray;
+        break;
+      }
+    }
+  return out;
+}
+
+inline std::optional<Image> image_from_formatted(const FormattedImage &in) {
+  const std::size_t need = static_cast<std::size_t>(std::max(0, in.width)) *
+                           static_cast<std::size_t>(std::max(0, in.height)) *
+                           static_cast<std::size_t>(
+                               pixel_format_channels(in.format));
+  if (in.width <= 0 || in.height <= 0 || in.bytes.size() < need)
+    return std::nullopt;
+  auto out = make_image(in.width, in.height, Color{0, 0, 0, 255});
+  if (!out)
+    return std::nullopt;
+  const int ch = pixel_format_channels(in.format);
+  for (int y = 0; y < in.height; y++)
+    for (int x = 0; x < in.width; x++) {
+      const std::uint8_t *src =
+          in.bytes.data() +
+          (static_cast<std::size_t>(y) * static_cast<std::size_t>(in.width) +
+           static_cast<std::size_t>(x)) *
+              static_cast<std::size_t>(ch);
+      Color c{0, 0, 0, 255};
+      switch (in.format) {
+      case PixelFormat::RGBA8: c = {src[0], src[1], src[2], src[3]}; break;
+      case PixelFormat::RGB8: c = {src[0], src[1], src[2], 255}; break;
+      case PixelFormat::GrayAlpha: c = {src[0], src[0], src[0], src[1]}; break;
+      case PixelFormat::Grayscale: c = {src[0], src[0], src[0], 255}; break;
+      }
+      draw_pixel(*out, x, y, c);
+    }
+  return out;
+}
+
+// Texture bridges. Texture -> image goes through read_texture_rgba, so it
+// works on every backend with GPU readback; image -> texture uploads.
+inline std::optional<Image>
+image_from_texture(TextureType texture,
+                   std::optional<RectangleType> rect = std::nullopt,
+                   bool flip = false) {
+  auto shot = read_texture_rgba(texture, rect, flip);
+  if (!shot)
+    return std::nullopt;
+  return Image{shot->width, shot->height, std::move(shot->pixels)};
+}
+
+// Capture the last presented frame. Call after end_drawing: the
+// readback waits for GPU completion of committed work.
+inline std::optional<Image> image_from_screen() {
+  auto shot = capture_render_texture_rgba(graphics::get_render_texture());
+  if (!shot)
+    return std::nullopt;
+  return Image{shot->width, shot->height, std::move(shot->pixels)};
+}
+
+inline OwnedTexture texture_from_image(
+    const Image &image, int filter = TEXTURE_FILTER_BILINEAR) {
+  if (!image_valid(image))
+    return {};
+  return OwnedTexture::from_rgba(image.rgba, image.width, image.height,
+                                 filter);
+}
+
+// Draw text into a CPU image by rendering it to a scratch render target
+// and compositing the readback (alpha-over). Returns false when the
+// backend cannot read back. Position is the text top-left in image space.
+// Call outside begin_drawing/end_drawing: the readback waits for GPU
+// completion, which deadlocks against an uncommitted sokol frame.
+inline bool draw_text_ex(Image &image, Font font, const char *text,
+                         Vector2Type position, float font_size,
+                         float spacing, Color color) {
+  if (!image_valid(image) || !text)
+    return false;
+#ifdef AFTER_HOURS_SOKOL
+  // CPU blit from the fontstash atlas: no GPU pass, so no frame-commit
+  // deadlock (the render-target path below waits on GPU completion).
+  auto *ctx = graphics::metal_detail::g_fons_ctx;
+  if (!ctx)
+    return false;
+  const int fid = (font.id != FONS_INVALID)
+                      ? font.id
+                      : graphics::metal_detail::g_active_font;
+  if (fid == FONS_INVALID)
+    return false;
+  std::string shown;
+  text = drawable_text(fid, text, shown);
+  fonsSetFont(ctx, fid);
+  fonsSetAlign(ctx, FONS_ALIGN_LEFT | FONS_ALIGN_TOP);
+  fonsSetSize(ctx, font_size);
+  fonsSetSpacing(ctx, spacing - 1.f);
+  FONStextIter iter;
+  FONSquad quad{};
+  if (!fonsTextIterInit(ctx, &iter, 0, 0, text, nullptr))
+    return false;
+  int atlas_w = 0, atlas_h = 0;
+  const unsigned char *atlas = fonsGetTextureData(ctx, &atlas_w, &atlas_h);
+  if (!atlas)
+    return false;
+  while (fonsTextIterNext(ctx, &iter, &quad)) {
+    const int dst_x0 = static_cast<int>(std::floor(position.x + quad.x0));
+    const int dst_y0 = static_cast<int>(std::floor(position.y + quad.y0));
+    const int dst_x1 = static_cast<int>(std::ceil(position.x + quad.x1));
+    const int dst_y1 = static_cast<int>(std::ceil(position.y + quad.y1));
+    for (int y = dst_y0; y < dst_y1; y++)
+      for (int x = dst_x0; x < dst_x1; x++) {
+        const float u = quad.s0 + (quad.s1 - quad.s0) * (x + 0.5f - position.x - quad.x0) /
+                                      std::max(1e-6f, quad.x1 - quad.x0);
+        const float v = quad.t0 + (quad.t1 - quad.t0) * (y + 0.5f - position.y - quad.y0) /
+                                      std::max(1e-6f, quad.y1 - quad.y0);
+        const int ax = std::clamp(static_cast<int>(u * atlas_w), 0, atlas_w - 1);
+        const int ay = std::clamp(static_cast<int>(v * atlas_h), 0, atlas_h - 1);
+        const float a = atlas[static_cast<size_t>(ay) *
+                                  static_cast<size_t>(atlas_w) +
+                              static_cast<size_t>(ax)] /
+                        255.f * (color.a / 255.f);
+        if (a <= 0.f)
+          continue;
+        if (auto dst = try_pixel(image, x, y)) {
+          draw_pixel(image, x, y,
+                     Color{static_cast<std::uint8_t>(color.r * a + dst->r * (1 - a)),
+                           static_cast<std::uint8_t>(color.g * a + dst->g * (1 - a)),
+                           static_cast<std::uint8_t>(color.b * a + dst->b * (1 - a)),
+                           static_cast<std::uint8_t>(
+                               std::max(color.a, dst->a))});
+        }
+      }
+  }
+  return true;
+#else
+  const Vector2Type size = measure_text(font, text, font_size, spacing);
+  const int w = std::max(1, static_cast<int>(std::ceil(size.x)));
+  const int h = std::max(1, static_cast<int>(std::ceil(font_size)));
+  RenderTarget rt;
+  rt.ensure(w, h);
+  if (!rt.valid())
+    return false;
+  {
+    RenderTarget::Scope scope(rt);
+    graphics::clear_background(Color{0, 0, 0, 0});
+    draw_text_ex(font, text, Vector2Type{0, 0}, font_size, spacing, color);
+  }
+  auto shot = capture_render_texture_rgba(rt.rt);
+  if (!shot)
+    return false;
+  for (int y = 0; y < shot->height; y++)
+    for (int x = 0; x < shot->width; x++) {
+      const size_t i =
+          (static_cast<size_t>(y) * static_cast<size_t>(shot->width) +
+           static_cast<size_t>(x)) *
+          4;
+      const float a = shot->pixels[i + 3] / 255.f;
+      if (a <= 0.f)
+        continue;
+      const int dx = static_cast<int>(position.x) + x;
+      const int dy = static_cast<int>(position.y) + y;
+      if (auto dst = try_pixel(image, dx, dy)) {
+        draw_pixel(image, dx, dy,
+                   Color{static_cast<std::uint8_t>(shot->pixels[i] * a +
+                                                   dst->r * (1 - a)),
+                         static_cast<std::uint8_t>(shot->pixels[i + 1] * a +
+                                                   dst->g * (1 - a)),
+                         static_cast<std::uint8_t>(shot->pixels[i + 2] * a +
+                                                   dst->b * (1 - a)),
+                         static_cast<std::uint8_t>(
+                             std::max(shot->pixels[i + 3], dst->a))});
+      }
+    }
+  return true;
+#endif
+}
+
 inline bool export_image(const Image &image,
                          const std::filesystem::path &path) {
   auto bytes = encode_image(image);
