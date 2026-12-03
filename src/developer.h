@@ -54,6 +54,9 @@ namespace raylib {
 #ifndef BoundingBoxType
 #define BoundingBoxType raylib::BoundingBox
 #endif
+#ifndef MeshType
+#define MeshType raylib::Mesh
+#endif
 #endif // AFTER_HOURS_USE_RAYLIB
 
 namespace afterhours {
@@ -174,6 +177,13 @@ struct MyBoundingBox {
 using BoundingBoxType = MyBoundingBox;
 #endif
 
+#ifndef MeshType
+struct MyMesh {
+  std::uint32_t id = 0;
+};
+using MeshType = MyMesh;
+#endif
+
 #ifndef Vector4Type
 struct MyVec4 {
   float x;
@@ -213,6 +223,7 @@ using tex = TextureType;
 using col = ColorType;
 using font = FontType;
 using bbox = BoundingBoxType;
+using mesh = MeshType;
 } // namespace afterhours::detail_rl_types
 #undef Vector2Type
 #undef Vector3Type
@@ -223,6 +234,7 @@ using bbox = BoundingBoxType;
 #undef ColorType
 #undef FontType
 #undef BoundingBoxType
+#undef MeshType
 namespace afterhours {
 using Vector2Type = detail_rl_types::v2;
 using Vector3Type = detail_rl_types::v3;
@@ -233,8 +245,10 @@ using TextureType = detail_rl_types::tex;
 using ColorType = detail_rl_types::col;
 using FontType = detail_rl_types::font;
 using BoundingBoxType = detail_rl_types::bbox;
+using MeshType = detail_rl_types::mesh;
 } // namespace afterhours
 using afterhours::BoundingBoxType;
+using afterhours::MeshType;
 using afterhours::ColorType;
 using afterhours::FontType;
 using afterhours::RectangleType;

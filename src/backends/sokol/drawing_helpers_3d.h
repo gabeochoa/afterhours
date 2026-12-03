@@ -2,7 +2,10 @@
 #pragma once
 
 #include <cmath>
+#include <memory>
+#include <unordered_map>
 
+#include "../../capture.h"
 #include "../../developer.h"
 #include "../../graphics.h"
 #include "../../plugins/color.h"
@@ -431,6 +434,146 @@ inline Vector2Type get_world_to_screen(Vector3Type pos, Camera3D cam) {
   return get_world_to_screen(pos, cam,
                              static_cast<int>(detail_3d::screen_w()),
                              static_cast<int>(detail_3d::screen_h()));
+}
+
+
+namespace detail_mesh {
+inline std::unordered_map<std::uint32_t, std::shared_ptr<CpuMesh>> &registry() {
+  static std::unordered_map<std::uint32_t, std::shared_ptr<CpuMesh>> r;
+  return r;
+}
+inline std::uint32_t &next_id() {
+  static std::uint32_t id = 1;
+  return id;
+}
+} // namespace detail_mesh
+
+inline void draw_triangle_3d(Vector3Type v1, Vector3Type v2, Vector3Type v3,
+                             Color c) {
+  capture::record("triangle_3d",
+                  RectangleType{v1.x, v1.z, v2.x - v1.x, v2.z - v1.z}, c, "");
+  detail_3d::set_color(c);
+  sgl_begin_triangles();
+  sgl_v3f(v1.x, v1.y, v1.z);
+  sgl_v3f(v2.x, v2.y, v2.z);
+  sgl_v3f(v3.x, v3.y, v3.z);
+  sgl_end();
+}
+
+namespace detail_billboard {
+inline void quad(Camera3D &cam, TextureType texture, RectangleType source,
+                 Vector3Type position, Vector3Type up, Vector2Type size,
+                 Vector2Type origin, float rotation, Color tint) {
+  capture::record("billboard",
+                  RectangleType{position.x - size.x / 2,
+                                position.z - size.y / 2, size.x, size.y},
+                  tint, "");
+  const auto basis = detail_3d::cam_basis(cam);
+  if (!basis.valid)
+    return;
+  Vector3Type right = basis.right;
+  Vector3Type upv = detail_3d::v3_norm(up);
+  if (rotation != 0.f) {
+    const float c = std::cos(rotation * DEG2RAD);
+    const float s = std::sin(rotation * DEG2RAD);
+    const Vector3Type r = detail_3d::v3_add(detail_3d::v3_scale(right, c),
+                                            detail_3d::v3_scale(upv, s));
+    upv = detail_3d::v3_add(detail_3d::v3_scale(right, -s),
+                            detail_3d::v3_scale(upv, c));
+    right = r;
+  }
+  const Vector3Type centre = detail_3d::v3_add(
+      position, detail_3d::v3_add(
+                    detail_3d::v3_scale(right, size.x / 2 - origin.x),
+                    detail_3d::v3_scale(upv, size.y / 2 - origin.y)));
+  const Vector3Type r = detail_3d::v3_scale(right, size.x / 2);
+  const Vector3Type u = detail_3d::v3_scale(upv, size.y / 2);
+  const Vector3Type p[4] = {
+      detail_3d::v3_sub(detail_3d::v3_sub(centre, r), u),
+      detail_3d::v3_sub(detail_3d::v3_add(centre, r), u),
+      detail_3d::v3_add(detail_3d::v3_add(centre, r), u),
+      detail_3d::v3_add(detail_3d::v3_sub(centre, r), u)};
+  const float tw = texture.width > 0 ? texture.width : 1.f;
+  const float th = texture.height > 0 ? texture.height : 1.f;
+  const float u0 = source.x / tw, v0 = source.y / th;
+  const float u1 = (source.x + source.width) / tw;
+  const float v1 = (source.y + source.height) / th;
+  const float uv[4][2] = {{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}};
+  sgl_texture({texture.view_id}, {texture.sampler_id});
+  detail_3d::set_color(tint);
+  sgl_begin_quads();
+  for (int i = 0; i < 4; i++)
+    sgl_v3f_t2f(p[i].x, p[i].y, p[i].z, uv[i][0], uv[i][1]);
+  sgl_end();
+  sgl_texture({}, {});
+}
+} // namespace detail_billboard
+
+inline void draw_billboard(Camera3D &cam, TextureType texture,
+                           Vector3Type position, float size, Color tint) {
+  detail_billboard::quad(cam, texture,
+                         RectangleType{0, 0, texture.width, texture.height},
+                         position, Vector3Type{0, 1, 0},
+                         Vector2Type{size, size},
+                         Vector2Type{size / 2, size / 2}, 0.f, tint);
+}
+
+inline void draw_billboard_rec(Camera3D &cam, TextureType texture,
+                               RectangleType source, Vector3Type position,
+                               Vector2Type size, Color tint) {
+  detail_billboard::quad(cam, texture, source, position, Vector3Type{0, 1, 0},
+                         size, Vector2Type{size.x / 2, size.y / 2}, 0.f, tint);
+}
+
+inline void draw_billboard_pro(Camera3D &cam, TextureType texture,
+                               RectangleType source, Vector3Type position,
+                               Vector3Type up, Vector2Type size,
+                               Vector2Type origin, float rotation, Color tint) {
+  detail_billboard::quad(cam, texture, source, position, up, size, origin,
+                         rotation, tint);
+}
+
+inline MeshType upload_mesh(const CpuMesh &cpu) {
+  const std::uint32_t id = detail_mesh::next_id()++;
+  detail_mesh::registry()[id] = std::make_shared<CpuMesh>(cpu);
+  return MeshType{id};
+}
+
+inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
+  capture::record("mesh", RectangleType{transform.m12, transform.m14, 0, 0},
+                  tint, "");
+  auto it = detail_mesh::registry().find(mesh.id);
+  if (it == detail_mesh::registry().end())
+    return;
+  const CpuMesh &cpu = *it->second;
+  detail_3d::set_color(tint);
+  sgl_begin_triangles();
+  for (size_t i = 0; i + 2 < cpu.indices.size(); i += 3)
+    for (int k = 0; k < 3; k++) {
+      const Vector3Type v = detail_3d::transform_point(
+          transform, cpu.vertices[cpu.indices[i + k]]);
+      const Vector2Type t = cpu.indices[i + k] < cpu.texcoords.size()
+                                ? cpu.texcoords[cpu.indices[i + k]]
+                                : Vector2Type{0, 0};
+      sgl_v3f_t2f(v.x, v.y, v.z, t.x, t.y);
+    }
+  sgl_end();
+}
+
+inline BoundingBoxType get_mesh_bounding_box(MeshType &mesh) {
+  auto it = detail_mesh::registry().find(mesh.id);
+  return it == detail_mesh::registry().end() ? BoundingBoxType{}
+                                            : mesh_bounds(*it->second);
+}
+
+inline void unload_mesh(MeshType &mesh) {
+  detail_mesh::registry().erase(mesh.id);
+  mesh = MeshType{};
+}
+
+inline MeshType &unit_cube_mesh() {
+  static MeshType cube = upload_mesh(mesh_cube(1.f, 1.f, 1.f));
+  return cube;
 }
 
 } // namespace afterhours

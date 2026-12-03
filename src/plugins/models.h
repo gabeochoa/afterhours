@@ -94,6 +94,10 @@ inline ModelType load_model(const char *filename) {
   return raylib::LoadModel(filename);
 }
 
+inline ModelType load_model_from_mesh(MeshType mesh) {
+  return raylib::LoadModelFromMesh(mesh);
+}
+
 inline void unload_model(ModelType model) { raylib::UnloadModel(model); }
 
 // Draws about the Y axis, which is what games with a ground plane want. The
@@ -837,6 +841,12 @@ inline int model_triangle_count(const ModelType &) { return 0; }
 inline ModelType load_model(const char *) {
   warn_once(0, "@notimplemented load_model on this backend (models are "
                "raylib-only); returning an empty model");
+  return {};
+}
+
+inline ModelType load_model_from_mesh(MeshType) {
+  warn_once(0, "@notimplemented load_model_from_mesh on this backend "
+               "(models are raylib-only); use draw_mesh");
   return {};
 }
 

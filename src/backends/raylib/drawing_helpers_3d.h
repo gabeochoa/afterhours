@@ -3,6 +3,7 @@
 
 #include <cmath>
 
+#include "../../capture.h"
 #include "../../developer.h"
 #include "../../plugins/color.h"
 
@@ -78,6 +79,102 @@ inline Vector2Type get_world_to_screen(Vector3Type position, Camera3D camera,
 inline Vector2Type get_world_to_screen(raylib::Vector3 pos, Camera3D cam) {
   return get_world_to_screen(pos, cam, raylib::GetScreenWidth(),
                              raylib::GetScreenHeight());
+}
+
+
+inline void draw_triangle_3d(Vector3Type v1, Vector3Type v2, Vector3Type v3,
+                             Color c) {
+  capture::record("triangle_3d",
+                  RectangleType{v1.x, v1.z, v2.x - v1.x, v2.z - v1.z}, c, "");
+  raylib::DrawTriangle3D(v1, v2, v3, c);
+}
+
+inline void draw_billboard(Camera3D &cam, TextureType texture,
+                           Vector3Type position, float size, Color tint) {
+  capture::record("billboard",
+                  RectangleType{position.x - size / 2, position.z - size / 2,
+                                size, size},
+                  tint, "");
+  raylib::DrawBillboard(cam, texture, position, size, tint);
+}
+
+inline void draw_billboard_rec(Camera3D &cam, TextureType texture,
+                               RectangleType source, Vector3Type position,
+                               Vector2Type size, Color tint) {
+  capture::record("billboard",
+                  RectangleType{position.x - size.x / 2,
+                                position.z - size.y / 2, size.x, size.y},
+                  tint, "");
+  raylib::DrawBillboardRec(cam, texture, source, position, size, tint);
+}
+
+inline void draw_billboard_pro(Camera3D &cam, TextureType texture,
+                               RectangleType source, Vector3Type position,
+                               Vector3Type up, Vector2Type size,
+                               Vector2Type origin, float rotation,
+                               Color tint) {
+  capture::record("billboard",
+                  RectangleType{position.x - size.x / 2,
+                                position.z - size.y / 2, size.x, size.y},
+                  tint, "");
+  raylib::DrawBillboardPro(cam, texture, source, position, up, size, origin,
+                           rotation, tint);
+}
+
+inline MeshType upload_mesh(const CpuMesh &cpu) {
+  MeshType mesh{};
+  mesh.vertexCount = static_cast<int>(cpu.vertices.size());
+  mesh.triangleCount = cpu.triangle_count();
+  const size_t nv = cpu.vertices.size();
+  mesh.vertices = static_cast<float *>(
+      raylib::MemAlloc(static_cast<unsigned int>(nv * 3 * sizeof(float))));
+  mesh.normals = static_cast<float *>(
+      raylib::MemAlloc(static_cast<unsigned int>(nv * 3 * sizeof(float))));
+  mesh.texcoords = static_cast<float *>(
+      raylib::MemAlloc(static_cast<unsigned int>(nv * 2 * sizeof(float))));
+  mesh.indices = static_cast<unsigned short *>(raylib::MemAlloc(
+      static_cast<unsigned int>(cpu.indices.size() * sizeof(unsigned short))));
+  for (size_t i = 0; i < nv; i++) {
+    mesh.vertices[i * 3] = cpu.vertices[i].x;
+    mesh.vertices[i * 3 + 1] = cpu.vertices[i].y;
+    mesh.vertices[i * 3 + 2] = cpu.vertices[i].z;
+    const Vector3Type n =
+        i < cpu.normals.size() ? cpu.normals[i] : Vector3Type{0, 1, 0};
+    mesh.normals[i * 3] = n.x;
+    mesh.normals[i * 3 + 1] = n.y;
+    mesh.normals[i * 3 + 2] = n.z;
+    const Vector2Type t =
+        i < cpu.texcoords.size() ? cpu.texcoords[i] : Vector2Type{0, 0};
+    mesh.texcoords[i * 2] = t.x;
+    mesh.texcoords[i * 2 + 1] = t.y;
+  }
+  for (size_t i = 0; i < cpu.indices.size(); i++)
+    mesh.indices[i] = static_cast<unsigned short>(cpu.indices[i]);
+  raylib::UploadMesh(&mesh, false);
+  return mesh;
+}
+
+inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
+  capture::record("mesh", RectangleType{transform.m12, transform.m14, 0, 0},
+                  tint, "");
+  static raylib::Material material = raylib::LoadMaterialDefault();
+  material.maps[raylib::MATERIAL_MAP_DIFFUSE].color = tint;
+  raylib::DrawMesh(mesh, material, transform);
+}
+
+inline BoundingBoxType get_mesh_bounding_box(MeshType &mesh) {
+  return raylib::GetMeshBoundingBox(mesh);
+}
+
+inline void unload_mesh(MeshType &mesh) {
+  if (mesh.vertexCount > 0)
+    raylib::UnloadMesh(mesh);
+  mesh = MeshType{};
+}
+
+inline MeshType &unit_cube_mesh() {
+  static MeshType cube = upload_mesh(mesh_cube(1.f, 1.f, 1.f));
+  return cube;
 }
 
 } // namespace afterhours
