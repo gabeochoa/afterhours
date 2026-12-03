@@ -889,6 +889,7 @@ struct MetalPlatformAPI {
 
   // ── Frame ──
   static void begin_drawing() {
+    metal_detail::g_frame_index++;
     metal_detail::ensure_sokol_gl_and_fonts();
     // Headless: no swapchain — render into the offscreen texture instead. This
     // sets up the ortho projection + GL→Metal fixup internally, so we return.

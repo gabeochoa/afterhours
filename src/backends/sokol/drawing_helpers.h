@@ -2019,6 +2019,43 @@ build_mip_chain(const unsigned char *rgba, int w, int h) {
   return levels;
 }
 
+// sokol allows one sg_update_image per image per frame
+// (VALIDATE_UPDIMG_ONCE). Updates beyond the first in a frame queue
+// their full merged pixels here and flush on the next frame's draw or
+// readback; readbacks serve queued pixels directly so same-frame
+// update->readback still observes the new data.
+struct TextureUpdateState {
+  std::uint32_t last_frame = ~0u;
+  std::vector<std::uint8_t> pending;
+  bool has_pending = false;
+};
+inline std::unordered_map<std::uint32_t, TextureUpdateState> &
+texture_update_state() {
+  static std::unordered_map<std::uint32_t, TextureUpdateState> state;
+  return state;
+}
+inline void flush_texture_update(std::uint32_t img_id, int w, int h) {
+  auto &state = texture_update_state();
+  auto it = state.find(img_id);
+  if (it == state.end() || !it->second.has_pending)
+    return;
+  if (it->second.last_frame == graphics::metal_detail::g_frame_index)
+    return;
+  const auto mips = build_mip_chain(it->second.pending.data(), w, h);
+  sg_image_data data{};
+  data.mip_levels[0].ptr = it->second.pending.data();
+  data.mip_levels[0].size =
+      static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
+  for (size_t i = 0; i < mips.size(); i++) {
+    data.mip_levels[i + 1].ptr = mips[i].data();
+    data.mip_levels[i + 1].size = mips[i].size();
+  }
+  sg_update_image(sg_image{img_id}, &data);
+  it->second.last_frame = graphics::metal_detail::g_frame_index;
+  it->second.has_pending = false;
+  it->second.pending.clear();
+}
+
 // Upload a tightly-packed RGBA8 pixel buffer to a new immutable GPU image and
 // build the matching view + sampler. Shared by load_texture and
 // load_texture_with_color_key. Returns an empty TextureType on failure.
@@ -2045,6 +2082,10 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
       static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
   const auto mips = build_mip_chain(rgba, w, h);
   id.num_mipmaps = 1 + static_cast<int>(mips.size());
+  // Dynamic images cannot be initialized with data
+  // (VALIDATE_IMAGEDESC_DYNAMIC_NO_DATA): their pixels go up through
+  // sg_update_image right after creation, recorded against the current
+  // frame so a same-frame update queues instead of double-updating.
   if (!dynamic) {
     for (size_t i = 0; i < mips.size(); i++) {
       id.data.mip_levels[i + 1].ptr = mips[i].data();
@@ -2065,6 +2106,7 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
       data.mip_levels[i + 1].size = mips[i].size();
     }
     sg_update_image(img, &data);
+    texture_update_state()[img.id].last_frame = graphics::metal_detail::g_frame_index;
   }
   if (sg_query_image_state(img) != SG_RESOURCESTATE_VALID) {
     // Image creation failed (e.g. GPU OOM or sokol image pool exhausted).
@@ -2170,6 +2212,13 @@ read_texture_rgba(TextureType texture,
   }
   RGBACapture result{w, h, {data, data + size}};
   free(data);
+  {
+    auto &state = metal_texture_detail::texture_update_state()[texture.img_id];
+    if (state.has_pending &&
+        state.pending.size() == static_cast<size_t>(w) * h * 4)
+      result.pixels = state.pending;
+    metal_texture_detail::flush_texture_update(texture.img_id, w, h);
+  }
   if (rect) {
     if (rect->x < 0 || rect->y < 0 || rect->width <= 0 || rect->height <= 0 ||
         rect->x + rect->width > w || rect->y + rect->height > h)
@@ -2226,10 +2275,15 @@ inline bool update_texture_rgba(TextureType texture,
   std::vector<uint8_t> full;
   const uint8_t *pixels = rgba.data();
   if (rect) {
-    auto current = read_texture_rgba(texture);
-    if (!current)
-      return false;
-    full = std::move(current->pixels);
+    auto &state = metal_texture_detail::texture_update_state()[texture.img_id];
+    if (state.has_pending) {
+      full = state.pending;
+    } else {
+      auto current = read_texture_rgba(texture);
+      if (!current)
+        return false;
+      full = std::move(current->pixels);
+    }
     for (int y = 0; y < uh; y++) {
       const size_t dst =
           (static_cast<size_t>(rect->y + y) * static_cast<size_t>(w) +
@@ -2253,6 +2307,12 @@ inline bool update_texture_rgba(TextureType texture,
     return false;
   }
 
+  auto &state = metal_texture_detail::texture_update_state()[texture.img_id];
+  if (state.last_frame == graphics::metal_detail::g_frame_index) {
+    state.pending.assign(pixels, pixels + static_cast<size_t>(w) * h * 4);
+    state.has_pending = true;
+    return true;
+  }
   const auto mips = metal_texture_detail::build_mip_chain(pixels, w, h);
   sg_image_data data{};
   data.mip_levels[0].ptr = pixels;
@@ -2262,6 +2322,9 @@ inline bool update_texture_rgba(TextureType texture,
     data.mip_levels[i + 1].size = mips[i].size();
   }
   sg_update_image(img, &data);
+  state.last_frame = graphics::metal_detail::g_frame_index;
+  state.has_pending = false;
+  state.pending.clear();
   return true;
 }
 
