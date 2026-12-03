@@ -301,6 +301,12 @@ struct RaylibPlatformAPI {
   static constexpr int SHADER_UNIFORM_FLOAT = raylib::SHADER_UNIFORM_FLOAT;
   static constexpr int SHADER_UNIFORM_VEC4 = raylib::SHADER_UNIFORM_VEC4;
   static constexpr int SHADER_UNIFORM_VEC3 = raylib::SHADER_UNIFORM_VEC3;
+  static constexpr int SHADER_UNIFORM_INT = raylib::SHADER_UNIFORM_INT;
+  static constexpr int SHADER_UNIFORM_IVEC2 = raylib::SHADER_UNIFORM_IVEC2;
+  static constexpr int SHADER_UNIFORM_IVEC3 = raylib::SHADER_UNIFORM_IVEC3;
+  static constexpr int SHADER_UNIFORM_IVEC4 = raylib::SHADER_UNIFORM_IVEC4;
+  static constexpr int SHADER_UNIFORM_SAMPLER2D =
+      raylib::SHADER_UNIFORM_SAMPLER2D;
 
   // ── Window lifecycle ──
   static void init_window(int w, int h, const char *title) {
@@ -426,6 +432,22 @@ struct RaylibPlatformAPI {
   static void set_shader_value(ShaderType &shader, int locIndex,
                                const void *value, int uniformType) {
     raylib::SetShaderValue(shader, locIndex, value, uniformType);
+  }
+  static ShaderType load_shader_from_memory(const char *vsCode,
+                                            const char *fsCode) {
+    return raylib::LoadShaderFromMemory(vsCode, fsCode);
+  }
+  static int get_shader_location_attrib(ShaderType &shader,
+                                        const char *attribName) {
+    return raylib::GetShaderLocationAttrib(shader, attribName);
+  }
+  static void set_shader_value_matrix(ShaderType &shader, int locIndex,
+                                      MatrixType mat) {
+    raylib::SetShaderValueMatrix(shader, locIndex, mat);
+  }
+  static void set_shader_value_texture(ShaderType &shader, int locIndex,
+                                       TextureType texture) {
+    raylib::SetShaderValueTexture(shader, locIndex, texture);
   }
   static void begin_shader_mode(ShaderType &shader) {
     raylib::BeginShaderMode(shader);

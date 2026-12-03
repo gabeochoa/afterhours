@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <filesystem>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -39,24 +40,63 @@ inline float texture_height(graphics::RenderTextureType &rt) {
 #endif
 }
 
+struct ShaderSources {
+  std::string vertex;   // empty = backend default vertex shader
+  std::string fragment;
+};
+
+struct ShaderFiles {
+  std::string vertex_path;   // empty = backend default vertex shader
+  std::string fragment_path;
+};
+
 struct Effect {
   std::string name;
-  std::string path;
+  std::string path;     // fragment file (file mode)
+  std::string vs_path;  // vertex file (file mode, may be empty)
+  ShaderSources sources; // memory mode
+  bool from_memory = false;
   graphics::ShaderType shader{};
   bool loaded = false;
   std::unordered_map<std::string, int> locations;
+  std::unordered_map<std::string, int> attrib_locations;
   struct PreviousValue {
     int type = 0;
-    float v[4] = {};
+    float v[16] = {};
+    int n = 0;
     bool valid = false;
   };
   std::unordered_map<std::string, PreviousValue> last_values;
+  std::unordered_map<std::string, int> last_ints;
+  std::unordered_map<std::string, unsigned int> last_textures;
   int upload_count = 0;
 
   static Effect load(const std::string &name, const std::string &file = "") {
     Effect e;
     e.name = name;
     e.path = files::get_resource_path("shaders", file.empty() ? name + ".fs" : file).string();
+    e.reload();
+    registry().push_back(&e);
+    return e;
+  }
+
+  static Effect load_files(const std::string &name, ShaderFiles files_) {
+    Effect e;
+    e.name = name;
+    e.path = files::get_resource_path("shaders", files_.fragment_path).string();
+    if (!files_.vertex_path.empty())
+      e.vs_path = files::get_resource_path("shaders", files_.vertex_path).string();
+    e.reload();
+    registry().push_back(&e);
+    return e;
+  }
+
+  static Effect load_from_memory(const std::string &name,
+                                 ShaderSources sources_) {
+    Effect e;
+    e.name = name;
+    e.sources = std::move(sources_);
+    e.from_memory = true;
     e.reload();
     registry().push_back(&e);
     return e;
@@ -80,10 +120,16 @@ struct Effect {
     std::erase(r, this);
     name = std::move(other.name);
     path = std::move(other.path);
+    vs_path = std::move(other.vs_path);
+    sources = std::move(other.sources);
+    from_memory = other.from_memory;
     shader = other.shader;
     loaded = other.loaded;
     locations = std::move(other.locations);
+    attrib_locations = std::move(other.attrib_locations);
     last_values = std::move(other.last_values);
+    last_ints = std::move(other.last_ints);
+    last_textures = std::move(other.last_textures);
     upload_count = other.upload_count;
     other.upload_count = 0;
     other.loaded = false;
@@ -91,15 +137,102 @@ struct Effect {
     return *this;
   }
 
+  // Expand `#include "file"` lines relative to the including file's
+  // directory, recursively. Returns false (and logs) on a missing file,
+  // an include cycle, or nesting past the depth cap.
+  static bool expand_includes(const std::string &file_path, std::string &out,
+                              std::vector<std::string> &stack) {
+    if (std::find(stack.begin(), stack.end(), file_path) != stack.end()) {
+      log_error("effects: shader include cycle at '{}'", file_path);
+      return false;
+    }
+    if (stack.size() >= 8) {
+      log_error("effects: shader include depth exceeded at '{}'", file_path);
+      return false;
+    }
+    const auto text = files::read_string(file_path);
+    if (!text) {
+      log_error("effects: could not read shader file '{}'", file_path);
+      return false;
+    }
+    stack.push_back(file_path);
+    const std::filesystem::path dir =
+        std::filesystem::path(file_path).parent_path();
+    std::string result;
+    size_t pos = 0;
+    while (pos < text->size()) {
+      const size_t eol = text->find('\n', pos);
+      const std::string line =
+          text->substr(pos, eol == std::string::npos ? std::string::npos
+                                                      : eol - pos);
+      const size_t inc = line.find("#include");
+      bool expanded = false;
+      if (inc != std::string::npos) {
+        const size_t q1 = line.find('"', inc);
+        const size_t q2 =
+            q1 == std::string::npos ? q1 : line.find('"', q1 + 1);
+        if (q1 != std::string::npos && q2 != std::string::npos) {
+          std::string inner;
+          if (!expand_includes(
+                  (dir / line.substr(q1 + 1, q2 - q1 - 1)).string(), inner,
+                  stack)) {
+            stack.pop_back();
+            return false;
+          }
+          result += inner;
+          result += "\n";
+          expanded = true;
+        }
+      }
+      if (!expanded) {
+        result += line;
+        result += "\n";
+      }
+      if (eol == std::string::npos)
+        break;
+      pos = eol + 1;
+    }
+    stack.pop_back();
+    out = std::move(result);
+    return true;
+  }
+
   void reload() {
     if (loaded)
       graphics::unload_shader(shader);
     locations.clear();
+    attrib_locations.clear();
     last_values.clear();
-    shader = graphics::load_shader(nullptr, path.c_str());
+    last_ints.clear();
+    last_textures.clear();
+    upload_count = 0;
+    loaded = false;
+    if (from_memory) {
+      shader = graphics::load_shader_from_memory(
+          sources.vertex.empty() ? nullptr : sources.vertex.c_str(),
+          sources.fragment.c_str());
+    } else {
+#ifdef AFTER_HOURS_SOKOL
+      // Sokol shaders are precompiled and matched by file name; GLSL
+      // include expansion does not apply (the backend fails closed on
+      // vertex shaders and unknown fragment files).
+      shader = graphics::load_shader(
+          vs_path.empty() ? nullptr : vs_path.c_str(), path.c_str());
+#else
+      std::string fs_code, vs_code;
+      std::vector<std::string> stack;
+      if (!expand_includes(path, fs_code, stack))
+        return;
+      if (!vs_path.empty() && !expand_includes(vs_path, vs_code, stack))
+        return;
+      shader = graphics::load_shader_from_memory(
+          vs_code.empty() ? nullptr : vs_code.c_str(), fs_code.c_str());
+#endif
+    }
     loaded = shader.id != 0;
     if (!loaded)
-      log_error("effects: could not load shader '{}' from {}", name, path);
+      log_error("effects: could not load shader '{}' from {}", name,
+                from_memory ? std::string("<memory>") : path);
   }
 
   bool ok() const { return loaded; }
@@ -113,15 +246,26 @@ struct Effect {
     return loc;
   }
 
+  int attrib_location(const char *attrib) {
+    auto it = attrib_locations.find(attrib);
+    if (it != attrib_locations.end())
+      return it->second;
+    const int loc = graphics::get_shader_location_attrib(shader, attrib);
+    attrib_locations.emplace(attrib, loc);
+    return loc;
+  }
+
   void upload(const char *uniform, int type, const float *data, int n) {
     PreviousValue &last = last_values[uniform];
-    if (last.valid && last.type == type &&
-        std::equal(data, data + n, last.v, [](float a, float b) { return a == b; }))
+    if (last.valid && last.type == type && last.n == n &&
+        std::equal(data, data + n, last.v,
+                   [](float a, float b) { return a == b; }))
       return;
     graphics::set_shader_value(shader, location(uniform), data, type);
     upload_count++;
     std::copy(data, data + n, last.v);
     last.type = type;
+    last.n = n;
     last.valid = true;
   }
 
@@ -137,12 +281,65 @@ struct Effect {
   void set(const char *uniform, Vector3Type v) {
     const float arr[3] = {v.x, v.y, v.z};
     if (loaded)
-      graphics::set_shader_value(shader, location(uniform), arr, graphics::SHADER_UNIFORM_VEC3);
+      upload(uniform, graphics::SHADER_UNIFORM_VEC3, arr, 3);
+  }
+  void set(const char *uniform, Vector4Type v) {
+    const float arr[4] = {v.x, v.y, v.z, v.w};
+    if (loaded)
+      upload(uniform, graphics::SHADER_UNIFORM_VEC4, arr, 4);
   }
   void set(const char *uniform, ColorType c) {
     const float arr[4] = {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f};
     if (loaded)
       upload(uniform, graphics::SHADER_UNIFORM_VEC4, arr, 4);
+  }
+
+  // Named set_int, not a set(int) overload: set(name, 1.0) must keep
+  // resolving to the float overload unambiguously.
+  void set_int(const char *uniform, int v) {
+    if (!loaded)
+      return;
+    auto it = last_ints.find(uniform);
+    if (it != last_ints.end() && it->second == v)
+      return;
+    graphics::set_shader_value(shader, location(uniform), &v,
+                               graphics::SHADER_UNIFORM_INT);
+    upload_count++;
+    last_ints[uniform] = v;
+  }
+
+  void set(const char *uniform, MatrixType mat) {
+    if (!loaded)
+      return;
+    const float arr[16] = {mat.m0, mat.m1, mat.m2,  mat.m3,  mat.m4,  mat.m5,
+                           mat.m6, mat.m7, mat.m8,  mat.m9,  mat.m10, mat.m11,
+                           mat.m12, mat.m13, mat.m14, mat.m15};
+    PreviousValue &last = last_values[uniform];
+    if (last.valid && last.n == 16 &&
+        std::equal(arr, arr + 16, last.v,
+                   [](float a, float b) { return a == b; }))
+      return;
+    graphics::set_shader_value_matrix(shader, location(uniform), mat);
+    upload_count++;
+    std::copy(arr, arr + 16, last.v);
+    last.n = 16;
+    last.valid = true;
+  }
+
+  void set_texture(const char *uniform, TextureType tex) {
+    if (!loaded)
+      return;
+#ifdef AFTER_HOURS_SOKOL
+    const unsigned int key = tex.img_id;
+#else
+    const unsigned int key = tex.id;
+#endif
+    auto it = last_textures.find(uniform);
+    if (it != last_textures.end() && it->second == key)
+      return;
+    graphics::set_shader_value_texture(shader, location(uniform), tex);
+    upload_count++;
+    last_textures[uniform] = key;
   }
 
   struct Scope {

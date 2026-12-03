@@ -681,6 +681,11 @@ struct MetalPlatformAPI {
   static constexpr int SHADER_UNIFORM_FLOAT = 0;
   static constexpr int SHADER_UNIFORM_VEC4 = 3;
   static constexpr int SHADER_UNIFORM_VEC3 = 2;
+  static constexpr int SHADER_UNIFORM_INT = 4;
+  static constexpr int SHADER_UNIFORM_IVEC2 = 5;
+  static constexpr int SHADER_UNIFORM_IVEC3 = 6;
+  static constexpr int SHADER_UNIFORM_IVEC4 = 7;
+  static constexpr int SHADER_UNIFORM_SAMPLER2D = 8;
 
   // ── Window lifecycle (legacy API -- prefer run()) ──
   static void init_window(int, int, const char *) {
@@ -940,8 +945,17 @@ struct MetalPlatformAPI {
   }
 
   // ── Shaders ──
-  static ShaderType load_shader(const char *, const char *fsFileName) {
+  static ShaderType load_shader(const char *vsFileName,
+                                const char *fsFileName) {
     ShaderType shader{};
+    if (vsFileName != nullptr) {
+      // Sokol shaders are precompiled (sokol-shdc); a GLSL vertex shader
+      // cannot be honoured. Fail closed instead of silently dropping it.
+      log_error("load_shader: vertex shader '{}' unsupported on sokol "
+                "(precompiled shaders only)",
+                vsFileName);
+      return shader;
+    }
     if (fsFileName == nullptr) {
       log_error("load_shader: fragment shader path is null");
       return shader;
@@ -1003,7 +1017,37 @@ struct MetalPlatformAPI {
         it->second.direction[0] = vec2[0];
         it->second.direction[1] = vec2[1];
       }
+    } else if (uniformType == SHADER_UNIFORM_INT ||
+               uniformType == SHADER_UNIFORM_IVEC2 ||
+               uniformType == SHADER_UNIFORM_IVEC3 ||
+               uniformType == SHADER_UNIFORM_IVEC4 ||
+               uniformType == SHADER_UNIFORM_SAMPLER2D) {
+      // Builtin shaders take no int/sampler uniforms; say so instead of
+      // silently dropping the upload.
+      log_error("set_shader_value: uniform type {} unsupported for sokol "
+                "builtin shaders",
+                uniformType);
     }
+  }
+  static ShaderType load_shader_from_memory(const char *, const char *) {
+    log_error("load_shader_from_memory: GLSL sources unsupported on sokol "
+              "(precompiled shaders only; load blur.fs/ps1_post.fs by file)");
+    return ShaderType{};
+  }
+  static int get_shader_location_attrib(ShaderType &, const char *) {
+    // Precompiled sokol shaders expose no queryable attribute locations.
+    return -1;
+  }
+  static void set_shader_value_matrix(ShaderType &shader, int, MatrixType) {
+    if (shader.id != 0)
+      log_error("set_shader_value_matrix: unsupported for sokol builtin "
+                "shaders");
+  }
+  static void set_shader_value_texture(ShaderType &shader, int,
+                                       TextureType) {
+    if (shader.id != 0)
+      log_error("set_shader_value_texture: unsupported for sokol builtin "
+                "shaders");
   }
   static void begin_shader_mode(ShaderType &shader) {
     if (shader.id == 0)

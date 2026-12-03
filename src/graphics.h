@@ -40,6 +40,12 @@ inline constexpr int SHADER_UNIFORM_VEC2 = PlatformAPI::SHADER_UNIFORM_VEC2;
 inline constexpr int SHADER_UNIFORM_FLOAT = PlatformAPI::SHADER_UNIFORM_FLOAT;
 inline constexpr int SHADER_UNIFORM_VEC4 = PlatformAPI::SHADER_UNIFORM_VEC4;
 inline constexpr int SHADER_UNIFORM_VEC3 = PlatformAPI::SHADER_UNIFORM_VEC3;
+inline constexpr int SHADER_UNIFORM_INT = PlatformAPI::SHADER_UNIFORM_INT;
+inline constexpr int SHADER_UNIFORM_IVEC2 = PlatformAPI::SHADER_UNIFORM_IVEC2;
+inline constexpr int SHADER_UNIFORM_IVEC3 = PlatformAPI::SHADER_UNIFORM_IVEC3;
+inline constexpr int SHADER_UNIFORM_IVEC4 = PlatformAPI::SHADER_UNIFORM_IVEC4;
+inline constexpr int SHADER_UNIFORM_SAMPLER2D =
+    PlatformAPI::SHADER_UNIFORM_SAMPLER2D;
 
 inline void init_window(int w, int h, const char *title) {
   PlatformAPI::init_window(w, h, title);
@@ -128,6 +134,22 @@ inline int get_shader_location(ShaderType &shader, const char *uniformName) {
 inline void set_shader_value(ShaderType &shader, int locIndex, const void *value,
                              int uniformType) {
   PlatformAPI::set_shader_value(shader, locIndex, value, uniformType);
+}
+inline ShaderType load_shader_from_memory(const char *vsCode,
+                                          const char *fsCode) {
+  return PlatformAPI::load_shader_from_memory(vsCode, fsCode);
+}
+inline int get_shader_location_attrib(ShaderType &shader,
+                                      const char *attribName) {
+  return PlatformAPI::get_shader_location_attrib(shader, attribName);
+}
+inline void set_shader_value_matrix(ShaderType &shader, int locIndex,
+                                    MatrixType mat) {
+  PlatformAPI::set_shader_value_matrix(shader, locIndex, mat);
+}
+inline void set_shader_value_texture(ShaderType &shader, int locIndex,
+                                     TextureType texture) {
+  PlatformAPI::set_shader_value_texture(shader, locIndex, texture);
 }
 inline void begin_shader_mode(ShaderType &shader) {
   PlatformAPI::begin_shader_mode(shader);
