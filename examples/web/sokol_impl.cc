@@ -23,6 +23,9 @@
 #include <sokol/sokol_time.h>
 #include <sokol/sokol_gl.h>
 
+// Audio device: sokol_audio implementation rides this TU (SOKOL_IMPL).
+#include <sokol/sokol_audio.h>
+
 // Text rendering: fontstash implementation, then the sokol integration.
 #define FONTSTASH_IMPLEMENTATION
 #include <fontstash/fontstash.h>
@@ -33,6 +36,14 @@
 // (see src/backends/sokol/image_decode.h), so stb rides along with this TU --
 // no manual STB define and no extra .cc file for the consumer to manage.
 #include <afterhours/src/backends/sokol/image_decode.h>
+
+// OGG/MP3 decoders for the sokol sound engine. Included after stb_image:
+// stb_vorbis defines an L() macro that breaks stb_image's zlib code.
+#define STB_VORBIS_IMPLEMENTATION
+#include <stb/stb_vorbis.h>
+#undef L
+#define DR_MP3_IMPLEMENTATION
+#include <stb/dr_mp3.h>
 
 // Metal device creation + texture readback. These are extern "C" and called
 // from the header-only backend, so they need an Objective-C++ TU to live in;
