@@ -144,7 +144,7 @@ inline void draw_rectangle_outline(const RectangleType rect,
 inline void draw_rectangle_rounded(
     const RectangleType rect, const float roundness, const int segments,
     const Color color,
-    const std::bitset<4> corners = std::bitset<4>().reset()) {
+    const std::bitset<4> corners = std::bitset<4>().set()) {
   capture::record("rectangle_rounded", rect, color);
   if (corners.none() || roundness <= 0.0f) {
     draw_rectangle(rect, color);
@@ -265,7 +265,7 @@ draw_rectangle_rounded_rotated(const RectangleType rect, const float roundness,
 inline void draw_rectangle_rounded_lines(
     const RectangleType rect, const float roundness, const int segments,
     const Color color,
-    const std::bitset<4> corners = std::bitset<4>().reset()) {
+    const std::bitset<4> corners = std::bitset<4>().set()) {
   capture::record("rectangle_rounded_lines", rect, color);
   if (corners.none() || roundness <= 0.0f) {
     draw_rectangle_outline(rect, color);
@@ -554,6 +554,128 @@ inline void draw_ring(float centerX, float centerY, float innerRadius,
                     segments, color);
 }
 
+// Draw a ring outline: outer arc, inner arc, and the two end caps.
+inline void draw_ring_lines(float centerX, float centerY, float innerRadius,
+                            float outerRadius, float startAngle,
+                            float endAngle, int segments, Color color) {
+  capture::record("ring_lines",
+                  RectangleType{centerX - outerRadius, centerY - outerRadius,
+                                2 * outerRadius, 2 * outerRadius},
+                  color, "");
+  if (startAngle == endAngle)
+    return;
+  if (outerRadius < innerRadius) {
+    float tmp = outerRadius;
+    outerRadius = innerRadius;
+    innerRadius = tmp;
+  }
+  if (endAngle < startAngle) {
+    float tmp = startAngle;
+    startAngle = endAngle;
+    endAngle = tmp;
+  }
+  if (segments < 4) {
+    float th =
+        acosf(2.0f * powf(1.0f - 0.5f / outerRadius, 2.0f) - 1.0f);
+    segments =
+        static_cast<int>((endAngle - startAngle) / (th * RAD2DEG) / 2.0f);
+    if (segments <= 0)
+      segments = 4;
+  }
+  const float step = (endAngle - startAngle) / static_cast<float>(segments);
+  metal_draw_detail::set_color(color);
+  for (int ring = 0; ring < 2; ring++) {
+    const float r = ring == 0 ? outerRadius : innerRadius;
+    sgl_begin_line_strip();
+    for (int i = 0; i <= segments; i++) {
+      const float a = DEG2RAD * (startAngle + step * static_cast<float>(i));
+      sgl_v2f(centerX + cosf(a) * r, centerY + sinf(a) * r);
+    }
+    sgl_end();
+  }
+  sgl_begin_lines();
+  for (float deg : {startAngle, endAngle}) {
+    const float a = DEG2RAD * deg;
+    sgl_v2f(centerX + cosf(a) * innerRadius, centerY + sinf(a) * innerRadius);
+    sgl_v2f(centerX + cosf(a) * outerRadius, centerY + sinf(a) * outerRadius);
+  }
+  sgl_end();
+}
+
+// Draw a rectangle rotated about `origin` (relative to rect's top-left).
+inline void draw_rectangle_pro(const RectangleType rect,
+                               const Vector2Type origin, const float rotation,
+                               const Color color) {
+  const float rad = rotation * DEG2RAD;
+  const float c = std::cos(rad), s = std::sin(rad);
+  const Vector2Type local[4] = {{0.f, 0.f},
+                                {rect.width, 0.f},
+                                {rect.width, rect.height},
+                                {0.f, rect.height}};
+  Vector2Type pts[4];
+  float min_x = 1e30f, min_y = 1e30f, max_x = -1e30f, max_y = -1e30f;
+  for (int i = 0; i < 4; i++) {
+    const float dx = local[i].x - origin.x, dy = local[i].y - origin.y;
+    pts[i] = Vector2Type{rect.x + origin.x + dx * c - dy * s,
+                         rect.y + origin.y + dx * s + dy * c};
+    min_x = std::min(min_x, pts[i].x);
+    min_y = std::min(min_y, pts[i].y);
+    max_x = std::max(max_x, pts[i].x);
+    max_y = std::max(max_y, pts[i].y);
+  }
+  capture::record("rectangle_pro",
+                  RectangleType{min_x, min_y, max_x - min_x, max_y - min_y},
+                  color, "");
+  sgl_begin_triangles();
+  metal_draw_detail::set_color(color);
+  sgl_v2f(pts[0].x, pts[0].y);
+  sgl_v2f(pts[1].x, pts[1].y);
+  sgl_v2f(pts[2].x, pts[2].y);
+  sgl_v2f(pts[0].x, pts[0].y);
+  sgl_v2f(pts[2].x, pts[2].y);
+  sgl_v2f(pts[3].x, pts[3].y);
+  sgl_end();
+}
+
+// Draw text rotated about `origin` (relative to position), clockwise degrees.
+inline void draw_text_pro(const afterhours::Font font, const char *content,
+                          const Vector2Type position,
+                          const Vector2Type origin, const float rotation,
+                          const float font_size, const float spacing,
+                          const Color color) {
+  capture::record("text", RectangleType{position.x, position.y, 0.f, font_size},
+                  color, content ? content : "");
+  auto *ctx = graphics::metal_detail::g_fons_ctx;
+  if (!ctx)
+    return;
+  int fid = (font.id != FONS_INVALID) ? font.id
+                                      : graphics::metal_detail::g_active_font;
+  if (fid == FONS_INVALID)
+    return;
+  fonsSetFont(ctx, fid);
+  fonsSetAlign(ctx, FONS_ALIGN_LEFT | FONS_ALIGN_TOP);
+  fonsSetColor(ctx, sfons_rgba(color.r, color.g, color.b, color.a));
+  std::string shown;
+  content = afterhours::drawable_text(fid, content, shown);
+  float dpi = graphics::metal_detail::dpi_scale();
+  fonsSetSpacing(ctx, (spacing - 1.f) * dpi);
+  sgl_push_matrix();
+  sgl_translate(position.x, position.y, 0.0f);
+  // Screen-space clockwise (raylib convention): in the y-down ortho a
+  // positive z-rotation already turns +x toward +y, so no negation.
+  sgl_rotate(rotation, 0.0f, 0.0f, 1.0f);
+  if (dpi > 1.01f) {
+    float inv = 1.0f / dpi;
+    fonsSetSize(ctx, font_size * dpi);
+    sgl_scale(inv, inv, 1.0f);
+    fonsDrawText(ctx, -origin.x * dpi, -origin.y * dpi, content, nullptr);
+  } else {
+    fonsSetSize(ctx, font_size);
+    fonsDrawText(ctx, -origin.x, -origin.y, content, nullptr);
+  }
+  sgl_pop_matrix();
+}
+
 // sokol has no rlSetBlendMode, so each mode is its own pipeline. Skipped when
 // already active: a pipeline swap breaks the batch.
 inline void apply_blend_separate(const blend::Separate &separate) {
@@ -809,6 +931,23 @@ inline void draw_circle_lines(int centerX, int centerY, float radius,
     float angle = static_cast<float>(i) * 2.0f * PI /
                   static_cast<float>(SEGMENTS);
     sgl_v2f(cx + radius * cosf(angle), cy + radius * sinf(angle));
+  }
+  sgl_end();
+}
+
+inline void draw_circle_lines_v(Vector2Type center, float radius,
+                                Color color) {
+  capture::record("circle_lines",
+                  RectangleType{center.x - radius, center.y - radius,
+                                2 * radius, 2 * radius},
+                  color, "");
+  constexpr int SEGMENTS = 32;
+  sgl_begin_line_strip();
+  metal_draw_detail::set_color(color);
+  for (int i = 0; i <= SEGMENTS; i++) {
+    float angle = static_cast<float>(i) * 2.0f * PI /
+                  static_cast<float>(SEGMENTS);
+    sgl_v2f(center.x + radius * cosf(angle), center.y + radius * sinf(angle));
   }
   sgl_end();
 }

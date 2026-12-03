@@ -245,7 +245,7 @@ inline void draw_rectangle(const RectangleType rect, const Color color) {
 inline void draw_rectangle_rounded(
     const RectangleType rect, const float roundness, const int segments,
     const Color color,
-    const std::bitset<4> corners = std::bitset<4>().reset()) {
+    const std::bitset<4> corners = std::bitset<4>().set()) {
   capture::record("rectangle_rounded", rect, color);
   if (corners.all()) {
     raylib::DrawRectangleRounded(rect, roundness, segments, color);
@@ -271,7 +271,7 @@ inline void draw_rectangle_rounded(
 inline void draw_rectangle_rounded_lines(
     const RectangleType rect, const float roundness, const int segments,
     const Color color,
-    const std::bitset<4> corners = std::bitset<4>().reset()) {
+    const std::bitset<4> corners = std::bitset<4>().set()) {
   capture::record("rectangle_rounded_lines", rect, color);
   if (corners.all()) {
     raylib::DrawRectangleRoundedLines(rect, roundness, segments, color);
@@ -423,6 +423,56 @@ inline void draw_ring(float centerX, float centerY, float innerRadius,
                       float outerRadius, int segments, Color color) {
   raylib::DrawRing(raylib::Vector2{centerX, centerY}, innerRadius, outerRadius,
                    0.0f, 360.0f, segments, color);
+}
+
+// Draw a ring outline (inner + outer arcs with end caps)
+inline void draw_ring_lines(float centerX, float centerY, float innerRadius,
+                            float outerRadius, float startAngle,
+                            float endAngle, int segments, Color color) {
+  capture::record("ring_lines",
+                  RectangleType{centerX - outerRadius, centerY - outerRadius,
+                                2 * outerRadius, 2 * outerRadius},
+                  color, "");
+  raylib::DrawRingLines(raylib::Vector2{centerX, centerY}, innerRadius,
+                        outerRadius, startAngle, endAngle, segments, color);
+}
+
+// Draw a rectangle rotated about `origin` (relative to rect's top-left).
+inline void draw_rectangle_pro(const RectangleType rect,
+                               const Vector2Type origin, const float rotation,
+                               const Color color) {
+  const float rad = rotation * DEG2RAD;
+  const float c = std::cos(rad), s = std::sin(rad);
+  const Vector2Type local[4] = {{0.f, 0.f},
+                                {rect.width, 0.f},
+                                {rect.width, rect.height},
+                                {0.f, rect.height}};
+  float min_x = 1e30f, min_y = 1e30f, max_x = -1e30f, max_y = -1e30f;
+  for (const auto &pt : local) {
+    const float dx = pt.x - origin.x, dy = pt.y - origin.y;
+    const float x = rect.x + origin.x + dx * c - dy * s;
+    const float y = rect.y + origin.y + dx * s + dy * c;
+    min_x = std::min(min_x, x);
+    min_y = std::min(min_y, y);
+    max_x = std::max(max_x, x);
+    max_y = std::max(max_y, y);
+  }
+  capture::record("rectangle_pro",
+                  RectangleType{min_x, min_y, max_x - min_x, max_y - min_y},
+                  color, "");
+  raylib::DrawRectanglePro(rect, origin, rotation, color);
+}
+
+// Draw text rotated about `origin` (relative to position).
+inline void draw_text_pro(const raylib::Font font, const char *content,
+                          const Vector2Type position,
+                          const Vector2Type origin, const float rotation,
+                          const float font_size, const float spacing,
+                          const Color color) {
+  capture::record("text", RectangleType{position.x, position.y, 0.f, font_size},
+                  color, content ? content : "");
+  raylib::DrawTextPro(font, content, position, origin, rotation, font_size,
+                      spacing, color);
 }
 
 // Begin scissor mode (clipping rectangle). Scissor is device-pixel, so scale
@@ -625,6 +675,15 @@ inline void draw_circle_v(Vector2Type center, float radius, Color color) {
 inline void draw_circle_lines(int centerX, int centerY, float radius,
                               Color color) {
   raylib::DrawCircleLines(centerX, centerY, radius, color);
+}
+
+inline void draw_circle_lines_v(Vector2Type center, float radius,
+                                Color color) {
+  capture::record("circle_lines",
+                  RectangleType{center.x - radius, center.y - radius,
+                                2 * radius, 2 * radius},
+                  color, "");
+  raylib::DrawCircleLinesV(center, radius, color);
 }
 
 inline void draw_circle_sector(Vector2Type center, float radius,

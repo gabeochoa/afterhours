@@ -125,6 +125,44 @@ inline void draw_ring_segment(float, float, float, float, float, float, int,
 inline void draw_ring(float, float, float, float, int, Color) {
   log_error("@notimplemented draw_ring");
 }
+inline void draw_ring_lines(float centerX, float centerY, float,
+                            float outerRadius, float, float, int,
+                            Color color) {
+  capture::record("ring_lines",
+                  RectangleType{centerX - outerRadius, centerY - outerRadius,
+                                2 * outerRadius, 2 * outerRadius},
+                  color, "");
+}
+inline void draw_rectangle_pro(const RectangleType rect,
+                               const Vector2Type origin, const float rotation,
+                               const Color color) {
+  const float rad = rotation * DEG2RAD;
+  const float c = std::cos(rad), s = std::sin(rad);
+  const Vector2Type local[4] = {{0.f, 0.f},
+                                {rect.width, 0.f},
+                                {rect.width, rect.height},
+                                {0.f, rect.height}};
+  float min_x = 1e30f, min_y = 1e30f, max_x = -1e30f, max_y = -1e30f;
+  for (const auto &pt : local) {
+    const float dx = pt.x - origin.x, dy = pt.y - origin.y;
+    const float x = rect.x + origin.x + dx * c - dy * s;
+    const float y = rect.y + origin.y + dx * s + dy * c;
+    min_x = std::min(min_x, x);
+    min_y = std::min(min_y, y);
+    max_x = std::max(max_x, x);
+    max_y = std::max(max_y, y);
+  }
+  capture::record("rectangle_pro",
+                  RectangleType{min_x, min_y, max_x - min_x, max_y - min_y},
+                  color, "");
+}
+inline void draw_text_pro(const afterhours::Font, const char *text,
+                          const Vector2Type position, const Vector2Type,
+                          const float, const float font_size, const float,
+                          const Color color) {
+  capture::record("text", RectangleType{position.x, position.y, 0.f, font_size},
+                  color, text ? text : "");
+}
 // Bookkeeping only, so capture tests can assert transition counts.
 inline void set_blend_mode(blend::Mode mode) {
   if (mode == blend::detail::current_mode())
@@ -238,6 +276,13 @@ inline void draw_circle_v(Vector2Type, float, Color) {
 }
 inline void draw_circle_lines(int, int, float, Color) {
   log_error("@notimplemented draw_circle_lines");
+}
+inline void draw_circle_lines_v(Vector2Type center, float radius,
+                                Color color) {
+  capture::record("circle_lines",
+                  RectangleType{center.x - radius, center.y - radius,
+                                2 * radius, 2 * radius},
+                  color, "");
 }
 inline void draw_circle_sector(Vector2Type, float, float, float, int, Color) {
   log_error("@notimplemented draw_circle_sector");
