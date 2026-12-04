@@ -73,6 +73,7 @@ own only when you want UI actions fused with your game bindings.
 | Widget | Header | Description |
 |--------|--------|-------------|
 | `tab_container` | `imm_components.h` | Horizontal tab row. Equal-width tabs, active highlighting. |
+| `breadcrumbs` | `imm_components.h` | Navigation trail. Clickable ancestor buttons, current crumb emphasized. |
 | `navigation_bar` | `imm_components.h` | `< Label >` navigation with arrow buttons. |
 | `pagination` | `imm_components.h` | Page selector with `< 1 2 3 >` buttons. |
 
