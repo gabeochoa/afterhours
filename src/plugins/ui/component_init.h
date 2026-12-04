@@ -199,6 +199,7 @@ inline AccessibleRole default_accessible_role(ComponentType type) {
   case ComponentType::TabContainer:
   case ComponentType::DecorativeFrame:
   case ComponentType::Tray: return AccessibleRole::None;
+  case ComponentType::Alert: return AccessibleRole::Text;
   }
   return AccessibleRole::None;
 }
