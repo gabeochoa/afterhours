@@ -104,6 +104,12 @@ inline void set_vertex_attribute(int index, int components,
   detail_lowlevel::backend_set_vertex_attribute(
       index, components, static_cast<int>(type), normalized, stride, offset);
 }
+inline void enable_vertex_attribute(int index) {
+  detail_lowlevel::backend_enable_vertex_attribute(index);
+}
+inline void disable_vertex_attribute(int index) {
+  detail_lowlevel::backend_disable_vertex_attribute(index);
+}
 inline void set_vertex_attribute_divisor(int index, int divisor) {
   detail_lowlevel::backend_set_vertex_attribute_divisor(index, divisor);
 }

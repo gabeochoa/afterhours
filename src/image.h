@@ -513,6 +513,11 @@ inline bool resize_nn(Image &image, int new_width, int new_height,
   return true;
 }
 
+inline std::optional<Image> gen_image_color(int width, int height, Color color,
+                                            ImageLimits limits = {}) {
+  return make_image(width, height, color, limits);
+}
+
 inline std::optional<Image> gen_image_checked(int width, int height,
                                               int checks_x, int checks_y,
                                               Color col1, Color col2,

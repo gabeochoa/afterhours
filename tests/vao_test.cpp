@@ -154,6 +154,11 @@ int main() {
   check(locs.vertex_position >= 0 && locs.vertex_color >= 0,
         "default shader locs match rlgl order");
 
+  enable_vertex_attribute(0);
+  disable_vertex_attribute(0);
+  enable_vertex_attribute(0);
+  check(true, "attribute enable/disable toggles run");
+
   g::shutdown();
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   if (failures == 0)

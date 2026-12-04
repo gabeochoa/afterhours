@@ -672,6 +672,8 @@ inline void backend_disable_vertex_buffer_element() {
     it->second.element_buffer = 0;
 }
 inline void backend_set_vertex_attribute(int, int, int, bool, int, int) {}
+inline void backend_enable_vertex_attribute(int) {}
+inline void backend_disable_vertex_attribute(int) {}
 inline void backend_set_vertex_attribute_divisor(int, int) {}
 inline void backend_enable_vertex_attribute(int) {}
 inline void backend_disable_vertex_attribute(int) {}

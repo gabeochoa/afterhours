@@ -142,6 +142,11 @@ int main() {
   auto screen = image_from_screen();
   check(screen.has_value(), "image_from_screen captures the frame");
 
+  auto solid = gen_image_color(4, 3, Color{10, 20, 30, 40});
+  check(solid.has_value(), "gen_image_color builds");
+  check(solid && is(*solid, 3, 2, Color{10, 20, 30, 40}),
+        "gen_image_color fills every pixel");
+
   g::shutdown();
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   if (failures == 0)
