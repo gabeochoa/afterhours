@@ -31,6 +31,11 @@
 // Somewhere else for the log to go. log_file.h is the one in the box; a
 // pointer, not an include, so a TU that does not want it pays nothing.
 inline void (*log_sink_fn)(const char *level, const char *message) = nullptr;
+// Raylib-style trace callback (level: 1 trace, 3 info, 4 warning, 5 error).
+inline void (*trace_log_callback)(int level, const char *message) = nullptr;
+inline void set_trace_log_callback(void (*callback)(int, const char *)) {
+  trace_log_callback = callback;
+}
 
 #if (defined(AFTER_HOURS_LEAN_LOGGING) || !AFTER_HOURS_HAS_FORMAT) &&           \
     !defined(AFTER_HOURS_REPLACE_LOGGING)

@@ -2836,8 +2836,13 @@ inline void draw_vao_replay(int count, int instances, bool indexed) {
       };
       const float x = fetch(0, 0), y = fetch(0, 1), z = fetch(0, 2);
       const float u = fetch(1, 0), v = fetch(1, 1);
-      const float r = fetch(2, 0), g = fetch(2, 1), b = fetch(2, 2),
-                  al = fetch(2, 3);
+      // Absent color attribute reads as white (GL default attrib value
+      // is white for color in the sgl default shader path).
+      const bool has_color = vao.attribs[2].enabled;
+      const float r = has_color ? fetch(2, 0) : 1.f;
+      const float g = has_color ? fetch(2, 1) : 1.f;
+      const float b = has_color ? fetch(2, 2) : 1.f;
+      const float al = has_color ? fetch(2, 3) : 1.f;
       sgl_v3f_t2f_c4f(x, y, z, u, v, r, g, b, al);
     }
   }

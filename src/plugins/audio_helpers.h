@@ -127,6 +127,11 @@ inline void UnloadMusicStream(raylib::Music music) {
 inline raylib::Music LoadMusicStream(const char *filename) {
   return raylib::LoadMusicStream(filename);
 }
+inline raylib::Music LoadMusicStreamFromMemory(
+    const char *fileType, std::span<const std::uint8_t> data) {
+  return raylib::LoadMusicStreamFromMemory(
+      fileType, data.data(), static_cast<int>(data.size()));
+}
 
 using AudioStreamType = raylib::AudioStream;
 // Fill callback: buffer is interleaved 32-bit float, frames*channels long.
@@ -686,6 +691,20 @@ inline bool ExportWave(WaveType wave, const char *path) {
                     static_cast<int>(wave.channels));
 }
 
+inline MusicType LoadMusicStreamFromMemory(const char *,
+                                           std::span<const std::uint8_t> data) {
+  auto audio = std::make_shared<audio_detail::DecodedAudio>();
+  if (!audio_detail::decode_audio(
+          std::vector<std::uint8_t>(data.begin(), data.end()), *audio))
+    return MusicType{};
+  std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
+  const std::uint32_t id = audio_detail::engine().next_id++;
+  audio_detail::Voice v;
+  v.audio = std::move(audio);
+  v.loop = true;
+  audio_detail::engine().music[id] = std::move(v);
+  return MusicType{id, true};
+}
 inline MusicType LoadMusicStream(const char *filename) {
   auto audio = std::make_shared<audio_detail::DecodedAudio>();
   if (!audio_detail::decode_audio(audio_detail::read_file_bytes(filename),
@@ -960,6 +979,10 @@ inline WaveType LoadWave(const char *) { return {}; }
 inline void UnloadWave(WaveType) {}
 inline bool ExportWave(WaveType, const char *) { return false; }
 inline MusicType LoadMusicStream(const char *) { return {}; }
+inline MusicType LoadMusicStreamFromMemory(const char *,
+                                           std::span<const std::uint8_t>) {
+  return {};
+}
 inline void UnloadMusicStream(MusicType) {}
 inline void PlayMusicStream(MusicType) {}
 inline void StopMusicStream(MusicType) {}

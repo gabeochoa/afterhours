@@ -28,6 +28,7 @@
 #include "../singleton.h"
 #include "color.h"
 #include "eye_position.h"
+#include "math3d.h"
 
 namespace afterhours {
 
@@ -88,6 +89,7 @@ struct Lighting {
 // TODO: split this header by platform/backend.
 #ifdef AFTER_HOURS_USE_RAYLIB
 using ModelType = raylib::Model;
+using MaterialType = raylib::Material;
 using graphics::ShaderType;
 
 inline ModelType load_model(const char *filename) {
@@ -99,6 +101,31 @@ inline ModelType load_model_from_mesh(MeshType mesh) {
 }
 
 inline void unload_model(ModelType model) { raylib::UnloadModel(model); }
+
+inline MaterialType load_material_default() {
+  return raylib::LoadMaterialDefault();
+}
+
+inline void unload_material(MaterialType material) {
+  raylib::UnloadMaterial(material);
+}
+
+inline void draw_model_ex(const ModelType &model, Vector3Type pos,
+                          Vector3Type axis, float angle_deg,
+                          Vector3Type scale, Color tint) {
+  raylib::DrawModelEx(model, pos, axis, angle_deg, scale, tint);
+}
+
+inline void draw_mesh_material(MeshType &mesh, MaterialType &material,
+                               MatrixType transform) {
+  raylib::DrawMesh(mesh, material, transform);
+}
+
+inline void draw_mesh_instanced(MeshType &mesh, MaterialType &material,
+                                std::span<const MatrixType> transforms) {
+  raylib::DrawMeshInstanced(mesh, material, transforms.data(),
+                            static_cast<int>(transforms.size()));
+}
 
 // Draws about the Y axis, which is what games with a ground plane want. The
 // default tint is pure white: colors::UI_WHITE is RAYWHITE under raylib and
@@ -329,26 +356,6 @@ inline MatrixType model_transform(Vector3Type pos, float yaw_deg,
   return m;
 }
 
-inline MatrixType multiply(const MatrixType &left, const MatrixType &right) {
-  MatrixType r{};
-  r.m0 = left.m0 * right.m0 + left.m1 * right.m4 + left.m2 * right.m8 + left.m3 * right.m12;
-  r.m1 = left.m0 * right.m1 + left.m1 * right.m5 + left.m2 * right.m9 + left.m3 * right.m13;
-  r.m2 = left.m0 * right.m2 + left.m1 * right.m6 + left.m2 * right.m10 + left.m3 * right.m14;
-  r.m3 = left.m0 * right.m3 + left.m1 * right.m7 + left.m2 * right.m11 + left.m3 * right.m15;
-  r.m4 = left.m4 * right.m0 + left.m5 * right.m4 + left.m6 * right.m8 + left.m7 * right.m12;
-  r.m5 = left.m4 * right.m1 + left.m5 * right.m5 + left.m6 * right.m9 + left.m7 * right.m13;
-  r.m6 = left.m4 * right.m2 + left.m5 * right.m6 + left.m6 * right.m10 + left.m7 * right.m14;
-  r.m7 = left.m4 * right.m3 + left.m5 * right.m7 + left.m6 * right.m11 + left.m7 * right.m15;
-  r.m8 = left.m8 * right.m0 + left.m9 * right.m4 + left.m10 * right.m8 + left.m11 * right.m12;
-  r.m9 = left.m8 * right.m1 + left.m9 * right.m5 + left.m10 * right.m9 + left.m11 * right.m13;
-  r.m10 = left.m8 * right.m2 + left.m9 * right.m6 + left.m10 * right.m10 + left.m11 * right.m14;
-  r.m11 = left.m8 * right.m3 + left.m9 * right.m7 + left.m10 * right.m11 + left.m11 * right.m15;
-  r.m12 = left.m12 * right.m0 + left.m13 * right.m4 + left.m14 * right.m8 + left.m15 * right.m12;
-  r.m13 = left.m12 * right.m1 + left.m13 * right.m5 + left.m14 * right.m9 + left.m15 * right.m13;
-  r.m14 = left.m12 * right.m2 + left.m13 * right.m6 + left.m14 * right.m10 + left.m15 * right.m14;
-  r.m15 = left.m12 * right.m3 + left.m13 * right.m7 + left.m14 * right.m11 + left.m15 * right.m15;
-  return r;
-}
 #ifndef MAX_MATERIAL_MAPS
 #define MAX_MATERIAL_MAPS 12
 #endif
@@ -410,7 +417,7 @@ inline void draw_mesh_instanced_persistent(const raylib::Mesh &mesh,
 
   raylib::rlDisableVertexBuffer();
   raylib::rlDisableVertexArray();
-  MatrixType model_view = multiply(raylib::rlGetMatrixTransform(), view);
+  MatrixType model_view = matrix_multiply(raylib::rlGetMatrixTransform(), view);
   if (material.shader.locs[raylib::SHADER_LOC_MATRIX_NORMAL] != -1) {
     MatrixType identity = model_transform({0, 0, 0}, 0.f, {1, 1, 1});
     raylib::rlSetUniformMatrix(material.shader.locs[raylib::SHADER_LOC_MATRIX_NORMAL], identity);
@@ -465,10 +472,10 @@ inline void draw_mesh_instanced_persistent(const raylib::Mesh &mesh,
   int eyes = raylib::rlIsStereoRenderEnabled() ? 2 : 1;
   for (int eye = 0; eye < eyes; eye++) {
     MatrixType mvp{};
-    if (eyes == 1) mvp = multiply(model_view, proj);
+    if (eyes == 1) mvp = matrix_multiply(model_view, proj);
     else {
       raylib::rlViewport(eye * raylib::rlGetFramebufferWidth() / 2, 0, raylib::rlGetFramebufferWidth() / 2, raylib::rlGetFramebufferHeight());
-      mvp = multiply(multiply(model_view, raylib::rlGetMatrixViewOffsetStereo(eye)), raylib::rlGetMatrixProjectionStereo(eye));
+      mvp = matrix_multiply(matrix_multiply(model_view, raylib::rlGetMatrixViewOffsetStereo(eye)), raylib::rlGetMatrixProjectionStereo(eye));
     }
     raylib::rlSetUniformMatrix(material.shader.locs[raylib::SHADER_LOC_MATRIX_MVP], mvp);
     if (mesh.indices != NULL) raylib::rlDrawVertexArrayElementsInstanced(0, mesh.triangleCount * 3, 0, count);
@@ -831,6 +838,35 @@ private:
 struct ModelStub {
   int meshCount = 0;
 };
+struct MaterialType {
+  TextureType albedo{};
+  Color color{255, 255, 255, 255};
+};
+inline MaterialType load_material_default() { return MaterialType{}; }
+inline void unload_material(MaterialType &material) { material = {}; }
+inline void draw_model_ex(const ModelStub &, Vector3Type, Vector3Type, float,
+                          Vector3Type, Color) {
+  warn_once(0, "@notimplemented draw_model_ex on this backend (models are "
+               "raylib-only); nothing is drawn");
+}
+inline void draw_mesh_material(MeshType &mesh, MaterialType &material,
+                               MatrixType transform) {
+#ifdef AFTER_HOURS_SOKOL
+  if (material.albedo.img_id != 0)
+    set_draw_texture(material.albedo);
+  draw_mesh(mesh, transform, material.color);
+#else
+  (void)mesh;
+  (void)material;
+  (void)transform;
+  warn_once(0, "@notimplemented draw_mesh_material on this backend");
+#endif
+}
+inline void draw_mesh_instanced(MeshType &mesh, MaterialType &material,
+                                std::span<const MatrixType> transforms) {
+  for (const auto &t : transforms)
+    draw_mesh_material(mesh, material, t);
+}
 struct ShaderStub {};
 using ModelType = ModelStub;
 using MatrixType = ::MatrixType;

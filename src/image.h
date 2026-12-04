@@ -813,6 +813,85 @@ inline bool draw_text_ex(Image &image, Font font, const char *text,
 #endif
 }
 
+// Byte size of w*h pixels in a raylib PixelFormat (1..23 in raylib's
+// numbering: uncompressed formats scale by bytes/px, block-compressed
+// formats by 4x4 blocks). Returns 0 for unknown formats.
+inline int pixel_data_size(int width, int height, int format) {
+  static const int bpp[] = {0, 8, 16, 16, 24, 16, 16, 32, 32, 96, 128, 16,
+                            48, 64, 4, 4, 8, 8, 4, 4, 8, 4, 4, 8, 2};
+  if (format < 1 || format > 24 || width <= 0 || height <= 0)
+    return 0;
+  if (format >= 14) {
+    const int blocks = ((width + 3) / 4) * ((height + 3) / 4);
+    return blocks * bpp[format] * 2;
+  }
+  return width * height * bpp[format] / 8;
+}
+
+// Classic Perlin gradient noise (reference permutation), grayscale.
+// scale is the noise frequency in cycles across the image.
+inline std::optional<Image> gen_image_perlin_noise(int width, int height,
+                                                   int offset_x, int offset_y,
+                                                   float scale,
+                                                   ImageLimits limits = {}) {
+  auto image = make_image(width, height, Color{0, 0, 0, 255}, limits);
+  if (!image || scale <= 0.f)
+    return std::nullopt;
+  static const std::uint8_t perm_base[256] = {
+      151, 160, 137, 91, 90, 15, 131, 13, 201, 95, 96, 53, 194, 233, 7, 225,
+      140, 36, 103, 30, 69, 142, 8, 99, 37, 240, 21, 10, 23, 190, 6, 148,
+      247, 120, 234, 75, 0, 26, 197, 62, 94, 252, 219, 203, 117, 35, 11, 32,
+      57, 177, 33, 88, 237, 149, 56, 87, 174, 20, 125, 136, 171, 168, 68, 175,
+      74, 165, 71, 134, 139, 48, 27, 166, 77, 146, 158, 231, 83, 111, 229, 122,
+      60, 211, 133, 230, 220, 105, 92, 41, 55, 46, 245, 40, 244, 102, 143, 54,
+      65, 25, 63, 161, 1, 216, 80, 73, 209, 76, 132, 187, 208, 89, 18, 169,
+      200, 196, 135, 130, 116, 188, 159, 86, 164, 100, 109, 198, 173, 186, 3,
+      64, 52, 217, 226, 250, 124, 123, 5, 202, 38, 147, 118, 126, 255, 82, 85,
+      212, 207, 206, 59, 227, 47, 16, 58, 17, 182, 189, 28, 42, 223, 183, 170,
+      213, 119, 248, 152, 2, 44, 154, 163, 70, 221, 153, 101, 155, 167, 43,
+      172, 9, 129, 22, 39, 253, 19, 98, 108, 110, 79, 113, 224, 232, 178, 185,
+      112, 104, 218, 246, 97, 228, 251, 34, 242, 193, 238, 210, 144, 12, 191,
+      179, 162, 241, 81, 51, 145, 235, 249, 14, 239, 107, 49, 192, 214, 31,
+      181, 199, 106, 157, 184, 84, 204, 176, 115, 121, 50, 45, 127, 4, 150, 254,
+      138, 236, 205, 93, 222, 114, 67, 29, 24, 72, 243, 141, 128, 195, 78, 66,
+      215, 61, 156, 180};
+  const auto fade = [](float t) { return t * t * t * (t * (t * 6 - 15) + 10); };
+  const auto grad = [](int hash, float x, float y) {
+    switch (hash & 7) {
+    case 0: return x + y;
+    case 1: return x - y;
+    case 2: return -x + y;
+    case 3: return -x - y;
+    case 4: return x;
+    case 5: return -x;
+    case 6: return y;
+    default: return -y;
+    }
+  };
+  const auto noise = [&](float x, float y) {
+    const int xi = static_cast<int>(std::floor(x)) & 255;
+    const int yi = static_cast<int>(std::floor(y)) & 255;
+    const float xf = x - std::floor(x), yf = y - std::floor(y);
+    const float u = fade(xf), v = fade(yf);
+    const int aa = perm_base[(perm_base[xi] + yi) & 255];
+    const int ab = perm_base[(perm_base[xi] + yi + 1) & 255];
+    const int ba = perm_base[(perm_base[xi + 1] + yi) & 255];
+    const int bb = perm_base[(perm_base[xi + 1] + yi + 1) & 255];
+    const float x1 = grad(aa, xf, yf) + (grad(ba, xf - 1, yf) - grad(aa, xf, yf)) * u;
+    const float x2 = grad(ab, xf, yf - 1) + (grad(bb, xf - 1, yf - 1) - grad(ab, xf, yf - 1)) * u;
+    return x1 + (x2 - x1) * v;
+  };
+  for (int y = 0; y < height; y++)
+    for (int x = 0; x < width; x++) {
+      const float n = noise((x + offset_x) * scale / width * 8.f,
+                            (y + offset_y) * scale / height * 8.f);
+      const auto g = static_cast<std::uint8_t>(
+          std::clamp(n * 0.5f + 0.5f, 0.f, 1.f) * 255.f);
+      draw_pixel(*image, x, y, Color{g, g, g, 255});
+    }
+  return image;
+}
+
 inline bool export_image(const Image &image,
                          const std::filesystem::path &path) {
   auto bytes = encode_image(image);

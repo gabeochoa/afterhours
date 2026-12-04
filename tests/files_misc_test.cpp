@@ -12,7 +12,10 @@
 #include "../src/drawing_helpers.h"
 #include "../src/graphics.h"
 #include "../src/plugins/files.h"
+#include "../src/drawing_helpers_3d.h"
 #include "../src/plugins/font_atlas.h"
+#include "../src/plugins/audio_helpers.h"
+#include "../src/plugins/models.h"
 #include "../src/plugins/input_system.h"
 
 using namespace afterhours;
@@ -184,6 +187,86 @@ int main() {
     check(get_glyph_index(font, 0x10FFFF) < 0 ||
               get_glyph_index(font, 'A') >= 0,
           "glyph index answers for missing codepoint");
+  }
+
+  check(pixel_data_size(4, 4, 7) == 64, "pixel_data_size RGBA8");
+  check(pixel_data_size(4, 4, 1) == 16, "pixel_data_size grayscale");
+  check(pixel_data_size(8, 8, 14) == 32, "pixel_data_size DXT1 blocks");
+  check(pixel_data_size(4, 4, 99) == 0, "pixel_data_size unknown format");
+
+  auto perlin1 = gen_image_perlin_noise(16, 16, 0, 0, 1.f);
+  auto perlin2 = gen_image_perlin_noise(16, 16, 0, 0, 1.f);
+  check(perlin1 && perlin2 && perlin1->rgba == perlin2->rgba,
+        "perlin noise is deterministic");
+  auto perlin3 = gen_image_perlin_noise(16, 16, 40, 0, 1.f);
+  check(perlin3 && perlin1 && perlin3->rgba != perlin1->rgba,
+        "perlin offset shifts the field");
+
+  {
+    auto wav = compress_data(std::span<const std::uint8_t>(
+        reinterpret_cast<const std::uint8_t *>("x"), 1));
+    (void)wav;
+    std::vector<float> tone(4410, 0.25f);
+    const auto mem_path =
+        std::filesystem::temp_directory_path() / "ah_music_mem.wav";
+    export_wav(mem_path.string().c_str(), tone, 44100, 1);
+    auto bytes = files::load_file_data(mem_path);
+    check(bytes.has_value(), "music bytes readable");
+    if (bytes) {
+      MusicType mem_music = afterhours::LoadMusicStreamFromMemory(
+          ".wav", std::span<const std::uint8_t>(bytes->data(), bytes->size()));
+      check(afterhours::GetMusicTimeLength(mem_music) > 0.09f,
+            "music from memory decodes");
+      afterhours::UnloadMusicStream(mem_music);
+    }
+    std::filesystem::remove(mem_path);
+  }
+
+  {
+    MaterialType material = load_material_default();
+    #ifdef AFTER_HOURS_SOKOL
+    check(material.color.r == 255, "default material is white");
+#else
+    check(material.maps[raylib::MATERIAL_MAP_DIFFUSE].color.r == 255,
+          "default material is white");
+#endif
+    CpuMesh quad = mesh_cube(1, 1, 1);
+    MeshType mesh = upload_mesh(quad);
+    RenderTarget rt;
+    rt.ensure(64, 64);
+    g::begin_drawing();
+    {
+      RenderTarget::Scope scope(rt);
+      graphics::clear_background(Color{0, 0, 0, 255});
+      Camera3D cam{};
+      cam.position = {0, 0, 5};
+      cam.target = {0, 0, 0};
+      cam.up = {0, 1, 0};
+      cam.fovy = 60;
+      cam.projection = camera::PERSPECTIVE;
+      ScopedMode3D scope3d(cam);
+      MatrixType at = matrix_scale(2, 2, 2);
+      draw_mesh_material(mesh, material, at);
+      draw_mesh(mesh, matrix_multiply(matrix_translate(0, -2.2f, 0), at),
+                Color{255, 0, 0, 255});
+    }
+    g::end_drawing();
+    auto shot = capture_render_texture_rgba(rt.rt);
+    if (shot) {
+      const size_t ci = (32 * 64 + 32) * 4;
+      std::printf("  material centre: %d %d %d %d\n", shot->pixels[ci],
+                  shot->pixels[ci + 1], shot->pixels[ci + 2],
+                  shot->pixels[ci + 3]);
+    }
+    check(shot && shot->pixels[(32 * 64 + 32) * 4] > 200,
+          "material mesh draw lands");
+    if (shot) {
+      const size_t li = (45 * 64 + 32) * 4;
+      std::printf("  plain mesh centre-low: %d %d %d\n", shot->pixels[li],
+                  shot->pixels[li + 1], shot->pixels[li + 2]);
+    }
+    unload_mesh(mesh);
+    unload_material(material);
   }
 
   g::shutdown();

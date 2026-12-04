@@ -19,10 +19,14 @@ constexpr float PI = afterhours::PI;
 inline void set_color(const Color c) { sgl_c4b(c.r, c.g, c.b, c.a); }
 
 inline float screen_w() {
-  return static_cast<float>(sapp_width()) / sapp_dpi_scale();
+  const float dpi = sapp_dpi_scale();
+  const float w = static_cast<float>(sapp_width()) / (dpi > 0 ? dpi : 1.f);
+  return w > 0 ? w : static_cast<float>(graphics::get_render_width());
 }
 inline float screen_h() {
-  return static_cast<float>(sapp_height()) / sapp_dpi_scale();
+  const float dpi = sapp_dpi_scale();
+  const float h = static_cast<float>(sapp_height()) / (dpi > 0 ? dpi : 1.f);
+  return h > 0 ? h : static_cast<float>(graphics::get_render_height());
 }
 } // namespace detail_3d
 
