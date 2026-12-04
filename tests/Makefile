@@ -397,6 +397,7 @@ lighting_zones_test \
 	size_constraints_test \
 	theme_scope_test \
 	defer_test \
+	post_build_test \
 	draw_sort_test \
 	config_size_test \
 	config_strings_test \
@@ -583,6 +584,7 @@ RAYLIB_TESTS := \
 	progress_bar_test \
 	render_order_test \
 	setup_test \
+	post_build_test \
 	size_constraints_test \
 	slider_test \
 	form_binding_test \
