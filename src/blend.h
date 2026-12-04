@@ -90,6 +90,36 @@ inline Mode current() { return detail::current_mode(); }
 // The separate factors in effect when current() is CustomSeparate. When the
 // mode is anything else this still holds the most recent separate setting, so
 // a scope can restore it.
+// raylib RL_BLEND_* integer mode -> Mode (custom modes map to
+// CustomSeparate with the current separate factors left unchanged).
+inline Mode mode_from_int(int mode) {
+  switch (mode) {
+  case 1: return Mode::Additive;
+  case 2: return Mode::Multiplied;
+  case 5: return Mode::AlphaPremultiply;
+  case 6:
+  case 7: return Mode::CustomSeparate;
+  default: return Mode::Alpha;
+  }
+}
+
+inline Factor factor_from_gl(int factor) {
+  switch (factor) {
+  case 0x0000: return Factor::Zero;
+  case 0x0001: return Factor::One;
+  case 0x0300: return Factor::SrcColor;
+  case 0x0301: return Factor::OneMinusSrcColor;
+  case 0x0302: return Factor::SrcAlpha;
+  case 0x0303: return Factor::OneMinusSrcAlpha;
+  case 0x0304: return Factor::DstAlpha;
+  case 0x0305: return Factor::OneMinusDstAlpha;
+  case 0x0306: return Factor::DstColor;
+  case 0x0307: return Factor::OneMinusDstColor;
+  case 0x0308: return Factor::SrcAlphaSaturate;
+  default: return Factor::One;
+  }
+}
+
 inline Separate current_separate() { return detail::current_separate(); }
 
 // Real state changes since the last reset. A count that tracks the draw count

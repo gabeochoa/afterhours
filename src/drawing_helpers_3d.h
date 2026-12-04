@@ -11,7 +11,9 @@
 #include "developer.h"
 #include "graphics.h"
 #include "plugins/color.h"
+#include "low_level_state.h"
 #include "plugins/key_codes.h"
+#include "plugins/math3d.h"
 
 namespace afterhours {
 

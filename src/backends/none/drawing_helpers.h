@@ -673,6 +673,8 @@ inline void backend_disable_vertex_buffer_element() {
 }
 inline void backend_set_vertex_attribute(int, int, int, bool, int, int) {}
 inline void backend_set_vertex_attribute_divisor(int, int) {}
+inline void backend_enable_vertex_attribute(int) {}
+inline void backend_disable_vertex_attribute(int) {}
 inline void backend_draw_vertex_array_instanced(int count, int instances) {
   capture::record("vao_draw", RectangleType{0, 0, 0, 0},
                   Color{255, 255, 255, 255},

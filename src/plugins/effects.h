@@ -326,6 +326,22 @@ struct Effect {
     last.valid = true;
   }
 
+  void set_array(const char *uniform, std::span<const float> values,
+                 int type) {
+    if (!loaded || values.empty())
+      return;
+    graphics::set_shader_value_v(shader, location(uniform), values.data(),
+                                 type, static_cast<int>(values.size()));
+    upload_count++;
+  }
+  void set_array(const char *uniform, std::span<const int> values, int type) {
+    if (!loaded || values.empty())
+      return;
+    graphics::set_shader_value_v(shader, location(uniform), values.data(),
+                                 type, static_cast<int>(values.size()));
+    upload_count++;
+  }
+
   void set_texture(const char *uniform, TextureType tex) {
     if (!loaded)
       return;
