@@ -20,7 +20,7 @@
 #include <unistd.h>
 #endif
 
-#include <nlohmann/json.hpp>
+#include "json.h"
 
 #include "key_codes.h"
 
@@ -123,16 +123,16 @@ inline void write_stdout(const std::string &data) {
 #endif
 }
 
-inline nlohmann::json get_tools_list() {
-  return nlohmann::json::array({
+inline Json get_tools_list() {
+  return Json::array({
       {{"name", "ping"},
        {"description", "Check if the MCP server is running and responsive"},
        {"inputSchema",
-        {{"type", "object"}, {"properties", nlohmann::json::object()}}}},
+        {{"type", "object"}, {"properties", Json::object()}}}},
       {{"name", "screenshot"},
        {"description", "Capture a screenshot of the current game frame"},
        {"inputSchema",
-        {{"type", "object"}, {"properties", nlohmann::json::object()}}}},
+        {{"type", "object"}, {"properties", Json::object()}}}},
       {{"name", "mouse_move"},
        {"description", "Move the mouse cursor to screen coordinates"},
        {"inputSchema",
@@ -178,21 +178,21 @@ inline nlohmann::json get_tools_list() {
       {{"name", "get_screen_size"},
        {"description", "Get the current game screen dimensions"},
        {"inputSchema",
-        {{"type", "object"}, {"properties", nlohmann::json::object()}}}},
+        {{"type", "object"}, {"properties", Json::object()}}}},
       {{"name", "exit"},
        {"description", "Request the application to close gracefully"},
        {"inputSchema",
-        {{"type", "object"}, {"properties", nlohmann::json::object()}}}},
+        {{"type", "object"}, {"properties", Json::object()}}}},
       {{"name", "dump_ui_tree"},
        {"description",
         "Dump the UI component tree showing positions, sizes, and hierarchy"},
        {"inputSchema",
-        {{"type", "object"}, {"properties", nlohmann::json::object()}}}},
+        {{"type", "object"}, {"properties", Json::object()}}}},
   });
 }
 
-inline nlohmann::json handle_request(const nlohmann::json &request) {
-  nlohmann::json response;
+inline Json handle_request(const Json &request) {
+  Json response;
   response["jsonrpc"] = "2.0";
 
   if (request.contains("id")) {
@@ -204,13 +204,13 @@ inline nlohmann::json handle_request(const nlohmann::json &request) {
   if (method == "initialize") {
     response["result"] = {
         {"protocolVersion", "2024-11-05"},
-        {"capabilities", {{"tools", nlohmann::json::object()}}},
+        {"capabilities", {{"tools", Json::object()}}},
         {"serverInfo", {{"name", "afterhours-game"}, {"version", "1.0.0"}}}};
     return response;
   }
 
   if (method == "notifications/initialized") {
-    return nlohmann::json();
+    return Json();
   }
 
   if (method == "tools/list") {
@@ -219,9 +219,9 @@ inline nlohmann::json handle_request(const nlohmann::json &request) {
   }
 
   if (method == "tools/call") {
-    auto params = request.value("params", nlohmann::json::object());
+    auto params = request.value("params", Json::object());
     std::string tool_name = params.value("name", "");
-    auto arguments = params.value("arguments", nlohmann::json::object());
+    auto arguments = params.value("arguments", Json::object());
 
     if (tool_name == "ping") {
       response["result"] = {
@@ -331,7 +331,7 @@ inline nlohmann::json handle_request(const nlohmann::json &request) {
     if (tool_name == "get_screen_size") {
       if (g_config.get_screen_size) {
         auto [width, height] = g_config.get_screen_size();
-        nlohmann::json size_json;
+        Json size_json;
         size_json["width"] = width;
         size_json["height"] = height;
         response["result"] = {
@@ -376,14 +376,14 @@ inline nlohmann::json handle_request(const nlohmann::json &request) {
 
 inline void process_message(const std::string &message) {
   try {
-    nlohmann::json request = nlohmann::json::parse(message);
-    nlohmann::json response = handle_request(request);
+    Json request = Json::parse(message);
+    Json response = handle_request(request);
     if (!response.empty()) {
       std::string response_str = response.dump() + "\n";
       write_stdout(response_str);
     }
   } catch (const std::exception &e) {
-    nlohmann::json error_response;
+    Json error_response;
     error_response["jsonrpc"] = "2.0";
     error_response["error"] = {{"code", -32700}, {"message", "Parse error"}};
     std::string response_str = error_response.dump() + "\n";

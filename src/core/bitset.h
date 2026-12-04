@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -89,8 +90,9 @@ template <std::size_t N> struct Bitset {
   //   ~0ull << 3  is  ...111000, so & it to drop bits 0..2
   //   ctz(...100010) == 1, i.e. the first set bit is at index 1
   //
-  // __builtin_ctzll counts trailing zeros. The built in is 2x faster than
-  // countr_zero when I checked on a debug build, so don't swap it.
+  // __builtin_ctzll counts trailing zeros and was 2x faster than countr_zero
+  // when checked on a debug Clang build; MSVC does not provide the builtin, so
+  // it uses std::countr_zero there.
   [[nodiscard]] constexpr std::size_t next_set(std::size_t from) const {
     if (from >= N)
       return N;
@@ -98,8 +100,13 @@ template <std::size_t N> struct Bitset {
     std::uint64_t bits = words[w] & (~0ull << (from % bits_per_word));
     while (true) {
       if (bits) {
-        const std::size_t pos =
-            w * bits_per_word + static_cast<std::size_t>(__builtin_ctzll(bits));
+        const std::size_t trailing =
+#if defined(_MSC_VER)
+            static_cast<std::size_t>(std::countr_zero(bits));
+#else
+            static_cast<std::size_t>(__builtin_ctzll(bits));
+#endif
+        const std::size_t pos = w * bits_per_word + trailing;
         return pos < N ? pos : N;
       }
       // Nothing left in this word; the next one starts clean.

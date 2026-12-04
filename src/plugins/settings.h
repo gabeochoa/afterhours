@@ -16,7 +16,8 @@
 
 // Compile-time check: ensure settings.cpp is compiled in your project
 // If you see a linker error, make sure to compile
-// vendor/afterhours/src/plugins/settings.cpp
+// vendor/afterhours/src/plugins/settings.cpp. The built-in JSON output also
+// requires vendor/afterhours/vendor/yyjson/yyjson.c (compile it as C).
 #ifndef AFTERHOURS_SETTINGS_CPP_COMPILED
 // This will cause a linker error if settings.cpp is not compiled
 // The error message will guide you to compile the .cpp file
@@ -42,9 +43,9 @@ void _require_settings_cpp_compiled();
     (!defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY) &&                           \
      !defined(AFTERHOURS_SETTINGS_OUTPUT_RAW_STRING))
 #ifndef JSON_TYPE
-#define AFTERHOURS_SETTINGS_NLOHMANN_JSON
-#include <nlohmann/json.hpp>
-using json = nlohmann::json;
+#define AFTERHOURS_SETTINGS_BUILTIN_JSON
+#include "json.h"
+using json = afterhours::Json;
 #include "settings_json_preserve.h"
 #else
 using json = JSON_TYPE;
@@ -77,10 +78,8 @@ struct settings : developer::Plugin {
   //     - std::string to_string() const method
   //     - static SettingsData from_string(const std::string&) method
   //   JSON (if AFTERHOURS_SETTINGS_OUTPUT_JSON defined):
-  //     - json to_json() const method (or nlohmann::json to_json(const
-  //     SettingsData&) free function)
-  //     - static SettingsData from_json(const json&) method (or free
-  //     function)
+  //     - json to_json() const method
+  //     - static SettingsData from_json(const json&) method
   //   Bitsery (if AFTERHOURS_SETTINGS_OUTPUT_BITSERY defined):
   //     - Must be serializable with
   //     bitsery::quickSerialization/quickDeserialization
@@ -136,7 +135,7 @@ struct settings : developer::Plugin {
                  settings_path.string().c_str());
         return false;
       }
-#ifdef AFTERHOURS_SETTINGS_NLOHMANN_JSON
+#ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON
       std::string raw((std::istreambuf_iterator<char>(ifs)),
                       std::istreambuf_iterator<char>());
       ifs.close();
@@ -216,14 +215,14 @@ struct settings : developer::Plugin {
     try {
       json j = provider->data.to_json();
       std::string content = j.dump(2);
-#ifdef AFTERHOURS_SETTINGS_NLOHMANN_JSON
+#ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON
       if (!provider->raw_settings_text.empty()) {
         auto spliced = settings_preserve::splice(provider->raw_settings_text, j);
         if (!spliced.empty()) content = spliced;
       }
 #endif
       if (!files::write_string_atomic(settings_path, content)) return false;
-#ifdef AFTERHOURS_SETTINGS_NLOHMANN_JSON
+#ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON
       provider->raw_settings_text = content;
 #endif
       log_info("{} saved to JSON: {}", type_name<SettingsData>(),

@@ -1,10 +1,12 @@
 #pragma once
-#include <nlohmann/json.hpp>
+#include <algorithm>
 #include <string>
 #include <vector>
 
+#include "json.h"
+
 namespace afterhours::settings_preserve {
-using Json = nlohmann::json;
+using Json = ::afterhours::Json;
 
 inline void skip_ws_comments(const std::string &s, size_t &i) {
   while (i < s.size()) {
@@ -101,22 +103,11 @@ inline std::vector<std::pair<size_t, size_t>> array_elems(const std::string &s, 
   return out;
 }
 
-inline std::string sanitized(const std::string &s) {
-  std::string out = s; size_t i = 0;
-  while (i < s.size()) {
-    if (s[i] == '"') { i = scan_string(s, i); continue; }
-    if (s[i] == '/' ) { size_t j = i; skip_ws_comments(s, j); if (j != i) { i = j; continue; } }
-    if (s[i] == ',') {
-      size_t j = i + 1; skip_ws_comments(s, j);
-      if (j < s.size() && (s[j] == '}' || s[j] == ']')) out[i] = ' ';
-    }
-    ++i;
-  }
-  return out;
-}
-
 inline Json parse_tolerant(const std::string &text) {
-  return Json::parse(sanitized(text), nullptr, true, true);
+  JsonParseOptions options;
+  options.allow_comments = true;
+  options.allow_trailing_commas = true;
+  return Json::parse(text, options);
 }
 
 struct Edit { size_t b, e; std::string text; };
