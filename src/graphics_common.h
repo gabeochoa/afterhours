@@ -234,6 +234,10 @@ concept PlatformBackend = requires {
     T::set_shader_value(std::declval<ShaderType &>(), int{},
                         std::declval<const void *>(), int{})
   } -> std::same_as<void>;
+  {
+    T::set_shader_value_v(std::declval<ShaderType &>(), int{},
+                          std::declval<const void *>(), int{}, int{})
+  } -> std::same_as<void>;
   { T::load_shader_from_memory(std::declval<const char *>(), std::declval<const char *>()) } -> std::same_as<ShaderType>;
   { T::get_shader_location_attrib(std::declval<ShaderType &>(), std::declval<const char *>()) } -> std::same_as<int>;
   { T::get_monitor_count() } -> std::same_as<int>;

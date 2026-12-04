@@ -867,4 +867,11 @@ inline bool is_font_loaded(const raylib::Font &font) {
   return font.texture.id != 0 && font.glyphCount > 0;
 }
 
+inline raylib::Font load_font_ex(const char *file, int size,
+                                 std::span<const int> codepoints) {
+  return afterhours::load_font_from_file_with_codepoints(
+      file, const_cast<int *>(codepoints.data()),
+      static_cast<int>(codepoints.size()), size);
+}
+
 } // namespace afterhours

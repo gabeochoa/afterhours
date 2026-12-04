@@ -97,6 +97,8 @@ void backend_disable_vertex_buffer_element();
 void backend_set_vertex_attribute(int index, int components, int type,
                                   bool normalized, int stride, int offset);
 void backend_set_vertex_attribute_divisor(int index, int divisor);
+void backend_enable_vertex_attribute(int index);
+void backend_disable_vertex_attribute(int index);
 void backend_draw_vertex_array_instanced(int count, int instances);
 void backend_draw_vertex_array_elements_instanced(int count, int instances);
 void backend_set_uniform(int loc, const void *value, int type, int count);

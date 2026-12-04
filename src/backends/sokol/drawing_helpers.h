@@ -2849,6 +2849,16 @@ inline void draw_vao_replay(int count, int instances, bool indexed) {
   sgl_end();
 }
 
+inline void backend_enable_vertex_attribute(int index) {
+  auto it = vaos().find(active_vao());
+  if (it != vaos().end() && index >= 0 && index < 8)
+    it->second.attribs[index].enabled = true;
+}
+inline void backend_disable_vertex_attribute(int index) {
+  auto it = vaos().find(active_vao());
+  if (it != vaos().end() && index >= 0 && index < 8)
+    it->second.attribs[index].enabled = false;
+}
 inline void backend_draw_vertex_array_instanced(int count, int instances) {
   draw_vao_replay(count, instances, false);
 }

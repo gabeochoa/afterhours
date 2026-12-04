@@ -235,6 +235,11 @@ inline void set_shader_value_texture(ShaderType &shader, int locIndex,
                                      TextureType texture) {
   PlatformAPI::set_shader_value_texture(shader, locIndex, texture);
 }
+inline void set_shader_value_v(ShaderType &shader, int locIndex,
+                               const void *value, int uniformType,
+                               int count) {
+  PlatformAPI::set_shader_value_v(shader, locIndex, value, uniformType, count);
+}
 inline void begin_shader_mode(ShaderType &shader) {
   PlatformAPI::begin_shader_mode(shader);
 }

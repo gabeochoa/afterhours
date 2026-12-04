@@ -892,6 +892,59 @@ inline std::optional<Image> gen_image_perlin_noise(int width, int height,
   return image;
 }
 
+inline std::span<const Color> load_image_colors(const Image &image) {
+  return std::span<const Color>(
+      reinterpret_cast<const Color *>(image.rgba.data()),
+      image.rgba.size() / 4);
+}
+inline void unload_image_colors(std::span<const Color>) {}
+inline OwnedTexture load_texture_from_pixels(std::span<const std::uint8_t> bytes,
+                                             int width, int height,
+                                             int format) {
+  PixelFormat pf = PixelFormat::RGBA8;
+  if (format == 1) pf = PixelFormat::Grayscale;
+  else if (format == 2) pf = PixelFormat::GrayAlpha;
+  else if (format == 4) pf = PixelFormat::RGB8;
+  FormattedImage in{width, height, pf,
+                    std::vector<std::uint8_t>(bytes.begin(), bytes.end())};
+  auto image = image_from_formatted(in);
+  return image ? texture_from_image(*image) : OwnedTexture{};
+}
+inline Image image_copy(const Image &image) { return image; }
+inline std::optional<std::vector<std::uint8_t>>
+export_image_to_memory(const Image &image, const char *format) {
+  if (!image_valid(image) || !format)
+    return std::nullopt;
+  const std::string fmt(format);
+  std::vector<std::uint8_t> out;
+  const auto append = [](void *ctx, void *data, int size) {
+    auto *vec = static_cast<std::vector<std::uint8_t> *>(ctx);
+    const auto *bytes = static_cast<const std::uint8_t *>(data);
+    vec->insert(vec->end(), bytes, bytes + size);
+  };
+  int ok = 0;
+  if (fmt == ".png")
+    ok = stbi_write_png_to_func(append, &out, image.width, image.height, 4,
+                                image.rgba.data(), image.width * 4);
+  else if (fmt == ".jpg" || fmt == ".jpeg")
+    ok = stbi_write_jpg_to_func(append, &out, image.width, image.height, 4,
+                                image.rgba.data(), 90);
+  else if (fmt == ".bmp")
+    ok = stbi_write_bmp_to_func(append, &out, image.width, image.height, 4,
+                                image.rgba.data());
+  else if (fmt == ".tga")
+    ok = stbi_write_tga_to_func(append, &out, image.width, image.height, 4,
+                                image.rgba.data());
+  else if (fmt == ".qoi")
+    return encode_image(image);
+  else {
+    log_error("export_image_to_memory: unsupported format '{}'", fmt);
+    return std::nullopt;
+  }
+  return ok ? std::optional<std::vector<std::uint8_t>>{std::move(out)}
+            : std::nullopt;
+}
+
 inline bool export_image(const Image &image,
                          const std::filesystem::path &path) {
   auto bytes = encode_image(image);

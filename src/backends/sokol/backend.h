@@ -1137,6 +1137,11 @@ struct MetalPlatformAPI {
     // Precompiled sokol shaders expose no queryable attribute locations.
     return -1;
   }
+  static void set_shader_value_v(ShaderType &shader, int locIndex,
+                                 const void *value, int uniformType,
+                                 int) {
+    set_shader_value(shader, locIndex, value, uniformType);
+  }
   static void set_shader_value_matrix(ShaderType &shader, int, MatrixType) {
     if (shader.id != 0)
       log_error("set_shader_value_matrix: unsupported for sokol builtin "

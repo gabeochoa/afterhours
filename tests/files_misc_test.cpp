@@ -269,6 +269,39 @@ int main() {
     unload_material(material);
   }
 
+  {
+    set_blend_mode(1); // RL_BLEND_ADDITIVE
+    check(blend::current() == blend::Mode::Additive,
+          "int blend mode maps to Additive");
+    set_blend_factors(0x0302, 0x0001, 0);
+    check(blend::current() == blend::Mode::CustomSeparate,
+          "blend factors select custom separate");
+    set_blend_mode(blend::Mode::Alpha);
+    check(blend::current() == blend::Mode::Alpha, "blend mode restores");
+  }
+  {
+    auto tex = load_texture_from_pixels(
+        std::span<const std::uint8_t>(std::vector<std::uint8_t>{255, 0, 0, 255}),
+        1, 1, 7);
+    check(tex.valid(), "load_texture_from_pixels uploads");
+    auto checked2 = gen_image_checked(8, 8, 2, 2, Color{255, 0, 0, 255},
+                                      Color{0, 0, 255, 255});
+    auto colors = load_image_colors(*checked2);
+    check(colors.size() == 64 && colors[0].r == 255,
+          "load_image_colors views pixels");
+    unload_image_colors(colors);
+  }
+  {
+    const int wanted[] = {'A', 'B'};
+    Font ex_font = load_font_ex(
+        "tests/fixtures/AtkinsonHyperlegible-Regular.ttf", 24, wanted);
+#ifdef AFTER_HOURS_SOKOL
+    check(ex_font.id != FONS_INVALID, "load_font_ex loads");
+#else
+    check(ex_font.texture.id != 0, "load_font_ex loads");
+#endif
+  }
+
   g::shutdown();
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   if (failures == 0)

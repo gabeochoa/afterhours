@@ -106,6 +106,35 @@ inline void draw_rectangle_rounded_lines_px(const RectangleType rect,
 // ---------------------------------------------------------------------------
 
 // Color with alpha scaled by `alpha` (0..1), raylib Fade semantics.
+// raylib rlSetBlendMode(int) / rlSetBlendFactors equivalents.
+inline void set_blend_mode(int mode) {
+  set_blend_mode(blend::mode_from_int(mode));
+}
+inline void set_blend_factors(int src_factor, int dst_factor, int equation) {
+  blend::Separate sep = blend::current_separate();
+  sep.src_rgb = blend::factor_from_gl(src_factor);
+  sep.dst_rgb = blend::factor_from_gl(dst_factor);
+  sep.src_alpha = blend::factor_from_gl(src_factor);
+  sep.dst_alpha = blend::factor_from_gl(dst_factor);
+  sep.rgb_eq = sep.alpha_eq = static_cast<blend::Equation>(
+      equation >= 0 && equation <= 4 ? equation : 0);
+  set_blend_mode_separate(sep);
+}
+inline void set_blend_factors_separate(int src_rgb, int dst_rgb, int src_alpha,
+                                       int dst_alpha, int eq_rgb,
+                                       int eq_alpha) {
+  blend::Separate sep;
+  sep.src_rgb = blend::factor_from_gl(src_rgb);
+  sep.dst_rgb = blend::factor_from_gl(dst_rgb);
+  sep.src_alpha = blend::factor_from_gl(src_alpha);
+  sep.dst_alpha = blend::factor_from_gl(dst_alpha);
+  sep.rgb_eq = static_cast<blend::Equation>(
+      eq_rgb >= 0 && eq_rgb <= 4 ? eq_rgb : 0);
+  sep.alpha_eq = static_cast<blend::Equation>(
+      eq_alpha >= 0 && eq_alpha <= 4 ? eq_alpha : 0);
+  set_blend_mode_separate(sep);
+}
+
 inline Color fade(Color color, float alpha) {
   color.a = static_cast<unsigned char>(
       std::clamp(alpha, 0.f, 1.f) * 255.f);

@@ -234,6 +234,10 @@ inline std::size_t font_atlas_bytes() {
   return font_atlas_bytes(graphics::metal_detail::g_fons_ctx);
 }
 
+inline Font load_font_ex(const char *file, int size,
+                         std::span<const int>) {
+  return load_font_from_file(file, size);
+}
 inline Font load_font_at_display_size(const char *file, int = 32) {
   return load_font_from_file(file);
 }

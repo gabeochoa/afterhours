@@ -513,6 +513,11 @@ struct RaylibPlatformAPI {
                                         const char *attribName) {
     return raylib::GetShaderLocationAttrib(shader, attribName);
   }
+  static void set_shader_value_v(ShaderType &shader, int locIndex,
+                                 const void *value, int uniformType,
+                                 int count) {
+    raylib::SetShaderValueV(shader, locIndex, value, uniformType, count);
+  }
   static void set_shader_value_matrix(ShaderType &shader, int locIndex,
                                       MatrixType mat) {
     raylib::SetShaderValueMatrix(shader, locIndex, mat);
