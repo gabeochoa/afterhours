@@ -95,6 +95,7 @@ enum struct ComponentType {
   TabContainer,
   DecorativeFrame,
   Stepper,
+  Rating,
   Tray,
 };
 

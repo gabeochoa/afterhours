@@ -66,6 +66,7 @@ own only when you want UI actions fused with your game bindings.
 | Widget | Header | Description |
 |--------|--------|-------------|
 | `slider` | `imm_components.h` | Draggable slider (0.0–1.0). Keyboard left/right support. Optional handle label. |
+| `rating` | `imm_value.h` | Star rating (integer `int&`, 1–10 stars). Click a star to set; click the top star again to clear. |
 | `dropdown` | `imm_components.h` | Dropdown select menu. Absolute-positioned options list. |
 | `text_input` | `text_input/component.h` | Single-line text input. Cursor, selection, clipboard, password masking. |
 | `text_area` | `text_input/text_area.h` | Multiline text editor. Word wrap, vertical scrolling, line height config. |
