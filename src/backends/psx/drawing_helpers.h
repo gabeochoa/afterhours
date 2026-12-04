@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../../capture.h"
+#include "../../low_level_state.h"
 #include "../../developer.h"
 #include "../../graphics_common.h"
 #include "../../plugins/color.h"

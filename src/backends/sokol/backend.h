@@ -935,6 +935,7 @@ struct MetalPlatformAPI {
     if (metal_detail::g_headless) {
       ::afterhours::end_texture_mode();
       sg_commit();
+    metal_detail::g_frame_dirty = false;
       metal_detail::g_simulated_time +=
           static_cast<double>(get_frame_time());
       return;
@@ -957,6 +958,7 @@ struct MetalPlatformAPI {
     sg_end_pass();
     metal_detail::g_pass_active = false;
     sg_commit();
+    metal_detail::g_frame_dirty = false;
   }
 
   static void clear_background(::afterhours::ColorLike auto c) {

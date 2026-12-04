@@ -16,6 +16,7 @@
 
 #include "../../developer.h"
 #include "../../capture.h"
+#include "../../low_level_state.h"
 #include "../../render_capture.h"
 #include "../../graphics.h"
 #include "../../render_counters.h"
@@ -1503,6 +1504,7 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   pass.attachments.depth_stencil = {rt.depth_view_id};
   sg_begin_pass(&pass);
   graphics::metal_detail::g_pass_active = true;
+  graphics::metal_detail::g_frame_dirty = true;
   graphics::metal_detail::g_active_rt_color_view_id = rt.color_view_id;
 
   sgl_defaults();
@@ -1858,6 +1860,14 @@ inline std::optional<RGBACapture>
 capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
   if (rt.color_img_id == 0)
     return {};
+  // The blit below waits for GPU completion; sokol pass work only
+  // reaches the GPU at sg_commit (frame end), so commit first or the
+  // wait deadlocks against the uncommitted pass.
+  if (!graphics::metal_detail::g_pass_active &&
+      graphics::metal_detail::g_frame_dirty) {
+    sg_commit();
+    graphics::metal_detail::g_frame_dirty = false;
+  }
 #ifdef AFTER_HOURS_USE_VULKAN
   uint8_t *data = nullptr;
   int size = 0;
@@ -2458,6 +2468,7 @@ inline sgl_pipeline state_pipeline() {
     d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
     d.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
   }
+  d.depth.pixel_format = SG_PIXELFORMAT_DEPTH_STENCIL;
   d.depth.compare = st.depth_test ? SG_COMPAREFUNC_LESS : SG_COMPAREFUNC_ALWAYS;
   d.depth.write_enabled = st.depth_write;
   d.cull_mode = st.culling ? SG_CULLMODE_BACK : SG_CULLMODE_NONE;
@@ -2472,20 +2483,30 @@ inline void apply_state_pipeline() {
 }
 
 inline void backend_matrix_mode(MatrixMode mode) {
+  graphics::metal_detail::ensure_sokol_gl_and_fonts();
   switch (mode) {
   case MatrixMode::Modelview: sgl_matrix_mode_modelview(); break;
   case MatrixMode::Projection: sgl_matrix_mode_projection(); break;
   case MatrixMode::Texture: sgl_matrix_mode_texture(); break;
   }
 }
-inline void backend_push_matrix() { sgl_push_matrix(); }
-inline void backend_pop_matrix() { sgl_pop_matrix(); }
-inline void backend_load_identity() { sgl_load_identity(); }
+inline void backend_push_matrix() {
+  graphics::metal_detail::ensure_sokol_gl_and_fonts(); sgl_push_matrix(); }
+inline void backend_pop_matrix() {
+  graphics::metal_detail::ensure_sokol_gl_and_fonts(); sgl_pop_matrix(); }
+inline void backend_load_identity() {
+  graphics::metal_detail::ensure_sokol_gl_and_fonts(); sgl_load_identity(); }
 inline void backend_load_matrix(MatrixType m) {
-  sgl_load_matrix(matrix_to_float_v(m).data());
+  graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  const float matf[16] = {m.m0, m.m1, m.m2, m.m3, m.m4, m.m5, m.m6, m.m7,
+                          m.m8, m.m9, m.m10, m.m11, m.m12, m.m13, m.m14, m.m15};
+  sgl_load_matrix(matf);
 }
 inline void backend_mult_matrix(MatrixType m) {
-  sgl_mult_matrix(matrix_to_float_v(m).data());
+  graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  const float matf[16] = {m.m0, m.m1, m.m2, m.m3, m.m4, m.m5, m.m6, m.m7,
+                          m.m8, m.m9, m.m10, m.m11, m.m12, m.m13, m.m14, m.m15};
+  sgl_mult_matrix(matf);
 }
 inline MatrixType backend_get_matrix_modelview() {
   return state().modelview[state().mv_i];
@@ -2510,6 +2531,7 @@ inline bool &backend_in_begin() {
   return in_begin;
 }
 inline void backend_begin_draw(DrawMode mode) {
+  graphics::metal_detail::ensure_sokol_gl_and_fonts();
   backend_in_begin() = true;
   switch (mode) {
   case DrawMode::Points: sgl_begin_points(); break;
@@ -2584,6 +2606,376 @@ inline void backend_enable_shader(graphics::ShaderType) {
 }
 inline void backend_disable_shader() {}
 
+
+struct VaoAttrib {
+  std::uint32_t buffer = 0;
+  int components = 0;
+  int type = 0;
+  bool normalized = false;
+  int stride = 0;
+  int offset = 0;
+  int divisor = 0;
+  bool enabled = false;
+};
+struct VaoState {
+  std::uint32_t vertex_buffer = 0;
+  std::uint32_t element_buffer = 0;
+  VaoAttrib attribs[8]{};
+};
+struct VboState {
+  std::vector<std::uint8_t> cpu;
+  sg_buffer gpu{};
+  bool dynamic = false;
+  bool element = false;
+};
+struct FbState {
+  TextureType color{};
+  TextureType depth{};
+  graphics::RenderTextureType rt{};
+  bool rt_built = false;
+};
+inline std::unordered_map<std::uint32_t, VboState> &vbos() {
+  static std::unordered_map<std::uint32_t, VboState> m;
+  return m;
+}
+inline std::unordered_map<std::uint32_t, VaoState> &vaos() {
+  static std::unordered_map<std::uint32_t, VaoState> m;
+  return m;
+}
+inline std::unordered_map<std::uint32_t, FbState> &fbs() {
+  static std::unordered_map<std::uint32_t, FbState> m;
+  return m;
+}
+inline std::uint32_t &vao_next_id() {
+  static std::uint32_t id = 1;
+  return id;
+}
+inline std::uint32_t &active_vao() {
+  static std::uint32_t id = 0;
+  return id;
+}
+inline std::uint32_t &active_fb() {
+  static std::uint32_t id = 0;
+  return id;
+}
+
+inline std::uint32_t backend_load_vertex_buffer(
+    std::span<const std::uint8_t> bytes, bool dynamic) {
+  const std::uint32_t id = vao_next_id()++;
+  VboState st;
+  st.cpu.assign(bytes.begin(), bytes.end());
+  st.dynamic = dynamic;
+  sg_buffer_desc desc{};
+  desc.size = bytes.size();
+  desc.usage.vertex_buffer = true;
+  desc.usage.stream_update = dynamic;
+  desc.data = dynamic ? sg_range{} : sg_range{bytes.data(), bytes.size()};
+  desc.label = "vao-vbo";
+  st.gpu = sg_make_buffer(&desc);
+  if (dynamic && sg_query_buffer_state(st.gpu) == SG_RESOURCESTATE_VALID)
+    sg_update_buffer(st.gpu, sg_range{bytes.data(), bytes.size()});
+  vbos()[id] = std::move(st);
+  return id;
+}
+inline std::uint32_t backend_load_vertex_buffer_element(
+    std::span<const std::uint8_t> bytes, bool dynamic) {
+  const std::uint32_t id = backend_load_vertex_buffer(bytes, dynamic);
+  vbos()[id].element = true;
+  return id;
+}
+inline void backend_update_vertex_buffer(std::uint32_t id,
+                                         std::span<const std::uint8_t> bytes,
+                                         std::size_t offset) {
+  auto it = vbos().find(id);
+  if (it == vbos().end())
+    return;
+  auto &st = it->second;
+  if (offset + bytes.size() > st.cpu.size())
+    st.cpu.resize(offset + bytes.size());
+  std::copy(bytes.begin(), bytes.end(),
+            st.cpu.begin() + static_cast<std::ptrdiff_t>(offset));
+  if (st.dynamic && sg_query_buffer_state(st.gpu) == SG_RESOURCESTATE_VALID)
+    sg_update_buffer(st.gpu, sg_range{st.cpu.data(), st.cpu.size()});
+}
+inline void backend_unload_vertex_buffer(std::uint32_t id) {
+  auto it = vbos().find(id);
+  if (it == vbos().end())
+    return;
+  if (it->second.gpu.id)
+    sg_destroy_buffer(it->second.gpu);
+  vbos().erase(it);
+}
+inline std::uint32_t backend_load_vertex_array() {
+  const std::uint32_t id = vao_next_id()++;
+  vaos()[id] = VaoState{};
+  return id;
+}
+inline void backend_unload_vertex_array(std::uint32_t id) { vaos().erase(id); }
+inline void backend_enable_vertex_array(std::uint32_t id) { active_vao() = id; }
+inline void backend_disable_vertex_array() { active_vao() = 0; }
+inline void backend_enable_vertex_buffer(std::uint32_t id) {
+  auto it = vaos().find(active_vao());
+  if (it != vaos().end())
+    it->second.vertex_buffer = id;
+}
+inline void backend_disable_vertex_buffer() {
+  auto it = vaos().find(active_vao());
+  if (it != vaos().end())
+    it->second.vertex_buffer = 0;
+}
+inline void backend_enable_vertex_buffer_element(std::uint32_t id) {
+  auto it = vaos().find(active_vao());
+  if (it != vaos().end())
+    it->second.element_buffer = id;
+}
+inline void backend_disable_vertex_buffer_element() {
+  auto it = vaos().find(active_vao());
+  if (it != vaos().end())
+    it->second.element_buffer = 0;
+}
+inline void backend_set_vertex_attribute(int index, int components, int type,
+                                         bool normalized, int stride,
+                                         int offset) {
+  auto it = vaos().find(active_vao());
+  if (it == vaos().end() || index < 0 || index >= 8)
+    return;
+  VaoAttrib &a = it->second.attribs[index];
+  a.buffer = it->second.vertex_buffer;
+  a.components = components;
+  a.type = type;
+  a.normalized = normalized;
+  a.stride = stride;
+  a.offset = offset;
+  a.enabled = true;
+}
+inline void backend_set_vertex_attribute_divisor(int index, int divisor) {
+  auto it = vaos().find(active_vao());
+  if (it != vaos().end() && index >= 0 && index < 8)
+    it->second.attribs[index].divisor = divisor;
+}
+
+inline float read_attrib(const VboState &buf, const VaoAttrib &a, int vertex,
+                         int component) {
+  const int stride = a.stride > 0 ? a.stride : a.components * 4;
+  const size_t base = static_cast<size_t>(a.offset) +
+                      static_cast<size_t>(vertex) * stride;
+  if (a.type == 1) { // unsigned byte
+    const size_t off = base + static_cast<size_t>(component);
+    if (off >= buf.cpu.size())
+      return 0.f;
+    return a.normalized ? buf.cpu[off] / 255.f
+                        : static_cast<float>(buf.cpu[off]);
+  }
+  const size_t off = base + static_cast<size_t>(component) * 4;
+  if (off + 4 > buf.cpu.size())
+    return 0.f;
+  if (a.type == 2) {
+    std::int32_t v;
+    std::memcpy(&v, buf.cpu.data() + off, 4);
+    return a.normalized ? v / 2147483647.f : static_cast<float>(v);
+  }
+  if (a.type == 3) {
+    std::uint32_t v;
+    std::memcpy(&v, buf.cpu.data() + off, 4);
+    return a.normalized ? v / 4294967295.f : static_cast<float>(v);
+  }
+  float v;
+  std::memcpy(&v, buf.cpu.data() + off, 4);
+  return v;
+}
+
+inline void draw_vao_replay(int count, int instances, bool indexed) {
+  capture::record("vao_draw", RectangleType{0, 0, 0, 0},
+                  Color{255, 255, 255, 255}, "");
+  auto it = vaos().find(active_vao());
+  if (it == vaos().end())
+    return;
+  const VaoState &vao = it->second;
+  const VaoAttrib &pos = vao.attribs[0];
+  if (!pos.enabled)
+    return;
+  auto pos_it = vbos().find(pos.buffer);
+  if (pos_it == vbos().end())
+    return;
+  // Default-shader replay: position (loc 0), texcoord (1), color (5),
+  // other locs read as instance data only when loc 0..5 cover them via
+  // divisor attributes feeding position offsets is out of scope; instanced
+  // attributes beyond color are ignored on sokol (custom shaders only).
+  sgl_begin_triangles();
+  for (int inst = 0; inst < instances; inst++) {
+    for (int i = 0; i < count; i++) {
+      int vertex = i;
+      if (indexed) {
+        auto el = vbos().find(vao.element_buffer);
+        if (el == vbos().end())
+          break;
+        const auto &cpu = el->second.cpu;
+        if (cpu.size() >= static_cast<size_t>(count) * 4) {
+          std::uint32_t idx;
+          std::memcpy(&idx, cpu.data() + static_cast<size_t>(i) * 4, 4);
+          vertex = static_cast<int>(idx);
+        } else if (cpu.size() >= static_cast<size_t>(count) * 2) {
+          std::uint16_t idx;
+          std::memcpy(&idx, cpu.data() + static_cast<size_t>(i) * 2, 2);
+          vertex = idx;
+        } else {
+          break;
+        }
+      }
+      const auto fetch = [&](int loc, int comp) -> float {
+        if (loc < 0 || loc >= 8)
+          return comp == 3 ? 1.f : 0.f;
+        const VaoAttrib &a = vao.attribs[loc];
+        if (!a.enabled || comp >= a.components)
+          return comp == 3 ? 1.f : 0.f;
+        auto bit = vbos().find(a.buffer);
+        if (bit == vbos().end())
+          return 0.f;
+        const int vtx = a.divisor > 0 ? inst / a.divisor : vertex;
+        return read_attrib(bit->second, a, vtx, comp);
+      };
+      const float x = fetch(0, 0), y = fetch(0, 1), z = fetch(0, 2);
+      const float u = fetch(1, 0), v = fetch(1, 1);
+      const float r = fetch(2, 0), g = fetch(2, 1), b = fetch(2, 2),
+                  al = fetch(2, 3);
+      sgl_v3f_t2f_c4f(x, y, z, u, v, r, g, b, al);
+    }
+  }
+  sgl_end();
+}
+
+inline void backend_draw_vertex_array_instanced(int count, int instances) {
+  draw_vao_replay(count, instances, false);
+}
+inline void backend_draw_vertex_array_elements_instanced(int count,
+                                                         int instances) {
+  draw_vao_replay(count, instances, true);
+}
+inline void backend_set_uniform(int loc, const void *, int type, int) {
+  if (loc == 6) // matrix_mvp handled via sgl matrices by callers
+    return;
+  if (type == 8)
+    return; // samplers bind through set_draw_texture
+  log_error("set_uniform: custom shader uniforms unsupported on sokol-gl");
+}
+inline void backend_set_uniform_matrix(int loc, MatrixType m) {
+  if (loc == 6) { // matrix_mvp
+    sgl_matrix_mode_projection();
+    sgl_load_matrix(matrix_to_float_v(m).data());
+    sgl_matrix_mode_modelview();
+    return;
+  }
+  log_error("set_uniform_matrix: custom shader uniforms unsupported on sokol-gl");
+}
+inline std::uint32_t backend_load_framebuffer() {
+  const std::uint32_t id = vao_next_id()++;
+  fbs()[id] = FbState{};
+  return id;
+}
+inline void backend_unload_framebuffer(std::uint32_t id) {
+  auto it = fbs().find(id);
+  if (it != fbs().end() && it->second.rt_built) {
+    graphics::RenderTextureType rt = it->second.rt;
+    unload_render_texture(rt);
+  }
+  fbs().erase(id);
+}
+inline void backend_framebuffer_attach(std::uint32_t fb, TextureType texture,
+                                       int attach_type, int) {
+  auto it = fbs().find(fb);
+  if (it == fbs().end())
+    return;
+  if (attach_type == 0)
+    it->second.color = texture;
+  else
+    it->second.depth = texture;
+  it->second.rt_built = false;
+}
+inline bool backend_framebuffer_complete(std::uint32_t fb) {
+  auto it = fbs().find(fb);
+  return it != fbs().end() && it->second.color.img_id != 0;
+}
+inline void backend_enable_framebuffer(std::uint32_t fb) {
+  auto it = fbs().find(fb);
+  if (it == fbs().end() || it->second.color.img_id == 0)
+    return;
+  FbState &st = it->second;
+  if (!st.rt_built) {
+    st.rt = graphics::RenderTextureType{};
+    st.rt.color_img_id = st.color.img_id;
+    st.rt.width = static_cast<int>(st.color.width);
+    st.rt.height = static_cast<int>(st.color.height);
+    sg_view_desc vd{};
+    vd.color_attachment.image = sg_image{st.color.img_id};
+    vd.label = "fb-color-view";
+    st.rt.color_view_id = sg_make_view(&vd).id;
+    vd = sg_view_desc{};
+    vd.texture.image = sg_image{st.color.img_id};
+    vd.label = "fb-tex-view";
+    st.rt.tex_view_id = sg_make_view(&vd).id;
+    st.rt.sampler_id = st.color.sampler_id;
+    if (st.depth.img_id) {
+      st.rt.depth_img_id = st.depth.img_id;
+      sg_view_desc dd{};
+      dd.depth_stencil_attachment.image = sg_image{st.depth.img_id};
+      dd.label = "fb-depth-view";
+      st.rt.depth_view_id = sg_make_view(&dd).id;
+    }
+    st.rt_built = true;
+  }
+  active_fb() = fb;
+  begin_texture_mode(st.rt);
+}
+inline void backend_disable_framebuffer() {
+  if (active_fb() != 0)
+    end_texture_mode();
+  active_fb() = 0;
+}
+inline std::uint32_t backend_get_active_framebuffer() { return active_fb(); }
+inline int backend_get_framebuffer_width() {
+  auto it = fbs().find(active_fb());
+  return it == fbs().end() ? 0 : static_cast<int>(it->second.color.width);
+}
+inline int backend_get_framebuffer_height() {
+  auto it = fbs().find(active_fb());
+  return it == fbs().end() ? 0 : static_cast<int>(it->second.color.height);
+}
+inline TextureType backend_load_texture_depth(int w, int h, bool) {
+  sg_image_desc id{};
+  id.usage.depth_stencil_attachment = true;
+  id.width = w;
+  id.height = h;
+  id.pixel_format = SG_PIXELFORMAT_DEPTH_STENCIL;
+  id.label = "fb-depth";
+  sg_image img = sg_make_image(&id);
+  TextureType tex{};
+  tex.width = static_cast<float>(w);
+  tex.height = static_cast<float>(h);
+  tex.img_id = img.id;
+  return tex;
+}
+inline std::uint32_t backend_load_render_batch(int, int) { return 1; }
+inline void backend_unload_render_batch(std::uint32_t) {}
+inline void backend_set_render_batch_active(std::uint32_t) {}
+inline std::uint32_t backend_get_texture_id_default() {
+  static TextureType white = [] {
+    const std::uint8_t px[4] = {255, 255, 255, 255};
+    return load_texture_from_rgba(px, 1, 1, 0);
+  }();
+  return white.img_id;
+}
+inline std::uint32_t backend_get_shader_id_default() { return 0; }
+
+inline ShaderLocs backend_get_shader_locs_default() {
+  // sgl vertex layout: position 0, texcoord 1, color 2; MVP is the
+  // sgl matrix stack (loc 6 by convention for set_uniform_matrix).
+  ShaderLocs out;
+  out.vertex_position = 0;
+  out.vertex_texcoord01 = 1;
+  out.vertex_color = 2;
+  out.matrix_mvp = 6;
+  return out;
+}
 } // namespace detail_lowlevel
 
 } // namespace afterhours

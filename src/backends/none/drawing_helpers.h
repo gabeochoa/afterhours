@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../../capture.h"
+#include "../../low_level_state.h"
 #include "../../developer.h"
 #include "../../graphics_common.h"
 #include "../../plugins/color.h"
@@ -595,6 +596,123 @@ inline void backend_disable_texture_cubemap() {}
 inline void backend_enable_shader(graphics::ShaderType) {}
 inline void backend_disable_shader() {}
 
+
+struct VaoState {
+  std::uint32_t vertex_buffer = 0;
+  std::uint32_t element_buffer = 0;
+};
+inline std::unordered_map<std::uint32_t, std::vector<std::uint8_t>> &vbo_store() {
+  static std::unordered_map<std::uint32_t, std::vector<std::uint8_t>> m;
+  return m;
+}
+inline std::unordered_map<std::uint32_t, VaoState> &vao_store() {
+  static std::unordered_map<std::uint32_t, VaoState> m;
+  return m;
+}
+inline std::uint32_t &vao_next_id() {
+  static std::uint32_t id = 1;
+  return id;
+}
+inline std::uint32_t &active_vao_id() {
+  static std::uint32_t id = 0;
+  return id;
+}
+inline std::uint32_t &active_fb_id() {
+  static std::uint32_t id = 0;
+  return id;
+}
+inline std::uint32_t backend_load_vertex_buffer(
+    std::span<const std::uint8_t> bytes, bool) {
+  const std::uint32_t id = vao_next_id()++;
+  vbo_store()[id].assign(bytes.begin(), bytes.end());
+  return id;
+}
+inline std::uint32_t backend_load_vertex_buffer_element(
+    std::span<const std::uint8_t> bytes, bool dynamic) {
+  return backend_load_vertex_buffer(bytes, dynamic);
+}
+inline void backend_update_vertex_buffer(std::uint32_t id,
+                                         std::span<const std::uint8_t> bytes,
+                                         std::size_t offset) {
+  auto &cpu = vbo_store()[id];
+  if (offset + bytes.size() > cpu.size())
+    cpu.resize(offset + bytes.size());
+  std::copy(bytes.begin(), bytes.end(),
+            cpu.begin() + static_cast<std::ptrdiff_t>(offset));
+}
+inline void backend_unload_vertex_buffer(std::uint32_t id) {
+  vbo_store().erase(id);
+}
+inline std::uint32_t backend_load_vertex_array() {
+  const std::uint32_t id = vao_next_id()++;
+  vao_store()[id] = VaoState{};
+  return id;
+}
+inline void backend_unload_vertex_array(std::uint32_t id) {
+  vao_store().erase(id);
+}
+inline void backend_enable_vertex_array(std::uint32_t id) {
+  active_vao_id() = id;
+}
+inline void backend_disable_vertex_array() { active_vao_id() = 0; }
+inline void backend_enable_vertex_buffer(std::uint32_t id) {
+  if (auto it = vao_store().find(active_vao_id()); it != vao_store().end())
+    it->second.vertex_buffer = id;
+}
+inline void backend_disable_vertex_buffer() {
+  if (auto it = vao_store().find(active_vao_id()); it != vao_store().end())
+    it->second.vertex_buffer = 0;
+}
+inline void backend_enable_vertex_buffer_element(std::uint32_t id) {
+  if (auto it = vao_store().find(active_vao_id()); it != vao_store().end())
+    it->second.element_buffer = id;
+}
+inline void backend_disable_vertex_buffer_element() {
+  if (auto it = vao_store().find(active_vao_id()); it != vao_store().end())
+    it->second.element_buffer = 0;
+}
+inline void backend_set_vertex_attribute(int, int, int, bool, int, int) {}
+inline void backend_set_vertex_attribute_divisor(int, int) {}
+inline void backend_draw_vertex_array_instanced(int count, int instances) {
+  capture::record("vao_draw", RectangleType{0, 0, 0, 0},
+                  Color{255, 255, 255, 255},
+                  std::to_string(count) + "x" + std::to_string(instances));
+}
+inline void backend_draw_vertex_array_elements_instanced(int count,
+                                                         int instances) {
+  backend_draw_vertex_array_instanced(count, instances);
+}
+inline void backend_set_uniform(int, const void *, int, int) {}
+inline void backend_set_uniform_matrix(int, MatrixType) {}
+inline std::uint32_t backend_load_framebuffer() { return vao_next_id()++; }
+inline void backend_unload_framebuffer(std::uint32_t) {}
+inline void backend_framebuffer_attach(std::uint32_t, TextureType, int, int) {}
+inline bool backend_framebuffer_complete(std::uint32_t) { return true; }
+inline void backend_enable_framebuffer(std::uint32_t fb) {
+  active_fb_id() = fb;
+}
+inline void backend_disable_framebuffer() { active_fb_id() = 0; }
+inline std::uint32_t backend_get_active_framebuffer() { return active_fb_id(); }
+inline int backend_get_framebuffer_width() { return 0; }
+inline int backend_get_framebuffer_height() { return 0; }
+inline TextureType backend_load_texture_depth(int w, int h, bool) {
+  TextureType tex{};
+  tex.width = static_cast<float>(w);
+  tex.height = static_cast<float>(h);
+#ifdef AFTER_HOURS_USE_PSX
+  tex.id = vao_next_id()++;
+#else
+  tex.id = vao_next_id()++;
+#endif
+  return tex;
+}
+inline std::uint32_t backend_load_render_batch(int, int) { return 1; }
+inline void backend_unload_render_batch(std::uint32_t) {}
+inline void backend_set_render_batch_active(std::uint32_t) {}
+inline std::uint32_t backend_get_texture_id_default() { return 0; }
+inline std::uint32_t backend_get_shader_id_default() { return 0; }
+
+inline ShaderLocs backend_get_shader_locs_default() { return ShaderLocs{}; }
 } // namespace detail_lowlevel
 
 } // namespace afterhours

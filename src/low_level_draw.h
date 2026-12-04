@@ -11,76 +11,173 @@
 #include "capture.h"
 #include "developer.h"
 #include "plugins/color.h"
+#include "low_level_state.h"
 #include "plugins/math3d.h"
 
 namespace afterhours {
 
-namespace detail_lowlevel {
 
-void backend_matrix_mode(MatrixMode mode);
-void backend_push_matrix();
-void backend_pop_matrix();
-void backend_load_identity();
-void backend_load_matrix(MatrixType m);
-void backend_mult_matrix(MatrixType m);
-MatrixType backend_get_matrix_modelview();
-MatrixType backend_get_matrix_projection();
-MatrixType backend_get_matrix_transform();
-void backend_set_clip_planes(float near_plane, float far_plane);
-void backend_set_clear_color(Color color);
-void backend_clear_screen_buffers(Color color);
-void backend_begin_draw(DrawMode mode);
-void backend_end_draw();
-void backend_vertex3f(float x, float y, float z);
-void backend_tex_coord2f(float u, float v);
-void backend_color4ub(std::uint8_t r, std::uint8_t g, std::uint8_t b,
-                      std::uint8_t a);
-void backend_normal3f(float x, float y, float z);
-void backend_set_draw_texture(TextureType texture);
-void backend_flush_draw_batch();
-bool backend_check_draw_batch_limit(int vertices);
-void backend_set_depth_test(bool enabled);
-void backend_set_depth_mask(bool enabled);
-void backend_set_culling(bool enabled);
-void backend_enable_texture(TextureType texture);
-void backend_disable_texture();
-void backend_active_texture_slot(int slot);
-void backend_enable_texture_cubemap(TextureType texture);
-void backend_disable_texture_cubemap();
-void backend_enable_shader(graphics::ShaderType shader);
-void backend_disable_shader();
 
-struct State {
-  MatrixType modelview[32]{};
-  MatrixType projection[32]{};
-  MatrixType texture[32]{};
-  int mv_i = 0, proj_i = 0, tex_i = 0;
-  MatrixMode mode = MatrixMode::Modelview;
-  float clip_near = 0.01f;
-  float clip_far = 1000.f;
-  Color clear_color{0, 0, 0, 0};
-  int batch_vertices = 0;
-  DrawMode active_mode = DrawMode::Triangles;
-  bool in_draw = false;
-  State() {
-    modelview[0] = matrix_identity();
-    projection[0] = matrix_identity();
-    texture[0] = matrix_identity();
-  }
-  MatrixType &current() {
-    return mode == MatrixMode::Modelview
-               ? modelview[mv_i]
-               : (mode == MatrixMode::Projection ? projection[proj_i]
-                                                 : texture[tex_i]);
-  }
+// --- Vertex buffers / arrays ---
+
+struct VertexBuffer {
+  std::uint32_t id = 0;
+};
+struct VertexArray {
+  std::uint32_t id = 0;
+};
+struct Framebuffer {
+  std::uint32_t id = 0;
+};
+struct RenderBatch {
+  std::uint32_t id = 0;
 };
 
-inline State &state() {
-  static State s;
-  return s;
+// Attribute value types (rlgl RL_FLOAT etc. numbering is backend-local;
+// these are the agnostic tags set_vertex_attribute accepts).
+enum class VertexAttribType : int {
+  Float = 0,
+  UnsignedByte = 1,
+  Int = 2,
+  UnsignedInt = 3,
+};
+
+enum class FramebufferAttach : int {
+  Color = 0,
+  Depth = 1,
+  Stencil = 2,
+};
+
+
+
+namespace detail_lowlevel {
+ShaderLocs backend_get_shader_locs_default();
+} // namespace detail_lowlevel
+
+inline VertexBuffer load_vertex_buffer(std::span<const std::uint8_t> bytes,
+                                       bool dynamic = false) {
+  return VertexBuffer{
+      detail_lowlevel::backend_load_vertex_buffer(bytes, dynamic)};
+}
+inline VertexBuffer load_vertex_buffer_element(
+    std::span<const std::uint8_t> bytes, bool dynamic = false) {
+  return VertexBuffer{
+      detail_lowlevel::backend_load_vertex_buffer_element(bytes, dynamic)};
+}
+inline void update_vertex_buffer(VertexBuffer buffer,
+                                 std::span<const std::uint8_t> bytes,
+                                 std::size_t offset = 0) {
+  detail_lowlevel::backend_update_vertex_buffer(buffer.id, bytes, offset);
+}
+inline void unload_vertex_buffer(VertexBuffer &buffer) {
+  detail_lowlevel::backend_unload_vertex_buffer(buffer.id);
+  buffer = {};
+}
+inline VertexArray load_vertex_array() {
+  return VertexArray{detail_lowlevel::backend_load_vertex_array()};
+}
+inline void unload_vertex_array(VertexArray &vao) {
+  detail_lowlevel::backend_unload_vertex_array(vao.id);
+  vao = {};
+}
+inline void enable_vertex_array(VertexArray vao) {
+  detail_lowlevel::backend_enable_vertex_array(vao.id);
+}
+inline void disable_vertex_array() {
+  detail_lowlevel::backend_disable_vertex_array();
+}
+inline void enable_vertex_buffer(VertexBuffer buffer) {
+  detail_lowlevel::backend_enable_vertex_buffer(buffer.id);
+}
+inline void disable_vertex_buffer() {
+  detail_lowlevel::backend_disable_vertex_buffer();
+}
+inline void enable_vertex_buffer_element(VertexBuffer buffer) {
+  detail_lowlevel::backend_enable_vertex_buffer_element(buffer.id);
+}
+inline void disable_vertex_buffer_element() {
+  detail_lowlevel::backend_disable_vertex_buffer_element();
+}
+inline void set_vertex_attribute(int index, int components,
+                                 VertexAttribType type, bool normalized,
+                                 int stride, int offset) {
+  detail_lowlevel::backend_set_vertex_attribute(
+      index, components, static_cast<int>(type), normalized, stride, offset);
+}
+inline void set_vertex_attribute_divisor(int index, int divisor) {
+  detail_lowlevel::backend_set_vertex_attribute_divisor(index, divisor);
+}
+inline void draw_vertex_array_instanced(int count, int instances) {
+  detail_lowlevel::backend_draw_vertex_array_instanced(count, instances);
+}
+inline void draw_vertex_array_elements_instanced(int count, int instances) {
+  detail_lowlevel::backend_draw_vertex_array_elements_instanced(count,
+                                                                instances);
+}
+inline void set_uniform(int loc, const void *value, int type, int count) {
+  detail_lowlevel::backend_set_uniform(loc, value, type, count);
+}
+inline void set_uniform_matrix(int loc, MatrixType m) {
+  detail_lowlevel::backend_set_uniform_matrix(loc, m);
 }
 
-} // namespace detail_lowlevel
+// --- Framebuffers and render batches ---
+
+inline Framebuffer load_framebuffer() {
+  return Framebuffer{detail_lowlevel::backend_load_framebuffer()};
+}
+inline void unload_framebuffer(Framebuffer &fb) {
+  detail_lowlevel::backend_unload_framebuffer(fb.id);
+  fb = {};
+}
+inline void framebuffer_attach(Framebuffer fb, TextureType texture,
+                               FramebufferAttach attach_type, int level = 0) {
+  detail_lowlevel::backend_framebuffer_attach(
+      fb.id, texture, static_cast<int>(attach_type), level);
+}
+inline bool framebuffer_complete(Framebuffer fb) {
+  return detail_lowlevel::backend_framebuffer_complete(fb.id);
+}
+inline void enable_framebuffer(Framebuffer fb) {
+  detail_lowlevel::backend_enable_framebuffer(fb.id);
+}
+inline void disable_framebuffer() {
+  detail_lowlevel::backend_disable_framebuffer();
+}
+inline std::uint32_t get_active_framebuffer() {
+  return detail_lowlevel::backend_get_active_framebuffer();
+}
+inline int get_framebuffer_width() {
+  return detail_lowlevel::backend_get_framebuffer_width();
+}
+inline int get_framebuffer_height() {
+  return detail_lowlevel::backend_get_framebuffer_height();
+}
+inline TextureType load_texture_depth(int width, int height,
+                                      bool render_buffer = false) {
+  return detail_lowlevel::backend_load_texture_depth(width, height,
+                                                     render_buffer);
+}
+inline RenderBatch load_render_batch(int num_buffers, int buffer_elements) {
+  return RenderBatch{
+      detail_lowlevel::backend_load_render_batch(num_buffers, buffer_elements)};
+}
+inline void unload_render_batch(RenderBatch &batch) {
+  detail_lowlevel::backend_unload_render_batch(batch.id);
+  batch = {};
+}
+inline void set_render_batch_active(RenderBatch batch) {
+  detail_lowlevel::backend_set_render_batch_active(batch.id);
+}
+inline std::uint32_t get_texture_id_default() {
+  return detail_lowlevel::backend_get_texture_id_default();
+}
+inline std::uint32_t get_shader_id_default() {
+  return detail_lowlevel::backend_get_shader_id_default();
+}
+inline ShaderLocs get_shader_locs_default() {
+  return detail_lowlevel::backend_get_shader_locs_default();
+}
 
 } // namespace afterhours
 

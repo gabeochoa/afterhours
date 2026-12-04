@@ -16,10 +16,13 @@ namespace raylib {
 #include <optional>
 #include <span>
 #include <filesystem>
+#include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "../../capture.h"
+#include "../../low_level_state.h"
 #include "../../render_capture.h"
 #include "../../developer.h"
 #include "../../graphics.h"
@@ -813,14 +816,27 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
   raylib::UnloadRenderTexture(rt);
 }
 
+namespace detail_lowlevel {
+std::uint32_t &active_framebuffer_id();
+} // namespace detail_lowlevel
+
 inline void begin_texture_mode(graphics::RenderTextureType &rt) {
+  detail_lowlevel::active_framebuffer_id() = rt.id;
   raylib::BeginTextureMode(rt);
 }
 
-inline void end_texture_mode() { raylib::EndTextureMode(); }
+inline void end_texture_mode() {
+  detail_lowlevel::active_framebuffer_id() = 0;
+  raylib::EndTextureMode();
+}
 
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &dst, RectangleType src) {
   raylib::rlDrawRenderBatchActive();
+  // The batch flush binds the batch VAO; restore the caller's VAO.
+  if (detail_lowlevel::active_vertex_array_id() != 0)
+    raylib::rlEnableVertexArray(detail_lowlevel::active_vertex_array_id());
+  if (detail_lowlevel::active_framebuffer_id() != 0)
+    raylib::rlEnableFramebuffer(detail_lowlevel::active_framebuffer_id());
   raylib::rlBindFramebuffer(RL_READ_FRAMEBUFFER, 0);
   raylib::rlBindFramebuffer(RL_DRAW_FRAMEBUFFER, dst.id);
   raylib::rlBlitFramebuffer(static_cast<int>(src.x), static_cast<int>(src.y), static_cast<int>(src.x + src.width),
@@ -1087,6 +1103,10 @@ load_texture_with_color_key(const char *path, const Color key,
 
 namespace detail_lowlevel {
 
+inline std::uint32_t &active_framebuffer_id() {
+  static std::uint32_t id = 0;
+  return id;
+}
 inline void backend_matrix_mode(MatrixMode mode) {
   switch (mode) {
   case MatrixMode::Modelview: raylib::rlMatrixMode(RL_MODELVIEW); break;
@@ -1232,7 +1252,12 @@ inline void backend_normal3f(float x, float y, float z) {
   if (!strip_accumulating())
     raylib::rlNormal3f(x, y, z);
 }
+inline std::uint32_t &bound_draw_texture() {
+  static std::uint32_t id = 0;
+  return id;
+}
 inline void backend_set_draw_texture(TextureType texture) {
+  bound_draw_texture() = texture.id;
   raylib::rlSetTexture(texture.id);
 }
 inline void backend_flush_draw_batch() { raylib::rlDrawRenderBatchActive(); }
@@ -1262,11 +1287,294 @@ inline void backend_enable_texture_cubemap(TextureType texture) {
 inline void backend_disable_texture_cubemap() {
   raylib::rlDisableTextureCubemap();
 }
+inline std::uint32_t &current_shader_id() {
+  static std::uint32_t id = 0;
+  return id;
+}
 inline void backend_enable_shader(graphics::ShaderType shader) {
+  current_shader_id() = shader.id;
   raylib::rlEnableShader(shader.id);
 }
-inline void backend_disable_shader() { raylib::rlDisableShader(); }
+inline void backend_disable_shader() {
+  current_shader_id() = 0;
+  raylib::rlDisableShader();
+}
+inline void prepare_vao_draw() {
+  // Direct VAO draws bypass the render batch, which normally binds the
+  // default shader/texture and uploads MVP. Flush pending batch draws
+  // first (drawing over an unflushed batch corrupts framebuffer state),
+  // then do the same here when no custom shader is enabled.
+  raylib::rlDrawRenderBatchActive();
+  // The batch flush binds the batch VAO and drops the FBO binding;
+  // restore both before the direct draw.
+  if (active_vertex_array_id() != 0)
+    raylib::rlEnableVertexArray(active_vertex_array_id());
+  if (active_framebuffer_id() != 0)
+    raylib::rlEnableFramebuffer(active_framebuffer_id());
+  if (current_shader_id() == 0)
+    raylib::rlEnableShader(raylib::rlGetShaderIdDefault());
+  const int *locs = raylib::rlGetShaderLocsDefault();
+  // rlGetMatrixTransform is rlgl's pushed transform, not the MVP: the
+  // batch computes projection*modelview at draw time, so do the same.
+  raylib::rlSetUniformMatrix(
+      locs[raylib::RL_SHADER_LOC_MATRIX_MVP],
+      matrix_multiply(raylib::rlGetMatrixModelview(),
+                             raylib::rlGetMatrixProjection()));
+  // The batch normally uploads colDiffuse per drawcall; direct draws
+  // must set it or the fragment multiplies by black.
+  const float diffuse[4] = {1.f, 1.f, 1.f, 1.f};
+  raylib::rlSetUniform(locs[raylib::RL_SHADER_LOC_COLOR_DIFFUSE], diffuse,
+                       raylib::RL_SHADER_UNIFORM_VEC4, 1);
+  // rlSetTexture only records batch state; direct draws need the GL
+  // binding itself, which rlEnableTexture performs.
+  raylib::rlEnableTexture(bound_draw_texture() != 0
+                              ? bound_draw_texture()
+                              : raylib::rlGetTextureIdDefault());
+}
 
+
+inline std::uint32_t backend_load_vertex_buffer(
+    std::span<const std::uint8_t> bytes, bool dynamic) {
+  return raylib::rlLoadVertexBuffer(bytes.data(),
+                                    static_cast<int>(bytes.size()), dynamic);
+}
+inline std::unordered_set<std::uint32_t> &element_buffers() {
+  static std::unordered_set<std::uint32_t> ids;
+  return ids;
+}
+// Our element buffers hold uint32 indices; rlgl draws read uint16.
+inline std::vector<std::uint16_t> to_u16_indices(
+    std::span<const std::uint8_t> bytes) {
+  std::vector<std::uint16_t> out;
+  const size_t count = bytes.size() / 4;
+  out.reserve(count);
+  for (size_t i = 0; i < count; i++) {
+    std::uint32_t v;
+    std::memcpy(&v, bytes.data() + i * 4, 4);
+    out.push_back(static_cast<std::uint16_t>(v));
+  }
+  return out;
+}
+inline std::uint32_t backend_load_vertex_buffer_element(
+    std::span<const std::uint8_t> bytes, bool dynamic) {
+  const auto indices = to_u16_indices(bytes);
+  const std::uint32_t id = raylib::rlLoadVertexBufferElement(
+      indices.data(), static_cast<int>(indices.size() * sizeof(std::uint16_t)),
+      dynamic);
+  if (id)
+    element_buffers().insert(id);
+  return id;
+}
+inline void backend_update_vertex_buffer(std::uint32_t id,
+                                         std::span<const std::uint8_t> bytes,
+                                         std::size_t offset) {
+  if (element_buffers().contains(id)) {
+    const auto indices = to_u16_indices(bytes);
+    raylib::rlUpdateVertexBuffer(
+        id, indices.data(),
+        static_cast<int>(indices.size() * sizeof(std::uint16_t)),
+        static_cast<int>(offset / 2));
+    return;
+  }
+  raylib::rlUpdateVertexBuffer(id, bytes.data(),
+                               static_cast<int>(bytes.size()),
+                               static_cast<int>(offset));
+}
+inline void backend_unload_vertex_buffer(std::uint32_t id) {
+  if (id)
+    raylib::rlUnloadVertexBuffer(id);
+  element_buffers().erase(id);
+}
+inline std::uint32_t backend_load_vertex_array() {
+  return raylib::rlLoadVertexArray();
+}
+inline void backend_unload_vertex_array(std::uint32_t id) {
+  if (id)
+    raylib::rlUnloadVertexArray(id);
+}
+inline std::uint32_t &active_vertex_array_id() {
+  static std::uint32_t id = 0;
+  return id;
+}
+inline void backend_enable_vertex_array(std::uint32_t id) {
+  active_vertex_array_id() = id;
+  raylib::rlEnableVertexArray(id);
+  // rlgl's VAO enable flushes the batch and drops the FBO binding;
+  // restore the framebuffer the caller enabled.
+  if (active_framebuffer_id() != 0)
+    raylib::rlEnableFramebuffer(active_framebuffer_id());
+}
+inline void backend_disable_vertex_array() {
+  active_vertex_array_id() = 0;
+  raylib::rlDisableVertexArray();
+}
+inline void backend_enable_vertex_buffer(std::uint32_t id) {
+  raylib::rlEnableVertexBuffer(id);
+}
+inline void backend_disable_vertex_buffer() {
+  raylib::rlDisableVertexBuffer();
+}
+inline void backend_enable_vertex_buffer_element(std::uint32_t id) {
+  raylib::rlEnableVertexBufferElement(id);
+}
+inline void backend_disable_vertex_buffer_element() {
+  raylib::rlDisableVertexBufferElement();
+}
+inline void backend_set_vertex_attribute(int index, int components, int type,
+                                         bool normalized, int stride,
+                                         int offset) {
+  const int gl_type = type == 0   ? RL_FLOAT
+                      : type == 1 ? RL_UNSIGNED_BYTE
+                      : type == 2 ? 0x1404 // GL_INT
+                                  : 0x1405; // GL_UNSIGNED_INT
+  raylib::rlSetVertexAttribute(static_cast<unsigned int>(index), components,
+                               gl_type, normalized, stride, offset);
+  raylib::rlEnableVertexAttribute(static_cast<unsigned int>(index));
+}
+inline void backend_set_vertex_attribute_divisor(int index, int divisor) {
+  raylib::rlSetVertexAttributeDivisor(static_cast<unsigned int>(index),
+                                      divisor);
+}
+inline void backend_draw_vertex_array_instanced(int count, int instances) {
+  capture::record("vao_draw", RectangleType{0, 0, 0, 0},
+                  Color{255, 255, 255, 255}, "");
+  // Direct VAO draws bypass the render batch's default-texture bind.
+  prepare_vao_draw();
+  raylib::rlDrawVertexArrayInstanced(0, count, instances);
+}
+inline void backend_draw_vertex_array_elements_instanced(int count,
+                                                         int instances) {
+  capture::record("vao_draw", RectangleType{0, 0, 0, 0},
+                  Color{255, 255, 255, 255}, "");
+  prepare_vao_draw();
+  raylib::rlDrawVertexArrayElementsInstanced(0, count, nullptr, instances);
+}
+inline void backend_set_uniform(int loc, const void *value, int type,
+                                int count) {
+  raylib::rlSetUniform(loc, value, type, count);
+}
+inline void backend_set_uniform_matrix(int loc, MatrixType m) {
+  raylib::rlSetUniformMatrix(loc, m);
+}
+inline std::unordered_map<std::uint32_t, std::pair<int, int>> &fb_sizes() {
+  static std::unordered_map<std::uint32_t, std::pair<int, int>> sizes;
+  return sizes;
+}
+inline std::uint32_t backend_load_framebuffer() {
+  return raylib::rlLoadFramebuffer();
+}
+inline void backend_unload_framebuffer(std::uint32_t id) {
+  if (id)
+    raylib::rlUnloadFramebuffer(id);
+}
+inline void backend_framebuffer_attach(std::uint32_t fb, TextureType texture,
+                                       int attach_type, int level) {
+  const int attach =
+      attach_type == 0 ? raylib::RL_ATTACHMENT_COLOR_CHANNEL0
+      : attach_type == 1 ? raylib::RL_ATTACHMENT_DEPTH
+                         : raylib::RL_ATTACHMENT_STENCIL;
+  raylib::rlFramebufferAttach(fb, texture.id, attach,
+                              raylib::RL_ATTACHMENT_TEXTURE2D, level);
+  if (attach_type == 0)
+    fb_sizes()[fb] = {texture.width, texture.height};
+}
+inline bool backend_framebuffer_complete(std::uint32_t fb) {
+  return raylib::rlFramebufferComplete(fb);
+}
+inline void backend_enable_framebuffer(std::uint32_t fb) {
+  active_framebuffer_id() = fb;
+  raylib::rlEnableFramebuffer(fb);
+}
+inline void backend_disable_framebuffer() {
+  active_framebuffer_id() = 0;
+  raylib::rlDisableFramebuffer();
+}
+inline std::uint32_t backend_get_active_framebuffer() {
+  return raylib::rlGetActiveFramebuffer();
+}
+inline int backend_get_framebuffer_width() {
+  const std::uint32_t active = raylib::rlGetActiveFramebuffer();
+  auto it = fb_sizes().find(active);
+  return it != fb_sizes().end() ? it->second.first
+                                : raylib::rlGetFramebufferWidth();
+}
+inline int backend_get_framebuffer_height() {
+  const std::uint32_t active = raylib::rlGetActiveFramebuffer();
+  auto it = fb_sizes().find(active);
+  return it != fb_sizes().end() ? it->second.second
+                                : raylib::rlGetFramebufferHeight();
+}
+inline TextureType backend_load_texture_depth(int w, int h,
+                                              bool render_buffer) {
+  TextureType tex{};
+  tex.id = raylib::rlLoadTextureDepth(w, h, render_buffer);
+  tex.width = w;
+  tex.height = h;
+  tex.mipmaps = 1;
+  return tex;
+}
+inline std::unordered_map<std::uint32_t, std::unique_ptr<raylib::rlRenderBatch>> &
+render_batches() {
+  static std::unordered_map<std::uint32_t, std::unique_ptr<raylib::rlRenderBatch>> batches;
+  return batches;
+}
+inline std::uint32_t backend_load_render_batch(int num_buffers,
+                                               int buffer_elements) {
+  static std::uint32_t next_id = 1;
+  const std::uint32_t id = next_id++;
+  render_batches()[id] = std::make_unique<raylib::rlRenderBatch>(
+      raylib::rlLoadRenderBatch(num_buffers, buffer_elements));
+  return id;
+}
+inline void backend_unload_render_batch(std::uint32_t id) {
+  auto it = render_batches().find(id);
+  if (it != render_batches().end()) {
+    raylib::rlUnloadRenderBatch(*it->second);
+    render_batches().erase(it);
+  }
+}
+inline void backend_set_render_batch_active(std::uint32_t id) {
+  auto it = render_batches().find(id);
+  raylib::rlSetRenderBatchActive(
+      it == render_batches().end() ? nullptr : it->second.get());
+}
+inline std::uint32_t backend_get_texture_id_default() {
+  return raylib::rlGetTextureIdDefault();
+}
+inline std::uint32_t backend_get_shader_id_default() {
+  return raylib::rlGetShaderIdDefault();
+}
+
+inline ShaderLocs backend_get_shader_locs_default() {
+  const int *locs = raylib::rlGetShaderLocsDefault();
+  ShaderLocs out;
+  out.vertex_position = locs[raylib::RL_SHADER_LOC_VERTEX_POSITION];
+  out.vertex_texcoord01 = locs[raylib::RL_SHADER_LOC_VERTEX_TEXCOORD01];
+  out.vertex_texcoord02 = locs[raylib::RL_SHADER_LOC_VERTEX_TEXCOORD02];
+  out.vertex_normal = locs[raylib::RL_SHADER_LOC_VERTEX_NORMAL];
+  out.vertex_tangent = locs[raylib::RL_SHADER_LOC_VERTEX_TANGENT];
+  out.vertex_color = locs[raylib::RL_SHADER_LOC_VERTEX_COLOR];
+  out.matrix_mvp = locs[raylib::RL_SHADER_LOC_MATRIX_MVP];
+  out.matrix_view = locs[raylib::RL_SHADER_LOC_MATRIX_VIEW];
+  out.matrix_projection = locs[raylib::RL_SHADER_LOC_MATRIX_PROJECTION];
+  out.matrix_model = locs[raylib::RL_SHADER_LOC_MATRIX_MODEL];
+  out.matrix_normal = locs[raylib::RL_SHADER_LOC_MATRIX_NORMAL];
+  out.vector_view = locs[raylib::RL_SHADER_LOC_VECTOR_VIEW];
+  out.color_diffuse = locs[raylib::RL_SHADER_LOC_COLOR_DIFFUSE];
+  out.color_specular = locs[raylib::RL_SHADER_LOC_COLOR_SPECULAR];
+  out.color_ambient = locs[raylib::RL_SHADER_LOC_COLOR_AMBIENT];
+  out.map_albedo = locs[raylib::RL_SHADER_LOC_MAP_ALBEDO];
+  out.map_metalness = locs[raylib::RL_SHADER_LOC_MAP_METALNESS];
+  out.map_normal = locs[raylib::RL_SHADER_LOC_MAP_NORMAL];
+  out.map_roughness = locs[raylib::RL_SHADER_LOC_MAP_ROUGHNESS];
+  out.map_occlusion = locs[raylib::RL_SHADER_LOC_MAP_OCCLUSION];
+  out.map_emission = locs[raylib::RL_SHADER_LOC_MAP_EMISSION];
+  out.map_height = locs[raylib::RL_SHADER_LOC_MAP_HEIGHT];
+  out.map_cubemap = locs[raylib::RL_SHADER_LOC_MAP_CUBEMAP];
+  out.map_irradiance = locs[raylib::RL_SHADER_LOC_MAP_IRRADIANCE];
+  out.map_prefilter = locs[raylib::RL_SHADER_LOC_MAP_PREFILTER];
+  return out;
+}
 } // namespace detail_lowlevel
 
 } // namespace afterhours

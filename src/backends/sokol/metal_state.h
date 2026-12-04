@@ -71,6 +71,7 @@ inline unsigned int g_window_state_flags = 0;
 inline bool g_window_focused = false;
 inline bool g_window_hidden = false;
 inline std::uint32_t g_frame_index = 0;
+inline bool g_frame_dirty = false;
 
 struct ShaderRuntimeState {
   bool ps1_enabled = false;
