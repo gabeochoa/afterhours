@@ -8,6 +8,7 @@
 #include "../../capture.h"
 #include "../../developer.h"
 #include "../../graphics.h"
+#include "../../low_level_draw.h"
 #include "../../plugins/color.h"
 
 namespace afterhours {
@@ -26,6 +27,7 @@ inline float screen_h() {
 } // namespace detail_3d
 
 inline void begin_3d(Camera3D &cam) {
+  detail_lowlevel::sync_begin_3d(cam, detail_3d::screen_w() / detail_3d::screen_h());
   sgl_matrix_mode_projection();
   sgl_push_matrix();
 
@@ -42,11 +44,11 @@ inline void begin_3d(Camera3D &cam) {
   float aspect = detail_3d::screen_w() / detail_3d::screen_h();
 
   if (cam.projection == 0) {
-    sgl_perspective(sgl_rad(cam.fovy), aspect, 0.01f, 1000.0f);
+    sgl_perspective(sgl_rad(cam.fovy), aspect, detail_lowlevel::state().clip_near, detail_lowlevel::state().clip_far);
   } else {
     float top = cam.fovy / 2.0f;
     float right = top * aspect;
-    sgl_ortho(-right, right, -top, top, 0.01f, 1000.0f);
+    sgl_ortho(-right, right, -top, top, detail_lowlevel::state().clip_near, detail_lowlevel::state().clip_far);
   }
 
   sgl_matrix_mode_modelview();

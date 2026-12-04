@@ -275,6 +275,20 @@ struct Camera3D {
 };
 #endif
 
+namespace detail_lowlevel {
+inline void sync_begin_3d(const Camera3D &cam, float aspect) {
+  State &st = state();
+  st.projection[st.proj_i] =
+      cam.projection == camera::PERSPECTIVE
+          ? matrix_perspective(cam.fovy * DEG2RAD, aspect, st.clip_near,
+                               st.clip_far)
+          : matrix_ortho(-cam.fovy * aspect / 2, cam.fovy * aspect / 2,
+                         -cam.fovy / 2, cam.fovy / 2, st.clip_near,
+                         st.clip_far);
+  st.modelview[st.mv_i] = matrix_look_at(cam.position, cam.target, cam.up);
+}
+} // namespace detail_lowlevel
+
 namespace detail_3d {
 // Camera basis: forward (toward target), right, up. Matches the sokol
 // projection and raylib's view construction.

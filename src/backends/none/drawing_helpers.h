@@ -531,4 +531,70 @@ struct blend_separate_scope {
   blend_separate_scope &operator=(const blend_separate_scope &) = delete;
 };
 
+
+namespace detail_lowlevel {
+
+inline void backend_matrix_mode(MatrixMode) {}
+inline void backend_push_matrix() {}
+inline void backend_pop_matrix() {}
+inline void backend_load_identity() {}
+inline void backend_load_matrix(MatrixType) {}
+inline void backend_mult_matrix(MatrixType) {}
+inline MatrixType backend_get_matrix_modelview() {
+  return state().modelview[state().mv_i];
+}
+inline MatrixType backend_get_matrix_projection() {
+  return state().projection[state().proj_i];
+}
+inline MatrixType backend_get_matrix_transform() {
+  return matrix_multiply(state().modelview[state().mv_i],
+                         state().projection[state().proj_i]);
+}
+inline void backend_set_clip_planes(float, float) {}
+inline void backend_set_clear_color(Color) {}
+inline void backend_clear_screen_buffers(Color color) {
+  capture::record("clear", RectangleType{0, 0, 0, 0}, color, "");
+}
+inline void backend_begin_draw(DrawMode mode) {
+  capture::record("begin_draw", RectangleType{0, 0, 0, 0},
+                  Color{255, 255, 255, 255}, std::to_string(static_cast<int>(mode)));
+}
+inline void backend_end_draw() {
+  capture::record("end_draw", RectangleType{0, 0, 0, 0},
+                  Color{255, 255, 255, 255}, "");
+}
+inline void backend_vertex3f(float x, float y, float z) {
+  capture::record("vertex", RectangleType{x, z, 0, 0},
+                  Color{255, 255, 255, 255}, "");
+  (void)y;
+}
+inline void backend_tex_coord2f(float, float) {}
+inline void backend_color4ub(std::uint8_t, std::uint8_t, std::uint8_t,
+                             std::uint8_t) {}
+inline void backend_normal3f(float, float, float) {}
+inline void backend_set_draw_texture(TextureType) {}
+inline void backend_flush_draw_batch() {
+  capture::record("flush_batch", RectangleType{0, 0, 0, 0},
+                  Color{255, 255, 255, 255}, "");
+}
+inline bool backend_check_draw_batch_limit(int vertices) {
+  if (state().batch_vertices + vertices <= 65536)
+    return false;
+  backend_flush_draw_batch();
+  state().batch_vertices = 0;
+  return true;
+}
+inline void backend_set_depth_test(bool) {}
+inline void backend_set_depth_mask(bool) {}
+inline void backend_set_culling(bool) {}
+inline void backend_enable_texture(TextureType) {}
+inline void backend_disable_texture() {}
+inline void backend_active_texture_slot(int) {}
+inline void backend_enable_texture_cubemap(TextureType) {}
+inline void backend_disable_texture_cubemap() {}
+inline void backend_enable_shader(graphics::ShaderType) {}
+inline void backend_disable_shader() {}
+
+} // namespace detail_lowlevel
+
 } // namespace afterhours

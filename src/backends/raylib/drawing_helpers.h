@@ -6,6 +6,11 @@
 #include <bitset>
 #include <algorithm>
 #include <cmath>
+#include <vector>
+
+namespace raylib {
+#include <rlgl.h>
+} // namespace raylib
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
@@ -1078,5 +1083,190 @@ load_texture_with_color_key(const char *path, const Color key,
   }
   return texture;
 }
+
+
+namespace detail_lowlevel {
+
+inline void backend_matrix_mode(MatrixMode mode) {
+  switch (mode) {
+  case MatrixMode::Modelview: raylib::rlMatrixMode(RL_MODELVIEW); break;
+  case MatrixMode::Projection: raylib::rlMatrixMode(RL_PROJECTION); break;
+  case MatrixMode::Texture: raylib::rlMatrixMode(RL_TEXTURE); break;
+  }
+}
+inline void backend_push_matrix() { raylib::rlPushMatrix(); }
+inline void backend_pop_matrix() { raylib::rlPopMatrix(); }
+inline void backend_load_identity() { raylib::rlLoadIdentity(); }
+inline void backend_load_matrix(MatrixType m) {
+  const float matf[16] = {m.m0, m.m1, m.m2, m.m3, m.m4, m.m5, m.m6, m.m7,
+                          m.m8, m.m9, m.m10, m.m11, m.m12, m.m13, m.m14, m.m15};
+  raylib::rlLoadIdentity();
+  raylib::rlMultMatrixf(matf);
+}
+inline void backend_mult_matrix(MatrixType m) {
+  const float matf[16] = {m.m0, m.m1, m.m2, m.m3, m.m4, m.m5, m.m6, m.m7,
+                          m.m8, m.m9, m.m10, m.m11, m.m12, m.m13, m.m14, m.m15};
+  raylib::rlMultMatrixf(matf);
+}
+inline MatrixType backend_get_matrix_modelview() {
+  return raylib::rlGetMatrixModelview();
+}
+inline MatrixType backend_get_matrix_projection() {
+  return raylib::rlGetMatrixProjection();
+}
+inline MatrixType backend_get_matrix_transform() {
+  return raylib::rlGetMatrixTransform();
+}
+inline void backend_set_clip_planes(float near_plane, float far_plane) {
+  raylib::rlSetClipPlanes(near_plane, far_plane);
+}
+inline void backend_set_clear_color(Color color) {
+  raylib::rlClearColor(color.r, color.g, color.b, color.a);
+}
+inline void backend_clear_screen_buffers(Color) {
+  raylib::rlClearScreenBuffers();
+}
+// rlgl only organizes vertices as LINES/TRIANGLES/QUADS: Points and
+// strips accumulate here and expand on end_draw.
+struct StripVertex {
+  float x, y, z, u, v, nx, ny, nz;
+  std::uint8_t r, g, b, a;
+};
+inline DrawMode &strip_mode() {
+  static DrawMode m = DrawMode::Triangles;
+  return m;
+}
+inline std::vector<StripVertex> &strip_vertices() {
+  static std::vector<StripVertex> v;
+  return v;
+}
+inline StripVertex &strip_current() {
+  static StripVertex cur{0, 0, 0, 0, 0, 0, 0, 1, 255, 255, 255, 255};
+  return cur;
+}
+inline bool strip_accumulating() {
+  const DrawMode m = strip_mode();
+  return m == DrawMode::Points || m == DrawMode::LineStrip ||
+         m == DrawMode::TriangleStrip;
+}
+inline void emit_strip_vertex(const StripVertex &v) {
+  // rlgl emits in the order texcoord, normal, color, vertex.
+  raylib::rlTexCoord2f(v.u, v.v);
+  raylib::rlNormal3f(v.nx, v.ny, v.nz);
+  raylib::rlColor4ub(v.r, v.g, v.b, v.a);
+  raylib::rlVertex3f(v.x, v.y, v.z);
+}
+
+inline void backend_begin_draw(DrawMode mode) {
+  strip_mode() = mode;
+  strip_vertices().clear();
+  switch (mode) {
+  case DrawMode::Lines: raylib::rlBegin(RL_LINES); break;
+  case DrawMode::Triangles: raylib::rlBegin(RL_TRIANGLES); break;
+  case DrawMode::Quads: raylib::rlBegin(RL_QUADS); break;
+  default: break; // accumulated, emitted on end_draw
+  }
+}
+inline void backend_end_draw() {
+  if (!strip_accumulating()) {
+    raylib::rlEnd();
+    return;
+  }
+  const auto &verts = strip_vertices();
+  if (strip_mode() == DrawMode::Points) {
+    raylib::rlBegin(RL_TRIANGLES);
+    for (const auto &v : verts) {
+      emit_strip_vertex(v);
+      emit_strip_vertex(v);
+      emit_strip_vertex(v);
+    }
+    raylib::rlEnd();
+  } else if (strip_mode() == DrawMode::LineStrip) {
+    raylib::rlBegin(RL_LINES);
+    for (size_t i = 1; i < verts.size(); i++) {
+      emit_strip_vertex(verts[i - 1]);
+      emit_strip_vertex(verts[i]);
+    }
+    raylib::rlEnd();
+  } else {
+    raylib::rlBegin(RL_TRIANGLES);
+    for (size_t i = 2; i < verts.size(); i++) {
+      emit_strip_vertex(verts[i - 2]);
+      emit_strip_vertex(verts[i - 1]);
+      emit_strip_vertex(verts[i]);
+    }
+    raylib::rlEnd();
+  }
+  strip_vertices().clear();
+}
+inline void backend_vertex3f(float x, float y, float z) {
+  if (strip_accumulating()) {
+    StripVertex v = strip_current();
+    v.x = x;
+    v.y = y;
+    v.z = z;
+    strip_vertices().push_back(v);
+    return;
+  }
+  raylib::rlVertex3f(x, y, z);
+}
+inline void backend_tex_coord2f(float u, float v) {
+  strip_current().u = u;
+  strip_current().v = v;
+  if (!strip_accumulating())
+    raylib::rlTexCoord2f(u, v);
+}
+inline void backend_color4ub(std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                             std::uint8_t a) {
+  strip_current().r = r;
+  strip_current().g = g;
+  strip_current().b = b;
+  strip_current().a = a;
+  if (!strip_accumulating())
+    raylib::rlColor4ub(r, g, b, a);
+}
+inline void backend_normal3f(float x, float y, float z) {
+  strip_current().nx = x;
+  strip_current().ny = y;
+  strip_current().nz = z;
+  if (!strip_accumulating())
+    raylib::rlNormal3f(x, y, z);
+}
+inline void backend_set_draw_texture(TextureType texture) {
+  raylib::rlSetTexture(texture.id);
+}
+inline void backend_flush_draw_batch() { raylib::rlDrawRenderBatchActive(); }
+inline bool backend_check_draw_batch_limit(int vertices) {
+  return raylib::rlCheckRenderBatchLimit(vertices);
+}
+inline void backend_set_depth_test(bool enabled) {
+  if (enabled) raylib::rlEnableDepthTest(); else raylib::rlDisableDepthTest();
+}
+inline void backend_set_depth_mask(bool enabled) {
+  if (enabled) raylib::rlEnableDepthMask(); else raylib::rlDisableDepthMask();
+}
+inline void backend_set_culling(bool enabled) {
+  if (enabled) raylib::rlEnableBackfaceCulling();
+  else raylib::rlDisableBackfaceCulling();
+}
+inline void backend_enable_texture(TextureType texture) {
+  raylib::rlEnableTexture(texture.id);
+}
+inline void backend_disable_texture() { raylib::rlDisableTexture(); }
+inline void backend_active_texture_slot(int slot) {
+  raylib::rlActiveTextureSlot(slot);
+}
+inline void backend_enable_texture_cubemap(TextureType texture) {
+  raylib::rlEnableTextureCubemap(texture.id);
+}
+inline void backend_disable_texture_cubemap() {
+  raylib::rlDisableTextureCubemap();
+}
+inline void backend_enable_shader(graphics::ShaderType shader) {
+  raylib::rlEnableShader(shader.id);
+}
+inline void backend_disable_shader() { raylib::rlDisableShader(); }
+
+} // namespace detail_lowlevel
 
 } // namespace afterhours

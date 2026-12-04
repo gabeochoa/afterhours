@@ -261,6 +261,22 @@ using afterhours::MatrixType;
 #endif // AFTER_HOURS_USE_RAYLIB
 
 namespace afterhours {
+
+// Low-level draw enums (shared by low_level_draw.h and backend helpers).
+enum class DrawMode {
+  Points,
+  Lines,
+  LineStrip,
+  Triangles,
+  TriangleStrip,
+  Quads,
+};
+enum class MatrixMode {
+  Modelview,
+  Projection,
+  Texture,
+};
+
 // raylib MemAlloc/MemFree equivalents for interop with raylib-owned
 // buffers (LoadFileData-style APIs). Prefer std::vector in new code.
 inline void *mem_alloc(unsigned int size) { return std::malloc(size); }

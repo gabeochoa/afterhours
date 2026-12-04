@@ -5,11 +5,19 @@
 
 #include "../../capture.h"
 #include "../../developer.h"
+#include "../../low_level_draw.h"
 #include "../../plugins/color.h"
 
 namespace afterhours {
 
-inline void begin_3d(Camera3D &cam) { raylib::BeginMode3D(cam); }
+inline void begin_3d(Camera3D &cam) {
+  const float aspect = raylib::GetScreenHeight() > 0
+                           ? static_cast<float>(raylib::GetScreenWidth()) /
+                                 static_cast<float>(raylib::GetScreenHeight())
+                           : 1.f;
+  detail_lowlevel::sync_begin_3d(cam, aspect);
+  raylib::BeginMode3D(cam);
+}
 inline void end_3d() { raylib::EndMode3D(); }
 
 inline void draw_cube(raylib::Vector3 pos, float w, float h, float d,

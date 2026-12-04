@@ -677,11 +677,14 @@ inline void draw_text_pro(const afterhours::Font font, const char *content,
 }
 
 // sokol has no rlSetBlendMode, so each mode is its own pipeline. Skipped when
+namespace detail_lowlevel {
+void apply_state_pipeline();
+} // namespace detail_lowlevel
+
 // already active: a pipeline swap breaks the batch.
 inline void apply_blend_separate(const blend::Separate &separate) {
-  graphics::metal_detail::ensure_sokol_gl_and_fonts();
-  sgl_load_pipeline(
-      graphics::metal_detail::separate_pipeline(separate));
+  (void)separate;
+  detail_lowlevel::apply_state_pipeline();
 }
 
 inline void set_blend_mode(blend::Mode mode) {
@@ -699,22 +702,7 @@ inline void set_blend_mode(blend::Mode mode) {
     return;
   blend::detail::current_mode() = mode;
   blend::detail::transition_count()++;
-  switch (mode) {
-  case blend::Mode::Alpha:
-    sgl_load_pipeline(graphics::metal_detail::g_blend_pip);
-    break;
-  case blend::Mode::Additive:
-    sgl_load_pipeline(graphics::metal_detail::g_blend_pip_additive);
-    break;
-  case blend::Mode::Multiplied:
-    sgl_load_pipeline(graphics::metal_detail::g_blend_pip_multiplied);
-    break;
-  case blend::Mode::AlphaPremultiply:
-    sgl_load_pipeline(graphics::metal_detail::g_blend_pip_premultiplied);
-    break;
-  case blend::Mode::CustomSeparate:
-    break;
-  }
+  detail_lowlevel::apply_state_pipeline();
 }
 
 inline void set_blend_mode_separate(const blend::Separate &separate) {
@@ -2408,5 +2396,194 @@ load_texture_with_color_key(const char *path, const Color key,
   stbi_image_free(pixels);
   return tex;
 }
+
+
+namespace detail_lowlevel {
+void apply_state_pipeline();
+
+// Depth/cull state rides the blend pipeline cache: every combination of
+// (blend, depth test, depth write, culling) is its own sgl pipeline.
+struct GlState {
+  bool depth_test = true;
+  bool depth_write = true;
+  bool culling = false;
+};
+inline GlState &gl_state() {
+  static GlState s;
+  return s;
+}
+
+inline sgl_pipeline state_pipeline() {
+  const GlState &st = gl_state();
+  const blend::Mode mode = blend::current();
+  const blend::Separate sep = blend::current_separate();
+  const std::string key =
+      graphics::metal_detail::separate_key(sep) + "|" +
+      std::to_string(static_cast<int>(mode)) + "|" +
+      (st.depth_test ? "1" : "0") + (st.depth_write ? "1" : "0") +
+      (st.culling ? "1" : "0");
+  auto &cache = graphics::metal_detail::separate_pipelines();
+  const auto found = cache.find(key);
+  if (found != cache.end())
+    return found->second;
+  sg_pipeline_desc d{};
+  d.colors[0].blend.enabled = true;
+  using graphics::metal_detail::to_sg_equation;
+  using graphics::metal_detail::to_sg_factor;
+  if (mode == blend::Mode::CustomSeparate) {
+    d.colors[0].blend.src_factor_rgb = to_sg_factor(sep.src_rgb);
+    d.colors[0].blend.dst_factor_rgb = to_sg_factor(sep.dst_rgb);
+    d.colors[0].blend.src_factor_alpha = to_sg_factor(sep.src_alpha);
+    d.colors[0].blend.dst_factor_alpha = to_sg_factor(sep.dst_alpha);
+    d.colors[0].blend.op_rgb = to_sg_equation(sep.rgb_eq);
+    d.colors[0].blend.op_alpha = to_sg_equation(sep.alpha_eq);
+  } else if (mode == blend::Mode::Additive) {
+    d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
+    d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE;
+    d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
+    d.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE;
+  } else if (mode == blend::Mode::Multiplied) {
+    d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_DST_COLOR;
+    d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_DST_ALPHA;
+    d.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+  } else if (mode == blend::Mode::AlphaPremultiply) {
+    d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_ONE;
+    d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
+    d.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+  } else {
+    d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
+    d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
+    d.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+  }
+  d.depth.compare = st.depth_test ? SG_COMPAREFUNC_LESS : SG_COMPAREFUNC_ALWAYS;
+  d.depth.write_enabled = st.depth_write;
+  d.cull_mode = st.culling ? SG_CULLMODE_BACK : SG_CULLMODE_NONE;
+  const sgl_pipeline pip = sgl_make_pipeline(&d);
+  cache.emplace(key, pip);
+  return pip;
+}
+
+inline void apply_state_pipeline() {
+  graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  sgl_load_pipeline(state_pipeline());
+}
+
+inline void backend_matrix_mode(MatrixMode mode) {
+  switch (mode) {
+  case MatrixMode::Modelview: sgl_matrix_mode_modelview(); break;
+  case MatrixMode::Projection: sgl_matrix_mode_projection(); break;
+  case MatrixMode::Texture: sgl_matrix_mode_texture(); break;
+  }
+}
+inline void backend_push_matrix() { sgl_push_matrix(); }
+inline void backend_pop_matrix() { sgl_pop_matrix(); }
+inline void backend_load_identity() { sgl_load_identity(); }
+inline void backend_load_matrix(MatrixType m) {
+  sgl_load_matrix(matrix_to_float_v(m).data());
+}
+inline void backend_mult_matrix(MatrixType m) {
+  sgl_mult_matrix(matrix_to_float_v(m).data());
+}
+inline MatrixType backend_get_matrix_modelview() {
+  return state().modelview[state().mv_i];
+}
+inline MatrixType backend_get_matrix_projection() {
+  return state().projection[state().proj_i];
+}
+inline MatrixType backend_get_matrix_transform() {
+  return matrix_multiply(state().modelview[state().mv_i],
+                         state().projection[state().proj_i]);
+}
+inline void backend_set_clip_planes(float, float) {}
+inline void backend_set_clear_color(Color) {}
+inline void backend_clear_screen_buffers(Color color) {
+  // No pass-level clear mid-frame: paint the viewport with the color.
+  const float w = static_cast<float>(graphics::get_screen_width());
+  const float h = static_cast<float>(graphics::get_screen_height());
+  draw_rectangle(RectangleType{0, 0, w, h}, color);
+}
+inline bool &backend_in_begin() {
+  static bool in_begin = false;
+  return in_begin;
+}
+inline void backend_begin_draw(DrawMode mode) {
+  backend_in_begin() = true;
+  switch (mode) {
+  case DrawMode::Points: sgl_begin_points(); break;
+  case DrawMode::Lines: sgl_begin_lines(); break;
+  case DrawMode::LineStrip: sgl_begin_line_strip(); break;
+  case DrawMode::Triangles: sgl_begin_triangles(); break;
+  case DrawMode::TriangleStrip: sgl_begin_triangle_strip(); break;
+  case DrawMode::Quads: sgl_begin_quads(); break;
+  }
+}
+inline void backend_end_draw() {
+  if (backend_in_begin()) {
+    sgl_end();
+    backend_in_begin() = false;
+  }
+}
+inline void backend_vertex3f(float x, float y, float z) { sgl_v3f(x, y, z); }
+inline void backend_tex_coord2f(float u, float v) {
+  sgl_t2f(u, v);
+}
+inline void backend_color4ub(std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                             std::uint8_t a) {
+  sgl_c4b(r, g, b, a);
+}
+inline void backend_normal3f(float, float, float) {}
+inline void backend_set_draw_texture(TextureType texture) {
+  sgl_texture({texture.view_id}, {texture.sampler_id});
+}
+inline void backend_flush_draw_batch() {
+  if (!backend_in_begin())
+    return;
+  const DrawMode mode = state().active_mode;
+  sgl_end();
+  backend_begin_draw(mode);
+}
+inline bool backend_check_draw_batch_limit(int vertices) {
+  // sokol-gl vertex buffer holds 262144 vertices (sgl_desc in backend).
+  if (state().batch_vertices + vertices <= 262144)
+    return false;
+  backend_flush_draw_batch();
+  state().batch_vertices = 0;
+  return true;
+}
+inline void backend_set_depth_test(bool enabled) {
+  gl_state().depth_test = enabled;
+  apply_state_pipeline();
+}
+inline void backend_set_depth_mask(bool enabled) {
+  gl_state().depth_write = enabled;
+  apply_state_pipeline();
+}
+inline void backend_set_culling(bool enabled) {
+  gl_state().culling = enabled;
+  apply_state_pipeline();
+}
+inline void backend_enable_texture(TextureType texture) {
+  sgl_enable_texture();
+  backend_set_draw_texture(texture);
+}
+inline void backend_disable_texture() { sgl_disable_texture(); }
+inline void backend_active_texture_slot(int slot) {
+  if (slot != 0)
+    log_error("active_texture_slot: sokol-gl has one texture slot");
+}
+inline void backend_enable_texture_cubemap(TextureType) {
+  log_error("enable_texture_cubemap: unsupported on sokol-gl");
+}
+inline void backend_disable_texture_cubemap() {}
+inline void backend_enable_shader(graphics::ShaderType) {
+  log_error("enable_shader: custom shaders unsupported on sokol-gl "
+            "(precompiled pipelines only)");
+}
+inline void backend_disable_shader() {}
+
+} // namespace detail_lowlevel
 
 } // namespace afterhours
