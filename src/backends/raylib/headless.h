@@ -120,6 +120,21 @@ struct RaylibHeadless {
       *gpu_ready = true;
     if (load_font)
       load_font();
+#elif defined(_WIN32)
+    // Windows: a statically linked PE exports nothing, so GetProcAddress
+    // cannot find raylib's symbols the way dlsym does. Also this header
+    // cannot pull in <windows.h> (it collides with raylib.h in the same TU),
+    // so the flag write lives in headless_gl_windows.cpp and the public
+    // LoadFontDefault call happens here. Fills the default font's glyph
+    // data; the empty zero font crashes text measuring/drawing.
+    mark_gpu_ready_windows();
+    // Internal raylib symbol (rtext.c), not in the public header, declared by
+    // its ABI shape in headless_gl_windows.h (a by-value Font return through
+    // a hidden sret pointer, verified against the static library). The call
+    // fills the default font's glyph records; the empty zero font crashes
+    // text measuring/drawing.
+    alignas(64) unsigned char font_sret[64]{};
+    LoadFontDefault(font_sret);
 #endif
   }
 
