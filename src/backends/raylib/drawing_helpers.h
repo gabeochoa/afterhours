@@ -795,6 +795,11 @@ inline void draw_poly_lines_ex(Vector2Type center, int sides, float radius,
 }
 
 inline void set_mouse_cursor(int cursor_id) {
+  // Headless backends have no OS window, so there is no cursor to shape.
+  // raylib's SetMouseCursor drops straight into glfwSetCursor with a null
+  // window, which aborts on Debug raylib builds; skip it entirely.
+  if (afterhours::graphics::is_headless())
+    return;
   raylib::SetMouseCursor(cursor_id);
 }
 
