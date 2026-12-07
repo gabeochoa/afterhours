@@ -34,6 +34,8 @@ inline int GetScreenHeight() { return 0; }
 inline Vector2 GetWindowScaleDPI() { return {1.f, 1.f}; }
 inline void BeginTextureMode(RenderTexture2D) {}
 inline void EndTextureMode() {}
+inline void BeginMode2D(Camera2D) {}
+inline void EndMode2D() {}
 inline void SetTargetFPS(int) {}
 inline float GetFrameTime() { return 0.f; }
 inline void SetConfigFlags(unsigned int) {}

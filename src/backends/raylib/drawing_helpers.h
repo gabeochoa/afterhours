@@ -26,6 +26,7 @@ namespace raylib {
 #include "../../render_capture.h"
 #include "../../developer.h"
 #include "../../graphics.h"
+#include "texture_mode.h"
 #include "../../render_counters.h"
 #include "../../plugins/color.h"
 #include "../../plugins/texture_manager.h"
@@ -821,74 +822,6 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
   raylib::UnloadRenderTexture(rt);
 }
 
-namespace detail_lowlevel {
-std::uint32_t &active_framebuffer_id();
-} // namespace detail_lowlevel
-
-// Stack of active targets so texture modes can nest: raylib's own
-// EndTextureMode always returns to the screen, losing the outer target.
-// A frame holds a pointer to the caller's render texture plus the
-// framebuffer id activated for it, so a target resized or unloaded while an
-// inner mode was active is detected (and dropped) on resume instead of
-// binding a dead framebuffer. The modelview is pushed at every begin and
-// popped when that frame ends: BeginTextureMode loads identity, which would
-// otherwise drop a Camera2D transform the resumed target was drawing under.
-struct TextureModeFrame {
-  graphics::RenderTextureType *rt;
-  std::uint32_t framebuffer_id;
-  bool matrix_pushed = false;
-};
-
-inline std::vector<TextureModeFrame> &texture_mode_stack() {
-  static std::vector<TextureModeFrame> stack;
-  return stack;
-}
-
-inline bool begin_texture_mode(graphics::RenderTextureType &rt) {
-  if (rt.id == 0) {
-    log_error("begin_texture_mode: render texture is not loaded");
-    return false;
-  }
-  raylib::rlPushMatrix();
-  texture_mode_stack().push_back(TextureModeFrame{&rt, rt.id, true});
-  detail_lowlevel::active_framebuffer_id() = rt.id;
-  raylib::BeginTextureMode(rt);
-  return true;
-}
-
-inline void end_texture_mode() {
-  auto &stack = texture_mode_stack();
-  if (stack.empty()) {
-    detail_lowlevel::active_framebuffer_id() = 0;
-    raylib::EndTextureMode();
-    return;
-  }
-  int matrix_pops = stack.back().matrix_pushed ? 1 : 0;
-  stack.pop_back();
-  while (!stack.empty()) {
-    TextureModeFrame &frame = stack.back();
-    if (frame.rt && frame.rt->id != 0 &&
-        frame.rt->id == frame.framebuffer_id) {
-      detail_lowlevel::active_framebuffer_id() = frame.rt->id;
-      raylib::BeginTextureMode(*frame.rt);
-      for (int i = 0; i < matrix_pops; ++i)
-        raylib::rlPopMatrix();
-      return;
-    }
-    // Resized or unloaded while suspended: drop the frame (and its saved
-    // matrix) rather than resuming into a dead framebuffer.
-    log_error("end_texture_mode: resumed render texture was resized or "
-              "unloaded while suspended; dropping it");
-    if (frame.matrix_pushed)
-      ++matrix_pops;
-    stack.pop_back();
-  }
-  detail_lowlevel::active_framebuffer_id() = 0;
-  raylib::EndTextureMode();
-  for (int i = 0; i < matrix_pops; ++i)
-    raylib::rlPopMatrix();
-}
-
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &dst, RectangleType src) {
   raylib::rlDrawRenderBatchActive();
   // The batch flush binds the batch VAO; restore the caller's VAO.
@@ -1162,10 +1095,6 @@ load_texture_with_color_key(const char *path, const Color key,
 
 namespace detail_lowlevel {
 
-inline std::uint32_t &active_framebuffer_id() {
-  static std::uint32_t id = 0;
-  return id;
-}
 inline void backend_matrix_mode(MatrixMode mode) {
   switch (mode) {
   case MatrixMode::Modelview: raylib::rlMatrixMode(RL_MODELVIEW); break;

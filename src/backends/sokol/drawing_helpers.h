@@ -1491,6 +1491,32 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
   rt = {};
 }
 
+// End the active pass, flushing fontstash and the sgl command list into
+// it. Ending an offscreen pass also commits: sokol_gl uploads its vertex
+// buffer once per sg_commit and rewinds its command list there, so without
+// a commit at an offscreen pass switch the next pass would redraw this
+// pass's commands and drop its own (their vertices were never uploaded).
+// That is what makes nested texture modes work at all on sokol. The commit
+// also submits any swapchain pass ended earlier in the frame; a texture
+// detour already ends that pass and the caller restarts it, so nothing
+// that would have survived is lost.
+inline void finish_active_pass() {
+  if (!graphics::metal_detail::g_pass_active)
+    return;
+  const bool offscreen =
+      graphics::metal_detail::g_active_rt_color_view_id != 0;
+  if (graphics::metal_detail::g_fons_ctx)
+    sfons_flush(graphics::metal_detail::g_fons_ctx);
+  sgl_context_draw(sgl_get_context());
+  sg_end_pass();
+  graphics::metal_detail::g_pass_active = false;
+  graphics::metal_detail::g_active_rt_color_view_id = 0;
+  if (offscreen) {
+    sg_commit();
+    graphics::metal_detail::g_frame_dirty = false;
+  }
+}
+
 // Switch the active pass to rt. Returns false without touching the current
 // pass when rt is unloaded or its sgl context cannot be created, so the
 // caller can roll its stack push back. Reapplying blend here is the point:
@@ -1529,13 +1555,7 @@ inline bool activate_texture_mode(graphics::RenderTextureType &rt) {
   // Flush and end the current pass (swapchain or another offscreen). The
   // camera stack is not unwound here: begin_texture_mode pushed the
   // modelview before suspending, and end_texture_mode pops it back.
-  if (graphics::metal_detail::g_pass_active) {
-    if (graphics::metal_detail::g_fons_ctx)
-      sfons_flush(graphics::metal_detail::g_fons_ctx);
-    sgl_context_draw(sgl_get_context());
-    sg_end_pass();
-    graphics::metal_detail::g_pass_active = false;
-  }
+  finish_active_pass();
 
   // Switch to the render texture's sgl context (matching pixel format)
   sgl_set_context({rt.sgl_ctx_id});
@@ -1559,7 +1579,11 @@ inline bool activate_texture_mode(graphics::RenderTextureType &rt) {
   // Reapply the tracked blend (mode or separate factors) on this context:
   // the pipeline cache is keyed by context, so MSAA targets get a pipeline
   // with their sample count instead of the old fixed alpha pipeline.
-  detail_lowlevel::apply_state_pipeline();
+  sgl_load_pipeline(graphics::metal_detail::blend_pipeline_2d());
+  // A fresh pass starts with a full scissor; end_texture_mode restores a
+  // resumed frame's saved scissor after activation.
+  current_scissor().reset();
+  sgl_scissor_rect(0, 0, rt.width, rt.height, true);
   sgl_matrix_mode_projection();
   // Apply GL→Metal clip-space Z fixup before the ortho projection.
   // clang-format off
@@ -1623,19 +1647,12 @@ inline void end_texture_mode() {
     // No frame was begun through begin_texture_mode (or the stack was
     // already drained): keep the legacy unwind so a stray end still closes
     // the pass instead of leaving it dangling.
-    if (graphics::metal_detail::g_pass_active) {
-      while (graphics::metal_detail::g_camera_mode_depth > 0) {
-        sgl_matrix_mode_modelview();
-        sgl_pop_matrix();
-        --graphics::metal_detail::g_camera_mode_depth;
-      }
-      if (graphics::metal_detail::g_fons_ctx)
-        sfons_flush(graphics::metal_detail::g_fons_ctx);
-      sgl_context_draw(sgl_get_context());
-      sg_end_pass();
-      graphics::metal_detail::g_pass_active = false;
-      graphics::metal_detail::g_active_rt_color_view_id = 0;
+    while (graphics::metal_detail::g_camera_mode_depth > 0) {
+      sgl_matrix_mode_modelview();
+      sgl_pop_matrix();
+      --graphics::metal_detail::g_camera_mode_depth;
     }
+    finish_active_pass();
     if (graphics::metal_detail::g_sgl_ready)
       sgl_set_context(sgl_default_context());
     graphics::metal_detail::g_in_texture_mode = false;
@@ -1675,14 +1692,7 @@ inline void end_texture_mode() {
     log_warn("end_texture_mode: cleared unbalanced begin_mode_2d stack");
 
   if (stack.empty()) {
-    if (graphics::metal_detail::g_pass_active) {
-      if (graphics::metal_detail::g_fons_ctx)
-        sfons_flush(graphics::metal_detail::g_fons_ctx);
-      sgl_context_draw(sgl_get_context());
-      sg_end_pass();
-      graphics::metal_detail::g_pass_active = false;
-      graphics::metal_detail::g_active_rt_color_view_id = 0;
-    }
+    finish_active_pass();
     // Restore the default sgl context (swapchain format). The caller is
     // responsible for starting the next pass (via begin_drawing or another
     // begin_texture_mode).
@@ -1712,14 +1722,7 @@ inline void end_texture_mode() {
   if (stack.empty()) {
     // Every suspended frame failed to reactivate: close the ended pass
     // and fall back to the screen state.
-    if (graphics::metal_detail::g_pass_active) {
-      if (graphics::metal_detail::g_fons_ctx)
-        sfons_flush(graphics::metal_detail::g_fons_ctx);
-      sgl_context_draw(sgl_get_context());
-      sg_end_pass();
-      graphics::metal_detail::g_pass_active = false;
-      graphics::metal_detail::g_active_rt_color_view_id = 0;
-    }
+    finish_active_pass();
     if (graphics::metal_detail::g_sgl_ready)
       sgl_set_context(sgl_default_context());
     graphics::metal_detail::g_in_texture_mode = false;

@@ -28,8 +28,10 @@ static std::vector<uint8_t> render_diagonal(g::RenderTextureType &rt) {
   afterhours::draw_rectangle(RectangleType{0, 0, W, H}, Color{0, 0, 0, 255});
   afterhours::draw_triangle(Vector2Type{0, 0}, Vector2Type{W, H},
                             Vector2Type{0, H}, Color{255, 255, 255, 255});
+  // end_texture_mode commits the offscreen pass (sokol_gl rewinds there),
+  // so no explicit sg_commit is needed -- or allowed, with no pass begun
+  // since the commit.
   afterhours::end_texture_mode();
-  sg_commit();
   auto cap = afterhours::capture_render_texture_rgba(rt);
   if (!cap) return {};
   return cap->pixels;
