@@ -66,7 +66,37 @@ TEST(origin_tracks_alignment) {
   if (!lo || !ro || !co) return;
   CHECK(co->origin.x > lo->origin.x + 20.f);
   CHECK(ro->origin.x > co->origin.x + 20.f);
-  CHECK_APPROX(lo->origin.y, 20.f + 5.f + (40.f - 10.f - 16.f) * 0.5f);
+  // A default Div reads FlexStart vertically, so the origin is the inset
+  // top, not the centred position it used before the flex mapping.
+  CHECK_APPROX(lo->origin.y, 20.f + 5.f);
+  CHECK_APPROX(co->origin.y, 140.f + 5.f);
+}
+
+TEST(origin_tracks_label_vertical) {
+  ImmTestHarness h;
+  auto bottom = div(h.context(), mk(h.root(), 0),
+                    positioned(10.f, 20.f, 200.f, 40.f, TextAlignment::Left)
+                        .with_label_vertical(VerticalAlignment::Bottom));
+  auto middle = div(h.context(), mk(h.root(), 0),
+                    positioned(10.f, 80.f, 200.f, 40.f, TextAlignment::Left)
+                        .with_label_vertical(VerticalAlignment::Middle));
+  h.layout_only();
+  auto *fonts = h.render_font();
+  auto bo = resolved_text_origin(bottom.ent(), *fonts, h.context().theme,
+                                 (float)h.context().screen_height);
+  auto mo = resolved_text_origin(middle.ent(), *fonts, h.context().theme,
+                                 (float)h.context().screen_height);
+  CHECK(bo.has_value() && mo.has_value());
+  if (!bo || !mo) return;
+  CHECK_APPROX(bo->origin.y, 20.f + 40.f - 5.f - 16.f);
+  CHECK_APPROX(mo->origin.y, 80.f + 5.f + (40.f - 10.f - 16.f) * 0.5f);
+  h.render();
+  auto texts = h.drawn("text");
+  CHECK(texts.size() == 2);
+  if (texts.size() == 2) {
+    CHECK_APPROX(texts[0].rect.y, bo->origin.y);
+    CHECK_APPROX(texts[1].rect.y, mo->origin.y);
+  }
 }
 
 TEST(origin_scales_with_ui_scale) {
@@ -193,8 +223,8 @@ TEST(text_offset_y_shifts_down_and_survives_overrides) {
                                      (float)h.context().screen_height);
   CHECK(origin.has_value());
   if (!origin) return;
-  CHECK_APPROX(origin->origin.y,
-               20.f + 4.f + 5.f + (40.f - 10.f - 16.f) * 0.5f);
+  // Default Div: FlexStart top plus the y offset and inset.
+  CHECK_APPROX(origin->origin.y, 20.f + 4.f + 5.f);
 }
 
 TEST(right_text_offset_renders_shifted_both_renderers) {

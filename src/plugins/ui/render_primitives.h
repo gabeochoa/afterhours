@@ -1165,15 +1165,21 @@ private:
         startPos.y = cmd.data.text.rect.y +
                      (cmd.data.text.rect.height - textSize.y) / 2.0f;
 
+      // Same leading-ink overhang compensation as position_text_ex: ink
+      // left of the pen would land under the own-box scissor.
+      const float ink_left = std::min(
+          0.f, get_first_glyph_bearing(font, cmd.data.text.text, fontSize));
       if (cmd.data.text.alignment == TextAlignment::Center) {
         float centered_x =
             cmd.data.text.rect.x +
             (cmd.data.text.rect.width - textSize.x) / 2.0f;
-        startPos.x = std::max(cmd.data.text.rect.x, centered_x);
+        startPos.x = std::max(cmd.data.text.rect.x - ink_left, centered_x);
       } else if (cmd.data.text.alignment == TextAlignment::Right) {
         float right_x =
             cmd.data.text.rect.x + cmd.data.text.rect.width - textSize.x;
         startPos.x = std::max(cmd.data.text.rect.x, right_x);
+      } else {
+        startPos.x = cmd.data.text.rect.x - ink_left;
       }
     }
 

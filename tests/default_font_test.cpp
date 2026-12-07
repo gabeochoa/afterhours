@@ -11,6 +11,9 @@
 
 #include <afterhours/ah.h>
 #include <afterhours/src/drawing_helpers.h>
+#include <afterhours/src/plugins/ui/component_init.h>
+#include <afterhours/src/plugins/ui/imm_components.h>
+#include <afterhours/src/plugins/ui/rendering.h>
 
 using namespace afterhours;
 
@@ -86,6 +89,39 @@ int main() {
   capture::clear();
   capture::disable();
   clear_default_font();
+
+  // Leading ink overhang: Roboto's 'j' hooks left of the pen, so a
+  // left-aligned label's pen moves right by that overhang and the ink
+  // starts on the container edge instead of under the own-box scissor
+  // (the old code added the unscaled bearing, putting the pen at 23 and
+  // the ink at 22.5 in a box at x=24). The bearing scales with size.
+  {
+    const raylib::Font font = get_default_font();
+    const float b16 = get_first_glyph_bearing(font, "justify", 16.f);
+    const float b32 = get_first_glyph_bearing(font, "justify", 32.f);
+    check(b16 < 0.f, "Roboto j ink hangs left of the pen");
+    check(std::fabs(b32 - 2.f * b16) < 0.01f, "bearing scales with size");
+
+    ui::FontManager fm;
+    fm.load_font(ui::UIComponent::DEFAULT_FONT, font);
+    const RectangleType box{24.f, 58.f, 300.f, 26.f};
+    const auto jpos = ui::position_text_ex(
+        fm, "justify", box, ui::TextAlignment::Left, Vector2Type{0.f, 0.f},
+        16.f);
+    check(std::fabs(jpos.rect.x + b16 - 24.f) < 0.01f,
+          "j ink starts on the container edge");
+    const auto hpos = ui::position_text_ex(
+        fm, "Hello", box, ui::TextAlignment::Left, Vector2Type{0.f, 0.f},
+        16.f);
+    check(std::fabs(hpos.rect.x - 24.f) < 0.01f,
+          "positive bearing is not added twice");
+    const RectangleType narrow{24.f, 58.f, 20.f, 26.f};
+    const auto cpos = ui::position_text_ex(
+        fm, "justify", narrow, ui::TextAlignment::Center,
+        Vector2Type{0.f, 0.f}, 16.f);
+    check(cpos.rect.x + b16 >= 24.f - 0.01f,
+          "centred clamp keeps j ink inside the box");
+  }
 
   printf("default_font_test: %d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;

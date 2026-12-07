@@ -122,6 +122,10 @@ struct ComponentConfig {
   // inheritable options
   TextAlignment label_alignment = TextAlignment::None;
   VerticalAlignment label_vertical = VerticalAlignment::Middle;
+  // True only when with_label_vertical() set label_vertical: Middle is also
+  // the unset default, so without this flag an explicit Middle could not
+  // beat a Div's flex-derived placement.
+  bool label_vertical_explicit = false;
   TextOverflow text_overflow = TextOverflow::Clip;
   std::optional<float> letter_spacing;
   // Per-side space between this label and its own box, overriding
@@ -582,6 +586,14 @@ struct ComponentConfig {
   }
   ComponentConfig &with_alignment(TextAlignment align) {
     label_alignment = align;
+    return *this;
+  }
+  // Explicit vertical placement of the own label. Wins over a Div's
+  // flex-derived placement (including an explicit Middle); unset, a Div
+  // reads justify/align and other widgets stay centred.
+  ComponentConfig &with_label_vertical(VerticalAlignment vertical) {
+    label_vertical = vertical;
+    label_vertical_explicit = true;
     return *this;
   }
   /// Hug the text, wrapping at max_w. Four settings that must agree: three of
@@ -1256,6 +1268,7 @@ struct ComponentConfig {
   bool has_label_alignment_override() const {
     return label_alignment != TextAlignment::None;
   }
+  bool has_label_vertical_override() const { return label_vertical_explicit; }
   bool has_any_rounded_corners() const { return rounded_corners.has_value(); }
   bool has_font_override() const {
     return font_name != UIComponent::UNSET_FONT;
@@ -1340,8 +1353,10 @@ struct ComponentConfig {
 
     if (overrides.has_label_alignment_override())
       merged.label_alignment = overrides.label_alignment;
-    if (overrides.label_vertical != VerticalAlignment::Middle)
+    if (overrides.has_label_vertical_override()) {
       merged.label_vertical = overrides.label_vertical;
+      merged.label_vertical_explicit = true;
+    }
 
     if (!overrides.label.empty())
       if (merged.label != overrides.label) merged.label = overrides.label;
@@ -1646,6 +1661,10 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
   // Copies only inheritable fields from parent into this config
   ComponentConfig &apply_inheritable_from(const ComponentConfig &parent) {
     label_alignment = parent.label_alignment;
+    if (parent.has_label_vertical_override()) {
+      label_vertical = parent.label_vertical;
+      label_vertical_explicit = true;
+    }
     disabled = parent.disabled;
     hidden = parent.hidden;
     skip_when_tabbing = parent.skip_when_tabbing;

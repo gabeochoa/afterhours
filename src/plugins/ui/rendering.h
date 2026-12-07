@@ -662,7 +662,6 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   }
 
   Font font = fm.get_active_font();
-  float bearing = get_first_glyph_bearing(font, text.c_str());
 
   // Calculate the maximum text size based on the container size and margins
   Vector2Type max_text_size = Vector2Type{
@@ -826,6 +825,14 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   Vector2Type text_size =
       measure_text(font, text.c_str(), font_size, 1.f + extra_spacing);
 
+  // Ink of the first glyph can hang left of the pen (Roboto 'j' hooks
+  // 0.5px left at 16px). DrawTextEx already offsets ink by the bearing,
+  // so the pen only moves right by that overhang: ink then starts at the
+  // margin instead of under the own-box scissor, and a positive bearing
+  // keeps the pen on the margin like the batched renderer.
+  const float ink_left =
+      std::min(0.f, get_first_glyph_bearing(font, text.c_str(), font_size));
+
   // Calculate the text position based on the alignment and margins
   Vector2Type position;
   switch (alignment) {
@@ -834,7 +841,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
     [[fallthrough]];
   case TextAlignment::None: // None defaults to Left alignment
   case TextAlignment::Left:
-    position.x = container.x + margin_px.x + bearing;
+    position.x = container.x + margin_px.x - ink_left;
     break;
   case TextAlignment::Center: {
     // Calculate centered position, but clamp to prevent starting before
@@ -842,8 +849,8 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
     float centered_offset =
         (container.width - 2 * margin_px.x - text_size.x) / 2;
     float text_x = container.x + margin_px.x + centered_offset;
-    // Clamp so text never starts before container left edge
-    position.x = std::max(container.x + margin_px.x, text_x);
+    // Clamp so ink never starts before the container's left margin
+    position.x = std::max(container.x + margin_px.x - ink_left, text_x);
     break;
   }
   case TextAlignment::Right:
@@ -1023,7 +1030,7 @@ resolved_text_origin(const Entity &entity,
   const TextPositionResult pos = position_text_ex(
       fm, hasLabel.label.c_str(), label_rect, hasLabel.alignment, inset,
       explicit_fs, hasLabel.letter_spacing, hasLabel.text_overflow,
-      false);
+      /*report_overflow=*/false, hasLabel.vertical);
   return ResolvedTextOrigin{
       .origin = Vector2Type{pos.rect.x, pos.rect.y},
       .font_size = pos.rect.height,
@@ -1060,6 +1067,9 @@ static inline Vector2Type default_text_inset() {
   return resolve_text_inset(imm::ThemeDefaults::get().theme);
 }
 
+// block_top/block_height are the inset-normalised text block (the caller has
+// already charged the text inset), so the selection bands land on the same
+// lines the glyphs draw on for every vertical placement.
 template <typename InputAction, typename DrawRect>
 inline void paint_label_text_selection(UIContext<InputAction> &context,
                                        Entity &entity, const HasLabel &hasLabel,
@@ -1067,6 +1077,7 @@ inline void paint_label_text_selection(UIContext<InputAction> &context,
                                        float block_top, float block_height,
                                        float avail_width, float wrap_width,
                                        float font_size, float line_height,
+                                       VerticalAlignment vertical,
                                        DrawRect &&draw) {
   if (!entity.template has<HasSelectableText>() ||
       context.text_selection_entity != entity.id || !context.has_selection())
@@ -1079,10 +1090,13 @@ inline void paint_label_text_selection(UIContext<InputAction> &context,
   };
   selectable_text::refresh_layout(sel, hasLabel.label, wrap_width, font_size,
                                   line_height, measure);
-  const Vector2Type origin{
-      block_left,
-      block_top + std::max(0.f, (block_height - sel.layout.total_height()) *
-                                    0.5f)};
+  float block_y = block_top;
+  if (vertical == VerticalAlignment::Middle)
+    block_y +=
+        std::max(0.f, (block_height - sel.layout.total_height()) * 0.5f);
+  else if (vertical == VerticalAlignment::Bottom)
+    block_y += std::max(0.f, block_height - sel.layout.total_height());
+  const Vector2Type origin{block_left, block_y};
   for (const RectangleType &r : selectable_text::selection_rects(
            sel.layout, hasLabel.label, context.selection_range(), origin,
            line_height, hasLabel.alignment, avail_width, measure))
@@ -2216,12 +2230,13 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                       .y;
         paint_label_text_selection(
             context, entity, hasLabel, cmp, label_rect.x + immediate_inset.x,
-            label_rect.y, label_rect.height,
+            label_rect.y + immediate_inset.y,
+            std::max(0.f, label_rect.height - 2.f * immediate_inset.y),
             std::max(0.f, label_rect.width - 2.f * immediate_inset.x),
             hasLabel.text_overflow == TextOverflow::Wrap && explicit_fs > 0.f
                 ? std::max(0.f, label_rect.width - 2.f * immediate_inset.x)
                 : 1e9f,
-            sel_fs, sel_lh,
+            sel_fs, sel_lh, hasLabel.vertical,
             [](const RectangleType &r, Color c) { draw_rectangle(r, c); });
       }
       // Without this branch with_styled_label is a no-op here, so the same
@@ -2947,7 +2962,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
               context, entity, hasLabel, cmp, label_rect.x, label_rect.y,
               label_rect.height, label_rect.width,
               sel_wraps ? label_rect.width : 1e9f, sel_fs, sel_lh,
-              [&](const RectangleType &r, Color c) {
+              hasLabel.vertical, [&](const RectangleType &r, Color c) {
                 buffer.add_rectangle(r, c, layer, entity.id);
               });
         }
@@ -3034,6 +3049,10 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                   y += line_h;
                   continue;
                 }
+                // Per-line commands centre within their line slot, like the
+                // immediate per-line calls: the block y above already encodes
+                // hasLabel.vertical, so passing it again would apply the
+                // placement twice whenever line_h exceeds the glyph height.
                 if (line.size() == 1) {
                   // Same call shape as before, so plain wrapped text does
                   // not shift.
@@ -3042,7 +3061,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                   font_size, line[0].color, hasLabel.alignment,
                                   layer, entity.id, stroke, shadow, rotation,
                                   centerX, centerY, hasLabel.letter_spacing,
-                                  hasLabel.vertical);
+                                  VerticalAlignment::Middle);
                 } else {
                   float line_w = 0.f;
                   const std::vector<float> offsets =
@@ -3060,7 +3079,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                     font_size, run.color, TextAlignment::Left,
                                     layer, entity.id, stroke, shadow, rotation,
                                     centerX, centerY, hasLabel.letter_spacing,
-                                    hasLabel.vertical);
+                                    VerticalAlignment::Middle);
                   }
                 }
                 y += line_h;

@@ -213,7 +213,8 @@ inline void overwrite_defaults(HasUIContext auto &ctx,
   if (component_type == ComponentType::Div) {
     if (config.label_alignment == TextAlignment::None)
       config.with_alignment(own_label_horizontal(config));
-    config.label_vertical = own_label_vertical(config);
+    if (!config.has_label_vertical_override())
+      config.label_vertical = own_label_vertical(config);
   } else if (config.label_alignment == TextAlignment::None) {
     config.with_alignment(TextAlignment::Center);
   }
