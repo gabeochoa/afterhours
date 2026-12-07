@@ -303,6 +303,32 @@ inline bool colors_match(ColorType a, ColorType b) {
   return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
 }
 
+// An exit must terminate. A looping Timeline never settles (its settle time
+// is infinite), so as an exit mode it plays one cycle through its keys and
+// then lands, exactly like Repeat::Once.
+inline motion::Mode normalize_exit_mode(motion::Mode mode) {
+  if (auto *tl = std::get_if<motion::Timeline>(&mode);
+      tl && tl->repeat != motion::Timeline::Repeat::Once)
+    tl->repeat = motion::Timeline::Repeat::Once;
+  return mode;
+}
+
+// Drop the stored exit rule and cancel any exit in flight. Inert goes with
+// it: exit start added it, and the rebuild that reaches here re-derives the
+// config's own inert flag in apply_motion_hook.
+inline void clear_exit_rule(Entity &entity, HasMotionState &st) {
+  st.has_exit = false;
+  st.exit_props = {};
+  st.exit_mode = motion::Spring::smooth();
+  st.exit_delay = 0.f;
+  if (st.exiting) {
+    st.exiting = false;
+    st.exit_done = false;
+    entity.template toggleComponent<ui::imm::HasExitPresence>(false);
+    entity.template toggleComponent<ui::Inert>(false);
+  }
+}
+
 template <typename Ctx>
 inline MotionValues apply_motion(Ctx &ctx, Entity &entity,
                                  const std::vector<MotionRule> &rules,
@@ -312,18 +338,26 @@ inline MotionValues apply_motion(Ctx &ctx, Entity &entity,
     return out;
   auto &st = entity.template addComponentIfMissing<HasMotionState>();
   auto &tracks = entity.template addComponentIfMissing<motion::HasTracks>();
+  bool found_exit = false;
   for (const MotionRule &r : rules) {
     if (r.trigger != MotionTrigger::Exit)
       continue;
+    found_exit = true;
     st.has_exit = true;
     st.exit_props = r.props;
-    st.exit_mode = r.mode;
+    st.exit_mode = normalize_exit_mode(r.mode);
     st.exit_delay = r.delay;
   }
-  if (st.exiting) {
+  // The exit rule is re-derived from this frame's rules, never remembered:
+  // rebuilding without on_exit must retire the widget normally, not run the
+  // stale exit stored by an earlier build.
+  if (!found_exit)
+    clear_exit_rule(entity, st);
+  else if (st.exiting) {
     st.exiting = false;
     st.exit_done = false;
     entity.template toggleComponent<ui::imm::HasExitPresence>(false);
+    entity.template toggleComponent<ui::Inert>(false);
   }
   st.rest[static_cast<size_t>(MotionProperty::CornerRadius)] = rests.corner_radius;
   const MotionInputs in{ctx.was_hot(entity.id), ctx.was_active(entity.id),
@@ -412,6 +446,14 @@ inline bool exit_retention(Entity &entity) {
     return false;
   }
   auto &tracks = entity.template addComponentIfMissing<motion::HasTracks>();
+  // A retained widget still draws, but it is on its way out: Inert on the
+  // exit root blocks the tab walk and hit resolution for the whole subtree
+  // (both walk the parent chain), so nothing fading away can be focused or
+  // clicked and the element behind it takes the press instead. Re-asserted
+  // every retained frame; a rebuild cancels the exit and restores the
+  // config's own inert flag.
+  entity.template addComponentIfMissing<ui::Inert>();
+  const motion::Mode exit_mode = normalize_exit_mode(st.exit_mode);
   if (!st.exiting) {
     st.exiting = true;
     for (size_t i = 0; i < kMotionProperties; ++i) {
@@ -421,7 +463,7 @@ inline bool exit_retention(Entity &entity) {
       auto &tr = tracks.track<float>(i);
       if (!tr.started())
         tr.from(st.rest[i]);
-      tr.to(prop.to, st.exit_mode);
+      tr.to(prop.to, exit_mode);
       if (st.exit_delay > 0.f)
         tr.delay(st.exit_delay);
     }
@@ -429,7 +471,7 @@ inline bool exit_retention(Entity &entity) {
       auto &tr = tracks.track<ColorType>(0);
       if (!tr.started() && st.background_rest.has_value())
         tr.from(*st.background_rest);
-      tr.to(st.exit_props.background.to, st.exit_mode);
+      tr.to(st.exit_props.background.to, exit_mode);
       if (st.exit_delay > 0.f)
         tr.delay(st.exit_delay);
     }
@@ -499,6 +541,25 @@ struct PresentExitingWidgets : System<ui::imm::HasExitPresence> {
     // exactly the queued commands, so queue the retained widget here or it
     // fades in state while never reaching pixels.
     if (auto *ctx = EntityHelper::get_singleton_cmp<Ctx>()) {
+      // Focus must not linger inside a subtree that is fading out: the tab
+      // walk already excludes it (Inert), but a focus set before the exit
+      // started would otherwise survive until EndUIContextManager moves it,
+      // one frame in which WidgetPress could still activate it. This system
+      // runs before tabbing and clicks, so clearing here closes that frame.
+      if (ctx->focus_id != ctx->ROOT) {
+        OptEntity focused =
+            ui::UICollectionHolder::getEntityForID(ctx->focus_id);
+        for (int depth = 0; focused.valid() && depth < 64; ++depth) {
+          if (focused.asE().template has<ui::Inert>()) {
+            ctx->set_focus(ctx->ROOT, ui::FocusSource::Grab);
+            break;
+          }
+          if (!focused.asE().template has<ui::UIComponent>())
+            break;
+          focused = ui::UICollectionHolder::getEntityForID(
+              focused.asE().template get<ui::UIComponent>().parent);
+        }
+      }
       const bool queued = std::any_of(
           ctx->render_cmds.begin(), ctx->render_cmds.end(),
           [&](const ui::RenderInfo &cmd) { return cmd.id == entity.id; });
@@ -563,13 +624,23 @@ template <typename Ctx>
 inline void apply_motion_hook(Ctx &ctx, Entity &entity,
                               const ui::imm::ComponentConfig &config) {
   const std::vector<MotionRule> rules = motion_rules(config);
-  if (rules.empty())
+  if (rules.empty()) {
+    // No motion at all this build: a stored exit rule from an earlier build
+    // must not survive it (apply_motion never runs to re-derive it).
+    if (entity.has<HasMotionState>()) {
+      clear_exit_rule(entity, entity.get<HasMotionState>());
+      entity.template toggleComponent<ui::Inert>(config.inert);
+    }
     return;
+  }
   MotionRests rests;
   rests.corner_radius = config.corner_radius.value_or(0.f);
   if (entity.has<HasColor>())
     rests.background = entity.get<HasColor>().color();
   const MotionValues mv = apply_motion(ctx, entity, rules, rests);
+  // apply_motion drops the exit's Inert when it cancels an exit; the config
+  // is the authority on a built widget, so restore its own inert flag.
+  entity.template toggleComponent<ui::Inert>(config.inert);
   auto &mods = entity.addComponentIfMissing<ui::HasUIModifiers>();
   mods.scale *= mv.scale;
   mods.translate_x += mv.translate_x;
