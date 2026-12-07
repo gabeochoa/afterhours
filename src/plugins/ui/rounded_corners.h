@@ -28,28 +28,72 @@ enum CornerState {
 class RoundedCorners {
 private:
   std::bitset<4> corners;
+  std::bitset<4> chamfered;
+  // Corners whose chamfer bit a mutator decided: chamfer()/clear_chamfer()
+  // set it, sharp() clears it. Untouched corners keep whatever chamfer a
+  // prior with_chamfer_corners set, so the two calls compose in any order.
+  std::bitset<4> chamfer_touched;
 
 public:
   RoundedCorners() : corners(std::bitset<4>().set()) {} // default all rounded
   RoundedCorners(const std::bitset<4> &base) : corners(base) {}
 
+  RoundedCorners &chamfer(CornerPosition corner) {
+    chamfered.set(corner);
+    chamfer_touched.set(corner);
+    return *this;
+  }
+  RoundedCorners &chamfer_left() {
+    chamfered.set(TOP_LEFT).set(BOTTOM_LEFT);
+    chamfer_touched.set(TOP_LEFT).set(BOTTOM_LEFT);
+    return *this;
+  }
+  RoundedCorners &all_chamfer() {
+    chamfered.set();
+    chamfer_touched.set();
+    return *this;
+  }
+  RoundedCorners &clear_chamfer() {
+    chamfered.reset();
+    chamfer_touched.set();
+    return *this;
+  }
+  const std::bitset<4> &get_chamfered() const { return chamfered; }
+  const std::bitset<4> &get_chamfer_touched() const { return chamfer_touched; }
+  bool has_explicit_chamfer() const { return chamfer_touched.any(); }
   RoundedCorners &top_left(CornerState state) {
     corners.set(TOP_LEFT, state);
+    if (state == SHARP) {
+      chamfered.reset(TOP_LEFT);
+      chamfer_touched.set(TOP_LEFT);
+    }
     return *this;
   }
 
   RoundedCorners &top_right(CornerState state) {
     corners.set(TOP_RIGHT, state);
+    if (state == SHARP) {
+      chamfered.reset(TOP_RIGHT);
+      chamfer_touched.set(TOP_RIGHT);
+    }
     return *this;
   }
 
   RoundedCorners &bottom_left(CornerState state) {
     corners.set(BOTTOM_LEFT, state);
+    if (state == SHARP) {
+      chamfered.reset(BOTTOM_LEFT);
+      chamfer_touched.set(BOTTOM_LEFT);
+    }
     return *this;
   }
 
   RoundedCorners &bottom_right(CornerState state) {
     corners.set(BOTTOM_RIGHT, state);
+    if (state == SHARP) {
+      chamfered.reset(BOTTOM_RIGHT);
+      chamfer_touched.set(BOTTOM_RIGHT);
+    }
     return *this;
   }
 
@@ -60,6 +104,8 @@ public:
 
   RoundedCorners &sharp(CornerPosition corner) {
     corners.set(corner, SHARP);
+    chamfered.reset(corner);
+    chamfer_touched.set(corner);
     return *this;
   }
 
@@ -70,20 +116,22 @@ public:
 
   RoundedCorners &all_sharp() {
     corners.reset();
+    chamfered.reset();
+    chamfer_touched.set();
     return *this;
   }
 
   RoundedCorners &left_round() {
-    corners.set(TOP_RIGHT, SHARP);
-    corners.set(BOTTOM_RIGHT, SHARP);
+    sharp(TOP_RIGHT);
+    sharp(BOTTOM_RIGHT);
     corners.set(TOP_LEFT, ROUND);
     corners.set(BOTTOM_LEFT, ROUND);
     return *this;
   }
 
   RoundedCorners &right_round() {
-    corners.set(TOP_LEFT, SHARP);
-    corners.set(BOTTOM_LEFT, SHARP);
+    sharp(TOP_LEFT);
+    sharp(BOTTOM_LEFT);
     corners.set(TOP_RIGHT, ROUND);
     corners.set(BOTTOM_RIGHT, ROUND);
     return *this;
@@ -92,38 +140,38 @@ public:
   RoundedCorners &top_round() {
     corners.set(TOP_LEFT, ROUND);
     corners.set(TOP_RIGHT, ROUND);
-    corners.set(BOTTOM_RIGHT, SHARP);
-    corners.set(BOTTOM_LEFT, SHARP);
+    sharp(BOTTOM_RIGHT);
+    sharp(BOTTOM_LEFT);
     return *this;
   }
 
   RoundedCorners &bottom_round() {
-    corners.set(TOP_LEFT, SHARP);
-    corners.set(TOP_RIGHT, SHARP);
+    sharp(TOP_LEFT);
+    sharp(TOP_RIGHT);
     corners.set(BOTTOM_LEFT, ROUND);
     corners.set(BOTTOM_RIGHT, ROUND);
     return *this;
   }
 
   RoundedCorners &left_sharp() {
-    corners.set(TOP_LEFT, SHARP);
-    corners.set(BOTTOM_LEFT, SHARP);
+    sharp(TOP_LEFT);
+    sharp(BOTTOM_LEFT);
     corners.set(TOP_RIGHT, ROUND);
     corners.set(BOTTOM_RIGHT, ROUND);
     return *this;
   }
 
   RoundedCorners &right_sharp() {
-    corners.set(TOP_RIGHT, SHARP);
-    corners.set(BOTTOM_RIGHT, SHARP);
+    sharp(TOP_RIGHT);
+    sharp(BOTTOM_RIGHT);
     corners.set(TOP_LEFT, ROUND);
     corners.set(BOTTOM_LEFT, ROUND);
     return *this;
   }
 
   RoundedCorners &top_sharp() {
-    corners.set(TOP_LEFT, SHARP);
-    corners.set(TOP_RIGHT, SHARP);
+    sharp(TOP_LEFT);
+    sharp(TOP_RIGHT);
     corners.set(BOTTOM_RIGHT, ROUND);
     corners.set(BOTTOM_LEFT, ROUND);
     return *this;
@@ -132,8 +180,8 @@ public:
   RoundedCorners &bottom_sharp() {
     corners.set(TOP_LEFT, ROUND);
     corners.set(TOP_RIGHT, ROUND);
-    corners.set(BOTTOM_LEFT, SHARP);
-    corners.set(BOTTOM_RIGHT, SHARP);
+    sharp(BOTTOM_LEFT);
+    sharp(BOTTOM_RIGHT);
     return *this;
   }
 

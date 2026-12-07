@@ -113,6 +113,7 @@ struct ComponentConfig {
   std::optional<texture_manager::HasTexture::Alignment> image_alignment;
   std::optional<int> image_filter; // TODO: replace int filter values with a TextureFilter enum.
   std::optional<std::bitset<4>> rounded_corners;
+  std::optional<std::bitset<4>> chamfer_corners;
   bool consumes_directional_input = false;
   std::optional<float> roundness;     // If unset, uses theme.roundness
   std::optional<float> corner_radius; // Pixels; wins over roundness when set
@@ -626,6 +627,21 @@ struct ComponentConfig {
   }
   ComponentConfig &with_rounded_corners(const RoundedCorners &corners) {
     rounded_corners = corners.get();
+    // RoundedCorners carries chamfer as a separate dimension: corners it
+    // decided (chamfer(), clear_chamfer(), sharp()) replace a prior
+    // with_chamfer_corners bit; untouched corners keep it.
+    if (corners.has_explicit_chamfer()) {
+      auto merged = chamfer_corners.value_or(std::bitset<4>().reset());
+      for (int bit = 0; bit < 4; ++bit)
+        if (corners.get_chamfer_touched().test(static_cast<size_t>(bit)))
+          merged.set(static_cast<size_t>(bit),
+                     corners.get_chamfered().test(static_cast<size_t>(bit)));
+      chamfer_corners = merged;
+    }
+    return *this;
+  }
+  ComponentConfig &with_chamfer_corners(const std::bitset<4> &corners) {
+    chamfer_corners = corners;
     return *this;
   }
   /// Corner rounding as a fraction of the widget's SHORT SIDE, 0..1. The same
@@ -664,6 +680,7 @@ struct ComponentConfig {
 
   ComponentConfig &disable_rounded_corners() {
     rounded_corners = std::bitset<4>().reset();
+    chamfer_corners = std::bitset<4>().reset();
     return *this;
   }
   ComponentConfig &with_debug_name(std::string_view name) {
@@ -1345,6 +1362,8 @@ struct ComponentConfig {
 
     if (overrides.has_any_rounded_corners())
       merged.rounded_corners = overrides.rounded_corners;
+    if (overrides.chamfer_corners.has_value())
+      merged.chamfer_corners = overrides.chamfer_corners;
     if (overrides.corner_radius.has_value())
       merged.corner_radius = overrides.corner_radius;
 

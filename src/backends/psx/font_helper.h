@@ -5,6 +5,7 @@
 #include <functional>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "../../developer.h"
 #include "../../warn_once.h"
@@ -81,8 +82,15 @@ inline float monospace_cell_advance(const Font font, const float size) {
   return measure_text(font, "0", size, 1.f).x;
 }
 
+inline float text_ascent(const Font, const float size) {
+  return size > 0.f ? size * 0.8f : 0.f;
+}
 inline float get_first_glyph_bearing(const Font, const char *) { return 0.0f; }
 inline bool is_font_loaded(const Font &) { return false; }
 inline bool font_has_glyph(const Font, int) { return false; }
+// FontManager asks both; PSX fonts are budget placeholders with no glyph
+// packing, so every face is the same placeholder and nothing fails to pack.
+inline bool font_same_face(const Font, const Font) { return true; }
+inline std::vector<int> glyph_packing_failures(const Font &) { return {}; }
 
 } // namespace afterhours
