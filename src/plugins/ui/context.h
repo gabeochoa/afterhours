@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <bitset>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #if __has_include(<magic_enum/magic_enum.hpp>)
 #include <magic_enum/magic_enum.hpp>
@@ -137,6 +138,11 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   text_selection::Selection label_text_selection;
   int prev_focus_index = -1;
 
+  // Bumped whenever the input-gate set changes (push/pop/reset here;
+  // named-gate add/remove in the focus-cache change), so cached focus
+  // orders keyed on it invalidate.
+  std::size_t focus_gates_gen = 0;
+
   EntityID hot_id = ROOT;          // hot means the mouse is over this element
   EntityID prev_hot_id = ROOT;     // previous frame's hot_id (for animations)
   EntityID focus_id = ROOT;        // current actual focused element
@@ -244,10 +250,17 @@ template <typename InputAction> struct UIContext final : BaseComponent {
         input_gates.end());
   }
 
-  // Check if all gates allow input for this entity
+  // Check if all gates allow input for this entity. The top stack gate
+  // replaces the stack entries below it, but named gates (modal, input
+  // exclusivity) always apply on top of it.
   [[nodiscard]] bool is_input_allowed(EntityID id) const {
-    return std::all_of(input_gates.begin(), input_gates.end(),
-                       [id](const auto &pair) { return pair.second(id); });
+    const bool named = std::all_of(
+        input_gates.begin(), input_gates.end(), [id](const auto &pair) {
+          return !pair.second || pair.second(id);
+        });
+    if (!named || input_gate_stack.empty() || !input_gate_stack.back().gate)
+      return named;
+    return input_gate_stack.back().gate(id);
   }
 
   [[nodiscard]] bool has_selection() const {
@@ -278,6 +291,115 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       return "";
     return std::string_view(label).substr(
         r.start, std::min(r.length(), label.size() - r.start));
+  }
+
+  using InputGateToken = std::uint64_t;
+
+  struct InputGateEntry {
+    InputGateToken token;
+    std::string name;
+    InputGate gate;
+  };
+
+  std::vector<InputGateEntry> input_gate_stack;
+  InputGateToken next_token = 1;
+
+  struct ScopedInputGate {
+    UIContext *owner = nullptr;
+    InputGateToken token = 0;
+
+    ScopedInputGate() = default;
+    ScopedInputGate(UIContext *o, InputGateToken t) : owner(o), token(t) {}
+    ~ScopedInputGate() { reset(); }
+
+    ScopedInputGate(const ScopedInputGate &) = delete;
+    ScopedInputGate &operator=(const ScopedInputGate &) = delete;
+
+    ScopedInputGate(ScopedInputGate &&o) noexcept
+        : owner(std::exchange(o.owner, nullptr)),
+          token(std::exchange(o.token, 0)) {}
+
+    ScopedInputGate &operator=(ScopedInputGate &&o) noexcept {
+      if (this != &o) {
+        reset();
+        owner = std::exchange(o.owner, nullptr);
+        token = std::exchange(o.token, 0);
+      }
+      return *this;
+    }
+
+    void reset() {
+      if (owner && token) owner->pop_input_gate(token);
+      owner = nullptr;
+      token = 0;
+    }
+
+    explicit operator bool() const { return owner && token; }
+  };
+
+  // Focus/hot/active outside the current gates cannot survive a gate
+  // change: drop them to ROOT, as modal sync_input does, so the next
+  // Tab/click lands inside the gate instead of acting outside it.
+  void evict_input_outside_gates() {
+    if (focus_id != ROOT && focus_id != FAKE && !is_input_allowed(focus_id))
+      set_focus(ROOT, FocusSource::Grab);
+    if (hot_id != ROOT && !is_input_allowed(hot_id))
+      hot_id = ROOT;
+    if (active_id != ROOT && active_id != FAKE &&
+        !is_input_allowed(active_id))
+      active_id = ROOT;
+  }
+
+  InputGateToken push_input_gate(std::string name, InputGate gate) {
+    if (!gate)
+      return 0;
+    auto token = next_token++;
+    input_gate_stack.push_back({token, std::move(name), std::move(gate)});
+    ++focus_gates_gen;
+    evict_input_outside_gates();
+    return token;
+  }
+
+  InputGateToken push_input_gate(std::string name, EntityID root) {
+    return push_input_gate(std::move(name), [this, root](EntityID id) {
+      return id == ROOT || contains_in_subtree(root, id);
+    });
+  }
+
+  ScopedInputGate scoped_input_gate(std::string name, InputGate gate) {
+    return {this, push_input_gate(std::move(name), std::move(gate))};
+  }
+
+  ScopedInputGate scoped_input_gate(std::string name, EntityID root) {
+    return {this, push_input_gate(std::move(name), root)};
+  }
+
+  bool pop_input_gate(InputGateToken token) {
+    auto it = std::find_if(input_gate_stack.begin(), input_gate_stack.end(),
+                           [&](const auto &e) { return e.token == token; });
+    if (it == input_gate_stack.end()) return false;
+    input_gate_stack.erase(it);
+    ++focus_gates_gen;
+    // The gate below the popped one may be narrower than it was.
+    evict_input_outside_gates();
+    return true;
+  }
+
+  bool pop_input_gate() {
+    if (input_gate_stack.empty()) return false;
+    input_gate_stack.pop_back();
+    ++focus_gates_gen;
+    evict_input_outside_gates();
+    return true;
+  }
+
+  [[nodiscard]] size_t input_gate_depth() const {
+    return input_gate_stack.size();
+  }
+
+  [[nodiscard]] std::string top_input_gate_name() const {
+    return input_gate_stack.empty() ? std::string{}
+                                     : input_gate_stack.back().name;
   }
 
   [[nodiscard]] bool is_hot(EntityID id) const { return hot_id == id; };
@@ -507,6 +629,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     prev_focus_index = -1;
     render_cmds.clear();
     input_gates.clear();
+    input_gate_stack.clear();
+    ++focus_gates_gen;
     last_action = InputAction::None;
     last_action_modifiers = 0;
     all_actions.reset();
