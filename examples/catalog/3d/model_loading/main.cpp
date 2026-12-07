@@ -26,14 +26,29 @@ int main(int argc, char **argv) {
         else if (!std::strncmp(argv[i], "--test-frames=", 14))
             test_frames = std::atoi(argv[i] + 14);
     }
-    graphics::set_config_flags(graphics::FLAG_WINDOW_RESIZABLE |
-                               (test_frames > 0 ? raylib::FLAG_WINDOW_HIDDEN : 0));
-    graphics::init_window(1280, 720, "model_loading");
+    // Test mode (used by `make test`/CI) runs headless: a hidden window has
+    // no display on CI. Interactive runs keep the real window.
+    const bool headless = test_frames > 0;
+    if (headless) {
+        graphics::Config headless_config;
+        headless_config.display = graphics::DisplayMode::Headless;
+        headless_config.width = 1280;
+        headless_config.height = 720;
+        headless_config.title = "model_loading";
+        if (!graphics::init(headless_config))
+            return 1;
+    } else {
+        graphics::set_config_flags(graphics::FLAG_WINDOW_RESIZABLE);
+        graphics::init_window(1280, 720, "model_loading");
+    }
     graphics::set_target_fps(60);
 
     auto &models = ModelLibrary::get();
     if (!models.load(MODEL_PATH, "tree")) {
-        graphics::close_window();
+        if (headless)
+            graphics::shutdown();
+        else
+            graphics::close_window();
         return 1;
     }
     const ModelType &model = models.get("tree");
@@ -55,7 +70,7 @@ int main(int argc, char **argv) {
     cam.projection = camera::PERSPECTIVE;
 
     int frames = 0;
-    while (!graphics::window_should_close() &&
+    while ((headless || !graphics::window_should_close()) &&
            (test_frames == 0 || frames < test_frames)) {
         ++frames;
         float a = static_cast<float>(graphics::get_time()) * 0.5f;
@@ -63,7 +78,12 @@ int main(int argc, char **argv) {
         cam.position = {center.x + dist * std::cos(a), size.y * 1.2f,
                         center.z + dist * std::sin(a)};
 
-        graphics::begin_drawing();
+        // Headless frames render into the offscreen target (no swap path);
+        // windowed frames present to the window as before.
+        if (headless)
+            graphics::begin_frame();
+        else
+            graphics::begin_drawing();
         graphics::clear_background(Color{135, 190, 230, 255});
 
         begin_3d(cam);
@@ -75,11 +95,17 @@ int main(int argc, char **argv) {
         end_3d();
 
         draw_text(label.c_str(), 10, 10, 20, Color{0, 0, 0, 255});
-        graphics::end_drawing();
+        if (headless)
+            graphics::end_frame();
+        else
+            graphics::end_drawing();
     }
 
     models.unload_all();
-    graphics::close_window();
+    if (headless)
+        graphics::shutdown();
+    else
+        graphics::close_window();
     if (test_frames > 0)
         return frames == test_frames && triangles > 0 ? 0 : 1;
     return 0;
