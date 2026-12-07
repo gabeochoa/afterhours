@@ -115,8 +115,12 @@ struct timer : developer::Plugin {
       if (paused)
         return false;
 
-      if (is_ready())
+      if (is_ready()) {
+        if (auto_reset && duration > 0.0f) {
+          reset();
+        }
         return true;
+      }
 
       remaining -= delta;
       if (remaining <= 0.0f) {
@@ -178,6 +182,11 @@ struct timer : developer::Plugin {
       const float r = t.paused ? -1.f : t.get_remaining();
       if (r > 0.f && (!best || r < *best)) best = r;
     });
+    EntityQuery(ec).whereHasComponent<HasCountdown>().for_each([&](Entity &e) {
+      const auto &c = e.get<HasCountdown>();
+      const float r = c.paused ? -1.f : c.get_remaining();
+      if (r > 0.f && (!best || r < *best)) best = r;
+    });
     EntityQuery(ec).whereHasComponent<TriggerOnDt>().for_each([&](Entity &e) {
       const auto &t = e.get<TriggerOnDt>();
       const float r = t.reset - t.current;
@@ -223,6 +232,8 @@ struct timer : developer::Plugin {
 struct TimerPlugin {
   void install(PluginContext &ctx) const {
     ctx.add_system(Stage::Update, std::make_unique<timer::TimerUpdateSystem>());
+    ctx.add_system(Stage::Update,
+                   std::make_unique<timer::CountdownUpdateSystem>());
     ctx.add_system(Stage::Update,
                    std::make_unique<timer::TriggerUpdateSystem>());
   }

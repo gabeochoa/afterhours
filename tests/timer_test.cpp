@@ -2,9 +2,12 @@
 #define AFTER_HOURS_USE_NONE
 #include <afterhours/src/plugins/timer.h>
 
+#include <afterhours/src/plugins/snapshot.h>
+
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 using namespace afterhours;
 
@@ -112,6 +115,30 @@ int main() {
     check(!next_deadline(ec).has_value(), "all timers fired -> no deadline");
   }
 
+  { // countdown-only collection reports its deadline
+    EntityCollection ec;
+    auto &c = ec.createEntity();
+    c.addComponent<HasCountdown>(4.f);
+    ec.cleanup();
+    const auto d = next_deadline(ec);
+    check(d && near(*d, 4.f), "countdown participates in next_deadline");
+  }
+
+  { // paused and ready countdowns drop out; earliest across kinds wins
+    EntityCollection ec;
+    auto &p = ec.createEntity();
+    p.addComponent<HasCountdown>(1.f);
+    p.get<HasCountdown>().pause();
+    auto &done = ec.createEntity();
+    done.addComponent<HasCountdown>(9.f);
+    done.get<HasCountdown>().set_remaining(0.f);
+    ec.createEntity().addComponent<HasTimer>(6.f);
+    auto &c = ec.createEntity();
+    c.addComponent<HasCountdown>(2.f);
+    ec.cleanup();
+    const auto d = next_deadline(ec);
+    check(d && near(*d, 2.f), "paused/ready countdowns drop out of the query");
+  }
 
   {
     HasTimer t(10.f);
@@ -143,6 +170,37 @@ int main() {
     check(t.update(5.f), "auto countdown fires at zero");
     check(approx(t.get_remaining(), 5.f), "auto countdown refills");
     check(!t.is_ready(), "auto countdown not immediately ready again");
+  }
+
+  {
+    HasCountdown t(5.f, true);
+    t.set_remaining(0.f);
+    check(t.is_ready(), "countdown ready at zero remaining");
+    check(t.update(1.f), "ready auto countdown still reports fired");
+    check(approx(t.get_remaining(), 5.f), "ready auto countdown refills");
+    check(!t.is_ready(), "refilled countdown not immediately ready");
+  }
+
+  {
+    HasCountdown t = HasCountdown::from_serializable(
+        timer::HasCountdownSerializable{.duration = 5.f,
+                                        .remaining = 0.f,
+                                        .auto_reset = true,
+                                        .paused = false});
+    check(t.update(1.f), "restored ready auto countdown reports fired");
+    check(approx(t.get_remaining(), 5.f),
+          "restored ready auto countdown refills");
+  }
+
+  {
+    HasTimer count_up(5.f, true);
+    check(count_up.update(7.f), "count-up auto reset fires past reset_time");
+    check(approx(count_up.current_time, 0.f),
+          "count-up auto reset drops overshoot");
+    HasCountdown t(5.f, true);
+    check(t.update(7.f), "auto countdown fires past zero");
+    check(approx(t.remaining, 5.f),
+          "auto countdown drops overshoot like count-up");
   }
 
   {
@@ -178,6 +236,60 @@ int main() {
     check(approx(restored.get_progress(), t.get_progress()),
           "restored progress matches");
     check(!restored.update(1.f), "restored paused does not tick");
+  }
+
+  {
+    Entity &e = EntityHelper::createEntity();
+    e.addComponent<HasCountdown>(12.f, true);
+    e.get<HasCountdown>().set_remaining(4.5f);
+    EntityHelper::merge_entity_arrays();
+
+    auto ents = snapshot::take_entities();
+    auto comps = snapshot::take_components<HasCountdown,
+                                           timer::HasCountdownSerializable>(
+        [](const HasCountdown &c) { return c.to_serializable(); });
+    check(comps.size() == 1, "snapshot captures the live countdown");
+
+    auto identity_of = [](const EntityHandle &h) {
+      return std::to_string(h.slot) + ":" + std::to_string(h.gen);
+    };
+    snapshot::CanonicalSnapshot snap = snapshot::canonicalize(ents, identity_of);
+    snapshot::add_components(
+        snap, comps, identity_of, "HasCountdown",
+        [](const timer::HasCountdownSerializable &s) {
+          return std::vector<snapshot::Field>{
+              {"duration", std::to_string(s.duration)},
+              {"remaining", std::to_string(s.remaining)}};
+        });
+    check(snap.encode().find("HasCountdown.remaining") != std::string::npos,
+          "snapshot carries the countdown fields");
+
+    Entity &fresh = EntityHelper::createEntity();
+    const HasCountdown restored =
+        HasCountdown::from_serializable(comps[0].value);
+    fresh.addComponent<HasCountdown>(restored.duration, restored.auto_reset);
+    fresh.get<HasCountdown>().set_remaining(restored.remaining);
+    if (restored.paused)
+      fresh.get<HasCountdown>().pause();
+    check(approx(fresh.get<HasCountdown>().get_remaining(), 4.5f),
+          "restored entity keeps remaining");
+    check(fresh.get<HasCountdown>().auto_reset, "restored entity keeps auto_reset");
+    EntityHelper::delete_all_entities(true);
+  }
+
+  {
+    SystemManager sm;
+    timer::register_update_systems(sm);
+    Entity &e = EntityHelper::createEntity();
+    e.addComponent<HasTimer>(10.f);
+    e.addComponent<HasCountdown>(10.f);
+    EntityHelper::merge_entity_arrays();
+    sm.run(3.f);
+    check(approx(e.get<HasTimer>().current_time, 3.f),
+          "registered timer system ticks");
+    check(approx(e.get<HasCountdown>().get_remaining(), 7.f),
+          "registered countdown system ticks");
+    EntityHelper::delete_all_entities(true);
   }
 
   printf("timer_test: %d/%d checks passed\n", checks_passed, checks_run);
