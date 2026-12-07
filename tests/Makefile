@@ -840,7 +840,8 @@ $(OUT)/sokol_rounded_outline_mask_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_rounded_outline_mask_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_rounded_outline_mask_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_rounded_outline_mask_test: ../src/backends/sokol/drawing_helpers.h ../src/plugins/ui/rounded_corners.h
-$(OUT)/sokol_chamfer_corners_test: ../src/backends/sokol/drawing_helpers.h
+$(OUT)/sokol_chamfer_corners_test: ../src/backends/sokol/drawing_helpers.h ../src/plugins/ui/rendering.h ../src/plugins/ui/render_primitives.h ../src/plugins/ui/component_config.h
+$(OUT)/chamfer_corners_test: ../src/backends/raylib/drawing_helpers.h ../src/plugins/ui/rendering.h ../src/plugins/ui/render_primitives.h ../src/plugins/ui/component_config.h
 $(OUT)/sokol_hidpi_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_hidpi_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_hidpi_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)

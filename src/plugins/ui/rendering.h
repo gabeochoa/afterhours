@@ -1845,15 +1845,17 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
   void render_glow(const Entity &entity, RectangleType draw_rect,
                    const std::bitset<4> &corner_settings,
                    float effective_opacity, float roundness = 0.5f,
-                   int segments = 8) {
+                   int segments = 8,
+                   const std::bitset<4> &chamfer = std::bitset<4>().reset()) {
     if (!entity.has<HasGlow>())
       return;
     for_each_glow_layer(entity.get<HasGlow>().glow, draw_rect,
                         effective_opacity,
                         [&](RectangleType rect, Color layer) {
-                          if (corner_settings.any()) {
+                          if ((corner_settings | chamfer).any()) {
                             draw_rectangle_rounded(rect, roundness, segments,
-                                                   layer, corner_settings);
+                                                   layer, corner_settings,
+                                                   chamfer);
                           } else {
                             draw_rectangle(rect, layer);
                           }
@@ -2090,7 +2092,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
               draw_rectangle(RectangleType{sx, sy + pos, sw, seg}, c);
           }
         };
-        if (auto stroke = detail::border_stroke(border, roundness, corner_settings)) {
+        if (auto stroke = detail::border_stroke(border, roundness, corner_settings | chamfer_settings)) {
           const auto &[edge, side] = *stroke;
           draw_uniform_border(draw_rect, roundness, segments, corner_settings,
                               side.thickness.value, colors::opacity_pct(side.color, effective_opacity), edge, chamfer_settings);
@@ -2506,16 +2508,17 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                     const std::bitset<4> &corner_settings,
                     float effective_opacity, int layer,
                     float roundness = 0.5f, int segments = 8,
-                    float rotation = 0.f) {
+                    float rotation = 0.f,
+                    const std::bitset<4> &chamfer = std::bitset<4>().reset()) {
     if (!entity.has<HasGlow>())
       return;
     for_each_glow_layer(entity.get<HasGlow>().glow, draw_rect,
                         effective_opacity,
                         [&](RectangleType rect, Color lc) {
-                          if (corner_settings.any()) {
+                          if ((corner_settings | chamfer).any()) {
                             buffer.add_rounded_rectangle(
                                 rect, lc, roundness, segments, corner_settings,
-                                layer, entity.id, rotation);
+                                layer, entity.id, rotation, 0.f, 0.f, chamfer);
                           } else {
                             buffer.add_rectangle(rect, lc, layer, entity.id,
                                                  rotation);
@@ -2761,7 +2764,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                          entity.id, 0.f);
           }
         };
-        if (auto stroke = detail::border_stroke(border, roundness, corner_settings)) {
+        if (auto stroke = detail::border_stroke(border, roundness, corner_settings | chamfer_settings)) {
           const auto &[edge, side] = *stroke;
           buffer.add_border(draw_rect, colors::opacity_pct(side.color, effective_opacity), roundness,
                             segments, corner_settings, side.thickness.value, layer, entity.id, edge, chamfer_settings);
