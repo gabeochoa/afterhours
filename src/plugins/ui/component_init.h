@@ -373,8 +373,13 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
   // Set background_hint for auto-contrast text color (Garnish integration)
   // Note: Check config directly since HasColor is added later in apply_config()
   if (config.auto_text_color) {
-    if (config.color_usage == Theme::Usage::Custom &&
-        config.custom_color.has_value()) {
+    if (config.gradient.has_value()) {
+      // The gradient is the fill the text sits on (it wins over a custom
+      // background in both renderers), so it seeds the hint too.
+      lbl.set_background_hint(gradient_background_hint(config.gradient->from,
+                                                       config.gradient->to));
+    } else if (config.color_usage == Theme::Usage::Custom &&
+               config.custom_color.has_value()) {
       lbl.set_background_hint(config.custom_color.value());
     } else if (Theme::is_valid(config.color_usage)) {
       lbl.set_background_hint(ctx.theme.from_usage(config.color_usage));
@@ -445,6 +450,20 @@ inline void apply_bevel(Entity &entity, const ComponentConfig &config) {
   entity.toggleComponent<HasBevelBorder>(
       config.has_bevel(),
       config.has_bevel() ? config.bevel_config.value() : BevelBorder{});
+}
+
+inline void apply_gradient_line(Entity &entity, const ComponentConfig &config) {
+  if (auto *g = entity.toggleComponent<HasGradient>(config.gradient.has_value())) {
+    g->from = config.gradient->from;
+    g->to = config.gradient->to;
+    g->horizontal = config.gradient->horizontal;
+  }
+  if (auto *l = entity.toggleComponent<HasLine>(config.line_stroke.has_value())) {
+    l->from = config.line_stroke->from;
+    l->to = config.line_stroke->to;
+    l->color = config.line_stroke->color;
+    l->thickness = config.line_stroke->thickness;
+  }
 }
 
 inline void apply_on_draw(Entity &entity, const ComponentConfig &config) {
@@ -678,14 +697,36 @@ inline void apply_restyle(HasUIContext auto &ctx, Entity &entity,
 
   apply_visuals(ctx, entity, config, /*overlay=*/true);
 
+  // Gradient/line are explicit-set overlays here, like the visuals above:
+  // apply_visuals does not carry them, so a restyle naming one applies it.
+  if (config.gradient.has_value()) {
+    auto &g = entity.addComponentIfMissing<HasGradient>();
+    g.from = config.gradient->from;
+    g.to = config.gradient->to;
+    g.horizontal = config.gradient->horizontal;
+  }
+  if (config.line_stroke.has_value()) {
+    auto &l = entity.addComponentIfMissing<HasLine>();
+    l.from = config.line_stroke->from;
+    l.to = config.line_stroke->to;
+    l.color = config.line_stroke->color;
+    l.thickness = config.line_stroke->thickness;
+  }
+
   // apply_label seeds HasLabel::background_hint from the config background and
   // auto-contrast text reads it. A live hint means auto-contrast is on, so a
   // new background has to refresh it or light text stays on a light fill.
-  if (sets_background && entity.has<HasLabel>() && entity.has<HasColor>() &&
+  // A restyled gradient wins over a restyled flat background, as in apply_label.
+  if (entity.has<HasLabel>() &&
       entity.get<HasLabel>().background_hint.has_value()) {
-    entity.get<HasLabel>().set_background_hint(
-        config.color_usage == Theme::Usage::None ? ctx.theme.background
-                                                 : entity.get<HasColor>().color());
+    if (config.gradient.has_value()) {
+      entity.get<HasLabel>().set_background_hint(
+          gradient_background_hint(config.gradient->from, config.gradient->to));
+    } else if (sets_background && entity.has<HasColor>()) {
+      entity.get<HasLabel>().set_background_hint(
+          config.color_usage == Theme::Usage::None ? ctx.theme.background
+                                                   : entity.get<HasColor>().color());
+    }
   }
 }
 
@@ -748,6 +789,7 @@ Entity &parent, const ComponentConfig &config,
   apply_bevel(entity, config);
   apply_nine_slice(entity, config);
   apply_on_draw(entity, config);
+  apply_gradient_line(entity, config);
   apply_render_layer(ctx, entity, parent, config);
   return created;
 }
