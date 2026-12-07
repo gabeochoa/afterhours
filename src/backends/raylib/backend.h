@@ -13,6 +13,11 @@
 #include "../../graphics_common.h"
 #include "../../window_events.h"
 #include "font_helper.h"
+#include <cstdint>
+#include <vector>
+
+#include "texture_mode.h"
+
 #include "headless.h"
 #include "windowed.h"
 

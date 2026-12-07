@@ -26,6 +26,7 @@ namespace raylib {
 #include "../../render_capture.h"
 #include "../../developer.h"
 #include "../../graphics.h"
+#include "texture_mode.h"
 #include "../../render_counters.h"
 #include "../../plugins/color.h"
 #include "../../plugins/texture_manager.h"
@@ -821,20 +822,6 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
   raylib::UnloadRenderTexture(rt);
 }
 
-namespace detail_lowlevel {
-std::uint32_t &active_framebuffer_id();
-} // namespace detail_lowlevel
-
-inline void begin_texture_mode(graphics::RenderTextureType &rt) {
-  detail_lowlevel::active_framebuffer_id() = rt.id;
-  raylib::BeginTextureMode(rt);
-}
-
-inline void end_texture_mode() {
-  detail_lowlevel::active_framebuffer_id() = 0;
-  raylib::EndTextureMode();
-}
-
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &dst, RectangleType src) {
   raylib::rlDrawRenderBatchActive();
   // The batch flush binds the batch VAO; restore the caller's VAO.
@@ -1108,10 +1095,6 @@ load_texture_with_color_key(const char *path, const Color key,
 
 namespace detail_lowlevel {
 
-inline std::uint32_t &active_framebuffer_id() {
-  static std::uint32_t id = 0;
-  return id;
-}
 inline void backend_matrix_mode(MatrixMode mode) {
   switch (mode) {
   case MatrixMode::Modelview: raylib::rlMatrixMode(RL_MODELVIEW); break;

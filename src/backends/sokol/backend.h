@@ -49,6 +49,7 @@
 #include <utility>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #define AFTERHOURS_FONT_HELPER_HAS_ENSURE 1
 #include "font_helper.h"
@@ -65,8 +66,10 @@ graphics::RenderTextureType load_render_texture_with_samples(int w, int h,
                                                              int samples);
 graphics::RenderTextureType load_msaa_render_texture(int w, int h, int samples);
 void unload_render_texture(graphics::RenderTextureType &rt);
-void begin_texture_mode(graphics::RenderTextureType &rt);
+bool begin_texture_mode(graphics::RenderTextureType &rt);
 void end_texture_mode();
+struct TextureModeFrame;
+std::vector<TextureModeFrame> &texture_mode_stack();
 } // namespace afterhours
 
 #ifdef AFTER_HOURS_USE_METAL
@@ -268,6 +271,64 @@ inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
   cache.emplace(key, pip);
   return pip;
 }
+
+// The 2D blend pipeline for the tracked blend state on the current sgl
+// context: blend factors only, depth compare always and no depth write
+// (2D drawing is painter's order; the low-level state pipeline's depth
+// test would discard every later draw at the same z). Keyed by context
+// because sgl_make_pipeline fills formats and sample count from the
+// current context, so MSAA targets need their own pipelines. Used to
+// reapply blend when a texture pass (re)starts: sgl_defaults() loads the
+// blend-off default pipeline while blend::current() still names the
+// tracked mode, and set_blend_mode would dedup against it.
+inline sgl_pipeline blend_pipeline_2d() {
+  static std::unordered_map<std::string, sgl_pipeline> cache;
+  const blend::Mode mode = blend::current();
+  const blend::Separate sep = blend::current_separate();
+  const std::string key =
+      std::to_string(sgl_get_context().id) + "|" +
+      std::to_string(static_cast<int>(mode)) + "|" +
+      separate_key(sep);
+  const auto found = cache.find(key);
+  if (found != cache.end())
+    return found->second;
+  sg_pipeline_desc d{};
+  d.colors[0].blend.enabled = true;
+  if (mode == blend::Mode::CustomSeparate) {
+    d.colors[0].blend.src_factor_rgb = to_sg_factor(sep.src_rgb);
+    d.colors[0].blend.dst_factor_rgb = to_sg_factor(sep.dst_rgb);
+    d.colors[0].blend.src_factor_alpha = to_sg_factor(sep.src_alpha);
+    d.colors[0].blend.dst_factor_alpha = to_sg_factor(sep.dst_alpha);
+    d.colors[0].blend.op_rgb = to_sg_equation(sep.rgb_eq);
+    d.colors[0].blend.op_alpha = to_sg_equation(sep.alpha_eq);
+  } else if (mode == blend::Mode::Additive) {
+    d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
+    d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE;
+    d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
+    d.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE;
+  } else if (mode == blend::Mode::Multiplied) {
+    d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_DST_COLOR;
+    d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_DST_ALPHA;
+    d.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+  } else if (mode == blend::Mode::AlphaPremultiply) {
+    d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_ONE;
+    d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
+    d.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+  } else {
+    d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
+    d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
+    d.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+  }
+  d.depth.compare = SG_COMPAREFUNC_ALWAYS;
+  d.depth.write_enabled = false;
+  const sgl_pipeline pip = sgl_make_pipeline(&d);
+  cache.emplace(key, pip);
+  return pip;
+}
+
 
 inline bool g_sgl_ready = false;
 
@@ -889,16 +950,28 @@ struct MetalPlatformAPI {
 
   // ── Frame ──
   static void begin_drawing() {
-    metal_detail::g_frame_index++;
     metal_detail::ensure_sokol_gl_and_fonts();
     // Headless: no swapchain — render into the offscreen texture instead. This
     // sets up the ortho projection + GL→Metal fixup internally, so we return.
     if (metal_detail::g_headless) {
       metal_detail::apply_headless_resize();
+      // Frame begin is idempotent: begin_frame() and begin_drawing() are
+      // the same call here, and pairing them must not push a second
+      // texture frame the single end_drawing() would leave resumed.
+      // Texture begins nest and count; frame begins do not.
+      if (metal_detail::g_pass_active &&
+          metal_detail::g_active_rt_color_view_id ==
+              metal_detail::g_headless_rt.color_view_id)
+        return;
+      metal_detail::g_frame_index++;
       ::afterhours::begin_texture_mode(metal_detail::g_headless_rt);
       return;
     }
 
+    if (metal_detail::g_pass_active &&
+        metal_detail::g_active_rt_color_view_id == 0)
+      return;
+    metal_detail::g_frame_index++;
     sg_pass pass{};
     pass.action = metal_detail::g_pass_action;
     pass.swapchain = sglue_swapchain();
@@ -914,7 +987,10 @@ struct MetalPlatformAPI {
     float w = static_cast<float>(sapp_width()) / dpi;
     float h = static_cast<float>(sapp_height()) / dpi;
     sgl_defaults();
-    sgl_load_pipeline(metal_detail::g_blend_pip);
+    // Reapply the tracked blend: sgl_defaults() loads the blend-off
+    // default pipeline while blend::current() still names the tracked
+    // mode (e.g. a scope left open across the frame boundary).
+    sgl_load_pipeline(metal_detail::blend_pipeline_2d());
     sgl_matrix_mode_projection();
     // sokol_gl produces OpenGL clip-space Z [-1,+1]; Metal clips to [0,+1].
     // Pre-load a fixup so ortho output lands in Metal's depth range.
@@ -933,9 +1009,19 @@ struct MetalPlatformAPI {
     // Headless: close the offscreen pass (flushes fontstash + sokol_gl draws)
     // and submit the GPU work so the render texture is ready for readback.
     if (metal_detail::g_headless) {
-      ::afterhours::end_texture_mode();
-      sg_commit();
-    metal_detail::g_frame_dirty = false;
+      // Close every texture frame the frame opened (a nested mode left
+      // begun would otherwise resume the frame pass and the commit below
+      // would land inside it).
+      while (!::afterhours::texture_mode_stack().empty())
+        ::afterhours::end_texture_mode();
+      if (metal_detail::g_pass_active)
+        ::afterhours::end_texture_mode();
+      // end_texture_mode already commits an offscreen pass (sokol_gl
+      // rewinds there); a second commit with no pass begun since would
+      // trip sokol's Metal command-buffer assert.
+      if (metal_detail::g_frame_dirty)
+        sg_commit();
+      metal_detail::g_frame_dirty = false;
       metal_detail::g_simulated_time +=
           static_cast<double>(get_frame_time());
       return;

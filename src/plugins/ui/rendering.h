@@ -10,6 +10,7 @@
 
 #include "../../drawing_helpers.h"
 #include "../../ecs.h"
+#include "../../offscreen_layer.h"
 #include "../../font_helper.h"
 #include "../../logging.h"
 #include "text_selection.h"
@@ -2426,6 +2427,131 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     context.render_cmds.clear();
   }
 };
+
+// Render one subtree into rt with the subtree root at the texture origin.
+//
+// The subtree is detached for the pass, the way draw_drag_preview detaches
+// its source: the root's parent is cut, its visibility forced, and its
+// effective opacity baked into the root. Ancestor clip, scroll, hidden
+// state and world transforms therefore cannot leak into the texture (a
+// hidden subtree still renders), while transforms, clips and scrolls
+// inside the subtree keep working. Painting goes through
+// RenderImm::for_each_with_derived over the subtree's own render_cmds, so
+// render-layer ordering, focus and over-paints, and scrollbars match the
+// main frame instead of plain document order. The texture is cleared
+// transparent and painted with separate blend factors, so no stale pixels
+// from a previous occupant survive and translucent content keeps its alpha
+// instead of squaring it. Everything detached or moved is restored before
+// returning, including the context's render_cmds.
+template <typename InputAction>
+void render_subtree_to_texture(RenderImm<InputAction> &renderer,
+                               UIContext<InputAction> &context,
+                               FontManager &font_manager, Entity &root,
+                               graphics::RenderTextureType &rt) {
+  if (!root.has<UIComponent>())
+    return;
+  const RectangleType root_rect = root.get<UIComponent>().rect();
+  const Vector2Type offset{-root_rect.x, -root_rect.y};
+
+  // Collect the subtree in document (pre-order) order.
+  std::vector<EntityID> subtree_ids;
+  std::set<EntityID> in_subtree;
+  const auto collect = [&](auto &&self, Entity &entity) -> void {
+    if (!in_subtree.insert(entity.id).second)
+      return;
+    subtree_ids.push_back(entity.id);
+    for (auto id : entity.get<UIComponent>().children) {
+      auto child = UICollectionHolder::getEntityForID(id);
+      if (child && child.asE().has<UIComponent>())
+        self(self, child.asE());
+    }
+  };
+  collect(collect, root);
+
+  // The subtree's paint commands: the context's, filtered to the subtree,
+  // carrying the layers layout assigned. After a main render the context
+  // list is drained, so fall back to document order at each entity's
+  // render_layer -- the order queue_render would have produced.
+  std::vector<RenderInfo> subtree_cmds;
+  for (const auto &cmd : context.render_cmds) {
+    if (in_subtree.contains(cmd.id))
+      subtree_cmds.push_back(cmd);
+  }
+  if (subtree_cmds.empty()) {
+    for (auto id : subtree_ids) {
+      auto ent = UICollectionHolder::getEntityForID(id);
+      subtree_cmds.push_back(
+          RenderInfo{id, ent.asE().get<UIComponent>().render_layer});
+    }
+  }
+
+  TextureModeScope target(rt);
+  if (!target.active())
+    return;
+  ::afterhours::detail::clear_layer_background(colors::transparent());
+
+  // Detach the root (preserving its effective opacity, which the parent
+  // chain contributed) and shift the subtree to the texture origin.
+  const float effective_opacity = detail::compute_effective_opacity(root);
+  const bool had_opacity = root.has<HasOpacity>();
+  const float original_opacity =
+      had_opacity ? root.get<HasOpacity>().value : 1.f;
+  root.addComponentIfMissing<HasOpacity>().value = effective_opacity;
+  auto &root_cmp = root.get<UIComponent>();
+  const EntityID parent = root_cmp.parent;
+  const bool root_should_hide = root_cmp.should_hide;
+  const bool root_had_should_hide = root.has<ShouldHide>();
+  if (root_had_should_hide)
+    root.removeComponent<ShouldHide>();
+  root_cmp.parent = -1;
+  root_cmp.should_hide = false;
+
+  struct SavedLayout {
+    EntityID id;
+    decltype(UIComponent::computed_rel) position;
+    bool was_rendered_to_screen;
+  };
+  std::vector<SavedLayout> saved;
+  saved.reserve(subtree_ids.size());
+  for (auto id : subtree_ids) {
+    auto ent = UICollectionHolder::getEntityForID(id);
+    auto &cmp = ent.asE().get<UIComponent>();
+    saved.push_back(SavedLayout{id, cmp.computed_rel,
+                                cmp.was_rendered_to_screen});
+    cmp.computed_rel[Axis::X] += offset.x;
+    cmp.computed_rel[Axis::Y] += offset.y;
+    // A hidden or never-screen-rendered subtree has this clear, which
+    // would make draw_layer_scrollbars skip its scrollbars.
+    cmp.was_rendered_to_screen = true;
+  }
+
+  std::vector<RenderInfo> saved_cmds;
+  saved_cmds.swap(context.render_cmds);
+  context.render_cmds = std::move(subtree_cmds);
+  {
+    blend_separate_scope layer_blend(blend::Separate{});
+    renderer.for_each_with_derived(root, context, font_manager, 0.f);
+  }
+  context.render_cmds.swap(saved_cmds);
+
+  for (const auto &entry : saved) {
+    auto ent = UICollectionHolder::getEntityForID(entry.id);
+    if (!ent)
+      continue;
+    Entity &entity = ent.asE();
+    auto &cmp = entity.get<UIComponent>();
+    cmp.computed_rel = entry.position;
+    cmp.was_rendered_to_screen = entry.was_rendered_to_screen;
+  }
+  root_cmp.parent = parent;
+  root_cmp.should_hide = root_should_hide;
+  if (root_had_should_hide)
+    root.addComponent<ShouldHide>();
+  if (had_opacity)
+    root.get<HasOpacity>().value = original_opacity;
+  else
+    root.removeComponent<HasOpacity>();
+}
 
 // Batched renderer system - collects render commands into a buffer
 // then executes them all at once for better batching opportunities

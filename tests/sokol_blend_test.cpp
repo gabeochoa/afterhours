@@ -200,6 +200,139 @@ int main() {
     }
   }
 
+  // 5. Nested texture modes resume the outer target with its blend,
+  //    camera and scissor intact. Resuming runs sgl_defaults(), which
+  //    loads the blend-off default pipeline and identities the matrices
+  //    while blend::current() still names the tracked mode -- so without
+  //    a reapply, the first draw after a resume used the wrong pipeline
+  //    and no camera, even though every state query said otherwise.
+  {
+    auto outer = afterhours::load_render_texture(32, 32);
+    auto inner = afterhours::load_render_texture(16, 16);
+    auto sample = [](const g::RenderTextureType &rt, int x, int y, Px &out) {
+      auto cap = afterhours::capture_render_texture_rgba(rt);
+      if (!cap || cap->pixels.size() != static_cast<size_t>(rt.width) *
+                                            static_cast<size_t>(rt.height) * 4)
+        return false;
+      const size_t i = (static_cast<size_t>(y) * rt.width + x) * 4;
+      out = {cap->pixels[i], cap->pixels[i + 1], cap->pixels[i + 2],
+             cap->pixels[i + 3]};
+      return true;
+    };
+    const Color blue{0, 0, 255, 255};
+    const Color green{0, 255, 0, 255};
+    const Color red{255, 0, 0, 255};
+    const Color yellow{255, 255, 0, 255};
+    Px p{};
+
+    // Additive blend survives a nested detour: half-red over blue keeps
+    // the full blue channel under Additive (dst ONE), halves it under
+    // the alpha pipeline a bare resume used to load.
+    check(afterhours::begin_texture_mode(outer), "outer begin succeeds");
+    afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, blue);
+    afterhours::set_blend_mode(afterhours::blend::Mode::Additive);
+    check(afterhours::begin_texture_mode(inner), "inner begin succeeds");
+    afterhours::draw_rectangle(RectangleType{0, 0, 16, 16}, green);
+    afterhours::end_texture_mode();
+    afterhours::draw_rectangle(RectangleType{0, 0, 32, 32},
+                               Color{255, 0, 0, 128});
+    afterhours::end_texture_mode();
+    check(sample(outer, 16, 16, p), "captured the additive resume");
+    check(near(p.r, 128, 12) && near(p.b, 255, 12),
+          "resume reapplies the tracked Additive blend");
+    afterhours::set_blend_mode(afterhours::blend::Mode::Alpha);
+
+    // Separate factors survive too: multiply-preserve-alpha turns an
+    // opaque red draw over blue into black, not red.
+    check(afterhours::begin_texture_mode(outer), "outer begin again");
+    afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, blue);
+    afterhours::set_blend_mode_separate(
+        afterhours::blend::Separate::multiply_preserving_alpha());
+    check(afterhours::begin_texture_mode(inner), "inner begin again");
+    afterhours::draw_rectangle(RectangleType{0, 0, 16, 16}, green);
+    afterhours::end_texture_mode();
+    afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, red);
+    afterhours::end_texture_mode();
+    check(sample(outer, 16, 16, p), "captured the separate resume");
+    check(near(p.r, 0, 12) && near(p.g, 0, 12) && near(p.b, 0, 12) &&
+              near(p.a, 255, 12),
+          "resume reapplies the tracked separate factors");
+    afterhours::set_blend_mode(afterhours::blend::Mode::Alpha);
+
+    // Camera transform survives: a rect at the origin lands at x=8.
+    check(afterhours::begin_texture_mode(outer), "outer begin for camera");
+    afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, blue);
+    g::Camera2D camera{};
+    camera.offset = {8.f, 0.f};
+    camera.target = {0.f, 0.f};
+    camera.rotation = 0.f;
+    camera.zoom = 1.f;
+    g::begin_mode_2d(camera);
+    check(afterhours::begin_texture_mode(inner), "inner begin for camera");
+    afterhours::draw_rectangle(RectangleType{0, 0, 16, 16}, green);
+    afterhours::end_texture_mode();
+    afterhours::draw_rectangle(RectangleType{0, 0, 4, 4}, red);
+    g::end_mode_2d();
+    afterhours::end_texture_mode();
+    check(sample(outer, 9, 1, p), "captured the camera resume");
+    check(near(p.r, 255, 12), "resume restores the camera transform");
+    check(sample(outer, 1, 1, p), "captured the camera backdrop");
+    check(near(p.b, 255, 12) && near(p.r, 0, 12),
+          "resumed draw did not land untransformed");
+
+    // Scissor survives the detour, and the inner target starts unclipped.
+    check(afterhours::begin_texture_mode(outer), "outer begin for scissor");
+    afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, blue);
+    afterhours::begin_scissor_mode(0, 0, 8, 32);
+    check(afterhours::begin_texture_mode(inner), "inner begin for scissor");
+    afterhours::draw_rectangle(RectangleType{12, 12, 4, 4}, green);
+    afterhours::end_texture_mode();
+    afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, red);
+    afterhours::end_scissor_mode();
+    afterhours::end_texture_mode();
+    check(sample(inner, 13, 13, p), "captured the inner scissor case");
+    check(near(p.g, 255, 12), "inner target starts with a full scissor");
+    check(sample(outer, 4, 20, p), "captured the scissor resume");
+    check(near(p.r, 255, 12), "resumed draw lands inside the scissor");
+    check(sample(outer, 20, 20, p), "captured outside the scissor");
+    check(near(p.b, 255, 12) && near(p.r, 0, 12),
+          "resume restores the suspended scissor");
+
+    // Re-beginning the active target counts: one end resumes it, the
+    // second returns to the screen.
+    check(afterhours::begin_texture_mode(outer), "same-target begin");
+    afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, blue);
+    check(afterhours::begin_texture_mode(outer), "same-target nested begin");
+    afterhours::draw_rectangle(RectangleType{0, 0, 4, 4}, red);
+    afterhours::end_texture_mode();
+    afterhours::draw_rectangle(RectangleType{24, 24, 4, 4}, yellow);
+    afterhours::end_texture_mode();
+    check(sample(outer, 25, 25, p), "captured the same-target case");
+    check(near(p.r, 255, 12) && near(p.g, 255, 12),
+          "drawing after one same-target end still targets the texture");
+    check(sample(outer, 1, 1, p), "captured the same-target draw");
+    check(near(p.r, 255, 12) && near(p.g, 0, 12),
+          "same-target nested draw lands in the target");
+
+    // A target unloaded while suspended is dropped on resume instead of
+    // binding destroyed views; the next begin works normally.
+    check(afterhours::begin_texture_mode(outer), "outer begin for stale");
+    afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, blue);
+    check(afterhours::begin_texture_mode(inner), "inner begin for stale");
+    afterhours::draw_rectangle(RectangleType{0, 0, 16, 16}, green);
+    afterhours::unload_render_texture(outer);
+    afterhours::end_texture_mode();
+    auto fresh = afterhours::load_render_texture(32, 32);
+    check(afterhours::begin_texture_mode(fresh), "begin after stale drop");
+    afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, yellow);
+    afterhours::end_texture_mode();
+    check(sample(fresh, 16, 16, p), "captured after the stale drop");
+    check(near(p.r, 255, 12) && near(p.g, 255, 12),
+          "texture modes work after a stale frame is dropped");
+    afterhours::unload_render_texture(fresh);
+    afterhours::unload_render_texture(inner);
+  }
+
   g::shutdown();
 
   // Separate-factor mapping is pure: it must hold before any GPU exists, so
