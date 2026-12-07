@@ -486,7 +486,13 @@ inline TextureType texture_of(graphics::RenderTextureType &rt) {
                      static_cast<float>(rt.height), rt.color_img_id,
                      rt.tex_view_id, rt.sampler_id};
 #else
-  return rt.texture;
+  return [](const auto &r) -> TextureType {
+    if constexpr (requires { r.texture; }) {
+      return r.texture;
+    } else {
+      return TextureType{};
+    }
+  }(rt);
 #endif
 }
 
@@ -524,7 +530,13 @@ struct OwnedTexture {
 #ifdef AFTER_HOURS_SOKOL
     return handle.img_id != 0;
 #else
-    return handle.id != 0;
+    return [](const auto &h) -> bool {
+      if constexpr (requires { h.id; }) {
+        return h.id != 0;
+      } else {
+        return h.width > 0 && h.height > 0;
+      }
+    }(handle);
 #endif
   }
   int width() const { return static_cast<int>(handle.width); }
@@ -593,21 +605,39 @@ struct RenderTarget {
 #ifdef AFTER_HOURS_SOKOL
     return rt.color_img_id != 0;
 #else
-    return rt.id != 0;
+    return [](const auto &r) -> bool {
+      if constexpr (requires { r.id; }) {
+        return r.id != 0;
+      } else {
+        return false;
+      }
+    }(rt);
 #endif
   }
   int width() const {
 #ifdef AFTER_HOURS_SOKOL
     return rt.width;
 #else
-    return rt.texture.width;
+    return [](const auto &r) -> int {
+      if constexpr (requires { r.texture.width; }) {
+        return static_cast<int>(r.texture.width);
+      } else {
+        return 0;
+      }
+    }(rt);
 #endif
   }
   int height() const {
 #ifdef AFTER_HOURS_SOKOL
     return rt.height;
 #else
-    return rt.texture.height;
+    return [](const auto &r) -> int {
+      if constexpr (requires { r.texture.height; }) {
+        return static_cast<int>(r.texture.height);
+      } else {
+        return 0;
+      }
+    }(rt);
 #endif
   }
 

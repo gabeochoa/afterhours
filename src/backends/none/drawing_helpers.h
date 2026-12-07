@@ -486,51 +486,8 @@ inline TextureType load_texture_with_color_key(const char *, const Color,
   return TextureType{};
 }
 
-inline void set_blend_mode(blend::Mode mode) {
-  blend::detail::current_mode() = mode;
-  blend::detail::transition_count()++;
-}
-inline void set_blend_mode_separate(const blend::Separate &separate) {
-  blend::detail::current_separate() = separate;
-  blend::detail::current_mode() = blend::Mode::CustomSeparate;
-  blend::detail::transition_count()++;
-}
 inline void begin_blend_mode(blend::Mode mode) { set_blend_mode(mode); }
 inline void end_blend_mode() { set_blend_mode(blend::Mode::Alpha); }
-struct blend_scope {
-  blend::Mode previous;
-  blend::Separate previous_separate;
-  explicit blend_scope(blend::Mode mode)
-      : previous(blend::current()),
-        previous_separate(blend::current_separate()) {
-    set_blend_mode(mode);
-  }
-  ~blend_scope() {
-    if (previous == blend::Mode::CustomSeparate)
-      set_blend_mode_separate(previous_separate);
-    else
-      set_blend_mode(previous);
-  }
-  blend_scope(const blend_scope &) = delete;
-  blend_scope &operator=(const blend_scope &) = delete;
-};
-struct blend_separate_scope {
-  blend::Mode previous;
-  blend::Separate previous_separate;
-  explicit blend_separate_scope(const blend::Separate &separate)
-      : previous(blend::current()),
-        previous_separate(blend::current_separate()) {
-    set_blend_mode_separate(separate);
-  }
-  ~blend_separate_scope() {
-    if (previous == blend::Mode::CustomSeparate)
-      set_blend_mode_separate(previous_separate);
-    else
-      set_blend_mode(previous);
-  }
-  blend_separate_scope(const blend_separate_scope &) = delete;
-  blend_separate_scope &operator=(const blend_separate_scope &) = delete;
-};
 
 
 namespace detail_lowlevel {
@@ -557,8 +514,9 @@ inline void backend_clear_screen_buffers(Color color) {
   capture::record("clear", RectangleType{0, 0, 0, 0}, color, "");
 }
 inline void backend_begin_draw(DrawMode mode) {
+  const auto text = std::to_string(static_cast<int>(mode));
   capture::record("begin_draw", RectangleType{0, 0, 0, 0},
-                  Color{255, 255, 255, 255}, std::to_string(static_cast<int>(mode)));
+                  Color{255, 255, 255, 255}, text.c_str());
 }
 inline void backend_end_draw() {
   capture::record("end_draw", RectangleType{0, 0, 0, 0},
@@ -675,12 +633,10 @@ inline void backend_set_vertex_attribute(int, int, int, bool, int, int) {}
 inline void backend_enable_vertex_attribute(int) {}
 inline void backend_disable_vertex_attribute(int) {}
 inline void backend_set_vertex_attribute_divisor(int, int) {}
-inline void backend_enable_vertex_attribute(int) {}
-inline void backend_disable_vertex_attribute(int) {}
 inline void backend_draw_vertex_array_instanced(int count, int instances) {
+  const auto text = std::to_string(count) + "x" + std::to_string(instances);
   capture::record("vao_draw", RectangleType{0, 0, 0, 0},
-                  Color{255, 255, 255, 255},
-                  std::to_string(count) + "x" + std::to_string(instances));
+                  Color{255, 255, 255, 255}, text.c_str());
 }
 inline void backend_draw_vertex_array_elements_instanced(int count,
                                                          int instances) {
@@ -703,11 +659,11 @@ inline TextureType backend_load_texture_depth(int w, int h, bool) {
   TextureType tex{};
   tex.width = static_cast<float>(w);
   tex.height = static_cast<float>(h);
-#ifdef AFTER_HOURS_USE_PSX
-  tex.id = vao_next_id()++;
-#else
-  tex.id = vao_next_id()++;
-#endif
+  [](auto &t) {
+    if constexpr (requires { t.id = vao_next_id()++; }) {
+      t.id = vao_next_id()++;
+    }
+  }(tex);
   return tex;
 }
 inline std::uint32_t backend_load_render_batch(int, int) { return 1; }
