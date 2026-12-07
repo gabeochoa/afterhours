@@ -169,13 +169,25 @@ ElementResult label_muted(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 
+// A line across its own rect, endpoints normalized 0..1 in rect space.
+// With no explicit size, each axis the endpoints span fills the parent and
+// each axis they do not span is `thickness` thick: a horizontal rule stays
+// a thin full-width bar, a vertical one a thin full-height bar, and a
+// diagonal gets a full box to be diagonal in instead of collapsing into
+// the `thickness`-tall strip a fixed height would give it. Pass
+// with_size(...) for a fixed box (the example's 180x140 diagonal).
 ElementResult line(HasUIContext auto &ctx, EntityParent ep_pair,
                    Vector2Type from, Vector2Type to, Color color,
                    float thickness = 1.f,
                    ComponentConfig config = ComponentConfig()) {
   config.with_line(from, to, color, thickness);
-  if (config.size.is_default)
-    config.with_size(ComponentSize{percent(1.f), pixels(thickness)});
+  if (config.size.is_default) {
+    const bool spans_x = to.x != from.x;
+    const bool spans_y = to.y != from.y;
+    config.with_size(ComponentSize{
+        spans_x ? percent(1.f) : pixels(thickness),
+        spans_y ? percent(1.f) : pixels(thickness)});
+  }
   return div(ctx, ep_pair, config);
 }
 

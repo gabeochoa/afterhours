@@ -753,10 +753,18 @@ struct ComponentConfig {
     on_submit = std::move(fn);
     return *this;
   }
+  // Two-stop linear gradient fill. Precedence: a set gradient replaces the
+  // flat fill from with_custom_background()/with_background() in both
+  // renderers, whichever order the calls come in — the flat colour still
+  // seeds HasColor (hover/border inputs) but is not painted while a
+  // gradient is set, and auto-contrast text seeds from the gradient stops
+  // (gradient_background_hint), not the flat colour. Transparent stops
+  // still replace the fill; drop the gradient to get the flat fill back.
   ComponentConfig &with_gradient(Color from, Color to, bool horizontal = true) {
     gradient = GradientFill{from, to, horizontal};
     return *this;
   }
+  // Line drawn over the fill, endpoints normalized 0..1 in rect space.
   ComponentConfig &with_line(Vector2Type from, Vector2Type to, Color color,
                              float thickness = 1.f) {
     line_stroke = LineStroke{from, to, color, thickness};

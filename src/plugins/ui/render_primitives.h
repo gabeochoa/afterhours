@@ -498,6 +498,24 @@ inline Color gradient_lerp(Color a, Color b, float t) {
   return Color{ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b), ch(a.a, b.a)};
 }
 
+// The single colour auto-contrast should judge a gradient by. Text may sit
+// anywhere on the fill (left-aligned text on a horizontal gradient sits on
+// the `from` stop), so the hint is the worst-case stop, not the midpoint:
+// light text is judged by the lightest stop and dark text by the darkest,
+// and the hint is whichever stop makes the better of those two worst cases
+// win. A midpoint hint reads fine at the centre and can be illegible at an
+// end the text actually covers.
+inline Color gradient_background_hint(Color from, Color to) {
+  const float worst_light = std::min(colors::contrast_ratio(colors::UI_WHITE, from),
+                                     colors::contrast_ratio(colors::UI_WHITE, to));
+  const float worst_dark = std::min(colors::contrast_ratio(colors::UI_BLACK, from),
+                                    colors::contrast_ratio(colors::UI_BLACK, to));
+  const bool from_is_darker = colors::luminance(from) <= colors::luminance(to);
+  if (worst_light >= worst_dark)
+    return from_is_darker ? from : to;
+  return from_is_darker ? to : from;
+}
+
 inline Vector2Type line_point(const RectangleType &rect, Vector2Type normalized) {
   return Vector2Type{rect.x + normalized.x * rect.width,
                      rect.y + normalized.y * rect.height};

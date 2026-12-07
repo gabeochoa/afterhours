@@ -99,13 +99,22 @@ inline void draw_rectangle_rounded_lines_ex(const RectangleType rect,
                                             const float, const Color color) {
   capture::record("rectangle_rounded_lines", rect, color);
 }
-inline void draw_rectangle_gradient_v(const RectangleType, const Color,
-                                      const Color) {
-  log_error("@notimplemented draw_rectangle_gradient_v");
+// Recorded like the other UI fills: gradient tests assert on the stops and
+// rect the renderers emitted. DrawCall carries one colour, so `from` is the
+// colour and the `to` stop rides in text as "to=r,g,b,a".
+inline void draw_rectangle_gradient_v(const RectangleType rect,
+                                      const Color from, const Color to) {
+  const std::string to_text = "to=" + std::to_string(to.r) + "," +
+                              std::to_string(to.g) + "," + std::to_string(to.b) +
+                              "," + std::to_string(to.a);
+  capture::record("gradient_v", rect, from, to_text.c_str());
 }
-inline void draw_rectangle_gradient_h(const RectangleType, const Color,
-                                      const Color) {
-  log_error("@notimplemented draw_rectangle_gradient_h");
+inline void draw_rectangle_gradient_h(const RectangleType rect,
+                                      const Color from, const Color to) {
+  const std::string to_text = "to=" + std::to_string(to.r) + "," +
+                              std::to_string(to.g) + "," + std::to_string(to.b) +
+                              "," + std::to_string(to.a);
+  capture::record("gradient_h", rect, from, to_text.c_str());
 }
 inline void draw_rectangle_gradient_ex(const RectangleType, const Color,
                                        const Color, const Color, const Color) {
