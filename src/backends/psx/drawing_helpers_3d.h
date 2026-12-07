@@ -139,4 +139,4 @@ inline MeshType &unit_cube_mesh() {
   return cube;
 }
 
-}
+} // namespace afterhours
