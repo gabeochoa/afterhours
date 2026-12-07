@@ -40,9 +40,9 @@ int main() {
       float *pa = &a.m0, *pb = &b.m0;
       for (int k = 0; k < 16; k++) pa[k] = unit(rng);
       for (int k = 0; k < 16; k++) pb[k] = unit(rng);
-      worst = std::fmax(worst, max_abs_diff(multiply(a, b), raylib::MatrixMultiply(a, b)));
+      worst = std::fmax(worst, max_abs_diff(matrix_multiply(a, b), raylib::MatrixMultiply(a, b)));
     }
-    check(worst < 1e-4f, "multiply matches raymath MatrixMultiply");
+    check(worst < 1e-4f, "matrix_multiply matches raymath MatrixMultiply");
   }
   raylib::SetTraceLogLevel(raylib::LOG_ERROR);
   afterhours::graphics::Config cfg;

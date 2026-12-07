@@ -463,8 +463,18 @@ struct RaylibPlatformAPI {
   }
 
   // ── Screen / timing ──
-  static int get_screen_width() { return raylib::GetScreenWidth(); }
-  static int get_screen_height() { return raylib::GetScreenHeight(); }
+  static int get_screen_width() {
+    // Headless has no window; the render target is the canvas (same pattern
+    // as get_render_width below).
+    return raylib_backend::raylib_is_headless()
+               ? raylib_backend::raylib_get_render_texture().texture.width
+               : raylib::GetScreenWidth();
+  }
+  static int get_screen_height() {
+    return raylib_backend::raylib_is_headless()
+               ? raylib_backend::raylib_get_render_texture().texture.height
+               : raylib::GetScreenHeight();
+  }
   static float get_frame_time() { return raylib::GetFrameTime(); }
   static float get_fps() { return static_cast<float>(raylib::GetFPS()); }
   static double get_time() {
@@ -480,6 +490,13 @@ struct RaylibPlatformAPI {
     const raylib::Font font = get_default_font();
     if (!font.glyphs || font.glyphCount <= 0)
       return 0;
+    // Windowless (glyphs but no atlas): raylib 6.2 measures {0,0} for any
+    // textureless font, so measure from advances exactly like 5.5 instead.
+    if (font.texture.id == 0)
+      return static_cast<int>(std::ceil(measure_text_from_advances(
+                                           font, text,
+                                           static_cast<float>(fontSize), 1.f)
+                                           .x));
     return static_cast<int>(std::ceil(
         raylib::MeasureTextEx(font, text, static_cast<float>(fontSize), 1.f)
             .x));

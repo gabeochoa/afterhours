@@ -190,13 +190,13 @@ inline AccessibleRole default_accessible_role(ComponentType type) {
   case ComponentType::TextInput: return AccessibleRole::TextInput;
   case ComponentType::CircularProgress: return AccessibleRole::ProgressBar;
   case ComponentType::Image: return AccessibleRole::Image;
+  case ComponentType::SegmentedControl: return AccessibleRole::Tab;
   case ComponentType::ButtonGroup:
   case ComponentType::Div:
   case ComponentType::Pagination:
   case ComponentType::NavigationBar:
   case ComponentType::CheckboxGroup:
   case ComponentType::Separator:
-  case ComponentType::SegmentedControl: return AccessibleRole::Tab;
   case ComponentType::TabContainer:
   case ComponentType::DecorativeFrame:
   case ComponentType::Tray: return AccessibleRole::None;

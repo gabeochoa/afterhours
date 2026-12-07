@@ -898,6 +898,8 @@ $(OUT)/image_metal_test: image_test.cpp ../examples/web/sokol_impl.cc
 $(OUT)/blur_shader_test: ../src/plugins/files.cpp
 $(OUT)/effect_uniforms_test: ../src/plugins/files.cpp
 $(OUT)/texture_raii_test: ../src/plugins/files.cpp
+$(OUT)/texture_rgba_io_test: ../src/plugins/files.cpp
+$(OUT)/drawing_helpers_3d_test: ../src/plugins/files.cpp
 $(OUT)/low_level_draw_test: ../src/plugins/files.cpp
 $(OUT)/vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_vao_test: ../src/plugins/files.cpp
