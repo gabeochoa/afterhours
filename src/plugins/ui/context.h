@@ -468,6 +468,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   [[nodiscard]] bool focus_in_subtree(EntityID id) const {
     return contains_in_subtree(id, focus_id);
   }
+  // Scope-less (whole-tree, full) invalidation; see ui::invalidate_layout.
+  // Prefer the changed widget's own invalidate_layout() when it is known.
   void invalidate_layout() { ui::invalidate_layout(); }
   [[nodiscard]] bool layout_is_stale() const { return ui::layout_is_stale(); }
 
