@@ -4,6 +4,7 @@
 // shaders fail closed on GLSL sources and vertex shaders instead of
 // silently dropping them.
 
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -11,6 +12,7 @@
 
 #include "../src/graphics.h"
 #include "../src/plugins/effects.h"
+#include "../src/plugins/math3d.h"
 
 using namespace afterhours;
 namespace g = afterhours::graphics;
@@ -58,6 +60,38 @@ void main() {
 int main() {
   if (std::filesystem::exists("../resources/shaders/blur.fs"))
     std::filesystem::current_path("..");
+
+  // Matrix compose utilities: pure CPU checks, backend-independent.
+  {
+    auto near = [](float a, float b) { return std::fabs(a - b) < 1e-4f; };
+    MatrixType id = matrix_identity();
+    check(id.m0 == 1.f && id.m5 == 1.f && id.m10 == 1.f && id.m15 == 1.f,
+          "matrix_identity diagonal is one");
+    check(id.m1 == 0.f && id.m4 == 0.f && id.m12 == 0.f && id.m3 == 0.f,
+          "matrix_identity off-diagonal is zero");
+
+    MatrixType t = matrix_compose({10.f, 0.f, 0.f}, {0.f, 0.f, 0.f}, {1.f, 1.f, 1.f});
+    Vector3Type p = transform_point(t, {1.f, 1.f, 1.f});
+    check(near(p.x, 11) && near(p.y, 1) && near(p.z, 1),
+          "translation compose moves a point");
+
+    MatrixType sc = matrix_compose({0.f, 0.f, 0.f}, {0.f, 0.f, 0.f}, {2.f, 2.f, 2.f});
+    Vector3Type q = transform_point(sc, {1.f, 1.f, 1.f});
+    check(near(q.x, 2) && near(q.y, 2) && near(q.z, 2),
+          "scale compose scales a point");
+
+    MatrixType r = matrix_compose({0.f, 0.f, 0.f}, {0.f, 0.f, 90.f}, {1.f, 1.f, 1.f});
+    Vector3Type v = transform_point(r, {1.f, 0.f, 0.f});
+    check(near(v.x, 0) && near(v.y, 1) && near(v.z, 0),
+          "90-degree Z compose rotates a point");
+
+    MatrixType parent = matrix_compose({10.f, 0.f, 0.f}, {0.f, 0.f, 0.f}, {1.f, 1.f, 1.f});
+    MatrixType local = matrix_compose({0.f, 2.f, 0.f}, {0.f, 0.f, 0.f}, {2.f, 2.f, 2.f});
+    Vector3Type w = transform_point(matrix_multiply(local, parent), {1.f, 1.f, 1.f});
+    check(near(w.x, 12) && near(w.y, 4) && near(w.z, 2),
+          "local then parent transforms a point");
+  }
+
   g::Config cfg;
   cfg.display = g::DisplayMode::Headless;
   cfg.width = 64;
