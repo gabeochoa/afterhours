@@ -416,6 +416,19 @@ struct PublishContextTheme : System<UIContext<InputAction>> {
 struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
   UIEntityMappingCache *cache = nullptr;
   window_manager::Resolution resolution;
+  bool only_if_invalidated = false;
+
+  // Pass snapshot, taken in once() before any root runs. The gated pass
+  // decides from the snapshot, not from live staleness: acknowledging the
+  // generation as each root finished used to clear the stale flag after
+  // the first root and skip every later one.
+  bool pass_stale = false;
+  bool pass_full = false;
+  bool pass_blocked = false;
+  // One stamp for the whole pass: every root it lays out, and only the
+  // widgets it lays out (scoped subtrees, not their neighbours), carry
+  // it. 0 when a gated pass decides not to run.
+  std::uint64_t pass_stamp = 0;
 
   virtual void once(float) override {
     cache = EntityHelper::get_singleton_cmp<UIEntityMappingCache>();
@@ -425,11 +438,27 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
 
     resolution =
         e.get<window_manager::ProvidesCurrentResolution>().current_resolution;
+
+    pass_stale = layout_is_stale();
+    pass_stamp = 0;
+    if (!only_if_invalidated || pass_stale) {
+      pass_stamp = detail::issue_layout_stamp();
+      active_layout_stamp_storage() = pass_stamp;
+    }
+    pass_full = full_layout_pending_storage();
+    // Consumed by this pass; after() restores it if the pass could not run.
+    // An invalidation raised while roots run sets it again for the next pass.
+    full_layout_pending_storage() = false;
+    pass_blocked = false;
   }
 
   virtual void for_each_with(Entity &, AutoLayoutRoot &, UIComponent &cmp,
                              float) override {
+    if (only_if_invalidated && !pass_stale) {
+      return;
+    }
     if (!cache) {
+      pass_blocked = true;
       return; // Cache not ready yet
     }
 
@@ -439,31 +468,28 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
     const Theme &theme = imm::ThemeDefaults::get().theme;
     float ui_scale = theme.ui_scale;
 
+    // Outermost dirty widgets only: a dirty ancestor's subtree layout
+    // already lays out its dirty descendants.
     std::vector<UIComponent *> dirty;
-    const std::function<void(UIComponent &)> collect = [&](UIComponent &w) {
-      if (w.size_dirty)
-        dirty.push_back(&w);
-      for (EntityID child : w.children) {
-        auto opt = UICollectionHolder::getEntityForID(child);
-        if (opt.valid() && opt.asE().has<UIComponent>())
-          collect(opt.asE().get<UIComponent>());
-      }
-    };
-    collect(cmp);
-    bool scoped = cmp.laid_out && !dirty.empty();
+    const std::function<void(UIComponent &, bool)> collect =
+        [&](UIComponent &w, bool ancestor_dirty) {
+          const bool mine = w.size_dirty && !ancestor_dirty;
+          if (mine)
+            dirty.push_back(&w);
+          for (EntityID child : w.children) {
+            auto opt = UICollectionHolder::getEntityForID(child);
+            if (opt.valid() && opt.asE().has<UIComponent>())
+              collect(opt.asE().get<UIComponent>(),
+                      ancestor_dirty || w.size_dirty);
+          }
+        };
+    collect(cmp, false);
+    // Scoped is sound only when the dirty set is the whole change set:
+    // every layout-affecting setter marks size_dirty, and a scope-less
+    // invalidation (pass_full) refuses the shortcut outright.
+    bool scoped = !pass_full && cmp.laid_out && !dirty.empty();
     for (UIComponent *w : dirty)
       scoped = scoped && w->absolute;
-    if (scoped) {
-      for (UIComponent *w : dirty)
-        AutoLayout::autolayout_subtree(*w, resolution, cache->components, enable_grid,
-                                       ui_scale, theme.text_inset.x * ui_scale,
-                                       theme.text_scale);
-    } else {
-      AutoLayout::autolayout(cmp, resolution, cache->components, enable_grid,
-                             ui_scale, theme.text_inset.x * ui_scale,
-                             theme.text_scale);
-      cmp.laid_out = true;
-    }
     const std::function<void(UIComponent &)> clear = [&](UIComponent &w) {
       w.size_dirty = false;
       for (EntityID child : w.children) {
@@ -472,7 +498,41 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
           clear(opt.asE().get<UIComponent>());
       }
     };
-    clear(cmp);
+    if (scoped) {
+      for (UIComponent *w : dirty) {
+        AutoLayout::autolayout_subtree(*w, resolution, cache->components, enable_grid,
+                                       ui_scale, theme.text_inset.x * ui_scale,
+                                       theme.text_scale);
+        // Clear only what this pass actually laid out.
+        clear(*w);
+      }
+    } else {
+      AutoLayout::autolayout(cmp, resolution, cache->components, enable_grid,
+                             ui_scale, theme.text_inset.x * ui_scale,
+                             theme.text_scale);
+      cmp.laid_out = true;
+      clear(cmp);
+    }
+  }
+
+  virtual void after(float) override {
+    active_layout_stamp_storage() = 0;
+    if (only_if_invalidated && !pass_stale)
+      return;
+    if (pass_blocked) {
+      // No root laid out: owe the same generation, in full, next pass.
+      // The issued stamp is simply skipped; stamps need only increase.
+      if (pass_full)
+        full_layout_pending_storage() = true;
+      return;
+    }
+    // One acknowledgement for the whole pass, after the last root: the
+    // pass stamp becomes the laid-out generation every stamped widget
+    // already carries. An invalidation raised while roots ran (only
+    // measure callbacks run there) collapses into this stamp.
+    laid_out_generation_storage() = pass_stamp;
+    layout_generation_storage() =
+        std::max(layout_generation_storage(), pass_stamp);
   }
 };
 
@@ -579,12 +639,32 @@ private:
   // changed size by that much, and following it holds the view still.
   static void apply_scroll_anchor(HasScrollView &scroll, UIComponent &cmp,
                                   float container_y) {
-    auto child_top = [&](EntityID child_id) -> std::optional<float> {
+    struct AnchorSample {
+      float top;
+      std::uint64_t generation;
+    };
+    auto child_top = [&](EntityID child_id) -> std::optional<AnchorSample> {
       OptEntity child_opt = UICollectionHolder::getEntityForID(child_id);
       if (!child_opt.valid() || !child_opt.asE().has<UIComponent>())
         return std::nullopt;
-      return child_y_in_content(child_opt.asE().get<UIComponent>(),
-                                container_y);
+      const UIComponent &child_cmp = child_opt.asE().get<UIComponent>();
+      return AnchorSample{child_y_in_content(child_cmp, container_y),
+                          child_cmp.laid_out_generation};
+    };
+
+    // A pinned child whose stamp still matches anchor_generation was not
+    // re-laid out since the pin, so its content position cannot have
+    // moved and there is no delta to apply. A different stamp is what
+    // licenses reading the position delta as a change above the fold.
+    auto follow_anchor = [&](const AnchorSample &now) {
+      if (now.generation == scroll.anchor_generation)
+        return;
+      const float moved = now.top - scroll.anchor_child_y;
+      if (moved != 0.f) {
+        scroll.scroll_offset.y += moved;
+        scroll.scroll_target.y += moved;
+        scroll.last_eased_offset = scroll.scroll_offset;
+      }
     };
 
     if (scroll.has_anchor_item_key) {
@@ -592,30 +672,19 @@ private:
         auto key = imm::ui_element_key(child_id);
         if (!key || *key != scroll.anchor_item_key)
           continue;
-        if (auto now = child_top(child_id)) {
-          const float moved = *now - scroll.anchor_child_y;
-          if (moved != 0.f) {
-            scroll.scroll_offset.y += moved;
-            scroll.scroll_target.y += moved;
-            scroll.last_eased_offset = scroll.scroll_offset;
-          }
-        }
+        if (auto now = child_top(child_id))
+          follow_anchor(*now);
         break;
       }
     } else if (scroll.anchor_child != -1) {
-      if (auto now = child_top(scroll.anchor_child)) {
-        const float moved = *now - scroll.anchor_child_y;
-        if (moved != 0.f) {
-          scroll.scroll_offset.y += moved;
-          scroll.scroll_target.y += moved;
-          scroll.last_eased_offset = scroll.scroll_offset;
-        }
-      }
+      if (auto now = child_top(scroll.anchor_child))
+        follow_anchor(*now);
     }
 
     // Re-pin for next frame, against the offset as it now stands: the topmost
     // child the viewport still shows.
     scroll.anchor_child = -1;
+    scroll.anchor_generation = 0;
     scroll.has_anchor_item_key = false;
     for (EntityID child_id : cmp.children) {
       OptEntity child_opt = UICollectionHolder::getEntityForID(child_id);
@@ -629,6 +698,7 @@ private:
       if (bottom > scroll.scroll_offset.y) {
         scroll.anchor_child = child_id;
         scroll.anchor_child_y = top;
+        scroll.anchor_generation = child_cmp.laid_out_generation;
         if (auto key = imm::ui_element_key(child_id)) {
           scroll.anchor_item_key = *key;
           scroll.has_anchor_item_key = true;

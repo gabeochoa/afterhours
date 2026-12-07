@@ -645,8 +645,23 @@ struct HasScrollView : BaseComponent {
   // above the fold is detected without anyone reporting one.
   EntityID anchor_child = -1;
   float anchor_child_y = 0.f;
+  // Stamp (UIComponent::laid_out_generation) of the pinned child when it
+  // was pinned; 0 = never pinned. The measure pass reads it to learn
+  // whether the pinned child was re-laid out since, which is the only
+  // way its content position can have moved.
+  std::uint64_t anchor_generation = 0;
   size_t anchor_item_key = 0;
   bool has_anchor_item_key = false;
+
+  // True when the child identified by id/stamp is the pinned anchor and
+  // a layout since the pin rewrote its rect, so anchor_child_y no longer
+  // describes it. Takes the stamp rather than the component: this header
+  // does not depend on UIComponent.
+  [[nodiscard]] bool anchor_relaid_out(EntityID child_id,
+                                       std::uint64_t child_generation) const {
+    return anchor_child != -1 && child_id == anchor_child &&
+           child_generation != anchor_generation;
+  }
   // Unset until a layout pass has measured it. A plain {0,0} could not be told
   // apart from a view genuinely measured as empty, so a consumer windowing its
   // content read zero on frame one and quietly built everything.
