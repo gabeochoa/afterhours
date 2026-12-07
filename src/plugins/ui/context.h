@@ -141,6 +141,9 @@ struct FocusedIdSet {
 struct FocusCacheEntry {
   EntityID id = -1;
   EntityID parent = -1;
+  // Index in the parent's children (-1: no parent, or not listed there).
+  // Tab order walks children in list order, so a reorder must invalidate.
+  std::int32_t sibling_index = -1;
   std::uint32_t flags = 0;
   bool operator==(const FocusCacheEntry &) const = default;
 };
@@ -267,17 +270,45 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   // to be allowed. Use add_input_gate/remove_input_gate to manage.
   using InputGate = std::function<bool(EntityID)>;
   std::vector<std::pair<std::string, InputGate>> input_gates;
+  // Caller-supplied content identity per gate name (0 = none recorded).
+  // Lets a system that re-asserts its gate every frame (modal sync) skip
+  // the re-add, and the focus-cache invalidation, while nothing changed.
+  std::vector<std::pair<std::string, std::uint64_t>> input_gate_identities;
 
   // Add a named input gate (returns false to block input for an entity)
   void add_input_gate(const std::string &name, InputGate gate) {
+    add_input_gate(name, std::move(gate), 0);
+  }
+
+  // Identity form: `identity` must capture everything the gate's answer
+  // depends on; a re-add with the same name and identity is a no-op.
+  void add_input_gate(const std::string &name, InputGate gate,
+                      std::uint64_t identity) {
+    if (identity != 0 && has_input_gate(name)) {
+      for (const auto &pair : input_gate_identities)
+        if (pair.first == name && pair.second == identity)
+          return;
+    }
     // Remove existing gate with same name first to avoid duplicates
     remove_input_gate(name);
     input_gates.emplace_back(name, std::move(gate));
+    if (identity != 0)
+      input_gate_identities.emplace_back(name, identity);
     ++focus_gates_gen;
+  }
+
+  [[nodiscard]] bool has_input_gate(const std::string &name) const {
+    return std::any_of(input_gates.begin(), input_gates.end(),
+                       [&](const auto &pair) { return pair.first == name; });
   }
 
   // Remove an input gate by name
   void remove_input_gate(const std::string &name) {
+    input_gate_identities.erase(
+        std::remove_if(input_gate_identities.begin(),
+                       input_gate_identities.end(),
+                       [&](const auto &pair) { return pair.first == name; }),
+        input_gate_identities.end());
     const auto it = std::remove_if(
         input_gates.begin(), input_gates.end(),
         [&](const auto &pair) { return pair.first == name; });
@@ -552,6 +583,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     ++focus_gates_gen;
     render_cmds.clear();
     input_gates.clear();
+    input_gate_identities.clear();
     last_action = InputAction::None;
     last_action_modifiers = 0;
     all_actions.reset();

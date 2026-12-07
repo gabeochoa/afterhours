@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <concepts>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -283,9 +284,17 @@ struct modal : developer::Plugin {
             if (auto opt = ui::UICollectionHolder::getEntityForID(top);
                 opt.valid() && opt->template has<Modal>())
                 exiting = opt->template get<Modal>().exiting();
-            ctx.add_input_gate("modal", [top, exiting](EntityID id) {
-                return id == -1 || (!exiting && is_entity_in_tree(top, id));
-            });
+            // Identity covers both captures, so the per-frame re-assert
+            // is a no-op until the top modal or its exit state changes.
+            const std::uint64_t gate_identity =
+                (static_cast<std::uint64_t>(top + 2) << 1) |
+                (exiting ? std::uint64_t{1} : std::uint64_t{0});
+            ctx.add_input_gate(
+                "modal",
+                [top, exiting](EntityID id) {
+                    return id == -1 || (!exiting && is_entity_in_tree(top, id));
+                },
+                gate_identity);
             if (!is_entity_in_tree(top, ctx.focus_id)) ctx.focus_id = ctx.ROOT;
             if (!is_entity_in_tree(top, ctx.hot_id)) ctx.hot_id = ctx.ROOT;
             if (!is_entity_in_tree(top, ctx.active_id)) ctx.active_id = ctx.ROOT;
