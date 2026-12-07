@@ -765,8 +765,47 @@ struct EntityCollection {
     }
   }
 
+  // Ownership links (#316) name entities by id, so they are world contents
+  // and must travel with a swap. #316 is not on main yet: call its
+  // swap_ownership_maps hook when present, swap the maps directly when only
+  // they are, and do nothing until then.
+  template <typename T>
+  static void swap_ownership_maps_if_present(T &a, T &b) {
+    if constexpr (requires { a.swap_ownership_maps(b); }) {
+      a.swap_ownership_maps(b);
+    } else if constexpr (requires {
+                           a.owned_by_owner_;
+                           a.owner_of_;
+                         }) {
+      a.owned_by_owner_.swap(b.owned_by_owner_);
+      a.owner_of_.swap(b.owner_of_);
+    }
+  }
+
+  // Exchange world contents with `other`: entities (permanent and temp
+  // included), singletons, the handle store, pool shells, and free ids.
+  // Configuration stays with its collection: index registrations and
+  // max_pool_size_ do not swap; only their caches are invalidated. No
+  // handle from either pre-swap world survives: each slot generation moves
+  // past both worlds' generations for that slot, so an old handle cannot
+  // resolve to the entity that took its slot and a staged handle must be
+  // re-derived with handle_for(). Versions only move forward.
   void swap_contents(EntityCollection &other) {
     using std::swap;
+    if (this == &other)
+      return;
+
+    // Snapshot generations before mutating anything, so the only allocation
+    // here happens while both worlds are still untouched.
+    std::vector<EntityHandle::Slot> my_gens;
+    std::vector<EntityHandle::Slot> other_gens;
+    my_gens.reserve(slots.size());
+    for (const Slot &s : slots)
+      my_gens.push_back(s.gen);
+    other_gens.reserve(other.slots.size());
+    for (const Slot &s : other.slots)
+      other_gens.push_back(s.gen);
+
     swap(entities_DO_NOT_USE, other.entities_DO_NOT_USE);
     swap(temp_entities, other.temp_entities);
     swap(permanent_ids, other.permanent_ids);
@@ -775,13 +814,44 @@ struct EntityCollection {
     swap(free_slots, other.free_slots);
     swap(id_to_slot, other.id_to_slot);
     swap(entity_pool_, other.entity_pool_);
-    swap(max_pool_size_, other.max_pool_size_);
     swap(free_ids_, other.free_ids_);
-    swap(version, other.version);
-    swap(indexes, other.indexes);
-    swap(indexed_version, other.indexed_version);
-    ++version;
+    swap_ownership_maps_if_present(*this, other);
+
+    // A generation past both pre-swap generations for the slot. Bumping the
+    // incoming generation by one is not enough: it can land exactly on the
+    // outgoing world's generation and resurrect its handle.
+    auto fresh_gen = [](EntityHandle::Slot a, EntityHandle::Slot b) {
+      EntityHandle::Slot next = bump_gen(std::max(a, b));
+      while (next == a || next == b)
+        next = bump_gen(next);
+      return next;
+    };
+    for (std::size_t i = 0; i < slots.size(); ++i)
+      slots[i].gen = i < my_gens.size() ? fresh_gen(my_gens[i], other_gens[i])
+                                        : bump_gen(other_gens[i]);
+    for (std::size_t i = 0; i < other.slots.size(); ++i)
+      other.slots[i].gen =
+          i < other_gens.size() ? fresh_gen(other_gens[i], my_gens[i])
+                                 : bump_gen(my_gens[i]);
+
+    // Registrations stay; buckets and membership lists are caches of the
+    // old contents, so drop them rather than letting them rebuild lazily
+    // over shared_ptrs that would keep the old world alive.
+    for (auto &[_, idx] : indexes)
+      idx->clear();
+    for (auto &[_, idx] : other.indexes)
+      idx->clear();
     invalidate_indexes();
+    other.invalidate_indexes();
+    membership_lists_.clear();
+    membership_stamps_.clear();
+    other.membership_lists_.clear();
+    other.membership_stamps_.clear();
+
+    ++version;
+    ++other.version;
+    ++session_generation_;
+    ++other.session_generation_;
   }
 
   // Rebuild the handle store (slots/free list/id mapping) from the current
