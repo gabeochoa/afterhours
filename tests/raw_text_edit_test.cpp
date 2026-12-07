@@ -146,6 +146,26 @@ int main() {
     check(f.text().empty(), "readonly drains the char queue without editing");
   }
 
+  {
+    RawTextEdit f;
+    text_input::LineEditKeys injected;
+    std::string queued = "injected";
+    size_t next = 0;
+    injected.get_char = [&]() {
+      return next < queued.size()
+                 ? static_cast<int>(
+                       static_cast<unsigned char>(queued[next++]))
+                 : 0;
+    };
+    check(text_input::update_raw_text_edit(f, 0.016f, injected),
+          "injected chars report a change");
+    check(f.text() == "injected", "injected chars land in the field");
+    check(!text_input::update_raw_text_edit(f, 0.016f,
+                                            text_input::LineEditKeys{}),
+          "empty injected keys are a no-op");
+    check(f.text() == "injected", "empty injected keys leave text alone");
+  }
+
   printf("raw_text_edit_test: %d/%d checks passed\n", checks_passed,
          checks_run);
   return checks_passed == checks_run ? 0 : 1;

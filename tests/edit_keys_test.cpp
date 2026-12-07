@@ -65,6 +65,18 @@ static std::optional<EditCommand> press(input::KeyChord chord) {
 
 int main() {
   check(!text_input::edit_command_from_keys(), "no keys, no command");
+  check(!text_input::edit_command_from_keys(text_input::LineEditKeys{}),
+        "empty injected keys give no command");
+  {
+    text_input::LineEditKeys injected;
+    injected.is_pressed = [](int key) { return key == keys::BACKSPACE; };
+    check(text_input::edit_command_from_keys(injected) ==
+              EditCommand::DeleteBack,
+          "injected Backspace reads as DeleteBack");
+    injected.is_down = [](int key) { return key == keys::LEFT_SHIFT; };
+    check(!text_input::edit_command_from_keys(injected),
+          "injected Shift+Backspace is not DeleteBack");
+  }
   check(press(chord_for(DefaultAction::TextBackspace)) == EditCommand::DeleteBack,
         "Backspace deletes back");
   check(press(chord_for(DefaultAction::TextDeleteWordBack)) ==
