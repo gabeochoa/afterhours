@@ -28,7 +28,11 @@ int main() {
   CHECK(v == 0);
 
   auto th = time_until_height(0, 50, 0, -100);
-  CHECK(th && NEAR(*th, 0.f));
+  CHECK(th && NEAR(*th, 1.f));
+  auto th_rest = time_until_height(0, 0, 0, -100);
+  CHECK(th_rest && NEAR(*th_rest, 0.f));
+  auto th_lin = time_until_height(5, 10, 5, 0);
+  CHECK(th_lin && NEAR(*th_lin, 0.f));
   auto th2 = time_until_height(0, 50, 12, -100);
   CHECK(th2 && NEAR(*th2, 0.4f));
   CHECK(!time_until_height(0, 10, 1000, -100).has_value());
@@ -61,6 +65,40 @@ int main() {
   a.center = {a.center.x + sep.x, a.center.y + sep.y};
   Vector2Type delta{a.center.x - b.center.x, a.center.y - b.center.y};
   CHECK(!ellipses_overlap(a, b) || NEAR(ellipse_metric(delta, {20, 20}), 1.f));
+
+  CHECK(NEAR(approach_vec({0, 0}, {10, 0}, -5).x, 0));
+  CHECK(NEAR(approach_vec({0, 0}, {10, 0}, -5).y, 0));
+  Vector2Type av = arrive_velocity({0, 0}, {10, 0}, {100, 0}, 100, 50, 500, -1);
+  CHECK(NEAR(av.x, 10) && NEAR(av.y, 0));
+
+  auto zh = swept_ellipse({{0, 0}, {0, 0}}, {10, 0}, {{0, 0}, {0, 0}});
+  CHECK(zh && NEAR(zh->t, 0.f) && NEAR(zh->normal.x, 1.f) &&
+        NEAR(zh->normal.y, 0.f));
+  CHECK(!swept_ellipse({{5, 0}, {0, 0}}, {10, 0}, {{0, 0}, {0, 0}}).has_value());
+  auto coinc = swept_ellipse({{0, 0}, {10, 10}}, {0, 0}, {{0, 0}, {5, 5}});
+  CHECK(coinc && NEAR(coinc->normal.x, 1.f) && NEAR(coinc->normal.y, 0.f));
+
+  auto small = intercept_time({0, 0}, {0.001f, 0}, {0.0005f, 0}, 0.001f);
+  CHECK(small && std::fabs(*small - 2.f) < 0.05f);
+
+  {
+    Vector2Type lp{0, 0}, lv{0, 0}, lt{100, 0};
+    for (int i = 0; i < 10; i++) {
+      lv = arrive_velocity(lp, lv, lt, 100, 50, 500, 1.5f);
+      lp = {lp.x + lv.x * 1.5f, lp.y + lv.y * 1.5f};
+    }
+    CHECK(std::sqrt(afterhours::distance_sq(lt, lp)) < 5.f);
+  }
+
+  {
+    Vector2Type tp{0, 0}, tv{0, 100}, tt{100, 0};
+    for (int i = 0; i < 600; i++) {
+      tv = arrive_velocity(tp, tv, tt, 100, 50, 500, 1.f / 60);
+      tp = {tp.x + tv.x * (1.f / 60), tp.y + tv.y * (1.f / 60)};
+    }
+    CHECK(std::isfinite(tp.x) && std::isfinite(tp.y));
+    CHECK(std::sqrt(afterhours::distance_sq(tt, tp)) < 5.f);
+  }
 
   printf("%d/%d checks passed\n", passed, run);
   return passed == run ? 0 : 1;

@@ -8,6 +8,9 @@
 
 namespace afterhours::physics2d {
 
+constexpr float MIN_RADIUS = 1e-6f;
+constexpr float REL_EPS = 1e-6f;
+
 inline float approach(float current, float target, float max_delta) {
   max_delta = std::max(0.f, max_delta);
   if (current < target) return std::min(current + max_delta, target);
@@ -16,6 +19,7 @@ inline float approach(float current, float target, float max_delta) {
 
 inline Vector2Type approach_vec(Vector2Type cur, Vector2Type target,
                                 float max_delta) {
+  max_delta = std::max(0.f, max_delta);
   float dx = target.x - cur.x;
   float dy = target.y - cur.y;
   float l = std::sqrt(dx * dx + dy * dy);
@@ -47,6 +51,10 @@ inline float horizontal_velocity(float vx, float input, float dt,
   return approach(vx, desired, rate * dt);
 }
 
+// y-up world: gravity is vertical acceleration, negative pulls down.
+// Solves y + vy*t + 0.5*gravity*t*t = target_y, smallest t >= 0.
+// Starting exactly at target_y skips the trivial t=0 root when a later
+// crossing exists; 0 means already there with no future crossing.
 inline std::optional<float> time_until_height(float y, float vy, float target_y,
                                               float gravity) {
   float c = y - target_y;
@@ -58,9 +66,16 @@ inline std::optional<float> time_until_height(float y, float vy, float target_y,
   float disc = vy * vy - 2.f * gravity * c;
   if (disc < 0.f) return std::nullopt;
   float sq = std::sqrt(disc);
+  float r0 = (-vy - sq) / gravity, r1 = (-vy + sq) / gravity;
+  if (c == 0.f) {
+    float later = -1.f;
+    for (float rt : {r0, r1})
+      if (rt > 0.f && (later < 0.f || rt < later)) later = rt;
+    if (later >= 0.f) return std::optional<float>(later);
+  }
   float best = -1.f;
-  for (float t : {(-vy - sq) / gravity, (-vy + sq) / gravity})
-    if (t >= 0.f && (best < 0.f || t < best)) best = t;
+  for (float rt : {r0, r1})
+    if (rt >= 0.f && (best < 0.f || rt < best)) best = rt;
   return best >= 0.f ? std::optional<float>(best) : std::nullopt;
 }
 
@@ -76,8 +91,12 @@ inline std::optional<float> intercept_time(Vector2Type from,
   float b = 2.f * (dx * target_vel.x + dy * target_vel.y);
   float c = distance_sq(target_pos, from);
   if (c == 0.f) return 0.f;
-  if (std::fabs(a) < 1e-6f) {
-    if (std::fabs(b) < 1e-6f) return std::nullopt;
+  float tv2 = target_vel.x * target_vel.x + target_vel.y * target_vel.y;
+  float a_scale = std::max(speed * speed, tv2);
+  if (std::fabs(a) <= REL_EPS * a_scale) {
+    float dist = std::sqrt(c);
+    float vmax = std::max(speed, std::sqrt(tv2));
+    if (std::fabs(b) <= REL_EPS * dist * vmax) return std::nullopt;
     float t = -c / b;
     return t >= 0.f ? std::optional<float>(t) : std::nullopt;
   }
@@ -118,7 +137,16 @@ inline Vector2Type arrive_velocity(Vector2Type pos, Vector2Type vel,
                                    float stop_radius = 0.f) {
   Vector2Type desired =
       arrive_desired_velocity(pos, target, max_speed, slow_radius, stop_radius);
-  return approach_vec(vel, desired, max_accel * dt);
+  Vector2Type next = approach_vec(vel, desired, max_accel * dt);
+  if (dt > 0.f) {
+    float dx = target.x - pos.x;
+    float dy = target.y - pos.y;
+    float dist = std::sqrt(dx * dx + dy * dy);
+    float sp = std::sqrt(next.x * next.x + next.y * next.y);
+    float cap = dist / dt;
+    if (dist > 0.f && sp > cap) next = {next.x / sp * cap, next.y / sp * cap};
+  }
+  return next;
 }
 
 struct Ellipse {
@@ -127,8 +155,8 @@ struct Ellipse {
 };
 
 inline float ellipse_metric(Vector2Type delta, Vector2Type combined_radii) {
-  float sx = delta.x / std::max(combined_radii.x, 1e-6f);
-  float sy = delta.y / std::max(combined_radii.y, 1e-6f);
+  float sx = delta.x / std::max(combined_radii.x, MIN_RADIUS);
+  float sy = delta.y / std::max(combined_radii.y, MIN_RADIUS);
   return sx * sx + sy * sy;
 }
 
@@ -151,6 +179,11 @@ inline std::optional<SweepHit> swept_ellipse(Ellipse moving,
                     moving.radii.y + fixed.radii.y};
   Vector2Type rel{moving.center.x - fixed.center.x,
                   moving.center.y - fixed.center.y};
+  if (radii.x <= 0.f || radii.y <= 0.f) {
+    if (rel.x == 0.f && rel.y == 0.f)
+      return SweepHit{0.f, {1.f, 0.f}, moving.center};
+    return std::nullopt;
+  }
   Vector2Type s0{rel.x / radii.x, rel.y / radii.y};
   Vector2Type sd{displacement.x / radii.x, displacement.y / radii.y};
   float a = sd.x * sd.x + sd.y * sd.y;
@@ -158,7 +191,10 @@ inline std::optional<SweepHit> swept_ellipse(Ellipse moving,
   if (c <= 0.f) {
     Vector2Type n{rel.x / (radii.x * radii.x), rel.y / (radii.y * radii.y)};
     float l = std::sqrt(n.x * n.x + n.y * n.y);
-    if (l > 0.f) n = {n.x / l, n.y / l};
+    if (l > 0.f)
+      n = {n.x / l, n.y / l};
+    else
+      n = {1.f, 0.f};
     return SweepHit{0.f, n, moving.center};
   }
   if (a == 0.f) return std::nullopt;
