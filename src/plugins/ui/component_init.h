@@ -461,9 +461,16 @@ inline void apply_render_layer(HasUIContext auto &ctx, Entity &entity,
   const int parent_layer = parent.get<UIComponent>().render_layer;
   // An offset is relative to the parent; otherwise inherit, so a child is at
   // least on its parent's layer.
-  const int layer = config.render_layer_offset != 0
-                        ? parent_layer + config.render_layer_offset
-                        : std::max(config.render_layer, parent_layer);
+  int layer = config.render_layer_offset != 0
+                  ? parent_layer + config.render_layer_offset
+                  : std::max(config.render_layer, parent_layer);
+  // A sticky element scrolls over its siblings, so it paints (and
+  // hit-tests, which resolves by render_layer) at least one layer above
+  // its parent, like a positioned element in CSS. An explicit higher
+  // render_layer still wins; descendants inherit the bumped layer.
+  if (config.sticky_top || config.sticky_bottom || config.sticky_left ||
+      config.sticky_right)
+    layer = std::max(layer, parent_layer + 1);
   entity.get<UIComponent>().render_layer = layer;
   ctx.queue_render(RenderInfo{entity.id, layer});
 }
@@ -475,9 +482,9 @@ inline void apply_nine_slice(Entity &entity, const ComponentConfig &config) {
 }
 
 // Most of this already behaves as an overlay: every field guards on has_value()
-// or a sentinel, so an unset one is skipped. Three branches instead force a
+// or a sentinel, so an unset one is skipped. A few branches instead force a
 // reset, which is what stops a reused entity keeping last frame's state. Pass
-// overlay=true to skip those three and apply only what the config explicitly
+// overlay=true to skip those resets and apply only what the config explicitly
 // set — see apply_restyle().
 inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                           const ComponentConfig &config, bool overlay = false) {
@@ -523,6 +530,24 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                entity.get<HasScrollView>().config_owned) {
       entity.removeComponentIfExists<HasScrollView>();
     }
+  }
+
+  // Sticky has no "unset" value either, so in overlay mode a config that
+  // mentions no sticky edge leaves an existing HasSticky alone instead of
+  // toggling it off (same guard as HasClipChildren/HasImageTint above).
+  if (config.sticky_top || config.sticky_bottom || config.sticky_left ||
+      config.sticky_right) {
+    auto *st = entity.toggleComponent<HasSticky>(true);
+    st->top = config.sticky_top;
+    st->bottom = config.sticky_bottom;
+    st->left = config.sticky_left;
+    st->right = config.sticky_right;
+    st->top_offset = config.sticky_top_offset;
+    st->bottom_offset = config.sticky_bottom_offset;
+    st->left_offset = config.sticky_left_offset;
+    st->right_offset = config.sticky_right_offset;
+  } else if (!overlay) {
+    entity.toggleComponent<HasSticky>(false);
   }
 
   if (config.draggable_children) {

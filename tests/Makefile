@@ -298,6 +298,7 @@ lighting_zones_test \
 	accessibility_test \
 	scroll_anchor_test \
 	scroll_absolute_content_test \
+	sticky_children_test \
 	measure_config_test \
 	widget_retirement_test \
 	scroll_to_test \
@@ -583,8 +584,10 @@ RAYLIB_TESTS := \
 	plugin_context_test \
 	dump_ui_test \
 	scroll_anchor_test \
+	sticky_children_test \
 	measure_config_test \
 	scroll_anchor_test \
+	sticky_children_test \
 	widget_retirement_test \
 	text_line_edit_test \
 	grapheme_edit_test \

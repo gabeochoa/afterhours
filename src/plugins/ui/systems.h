@@ -639,6 +639,97 @@ private:
   }
 };
 
+/// Pins HasSticky children to their scroll viewport edge, clamped to their
+/// parent, by shifting the whole subtree in layout space (so descendants,
+/// clips and hit rects move together).
+///
+/// Runs after MeasureScrollViews (so hit testing sees the sticky position
+/// for the offset the frame started with), again after SyncScrollViews,
+/// and once more after RevealKeyboardFocus: HandleScrollInput's ease,
+/// SyncScrollViews and the focus reveal can all move scroll_offset after
+/// the layout pass, and rendering uses the final offset — without the
+/// later passes the sticky element trails the scroll by a frame. The
+/// shift targets an absolute screen position computed from the current
+/// rect, so re-applying with an unchanged offset is a no-op.
+///
+/// Both edges of an axis may be set (top+bottom, left+right): the element
+/// then sticks to whichever edge it would cross, clamped to its parent. If
+/// the two edges cannot both hold (element plus offsets larger than the
+/// viewport), top wins over bottom and left wins over right. An element at
+/// least as tall/wide as its parent never sticks on that axis, like CSS.
+struct ApplyStickyChildren : System<HasSticky, UIComponent> {
+  virtual void for_each_with(Entity &entity, HasSticky &sticky,
+                             UIComponent &cmp, float) override {
+    OptEntity scroll_opt;
+    EntityID pid = cmp.parent;
+    for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
+      OptEntity p = UICollectionHolder::getEntityForID(pid);
+      if (!p.valid()) break;
+      if (p.asE().has<HasScrollView>()) { scroll_opt = p; break; }
+      if (!p.asE().has<UIComponent>()) break;
+      pid = p.asE().get<UIComponent>().parent;
+    }
+    if (!scroll_opt.valid()) return;
+    Entity &view_ent = scroll_opt.asE();
+    const auto &sv = view_ent.get<HasScrollView>();
+    const RectangleType view = view_ent.get<UIComponent>().rect();
+    const RectangleType rect = cmp.rect();
+    float p_top = view.y, p_left = view.x;
+    float p_bottom = view.y + std::max(view.height, sv.content_size.y);
+    float p_right = view.x + std::max(view.width, sv.content_size.x);
+    if (cmp.parent >= 0 && cmp.parent != view_ent.id) {
+      OptEntity p = UICollectionHolder::getEntityForID(cmp.parent);
+      if (p.valid() && p.asE().has<UIComponent>()) {
+        const RectangleType pr = p.asE().get<UIComponent>().rect();
+        p_top = pr.y; p_left = pr.x;
+        p_bottom = pr.y + pr.height; p_right = pr.x + pr.width;
+      }
+    }
+    float dx = 0.f, dy = 0.f;
+    // Per axis: pull the screen position into the interval the set edges
+    // allow, then clamp to the parent. The far edge (bottom/right) applies
+    // first and the near edge (top/left) second, so when both are set and
+    // the interval is empty the near edge wins. An element that fills its
+    // parent on an axis has nowhere to stick to: leave it at its natural
+    // position instead of pinning it ahead of where layout put it.
+    if (rect.height < p_bottom - p_top) {
+      const float screen = rect.y - sv.scroll_offset.y;
+      float pinned = screen;
+      if (sticky.bottom)
+        pinned = std::min(pinned, view.y + view.height -
+                                      sticky.bottom_offset - rect.height);
+      if (sticky.top)
+        pinned = std::max(pinned, view.y + sticky.top_offset);
+      pinned = std::clamp(pinned, p_top - sv.scroll_offset.y,
+                          p_bottom - sv.scroll_offset.y - rect.height);
+      dy = pinned - screen;
+    }
+    if (rect.width < p_right - p_left) {
+      const float screen = rect.x - sv.scroll_offset.x;
+      float pinned = screen;
+      if (sticky.right)
+        pinned = std::min(pinned, view.x + view.width -
+                                      sticky.right_offset - rect.width);
+      if (sticky.left)
+        pinned = std::max(pinned, view.x + sticky.left_offset);
+      pinned = std::clamp(pinned, p_left - sv.scroll_offset.x,
+                          p_right - sv.scroll_offset.x - rect.width);
+      dx = pinned - screen;
+    }
+    if (dx == 0.f && dy == 0.f) return;
+    const std::function<void(Entity &)> shift = [&](Entity &e) {
+      auto &c = e.get<UIComponent>();
+      c.computed_rel[Axis::X] += dx;
+      c.computed_rel[Axis::Y] += dy;
+      for (EntityID id : c.children) {
+        OptEntity ch = UICollectionHolder::getEntityForID(id);
+        if (ch.valid() && ch.asE().has<UIComponent>()) shift(ch.asE());
+      }
+    };
+    shift(entity);
+  }
+};
+
 template <typename InputAction>
 struct TrackIfComponentWillBeRendered : System<UIContext<InputAction>> {
   UIEntityMappingCache *cache = nullptr;
