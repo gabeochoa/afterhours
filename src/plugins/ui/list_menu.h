@@ -9,7 +9,9 @@ namespace afterhours {
 namespace list_menu {
 
 struct State {
-  int selected = -1; // -1: nothing selected
+  // -1 means nothing is selected. It survives updates with no navigation
+  // input (and Enter on -1 is a no-op); the first navigation move selects.
+  int selected = -1;
   bool wrap = true;  // false: clamp at the first/last enabled row
   int page_size = 10;
 };
@@ -49,6 +51,8 @@ inline int last_enabled(int count, const EnabledFn &enabled) {
 }
 
 // One enabled step from `from`; stays put at an end unless wrapping.
+// From < 0 (no selection) starts at the near end for the direction:
+// down/page_down land on the first enabled row, up/page_up on the last.
 inline int step(int from, int count, int dir, bool wrap,
                 const EnabledFn &enabled) {
   if (count <= 0) return -1;
@@ -67,6 +71,17 @@ inline int step(int from, int count, int dir, bool wrap,
   return from;
 }
 
+// Selection update. `selected == -1` means nothing is selected: it is kept
+// across updates with no navigation input (and activate on -1 is a no-op),
+// so a menu can start with no highlight until the user moves. A selection
+// that turned invalid (past the end after the list shrank, or sitting on a
+// now-disabled row) is repaired to the first enabled row even with no input.
+//
+// Simultaneous inputs apply sequentially in this order, so the later input
+// wins: home, end, up, down, page_up, page_down. Each page move is
+// `page_size` single steps, so with `wrap == true` a page can wrap around
+// the end of the list (skipping disabled rows); with `wrap == false` it
+// stops at the first/last enabled row.
 inline Result update_list_menu(State &s, int count, const Input &in,
                                const EnabledFn &enabled = nullptr) {
   Result r;
@@ -77,7 +92,6 @@ inline Result update_list_menu(State &s, int count, const Input &in,
   if (s.selected >= count ||
       (s.selected >= 0 && !row_enabled(enabled, s.selected)))
     s.selected = first_enabled(count, enabled);
-  if (s.selected < 0) s.selected = first_enabled(count, enabled);
 
   const int before = s.selected;
   if (in.home) s.selected = first_enabled(count, enabled);
