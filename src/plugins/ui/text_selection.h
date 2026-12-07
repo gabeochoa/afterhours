@@ -2,6 +2,7 @@
 
 #include <bit>
 #include <list>
+#include <span>
 #include <string_view>
 #include <unordered_map>
 
@@ -79,45 +80,83 @@ namespace wrap_memo {
 // allocation site.
 constexpr std::size_t kMaxEntries = 512;
 
+// Owning key, stored in the memo. Compared field-by-field, so a hash
+// collision -- or widths/sizes differing only below 1/64, whose float bits
+// differ -- never serves another entry's lines.
 struct Key {
   std::vector<TextSpan> runs;
   std::string font_name;
   std::uint32_t max_width_bits = 0;
   std::uint32_t font_size_bits = 0;
   std::uint32_t spacing_bits = 0;
-  std::uint64_t incoming_state = 0;
   bool operator==(const Key &) const = default;
 };
 
-struct KeyHash {
-  std::size_t operator()(const Key &k) const noexcept {
-    std::uint64_t h = 1469598103934665603ull;
-    const auto mix = [&h](std::uint64_t v) {
-      h ^= v;
-      h *= 1099511628211ull;
-    };
-    for (const auto &r : k.runs) {
-      mix(r.text.size());
-      for (unsigned char c : r.text)
-        mix(c);
-      mix(static_cast<std::uint64_t>(r.weight));
-      mix(static_cast<std::uint64_t>(
-          r.color.r | (r.color.g << 8) | (r.color.b << 16) |
-          (static_cast<std::uint32_t>(r.color.a) << 24)));
-    }
-    mix(k.font_name.size());
-    for (unsigned char c : k.font_name)
-      mix(c);
-    mix(k.max_width_bits);
-    mix(k.font_size_bits);
-    mix(k.spacing_bits);
-    mix(k.incoming_state);
-    return static_cast<std::size_t>(h);
-  }
+// Non-owning twin handed out by key_for: the per-frame lookup hashes and
+// compares through the view, copying runs/strings only when store()
+// materialises the owning Key on a miss.
+struct KeyView {
+  std::span<const TextSpan> runs;
+  std::string_view font_name;
+  std::uint32_t max_width_bits = 0;
+  std::uint32_t font_size_bits = 0;
+  std::uint32_t spacing_bits = 0;
 };
+
+inline bool operator==(const KeyView &a, const KeyView &b) {
+  return a.runs.size() == b.runs.size() &&
+         std::equal(a.runs.begin(), a.runs.end(), b.runs.begin()) &&
+         a.font_name == b.font_name &&
+         a.max_width_bits == b.max_width_bits &&
+         a.font_size_bits == b.font_size_bits &&
+         a.spacing_bits == b.spacing_bits;
+}
+inline bool operator!=(const KeyView &a, const KeyView &b) {
+  return !(a == b);
+}
+
+inline KeyView view_of(const Key &k) {
+  return {k.runs, k.font_name, k.max_width_bits, k.font_size_bits,
+          k.spacing_bits};
+}
+
+inline bool key_matches(const Key &k, const KeyView &v) {
+  return view_of(k) == v;
+}
+
+inline Key owning_key(const KeyView &v) {
+  return {std::vector<TextSpan>(v.runs.begin(), v.runs.end()),
+          std::string(v.font_name), v.max_width_bits, v.font_size_bits,
+          v.spacing_bits};
+}
+
+inline std::uint64_t hash_key(const KeyView &k) noexcept {
+  std::uint64_t h = 1469598103934665603ull;
+  const auto mix = [&h](std::uint64_t v) {
+    h ^= v;
+    h *= 1099511628211ull;
+  };
+  for (const auto &r : k.runs) {
+    mix(r.text.size());
+    for (unsigned char c : r.text)
+      mix(c);
+    mix(static_cast<std::uint64_t>(r.weight));
+    mix(static_cast<std::uint64_t>(
+        r.color.r | (r.color.g << 8) | (r.color.b << 16) |
+        (static_cast<std::uint32_t>(r.color.a) << 24)));
+  }
+  mix(k.font_name.size());
+  for (unsigned char c : k.font_name)
+    mix(c);
+  mix(k.max_width_bits);
+  mix(k.font_size_bits);
+  mix(k.spacing_bits);
+  return h;
+}
 
 struct Entry {
   Key key;
+  std::uint64_t hash = 0;
   std::uint64_t generation = 0;
   std::vector<TextRunLine> lines;
 };
@@ -126,8 +165,14 @@ inline std::list<Entry> &lru() {
   static std::list<Entry> l;
   return l;
 }
-inline std::unordered_map<Key, std::list<Entry>::iterator, KeyHash> &index() {
-  static std::unordered_map<Key, std::list<Entry>::iterator, KeyHash> m;
+// Hash -> candidates. Lookup verifies the stored Key against the view
+// field-by-field, so the hash only narrows the search.
+inline std::unordered_map<std::uint64_t,
+                          std::vector<std::list<Entry>::iterator>> &
+buckets() {
+  static std::unordered_map<std::uint64_t,
+                            std::vector<std::list<Entry>::iterator>>
+      m;
   return m;
 }
 inline std::uint64_t &hits() {
@@ -139,59 +184,96 @@ inline std::uint64_t &misses() {
   return n;
 }
 
+inline void erase_entry(std::list<Entry>::iterator entry) {
+  auto &idx = buckets();
+  if (auto bucket = idx.find(entry->hash); bucket != idx.end()) {
+    auto &candidates = bucket->second;
+    candidates.erase(
+        std::remove(candidates.begin(), candidates.end(), entry),
+        candidates.end());
+    if (candidates.empty())
+      idx.erase(bucket);
+  }
+  lru().erase(entry);
+}
+
 // Everything the wrap depends on is in the key: the runs, the width, the
 // face, the size and the spacing. Omitting the last three served one size's
-// line breaks to every other size of the same text.
-inline Key key_for(const std::vector<TextSpan> &runs, float max_width,
-                   float font_size, float spacing,
-                   const std::string &font_name,
-                   std::uint64_t incoming_state = 0) {
+// line breaks to every other size of the same text. The view borrows
+// `runs` and `font_name`, which must outlive the lookup/store call.
+inline KeyView key_for(const std::vector<TextSpan> &runs, float max_width,
+                       float font_size, float spacing,
+                       const std::string &font_name) {
   return {runs,
           font_name,
           std::bit_cast<std::uint32_t>(max_width),
           std::bit_cast<std::uint32_t>(font_size),
-          std::bit_cast<std::uint32_t>(spacing),
-          incoming_state};
+          std::bit_cast<std::uint32_t>(spacing)};
+}
+
+inline const std::vector<TextRunLine> *lookup(const KeyView &key) {
+  auto &idx = buckets();
+  const auto bucket = idx.find(hash_key(key));
+  if (bucket != idx.end()) {
+    std::list<Entry>::iterator found = lru().end();
+    for (const auto entry : bucket->second) {
+      if (key_matches(entry->key, key)) {
+        found = entry;
+        break;
+      }
+    }
+    if (found == lru().end()) {
+      misses()++;
+      return nullptr;
+    }
+    if (found->generation != measure_memo::generation()) {
+      erase_entry(found);
+      misses()++;
+      return nullptr;
+    }
+    lru().splice(lru().begin(), lru(), found);
+    hits()++;
+    return &found->lines;
+  }
+  misses()++;
+  return nullptr;
 }
 
 inline const std::vector<TextRunLine> *lookup(const Key &key) {
-  auto &idx = index();
-  const auto it = idx.find(key);
-  if (it == idx.end()) {
-    misses()++;
-    return nullptr;
+  return lookup(view_of(key));
+}
+
+inline const std::vector<TextRunLine> &store(const KeyView &key,
+                                             std::vector<TextRunLine> lines) {
+  const std::uint64_t hash = hash_key(key);
+  auto &idx = buckets();
+  if (auto bucket = idx.find(hash); bucket != idx.end()) {
+    std::list<Entry>::iterator dup = lru().end();
+    for (const auto entry : bucket->second) {
+      if (key_matches(entry->key, key)) {
+        dup = entry;
+        break;
+      }
+    }
+    if (dup != lru().end())
+      erase_entry(dup);
   }
-  if (it->second->generation != measure_memo::generation()) {
-    lru().erase(it->second);
-    idx.erase(it);
-    misses()++;
-    return nullptr;
-  }
-  lru().splice(lru().begin(), lru(), it->second);
-  hits()++;
-  return &it->second->lines;
+  while (lru().size() >= kMaxEntries)
+    erase_entry(std::prev(lru().end()));
+  lru().push_front(
+      {owning_key(key), hash, measure_memo::generation(), std::move(lines)});
+  idx[hash].push_back(lru().begin());
+  return lru().front().lines;
 }
 
 inline const std::vector<TextRunLine> &store(const Key &key,
                                              std::vector<TextRunLine> lines) {
-  auto &idx = index();
-  const auto dup = idx.find(key);
-  if (dup != idx.end()) {
-    lru().erase(dup->second);
-    idx.erase(dup);
-  }
-  while (idx.size() >= kMaxEntries) {
-    idx.erase(lru().back().key);
-    lru().pop_back();
-  }
-  lru().push_front({key, measure_memo::generation(), std::move(lines)});
-  idx[key] = lru().begin();
-  return lru().front().lines;
+  return store(view_of(key), std::move(lines));
 }
 
 inline void clear() {
   lru().clear();
-  index().clear();
+  buckets().clear();
 }
 
 } // namespace wrap_memo
@@ -434,33 +516,265 @@ wrap_lines(const std::string &text, float max_width, MeasureFn &&measure) {
   return lines;
 }
 
+// Resumable chunk wrapping: feed text in pieces, get back exactly the
+// lines wrap_lines would produce for the whole text, emitted as soon as
+// each line is final rather than at paragraph end.
+//
+// The state machine mirrors wrap_ranges word by word. A line is final
+// once the next complete word no longer fits beside it; an over-wide
+// word is grapheme-broken as it grows, holding back its last grapheme
+// (a later chunk may extend it -- a combining mark, a ZWJ sequence, the
+// LF of a CRLF pair, or the rest of a split UTF-8 sequence). Stored
+// bytes stay bounded by the current line plus the current word: the
+// spaces between them are a count, not bytes. Speculative breaking
+// assumes measure() does not shrink as text grows, which wrap_ranges'
+// binary search already assumes. A non-positive width is the one
+// exception: wrap_lines answers with a single whole-text line whose
+// width needs the whole text, so that mode buffers the stream.
+//
+// The first call locks max_width for the stream's lifetime; later calls
+// with a different width keep wrapping at the locked width (already
+// emitted lines cannot be taken back). Make a new state to rewrap at
+// another width. wrap_text_chunk locks the font the same way.
 struct WrapChunkState {
-  std::string pending;
+  bool locked = false;
+  bool finished = false;
+  std::uint32_t width_bits = 0;
+  bool single_line_mode = false;
+  // Font lock, set by the wrap_text_chunk layer.
+  bool font_locked = false;
+  std::string font_name;
+  std::uint32_t font_size_bits = 0;
+  std::uint32_t spacing_bits = 0;
+  // Stream state. base is the global offset of the current line's begin.
   size_t base = 0;
+  std::string line_text; // line begin .. last complete word's end
+  size_t gap = 0;        // spaces after line_text, before the current word
+  std::string word_text; // current, still unterminated word
+  bool in_word = false;
+  bool line_has_word = false;
+  std::string single_line_text; // single_line_mode only
+
+  [[nodiscard]] size_t buffered_bytes() const {
+    return line_text.size() + word_text.size() + single_line_text.size();
+  }
 };
+
+namespace wrap_chunk_detail {
+
+inline std::string spaces(size_t n) { return std::string(n, ' '); }
+
+inline size_t incomplete_utf8_tail(std::string_view s) {
+  const size_t window = s.size() < 4 ? s.size() : 4;
+  for (size_t i = 0; i < window; i++) {
+    const auto c = static_cast<unsigned char>(s[s.size() - 1 - i]);
+    if (c < 0x80)
+      return 0;
+    if ((c & 0xC0) == 0x80)
+      continue; // continuation byte; keep looking for its lead
+    const size_t expected = (c & 0xE0) == 0xC0   ? 2
+                            : (c & 0xF0) == 0xE0 ? 3
+                            : (c & 0xF8) == 0xF0 ? 4
+                                                 : 0;
+    if (expected == 0)
+      return 0;
+    const size_t present = i + 1;
+    return present < expected ? present : 0;
+  }
+  return 0;
+}
+
+template <typename MeasureFn>
+inline void emit_line(std::vector<WrappedLine> &out, size_t begin, size_t end,
+                      const std::string &text, MeasureFn &&measure) {
+  out.push_back({begin, end, end > begin ? measure(text) : 0.f});
+}
+
+template <typename MeasureFn>
+inline void complete_word(WrapChunkState &state,
+                          std::vector<WrappedLine> &out, float max_width,
+                          MeasureFn &&measure) {
+  const size_t word_start = state.base + state.line_text.size() + state.gap;
+  if (state.line_has_word &&
+      measure(state.line_text + spaces(state.gap) + state.word_text) >
+          max_width) {
+    emit_line(out, state.base, state.base + state.line_text.size(),
+              state.line_text, measure);
+    state.base = word_start;
+    state.line_text.clear();
+    state.gap = 0;
+    state.line_has_word = false;
+  }
+  if (!state.line_has_word &&
+      measure(spaces(state.gap) + state.word_text) > max_width) {
+    // Over-wide first word: grapheme-break begin..word_end exactly as
+    // wrap_ranges does (leading spaces ride in the first chunk).
+    const std::string segment = spaces(state.gap) + state.word_text;
+    const size_t segment_begin = state.base;
+    std::vector<UnitSpan> graphemes;
+    split_graphemes(segment, graphemes);
+    size_t first = 0;
+    while (measure(segment.substr(graphemes[first].begin)) > max_width) {
+      size_t lo = first + 1;
+      size_t hi = graphemes.size();
+      while (lo < hi) {
+        const size_t mid = lo + (hi - lo + 1) / 2;
+        if (measure(segment.substr(graphemes[first].begin,
+                                   graphemes[mid - 1].end -
+                                       graphemes[first].begin)) <= max_width)
+          lo = mid;
+        else
+          hi = mid - 1;
+      }
+      if (lo == graphemes.size())
+        break;
+      emit_line(out, segment_begin + graphemes[first].begin,
+                segment_begin + graphemes[lo - 1].end,
+                segment.substr(graphemes[first].begin,
+                               graphemes[lo - 1].end - graphemes[first].begin),
+                measure);
+      first = lo;
+    }
+    state.base = segment_begin + graphemes[first].begin;
+    state.line_text = segment.substr(graphemes[first].begin);
+    state.gap = 0;
+    state.line_has_word = true;
+  } else {
+    state.line_text += spaces(state.gap) + state.word_text;
+    state.gap = 0;
+    state.line_has_word = true;
+  }
+  state.word_text.clear();
+  state.in_word = false;
+}
+
+// The chunk ended mid-word. Emit whatever is final: the current line if
+// the partial word already overflows it, then grapheme chunks of the
+// word itself beyond its last, still-extendable grapheme.
+template <typename MeasureFn>
+inline void speculative_break(WrapChunkState &state,
+                              std::vector<WrappedLine> &out, float max_width,
+                              MeasureFn &&measure) {
+  if (state.line_has_word &&
+      measure(state.line_text + spaces(state.gap) + state.word_text) >
+          max_width) {
+    emit_line(out, state.base, state.base + state.line_text.size(),
+              state.line_text, measure);
+    state.base += state.line_text.size() + state.gap;
+    state.line_text.clear();
+    state.gap = 0;
+    state.line_has_word = false;
+  }
+  if (state.line_has_word)
+    return;
+  std::string segment = spaces(state.gap) + state.word_text;
+  while (true) {
+    std::vector<UnitSpan> graphemes;
+    split_graphemes(segment, graphemes);
+    if (graphemes.size() < 2)
+      break;
+    size_t stable_count = graphemes.size() - 1; // hold the last grapheme
+    const size_t tail = incomplete_utf8_tail(segment);
+    while (stable_count > 0 &&
+           graphemes[stable_count - 1].end > segment.size() - tail)
+      stable_count--;
+    if (stable_count == 0 ||
+        measure(segment.substr(0, graphemes[stable_count - 1].end)) <=
+            max_width)
+      break;
+    size_t lo = 0;
+    size_t hi = stable_count;
+    while (lo < hi) {
+      const size_t mid = lo + (hi - lo + 1) / 2;
+      if (measure(segment.substr(0, graphemes[mid - 1].end)) <= max_width)
+        lo = mid;
+      else
+        hi = mid - 1;
+    }
+    const size_t emit_len = lo == 0 ? graphemes[0].end : graphemes[lo - 1].end;
+    emit_line(out, state.base, state.base + emit_len,
+              segment.substr(0, emit_len), measure);
+    state.base += emit_len;
+    segment = segment.substr(emit_len);
+  }
+  state.gap = 0;
+  while (state.gap < segment.size() && segment[state.gap] == ' ')
+    state.gap++;
+  state.word_text = segment.substr(state.gap);
+}
+
+template <typename MeasureFn>
+inline void end_paragraph(WrapChunkState &state,
+                          std::vector<WrappedLine> &out, bool at_eof,
+                          MeasureFn &&measure) {
+  const size_t para_end =
+      state.base + state.line_text.size() + state.gap + state.word_text.size();
+  emit_line(out, state.base, para_end,
+            state.line_text + spaces(state.gap) + state.word_text, measure);
+  state.base = at_eof ? para_end : para_end + 1;
+  state.line_text.clear();
+  state.gap = 0;
+  state.word_text.clear();
+  state.in_word = false;
+  state.line_has_word = false;
+}
+
+inline float lock_width(WrapChunkState &state, float max_width) {
+  if (!state.locked) {
+    state.locked = true;
+    state.width_bits = std::bit_cast<std::uint32_t>(max_width);
+    state.single_line_mode = max_width <= 0.f;
+  }
+  return std::bit_cast<float>(state.width_bits);
+}
+
+} // namespace wrap_chunk_detail
 
 template <typename MeasureFn>
 static inline std::vector<WrappedLine>
 wrap_chunk(WrapChunkState &state, std::string_view chunk, float max_width,
            MeasureFn &&measure) {
   std::vector<WrappedLine> out;
-  size_t pos = 0;
-  while (true) {
-    const size_t nl = chunk.find('\n', pos);
-    if (nl == std::string_view::npos)
-      break;
-    std::string segment = state.pending;
-    segment.append(chunk.substr(pos, nl - pos));
-    for (WrappedLine &line : wrap_lines(segment, max_width, measure)) {
-      line.begin += state.base;
-      line.end += state.base;
-      out.push_back(line);
-    }
-    state.base += segment.size() + 1;
-    state.pending.clear();
-    pos = nl + 1;
+  if (state.finished)
+    return out;
+  const float width = wrap_chunk_detail::lock_width(state, max_width);
+  if (state.single_line_mode) {
+    state.single_line_text.append(chunk);
+    return out;
   }
-  state.pending.append(chunk.substr(pos));
+  size_t pos = 0;
+  while (pos < chunk.size()) {
+    if (state.in_word) {
+      size_t term = pos;
+      while (term < chunk.size() && chunk[term] != ' ' && chunk[term] != '\n')
+        term++;
+      state.word_text.append(chunk.substr(pos, term - pos));
+      if (term == chunk.size()) {
+        wrap_chunk_detail::speculative_break(state, out, width, measure);
+        pos = term;
+        break;
+      }
+      wrap_chunk_detail::complete_word(state, out, width, measure);
+      pos = term + 1;
+      if (chunk[term] == ' ')
+        state.gap = 1; // the terminating space opens the next gap
+      else
+        wrap_chunk_detail::end_paragraph(state, out, false, measure);
+    } else {
+      while (pos < chunk.size() && chunk[pos] == ' ') {
+        state.gap++;
+        pos++;
+      }
+      if (pos == chunk.size())
+        break;
+      if (chunk[pos] == '\n') {
+        wrap_chunk_detail::end_paragraph(state, out, false, measure);
+        pos++;
+      } else {
+        state.in_word = true;
+      }
+    }
+  }
   return out;
 }
 
@@ -468,14 +782,23 @@ template <typename MeasureFn>
 static inline std::vector<WrappedLine>
 finish_wrap_chunk(WrapChunkState &state, float max_width,
                   MeasureFn &&measure) {
-  std::vector<WrappedLine> out =
-      wrap_lines(state.pending, max_width, measure);
-  for (WrappedLine &line : out) {
-    line.begin += state.base;
-    line.end += state.base;
+  std::vector<WrappedLine> out;
+  if (state.finished)
+    return out;
+  wrap_chunk_detail::lock_width(state, max_width);
+  state.finished = true;
+  if (state.single_line_mode) {
+    const size_t total = state.single_line_text.size();
+    wrap_chunk_detail::emit_line(out, 0, total, state.single_line_text,
+                                  measure);
+    state.base = total;
+    state.single_line_text.clear();
+    return out;
   }
-  state.base += state.pending.size();
-  state.pending.clear();
+  const float width = std::bit_cast<float>(state.width_bits);
+  if (state.in_word)
+    wrap_chunk_detail::complete_word(state, out, width, measure);
+  wrap_chunk_detail::end_paragraph(state, out, true, measure);
   return out;
 }
 

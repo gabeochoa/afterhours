@@ -1,17 +1,24 @@
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <list>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
 namespace afterhours {
 
+// Byte-budgeted LRU. Cost may price the value alone, size_t(const V&), or
+// the whole entry, size_t(const K&, const V&) -- the latter is how a cache
+// whose keys own heap memory (strings) charges for it. Hash/Eq may be
+// transparent (is_transparent) to look entries up by a non-owning view of
+// the key via get_view/contains_view without materialising a K.
 template <typename K, typename V,
           typename Cost = std::function<std::size_t(const V &)>,
-          typename Hash = std::hash<K>>
+          typename Hash = std::hash<K>, typename Eq = std::equal_to<K>>
 class ByteCache {
 public:
   struct Stats {
@@ -28,22 +35,18 @@ public:
 
   explicit ByteCache(std::size_t bytes, Cost cost = Cost{})
       : budget_bytes(bytes), cost_fn(std::move(cost)) {
-    if (!cost_fn) {
-      cost_fn = [](const V &value) { return sizeof(value); };
-    }
+    ensure_cost_fn();
   }
 
   void set_cost(Cost cost) {
     cost_fn = std::move(cost);
-    if (!cost_fn) {
-      cost_fn = [](const V &value) { return sizeof(value); };
-    }
+    ensure_cost_fn();
     accounted = 0;
     for (auto &node : lru_list) {
-      node.cost = cost_fn(node.value);
+      node.cost = compute_cost(node.key, node.value);
       accounted += node.cost;
     }
-    evict_until(accounted);
+    evict_until(budget_bytes);
   }
 
   void set_budget(std::size_t bytes) {
@@ -53,8 +56,11 @@ public:
 
   [[nodiscard]] std::size_t budget() const { return budget_bytes; }
 
-  [[nodiscard]] const V *get(const K &key) {
-    auto it = index.find(key);
+  [[nodiscard]] const V *get(const K &key) { return get_view(key); }
+
+  template <typename View>
+  [[nodiscard]] const V *get_view(const View &view) {
+    auto it = index.find(view);
     if (it == index.end()) {
       miss_count++;
       return nullptr;
@@ -65,11 +71,16 @@ public:
   }
 
   [[nodiscard]] bool contains(const K &key) const {
-    return index.find(key) != index.end();
+    return contains_view(key);
+  }
+
+  template <typename View>
+  [[nodiscard]] bool contains_view(const View &view) const {
+    return index.find(view) != index.end();
   }
 
   bool put(K key, V value) {
-    const std::size_t cost = cost_fn ? cost_fn(value) : sizeof(value);
+    const std::size_t cost = compute_cost(key, value);
     if (cost > budget_bytes) {
       reject_count++;
       return false;
@@ -130,6 +141,41 @@ private:
     std::size_t cost = 0;
   };
 
+  static constexpr bool kCostTakesKey =
+      std::invocable<Cost &, const K &, const V &>;
+
+  void ensure_cost_fn() {
+    if constexpr (kCostTakesKey) {
+      if constexpr (std::assignable_from<
+                        Cost &, std::size_t (*)(const K &, const V &)>) {
+        if (!cost_fn)
+          cost_fn = [](const K &, const V &value) { return sizeof(value); };
+      }
+    } else if constexpr (std::assignable_from<
+                             Cost &, std::size_t (*)(const V &)>) {
+      if (!cost_fn)
+        cost_fn = [](const V &value) { return sizeof(value); };
+    }
+  }
+
+  [[nodiscard]] std::size_t compute_cost(const K &key, const V &value) {
+    if constexpr (kCostTakesKey) {
+      if constexpr (std::assignable_from<
+                        Cost &, std::size_t (*)(const K &, const V &)>) {
+        if (!cost_fn)
+          return sizeof(value);
+      }
+      return cost_fn(key, value);
+    } else {
+      if constexpr (std::assignable_from<
+                        Cost &, std::size_t (*)(const V &)>) {
+        if (!cost_fn)
+          return sizeof(value);
+      }
+      return cost_fn(value);
+    }
+  }
+
   void evict_lru() {
     if (lru_list.empty())
       return;
@@ -148,7 +194,7 @@ private:
   std::size_t budget_bytes = SIZE_MAX;
   Cost cost_fn;
   std::list<Node> lru_list;
-  std::unordered_map<K, typename std::list<Node>::iterator, Hash> index;
+  std::unordered_map<K, typename std::list<Node>::iterator, Hash, Eq> index;
   std::size_t accounted = 0;
   std::uint64_t hit_count = 0;
   std::uint64_t miss_count = 0;
