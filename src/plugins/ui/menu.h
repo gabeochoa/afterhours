@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "imm_components.h"
+#include "access_key.h"
 #include "overlay.h"
 
 namespace afterhours {
@@ -20,6 +21,10 @@ namespace imm {
 enum class MenuMark { None, Check, Radio };
 
 struct MenuItem {
+  // Row text. A single '&' marks the access key ("&File" -> "File",
+  // Alt+F) and "&&" is a literal '&': existing labels with a bare
+  // ampersand change meaning ("R&D" -> "RD", Alt+D), so double it
+  // ("R&&D"). See parse_access_key in access_key.h.
   std::string label;
   std::string shortcut;      // right-aligned hint, e.g. "Cmd+S"
   bool separator = false;    // a rule; not selectable, ignores label
@@ -226,7 +231,28 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                                             scaling, ctx.theme.ui_scale,
                                             ctx.screen_height);
 
+  // Access keys: Alt+<marked grapheme> chooses the first enabled row
+  // whose label marks that key ("&File" -> Alt+F; accented Latin folds
+  // to its base letter, "&Éditer" -> Alt+E -- see access_key.h). This
+  // menu list is the only Alt-activation surface: access labels on
+  // other widgets underline visually but do not activate.
   int chosen = kNoMenuSelection;
+  if (input::is_key_down(keys::LEFT_ALT) ||
+      input::is_key_down(keys::RIGHT_ALT)) {
+    int access_index = 0;
+    for (const auto &item : items) {
+      if (!item.separator && !item.disabled) {
+        const auto parsed = parse_access_key(item.label);
+        const int code =
+            parsed.has_access ? key_code_for_access_key(parsed.key) : 0;
+        if (code != 0 && input::is_key_pressed(code)) {
+          chosen = access_index;
+          break;
+        }
+      }
+      access_index++;
+    }
+  }
   int index = 0;
   for (const auto &item : items) {
     if (item.separator) {
@@ -251,7 +277,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                    .with_size(ComponentSize{percent(1.0f), pixels(item_h)})
                    .disable_rounded_corners()
                    .without_border()
-                   .with_label(item.label)
+                   .with_access_label(item.label)
                    .with_disabled(item.disabled);
     const bool caller_set_padding =
         config.padding_explicitly_set || config.padding.top.dim != Dim::None ||

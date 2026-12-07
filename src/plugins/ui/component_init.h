@@ -346,15 +346,26 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
 
   if (config.label.empty() && !entity.has<ui::HasLabel>())
     return;
-  auto &lbl = entity.addComponentIfMissing<ui::HasLabel>(
-      pseudo_localize(config.label, pseudo), config.disabled);
-  lbl.set_label(pseudo_localize(config.label, pseudo))
+  const std::string localized_label = pseudo_localize(config.label, pseudo);
+  // The underline indexes into the config's original text; carry it to
+  // the localized text (or drop it) instead of handing the renderer an
+  // offset into a different string.
+  const int localized_underline = pseudo_localize_underline_index(
+      config.label, config.label_underline_index,
+      config.label_underline_length, pseudo);
+  auto &lbl = entity.addComponentIfMissing<ui::HasLabel>(localized_label,
+                                                         config.disabled);
+  lbl.set_label(localized_label)
       .set_disabled(config.disabled)
       .set_alignment(config.label_alignment)
       .set_text_overflow(config.text_overflow)
       .set_letter_spacing(config.letter_spacing.value_or(0.f))
       .set_text_inset(config.text_inset)
       .set_line_height(config.text_area_line_height)
+      .set_underline_index(localized_underline,
+                           localized_underline >= 0
+                               ? config.label_underline_length
+                               : 0)
       .set_spans(pseudo_localize_spans(config.styled_label, pseudo));
   lbl.text_x_offset = config.text_x_offset;
   lbl.text_y_offset = config.text_y_offset;
