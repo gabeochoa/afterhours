@@ -57,6 +57,49 @@ int main() {
     CHECK(local.pending_post_build_count() == 1);
   }
 
+  {
+    UIContext<DefaultAction> c;
+    int stale_post = 0, stale_deferred = 0;
+    c.post_build(7, [&] { stale_post++; });
+    c.post_build([&] { stale_post++; });
+    c.defer([&] { stale_deferred++; });
+    c.reset();
+    CHECK(c.pending_post_build_count() == 0);
+    CHECK(c.deferred.empty());
+    c.run_post_build();
+    c.run_deferred();
+    CHECK(stale_post == 0);
+    CHECK(stale_deferred == 0);
+  }
+
+  {
+    UIContext<DefaultAction> c;
+    std::string seq;
+    c.post_build([&] {
+      seq += "a";
+      c.post_build([&] { seq += "b"; });
+    });
+    c.run_post_build();
+    CHECK(seq == "a");
+    CHECK(c.pending_post_build_count() == 1);
+    c.run_post_build();
+    CHECK(seq == "ab");
+  }
+
+  {
+    UIContext<DefaultAction> c;
+    std::string seq;
+    c.post_build([&] {
+      seq += "a";
+      c.post_build(7, [&] { seq += "chained"; });
+      c.discard_post_build(7);
+    });
+    c.post_build(7, [&] { seq += "b"; });
+    c.run_post_build();
+    CHECK(seq == "ab");
+    CHECK(c.pending_post_build_count() == 0);
+  }
+
   SystemManager systems;
   ui::setup_with_resolution<>(systems, {800, 600},
                               std::make_unique<BuildUI>());
