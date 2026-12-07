@@ -301,6 +301,7 @@ lighting_zones_test \
 	measure_config_test \
 	widget_retirement_test \
 	scroll_to_test \
+	exit_animation_test \
 	text_line_edit_test \
 	grapheme_edit_test \
 	entity_mapping_test \
