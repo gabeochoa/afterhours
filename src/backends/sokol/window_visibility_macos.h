@@ -1,6 +1,6 @@
 #pragma once
 
-#if defined(__APPLE__) && defined(AFTER_HOURS_USE_METAL)
+#if defined(__APPLE__) && defined(SOKOL_METAL)
 
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>

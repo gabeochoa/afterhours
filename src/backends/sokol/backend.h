@@ -81,11 +81,10 @@ extern "C" void metal_install_live_resize_draw(void);
 // (SOKOL_GLES3) builds never reference Metal symbols.
 #if defined(SOKOL_METAL)
 extern "C" const void *metal_create_system_device(void);
-#if defined(__APPLE__)
+// Implemented in window_visibility_macos.h (via capture_impl.h).
 extern "C" void ah_sokol_install_hidden_start(void);
 extern "C" void ah_sokol_show_window(void);
 extern "C" void ah_sokol_hide_window(void);
-#endif
 #ifdef SOKOL_METAL
 extern "C" void metal_install_first_frame_early_draw(void);
 extern "C" bool metal_should_draw_first_frame_early(bool has_view,
@@ -93,11 +92,6 @@ extern "C" bool metal_should_draw_first_frame_early(bool has_view,
 extern "C" int metal_first_frame_early_draw_count(void);
 extern "C" int metal_first_frame_early_attempt_count(void);
 extern "C" void metal_reset_first_frame_early_draw(void);
-#endif
-#if defined(__APPLE__)
-extern "C" void ah_sokol_install_hidden_start(void);
-extern "C" void ah_sokol_show_window(void);
-extern "C" void ah_sokol_hide_window(void);
 #endif
 extern "C" bool metal_capture_render_texture(uint32_t color_img_id, int width,
                                              int height, const char *path);
@@ -480,7 +474,7 @@ inline void apply_pool_sizes(sg_desc &desc) {
 // ── Sokol callbacks ──
 
 inline void sokol_init_cb() {
-#if defined(__APPLE__)
+#if defined(SOKOL_METAL)
   if (g_start_hidden)
     ah_sokol_hide_window();
 #endif
@@ -831,19 +825,22 @@ struct MetalPlatformAPI {
     note_window_hidden(false);
     if (metal_detail::g_headless)
       return;
-#if defined(__APPLE__)
+#if defined(SOKOL_METAL)
     ah_sokol_show_window();
 #else
     log_error("@notimplemented show_window on this sokol platform");
 #endif
   }
   static void hide_window() {
-    note_window_hidden(true);
-    if (metal_detail::g_headless)
+    if (metal_detail::g_headless) {
+      note_window_hidden(true);
       return;
-#if defined(__APPLE__)
+    }
+#if defined(SOKOL_METAL)
+    note_window_hidden(true);
     ah_sokol_hide_window();
 #else
+    // Do not record hidden: nothing hid the window on this platform.
     log_error("@notimplemented hide_window on this sokol platform");
 #endif
   }
@@ -1389,11 +1386,17 @@ struct MetalPlatformAPI {
     metal_detail::g_on_demand =
         cfg.frame_mode == frame_loop::Mode::OnDemand;
     metal_detail::g_start_hidden = cfg.start_hidden;
+#if defined(SOKOL_METAL)
     note_window_hidden(cfg.start_hidden &&
                        cfg.display != DisplayMode::Headless);
-#if defined(__APPLE__)
     if (cfg.start_hidden && cfg.display != DisplayMode::Headless)
       ah_sokol_install_hidden_start();
+#else
+    note_window_hidden(false);
+    if (cfg.start_hidden && cfg.display != DisplayMode::Headless)
+      log_warn("RunConfig::start_hidden is ignored: the sokol backend "
+               "can only hide the window on macOS/Metal, so the window "
+               "will start visible");
 #endif
     frame_loop::set_mode(cfg.frame_mode);
     frame_loop::request_frame();

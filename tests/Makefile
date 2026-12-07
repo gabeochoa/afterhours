@@ -283,6 +283,7 @@ lighting_zones_test \
 	headless_runconfig_test \
 	window_state_runconfig_test \
 	window_hidden_test \
+	raylib_hidden_window_test \
 	harness_spellings_test \
 	fit_content_test \
 	label_inset_test \
@@ -529,6 +530,7 @@ RAYLIB_TESTS := \
 	wrappers_test \
 	window_focus_test \
 	window_state_test \
+	raylib_hidden_window_test \
 	cursor_mode_test \
 	click_count_test \
 	edit_keys_test \
