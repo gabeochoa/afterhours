@@ -1059,19 +1059,14 @@ template <typename InputAction>
 struct InputExclusivitySystem
     : SystemWithUIContext<tags::All<UITag::InputExclusivity>> {
   UIContext<InputAction> *context = nullptr;
-  std::vector<std::string> active_gates;
+  std::vector<EntityID> active_roots;
+  std::vector<EntityID> desired_roots;
 
   virtual ~InputExclusivitySystem() {}
 
   virtual void once(float) override {
     context = EntityHelper::get_singleton_cmp<UIContext<InputAction>>();
-    if (!context)
-      return;
-    // Remove all gates from last frame
-    for (const auto &name : active_gates) {
-      context->remove_input_gate(name);
-    }
-    active_gates.clear();
+    desired_roots.clear();
   }
 
   virtual void for_each_with(Entity &entity, UIComponent &component,
@@ -1081,13 +1076,7 @@ struct InputExclusivitySystem
     if (!component.was_rendered_to_screen)
       return;
     EntityID eid = entity.id;
-    std::string gate_name = fmt::format("input_exclusivity_{}", eid);
-    context->add_input_gate(gate_name, [eid](EntityID id) {
-      if (id == static_cast<EntityID>(-1))
-        return true;
-      return is_entity_in_ui_tree(eid, id);
-    });
-    active_gates.push_back(gate_name);
+    desired_roots.push_back(eid);
 
     // Clear stale hot/active outside the exclusive tree
     if (context->hot_id != context->ROOT &&
@@ -1099,6 +1088,37 @@ struct InputExclusivitySystem
         !is_entity_in_ui_tree(eid, context->active_id)) {
       context->active_id = context->ROOT;
     }
+  }
+
+  // Diff instead of remove-all/re-add: an unchanged root set leaves the
+  // gates (and focus_gates_gen) untouched, so the focus cache can replay
+  // on exclusivity screens. Runs before the next system, so gate timing
+  // within the frame is unchanged.
+  virtual void after(float) override {
+    if (!context)
+      return;
+    for (EntityID root : active_roots) {
+      if (std::find(desired_roots.begin(), desired_roots.end(), root) ==
+          desired_roots.end())
+        context->remove_input_gate(
+            fmt::format("input_exclusivity_{}", root));
+    }
+    for (EntityID root : desired_roots) {
+      const std::string gate_name =
+          fmt::format("input_exclusivity_{}", root);
+      const bool already_active =
+          std::find(active_roots.begin(), active_roots.end(), root) !=
+          active_roots.end();
+      // has_input_gate: a context reset clears gates behind our back.
+      if (already_active && context->has_input_gate(gate_name))
+        continue;
+      context->add_input_gate(gate_name, [root](EntityID id) {
+        if (id == static_cast<EntityID>(-1))
+          return true;
+        return is_entity_in_ui_tree(root, id);
+      });
+    }
+    active_roots = desired_roots;
   }
 
 private:
@@ -1168,15 +1188,103 @@ bool can_be_focused(UIContext<InputAction> &ctx, const Entity &e) {
   return !e.hasTag(UITag::DrawOnly) && ctx.is_tab_focusable(e);
 }
 
+template <typename InputAction>
+void snapshot_focus_inputs(UIContext<InputAction> &ctx) {
+  ctx.focus_snapshot_scratch.clear();
+  for (const auto &sp : UICollectionHolder::get().collection.get_entities()) {
+    if (!sp)
+      continue;
+    const Entity &e = *sp;
+    FocusCacheEntry row;
+    row.id = e.id;
+    std::uint32_t flags = 0;
+    if (e.template has<UIComponent>()) {
+      const UIComponent &cmp = e.template get<UIComponent>();
+      flags |= 1u;
+      row.parent = cmp.parent;
+      if (cmp.skip_when_tabbing)
+        flags |= 1u << 7;
+      if (cmp.was_rendered_to_screen)
+        flags |= 1u << 8;
+      if (cmp.parent >= 0) {
+        const OptEntity parent =
+            UICollectionHolder::getEntityForID(cmp.parent);
+        if (parent.has_value() &&
+            parent.asE().template has<UIComponent>()) {
+          const auto &siblings =
+              parent.asE().template get<UIComponent>().children;
+          for (std::size_t i = 0; i < siblings.size(); ++i)
+            if (siblings[i] == e.id) {
+              row.sibling_index = static_cast<std::int32_t>(i);
+              break;
+            }
+        }
+      }
+    }
+    if (e.hasTag(UITag::DrawOnly))
+      flags |= 1u << 11;
+    if (e.template has<HasClickListener>())
+      flags |= 1u << 1;
+    if (e.template has<HasDragListener>())
+      flags |= 1u << 2;
+    if (e.template has<HasLeftRightListener>())
+      flags |= 1u << 3;
+    if (e.template has<SkipWhenTabbing>())
+      flags |= 1u << 4;
+    if (e.template has<DoesNotTakeFocus>())
+      flags |= 1u << 5;
+    if (e.template has<ShouldHide>())
+      flags |= 1u << 6;
+    if (e.template has<Inert>())
+      flags |= 1u << 9;
+    if (e.cleanup)
+      flags |= 1u << 10;
+    row.flags = flags;
+    ctx.focus_snapshot_scratch.push_back(row);
+  }
+}
+
 template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
-  UIContext<InputAction> *context;
+  UIContext<InputAction> *context = nullptr;
+  bool replay_cached_ = false;
+  bool built_last_frame_ = false;
 
   virtual void once(float) override {
+    // Re-fetch every frame, like the neighbouring systems: the context
+    // singleton can be recreated, and a cached pointer would dangle.
     this->context =
         EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
     if (!context)
       return;
+    replay_cached_ = false;
+    if (built_last_frame_) {
+      context->focus_cache_valid = true;
+      built_last_frame_ = false;
+    }
+    snapshot_focus_inputs(*context);
+    replay_cached_ =
+        context->focus_cache_valid &&
+        context->focus_snapshot_gates_gen == context->focus_gates_gen &&
+        context->focus_snapshot_scratch == context->focus_snapshot_cache;
+    if (replay_cached_) {
+      context->focus_order = context->focus_order_cache;
+      for (EntityID id : context->focus_order_cache) {
+        context->try_to_grab(id);
+        // Mirror for_each_with: DrawOnly ids stay in the order and the
+        // grab, but never process Tab.
+        const OptEntity e = UICollectionHolder::getEntityForID(id);
+        if (e.has_value() && !e.asE().hasTag(UITag::DrawOnly))
+          context->process_tabbing(id);
+      }
+      return;
+    }
+    context->focus_snapshot_cache = context->focus_snapshot_scratch;
+    context->focus_snapshot_gates_gen = context->focus_gates_gen;
     context->focus_order = context->build_tab_order();
+    context->focus_order_cache = context->focus_order;
+    context->focus_cache_valid = false;
+    context->focus_rebuild_count++;
+    built_last_frame_ = true;
     for (EntityID id : context->focus_order)
       context->focused_ids.insert(id);
     if (!context->focus_order.empty())
@@ -1187,6 +1295,8 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
 
   virtual void for_each_with(Entity &entity, UIComponent &,
                              float) override {
+    if (replay_cached_ || !context)
+      return;
     if (!can_be_focused(*context, entity))
       return;
 
