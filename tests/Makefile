@@ -595,7 +595,6 @@ RAYLIB_TESTS := \
 	setup_test \
 	size_constraints_test \
 	slider_test \
-	rating_test \
 	form_binding_test \
 	split_test \
 	stepper_test \

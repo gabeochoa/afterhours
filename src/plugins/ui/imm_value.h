@@ -947,7 +947,6 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
   constexpr int MAX_MAX = 10;
   constexpr float DEFAULT_STAR = 36.f;
   constexpr float STAR_GAP = 4.f;
-  constexpr float STAR_PI = 3.14159265f;
 
   auto [entity, parent] = deref(ep_pair);
 
@@ -964,20 +963,44 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
     value = std::clamp(value, 0, max_value);
   }
 
+  if (config.flex_gap.value == 0.f)
+    config.with_gap(pixels(STAR_GAP));
+  const float gap = resolve_to_pixels(config.flex_gap, ctx.screen_width,
+                                      ctx.screen_height);
+  auto pad_px = [](const Size &s, float screen_w, float screen_h) {
+    return s.dim == Dim::Pixels || s.dim == Dim::ScreenPercent
+               ? resolve_to_pixels(s, screen_w, screen_h)
+               : 0.f;
+  };
+  const float pad_x = pad_px(config.padding.left, ctx.screen_width,
+                             ctx.screen_height) +
+                      pad_px(config.padding.right, ctx.screen_width,
+                             ctx.screen_height);
+  const float pad_y = pad_px(config.padding.top, ctx.screen_width,
+                             ctx.screen_height) +
+                      pad_px(config.padding.bottom, ctx.screen_width,
+                             ctx.screen_height);
+
   float star = DEFAULT_STAR;
   if (!config.size.is_default && config.size.y_axis.dim == Dim::Pixels &&
       config.size.y_axis.value > 0.f)
-    star = config.size.y_axis.value;
+    star = std::max(0.f, config.size.y_axis.value - pad_y);
+  if (!config.size.is_default && config.size.x_axis.dim == Dim::Pixels &&
+      config.size.x_axis.value > 0.f) {
+    const float avail = config.size.x_axis.value - pad_x -
+                        gap * static_cast<float>(max_value - 1);
+    star = std::min(star,
+                    std::max(0.f, avail / static_cast<float>(max_value)));
+  }
 
   std::string original_label = config.label;
   config.label = "";
   config.flex_direction = FlexDirection::Row;
   config.align_items = AlignItems::Center;
-  config.with_gap(pixels(STAR_GAP));
   if (config.size.is_default) {
     config.with_size(ComponentSize{
-        children(star * max_value + STAR_GAP * (max_value - 1)),
-        pixels(star)});
+        children(star * max_value + gap * (max_value - 1)),
+        pixels(star + pad_y)});
   }
   init_component(ctx, ep_pair, config, ComponentType::Rating, false, "rating");
 
@@ -993,6 +1016,8 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
             .with_background(Theme::Usage::None)
             .with_disabled(config.disabled)
             .with_debug_name(fmt::format("rating_star_{}", i))
+            .with_accessible(AccessibleRole::Button,
+                             fmt::format("Rate {} of {}", i + 1, max_value))
             .with_on_draw_fg([=](RectangleType r) {
               const Vector2Type center{r.x + r.width * 0.5f,
                                        r.y + r.height * 0.5f};
@@ -1001,7 +1026,7 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
               std::array<Vector2Type, 10> points;
               for (int k = 0; k < 10; ++k) {
                 const float angle =
-                    -STAR_PI * 0.5f + static_cast<float>(k) * STAR_PI / 5.f;
+                    -PI * 0.5f + static_cast<float>(k) * PI / 5.f;
                 const float radius = k % 2 == 0 ? outer : inner;
                 points[static_cast<size_t>(k)] =
                     Vector2Type{center.x + std::cos(angle) * radius,
@@ -1016,10 +1041,12 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
                 if (filled)
                   draw_triangle(center, a, b, color);
                 else
-                  draw_triangle_lines(center, a, b, color);
+                  draw_line_ex(a, b, std::max(1.f, outer * 0.1f), color);
               }
             });
-    if (button(ctx, mk(entity, i), star_config) && !config.disabled) {
+    auto star_btn = button(ctx, mk(entity, i), star_config);
+    star_btn.ent().template addComponentIfMissing<InFocusCluster>();
+    if (star_btn && !config.disabled) {
       int next = i + 1;
       if (allow_clear && next == value)
         next = 0;
