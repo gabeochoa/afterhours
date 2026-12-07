@@ -2171,8 +2171,11 @@ struct AutoLayout {
     al.solve_violations(widget);
     al.compute_relative_positions(widget);
     al.compute_rect_bounds(widget);
-    laid_out_generation_storage()++;
-    al.stamp_generation(widget, laid_out_generation());
+    // Stamp, never acknowledge: inside a RunAutoLayout pass this is the
+    // pass stamp (one generation for every root); outside one it is an
+    // on-demand stamp for just this tree. The global laid-out generation
+    // advances only when a pass completes.
+    al.stamp_generation(widget, detail::current_layout_stamp());
   }
 
   // Re-lay out one widget and its descendants against the parent's current
@@ -2216,7 +2219,11 @@ struct AutoLayout {
     }
     al.compute_relative_positions(widget);
     al.compute_rect_bounds(widget);
-    al.stamp_generation(widget, laid_out_generation());
+    // A scoped relayout is a real layout of this subtree, so it gets the
+    // current stamp (the pass stamp inside a pass, a fresh on-demand
+    // stamp outside one) while the rest of the tree keeps its older
+    // stamps — laid_out_since() can tell the two apart.
+    al.stamp_generation(widget, detail::current_layout_stamp());
   }
 
   static Entity &to_ent_static(EntityID id) {
