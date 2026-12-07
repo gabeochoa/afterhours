@@ -639,6 +639,16 @@ private:
   }
 };
 
+// Before TrackIfComponentWillBeRendered, so was_rendered_to_screen inside
+// actions is last frame's value.
+template <typename InputAction>
+struct RunPostBuildActions : System<UIContext<InputAction>> {
+  virtual void for_each_with(Entity &, UIContext<InputAction> &context,
+                             float) override {
+    context.run_post_build();
+  }
+};
+
 template <typename InputAction>
 struct TrackIfComponentWillBeRendered : System<UIContext<InputAction>> {
   UIEntityMappingCache *cache = nullptr;

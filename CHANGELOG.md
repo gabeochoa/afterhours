@@ -81,6 +81,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 - **Settings presets that flip to Custom** (`ui::imm::SettingsPreset`, `active_preset_name`, `settings_preset_stepper` in `src/plugins/ui/settings_presets.h`). A preset table over a comparable values struct; the stepper selector derives its index from the values each frame, so editing any value off a preset reads "Custom" and editing back reads the preset name. The Custom slot is read-only. Covered by `settings_presets_test`.
 - **E2E `expect_sound_level` / `expect_sound_pan` commands** (`src/plugins/e2e_testing/audio_commands.h`). `expect_sound_level <name> <min> [max]` asserts the last play's effective volume is in range and `expect_sound_pan <name> <min> [max]` asserts its pan (0..1); both retry like other `expect_*` assertions so a play that lands a frame late still passes. Covered by `e2e_audio_commands_test`.
+- **Post-build UI action phase.** `UIContext::post_build(owner, fn)` queues a model-replacing action during build; it runs that frame after layout (before render and click handling), in queue order, seeing final rects. Capture values by value. `discard_post_build(owner)` drops still-queued actions for a document/scene owner that went away; owner `0` (the no-owner overload) cannot be discarded. Actions queued from an action run in the next frame's phase. Existing `defer()` (next frame, pre-build) is unchanged. Covered by `post_build_test`.
 
 ### Breaking
 
