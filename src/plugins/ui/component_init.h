@@ -636,6 +636,16 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
       // UIComponent so the layout system can use it directly (to position
       // children correctly). Clear translate from HasUIModifiers so it
       // doesn't get applied again at render time.
+      // A move is a layout change like a resize: mark it, or readers
+      // that trust size_dirty (scoped layout, rect_now's ancestor
+      // check) treat the old position as current.
+      if (uic.absolute_pos_x != resolved_tx ||
+          uic.absolute_pos_y != resolved_ty ||
+          !(uic.absolute_offset_x.dim == config.translate_x.dim &&
+            uic.absolute_offset_x.value == config.translate_x.value) ||
+          !(uic.absolute_offset_y.dim == config.translate_y.dim &&
+            uic.absolute_offset_y.value == config.translate_y.value))
+        uic.size_dirty = true;
       uic.absolute_pos_x = resolved_tx;
       uic.absolute_pos_y = resolved_ty;
       uic.absolute_offset_x = config.translate_x;
@@ -657,9 +667,12 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
       mods.translate_y = 0.0f;
     }
     // Always reset absolute position when no translate is set
-    entity.get<UIComponent>().absolute_pos_x = 0.f;
-    entity.get<UIComponent>().absolute_pos_y = 0.f;
-    entity.get<UIComponent>().absolute_offset_is_size = false;
+    auto &reset_uic = entity.get<UIComponent>();
+    if (reset_uic.absolute_pos_x != 0.f || reset_uic.absolute_pos_y != 0.f)
+      reset_uic.size_dirty = true;
+    reset_uic.absolute_pos_x = 0.f;
+    reset_uic.absolute_pos_y = 0.f;
+    reset_uic.absolute_offset_is_size = false;
   }
 }
 

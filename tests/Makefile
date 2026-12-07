@@ -289,6 +289,7 @@ lighting_zones_test \
 	pseudo_locale_test \
 	editing_capability_test \
 	autolayout_test \
+	build_geometry_test \
 	origin_rounding_test \
 	trailing_anchor_test \
 	dialog_test \
