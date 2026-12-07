@@ -428,6 +428,7 @@ lighting_zones_test \
 	world_label_test \
 	impostor_atlas_test \
 	render_view_test \
+	collision3d_test \
 	image_test \
 	image_raylib_test \
 	texture_usable_test \
