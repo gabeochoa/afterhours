@@ -20,6 +20,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <functional>
+#include <mutex>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -284,6 +285,86 @@ inline AutoRegister auto_register{};
 
 } // namespace raylib_backend
 
+namespace backend_log_detail {
+
+struct RouteState {
+  LogLevel min_level = LogLevel::LOG_INFO;
+  std::function<bool(LogLevel, std::string_view)> filter;
+  int raylib_level_before_route = raylib::LOG_INFO;
+  bool routed = false;
+};
+
+inline RouteState &route_state() {
+  static RouteState state;
+  return state;
+}
+
+inline std::mutex &route_mutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+inline void note_raylib_level(int level) {
+  std::lock_guard<std::mutex> lock(route_mutex());
+  route_state().raylib_level_before_route = level;
+}
+
+inline int to_raylib_level(LogLevel level) {
+  switch (level) {
+  case LogLevel::LOG_TRACE:
+    return raylib::LOG_TRACE;
+  case LogLevel::LOG_DEBUG:
+    return raylib::LOG_DEBUG;
+  case LogLevel::LOG_INFO:
+    return raylib::LOG_INFO;
+  case LogLevel::LOG_WARN:
+    return raylib::LOG_WARNING;
+  case LogLevel::LOG_ERROR:
+    return raylib::LOG_ERROR;
+  }
+  return raylib::LOG_INFO;
+}
+
+inline LogLevel from_raylib_level(int raylib_level) {
+  switch (raylib_level) {
+  case raylib::LOG_TRACE:
+    return LogLevel::LOG_TRACE;
+  case raylib::LOG_DEBUG:
+    return LogLevel::LOG_DEBUG;
+  case raylib::LOG_WARNING:
+    return LogLevel::LOG_WARN;
+  case raylib::LOG_ERROR:
+  case raylib::LOG_FATAL:
+    return LogLevel::LOG_ERROR;
+  default:
+    return LogLevel::LOG_INFO;
+  }
+}
+
+inline void trace_log_callback(int raylib_level, const char *text,
+                               va_list args) {
+  char buffer[1024];
+  std::vsnprintf(buffer, sizeof(buffer), text, args);
+  LogLevel min_level = LogLevel::LOG_INFO;
+  std::function<bool(LogLevel, std::string_view)> filter;
+  {
+    std::lock_guard<std::mutex> lock(route_mutex());
+    if (!route_state().routed)
+      return;
+    min_level = route_state().min_level;
+    filter = route_state().filter;
+  }
+  const LogLevel level = from_raylib_level(raylib_level);
+  if (level < min_level)
+    return;
+  const std::string_view message{buffer};
+  if (filter && !filter(level, message))
+    return;
+  afterhours::log_v(level, message);
+}
+
+} // namespace backend_log_detail
+
 struct RaylibPlatformAPI {
   // Lightweight color type satisfying ColorLike — avoids depending on color.h
   struct color_type {
@@ -453,6 +534,7 @@ struct RaylibPlatformAPI {
   static void set_target_fps(int fps) { raylib::SetTargetFPS(fps); }
   static void set_exit_key(int key) { raylib::SetExitKey(key); }
   static void set_trace_log_level(int level) {
+    backend_log_detail::note_raylib_level(level);
     raylib::SetTraceLogLevel(level);
   }
 
@@ -655,61 +737,18 @@ struct RaylibPlatformAPI {
   }
 };
 
-namespace backend_log_detail {
-
-inline LogLevel &route_min_level() {
-  static LogLevel level = LogLevel::LOG_INFO;
-  return level;
-}
-
-inline std::function<bool(LogLevel, std::string_view)> &route_filter() {
-  static std::function<bool(LogLevel, std::string_view)> filter;
-  return filter;
-}
-
-inline void trace_log_callback(int raylib_level, const char *text,
-                               va_list args) {
-  char buffer[1024];
-  std::vsnprintf(buffer, sizeof(buffer), text, args);
-  LogLevel level = LogLevel::LOG_INFO;
-  switch (raylib_level) {
-  case raylib::LOG_TRACE:
-    level = LogLevel::LOG_TRACE;
-    break;
-  case raylib::LOG_DEBUG:
-    level = LogLevel::LOG_DEBUG;
-    break;
-  case raylib::LOG_INFO:
-    level = LogLevel::LOG_INFO;
-    break;
-  case raylib::LOG_WARNING:
-    level = LogLevel::LOG_WARN;
-    break;
-  case raylib::LOG_ERROR:
-  case raylib::LOG_FATAL:
-    level = LogLevel::LOG_ERROR;
-    break;
-  default:
-    level = LogLevel::LOG_INFO;
-    break;
-  }
-  if (level < route_min_level())
-    return;
-  const std::string_view message{buffer};
-  if (route_filter() && !route_filter()(level, message))
-    return;
-  afterhours::log_v(level, message);
-}
-
-} // namespace backend_log_detail
-
 inline void route_backend_logs(
     LogLevel min_level = LogLevel::LOG_INFO,
     std::function<bool(LogLevel, std::string_view)> filter = {}) {
 #if defined(AFTER_HOURS_HAS_FORMAT) && AFTER_HOURS_HAS_FORMAT &&               \
     !defined(AFTER_HOURS_LEAN_LOGGING) && !defined(AFTER_HOURS_REPLACE_LOGGING)
-  backend_log_detail::route_min_level() = min_level;
-  backend_log_detail::route_filter() = std::move(filter);
+  {
+    std::lock_guard<std::mutex> lock(backend_log_detail::route_mutex());
+    backend_log_detail::route_state().min_level = min_level;
+    backend_log_detail::route_state().filter = std::move(filter);
+    backend_log_detail::route_state().routed = true;
+  }
+  raylib::SetTraceLogLevel(backend_log_detail::to_raylib_level(min_level));
   raylib::SetTraceLogCallback(&backend_log_detail::trace_log_callback);
 #else
   (void)min_level;
@@ -720,8 +759,15 @@ inline void route_backend_logs(
 inline void clear_backend_log_route() {
 #if defined(AFTER_HOURS_HAS_FORMAT) && AFTER_HOURS_HAS_FORMAT &&               \
     !defined(AFTER_HOURS_LEAN_LOGGING) && !defined(AFTER_HOURS_REPLACE_LOGGING)
+  int restore_level = raylib::LOG_INFO;
+  {
+    std::lock_guard<std::mutex> lock(backend_log_detail::route_mutex());
+    backend_log_detail::route_state().routed = false;
+    backend_log_detail::route_state().filter = nullptr;
+    restore_level = backend_log_detail::route_state().raylib_level_before_route;
+  }
   raylib::SetTraceLogCallback(nullptr);
-  backend_log_detail::route_filter() = nullptr;
+  raylib::SetTraceLogLevel(restore_level);
 #endif
 }
 

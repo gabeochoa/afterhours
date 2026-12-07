@@ -52,6 +52,21 @@ enum class LogLevel {
 #if (defined(AFTER_HOURS_LEAN_LOGGING) || !AFTER_HOURS_HAS_FORMAT) &&           \
     !defined(AFTER_HOURS_REPLACE_LOGGING)
 
+#include <string_view>
+
+namespace afterhours {
+
+inline void set_log_level(LogLevel) {}
+
+inline LogLevel get_log_level() { return LogLevel::LOG_INFO; }
+
+inline void log_v(LogLevel, std::string_view) {}
+
+template <typename... Args>
+inline void log_v(LogLevel, const char *, Args &&...) {}
+
+} // namespace afterhours
+
 template <typename... Args> inline void log_trace(const char *, Args &&...) {}
 template <typename... Args> inline void log_info(const char *, Args &&...) {}
 template <typename... Args> inline void log_warn(const char *, Args &&...) {}
@@ -60,11 +75,12 @@ template <typename... Args> inline void log_clean(const char *, Args &&...) {}
 template <typename Duration, typename... Args>
 inline void log_once_per(Duration, int, const char *, Args &&...) {}
 
-
 #elif !defined(AFTER_HOURS_REPLACE_LOGGING)
 
+#include <atomic>
 #include <chrono>
 #include <format>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -73,14 +89,18 @@ inline void log_once_per(Duration, int, const char *, Args &&...) {}
 
 namespace afterhours {
 
-inline LogLevel &min_log_level_storage() {
-  static LogLevel level = LogLevel::LOG_TRACE;
+inline std::atomic<LogLevel> &min_log_level_storage() {
+  static std::atomic<LogLevel> level{LogLevel::LOG_INFO};
   return level;
 }
 
-inline void set_log_level(LogLevel level) { min_log_level_storage() = level; }
+inline void set_log_level(LogLevel level) {
+  min_log_level_storage().store(level, std::memory_order_relaxed);
+}
 
-inline LogLevel get_log_level() { return min_log_level_storage(); }
+inline LogLevel get_log_level() {
+  return min_log_level_storage().load(std::memory_order_relaxed);
+}
 
 inline void log_v(LogLevel level, std::string_view message) {
   if (level < get_log_level())
@@ -106,6 +126,8 @@ inline void log_v(LogLevel level, std::string_view message) {
     break;
   }
   const std::string text{message};
+  static std::recursive_mutex mutex;
+  std::lock_guard<std::recursive_mutex> lock(mutex);
   std::fprintf(stream, "%s %s\n", tag, text.c_str());
   if (log_sink_fn)
     log_sink_fn(tag, text.c_str());
@@ -154,15 +176,38 @@ inline void log_clean(std::format_string<Args...>, Args &&...) {
 template <typename Duration, typename... Args>
 inline void log_once_per(Duration interval, int key,
                          std::format_string<Args...> fmt, Args &&...args) {
-  static std::unordered_map<int, std::chrono::steady_clock::time_point> last;
-  const auto now = std::chrono::steady_clock::now();
-  const auto it = last.find(key);
-  if (it != last.end() && now - it->second < interval)
+  if (afterhours::LogLevel::LOG_INFO < afterhours::get_log_level())
     return;
-  last[key] = now;
+  static std::unordered_map<int, std::chrono::steady_clock::time_point> last;
+  static std::mutex mutex;
+  const auto now = std::chrono::steady_clock::now();
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto it = last.find(key);
+    if (it != last.end() && now - it->second < interval)
+      return;
+    last[key] = now;
+  }
   afterhours::log_v(afterhours::LogLevel::LOG_INFO, fmt,
                     std::forward<Args>(args)...);
 }
+
+#else
+
+#include <string_view>
+
+namespace afterhours {
+
+inline void set_log_level(LogLevel) {}
+
+inline LogLevel get_log_level() { return LogLevel::LOG_INFO; }
+
+inline void log_v(LogLevel, std::string_view) {}
+
+template <typename... Args>
+inline void log_v(LogLevel, const char *, Args &&...) {}
+
+} // namespace afterhours
 
 #endif
 
