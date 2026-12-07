@@ -23,6 +23,17 @@
 namespace afterhours {
 namespace process {
 
+constexpr std::size_t EXEC_PATH_MAX_BYTES = 1048576;
+constexpr char LINUX_DELETED_SUFFIX[] = " (deleted)";
+
+inline std::string without_deleted_suffix(std::string path) {
+  const std::string suffix(LINUX_DELETED_SUFFIX);
+  if (path.size() >= suffix.size() &&
+      path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0)
+    path.erase(path.size() - suffix.size());
+  return path;
+}
+
 inline std::optional<std::string> current_executable_path() {
   std::error_code ec;
 #if defined(_WIN32)
@@ -58,9 +69,22 @@ inline std::optional<std::string> current_executable_path() {
   return exe.string();
 #elif defined(__linux__)
   auto exe = std::filesystem::canonical("/proc/self/exe", ec);
-  if (ec)
-    return std::nullopt;
-  return exe.string();
+  if (!ec)
+    return exe.string();
+  ec.clear();
+  std::string buffer(1024, '\0');
+  for (;;) {
+    const ssize_t length =
+        readlink("/proc/self/exe", buffer.data(), buffer.size());
+    if (length < 0)
+      return std::nullopt;
+    if (static_cast<std::size_t>(length) < buffer.size())
+      return without_deleted_suffix(
+          std::string(buffer.data(), static_cast<std::size_t>(length)));
+    if (buffer.size() >= EXEC_PATH_MAX_BYTES)
+      return std::nullopt;
+    buffer.resize(buffer.size() * 2, '\0');
+  }
 #else
   log_error("@notimplemented process::current_executable_path on this platform");
   return std::nullopt;
@@ -78,23 +102,28 @@ build_argv(const std::string &exe, std::span<const std::string> args) {
   return argv;
 }
 
+inline bool exec_overlay(const char *exe_path, const char *const *argv) {
+#if defined(_WIN32)
+  if (_spawnv(_P_OVERLAY, exe_path, argv) == -1)
+    return false;
+  _exit(0);
+#elif defined(__APPLE__) || defined(__linux__)
+  execv(exe_path, const_cast<char *const *>(argv));
+  return false;
+#else
+  (void)exe_path;
+  (void)argv;
+  log_error("@notimplemented process::exec_overlay on this platform");
+  return false;
+#endif
+}
+
 inline bool relaunch_self(std::span<const std::string> args = {}) {
   const auto exe = current_executable_path();
   if (!exe)
     return false;
   auto argv = build_argv(*exe, args);
-#if defined(_WIN32)
-  const intptr_t result = _spawnv(_P_OVERLAY, exe->c_str(), argv.data());
-  if (result == -1)
-    return false;
-  _exit(0);
-#elif defined(__APPLE__) || defined(__linux__)
-  execv(exe->c_str(), const_cast<char *const *>(argv.data()));
-  return false;
-#else
-  log_error("@notimplemented process::relaunch_self on this platform");
-  return false;
-#endif
+  return exec_overlay(exe->c_str(), argv.data());
 }
 
 } // namespace process

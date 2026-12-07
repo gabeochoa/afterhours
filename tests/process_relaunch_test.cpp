@@ -41,17 +41,52 @@ int main(int argc, char **argv) {
           "the executable path exists on disk");
 
   {
+    check(process::without_deleted_suffix("/bin/app (deleted)") == "/bin/app",
+          "deleted suffix is stripped");
+    check(process::without_deleted_suffix("/bin/app") == "/bin/app",
+          "clean paths pass through untouched");
+    check(process::without_deleted_suffix("") == "",
+          "empty path passes through untouched");
+    check(process::without_deleted_suffix("/x (deleted) (deleted)") ==
+              "/x (deleted)",
+          "only one trailing suffix is stripped");
+  }
+
+  {
     const std::string exe_arg = "/bin/app";
     const std::vector<std::string> args = {"--relaunched", "value"};
     const auto built = process::build_argv(exe_arg, args);
     check(built.size() == 4, "build_argv has exe, args, and terminator");
     check(built.size() == 4 && std::string(built[0]) == "/bin/app",
           "argv[0] is the executable");
+    check(built.size() == 4 && built[0] == exe_arg.c_str(),
+          "argv[0] aliases the caller's string");
     check(built.size() == 4 && std::string(built[1]) == "--relaunched" &&
               std::string(built[2]) == "value",
           "arguments follow in order");
     check(built.size() == 4 && built[3] == nullptr,
           "argv is null terminated");
+  }
+
+  {
+    const std::string long_exe = "/bin/" + std::string(5000, 'a');
+    const std::vector<std::string> no_args;
+    const auto built = process::build_argv(long_exe, no_args);
+    check(built.size() == 2, "long exe argv has exe and terminator");
+    check(built.size() == 2 && built[0] == long_exe.c_str(),
+          "long argv[0] aliases the caller's string");
+    check(built.size() == 2 && std::string(built[0]) == long_exe,
+          "long argv[0] survives in full");
+    check(built.size() == 2 && built[1] == nullptr,
+          "long argv is null terminated");
+  }
+
+  {
+    const std::string bogus = "/nonexistent-afterhours-relaunch-target";
+    const std::vector<std::string> no_args;
+    const auto built = process::build_argv(bogus, no_args);
+    check(process::exec_overlay(built[0], built.data()) == false,
+          "a failed overlay reports false instead of exiting");
   }
 
 #if !defined(_WIN32)
