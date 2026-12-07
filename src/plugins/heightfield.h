@@ -6,11 +6,9 @@
 #include <cstdint>
 #include <vector>
 
-namespace afterhours {
+#include "../developer.h"
 
-struct HeightfieldVec3 {
-  float x = 0.f, y = 0.f, z = 0.f;
-};
+namespace afterhours {
 
 struct HeightfieldMesh {
   std::vector<float> positions;
@@ -57,16 +55,24 @@ struct Heightfield {
     return top * (1.f - fz) + bot * fz;
   }
 
-  [[nodiscard]] HeightfieldVec3 normal_at(float x, float z) const {
+  [[nodiscard]] Vector3Type normal_at(float x, float z) const {
     if (!valid()) return {0.f, 1.f, 0.f};
-    float dx = (sample_height(x + cell, z) - sample_height(x - cell, z)) / (2.f * cell);
-    float dz = (sample_height(x, z + cell) - sample_height(x, z - cell)) / (2.f * cell);
-    HeightfieldVec3 n{-dx, 1.f, -dz};
+    float min_x = origin_x, max_x = origin_x + float(cols - 1) * cell;
+    float min_z = origin_z, max_z = origin_z + float(rows - 1) * cell;
+    float cx = std::clamp(x, min_x, max_x), cz = std::clamp(z, min_z, max_z);
+    float x0 = std::max(cx - cell, min_x), x1 = std::min(cx + cell, max_x);
+    float z0 = std::max(cz - cell, min_z), z1 = std::min(cz + cell, max_z);
+    float dx = (sample_height(x1, z) - sample_height(x0, z)) / (x1 - x0);
+    float dz = (sample_height(x, z1) - sample_height(x, z0)) / (z1 - z0);
+    Vector3Type n{-dx, 1.f, -dz};
     float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
     if (len > 0.f) { n.x /= len; n.y /= len; n.z /= len; }
     return n;
   }
 
+  // tile_cols/tile_rows are cell spans: vertices per side = span + 1, clamped
+  // to the field. Empty mesh when invalid, span <= 0, or nothing remains after
+  // clamping (e.g. a 1x1 span at the last vertex has no neighbour to span to).
   [[nodiscard]] HeightfieldMesh build_tile_mesh(int tile_col, int tile_row,
                                                 int tile_cols, int tile_rows) const {
     HeightfieldMesh m;
@@ -80,7 +86,7 @@ struct Heightfield {
       for (int c = c0; c <= c1; c++) {
         float x = origin_x + float(c) * cell, z = origin_z + float(r) * cell;
         m.positions.insert(m.positions.end(), {x, height_at_grid(c, r), z});
-        HeightfieldVec3 n = normal_at(x, z);
+        Vector3Type n = normal_at(x, z);
         m.normals.insert(m.normals.end(), {n.x, n.y, n.z});
         m.uvs.insert(m.uvs.end(), {cols > 1 ? float(c) / float(cols - 1) : 0.f,
                                    rows > 1 ? float(r) / float(rows - 1) : 0.f});
