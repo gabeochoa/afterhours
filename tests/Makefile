@@ -282,6 +282,8 @@ lighting_zones_test \
 	sound_playback_test \
 	headless_runconfig_test \
 	window_state_runconfig_test \
+	window_hidden_test \
+	raylib_hidden_window_test \
 	harness_spellings_test \
 	fit_content_test \
 	label_inset_test \
@@ -506,6 +508,7 @@ ALL_TESTS += sokol_multires_capture_test
 ALL_TESTS += sokol_headless_run_test
 ALL_TESTS += web_metal_symbols_test
 ALL_TESTS += sokol_lazy_gl_test
+ALL_TESTS += sokol_hidden_window_test
 ALL_TESTS += sokol_include_order_test
 ALL_TESTS += sokol_wrappers_test
 ALL_TESTS += sokol_frame_dt_test
@@ -527,6 +530,7 @@ RAYLIB_TESTS := \
 	wrappers_test \
 	window_focus_test \
 	window_state_test \
+	raylib_hidden_window_test \
 	cursor_mode_test \
 	click_count_test \
 	edit_keys_test \
@@ -856,6 +860,9 @@ $(OUT)/sokol_lazy_gl_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_lazy_gl_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_lazy_gl_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_lazy_gl_test: ../src/backends/sokol/drawing_helpers.h ../src/backends/sokol/backend.h
+$(OUT)/sokol_hidden_window_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_hidden_window_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_hidden_window_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_include_order_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_include_order_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_include_order_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
