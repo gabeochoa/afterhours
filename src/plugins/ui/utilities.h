@@ -224,17 +224,39 @@ inline void run_systems_on_ui_entities(
     }
 }
 
-template<typename Old, typename New>
-static bool replace_bridge_system(
-    std::vector<std::unique_ptr<SystemBase>> &systems,
-    std::unique_ptr<New> replacement) {
-    for (auto &system : systems) {
-        if (system && typeid(*system) == typeid(Old)) {
-            system = std::move(replacement);
-            return true;
+// Shared core for the replace_*_system functions below. Scans every bridge
+// of the given type registered in `registered`, not just the first, and
+// swaps only when exactly one slot matches (see the contract there).
+template<typename Bridge, typename Old, typename New>
+static bool replace_system_in_bridges(
+    std::vector<std::unique_ptr<SystemBase>> &registered,
+    std::unique_ptr<New> replacement, const char *bridge_name) {
+    if (!replacement) {
+        log_warn("replace {} system: null replacement; nothing replaced",
+                 bridge_name);
+        return false;
+    }
+    size_t matches = 0;
+    std::unique_ptr<SystemBase> *slot = nullptr;
+    for (auto &system : registered) {
+        auto *bridge = dynamic_cast<Bridge *>(system.get());
+        if (!bridge) continue;
+        for (auto &inner : bridge->systems) {
+            if (inner && typeid(*inner) == typeid(Old)) {
+                matches++;
+                slot = &inner;
+            }
         }
     }
-    return false;
+    if (matches != 1) {
+        if (matches > 1)
+            log_warn("replace {} system: {} exact matches across bridges; "
+                     "nothing replaced (dedupe the registration first)",
+                     bridge_name, matches);
+        return false;
+    }
+    *slot = std::move(replacement);
+    return true;
 }
 
 // Bridge system: runs ClearUIComponentChildren + BeginUIContextManager
@@ -386,41 +408,79 @@ struct UIPluginRenderBridge : System<> {
     }
 };
 
+// Replace one built-in bridge system with the app's own, in its existing
+// slot so phase order is preserved:
+//
+//     bool ok = ui::replace_post_layout_system<MyAction,
+//         ui::HandleScrollInput<MyAction>>(
+//             systems, std::make_unique<MyScrollInput>());
+//     assert(ok);
+//
+// Contract, shared by every replace_*_system below:
+// - Exact dynamic type only: a slot matches iff
+//   typeid(*registered) == typeid(Old). A registered subclass of Old never
+//   matches, and naming a subclass as Old matches only instances of that
+//   exact subclass. Name the concrete stock type you mean to swap out.
+// - Exactly one match or nothing: every bridge of the phase is searched
+//   (including duplicate bridges and duplicate slots inside one bridge).
+//   Zero matches returns false changing nothing; more than one match logs
+//   a warning and returns false changing nothing, rather than replacing
+//   the first and silently leaving stock copies running. Dedupe the
+//   registration, then retry.
+// - Setup-time only: call after registering the bridge and before running
+//   it. Never call from inside a running system or while
+//   run_systems_on_ui_entities is iterating: the swap destroys the old
+//   system, and destroying the system that is currently running leaves it
+//   executing on a dangling `this`.
+// - A null replacement returns false changing nothing.
+// Each function searches only its own bridge type, so pick the function for
+// the registration you used: the combined post-update bridge, or the split
+// layout / post-layout bridges.
 template<typename InputAction, typename Old, typename New>
 static bool replace_pre_update_system(SystemManager &sm,
                                       std::unique_ptr<New> replacement) {
-    for (auto &system : sm.update_systems_) {
-        if (auto *bridge = dynamic_cast<UIPluginPreUpdateBridge<InputAction> *>(
-                system.get()))
-            return replace_bridge_system<Old>(bridge->systems,
-                                              std::move(replacement));
-    }
-    return false;
+    return replace_system_in_bridges<UIPluginPreUpdateBridge<InputAction>,
+                                     Old>(sm.update_systems_,
+                                          std::move(replacement),
+                                          "pre-update");
 }
 
+// Combined bridge (register_after_ui_updates): layout and post-layout
+// systems in one bridge. For the split registration use the two below.
 template<typename InputAction, typename Old, typename New>
 static bool replace_post_update_system(SystemManager &sm,
                                        std::unique_ptr<New> replacement) {
-    for (auto &system : sm.update_systems_) {
-        if (auto *bridge =
-                dynamic_cast<UIPluginPostUpdateBridge<InputAction> *>(
-                    system.get()))
-            return replace_bridge_system<Old>(bridge->systems,
-                                              std::move(replacement));
-    }
-    return false;
+    return replace_system_in_bridges<UIPluginPostUpdateBridge<InputAction>,
+                                     Old>(sm.update_systems_,
+                                          std::move(replacement),
+                                          "post-update");
+}
+
+// Split registration (register_layout_systems): the layout half, e.g.
+// RunAutoLayout.
+template<typename InputAction, typename Old, typename New>
+static bool replace_layout_system(SystemManager &sm,
+                                  std::unique_ptr<New> replacement) {
+    return replace_system_in_bridges<UIPluginLayoutBridge<InputAction>, Old>(
+        sm.update_systems_, std::move(replacement), "layout");
+}
+
+// Split registration (register_post_layout_systems): the input/finish
+// half, e.g. HandleScrollInput.
+template<typename InputAction, typename Old, typename New>
+static bool replace_post_layout_system(SystemManager &sm,
+                                       std::unique_ptr<New> replacement) {
+    return replace_system_in_bridges<UIPluginPostLayoutBridge<InputAction>,
+                                     Old>(sm.update_systems_,
+                                          std::move(replacement),
+                                          "post-layout");
 }
 
 template<typename InputAction, typename Old, typename New>
 static bool replace_render_system(SystemManager &sm,
                                   std::unique_ptr<New> replacement) {
-    for (auto &system : sm.render_systems_) {
-        if (auto *bridge = dynamic_cast<UIPluginRenderBridge<InputAction> *>(
-                system.get()))
-            return replace_bridge_system<Old>(bridge->systems,
-                                              std::move(replacement));
-    }
-    return false;
+    return replace_system_in_bridges<UIPluginRenderBridge<InputAction>, Old>(
+        sm.render_systems_, std::move(replacement), "render");
 }
 
 // --- Registration functions ---
