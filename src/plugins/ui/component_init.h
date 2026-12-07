@@ -196,6 +196,7 @@ inline AccessibleRole default_accessible_role(ComponentType type) {
   case ComponentType::NavigationBar:
   case ComponentType::CheckboxGroup:
   case ComponentType::Separator:
+  case ComponentType::SegmentedControl: return AccessibleRole::Tab;
   case ComponentType::TabContainer:
   case ComponentType::DecorativeFrame:
   case ComponentType::Tray: return AccessibleRole::None;

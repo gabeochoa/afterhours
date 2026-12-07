@@ -93,6 +93,7 @@ enum struct ComponentType {
   CircularProgress,
   ToggleSwitch,
   TabContainer,
+  SegmentedControl,
   DecorativeFrame,
   Stepper,
   Tray,

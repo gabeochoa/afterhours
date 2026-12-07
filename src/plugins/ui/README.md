@@ -73,6 +73,7 @@ own only when you want UI actions fused with your game bindings.
 | Widget | Header | Description |
 |--------|--------|-------------|
 | `tab_container` | `imm_components.h` | Horizontal tab row. Equal-width tabs, active highlighting. |
+| `segmented_control` | `imm_components.h` | iOS-style segmented control. Equal segments in a track; selected shown as a pill. |
 | `navigation_bar` | `imm_components.h` | `< Label >` navigation with arrow buttons. |
 | `pagination` | `imm_components.h` | Page selector with `< 1 2 3 >` buttons. |
 
