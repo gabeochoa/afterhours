@@ -28,14 +28,18 @@ struct WaterSurface {
   WaterWave waves[MAX_WAVES]{};
   int wave_count = 0;
 
-  void add_wave(const WaterWave &wave) {
-    if (wave_count < MAX_WAVES) waves[wave_count++] = wave;
+  // False when the wave is dropped past MAX_WAVES.
+  bool add_wave(const WaterWave &wave) {
+    if (wave_count >= MAX_WAVES) return false;
+    waves[wave_count++] = wave;
+    return true;
   }
 
   static float wave_phase(const WaterWave &w, float x, float z, float t) {
+    if (w.wavelength <= 0.f) return w.phase + w.speed * t;
     float len = std::sqrt(w.dir_x * w.dir_x + w.dir_z * w.dir_z);
     if (len < 1e-6f) return w.phase + w.speed * t;
-    float k = 2.f * 3.14159265f / w.wavelength;
+    float k = 2.f * PI / w.wavelength;
     return ((w.dir_x / len) * x + (w.dir_z / len) * z) * k + w.phase + w.speed * t;
   }
 
@@ -59,7 +63,7 @@ struct WaterSurface {
       float len = std::sqrt(w.dir_x * w.dir_x + w.dir_z * w.dir_z);
       float dx = len < 1e-6f ? 0.f : w.dir_x / len;
       float dz = len < 1e-6f ? 0.f : w.dir_z / len;
-      float k = 2.f * 3.14159265f / w.wavelength;
+      float k = 2.f * PI / w.wavelength;
       float d = w.amplitude * k * std::cos(wave_phase(w, x, z, t));
       gx += d * dx;
       gz += d * dz;
@@ -132,17 +136,32 @@ template <FloatingNormalSampler Surface>
     sum.y += n.y;
     sum.z += n.z;
   }
-  float inv = 1.f / std::sqrt(sum.x * sum.x + sum.y * sum.y + sum.z * sum.z);
+  float len_sq = sum.x * sum.x + sum.y * sum.y + sum.z * sum.z;
+  if (len_sq < 1e-12f) {
+    Vector3Type centre = water.sample_normal(cx, cz, t);
+    float cl = centre.x * centre.x + centre.y * centre.y + centre.z * centre.z;
+    if (cl < 1e-12f) return {0.f, 1.f, 0.f};
+    float ci = 1.f / std::sqrt(cl);
+    return {centre.x * ci, centre.y * ci, centre.z * ci};
+  }
+  float inv = 1.f / std::sqrt(len_sq);
   return {sum.x * inv, sum.y * inv, sum.z * inv};
 }
 
+// pitch rotates about +X (atan2(up.z, up.y): a +Z upslope tilts negative),
+// roll rotates about +Z (atan2(-up.x, up.y): a +X upslope tilts positive).
+// Each derives independently from the averaged up vector; no Euler order is
+// composed. center.y is ignored: position.y is the sampled surface height
+// plus height_offset (negative sinks the centre like a draft, positive lifts
+// it like freeboard).
 template <FloatingNormalSampler Surface>
 [[nodiscard]] FloatingPose floating_pose(const Surface &water,
                                          Vector3Type center, float t,
-                                         std::span<const Vector3Type> offsets) {
+                                         std::span<const Vector3Type> offsets,
+                                         float height_offset = 0.f) {
   FloatingPose pose;
   pose.position = {center.x,
-                   floating_height(water, center.x, center.z, t, offsets),
+                   floating_height(water, center.x, center.z, t, offsets) + height_offset,
                    center.z};
   pose.up = floating_up(water, center.x, center.z, t, offsets);
   pose.pitch = std::atan2(pose.up.z, pose.up.y);
@@ -152,6 +171,8 @@ template <FloatingNormalSampler Surface>
 
 [[nodiscard]] inline float settle_to_surface(float y, float target, float dt,
                                              float rate) {
+  if (dt < 0.f) dt = 0.f;
+  if (rate < 0.f) rate = 0.f;
   return target + (y - target) * std::exp(-rate * dt);
 }
 

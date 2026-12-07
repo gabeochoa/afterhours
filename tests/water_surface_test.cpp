@@ -129,6 +129,52 @@ int main() {
             near(sea_pose.roll, std::atan2(0.25f, 1.f), 1e-3f),
         "floating_pose derives pitch/roll from a custom sampler");
 
+  WaterSurface capped;
+  bool filled = true;
+  for (int i = 0; i < WaterSurface::MAX_WAVES; i++) {
+    filled = capped.add_wave({0.1f, 2.f, 1.f, 0.f, 0.f, 0.f, 0.f}) && filled;
+  }
+  check(filled, "add_wave accepts up to MAX_WAVES");
+  check(!capped.add_wave({0.1f, 2.f, 1.f, 0.f, 0.f, 0.f, 0.f}),
+        "add_wave returns false past MAX_WAVES");
+  check(capped.wave_count == WaterSurface::MAX_WAVES, "wave count stays capped");
+
+  WaterWave flat_wave{0.5f, 0.f, 1.f, 0.f, 1.f, 0.2f, 0.f};
+  check(near(WaterSurface::wave_phase(flat_wave, 3.f, 4.f, 2.f), 0.2f + 2.f),
+        "wave_phase guards wavelength<=0");
+  check(near(settle_to_surface(5.f, 0.f, -1.f, 2.f), 5.f),
+        "settle_to_surface clamps negative dt");
+  check(near(settle_to_surface(5.f, 0.f, 1.f, -2.f), 5.f),
+        "settle_to_surface clamps negative rate");
+
+  struct NullSea {
+    [[nodiscard]] float sample_height(float, float, float) const { return 1.f; }
+    [[nodiscard]] Vector3Type sample_normal(float, float, float) const {
+      return {0.f, 0.f, 0.f};
+    }
+  };
+  NullSea nullsea;
+  std::array<Vector3Type, 2> oppose{{{1.f, 0.f, 0.f}, {-1.f, 0.f, 0.f}}};
+  Vector3Type fallback = floating_up(nullsea, 0.f, 0.f, 0.f, oppose);
+  check(std::isfinite(fallback.x) && std::isfinite(fallback.y) && std::isfinite(fallback.z),
+        "floating_up stays finite on zero normals");
+  check(near(fallback.x, 0.f) && near(fallback.y, 1.f) && near(fallback.z, 0.f),
+        "floating_up falls back to up on zero normals");
+
+  struct FlipSea {
+    [[nodiscard]] float sample_height(float, float, float) const { return 0.f; }
+    [[nodiscard]] Vector3Type sample_normal(float x, float, float) const {
+      return x > 0.f ? Vector3Type{0.f, 1.f, 0.f} : Vector3Type{0.f, -1.f, 0.f};
+    }
+  };
+  FlipSea flip;
+  Vector3Type opposed = floating_up(flip, 0.f, 0.f, 0.f, oppose);
+  check(std::isfinite(opposed.x) && std::isfinite(opposed.y) && std::isfinite(opposed.z),
+        "floating_up stays finite on opposing normals");
+
+  FloatingPose drafted = floating_pose(flat, {0.f, 99.f, 0.f}, 0.f, {}, -0.5f);
+  check(near(drafted.position.y, 2.f), "pose height_offset applies draft");
+
   printf("water_surface: %d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;
 }
