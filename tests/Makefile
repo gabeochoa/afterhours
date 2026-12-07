@@ -160,6 +160,8 @@ ALL_TESTS := \
 	audio_stream_test \
 	music_stream_wrappers_test \
 	synth_beep_test \
+	json_test \
+	mcp_server_test \
 	settings_save_test \
 	settings_comment_test \
 	storage_codec_test \
@@ -697,7 +699,11 @@ $(OUT)/e2e_script_info_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_T
 # Filter to sources: the .d files list every header as a prerequisite, and a
 # bare $^ would hand them all to clang. .cc is the sokol implementation TU.
 $(OUT)/%: %.cpp
-	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $(filter %.cpp %.cc,$^) $(LDFLAGS_T) -o $@
+	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $(filter %.cpp %.cc %.o,$^) $(LDFLAGS_T) -o $@
+
+YYJSON_OBJ := $(OUT)/yyjson.o
+$(YYJSON_OBJ): ../vendor/yyjson/yyjson.c ../vendor/yyjson/yyjson.h
+	$(CC) -std=c99 -Wall -Wextra -g -c $< -o $@
 
 # Exceptions. A rule with prerequisites and no recipe adds to the pattern rule
 # above instead of replacing it.
@@ -721,7 +727,11 @@ $(OUT)/audio_plugin_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/audio_plugin_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/audio_stream_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/audio_stream_test: INCLUDES_T = $(INCLUDES_RAYLIB)
-$(OUT)/plugin_context_test: ../src/plugins/files.cpp ../src/plugins/settings.cpp
+$(OUT)/json_test: $(YYJSON_OBJ)
+$(OUT)/mcp_server_test: $(YYJSON_OBJ)
+$(OUT)/settings_comment_test: $(YYJSON_OBJ)
+$(OUT)/settings_table_test: $(YYJSON_OBJ)
+$(OUT)/plugin_context_test: ../src/plugins/files.cpp ../src/plugins/settings.cpp $(YYJSON_OBJ)
 $(OUT)/files_atomic_write_test: ../src/plugins/files.cpp
 $(OUT)/files_confined_path_test: ../src/plugins/files.cpp
 $(OUT)/files_resource_path_test: ../src/plugins/files.cpp
