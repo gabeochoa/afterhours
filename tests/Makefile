@@ -449,6 +449,7 @@ lighting_zones_test \
 	glyph_packing_test \
 	edit_keys_test \
 	raw_text_edit_test \
+	editor_core_test \
 	tab_container_test \
 	segmented_control_test \
 	tab_toggle_geometry_test \
