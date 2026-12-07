@@ -87,6 +87,7 @@ own only when you want UI actions fused with your game bindings.
 
 | Widget | Header | Description |
 |--------|--------|-------------|
+| `alert` | `imm_layout.h` | Inline alert/callout (distinct from transient `toast`). Levels: `Info`, `Success`, `Warning`, `Error`. Optional dismiss returns true on click. |
 | `setting_row` | `setting_row.h` | Label + control row for settings screens. Control types: `Toggle`, `Stepper`, `Slider`, `Display`, `Dropdown`. |
 
 | Plugin | Header | Description |
