@@ -51,18 +51,23 @@ template <typename State> struct CommandHistory {
   /// Record a command without executing it.
   /// Use when the action was already performed externally.
   void push(CommandPtr cmd) {
+    bool branch_changed = !redo_stack.empty();
     // Try merging with previous command
     if (!undo_stack.empty() && undo_stack.back()->can_merge_with(*cmd)) {
       undo_stack.back()->merge_with(*cmd);
+      branch_changed = true;
     } else {
       undo_stack.push_back(std::move(cmd));
       if (undo_stack.size() > max_depth) {
         undo_stack.erase(undo_stack.begin());
+        branch_changed = true;
       }
     }
 
     // Clear redo stack on new action
     redo_stack.clear();
+    if (branch_changed)
+      ++branch_generation_;
   }
 
   /// Undo the last command
@@ -94,6 +99,11 @@ template <typename State> struct CommandHistory {
   [[nodiscard]] size_t undo_count() const { return undo_stack.size(); }
   [[nodiscard]] size_t redo_count() const { return redo_stack.size(); }
 
+  /// Bumps when a push truncates redo, merges into the back command, or
+  /// evicts the front one (and on clear). With undo_count() it identifies a
+  /// point in history: undo_count() alone repeats across those pushes.
+  [[nodiscard]] size_t branch_generation() const { return branch_generation_; }
+
   /// Get description of next undo action (for UI: "Undo: Insert text")
   [[nodiscard]] std::string next_undo_description() const {
     if (undo_stack.empty())
@@ -111,7 +121,11 @@ template <typename State> struct CommandHistory {
   void clear() {
     undo_stack.clear();
     redo_stack.clear();
+    ++branch_generation_;
   }
+
+private:
+  size_t branch_generation_ = 0;
 };
 
 /// Simple command using lambdas (for when you don't need a full class).

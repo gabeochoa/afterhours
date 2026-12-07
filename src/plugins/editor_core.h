@@ -47,29 +47,23 @@ template <typename State, typename Id = EntityID> struct EditorCore {
 
   void execute(typename CommandHistory<State>::CommandPtr cmd, State &state) {
     history.execute(std::move(cmd), state);
-    ++revision;
   }
 
   void record(typename CommandHistory<State>::CommandPtr cmd) {
     history.push(std::move(cmd));
-    ++revision;
   }
 
-  void mark_dirty() { ++revision; }
+  void mark_dirty() { uncommanded_dirty = true; }
 
-  bool undo(State &state) {
-    if (!history.undo(state)) return false;
-    --revision;
-    return true;
+  bool undo(State &state) { return history.undo(state); }
+
+  bool redo(State &state) { return history.redo(state); }
+
+  [[nodiscard]] bool dirty() const {
+    return uncommanded_dirty ||
+           history.branch_generation() != saved_branch_generation ||
+           history.undo_count() != saved_undo_count;
   }
-
-  bool redo(State &state) {
-    if (!history.redo(state)) return false;
-    ++revision;
-    return true;
-  }
-
-  [[nodiscard]] bool dirty() const { return revision != saved_revision; }
 
   [[nodiscard]] bool can_undo() const { return history.can_undo(); }
 
@@ -83,7 +77,11 @@ template <typename State, typename Id = EntityID> struct EditorCore {
     return history.next_redo_description();
   }
 
-  void mark_saved() { saved_revision = revision; }
+  void mark_saved() {
+    saved_branch_generation = history.branch_generation();
+    saved_undo_count = history.undo_count();
+    uncommanded_dirty = false;
+  }
 
 private:
   void toggle_off(Id id) {
@@ -95,8 +93,9 @@ private:
 
   std::set<Id> selection;
   std::optional<Id> primary_id;
-  long long revision = 0;
-  long long saved_revision = 0;
+  std::size_t saved_branch_generation = 0;
+  std::size_t saved_undo_count = 0;
+  bool uncommanded_dirty = false;
 };
 
 } // namespace afterhours::editor
