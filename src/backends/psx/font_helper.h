@@ -81,7 +81,9 @@ inline float monospace_cell_advance(const Font font, const float size) {
   return measure_text(font, "0", size, 1.f).x;
 }
 
-inline float get_first_glyph_bearing(const Font, const char *) { return 0.0f; }
+inline float get_first_glyph_bearing(const Font, const char *, float) {
+  return 0.0f;
+}
 inline bool is_font_loaded(const Font &) { return false; }
 inline bool font_has_glyph(const Font, int) { return false; }
 

@@ -850,17 +850,22 @@ inline float text_ascent(const raylib::Font font, const float size) {
          scale;
 }
 
-// Get the left-side bearing (offsetX) for the first glyph in a string.
+// Left-side bearing of the first glyph, in pixels at `size`: where its ink
+// starts relative to the pen DrawTextEx is handed. Negative when ink hangs
+// left of the pen (the hook of Roboto's 'j'), which is what an own-box
+// scissor clips if the pen sits on the box edge. offsetX is in atlas
+// units, so it scales like every other glyph metric here.
 inline float get_first_glyph_bearing(const raylib::Font font,
-                                     const char *text) {
-  if (!text || text[0] == '\0')
+                                     const char *text, float size) {
+  if (!text || text[0] == '\0' || size <= 0.f || font.baseSize <= 0)
     return 0.0f;
   int bytesProcessed = 0;
   int codepoint = raylib::GetCodepoint(text, &bytesProcessed);
   int glyphIndex = raylib::GetGlyphIndex(font, codepoint);
   if (glyphIndex < 0 || glyphIndex >= font.glyphCount)
     return 0.0f;
-  return static_cast<float>(font.glyphs[glyphIndex].offsetX);
+  return static_cast<float>(font.glyphs[glyphIndex].offsetX) * size /
+         static_cast<float>(font.baseSize);
 }
 
 inline bool is_font_loaded(const raylib::Font &font) {
