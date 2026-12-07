@@ -15,12 +15,23 @@
 #include "../../memory/arena.h"
 #include "../../render_counters.h"
 #include "../profiling.h"
+#include "access_key.h"
 #include "components.h"
 #include "border_rendering.h"
 #include "text_stroke.h"
 
 namespace afterhours {
 namespace ui {
+
+// The 1px access-key underline under a glyph: x offset by the measured
+// prefix width, sitting on the bottom of the text's line box. Shared by
+// the immediate renderer (rendering.h) and BatchedRenderer::render_text
+// so both paths draw the identical rect.
+inline RectangleType access_underline_rect(float text_x, float text_y,
+                                           float text_h, float prefix_w,
+                                           float glyph_w) {
+  return RectangleType{text_x + prefix_w, text_y + text_h - 1.f, glyph_w, 1.f};
+}
 
 struct TextUnitInstance {
   const char *text;
@@ -140,6 +151,11 @@ struct RenderPrimitive {
       float shadow_offset_y;
       Color shadow_color;
       float letter_spacing;
+      // Access-key underline into `text`: byte offset + byte length of
+      // the marked grapheme. -1/0 = none; add_text always sets both
+      // (the union is memset to 0, so 0 alone must never mean "index 0").
+      int underline_index;
+      int underline_length;
     } text;
 
     struct {
@@ -535,14 +551,17 @@ public:
         thickness, rotation, rot_center_x, rot_center_y));
   }
 
-  // Add text with optional stroke and shadow
+  // Add text with optional stroke and shadow. The underline pair names
+  // the marked grapheme in `text` (byte offset + byte length, -1/0 =
+  // none, see access_key.h); BatchedRenderer draws it after the glyphs.
   void add_text(const RectangleType &rect, const std::string &text,
                 const std::string &font_name, float font_size, Color color,
                 TextAlignment alignment, int layer, EntityID entity_id = -1,
                 const std::optional<TextStroke> &stroke = std::nullopt,
                 const std::optional<TextShadow> &shadow = std::nullopt,
                 float rotation = 0.0f, float rot_center_x = 0.0f,
-                float rot_center_y = 0.0f, float letter_spacing = 0.0f) {
+                float rot_center_y = 0.0f, float letter_spacing = 0.0f,
+                int underline_index = -1, int underline_length = 0) {
     // Copy strings to arena for stable pointers
     char *text_copy = arena_->create_array_uninitialized<char>(text.size() + 1);
     if (!text_copy) {
@@ -590,6 +609,8 @@ public:
       cmd.data.text.shadow_color = shadow->color;
     }
     cmd.data.text.letter_spacing = letter_spacing;
+    cmd.data.text.underline_index = underline_index;
+    cmd.data.text.underline_length = underline_length;
   }
 
   void add_text_units(const RectangleType &rect, const TextUnitInstance *units, size_t count,
@@ -1151,8 +1172,9 @@ private:
     Vector2Type startPos = {cmd.data.text.rect.x, cmd.data.text.rect.y};
 
     // Vertically center text for all alignments
+    Vector2Type textSize{};
     {
-      Vector2Type textSize =
+      textSize =
           measure_text_utf8(font, cmd.data.text.text, fontSize, spacing);
       startPos.y = cmd.data.text.rect.y +
                    (cmd.data.text.rect.height - textSize.y) / 2.0f;
@@ -1194,6 +1216,33 @@ private:
     draw_text_ex(font, cmd.data.text.text, startPos, fontSize, spacing,
                  cmd.data.text.color, rotation, rot_cx, rot_cy);
     note_draw(true);
+
+    // Access-key underline, mirroring draw_text_in_rect: unrotated only,
+    // and only when the pair still names a whole grapheme in the drawn
+    // text (access_underline_span rejects stale pairs). The measured
+    // unit is the whole grapheme, so multibyte mnemonics underline at
+    // their real rendered width.
+    if (rotation == 0.f) {
+      const std::string_view drawn(cmd.data.text.text);
+      if (const auto span = access_underline_span(
+              drawn, cmd.data.text.underline_index,
+              cmd.data.text.underline_length)) {
+        const std::string prefix(drawn.substr(0, span->begin));
+        const std::string marked(drawn.substr(0, span->end));
+        const float prefix_w =
+            measure_text_utf8(font, prefix.c_str(), fontSize, spacing).x;
+        const float glyph_w =
+            measure_text_utf8(font, marked.c_str(), fontSize, spacing).x -
+            prefix_w;
+        if (glyph_w > 0.f) {
+          draw_rectangle(access_underline_rect(startPos.x, startPos.y,
+                                                textSize.y, prefix_w,
+                                                glyph_w),
+                         cmd.data.text.color);
+          note_draw();
+        }
+      }
+    }
   }
 
   void render_text_units(const RenderPrimitive &cmd, FontManager &fonts) {

@@ -884,12 +884,6 @@ static inline RectangleType position_text(const ui::FontManager &fm,
   return position_text_ex(fm, text, container, alignment, margin_px).rect;
 }
 
-inline RectangleType access_underline_rect(float text_x, float text_y,
-                                           float text_h, float prefix_w,
-                                           float glyph_w) {
-  return RectangleType{text_x + prefix_w, text_y + text_h - 1.f, glyph_w, 1.f};
-}
-
 // Internal helper to draw text at a specific position (used by stroke, shadow,
 // and main text) The 'sizing' rect contains any offset (shadow/stroke) that
 // should be applied
@@ -1111,7 +1105,10 @@ static inline bool draw_text_in_rect(
     bool register_text = true,
     // Pinned row height for the multiline split; 0 means the measured one.
     float line_height_px = 0.0f,
-    int underline_index = -1) {
+    // Access-key underline: byte offset + byte length of the marked
+    // grapheme in `text` (-1/0 = none). Validated against the drawn
+    // text before use; a stale pair draws no underline.
+    int underline_index = -1, int underline_length = 0) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
   // Register text for E2E testing assertions (only visible-in-viewport text)
   if (register_text && testing::test_input::detail::test_mode) {
@@ -1296,21 +1293,32 @@ static inline bool draw_text_in_rect(
   detail::draw_text_at_position(fm, render_text, rect, alignment, sizing, color,
                                 rotation, rot_center_x, rot_center_y,
                                 letter_spacing);
-  if (underline_index >= 0 && rotation == 0.f && render_text == text) {
-    const Font font = fm.get_active_font();
-    const float spacing = 1.f + letter_spacing;
-    const std::string prefix =
-        render_text.substr(0, static_cast<size_t>(underline_index));
-    const std::string marked =
-        prefix + render_text.substr(static_cast<size_t>(underline_index), 1);
-    const float prefix_w =
-        measure_text(font, prefix.c_str(), sizing.height, spacing).x;
-    const float glyph_w =
-        measure_text(font, marked.c_str(), sizing.height, spacing).x - prefix_w;
-    draw_rectangle(access_underline_rect(sizing.x, sizing.y,
-                                          sizing.height, prefix_w,
-                                          glyph_w),
-                   color);
+  // Access-key underline. Only on the exact text that was measured (an
+  // ellipsis would move the glyph), unrotated, and only when the pair
+  // still names a whole grapheme in that text: access_underline_span
+  // rejects out-of-range and stale pairs, so a label that shrank under
+  // its index (a plain with_label swap, an override, a pseudo-locale
+  // rewrite) draws no underline instead of throwing in substr. The
+  // measured unit is the whole grapheme, never one byte of it.
+  if (rotation == 0.f && render_text == text) {
+    if (const auto span =
+            access_underline_span(render_text, underline_index,
+                                  underline_length)) {
+      const Font font = fm.get_active_font();
+      const float spacing = 1.f + letter_spacing;
+      const std::string prefix = render_text.substr(0, span->begin);
+      const std::string marked = render_text.substr(0, span->end);
+      const float prefix_w =
+          measure_text(font, prefix.c_str(), sizing.height, spacing).x;
+      const float glyph_w =
+          measure_text(font, marked.c_str(), sizing.height, spacing).x -
+          prefix_w;
+      if (glyph_w > 0.f)
+        draw_rectangle(access_underline_rect(sizing.x, sizing.y,
+                                              sizing.height, prefix_w,
+                                              glyph_w),
+                       color);
+    }
   }
   return truncated;
 }
@@ -2248,7 +2256,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
             font_col, SHOW_TEXT_OVERFLOW_DEBUG, stroke, shadow, rotation,
             centerX, centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
             explicit_fs, true, immediate_inset, false,
-            label_line_h, hasLabel.underline_index);
+            label_line_h, hasLabel.underline_index,
+            hasLabel.underline_length);
       }
       if (clip_label) {
         if (ancestor_clip)
@@ -3115,12 +3124,22 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                   layer, entity.id, stroke, shadow, rotation, centerX, centerY,
                                   hasLabel.letter_spacing);
         } else if (!wrapped) {
+          // Access-key underline, with the immediate path's conditions:
+          // styled runs never reach here (they set `wrapped`), per-unit
+          // motion draws its glyphs at animated offsets above, and an
+          // ellipsized display_text has moved the glyph -- all draw no
+          // underline. BatchedRenderer validates the pair again against
+          // the text it draws.
+          const bool underline_ok = display_text == hasLabel.label &&
+                                    hasLabel.spans.empty();
           buffer.add_text(
               label_rect, display_text,
               font_manager.resolve_weighted(cmp.font_name, cmp.font_weight),
               result.rect.height, font_col, hasLabel.alignment, layer, entity.id,
               stroke, shadow, rotation, centerX, centerY,
-              hasLabel.letter_spacing);
+              hasLabel.letter_spacing,
+              underline_ok ? hasLabel.underline_index : -1,
+              underline_ok ? hasLabel.underline_length : 0);
         }
 
         if (clip_label) {

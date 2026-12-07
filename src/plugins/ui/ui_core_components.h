@@ -625,7 +625,11 @@ struct HasLabel : BaseComponent {
   // its own color) instead of the single `label` string. `label` still holds the
   // concatenated text so layout/measurement/overflow work unchanged.
   std::vector<TextSpan> spans;
+  // Access-key underline into `label`: byte offset + byte length of the
+  // marked grapheme (-1/0 = none). Renderers validate the pair against
+  // the drawn text (access_underline_span) and skip it when stale.
   int underline_index = -1;
+  int underline_length = 0;
   bool is_disabled = false;
 
   // For auto-contrast text color calculation
@@ -684,8 +688,13 @@ struct HasLabel : BaseComponent {
     return *this;
   }
 
+  // Replacing the text clears the underline pair: it indexed into the
+  // old string. Callers that know the new text's access key re-set it
+  // with set_underline_index right after (apply_label does).
   auto &set_label(const std::string &str) {
     label = str;
+    underline_index = -1;
+    underline_length = 0;
     return *this;
   }
 
@@ -694,8 +703,9 @@ struct HasLabel : BaseComponent {
     return *this;
   }
 
-  auto &set_underline_index(int index) {
+  auto &set_underline_index(int index, int length = 0) {
     underline_index = index;
+    underline_length = length;
     return *this;
   }
 

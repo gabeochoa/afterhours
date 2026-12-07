@@ -106,10 +106,12 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
     EntityID id = entity.get<UIComponent>().children[trigger_child_index];
     Entity &trigger = UICollectionHolder::getEntityForIDEnforce(id);
-    trigger.get<ui::HasLabel>().label =
+    // set_label, not a direct assignment: replacing the text must also
+    // clear any access-key underline that indexed into the old string.
+    trigger.get<ui::HasLabel>().set_label(
         fmt::format("{}{}", std::string(options[opt]),
                     config.dropdown_closed_indicator.value_or(
-                        ComponentConfig::DEFAULT_DROPDOWN_CLOSED));
+                        ComponentConfig::DEFAULT_DROPDOWN_CLOSED)));
     ctx.set_focus(trigger.id);
   };
 
