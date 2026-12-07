@@ -939,6 +939,132 @@ ElementResult stepper(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 
+ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
+                     int max_value = 5,
+                     ComponentConfig config = ComponentConfig(),
+                     bool allow_clear = true) {
+  constexpr int MIN_MAX = 1;
+  constexpr int MAX_MAX = 10;
+  constexpr float DEFAULT_STAR = 36.f;
+  constexpr float STAR_GAP = 4.f;
+
+  auto [entity, parent] = deref(ep_pair);
+
+  if (max_value < MIN_MAX || max_value > MAX_MAX) {
+    log_warn("rating max_value {} out of range [{},{}]; clamped "
+             "(component: {})",
+             max_value, MIN_MAX, MAX_MAX, config.debug_name.c_str());
+    max_value = std::clamp(max_value, MIN_MAX, MAX_MAX);
+  }
+  if (value < 0 || value > max_value) {
+    log_warn("rating value {} out of range [0,{}]; clamped "
+             "(component: {})",
+             value, max_value, config.debug_name.c_str());
+    value = std::clamp(value, 0, max_value);
+  }
+
+  if (config.flex_gap.value == 0.f)
+    config.with_gap(pixels(STAR_GAP));
+  const float gap = resolve_to_pixels(config.flex_gap, ctx.screen_width,
+                                      ctx.screen_height);
+  auto pad_px = [](const Size &s, float screen_w, float screen_h) {
+    return s.dim == Dim::Pixels || s.dim == Dim::ScreenPercent
+               ? resolve_to_pixels(s, screen_w, screen_h)
+               : 0.f;
+  };
+  const float pad_x = pad_px(config.padding.left, ctx.screen_width,
+                             ctx.screen_height) +
+                      pad_px(config.padding.right, ctx.screen_width,
+                             ctx.screen_height);
+  const float pad_y = pad_px(config.padding.top, ctx.screen_width,
+                             ctx.screen_height) +
+                      pad_px(config.padding.bottom, ctx.screen_width,
+                             ctx.screen_height);
+
+  float star = DEFAULT_STAR;
+  if (!config.size.is_default && config.size.y_axis.dim == Dim::Pixels &&
+      config.size.y_axis.value > 0.f)
+    star = std::max(0.f, config.size.y_axis.value - pad_y);
+  if (!config.size.is_default && config.size.x_axis.dim == Dim::Pixels &&
+      config.size.x_axis.value > 0.f) {
+    const float avail = config.size.x_axis.value - pad_x -
+                        gap * static_cast<float>(max_value - 1);
+    star = std::min(star,
+                    std::max(0.f, avail / static_cast<float>(max_value)));
+  }
+
+  std::string original_label = config.label;
+  config.label = "";
+  config.flex_direction = FlexDirection::Row;
+  config.align_items = AlignItems::Center;
+  if (config.size.is_default) {
+    config.with_size(ComponentSize{
+        children(star * max_value + gap * (max_value - 1)),
+        pixels(star + pad_y)});
+  }
+  init_component(ctx, ep_pair, config, ComponentType::Rating, false, "rating");
+
+  const Color filled_color = ctx.theme.accent;
+  const Color empty_color = ctx.theme.font_muted;
+  bool changed = false;
+  for (int i = 0; i < max_value; ++i) {
+    const bool filled = i < value;
+    auto star_config =
+        ComponentConfig::inherit_from(config, fmt::format("rating star {}", i))
+            .with_size(ComponentSize{pixels(star), pixels(star)})
+            .with_label("")
+            .with_background(Theme::Usage::None)
+            .with_disabled(config.disabled)
+            .with_debug_name(fmt::format("rating_star_{}", i))
+            .with_accessible(AccessibleRole::Button,
+                             fmt::format("Rate {} of {}", i + 1, max_value))
+            .with_on_draw_fg([=](RectangleType r) {
+              const Vector2Type center{r.x + r.width * 0.5f,
+                                       r.y + r.height * 0.5f};
+              const float outer = std::min(r.width, r.height) * 0.45f;
+              const float inner = outer * 0.45f;
+              std::array<Vector2Type, 10> points;
+              for (int k = 0; k < 10; ++k) {
+                const float angle =
+                    -PI * 0.5f + static_cast<float>(k) * PI / 5.f;
+                const float radius = k % 2 == 0 ? outer : inner;
+                points[static_cast<size_t>(k)] =
+                    Vector2Type{center.x + std::cos(angle) * radius,
+                                center.y + std::sin(angle) * radius};
+              }
+              const Color color = filled ? filled_color : empty_color;
+              for (int k = 0; k < 10; ++k) {
+                const Vector2Type a =
+                    points[static_cast<size_t>(k)];
+                const Vector2Type b =
+                    points[static_cast<size_t>((k + 1) % 10)];
+                if (filled)
+                  draw_triangle(center, a, b, color);
+                else
+                  draw_line_ex(a, b, std::max(1.f, outer * 0.1f), color);
+              }
+            });
+    auto star_btn = button(ctx, mk(entity, i), star_config);
+    star_btn.ent().template addComponentIfMissing<InFocusCluster>();
+    if (star_btn && !config.disabled) {
+      int next = i + 1;
+      if (allow_clear && next == value)
+        next = 0;
+      if (next != value) {
+        value = next;
+        changed = true;
+      }
+    }
+  }
+
+  detail::apply_accessibility(
+      entity, config, AccessibleRole::Slider, original_label,
+      fmt::format("{} of {}", value, max_value));
+  entity.template addComponentIfMissing<FocusClusterRoot>();
+  return ElementResult{changed, entity, value};
+}
+
+
 } // namespace imm
 
 } // namespace ui
