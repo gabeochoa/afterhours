@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <set>
@@ -26,6 +27,56 @@ using vec2 = Vector2Type;
 namespace ui {
 
 struct AutoLayoutRoot : BaseComponent {};
+
+// Layout generations. `layout_generation` names the newest invalidation a
+// layout pass still owes; `laid_out_generation` names the newest one a
+// completed RunAutoLayout pass has acknowledged. Only a pass advances the
+// laid-out generation, once, after every root has run — never per root and
+// never from an on-demand layout, so one root cannot mark another fresh.
+inline std::uint64_t &layout_generation_storage() {
+  static std::uint64_t v = 0;
+  return v;
+}
+
+inline std::uint64_t &laid_out_generation_storage() {
+  static std::uint64_t v = 0;
+  return v;
+}
+
+// Set by the scope-less entry points below: the change is not attributed to
+// a component, so the next pass must lay out in full instead of trusting
+// the size_dirty set to describe it.
+inline bool &full_layout_pending_storage() {
+  static bool v = false;
+  return v;
+}
+
+inline std::uint64_t layout_generation() { return layout_generation_storage(); }
+inline std::uint64_t laid_out_generation() {
+  return laid_out_generation_storage();
+}
+
+namespace detail {
+// Bumps the owed generation without widening the scope. Repeated bumps
+// before a pass collapse into the one generation that pass will
+// acknowledge: there is only ever one layout outstanding.
+inline void bump_layout_generation() {
+  layout_generation_storage() = laid_out_generation_storage() + 1;
+}
+} // namespace detail
+
+// Scope-less invalidation: something changed, but not through a component
+// that can name itself. The next pass re-lays out every root in full; the
+// scoped fast path (all size_dirty widgets absolute) is not trusted,
+// because an unattributed change is exactly what size_dirty cannot see.
+// Prefer UIComponent::invalidate_layout() when the changed widget is known.
+inline void invalidate_layout() {
+  detail::bump_layout_generation();
+  full_layout_pending_storage() = true;
+}
+inline bool layout_is_stale() {
+  return laid_out_generation() < layout_generation();
+}
 
 struct UIComponent : BaseComponent {
   // Sentinel font names. Kept as `const char*` (not `constexpr std::string`,
@@ -214,6 +265,8 @@ struct UIComponent : BaseComponent {
   }
 
   auto &make_absolute() {
+    if (!this->absolute)
+      size_dirty = true;
     this->absolute = true;
     return *this;
   }
@@ -244,56 +297,83 @@ struct UIComponent : BaseComponent {
     return *this;
   }
 
+  // Scoped invalidation: this widget changed. Marks this widget (only)
+  // size_dirty and owes one layout generation; the next pass may then use
+  // its scoped fast path, which is sound only because every layout-affecting
+  // setter below marks size_dirty too, so the dirty set is the change set.
+  // A direct write to desired/min_size/max_size/absolute_pos_* bypasses the
+  // setters: call this on the widget written, or ui::invalidate_layout()
+  // when the written widget is not known.
+  void invalidate_layout() {
+    size_dirty = true;
+    detail::bump_layout_generation();
+  }
+
+private:
+  static bool same_size(const Size &a, const Size &b) {
+    return a.dim == b.dim && a.value == b.value &&
+           a.strictness == b.strictness &&
+           a.screen_reference == b.screen_reference &&
+           a.adaptive_pixels == b.adaptive_pixels;
+  }
+
+  void set_size_slot(Size &slot, Size s) {
+    if (!same_size(slot, s))
+      size_dirty = true;
+    slot = s;
+  }
+
+public:
   auto &set_desired_width(Size s) {
-    desired[Axis::X] = s;
+    set_size_slot(desired[Axis::X], s);
     return *this;
   }
 
   auto &set_desired_height(Size s) {
-    desired[Axis::Y] = s;
+    set_size_slot(desired[Axis::Y], s);
     return *this;
   }
 
   auto &set_min_width(Size s) {
-    min_size[Axis::X] = s;
+    set_size_slot(min_size[Axis::X], s);
     return *this;
   }
 
   auto &set_max_width(Size s) {
-    max_size[Axis::X] = s;
+    set_size_slot(max_size[Axis::X], s);
     return *this;
   }
 
   auto &set_min_height(Size s) {
-    min_size[Axis::Y] = s;
+    set_size_slot(min_size[Axis::Y], s);
     return *this;
   }
 
   auto &set_max_height(Size s) {
-    max_size[Axis::Y] = s;
+    set_size_slot(max_size[Axis::Y], s);
     return *this;
   }
 
   auto &set_desired_margin(Size s, Axis axis) {
     if (axis == Axis::X) {
-      desired_margin[Axis::left] = s;
-      desired_margin[Axis::right] = s;
+      set_size_slot(desired_margin[Axis::left], s);
+      set_size_slot(desired_margin[Axis::right], s);
       return *this;
     }
     if (axis == Axis::Y) {
-      desired_margin[Axis::top] = s;
-      desired_margin[Axis::bottom] = s;
+      set_size_slot(desired_margin[Axis::top], s);
+      set_size_slot(desired_margin[Axis::bottom], s);
       return *this;
     }
-    desired_margin[axis] = s;
+    set_size_slot(desired_margin[axis], s);
     return *this;
   }
 
   auto &set_desired_margin(Margin margin) {
-    desired_margin[Axis::top] = margin.top;
-    desired_margin[Axis::left] = margin.left;
-    desired_margin[Axis::bottom] = margin.bottom;
-    desired_margin[Axis::right] = margin.right;
+    set_size_slot(desired_margin[Axis::top], margin.top);
+    set_size_slot(desired_margin[Axis::left], margin.left);
+    set_size_slot(desired_margin[Axis::bottom], margin.bottom);
+    set_size_slot(desired_margin[Axis::right], margin.right);
     return *this;
   }
 
@@ -305,49 +385,59 @@ struct UIComponent : BaseComponent {
       //
       // desired_padding[Axis::left] = half_size(s);
       // desired_padding[Axis::right] = half_size(s);
-      desired_padding[Axis::left] = s;
-      desired_padding[Axis::right] = s;
+      set_size_slot(desired_padding[Axis::left], s);
+      set_size_slot(desired_padding[Axis::right], s);
       return *this;
     }
     if (axis == Axis::Y) {
-      desired_padding[Axis::top] = s;
-      desired_padding[Axis::bottom] = s;
+      set_size_slot(desired_padding[Axis::top], s);
+      set_size_slot(desired_padding[Axis::bottom], s);
       return *this;
     }
-    desired_padding[axis] = s;
+    set_size_slot(desired_padding[axis], s);
     return *this;
   }
 
   auto &set_desired_padding(Padding padding) {
     padding_is_default = false;
-    desired_padding[Axis::top] = padding.top;
-    desired_padding[Axis::left] = padding.left;
-    desired_padding[Axis::bottom] = padding.bottom;
-    desired_padding[Axis::right] = padding.right;
+    set_size_slot(desired_padding[Axis::top], padding.top);
+    set_size_slot(desired_padding[Axis::left], padding.left);
+    set_size_slot(desired_padding[Axis::bottom], padding.bottom);
+    set_size_slot(desired_padding[Axis::right], padding.right);
     return *this;
   }
 
   auto &set_flex_direction(FlexDirection flex) {
+    if (flex_direction != flex)
+      size_dirty = true;
     flex_direction = flex;
     return *this;
   }
 
   auto &set_justify_content(JustifyContent jc) {
+    if (justify_content != jc)
+      size_dirty = true;
     justify_content = jc;
     return *this;
   }
 
   auto &set_align_items(AlignItems ai) {
+    if (align_items != ai)
+      size_dirty = true;
     align_items = ai;
     return *this;
   }
 
   auto &set_self_align(SelfAlign sa) {
+    if (self_align != sa)
+      size_dirty = true;
     self_align = sa;
     return *this;
   }
 
   auto &set_flex_wrap(FlexWrap fw) {
+    if (flex_wrap != fw)
+      size_dirty = true;
     flex_wrap = fw;
     return *this;
   }

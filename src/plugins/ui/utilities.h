@@ -293,6 +293,23 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
         std::make_unique<ui::HandleSelectOnFocus<InputAction>>());
     systems.push_back(
         std::make_unique<ui::ComputeVisualFocusId<InputAction>>());
+    // Gated relayout: if a post-layout system invalidated sizes, lay out
+    // again so this frame renders fresh rects. Then re-measure and
+    // re-sync scroll views against the new geometry (both are idempotent
+    // when the gated pass was a no-op: the anchor re-pin makes a second
+    // measure a zero delta, and a synced view reads as a follower), and
+    // reveal keyboard focus against final rects.
+    // Hit order tradeoff, deliberate: ResolveHitTarget/HandleClicks above
+    // already dispatched against the rects the user saw when they clicked,
+    // so pointer results for widgets this relayout moves lag one frame.
+    // Re-resolving hits here would dispatch those clicks twice.
+    {
+        auto relayout = std::make_unique<ui::RunAutoLayout>();
+        relayout->only_if_invalidated = true;
+        systems.push_back(std::move(relayout));
+    }
+    systems.push_back(std::make_unique<ui::MeasureScrollViews>());
+    systems.push_back(std::make_unique<ui::SyncScrollViews>());
     systems.push_back(
         std::make_unique<ui::RevealKeyboardFocus<InputAction>>());
     systems.push_back(
