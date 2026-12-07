@@ -562,6 +562,92 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 
+template <typename Container>
+ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
+                          const Container &labels, size_t &current_index,
+                          ComponentConfig config = ComponentConfig(),
+                          std::string_view separator = ">") {
+  auto [entity, parent] = deref(ep_pair);
+
+  if (labels.empty())
+    return {false, entity};
+
+  detail::clamp_selection_index(current_index, labels.size(), "breadcrumbs");
+  const size_t current = current_index;
+
+  if (config.size.is_default) {
+    auto &styling_defaults = UIStylingDefaults::get();
+    if (auto def = styling_defaults.find_component_config(
+            ComponentType::Breadcrumbs)) {
+      config.size = def->size;
+    } else {
+      config.size = ComponentSize{children(), pixels(36.f)};
+    }
+  }
+
+  std::string label_str = config.label;
+  config.label = "";
+  config.flex_direction = FlexDirection::Row;
+  config.with_no_wrap();
+  config.with_align_items(AlignItems::Center);
+  config.with_color_usage(Theme::Usage::None);
+  init_component(ctx, ep_pair, config, ComponentType::Breadcrumbs, false,
+                 "breadcrumbs");
+
+  bool changed = false;
+  size_t child_index = 0;
+
+  for (size_t i = 0; i < labels.size(); ++i) {
+    const std::string text = std::string(labels[i]);
+
+    if (i == current) {
+      div(ctx, mk(entity, child_index++),
+          ComponentConfig::inherit_from(config, "breadcrumb_current")
+              .with_size(ComponentSize{children(), config.size.y_axis})
+              .with_label(text)
+              .with_custom_text_color(ctx.theme.font)
+              .with_font_weight(colors::FontWeight::Bold)
+              .with_no_wrap()
+              .with_padding(Padding::horizontal(pixels(4.f)))
+              .with_skip_tabbing(true)
+              .with_ignore_pointer_events()
+              .with_accessible(AccessibleRole::Text, text));
+    } else {
+      if (button(ctx, mk(entity, child_index++),
+                 ComponentConfig::inherit_from(
+                     config, fmt::format("breadcrumb_{}", i))
+                     .with_size(ComponentSize{children(), config.size.y_axis})
+                     .with_label(text)
+                     .with_custom_background(colors::transparent())
+                     .with_custom_text_color(ctx.theme.font_muted)
+                     .with_no_wrap()
+                     .with_padding(Padding::horizontal(pixels(4.f)))) &&
+          !config.disabled) {
+        current_index = i;
+        changed = true;
+      }
+    }
+
+    if (i + 1 < labels.size()) {
+      div(ctx, mk(entity, child_index++),
+          ComponentConfig::inherit_from(
+              config, fmt::format("breadcrumb_separator_{}", i))
+              .with_size(ComponentSize{children(), config.size.y_axis})
+              .with_label(std::string(separator))
+              .with_custom_text_color(ctx.theme.font_muted)
+              .with_no_wrap()
+              .with_padding(Padding::horizontal(pixels(4.f)))
+              .with_skip_tabbing(true)
+              .with_ignore_pointer_events());
+    }
+  }
+
+  detail::apply_accessibility(entity, config, AccessibleRole::Group, label_str,
+                              std::string(labels[current]));
+  return ElementResult{changed, entity, static_cast<int>(current_index)};
+}
+
+
 /// Frame style variants for decorative_frame()
 enum struct DecorativeFrameStyle {
   KraftPaper, // Layered borders with corner accents (scrapbook feel)
