@@ -9,6 +9,9 @@
 #include <vector>
 
 namespace raylib {
+// raylib.h first: it defines RL_*_TYPE, which keeps rlgl.h's own
+// Matrix/Vector/Color typedefs from redefining them.
+#include <raylib.h>
 #include <rlgl.h>
 } // namespace raylib
 #include <cstdint>

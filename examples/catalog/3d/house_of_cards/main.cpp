@@ -59,9 +59,21 @@ int main(int argc, char **argv) {
         else if (!std::strncmp(argv[i], "--test-frames=", 14))
             test_frames = std::atoi(argv[i] + 14);
     }
-    graphics::set_config_flags(graphics::FLAG_WINDOW_RESIZABLE |
-                               (test_frames > 0 ? raylib::FLAG_WINDOW_HIDDEN : 0));
-    graphics::init_window(1200, 640, "house_of_cards");
+    // Test mode (used by `make test`/CI) runs headless: a hidden window has
+    // no display on CI. Interactive runs keep the real window.
+    const bool headless = test_frames > 0;
+    if (headless) {
+        graphics::Config headless_config;
+        headless_config.display = graphics::DisplayMode::Headless;
+        headless_config.width = 1200;
+        headless_config.height = 640;
+        headless_config.title = "house_of_cards";
+        if (!graphics::init(headless_config))
+            return 1;
+    } else {
+        graphics::set_config_flags(graphics::FLAG_WINDOW_RESIZABLE);
+        graphics::init_window(1200, 640, "house_of_cards");
+    }
     graphics::set_target_fps(60);
 
     Entry entries[] = {{"tree-large.glb"},
@@ -72,7 +84,10 @@ int main(int argc, char **argv) {
     constexpr int N = sizeof(entries) / sizeof(entries[0]);
     int current = 0;
     if (!prepare(entries[current])) {
-        graphics::close_window();
+        if (headless)
+            graphics::shutdown();
+        else
+            graphics::close_window();
         return 1;
     }
 
@@ -92,7 +107,7 @@ int main(int argc, char **argv) {
     light.fog = sky;
 
     int frames = 0;
-    while (!graphics::window_should_close() &&
+    while ((headless || !graphics::window_should_close()) &&
            (test_frames == 0 || frames < test_frames)) {
         ++frames;
         float dt = graphics::get_frame_time();
@@ -158,7 +173,12 @@ int main(int argc, char **argv) {
             end_texture_mode();
         }
 
-        graphics::begin_drawing();
+        // Headless frames render into the offscreen target (no swap path);
+        // windowed frames present to the window as before.
+        if (headless)
+            graphics::begin_frame();
+        else
+            graphics::begin_drawing();
         graphics::clear_background(backdrop);
         for (int i = 0; i < 2; i++) {
             float x = static_cast<float>(i * pane_w);
@@ -180,7 +200,10 @@ int main(int argc, char **argv) {
                       .c_str(),
                   12, static_cast<float>(pane_h + 10), 20,
                   Color{245, 245, 245, 255});
-        graphics::end_drawing();
+        if (headless)
+            graphics::end_frame();
+        else
+            graphics::end_drawing();
     }
 
     for (auto &p : panes) unload_render_texture(p);
@@ -193,7 +216,10 @@ int main(int argc, char **argv) {
     graphics::unload_shader(shader);
     graphics::unload_shader(lit_cards);
     graphics::unload_shader(lit_model);
-    graphics::close_window();
+    if (headless)
+        graphics::shutdown();
+    else
+        graphics::close_window();
     if (test_frames > 0)
         return frames == test_frames && entries[current].ready ? 0 : 1;
     return 0;

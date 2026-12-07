@@ -760,12 +760,65 @@ inline raylib::Vector2 estimate_text_size(const char *content,
                          size};
 }
 
+// Windowless measurement from loaded glyph advances, replicating raylib 5.5's
+// MeasureTextEx line for line (same decode, GetGlyphIndex, advance/recs
+// fallback, scale + spacing math), so 5.5 results are bit-identical. raylib
+// 6.2 returns {0,0} for any textureless font, so the raw call cannot be used
+// once the GPU drops out; use this whenever glyphs are loaded but no atlas
+// exists yet. Line spacing hardcodes raylib's default of 2 (it exposes no
+// getter for SetTextLineSpacing).
+inline raylib::Vector2 measure_text_from_advances(const raylib::Font font,
+                                                  const char *content,
+                                                  const float size,
+                                                  const float spacing) {
+  raylib::Vector2 out{0.f, 0.f};
+  if (!content || content[0] == '\0')
+    return out;
+  if (!font.glyphs || font.glyphCount <= 0 || font.baseSize <= 0)
+    return out;
+  float text_width = 0.f, longest_width = 0.f;
+  float text_height = size;
+  const float scale = size / static_cast<float>(font.baseSize);
+  const size_t len = std::strlen(content);
+  int line_chars = 0, longest_chars = 0;
+  for (size_t i = 0; i < len;) {
+    int bytes = 0;
+    const int codepoint = raylib::GetCodepointNext(content + i, &bytes);
+    const int index = raylib::GetGlyphIndex(font, codepoint);
+    i += bytes > 0 ? static_cast<size_t>(bytes) : 1;
+    line_chars++;
+    if (codepoint != '\n') {
+      if (index >= 0 && index < font.glyphCount) {
+        if (font.glyphs[index].advanceX > 0)
+          text_width += font.glyphs[index].advanceX;
+        else if (font.recs)
+          text_width += font.recs[index].width + font.glyphs[index].offsetX;
+      }
+    } else {
+      longest_width = std::max(longest_width, text_width);
+      line_chars = 0;
+      text_width = 0.f;
+      text_height += size + 2.f;
+    }
+    longest_chars = std::max(longest_chars, line_chars);
+  }
+  longest_width = std::max(longest_width, text_width);
+  out.x = longest_width * scale + static_cast<float>(longest_chars - 1) * spacing;
+  out.y = text_height;
+  return out;
+}
+
 inline raylib::Vector2 measure_text(const raylib::Font font,
                                     const char *content, const float size,
                                     const float spacing) {
   if (!std::isfinite(size) || size <= 0.f || !std::isfinite(spacing))
     return raylib::Vector2{0, 0};
   if (!font_is_usable(font)) {
+    // Glyphs loaded but no atlas yet (windowless): measure from advances
+    // exactly like raylib 5.5's MeasureTextEx instead of estimating, so text
+    // sizes hold without a GL context on either raylib version.
+    if (font.glyphs && font.glyphCount > 0)
+      return measure_text_from_advances(font, content, size, spacing);
     warn_once(0, "no glyph atlas to measure against, so text is being "
                  "estimated at {}x its height per character. Expected "
                  "headless -- load a font to measure for real.",

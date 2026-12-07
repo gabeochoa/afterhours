@@ -379,6 +379,14 @@ inline void end_texture_mode() {
   log_error("@notimplemented end_texture_mode");
 }
 
+namespace graphics {
+// Headless record-only clear: the none backend has no GPU target, so record
+// the clear colour for draw-call assertions (mirrors backend_clear_screen_buffers).
+inline void clear_background(Color c) {
+  capture::record("clear", RectangleType{0, 0, 0, 0}, c, "");
+}
+} // namespace graphics
+
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &, RectangleType) {
   log_error("@notimplemented copy_screen_to_render_texture");
 }
