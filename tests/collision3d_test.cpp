@@ -93,6 +93,95 @@ int main() {
     check(near3(push_out_sphere(w, {0, 2.5f, 0}, 0.5f), {0, 0, 0}), "sphere resting on heightfield needs no push");
   }
 
+  {
+    // Nearest of many: shapes added far-to-near, the closest surface wins.
+    World w;
+    w.add(AABB{{8, -1, -1}, {9, 1, 1}, 81});
+    w.add(Sphere{{12, 0, 0}, 1.f, 84});
+    w.add(Capsule{{5, 0, 0}, 0.5f, 1.f, 82});
+    w.add(Sphere{{2, 0, 0}, 0.5f, 83});
+    auto hit = raycast(w, {0, 0, 0}, {1, 0, 0});
+    check(hit && near(hit->t, 1.5f) && hit->kind == Kind::Sphere && hit->index == 1 && hit->material == 83,
+          "raycast returns the nearest of many shapes");
+    auto mid = raycast(w, {0, 0.9f, 0}, {1, 0, 0});
+    check(mid && near(mid->t, 4.5f) && mid->kind == Kind::Capsule && mid->material == 82,
+          "raycast nearest skips shapes the ray misses");
+  }
+  {
+    // Capsule vs AABB corner: exact segment-to-box distance, not the
+    // radius-expanded box (which reports box-corner false positives).
+    World w;
+    w.add(Capsule{{1.4f, 0.5f, 1.4f}, 0.5f, 0.5f, 1});  // dist sqrt(0.32) > 0.5 past the corner
+    w.add(Capsule{{1.35f, 1.85f, 1.35f}, 0.5f, 0.5f, 2}); // endpoint dist sqrt(3*0.35^2) > 0.5
+    auto corner = overlap_aabb(w, {0, 0, 0}, {1, 1, 1});
+    check(corner.empty(), "capsule past aabb corner does not overlap");
+    World w2;
+    w2.add(Capsule{{1.3f, 0.5f, 1.3f}, 0.5f, 0.5f, 3}); // dist sqrt(0.18) < 0.5
+    w2.add(Capsule{{1.5f, 0.5f, 0.5f}, 0.5f, 0.5f, 4}); // exactly radius from the face
+    auto near_corner = overlap_aabb(w2, {0, 0, 0}, {1, 1, 1});
+    check(near_corner.size() == 2 && near_corner[0].material == 3 && near_corner[1].material == 4,
+          "capsule within radius of aabb corner/face overlaps");
+  }
+  {
+    // Heightfields are solid below the surface, for both overlap queries.
+    World w;
+    w.add(Heightfield{[](float x, float z) { return (x > 0.3f && x < 0.7f && z > -0.2f && z < 0.2f) ? 5.f : 0.f; },
+                      -10, 10, -10, 10, 6});
+    auto peak = overlap_aabb(w, {-1, 3, -1}, {1, 4, 1});
+    check(peak.size() == 1 && peak[0].kind == Kind::Heightfield, "overlap_aabb finds heightfield peak between coarse samples");
+    check(overlap_aabb(w, {-3.f, 1, -1}, {-2, 2, 1}).empty(), "overlap_aabb above flat heightfield misses");
+    check(overlap_aabb(w, {-3.f, -2, -1}, {-2, -1, 1}).size() == 1, "overlap_aabb below heightfield surface overlaps (solid below)");
+    check(overlap_sphere(w, {0, 5.2f, 0}, 1.f).size() == 1, "overlap_sphere reaches heightfield peak under its edge");
+    check(overlap_sphere(w, {-3, 1, 0}, 0.5f).empty(), "overlap_sphere above heightfield misses");
+    check(overlap_sphere(w, {-3, -0.5f, 0}, 0.4f).size() == 1, "overlap_sphere underground overlaps (solid below)");
+  }
+  {
+    // Inside-origin policy, every shape: t = 0, point = origin, normal = -dir.
+    World wa;
+    wa.add(AABB{{-1, -1, -1}, {1, 1, 1}, 1});
+    auto ha = raycast(wa, {0, 0, 0}, {1, 0, 0});
+    check(ha && near(ha->t, 0.f) && near3(ha->point, {0, 0, 0}) && near3(ha->normal, {-1, 0, 0}) && ha->kind == Kind::AABB,
+          "inside aabb: t=0, normal=-dir");
+    World ws;
+    ws.add(Sphere{{0, 0, 0}, 2.f, 2});
+    auto hs = raycast(ws, {0.5f, 0, 0}, {0, 0, 1});
+    check(hs && near(hs->t, 0.f) && near3(hs->normal, {0, 0, -1}) && hs->kind == Kind::Sphere,
+          "inside sphere: t=0, not the exit root");
+    World wc;
+    wc.add(Capsule{{5, 0, 0}, 0.5f, 1.f, 3});
+    auto hc = raycast(wc, {5, 0, 0}, {1, 0, 0});
+    check(hc && near(hc->t, 0.f) && near3(hc->normal, {-1, 0, 0}) && hc->kind == Kind::Capsule,
+          "inside capsule shaft: t=0");
+    auto hcap = raycast(wc, {5, 1.2f, 0}, {0, -1, 0});
+    check(hcap && near(hcap->t, 0.f) && near3(hcap->normal, {0, 1, 0}), "inside capsule cap: t=0");
+    World wh;
+    wh.add(Heightfield{[](float, float) { return 2.f; }, -10, 10, -10, 10, 4});
+    auto hh = raycast(wh, {0, 1, 0}, {1, 0, 0});
+    check(hh && near(hh->t, 0.f) && near3(hh->normal, {-1, 0, 0}) && hh->kind == Kind::Heightfield,
+          "below heightfield surface: t=0, normal=-dir");
+    auto hon = raycast(wh, {0, 2, 0}, {1, 0, 0});
+    check(hon && near(hon->t, 0.f), "on heightfield surface: t=0");
+    World wm;
+    wm.add(AABB{{3, -1, -1}, {4, 1, 1}, 5});
+    wm.add(Sphere{{0, 0, 0}, 2.f, 6});
+    auto hm = raycast(wm, {0, 0, 0}, {1, 0, 0});
+    check(hm && near(hm->t, 0.f) && hm->material == 6, "inside hit wins over shapes ahead");
+    auto side = raycast(wh, {-20, 1, 0}, {1, 0, 0});
+    check(side && near(side->t, 10.f) && near3(side->normal, {-1, 0, 0}), "ray enters heightfield solid through its side");
+  }
+  {
+    // Horizontal ray vs a peak, with a huge max_dist: marching must scale
+    // with the terrain, not tunnel in max_dist-sized steps.
+    World w;
+    w.add(Heightfield{[](float x, float) { float h = 2.f - 2.f * std::fabs(x - 5.f); return h > 0 ? h : 0.f; },
+                      -10, 10, -10, 10, 7});
+    auto peak = raycast(w, {-5, 1, 0}, {1, 0, 0}, 10000.f);
+    check(peak && near(peak->t, 9.5f, 0.05f) && near(peak->point.y, 1.f, 0.05f) && peak->kind == Kind::Heightfield,
+          "horizontal ray hits heightfield peak at max_dist=1e4");
+    check(peak && peak->normal.x < -0.5f && peak->normal.y > 0.f, "peak hit normal faces the ray");
+    check(!raycast(w, {-5, 3, 0}, {1, 0, 0}, 10000.f), "horizontal ray above the peak misses");
+  }
+
   std::printf("collision3d_test: %d/%d checks passed\n", checks - failures, checks);
   return failures ? 1 : 0;
 }
