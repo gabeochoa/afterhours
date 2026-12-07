@@ -476,6 +476,17 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
   }
 };
 
+// Same-frame geometry: lay out on demand and answer with the rect the
+// layout pass would produce. An absolute widget whose surroundings are
+// provably current re-lays only its subtree; anything else lays out the
+// root as built so far.
+//
+// Generation contract (with the layout-generation work in #267/#271):
+// the on-demand layouts below stamp the widgets they lay out through
+// AutoLayout, and rect_now itself never advances the global laid-out
+// generation — acknowledging invalidations for every root stays
+// RunAutoLayout's job, so a rect_now on one root cannot mark another
+// root fresh or swallow a pending invalidation.
 inline RectangleType rect_now(Entity &ent) {
   if (!ent.has<UIComponent>())
     return RectangleType{};
@@ -491,14 +502,28 @@ inline RectangleType rect_now(Entity &ent) {
 
   auto &coll = UICollectionHolder::get().collection;
   coll.merge_entity_arrays();
-  EntityID max_id = 0;
-  for (const auto &e : coll.get_entities())
-    if (e)
-      max_id = std::max(max_id, e->id);
-  std::vector<Entity *> mapping(static_cast<size_t>(max_id) + 1, nullptr);
-  for (const auto &e : coll.get_entities())
-    if (e)
-      mapping[static_cast<size_t>(e->id)] = e.get();
+
+  // Reuse the shared mapping cache: refresh it through the same system
+  // the layout phase runs, so entities built since the last refresh are
+  // visible, instead of hand-building a max_id mapping per call. The
+  // local fallback covers hosts that never registered the cache.
+  std::vector<Entity *> local_mapping;
+  const std::vector<Entity *> *mapping = nullptr;
+  if (auto *cache = EntityHelper::get_singleton_cmp<UIEntityMappingCache>()) {
+    BuildUIEntityMapping rebuild;
+    rebuild.once(0.f);
+    mapping = &cache->components;
+  } else {
+    EntityID max_id = 0;
+    for (const auto &e : coll.get_entities())
+      if (e)
+        max_id = std::max(max_id, e->id);
+    local_mapping.assign(static_cast<size_t>(max_id) + 1, nullptr);
+    for (const auto &e : coll.get_entities())
+      if (e)
+        local_mapping[static_cast<size_t>(e->id)] = e.get();
+    mapping = &local_mapping;
+  }
 
   window_manager::Resolution resolution{};
   if (auto *pcr = EntityHelper::get_singleton_cmp<
@@ -508,31 +533,71 @@ inline RectangleType rect_now(Entity &ent) {
   const Theme &theme = imm::ThemeDefaults::get().theme;
   const bool grid = imm::UIStylingDefaults::get().enable_grid_snapping;
 
-  bool ancestors_laid_out = cmp.absolute && cmp.parent != -1;
-  if (ancestors_laid_out) {
+  // The subtree shortcut is sound only when nothing that can move or
+  // resize cmp's ancestors is outstanding. A computed-size sentinel
+  // alone cannot say that: an ancestor rebuilt this frame at a new
+  // position still carries its old computed values. size_dirty is the
+  // signal — build marks it on size and absolute-position changes — so
+  // require every ancestor clean, and no dirty flow widget anywhere
+  // outside cmp's subtree (one could resize or shift an ancestor).
+  // Dirty widgets inside the subtree, and dirty absolute widgets
+  // elsewhere (out of flow, positions independent), do not block it.
+  bool ancestors_current = cmp.absolute && cmp.parent != -1;
+  if (ancestors_current) {
     UIComponent *a = &cmp;
     for (int guard = 0; a->parent != -1 && guard < 64; guard++) {
       OptEntity parent = UICollectionHolder::getEntityForID(a->parent);
       if (!parent.has_value() || !parent.asE().has<UIComponent>()) {
-        ancestors_laid_out = false;
+        ancestors_current = false;
         break;
       }
       a = &parent.asE().get<UIComponent>();
-      if (a->computed[Axis::X] < 0.f || a->computed[Axis::Y] < 0.f) {
-        ancestors_laid_out = false;
+      if (a->computed[Axis::X] < 0.f || a->computed[Axis::Y] < 0.f ||
+          a->size_dirty) {
+        ancestors_current = false;
         break;
       }
     }
   }
+  if (ancestors_current) {
+    const std::function<bool(UIComponent &, bool)> flow_dirty_outside =
+        [&](UIComponent &w, bool in_subtree) {
+          const bool mine = in_subtree || &w == &cmp;
+          if (!mine && w.size_dirty && !w.absolute)
+            return true;
+          for (EntityID child : w.children) {
+            auto opt = UICollectionHolder::getEntityForID(child);
+            if (opt.valid() && opt.asE().has<UIComponent>() &&
+                flow_dirty_outside(opt.asE().get<UIComponent>(), mine))
+              return true;
+          }
+          return false;
+        };
+    ancestors_current = !flow_dirty_outside(*root, false);
+  }
 
-  if (ancestors_laid_out) {
-    AutoLayout::autolayout_subtree(cmp, resolution, mapping, grid,
+  const std::function<void(UIComponent &)> clear_dirty =
+      [&](UIComponent &w) {
+        w.size_dirty = false;
+        for (EntityID child : w.children) {
+          auto opt = UICollectionHolder::getEntityForID(child);
+          if (opt.valid() && opt.asE().has<UIComponent>())
+            clear_dirty(opt.asE().get<UIComponent>());
+        }
+      };
+
+  if (ancestors_current) {
+    AutoLayout::autolayout_subtree(cmp, resolution, *mapping, grid,
                                    theme.ui_scale,
-                                   theme.text_inset.x * theme.ui_scale);
+                                   theme.text_inset.x * theme.ui_scale,
+                                   theme.text_scale);
+    clear_dirty(cmp);
   } else {
-    AutoLayout::autolayout(*root, resolution, mapping, grid, theme.ui_scale,
-                           theme.text_inset.x * theme.ui_scale);
+    AutoLayout::autolayout(*root, resolution, *mapping, grid, theme.ui_scale,
+                           theme.text_inset.x * theme.ui_scale,
+                           theme.text_scale);
     root->laid_out = true;
+    clear_dirty(*root);
   }
   return cmp.rect();
 }
