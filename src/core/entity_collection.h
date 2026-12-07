@@ -40,6 +40,8 @@ struct EntityCollection {
   Entities entities_DO_NOT_USE;
   Entities temp_entities;
   std::set<int> permanent_ids;
+  std::unordered_map<EntityID, std::vector<EntityID>> owned_by_owner_;
+  std::unordered_map<EntityID, EntityID> owner_of_;
   std::unordered_map<ComponentID, Entity *> singletonMap;
 
   // Handle store:
@@ -487,6 +489,7 @@ struct EntityCollection {
       return;
     ++version;
 
+    bool dropped_cleanup = false;
     for (const auto &entity : temp_entities) {
       if (!entity)
         continue;
@@ -494,12 +497,17 @@ struct EntityCollection {
         // Dropped here rather than reaching cleanup()'s sweep, so this is the
         // only place its slot can be released.
         invalidate_entity_slot_if_any(entity);
+        dropped_cleanup = true;
         continue;
       }
       entities_DO_NOT_USE.push_back(entity);
       assign_slot_to_entity(entity);
     }
     temp_entities.clear();
+    // A dropped temp may have owned (or been owned by) a survivor; unlink it
+    // now so no stale id is left for a recycled entity to inherit.
+    if (dropped_cleanup)
+      prune_ownership_to_live();
   }
 
   template <typename Component> void registerSingleton(Entity &ent) {
@@ -605,6 +613,154 @@ struct EntityCollection {
     return singletonMap.contains(id);
   }
 
+  // Live means present in this collection (merged or still temp). The slot
+  // table answers in O(1); the scan is only for a stale/absent slot and
+  // breaks on the match.
+  [[nodiscard]] Entity *entity_ptr_for_id(EntityID id) const {
+    if (id < 0)
+      return nullptr;
+    const auto idx = static_cast<std::size_t>(id);
+    if (idx < id_to_slot.size()) {
+      const auto slot = id_to_slot[idx];
+      if (slot != EntityHandle::INVALID_SLOT && slot < slots.size()) {
+        if (const auto &sp = slots[slot].ent; sp && sp->id == id)
+          return sp.get();
+      }
+    }
+    for (const auto &sp : entities_DO_NOT_USE)
+      if (sp && sp->id == id)
+        return sp.get();
+    for (const auto &sp : temp_entities)
+      if (sp && sp->id == id)
+        return sp.get();
+    return nullptr;
+  }
+  [[nodiscard]] bool is_live_entity_id(EntityID id) const {
+    return entity_ptr_for_id(id) != nullptr;
+  }
+
+  // Both ids must be live in this collection: a link recorded for a dead or
+  // nonexistent id would otherwise be inherited by whatever entity later
+  // recycles that id. Returns false (and links nothing) on rejection.
+  bool declare_ownership(EntityID owner, EntityID owned) {
+    if (owner < 0 || owned < 0 || owner == owned ||
+        !is_live_entity_id(owner) || !is_live_entity_id(owned)) {
+      log_warn("declare_ownership: owner={} owned={} rejected (negative, "
+               "self, or not a live entity in this collection)",
+               owner, owned);
+      return false;
+    }
+    if (owner_of(owned) == owner)
+      return true;
+    release_ownership(owned);
+    owned_by_owner_[owner].push_back(owned);
+    owner_of_[owned] = owner;
+    return true;
+  }
+  bool declare_ownership(Entity &owner, Entity &owned) {
+    return declare_ownership(owner.id, owned.id);
+  }
+
+  // Undo declare_ownership for `owned`; returns whether one existed.
+  bool release_ownership(EntityID owned) {
+    auto it = owner_of_.find(owned);
+    if (it == owner_of_.end())
+      return false;
+    auto kids = owned_by_owner_.find(it->second);
+    if (kids != owned_by_owner_.end()) {
+      auto &v = kids->second;
+      v.erase(std::remove(v.begin(), v.end(), owned), v.end());
+      if (v.empty())
+        owned_by_owner_.erase(kids);
+    }
+    owner_of_.erase(it);
+    return true;
+  }
+
+  [[nodiscard]] EntityID owner_of(EntityID owned) const {
+    auto it = owner_of_.find(owned);
+    return it == owner_of_.end() ? -1 : it->second;
+  }
+  [[nodiscard]] std::vector<EntityID> owned_entities(EntityID owner) const {
+    auto it = owned_by_owner_.find(owner);
+    return it == owned_by_owner_.end() ? std::vector<EntityID>{} : it->second;
+  }
+
+  // Flag every owned descendant of a cleanup-flagged entity, cycle-safe.
+  // Kids resolve through the slot table, so this costs O(owned), not
+  // O(owned * entities).
+  void expand_cleanup_to_owned() {
+    if (owned_by_owner_.empty())
+      return;
+    std::vector<EntityID> queue;
+    std::unordered_set<EntityID> seen;
+    auto seed = [&](const Entities &ents) {
+      for (const auto &sp : ents)
+        if (sp && sp->cleanup && seen.insert(sp->id).second)
+          queue.push_back(sp->id);
+    };
+    seed(entities_DO_NOT_USE);
+    seed(temp_entities);
+    for (size_t i = 0; i < queue.size(); ++i) {
+      auto it = owned_by_owner_.find(queue[i]);
+      if (it == owned_by_owner_.end())
+        continue;
+      for (EntityID kid : it->second) {
+        if (!seen.insert(kid).second)
+          continue;
+        // Queue even a kid that no longer resolves: its own owned list may
+        // still reach live descendants.
+        queue.push_back(kid);
+        if (Entity *kid_ptr = entity_ptr_for_id(kid))
+          kid_ptr->cleanup = true;
+      }
+    }
+  }
+
+  void prune_ownership_to_live() {
+    if (owned_by_owner_.empty() && owner_of_.empty())
+      return;
+    std::unordered_set<EntityID> live;
+    live.reserve(entities_DO_NOT_USE.size() + temp_entities.size());
+    for (const auto &sp : entities_DO_NOT_USE)
+      if (sp)
+        live.insert(sp->id);
+    for (const auto &sp : temp_entities)
+      if (sp)
+        live.insert(sp->id);
+    for (auto it = owned_by_owner_.begin(); it != owned_by_owner_.end();) {
+      if (!live.count(it->first)) {
+        it = owned_by_owner_.erase(it);
+        continue;
+      }
+      auto &v = it->second;
+      v.erase(std::remove_if(v.begin(), v.end(),
+                             [&](EntityID id) { return !live.count(id); }),
+              v.end());
+      if (v.empty())
+        it = owned_by_owner_.erase(it);
+      else
+        ++it;
+    }
+    for (auto it = owner_of_.begin(); it != owner_of_.end();)
+      it = (live.count(it->first) && live.count(it->second))
+               ? std::next(it)
+               : owner_of_.erase(it);
+  }
+
+  void clear_ownership() {
+    owned_by_owner_.clear();
+    owner_of_.clear();
+  }
+
+  // The ownership half of a contents swap: any swap_contents (staged
+  // restore) that swaps the entity/slot state must call this so the links
+  // travel with the entities they name instead of staying behind.
+  void swap_ownership_maps(EntityCollection &other) {
+    owned_by_owner_.swap(other.owned_by_owner_);
+    owner_of_.swap(other.owner_of_);
+  }
+
   void markIDForCleanup(const int e_id) {
     if (e_id < 0)
       return;
@@ -629,6 +785,7 @@ struct EntityCollection {
   }
 
   void cleanup() {
+    expand_cleanup_to_owned();
     merge_entity_arrays();
     Entities &entities = get_entities_for_mod();
 
@@ -680,6 +837,7 @@ struct EntityCollection {
       }
     }
     entities.resize(write);
+    prune_ownership_to_live();
   }
 
   void delete_all_entities_NO_REALLY_I_MEAN_ALL() {
@@ -697,6 +855,7 @@ struct EntityCollection {
     temp_entities.clear();
     permanent_ids.clear();
     singletonMap.clear();
+    clear_ownership();
   }
 
   std::uint64_t session_generation() const { return session_generation_; }
@@ -763,6 +922,7 @@ struct EntityCollection {
         std::swap(entities[i], entities.back());
       entities.pop_back();
     }
+    prune_ownership_to_live();
   }
 
   // Rebuild the handle store (slots/free list/id mapping) from the current
@@ -796,6 +956,9 @@ struct EntityCollection {
         note_component_mutation(c);
       assign_slot_to_entity(sp);
     }
+    // The entity list may have been bulk-replaced behind our back: links
+    // naming entities that are no longer here must not survive the rebuild.
+    prune_ownership_to_live();
   }
 
   // Replace the entire entity list with a new one and rebuild handle/id
@@ -806,6 +969,7 @@ struct EntityCollection {
     temp_entities.clear();
     permanent_ids.clear();
     singletonMap.clear();
+    clear_ownership();
 
     // Replace and rebuild indices.
     entities_DO_NOT_USE = std::move(new_entities);

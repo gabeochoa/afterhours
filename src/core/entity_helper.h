@@ -216,6 +216,22 @@ struct EntityHelper {
     get_default_collection().markIDForCleanup(e_id);
   }
 
+  static bool declare_ownership(EntityID owner, EntityID owned) {
+    return get_default_collection().declare_ownership(owner, owned);
+  }
+  static bool declare_ownership(Entity &owner, Entity &owned) {
+    return get_default_collection().declare_ownership(owner, owned);
+  }
+  static bool release_ownership(EntityID owned) {
+    return get_default_collection().release_ownership(owned);
+  }
+  static EntityID owner_of(EntityID owned) {
+    return get_default_collection().owner_of(owned);
+  }
+  static std::vector<EntityID> owned_entities(EntityID owner) {
+    return get_default_collection().owned_entities(owner);
+  }
+
   static void cleanup() { get_default_collection().cleanup(); }
 
   template <typename C, typename KeyFn> static void add_index(KeyFn key_fn) {
