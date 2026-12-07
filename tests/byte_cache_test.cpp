@@ -114,6 +114,27 @@ int main() {
   }
 
   {
+    // Entry cost may price the key too, so heap keys are charged.
+    ByteCache<std::string, std::string,
+              std::function<std::size_t(const std::string &,
+                                        const std::string &)>>
+        c(12, [](const std::string &k, const std::string &v) {
+          return k.size() + v.size();
+        });
+    CHECK(c.put("aaaa", "bbbb"));
+    CHECK(c.accounted_bytes() == 8);
+    CHECK(c.put("cccc", "dddd"));
+    CHECK(!c.contains("aaaa") && c.accounted_bytes() == 8);
+    CHECK(c.stats().evictions == 1);
+    CHECK(!c.put(std::string(20, 'k'), "v"));
+    CHECK(c.stats().rejections == 1);
+    c.set_cost([](const std::string &k, const std::string &v) {
+      return (k.size() + v.size()) * 2;
+    });
+    CHECK(c.accounted_bytes() == 0 && c.size() == 0);
+  }
+
+  {
     ui::TextMeasureCache cache([](std::string_view text, std::string_view,
                                    float font_size, float) {
       return Vector2Type{static_cast<float>(text.size()) * font_size, font_size};
