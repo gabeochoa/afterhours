@@ -791,6 +791,9 @@ struct HasScrollView : BaseComponent {
 
 // CSS position:sticky analogue: pin to an edge of the nearest scroll
 // ancestor while scrolling, clamped to the immediate parent's bounds.
+// Both edges of an axis may be set: the element sticks to whichever it
+// would cross, with top/left winning when both cannot hold. An element
+// at least as large as its parent on an axis never sticks on that axis.
 struct HasSticky : BaseComponent {
   bool top = false, bottom = false, left = false, right = false;
   float top_offset = 0.f, bottom_offset = 0.f, left_offset = 0.f,
