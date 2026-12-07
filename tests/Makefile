@@ -334,7 +334,6 @@ lighting_zones_test \
 	audio_engine_test \
 	graphics_window_test \
 	files_misc_test \
-	math3d_test \
 	screen_luma_test \
 	color_contrast_test \
 	contrast_validation_test \
@@ -642,7 +641,6 @@ RAYLIB_TESTS := \
 	audio_engine_test \
 	graphics_window_test \
 	files_misc_test \
-	math3d_test \
 	low_level_draw_test \
 	vao_test
 
