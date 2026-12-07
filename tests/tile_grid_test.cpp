@@ -82,10 +82,47 @@ int main() {
       if (run == 0)
         a = c;
       b = c;
-      CHECK(a.tiles == b.tiles);
+      CHECK(a.tiles() == b.tiles());
       CHECK(reachable(a, {1, 1}, open_tile) ==
             reachable(b, {1, 1}, open_tile));
     }
+  }
+
+  {
+    // OOB contract: in_bounds is the guard; stamp/reachability clip.
+    Grid<Tile> g(2, 2, Tile::Empty);
+    CHECK(!g.in_bounds({-1, 0}));
+    CHECK(!g.in_bounds({0, -1}));
+    CHECK(!g.in_bounds({2, 0}));
+    CHECK(!g.in_bounds({0, 2}));
+    CHECK(g.in_bounds({1, 1}));
+    CHECK(g.width() == 2);
+    CHECK(g.height() == 2);
+    CHECK(g.size() == 4);
+    CHECK(g.tiles().size() == 4);
+    // Off-grid stamps write nothing and leave storage untouched.
+    const std::pair<char, Tile> legend[] = {{'#', Tile::Wall}};
+    const std::string_view block[] = {"##", "##"};
+    CHECK(stamp(g, block, legend, 10, 10) == 0);
+    CHECK(g.tiles() == std::vector<Tile>(4, Tile::Empty));
+    // Empty grid: nothing is in bounds, reachability is empty.
+    Grid<Tile> empty;
+    CHECK(empty.width() == 0);
+    CHECK(empty.height() == 0);
+    CHECK(!empty.in_bounds({0, 0}));
+    CHECK(reachable(empty, {0, 0}, open_tile).empty());
+    // Negative dimensions clamp to empty instead of wrapping.
+    Grid<Tile> neg(-3, -2, Tile::Wall);
+    CHECK(neg.width() == 0);
+    CHECK(neg.height() == 0);
+    CHECK(neg.tiles().empty());
+    // Invariant survives stamping: storage is always width*height.
+    Grid<Tile> s(4, 3, Tile::Empty);
+    const std::string_view pat[] = {"#.#", ".#."};
+    stamp(s, pat, legend, 0, 0);
+    CHECK(s.size() == 12);
+    CHECK(s.tiles().size() ==
+          static_cast<std::size_t>(s.width() * s.height()));
   }
 
   printf("%d/%d checks passed\n", checks_passed, checks_run);

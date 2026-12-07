@@ -11,7 +11,7 @@ namespace afterhours::tile_grid {
 template <typename Tile, typename Passable>
 [[nodiscard]] std::vector<char> reachable(const Grid<Tile> &grid, Cell start,
                                           Passable passable) {
-  std::vector<char> mask(grid.tiles.size(), 0);
+  std::vector<char> mask(grid.size(), 0);
   if (!grid.in_bounds(start) || !passable(grid.at(start)))
     return mask;
   std::vector<Cell> queue{start};
