@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cassert>
 #include <map>
 #include <source_location>
 #include <sstream>
@@ -86,6 +87,42 @@ inline EntityParent
 mk(Entity &parent, EntityID otherID = -1,
    const std::source_location location = std::source_location::current());
 
+// Instance scoping for repeated imm subtrees (mk_instance/ImmScope).
+//
+// BUILD ASSUMPTION: every imm registry in this header --
+// existing_ui_elements, ui_element_keys, ui_element_children,
+// ui_build_frame, and imm_instance_stack below -- is process-global, not
+// per-UIContext. Build one UIContext at a time, on one thread: finish a
+// context's frame (closing every ImmScope) before building the next.
+// A scope salts whatever context is built while it is open, so a scope held
+// across two contexts salts both; interleaved or concurrent builds from two
+// contexts are unsupported. Sequential contexts are fine:
+// clear_existing_ui_elements() resets the registries between them, and an
+// ImmScope always unwinds on scope exit, even by exception.
+// Active instance keys, outermost first; mixed into every mk hash below.
+inline std::vector<EntityID> imm_instance_stack;
+
+struct ImmScope {
+  explicit ImmScope(EntityID instance_key) {
+    imm_instance_stack.push_back(instance_key);
+  }
+  ~ImmScope() {
+    // An unbalanced close would pop an empty stack, which is UB on vector.
+    // Fail loudly instead; the empty check also covers NDEBUG builds.
+    assert(!imm_instance_stack.empty() &&
+           "ImmScope closed with an empty instance stack");
+    if (!imm_instance_stack.empty())
+      imm_instance_stack.pop_back();
+  }
+  ImmScope(const ImmScope &) = delete;
+  ImmScope &operator=(const ImmScope &) = delete;
+};
+
+inline EntityParent
+mk_instance(Entity &parent, EntityID instance_key,
+            const std::source_location location =
+                std::source_location::current());
+
 // A recycled list row reuses one entity for a position in the visible window
 // rather than creating one per item. `otherID` is that position and `key` is
 // the item currently in it, so *key_changed_out reports the position has moved
@@ -120,6 +157,9 @@ inline UI_UUID hash_call_site(EntityID parent_id, EntityID otherID,
   };
   mix_int(parent_id);
   mix_int(otherID);
+  mix_int(static_cast<long long>(imm_instance_stack.size()));
+  for (EntityID k : imm_instance_stack)
+    mix_int(k);
   mix_str(loc.file_name());
   mix_int(loc.line());
   mix_int(loc.column());
@@ -182,6 +222,12 @@ inline EntityParent
 mk(Entity &parent, EntityID otherID,
    const std::source_location location) {
   return mk_impl(parent, otherID, 0, false, nullptr, location);
+}
+
+inline EntityParent mk_instance(Entity &parent, EntityID instance_key,
+                                const std::source_location location) {
+  ImmScope scope(instance_key);
+  return mk_impl(parent, -1, 0, false, nullptr, location);
 }
 
 inline EntityParent mk_keyed(Entity &parent, EntityID otherID, size_t key,
