@@ -347,10 +347,12 @@ template<typename InputAction>
 struct UIPluginRenderBridge : System<> {
     std::vector<std::unique_ptr<SystemBase>> systems;
 
-    UIPluginRenderBridge(InputAction toggle_debug, bool use_batched) {
+    UIPluginRenderBridge(
+        InputAction toggle_debug, bool use_batched,
+        std::shared_ptr<ui::TileCachedRenderer> tile_cache = nullptr) {
         if (use_batched) {
-            systems.push_back(
-                std::make_unique<ui::RenderBatched<InputAction>>());
+            systems.push_back(std::make_unique<ui::RenderBatched<InputAction>>(
+                std::move(tile_cache)));
         } else {
             systems.push_back(std::make_unique<ui::RenderImm<InputAction>>());
         }
@@ -480,6 +482,24 @@ static void register_batched_render_systems(
     sm.register_render_system(
         std::make_unique<ui::UIPluginRenderBridge<InputAction>>(
             toggle_debug, /*use_batched=*/true));
+    sm.register_render_system(std::make_unique<ui::RenderTooltip<InputAction>>());
+}
+
+/// Batched rendering behind a tile hash cache: unchanged tiles are not
+/// repainted (src/plugins/ui/tile_cache.h has the contract and the fallbacks).
+/// Keep the cache to call invalidate() after mutating a texture or a font
+/// face, and to read stats(). Tooltips and debug overlays stay uncached,
+/// after the cached UI, as they are on the other paths.
+///
+///     auto cache = std::make_shared<ui::TileCachedRenderer>();
+///     ui::register_tile_cached_render_systems<>(systems, cache);
+template<typename InputAction>
+static void register_tile_cached_render_systems(
+    SystemManager &sm, std::shared_ptr<ui::TileCachedRenderer> cache,
+    InputAction toggle_debug = InputAction::None) {
+    sm.register_render_system(
+        std::make_unique<ui::UIPluginRenderBridge<InputAction>>(
+            toggle_debug, /*use_batched=*/true, std::move(cache)));
     sm.register_render_system(std::make_unique<ui::RenderTooltip<InputAction>>());
 }
 
