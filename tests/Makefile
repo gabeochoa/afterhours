@@ -71,6 +71,8 @@ ALL_TESTS := \
 	draw_context_scale_test \
 	focus_return_test \
 	border_width_test \
+	tile_cache_test \
+	tile_cache_fallback_test \
 	ui_glow_test \
 	border_only_test \
 	checkbox_mark_test \
@@ -539,6 +541,7 @@ RAYLIB_TESTS := \
 	subtree_rotation_test \
 	font_unload_manager_test \
 	border_width_test \
+	tile_cache_test \
 	ui_glow_test \
 	border_only_test \
 	text_visibility_test \
@@ -978,6 +981,15 @@ clean:
 	rm -rf $(WIN_VULKAN_OUT)
 
 -include $(wildcard $(OUT)/*.d)
+
+# -O2 on purpose: the tests above build -g, and timing that would be a lie.
+$(OUT)/tile_cache_benchmark: tile_cache_benchmark.cpp
+	$(CXX) $(CXXFLAGS_RAYLIB) -O2 $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+.PHONY: tile-cache-benchmark
+tile-cache-benchmark: $(OUT)/tile_cache_benchmark
+	$(OUT)/tile_cache_benchmark mode=headless
+	$(OUT)/tile_cache_benchmark mode=windowed
 
 $(OUT)/profiling_benchmark_on: profiling_benchmark.cpp
 	$(CXX) $(CXXFLAGS) -O2 -DAFTERHOURS_ENABLE_PROFILING=1 $(DEPFLAGS) $(INCLUDES) $< -o $@

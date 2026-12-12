@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -29,6 +30,7 @@
 #include "fmt/format.h"
 #include "render_primitives.h"
 #include "systems.h"
+#include "tile_cache.h"
 #include "theme.h"
 
 namespace afterhours {
@@ -2431,7 +2433,13 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 // then executes them all at once for better batching opportunities
 template <typename InputAction>
 struct RenderBatched : System<UIContext<InputAction>, FontManager> {
-  RenderBatched() : System<UIContext<InputAction>, FontManager>() {
+  // Null renders every command every frame, as before. A shared cache keeps
+  // invalidate() and stats() reachable from the app that registered it.
+  std::shared_ptr<TileCachedRenderer> tile_cache;
+
+  explicit RenderBatched(std::shared_ptr<TileCachedRenderer> cache = nullptr)
+      : System<UIContext<InputAction>, FontManager>(),
+        tile_cache(std::move(cache)) {
     this->include_derived_children = true;
   }
 
@@ -3228,19 +3236,15 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     }
   }
 
-  virtual void for_each_with_derived(Entity &, UIContext<InputAction> &context,
-                                     FontManager &font_manager,
-                                     float) override {
-    // Reset arena for new frame
-    Arena &arena = get_render_arena();
-    arena.reset();
-
-    if (capture::enabled() && !capture::app_owns_frame())
-      capture::clear();
-
-    // Create command buffer
-    RenderCommandBuffer buffer(arena);
-
+  // The two halves of a frame, split so a benchmark (or a host with its own
+  // cache) can time and drive them separately. collect_frame consumes
+  // context.render_cmds and answers whether anything asked for blur, a side
+  // channel the command buffer does not carry. The buffer's arena is the
+  // caller's: reset it before collecting, keep it alive until executed.
+  bool collect_frame(RenderCommandBuffer &buffer,
+                     UIContext<InputAction> &context,
+                     FontManager &font_manager) {
+    const size_t blur_before = blur_requests().size();
     // Stable-sort by layer only. render_cmds are queued in document pre-order
     // (parent before child), which is the correct paint order within a layer.
     // Do NOT tiebreak by entity id: ids are recycled across screens and are
@@ -3304,10 +3308,33 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     if (imm::UIStylingDefaults::get().sort_draws_by_layer)
       buffer.sort();
+    return blur_requests().size() > blur_before;
+  }
 
-    // Execute all commands with batching
+  void execute_frame(const RenderCommandBuffer &buffer,
+                     UIContext<InputAction> &context,
+                     FontManager &font_manager, bool blur_requested = false) {
+    if (tile_cache) {
+      tile_cache->render(buffer, font_manager,
+                         static_cast<int>(std::lround(context.screen_width)),
+                         static_cast<int>(std::lround(context.screen_height)),
+                         blur_requested);
+      return;
+    }
     BatchedRenderer renderer;
     renderer.render(buffer, font_manager);
+  }
+
+  virtual void for_each_with_derived(Entity &, UIContext<InputAction> &context,
+                                     FontManager &font_manager,
+                                     float) override {
+    Arena &arena = get_render_arena();
+    arena.reset();
+    if (capture::enabled() && !capture::app_owns_frame())
+      capture::clear();
+    RenderCommandBuffer buffer(arena);
+    const bool blur_requested = collect_frame(buffer, context, font_manager);
+    execute_frame(buffer, context, font_manager, blur_requested);
   }
 };
 
