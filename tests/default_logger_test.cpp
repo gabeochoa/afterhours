@@ -52,6 +52,18 @@ static int probe_hits = 0;
 
 static void probe_callback(int, const char *, va_list) { probe_hits++; }
 
+// One call site each, because that's what the throttle keys on.
+static void log_gated_once() {
+  log_once_per(std::chrono::milliseconds(10000), VENDOR_LOG_INFO, "gated once");
+}
+static void log_first_once() {
+  log_once_per(std::chrono::milliseconds(50), VENDOR_LOG_WARN, "once per first");
+}
+static void log_second_warning() {
+  log_once_per(std::chrono::milliseconds(10000), VENDOR_LOG_WARN,
+               "another warning");
+}
+
 int main() {
   log_sink_fn = &capture_sink;
 
@@ -86,21 +98,26 @@ int main() {
 
   set_log_level(LogLevel::LOG_WARN);
   captured.clear();
-  log_once_per(std::chrono::milliseconds(10000), 7102, "gated once");
+  log_gated_once();
   check(!captured_contains("gated once"),
         "log_once_per is suppressed above its level");
   set_log_level(LogLevel::LOG_TRACE);
-  log_once_per(std::chrono::milliseconds(10000), 7102, "gated once");
+  log_gated_once();
   check(captured_count("gated once") == 1,
         "a suppressed log_once_per does not consume the throttle window");
 
   captured.clear();
-  log_once_per(std::chrono::milliseconds(50), 7101, "once per first");
-  log_once_per(std::chrono::milliseconds(50), 7101, "once per first");
+  log_first_once();
+  log_first_once();
   check(captured_count("once per first") == 1,
         "log_once_per emits once inside the interval");
+  check(captured_contains("[WARN] once per first"),
+        "log_once_per emits at the level it was given");
+  log_second_warning();
+  check(captured_contains("[WARN] another warning"),
+        "two warnings don't share a throttle window");
   std::this_thread::sleep_for(std::chrono::milliseconds(60));
-  log_once_per(std::chrono::milliseconds(50), 7101, "once per first");
+  log_first_once();
   check(captured_count("once per first") == 2,
         "log_once_per emits again after the interval elapses");
 

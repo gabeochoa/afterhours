@@ -49,6 +49,15 @@ enum class LogLevel {
 
 } // namespace afterhours
 
+// The level argument to log_once_per, including for hosts that replace
+// the logger. These are levels, not throttle keys.
+enum {
+  VENDOR_LOG_TRACE = 1,
+  VENDOR_LOG_INFO = 2,
+  VENDOR_LOG_WARN = 3,
+  VENDOR_LOG_ERROR = 4
+};
+
 #if (defined(AFTER_HOURS_LEAN_LOGGING) || !AFTER_HOURS_HAS_FORMAT) &&           \
     !defined(AFTER_HOURS_REPLACE_LOGGING)
 
@@ -81,8 +90,10 @@ inline void log_once_per(Duration, int, const char *, Args &&...) {}
 #include <chrono>
 #include <format>
 #include <mutex>
+#include <source_location>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 
 // C++20 format-based logging with {} placeholders
@@ -173,12 +184,41 @@ inline void log_clean(std::format_string<Args...>, Args &&...) {
   // For now, clean logging is disabled
 }
 
+namespace afterhours::detail {
+
+// A format string that also remembers where it was written, so
+// log_once_per can throttle each call site on its own.
+template <typename... Args> struct once_format_string {
+  std::format_string<Args...> fmt;
+  std::source_location loc;
+  template <typename T>
+  consteval once_format_string(
+      T &&s, std::source_location l = std::source_location::current())
+      : fmt(std::forward<T>(s)), loc(l) {}
+};
+
+} // namespace afterhours::detail
+
+// The int is a VENDOR_LOG_* level. Throttling keys on the call site and
+// the format text, so two warnings never share a window just because
+// they share a level.
 template <typename Duration, typename... Args>
-inline void log_once_per(Duration interval, int key,
-                         std::format_string<Args...> fmt, Args &&...args) {
-  if (afterhours::LogLevel::LOG_INFO < afterhours::get_log_level())
+inline void log_once_per(
+    Duration interval, int vendor_level,
+    afterhours::detail::once_format_string<std::type_identity_t<Args>...> fmt,
+    Args &&...args) {
+  using afterhours::LogLevel;
+  const LogLevel level = vendor_level >= VENDOR_LOG_ERROR ? LogLevel::LOG_ERROR
+                         : vendor_level == VENDOR_LOG_WARN ? LogLevel::LOG_WARN
+                         : vendor_level == VENDOR_LOG_INFO ? LogLevel::LOG_INFO
+                                                           : LogLevel::LOG_TRACE;
+  if (level < afterhours::get_log_level())
     return;
-  static std::unordered_map<int, std::chrono::steady_clock::time_point> last;
+  const std::string key = std::string(fmt.loc.file_name()) + ":" +
+                          std::to_string(fmt.loc.line()) + ":" +
+                          std::string(fmt.fmt.get());
+  static std::unordered_map<std::string, std::chrono::steady_clock::time_point>
+      last;
   static std::mutex mutex;
   const auto now = std::chrono::steady_clock::now();
   {
@@ -188,8 +228,7 @@ inline void log_once_per(Duration interval, int key,
       return;
     last[key] = now;
   }
-  afterhours::log_v(afterhours::LogLevel::LOG_INFO, fmt,
-                    std::forward<Args>(args)...);
+  afterhours::log_v(level, fmt.fmt, std::forward<Args>(args)...);
 }
 
 #else
@@ -210,13 +249,6 @@ inline void log_v(LogLevel, const char *, Args &&...) {}
 } // namespace afterhours
 
 #endif
-
-enum {
-  VENDOR_LOG_TRACE = 1,
-  VENDOR_LOG_INFO = 2,
-  VENDOR_LOG_WARN = 3,
-  VENDOR_LOG_ERROR = 4
-};
 
 // A macro, so release does not evaluate the arguments -- sizeof doesn't
 // evaluate its operand, and it keeps the compiler quiet about variables only
