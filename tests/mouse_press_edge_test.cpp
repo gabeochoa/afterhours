@@ -44,6 +44,10 @@ int GetRenderHeight() { return 600; }
 
 bool IsGamepadAvailable(int) { return false; }
 
+void BeginDrawing() {}
+
+void EndDrawing() {}
+
 bool IsKeyPressed(int) { return false; }
 
 bool IsKeyPressedRepeat(int) { return false; }
@@ -269,13 +273,13 @@ int main() {
   CHECK(!input::is_mouse_button_pressed(0));
   CHECK(!input::is_mouse_button_pressed(0));
 
-  // InputSystem gated for frames: a button pressed meanwhile does
-  // not latch, and sampling on resume reports it as the press it
-  // is (previous sampled state was up).
+  // InputSystem gated for frames: the first reader samples, so a
+  // button pressed meanwhile is reported as the press it is rather
+  // than a silent false, and InputSystem resuming doesn't wipe it.
   mouse_down[1] = true;
   input::advance_mouse_button_frame(++test_frame);
   input::advance_mouse_button_frame(++test_frame);
-  CHECK(!input::is_mouse_button_pressed(1));
+  CHECK(input::is_mouse_button_pressed(1));
   CHECK(!input::is_mouse_button_pressed(0));
   frame();
   CHECK(input::is_mouse_button_pressed(1));
@@ -299,6 +303,38 @@ int main() {
   input::update_mouse_button_edges();
   CHECK(!input::is_mouse_button_pressed(2));
   CHECK(input::is_mouse_button_down(2));
+
+  // A real frame boundary owns the frame from here on. Readers before
+  // InputSystem, a second SystemManager, the graphics API and a manual
+  // tick_all loop all see one press, and it expires at the boundary.
+  afterhours::graphics::end_drawing();
+  mouse_down[2] = false;
+  CHECK(!input::is_mouse_button_pressed(2));
+  afterhours::graphics::end_drawing();
+  mouse_down[2] = true;
+  CHECK(input::is_mouse_button_pressed(2));
+  afterhours::SystemManager second;
+  second.run(1.f / 60.f);
+  CHECK(input::is_mouse_button_pressed(2));
+  CHECK(afterhours::graphics::is_mouse_button_pressed(2));
+  frame();
+  CHECK(input::is_mouse_button_pressed(2));
+  afterhours::graphics::end_frame();
+  CHECK(!input::is_mouse_button_pressed(2));
+  CHECK(!afterhours::graphics::is_mouse_button_pressed(2));
+
+  // No SystemManager at all: ticking systems by hand still works,
+  // because end_frame is the boundary.
+  afterhours::graphics::end_frame();
+  mouse_down[2] = false;
+  frame();
+  CHECK(!input::is_mouse_button_pressed(2));
+  afterhours::graphics::end_frame();
+  mouse_down[2] = true;
+  frame();
+  CHECK(input::is_mouse_button_pressed(2));
+  afterhours::graphics::end_frame();
+  CHECK(!input::is_mouse_button_pressed(2));
 #else
   // No backend: sampling always reads all-up, and expiry still
   // applies to the (empty) sample.
