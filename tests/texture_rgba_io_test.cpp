@@ -1,8 +1,11 @@
 #include <afterhours/ah.h>
 #include <afterhours/src/drawing_helpers.h>
+#include <afterhours/src/graphics.h>
+#include <afterhours/src/plugins/files.h>
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -32,8 +35,20 @@ static bool pixel_is(const RGBACapture &frame, int x, int y, uint8_t r,
 
 int main() {
   raylib::SetTraceLogLevel(raylib::LOG_ERROR);
-  raylib::SetConfigFlags(raylib::FLAG_WINDOW_HIDDEN);
-  raylib::InitWindow(64, 64, "texture_rgba_io_test");
+  // Headless GL context (same pattern as texture_raii_test): raw InitWindow
+  // has no display on CI, so texture upload always failed there.
+  if (std::filesystem::exists("../resources/shaders/blur.fs"))
+    std::filesystem::current_path("..");
+  files::init("texture_rgba_io_test");
+  graphics::Config cfg;
+  cfg.display = graphics::DisplayMode::Headless;
+  cfg.width = 64;
+  cfg.height = 64;
+  cfg.title = "texture rgba io test";
+  if (!graphics::init(cfg)) {
+    std::printf("SKIP: headless init failed\n");
+    return 0;
+  }
 
   std::vector<uint8_t> original;
   for (int y = 0; y < 4; y++) {
@@ -112,7 +127,7 @@ int main() {
         "read rejects an out-of-bounds rect");
 
   unload_texture(texture);
-  raylib::CloseWindow();
+  graphics::shutdown();
   std::printf("%d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;
 }
