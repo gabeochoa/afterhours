@@ -127,12 +127,17 @@ static void despawn_half() {
 }
 
 static void frame(SystemManager &systems, Camera3D &cam, int count,
-                  int tris_per_tree, Mode mode) {
+                  int tris_per_tree, Mode mode, bool headless) {
     float r = field_radius(count) + spacing * 2.f;
     float a = static_cast<float>(graphics::get_time()) * 0.2f;
     cam.position = {r * std::cos(a), r * 0.6f, r * std::sin(a)};
 
-    graphics::begin_drawing();
+    // Headless frames render into the offscreen target (no swap path);
+    // windowed frames present to the window as before.
+    if (headless)
+        graphics::begin_frame();
+    else
+        graphics::begin_drawing();
     graphics::clear_background(Color{135, 190, 230, 255});
     begin_3d(cam);
     draw_plane({0.f, 0.f, 0.f}, {r * 2.f, r * 2.f}, Color{110, 160, 90, 255});
@@ -150,7 +155,10 @@ static void frame(SystemManager &systems, Camera3D &cam, int count,
                           MODE_NAMES[static_cast<int>(mode)])
                   .c_str(),
               10, 40, 20, white);
-    graphics::end_drawing();
+    if (headless)
+        graphics::end_frame();
+    else
+        graphics::end_drawing();
 }
 
 int main(int argc, char **argv) {
@@ -171,14 +179,29 @@ int main(int argc, char **argv) {
             test_frames = std::max(0, atoi(argv[i] + 14));
     }
 
-    graphics::set_config_flags(graphics::FLAG_WINDOW_RESIZABLE |
-                               (test_frames > 0 ? raylib::FLAG_WINDOW_HIDDEN : 0));
-    graphics::init_window(1280, 720, "model_stress");
+    // Test mode (used by `make test`/CI) runs headless: a hidden window has
+    // no display on CI. Interactive/bench runs keep the real window.
+    const bool headless = test_frames > 0;
+    if (headless) {
+        graphics::Config headless_config;
+        headless_config.display = graphics::DisplayMode::Headless;
+        headless_config.width = 1280;
+        headless_config.height = 720;
+        headless_config.title = "model_stress";
+        if (!graphics::init(headless_config))
+            return 1;
+    } else {
+        graphics::set_config_flags(graphics::FLAG_WINDOW_RESIZABLE);
+        graphics::init_window(1280, 720, "model_stress");
+    }
     graphics::set_target_fps(0);
 
     auto &models = ModelLibrary::get();
     if (!models.load(MODEL_PATH, "tree")) {
-        graphics::close_window();
+        if (headless)
+            graphics::shutdown();
+        else
+            graphics::close_window();
         return 1;
     }
     const ModelType &model = models.get("tree");
@@ -212,10 +235,10 @@ int main(int argc, char **argv) {
         printf("%10s %12s %10s %8s\n", "trees", "tris", "avg_ms", "fps");
         while (!graphics::window_should_close()) {
             for (int i = 0; i < WARMUP; i++)
-                frame(systems, cam, count, tris_per_tree, mode);
+                frame(systems, cam, count, tris_per_tree, mode, headless);
             double start = graphics::get_time();
             for (int i = 0; i < FRAMES; i++)
-                frame(systems, cam, count, tris_per_tree, mode);
+                frame(systems, cam, count, tris_per_tree, mode, headless);
             double ms = (graphics::get_time() - start) * 1000.0 / FRAMES;
             printf("%10d %12d %10.2f %8.0f\n", count,
                    count * (mode == Mode::Cards ? 2 : tris_per_tree), ms,
@@ -226,7 +249,7 @@ int main(int argc, char **argv) {
             count *= 2;
         }
     } else {
-        while (!graphics::window_should_close() &&
+        while ((headless || !graphics::window_should_close()) &&
                (test_frames == 0 || frames < test_frames)) {
             ++frames;
             if (graphics::is_key_pressed(keys::UP)) {
@@ -239,7 +262,7 @@ int main(int argc, char **argv) {
                 despawn_half();
                 count -= count / 2;
             }
-            frame(systems, cam, count, tris_per_tree, mode);
+            frame(systems, cam, count, tris_per_tree, mode, headless);
         }
     }
 
@@ -247,7 +270,10 @@ int main(int argc, char **argv) {
     house_of_cards::unload(cards);
     graphics::unload_shader(shader);
     models.unload_all();
-    graphics::close_window();
+    if (headless)
+        graphics::shutdown();
+    else
+        graphics::close_window();
     if (test_frames > 0)
         return frames == test_frames && count > 0 && tris_per_tree > 0 ? 0 : 1;
     return 0;

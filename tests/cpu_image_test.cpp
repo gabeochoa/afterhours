@@ -28,6 +28,11 @@ static bool is(const Image &img, int x, int y, int r, int g, int b) {
   return p && p->r == r && p->g == g && p->b == b;
 }
 
+static bool is(const Image &img, int x, int y, Color c) {
+  auto p = try_pixel(img, x, y);
+  return p && p->r == c.r && p->g == c.g && p->b == c.b && p->a == c.a;
+}
+
 int main() {
   if (std::filesystem::exists("../resources/shaders/blur.fs"))
     std::filesystem::current_path("..");

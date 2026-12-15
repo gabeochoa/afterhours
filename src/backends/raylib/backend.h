@@ -187,6 +187,15 @@ inline double raylib_simulated_time() {
       storage());
 }
 
+inline void raylib_headless_logical_size(int &w, int &h) {
+  w = 0;
+  h = 0;
+  if (auto *backend = std::get_if<RaylibHeadless>(&storage())) {
+    w = backend->logical_w_;
+    h = backend->logical_h_;
+  }
+}
+
 inline RenderTextureType &raylib_get_render_texture() {
   static RenderTextureType dummy{};
   return std::visit(
@@ -463,8 +472,25 @@ struct RaylibPlatformAPI {
   }
 
   // ── Screen / timing ──
-  static int get_screen_width() { return raylib::GetScreenWidth(); }
-  static int get_screen_height() { return raylib::GetScreenHeight(); }
+  static int get_screen_width() {
+    // Headless has no window, so its canvas is the logical size the
+    // backend was configured with. The render target itself is larger
+    // under HiDPI, and get_render_width already reports those pixels.
+    if (raylib_backend::raylib_is_headless()) {
+      int w = 0, h = 0;
+      raylib_backend::raylib_headless_logical_size(w, h);
+      return w;
+    }
+    return raylib::GetScreenWidth();
+  }
+  static int get_screen_height() {
+    if (raylib_backend::raylib_is_headless()) {
+      int w = 0, h = 0;
+      raylib_backend::raylib_headless_logical_size(w, h);
+      return h;
+    }
+    return raylib::GetScreenHeight();
+  }
   static float get_frame_time() { return raylib::GetFrameTime(); }
   static float get_fps() { return static_cast<float>(raylib::GetFPS()); }
   static double get_time() {
@@ -480,6 +506,13 @@ struct RaylibPlatformAPI {
     const raylib::Font font = get_default_font();
     if (!font.glyphs || font.glyphCount <= 0)
       return 0;
+    // Windowless (glyphs but no atlas): raylib 6.2 measures {0,0} for any
+    // textureless font, so measure from advances exactly like 5.5 instead.
+    if (font.texture.id == 0)
+      return static_cast<int>(std::ceil(measure_text_from_advances(
+                                           font, text,
+                                           static_cast<float>(fontSize), 1.f)
+                                           .x));
     return static_cast<int>(std::ceil(
         raylib::MeasureTextEx(font, text, static_cast<float>(fontSize), 1.f)
             .x));

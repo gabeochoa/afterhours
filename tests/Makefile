@@ -219,6 +219,8 @@ ALL_TESTS := \
 	bitset_test \
 	log_file_test \
 	crash_handler_test \
+	core_include_shim_test \
+	core_include_plugin_test \
 	crash_handler_reentry_test \
 	crash_handler_web_sim_test \
 	crash_report_file_test \
@@ -471,6 +473,7 @@ lighting_zones_test \
 	translation_test \
 	layout_inspector_test \
 	letter_spacing_zero_test \
+	imm_instance_test \
 	padding_empty_test \
 	mouse_pre_event_test
 
@@ -899,6 +902,8 @@ $(OUT)/image_metal_test: image_test.cpp ../examples/web/sokol_impl.cc
 $(OUT)/blur_shader_test: ../src/plugins/files.cpp
 $(OUT)/effect_uniforms_test: ../src/plugins/files.cpp
 $(OUT)/texture_raii_test: ../src/plugins/files.cpp
+$(OUT)/texture_rgba_io_test: ../src/plugins/files.cpp
+$(OUT)/drawing_helpers_3d_test: ../src/plugins/files.cpp
 $(OUT)/low_level_draw_test: ../src/plugins/files.cpp
 $(OUT)/vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_vao_test: ../src/plugins/files.cpp
