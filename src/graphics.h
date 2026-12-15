@@ -186,8 +186,8 @@ inline void set_trace_log_level(TraceLogLevel level) {
 
 #if !defined(AFTER_HOURS_USE_RAYLIB)
 inline void route_backend_logs(
-    LogLevel min_level = LogLevel::LOG_INFO,
-    std::function<bool(LogLevel, std::string_view)> filter = {}) {
+    LogSeverity min_level = LogSeverity::LOG_INFO,
+    std::function<bool(LogSeverity, std::string_view)> filter = {}) {
   (void)min_level;
   (void)filter;
 }

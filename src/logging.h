@@ -39,7 +39,10 @@ inline void set_trace_log_callback(void (*callback)(int, const char *)) {
 
 namespace afterhours {
 
-enum class LogLevel {
+// Not LogLevel: nine games define a global one for their replaced
+// logger, and their log macros expand inside namespace afterhours,
+// where ours would hijack the name.
+enum class LogSeverity {
   LOG_TRACE = 0,
   LOG_DEBUG = 1,
   LOG_INFO = 2,
@@ -65,14 +68,14 @@ enum {
 
 namespace afterhours {
 
-inline void set_log_level(LogLevel) {}
+inline void set_log_level(LogSeverity) {}
 
-inline LogLevel get_log_level() { return LogLevel::LOG_INFO; }
+inline LogSeverity get_log_level() { return LogSeverity::LOG_INFO; }
 
-inline void log_v(LogLevel, std::string_view) {}
+inline void log_v(LogSeverity, std::string_view) {}
 
 template <typename... Args>
-inline void log_v(LogLevel, const char *, Args &&...) {}
+inline void log_v(LogSeverity, const char *, Args &&...) {}
 
 } // namespace afterhours
 
@@ -100,38 +103,38 @@ inline void log_once_per(Duration, int, const char *, Args &&...) {}
 
 namespace afterhours {
 
-inline std::atomic<LogLevel> &min_log_level_storage() {
-  static std::atomic<LogLevel> level{LogLevel::LOG_INFO};
+inline std::atomic<LogSeverity> &min_log_level_storage() {
+  static std::atomic<LogSeverity> level{LogSeverity::LOG_INFO};
   return level;
 }
 
-inline void set_log_level(LogLevel level) {
+inline void set_log_level(LogSeverity level) {
   min_log_level_storage().store(level, std::memory_order_relaxed);
 }
 
-inline LogLevel get_log_level() {
+inline LogSeverity get_log_level() {
   return min_log_level_storage().load(std::memory_order_relaxed);
 }
 
-inline void log_v(LogLevel level, std::string_view message) {
+inline void log_v(LogSeverity level, std::string_view message) {
   if (level < get_log_level())
     return;
   const char *tag = "[INFO]";
   std::FILE *stream = stdout;
   switch (level) {
-  case LogLevel::LOG_TRACE:
+  case LogSeverity::LOG_TRACE:
     tag = "[TRACE]";
     break;
-  case LogLevel::LOG_DEBUG:
+  case LogSeverity::LOG_DEBUG:
     tag = "[DEBUG]";
     break;
-  case LogLevel::LOG_INFO:
+  case LogSeverity::LOG_INFO:
     tag = "[INFO]";
     break;
-  case LogLevel::LOG_WARN:
+  case LogSeverity::LOG_WARN:
     tag = "[WARN]";
     break;
-  case LogLevel::LOG_ERROR:
+  case LogSeverity::LOG_ERROR:
     tag = "[ERROR]";
     stream = stderr;
     break;
@@ -145,7 +148,7 @@ inline void log_v(LogLevel level, std::string_view message) {
 }
 
 template <typename... Args>
-inline void log_v(LogLevel level, std::format_string<Args...> fmt,
+inline void log_v(LogSeverity level, std::format_string<Args...> fmt,
                   Args &&...args) {
   if (level < get_log_level())
     return;
@@ -157,25 +160,25 @@ inline void log_v(LogLevel level, std::format_string<Args...> fmt,
 
 template <typename... Args>
 inline void log_trace(std::format_string<Args...> fmt, Args &&...args) {
-  afterhours::log_v(afterhours::LogLevel::LOG_TRACE, fmt,
+  afterhours::log_v(afterhours::LogSeverity::LOG_TRACE, fmt,
                     std::forward<Args>(args)...);
 }
 
 template <typename... Args>
 inline void log_info(std::format_string<Args...> fmt, Args &&...args) {
-  afterhours::log_v(afterhours::LogLevel::LOG_INFO, fmt,
+  afterhours::log_v(afterhours::LogSeverity::LOG_INFO, fmt,
                     std::forward<Args>(args)...);
 }
 
 template <typename... Args>
 inline void log_warn(std::format_string<Args...> fmt, Args &&...args) {
-  afterhours::log_v(afterhours::LogLevel::LOG_WARN, fmt,
+  afterhours::log_v(afterhours::LogSeverity::LOG_WARN, fmt,
                     std::forward<Args>(args)...);
 }
 
 template <typename... Args>
 inline void log_error(std::format_string<Args...> fmt, Args &&...args) {
-  afterhours::log_v(afterhours::LogLevel::LOG_ERROR, fmt,
+  afterhours::log_v(afterhours::LogSeverity::LOG_ERROR, fmt,
                     std::forward<Args>(args)...);
 }
 
@@ -207,11 +210,11 @@ inline void log_once_per(
     Duration interval, int vendor_level,
     afterhours::detail::once_format_string<std::type_identity_t<Args>...> fmt,
     Args &&...args) {
-  using afterhours::LogLevel;
-  const LogLevel level = vendor_level >= VENDOR_LOG_ERROR ? LogLevel::LOG_ERROR
-                         : vendor_level == VENDOR_LOG_WARN ? LogLevel::LOG_WARN
-                         : vendor_level == VENDOR_LOG_INFO ? LogLevel::LOG_INFO
-                                                           : LogLevel::LOG_TRACE;
+  using afterhours::LogSeverity;
+  const LogSeverity level = vendor_level >= VENDOR_LOG_ERROR ? LogSeverity::LOG_ERROR
+                         : vendor_level == VENDOR_LOG_WARN ? LogSeverity::LOG_WARN
+                         : vendor_level == VENDOR_LOG_INFO ? LogSeverity::LOG_INFO
+                                                           : LogSeverity::LOG_TRACE;
   if (level < afterhours::get_log_level())
     return;
   const std::string key = std::string(fmt.loc.file_name()) + ":" +
@@ -237,14 +240,14 @@ inline void log_once_per(
 
 namespace afterhours {
 
-inline void set_log_level(LogLevel) {}
+inline void set_log_level(LogSeverity) {}
 
-inline LogLevel get_log_level() { return LogLevel::LOG_INFO; }
+inline LogSeverity get_log_level() { return LogSeverity::LOG_INFO; }
 
-inline void log_v(LogLevel, std::string_view) {}
+inline void log_v(LogSeverity, std::string_view) {}
 
 template <typename... Args>
-inline void log_v(LogLevel, const char *, Args &&...) {}
+inline void log_v(LogSeverity, const char *, Args &&...) {}
 
 } // namespace afterhours
 

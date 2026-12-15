@@ -67,7 +67,7 @@ static void log_second_warning() {
 int main() {
   log_sink_fn = &capture_sink;
 
-  check(get_log_level() == LogLevel::LOG_INFO,
+  check(get_log_level() == LogSeverity::LOG_INFO,
         "default minimum level is LOG_INFO");
   captured.clear();
   log_trace("default trace hidden");
@@ -76,13 +76,13 @@ int main() {
   log_info("default info shown");
   check(captured_contains("default info shown"),
         "info still emits by default");
-  set_log_level(LogLevel::LOG_TRACE);
+  set_log_level(LogSeverity::LOG_TRACE);
   captured.clear();
   log_trace("trace now shown");
   check(captured_contains("trace now shown"),
         "set_log_level(LOG_TRACE) enables trace");
 
-  set_log_level(LogLevel::LOG_WARN);
+  set_log_level(LogSeverity::LOG_WARN);
   captured.clear();
   log_info("below the minimum");
   check(!captured_contains("below the minimum"),
@@ -90,18 +90,18 @@ int main() {
   log_error("above the minimum");
   check(captured_contains("above the minimum"),
         "levels at or above the minimum still emit");
-  set_log_level(LogLevel::LOG_TRACE);
+  set_log_level(LogSeverity::LOG_TRACE);
   captured.clear();
   log_info("back at trace minimum");
   check(captured_contains("back at trace minimum"),
         "resetting to LOG_TRACE restores info logging");
 
-  set_log_level(LogLevel::LOG_WARN);
+  set_log_level(LogSeverity::LOG_WARN);
   captured.clear();
   log_gated_once();
   check(!captured_contains("gated once"),
         "log_once_per is suppressed above its level");
-  set_log_level(LogLevel::LOG_TRACE);
+  set_log_level(LogSeverity::LOG_TRACE);
   log_gated_once();
   check(captured_count("gated once") == 1,
         "a suppressed log_once_per does not consume the throttle window");
@@ -123,7 +123,7 @@ int main() {
 
   graphics::set_trace_log_level(graphics::TraceLogLevel::Warning);
   captured.clear();
-  graphics::route_backend_logs(LogLevel::LOG_INFO);
+  graphics::route_backend_logs(LogSeverity::LOG_INFO);
   raylib::TraceLog(raylib::LOG_INFO, "routed %s", "hello");
   check(captured_contains("routed hello"),
         "route_backend_logs lowers the raylib level so TraceLog reaches it");
@@ -133,8 +133,8 @@ int main() {
 
   captured.clear();
   graphics::route_backend_logs(
-      LogLevel::LOG_TRACE,
-      [](LogLevel, std::string_view message) {
+      LogSeverity::LOG_TRACE,
+      [](LogSeverity, std::string_view message) {
         return message.find("secret") == std::string_view::npos;
       });
   raylib::TraceLog(raylib::LOG_TRACE, "a trace routed line");
@@ -157,7 +157,7 @@ int main() {
   check(probe_hits == 1, "the restored raylib level still passes warnings");
   raylib::SetTraceLogCallback(nullptr);
 
-  set_log_level(LogLevel::LOG_TRACE);
+  set_log_level(LogSeverity::LOG_TRACE);
   log_sink_fn = nullptr;
   printf("default_logger_test: %d/%d checks passed\n", checks_passed,
          checks_run);
