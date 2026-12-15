@@ -187,6 +187,7 @@ inline AccessibleRole default_accessible_role(ComponentType type) {
   case ComponentType::ToggleSwitch: return AccessibleRole::Switch;
   case ComponentType::Dropdown: return AccessibleRole::Dropdown;
   case ComponentType::Stepper: return AccessibleRole::Stepper;
+  case ComponentType::Rating: return AccessibleRole::Slider;
   case ComponentType::TextInput: return AccessibleRole::TextInput;
   case ComponentType::CircularProgress: return AccessibleRole::ProgressBar;
   case ComponentType::Image: return AccessibleRole::Image;
