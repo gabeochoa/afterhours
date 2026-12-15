@@ -112,12 +112,48 @@ void check_line_pixels(bool batched) {
   CHECK(default_off.r < 40 && default_off.g < 40);
 }
 
+void check_rotated_pixels(bool batched) {
+  ui_test::ImmTestHarness h;
+  h.begin_frame();
+  // A wide horizontal gradient turned a quarter turn: it should stand
+  // vertical around its centre, red at the top and blue at the bottom,
+  // with nothing left where the unrotated bar would have been.
+  div(h.context(), mk(h.root(), 0),
+      ComponentConfig{}
+          .with_size(ComponentSize{pixels(100), pixels(20)})
+          .with_absolute_position(100, 100)
+          .with_rotation(90.f)
+          .with_gradient(Color{255, 0, 0, 255}, Color{0, 0, 255, 255}));
+  line(h.context(), mk(h.root(), 1), Vector2Type{0.f, 0.5f},
+       Vector2Type{1.f, 0.5f}, Color{255, 220, 60, 255}, 3.f,
+       ComponentConfig{}
+           .with_size(ComponentSize{pixels(100), pixels(20)})
+           .with_absolute_position(300, 100)
+           .with_rotation(90.f));
+  Frame frame = render_frame(h, batched);
+  if (!frame.capture)
+    return;
+  const Color top = frame.pixel(150, 70);
+  const Color bottom = frame.pixel(150, 150);
+  const Color unrotated = frame.pixel(110, 110);
+  CHECK(top.r > 180 && top.b < 80);
+  CHECK(bottom.b > 180 && bottom.r < 80);
+  CHECK(unrotated.r < 40 && unrotated.b < 40);
+
+  const Color line_top = frame.pixel(350, 70);
+  const Color line_unrotated = frame.pixel(310, 110);
+  CHECK(line_top.r > 200 && line_top.g > 180);
+  CHECK(line_unrotated.r < 40 && line_unrotated.g < 40);
+}
+
 } // namespace
 
 TEST(render_imm_gradient_pixels) { check_gradient_pixels(false); }
 TEST(render_batched_gradient_pixels) { check_gradient_pixels(true); }
 TEST(render_imm_line_pixels) { check_line_pixels(false); }
 TEST(render_batched_line_pixels) { check_line_pixels(true); }
+TEST(render_imm_rotated_pixels) { check_rotated_pixels(false); }
+TEST(render_batched_rotated_pixels) { check_rotated_pixels(true); }
 
 int main() {
   graphics::Config config;

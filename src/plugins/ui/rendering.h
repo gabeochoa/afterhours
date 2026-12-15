@@ -2714,7 +2714,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       }
       if (from.a > 0 || to.a > 0)
         buffer.add_gradient_rectangle(draw_rect, from, to, g.horizontal, layer,
-                                      entity.id);
+                                      entity.id, rotation, world_center_x,
+                                      world_center_y);
     }
 
     // Background color
@@ -2746,10 +2747,18 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       Color c = l.color;
       if (effective_opacity < 1.0f)
         c = colors::opacity_pct(c, effective_opacity);
-      if (c.a > 0 && l.thickness > 0.f)
-        buffer.add_line(line_point(draw_rect, l.from),
-                        line_point(draw_rect, l.to), l.thickness, c, layer,
-                        entity.id);
+      if (c.a > 0 && l.thickness > 0.f) {
+        // RenderImm draws this under push_rotation; a line only needs its
+        // endpoints moved, so rotate them here instead of carrying a
+        // transform on every line command.
+        const Vector2Type pivot{world_center_x, world_center_y};
+        buffer.add_line(
+            detail::rotate_point_around(line_point(draw_rect, l.from), pivot,
+                                        rotation),
+            detail::rotate_point_around(line_point(draw_rect, l.to), pivot,
+                                        rotation),
+            l.thickness, c, layer, entity.id);
+      }
     }
 
     // Over the fill: filled panel art would otherwise be hidden by it, and a

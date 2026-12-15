@@ -126,6 +126,9 @@ struct RenderPrimitive {
       Color from;
       Color to;
       bool horizontal;
+      float rotation;
+      float rot_center_x;
+      float rot_center_y;
     } gradient;
     struct {
       RectangleType rect;
@@ -329,13 +332,19 @@ public:
   static RenderPrimitive gradient_rectangle(const RectangleType &rect,
                                             Color from, Color to,
                                             bool horizontal, int layer,
-                                            EntityID entity_id = -1) {
+                                            EntityID entity_id = -1,
+                                            float rotation = 0.0f,
+                                            float rot_center_x = 0.0f,
+                                            float rot_center_y = 0.0f) {
     RenderPrimitive cmd(RenderPrimitiveType::GradientRectangle, layer,
                         entity_id);
     cmd.data.gradient.rect = rect;
     cmd.data.gradient.from = from;
     cmd.data.gradient.to = to;
     cmd.data.gradient.horizontal = horizontal;
+    cmd.data.gradient.rotation = rotation;
+    cmd.data.gradient.rot_center_x = rot_center_x;
+    cmd.data.gradient.rot_center_y = rot_center_y;
     return cmd;
   }
   static RenderPrimitive image(const RectangleType &dest_rect,
@@ -555,9 +564,12 @@ public:
 
   void add_gradient_rectangle(const RectangleType &rect, Color from, Color to,
                               bool horizontal, int layer,
-                              EntityID entity_id = -1) {
+                              EntityID entity_id = -1, float rotation = 0.0f,
+                              float rot_center_x = 0.0f,
+                              float rot_center_y = 0.0f) {
     commands_.push_back(RenderPrimitive::gradient_rectangle(
-        rect, from, to, horizontal, layer, entity_id));
+        rect, from, to, horizontal, layer, entity_id, rotation, rot_center_x,
+        rot_center_y));
   }
 
   // Add a rounded rectangle
@@ -862,10 +874,22 @@ public:
 
       case RenderPrimitiveType::GradientRectangle: {
         const auto &g = cmd.data.gradient;
+        const bool rotated = g.rotation != 0.f;
+        if (rotated)
+          push_rotation(g.rot_center_x != 0.f || g.rot_center_y != 0.f
+                            ? g.rot_center_x
+                            : g.rect.x + g.rect.width * .5f,
+                        g.rot_center_x != 0.f || g.rot_center_y != 0.f
+                            ? g.rot_center_y
+                            : g.rect.y + g.rect.height * .5f,
+                        g.rotation);
         if (g.horizontal)
           draw_rectangle_gradient_h(g.rect, g.from, g.to);
         else
           draw_rectangle_gradient_v(g.rect, g.from, g.to);
+        if (rotated)
+          pop_rotation();
+        note_draw();
         ++i;
         break;
       }
