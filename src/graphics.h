@@ -196,7 +196,10 @@ inline void clear_backend_log_route() {}
 #endif
 
 inline void begin_drawing() { PlatformAPI::begin_drawing(); }
-inline void end_drawing() { PlatformAPI::end_drawing(); }
+inline void end_drawing() {
+  PlatformAPI::end_drawing();
+  mouse_edges::close_frame();
+}
 inline void clear_background(::afterhours::ColorLike auto c) {
   PlatformAPI::clear_background(c);
 }
@@ -292,10 +295,25 @@ inline int get_char_pressed() { return PlatformAPI::get_char_pressed(); }
 inline int get_key_pressed() { return PlatformAPI::get_key_pressed(); }
 #endif
 
+
+namespace detail {
+// Raylib's own pressed query loses presses on macOS, so both this API
+// and the input plugin read the shared frame-sampled edges. Sokol
+// queues real events and doesn't need them.
+inline bool mouse_button_pressed(int btn) {
+#if defined(AFTER_HOURS_USE_RAYLIB)
+  return mouse_edges::pressed(
+      btn, [](int b) { return PlatformAPI::is_mouse_button_down(b); });
+#else
+  return PlatformAPI::is_mouse_button_pressed(btn);
+#endif
+}
+} // namespace detail
+
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 inline bool is_mouse_button_pressed(int btn) {
   return testing::test_input::is_mouse_button_pressed(
-      btn, [](int b) { return PlatformAPI::is_mouse_button_pressed(b); });
+      btn, [](int b) { return detail::mouse_button_pressed(b); });
 }
 
 inline bool is_mouse_button_down(int btn) {
@@ -325,7 +343,7 @@ inline auto get_mouse_position() {
 }
 #else
 inline bool is_mouse_button_pressed(int btn) {
-  return PlatformAPI::is_mouse_button_pressed(btn);
+  return detail::mouse_button_pressed(btn);
 }
 
 inline bool is_mouse_button_down(int btn) {

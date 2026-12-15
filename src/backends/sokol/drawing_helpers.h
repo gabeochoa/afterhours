@@ -1428,6 +1428,12 @@ inline graphics::RenderTextureType load_msaa_render_texture(int w, int h,
 }
 
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
+  // Same post-shutdown case as unload_texture (a RenderTarget outliving
+  // graphics::shutdown): nothing left to release.
+  if (!sg_isvalid()) {
+    rt = {};
+    return;
+  }
   // The sgl context is shared and outlives this texture, see sgl_context_for.
   if (rt.tex_view_id)
     sg_destroy_view({rt.tex_view_id});
@@ -2327,6 +2333,13 @@ inline bool update_texture_rgba(TextureType texture,
 }
 
 inline void unload_texture(TextureType &texture) {
+  // Post-shutdown (an OwnedTexture outliving graphics::shutdown): the GPU is
+  // gone, so there is nothing to release; clear the handle instead of
+  // aborting inside sokol.
+  if (!sg_isvalid()) {
+    texture = TextureType{};
+    return;
+  }
   if (texture.view_id)
     sg_destroy_view({texture.view_id});
   if (texture.sampler_id)
@@ -2701,6 +2714,11 @@ inline void backend_unload_vertex_buffer(std::uint32_t id) {
   auto it = vbos().find(id);
   if (it == vbos().end())
     return;
+  // Post-shutdown: drop the CPU record without touching the dead GPU.
+  if (!sg_isvalid()) {
+    vbos().erase(it);
+    return;
+  }
   if (it->second.gpu.id)
     sg_destroy_buffer(it->second.gpu);
   vbos().erase(it);
