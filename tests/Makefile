@@ -219,6 +219,8 @@ ALL_TESTS := \
 	bitset_test \
 	log_file_test \
 	crash_handler_test \
+	core_include_shim_test \
+	core_include_plugin_test \
 	crash_handler_reentry_test \
 	crash_handler_web_sim_test \
 	crash_report_file_test \
