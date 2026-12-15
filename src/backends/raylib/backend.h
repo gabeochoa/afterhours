@@ -17,6 +17,12 @@
 #include "windowed.h"
 
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <functional>
+#include <mutex>
+#include <string_view>
+#include <utility>
 #include <variant>
 
 namespace afterhours::graphics {
@@ -288,6 +294,86 @@ inline AutoRegister auto_register{};
 
 } // namespace raylib_backend
 
+namespace backend_log_detail {
+
+struct RouteState {
+  LogSeverity min_level = LogSeverity::LOG_INFO;
+  std::function<bool(LogSeverity, std::string_view)> filter;
+  int raylib_level_before_route = raylib::LOG_INFO;
+  bool routed = false;
+};
+
+inline RouteState &route_state() {
+  static RouteState state;
+  return state;
+}
+
+inline std::mutex &route_mutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+inline void note_raylib_level(int level) {
+  std::lock_guard<std::mutex> lock(route_mutex());
+  route_state().raylib_level_before_route = level;
+}
+
+inline int to_raylib_level(LogSeverity level) {
+  switch (level) {
+  case LogSeverity::LOG_TRACE:
+    return raylib::LOG_TRACE;
+  case LogSeverity::LOG_DEBUG:
+    return raylib::LOG_DEBUG;
+  case LogSeverity::LOG_INFO:
+    return raylib::LOG_INFO;
+  case LogSeverity::LOG_WARN:
+    return raylib::LOG_WARNING;
+  case LogSeverity::LOG_ERROR:
+    return raylib::LOG_ERROR;
+  }
+  return raylib::LOG_INFO;
+}
+
+inline LogSeverity from_raylib_level(int raylib_level) {
+  switch (raylib_level) {
+  case raylib::LOG_TRACE:
+    return LogSeverity::LOG_TRACE;
+  case raylib::LOG_DEBUG:
+    return LogSeverity::LOG_DEBUG;
+  case raylib::LOG_WARNING:
+    return LogSeverity::LOG_WARN;
+  case raylib::LOG_ERROR:
+  case raylib::LOG_FATAL:
+    return LogSeverity::LOG_ERROR;
+  default:
+    return LogSeverity::LOG_INFO;
+  }
+}
+
+inline void trace_log_callback(int raylib_level, const char *text,
+                               va_list args) {
+  char buffer[1024];
+  std::vsnprintf(buffer, sizeof(buffer), text, args);
+  LogSeverity min_level = LogSeverity::LOG_INFO;
+  std::function<bool(LogSeverity, std::string_view)> filter;
+  {
+    std::lock_guard<std::mutex> lock(route_mutex());
+    if (!route_state().routed)
+      return;
+    min_level = route_state().min_level;
+    filter = route_state().filter;
+  }
+  const LogSeverity level = from_raylib_level(raylib_level);
+  if (level < min_level)
+    return;
+  const std::string_view message{buffer};
+  if (filter && !filter(level, message))
+    return;
+  afterhours::log_v(level, message);
+}
+
+} // namespace backend_log_detail
+
 struct RaylibPlatformAPI {
   // Lightweight color type satisfying ColorLike — avoids depending on color.h
   struct color_type {
@@ -457,6 +543,7 @@ struct RaylibPlatformAPI {
   static void set_target_fps(int fps) { raylib::SetTargetFPS(fps); }
   static void set_exit_key(int key) { raylib::SetExitKey(key); }
   static void set_trace_log_level(int level) {
+    backend_log_detail::note_raylib_level(level);
     raylib::SetTraceLogLevel(level);
   }
 
@@ -682,6 +769,40 @@ struct RaylibPlatformAPI {
     file_drop::set_enabled(false);
   }
 };
+
+inline void route_backend_logs(
+    LogSeverity min_level = LogSeverity::LOG_INFO,
+    std::function<bool(LogSeverity, std::string_view)> filter = {}) {
+#if defined(AFTER_HOURS_HAS_FORMAT) && AFTER_HOURS_HAS_FORMAT &&               \
+    !defined(AFTER_HOURS_LEAN_LOGGING) && !defined(AFTER_HOURS_REPLACE_LOGGING)
+  {
+    std::lock_guard<std::mutex> lock(backend_log_detail::route_mutex());
+    backend_log_detail::route_state().min_level = min_level;
+    backend_log_detail::route_state().filter = std::move(filter);
+    backend_log_detail::route_state().routed = true;
+  }
+  raylib::SetTraceLogLevel(backend_log_detail::to_raylib_level(min_level));
+  raylib::SetTraceLogCallback(&backend_log_detail::trace_log_callback);
+#else
+  (void)min_level;
+  (void)filter;
+#endif
+}
+
+inline void clear_backend_log_route() {
+#if defined(AFTER_HOURS_HAS_FORMAT) && AFTER_HOURS_HAS_FORMAT &&               \
+    !defined(AFTER_HOURS_LEAN_LOGGING) && !defined(AFTER_HOURS_REPLACE_LOGGING)
+  int restore_level = raylib::LOG_INFO;
+  {
+    std::lock_guard<std::mutex> lock(backend_log_detail::route_mutex());
+    backend_log_detail::route_state().routed = false;
+    backend_log_detail::route_state().filter = nullptr;
+    restore_level = backend_log_detail::route_state().raylib_level_before_route;
+  }
+  raylib::SetTraceLogCallback(nullptr);
+  raylib::SetTraceLogLevel(restore_level);
+#endif
+}
 
 static_assert(PlatformBackend<RaylibPlatformAPI>,
               "RaylibPlatformAPI must satisfy PlatformBackend concept");

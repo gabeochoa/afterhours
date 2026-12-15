@@ -220,6 +220,9 @@ ALL_TESTS := \
 	bitset_test \
 	log_file_test \
 	crash_handler_test \
+	default_logger_test \
+	logging_stubs_test \
+	logging_stubs_replace_test \
 	core_include_shim_test \
 	core_include_plugin_test \
 	crash_handler_reentry_test \
@@ -536,6 +539,7 @@ RAYLIB_TESTS := \
 	click_count_test \
 	edit_keys_test \
 	raw_text_edit_test \
+	default_logger_test \
 	default_font_test \
 	font_display_size_test \
 	load_font_size_test \
@@ -925,6 +929,9 @@ $(OUT)/sokol_effect_uniforms_test: ../src/plugins/files.cpp
 
 $(OUT)/image_raylib_test: image_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/logging_stubs_replace_test: logging_stubs_test.cpp
+	$(CXX) $(CXXFLAGS_T) -DLOGGING_STUBS_REPLACE $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
 
 $(OUT)/texture_usable_metal_test: texture_usable_test.cpp ../examples/web/sokol_impl.cc
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
