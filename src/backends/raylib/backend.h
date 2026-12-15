@@ -187,6 +187,15 @@ inline double raylib_simulated_time() {
       storage());
 }
 
+inline void raylib_headless_logical_size(int &w, int &h) {
+  w = 0;
+  h = 0;
+  if (auto *backend = std::get_if<RaylibHeadless>(&storage())) {
+    w = backend->logical_w_;
+    h = backend->logical_h_;
+  }
+}
+
 inline RenderTextureType &raylib_get_render_texture() {
   static RenderTextureType dummy{};
   return std::visit(
@@ -464,16 +473,23 @@ struct RaylibPlatformAPI {
 
   // ── Screen / timing ──
   static int get_screen_width() {
-    // Headless has no window; the render target is the canvas (same pattern
-    // as get_render_width below).
-    return raylib_backend::raylib_is_headless()
-               ? raylib_backend::raylib_get_render_texture().texture.width
-               : raylib::GetScreenWidth();
+    // Headless has no window, so its canvas is the logical size the
+    // backend was configured with. The render target itself is larger
+    // under HiDPI, and get_render_width already reports those pixels.
+    if (raylib_backend::raylib_is_headless()) {
+      int w = 0, h = 0;
+      raylib_backend::raylib_headless_logical_size(w, h);
+      return w;
+    }
+    return raylib::GetScreenWidth();
   }
   static int get_screen_height() {
-    return raylib_backend::raylib_is_headless()
-               ? raylib_backend::raylib_get_render_texture().texture.height
-               : raylib::GetScreenHeight();
+    if (raylib_backend::raylib_is_headless()) {
+      int w = 0, h = 0;
+      raylib_backend::raylib_headless_logical_size(w, h);
+      return h;
+    }
+    return raylib::GetScreenHeight();
   }
   static float get_frame_time() { return raylib::GetFrameTime(); }
   static float get_fps() { return static_cast<float>(raylib::GetFPS()); }

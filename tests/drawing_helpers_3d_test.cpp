@@ -37,11 +37,26 @@ int main() {
   cfg.display = graphics::DisplayMode::Headless;
   cfg.width = 64;
   cfg.height = 64;
+  cfg.hidpi = true;
   cfg.title = "drawing helpers 3d test";
   if (!graphics::init(cfg)) {
     std::printf("SKIP: headless init failed\n");
     return 0;
   }
+  check(graphics::get_screen_width() == 64 &&
+            graphics::get_screen_height() == 64,
+        "headless HiDPI screen size stays logical");
+  check(graphics::get_render_width() == 128 &&
+            graphics::get_render_height() == 128,
+        "headless HiDPI render size reports pixels");
+  check(graphics::resize_render_target(80, 40, 2) &&
+            graphics::get_screen_width() == 80 &&
+            graphics::get_screen_height() == 40 &&
+            graphics::get_render_width() == 160 &&
+            graphics::get_render_height() == 80,
+        "headless resize keeps logical and render sizes apart");
+  check(graphics::resize_render_target(64, 64, 2),
+        "headless resize back to the test size");
 
   Camera3D cam{};
   cam.position = {0.f, 0.f, 5.f};
