@@ -85,8 +85,10 @@ inline Vector2Type get_world_to_screen(Vector3Type position, Camera3D camera,
 }
 
 inline Vector2Type get_world_to_screen(raylib::Vector3 pos, Camera3D cam) {
-  return get_world_to_screen(pos, cam, raylib::GetScreenWidth(),
-                             raylib::GetScreenHeight());
+  // graphics:: wrappers so headless runs resolve the render-target size
+  // instead of raylib's window size (0 with no window).
+  return get_world_to_screen(pos, cam, graphics::get_screen_width(),
+                             graphics::get_screen_height());
 }
 
 
