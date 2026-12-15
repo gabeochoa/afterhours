@@ -2,6 +2,7 @@
 
 #include "config.h"
 #include "frame_loop.h"
+#include "mouse_edges.h"
 #include <cmath>
 #include <concepts>
 #include <cstdint>
@@ -482,6 +483,7 @@ inline bool capture_presented_frame(const std::filesystem::path &path,
 }
 
 inline void end_frame() {
+  mouse_edges::close_frame();
   auto &backend = get_backend();
   if (backend.end_frame) {
     backend.end_frame();
