@@ -180,6 +180,7 @@ ALL_TESTS := \
 	input_chord_specificity_test \
 	input_enum_actions_test \
 	mouse_injection_parity_test \
+	mouse_press_edge_test \
 	input_repeat_test \
 	multi_click_test \
 	input_remap_test \
@@ -219,6 +220,11 @@ ALL_TESTS := \
 	bitset_test \
 	log_file_test \
 	crash_handler_test \
+	default_logger_test \
+	logging_stubs_test \
+	logging_stubs_replace_test \
+	core_include_shim_test \
+	core_include_plugin_test \
 	crash_handler_reentry_test \
 	crash_handler_web_sim_test \
 	crash_report_file_test \
@@ -347,6 +353,7 @@ lighting_zones_test \
 	focus_select_on_focus_test \
 	focus_fallback_test \
 	focus_shortcuts_test \
+	focus_cache_test \
 	cleanup_order_test \
 	attachment_test \
 	canonical_snapshot_test \
@@ -471,6 +478,7 @@ lighting_zones_test \
 	translation_test \
 	layout_inspector_test \
 	letter_spacing_zero_test \
+	imm_instance_test \
 	padding_empty_test \
 	mouse_pre_event_test
 
@@ -532,6 +540,7 @@ RAYLIB_TESTS := \
 	click_count_test \
 	edit_keys_test \
 	raw_text_edit_test \
+	default_logger_test \
 	default_font_test \
 	font_display_size_test \
 	load_font_size_test \
@@ -556,6 +565,7 @@ RAYLIB_TESTS := \
 	input_activity_snapshot_test \
 	input_enum_actions_test \
 	mouse_injection_parity_test \
+	mouse_press_edge_test \
 	input_axis_edge_test \
 	render_capture_test \
 	texture_rgba_io_test \
@@ -677,7 +687,7 @@ $(OUT)/crash_handler_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
 # Shift+Enter is a raw is_key_down check, and the key injector is only wired in
 # behind this macro. Without it the backend is asked directly and answers false
 # with no window, so the modifier half of a chord cannot be tested at all.
-$(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test: LDFLAGS_T = $(subst $(RAYLIB_LIB)/libraylib.a,-L$(RAYLIB_LIB) -lraylib,$(LDFLAGS_RAYLIB))
+$(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test $(OUT)/mouse_press_edge_test: LDFLAGS_T = $(subst $(RAYLIB_LIB)/libraylib.a,-L$(RAYLIB_LIB) -lraylib,$(LDFLAGS_RAYLIB))
 # These tests double every raylib input function they exercise and stub
 # the rest (input_raylib_unused_stubs.h), so they link no raylib at all.
 # Linking the real archive pulls rcore.c.o for the unused window/rlgl entry
@@ -685,7 +695,7 @@ $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_ax
 # functions: duplicate symbols against a static-only install. Keep just the
 # platform frameworks (either raylib spelling is stripped, so this holds on
 # Linux too).
-$(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test: LDFLAGS_T = $(subst -lraylib,,$(subst $(RAYLIB_LIB)/libraylib.a,,$(LDFLAGS_RAYLIB)))
+$(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test $(OUT)/mouse_press_edge_test: LDFLAGS_T = $(subst -lraylib,,$(subst $(RAYLIB_LIB)/libraylib.a,,$(LDFLAGS_RAYLIB)))
 
 $(OUT)/text_input_no_host_enum_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/middle_click_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
@@ -899,6 +909,8 @@ $(OUT)/image_metal_test: image_test.cpp ../examples/web/sokol_impl.cc
 $(OUT)/blur_shader_test: ../src/plugins/files.cpp
 $(OUT)/effect_uniforms_test: ../src/plugins/files.cpp
 $(OUT)/texture_raii_test: ../src/plugins/files.cpp
+$(OUT)/texture_rgba_io_test: ../src/plugins/files.cpp
+$(OUT)/drawing_helpers_3d_test: ../src/plugins/files.cpp
 $(OUT)/low_level_draw_test: ../src/plugins/files.cpp
 $(OUT)/vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_vao_test: ../src/plugins/files.cpp
@@ -918,6 +930,9 @@ $(OUT)/sokol_effect_uniforms_test: ../src/plugins/files.cpp
 
 $(OUT)/image_raylib_test: image_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/logging_stubs_replace_test: logging_stubs_test.cpp
+	$(CXX) $(CXXFLAGS_T) -DLOGGING_STUBS_REPLACE $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
 
 $(OUT)/texture_usable_metal_test: texture_usable_test.cpp ../examples/web/sokol_impl.cc
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@

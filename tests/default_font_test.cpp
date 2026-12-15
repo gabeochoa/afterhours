@@ -52,16 +52,19 @@ int main() {
   check(get_default_font().glyphCount == unset.glyphCount,
         "clear_default_font restores the bundled default");
 
-  const int expected_bundled = static_cast<int>(std::ceil(
-      raylib::MeasureTextEx(get_default_font(), "Hello World", 24.f, 1.f).x));
+  // Expectations go through measure_text, the supported windowless path:
+  // raw raylib MeasureTextEx needs a GPU atlas (6.2 returns {0,0} without
+  // one), while measure_text measures from loaded glyph advances.
+  const int expected_bundled = static_cast<int>(
+      std::ceil(measure_text(get_default_font(), "Hello World", 24.f, 1.f).x));
   check(expected_bundled > 0, "bundled default measures Hello World");
   check(graphics::measure_text("Hello World", 24) == expected_bundled,
         "graphics measure_text matches MeasureTextEx with bundled default");
   raylib::Font custom = get_default_font();
   custom.baseSize = custom.baseSize * 2;
   set_default_font(custom);
-  const int expected_custom = static_cast<int>(std::ceil(
-      raylib::MeasureTextEx(get_default_font(), "Hello World", 24.f, 1.f).x));
+  const int expected_custom = static_cast<int>(
+      std::ceil(measure_text(get_default_font(), "Hello World", 24.f, 1.f).x));
   check(expected_custom != expected_bundled,
         "custom override changes the expected width");
   check(graphics::measure_text("Hello World", 24) == expected_custom,

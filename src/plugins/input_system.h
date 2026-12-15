@@ -48,6 +48,69 @@ struct input : developer::Plugin {
     };
 
     using MouseButton = int;
+
+    static constexpr int MAX_MOUSE_BUTTONS = 8;
+
+    // Per-frame mouse press edges, shared with the graphics API (see
+    // mouse_edges.h for what a frame is). The first reader of a frame
+    // samples the buttons, so a fixed tick, a system that runs before
+    // InputSystem, a second SystemManager, and a manual tick_all loop
+    // all see the same press instead of a silent false.
+    using MouseButtonEdgeState = mouse_edges::MouseButtonEdgeState;
+
+    static std::uint64_t mouse_button_frame() { return mouse_edges::frame(); }
+
+    static void advance_mouse_button_frame(const std::uint64_t frame) {
+        mouse_edges::advance_to(frame);
+    }
+
+    // Sample every mouse button's down-state for `frame`, unless this
+    // frame already has a sample. InputSystem and LayeredInputSystem
+    // call the no-argument form at the start of their tick, and readers
+    // sample lazily if they get there first. Sampling goes through
+    // is_mouse_button_down, so in E2E test mode buttons 0-2 read the
+    // injector and buttons 3-7 read false instead of leaking the real
+    // mouse. A caller numbering frames on its own clock while a
+    // SystemManager also runs can't stamp a frame nobody reads, because
+    // advance_to only ever moves the shared clock forward.
+    static void update_mouse_button_edges(const std::uint64_t frame) {
+        mouse_edges::advance_to(frame);
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+        mouse_edges::ensure_sampled(
+            [](int button) { return is_mouse_button_down(button); });
+#else
+        mouse_edges::ensure_sampled([](int) { return false; });
+#endif
+    }
+
+    static void update_mouse_button_edges() {
+        update_mouse_button_edges(mouse_button_frame());
+    }
+
+    // Drop the latched sample so the next reader resamples. For tests
+    // and for mode switches that must not inherit a press from before
+    // them.
+    static void reset_mouse_button_edges() {
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+        mouse_edges::reset(
+            [](int button) { return is_mouse_button_down(button); });
+#else
+        mouse_edges::reset([](int) { return false; });
+#endif
+    }
+
+   private:
+    static bool mouse_button_pressed_from_edges(const MouseButton button) {
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+        return mouse_edges::pressed(
+            button, [](int b) { return is_mouse_button_down(b); });
+#else
+        return mouse_edges::pressed(button, [](int) { return false; });
+#endif
+    }
+
+   public:
+
 #ifdef AFTER_HOURS_USE_RAYLIB
     using MousePosition = raylib::Vector2;
     using KeyCode = int;
@@ -120,26 +183,15 @@ struct input : developer::Plugin {
     }
     static bool is_mouse_button_pressed(const MouseButton button) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+        // In test mode the injector already answers every reader in the
+        // frame; outside it the backend is raylib::IsMouseButtonPressed,
+        // which is broken on macOS (glfwSwapBuffers pumps Cocoa events
+        // before PollInputEvents copies current to previous), so the
+        // frame-sampled edges stand in for it.
         return testing::test_input::is_mouse_button_pressed(
-            button, [](int b) -> bool {
-                // Manual edge detection: raylib IsMouseButtonPressed is broken
-                // on macOS because glfwSwapBuffers pumps the Cocoa event queue,
-                // setting currentButtonState before PollInputEvents copies
-                // current→previous. Use IsMouseButtonDown + edge tracking
-                // instead.
-                static bool prev[8] = {};
-                bool curr = raylib::IsMouseButtonDown(b);
-                bool pressed = curr && !prev[b];
-                prev[b] = curr;
-                return pressed;
-            });
+            button, [](int b) { return mouse_button_pressed_from_edges(b); });
 #else
-        // Manual edge detection (same macOS fix, no E2E layer)
-        static bool prev[8] = {};
-        bool curr = raylib::IsMouseButtonDown(button);
-        bool pressed = curr && !prev[button];
-        prev[button] = curr;
-        return pressed;
+        return mouse_button_pressed_from_edges(button);
 #endif
     }
     static bool is_mouse_button_released(const MouseButton button) {
@@ -819,9 +871,8 @@ struct input : developer::Plugin {
         log_error("@notimplemented is_mouse_button_down");
         return false;
     }
-    static bool is_mouse_button_pressed(const MouseButton) {
-        log_error("@notimplemented is_mouse_button_pressed");
-        return false;
+    static bool is_mouse_button_pressed(const MouseButton button) {
+        return mouse_button_pressed_from_edges(button);
     }
     static bool is_mouse_button_released(const MouseButton) {
         log_error("@notimplemented is_mouse_button_released");
@@ -1493,6 +1544,7 @@ struct input : developer::Plugin {
                                    ProvidesMaxGamepadID &mxGamepadID,
                                    ProvidesInputMapping &input_mapper,
                                    const float dt) override {
+            update_mouse_button_edges();
             mxGamepadID.max_gamepad_available =
                 std::max(0, fetch_max_gampad_id());
             collector.inputs.clear();
@@ -1700,6 +1752,7 @@ struct LayeredInputSystem
                                input::ProvidesMaxGamepadID &maxGamepad,
                                ProvidesLayeredInputMapping<LayerEnum> &mapper,
                                float dt) override {
+        input::update_mouse_button_edges();
         maxGamepad.max_gamepad_available = std::max(0, fetch_max_gamepad_id());
         collector.inputs.clear();
         collector.inputs_pressed.clear();

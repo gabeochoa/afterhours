@@ -1,0 +1,48 @@
+// logging_stubs_test.cpp
+// set_log_level/get_log_level/log_v must compile under lean and replaced
+// logging, where the std::format logger is absent. Built twice: lean by
+// default, replaced with LOGGING_STUBS_REPLACE.
+
+#if defined(LOGGING_STUBS_REPLACE)
+#define AFTER_HOURS_REPLACE_LOGGING
+// The shape nine games actually use: a global LogLevel whose macros
+// expand inside namespace afterhours. Ours is LogSeverity for exactly
+// this reason.
+enum class LogLevel { LOG_TRACE, LOG_INFO, LOG_WARN, LOG_ERROR };
+template <typename... Args>
+inline void host_log_me(LogLevel, const char *, Args &&...) {}
+#define log_trace(...) host_log_me(LogLevel::LOG_TRACE, __VA_ARGS__)
+#define log_info(...) host_log_me(LogLevel::LOG_INFO, __VA_ARGS__)
+#define log_warn(...) host_log_me(LogLevel::LOG_WARN, __VA_ARGS__)
+#define log_error(...) host_log_me(LogLevel::LOG_ERROR, __VA_ARGS__)
+#define log_once_per(...) do {} while (0)
+#else
+#define AFTER_HOURS_LEAN_LOGGING
+#endif
+
+#include <chrono>
+#include <cstdio>
+#include <string_view>
+
+#include <afterhours/src/logging.h>
+
+namespace afterhours {
+// A host log macro expanding in here must still find the host's level.
+inline void logging_stub_probe() { log_warn("probe"); }
+} // namespace afterhours
+
+int main() {
+  afterhours::set_log_level(afterhours::LogSeverity::LOG_TRACE);
+  if (afterhours::get_log_level() != afterhours::LogSeverity::LOG_INFO) {
+    std::fprintf(stderr, "stub get_log_level should report LOG_INFO\n");
+    return 1;
+  }
+  afterhours::log_v(afterhours::LogSeverity::LOG_ERROR, "stub {}", 1);
+  afterhours::log_v(afterhours::LogSeverity::LOG_INFO,
+                    std::string_view{"stub view"});
+  log_trace("stub trace {}", 1);
+  log_info("stub info");
+  log_once_per(std::chrono::milliseconds(1), 7, "stub once");
+  std::printf("logging_stubs_test: ok\n");
+  return 0;
+}

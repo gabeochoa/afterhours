@@ -9,7 +9,12 @@
 
 #include "capture.h"
 #include "developer.h"
+// graphics.h only exists where a graphics API does (raylib/sokol): the none
+// and psx backends have no PlatformAPI. The window/input-driven helpers
+// below (screen-size ray, update_camera) are guarded to the same condition.
+#if !defined(AFTER_HOURS_USE_NONE) && !defined(AFTER_HOURS_USE_PSX)
 #include "graphics.h"
+#endif
 #include "plugins/color.h"
 #include "low_level_state.h"
 #include "plugins/key_codes.h"
@@ -481,11 +486,13 @@ inline RayType get_screen_to_world_ray_ex(Vector2Type mouse, Camera3D camera,
   return ray;
 }
 
+#if !defined(AFTER_HOURS_USE_NONE) && !defined(AFTER_HOURS_USE_PSX)
 inline RayType get_screen_to_world_ray(Vector2Type mouse, Camera3D camera) {
   return get_screen_to_world_ray_ex(mouse, camera,
                                     graphics::get_screen_width(),
                                     graphics::get_screen_height());
 }
+#endif
 
 inline Vector2Type get_world_to_screen_ex(Vector3Type position, Camera3D camera,
                                           int width, int height) {
@@ -493,7 +500,9 @@ inline Vector2Type get_world_to_screen_ex(Vector3Type position, Camera3D camera,
 }
 
 // --- Camera update (raylib rcamera semantics, backend-free) ---
+// Input-driven: only on backends with live input (raylib/sokol).
 
+#if !defined(AFTER_HOURS_USE_NONE) && !defined(AFTER_HOURS_USE_PSX)
 inline void update_camera(Camera3D &cam, int mode) {
   namespace cam_ns = camera;
   if (mode == cam_ns::CUSTOM)
@@ -589,6 +598,7 @@ inline void update_camera(Camera3D &cam, int mode) {
     planar_move(cam.position, cam.target);
   }
 }
+#endif // input-driven update_camera
 
 // --- Composed 3D draws (backend primitives underneath) ---
 

@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <cmath>
 #include <concepts>
+#include <cstdint>
+
+#include "../mouse_edges.h"
 #include <functional>
 #include <memory>
 #include <string>
@@ -19,7 +22,6 @@
 #define AFTER_HOURS_HAS_CXXABI 1
 #endif
 
-#include "../crash_handler.h"
 #include "../logging.h"
 #include "base_component.h"
 #include "entity.h"
@@ -636,7 +638,15 @@ struct SystemManager {
         profile_hook() = std::move(hook);
     }
 
+    // Frame identity for once-per-frame sampling (input mouse edges).
+    // The clock lives in mouse_edges.h because the graphics API reads
+    // it too. run() opens a frame before any system ticks; once an app
+    // calls graphics::end_frame() or end_drawing(), that boundary owns
+    // the frame instead, so several managers in one frame agree.
+    static std::uint64_t frame_count() { return mouse_edges::frame(); }
+
    private:
+
     struct ProfileScope {
         const SystemBase *sys = nullptr;
         SystemPhase phase{};
@@ -888,6 +898,7 @@ struct SystemManager {
     }
 
     void run(const float dt) {
+        mouse_edges::begin_run();
         auto &entities = EntityHelper::get_entities_for_mod();
         fixed_tick_all(entities, dt);
         tick_all(entities, dt);
