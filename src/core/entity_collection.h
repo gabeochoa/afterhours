@@ -289,6 +289,14 @@ struct EntityCollection {
     return out;
   }
 
+  // Drop the cached membership lists and their stamps, releasing the
+  // shared ownership they hold. Bulk deletion and session reset call this
+  // so removed entities die now; the next query rebuilds from scratch.
+  void release_membership_cache() {
+    membership_lists_.clear();
+    membership_stamps_.clear();
+  }
+
   // Bump a slot generation counter so old handles become stale.
   // Returns a non-zero generation (wraparound skips 0).
   static EntityHandle::Slot bump_gen(EntityHandle::Slot gen) {
@@ -699,6 +707,7 @@ struct EntityCollection {
     temp_entities.clear();
     permanent_ids.clear();
     singletonMap.clear();
+    release_membership_cache();
   }
 
   std::uint64_t session_generation() const { return session_generation_; }
@@ -765,6 +774,10 @@ struct EntityCollection {
         std::swap(entities[i], entities.back());
       entities.pop_back();
     }
+    // The survivors changed identity set: drop the cached membership lists
+    // so removed entities are released now instead of lingering until the
+    // next query rebuild for their component.
+    release_membership_cache();
   }
 
   // Rebuild the handle store (slots/free list/id mapping) from the current
