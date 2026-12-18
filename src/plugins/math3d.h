@@ -828,4 +828,19 @@ inline Mat4 to_mat4(const TRS &t) {
   return matrix_multiply(s, matrix_multiply(r, tr));
 }
 
+// Euler-degrees compose (R-118): scale, then Z/X/Y rotations,
+// then translation. Rotation order matches the effect-uniforms
+// convention (scale * Rz * Rx * Ry, translation stamped last).
+inline MatrixType matrix_compose(Vec3 pos, Vec3 euler_deg, Vec3 scale) {
+  MatrixType m = matrix_multiply(
+      matrix_scale(scale.x, scale.y, scale.z),
+      matrix_multiply(matrix_rotate_z(euler_deg.z * DEG2RAD),
+                      matrix_multiply(matrix_rotate_x(euler_deg.x * DEG2RAD),
+                                      matrix_rotate_y(euler_deg.y * DEG2RAD))));
+  m.m12 = pos.x;
+  m.m13 = pos.y;
+  m.m14 = pos.z;
+  return m;
+}
+
 } // namespace afterhours
