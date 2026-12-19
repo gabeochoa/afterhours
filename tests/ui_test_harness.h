@@ -11,6 +11,12 @@
 //
 // Each test .cpp includes this header, declares TEST(...) cases, and defines a
 // main() that returns run_registered_tests("<suite name>").
+//
+// E2E UI commands are not in here. The harness itself uses no e2e symbol, and
+// ui_commands.h drags the whole e2e stack plus ui.h into every test that
+// includes this file. Tests that drive e2e commands include
+// ui_test_harness_e2e.h instead; tests that only need the runner or the
+// input injector include that header directly.
 #pragma once
 
 // The harness needs the none backend (it asserts on recorded draw calls).
@@ -26,7 +32,6 @@
 
 #include <afterhours/ah.h>
 #include <afterhours/src/plugins/autolayout.h>
-#include <afterhours/src/plugins/e2e_testing/ui_commands.h>
 #include <afterhours/src/plugins/ui/component_init.h>
 #include <afterhours/src/plugins/ui/imm_components.h>
 #include <afterhours/src/plugins/ui/rendering.h>

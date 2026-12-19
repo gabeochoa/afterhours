@@ -1,5 +1,5 @@
 #define AFTER_HOURS_ENABLE_E2E_TESTING
-#include "ui_test_harness.h"
+#include "ui_test_harness_e2e.h"
 #include <afterhours/src/plugins/e2e_testing/runner.h>
 
 using namespace afterhours;
