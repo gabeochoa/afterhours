@@ -366,8 +366,10 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     id = resolve_focus_target(id);
     // Only a change is news. try_to_grab re-asserts focus every frame, so
     // recording every write would report the grab and bury whatever actually
-    // moved focus, which is the question worth answering.
-    if (focus_id != id) {
+    // moved focus, which is the question worth answering. A pointer or
+    // explicit write to the already-grabbed widget is news too: it's the
+    // interaction that should finally show the ring.
+    if (focus_id != id || src != FocusSource::Grab) {
       focus_source = src;
       if (src != FocusSource::Grab)
         focus_modality = src;

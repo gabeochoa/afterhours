@@ -1298,6 +1298,9 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
     if (dir != 0) {
       tray.selection_index = (tray.selection_index + dir + count) % count;
       tray.navigation_delta += dir;
+      // Keyboard movement inside a tray is keyboard focus, ring included,
+      // even when the tray only held focus because it was grabbed first.
+      context->set_focus(entity.id, FocusSource::Explicit);
     }
 
     // WidgetPress activates selected child
