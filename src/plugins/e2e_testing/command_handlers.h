@@ -1292,6 +1292,11 @@ struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
                             text_sz = measure_text(font, label.label.c_str(),
                                                    font_size, 1.0f);
                         }
+                        // The squeeze is measurement, so a text-sized box
+                        // around squeezed type is narrower on purpose.
+                        // WM's text effects lab caught this check calling
+                        // SPECTRE at 0.55 a truncation.
+                        text_sz.x *= label.effects().scale_x();
 
                         // Text wider than container = truncation
                         if (text_sz.x > rect.width + TEXT_TOLERANCE) {
