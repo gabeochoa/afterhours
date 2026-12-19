@@ -6,6 +6,58 @@
 // regardless of user include order. Override any value below with a build flag,
 // e.g. -DAFTER_HOURS_MAX_COMPONENTS=256; the #ifndef guards let -D win.
 
+// A game can keep every choice below in one file it owns, conventionally
+// afterhours_config.h, and name it on the command line:
+//
+//   -DAFTER_HOURS_USER_CONFIG='"afterhours_config.h"' -I.
+//
+// It is included before anything else here, so it can also declare host
+// types and a replaced logger, which no -D can express. Command line -D
+// defines land before it, so keep one home per choice: a plain #define in
+// the file for the same name is a macro redefinition. The file must not
+// include an afterhours header. Nothing here looks for the file on its own:
+// without the flag the build is exactly what it was before this existed.
+// See tools/afterhours_config.example.h and docs/compiled_mode.md.
+#ifdef AFTER_HOURS_USER_CONFIG
+#include AFTER_HOURS_USER_CONFIG
+#endif
+
+// Compiled mode. AH_COMPILED (presence, like every other toggle here, so
+// AH_COMPILED=0 still means compiled; drop the define to turn it off) says
+// the non-template bodies live in a static library built from this source
+// with this config, and headers only declare them. AFTER_HOURS_COMPILED is
+// the same switch under the long name. Header-only is the default and stays
+// supported.
+//
+// AH_DEF marks a definition in a *_impl.h. It is the only spelling a moved
+// body needs: the public header declares the function plainly, includes its
+// impl header at the bottom only when AH_COMPILED is absent, and a library
+// translation unit includes the impl header in compiled mode.
+#if defined(AH_COMPILED) || defined(AFTER_HOURS_COMPILED)
+#ifndef AH_COMPILED
+#define AH_COMPILED 1
+#endif
+#ifndef AFTER_HOURS_COMPILED
+#define AFTER_HOURS_COMPILED 1
+#endif
+#define AH_DEF
+#else
+#define AH_DEF inline
+#endif
+
+// Part of the link-time config fingerprint (config_fingerprint.h). The
+// library owns this one: bump it when a compiled declaration or layout
+// changes in a way no config axis below can see, so a stale archive fails
+// to link instead of being read through the new headers.
+#define AFTER_HOURS_COMPILED_ABI_VERSION 1
+
+// Also fingerprinted. Give a config with custom host types or a replaced
+// logger its own integer, because the fingerprint sees type sizes and the
+// logging mode, not the text of the headers that provided them.
+#ifndef AFTER_HOURS_CONFIG_ID
+#define AFTER_HOURS_CONFIG_ID 0
+#endif
+
 // ---------------------------------------------------------------------------
 // Tunable values (override via -D<name>=<value>)
 // ---------------------------------------------------------------------------
@@ -41,6 +93,7 @@
 //   AFTERHOURS_SINGLE_RENDER_PASS    one render pass
 //   AFTER_HOURS_DEBUG                debug tooling
 //   AFTER_HOURS_ENABLE_RANDOM        seedable RandomEngine (see below)
+//   AH_COMPILED                      bodies in the static library (see above)
 // ---------------------------------------------------------------------------
 
 // Derived: backend selection. Define your backend macro before including
