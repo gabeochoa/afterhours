@@ -5,6 +5,7 @@
 #include <fmt/args.h>
 #include <fmt/format.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <exception>
@@ -21,6 +22,7 @@
 #include "../developer.h"
 #include "language.h" // translation::Language (kept here so existing users are unaffected)
 #include "../logging.h"
+#include "ui/inline_objects.h"
 #include "ui/text_units.h"
 
 namespace afterhours {
@@ -210,6 +212,36 @@ struct translation_plugin : developer::Plugin {
   }
 
   static void register_update_systems(SystemManager &) {}
+
+  // Inline tokens a locale dropped, renamed or invented, one line each.
+  // Order doesn't matter -- moving the watermelon is the translator's job --
+  // but the multiset has to match English. Run it in a test, not at boot:
+  // a missing icon shouldn't stop a game starting.
+  static std::vector<std::string>
+  inline_token_problems(const LanguageMap &translations) {
+    std::vector<std::string> out;
+    const auto english = translations.find(Language::English);
+    if (english == translations.end())
+      return {"no English source to compare against"};
+    for (const auto &[language, strings] : translations) {
+      if (language == Language::English)
+        continue;
+      for (const auto &[key, source] : english->second) {
+        const auto it = strings.find(key);
+        if (it == strings.end())
+          continue; // untranslated falls back, which isn't this check's job
+        auto want = ui::inline_tokens(source.get_text());
+        auto got = ui::inline_tokens(it->second.get_text());
+        std::sort(want.begin(), want.end());
+        std::sort(got.begin(), got.end());
+        if (want != got)
+          out.push_back(fmt::format(
+              "{} {}: inline tokens differ from English",
+              magic_enum::enum_name(language), magic_enum::enum_name(key)));
+      }
+    }
+    return out;
+  }
 
   static std::string get_string(StringKeyEnum key) {
     auto *provides = EntityHelper::get_singleton_cmp<ProvidesTranslation>();

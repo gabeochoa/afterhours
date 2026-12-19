@@ -38,7 +38,12 @@ inline bool is_extend(uint32_t cp) {
          (cp >= 0x1DC0 && cp <= 0x1DFF) || (cp >= 0x20D0 && cp <= 0x20FF) ||
          (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0xFE20 && cp <= 0xFE2F) ||
          (cp >= 0x1F3FB && cp <= 0x1F3FF) || (cp >= 0xE0100 && cp <= 0xE01EF) ||
-         cp == 0x200D;
+         // Thai and Lao vowel signs and tone marks, Arabic and Hebrew
+         // points: a cursor that lands inside one of these is broken.
+         (cp >= 0x0E31 && cp <= 0x0E3A) || (cp >= 0x0E47 && cp <= 0x0E4E) ||
+         (cp >= 0x0EB1 && cp <= 0x0EBC) || (cp >= 0x0EC8 && cp <= 0x0ECD) ||
+         (cp >= 0x064B && cp <= 0x065F) || cp == 0x0670 ||
+         (cp >= 0x05B0 && cp <= 0x05BD) || cp == 0x200D;
 }
 
 inline bool is_regional(uint32_t cp) { return cp >= 0x1F1E6 && cp <= 0x1F1FF; }

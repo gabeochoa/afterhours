@@ -13,6 +13,7 @@
 #include "../texture_manager.h"
 #include "../window_manager.h"
 #include "accessibility.h"
+#include "arabic_shaping.h"
 #include "component_config.h"
 #include "components.h"
 #include "context.h"
@@ -369,6 +370,31 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
         ctx.theme.from_usage(config.text_color_usage, config.disabled));
   } else {
     lbl.clear_explicit_text_color();
+  }
+
+  // Tokens become runs here, where the colour is resolved and the
+  // pseudo-locale has already had its say, so a doubled or mirrored
+  // sentence carries its watermelons with it.
+  if (config.rich_label) {
+    auto spans = parse_inline_text(
+        lbl.label, lbl.explicit_text_color.value_or(ctx.theme.font));
+    std::string joined;
+    for (const auto &span : spans) joined += span.text;
+    spans = shape_spans(spans);
+    joined.clear();
+    for (const auto &span : spans) joined += span.text;
+    lbl.set_label(joined);
+    lbl.set_spans(std::move(spans));
+  } else if (contains_arabic(lbl.label)) {
+    if (lbl.spans.empty())
+      lbl.set_label(shape_arabic(lbl.label));
+    else {
+      auto spans = shape_spans(lbl.spans);
+      std::string joined;
+      for (const auto &span : spans) joined += span.text;
+      lbl.set_label(joined);
+      lbl.set_spans(std::move(spans));
+    }
   }
 
   // Set background_hint for auto-contrast text color (Garnish integration)

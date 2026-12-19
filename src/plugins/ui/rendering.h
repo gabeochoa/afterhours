@@ -12,6 +12,7 @@
 #include "../../ecs.h"
 #include "../../font_helper.h"
 #include "../../logging.h"
+#include "inline_objects.h"
 #include "text_effects.h"
 #include "text_selection.h"
 #include "text_stroke.h"
@@ -996,6 +997,10 @@ inline void register_label_for_testing(const Entity &entity,
                                        RectangleType bounds,
                                        float screen_width, float screen_height) {
   if (!testing::test_input::detail::test_mode) return;
+  // A watermelon should read as one in a dump, not as U+FFFC.
+  std::string readable = text;
+  if (entity.has<HasLabel>() && has_inline_objects(entity.get<HasLabel>().spans))
+    readable = inline_alt_text(entity.get<HasLabel>().spans);
   RectangleType viewport{0.f, 0.f, screen_width, screen_height};
   const auto [has_clip, clip] = compute_intersected_clip_rect(entity);
   if (has_clip) {
@@ -1007,7 +1012,7 @@ inline void register_label_for_testing(const Entity &entity,
     viewport = intersect_rects(viewport, scissor);
   }
   testing::VisibleTextRegistry::instance().register_text_in_clip(
-      text, bounds.x, bounds.y, bounds.width, bounds.height,
+      readable, bounds.x, bounds.y, bounds.width, bounds.height,
       viewport.x, viewport.y, viewport.width, viewport.height);
 }
 #endif
@@ -1466,7 +1471,7 @@ static inline bool draw_runs_in_rect(
   if (text_overflow == TextOverflow::Ellipsis) {
     const float max_width = rect.width - 2.f * inset.x;
     if (max_width > 0.f) {
-      ellipsized = detail::ellipsize_runs(runs, max_width, weighted_width);
+      ellipsized = detail::ellipsize_runs(runs, max_width, weighted_width, font_size);
       runs_ptr = &ellipsized;
     }
   }
@@ -1489,7 +1494,7 @@ static inline bool draw_runs_in_rect(
              : detail::wrap_memo::store(
                    wrap_key,
                    detail::wrap_runs_to_width(*runs_ptr, wrap_width,
-                                              weighted_width));
+                                              weighted_width, font_size));
   float line_h = line_height_px > 0.f
                      ? line_height_px
                      : measure_text(font, "Ag", font_size, spacing).y;
@@ -1522,7 +1527,7 @@ static inline bool draw_runs_in_rect(
     }
     float line_w = 0.f;
     const std::vector<float> offsets =
-        detail::text_run_offsets(line, weighted_width, line_w);
+        detail::text_run_offsets(line, weighted_width, line_w, font_size);
 
     // Mirror position_text_ex's alignment maths so a label lands in the same
     // place whether it is drawn as plain text or as styled runs.
@@ -1535,8 +1540,20 @@ static inline bool draw_runs_in_rect(
 
     for (size_t ri = 0; ri < line.size(); ri++) {
       const auto &run = line[ri];
-      const float w = weighted_width(run.text, run.weight);
+      const float w = run.object ? run.object->width_em * font_size
+                                 : weighted_width(run.text, run.weight);
       RectangleType run_rect{x + offsets[ri], y, w, line_h};
+      if (run.object) {
+        if (const auto tex = inline_object_texture(*run.object))
+          // position_texture's convention: dest is the bottom-right,
+          // because the origin passed along is the whole size.
+          texture_manager::draw_texture_pro(
+              tex->texture, tex->source,
+              {run_rect.x + w,
+               run_rect.y + (line_h + font_size) * 0.5f, w, font_size},
+              Vector2Type{w, font_size}, 0.f, run.color);
+        continue;
+      }
       // draw_text_in_rect draws with the ACTIVE font, so the weight has to be
       // swapped in around the call and put back afterwards.
       const std::string want = fm.resolve_weighted(base_font, run.weight);
@@ -3168,7 +3185,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                 TextSpan{display_text, font_col}};
             if (hasLabel.text_overflow == TextOverflow::Ellipsis && has_spans)
               runs = detail::ellipsize_runs(runs, label_rect.width,
-                                            weighted_width);
+                                            weighted_width, font_size);
             // Memoised, same as the immediate path.
             const std::uint64_t wrap_key = detail::wrap_memo::key_for(
                 runs, wrap_width, font_size, spacing, cmp.font_name,
@@ -3179,7 +3196,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                 cached ? *cached
                        : detail::wrap_memo::store(
                              wrap_key, detail::wrap_runs_to_width(
-                                           runs, wrap_width, weighted_width));
+                                           runs, wrap_width, weighted_width,
+                                           font_size));
 
             // A single colourless line is what the path below already draws.
             if (lines.size() > 1 || has_spans) {
@@ -3201,7 +3219,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                   y += line_h;
                   continue;
                 }
-                if (line.size() == 1) {
+                if (line.size() == 1 && !line[0].object) {
                   // Same call shape as before, so plain wrapped text does
                   // not shift.
                   RectangleType lr{label_rect.x, y, label_rect.width, line_h};
@@ -3213,7 +3231,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                 } else {
                   float line_w = 0.f;
                   const std::vector<float> offsets =
-                      detail::text_run_offsets(line, weighted_width, line_w);
+                      detail::text_run_offsets(line, weighted_width, line_w, font_size);
                   float x = label_rect.x;
                   if (hasLabel.alignment == TextAlignment::Center)
                     x += std::max(0.f, (label_rect.width - line_w) / 2.f);
@@ -3221,8 +3239,18 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                     x += std::max(0.f, label_rect.width - line_w);
                   for (size_t ri = 0; ri < line.size(); ri++) {
                     const auto &run = line[ri];
-                    const float w = weighted_width(run.text, run.weight);
+                    const float w = run.object
+                                        ? run.object->width_em * font_size
+                                        : weighted_width(run.text, run.weight);
                     RectangleType sr{x + offsets[ri], y, w, line_h};
+                    if (run.object) {
+                      if (const auto tex = inline_object_texture(*run.object))
+                        buffer.add_image({sr.x + w, sr.y + (line_h + font_size) * 0.5f, w, font_size},
+                                         tex->source, tex->texture,
+                                         run.color, layer, entity.id, -1,
+                                         rotation, centerX, centerY);
+                      continue;
+                    }
                     buffer.add_text(
                         sr, run.text, name_for(run.weight), font_size,
                         run.color, TextAlignment::Left, layer, entity.id, stroke,

@@ -119,6 +119,10 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
     mix(0xff); // run boundary, so ["ab"]["c"] and ["a"]["bc"] differ
     mix(static_cast<std::uint64_t>(r.weight));
     mix(r.color.r | (r.color.g << 8) | (r.color.b << 16) | (r.color.a << 24));
+    if (r.object) {
+      for (unsigned char c : r.object->key) mix(c);
+      mix(static_cast<std::uint64_t>(r.object->width_em * 4096.f));
+    }
   }
   for (unsigned char c : font_name)
     mix(c);
@@ -250,8 +254,10 @@ struct JoinedRuns {
   const std::vector<TextSpan> &runs;
   std::string text;
   std::vector<size_t> run_ends;
+  float em_px = 0.f; // font size, so an inline box can be measured
 
-  explicit JoinedRuns(const std::vector<TextSpan> &source) : runs(source) {
+  explicit JoinedRuns(const std::vector<TextSpan> &source, float em = 0.f)
+      : runs(source), em_px(em) {
     run_ends.reserve(runs.size());
     for (const auto &run : runs) {
       text += run.text;
@@ -275,9 +281,17 @@ struct JoinedRuns {
     size_t seg = begin;
     for (size_t r = run_at(begin); seg < end; r++) {
       const size_t stop = std::min(end, run_ends[r]);
+      // An inline object is one box. A range that touches any of it pays
+      // for all of it, so wrapping can never keep half a watermelon.
+      if (runs[r].object) {
+        total += runs[r].object->width_em * em_px;
+        seg = stop;
+        continue;
+      }
       const colors::FontWeight weight = runs[run_at(seg)].weight;
       if (stop > seg &&
-          (stop == end || runs[run_at(stop)].weight != weight)) {
+          (stop == end || runs[run_at(stop)].object ||
+           runs[run_at(stop)].weight != weight)) {
         total += measure(text.substr(seg, stop - seg), weight);
         seg = stop;
       }
@@ -298,8 +312,9 @@ struct JoinedRuns {
       if (stop == pos)
         continue;
       TextSpan part{text.substr(pos, stop - pos), runs[r].color,
-                    runs[r].weight};
-      if (merge_same_style && !out.empty() && same_style(out.back(), part))
+                    runs[r].weight, runs[r].object};
+      if (merge_same_style && !part.object && !out.empty() &&
+          !out.back().object && same_style(out.back(), part))
         out.back().text += part.text;
       else
         out.push_back(std::move(part));
@@ -312,8 +327,8 @@ struct JoinedRuns {
 template <typename MeasureFn>
 static inline std::vector<TextRunLine>
 wrap_runs_to_width(const std::vector<TextSpan> &runs, float max_width,
-                   MeasureFn &&measure) {
-  const JoinedRuns joined(runs);
+                   MeasureFn &&measure, float em_px = 0.f) {
+  const JoinedRuns joined(runs, em_px);
   const auto measure_range = [&](size_t begin, size_t end) {
     return joined.measure_range(begin, end, measure);
   };
@@ -328,10 +343,10 @@ wrap_runs_to_width(const std::vector<TextSpan> &runs, float max_width,
 template <typename MeasureFn>
 static inline std::vector<TextSpan>
 ellipsize_runs(const std::vector<TextSpan> &runs, float max_width,
-               MeasureFn &&measure) {
+               MeasureFn &&measure, float em_px = 0.f) {
   if (runs.empty() || max_width <= 0.f)
     return runs;
-  const JoinedRuns joined(runs);
+  const JoinedRuns joined(runs, em_px);
   if (joined.measure_range(0, joined.text.size(), measure) <= max_width)
     return runs;
   const size_t keep = fit_text_prefix(
@@ -342,7 +357,10 @@ ellipsize_runs(const std::vector<TextSpan> &runs, float max_width,
   if (keep == 0)
     return {TextSpan{"...", runs.front().color, runs.front().weight}};
   std::vector<TextSpan> out = joined.slice(0, keep, false);
-  out.back().text += "...";
+  if (out.back().object)
+    out.push_back(TextSpan{"...", runs.front().color, runs.front().weight});
+  else
+    out.back().text += "...";
   return out;
 }
 
@@ -357,13 +375,20 @@ ellipsize_runs(const std::vector<TextSpan> &runs, float max_width,
 template <typename MeasureFn>
 static inline std::vector<float>
 text_run_offsets(const TextRunLine &line, MeasureFn &&measure,
-                 float &total_width) {
+                 float &total_width, float em_px = 0.f) {
   std::vector<float> offsets(line.size(), 0.f);
   float stretch_x = 0.f;
   for (size_t i = 0; i < line.size();) {
+    if (line[i].object) {
+      offsets[i] = stretch_x;
+      stretch_x += line[i].object->width_em * em_px;
+      i++;
+      continue;
+    }
     size_t j = i;
     std::string joined;
-    while (j < line.size() && line[j].weight == line[i].weight) {
+    while (j < line.size() && !line[j].object &&
+           line[j].weight == line[i].weight) {
       joined += line[j].text;
       j++;
     }
@@ -438,6 +463,24 @@ measure_wrapped(const std::string &text, float max_width,
   if (line_h <= 0.f)
     line_h = measure2d(text).y;
   m.height = line_h * static_cast<float>(m.line_count);
+  return m;
+}
+
+// The same metrics for runs, so a box sized by its text grows for the
+// watermelon in it.
+template <typename MeasureFn>
+static inline WrappedTextMetrics
+measure_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
+                     MeasureFn &&measure, float em_px, float line_h) {
+  WrappedTextMetrics m;
+  const auto lines = wrap_runs_to_width(runs, max_width, measure, em_px);
+  m.line_count = static_cast<int>(lines.size());
+  for (const auto &line : lines) {
+    float w = 0.f;
+    text_run_offsets(line, measure, w, em_px);
+    m.width = std::max(m.width, w);
+  }
+  m.height = line_h * static_cast<float>(std::max(1, m.line_count));
   return m;
 }
 

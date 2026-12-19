@@ -156,8 +156,14 @@ inline CpuMesh mesh_sphere(float radius, int rings, int slices) {
       mesh.vertices.insert(mesh.vertices.end(), {a, b, c, d});
       for (Vector3Type v : {a, b, c, d})
         mesh.normals.push_back(detail_3d::v3_norm(v));
+      // Real spherical UVs. Every quad used to carry the whole texture,
+      // so a striped sphere came out as a checkerboard of stripes.
+      const float u0 = static_cast<float>(slice) / slices;
+      const float u1 = static_cast<float>(slice + 1) / slices;
+      const float v0 = static_cast<float>(ring) / rings;
+      const float v1 = static_cast<float>(ring + 1) / rings;
       mesh.texcoords.insert(mesh.texcoords.end(),
-                            {{0, 1}, {1, 1}, {1, 0}, {0, 0}});
+                            {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}});
       mesh.indices.insert(mesh.indices.end(),
                           {base, base + 1, base + 2, base, base + 2, base + 3});
     }
@@ -219,8 +225,12 @@ inline CpuMesh mesh_torus(float radius, float size, int rings, int slices) {
                                  major * std::sin(std::atan2(v.z, v.x))};
         mesh.normals.push_back(detail_3d::v3_norm(detail_3d::v3_sub(v, centre)));
       }
+      const float tu0 = static_cast<float>(ring) / rings;
+      const float tu1 = static_cast<float>(ring + 1) / rings;
+      const float tv0 = static_cast<float>(slice) / slices;
+      const float tv1 = static_cast<float>(slice + 1) / slices;
       mesh.texcoords.insert(mesh.texcoords.end(),
-                            {{0, 1}, {1, 1}, {1, 0}, {0, 0}});
+                            {{tu0, tv0}, {tu1, tv0}, {tu1, tv1}, {tu0, tv1}});
       mesh.indices.insert(mesh.indices.end(),
                           {base, base + 1, base + 2, base, base + 2, base + 3});
     }

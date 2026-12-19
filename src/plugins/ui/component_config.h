@@ -17,6 +17,7 @@
 #include "accessibility.h"
 #include "components.h"
 #include "extension.h"
+#include "inline_objects.h"
 #include "overlay.h"
 #include "text_unit_motion.h"
 #include "render_primitives.h"
@@ -196,6 +197,7 @@ struct ComponentConfig {
   std::string font_name = UIComponent::UNSET_FONT;
   colors::FontWeight font_weight = colors::FontWeight::Regular;
   std::vector<TextSpan> styled_label; // multi-color runs (see with_styled_label)
+  bool rich_label = false; // label carries [kind:name] tokens
   Size font_size = TypographyScale::base();
   // Auto-fit is opt-in via with_autofit(); the type scale is the default.
   bool font_size_explicitly_set = true;
@@ -306,6 +308,7 @@ struct ComponentConfig {
 
   ComponentConfig &with_label(const std::string &lbl) {
     label = lbl;
+    rich_label = false;
     return *this;
   }
   ComponentConfig &with_size(const ComponentSize &sz) {
@@ -1063,6 +1066,17 @@ struct ComponentConfig {
     label.clear();
     for (const auto &s : styled_label)
       label += s.text;
+    return *this;
+  }
+
+  // A sentence with things in it: "Click the [model:watermelon] to go home".
+  // Parse after translation and formatting, never before, so a locale can
+  // put the watermelon wherever its grammar wants. Explicit rather than
+  // with_label guessing, because plenty of real copy has brackets in it.
+  ComponentConfig &with_rich_label(const std::string &text) {
+    label = text;
+    rich_label = true;
+    styled_label.clear();
     return *this;
   }
 

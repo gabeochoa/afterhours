@@ -369,6 +369,21 @@ struct AutoLayout {
                     ? ent.get<UIComponentDebug>().name()
                     : fmt::format("entity_{}", widget.id));
     }
+    // Runs only when something in them isn't text. Plain and styled labels
+    // keep the string path they've always measured through.
+    const bool has_objects =
+        std::any_of(label.spans.begin(), label.spans.end(),
+                    [](const TextSpan &s) { return s.object.has_value(); });
+    const auto measure_runs = [&](float max_w) {
+      if (!has_objects)
+        return ui::detail::measure_wrapped(content, max_w, measure_one);
+      return ui::detail::measure_wrapped_runs(
+          label.spans, max_w,
+          [&](const std::string &t, colors::FontWeight) {
+            return measure_one(t).x;
+          },
+          font_size, measure_one("Ag").y);
+    };
     Vector2Type result;
     int line_count = 1;
     if (wraps || content.find('\n') != std::string::npos) {
@@ -380,8 +395,11 @@ struct AutoLayout {
       if (cap >= 0.f && wrap_w > cap)
         wrap_w = cap;
       const float max_w = wraps ? wrap_w - inset_both : 1e9f;
-      const auto m = ui::detail::measure_wrapped(content, max_w, measure_one);
+      const auto m = measure_runs(max_w);
       line_count = m.line_count;
+      result = Vector2Type{m.width, m.height};
+    } else if (has_objects) {
+      const auto m = measure_runs(1e9f);
       result = Vector2Type{m.width, m.height};
     } else {
       result = measure_one(content);

@@ -206,7 +206,7 @@ inline void draw_text_ex(const raylib::Font font, const char *content,
   if (std::abs(rotation) < 0.001f) {
     const std::vector<FaceRun> runs = fallback_runs(font, content);
     if (runs.empty())
-      raylib::DrawTextEx(font, content, position, font_size, spacing, color);
+      draw_text_marked(font, content, position, font_size, spacing, color);
     float x = position.x;
     for (const FaceRun &run : runs) {
       if (!run.face.glyphs || !run.face.recs || run.face.glyphCount <= 0 ||
@@ -214,9 +214,9 @@ inline void draw_text_ex(const raylib::Font font, const char *content,
         x += estimate_text_size(run.text.c_str(), font_size).x + spacing;
         continue;
       }
-      raylib::DrawTextEx(run.face, run.text.c_str(), {x, position.y},
-                         font_size, spacing, color);
-      x += raylib::MeasureTextEx(run.face, run.text.c_str(), font_size,
+      draw_text_marked(run.face, run.text.c_str(), {x, position.y},
+                       font_size, spacing, color);
+      x += measure_text_marked(run.face, run.text.c_str(), font_size,
                                  spacing).x +
            spacing;
     }

@@ -56,43 +56,61 @@ blur_alpha(const std::vector<unsigned char> &alpha, int width, int height,
                   out.data() + static_cast<size_t>(y + pad) * out_w + pad);
     return out;
   }
-  const int reach = std::max(1, static_cast<int>(std::ceil(3.f * sigma_px)));
-  std::vector<float> kernel(static_cast<size_t>(2 * reach + 1));
-  float total = 0.f;
-  for (int i = -reach; i <= reach; ++i) {
-    const float w =
-        std::exp(-static_cast<float>(i * i) / (2.f * sigma_px * sigma_px));
-    kernel[static_cast<size_t>(i + reach)] = w;
-    total += w;
-  }
-  for (float &w : kernel)
-    w /= total;
-
-  std::vector<float> rows(static_cast<size_t>(out_w) * height, 0.f);
+  // Three box blurs, which is a Gaussian to within a percent and costs the
+  // same at every sigma. The direct kernel this replaced was O(sigma) a
+  // pixel: 450ms for one 800x160 line at sigma 20 in an unoptimized build,
+  // which is exactly what dragging a blur slider felt like.
+  std::vector<float> buf(static_cast<size_t>(out_w) * out_h, 0.f);
   for (int y = 0; y < height; ++y)
-    for (int x = 0; x < out_w; ++x) {
+    for (int x = 0; x < width; ++x)
+      buf[static_cast<size_t>(y + pad) * out_w + x + pad] =
+          alpha[static_cast<size_t>(y) * width + x];
+  // Box widths whose three passes land on this sigma (Kovesi's sizes).
+  const float ideal = std::sqrt(12.f * sigma_px * sigma_px / 3.f + 1.f);
+  int low = std::max(1, static_cast<int>(ideal));
+  if (low % 2 == 0) low--;
+  const int high = low + 2;
+  const int lows = std::clamp(
+      static_cast<int>(std::lround(
+          (12.f * sigma_px * sigma_px - 3.f * low * low - 12.f * low - 3.f) /
+          (-4.f * low - 4.f))),
+      0, 3);
+  std::vector<float> tmp(buf.size());
+  const auto pass = [&](bool horizontal, int radius) {
+    const int main_len = horizontal ? out_w : out_h;
+    const int other = horizontal ? out_h : out_w;
+    const float inv = 1.f / static_cast<float>(2 * radius + 1);
+    for (int o = 0; o < other; ++o) {
+      const auto at = [&](int i) -> float & {
+        return horizontal ? buf[static_cast<size_t>(o) * out_w + i]
+                          : buf[static_cast<size_t>(i) * out_w + o];
+      };
+      const auto put = [&](int i, float v) {
+        (horizontal ? tmp[static_cast<size_t>(o) * out_w + i]
+                    : tmp[static_cast<size_t>(i) * out_w + o]) = v;
+      };
       float sum = 0.f;
-      for (int i = -reach; i <= reach; ++i) {
-        const int sx = x - pad + i;
-        if (sx >= 0 && sx < width)
-          sum += kernel[static_cast<size_t>(i + reach)] *
-                 alpha[static_cast<size_t>(y) * width + sx];
+      for (int i = -radius; i <= radius; ++i)
+        if (i >= 0 && i < main_len) sum += at(i);
+      for (int i = 0; i < main_len; ++i) {
+        put(i, sum * inv);
+        if (i - radius >= 0) sum -= at(i - radius);
+        if (i + radius + 1 < main_len) sum += at(i + radius + 1);
       }
-      rows[static_cast<size_t>(y) * out_w + x] = sum;
     }
-  std::vector<unsigned char> out(static_cast<size_t>(out_w) * out_h, 0);
-  for (int y = 0; y < out_h; ++y)
-    for (int x = 0; x < out_w; ++x) {
-      float sum = 0.f;
-      for (int i = -reach; i <= reach; ++i) {
-        const int sy = y - pad + i;
-        if (sy >= 0 && sy < height)
-          sum += kernel[static_cast<size_t>(i + reach)] *
-                 rows[static_cast<size_t>(sy) * out_w + x];
-      }
-      out[static_cast<size_t>(y) * out_w + x] = static_cast<unsigned char>(
-          std::clamp(std::lround(sum), 0L, 255L));
+    buf.swap(tmp);
+  };
+  for (int i = 0; i < 3; ++i) {
+    const int radius = ((i < lows ? low : high) - 1) / 2;
+    if (radius > 0) {
+      pass(true, radius);
+      pass(false, radius);
     }
+  }
+  std::vector<unsigned char> out(buf.size());
+  for (size_t i = 0; i < buf.size(); ++i)
+    out[i] = static_cast<unsigned char>(
+        std::clamp(std::lround(buf[i]), 0L, 255L));
   return out;
 }
 
@@ -598,16 +616,33 @@ inline const Layer *blurred_layer(Entry &e, float sigma) {
   if (e.blurred && e.blurred_sigma == sigma)
     return &*e.blurred;
   retire(e.blurred);
-  const float sigma_px = sigma * e.raster.scale;
+  // A blur has no detail above its own sigma, so it doesn't need the
+  // raster's resolution. Blurring a quarter-size mask and letting the GPU
+  // stretch it back is the difference between a slider that tracks the
+  // pointer and one that stalls on every stop.
+  const int factor = std::clamp(static_cast<int>(sigma * e.raster.scale / 3.f), 1, 8);
+  const int w = std::max(1, (e.raster.width + factor - 1) / factor);
+  const int h = std::max(1, (e.raster.height + factor - 1) / factor);
+  std::vector<unsigned char> small(static_cast<size_t>(w) * h, 0);
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      int sum = 0, n = 0;
+      for (int dy = 0; dy < factor && y * factor + dy < e.raster.height; ++dy)
+        for (int dx = 0; dx < factor && x * factor + dx < e.raster.width; ++dx) {
+          sum += e.raster.alpha[static_cast<size_t>(y * factor + dy) * e.raster.width + x * factor + dx];
+          n++;
+        }
+      small[static_cast<size_t>(y) * w + x] = static_cast<unsigned char>(n ? sum / n : 0);
+    }
+  const float sigma_px = sigma * e.raster.scale / static_cast<float>(factor);
   const int pad = std::max(1, static_cast<int>(std::ceil(3.f * sigma_px)));
-  const auto alpha = blur_alpha(e.raster.alpha, e.raster.width,
-                                e.raster.height, sigma_px, pad);
+  const auto alpha = blur_alpha(small, w, h, sigma_px, pad);
   if (alpha.empty())
     return nullptr;
-  e.blurred = upload(white_rgba(alpha), e.raster.width + 2 * pad,
-                     e.raster.height + 2 * pad,
-                     e.raster.left - pad / e.raster.scale,
-                     e.raster.top - pad / e.raster.scale, e.raster.scale);
+  const float scale = e.raster.scale / static_cast<float>(factor);
+  e.blurred = upload(white_rgba(alpha), w + 2 * pad, h + 2 * pad,
+                     e.raster.left - pad / scale, e.raster.top - pad / scale,
+                     scale);
   e.blurred_sigma = sigma;
   return e.blurred ? &*e.blurred : nullptr;
 }

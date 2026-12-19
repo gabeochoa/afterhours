@@ -241,6 +241,9 @@ struct UIPluginPreUpdateBridge : System<> {
     bool should_iterate() const override { return false; }
 
     virtual void once(float dt) override {
+        // Model thumbnails render here, before any UI pass opens a target
+        // of its own.
+        ui::update_inline_objects();
         run_systems_on_ui_entities(systems, dt);
     }
 };

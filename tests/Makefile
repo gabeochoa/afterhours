@@ -479,6 +479,7 @@ lighting_zones_test \
 	text_input_on_submit_test \
 	toast_test \
 	text_wrap_test \
+	inline_objects_test \
 	label_word_wrap_test \
 	styled_ellipsis_test \
 	theme_io_test \
@@ -655,6 +656,7 @@ RAYLIB_TESTS := \
 	graphics_key_injection_test \
 	e2e_gamepad_test \
 	text_wrap_test \
+	inline_objects_test \
 	label_word_wrap_test \
 	styled_ellipsis_test \
 	theme_io_test \
