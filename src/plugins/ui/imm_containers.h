@@ -503,7 +503,8 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
 
   detail::clamp_selection_index(selected_index, labels.size(),
                                 "segmented_control");
-  const size_t current = selected_index;
+  const std::string accessible_name = config.label;
+  config.label = "";
 
   // Apply styling defaults if available
   if (config.size.is_default) {
@@ -529,9 +530,20 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
         pixels(std::max(1.f, config.size.y_axis.value - TRACK_PAD * 2.f));
   init_component(ctx, ep_pair, config, ComponentType::SegmentedControl, false,
                  "segmented_control");
-  entity.template addComponentIfMissing<FocusClusterRoot>();
-
+  HasTray &tray = detail::init_widget_tray(entity, config.disabled);
   bool changed = false;
+  if (tray.navigation_delta != 0 && !config.disabled) {
+    const int count = static_cast<int>(labels.size());
+    const int next =
+        (static_cast<int>(selected_index) + tray.navigation_delta % count +
+         count) %
+        count;
+    changed = next != static_cast<int>(selected_index);
+    selected_index = static_cast<size_t>(next);
+  }
+  tray.navigation_delta = 0;
+  const size_t current = selected_index;
+  tray.selection_index = static_cast<int>(current);
   for (size_t i = 0; i < labels.size(); ++i) {
     bool is_selected = (i == current);
     auto segment_config =
@@ -549,15 +561,18 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
     if (config.rounded_corners)
       segment_config.with_rounded_corners(*config.rounded_corners);
     auto segment = button(ctx, mk(entity, i), segment_config);
-    segment.ent().template addComponentIfMissing<InFocusCluster>();
+    segment.ent().template addComponentIfMissing<SkipWhenTabbing>();
+    segment.ent().template removeComponentIfExists<InFocusCluster>();
     if (segment && !config.disabled && !is_selected) {
       selected_index = i;
       changed = true;
     }
   }
 
-  detail::apply_accessibility(entity, config, AccessibleRole::Tab, "",
-                              std::string(labels[current]));
+  tray.selection_index = static_cast<int>(selected_index);
+  detail::apply_accessibility(entity, config, AccessibleRole::Tab,
+                              accessible_name,
+                              std::string(labels[selected_index]));
   return ElementResult{changed, entity, static_cast<int>(selected_index)};
 }
 

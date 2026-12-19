@@ -399,6 +399,18 @@ class E2ERunner {
         std::string name;
     };
 
+    // A snapshot of the running command, for a host HUD or its own timeout
+    // message. Dispatch is serial, so there's never more than one to report
+    // from the runner's own scripts.
+    struct RunningCommandInfo {
+        std::string name;
+        int line_number = 0;
+        std::string progress;
+        float elapsed_seconds = 0.f;
+        float timeout_seconds = 0.f;
+        int frames_alive = 0;
+    };
+
     std::optional<ScriptInfo> current_script() const {
         if (!script_results_.empty()) {
             if (current_script_idx_ >= script_results_.size())
@@ -498,6 +510,18 @@ class E2ERunner {
     }
 
     void reset() {
+        // Cancel only what this runner dispatched or adopted, before input
+        // is wiped below. A running command keeps steering state outside the
+        // injector, and its release is the only thing that knows about it.
+        // External pending commands stay put, as they always have here.
+        for (auto &e : pending_cmds_) {
+            if (!e) continue;
+            auto &cmd = e->get<PendingE2ECommand>();
+            if (!cmd.is_consumed()) {
+                cmd.cancel("runner reset");
+                e->cleanup = true;
+            }
+        }
         expected_unread.reset();
         test_input::reset_all();
         key_release_detail::reset();
@@ -578,6 +602,12 @@ class E2ERunner {
             std::string script_name = current_script_name();
             log_warn("[TIMEOUT] {} after {:.2f}s (at command index {})",
                      script_name, elapsed_time_, index_);
+            // A running command has a handler, so the missing-pack advice
+            // below would send the reader the wrong way. Its progress is
+            // the useful part.
+            if (const auto running = describe_running_commands();
+                !running.empty())
+                log_warn("  still running: {}", running);
             const std::string stuck = unconsumed_command_names();
             if (!stuck.empty()) {
                 log_warn("  nothing consumed: {}. If the active SystemManager "
@@ -592,7 +622,7 @@ class E2ERunner {
 
             // In batch mode, skip to the next script instead of aborting
             if (is_batch_mode()) {
-                consume_all_pending_commands();
+                cancel_all_pending_commands("script timed out");
                 finalize_current_script();
                 skip_to_next_script();
                 timed_out_ = false;
@@ -601,7 +631,7 @@ class E2ERunner {
             }
 
             finalize_current_script();
-            consume_all_pending_commands();
+            cancel_all_pending_commands("script timed out");
             test_input::reset_all();
             key_release_detail::reset();
             finished_ = true;
@@ -689,6 +719,20 @@ class E2ERunner {
         for (const auto &e : pending_cmds_)
             if (e && !e->get<PendingE2ECommand>().is_consumed()) n++;
         return n;
+    }
+    std::optional<RunningCommandInfo> running_command() const {
+        for (const auto &e : pending_cmds_) {
+            if (!e) continue;
+            const auto &cmd = e->get<PendingE2ECommand>();
+            if (!cmd.is_running()) continue;
+            return RunningCommandInfo{cmd.name,
+                                      cmd.line_number,
+                                      cmd.last_progress,
+                                      cmd.running_elapsed_seconds,
+                                      cmd.running_timeout_seconds,
+                                      cmd.frames_alive};
+        }
+        return std::nullopt;
     }
     float elapsed_time() const { return elapsed_time_; }
 
@@ -804,7 +848,7 @@ class E2ERunner {
     bool is_batch_mode() const { return !script_results_.empty(); }
 
     void skip_current_script() {
-        consume_all_pending_commands();
+        cancel_all_pending_commands("script skipped");
         finalize_current_script();
         wait_time_ = 0.f;
         wait_ticks_ = 0;
@@ -949,30 +993,52 @@ class E2ERunner {
         return !pending_cmds_.empty();
     }
 
-    void consume_all_pending_commands() {
+    void cancel_all_pending_commands(const std::string &reason) {
         adopt_external_pending();
         for (auto &e : pending_cmds_) {
             if (!e) continue;
             auto &cmd = e->get<PendingE2ECommand>();
             if (!cmd.is_consumed()) {
-                cmd.consume();
+                cmd.cancel(reason);
                 e->cleanup = true;
             }
         }
         pending_cmds_.clear();
     }
 
-    // Commands sitting unconsumed right now. The runner blocks on these, so at
-    // a timeout they are usually the reason -- and the message that would say
-    // so lives in register_unknown_handler, which is part of the pack you
-    // forgot to register.
+    std::string describe_running_commands() const {
+        adopt_external_pending();
+        std::string out;
+        for (const auto &e : pending_cmds_) {
+            if (!e) continue;
+            const auto &cmd = e->get<PendingE2ECommand>();
+            if (!cmd.is_running()) continue;
+            if (!out.empty()) out += ", ";
+            out += std::format(
+                "'{}' (line {}, {:.2f}s{}, {} frames{})", cmd.name,
+                cmd.line_number, cmd.running_elapsed_seconds,
+                cmd.running_timeout_seconds > 0.f
+                    ? std::format(" of {}s", cmd.running_timeout_seconds)
+                    : std::string{},
+                cmd.frames_alive,
+                cmd.last_progress.empty()
+                    ? std::string{}
+                    : std::format(": {}", cmd.last_progress));
+        }
+        return out;
+    }
+
+    // Commands sitting unconsumed right now, running ones aside. The runner
+    // blocks on these, so at a timeout they are usually the reason -- and the
+    // message that would say so lives in register_unknown_handler, which is
+    // part of the pack you forgot to register.
     std::string unconsumed_command_names() const {
         adopt_external_pending();
         std::string names;
         for (const auto &e : pending_cmds_) {
             if (!e) continue;
             const auto &cmd = e->get<PendingE2ECommand>();
-            if (cmd.is_consumed()) continue;
+            if (cmd.is_consumed() || cmd.is_running()) continue;
             if (!names.empty()) names += ", ";
             names += cmd.name;
         }

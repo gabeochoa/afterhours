@@ -252,6 +252,11 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
       [apply_slider_value, &sliderState, &ctx, styled, knob_size](Entity &draggable) {
         UIComponent &cmp = draggable.get<UIComponent>();
         Rectangle rect = cmp.rect();
+        if (draggable.has<HasUIModifiers>())
+          rect = draggable.get<HasUIModifiers>().apply_modifier(rect);
+        const auto world =
+            ::afterhours::ui::detail::resolve_world_transform(draggable, rect);
+        rect = world.rect;
         const float handle_w =
             styled ? detail::slider_size_px(knob_size, rect.width,
                                             ctx.screen_width, ctx.screen_height)
@@ -259,7 +264,12 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
         const float travel = rect.width - handle_w;
         if (travel <= 0.f)
           return;
-        const float mouse_x = ctx.mouse.pos.x;
+        // The track is drawn in world space, so bring the pointer back into
+        // the track's unrotated frame before mapping it onto travel.
+        const Vector2Type mouse = ::afterhours::ui::detail::rotate_point_around(
+            {ctx.mouse.pos.x, ctx.mouse.pos.y}, world.rot_center,
+            -world.rotation);
+        const float mouse_x = mouse.x;
         if (ctx.mouse.just_pressed) {
           // On-handle grabs keep the grab point; track clicks centre it.
           const float handle_left = rect.x + sliderState.value * travel;
@@ -800,20 +810,24 @@ delayed_busy(HasUIContext auto &ctx, EntityParent ep_pair,
 /// // Show prev/current/next:
 /// if (stepper(ctx, mk(parent), opts, idx, {}, 3)) { /* changed */ }
 /// ```
-template <typename Container>
-ElementResult stepper(HasUIContext auto &ctx, EntityParent ep_pair,
-                      const Container &options, size_t &option_index,
-                      ComponentConfig config = ComponentConfig(),
-                      size_t num_visible = 1) {
+namespace detail {
+// One stepper over a count and a label function. Numbers can use it without
+// building a string for every value in their range.
+template <typename LabelFn>
+ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
+                            size_t count, size_t &option_index,
+                            LabelFn &&label_for,
+                            ComponentConfig config = ComponentConfig(),
+                            size_t num_visible = 1) {
   auto [entity, parent] = deref(ep_pair);
 
-  if (options.empty()) {
+  if (count == 0) {
     if (entity.template has<HasStepperState>())
       entity.template get<HasStepperState>().num_options = 0;
     return {false, entity};
   }
 
-  option_index = option_index % options.size();
+  option_index = option_index % count;
 
   // Default size: fit children
   if (config.size.is_default) {
@@ -831,10 +845,11 @@ ElementResult stepper(HasUIContext auto &ctx, EntityParent ep_pair,
 
   // State + keyboard + focus setup
   HasStepperState &stepperState = init_state<HasStepperState>(
-      entity, [&](auto &) {}, option_index, options.size());
+      entity, [&](auto &) {}, option_index, count);
   if (!stepperState.changed_since) stepperState.index = option_index;
-  stepperState.index %= options.size();
-  stepperState.num_options = options.size();
+  stepperState.index =
+      stepperState.changed_since ? stepperState.index % count : option_index;
+  stepperState.num_options = count;
 
   entity.addComponentIfMissing<ui::HasLeftRightListener>(
       [](Entity &ent, int dir) {
@@ -852,7 +867,8 @@ ElementResult stepper(HasUIContext auto &ctx, EntityParent ep_pair,
   const float arrow_w = 24.0f;
   auto arrow_cfg = ComponentConfig::inherit_from(config, "stepper_arrow")
             .without_border()
-                       .with_size(ComponentSize{pixels(arrow_w), percent(1.0f)})
+                       .with_size(ComponentSize{pixels(arrow_w, 0.5f), percent(1.0f)})
+                       .with_min_width(pixels(16.f))
                        .with_background(Theme::Usage::None)
                        .with_custom_text_color(ctx.theme.font_muted)
                        .with_alignment(TextAlignment::Center);
@@ -910,7 +926,7 @@ ElementResult stepper(HasUIContext auto &ctx, EntityParent ep_pair,
     div(ctx, mk(label_container.ent(), static_cast<int>(i)),
         ComponentConfig::inherit_from(config, "stepper_value")
             .without_border()
-            .with_label(options[display_idx % options.size()])
+            .with_label(label_for(display_idx % count))
             .with_size(ComponentSize{children(), percent(1.0f)})
             .with_background(Theme::Usage::None)
             .with_custom_text_color(is_center ? ctx.theme.font
@@ -929,20 +945,69 @@ ElementResult stepper(HasUIContext auto &ctx, EntityParent ep_pair,
     stepperState.changed_since = true;
   }
 
-  detail::apply_accessibility(
-      entity, config, AccessibleRole::Stepper, config.label,
-      std::string(options[stepperState.index % options.size()]));
+  apply_accessibility(entity, config, AccessibleRole::Stepper, config.label,
+                      label_for(stepperState.index % count));
   // Write state back to caller
   option_index = stepperState.index;
   const bool changed = std::exchange(stepperState.changed_since, false);
-  return ElementResult{changed, entity, static_cast<int>(option_index)};
+  return ElementResult{changed, entity,
+                       static_cast<int>(std::min<size_t>(
+                           option_index,
+                           static_cast<size_t>(
+                               std::numeric_limits<int>::max())))};
+}
+} // namespace detail
+
+template <typename Container>
+ElementResult stepper(HasUIContext auto &ctx, EntityParent ep_pair,
+                      const Container &options, size_t &option_index,
+                      ComponentConfig config = ComponentConfig(),
+                      size_t num_visible = 1) {
+  return detail::stepper_count(
+      ctx, ep_pair, options.size(), option_index,
+      [&](size_t i) { return std::string(options[i]); }, config, num_visible);
 }
 
+// A stepper over a signed range. The count and index stay in 64-bit space,
+// so the full int span costs no option list and its endpoints don't overflow.
+inline ElementResult integer_stepper(HasUIContext auto &ctx,
+                                     EntityParent ep_pair, int &value,
+                                     int min_value, int max_value,
+                                     ComponentConfig config = ComponentConfig()) {
+  if (max_value < min_value)
+    std::swap(min_value, max_value);
+  value = std::clamp(value, min_value, max_value);
+  const auto count = static_cast<size_t>(
+      static_cast<std::int64_t>(max_value) - min_value + 1);
+  size_t index = static_cast<size_t>(static_cast<std::int64_t>(value) -
+                                     min_value);
+  auto result = detail::stepper_count(
+      ctx, ep_pair, count, index,
+      [&](size_t i) {
+        return std::to_string(static_cast<std::int64_t>(min_value) +
+                              static_cast<std::int64_t>(i));
+      },
+      config);
+  value = static_cast<int>(static_cast<std::int64_t>(min_value) +
+                           static_cast<std::int64_t>(index));
+  return result;
+}
+
+
+struct RatingOptions {
+  RatingOptions() = default;
+  RatingOptions(bool clear) : allow_clear(clear) {}
+  bool allow_clear = true;
+  bool read_only = false;
+  std::optional<Color> filled_color;
+  std::optional<Color> empty_color;
+};
 
 ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
                      int max_value = 5,
                      ComponentConfig config = ComponentConfig(),
-                     bool allow_clear = true) {
+                     RatingOptions options = {}) {
+  const bool allow_clear = options.allow_clear;
   constexpr int MIN_MAX = 1;
   constexpr int MAX_MAX = 10;
   constexpr float DEFAULT_STAR = 36.f;
@@ -1004,11 +1069,30 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
   }
   init_component(ctx, ep_pair, config, ComponentType::Rating, false, "rating");
 
-  const Color filled_color = ctx.theme.accent;
-  const Color empty_color = ctx.theme.font_muted;
+  HasTray &tray =
+      detail::init_widget_tray(entity, config.disabled || options.read_only);
   bool changed = false;
+  if (tray.navigation_delta != 0 && !config.disabled && !options.read_only) {
+    const int next = std::clamp(value + tray.navigation_delta, 0, max_value);
+    changed = next != value;
+    value = next;
+  }
+  tray.navigation_delta = 0;
+  tray.selection_index = std::clamp(value - 1, 0, max_value - 1);
+  HasRatingState &state = entity.addComponentIfMissing<HasRatingState>();
+  state.hover_value = -1;
+  if (!config.disabled && !options.read_only)
+    for (size_t i = 0; i < state.star_ids.size(); ++i)
+      if (state.star_ids[i] == ctx.hot_id)
+        state.hover_value = static_cast<int>(i) + 1;
+  const int shown = state.hover_value >= 0 ? state.hover_value : value;
+  state.star_ids.clear();
+
+  const Color filled_color = options.filled_color.value_or(ctx.theme.accent);
+  const Color empty_color =
+      options.empty_color.value_or(ctx.theme.font_muted);
   for (int i = 0; i < max_value; ++i) {
-    const bool filled = i < value;
+    const bool filled = i < shown;
     auto star_config =
         ComponentConfig::inherit_from(config, fmt::format("rating star {}", i))
             .with_size(ComponentSize{pixels(star), pixels(star)})
@@ -1044,9 +1128,15 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
                   draw_line_ex(a, b, std::max(1.f, outer * 0.1f), color);
               }
             });
-    auto star_btn = button(ctx, mk(entity, i), star_config);
-    star_btn.ent().template addComponentIfMissing<InFocusCluster>();
-    if (star_btn && !config.disabled) {
+    auto star_btn = options.read_only
+                        ? div(ctx, mk(entity, i), star_config)
+                        : button(ctx, mk(entity, i), star_config);
+    if (options.read_only)
+      star_btn.ent().template removeComponentIfExists<HasClickListener>();
+    state.star_ids.push_back(star_btn.ent().id);
+    star_btn.ent().template addComponentIfMissing<SkipWhenTabbing>();
+    star_btn.ent().template removeComponentIfExists<InFocusCluster>();
+    if (!options.read_only && star_btn && !config.disabled) {
       int next = i + 1;
       if (allow_clear && next == value)
         next = 0;
@@ -1060,7 +1150,7 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
   detail::apply_accessibility(
       entity, config, AccessibleRole::Slider, original_label,
       fmt::format("{} of {}", value, max_value));
-  entity.template addComponentIfMissing<FocusClusterRoot>();
+  tray.selection_index = std::clamp(value - 1, 0, max_value - 1);
   return ElementResult{changed, entity, value};
 }
 

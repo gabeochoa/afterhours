@@ -4,6 +4,7 @@
 #include <afterhours/ah.h>
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/font_helper.h>
+#include <afterhours/src/plugins/ui/text_effects.h>
 
 #include <cstdio>
 #include <string>
@@ -89,6 +90,33 @@ int main() {
   TextureType ps2_tex = load_texture_from_rgba(nullptr, 1024, 128);
   check(ps2_tex.width == 1024.f, "1024-wide texture loads under PS2 profile");
   unload_texture(ps2_tex);
+
+  // Text effects record here, and that's all they do. This backend has no
+  // glyphs and no GPU, so it can't blur, gradient or squeeze anything; it
+  // reports the layers and the measured box each would paint, and charges
+  // the budget for them rather than pretending they were free.
+  clear_draw_calls();
+  const auto effects =
+      ui::TextEffects{}
+          .with_horizontal_scale(0.5f)
+          .with_shadow(ui::TextShadow::blurred(Color{0, 0, 0, 200}, 6.f))
+          .with_chromatic(Color{0, 255, 255, 200}, Color{255, 0, 0, 200}, 2.f)
+          .with_gradient(Color{255, 0, 0, 255}, Color{0, 0, 255, 255});
+  check(ui::text_effect::draw_layers(Font{}, "FLIGHT", {10.f, 20.f}, 40.f, 1.f,
+                                     Color{255, 255, 255, 255}, std::nullopt,
+                                     effects) == 4,
+        "four effect layers recorded");
+  check(recorded("text_shadow_blur") == 1 && recorded("text_chromatic") == 2 &&
+            recorded("text_gradient_h") == 1,
+        "each layer records as itself");
+  bool squeezed = false;
+  for (const auto &c : draw_calls())
+    if (c.op == "text_gradient_h")
+      squeezed = c.rect.width == 60.f; // six characters at 40px, halved
+  check(squeezed, "the recorded box is the squeezed measurement");
+  budget::end_frame();
+  check(budget::report().primitives_last_frame >= 24,
+        "effect layers charge the primitive budget");
 
   std::printf("psx_backend_test: %d/%d checks passed\n", checks_passed,
               checks_run);

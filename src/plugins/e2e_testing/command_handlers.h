@@ -805,7 +805,9 @@ struct HandleNamedCommand : System<PendingE2ECommand> {
             fn(cmd);
             return;
         }
-        if (warned_shadowed) return;
+        // The runner may have cancelled it this frame, after this handler
+        // ran it for a while. That isn't shadowing.
+        if (cmd.was_cancelled() || warned_shadowed) return;
         warned_shadowed = true;
         log_warn("[E2E] '{}' was consumed by a handler that runs before the "
                  "register_command for it, so yours never ran. A built-in may "
@@ -1348,8 +1350,8 @@ struct HandleUnknownCommand : System<PendingE2ECommand> {
 
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
-        if (cmd.is_consumed() || cmd.is_retry())
-            return;  // Skip consumed or retry-pending commands
+        if (cmd.is_consumed() || cmd.is_retry() || cmd.is_running())
+            return;  // A handler owns these, or already finished them
         if (handled_elsewhere.contains(cmd.name)) {
             cmd.retry_with(std::format(
                 "'{}' waited for a state that handles it", cmd.name));
@@ -1384,7 +1386,35 @@ inline void reset_command_error_count() { detail::command_error_count() = 0; }
 struct E2ECommandCleanupSystem : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &e, PendingE2ECommand &cmd,
                                float dt) override {
-        if (cmd.wait_until_seconds > 0.f && !retry_wait_until(cmd, dt)) return;
+        if (cmd.was_cancelled()) {
+            e.cleanup = true;
+            return;
+        }
+        // A running command owns its lifecycle. It doesn't get the 30-frame
+        // check timeout, a name whitelist, or wait_until rearming, and its
+        // release runs through fail() when the budget runs out.
+        if (cmd.is_running()) {
+            if (!cmd.tick_running(dt)) return;
+            const std::string error_msg = std::format(
+                "Command '{}'{} timed out after {}s running ({} frames); {}",
+                cmd.name,
+                cmd.args.empty()
+                    ? std::string{}
+                    : std::format(" ('{}')", cmd.args[0]),
+                cmd.running_timeout_seconds, cmd.frames_alive,
+                cmd.last_progress.empty()
+                    ? std::string{"no progress reported"}
+                    : cmd.last_progress);
+            cmd.fail(error_msg);
+            detail::command_error_count()++;
+            log_warn("[TIMEOUT] {} (line {}): {}", cmd.name, cmd.line_number,
+                     error_msg);
+            e.cleanup = true;
+            return;
+        }
+        if (cmd.wait_until_seconds > 0.f && !cmd.has_started_running() &&
+            !retry_wait_until(cmd, dt))
+            return;
         if (cmd.is_consumed()) {
             // Track failures before cleanup
             if (!cmd.succeeded()) {

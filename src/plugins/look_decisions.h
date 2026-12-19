@@ -119,6 +119,49 @@ inline void reset_to_defaults() {
     if (changed) ++detail::generation_slot();
 }
 
+inline bool undefine(std::string_view name) {
+    auto& map = detail::index_map();
+    auto it = map.find(std::string(name));
+    if (it == map.end()) return false;
+    auto& items = detail::registry();
+    items.erase(items.begin() + static_cast<long>(it->second));
+    map.clear();
+    for (size_t i = 0; i < items.size(); ++i) map[items[i].name] = i;
+    ++detail::generation_slot();
+    return true;
+}
+
+// The current choices as the same name=letter spec apply_overrides reads, so
+// a saved look is one string in whatever settings file the game already has.
+inline std::string serialize() {
+    std::string out;
+    for (const Decision& dec : detail::registry()) {
+        if (!out.empty()) out.push_back(',');
+        out += dec.name;
+        out.push_back('=');
+        out.push_back(letter_of(dec.current_level));
+    }
+    return out;
+}
+
+// Unknown names are ignored rather than failing the load, since a save can
+// outlive the decision it mentions. Returns how many choices landed.
+inline size_t deserialize(std::string_view spec) {
+    size_t applied = 0;
+    size_t pos = 0;
+    while (pos < spec.size()) {
+        size_t comma = spec.find(',', pos);
+        std::string_view pair = comma == std::string_view::npos
+                                    ? spec.substr(pos)
+                                    : spec.substr(pos, comma - pos);
+        if (size_t eq = pair.find('='); eq != std::string_view::npos)
+            if (set_letter(pair.substr(0, eq), pair.substr(eq + 1))) ++applied;
+        if (comma == std::string_view::npos) break;
+        pos = comma + 1;
+    }
+    return applied;
+}
+
 inline uint64_t generation() { return detail::generation_slot(); }
 
 inline const std::vector<Decision>& all() { return detail::registry(); }

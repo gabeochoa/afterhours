@@ -328,14 +328,22 @@ struct AutoLayout {
     float spacing = 1.f + label.letter_spacing;
 
     const auto measure_one = [&](const std::string &s) -> Vector2Type {
+      Vector2Type measured;
       if (external_measure_text)
-        return external_measure_text(font_name, s, font_size, spacing);
-      if (auto *text_cache =
-              EntityHelper::get_singleton_cmp<ui::TextMeasureCache>())
-        return text_cache->measure(s, font_name, font_size, spacing);
-      auto font_manager = EntityHelper::get_singleton_cmp<FontManager>();
-      auto font = font_manager->get_font(font_name);
-      return measure_text(font, s.c_str(), font_size, spacing);
+        measured = external_measure_text(font_name, s, font_size, spacing);
+      else if (auto *text_cache =
+                   EntityHelper::get_singleton_cmp<ui::TextMeasureCache>())
+        measured = text_cache->measure(s, font_name, font_size, spacing);
+      else {
+        auto font_manager = EntityHelper::get_singleton_cmp<FontManager>();
+        auto font = font_manager->get_font(font_name);
+        measured = measure_text(font, s.c_str(), font_size, spacing);
+      }
+      // The squeeze is measurement, applied here so wrapping, the box and
+      // every constraint built on them see the same advance the renderer
+      // draws. The cache underneath stays unsqueezed and shared.
+      measured.x *= label.text_effects.scale_x();
+      return measured;
     };
 
     // A multi-line label is not the size of its joined string: it is as wide
@@ -1320,6 +1328,9 @@ struct AutoLayout {
             fmaxf(0.f, child->desired[axis].value * avail -
                            child->computed_margin[axis]);
       }
+      // Wrapped text only knows its height once that width is final.
+      if (child->desired[Axis::Y].dim == Dim::Text)
+        child->computed[Axis::Y] = get_text_size_for_axis(*child, Axis::Y);
     }
 
     // me -> left -> right
@@ -1398,8 +1409,11 @@ struct AutoLayout {
     const auto shrink_floor = [this](UIComponent *child, Axis axis) {
       float floor = 0.f;
       const float mn = resolve_constraint(*child, child->min_size[axis], axis);
+      // An explicit minimum is the caller's answer for a composite whose
+      // children resize with it. Summing those children at their current
+      // size would make a percent-sized slider track look rigid.
       if (mn > 0.f)
-        floor = mn;
+        return mn;
       bool has_flow_child = false;
       for (EntityID cid : child->children) {
         UIComponent &gc = cmp(cid);
@@ -1614,6 +1628,13 @@ struct AutoLayout {
       solve_violations(*child);
     }
     solve_absolute_children(absolute_children);
+    // A child may only learn its final height down there, as wrapped text in
+    // an expand column does. Content-sized parents have to hear about it.
+    for (Axis axis : {Axis::X, Axis::Y})
+      if (widget.desired[axis].dim == Dim::Children)
+        widget.computed[axis] =
+            compute_size_for_child_expectation(widget, axis);
+    apply_size_constraints(widget);
   }
 
   // An absolutely-positioned element is skipped everywhere its size would feed

@@ -2,9 +2,13 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <bitset>
+#include <cmath>
 #include <optional>
 #include <span>
+#include <string>
+#include <vector>
 
 #include "config.h"
 
@@ -93,6 +97,232 @@ inline void draw_rectangle_rounded_lines_px(const RectangleType rect,
                                               const int segments = 8) {
   draw_rectangle_rounded_lines_ex(rect, roundness_for_px(rect, px), segments,
                                   thickness, color);
+}
+
+// One stop of a linear gradient. `position` runs 0..1 along the gradient
+// axis, left to right or top to bottom.
+struct GradientStop {
+  float position = 0.f;
+  Color color{0, 0, 0, 255};
+};
+
+inline Color gradient_lerp(Color a, Color b, float t) {
+  t = std::clamp(t, 0.f, 1.f);
+  const auto ch = [t](unsigned char x, unsigned char y) {
+    return static_cast<unsigned char>(static_cast<float>(x) +
+                                      (static_cast<float>(y) - static_cast<float>(x)) * t + 0.5f);
+  };
+  return Color{ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b), ch(a.a, b.a)};
+}
+
+// The stops a gradient actually paints, in order. Positions clamp to 0..1
+// and the end colours extend to the edges, the way CSS reads them, so a
+// caller can name only the interesting middle. Two stops may share a
+// position, which paints a hard edge there; their order decides which
+// colour owns each side, so the sort is stable. Empty stays empty, and one
+// stop is that colour flat.
+inline std::vector<GradientStop>
+normalized_gradient_stops(std::span<const GradientStop> stops) {
+  std::vector<GradientStop> out(stops.begin(), stops.end());
+  for (auto &stop : out) {
+    if (!(stop.position > 0.f))
+      stop.position = 0.f;
+    else if (stop.position > 1.f)
+      stop.position = 1.f;
+  }
+  std::stable_sort(out.begin(), out.end(), [](const auto &a, const auto &b) {
+    return a.position < b.position;
+  });
+  if (out.empty())
+    return out;
+  if (out.front().position > 0.f)
+    out.insert(out.begin(), GradientStop{0.f, out.front().color});
+  if (out.back().position < 1.f)
+    out.push_back(GradientStop{1.f, out.back().color});
+  return out;
+}
+
+namespace detail {
+
+// A rounded-rect outline, held on the stack. Segments clamp at 64 per
+// corner, which is smoother than any UI corner needs and keeps a gradient
+// from allocating in the render pass.
+struct GradientPolygon {
+  std::array<Vector2Type, 4 * 65 + 8> points{};
+  size_t count = 0;
+  void push(Vector2Type p) {
+    if (count > 0 && points[count - 1].x == p.x && points[count - 1].y == p.y)
+      return;
+    if (count < points.size())
+      points[count++] = p;
+  }
+  void finish() {
+    while (count > 1 && points[count - 1].x == points[0].x &&
+           points[count - 1].y == points[0].y)
+      --count;
+  }
+};
+
+// The same perimeter walk as draw_uniform_border, so a gradient and the
+// border around it agree about where the corner is. A sharp corner
+// contributes its one point and a rounded one its arc; the straight edges
+// are just the chords between consecutive corners.
+inline GradientPolygon rounded_gradient_polygon(RectangleType rect,
+                                                float roundness, int segments,
+                                                std::bitset<4> corners) {
+  const float shorter = std::min(rect.width, rect.height);
+  const float radius =
+      (roundness > 0.f ? std::min(roundness, 1.f) : 0.f) * shorter * 0.5f;
+  const int steps = std::clamp(segments <= 0 ? 8 : segments, 4, 64);
+  const std::array<int, 4> bits{2, 0, 1, 3}; // TR, BR, BL, TL
+  GradientPolygon polygon;
+  for (int corner = 0; corner < 4; ++corner) {
+    const float r = corners.test(bits[corner]) ? radius : 0.f;
+    const bool right = corner < 2;
+    const bool bottom = corner == 1 || corner == 2;
+    const Vector2Type center{rect.x + (right ? rect.width - r : r),
+                             rect.y + (bottom ? rect.height - r : r)};
+    const int count = r > 0.f ? steps : 1;
+    for (int step = 0; step <= count; ++step) {
+      const float angle = (static_cast<float>(corner - 1) +
+                           static_cast<float>(step) / count) *
+                          PI * 0.5f;
+      polygon.push(Vector2Type{center.x + r * std::cos(angle),
+                               center.y + r * std::sin(angle)});
+    }
+  }
+  polygon.finish();
+  return polygon;
+}
+
+// Sutherland-Hodgman against one slab of the gradient axis. This is what
+// makes interior stops exact: colour is only linear between two stops, so
+// a triangle crossing a stop would smear the kink across itself and the
+// result would depend on the tessellation. Inside a slab the colour is
+// affine in position, and vertex interpolation reproduces it exactly.
+inline GradientPolygon clip_gradient_slab(const GradientPolygon &polygon,
+                                          bool horizontal, float lo,
+                                          float hi) {
+  GradientPolygon current = polygon;
+  for (int side = 0; side < 2; ++side) {
+    const float bound = side == 0 ? lo : hi;
+    const auto axis = [&](Vector2Type p) { return horizontal ? p.x : p.y; };
+    const auto inside = [&](Vector2Type p) {
+      return side == 0 ? axis(p) >= bound : axis(p) <= bound;
+    };
+    GradientPolygon next;
+    for (size_t i = 0; i < current.count; ++i) {
+      const Vector2Type a = current.points[i];
+      const Vector2Type b = current.points[(i + 1) % current.count];
+      if (inside(a))
+        next.push(a);
+      if (inside(a) != inside(b)) {
+        const float t = (bound - axis(a)) / (axis(b) - axis(a));
+        next.push(Vector2Type{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t});
+      }
+    }
+    next.finish();
+    current = next;
+    if (current.count == 0)
+      break;
+  }
+  return current;
+}
+
+// `stops` is normalized: at least two, in order, covering 0..1.
+inline void draw_rounded_gradient_stops(RectangleType rect, float roundness,
+                                        int segments, std::bitset<4> corners,
+                                        std::span<const GradientStop> stops,
+                                        bool horizontal) {
+  if (stops.size() < 2)
+    return;
+  if (capture::enabled()) {
+    std::string detail = ";roundness=" + std::to_string(roundness) +
+                         ";corners=" + std::to_string(corners.to_ulong()) +
+                         ";segments=" + std::to_string(segments);
+    if (stops.size() > 2) {
+      detail += ";stops=";
+      for (size_t i = 0; i < stops.size(); ++i) {
+        const Color c = stops[i].color;
+        detail += (i ? "|" : "") + std::to_string(stops[i].position) + ":" +
+                  std::to_string(c.r) + "," + std::to_string(c.g) + "," +
+                  std::to_string(c.b) + "," + std::to_string(c.a);
+      }
+    }
+    capture::record_gradient(horizontal, rect, stops.front().color,
+                             stops.back().color, detail.c_str());
+  }
+  if (!(rect.width > 0.f) || !(rect.height > 0.f))
+    return;
+  const GradientPolygon polygon =
+      rounded_gradient_polygon(rect, roundness, segments, corners);
+  if (polygon.count < 3)
+    return;
+  const float origin = horizontal ? rect.x : rect.y;
+  const float extent = horizontal ? rect.width : rect.height;
+  for (size_t i = 0; i + 1 < stops.size(); ++i) {
+    const GradientStop &a = stops[i];
+    const GradientStop &b = stops[i + 1];
+    if (!(b.position > a.position))
+      continue; // a hard edge: the slabs beside it own both sides
+    const GradientPolygon slab = clip_gradient_slab(
+        polygon, horizontal, origin + extent * a.position,
+        origin + extent * b.position);
+    if (slab.count < 3)
+      continue;
+    // The slab is convex, being part of a convex outline, so a fan from its
+    // first point tiles it.
+    std::array<Vector2Type, 3 * 268> points{};
+    std::array<Color, 3 * 268> colors{};
+    size_t count = 0;
+    const auto emit = [&](Vector2Type p) {
+      const float t = (horizontal ? p.x : p.y) - origin;
+      points[count] = p;
+      colors[count] = gradient_lerp(
+          a.color, b.color,
+          (t / extent - a.position) / (b.position - a.position));
+      ++count;
+    };
+    for (size_t j = 1; j + 1 < slab.count; ++j) {
+      emit(slab.points[0]);
+      emit(slab.points[j]);
+      emit(slab.points[j + 1]);
+    }
+    draw_vertex_colored_triangles(points.data(), colors.data(), count);
+  }
+}
+
+} // namespace detail
+
+// A linear gradient shaped by rounded corners, the way a flat fill is. The
+// backend gradient calls take a plain rectangle and know nothing about
+// corners, so this tessellates the outline itself and colours each vertex
+// by where it sits on the gradient axis; sharp corners, mixed masks, a
+// zero roundness, and rotation through push_rotation all fall out of the
+// same path. Coordinates keep their fractions, where raylib's gradient
+// calls truncate to whole pixels. Records one gradient_h/gradient_v on
+// every backend, corners and stops included.
+inline void draw_rectangle_rounded_gradient(const RectangleType rect,
+                                            const float roundness,
+                                            const int segments,
+                                            const std::bitset<4> corners,
+                                            std::span<const GradientStop> stops,
+                                            const bool horizontal = true) {
+  const std::vector<GradientStop> normalized = normalized_gradient_stops(stops);
+  detail::draw_rounded_gradient_stops(rect, roundness, segments, corners,
+                                      normalized, horizontal);
+}
+
+inline void draw_rectangle_rounded_gradient(const RectangleType rect,
+                                            const float roundness,
+                                            const int segments,
+                                            const std::bitset<4> corners,
+                                            const Color from, const Color to,
+                                            const bool horizontal = true) {
+  const std::array<GradientStop, 2> stops{GradientStop{0.f, from},
+                                          GradientStop{1.f, to}};
+  detail::draw_rounded_gradient_stops(rect, roundness, segments, corners,
+                                      stops, horizontal);
 }
 
 // ---------------------------------------------------------------------------

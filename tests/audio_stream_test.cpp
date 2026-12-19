@@ -57,6 +57,11 @@ void UnloadMusicStream(Music) {}
 void PlayMusicStream(Music) {}
 void StopMusicStream(Music) {}
 void UpdateMusicStream(Music) {}
+void SetMusicPan(Music, float) {}
+void SetMusicPitch(Music, float) {}
+void PauseMusicStream(Music) {}
+void ResumeMusicStream(Music) {}
+bool IsMusicStreamPlaying(Music) { return false; }
 
 AudioStream LoadAudioStream(unsigned int rate, unsigned int size,
                             unsigned int channels) {

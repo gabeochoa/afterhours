@@ -11,12 +11,15 @@
 #include <cstring>
 #include <functional>
 #include <optional>
+#include <span>
+#include <vector>
 
 #include "../../memory/arena.h"
 #include "../../render_counters.h"
 #include "../profiling.h"
 #include "components.h"
 #include "border_rendering.h"
+#include "text_effects.h"
 #include "text_stroke.h"
 
 namespace afterhours {
@@ -29,7 +32,77 @@ struct TextUnitInstance {
   float font_size;
   Color color;
   float rotation = 0.f;
+  // This unit's slice of a line gradient. Plain fields rather than an
+  // optional, because units are copied into uninitialized arena memory.
+  bool has_gradient = false;
+  Color gradient_from{};
+  Color gradient_to{};
+  bool gradient_horizontal = true;
 };
+
+// TextEffects flattened for the command buffer. A text command carries a
+// pointer to one of these only when it has an effect worth rasterising,
+// because putting it in the union would grow every rectangle in the frame
+// by the size of a decoration almost none of them have. The shadow's colour
+// and offset keep their old fields; only the blur is new here.
+struct TextEffectData {
+  float horizontal_scale;
+  float shadow_blur;
+  bool has_gradient;
+  Color gradient_from;
+  Color gradient_to;
+  bool gradient_horizontal;
+  bool has_chromatic;
+  Color chromatic_first;
+  Color chromatic_second;
+  float chromatic_offset_x;
+  float chromatic_offset_y;
+};
+
+namespace detail {
+inline TextEffectData pack_text_effects(const TextEffects &effects) {
+  TextEffectData out{};
+  out.horizontal_scale = effects.scale_x();
+  out.shadow_blur = effects.has_shadow() ? effects.shadow->blur_radius : 0.f;
+  out.has_gradient = effects.has_gradient();
+  if (out.has_gradient) {
+    out.gradient_from = effects.gradient->from;
+    out.gradient_to = effects.gradient->to;
+    out.gradient_horizontal = effects.gradient->horizontal;
+  }
+  out.has_chromatic = effects.has_chromatic();
+  if (out.has_chromatic) {
+    out.chromatic_first = effects.chromatic->first;
+    out.chromatic_second = effects.chromatic->second;
+    out.chromatic_offset_x = effects.chromatic->offset_x;
+    out.chromatic_offset_y = effects.chromatic->offset_y;
+  }
+  return out;
+}
+
+inline TextEffects unpack_text_effects(const TextEffectData *packed,
+                                       bool has_shadow, Color shadow_color,
+                                       float shadow_x, float shadow_y) {
+  TextEffects out;
+  if (!packed) {
+    if (has_shadow)
+      out.shadow = TextShadow{shadow_color, shadow_x, shadow_y};
+    return out;
+  }
+  const TextEffectData &data = *packed;
+  out.horizontal_scale = data.horizontal_scale;
+  if (has_shadow)
+    out.shadow = TextShadow{shadow_color, shadow_x, shadow_y, data.shadow_blur};
+  if (data.has_gradient)
+    out.gradient =
+        TextGradient{data.gradient_from, data.gradient_to, data.gradient_horizontal};
+  if (data.has_chromatic)
+    out.chromatic = TextChromatic{data.chromatic_first, data.chromatic_second,
+                                  data.chromatic_offset_x,
+                                  data.chromatic_offset_y};
+  return out;
+}
+} // namespace detail
 
 enum class RenderPrimitiveType {
   Line,
@@ -123,8 +196,14 @@ struct RenderPrimitive {
 
     struct {
       RectangleType rect;
+      // Stops between the ends, in arena memory; empty for a two-stop fill.
+      const GradientStop *inner_stops;
+      size_t inner_stop_count;
       Color from;
       Color to;
+      float roundness;
+      int segments;
+      std::bitset<4> corners;
       bool horizontal;
       float rotation;
       float rot_center_x;
@@ -150,6 +229,7 @@ struct RenderPrimitive {
       float shadow_offset_y;
       Color shadow_color;
       float letter_spacing;
+      const TextEffectData *effects;
     } text;
 
     struct {
@@ -168,6 +248,7 @@ struct RenderPrimitive {
       float shadow_offset_x;
       float shadow_offset_y;
       Color shadow_color;
+      const TextEffectData *effects;
     } text_units;
 
     struct {
@@ -221,6 +302,9 @@ struct RenderPrimitive {
       TextureType texture;
       int left, top, right, bottom;
       Color tint;
+      float rotation;
+      float rot_center_x;
+      float rot_center_y;
     } nine_slice;
 
     struct {
@@ -228,6 +312,9 @@ struct RenderPrimitive {
       const CustomDrawContextFn *fn_ctx;
       const CustomDrawFn *fn;
       float scale;
+      float rotation;
+      float rot_center_x;
+      float rot_center_y;
     } custom;
 
     // Default constructor for union
@@ -329,18 +416,25 @@ public:
     return cmd;
   }
 
-  static RenderPrimitive gradient_rectangle(const RectangleType &rect,
-                                            Color from, Color to,
-                                            bool horizontal, int layer,
-                                            EntityID entity_id = -1,
-                                            float rotation = 0.0f,
-                                            float rot_center_x = 0.0f,
-                                            float rot_center_y = 0.0f) {
+  // `inner_stops` must outlive the render pass; the command buffer copies
+  // them into its arena, the way it already does for text units.
+  static RenderPrimitive gradient_rectangle(
+      const RectangleType &rect, Color from, Color to, bool horizontal,
+      int layer, EntityID entity_id = -1, float rotation = 0.0f,
+      float rot_center_x = 0.0f, float rot_center_y = 0.0f,
+      float roundness = 0.0f, int segments = 8,
+      const std::bitset<4> &corners = std::bitset<4>().reset(),
+      const GradientStop *inner_stops = nullptr, size_t inner_stop_count = 0) {
     RenderPrimitive cmd(RenderPrimitiveType::GradientRectangle, layer,
                         entity_id);
     cmd.data.gradient.rect = rect;
+    cmd.data.gradient.inner_stops = inner_stops;
+    cmd.data.gradient.inner_stop_count = inner_stops ? inner_stop_count : 0;
     cmd.data.gradient.from = from;
     cmd.data.gradient.to = to;
+    cmd.data.gradient.roundness = roundness;
+    cmd.data.gradient.segments = segments;
+    cmd.data.gradient.corners = corners;
     cmd.data.gradient.horizontal = horizontal;
     cmd.data.gradient.rotation = rotation;
     cmd.data.gradient.rot_center_x = rot_center_x;
@@ -435,7 +529,10 @@ public:
   static RenderPrimitive nine_slice(const RectangleType &rect,
                                     TextureType texture, int left, int top,
                                     int right, int bottom, Color tint,
-                                    int layer, EntityID entity_id = -1) {
+                                    int layer, EntityID entity_id = -1,
+                                    float rotation = 0.f,
+                                    float rot_center_x = 0.f,
+                                    float rot_center_y = 0.f) {
     RenderPrimitive cmd(RenderPrimitiveType::NineSlice, layer, entity_id);
     cmd.data.nine_slice.rect = rect;
     cmd.data.nine_slice.texture = texture;
@@ -444,28 +541,43 @@ public:
     cmd.data.nine_slice.right = right;
     cmd.data.nine_slice.bottom = bottom;
     cmd.data.nine_slice.tint = tint;
+    cmd.data.nine_slice.rotation = rotation;
+    cmd.data.nine_slice.rot_center_x = rot_center_x;
+    cmd.data.nine_slice.rot_center_y = rot_center_y;
     return cmd;
   }
 
   static RenderPrimitive custom(const RectangleType &rect,
                                 const CustomDrawFn *fn, int layer,
-                                EntityID entity_id = -1) {
+                                EntityID entity_id = -1,
+                                float rotation = 0.f,
+                                float rot_center_x = 0.f,
+                                float rot_center_y = 0.f) {
     RenderPrimitive cmd(RenderPrimitiveType::Custom, layer, entity_id);
     cmd.data.custom.rect = rect;
     cmd.data.custom.fn_ctx = nullptr;
     cmd.data.custom.fn = fn;
     cmd.data.custom.scale = 1.f;
+    cmd.data.custom.rotation = rotation;
+    cmd.data.custom.rot_center_x = rot_center_x;
+    cmd.data.custom.rot_center_y = rot_center_y;
     return cmd;
   }
 
   static RenderPrimitive custom(const RectangleType &rect,
                                 const CustomDrawContextFn *fn, float scale,
-                                int layer, EntityID entity_id = -1) {
+                                int layer, EntityID entity_id = -1,
+                                float rotation = 0.f,
+                                float rot_center_x = 0.f,
+                                float rot_center_y = 0.f) {
     RenderPrimitive cmd(RenderPrimitiveType::Custom, layer, entity_id);
     cmd.data.custom.rect = rect;
     cmd.data.custom.fn_ctx = fn;
     cmd.data.custom.fn = nullptr;
     cmd.data.custom.scale = scale;
+    cmd.data.custom.rotation = rotation;
+    cmd.data.custom.rot_center_x = rot_center_x;
+    cmd.data.custom.rot_center_y = rot_center_y;
     return cmd;
   }
 };
@@ -487,25 +599,45 @@ struct HasOnDraw : BaseComponent {
   RenderPrimitive::CustomDrawFn over;
 };
 
-struct HasGradient : BaseComponent {
+// The ends stay inline and only the stops between them live in a vector,
+// so the two-stop fill every existing caller asks for still allocates
+// nothing and `from`/`to` keep meaning what they always did. Interior
+// stops arrive normalized (see normalized_gradient_stops), a hard edge at
+// an end included.
+struct GradientFill {
   Color from{0, 0, 0, 255};
   Color to{0, 0, 0, 255};
   bool horizontal = true;
+  std::vector<GradientStop> inner_stops;
+
+  std::vector<GradientStop> stops() const {
+    std::vector<GradientStop> out;
+    out.reserve(inner_stops.size() + 2);
+    out.push_back(GradientStop{0.f, from});
+    out.insert(out.end(), inner_stops.begin(), inner_stops.end());
+    out.push_back(GradientStop{1.f, to});
+    return out;
+  }
+  bool any_visible_stop() const {
+    return from.a > 0 || to.a > 0 ||
+           std::any_of(inner_stops.begin(), inner_stops.end(),
+                       [](const GradientStop &s) { return s.color.a > 0; });
+  }
 };
-struct HasLine : BaseComponent {
+struct LineStroke {
   Vector2Type from{0.f, 0.5f};
   Vector2Type to{1.f, 0.5f};
   Color color{255, 255, 255, 255};
   float thickness = 1.f;
 };
-inline Color gradient_lerp(Color a, Color b, float t) {
-  t = std::clamp(t, 0.f, 1.f);
-  const auto ch = [t](unsigned char x, unsigned char y) {
-    return static_cast<unsigned char>(static_cast<float>(x) +
-                                      (static_cast<float>(y) - static_cast<float>(x)) * t + 0.5f);
-  };
-  return Color{ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b), ch(a.a, b.a)};
-}
+
+struct HasGradient : BaseComponent, GradientFill {};
+// Several lines, painted in order, so a cross or a ticks row is one widget
+// rather than one widget per stroke.
+struct HasLine : BaseComponent {
+  std::vector<LineStroke> lines;
+};
+using afterhours::gradient_lerp;
 
 // The single colour auto-contrast should judge a gradient by. Text may sit
 // anywhere on the fill (left-aligned text on a horizontal gradient sits on
@@ -514,15 +646,27 @@ inline Color gradient_lerp(Color a, Color b, float t) {
 // and the hint is whichever stop makes the better of those two worst cases
 // win. A midpoint hint reads fine at the centre and can be illegible at an
 // end the text actually covers.
+inline Color gradient_background_hint(const GradientFill &fill) {
+  Color darkest = fill.from, lightest = fill.from;
+  float worst_light = colors::contrast_ratio(colors::UI_WHITE, fill.from);
+  float worst_dark = colors::contrast_ratio(colors::UI_BLACK, fill.from);
+  const auto consider = [&](Color color) {
+    worst_light =
+        std::min(worst_light, colors::contrast_ratio(colors::UI_WHITE, color));
+    worst_dark =
+        std::min(worst_dark, colors::contrast_ratio(colors::UI_BLACK, color));
+    if (colors::luminance(color) < colors::luminance(darkest))
+      darkest = color;
+    if (colors::luminance(color) >= colors::luminance(lightest))
+      lightest = color;
+  };
+  consider(fill.to);
+  for (const auto &stop : fill.inner_stops)
+    consider(stop.color);
+  return worst_light >= worst_dark ? darkest : lightest;
+}
 inline Color gradient_background_hint(Color from, Color to) {
-  const float worst_light = std::min(colors::contrast_ratio(colors::UI_WHITE, from),
-                                     colors::contrast_ratio(colors::UI_WHITE, to));
-  const float worst_dark = std::min(colors::contrast_ratio(colors::UI_BLACK, from),
-                                    colors::contrast_ratio(colors::UI_BLACK, to));
-  const bool from_is_darker = colors::luminance(from) <= colors::luminance(to);
-  if (worst_light >= worst_dark)
-    return from_is_darker ? from : to;
-  return from_is_darker ? to : from;
+  return gradient_background_hint(GradientFill{from, to});
 }
 
 inline Vector2Type line_point(const RectangleType &rect, Vector2Type normalized) {
@@ -536,11 +680,22 @@ private:
   ArenaVector<RenderPrimitive> commands_;
   Arena *arena_;
 
+  // Null when nothing needs a raster, and also when the arena is out of
+  // room; the caller tells those apart by asking the effects.
+  const TextEffectData *store_effects(const TextEffects &effects) {
+    if (!effects.needs_raster())
+      return nullptr;
+    TextEffectData *out = arena_->create<TextEffectData>();
+    if (out)
+      *out = detail::pack_text_effects(effects);
+    return out;
+  }
+
   void log_arena_exhausted(const char *what, size_t bytes) {
     static std::atomic<bool> logged{false};
     if (!logged.exchange(true, std::memory_order_relaxed))
       log_error("render arena exhausted allocating {} ({} bytes); skipping "
-                "text command",
+                "that command",
                 what, bytes);
   }
 
@@ -562,14 +717,28 @@ public:
         rect, fill, layer, entity_id, rotation, rot_center_x, rot_center_y));
   }
 
-  void add_gradient_rectangle(const RectangleType &rect, Color from, Color to,
-                              bool horizontal, int layer,
-                              EntityID entity_id = -1, float rotation = 0.0f,
-                              float rot_center_x = 0.0f,
-                              float rot_center_y = 0.0f) {
+  void add_gradient_rectangle(
+      const RectangleType &rect, Color from, Color to, bool horizontal,
+      int layer, EntityID entity_id = -1, float rotation = 0.0f,
+      float rot_center_x = 0.0f, float rot_center_y = 0.0f,
+      float roundness = 0.0f, int segments = 8,
+      const std::bitset<4> &corners = std::bitset<4>().reset(),
+      std::span<const GradientStop> inner_stops = {}) {
+    GradientStop *copy = nullptr;
+    if (!inner_stops.empty()) {
+      copy = arena_->create_array_uninitialized<GradientStop>(
+          inner_stops.size());
+      if (!copy) {
+        log_arena_exhausted("gradient stops",
+                            inner_stops.size() * sizeof(GradientStop));
+        return;
+      }
+      std::copy(inner_stops.begin(), inner_stops.end(), copy);
+    }
     commands_.push_back(RenderPrimitive::gradient_rectangle(
         rect, from, to, horizontal, layer, entity_id, rotation, rot_center_x,
-        rot_center_y));
+        rot_center_y, roundness, segments, corners, copy,
+        inner_stops.size()));
   }
 
   // Add a rounded rectangle
@@ -585,9 +754,12 @@ public:
   }
 
   void add_border(RectangleType rect, Color color, float roundness, int segments,
-                  std::bitset<4> corners, float thickness, int layer, EntityID id, BorderEdge edge = BorderEdge::All) {
+                  std::bitset<4> corners, float thickness, int layer, EntityID id, BorderEdge edge = BorderEdge::All,
+                  float rotation = 0.f, float rot_center_x = 0.f,
+                  float rot_center_y = 0.f) {
     auto command = RenderPrimitive::rounded_rectangle_outline(
-        rect, color, roundness, segments, corners, layer, id, thickness);
+        rect, color, roundness, segments, corners, layer, id, thickness,
+        rotation, rot_center_x, rot_center_y);
     command.type = RenderPrimitiveType::Border;
     command.data.outline.edge = edge;
     commands_.push_back(command);
@@ -623,7 +795,10 @@ public:
                 const std::optional<TextStroke> &stroke = std::nullopt,
                 const std::optional<TextShadow> &shadow = std::nullopt,
                 float rotation = 0.0f, float rot_center_x = 0.0f,
-                float rot_center_y = 0.0f, float letter_spacing = 0.0f) {
+                float rot_center_y = 0.0f, float letter_spacing = 0.0f,
+                TextEffects effects = {}) {
+    if (!effects.shadow.has_value())
+      effects.shadow = shadow;
     // Copy strings to arena for stable pointers
     char *text_copy = arena_->create_array_uninitialized<char>(text.size() + 1);
     if (!text_copy) {
@@ -663,14 +838,14 @@ public:
       cmd.data.text.stroke_color = stroke->color;
     }
 
-    // Shadow data
-    cmd.data.text.has_shadow = shadow.has_value() && shadow->has_shadow();
+    cmd.data.text.has_shadow = effects.has_shadow();
     if (cmd.data.text.has_shadow) {
-      cmd.data.text.shadow_offset_x = shadow->offset_x;
-      cmd.data.text.shadow_offset_y = shadow->offset_y;
-      cmd.data.text.shadow_color = shadow->color;
+      cmd.data.text.shadow_offset_x = effects.shadow->offset_x;
+      cmd.data.text.shadow_offset_y = effects.shadow->offset_y;
+      cmd.data.text.shadow_color = effects.shadow->color;
     }
     cmd.data.text.letter_spacing = letter_spacing;
+    cmd.data.text.effects = store_effects(effects);
   }
 
   void add_text_units(const RectangleType &rect, const TextUnitInstance *units, size_t count,
@@ -678,7 +853,10 @@ public:
                       const std::optional<TextStroke> &stroke = std::nullopt,
                       const std::optional<TextShadow> &shadow = std::nullopt,
                       float rotation = 0.0f, float rot_center_x = 0.0f,
-                      float rot_center_y = 0.0f, float letter_spacing = 0.0f) {
+                      float rot_center_y = 0.0f, float letter_spacing = 0.0f,
+                      TextEffects effects = {}) {
+    if (!effects.shadow.has_value())
+      effects.shadow = shadow;
     TextUnitInstance *copy = arena_->create_array_uninitialized<TextUnitInstance>(count);
     if (count > 0 && !copy) {
       log_arena_exhausted("text units", count * sizeof(TextUnitInstance));
@@ -710,12 +888,13 @@ public:
       cmd.data.text_units.stroke_thickness = stroke->thickness;
       cmd.data.text_units.stroke_color = stroke->color;
     }
-    cmd.data.text_units.has_shadow = shadow.has_value() && shadow->has_shadow();
+    cmd.data.text_units.has_shadow = effects.has_shadow();
     if (cmd.data.text_units.has_shadow) {
-      cmd.data.text_units.shadow_offset_x = shadow->offset_x;
-      cmd.data.text_units.shadow_offset_y = shadow->offset_y;
-      cmd.data.text_units.shadow_color = shadow->color;
+      cmd.data.text_units.shadow_offset_x = effects.shadow->offset_x;
+      cmd.data.text_units.shadow_offset_y = effects.shadow->offset_y;
+      cmd.data.text_units.shadow_color = effects.shadow->color;
     }
+    cmd.data.text_units.effects = store_effects(effects);
   }
 
   // Add image
@@ -734,15 +913,19 @@ public:
   // the widget's HasOnDraw component). Executed in z-order at flush time.
   void add_custom(const RectangleType &rect,
                   const RenderPrimitive::CustomDrawFn *fn, int layer,
-                  EntityID entity_id = -1) {
-    commands_.push_back(RenderPrimitive::custom(rect, fn, layer, entity_id));
+                  EntityID entity_id = -1, float rotation = 0.f,
+                  float rot_center_x = 0.f, float rot_center_y = 0.f) {
+    commands_.push_back(RenderPrimitive::custom(
+        rect, fn, layer, entity_id, rotation, rot_center_x, rot_center_y));
   }
 
   void add_custom(const RectangleType &rect,
                   const RenderPrimitive::CustomDrawContextFn *fn, float scale,
-                  int layer, EntityID entity_id = -1) {
-    commands_.push_back(
-        RenderPrimitive::custom(rect, fn, scale, layer, entity_id));
+                  int layer, EntityID entity_id = -1, float rotation = 0.f,
+                  float rot_center_x = 0.f, float rot_center_y = 0.f) {
+    commands_.push_back(RenderPrimitive::custom(rect, fn, scale, layer,
+                                                entity_id, rotation,
+                                                rot_center_x, rot_center_y));
   }
 
   // Add scissor start
@@ -795,9 +978,11 @@ public:
   // Add nine-slice border
   void add_nine_slice(const RectangleType &rect, TextureType texture, int left,
                       int top, int right, int bottom, Color tint, int layer,
-                      EntityID entity_id = -1) {
+                      EntityID entity_id = -1, float rotation = 0.f,
+                      float rot_center_x = 0.f, float rot_center_y = 0.f) {
     commands_.push_back(RenderPrimitive::nine_slice(
-        rect, texture, left, top, right, bottom, tint, layer, entity_id));
+        rect, texture, left, top, right, bottom, tint, layer, entity_id,
+        rotation, rot_center_x, rot_center_y));
   }
 
   // By layer only: a type tiebreak would move scissors off what they clip.
@@ -824,6 +1009,22 @@ public:
   void clear() { commands_.clear(); }
 };
 
+template <typename Fn>
+inline void with_primitive_rotation(RectangleType rect, float rotation,
+                                    float rot_center_x, float rot_center_y,
+                                    Fn &&fn) {
+  if (rotation == 0.f) {
+    fn();
+    return;
+  }
+  const bool has_center = rot_center_x != 0.f || rot_center_y != 0.f;
+  push_rotation(has_center ? rot_center_x : rect.x + rect.width * .5f,
+                has_center ? rot_center_y : rect.y + rect.height * .5f,
+                rotation);
+  fn();
+  pop_rotation();
+}
+
 // Batched renderer that executes render commands
 class BatchedRenderer {
 public:
@@ -844,6 +1045,7 @@ public:
   };
 
   void render(const RenderCommandBuffer &buffer, FontManager &fonts) {
+    text_effect::begin_frame();
     statistics = {}; // Reset stats
     const auto &commands = buffer.commands();
     statistics.total_commands = commands.size();
@@ -859,8 +1061,13 @@ public:
       switch (cmd.type) {
       case RenderPrimitiveType::Border: {
         const auto &border = cmd.data.outline;
-        draw_uniform_border(border.rect, border.roundness, border.segments,
-                            border.corners, border.thickness, border.color, border.edge);
+        with_primitive_rotation(
+            border.rect, border.rotation, border.rot_center_x,
+            border.rot_center_y, [&] {
+              draw_uniform_border(border.rect, border.roundness, border.segments,
+                                  border.corners, border.thickness,
+                                  border.color, border.edge);
+            });
         note_draw();
         ++i;
         break;
@@ -883,10 +1090,18 @@ public:
                             ? g.rot_center_y
                             : g.rect.y + g.rect.height * .5f,
                         g.rotation);
-        if (g.horizontal)
-          draw_rectangle_gradient_h(g.rect, g.from, g.to);
-        else
-          draw_rectangle_gradient_v(g.rect, g.from, g.to);
+        if (g.inner_stop_count == 0) {
+          draw_rectangle_rounded_gradient(g.rect, g.roundness, g.segments,
+                                          g.corners, g.from, g.to,
+                                          g.horizontal);
+        } else {
+          GradientFill fill{g.from, g.to, g.horizontal};
+          fill.inner_stops.assign(g.inner_stops,
+                                  g.inner_stops + g.inner_stop_count);
+          draw_rectangle_rounded_gradient(g.rect, g.roundness, g.segments,
+                                          g.corners, fill.stops(),
+                                          g.horizontal);
+        }
         if (rotated)
           pop_rotation();
         note_draw();
@@ -1050,14 +1265,18 @@ public:
         break;
 
       case RenderPrimitiveType::Custom:
-        if (cmd.data.custom.fn_ctx && *cmd.data.custom.fn_ctx) {
-          (*cmd.data.custom.fn_ctx)(RenderPrimitive::DrawContext{
-              cmd.data.custom.rect, cmd.data.custom.scale});
-          note_draw();
-        } else if (cmd.data.custom.fn && *cmd.data.custom.fn) {
-          (*cmd.data.custom.fn)(cmd.data.custom.rect);
-          note_draw();
-        }
+        with_primitive_rotation(
+            cmd.data.custom.rect, cmd.data.custom.rotation,
+            cmd.data.custom.rot_center_x, cmd.data.custom.rot_center_y, [&] {
+              if (cmd.data.custom.fn_ctx && *cmd.data.custom.fn_ctx) {
+                (*cmd.data.custom.fn_ctx)(RenderPrimitive::DrawContext{
+                    cmd.data.custom.rect, cmd.data.custom.scale});
+                note_draw();
+              } else if (cmd.data.custom.fn && *cmd.data.custom.fn) {
+                (*cmd.data.custom.fn)(cmd.data.custom.rect);
+                note_draw();
+              }
+            });
         i++;
         break;
 
@@ -1240,62 +1459,44 @@ private:
   void render_text(const RenderPrimitive &cmd, FontManager &fonts) {
     if (!cmd.data.text.text)
       return;
-
-    // Set font if specified
-    if (cmd.data.text.font_name && cmd.data.text.font_name[0] != '\0') {
+    if (cmd.data.text.font_name && cmd.data.text.font_name[0] != '\0')
       fonts.set_active(cmd.data.text.font_name);
-    }
-
     Font font = fonts.get_active_font();
-    float fontSize = cmd.data.text.font_size;
-    float spacing = 1.0f + cmd.data.text.letter_spacing;
+    const float fontSize = cmd.data.text.font_size;
+    const float spacing = 1.0f + cmd.data.text.letter_spacing;
+    const TextEffects effects = detail::unpack_text_effects(
+        cmd.data.text.effects, cmd.data.text.has_shadow,
+        cmd.data.text.shadow_color, cmd.data.text.shadow_offset_x,
+        cmd.data.text.shadow_offset_y);
 
     Vector2Type startPos = {cmd.data.text.rect.x, cmd.data.text.rect.y};
-
-    // Vertically center text for all alignments
-    {
-      Vector2Type textSize =
-          measure_text_utf8(font, cmd.data.text.text, fontSize, spacing);
-      startPos.y = cmd.data.text.rect.y +
-                   (cmd.data.text.rect.height - textSize.y) / 2.0f;
-
-      if (cmd.data.text.alignment == TextAlignment::Center) {
-        float centered_x =
-            cmd.data.text.rect.x +
-            (cmd.data.text.rect.width - textSize.x) / 2.0f;
-        startPos.x = std::max(cmd.data.text.rect.x, centered_x);
-      } else if (cmd.data.text.alignment == TextAlignment::Right) {
-        float right_x =
-            cmd.data.text.rect.x + cmd.data.text.rect.width - textSize.x;
-        startPos.x = std::max(cmd.data.text.rect.x, right_x);
-      }
-    }
-
-    // Get rotation parameters
-    float rotation = cmd.data.text.rotation;
-    float rot_cx = cmd.data.text.rot_center_x;
-    float rot_cy = cmd.data.text.rot_center_y;
-
-    // Draw shadow first
-    if (cmd.data.text.has_shadow) {
-      Vector2Type shadowPos = {startPos.x + cmd.data.text.shadow_offset_x,
-                               startPos.y + cmd.data.text.shadow_offset_y};
-      draw_text_ex(font, cmd.data.text.text, shadowPos, fontSize, spacing,
-                   cmd.data.text.shadow_color, rotation, rot_cx, rot_cy);
+    Vector2Type textSize =
+        measure_text_utf8(font, cmd.data.text.text, fontSize, spacing);
+    // Alignment sees the squeezed advance, exactly as position_text_ex does
+    // for the immediate path. Centring on the unsqueezed width here is how
+    // the two renderers would drift apart.
+    textSize.x *= effects.scale_x();
+    startPos.y =
+        cmd.data.text.rect.y + (cmd.data.text.rect.height - textSize.y) / 2.0f;
+    if (cmd.data.text.alignment == TextAlignment::Center)
+      startPos.x = std::max(
+          cmd.data.text.rect.x,
+          cmd.data.text.rect.x + (cmd.data.text.rect.width - textSize.x) / 2.0f);
+    else if (cmd.data.text.alignment == TextAlignment::Right)
+      startPos.x = std::max(cmd.data.text.rect.x, cmd.data.text.rect.x +
+                                                       cmd.data.text.rect.width -
+                                                       textSize.x);
+    const std::optional<TextStroke> stroke =
+        cmd.data.text.has_stroke
+            ? std::optional<TextStroke>(TextStroke{cmd.data.text.stroke_color,
+                                                   cmd.data.text.stroke_thickness})
+            : std::nullopt;
+    const int layers = text_effect::draw_layers(
+        font, cmd.data.text.text, startPos, fontSize, spacing,
+        cmd.data.text.color, stroke, effects, cmd.data.text.rotation,
+        cmd.data.text.rot_center_x, cmd.data.text.rot_center_y);
+    for (int i = 0; i < layers; ++i)
       note_draw(true);
-    }
-
-    if (cmd.data.text.has_stroke) {
-      text_stroke::draw(font, cmd.data.text.text, startPos, fontSize, spacing,
-                         cmd.data.text.stroke_thickness, cmd.data.text.stroke_color,
-                         rotation, rot_cx, rot_cy);
-      note_draw(true);
-    }
-
-    // Draw main text
-    draw_text_ex(font, cmd.data.text.text, startPos, fontSize, spacing,
-                 cmd.data.text.color, rotation, rot_cx, rot_cy);
-    note_draw(true);
   }
 
   void render_text_units(const RenderPrimitive &cmd, FontManager &fonts) {
@@ -1306,28 +1507,32 @@ private:
       fonts.set_active(tu.font_name);
     Font font = fonts.get_active_font();
     const float spacing = 1.0f + tu.letter_spacing;
+    const TextEffects effects = detail::unpack_text_effects(
+        tu.effects, tu.has_shadow, tu.shadow_color, tu.shadow_offset_x,
+        tu.shadow_offset_y);
+    const std::optional<TextStroke> stroke =
+        tu.has_stroke ? std::optional<TextStroke>(
+                            TextStroke{tu.stroke_color, tu.stroke_thickness})
+                      : std::nullopt;
     for (size_t i = 0; i < tu.count; ++i) {
       const TextUnitInstance &u = tu.units[i];
       if (!u.text)
         continue;
       Vector2Type size = measure_text_utf8(font, u.text, u.font_size, spacing);
+      size.x *= effects.scale_x();
       Vector2Type pos{tu.rect.x + u.x, tu.rect.y + u.y + (tu.rect.height - size.y) / 2.0f};
       const float rotation = tu.rotation + u.rotation;
       const float center_x = u.rotation != 0.f ? pos.x + size.x / 2.f : tu.rot_center_x;
       const float center_y = u.rotation != 0.f ? pos.y + size.y / 2.f : tu.rot_center_y;
-      if (tu.has_shadow) {
-        draw_text_ex(font, u.text, {pos.x + tu.shadow_offset_x, pos.y + tu.shadow_offset_y},
-                     u.font_size, spacing, tu.shadow_color, rotation, center_x, center_y);
+      TextEffects unit = effects;
+      if (u.has_gradient)
+        unit.gradient =
+            TextGradient{u.gradient_from, u.gradient_to, u.gradient_horizontal};
+      const int layers = text_effect::draw_layers(
+          font, u.text, pos, u.font_size, spacing, u.color, stroke, unit,
+          rotation, center_x, center_y);
+      for (int n = 0; n < layers; ++n)
         note_draw(true);
-      }
-      if (tu.has_stroke) {
-        text_stroke::draw(font, u.text, pos, u.font_size, spacing, tu.stroke_thickness,
-                          tu.stroke_color, rotation, center_x, center_y);
-        note_draw(true);
-      }
-      draw_text_ex(font, u.text, pos, u.font_size, spacing, u.color, rotation,
-                   center_x, center_y);
-      note_draw(true);
     }
   }
 
@@ -1370,10 +1575,13 @@ private:
   }
 
   void render_nine_slice(const RenderPrimitive &cmd) {
-    draw_texture_npatch(cmd.data.nine_slice.texture, cmd.data.nine_slice.rect,
-                        cmd.data.nine_slice.left, cmd.data.nine_slice.top,
-                        cmd.data.nine_slice.right, cmd.data.nine_slice.bottom,
-                        cmd.data.nine_slice.tint);
+    const auto &n = cmd.data.nine_slice;
+    with_primitive_rotation(n.rect, n.rotation, n.rot_center_x,
+                            n.rot_center_y, [&] {
+                              draw_texture_npatch(n.texture, n.rect, n.left,
+                                                  n.top, n.right, n.bottom,
+                                                  n.tint);
+                            });
   }
 };
 

@@ -572,7 +572,9 @@ struct HandleExpectFocusedCommand : System<PendingE2ECommand> {
     }
     Entity &entity = res.entity.asE();
     auto &cmp = entity.get<ui::UIComponent>();
-    if (ctx->has_focus(cmp.id)) {
+    // A tray child carries the ring while its widget holds focus, and both
+    // names are honest answers to "what's focused".
+    if (ctx->has_focus(cmp.id) || ctx->visual_focus_id == cmp.id) {
       cmd.consume();
       return;
     }

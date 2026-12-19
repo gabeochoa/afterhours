@@ -2,7 +2,10 @@
 
 #include "config.h"
 #include "graphics_common.h"
+#include "shader_failures.h"
 #include "window_helpers.h"
+
+#include <fstream>
 
 #ifdef AFTER_HOURS_USE_RAYLIB
 #include "backends/raylib/backend.h"
@@ -220,8 +223,92 @@ inline void take_screenshot(const char *fileName) {
 inline void set_render_texture_filter(RenderTextureType &rt, int filter) {
   PlatformAPI::set_render_texture_filter(rt, filter);
 }
+// Whether the handle holds a live custom program. Raylib's default program
+// doesn't count, however it arrived: a link failure and a missing file both
+// come back wearing it, and so does a load that asked for no stages at all.
+// Sokol has no default, so there it means the backend still holds the shader.
+//
+// This answers for the handle, not for the request. A missing vertex file
+// beside a good fragment shader links against raylib's default vertex stage
+// and leaves a genuinely live program, so shader_failures() is the one that
+// knows the shader you asked for isn't the shader you got.
+inline bool is_shader_valid(const ShaderType &shader) {
+  return PlatformAPI::is_shader_valid(shader);
+}
+
+namespace shader_detail {
+inline bool readable_file(const char *path) {
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(path, ec))
+    return false;
+  std::ifstream in(path);
+  return in.good();
+}
+
+// Raylib reads a missing file as no source at all and quietly substitutes
+// its own stage, so the only honest place to catch it is before the call.
+inline std::string missing_stages(const char *vsFileName,
+                                  const char *fsFileName) {
+  std::string problem;
+  const auto note = [&problem](const char *stage, const char *path) {
+    if (!path || readable_file(path))
+      return;
+    if (!problem.empty())
+      problem += "; ";
+    problem += stage;
+    problem += " shader file not found or unreadable: ";
+    problem += path;
+  };
+  note("vertex", vsFileName);
+  note("fragment", fsFileName);
+  return problem;
+}
+
+inline void note_load(const std::string &name, const std::string &vertex,
+                      const std::string &fragment, bool requested,
+                      const ShaderType &shader, std::string known_problem) {
+  record_shader_load_attempt(name);
+  if (!known_problem.empty()) {
+    record_shader_failure(name, vertex, fragment, std::move(known_problem));
+    return;
+  }
+  // Asking for no stages is a fair request where the backend has a default
+  // program to give you. Where it hasn't, nothing came back and that counts.
+  const bool failed = requested ? !is_shader_valid(shader) : shader.id == 0;
+  if (!failed)
+    return;
+  record_shader_failure(
+      name, vertex, fragment,
+      shader.id == 0
+          ? "backend returned no shader (a stage failed to compile, or the "
+            "backend doesn't support this source; see backend log)"
+          : "backend returned a fallback shader instead of the requested one "
+            "(link failed or a source was missing; see backend log)");
+}
+} // namespace shader_detail
+
+// The loaders below return exactly what the backend returned, fallback and
+// all, so a shipping game keeps drawing the way it draws today. What changes
+// is that a load which didn't produce the requested shader lands in
+// shader_failures() under its name, where a test can find it. Give a shader a
+// name when its path won't identify it, which is every shader built from
+// memory.
+inline ShaderType load_shader_named(const std::string &name,
+                                    const char *vsFileName,
+                                    const char *fsFileName) {
+  const std::string problem =
+      shader_detail::missing_stages(vsFileName, fsFileName);
+  ShaderType shader = PlatformAPI::load_shader(vsFileName, fsFileName);
+  shader_detail::note_load(
+      name.empty() ? (fsFileName ? fsFileName
+                                 : (vsFileName ? vsFileName : "<default shader>"))
+                   : name,
+      vsFileName ? vsFileName : "", fsFileName ? fsFileName : "",
+      vsFileName || fsFileName, shader, problem);
+  return shader;
+}
 inline ShaderType load_shader(const char *vsFileName, const char *fsFileName) {
-  return PlatformAPI::load_shader(vsFileName, fsFileName);
+  return load_shader_named("", vsFileName, fsFileName);
 }
 inline void unload_shader(ShaderType &shader) {
   PlatformAPI::unload_shader(shader);
@@ -233,9 +320,21 @@ inline void set_shader_value(ShaderType &shader, int locIndex, const void *value
                              int uniformType) {
   PlatformAPI::set_shader_value(shader, locIndex, value, uniformType);
 }
+inline ShaderType load_shader_from_memory_named(const std::string &name,
+                                                const char *vsCode,
+                                                const char *fsCode) {
+  ShaderType shader = PlatformAPI::load_shader_from_memory(vsCode, fsCode);
+  shader_detail::note_load(
+      name.empty() ? ((vsCode || fsCode) ? "<memory shader>"
+                                         : "<default shader>")
+                   : name,
+      vsCode ? "<memory>" : "", fsCode ? "<memory>" : "", vsCode || fsCode,
+      shader, "");
+  return shader;
+}
 inline ShaderType load_shader_from_memory(const char *vsCode,
                                           const char *fsCode) {
-  return PlatformAPI::load_shader_from_memory(vsCode, fsCode);
+  return load_shader_from_memory_named("", vsCode, fsCode);
 }
 inline int get_shader_location_attrib(ShaderType &shader,
                                       const char *attribName) {

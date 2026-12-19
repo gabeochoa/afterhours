@@ -110,16 +110,18 @@ inline MeasuredConfig measure_config(const ComponentConfig &config,
                          available_w > inset_x;
       if (wraps || config.label.find('\n') != std::string::npos) {
         const float max_w = wraps ? available_w - inset_x : 1e9f;
-        const auto m = ui::measure_text_wrapped(config.label, max_w,
-                                            config.font_name, font_px);
+        const auto m = ui::measure_text_wrapped(
+            config.label, max_w, config.font_name, font_px,
+            1.f + config.letter_spacing.value_or(0.f), config.text_effects());
         if (is_x)
           return m.width + inset_x;
         return line_px > 0.f
                    ? line_px * static_cast<float>(std::max(1, m.line_count))
                    : m.height;
       }
-      const Vector2Type one =
-          ui::measure_text_line(config.label, config.font_name, font_px);
+      const Vector2Type one = ui::measure_text_line(
+          config.label, config.font_name, font_px,
+          1.f + config.letter_spacing.value_or(0.f), config.text_effects());
       if (is_x)
         return one.x + inset_x;
       return line_px > 0.f ? line_px : one.y;

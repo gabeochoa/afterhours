@@ -62,7 +62,7 @@ TEST(segmented_control_initial_selection_unchanged) {
   CHECK(s.selected == 1);
   CHECK(result.as<int>() == 1);
   CHECK(s.control->template has<HasColor>());
-  CHECK(s.control->template has<FocusClusterRoot>());
+  CHECK(s.control->template has<HasTray>());
 }
 
 TEST(segmented_control_click_another_segment_selects_it) {
@@ -133,6 +133,30 @@ TEST(segmented_control_equal_widths_inside_root) {
     CHECK(seg->rect().y + seg->rect().height <=
           root->rect().y + root->rect().height + 0.5f);
   }
+}
+
+TEST(segmented_control_arrows_select_and_label_does_not_paint) {
+  SegmentedFixture s;
+  CHECK(!s.build(ComponentConfig{}.with_label("Range")));
+  CHECK(!s.control->has<HasLabel>());
+  CHECK(s.control->get<HasAccessibility>().name == "Range");
+  for (size_t i = 0; i < 3; ++i)
+    CHECK(s.segment(i)->has<SkipWhenTabbing>());
+  EntityHelper::registerSingleton<UIContext<ui_test::TestInputAction>>(
+      s.h.context_entity());
+  s.h.context().set_focus(s.control->id, FocusSource::Explicit);
+  HandleTrayNavigation<ui_test::TestInputAction> nav;
+  nav.once(0.f);
+  s.h.context().last_action = ui_test::TestInputAction::WidgetRight;
+  nav.for_each_with(*s.control, s.control->get<UIComponent>(),
+                    s.control->get<HasTray>(), 0.016f);
+  ComputeVisualFocusId<ui_test::TestInputAction> derive;
+  derive.for_each_with(s.h.context_entity(), s.h.context(), 0.f);
+  CHECK(s.h.context().visual_focus_id == s.segment(2)->id);
+  CHECK(s.build(ComponentConfig{}.with_label("Range")));
+  CHECK(s.selected == 2);
+  EntityHelper::get_default_collection().singletonMap.erase(
+      components::get_type_id<UIContext<ui_test::TestInputAction>>());
 }
 
 int main() { return ui_test::run_registered_tests("segmented_control tests"); }

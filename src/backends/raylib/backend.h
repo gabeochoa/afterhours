@@ -617,7 +617,21 @@ struct RaylibPlatformAPI {
   static ShaderType load_shader(const char *vsFileName, const char *fsFileName) {
     return raylib::LoadShader(vsFileName, fsFileName);
   }
-  static void unload_shader(ShaderType &shader) { raylib::UnloadShader(shader); }
+  // A live custom program, which raylib's own IsShaderValid can't tell you.
+  // A link failure or a missing file comes back as the default program with
+  // its own location table, so it passes IsShaderValid and `id != 0` alike.
+  // A compile failure is the other shape: id 0 and a null table.
+  static bool is_shader_valid(const ShaderType &shader) {
+    return raylib::IsShaderValid(shader) &&
+           shader.id != raylib::rlGetShaderIdDefault();
+  }
+  static void unload_shader(ShaderType &shader) {
+    raylib::UnloadShader(shader);
+    // UnloadShader takes the shader by value and frees its location table,
+    // so the caller's copy would keep a live-looking id and a dangling
+    // pointer. Sokol already cleared its handle here.
+    shader = ShaderType{};
+  }
   static int get_shader_location(ShaderType &shader, const char *uniformName) {
     return raylib::GetShaderLocation(shader, uniformName);
   }

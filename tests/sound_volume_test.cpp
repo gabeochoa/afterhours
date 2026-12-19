@@ -32,6 +32,10 @@ void SetSoundVolume(Sound sound, float volume) {
     sound_gains.at(sound.frameCount) = volume;
 }
 void UnloadSound(Sound) {}
+void StopSound(Sound) {}
+void PauseSound(Sound) {}
+void ResumeSound(Sound) {}
+bool IsSoundPlaying(Sound) { return false; }
 
 Music LoadMusicStream(const char *) {
     Music music{};
@@ -43,6 +47,10 @@ void SetMusicVolume(Music music, float volume) {
     music_gains.at(music.frameCount) = volume;
 }
 void UnloadMusicStream(Music) {}
+void StopMusicStream(Music) {}
+void PauseMusicStream(Music) {}
+void ResumeMusicStream(Music) {}
+bool IsMusicStreamPlaying(Music) { return false; }
 }  // namespace raylib
 
 int main() {

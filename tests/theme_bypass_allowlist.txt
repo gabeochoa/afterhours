@@ -7,5 +7,6 @@ src/plugins/ui/imm_controls.h 4 white text on imagery in the media overlay, fixe
 src/plugins/ui/imm_value.h 1 slider track gray with fixed alpha; a muted fill, not a themed surface
 src/plugins/ui/layout_inspector.h 1 orange diagnostic orange in the debug inspector overlay
 src/plugins/ui/line_chart.h 1 translucent series fill; alpha on a caller-supplied line color
-src/plugins/ui/rendering.h 5 computed contrast ring + debug drag overlay; semantic, not themed surfaces
+src/plugins/ui/rendering.h 3 computed contrast ring + debug drag overlay; semantic, not themed surfaces
 src/plugins/ui/validation_systems.h 3 severity red/orange/yellow for validation borders; semantic status colors
+src/plugins/ui/text_effects.h 1 opaque white identity tint for a gradient texture that already carries the colours; not a themed surface

@@ -377,8 +377,7 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
     if (config.gradient.has_value()) {
       // The gradient is the fill the text sits on (it wins over a custom
       // background in both renderers), so it seeds the hint too.
-      lbl.set_background_hint(gradient_background_hint(config.gradient->from,
-                                                       config.gradient->to));
+      lbl.set_background_hint(gradient_background_hint(*config.gradient));
     } else if (config.color_usage == Theme::Usage::Custom &&
                config.custom_color.has_value()) {
       lbl.set_background_hint(config.custom_color.value());
@@ -404,6 +403,9 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
   } else {
     lbl.clear_text_shadow();
   }
+  // Always, including back to none: the tree is rebuilt every frame, so a
+  // label that dropped its squeeze this frame must stop measuring squeezed.
+  lbl.set_text_effects(config.text_effects_config.value_or(TextEffects{}));
   if (auto *st = entity.toggleComponent<HasTextUnitMotion>(
           config.unit_motion.has_value())) {
     st->cfg = *config.unit_motion;
@@ -454,17 +456,10 @@ inline void apply_bevel(Entity &entity, const ComponentConfig &config) {
 }
 
 inline void apply_gradient_line(Entity &entity, const ComponentConfig &config) {
-  if (auto *g = entity.toggleComponent<HasGradient>(config.gradient.has_value())) {
-    g->from = config.gradient->from;
-    g->to = config.gradient->to;
-    g->horizontal = config.gradient->horizontal;
-  }
-  if (auto *l = entity.toggleComponent<HasLine>(config.line_stroke.has_value())) {
-    l->from = config.line_stroke->from;
-    l->to = config.line_stroke->to;
-    l->color = config.line_stroke->color;
-    l->thickness = config.line_stroke->thickness;
-  }
+  if (auto *g = entity.toggleComponent<HasGradient>(config.gradient.has_value()))
+    static_cast<GradientFill &>(*g) = *config.gradient;
+  if (auto *l = entity.toggleComponent<HasLine>(!config.lines.empty()))
+    l->lines = config.lines;
 }
 
 inline void apply_on_draw(Entity &entity, const ComponentConfig &config) {
@@ -495,19 +490,25 @@ inline void apply_nine_slice(Entity &entity, const ComponentConfig &config) {
 }
 
 // Most of this already behaves as an overlay: every field guards on has_value()
-// or a sentinel, so an unset one is skipped. Three branches instead force a
+// or a sentinel, so an unset one is skipped. A few branches instead force a
 // reset, which is what stops a reused entity keeping last frame's state. Pass
-// overlay=true to skip those three and apply only what the config explicitly
+// overlay=true to skip those and apply only what the config explicitly
 // set — see apply_restyle().
 inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
                           const ComponentConfig &config, bool overlay = false) {
-  if (config.rounded_corners.has_value() &&
-      config.rounded_corners.value().any()) {
-    entity.addComponentIfMissing<HasRoundedCorners>()
-        .set(config.rounded_corners.value())
-        .set_roundness(config.roundness.value_or(0.5f))
-        .set_radius_px(config.corner_radius)
-        .set_segments(config.segments.value_or(8));
+  if (config.rounded_corners.has_value()) {
+    // An empty mask is a setting, not an absence: disable_rounded_corners()
+    // on a widget that was rounded last frame, or in a restyle, has to take
+    // the corners away rather than leave the old component painting them.
+    if (config.rounded_corners.value().any()) {
+      entity.addComponentIfMissing<HasRoundedCorners>()
+          .set(config.rounded_corners.value())
+          .set_roundness(config.roundness.value_or(0.5f))
+          .set_radius_px(config.corner_radius)
+          .set_segments(config.segments.value_or(8));
+    } else {
+      entity.toggleComponent<HasRoundedCorners>(false);
+    }
   }
 
   // Scroll implies clipping, so both Scroll and Hidden add HasClipChildren.
@@ -583,14 +584,18 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     entity.addComponentIfMissing<HasColor>(colors::transparent());
     entity.get<HasColor>().set(colors::transparent());
   }
-  // Apply per-component hover color if specified
-  if (config.hover_color.has_value() && entity.has<HasColor>()) {
-    entity.get<HasColor>().hover_color = config.hover_color;
-  }
-  if (config.skip_hover_override.has_value() && entity.has<HasColor>())
-    entity.get<HasColor>().skip_hover_override = *config.skip_hover_override;
-  if (config.bg_inset.has_value() && entity.has<HasColor>()) {
-    entity.get<HasColor>().bg_inset = config.bg_inset;
+  // Hover and the background inset, reset on a full apply for the same
+  // reason the fill is: a config that stopped naming them has withdrawn
+  // them, and code that sets them by hand does so after this every frame.
+  // A restyle still touches only what it names.
+  if (entity.has<HasColor>()) {
+    auto &color = entity.get<HasColor>();
+    if (config.hover_color.has_value() || !overlay)
+      color.hover_color = config.hover_color;
+    if (config.skip_hover_override.has_value() || !overlay)
+      color.skip_hover_override = config.skip_hover_override.value_or(false);
+    if (config.bg_inset.has_value() || !overlay)
+      color.bg_inset = config.bg_inset;
   }
   if (config.image_tint.has_value()) {
     entity.toggleComponent<HasImageTint>(true, *config.image_tint)->color =
@@ -700,19 +705,13 @@ inline void apply_restyle(HasUIContext auto &ctx, Entity &entity,
 
   // Gradient/line are explicit-set overlays here, like the visuals above:
   // apply_visuals does not carry them, so a restyle naming one applies it.
-  if (config.gradient.has_value()) {
-    auto &g = entity.addComponentIfMissing<HasGradient>();
-    g.from = config.gradient->from;
-    g.to = config.gradient->to;
-    g.horizontal = config.gradient->horizontal;
-  }
-  if (config.line_stroke.has_value()) {
-    auto &l = entity.addComponentIfMissing<HasLine>();
-    l.from = config.line_stroke->from;
-    l.to = config.line_stroke->to;
-    l.color = config.line_stroke->color;
-    l.thickness = config.line_stroke->thickness;
-  }
+  // Lines replace rather than append, or a restyle run every frame would
+  // grow the stroke list without bound.
+  if (config.gradient.has_value())
+    static_cast<GradientFill &>(entity.addComponentIfMissing<HasGradient>()) =
+        *config.gradient;
+  if (!config.lines.empty())
+    entity.addComponentIfMissing<HasLine>().lines = config.lines;
 
   // apply_label seeds HasLabel::background_hint from the config background and
   // auto-contrast text reads it. A live hint means auto-contrast is on, so a
@@ -722,7 +721,7 @@ inline void apply_restyle(HasUIContext auto &ctx, Entity &entity,
       entity.get<HasLabel>().background_hint.has_value()) {
     if (config.gradient.has_value()) {
       entity.get<HasLabel>().set_background_hint(
-          gradient_background_hint(config.gradient->from, config.gradient->to));
+          gradient_background_hint(*config.gradient));
     } else if (sets_background && entity.has<HasColor>()) {
       entity.get<HasLabel>().set_background_hint(
           config.color_usage == Theme::Usage::None ? ctx.theme.background

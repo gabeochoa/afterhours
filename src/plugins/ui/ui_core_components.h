@@ -644,6 +644,11 @@ struct HasLabel : BaseComponent {
   // When set, renders a shadow behind the text for depth/legibility
   std::optional<TextShadow> text_shadow;
 
+  // Display-type effects: squeeze, blurred shadow, gradient fill and
+  // chromatic fringing. The squeeze is measurement, so layout reads this
+  // too; the rest is paint.
+  TextEffects text_effects;
+
   // Horizontal offset applied to the label rect before text rendering.
   // Positive values push text rightward (used by text_input for padding inset).
   float text_x_offset = 0.f;
@@ -755,6 +760,21 @@ struct HasLabel : BaseComponent {
 
   bool has_text_shadow() const {
     return text_shadow.has_value() && text_shadow->has_shadow();
+  }
+
+  auto &set_text_effects(const TextEffects &effects) {
+    text_effects = effects;
+    return *this;
+  }
+
+  // The effects to draw with. A shadow set the older way still counts, so
+  // with_text_shadow() and a squeeze compose; a shadow inside the effects
+  // wins when a caller set both, because it's the more specific config.
+  TextEffects effects() const {
+    TextEffects out = text_effects;
+    if (!out.shadow.has_value())
+      out.shadow = text_shadow;
+    return out;
   }
 };
 

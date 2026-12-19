@@ -121,6 +121,11 @@ Use stable `mk` identities and public component APIs. Distinguish logical Size v
 from resolved pixels, and label wrapping from flex wrapping. Default flex is NoWrap.
 Explicit font sizes, actual font variants and insets must agree between layout and paint.
 
+Display type takes one `TextEffects` config for horizontal squeeze, blurred
+shadow, gradient fill and chromatic fringing. See
+[text effects](../../../docs/text-effects.md), which also covers pinned line
+heights and the overflow indicator.
+
 See [optional plugin APIs](../../../docs/plugins.md) for dialogs, prompts and charts,
 [profiling](../../../docs/profiling.md) for the panel, and the
 [backlog](../../../todo.md) for limitations. The root

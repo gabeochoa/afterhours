@@ -229,6 +229,7 @@ concept PlatformBackend = requires {
 
   // ── Shaders ──
   { T::load_shader(std::declval<const char *>(), std::declval<const char *>()) } -> std::same_as<ShaderType>;
+  { T::is_shader_valid(std::declval<const ShaderType &>()) } -> std::same_as<bool>;
   { T::unload_shader(std::declval<ShaderType &>()) } -> std::same_as<void>;
   { T::get_shader_location(std::declval<ShaderType &>(), std::declval<const char *>()) } -> std::same_as<int>;
   {

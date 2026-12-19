@@ -100,21 +100,14 @@ inline void draw_rectangle_rounded_lines_ex(const RectangleType rect,
   capture::record("rectangle_rounded_lines", rect, color);
 }
 // Recorded like the other UI fills: gradient tests assert on the stops and
-// rect the renderers emitted. DrawCall carries one colour, so `from` is the
-// colour and the `to` stop rides in text as "to=r,g,b,a".
+// rect the renderers emitted.
 inline void draw_rectangle_gradient_v(const RectangleType rect,
                                       const Color from, const Color to) {
-  const std::string to_text = "to=" + std::to_string(to.r) + "," +
-                              std::to_string(to.g) + "," + std::to_string(to.b) +
-                              "," + std::to_string(to.a);
-  capture::record("gradient_v", rect, from, to_text.c_str());
+  capture::record_gradient(false, rect, from, to);
 }
 inline void draw_rectangle_gradient_h(const RectangleType rect,
                                       const Color from, const Color to) {
-  const std::string to_text = "to=" + std::to_string(to.r) + "," +
-                              std::to_string(to.g) + "," + std::to_string(to.b) +
-                              "," + std::to_string(to.a);
-  capture::record("gradient_h", rect, from, to_text.c_str());
+  capture::record_gradient(true, rect, from, to);
 }
 inline void draw_rectangle_gradient_ex(const RectangleType, const Color,
                                        const Color, const Color, const Color) {
@@ -334,6 +327,12 @@ inline void draw_triangle_lines(Vector2Type a, Vector2Type b, Vector2Type c,
                                 Color color) {
   draw_triangle(a, b, c, color);
 }
+namespace detail {
+// The rounded-gradient tessellation already recorded itself as one
+// gradient call, and there is no GPU here to give the triangles to.
+inline void draw_vertex_colored_triangles(const Vector2Type *, const Color *,
+                                          size_t) {}
+} // namespace detail
 inline void draw_poly(Vector2Type, int, float, float, Color) {
   log_error("@notimplemented draw_poly");
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -12,7 +13,24 @@
 
 namespace afterhours {
 
-class AssetPack {
+// What a pack reader has to answer, whatever format sits underneath. A game
+// with compression, checksums, or a loose-file fallback keeps that policy
+// and still speaks the same interface as AssetPack.
+struct AssetReader {
+    virtual ~AssetReader() = default;
+    virtual bool contains(std::string_view key) const = 0;
+    virtual std::optional<std::vector<uint8_t>> read(
+        std::string_view key) const = 0;
+    virtual std::vector<std::string> keys() const = 0;
+    virtual size_t size() const = 0;
+    std::optional<std::string> read_text(std::string_view key) const {
+        auto bytes = read(key);
+        if (!bytes) return std::nullopt;
+        return std::string(bytes->begin(), bytes->end());
+    }
+};
+
+class AssetPack : public AssetReader {
    public:
     static constexpr char MAGIC[4] = {'A', 'P', 'A', 'K'};
     static constexpr uint32_t VERSION = 1;
@@ -26,6 +44,9 @@ class AssetPack {
         const std::string& path,
         const std::vector<std::pair<std::string, std::vector<uint8_t>>>&
             files) {
+        std::unordered_map<std::string, bool> seen;
+        for (const auto& [name, _] : files)
+            if (name.empty() || !seen.emplace(name, true).second) return false;
         std::ofstream out(path, std::ios::binary);
         if (!out) return false;
         out.write(MAGIC, 4);
@@ -59,8 +80,10 @@ class AssetPack {
 
     bool open(const std::string& path) {
         close();
-        std::ifstream in(path, std::ios::binary);
+        std::ifstream in(path, std::ios::binary | std::ios::ate);
         if (!in) return false;
+        const auto file_size = static_cast<uint64_t>(in.tellg());
+        in.seekg(0);
         char magic[4] = {};
         uint32_t ver = 0;
         uint32_t count = 0;
@@ -78,7 +101,10 @@ class AssetPack {
             Entry e{};
             in.read(reinterpret_cast<char*>(&e.offset), sizeof(e.offset));
             in.read(reinterpret_cast<char*>(&e.size), sizeof(e.size));
-            if (!in) {
+            // A truncated table, a duplicate path, or a range outside the
+            // file makes the whole pack untrustworthy, not just that entry.
+            if (!in || name.empty() || index_.contains(name) ||
+                e.offset > file_size || e.size > file_size - e.offset) {
                 close();
                 return false;
             }
@@ -93,11 +119,12 @@ class AssetPack {
         path_.clear();
     }
 
-    bool contains(std::string_view key) const {
+    bool contains(std::string_view key) const override {
         return index_.contains(std::string(key));
     }
 
-    std::optional<std::vector<uint8_t>> read(std::string_view key) const {
+    std::optional<std::vector<uint8_t>> read(
+        std::string_view key) const override {
         auto it = index_.find(std::string(key));
         if (it == index_.end()) return std::nullopt;
         std::ifstream in(path_, std::ios::binary);
@@ -112,7 +139,15 @@ class AssetPack {
         return buf;
     }
 
-    size_t size() const { return index_.size(); }
+    std::vector<std::string> keys() const override {
+        std::vector<std::string> out;
+        out.reserve(index_.size());
+        for (const auto& [name, _] : index_) out.push_back(name);
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+
+    size_t size() const override { return index_.size(); }
 
    private:
     std::string path_;

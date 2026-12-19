@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -63,9 +64,25 @@ inline void advance(float dt) {
 
 inline double seconds() { return detail::elapsed_slot(); }
 
+// No seed is a real answer here, distinct from seeding with any value.
+inline std::optional<uint64_t> try_seed_for(uint64_t salt) {
+    if (!detail::has_seed_slot()) return std::nullopt;
+    return detail::splitmix64(detail::seed_slot() ^ salt);
+}
+
+inline std::optional<uint64_t> try_seed_for(std::string_view label) {
+    uint64_t h = 14695981039346656037ULL;
+    for (unsigned char c : label) {
+        h ^= c;
+        h *= 1099511628211ULL;
+    }
+    return try_seed_for(h);
+}
+
+// Convenience form for callers that always want a stream; it falls back to a
+// documented base when nothing was seeded.
 inline uint64_t seed_for(uint64_t salt) {
-    uint64_t base = detail::has_seed_slot() ? detail::seed_slot() : 1337ULL;
-    return detail::splitmix64(base ^ salt);
+    return try_seed_for(salt).value_or(detail::splitmix64(1337ULL ^ salt));
 }
 
 inline uint64_t seed_for(std::string_view label) {

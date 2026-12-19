@@ -12,6 +12,7 @@
 #include "../../ecs.h"
 #include "../../font_helper.h"
 #include "../../logging.h"
+#include "text_effects.h"
 #include "text_selection.h"
 #include "text_stroke.h"
 #include "text_units.h"
@@ -35,8 +36,6 @@ namespace afterhours {
 
 namespace ui {
 
-// Left-side bearing is now calculated per-string using
-// get_first_glyph_bearing() in font_helper.h. No more hardcoded offset.
 
 namespace detail {
 
@@ -107,6 +106,68 @@ static inline RectangleType fill_rect_for(const Entity &entity,
   const float w = std::max(0.f, draw_rect.width - 2.f * inset->x);
   const float h = std::max(0.f, draw_rect.height - 2.f * inset->y);
   return {draw_rect.x + inset->x, draw_rect.y + inset->y, w, h};
+}
+
+// The gradient a widget paints this frame, hover and opacity already in it,
+// resolved once so the two renderers can't disagree about either. Hover
+// follows the flat fill's rules exactly: Split highlighting only, because
+// in FollowsMostRecentInput the ring is the only highlight, and
+// skip_hover_override turns it off. An explicit hover colour is a background
+// override, so it replaces the stops outright the way it replaces a flat
+// fill; without one, every stop takes the flat fill's own tint, which keeps
+// the gradient a gradient. Nothing paints when every stop ended up
+// transparent, as with a transparent flat fill.
+template <typename InputAction>
+static inline std::optional<GradientFill>
+gradient_fill_for(const UIContext<InputAction> &context, const Entity &entity,
+                  float effective_opacity) {
+  if (!entity.has<HasGradient>())
+    return {};
+  GradientFill fill = entity.get<HasGradient>();
+  const bool skip_hover = entity.has<HasColor>() &&
+                          entity.get<HasColor>().skip_hover_override;
+  if (context.theme.highlight_mode == HighlightMode::Split &&
+      context.is_hot(entity.id) && !skip_hover) {
+    const std::optional<Color> hover_color =
+        entity.has<HasColor>() ? entity.get<HasColor>().hover_color
+                               : std::nullopt;
+    if (hover_color) {
+      fill.from = fill.to = *hover_color;
+      fill.inner_stops.clear();
+    } else {
+      fill.from = colors::hover_variant(fill.from);
+      fill.to = colors::hover_variant(fill.to);
+      for (auto &stop : fill.inner_stops)
+        stop.color = colors::hover_variant(stop.color);
+    }
+  }
+  if (effective_opacity < 1.0f) {
+    fill.from = colors::opacity_pct(fill.from, effective_opacity);
+    fill.to = colors::opacity_pct(fill.to, effective_opacity);
+    for (auto &stop : fill.inner_stops)
+      stop.color = colors::opacity_pct(stop.color, effective_opacity);
+  }
+  if (!fill.any_visible_stop())
+    return {};
+  return fill;
+}
+
+// Every visible line on a widget, in the order it was given them. Callers
+// only choose the sink, so opacity and the alpha/thickness gate can't drift
+// between the renderers.
+template <typename Fn>
+void for_each_line(const Entity &entity, const RectangleType &draw_rect,
+                   float effective_opacity, Fn &&fn) {
+  if (!entity.has<HasLine>())
+    return;
+  for (const LineStroke &line : entity.get<HasLine>().lines) {
+    Color color = line.color;
+    if (effective_opacity < 1.0f)
+      color = colors::opacity_pct(color, effective_opacity);
+    if (color.a > 0 && line.thickness > 0.f)
+      fn(line_point(draw_rect, line.from), line_point(draw_rect, line.to),
+         line.thickness, color);
+  }
 }
 
 static inline bool is_hidden_for_render(const Entity &entity) {
@@ -509,6 +570,13 @@ inline RectangleType on_draw_rect(const Entity &entity) {
   return apply_ancestor_transform(entity, r);
 }
 
+inline WorldTransform on_draw_world(const Entity &entity) {
+  RectangleType r = entity.get<UIComponent>().rect();
+  if (entity.has<HasUIModifiers>())
+    r = entity.get<HasUIModifiers>().apply_modifier(r);
+  return resolve_world_transform(entity, r);
+}
+
 inline void draw_over_paint(const OverPaint &paint) {
   auto opt = UICollectionHolder::getEntityForID(paint.entity_id);
   if (!opt.valid() || !opt->template has<HasOnDraw>() ||
@@ -521,7 +589,10 @@ inline void draw_over_paint(const OverPaint &paint) {
     begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
                        static_cast<int>(clip.width), static_cast<int>(clip.height));
   capture::Scope attribute(paint.entity_id, paint.layer);
-  entity.get<HasOnDraw>().over(on_draw_rect(entity));
+  const WorldTransform world = on_draw_world(entity);
+  push_rotation(world.rot_center.x, world.rot_center.y, world.rotation);
+  entity.get<HasOnDraw>().over(world.rect);
+  pop_rotation();
   if (clipped) end_scissor_mode();
 }
 
@@ -537,8 +608,10 @@ inline void collect_over_paint(RenderCommandBuffer &buffer, const OverPaint &pai
     buffer.add_scissor_start(static_cast<int>(clip.x), static_cast<int>(clip.y),
                              static_cast<int>(clip.width), static_cast<int>(clip.height),
                              paint.layer, paint.entity_id);
-  buffer.add_custom(on_draw_rect(entity), &entity.get<HasOnDraw>().over,
-                    paint.layer, paint.entity_id);
+  const WorldTransform world = on_draw_world(entity);
+  buffer.add_custom(world.rect, &entity.get<HasOnDraw>().over, paint.layer,
+                    paint.entity_id, world.rotation, world.rot_center.x,
+                    world.rot_center.y);
   if (clipped) buffer.add_scissor_end(paint.layer, paint.entity_id);
 }
 
@@ -644,7 +717,13 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
                  // that are only measuring. The overflow warning means "your
                  // text is being cut off and you may not have noticed"; for
                  // those callers it is neither news nor actionable.
-                 bool report_overflow = true) {
+                 bool report_overflow = true,
+                 // The row height with_line_height() pinned, or 0 for the
+                 // face's own. It decides what the text occupies when the
+                 // font size is pinned too, which is the CSS line box a
+                 // caller copies from a mock.
+                 float line_height_px = 0.f,
+                 const TextEffects &effects = {}) {
   // Early return for empty text - prevents infinite loop in font size
   // calculation
   if (text.empty()) {
@@ -661,7 +740,6 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   }
 
   Font font = fm.get_active_font();
-  float bearing = get_first_glyph_bearing(font, text.c_str());
 
   // Calculate the maximum text size based on the container size and margins
   Vector2Type max_text_size = Vector2Type{
@@ -707,14 +785,26 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   // and a dragged box is a new size every frame.
   const bool measures_as_block = text_overflow == TextOverflow::Wrap ||
                                  text.find('\n') != std::string::npos;
-  const auto measure_laid_out = [&](float size) {
-    if (!measures_as_block)
-      return measure_text(font, text.c_str(), size, 1.f + extra_spacing);
-    const auto m = detail::measure_wrapped(
-        text, max_text_size.x, [&](const std::string &s) {
-          return measure_text(font, s.c_str(), size, 1.f + extra_spacing);
-        });
-    return Vector2Type{m.width, m.height};
+  // `pinned` is set only where the font size is pinned as well. Auto-fit
+  // still sizes the font against the face's own line, because a row height
+  // on its own says nothing about how large the glyphs in it should be.
+  const auto measure_laid_out = [&](float size, bool pinned = false) {
+    const auto measured = [&](const std::string &s) {
+      Vector2Type v = measure_text(font, s.c_str(), size, 1.f + extra_spacing);
+      v.x *= effects.scale_x();
+      return v;
+    };
+    if (!measures_as_block) {
+      Vector2Type v = measured(text);
+      if (pinned && line_height_px > 0.f)
+        v.y = line_height_px;
+      return v;
+    }
+    const auto m = detail::measure_wrapped(text, max_text_size.x, measured);
+    return Vector2Type{m.width, pinned && line_height_px > 0.f
+                                    ? line_height_px *
+                                          static_cast<float>(std::max(1, m.line_count))
+                                    : m.height};
   };
 
   if (explicit_font_size > 0.f) {
@@ -734,15 +824,17 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
     if (std::getenv("AH_TRACE_LBL") && !text.empty())
       log_warn("LBL '{}' fs={} box={}x{}", text.substr(0, 14), font_size,
                container.width, container.height);
-    Vector2Type ts = measure_laid_out(font_size);
-    // A block is centred in the FULL rect with no vertical margin (see the
-    // multi-line branch of draw_text_in_rect), so charging it the y-margin
-    // would report a box sized to exactly its own text -- a Dim::Text box --
-    // as overflowing by precisely the margin, always.
-    const float usable_y = measures_as_block ? container.height : max_text_size.y;
-    text_fits = ts.y <= usable_y &&
+    Vector2Type ts = measure_laid_out(font_size, true);
+    // Height is judged against the box, not the box less the inset. The
+    // inset cancels out of the centring below and the label is scissored to
+    // its box, so charging it called an exactly-sized box clipped when
+    // nothing was going to clip it. Auto-fit still reserves the inset,
+    // because there the inset is what the font is being sized to leave.
+    // Half a pixel, as the line-drawing loop allows: a pinned 30px row
+    // twice over is a 60px box, whatever float rounding says.
+    text_fits = ts.y <= container.height + 0.5f &&
                 (text_overflow == TextOverflow::Ellipsis ||
-                 ts.x <= max_text_size.x);
+                 ts.x <= max_text_size.x + 0.5f);
 #ifdef AFTERHOURS_DEBUG_TEXT_OVERFLOW
     if (!text_fits && report_overflow) {
       // Keyed on the LAYOUT, not the string. Keying on text meant an editable
@@ -821,9 +913,12 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
     }
   }
 
-  // Measure with final font size for accurate positioning
+  // Measure with final font size for accurate positioning. The height
+  // stays the face's own even under a pinned row: glyphs centre in the box
+  // by where they actually are, while the row says what they occupy.
   Vector2Type text_size =
       measure_text(font, text.c_str(), font_size, 1.f + extra_spacing);
+  text_size.x *= effects.scale_x();
 
   // Calculate the text position based on the alignment and margins
   Vector2Type position;
@@ -834,7 +929,12 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   case TextAlignment::None: // None defaults to Left alignment
   case TextAlignment::Left:
     position = Vector2Type{
-        .x = container.x + margin_px.x + bearing,
+        // No first-glyph bearing: every backend's text draw already puts
+        // the glyph at its own offset inside the advance, so adding it
+        // here counted it twice -- and only on raylib, where the other
+        // renderer didn't, which moved left-aligned labels by a bearing
+        // when an app flipped use_batched.
+        .x = container.x + margin_px.x,
         .y = container.y + margin_px.y +
              (container.height - 2 * margin_px.y - text_size.y) / 2,
     };
@@ -884,42 +984,11 @@ static inline RectangleType position_text(const ui::FontManager &fm,
   return position_text_ex(fm, text, container, alignment, margin_px).rect;
 }
 
-// Internal helper to draw text at a specific position (used by stroke, shadow,
-// and main text) The 'sizing' rect contains any offset (shadow/stroke) that
-// should be applied
 namespace detail {
 
 // TextRunLine, wrap_runs_to_width, wrap_text_to_width and measure_wrapped now
 // live in text_selection.h, so selection geometry and autolayout can share
 // them without pulling in a graphics backend.
-
-static inline void
-draw_text_at_position(const ui::FontManager &fm, const std::string &text,
-                      RectangleType rect, TextAlignment alignment,
-                      RectangleType sizing, Color color, float rotation = 0.0f,
-                      float rot_center_x = 0.0f, float rot_center_y = 0.0f,
-                      float extra_spacing = 0.0f) {
-  // Always use UTF-8 aware rendering (works for all text including CJK)
-  Font font = fm.get_active_font();
-  float fontSize = sizing.height;
-  float spacing = 1.0f + extra_spacing;
-
-  // position_text_ex already computed alignment-aware position in sizing.x/y.
-  // Shadow/stroke offsets are also pre-applied to sizing before this call.
-  // Just use the pre-calculated position directly.
-  Vector2Type startPos = {sizing.x, sizing.y};
-
-  // Use provided rotation center (component center), or default to text rect
-  // center
-  float centerX = (rot_center_x != 0.0f || rot_center_y != 0.0f)
-                      ? rot_center_x
-                      : rect.x + rect.width / 2.0f;
-  float centerY = (rot_center_x != 0.0f || rot_center_y != 0.0f)
-                      ? rot_center_y
-                      : rect.y + rect.height / 2.0f;
-  draw_text_ex(font, text.c_str(), startPos, fontSize, spacing, color, rotation,
-               centerX, centerY);
-}
 
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 inline void register_label_for_testing(const Entity &entity,
@@ -969,10 +1038,13 @@ using WrappedTextMetrics = detail::WrappedTextMetrics;
 [[nodiscard]] inline WrappedTextMetrics
 measure_text_wrapped(TextMeasureCache &cache, std::string_view text,
                      std::string_view font_name, float font_size,
-                     float max_width, float spacing = 1.0f) {
+                     float max_width, float spacing = 1.0f,
+                     const TextEffects &effects = {}) {
   return detail::measure_wrapped(
       std::string(text), max_width, [&](const std::string &s) {
-        return cache.measure(s, font_name, font_size, spacing);
+        Vector2Type v = cache.measure(s, font_name, font_size, spacing);
+        v.x *= effects.scale_x();
+        return v;
       });
 }
 
@@ -991,6 +1063,78 @@ resolve_text_inset(const Theme &theme,
   const Vector2Type base = override_.value_or(theme.text_inset);
   return Vector2Type{base.x * theme.ui_scale, base.y * theme.ui_scale};
 }
+
+namespace detail {
+
+// The pinned row height in pixels, or 0. One copy, because the two
+// renderers and resolved_text_origin all have to agree about it.
+inline float resolved_line_height(const HasLabel &label, const UIComponent &cmp,
+                                  float screen_height) {
+  if (!label.line_height.has_value())
+    return 0.f;
+  const auto &theme = imm::ThemeDefaults::get().theme;
+  return resolve_font_size(*label.line_height, screen_height,
+                           cmp.resolved_scaling_mode, theme.ui_scale,
+                           theme.text_scale);
+}
+
+inline TextEffects effects_with_opacity(const HasLabel &label, float opacity) {
+  TextEffects out = label.effects();
+  if (opacity < 1.0f) {
+    if (out.shadow)
+      out.shadow->color = colors::opacity_pct(out.shadow->color, opacity);
+    if (out.gradient) {
+      out.gradient->from = colors::opacity_pct(out.gradient->from, opacity);
+      out.gradient->to = colors::opacity_pct(out.gradient->to, opacity);
+    }
+    if (out.chromatic) {
+      out.chromatic->first = colors::opacity_pct(out.chromatic->first, opacity);
+      out.chromatic->second =
+          colors::opacity_pct(out.chromatic->second, opacity);
+    }
+  }
+  return out;
+}
+
+// A label clips to its own box, grown by whatever its decoration paints
+// past that box. Without the growth a blur is sliced off exactly where it
+// starts to read as one, and a stroke loses its outer half on every edge
+// the text touches. An ancestor clip still wins, because callers intersect
+// this with theirs.
+inline RectangleType label_clip_rect(RectangleType rect,
+                                     const TextEffects &effects,
+                                     const std::optional<TextStroke> &stroke) {
+  const TextPaintExtent e = effects.paint_extent(stroke);
+  if (!e.any())
+    return rect;
+  return RectangleType{rect.x - e.left, rect.y - e.top,
+                       rect.width + e.left + e.right,
+                       rect.height + e.top + e.bottom};
+}
+
+// A run's effects, with the gradient cut to the part of the line that run
+// occupies. Handing every run the whole gradient would restart it at each
+// colour change, which is the one thing a gradient across a word mustn't do.
+inline TextEffects effects_for_part(TextEffects effects, float begin,
+                                    float end, float total) {
+  if (effects.has_gradient() && total > 0.f)
+    effects.gradient = effects.gradient->slice(begin / total, end / total);
+  return effects;
+}
+
+inline void draw_text_overflow_debug(RectangleType rect) {
+  const Color overlay{255, 50, 50, 60}, border{255, 50, 50, 200};
+  const float t = 2.0f;
+  draw_rectangle(rect, overlay);
+  draw_rectangle(RectangleType{rect.x, rect.y, rect.width, t}, border);
+  draw_rectangle(
+      RectangleType{rect.x, rect.y + rect.height - t, rect.width, t}, border);
+  draw_rectangle(RectangleType{rect.x, rect.y, t, rect.height}, border);
+  draw_rectangle(
+      RectangleType{rect.x + rect.width - t, rect.y, t, rect.height}, border);
+}
+
+} // namespace detail
 
 struct ResolvedTextOrigin {
   Vector2Type origin{0.f, 0.f};
@@ -1020,8 +1164,9 @@ resolved_text_origin(const Entity &entity,
       hasLabel.text_y_offset);
   const TextPositionResult pos = position_text_ex(
       fm, hasLabel.label.c_str(), label_rect, hasLabel.alignment, inset,
-      explicit_fs, hasLabel.letter_spacing, hasLabel.text_overflow,
-      false);
+      explicit_fs, hasLabel.letter_spacing, hasLabel.text_overflow, false,
+      detail::resolved_line_height(hasLabel, cmp, screen_height),
+      hasLabel.effects());
   return ResolvedTextOrigin{
       .origin = Vector2Type{pos.rect.x, pos.rect.y},
       .font_size = pos.rect.height,
@@ -1073,10 +1218,13 @@ inline void paint_label_text_selection(UIContext<InputAction> &context,
   const std::string font_name = cmp.resolved_font_name();
   const float spacing = 1.f + hasLabel.letter_spacing;
   auto measure = [&](const auto &s) {
-    return measure_text_line(std::string(s), font_name, font_size, spacing).x;
+    return measure_text_line(std::string(s), font_name, font_size, spacing,
+                             hasLabel.effects())
+        .x;
   };
   selectable_text::refresh_layout(sel, hasLabel.label, wrap_width, font_size,
-                                  line_height, measure);
+                                  line_height, hasLabel.text_effects.scale_x(),
+                                  measure);
   const Vector2Type origin{
       block_left,
       block_top + std::max(0.f, (block_height - sel.layout.total_height()) *
@@ -1103,8 +1251,11 @@ static inline bool draw_text_in_rect(
     bool report_overflow = true,
     Vector2Type inset = default_text_inset(),
     bool register_text = true,
-    // Pinned row height for the multiline split; 0 means the measured one.
-    float line_height_px = 0.0f) {
+    // Pinned row height; 0 means the measured one. It stacks the multiline
+    // split and, with a pinned font size, decides whether the text fits.
+    float line_height_px = 0.0f, TextEffects effects = {}) {
+  if (!effects.shadow.has_value())
+    effects.shadow = shadow;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
   // Register text for E2E testing assertions (only visible-in-viewport text)
   if (register_text && testing::test_input::detail::test_mode) {
@@ -1136,16 +1287,20 @@ static inline bool draw_text_in_rect(
     // No pinned size: auto-fit as the single-line path would, then shrink so
     // every line fits rather than just the first.
     float font_size = explicit_font_size;
-    if (font_size <= 0.f)
-      font_size = position_text_ex(fm, text, rect, alignment,
-                                   inset, explicit_font_size,
-                                   letter_spacing, text_overflow)
-                      .rect.height;
+    std::optional<TextPositionResult> parent;
+    if (font_size <= 0.f) {
+      parent = position_text_ex(fm, text, rect, alignment, inset,
+                                explicit_font_size, letter_spacing,
+                                text_overflow, report_overflow,
+                                line_height_px, effects);
+      font_size = parent->rect.height;
+    }
     // Only soft-wrap when asked; otherwise break on '\n' alone.
     float max_width = soft_wraps ? rect.width - 2.f * inset.x : 1e9f;
 
     auto line_width = [&](const std::string &s) {
-      return measure_text(font, s.c_str(), font_size, spacing).x;
+      return measure_text(font, s.c_str(), font_size, spacing).x *
+             effects.scale_x();
     };
 
     // Greedy word wrap. Words wider than max_width break between graphemes.
@@ -1167,19 +1322,32 @@ static inline bool draw_text_in_rect(
         }
       }
       float total_h = line_h * static_cast<float>(lines.size());
+      // Whether the block fits is this call's question, asked once of the
+      // whole block. The per-line calls below get a rect exactly one row
+      // tall, so letting them answer it painted an indicator per line --
+      // and under a pinned row tighter than the face, every line of a
+      // block that fits perfectly well said it didn't.
+      if (!parent)
+        parent = position_text_ex(fm, text, rect, alignment, inset,
+                                  explicit_font_size, letter_spacing,
+                                  text_overflow, report_overflow,
+                                  line_height_px, effects);
+      if (show_debug_indicator && !parent->text_fits)
+        detail::draw_text_overflow_debug(rect);
       // Vertically center the block within the rect.
       float y = rect.y + std::max(0.f, (rect.height - total_h) * 0.5f);
-      bool truncated = false;
+      bool truncated = !parent->text_fits;
       for (const auto &ln : lines) {
         // A line that does not fully fit is dropped, not drawn: the
         // own-box clip would otherwise slice it mid-glyph.
         if (y + line_h <= rect.y + rect.height + 0.5f) {
           RectangleType line_rect{rect.x, y, rect.width, line_h};
           draw_text_in_rect(fm, ln, line_rect, alignment, color,
-                            show_debug_indicator, stroke, shadow, rotation,
-                            rot_center_x, rot_center_y, TextOverflow::Clip,
-                            letter_spacing, font_size, /*report_overflow=*/false,
-                            inset, false);
+                            /*show_debug_indicator=*/false, stroke, std::nullopt,
+                            rotation, rot_center_x, rot_center_y,
+                            TextOverflow::Clip, letter_spacing, font_size,
+                            /*report_overflow=*/false, inset, false, line_h,
+                            effects);
         } else {
           truncated = true;
         }
@@ -1190,47 +1358,11 @@ static inline bool draw_text_in_rect(
     // Single line that fits: fall through to normal single-line rendering.
   }
 
-  TextPositionResult result = [&]() {
-    return position_text_ex(fm, text, rect, alignment, inset,
-                            explicit_font_size, letter_spacing, text_overflow);
-  }();
-
-  // Draw visual debug indicator if text doesn't fit and debug is enabled
-  // Shows a semi-transparent red overlay and border around the container
-  if (show_debug_indicator && !result.text_fits) {
-    Color overlay_color = Color{255, 50, 50, 60}; // Semi-transparent red fill
-    Color border_color = Color{255, 50, 50, 200}; // Solid red border
-    float border_thickness = 2.0f;
-
-    // Draw semi-transparent red overlay on the entire container
-    draw_rectangle(rect, overlay_color);
-
-    // Draw red border lines around the container
-    // Top
-    draw_rectangle(RectangleType{.x = rect.x,
-                                 .y = rect.y,
-                                 .width = rect.width,
-                                 .height = border_thickness},
-                   border_color);
-    // Bottom
-    draw_rectangle(RectangleType{.x = rect.x,
-                                 .y = rect.y + rect.height - border_thickness,
-                                 .width = rect.width,
-                                 .height = border_thickness},
-                   border_color);
-    // Left
-    draw_rectangle(RectangleType{.x = rect.x,
-                                 .y = rect.y,
-                                 .width = border_thickness,
-                                 .height = rect.height},
-                   border_color);
-    // Right
-    draw_rectangle(RectangleType{.x = rect.x + rect.width - border_thickness,
-                                 .y = rect.y,
-                                 .width = border_thickness,
-                                 .height = rect.height},
-                   border_color);
-  }
+  const TextPositionResult result = position_text_ex(
+      fm, text, rect, alignment, inset, explicit_font_size, letter_spacing,
+      text_overflow, report_overflow, line_height_px, effects);
+  if (show_debug_indicator && !result.text_fits)
+    detail::draw_text_overflow_debug(rect);
 
   // Effectively zero, as in nothing to rasterise. This used to test
   // MIN_FONT_SIZE, so any text below the floor was silently not drawn, and the
@@ -1254,7 +1386,8 @@ static inline bool draw_text_in_rect(
 
     truncated_text =
         ellipsize_text(text, max_width, [&](const std::string &s) {
-          return measure_text(font, s.c_str(), font_size, spacing).x;
+          return measure_text(font, s.c_str(), font_size, spacing).x *
+                 effects.scale_x();
         });
     return truncated_text;
   }();
@@ -1262,33 +1395,17 @@ static inline bool draw_text_in_rect(
                              ? render_text != text
                              : !result.text_fits;
 
-  RectangleType sizing = result.rect;
-
-  // Draw text shadow first (behind everything)
-  // Renders text at a single offset position to create a drop shadow effect
-  if (shadow.has_value() && shadow->has_shadow()) {
-    RectangleType shadow_sizing = sizing;
-    shadow_sizing.x += shadow->offset_x;
-    shadow_sizing.y += shadow->offset_y;
-    detail::draw_text_at_position(fm, render_text, rect, alignment,
-                                  shadow_sizing, shadow->color, rotation,
-                                  rot_center_x, rot_center_y, letter_spacing);
-  }
-
-  if (stroke.has_value() && stroke->has_stroke()) {
-    const float center_x = (rot_center_x != 0.f || rot_center_y != 0.f)
-                               ? rot_center_x : rect.x + rect.width / 2.f;
-    const float center_y = (rot_center_x != 0.f || rot_center_y != 0.f)
-                               ? rot_center_y : rect.y + rect.height / 2.f;
-    text_stroke::draw(fm.get_active_font(), render_text, {sizing.x, sizing.y},
-                       sizing.height, 1.f + letter_spacing, stroke->thickness,
-                       stroke->color, rotation, center_x, center_y);
-  }
-
-  // Draw main text on top
-  detail::draw_text_at_position(fm, render_text, rect, alignment, sizing, color,
-                                rotation, rot_center_x, rot_center_y,
-                                letter_spacing);
+  const RectangleType sizing = result.rect;
+  const float center_x = (rot_center_x != 0.f || rot_center_y != 0.f)
+                             ? rot_center_x
+                             : rect.x + rect.width / 2.f;
+  const float center_y = (rot_center_x != 0.f || rot_center_y != 0.f)
+                             ? rot_center_y
+                             : rect.y + rect.height / 2.f;
+  text_effect::draw_layers(fm.get_active_font(), render_text,
+                           {sizing.x, sizing.y}, sizing.height,
+                           1.f + letter_spacing, color, stroke, effects,
+                           rotation, center_x, center_y);
   return truncated;
 }
 
@@ -1310,18 +1427,26 @@ static inline bool draw_runs_in_rect(
     Vector2Type inset = default_text_inset(),
     bool register_text = true,
     // Pinned row height; 0 means the measured one.
-    float line_height_px = 0.0f) {
+    float line_height_px = 0.0f, TextEffects effects = {}) {
   if (runs.empty() || rect.width <= 0.f)
     return false;
+  if (!effects.shadow.has_value())
+    effects.shadow = shadow;
 
   Font font = fm.get_active_font();
   float font_size = explicit_font_size;
-  if (font_size <= 0.f) {
-    font_size = position_text_ex(fm, joined, rect, alignment,
-                                 inset, explicit_font_size,
-                                 letter_spacing, text_overflow)
-                    .rect.height;
-  }
+  // Asked of the joined text, as the batched path asks it, so both
+  // renderers report the same overflow for the same styled label.
+  const std::optional<TextPositionResult> parent =
+      joined.empty() ? std::nullopt
+                     : std::optional<TextPositionResult>(position_text_ex(
+                           fm, joined, rect, alignment, inset,
+                           explicit_font_size, letter_spacing, text_overflow,
+                           true, line_height_px, effects));
+  if (font_size <= 0.f)
+    font_size = parent ? parent->rect.height : MIN_FONT_SIZE;
+  if (show_debug_indicator && parent && !parent->text_fits)
+    detail::draw_text_overflow_debug(rect);
   const float spacing = 1.f + letter_spacing;
 
   // Per-run weight resolves against the ACTIVE font's family. resolve_weighted
@@ -1332,10 +1457,8 @@ static inline bool draw_runs_in_rect(
     return fm.get_font(fm.resolve_weighted(base_font, w));
   };
   const auto weighted_width = [&](const std::string &s, colors::FontWeight w) {
-    return measure_text(font_for(w), s.c_str(), font_size, spacing).x;
-  };
-  const auto line_width = [&](const std::string &s) {
-    return measure_text(font, s.c_str(), font_size, spacing).x;
+    return measure_text(font_for(w), s.c_str(), font_size, spacing).x *
+           effects.scale_x();
   };
 
   std::vector<TextSpan> ellipsized;
@@ -1357,7 +1480,8 @@ static inline bool draw_runs_in_rect(
 
   // Memoised: this runs every frame, usually on text that hasn't changed.
   const std::uint64_t wrap_key = detail::wrap_memo::key_for(
-      *runs_ptr, wrap_width, font_size, spacing, base_font);
+      *runs_ptr, wrap_width, font_size, spacing, base_font,
+      effects.scale_x());
   const std::vector<detail::TextRunLine> *cached =
       detail::wrap_memo::lookup(wrap_key);
   const std::vector<detail::TextRunLine> &lines =
@@ -1369,7 +1493,7 @@ static inline bool draw_runs_in_rect(
   float line_h = line_height_px > 0.f
                      ? line_height_px
                      : measure_text(font, "Ag", font_size, spacing).y;
-  bool truncated = false;
+  bool truncated = parent && !parent->text_fits;
   // Auto-fit above sized the font against the joined text, i.e. for a single
   // line. Hard breaks still split it, so shrink to fit every line. A pinned
   // row height is not shrunk: lines past the bottom are dropped below.
@@ -1421,13 +1545,15 @@ static inline bool draw_runs_in_rect(
         fm.set_active(want);
       // Same as the per-line calls above: a run's rect is sized to that run,
       // so charging it margins would report overflow for every one of them.
-      truncated = draw_text_in_rect(fm, run.text, run_rect, TextAlignment::Left,
-                                    run.color, show_debug_indicator, stroke,
-                                    shadow, rotation, rot_center_x, rot_center_y,
-                                    TextOverflow::Clip, letter_spacing, font_size,
-                                    false,
-                                    Vector2Type{0.f, 0.f}, register_text) ||
-                  truncated;
+      truncated =
+          draw_text_in_rect(
+              fm, run.text, run_rect, TextAlignment::Left, run.color,
+              /*show_debug_indicator=*/false, stroke, std::nullopt, rotation,
+              rot_center_x, rot_center_y, TextOverflow::Clip, letter_spacing,
+              font_size, false, Vector2Type{0.f, 0.f}, register_text, line_h,
+              detail::effects_for_part(effects, offsets[ri],
+                                       offsets[ri] + w, line_w)) ||
+          truncated;
       if (swap)
         fm.set_active(base_font);
     }
@@ -2023,17 +2149,19 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
               ? context.theme.ui_scale
               : 1.f});
 
-    if (entity.has<HasGradient>()) {
-      const auto &g = entity.get<HasGradient>();
-      Color from = g.from, to = g.to;
-      if (effective_opacity < 1.0f) {
-        from = colors::opacity_pct(from, effective_opacity);
-        to = colors::opacity_pct(to, effective_opacity);
-      }
-      if (g.horizontal)
-        draw_rectangle_gradient_h(draw_rect, from, to);
+    if (const auto fill =
+            detail::gradient_fill_for(context, entity, effective_opacity)) {
+      // The fill rect and corners a flat fill gets, background inset
+      // included: the gradient is the fill, not a rectangle near it.
+      const RectangleType rect = detail::fill_rect_for(entity, draw_rect);
+      if (fill->inner_stops.empty())
+        draw_rectangle_rounded_gradient(rect, roundness, segments,
+                                        corner_settings, fill->from, fill->to,
+                                        fill->horizontal);
       else
-        draw_rectangle_gradient_v(draw_rect, from, to);
+        draw_rectangle_rounded_gradient(rect, roundness, segments,
+                                        corner_settings, fill->stops(),
+                                        fill->horizontal);
     }
     if (entity.has<HasColor>() && !entity.has<HasGradient>()) {
       Color col = entity.template get<HasColor>().color();
@@ -2056,15 +2184,11 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       }
     }
 
-    if (entity.has<HasLine>()) {
-      const auto &l = entity.get<HasLine>();
-      Color c = l.color;
-      if (effective_opacity < 1.0f)
-        c = colors::opacity_pct(c, effective_opacity);
-      if (c.a > 0 && l.thickness > 0.f)
-        draw_line_ex(line_point(draw_rect, l.from), line_point(draw_rect, l.to),
-                     l.thickness, c);
-    }
+    detail::for_each_line(
+        entity, draw_rect, effective_opacity,
+        [](Vector2Type from, Vector2Type to, float thickness, Color color) {
+          draw_line_ex(from, to, thickness, color);
+        });
 
     // Over the fill: filled panel art would otherwise be hidden by it, and a
     // transparent-center border still lets the fill show through.
@@ -2154,11 +2278,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         stroke->color = colors::opacity_pct(stroke->color, effective_opacity);
       }
 
-      // Prepare text shadow with opacity applied if needed
-      std::optional<TextShadow> shadow = hasLabel.text_shadow;
-      if (shadow.has_value() && effective_opacity < 1.0f) {
-        shadow->color = colors::opacity_pct(shadow->color, effective_opacity);
-      }
+      const TextEffects effects =
+          detail::effects_with_opacity(hasLabel, effective_opacity);
 
       // No nine-slice inset here: component_init already put the slice into
       // text_inset, which position_text applies. Subtracting it again left a
@@ -2174,13 +2295,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                                         cmp.resolved_scaling_mode, theme.ui_scale,
                                         theme.text_scale);
       }
-      const float label_line_h =
-          hasLabel.line_height.has_value()
-              ? resolve_font_size(*hasLabel.line_height, context.screen_height,
-                                  cmp.resolved_scaling_mode,
-                                  imm::ThemeDefaults::get().theme.ui_scale,
-                                  imm::ThemeDefaults::get().theme.text_scale)
-              : 0.f;
+      const float label_line_h = detail::resolved_line_height(
+          hasLabel, cmp, context.screen_height);
 
       const Vector2Type immediate_inset =
           resolve_text_inset(detail::theme_for(entity, context.theme), hasLabel.text_inset);
@@ -2192,7 +2308,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       // its box (intersected with any ancestor clip, restored after),
       // so over-long text cannot spill over neighbours. Rotated labels
       // are exempt: an axis-aligned scissor would cut their corners.
-      RectangleType label_clip = text_rect;
+      RectangleType label_clip =
+          detail::label_clip_rect(text_rect, effects, stroke);
       std::optional<RectangleType> ancestor_clip;
       auto [has_clip, clip_rect] =
           detail::compute_intersected_clip_rect(entity);
@@ -2215,7 +2332,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                 : position_text_ex(font_manager, hasLabel.label, label_rect,
                                    hasLabel.alignment, immediate_inset,
                                    explicit_fs, hasLabel.letter_spacing,
-                                   hasLabel.text_overflow, false)
+                                   hasLabel.text_overflow, false, label_line_h,
+                                   effects)
                       .rect.height;
         const float sel_lh =
             label_line_h > 0.f
@@ -2238,16 +2356,16 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       if (!hasLabel.spans.empty()) {
         entity.get<HasLabel>().truncated = draw_runs_in_rect(
             font_manager, hasLabel.spans, label_rect, hasLabel.alignment,
-            SHOW_TEXT_OVERFLOW_DEBUG, stroke, shadow, rotation, centerX, centerY,
-            hasLabel.text_overflow, hasLabel.letter_spacing, explicit_fs,
-            hasLabel.label, immediate_inset, false, label_line_h);
+            SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation, centerX,
+            centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
+            explicit_fs, hasLabel.label, immediate_inset, false, label_line_h,
+            effects);
       } else {
         entity.get<HasLabel>().truncated = draw_text_in_rect(
             font_manager, hasLabel.label.c_str(), label_rect, hasLabel.alignment,
-            font_col, SHOW_TEXT_OVERFLOW_DEBUG, stroke, shadow, rotation,
+            font_col, SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation,
             centerX, centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
-            explicit_fs, true, immediate_inset, false,
-            label_line_h);
+            explicit_fs, true, immediate_inset, false, label_line_h, effects);
       }
       if (clip_label) {
         if (ancestor_clip)
@@ -2353,8 +2471,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       detail::update_scroll_view_content_size(entity);
     }
 
-    if (entity.has_any<HasColor, HasLabel, HasBorder, HasNineSliceBorder,
-                       HasBevelBorder, ui::HasImage,
+    if (entity.has_any<HasColor, HasGradient, HasLine, HasLabel, HasBorder,
+                       HasNineSliceBorder, HasBevelBorder, ui::HasImage,
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
                        HasCircularProgressState, HasScrollView>() ||
         context.visual_focus_id == entity.id) {
@@ -2385,6 +2503,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                                      UIContext<InputAction> &context,
                                      FontManager &font_manager,
                                      float) override {
+    text_effect::begin_frame();
     // Stable-sort by layer only. render_cmds are queued in document pre-order
     // (parent before child), which is the correct paint order within a layer.
     // Do NOT tiebreak by entity id: ids are recycled across screens and are
@@ -2461,7 +2580,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                       RectangleType draw_rect,
                       const std::bitset<4> &corner_settings,
                       float effective_opacity, int layer,
-                      float roundness = 0.5f, int segments = 8) {
+                      float roundness = 0.5f, int segments = 8,
+                      float rotation = 0.f, Vector2Type rot_center = {}) {
     if (!entity.has<HasShadow>())
       return;
 
@@ -2479,9 +2599,11 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       if (corner_settings.any()) {
         buffer.add_rounded_rectangle(shadow_rect, shadow_color, roundness,
                                      segments, corner_settings, layer,
-                                     entity.id);
+                                     entity.id, rotation, rot_center.x,
+                                     rot_center.y);
       } else {
-        buffer.add_rectangle(shadow_rect, shadow_color, layer, entity.id);
+        buffer.add_rectangle(shadow_rect, shadow_color, layer, entity.id,
+                             rotation, rot_center.x, rot_center.y);
       }
     } else {
       int layers = static_cast<int>(shadow.blur_radius / 2.0f);
@@ -2506,9 +2628,11 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         if (corner_settings.any()) {
           buffer.add_rounded_rectangle(shadow_rect, layer_color, roundness,
                                        segments, corner_settings, layer,
-                                       entity.id);
+                                       entity.id, rotation, rot_center.x,
+                                       rot_center.y);
         } else {
-          buffer.add_rectangle(shadow_rect, layer_color, layer, entity.id);
+          buffer.add_rectangle(shadow_rect, layer_color, layer, entity.id,
+                               rotation, rot_center.x, rot_center.y);
         }
       }
     }
@@ -2519,7 +2643,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                     const std::bitset<4> &corner_settings,
                     float effective_opacity, int layer,
                     float roundness = 0.5f, int segments = 8,
-                    float rotation = 0.f) {
+                    float rotation = 0.f, Vector2Type rot_center = {}) {
     if (!entity.has<HasGlow>())
       return;
     for_each_glow_layer(entity.get<HasGlow>().glow, draw_rect,
@@ -2528,17 +2652,20 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                           if (corner_settings.any()) {
                             buffer.add_rounded_rectangle(
                                 rect, lc, roundness, segments, corner_settings,
-                                layer, entity.id, rotation);
+                                layer, entity.id, rotation, rot_center.x,
+                                rot_center.y);
                           } else {
                             buffer.add_rectangle(rect, lc, layer, entity.id,
-                                                 rotation);
+                                                 rotation, rot_center.x,
+                                                 rot_center.y);
                           }
                         });
   }
 
   void collect_nine_slice(RenderCommandBuffer &buffer, const Entity &entity,
                           RectangleType draw_rect, float effective_opacity,
-                          int layer) {
+                          int layer, float rotation = 0.f,
+                          Vector2Type rot_center = {}) {
     if (!entity.has<HasNineSliceBorder>())
       return;
 
@@ -2551,12 +2678,14 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     buffer.add_nine_slice(draw_rect, nine_slice.texture, nine_slice.left,
                           nine_slice.top, nine_slice.right, nine_slice.bottom,
-                          tint, layer, entity.id);
+                          tint, layer, entity.id, rotation, rot_center.x,
+                          rot_center.y);
   }
 
   void collect_circular_progress(RenderCommandBuffer &buffer,
                                  const Entity &entity, RectangleType draw_rect,
-                                 float effective_opacity, int layer) {
+                                 float effective_opacity, int layer,
+                                 float rotation = 0.f) {
     if (!entity.has<HasCircularProgressState>()) {
       return;
     }
@@ -2584,18 +2713,21 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     buffer.add_ring(centerX, centerY, innerRadius, outerRadius, segments,
                     track_color, layer, entity.id);
 
-    // Progress fill
+    // Progress fill. The track is rotation-invariant; the segment only
+    // needs its angles moved.
     if (state.value > 0.001f) {
-      float end_angle = state.start_angle + (state.value * 360.0f);
+      float start_angle = state.start_angle + rotation;
+      float end_angle = start_angle + (state.value * 360.0f);
       buffer.add_ring_segment(centerX, centerY, innerRadius, outerRadius,
-                              state.start_angle, end_angle, segments,
+                              start_angle, end_angle, segments,
                               fill_color, layer, entity.id);
     }
   }
 
   void collect_bevel(RenderCommandBuffer &buffer, const Entity &entity,
                      RectangleType draw_rect, float effective_opacity,
-                     int layer) {
+                     int layer, float rotation = 0.f,
+                     Vector2Type rot_center = {}) {
     if (!entity.has<HasBevelBorder>())
       return;
 
@@ -2651,10 +2783,14 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       RectangleType right = {draw_rect.x + inset + w - 1.0f,
                              draw_rect.y + inset, 1.0f, h};
 
-      buffer.add_rectangle(top, top_left, layer, entity.id);
-      buffer.add_rectangle(left, top_left, layer, entity.id);
-      buffer.add_rectangle(bottom, bottom_right, layer, entity.id);
-      buffer.add_rectangle(right, bottom_right, layer, entity.id);
+      buffer.add_rectangle(top, top_left, layer, entity.id, rotation,
+                           rot_center.x, rot_center.y);
+      buffer.add_rectangle(left, top_left, layer, entity.id, rotation,
+                           rot_center.x, rot_center.y);
+      buffer.add_rectangle(bottom, bottom_right, layer, entity.id, rotation,
+                           rot_center.x, rot_center.y);
+      buffer.add_rectangle(right, bottom_right, layer, entity.id, rotation,
+                           rot_center.x, rot_center.y);
     }
   }
 
@@ -2690,9 +2826,11 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     // Shadow first
     collect_shadow(buffer, entity, draw_rect, corner_settings,
-                   effective_opacity, layer, roundness, segments);
+                   effective_opacity, layer, roundness, segments, rotation,
+                   world.rot_center);
     collect_glow(buffer, entity, draw_rect, corner_settings,
-                 effective_opacity, layer, roundness, segments, rotation);
+                 effective_opacity, layer, roundness, segments, rotation,
+                 world.rot_center);
 
     // Custom draw (behind): enqueued before the fill so it renders under the
     // widget; the fn pointer is stable on the HasOnDraw component for the frame.
@@ -2702,21 +2840,16 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           cmp.resolved_scaling_mode == ScalingMode::Adaptive
               ? context.theme.ui_scale
               : 1.f,
-          layer, entity.id);
+          layer, entity.id, rotation, world_center_x, world_center_y);
     }
 
-    if (entity.has<HasGradient>()) {
-      const auto &g = entity.get<HasGradient>();
-      Color from = g.from, to = g.to;
-      if (effective_opacity < 1.0f) {
-        from = colors::opacity_pct(from, effective_opacity);
-        to = colors::opacity_pct(to, effective_opacity);
-      }
-      if (from.a > 0 || to.a > 0)
-        buffer.add_gradient_rectangle(draw_rect, from, to, g.horizontal, layer,
-                                      entity.id, rotation, world_center_x,
-                                      world_center_y);
-    }
+    if (const auto fill =
+            detail::gradient_fill_for(context, entity, effective_opacity))
+      buffer.add_gradient_rectangle(
+          detail::fill_rect_for(entity, draw_rect), fill->from, fill->to,
+          fill->horizontal, layer, entity.id, rotation, world_center_x,
+          world_center_y, roundness, segments, corner_settings,
+          fill->inner_stops);
 
     // Background color
     if (entity.has<HasColor>() && !entity.has<HasGradient>()) {
@@ -2742,37 +2875,32 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       }
     }
 
-    if (entity.has<HasLine>()) {
-      const auto &l = entity.get<HasLine>();
-      Color c = l.color;
-      if (effective_opacity < 1.0f)
-        c = colors::opacity_pct(c, effective_opacity);
-      if (c.a > 0 && l.thickness > 0.f) {
-        // RenderImm draws this under push_rotation; a line only needs its
-        // endpoints moved, so rotate them here instead of carrying a
-        // transform on every line command.
-        const Vector2Type pivot{world_center_x, world_center_y};
-        buffer.add_line(
-            detail::rotate_point_around(line_point(draw_rect, l.from), pivot,
-                                        rotation),
-            detail::rotate_point_around(line_point(draw_rect, l.to), pivot,
-                                        rotation),
-            l.thickness, c, layer, entity.id);
-      }
-    }
+    // RenderImm draws these under push_rotation; a line only needs its
+    // endpoints moved, so rotate them here instead of carrying a transform
+    // on every line command.
+    detail::for_each_line(
+        entity, draw_rect, effective_opacity,
+        [&](Vector2Type from, Vector2Type to, float thickness, Color color) {
+          const Vector2Type pivot{world_center_x, world_center_y};
+          buffer.add_line(detail::rotate_point_around(from, pivot, rotation),
+                          detail::rotate_point_around(to, pivot, rotation),
+                          thickness, color, layer, entity.id);
+        });
 
     // Over the fill: filled panel art would otherwise be hidden by it, and a
     // transparent-center border still lets the fill show through.
     if (entity.has<HasNineSliceBorder>()) {
-      collect_nine_slice(buffer, entity, draw_rect, effective_opacity, layer);
+      collect_nine_slice(buffer, entity, draw_rect, effective_opacity, layer,
+                         rotation, world.rot_center);
     }
 
     // Bevel border
-    collect_bevel(buffer, entity, draw_rect, effective_opacity, layer);
+    collect_bevel(buffer, entity, draw_rect, effective_opacity, layer,
+                  rotation, world.rot_center);
 
     // Circular progress
     collect_circular_progress(buffer, entity, draw_rect, effective_opacity,
-                              layer);
+                              layer, rotation);
 
     // Border
     if (entity.has<HasBorder>()) {
@@ -2798,13 +2926,15 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             RectangleType r = horizontal ? RectangleType{sx + pos, sy, seg, sh}
                                          : RectangleType{sx, sy + pos, sw, seg};
             buffer.add_rounded_rectangle(r, c, 0.f, 1, corner_settings, layer,
-                                         entity.id, 0.f);
+                                         entity.id, rotation, world_center_x,
+                                         world_center_y);
           }
         };
         if (auto stroke = detail::border_stroke(border, roundness, corner_settings)) {
           const auto &[edge, side] = *stroke;
           buffer.add_border(draw_rect, colors::opacity_pct(side.color, effective_opacity), roundness,
-                            segments, corner_settings, side.thickness.value, layer, entity.id, edge);
+                            segments, corner_settings, side.thickness.value, layer, entity.id, edge,
+                            rotation, world_center_x, world_center_y);
         } else {
           // Per-side (and uniform-dotted) border rendering (filled rectangles)
           float x = draw_rect.x, y = draw_rect.y;
@@ -2822,7 +2952,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             }
             RectangleType side_rect{sx, sy, sw, sh};
             buffer.add_rounded_rectangle(side_rect, c, 0.f, 1, corner_settings,
-                                         layer, entity.id, 0.f);
+                                         layer, entity.id, rotation,
+                                         world_center_x, world_center_y);
           };
           float tt = border.top.thickness.value;
           float bt = border.bottom.thickness.value;
@@ -2841,7 +2972,10 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       render_checkbox_mark(draw_rect, entity.get<HasLabel>(), detail::theme_for(entity, context.theme),
                            effective_opacity,
                            [&](Vector2Type start, Vector2Type end, float thickness, Color color) {
-        buffer.add_line(start, end, thickness, color, layer, entity.id);
+        const Vector2Type pivot{world_center_x, world_center_y};
+        buffer.add_line(detail::rotate_point_around(start, pivot, rotation),
+                        detail::rotate_point_around(end, pivot, rotation),
+                        thickness, color, layer, entity.id);
       });
     } else if (entity.has<HasLabel>()) {
       const HasLabel &hasLabel = entity.get<HasLabel>();
@@ -2857,10 +2991,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         stroke->color = colors::opacity_pct(stroke->color, effective_opacity);
       }
 
-      std::optional<TextShadow> shadow = hasLabel.text_shadow;
-      if (shadow.has_value() && effective_opacity < 1.0f) {
-        shadow->color = colors::opacity_pct(shadow->color, effective_opacity);
-      }
+      const TextEffects effects =
+          detail::effects_with_opacity(hasLabel, effective_opacity);
 
       // See render_me: the slice is already in text_inset.
       RectangleType text_rect = draw_rect;
@@ -2878,13 +3010,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                         cmp.resolved_scaling_mode, theme.ui_scale,
                                         theme.text_scale);
       }
-      const float label_line_h =
-          hasLabel.line_height.has_value()
-              ? resolve_font_size(*hasLabel.line_height, context.screen_height,
-                                  cmp.resolved_scaling_mode,
-                                  imm::ThemeDefaults::get().theme.ui_scale,
-                                  imm::ThemeDefaults::get().theme.text_scale)
-              : 0.f;
+      const float label_line_h = detail::resolved_line_height(
+          hasLabel, cmp, context.screen_height);
 
       const Vector2Type label_inset =
           resolve_text_inset(detail::theme_for(entity, context.theme), hasLabel.text_inset);
@@ -2896,7 +3023,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           hasLabel.text_overflow,
           // An element that clips on purpose has already answered the question
           // the overflow warning asks.
-          !entity.template has<HasClipChildren>());
+          !entity.template has<HasClipChildren>(), label_line_h, effects);
 
       // Clip is the documented default ("text is clipped at container
       // boundary"), but nothing scissored a label to its own box, so an
@@ -2906,7 +3033,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       // clip is restored afterwards for the entity's remaining draws.
       // Rotated labels keep the old behaviour: an axis-aligned scissor
       // would cut their corners.
-      RectangleType label_clip = text_rect;
+      RectangleType label_clip =
+          detail::label_clip_rect(text_rect, effects, stroke);
       std::optional<RectangleType> ancestor_clip;
       auto [has_clip, clip_rect] =
           detail::compute_intersected_clip_rect(entity);
@@ -2930,15 +3058,15 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
               hasLabel.text_y_offset);
           const Color overlay{255, 50, 50, 60}, border{255, 50, 50, 200};
           const float t = 2.f;
-          buffer.add_rectangle(dr, overlay, layer, entity.id);
-          buffer.add_rectangle({dr.x, dr.y, dr.width, t}, border, layer,
-                               entity.id);
-          buffer.add_rectangle({dr.x, dr.y + dr.height - t, dr.width, t},
-                               border, layer, entity.id);
-          buffer.add_rectangle({dr.x, dr.y, t, dr.height}, border, layer,
-                               entity.id);
-          buffer.add_rectangle({dr.x + dr.width - t, dr.y, t, dr.height},
-                               border, layer, entity.id);
+          const auto add = [&](RectangleType r, Color c) {
+            buffer.add_rectangle(r, c, layer, entity.id, rotation,
+                                 world_center_x, world_center_y);
+          };
+          add(dr, overlay);
+          add({dr.x, dr.y, dr.width, t}, border);
+          add({dr.x, dr.y + dr.height - t, dr.width, t}, border);
+          add({dr.x, dr.y, t, dr.height}, border);
+          add({dr.x + dr.width - t, dr.y, t, dr.height}, border);
         }
         // Handle text overflow ellipsis truncation for batched path
         std::string display_text = hasLabel.label;
@@ -2951,7 +3079,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           if (max_width > 0.f)
             display_text = ellipsize_text(
                 hasLabel.label, max_width, [&](const std::string &s) {
-                  return measure_text(font, s.c_str(), font_size, spacing).x;
+                  return measure_text(font, s.c_str(), font_size, spacing).x *
+                         effects.scale_x();
                 });
         }
         entity.get<HasLabel>().truncated =
@@ -2965,9 +3094,10 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             text_rect, hasLabel.alignment, hasLabel.text_x_offset,
             hasLabel.text_y_offset);
         label_rect.x += label_inset.x;
-        label_rect.y += label_inset.y;
         label_rect.width = std::max(0.f, label_rect.width - 2.f * label_inset.x);
-        label_rect.height = std::max(0.f, label_rect.height - 2.f * label_inset.y);
+        // No vertical inset, matching the immediate path: it cancels out of
+        // centring, and applying it here only made this renderer drop the
+        // last line of a tight block that the other one drew.
         const Vector2Type rot_center{world_center_x, world_center_y};
         float centerX = rot_center.x;
         float centerY = rot_center.y;
@@ -2988,7 +3118,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
               label_rect.height, label_rect.width,
               sel_wraps ? label_rect.width : 1e9f, sel_fs, sel_lh,
               [&](const RectangleType &r, Color c) {
-                buffer.add_rectangle(r, c, layer, entity.id);
+                buffer.add_rectangle(r, c, layer, entity.id, rotation,
+                                     world_center_x, world_center_y);
               });
         }
 
@@ -3023,10 +3154,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                           colors::FontWeight sw) {
             return measure_text(font_manager.get_font(name_for(sw)), s.c_str(),
                                 font_size, spacing)
-                .x;
-          };
-          auto line_width = [&](const std::string &s) {
-            return measure_text(font, s.c_str(), font_size, spacing).x;
+                       .x *
+                   effects.scale_x();
           };
           // Unwrapped styled text uses the same loop, unbounded width.
           const float wrap_width =
@@ -3042,7 +3171,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                             weighted_width);
             // Memoised, same as the immediate path.
             const std::uint64_t wrap_key = detail::wrap_memo::key_for(
-                runs, wrap_width, font_size, spacing, cmp.font_name);
+                runs, wrap_width, font_size, spacing, cmp.font_name,
+                effects.scale_x());
             const std::vector<detail::TextRunLine> *cached =
                 detail::wrap_memo::lookup(wrap_key);
             const std::vector<detail::TextRunLine> &lines =
@@ -3077,8 +3207,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                   RectangleType lr{label_rect.x, y, label_rect.width, line_h};
                   buffer.add_text(lr, line[0].text, name_for(line[0].weight),
                                   font_size, line[0].color, hasLabel.alignment,
-                                  layer, entity.id, stroke, shadow, rotation,
-                                  centerX, centerY, hasLabel.letter_spacing);
+                                  layer, entity.id, stroke, std::nullopt,
+                                  rotation, centerX, centerY,
+                                  hasLabel.letter_spacing, effects);
                 } else {
                   float line_w = 0.f;
                   const std::vector<float> offsets =
@@ -3092,10 +3223,13 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                     const auto &run = line[ri];
                     const float w = weighted_width(run.text, run.weight);
                     RectangleType sr{x + offsets[ri], y, w, line_h};
-                    buffer.add_text(sr, run.text, name_for(run.weight),
-                                    font_size, run.color, TextAlignment::Left,
-                                    layer, entity.id, stroke, shadow, rotation,
-                                    centerX, centerY, hasLabel.letter_spacing);
+                    buffer.add_text(
+                        sr, run.text, name_for(run.weight), font_size,
+                        run.color, TextAlignment::Left, layer, entity.id, stroke,
+                        std::nullopt, rotation, centerX, centerY,
+                        hasLabel.letter_spacing,
+                        detail::effects_for_part(effects, offsets[ri],
+                                                 offsets[ri] + w, line_w));
                   }
                 }
                 y += line_h;
@@ -3127,31 +3261,47 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           instances.reserve(units.spans.size());
           float prefix_w = 0.f;
           size_t prev_end = 0;
+          const float total_w =
+              measure_text(font, hasLabel.label.c_str(), font_size, spacing).x *
+              effects.scale_x();
           for (size_t i = 0; i < units.spans.size(); ++i) {
             const UnitSpan &sp = units.spans[i];
             if (sp.begin > prev_end)
               prefix_w += measure_text(font, hasLabel.label.substr(prev_end, sp.begin - prev_end).c_str(),
                                        font_size, spacing)
-                              .x;
+                              .x *
+                          effects.scale_x();
             const UnitDraw d = unit_draw(entity, i);
-            const float w = measure_text(font, units.units[i].c_str(), font_size, spacing).x;
-            if (d.opacity > 0.f)
-              instances.push_back({units.units[i].c_str(), prefix_w + d.x, d.y,
-                                   font_size * d.scale, colors::opacity_pct(font_col, d.opacity)});
+            const float w = measure_text(font, units.units[i].c_str(), font_size, spacing).x *
+                            effects.scale_x();
+            if (d.opacity > 0.f) {
+              TextUnitInstance instance{units.units[i].c_str(), prefix_w + d.x,
+                                        d.y, font_size * d.scale,
+                                        colors::opacity_pct(font_col, d.opacity)};
+              if (effects.has_gradient() && total_w > 0.f) {
+                const TextGradient slice = effects.gradient->slice(
+                    prefix_w / total_w, (prefix_w + w) / total_w);
+                instance.has_gradient = true;
+                instance.gradient_from = colors::opacity_pct(slice.from, d.opacity);
+                instance.gradient_to = colors::opacity_pct(slice.to, d.opacity);
+                instance.gradient_horizontal = slice.horizontal;
+              }
+              instances.push_back(instance);
+            }
             prefix_w += w;
             prev_end = sp.begin + units.units[i].size();
           }
           if (!instances.empty())
             buffer.add_text_units(label_rect, instances.data(), instances.size(), resolved,
-                                  layer, entity.id, stroke, shadow, rotation, centerX, centerY,
-                                  hasLabel.letter_spacing);
+                                  layer, entity.id, stroke, std::nullopt, rotation, centerX, centerY,
+                                  hasLabel.letter_spacing, effects);
         } else if (!wrapped) {
           buffer.add_text(
               label_rect, display_text,
               font_manager.resolve_weighted(cmp.font_name, cmp.font_weight),
               result.rect.height, font_col, hasLabel.alignment, layer, entity.id,
-              stroke, shadow, rotation, centerX, centerY,
-              hasLabel.letter_spacing);
+              stroke, std::nullopt, rotation, centerX, centerY,
+              hasLabel.letter_spacing, effects);
         }
 
         if (clip_label) {
@@ -3223,7 +3373,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           cmp.resolved_scaling_mode == ScalingMode::Adaptive
               ? context.theme.ui_scale
               : 1.f,
-          layer, entity.id);
+          layer, entity.id, rotation, world_center_x, world_center_y);
     }
   }
 
@@ -3259,8 +3409,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       detail::update_scroll_view_content_size(entity);
     }
 
-    if (entity.has_any<HasColor, HasLabel, HasBorder, HasNineSliceBorder,
-                       HasBevelBorder, ui::HasImage,
+    if (entity.has_any<HasColor, HasGradient, HasLine, HasLabel, HasBorder,
+                       HasNineSliceBorder, HasBevelBorder, ui::HasImage,
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
                        HasCircularProgressState, HasScrollView>() ||
         context.visual_focus_id == entity.id) {

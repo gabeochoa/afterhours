@@ -342,6 +342,7 @@ inline void draw_rectangle_rounded_lines_ex(const RectangleType rect,
 
 inline void draw_rectangle_gradient_v(const RectangleType rect, const Color top,
                                       const Color bottom) {
+  capture::record_gradient(false, rect, top, bottom);
   raylib::DrawRectangleGradientV(static_cast<int>(rect.x),
                                  static_cast<int>(rect.y),
                                  static_cast<int>(rect.width),
@@ -350,6 +351,7 @@ inline void draw_rectangle_gradient_v(const RectangleType rect, const Color top,
 
 inline void draw_rectangle_gradient_h(const RectangleType rect,
                                       const Color left, const Color right) {
+  capture::record_gradient(true, rect, left, right);
   raylib::DrawRectangleGradientH(static_cast<int>(rect.x),
                                  static_cast<int>(rect.y),
                                  static_cast<int>(rect.width),
@@ -780,6 +782,39 @@ inline void draw_triangle_lines(Vector2Type v1, Vector2Type v2, Vector2Type v3,
                                 Color color) {
   raylib::DrawTriangleLines(v1, v2, v3, color);
 }
+
+namespace detail {
+// Triangles with a colour per vertex, for the shared rounded-gradient
+// tessellation. The caller records the shape once, so nothing here reaches
+// capture. The shapes texture is bound explicitly: bare rlBegin vertices
+// otherwise sample whatever texture the last draw left bound.
+inline void draw_vertex_colored_triangles(const Vector2Type *points,
+                                          const Color *colors, size_t count) {
+  if (count < 3)
+    return;
+  const raylib::Texture2D shapes = raylib::GetShapesTexture();
+  const raylib::Rectangle shapes_rec = raylib::GetShapesTextureRectangle();
+  const float u = (shapes_rec.x + shapes_rec.width * 0.5f) / shapes.width;
+  const float v = (shapes_rec.y + shapes_rec.height * 0.5f) / shapes.height;
+  raylib::rlSetTexture(shapes.id);
+  raylib::rlBegin(RL_TRIANGLES);
+  for (size_t i = 0; i + 2 < count; i += 3) {
+    size_t order[3] = {i, i + 1, i + 2};
+    const Vector2Type &a = points[i];
+    if ((points[i + 1].x - a.x) * (points[i + 2].y - a.y) -
+            (points[i + 2].x - a.x) * (points[i + 1].y - a.y) >
+        0.f)
+      std::swap(order[1], order[2]);
+    for (const size_t j : order) {
+      raylib::rlTexCoord2f(u, v);
+      raylib::rlColor4ub(colors[j].r, colors[j].g, colors[j].b, colors[j].a);
+      raylib::rlVertex2f(points[j].x, points[j].y);
+    }
+  }
+  raylib::rlEnd();
+  raylib::rlSetTexture(0);
+}
+} // namespace detail
 
 // Polygon drawing primitives
 inline void draw_poly(Vector2Type center, int sides, float radius,

@@ -30,7 +30,16 @@ struct UIElementRecord {
   // record itself -- a raw root entity is a fine parent). -1 when a record
   // was made by hand, outside mk().
   EntityID parent_id = -1;
+  // Identity, not just the ID. IDs are reused, so a stale record that only
+  // remembers one can retire whatever fresh entity inherited it.
+  std::weak_ptr<Entity> entity;
 };
+
+inline EntityType live_ui_entity(const std::weak_ptr<Entity> &weak,
+                                 EntityID id) {
+  EntityType sp = weak.lock();
+  return sp && sp->id == id ? sp : EntityType{};
+}
 inline std::map<UI_UUID, UIElementRecord> existing_ui_elements;
 inline std::unordered_map<EntityID, size_t> ui_element_keys;
 
@@ -46,14 +55,23 @@ inline std::optional<size_t> ui_element_key(EntityID id) {
 // empty for exactly the widgets retirement needs it for: ones nothing has
 // built lately. Retiring a parent walks this map down, never the entity
 // array up.
-inline std::unordered_map<EntityID, std::vector<EntityID>> ui_element_children;
+struct UIChildLink {
+  EntityID id;
+  std::weak_ptr<Entity> entity;
+};
+inline std::unordered_map<EntityID, std::vector<UIChildLink>>
+    ui_element_children;
 
 inline void unlink_ui_child(EntityID parent_id, EntityID child_id) {
   auto it = ui_element_children.find(parent_id);
   if (it == ui_element_children.end())
     return;
   auto &kids = it->second;
-  kids.erase(std::remove(kids.begin(), kids.end(), child_id), kids.end());
+  kids.erase(std::remove_if(kids.begin(), kids.end(),
+                             [child_id](const UIChildLink &link) {
+                               return link.id == child_id;
+                             }),
+             kids.end());
   if (kids.empty())
     ui_element_children.erase(it);
 }
@@ -65,9 +83,20 @@ inline void unlink_ui_child(EntityID parent_id, EntityID child_id) {
 inline void link_ui_child(EntityID parent_id, EntityID child_id) {
   if (parent_id < 0 || child_id < 0 || parent_id == child_id)
     return;
+  OptEntity child = UICollectionHolder::getEntityForID(child_id);
+  if (!child.valid())
+    return;
+  EntityType sp =
+      UICollectionHolder::get().collection.shared_ptr_for(child.asE());
+  if (!sp)
+    sp = EntityHelper::get_default_collection().shared_ptr_for(child.asE());
+  if (!sp)
+    return;
   auto &kids = ui_element_children[parent_id];
-  if (std::find(kids.begin(), kids.end(), child_id) == kids.end())
-    kids.push_back(child_id);
+  if (std::find_if(kids.begin(), kids.end(), [&](const UIChildLink &link) {
+        return live_ui_entity(link.entity, link.id) == sp;
+      }) == kids.end())
+    kids.push_back({child_id, sp});
 }
 
 // Bumped once per frame by retire_unbuilt_ui_elements().
@@ -177,39 +206,30 @@ inline EntityParent mk_impl(Entity &parent, EntityID otherID, size_t key,
   if (key_changed_out)
     *key_changed_out = false;
 
-  if (existing_ui_elements.contains(hash)) {
-    auto &record = existing_ui_elements.at(hash);
-    record.last_built_frame = ui_build_frame;
-    if (has_key) {
-      if (key_changed_out && record.key != key)
-        *key_changed_out = true;
-      record.key = key;
-      ui_element_keys[record.id] = key;
+  if (auto found = existing_ui_elements.find(hash);
+      found != existing_ui_elements.end()) {
+    auto &record = found->second;
+    if (EntityType sp = live_ui_entity(record.entity, record.id)) {
+      record.last_built_frame = ui_build_frame;
+      if (has_key) {
+        if (key_changed_out && record.key != key)
+          *key_changed_out = true;
+        record.key = key;
+        ui_element_keys[record.id] = key;
+      }
+      log_trace("Reusing element {} for {}", hash, record.id);
+      return {*sp, parent};
     }
-    auto entityID = record.id;
-    log_trace("Reusing element {} for {}", hash, entityID);
-
-    // Look up via UICollectionHolder (checks UI collection first, then default)
-    try {
-      return {UICollectionHolder::getEntityForIDEnforce(entityID), parent};
-    } catch (const std::bad_optional_access &e) {
-      log_error("Entity ID conflict detected! This usually happens when mk() "
-                "is "
-                "called multiple times "
-                "from the same source location without proper index "
-                "management. "
-                "Location: {}:{}:{}, Function: {}. "
-                "Consider using mk(parent, index) with unique indices or "
-                "mk_next(parent) for auto-incrementing.",
-                location.file_name(), location.line(), location.column(),
-                location.function_name());
-      throw;
-    }
+    // The widget was destroyed outside retirement, and its ID may already
+    // belong to someone else. Drop the record and build a fresh widget.
+    ui_element_keys.erase(record.id);
+    existing_ui_elements.erase(found);
   }
 
   Entity &entity = UICollectionHolder::get().collection.createEntity();
-  existing_ui_elements[hash] = {entity.id, ui_build_frame, has_key ? key : 0,
-                                parent.id};
+  existing_ui_elements[hash] = {
+      entity.id, ui_build_frame, has_key ? key : 0, parent.id,
+      UICollectionHolder::get().collection.shared_ptr_for(entity)};
   if (has_key)
     ui_element_keys[entity.id] = key;
   link_ui_child(parent.id, entity.id);
@@ -237,10 +257,12 @@ inline EntityParent mk_keyed(Entity &parent, EntityID otherID, size_t key,
 }
 
 // Mark for destruction; the collection's own cleanup() does the freeing.
-inline void mark_ui_element_for_cleanup(EntityID id) {
-  OptEntity opt = UICollectionHolder::getEntityForID(id);
-  if (opt.valid())
-    opt.asE().cleanup = true;
+inline bool mark_ui_element_for_cleanup(const UIElementRecord &record) {
+  EntityType sp = live_ui_entity(record.entity, record.id);
+  if (!sp)
+    return false;
+  sp->cleanup = true;
+  return true;
 }
 
 // Mark every creation-linked descendant of the ids in `dying` (which it
@@ -256,18 +278,19 @@ inline void cascade_cleanup_to_linked_children(std::vector<EntityID> &dying) {
     auto it = ui_element_children.find(dying[i]);
     if (it == ui_element_children.end())
       continue;
-    std::vector<EntityID> kids = std::move(it->second);
+    std::vector<UIChildLink> kids = std::move(it->second);
     ui_element_children.erase(it);
-    for (EntityID kid : kids) {
-      if (!seen.insert(kid).second)
+    for (const UIChildLink &link : kids) {
+      EntityType sp = live_ui_entity(link.entity, link.id);
+      if (!sp || !seen.insert(link.id).second)
         continue;
-      mark_ui_element_for_cleanup(kid);
-      if (auto rit = record_by_id.find(kid); rit != record_by_id.end()) {
+      sp->cleanup = true;
+      if (auto rit = record_by_id.find(link.id); rit != record_by_id.end()) {
         existing_ui_elements.erase(rit->second);
         record_by_id.erase(rit);
       }
-      ui_element_keys.erase(kid);
-      dying.push_back(kid);
+      ui_element_keys.erase(link.id);
+      dying.push_back(link.id);
     }
   }
 }
@@ -275,8 +298,8 @@ inline void cascade_cleanup_to_linked_children(std::vector<EntityID> &dying) {
 inline void clear_existing_ui_elements() {
   std::vector<EntityID> dying;
   for (const auto &[hash, record] : existing_ui_elements) {
-    mark_ui_element_for_cleanup(record.id);
-    dying.push_back(record.id);
+    if (mark_ui_element_for_cleanup(record))
+      dying.push_back(record.id);
   }
   cascade_cleanup_to_linked_children(dying);
   existing_ui_elements.clear();
@@ -307,8 +330,8 @@ inline void retire_unbuilt_ui_elements() {
       // retirement of this parent cascade onto whatever entity reuses
       // this id.
       unlink_ui_child(it->second.parent_id, it->second.id);
-      mark_ui_element_for_cleanup(it->second.id);
-      dying.push_back(it->second.id);
+      if (mark_ui_element_for_cleanup(it->second))
+        dying.push_back(it->second.id);
       ui_element_keys.erase(it->second.id);
       it = existing_ui_elements.erase(it);
     }

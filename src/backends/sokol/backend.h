@@ -1079,6 +1079,12 @@ struct MetalPlatformAPI {
     shader.id = id;
     return shader;
   }
+  // Sokol has no fallback program, so a live shader is simply one the
+  // backend still holds. The registry lookup also catches a stale copy of
+  // an unloaded handle and an id nobody issued.
+  static bool is_shader_valid(const ShaderType &shader) {
+    return shader.id != 0 && metal_detail::g_shaders.contains(shader.id);
+  }
   static void unload_shader(ShaderType &shader) {
     if (shader.id == 0)
       return;

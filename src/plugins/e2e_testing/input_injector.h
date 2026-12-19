@@ -170,6 +170,12 @@ inline void set_key_up(int key) {
   }
 }
 
+/// Held state without counting as a read. The layered collector polls levels
+/// to know what to suppress, and that shouldn't hide a key no game code saw.
+inline bool peek_key_down(int key) {
+  return key >= 0 && key < 512 && detail::synthetic_keys[key];
+}
+
 /// Check if key is synthetically held
 inline bool is_key_down(int key) {
   if (key < 0 || key >= 512 || !detail::synthetic_keys[key])

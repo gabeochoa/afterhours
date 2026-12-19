@@ -157,6 +157,7 @@ ALL_TESTS := \
 	sound_volume_test \
 	caption_test \
 	audio_plugin_test \
+	spatial_voice_test \
 	audio_stream_test \
 	music_stream_wrappers_test \
 	synth_beep_test \
@@ -185,6 +186,7 @@ ALL_TESTS := \
 	multi_click_test \
 	input_remap_test \
 	input_axis_edge_test \
+	input_overlay_test \
 	file_watcher_test \
 	render_capture_test \
 	presented_frame_test \
@@ -206,6 +208,8 @@ ALL_TESTS := \
 	perf_provider_warn_test \
 	blend_mode_test \
 	blur_shader_test \
+	shader_fallback_test \
+	e2e_shader_commands_test \
 	rect_test \
 	math3d_test \
 	low_level_draw_test \
@@ -246,6 +250,7 @@ ALL_TESTS := \
 	popup_overlay_layer_test \
 	unhandled_command_test \
 	e2e_retry_test \
+	e2e_running_command_test \
 	e2e_resize_steps_test \
 	e2e_render_checkpoint_test \
 	e2e_window_size_test \
@@ -312,6 +317,7 @@ lighting_zones_test \
 	entity_mapping_test \
 	collection_binding_test \
 	files_atomic_write_test \
+	files_file_group_test \
 	files_confined_path_test \
 	files_resource_path_test \
 	files_cache_path_test \
@@ -360,6 +366,8 @@ lighting_zones_test \
 	event_phases_test \
 	draw_only_test \
 	entity_pool_test \
+	level_scope_test \
+	upstream_plugins_test \
 	session_reset_test \
 	entity_query_test \
 	entity_membership_test \
@@ -382,6 +390,8 @@ lighting_zones_test \
 	word_policy_test \
 	text_stroke_test \
 	text_stroke_render_test \
+	text_effects_test \
+	text_effects_pixel_test \
 	multiline_text_test \
 	curved_text_test \
 	subtree_hover_test \
@@ -495,9 +505,11 @@ ALL_TESTS += texture_usable_metal_test
 # Sokol is Metal here, so macOS-only; renders headless, no window.
 ALL_TESTS += sokol_blend_test
 ALL_TESTS += sokol_capture_test
+ALL_TESTS += sokol_text_effects_pixel_test
 ALL_TESTS += sokol_geometry_test
 ALL_TESTS += sokol_raw_draw_test
 ALL_TESTS += sokol_effect_uniforms_test
+ALL_TESTS += sokol_shader_fallback_test
 ALL_TESTS += sokol_texture_raii_test
 ALL_TESTS += sokol_cpu_image_test
 ALL_TESTS += sokol_mesh3d_test
@@ -563,6 +575,7 @@ RAYLIB_TESTS := \
 	command_picker_ui_test \
 	terminal_ui_test \
 	text_stroke_render_test \
+	text_effects_pixel_test \
 	curved_text_test \
 	input_device_activity_test \
 	input_activity_snapshot_test \
@@ -570,6 +583,7 @@ RAYLIB_TESTS := \
 	mouse_injection_parity_test \
 	mouse_press_edge_test \
 	input_axis_edge_test \
+	input_overlay_test \
 	render_capture_test \
 	texture_rgba_io_test \
 	presented_frame_test \
@@ -577,6 +591,7 @@ RAYLIB_TESTS := \
 	triangle_winding_test \
 	bug_note_test \
 	blur_shader_test \
+	shader_fallback_test \
 	rounded_outline_mask_test \
 	clipboard_test \
 	mk_cost_test \
@@ -690,7 +705,7 @@ $(OUT)/crash_handler_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
 # Shift+Enter is a raw is_key_down check, and the key injector is only wired in
 # behind this macro. Without it the backend is asked directly and answers false
 # with no window, so the modifier half of a chord cannot be tested at all.
-$(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test $(OUT)/mouse_press_edge_test: LDFLAGS_T = $(subst $(RAYLIB_LIB)/libraylib.a,-L$(RAYLIB_LIB) -lraylib,$(LDFLAGS_RAYLIB))
+$(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test $(OUT)/input_overlay_test $(OUT)/mouse_press_edge_test: LDFLAGS_T = $(subst $(RAYLIB_LIB)/libraylib.a,-L$(RAYLIB_LIB) -lraylib,$(LDFLAGS_RAYLIB))
 # These tests double every raylib input function they exercise and stub
 # the rest (input_raylib_unused_stubs.h), so they link no raylib at all.
 # Linking the real archive pulls rcore.c.o for the unused window/rlgl entry
@@ -698,7 +713,7 @@ $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_ax
 # functions: duplicate symbols against a static-only install. Keep just the
 # platform frameworks (either raylib spelling is stripped, so this holds on
 # Linux too).
-$(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test $(OUT)/mouse_press_edge_test: LDFLAGS_T = $(subst -lraylib,,$(subst $(RAYLIB_LIB)/libraylib.a,,$(LDFLAGS_RAYLIB)))
+$(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test $(OUT)/input_overlay_test $(OUT)/mouse_press_edge_test: LDFLAGS_T = $(subst -lraylib,,$(subst $(RAYLIB_LIB)/libraylib.a,,$(LDFLAGS_RAYLIB)))
 
 $(OUT)/text_input_no_host_enum_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
 $(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/middle_click_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
@@ -740,6 +755,8 @@ $(OUT)/caption_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/caption_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/audio_plugin_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/audio_plugin_test: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/spatial_voice_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/spatial_voice_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/audio_stream_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/audio_stream_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/json_test: $(YYJSON_OBJ)
@@ -748,6 +765,7 @@ $(OUT)/settings_comment_test: $(YYJSON_OBJ)
 $(OUT)/settings_table_test: $(YYJSON_OBJ)
 $(OUT)/plugin_context_test: ../src/plugins/files.cpp ../src/plugins/settings.cpp $(YYJSON_OBJ)
 $(OUT)/files_atomic_write_test: ../src/plugins/files.cpp
+$(OUT)/files_file_group_test: ../src/plugins/files.cpp
 $(OUT)/files_confined_path_test: ../src/plugins/files.cpp
 $(OUT)/files_resource_path_test: ../src/plugins/files.cpp
 $(OUT)/files_test_roots_test: ../src/plugins/files.cpp
@@ -800,6 +818,11 @@ $(OUT)/web_metal_symbols_test: web_metal_symbols_test.cpp web_sim/web_probe.cpp 
 # edits rebuild nothing without an explicit prerequisite (stale-binary trap).
 $(OUT)/sokol_blend_test: ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_capture_test: ../src/backends/sokol/drawing_helpers.h ../src/capture.h ../src/graphics_common.h
+$(OUT)/sokol_text_effects_pixel_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_text_effects_pixel_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_text_effects_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_text_effects_pixel_test: ../src/plugins/ui/text_effects.h ../src/plugins/ui/rendering.h text_effects_pixel_cases.h
+$(OUT)/text_effects_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_geometry_test: ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_raw_draw_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_raw_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
@@ -809,6 +832,10 @@ $(OUT)/sokol_effect_uniforms_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_effect_uniforms_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_effect_uniforms_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_effect_uniforms_test: ../src/plugins/effects.h ../src/backends/sokol/backend.h
+$(OUT)/sokol_shader_fallback_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_shader_fallback_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_shader_fallback_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_shader_fallback_test: ../src/graphics.h ../src/shader_failures.h ../src/plugins/effects.h ../src/plugins/e2e_testing/shader_commands.h ../src/backends/sokol/backend.h
 $(OUT)/sokol_texture_raii_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_texture_raii_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_texture_raii_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
@@ -911,6 +938,8 @@ $(OUT)/image_metal_test: image_test.cpp ../examples/web/sokol_impl.cc
 
 $(OUT)/blur_shader_test: ../src/plugins/files.cpp
 $(OUT)/effect_uniforms_test: ../src/plugins/files.cpp
+$(OUT)/shader_fallback_test: ../src/plugins/files.cpp
+$(OUT)/sokol_shader_fallback_test: ../src/plugins/files.cpp
 $(OUT)/texture_raii_test: ../src/plugins/files.cpp
 $(OUT)/texture_rgba_io_test: ../src/plugins/files.cpp
 $(OUT)/drawing_helpers_3d_test: ../src/plugins/files.cpp

@@ -257,12 +257,12 @@ TEST(rating_star_clamp_accounts_for_padding) {
   }
 }
 
-TEST(rating_stars_join_focus_cluster_with_names) {
+TEST(rating_stars_join_tray_with_names) {
   ImmTestHarness h;
   RatingBuild b(h);
   b.value = 3;
   b.build();
-  CHECK(b.root->has<FocusClusterRoot>());
+  CHECK(b.root->has<HasTray>());
   CHECK(b.root->has<HasAccessibility>());
   if (b.root->has<HasAccessibility>()) {
     CHECK(b.root->get<HasAccessibility>().role == AccessibleRole::Slider);
@@ -270,7 +270,7 @@ TEST(rating_stars_join_focus_cluster_with_names) {
   }
   for (int i = 0; i < 5; ++i) {
     Entity &star = b.star_entity(i);
-    CHECK(star.has<InFocusCluster>());
+    CHECK(star.has<SkipWhenTabbing>());
     CHECK(star.has<HasAccessibility>());
     if (star.has<HasAccessibility>()) {
       CHECK(star.get<HasAccessibility>().role == AccessibleRole::Button);
@@ -357,6 +357,70 @@ TEST(rating_render_emits_triangle_calls) {
   auto tris = h.drawn("triangle");
   CHECK(!tris.empty());
 #endif
+}
+
+TEST(rating_is_one_tray_stop_and_arrows_change_the_value) {
+  ImmTestHarness h;
+  RatingBuild b(h);
+  b.value = 0;
+  b.build();
+  h.layout_only();
+  CHECK(b.root->has<HasTray>());
+  CHECK(!b.root->has<FocusClusterRoot>());
+  for (int i = 0; i < 5; ++i)
+    CHECK(b.star_entity(i).has<SkipWhenTabbing>());
+  EntityHelper::registerSingleton<UIContext<ui_test::TestInputAction>>(
+      h.context_entity());
+  h.context().set_focus(b.root->id, FocusSource::Explicit);
+  HandleTrayNavigation<ui_test::TestInputAction> nav;
+  nav.once(0.f);
+  h.context().last_action = ui_test::TestInputAction::WidgetRight;
+  nav.for_each_with(*b.root, b.root->get<UIComponent>(),
+                    b.root->get<HasTray>(), 0.016f);
+  ComputeVisualFocusId<ui_test::TestInputAction> derive;
+  derive.for_each_with(h.context_entity(), h.context(), 0.f);
+  CHECK(h.context().visual_focus_id != b.root->id);
+  b.build();
+  CHECK(b.value == 1);
+  CHECK(b.last_changed);
+  EntityHelper::get_default_collection().singletonMap.erase(
+      components::get_type_id<UIContext<ui_test::TestInputAction>>());
+}
+
+TEST(rating_hover_preview_read_only_and_colour) {
+  ImmTestHarness h;
+  int value = 1;
+  RatingOptions options;
+  options.filled_color = Color{1, 2, 3, 255};
+  const auto emit = [&] {
+    h.begin_frame();
+    auto result = rating(
+        h.context(), mk(h.root(), 0), value, 5,
+        ComponentConfig{}.with_debug_name("rating"), options);
+    h.layout_only();
+    return result;
+  };
+  auto result = emit();
+  Entity &root = result.ent();
+  h.context().hot_id = root.get<HasRatingState>().star_ids[3];
+  emit();
+  CHECK(root.get<HasRatingState>().hover_value == 4);
+  CHECK(value == 1);
+#ifdef AFTER_HOURS_BACKEND_NONE
+  auto &calls = h.render();
+  (void)calls;
+  bool custom = false;
+  for (const auto &call : h.drawn("triangle"))
+    custom = custom || (call.color.r == 1 && call.color.g == 2);
+  CHECK(custom);
+#endif
+  options.read_only = true;
+  emit();
+  CHECK(root.has<SkipWhenTabbing>());
+  for (EntityID id : root.get<HasRatingState>().star_ids)
+    CHECK(!UICollectionHolder::getEntityForID(id)
+               .asE()
+               .has<HasClickListener>());
 }
 
 int main() {

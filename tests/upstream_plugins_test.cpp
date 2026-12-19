@@ -9,7 +9,9 @@
 #include "../src/plugins/e2e_testing/command_registry.h"
 #include "../src/plugins/lambda_system.h"
 #include "../src/plugins/look_decisions.h"
+#include "../src/plugins/indexed_grid.h"
 #include "../src/plugins/spatial_grid.h"
+#include "../src/plugins/steering.h"
 
 int main() {
     // A2: deterministic_clock
@@ -77,6 +79,78 @@ int main() {
     int ticks = 0;
     auto sys = afterhours::make_update_system([&](float) { ++ticks; });
     assert(sys != nullptr);
+
+    // Exact radius: a collider in the bounding square's corner isn't a hit,
+    // one spanning cells comes back once, and candidates stay available.
+    grid.insert(30, 2.5f, 2.5f, 3.f, 3.f);
+    grid.insert(40, -20.f, 0.f, 20.f, 1.f);
+    hits.clear();
+    grid.query_radius(1.f, 1.f, 2.f, [&](int v) { hits.push_back(v); });
+    assert(hits.size() == 2);
+    assert(hits[0] != 30 && hits[1] != 30);
+    hits.clear();
+    grid.query_radius_candidates(1.f, 1.f, 2.f,
+                                 [&](int v) { hits.push_back(v); });
+    assert(hits.size() == 3);
+
+    // No seed is distinct from any seeded value.
+    afterhours::deterministic_clock::clear_seed();
+    assert(!afterhours::deterministic_clock::try_seed_for("wind"));
+    afterhours::deterministic_clock::set_seed(1337ULL);
+    assert(afterhours::deterministic_clock::try_seed_for("wind"));
+
+    // Look choices save as one string, unknown names don't fail a load, and
+    // a decision can leave the registry.
+    assert(afterhours::look::define("trees", "Tree density", afterhours::look::B));
+    afterhours::look::set("trees", afterhours::look::D);
+    const std::string saved = afterhours::look::serialize();
+    afterhours::look::reset_to_defaults();
+    assert(afterhours::look::deserialize(saved + ",gone=a") == 2);
+    assert(afterhours::look::level("trees") == afterhours::look::D);
+    assert(afterhours::look::undefine("trees"));
+    assert(!afterhours::look::undefine("trees"));
+    assert(afterhours::look::level("water-noise") == afterhours::look::C);
+
+    // Packs list keys and refuse duplicates or ranges outside the file.
+    assert(!afterhours::AssetPack::write(
+        pak_path, {{"a.txt", hello}, {"a.txt", hello}}));
+    assert(afterhours::AssetPack::write(
+        pak_path, {{"b.txt", hello}, {"a.txt", hello}}));
+    assert(pack.open(pak_path));
+    assert(pack.keys() == std::vector<std::string>({"a.txt", "b.txt"}));
+    const afterhours::AssetReader &reader = pack;
+    assert(reader.read_text("a.txt") == "hello");
+    pack.close();
+    std::filesystem::resize_file(pak_path, 20);
+    assert(!pack.open(pak_path));
+    std::filesystem::remove(pak_path);
+
+    // Indexed grid: negative origins, half-open upper bounds, missing cells,
+    // and the last cell.
+    afterhours::IndexedGrid<int> surface(-10.f, -20.f, 2.f, 4, 3);
+    assert(surface.set(0, 0, 1));
+    assert(surface.set(3, 2, 9));
+    assert(surface.sample(-10.f, -20.f) == 1);
+    assert(surface.sample(-2.01f, -14.01f) == 9);
+    assert(!surface.sample(-2.f, -15.f));   // upper edge is the next map
+    assert(!surface.sample(-8.f, -20.f));   // present cell, no value
+    assert(!surface.sample(0.f, 0.f));
+    afterhours::IndexedGrid<int> east(-2.f, -20.f, 2.f, 4, 3);
+    surface.set(3, 0, 3);
+    east.set(0, 0, 4);
+    assert(surface.sample(-2.01f, -19.f) == 3);
+    assert(east.sample(-2.f, -19.f) == 4);
+
+    // Steering takes the desired heading, then the fan, then nothing.
+    auto straight = afterhours::steering::fan_step(
+        0.f, 0.f, 1.f, 0.f, 1.f, [](float, float) { return true; });
+    assert(straight && straight->x == 1.f && straight->offset == 0.f);
+    auto around = afterhours::steering::fan_step(
+        0.f, 0.f, 1.f, 0.f, 1.f,
+        [](float x, float z) { return !(x > 0.9f && z == 0.f); });
+    assert(around && around->offset != 0.f);
+    assert(!afterhours::steering::fan_step(
+        0.f, 0.f, 1.f, 0.f, 1.f, [](float, float) { return false; }));
 
     std::printf("upstream_plugins_test PASS\n");
     return 0;

@@ -54,6 +54,20 @@ inline void clamp_selection_index(size_t &index, size_t count,
   index = count - 1;
 }
 
+// One Tab stop whose arrows move between children, with the ring on the
+// selected child rather than the whole widget.
+inline HasTray &init_widget_tray(Entity &entity, bool disabled) {
+  entity.addComponentIfMissing<HasClickListener>([](Entity &) {});
+  entity.addComponentIfMissing<ConsumesDirectionalInput>();
+  HasTray &tray = entity.addComponentIfMissing<HasTray>();
+  if (disabled)
+    entity.addComponentIfMissing<SkipWhenTabbing>();
+  else
+    entity.removeComponentIfExists<SkipWhenTabbing>();
+  entity.removeComponentIfExists<FocusClusterRoot>();
+  return tray;
+}
+
 } // namespace detail
 
 // ============================================================================
@@ -170,23 +184,29 @@ ElementResult label_muted(HasUIContext auto &ctx, EntityParent ep_pair,
 
 
 // A line across its own rect, endpoints normalized 0..1 in rect space.
-// With no explicit size, each axis the endpoints span fills the parent and
-// each axis they do not span is `thickness` thick: a horizontal rule stays
-// a thin full-width bar, a vertical one a thin full-height bar, and a
-// diagonal gets a full box to be diagonal in instead of collapsing into
-// the `thickness`-tall strip a fixed height would give it. Pass
-// with_size(...) for a fixed box (the example's 180x140 diagonal).
+// With no explicit size, each axis any of the widget's lines spans fills
+// the parent and each axis none of them spans is as thick as the thickest
+// line: a horizontal rule stays a thin full-width bar, a vertical one a
+// thin full-height bar, and a diagonal or a cross (this line plus a
+// with_line on the config) gets a full box instead of collapsing into the
+// `thickness`-tall strip a fixed height would give it. Pass with_size(...)
+// for a fixed box (the example's 180x140 diagonal).
 ElementResult line(HasUIContext auto &ctx, EntityParent ep_pair,
                    Vector2Type from, Vector2Type to, Color color,
                    float thickness = 1.f,
                    ComponentConfig config = ComponentConfig()) {
   config.with_line(from, to, color, thickness);
   if (config.size.is_default) {
-    const bool spans_x = to.x != from.x;
-    const bool spans_y = to.y != from.y;
+    bool spans_x = false, spans_y = false;
+    float thickest = thickness;
+    for (const LineStroke &stroke : config.lines) {
+      spans_x = spans_x || stroke.to.x != stroke.from.x;
+      spans_y = spans_y || stroke.to.y != stroke.from.y;
+      thickest = std::max(thickest, stroke.thickness);
+    }
     config.with_size(ComponentSize{
-        spans_x ? percent(1.f) : pixels(thickness),
-        spans_y ? percent(1.f) : pixels(thickness)});
+        spans_x ? percent(1.f) : pixels(thickest),
+        spans_y ? percent(1.f) : pixels(thickest)});
   }
   return div(ctx, ep_pair, config);
 }

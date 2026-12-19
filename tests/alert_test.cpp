@@ -212,4 +212,52 @@ TEST(custom_colors_and_size_respected) {
   }
 }
 
+TEST(caller_font_reaches_text_and_long_messages_wrap) {
+  ImmTestHarness h;
+  h.begin_frame();
+  alert(h.context(), mk(h.root(), 0),
+        "This message is much too long to fit on one line inside a narrow "
+        "alert, so the alert has to grow taller instead of clipping it.",
+        ComponentConfig{}
+            .with_label("Heads up")
+            .with_size(ComponentSize{pixels(320), children()})
+            .with_font("probe-font", 18.f),
+        AlertLevel::Warning, true);
+  h.layout_only();
+  Entity *title = find_entity(h, "alert_title");
+  Entity *message = find_entity(h, "alert_message");
+  Entity *close = find_entity(h, "alert_close");
+  CHECK(title && message && close);
+  if (!title || !message || !close)
+    return;
+  CHECK(title->get<UIComponent>().font_name == "probe-font");
+  CHECK(message->get<UIComponent>().font_name == "probe-font");
+  CHECK(message->get<HasLabel>().text_overflow == TextOverflow::Wrap);
+  // Short text used to pin both labels at 50px, while long text clipped.
+  CHECK(h.find("alert_title")->rect().height < 40.f);
+  CHECK(h.find("alert_message")->rect().height > 36.f);
+  CHECK(close->has<HasAccessibility>());
+  if (close->has<HasAccessibility>()) {
+    CHECK(close->get<HasAccessibility>().role == AccessibleRole::Button);
+    CHECK(close->get<HasAccessibility>().name == "Dismiss alert");
+  }
+  check_inside_root(h, "alert_message");
+  check_inside_root(h, "alert_close");
+}
+
+TEST(alert_chrome_scales_with_resolution) {
+  const auto icon_at = [](window_manager::Resolution res) {
+    ImmTestHarness h;
+    h.context().screen_width = res.width;
+    h.context().screen_height = res.height;
+    h.begin_frame();
+    alert(h.context(), mk(h.root(), 0), "Scaled");
+    h.layout_only(false, res);
+    return h.find("alert_icon")->rect().width;
+  };
+  const float small = icon_at({854, 480});
+  const float large = icon_at({1920, 1080});
+  CHECK(large > small * 1.8f);
+}
+
 int main() { return ui_test::run_registered_tests("alert_test"); }

@@ -210,6 +210,11 @@ public:
       : capacity_(initial_capacity), arena_(&arena) {
     if (initial_capacity > 0) {
       data_ = arena.create_array_uninitialized<T>(initial_capacity);
+      // A small arena that can't hold the opening guess starts empty and
+      // grows from eight, rather than keeping the capacity it didn't get
+      // and writing the first element through a null pointer.
+      if (!data_)
+        capacity_ = 0;
     }
   }
 
@@ -257,6 +262,11 @@ private:
     assert(arena_ && "ArenaVector requires a valid arena");
     size_t new_capacity = capacity_ == 0 ? 8 : capacity_ * 2;
     T *new_data = arena_->create_array_uninitialized<T>(new_capacity);
+    while (!new_data && new_capacity > capacity_ + 1) {
+      new_capacity = capacity_ + (new_capacity - capacity_) / 2;
+      new_data = arena_->create_array_uninitialized<T>(new_capacity);
+    }
+    assert(new_data && "ArenaVector ran out of arena");
 
     if (data_ && size_ > 0) {
       for (size_t i = 0; i < size_; ++i) {

@@ -352,6 +352,13 @@ static bool is_dark(const Color &color, float threshold = 0.5f) {
   return luminance(color) < threshold;
 }
 
+// The automatic hover look for one colour: dark lightens, light darkens.
+// HasColor::hover_bg applies it to a flat fill and the gradient renderers
+// apply it to each stop, so the two can't drift into different hovers.
+static Color hover_variant(const Color &color) {
+  return is_dark(color) ? lighten(color, 0.15f) : darken(color, 0.85f);
+}
+
 // ============================================================
 // Contrast Ratio (WCAG 2.1)
 // ============================================================
@@ -564,9 +571,7 @@ public:
   Color hover_bg() const {
     if (hover_color.has_value())
       return hover_color.value();
-    const Color base = color();
-    return colors::is_dark(base) ? colors::lighten(base, 0.15f)
-                                 : colors::darken(base, 0.85f);
+    return colors::hover_variant(color());
   }
   auto &set(const Color col) {
     color_ = col;

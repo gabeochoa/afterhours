@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <unordered_map>
@@ -61,10 +62,40 @@ class SpatialGrid2D {
         }
     }
 
+    // Bounding-square candidates, for a caller that wants to run its own
+    // filter anyway.
     template <typename Fn>
-    void query_radius(float cx, float cz, float radius, Fn&& fn) {
+    void query_radius_candidates(float cx, float cz, float radius, Fn&& fn) {
         query_aabb(cx - radius, cz - radius, cx + radius, cz + radius,
                    std::forward<Fn>(fn));
+    }
+
+    // Exact: an entry is returned when its stored bounds actually meet the
+    // circle, so a collider near a corner of the bounding square isn't one.
+    template <typename Fn>
+    void query_radius(float cx, float cz, float radius, Fn&& fn) {
+        if (radius < 0.f) return;
+        ++stamp_;
+        const int x0 = cell_of(cx - radius);
+        const int x1 = cell_of(cx + radius);
+        const int z0 = cell_of(cz - radius);
+        const int z1 = cell_of(cz + radius);
+        for (int z = z0; z <= z1; ++z) {
+            for (int x = x0; x <= x1; ++x) {
+                auto it = cells_.find(pack(x, z));
+                if (it == cells_.end()) continue;
+                for (size_t idx : it->second) {
+                    Entry& e = items_[idx];
+                    if (e.last_stamp == stamp_) continue;
+                    e.last_stamp = stamp_;
+                    const float nx = std::clamp(cx, e.min_x, e.max_x);
+                    const float nz = std::clamp(cz, e.min_z, e.max_z);
+                    const float dx = cx - nx;
+                    const float dz = cz - nz;
+                    if (dx * dx + dz * dz <= radius * radius) fn(e.value);
+                }
+            }
+        }
     }
 
     size_t size() const { return items_.size(); }

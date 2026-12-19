@@ -1297,6 +1297,7 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
 
     if (dir != 0) {
       tray.selection_index = (tray.selection_index + dir + count) % count;
+      tray.navigation_delta += dir;
     }
 
     // WidgetPress activates selected child
@@ -1412,7 +1413,8 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
                           component.resolved_scaling_mode, ui_scale);
     const float spacing = 1.f + label.letter_spacing;
     auto measure = [&](const auto &s) {
-      return measure_text_line(std::string(s), font_name, font_size, spacing)
+      return measure_text_line(std::string(s), font_name, font_size, spacing,
+                               label.effects())
           .x;
     };
     float line_height =
@@ -1441,7 +1443,8 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
                                  ? std::max(0.f, shifted.width - 2.f * inset.x)
                                  : 1e9f;
     selectable_text::refresh_layout(selectable, label.label, wrap_width,
-                                    font_size, line_height, measure);
+                                    font_size, line_height,
+                                    label.text_effects.scale_x(), measure);
 
     const Vector2Type origin{
         shifted.x + inset.x,

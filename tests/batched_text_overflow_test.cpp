@@ -15,6 +15,8 @@ static ComponentConfig positioned(float x, float y, float w, float h) {
 struct Drawn {
   std::vector<DrawCall> texts;
   std::vector<DrawCall> red;
+  bool truncated = false;
+  float box_height = 0.f;
 };
 
 static Drawn run(bool batched, TextOverflow mode, float w, float h, float fs,
@@ -104,6 +106,119 @@ TEST(ellipsis_width_is_not_overflow_at_explicit_size) {
                               0.f, TextOverflow::Ellipsis, false);
   CHECK(!clip.text_fits);
   CHECK(ell.text_fits);
+}
+
+// ---------------------------------------------------------------------------
+// Large display type in a CSS line box (gaps item 21)
+//
+// The minimal case is 120px type in the 102px box a mock's
+// `line-height: .85` gives it. Measured height is not wrong here: the
+// recording stub says 120, raylib's MeasureTextEx says the font size, and
+// fontstash says ascent-descent plus line gap -- 120 for Archivo Narrow,
+// Atkinson and Roboto alike, whose line gaps are all zero. Capital ink is
+// only about 63-75px of that, though, which is why CSS can set leading
+// tighter than the font size and still show the word.
+//
+// What was wrong is that the fit check never heard about a pinned line
+// height. Layout sizes a Dim::Text box to with_line_height(), measure_config
+// reports it, and both renderers stack rows at it, but position_text_ex
+// compared the face's natural line against the box anyway. A caller who
+// copied both numbers from the mock therefore got a red indicator on a box
+// the library itself had just sized. Without with_line_height() the
+// indicator stays: nothing has declared that this text occupies 102px, and
+// descenders really can reach past a box that tight.
+// ---------------------------------------------------------------------------
+
+static Drawn run_display(bool batched, ComponentConfig config) {
+  ImmTestHarness harness;
+  auto box = div(harness.context(), mk(harness.root(), 0), config);
+  if (batched) harness.render_batched(); else harness.render();
+  Drawn out;
+  out.texts = harness.drawn("text");
+  for (const char *op : {"rectangle", "rectangle_rounded"})
+    for (auto &c : harness.drawn(op))
+      if (c.color.r == 255 && c.color.g == 50 && c.color.b == 50)
+        out.red.push_back(c);
+  out.truncated = box.ent().get<HasLabel>().truncated;
+  out.box_height = box.ent().get<UIComponent>().rect().height;
+  return out;
+}
+
+static ComponentConfig display_type(float h, const std::string &label = "FLIGHT") {
+  return positioned(10, 10, 500, h).with_label(label)
+      .with_font(UIComponent::DEFAULT_FONT, pixels(120));
+}
+
+static void check_both(ComponentConfig config, bool expect_debug,
+                       size_t expect_texts = 1) {
+  Drawn imm = run_display(false, config);
+  Drawn bat = run_display(true, config);
+  CHECK(imm.texts.size() == expect_texts);
+  CHECK(bat.texts.size() == expect_texts);
+  CHECK(imm.truncated == bat.truncated);
+  if (expect_debug) {
+    CHECK(imm.red.size() == 5);
+    check_same_red(imm, bat);
+  } else {
+    CHECK(imm.red.empty());
+    CHECK(bat.red.empty());
+    CHECK(!imm.truncated);
+  }
+}
+
+TEST(display_type_without_a_line_height_still_reports_a_tight_box) {
+  // 120px of measured line in 102px, and no declaration that the row is
+  // 102px. This is the indicator telling the truth, so it stays.
+  check_both(display_type(102), true);
+  // One pixel short of the measured line is still short.
+  check_both(display_type(119), true);
+  check_both(display_type(120), false);
+}
+
+TEST(display_type_with_a_pinned_line_height_fits_its_css_line_box) {
+  check_both(display_type(102).with_line_height(pixels(102)), false);
+  // The pinned row is the contract in both directions: a box smaller than
+  // the row the caller asked for does not fit, however the face measures.
+  check_both(display_type(80).with_line_height(pixels(102)), true);
+  check_both(display_type(102).with_line_height(pixels(140)), true);
+}
+
+TEST(dim_text_display_box_is_not_flagged_by_the_renderer_that_sized_it) {
+  ComponentConfig config = display_type(0).with_line_height(pixels(102));
+  config.with_size(ComponentSize{pixels(500), Size{Dim::Text}});
+  for (bool batched : {false, true}) {
+    Drawn out = run_display(batched, config);
+    CHECK_APPROX(out.box_height, 102.f);
+    CHECK(out.red.empty());
+    CHECK(!out.truncated);
+    CHECK(out.texts.size() == 1);
+  }
+}
+
+TEST(pinned_line_height_covers_every_row_of_a_display_block) {
+  // Two 102px rows. The immediate path used to paint an indicator per line
+  // rect, so this also pins one indicator for the block, like the batched one.
+  check_both(display_type(204, "IS-\nLANDS").with_line_height(pixels(102)),
+             false, 2);
+  // Undeclared, the second natural row doesn't fit and isn't drawn.
+  check_both(display_type(204, "IS-\nLANDS"), true, 1);
+  check_both(display_type(150, "IS-\nLANDS").with_line_height(pixels(102)),
+             true, 1);
+}
+
+TEST(a_line_height_does_not_silence_a_width_overflow) {
+  ComponentConfig config = positioned(10, 10, 200, 102)
+                               .with_label("FLIGHT")
+                               .with_font(UIComponent::DEFAULT_FONT, pixels(120))
+                               .with_line_height(pixels(102));
+  check_both(config, true);
+}
+
+TEST(a_vertical_inset_is_not_clipping) {
+  // The inset cancels out of the centring maths, and the label is scissored
+  // to its box rather than to the box less the inset. Charging it reported
+  // an exactly-sized box as clipped, which a block already didn't do.
+  check_both(display_type(120).with_text_inset(0.f, 5.f), false);
 }
 
 int main() { return ui_test::run_registered_tests("batched text overflow"); }

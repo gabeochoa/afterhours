@@ -360,6 +360,7 @@ inline void draw_rectangle_rounded_lines_ex(const RectangleType rect,
 
 inline void draw_rectangle_gradient_v(const RectangleType rect, const Color top,
                                       const Color bottom) {
+  capture::record_gradient(false, rect, top, bottom);
   sgl_begin_quads();
   sgl_c4b(top.r, top.g, top.b, top.a);
   sgl_v2f(rect.x, rect.y);
@@ -372,6 +373,7 @@ inline void draw_rectangle_gradient_v(const RectangleType rect, const Color top,
 
 inline void draw_rectangle_gradient_h(const RectangleType rect,
                                       const Color left, const Color right) {
+  capture::record_gradient(true, rect, left, right);
   sgl_begin_quads();
   sgl_c4b(left.r, left.g, left.b, left.a);
   sgl_v2f(rect.x, rect.y);
@@ -1113,6 +1115,23 @@ inline void draw_triangle_lines(Vector2Type v1, Vector2Type v2, Vector2Type v3,
   sgl_v2f(v1.x, v1.y);
   sgl_end();
 }
+
+namespace detail {
+// Triangles with a colour per vertex, for the shared rounded-gradient
+// tessellation. The caller records the shape once, so nothing here reaches
+// capture.
+inline void draw_vertex_colored_triangles(const Vector2Type *points,
+                                          const Color *colors, size_t count) {
+  if (count < 3)
+    return;
+  sgl_begin_triangles();
+  for (size_t i = 0; i < count; ++i) {
+    metal_draw_detail::set_color(colors[i]);
+    sgl_v2f(points[i].x, points[i].y);
+  }
+  sgl_end();
+}
+} // namespace detail
 
 // Draw a filled regular polygon (triangle fan from center). rotation in
 // degrees. Matches raylib's DrawPoly.
