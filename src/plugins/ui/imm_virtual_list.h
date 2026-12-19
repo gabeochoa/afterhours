@@ -18,7 +18,6 @@
 #include "measure_config.h"
 #include "entity_management.h"
 #include "fmt/format.h"
-#include "rendering.h"
 #include "rounded_corners.h"
 
 #include "imm_primitives.h"

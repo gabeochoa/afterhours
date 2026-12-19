@@ -16,8 +16,8 @@
 #include "element_result.h"
 #include "measure_config.h"
 #include "entity_management.h"
+#include "hit_geometry.h"
 #include "fmt/format.h"
-#include "rendering.h"
 #include "rounded_corners.h"
 
 #include "imm_primitives.h"
