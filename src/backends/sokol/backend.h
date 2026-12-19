@@ -1231,15 +1231,8 @@ struct MetalPlatformAPI {
 
   static bool is_mouse_button_up(int btn) { return !is_mouse_button_down(btn); }
 
-  struct Vec2 {
-    float x, y;
-  };
-  struct Camera2D {
-    Vec2 offset;
-    Vec2 target;
-    float rotation;
-    float zoom;
-  };
+  using Vec2 = CameraVec2;
+  using Camera2D = ::afterhours::graphics::Camera2D;
 
   static Vec2 get_mouse_position() {
     auto &s = metal_detail::input_state();
