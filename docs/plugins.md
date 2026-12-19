@@ -266,3 +266,19 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Dialogue babble
+
+Include `src/plugins/babble.h` for dialogue babble without an audio device. `babble::plan` turns a line into a typewriter reveal plan, one step per grapheme with longer pauses at punctuation, and `babble::render` turns that plan into mono float samples at `SAMPLE_RATE`. Playback stays with the sound library, and `bytes_visible` says how much text to show at a given elapsed time, so the text and the voice can't drift apart.
+
+```cpp
+afterhours::babble::Voice voice;
+static_cast<afterhours::babble::Person &>(voice) =
+    afterhours::babble::presets()[0].person;
+auto line = afterhours::babble::plan(text, voice);
+auto samples = afterhours::babble::render(line, voice);
+lib.add_samples("line", samples, afterhours::babble::SAMPLE_RATE);
+// Each frame: text.substr(0, afterhours::babble::bytes_visible(line, elapsed))
+```
+
+Three styles ship: Mumble, Animalese (one blip per letter), and WahWah. The same text and `seed` always render identical samples. Reveal offsets never land inside a UTF-8 sequence, Latin accents fold to base letters, and CJK, kana, and hangul get one syllable per character. Other scripts and emoji reveal silently, since this is babble rather than pronunciation.
