@@ -411,6 +411,7 @@ lighting_zones_test \
 	render_order_test \
 	draw_over_test \
 	imm_draw_order_test \
+	render_bridge_test \
 	scroll_smoothing_test \
 	scrollbar_gutter_test \
 	setup_test \

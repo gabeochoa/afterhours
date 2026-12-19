@@ -346,12 +346,18 @@ struct UIPluginPostUpdateBridge : System<> {
 };
 
 // Bridge system: runs UI render systems on UI collection entities.
-template<typename InputAction>
+//
+// The renderer is a template argument, not a runtime bool: a bool kept both
+// branches alive in the constructor, so an app that only ever asked for
+// immediate rendering still instantiated the batched renderer and its text
+// helpers. An app that wants to choose at runtime can still call either
+// registration function below, and pays for both only because it wrote both.
+template<typename InputAction, bool Batched>
 struct UIPluginRenderBridge : System<> {
     std::vector<std::unique_ptr<SystemBase>> systems;
 
-    UIPluginRenderBridge(InputAction toggle_debug, bool use_batched) {
-        if (use_batched) {
+    UIPluginRenderBridge(InputAction toggle_debug) {
+        if constexpr (Batched) {
             systems.push_back(
                 std::make_unique<ui::RenderBatched<InputAction>>());
         } else {
@@ -472,8 +478,8 @@ template<typename InputAction>
 static void register_render_systems(
     SystemManager &sm, InputAction toggle_debug = InputAction::None) {
     sm.register_render_system(
-        std::make_unique<ui::UIPluginRenderBridge<InputAction>>(
-            toggle_debug, /*use_batched=*/false));
+        std::make_unique<ui::UIPluginRenderBridge<InputAction, false>>(
+            toggle_debug));
     sm.register_render_system(std::make_unique<ui::RenderTooltip<InputAction>>());
 }
 
@@ -481,8 +487,8 @@ template<typename InputAction>
 static void register_batched_render_systems(
     SystemManager &sm, InputAction toggle_debug = InputAction::None) {
     sm.register_render_system(
-        std::make_unique<ui::UIPluginRenderBridge<InputAction>>(
-            toggle_debug, /*use_batched=*/true));
+        std::make_unique<ui::UIPluginRenderBridge<InputAction, true>>(
+            toggle_debug));
     sm.register_render_system(std::make_unique<ui::RenderTooltip<InputAction>>());
 }
 
