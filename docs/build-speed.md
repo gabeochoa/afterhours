@@ -1,0 +1,117 @@
+# Build speed
+
+Including the UI is most of a game file's compile. On an M1 Pro a typical
+89-line screen (four components, movement and combat, a HUD and a settings
+screen) took 5.8s of CPU at `-O0 -g`, and including the UI and writing
+nothing took 4.3s. That is not the standard library, raylib, or the linker:
+every stdlib header the hello example uses parses in 0.56s, `raylib.h` in
+0.024s, and hello links in 0.16s. It is afterhours' own header bodies plus
+the template instantiations they drag into every translation unit.
+
+A generated precompiled header is the step available today. The structural
+step, an optional compiled core, is later work and does not change anything
+here: whatever stays in headers still wants a PCH.
+
+## The PCH
+
+```sh
+PCH=$(python3 vendor/afterhours/tools/ah_pch.py build \
+    --out build/pch --backend raylib -- \
+    -std=c++20 -O0 -g '-DFMT_HEADER_ONLY=' \
+    -isystem vendor/afterhours/vendor -isystem "$BREW/include" \
+    -I"$RAYLIB/include")
+clang++ -std=c++20 -O0 -g '-DFMT_HEADER_ONLY=' -DAFTER_HOURS_USE_RAYLIB= \
+    ... -include-pch "$PCH" -c src/hud.cpp -o build/hud.o
+```
+
+Pass the flags the game files are compiled with. Output and depfile flags
+are dropped, so a makefile can hand over its one flag list; source files and
+an existing `-include-pch` are refused. The script generates the header,
+compiles it with `-fpch-instantiate-templates` and
+`-Xclang -fno-pch-timestamp`, and prints the path. `path` prints the same
+name without building, for a makefile that needs the target first.
+
+Profiles are `ui` (the default), `graphics` and `ecs`. The UI profile also
+instantiates `ui::setup_with_resolution<>` and both `DefaultAction` render
+bridges, because parsing the UI is only half of it: `main()` and most
+screens would otherwise instantiate the same setup and rendering systems
+again in every file. A game with its own action enum still gets the parse
+and instantiates its own enum as before. `--include-before` puts a game
+config header in front of afterhours and `--include-after` adds a harness
+or a plugin the whole game includes.
+
+Backends are `raylib`, `sokol`, `none` and `psx`, with `--language
+objective-c++` for sokol on macOS. None and psx get no `graphics.h`, because
+that header #errors without a graphics API; their UI is the UI without it.
+
+One PCH per configuration, and the file name says which. It hashes the
+checkout, profile, backend, language, compiler and its version, SDK, every
+flag and the generated header, so a different `AFTER_HOURS_MAX_COMPONENTS`,
+`-gmodules`, C++23, a new compiler or a second clone is a different file
+rather than a stale one clang may or may not reject. The build takes a file
+lock and renames the result into place, so parallel makes sharing an output
+directory get one PCH, and a depfile beside it lists the headers it came
+from. Re-running the command is a no-op while those headers are unchanged.
+
+Expect about 100 to 115 MB and a few seconds per UI configuration on disk.
+That is the trade: one configuration is cheap, a matrix of them is a
+gigabyte nobody should keep.
+
+## What it measured
+
+Same machine, same flags, Apple clang 17, `-std=c++20 -O0 -g`, raylib,
+interleaved rounds, CPU time from `wait4` rusage, n=5. The machine was
+busy with other work throughout (load 75 to 125 on 10 cores), so the
+absolute seconds are well above a quiet machine's and the paired delta
+inside each round is the number to read. A quieter audit of the same two
+files at catalog flags measured the screen at 5.64s without and 2.71s with
+a warmed, template-instantiated PCH, and UI tests about 3.1s faster each.
+
+| Translation unit | CPU median, no PCH | with PCH | paired delta |
+|---|---:|---:|---:|
+| 89-line game screen | 8.83s | 4.41s | -4.42s |
+| README hello | 11.65s | 7.04s | -4.60s |
+
+Object size barely moves (10.43 MB to 10.43 MB for the screen). A PCH
+removes parsing and instantiation, not the library code generation and
+debug info still emitted per file, which is what remains and why this is
+half the answer rather than all of it.
+
+## Limits, stated plainly
+
+Clang only. Apple clang, upstream clang and `zig c++` work. GCC
+precompiled headers and MSVC `/Yc` are different mechanisms with different
+rules about what may precede them, so the script refuses a compiler that is
+not a clang instead of pretending one recipe covers them. Emscripten is
+clang and is not exercised here yet.
+
+Configuration must be on the command line. A PCH has already parsed the
+headers, so a source file that writes `#define AFTER_HOURS_USE_NONE`,
+`AFTER_HOURS_REPLACE_LOGGING`, a host `RectangleType`, or
+`AFTERHOURS_STB_IMAGE_IMPLEMENTATION` before its includes would compile the
+PCH's meaning and say nothing. That is the one silent failure in this whole
+arrangement, so it is checked rather than documented and hoped for:
+
+```sh
+python3 vendor/afterhours/tools/ah_pch.py check src/*.cpp -- \
+    '-DFMT_HEADER_ONLY=' -DAFTER_HOURS_USE_RAYLIB=
+```
+
+It follows quoted includes outside `src/` and `vendor/`, because a harness
+header or a wrapper that includes another `.cpp` is where defines live. It
+knows the defaults the tree actually uses (a harness picking the none
+backend only when nobody picked anything is a dead branch once the command
+line has picked), and anything it cannot prove fails safe: no PCH for that
+file. Replaced logging and implementation macros never pass from the
+source, because the first needs the host `log_*` macros visible inside the
+library headers and the second would turn one file's definitions into every
+file's. Put those in a config header given to `--include-before`, or leave
+the file out.
+
+Two more costs worth knowing. Editing an afterhours UI header rebuilds the
+PCH and then every file that includes it, so a PCH is a large win for game
+edits and a cliff for library edits; the depfile at least makes that
+correct rather than stale. And a file given a profile larger than it uses
+pays for headers it never asked for, and may acquire symbols it never
+linked, so match the profile to the file: ECS files get `ecs`, screens get
+`ui`, and a file that includes neither gets nothing.
