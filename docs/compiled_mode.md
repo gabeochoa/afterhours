@@ -107,11 +107,11 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-The core modules that proved the mode end to end, and the UI context
-with the action enum taken out of it. Autolayout, drawing, graphics,
-input, files and theme I/O, JSON and settings, audio and capture, the ECS
-non-template half, `ComponentConfig`, rendering and the immediate-mode
-widgets move separately.
+The core modules that proved the mode end to end, the UI context with
+the action enum taken out of it, and the immediate-mode widgets over it.
+Autolayout, drawing, graphics, input, files and theme I/O, JSON and
+settings, audio and capture, the ECS non-template half,
+`ComponentConfig` and rendering move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -120,6 +120,9 @@ widgets move separately.
 | `hash` | the `core_hash` loop | the two constants |
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
 | `ui_context` | `UIContextCore`: focus and its origin, tabbing and scopes, input gates, selection, deferred work, the shortcut walk | trivial accessors, `is_input_allowed`, the mouse press and click questions hit testing asks per widget, and everything that names the host enum |
+| `ui_component_init` | defaults, label, visuals, layout, accessibility, config validation | the one-line `apply_*` helpers the compiled `apply_visuals` inlines, and `UIStylingDefaults` accessors |
+| `ui_imm_primitives`, `ui_imm_layout`, `ui_imm_controls`, `ui_imm_value`, `ui_imm_containers` | div through dropdown: stacks, tray, alert, button, checkbox, slider, stepper, rating, tabs, segmented control | `vsplit`/`hsplit`, whose N is the return type; `checkbox_group`, whose Size is the caller's bitset; the virtual list, whose callbacks are the caller's |
+| `ui_menu`, `ui_color_swatch`, `ui_grid`, `ui_prompt_bar`, `ui_line_chart`, `ui_setting_row`, `ui_profiler` | menus and popovers, colour panels and editor surfaces, grid, prompt bar, chart, the named setting rows, profiler panel | disclosure, tree view and settings presets, which are the caller's data and callbacks; decorators, which return a lambda; the colour hex field, which is a text input |
 
 The first four are `core`. Colour lives under `plugins/` and is core anyway,
 because the drawing helpers call it and a backend-only game should not
@@ -141,6 +144,30 @@ whether the enum carries an action at all, since code guarded on
 unconsumed. `tests/compiled_ui_check.py` builds the UI suites through the
 glue and again header-only and requires the same output; a subsystem that
 moves adds its suite there.
+
+The widgets followed it. Every immediate-mode template is now a forward
+with the signature, defaults and deduction it had, to a core function
+taking `UIContextCore&`. Most of those cores are in the library. A
+caller's container is not a reason to stay a template either:
+`detail::StringList` and `detail::ItemList` are a count, the container
+and one function pointer, borrowed for the call, so a `vector<string>`, an
+`array<string_view, 3>` and a deque link the same dropdown and nothing
+allocates a list of views per frame to say so. State that keeps its own
+copy of the options still makes it, on the first build only. Dropdown,
+menu, popover and the colour editor ask the action port at the moment
+they decide, so a closed dropdown leaves `MenuBack` alone and an open one
+spends it even when the press was also outside.
+
+What stayed a template stayed because the type is the interface, not
+because the context carried an enum, and those bodies take the core too:
+one per callback, data type or size rather than one per those and host
+enum. The colour hex field is the one seam of its own. It is a text
+input, text editing resolves its own names with a default-chord fallback,
+and that core is a separate move, so the compiled panels take it as a
+function pointer the shell fills in. `ui_color_swatch` is also empty on
+none and PSX, because text input includes `graphics.h` for its clock and
+those backends have no graphics API; a game there could not include the
+header before the unit existed either.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a

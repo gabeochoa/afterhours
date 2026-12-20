@@ -69,10 +69,14 @@ struct ElementResult {
   /// ```
   ///
   /// Call from the build pass only — never from state cached across frames.
-  ElementResult &restyle(HasUIContext auto &ctx,
-                         const ComponentConfig &config) {
+  ElementResult &restyle(UIContextCore &ctx, const ComponentConfig &config) {
     detail::apply_restyle(ctx, element, config);
     return *this;
+  }
+
+  ElementResult &restyle(HasUIContext auto &ctx,
+                         const ComponentConfig &config) {
+    return restyle(ctx.core(), config);
   }
 
   template <typename T> T as() const { return std::get<T>(data); }

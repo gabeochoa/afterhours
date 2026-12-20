@@ -28,7 +28,7 @@ struct DisclosureConfig {
 };
 
 template <typename BodyFn>
-ElementResult disclosure(HasUIContext auto &ctx, EntityParent ep_pair,
+ElementResult disclosure(UIContextCore &ctx, EntityParent ep_pair,
                          const std::string &label, BodyFn &&body,
                          DisclosureConfig disclosure_config = {},
                          ComponentConfig config = ComponentConfig()) {
@@ -109,6 +109,15 @@ ElementResult disclosure(HasUIContext auto &ctx, EntityParent ep_pair,
   }
 
   return ElementResult{changed, entity};
+}
+
+template <typename BodyFn>
+ElementResult disclosure(HasUIContext auto &ctx, EntityParent ep_pair,
+                         const std::string &label, BodyFn &&body,
+                         DisclosureConfig disclosure_config = {},
+                         ComponentConfig config = ComponentConfig()) {
+  return disclosure(ctx.core(), ep_pair, label, std::forward<BodyFn>(body),
+                    disclosure_config, std::move(config));
 }
 
 }

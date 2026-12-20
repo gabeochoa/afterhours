@@ -8,6 +8,7 @@
 #include <string>
 #include <utility>
 
+#include "../../config.h"
 #include "../../ecs.h"
 #include "overlay.h"
 #include "../input_system.h"
@@ -45,13 +46,12 @@ namespace imm {
 /// auto toolbar = hstack(ctx, mk(parent),
 ///     ComponentConfig{}.with_size(ComponentSize{percent(1.0f), pixels(48)}));
 /// ```
+ElementResult hstack(UIContextCore &ctx, EntityParent ep_pair,
+                     ComponentConfig config = ComponentConfig());
+
 ElementResult hstack(HasUIContext auto &ctx, EntityParent ep_pair,
                      ComponentConfig config = ComponentConfig()) {
-  config.with_flex_direction(FlexDirection::Row);
-  if (config.size.is_default) {
-    config.with_size(ComponentSize{percent(1.0f), children()});
-  }
-  return div(ctx, ep_pair, config);
+  return hstack(ctx.core(), ep_pair, std::move(config));
 }
 
 /// Vertical stack — a div with FlexDirection::Column preset.
@@ -71,20 +71,19 @@ ElementResult hstack(HasUIContext auto &ctx, EntityParent ep_pair,
 /// auto sidebar = vstack(ctx, mk(parent),
 ///     ComponentConfig{}.with_size(ComponentSize{pixels(200), percent(1.0f)}));
 /// ```
+ElementResult vstack(UIContextCore &ctx, EntityParent ep_pair,
+                     ComponentConfig config = ComponentConfig());
+
 ElementResult vstack(HasUIContext auto &ctx, EntityParent ep_pair,
                      ComponentConfig config = ComponentConfig()) {
-  config.with_flex_direction(FlexDirection::Column);
-  if (config.size.is_default) {
-    config.with_size(ComponentSize{percent(1.0f), children()});
-  }
-  return div(ctx, ep_pair, config);
+  return vstack(ctx.core(), ep_pair, std::move(config));
 }
 
 namespace detail {
 /// Shared body for vsplit/hsplit.
 template <size_t N>
 std::array<ElementResult, N>
-split_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
+split_impl(UIContextCore &ctx, EntityParent ep_pair, FlexDirection dir,
            const Size (&sizes)[N], ComponentConfig config) {
   config.with_flex_direction(dir);
   // Fills its parent by default, unlike vstack/hstack which shrink-wrap.
@@ -104,6 +103,13 @@ split_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
                     : ComponentSize{sizes[I], percent(1.f)}))...};
   }(std::make_index_sequence<N>{});
 }
+
+template <size_t N>
+std::array<ElementResult, N>
+split_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
+           const Size (&sizes)[N], ComponentConfig config) {
+  return split_impl(ctx.core(), ep_pair, dir, sizes, std::move(config));
+}
 } // namespace detail
 
 /// Divide the parent into N stacked regions, returned all at once. N is
@@ -114,11 +120,18 @@ split_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
 ///                                     {pixels(30), expand(1), pixels(30)});
 /// ```
 template <size_t N>
+std::array<ElementResult, N> vsplit(UIContextCore &ctx, EntityParent ep_pair,
+                                    const Size (&sizes)[N],
+                                    ComponentConfig config = ComponentConfig()) {
+  return detail::split_impl(ctx, ep_pair, FlexDirection::Column, sizes,
+                            std::move(config));
+}
+
+template <size_t N>
 std::array<ElementResult, N>
 vsplit(HasUIContext auto &ctx, EntityParent ep_pair, const Size (&sizes)[N],
        ComponentConfig config = ComponentConfig()) {
-  return detail::split_impl(ctx, ep_pair, FlexDirection::Column, sizes,
-                            std::move(config));
+  return vsplit(ctx.core(), ep_pair, sizes, std::move(config));
 }
 
 /// vsplit's row-major counterpart: sizes drive width, regions span the height.
@@ -127,11 +140,18 @@ vsplit(HasUIContext auto &ctx, EntityParent ep_pair, const Size (&sizes)[N],
 /// auto [sidebar, content] = hsplit(ctx, mk(entity), {pixels(200), expand(1)});
 /// ```
 template <size_t N>
+std::array<ElementResult, N> hsplit(UIContextCore &ctx, EntityParent ep_pair,
+                                    const Size (&sizes)[N],
+                                    ComponentConfig config = ComponentConfig()) {
+  return detail::split_impl(ctx, ep_pair, FlexDirection::Row, sizes,
+                            std::move(config));
+}
+
+template <size_t N>
 std::array<ElementResult, N>
 hsplit(HasUIContext auto &ctx, EntityParent ep_pair, const Size (&sizes)[N],
        ComponentConfig config = ComponentConfig()) {
-  return detail::split_impl(ctx, ep_pair, FlexDirection::Row, sizes,
-                            std::move(config));
+  return hsplit(ctx.core(), ep_pair, sizes, std::move(config));
 }
 
 
@@ -148,37 +168,12 @@ hsplit(HasUIContext auto &ctx, EntityParent ep_pair, const Size (&sizes)[N],
 /// if (auto d = divider(ctx, mk(row.ent(), 1), Axis::X))
 ///   sidebar_width = std::clamp(sidebar_width + d.as<float>(), 120.f, 400.f);
 /// ```
+ElementResult divider(UIContextCore &ctx, EntityParent ep_pair, Axis axis,
+                      ComponentConfig config = ComponentConfig());
+
 ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
                       ComponentConfig config = ComponentConfig()) {
-  constexpr float default_thickness = 4.f;
-  const bool moves_in_x = (axis == Axis::X);
-
-  if (config.size.is_default)
-    config.with_size(moves_in_x ? ComponentSize{pixels(default_thickness),
-                                                percent(1.f)}
-                                : ComponentSize{percent(1.f),
-                                                pixels(default_thickness)});
-  config.with_cursor(moves_in_x ? CursorType::ResizeH : CursorType::ResizeV);
-
-  auto elem = div(ctx, ep_pair, config);
-  Entity &entity = elem.ent();
-  const Size across = moves_in_x ? config.size.x_axis : config.size.y_axis;
-  const float min_hit = ctx.theme.divider_min_hit_thickness;
-  if (across.dim == Dim::Pixels && across.value < min_hit) {
-    const float pad = (min_hit - across.value) / 2.f;
-    HasHitExpand &expand = entity.addComponentIfMissing<HasHitExpand>();
-    expand.pad_x = moves_in_x ? pad : 0.f;
-    expand.pad_y = moves_in_x ? 0.f : pad;
-  }
-  // The no-op callback is only there to make the element hit-testable; the
-  // movement is read off `down` on the next build pass instead, so the caller
-  // can act on it in normal control flow rather than inside a lambda.
-  entity.addComponentIfMissing<HasDragListener>([](Entity &) {});
-
-  const float moved = entity.get<HasDragListener>().down
-                          ? (moves_in_x ? ctx.mouse.delta.x : ctx.mouse.delta.y)
-                          : 0.f;
-  return ElementResult{moved != 0.f, entity, moved};
+  return divider(ctx.core(), ep_pair, axis, std::move(config));
 }
 
 
@@ -186,131 +181,69 @@ ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
 /// direction the line runs, so Axis::X is a horizontal rule (full width,
 /// 1px tall) and Axis::Y a vertical one. Colour is the theme's subtle
 /// border unless the config sets one.
+ElementResult divider_line(UIContextCore &ctx, EntityParent ep_pair, Axis axis,
+                           ComponentConfig config = ComponentConfig());
+
 ElementResult divider_line(HasUIContext auto &ctx, EntityParent ep_pair,
                            Axis axis,
                            ComponentConfig config = ComponentConfig()) {
-  const bool horizontal = (axis == Axis::X);
-  if (config.size.is_default)
-    config.with_size(horizontal ? ComponentSize{percent(1.f), pixels(1.f)}
-                                : ComponentSize{pixels(1.f), percent(1.f)});
-  if (config.color_usage == Theme::Usage::Default &&
-      !config.custom_color.has_value())
-    config.with_custom_background(ctx.theme.subtle_border());
-  return div(ctx, ep_pair, config);
+  return divider_line(ctx.core(), ep_pair, axis, std::move(config));
 }
 
 
 /// A small rounded readout chip, the value shown next to a slider or
 /// stepper. Sizes to its text with 12px of horizontal padding; 28px tall.
 /// Text is centred unless the caller picks an alignment.
+ElementResult value_pill(UIContextCore &ctx, EntityParent ep_pair,
+                         const std::string &text,
+                         ComponentConfig config = ComponentConfig());
+
 ElementResult value_pill(HasUIContext auto &ctx, EntityParent ep_pair,
                          const std::string &text,
                          ComponentConfig config = ComponentConfig()) {
-  if (!text.empty())
-    config.with_label(text);
-  if (config.label_alignment == TextAlignment::None)
-    config.with_alignment(TextAlignment::Center);
-  if (config.size.is_default)
-    config.with_size(ComponentSize{children(), pixels(28.f)});
-  if (!config.has_padding() && !config.padding_explicitly_set)
-    config.with_padding(Padding::horizontal(pixels(12.f)));
-  if (!config.corner_radius.has_value())
-    config.with_roundness(1.f);
-  if (config.color_usage == Theme::Usage::Default &&
-      !config.custom_color.has_value())
-    config.with_color_usage(Theme::Usage::Surface);
-  config.with_align_items(AlignItems::Center)
-      .with_justify_content(JustifyContent::Center);
-  return div(ctx, ep_pair, config);
+  return value_pill(ctx.core(), ep_pair, text, std::move(config));
 }
 
 
 /// A compact settings column: rows added with settings_row() stack with
 /// no gap; each row carries its own divider.
+ElementResult settings_list(UIContextCore &ctx, EntityParent ep_pair,
+                            ComponentConfig config = ComponentConfig());
+
 ElementResult settings_list(HasUIContext auto &ctx, EntityParent ep_pair,
                             ComponentConfig config = ComponentConfig()) {
-  config.flex_direction = FlexDirection::Column;
-  if (config.size.is_default)
-    config.with_size(ComponentSize{percent(1.f), children()});
-  return div(ctx, ep_pair, config);
+  return settings_list(ctx.core(), ep_pair, std::move(config));
 }
 
 /// One settings row: the label on the left, and the returned element is
 /// the right-aligned value area the caller parents its control into. A
 /// divider_line sits under the row.
+ElementResult settings_row(UIContextCore &ctx, EntityParent ep_pair,
+                           const std::string &label,
+                           ComponentConfig config = ComponentConfig());
+
 ElementResult settings_row(HasUIContext auto &ctx, EntityParent ep_pair,
                            const std::string &label,
                            ComponentConfig config = ComponentConfig()) {
-  auto [entity, parent] = deref(ep_pair);
-  config.flex_direction = FlexDirection::Column;
-  if (config.size.is_default)
-    config.with_size(ComponentSize{percent(1.f), children()});
-  div(ctx, ep_pair, config);
-  auto line = div(ctx, mk(entity, 0),
-                  ComponentConfig{}
-                      .with_size(ComponentSize{percent(1.f), pixels(36.f)})
-                      .with_flex_direction(FlexDirection::Row)
-                      .with_align_items(AlignItems::Center));
-  div(ctx, mk(line.ent(), 0),
-      ComponentConfig{}
-          .with_label(label)
-          .with_size(ComponentSize{children(), pixels(36.f)})
-          .with_align_items(AlignItems::Center));
-  auto value = div(ctx, mk(line.ent(), 1),
-                   ComponentConfig{}
-                       .with_size(ComponentSize{expand(), pixels(36.f)})
-                       .with_flex_direction(FlexDirection::Row)
-                       .with_justify_content(JustifyContent::FlexEnd)
-                       .with_align_items(AlignItems::Center));
-  divider_line(ctx, mk(entity, 1), Axis::X);
-  return value;
+  return settings_row(ctx.core(), ep_pair, label, std::move(config));
 }
 
 
 namespace detail {
 /// Shared body for hsplit_pane/vsplit_pane.
-std::array<ElementResult, 3>
-split_pane_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
-                float &ratio, ComponentConfig config, float min_ratio,
-                float max_ratio) {
-  const bool row = (dir == FlexDirection::Row);
-  config.with_flex_direction(dir);
-  if (config.size.is_default)
-    config.with_size(ComponentSize{percent(1.f), percent(1.f)});
-  auto container = div(ctx, ep_pair, config);
+std::array<ElementResult, 3> split_pane_impl(UIContextCore &ctx,
+                                             EntityParent ep_pair,
+                                             FlexDirection dir, float &ratio,
+                                             ComponentConfig config,
+                                             float min_ratio, float max_ratio);
 
-  ratio = std::clamp(ratio, min_ratio, max_ratio);
-  const auto region_size = [row](Size along) {
-    return row ? ComponentSize{along, percent(1.f)}
-               : ComponentSize{percent(1.f), along};
-  };
-
-  auto first = div(ctx, mk(container.ent(), 0),
-                   ComponentConfig{}.with_size(region_size(percent(ratio))));
-  auto bar = divider(ctx, mk(container.ent(), 1), row ? Axis::X : Axis::Y);
-  auto second = div(ctx, mk(container.ent(), 2),
-                    ComponentConfig{}.with_size(region_size(expand(1.f))));
-
-  // The container's rect is last frame's, which is all there is during the
-  // build pass and is zero on the very first frame. Resize the first region in
-  // place rather than waiting for the next frame, so the bar tracks the cursor.
-  const Rectangle box = container.cmp().rect();
-  const float extent = row ? box.width : box.height;
-  if (bar && extent > 0.f) {
-    // Clamped here rather than by the caller after the fact: the in place
-    // resize below uses this value, so a caller clamping afterwards left the
-    // layout showing the overshoot and the bar bounced every frame of a drag
-    // past its limit.
-    ratio = std::clamp(ratio + (bar.template as<float>() / extent), min_ratio,
-                       max_ratio);
-    UIComponent &cmp = first.cmp();
-    if (row)
-      cmp.set_desired_width(percent(ratio));
-    else
-      cmp.set_desired_height(percent(ratio));
-  }
-
-  return {first, bar, second};
+std::array<ElementResult, 3> split_pane_impl(HasUIContext auto &ctx,
+                                             EntityParent ep_pair,
+                                             FlexDirection dir, float &ratio,
+                                             ComponentConfig config,
+                                             float min_ratio, float max_ratio) {
+  return split_pane_impl(ctx.core(), ep_pair, dir, ratio, std::move(config),
+                         min_ratio, max_ratio);
 }
 } // namespace detail
 
@@ -328,21 +261,31 @@ split_pane_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
 /// bar.restyle(ctx, ComponentConfig{}.with_custom_background(theme::BORDER));
 /// ```
 std::array<ElementResult, 3>
+hsplit_pane(UIContextCore &ctx, EntityParent ep_pair, float &ratio,
+            ComponentConfig config = ComponentConfig(), float min_ratio = 0.f,
+            float max_ratio = 1.f);
+
+std::array<ElementResult, 3>
 hsplit_pane(HasUIContext auto &ctx, EntityParent ep_pair, float &ratio,
             ComponentConfig config = ComponentConfig(), float min_ratio = 0.f,
             float max_ratio = 1.f) {
-  return detail::split_pane_impl(ctx, ep_pair, FlexDirection::Row, ratio,
-                                 std::move(config), min_ratio, max_ratio);
+  return hsplit_pane(ctx.core(), ep_pair, ratio, std::move(config), min_ratio,
+                     max_ratio);
 }
 
 /// vsplit's stacked counterpart: `ratio` is the top region's share of the
 /// container height. Returns {top, divider, bottom}.
 std::array<ElementResult, 3>
+vsplit_pane(UIContextCore &ctx, EntityParent ep_pair, float &ratio,
+            ComponentConfig config = ComponentConfig(), float min_ratio = 0.f,
+            float max_ratio = 1.f);
+
+std::array<ElementResult, 3>
 vsplit_pane(HasUIContext auto &ctx, EntityParent ep_pair, float &ratio,
             ComponentConfig config = ComponentConfig(), float min_ratio = 0.f,
             float max_ratio = 1.f) {
-  return detail::split_pane_impl(ctx, ep_pair, FlexDirection::Column, ratio,
-                                 std::move(config), min_ratio, max_ratio);
+  return vsplit_pane(ctx.core(), ep_pair, ratio, std::move(config), min_ratio,
+                     max_ratio);
 }
 
 
@@ -364,13 +307,12 @@ vsplit_pane(HasUIContext auto &ctx, EntityParent ep_pair, float &ratio,
 /// spacer(ctx, mk(row.ent()),
 ///     ComponentConfig{}.with_size(ComponentSize{pixels(16), pixels(1)}));
 /// ```
+ElementResult spacer(UIContextCore &ctx, EntityParent ep_pair,
+                     ComponentConfig config = ComponentConfig());
+
 ElementResult spacer(HasUIContext auto &ctx, EntityParent ep_pair,
                      ComponentConfig config = ComponentConfig()) {
-  if (config.size.is_default) {
-    config.with_size(ComponentSize{expand(), expand()});
-  }
-  config.with_color_usage(Theme::Usage::None).with_skip_tabbing(true);
-  return div(ctx, ep_pair, config);
+  return spacer(ctx.core(), ep_pair, std::move(config));
 }
 
 
@@ -386,22 +328,12 @@ ElementResult spacer(HasUIContext auto &ctx, EntityParent ep_pair,
 /// button(ctx, mk(t.ent()), ComponentConfig{}.with_label("B"));
 /// button(ctx, mk(t.ent()), ComponentConfig{}.with_label("C"));
 /// ```
+ElementResult tray(UIContextCore &ctx, EntityParent ep_pair,
+                   ComponentConfig config = ComponentConfig());
+
 ElementResult tray(HasUIContext auto &ctx, EntityParent ep_pair,
                    ComponentConfig config = ComponentConfig()) {
-  auto [entity, parent] = deref(ep_pair);
-
-  init_component(ctx, ep_pair, config, ComponentType::Tray, false, "tray");
-
-  // Tray root is a tab stop
-  entity.addComponentIfMissing<HasClickListener>([](Entity &) {});
-  // Add tray state
-  entity.addComponentIfMissing<HasTray>();
-  // The tray owns its own arrow keys: otherwise process_tabbing consumes
-  // WidgetDown nine systems before HandleTrayNavigation looks for it, and a
-  // Column tray -- every dropdown's option list -- cannot be navigated at all.
-  entity.addComponentIfMissing<ConsumesDirectionalInput>();
-
-  return ElementResult{false, entity};
+  return tray(ctx.core(), ep_pair, std::move(config));
 }
 
 enum struct AlertLevel { Info, Success, Warning, Error };
@@ -440,111 +372,17 @@ inline std::string_view alert_level_glyph(AlertLevel level) {
 /// transient toast plugin. Caller owns visibility; returns true only on the
 /// frame the close button is clicked. A non-empty config.label is the title
 /// and message is the body; otherwise message is the sole text.
+ElementResult alert(UIContextCore &ctx, EntityParent ep_pair,
+                    std::string_view message, ComponentConfig config = {},
+                    AlertLevel level = AlertLevel::Info,
+                    bool dismissible = true);
+
 ElementResult alert(HasUIContext auto &ctx, EntityParent ep_pair,
                     std::string_view message, ComponentConfig config = {},
                     AlertLevel level = AlertLevel::Info,
                     bool dismissible = true) {
-  auto [entity, parent] = deref(ep_pair);
-  const Color LEVEL_COLOR = alert_level_color(ctx.theme, level);
-  const std::string TITLE = config.label;
-  const bool HAS_TITLE = !TITLE.empty();
-  const bool DISABLED = config.disabled;
-
-  if (config.size.is_default)
-    config.with_size(ComponentSize{percent(1.f), children()});
-  config.with_flex_direction(FlexDirection::Row)
-      .with_align_items(AlignItems::Center)
-      .with_justify_content(JustifyContent::FlexStart);
-  if (!config.has_padding() && !config.padding_explicitly_set)
-    config.with_padding(Padding::all(DefaultSpacing::resolve(12.f)));
-  if (config.flex_gap.value == 0.f)
-    config.with_gap(DefaultSpacing::resolve(12.f));
-  if (config.color_usage == Theme::Usage::Default &&
-      !config.custom_color.has_value())
-    config.with_custom_background(
-        colors::mix(ctx.theme.surface, LEVEL_COLOR, 0.22f));
-  if (!config.has_border())
-    config.with_border_left(LEVEL_COLOR, DefaultSpacing::resolve(4.f));
-  const std::string ACCESSIBLE_VALUE = fmt::format(
-      "{}: {}", alert_level_name(level),
-      HAS_TITLE ? fmt::format("{} {}", TITLE, message)
-                : std::string(message));
-  config.with_accessible(AccessibleRole::Text,
-                         HAS_TITLE ? TITLE : std::string("alert"))
-      .with_accessible_value(ACCESSIBLE_VALUE);
-  config.label = "";
-  if (config.debug_name.empty())
-    config.with_debug_name("alert");
-  init_component(ctx, ep_pair, config, ComponentType::Alert, false, "alert");
-
-  div(ctx, mk(entity, 0),
-      ComponentConfig::inherit_from(config, "alert_icon")
-          .without_border()
-          .with_disabled(false)
-          .with_label(std::string(alert_level_glyph(level)))
-          .with_size(ComponentSize{DefaultSpacing::resolve(28.f), DefaultSpacing::resolve(28.f)})
-          .with_custom_background(LEVEL_COLOR)
-          .with_custom_text_color(colors::auto_text_color(
-              LEVEL_COLOR, ctx.theme.font, ctx.theme.darkfont))
-          .with_auto_text_color(false)
-          .with_roundness(1.f)
-          .with_alignment(TextAlignment::Center)
-          .with_align_items(AlignItems::Center)
-          .with_justify_content(JustifyContent::Center)
-          .with_debug_name("alert_icon")
-          .with_ignore_pointer_events());
-
-  auto text_column =
-      div(ctx, mk(entity, 1),
-          ComponentConfig{}
-              .with_size(ComponentSize{expand(1.f), children()})
-              .with_flex_direction(FlexDirection::Column)
-              .with_background(Theme::Usage::None)
-              .with_debug_name("alert_text"));
-  // Text inherits the caller and sizes to itself. Fresh labels pinned both
-  // lines at the 50px component default and clipped anything longer.
-  const auto text_config = [&](const char *name) {
-    auto cfg = ComponentConfig::inherit_from(config, name)
-                   .without_border()
-                   .with_disabled(false)
-                   .with_alignment(TextAlignment::Left)
-                   .with_size(ComponentSize{percent(1.f), Size{Dim::Text}})
-                   .with_text_overflow(TextOverflow::Wrap)
-                   .with_background(Theme::Usage::None)
-                   .with_debug_name(name);
-    if (cfg.font_size_is_default)
-      cfg.with_font_size(UIStylingDefaults::get().default_font_size);
-    return cfg;
-  };
-  int text_index = 0;
-  if (HAS_TITLE)
-    label(ctx, mk(text_column.ent(), text_index++), TITLE,
-          text_config("alert_title"));
-  label(ctx, mk(text_column.ent(), text_index), std::string(message),
-        text_config("alert_message"));
-
-  bool dismissed = false;
-  if (dismissible) {
-    auto close =
-        div(ctx, mk(entity, 2),
-            ComponentConfig::inherit_from(config, "alert_close")
-                .without_border()
-                .with_disabled(false)
-                .with_label("x")
-                .with_size(ComponentSize{DefaultSpacing::resolve(32.f), DefaultSpacing::resolve(32.f)})
-                .with_background(Theme::Usage::None)
-                .with_alignment(TextAlignment::Center)
-                .with_align_items(AlignItems::Center)
-                .with_justify_content(JustifyContent::Center)
-                .with_accessible(AccessibleRole::Button, "Dismiss alert")
-                .with_debug_name("alert_close"));
-    if (!DISABLED) {
-      close.ent().template addComponentIfMissing<HasClickListener>(
-          [](Entity &) {});
-      dismissed = close.ent().template get<HasClickListener>().down;
-    }
-  }
-  return ElementResult{dismissed, entity};
+  return alert(ctx.core(), ep_pair, message, std::move(config), level,
+               dismissible);
 }
 
 
@@ -580,142 +418,33 @@ enum struct SeparatorOrientation {
 ///           ComponentConfig{}.with_label("Settings"));
 /// ```
 ElementResult
+separator(UIContextCore &ctx, EntityParent ep_pair,
+          SeparatorOrientation orientation = SeparatorOrientation::Horizontal,
+          ComponentConfig config = ComponentConfig());
+
+ElementResult
 separator(HasUIContext auto &ctx, EntityParent ep_pair,
           SeparatorOrientation orientation = SeparatorOrientation::Horizontal,
           ComponentConfig config = ComponentConfig()) {
-  auto [entity, parent] = deref(ep_pair);
-
-  // Use styling defaults if available, otherwise use resolution-scaled default
-  // Default: 1/4 of tiny spacing (8px/4 = 2px at 720p baseline)
-  auto &styling_defaults = UIStylingDefaults::get();
-  Size separator_thickness = h720(8.0f * 0.25f); // 2px at 720p
-
-  if (auto def =
-          styling_defaults.find_component_config(ComponentType::Separator)) {
-    // Use configured thickness from styling defaults
-    if (!def->size.is_default) {
-      separator_thickness = orientation == SeparatorOrientation::Horizontal
-                                ? def->size.y_axis
-                                : def->size.x_axis;
-    }
-  }
-
-  // Set default size based on orientation
-  if (config.size.is_default) {
-    if (orientation == SeparatorOrientation::Horizontal) {
-      // Horizontal: fill width, thin height
-      config.with_size(ComponentSize{percent(1.0f), separator_thickness});
-    } else {
-      // Vertical: thin width, fill height
-      config.with_size(ComponentSize{separator_thickness, percent(1.0f)});
-    }
-  }
-
-  // Default to Secondary color for subtle appearance if not specified
-  if (config.color_usage == Theme::Usage::Default) {
-    config.with_background(Theme::Usage::Secondary);
-  }
-
-  // Add small default margin if none specified
-  if (!config.has_margin()) {
-    if (orientation == SeparatorOrientation::Horizontal) {
-      config.with_margin(Margin{.top = DefaultSpacing::small(),
-                                .bottom = DefaultSpacing::small()});
-    } else {
-      config.with_margin(Margin{.left = DefaultSpacing::small(),
-                                .right = DefaultSpacing::small()});
-    }
-  }
-
-  // If there's a label, create a labeled separator: [line] Label [line]
-  if (!config.label.empty()) {
-    std::string label_text = config.label;
-    config.label = ""; // Clear label from main container
-
-    // Container should use Row layout for horizontal, Column for vertical
-    config.with_flex_direction(orientation == SeparatorOrientation::Horizontal
-                                   ? FlexDirection::Row
-                                   : FlexDirection::Column);
-    config.with_background(Theme::Usage::None);
-
-    // Adjust container size to fit content
-    if (orientation == SeparatorOrientation::Horizontal) {
-      config.with_size(ComponentSize{percent(1.0f), children()});
-    } else {
-      config.with_size(ComponentSize{children(), percent(1.0f)});
-    }
-
-    init_component(ctx, ep_pair, config, ComponentType::Separator, false,
-                   "separator_labeled");
-
-    // Create line - label - line structure
-    auto line_size = orientation == SeparatorOrientation::Horizontal
-                         ? ComponentSize{percent(0.3f), separator_thickness}
-                         : ComponentSize{separator_thickness, percent(0.3f)};
-
-    // First line
-    div(ctx, mk(entity),
-        ComponentConfig::inherit_from(config, "separator_line_1")
-            .with_size(line_size)
-            .with_background(Theme::Usage::Secondary)
-            .with_margin(Margin{}));
-
-    // Label in the middle
-    div(ctx, mk(entity),
-        ComponentConfig::inherit_from(config, "separator_label")
-            .with_size(ComponentSize{children(), children()})
-            .with_label(label_text)
-            .with_background(Theme::Usage::None)
-            .with_padding(Padding{.left = DefaultSpacing::small(),
-                                  .right = DefaultSpacing::small()})
-            .with_margin(Margin{}));
-
-    // Second line
-    div(ctx, mk(entity),
-        ComponentConfig::inherit_from(config, "separator_line_2")
-            .with_size(line_size)
-            .with_background(Theme::Usage::Secondary)
-            .with_margin(Margin{}));
-
-    return {false, entity};
-  }
-
-  // Simple separator line (no label)
-  config.with_skip_tabbing(true); // Separators shouldn't be focusable
-  init_component(ctx, ep_pair, config, ComponentType::Separator, false,
-                 "separator");
-
-  return {false, entity};
+  return separator(ctx.core(), ep_pair, orientation, std::move(config));
 }
 
+
+ElementResult
+icon_row(UIContextCore &ctx, EntityParent ep_pair,
+         afterhours::texture_manager::Texture spritesheet,
+         detail::ItemList<afterhours::texture_manager::Rectangle> frames,
+         float scale = 1.f, ComponentConfig config = ComponentConfig());
 
 template <typename Container>
 ElementResult icon_row(HasUIContext auto &ctx, EntityParent ep_pair,
                        afterhours::texture_manager::Texture spritesheet,
                        const Container &frames, float scale = 1.f,
                        ComponentConfig config = ComponentConfig()) {
-  auto [entity, parent] = deref(ep_pair);
-
-  if (config.debug_name.empty())
-    config.with_debug_name("icon_row");
-  auto row = hstack(ctx, ep_pair, config);
-
-  size_t i = 0;
-  for (const auto &frame : frames) {
-    auto icon_width = pixels(frame.width * scale);
-    auto icon_height = pixels(frame.height * scale);
-
-    sprite(ctx, mk(row.ent(), static_cast<int>(i)), spritesheet, frame,
-           ComponentConfig::inherit_from(config)
-               .with_image_alignment(
-                   afterhours::texture_manager::HasTexture::Alignment::Center)
-               .with_size(ComponentSize{icon_width, icon_height})
-               .with_skip_grid_snap(config.skip_grid_snap)
-               .with_debug_name(fmt::format("icon_row_item_{}", i)));
-    i++;
-  }
-
-  return {false, row.ent()};
+  return icon_row(
+      ctx.core(), ep_pair, spritesheet,
+      detail::item_list<afterhours::texture_manager::Rectangle>(frames),
+      scale, std::move(config));
 }
 
 
@@ -724,3 +453,7 @@ ElementResult icon_row(HasUIContext auto &ctx, EntityParent ep_pair,
 } // namespace ui
 
 } // namespace afterhours
+
+#ifndef AH_COMPILED
+#include "imm_layout_impl.h"
+#endif

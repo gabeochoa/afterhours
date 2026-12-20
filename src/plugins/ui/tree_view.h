@@ -6,6 +6,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "../../config.h"
 #include "../../logging.h"
 #include "component_init.h"
 #include "element_result.h"
@@ -62,7 +63,7 @@ template <typename T> struct TreeViewConfig {
 namespace detail {
 
 template <typename T>
-void render_tree_node(HasUIContext auto &ctx, Entity &scroll_entity,
+void render_tree_node(UIContextCore &ctx, Entity &scroll_entity,
                       const TreeNode<T> &node, HasTreeViewState &state,
                       const TreeViewConfig<T> &view_config,
                       const ComponentConfig &base_config, int depth,
@@ -128,10 +129,20 @@ void render_tree_node(HasUIContext auto &ctx, Entity &scroll_entity,
   }
 }
 
+template <typename T>
+void render_tree_node(HasUIContext auto &ctx, Entity &scroll_entity,
+                      const TreeNode<T> &node, HasTreeViewState &state,
+                      const TreeViewConfig<T> &view_config,
+                      const ComponentConfig &base_config, int depth,
+                      int &child_index) {
+  render_tree_node(ctx.core(), scroll_entity, node, state, view_config,
+                   base_config, depth, child_index);
+}
+
 } // namespace detail
 
 template <typename T>
-ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
+ElementResult tree_view(UIContextCore &ctx, EntityParent ep_pair,
                         const std::vector<TreeNode<T>> &roots,
                         const TreeViewConfig<T> &view_config,
                         ComponentConfig config = ComponentConfig()) {
@@ -177,6 +188,14 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
   bool changed = state.changed_since;
   state.changed_since = false;
   return ElementResult{changed, entity};
+}
+
+template <typename T>
+ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
+                        const std::vector<TreeNode<T>> &roots,
+                        const TreeViewConfig<T> &view_config,
+                        ComponentConfig config = ComponentConfig()) {
+  return tree_view(ctx.core(), ep_pair, roots, view_config, std::move(config));
 }
 
 } // namespace imm

@@ -30,3 +30,16 @@ core src/lib/compression.cpp
 core src/lib/hash.cpp
 core src/lib/local_time.cpp
 ui src/lib/ui_context.cpp
+ui src/lib/ui_color_swatch.cpp
+ui src/lib/ui_component_init.cpp
+ui src/lib/ui_grid.cpp
+ui src/lib/ui_imm_containers.cpp
+ui src/lib/ui_imm_controls.cpp
+ui src/lib/ui_imm_layout.cpp
+ui src/lib/ui_imm_primitives.cpp
+ui src/lib/ui_imm_value.cpp
+ui src/lib/ui_line_chart.cpp
+ui src/lib/ui_menu.cpp
+ui src/lib/ui_profiler.cpp
+ui src/lib/ui_prompt_bar.cpp
+ui src/lib/ui_setting_row.cpp

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../color.h"
+#include "context.h"
 #include "component_config.h"
 #include "element_result.h"
 #include "entity_management.h"
@@ -176,7 +177,8 @@ struct SettingRowConfig {
 ///             &volume);
 /// ```
 template <typename ValueT>
-ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
+ElementResult setting_row(UIContextCore &ctx, UIActionPort actions,
+                          EntityParent ep_pair,
                           const SettingRowConfig &row_config, ValueT value,
                           ComponentConfig config = ComponentConfig()) {
   auto [entity, parent] = deref(ep_pair);
@@ -337,7 +339,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
             stepper_cfg.apply_overrides(*row_config.slot_control_config);
       }
 
-      if (stepper(ctx, mk(entity), value.second, *value.first, stepper_cfg))
+      if (stepper(ctx, mk(entity), detail::string_list(value.second), *value.first, stepper_cfg))
         changed = true;
     }
     break;
@@ -444,7 +446,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
       }
 
       if (auto result =
-              dropdown(ctx, mk(entity), options, *idx_ptr, dropdown_cfg);
+              dropdown(ctx, actions, mk(entity), detail::string_list(options), *idx_ptr, dropdown_cfg);
           result) {
         changed = true;
       }
@@ -454,6 +456,14 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
   }
 
   return {changed, entity};
+}
+
+template <typename ValueT>
+ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
+                          const SettingRowConfig &row_config, ValueT value,
+                          ComponentConfig config = ComponentConfig()) {
+  return setting_row(ctx.core(), ctx.action_port(), ep_pair, row_config, std::move(value),
+                     std::move(config));
 }
 
 // ========== Convenience overloads ==========
@@ -473,6 +483,14 @@ inline SettingRowConfig prepare_row(SettingRowConfig row,
 } // namespace detail
 
 /// Toggle setting row (bool value)
+ElementResult
+setting_row_toggle(UIContextCore &ctx, UIActionPort actions,
+                   EntityParent ep_pair, const std::string &label, bool &value,
+                   const std::string &icon = "",
+                   Color icon_color = colors::soft_green,
+                   ComponentConfig config = ComponentConfig(),
+                   SettingRowConfig row_config = SettingRowConfig());
+
 inline ElementResult
 setting_row_toggle(HasUIContext auto &ctx, EntityParent ep_pair,
                    const std::string &label, bool &value,
@@ -480,35 +498,61 @@ setting_row_toggle(HasUIContext auto &ctx, EntityParent ep_pair,
                    Color icon_color = colors::soft_green,
                    ComponentConfig config = ComponentConfig(),
                    SettingRowConfig row_config = SettingRowConfig()) {
-  row_config = detail::prepare_row(row_config, label, SettingRowControlType::Toggle, icon, icon_color);
-  return setting_row(ctx, ep_pair, row_config, &value, config);
+  return setting_row_toggle(ctx.core(), ctx.action_port(), ep_pair, label,
+                            value, icon, icon_color, std::move(config),
+                            std::move(row_config));
 }
 
 /// Stepper setting row (index into options)
+ElementResult
+setting_row_stepper(UIContextCore &ctx, UIActionPort actions,
+                    EntityParent ep_pair, const std::string &label,
+                    size_t &option_idx, const std::vector<std::string> &options,
+                    const std::string &icon = "",
+                    Color icon_color = colors::soft_blue,
+                    ComponentConfig config = ComponentConfig(),
+                    SettingRowConfig row_config = SettingRowConfig());
+
 inline ElementResult setting_row_stepper(
     HasUIContext auto &ctx, EntityParent ep_pair, const std::string &label,
     size_t &option_idx, const std::vector<std::string> &options,
     const std::string &icon = "", Color icon_color = colors::soft_blue,
     ComponentConfig config = ComponentConfig(),
-                   SettingRowConfig row_config = SettingRowConfig()) {
-  row_config = detail::prepare_row(row_config, label, SettingRowControlType::Stepper, icon, icon_color);
-  return setting_row(ctx, ep_pair, row_config,
-                     std::make_pair(&option_idx, options), config);
+    SettingRowConfig row_config = SettingRowConfig()) {
+  return setting_row_stepper(ctx.core(), ctx.action_port(), ep_pair, label,
+                             option_idx, options, icon, icon_color,
+                             std::move(config), std::move(row_config));
 }
 
 /// Dropdown setting row (select from options)
+ElementResult setting_row_dropdown(
+    UIContextCore &ctx, UIActionPort actions, EntityParent ep_pair,
+    const std::string &label, size_t &option_idx,
+    const std::vector<std::string> &options, const std::string &icon = "",
+    Color icon_color = colors::soft_blue,
+    ComponentConfig config = ComponentConfig(),
+    SettingRowConfig row_config = SettingRowConfig());
+
 inline ElementResult setting_row_dropdown(
     HasUIContext auto &ctx, EntityParent ep_pair, const std::string &label,
     size_t &option_idx, const std::vector<std::string> &options,
     const std::string &icon = "", Color icon_color = colors::soft_blue,
     ComponentConfig config = ComponentConfig(),
-                   SettingRowConfig row_config = SettingRowConfig()) {
-  row_config = detail::prepare_row(row_config, label, SettingRowControlType::Dropdown, icon, icon_color);
-  return setting_row(ctx, ep_pair, row_config,
-                     std::make_pair(&option_idx, options), config);
+    SettingRowConfig row_config = SettingRowConfig()) {
+  return setting_row_dropdown(ctx.core(), ctx.action_port(), ep_pair, label,
+                              option_idx, options, icon, icon_color,
+                              std::move(config), std::move(row_config));
 }
 
 /// Slider setting row (float 0.0-1.0)
+ElementResult
+setting_row_slider(UIContextCore &ctx, UIActionPort actions,
+                   EntityParent ep_pair, const std::string &label, float &value,
+                   const std::string &icon = "",
+                   Color icon_color = colors::soft_red,
+                   ComponentConfig config = ComponentConfig(),
+                   SettingRowConfig row_config = SettingRowConfig());
+
 inline ElementResult
 setting_row_slider(HasUIContext auto &ctx, EntityParent ep_pair,
                    const std::string &label, float &value,
@@ -516,34 +560,51 @@ setting_row_slider(HasUIContext auto &ctx, EntityParent ep_pair,
                    Color icon_color = colors::soft_red,
                    ComponentConfig config = ComponentConfig(),
                    SettingRowConfig row_config = SettingRowConfig()) {
-  row_config = detail::prepare_row(row_config, label, SettingRowControlType::Slider, icon, icon_color);
-  return setting_row(ctx, ep_pair, row_config, &value, config);
+  return setting_row_slider(ctx.core(), ctx.action_port(), ep_pair, label,
+                            value, icon, icon_color, std::move(config),
+                            std::move(row_config));
 }
 
 /// Integer setting row (signed range, no option list)
-inline ElementResult setting_row_integer(
-    HasUIContext auto &ctx, EntityParent ep_pair, const std::string &label,
-    int &value, int min_value, int max_value, const std::string &icon = "",
-    Color icon_color = colors::soft_blue,
-    ComponentConfig config = ComponentConfig(),
-    SettingRowConfig row_config = SettingRowConfig()) {
-  row_config = detail::prepare_row(row_config, label,
-                                   SettingRowControlType::Integer, icon,
-                                   icon_color);
-  return setting_row(ctx, ep_pair, row_config,
-                     SettingRowInteger{&value, min_value, max_value}, config);
+ElementResult
+setting_row_integer(UIContextCore &ctx, UIActionPort actions,
+                    EntityParent ep_pair, const std::string &label, int &value,
+                    int min_value, int max_value, const std::string &icon = "",
+                    Color icon_color = colors::soft_blue,
+                    ComponentConfig config = ComponentConfig(),
+                    SettingRowConfig row_config = SettingRowConfig());
+
+inline ElementResult
+setting_row_integer(HasUIContext auto &ctx, EntityParent ep_pair,
+                    const std::string &label, int &value, int min_value,
+                    int max_value, const std::string &icon = "",
+                    Color icon_color = colors::soft_blue,
+                    ComponentConfig config = ComponentConfig(),
+                    SettingRowConfig row_config = SettingRowConfig()) {
+  return setting_row_integer(ctx.core(), ctx.action_port(), ep_pair, label,
+                             value, min_value, max_value, icon, icon_color,
+                             std::move(config), std::move(row_config));
 }
 
 /// Display-only setting row (read-only string)
+ElementResult
+setting_row_display(UIContextCore &ctx, UIActionPort actions,
+                    EntityParent ep_pair, const std::string &label,
+                    const std::string &value, const std::string &icon = "",
+                    Color icon_color = colors::soft_purple,
+                    ComponentConfig config = ComponentConfig(),
+                    SettingRowConfig row_config = SettingRowConfig());
+
 inline ElementResult
 setting_row_display(HasUIContext auto &ctx, EntityParent ep_pair,
                     const std::string &label, const std::string &value,
                     const std::string &icon = "",
                     Color icon_color = colors::soft_purple,
                     ComponentConfig config = ComponentConfig(),
-                   SettingRowConfig row_config = SettingRowConfig()) {
-  row_config = detail::prepare_row(row_config, label, SettingRowControlType::Display, icon, icon_color);
-  return setting_row(ctx, ep_pair, row_config, value, config);
+                    SettingRowConfig row_config = SettingRowConfig()) {
+  return setting_row_display(ctx.core(), ctx.action_port(), ep_pair, label,
+                             value, icon, icon_color, std::move(config),
+                             std::move(row_config));
 }
 
 } // namespace imm
@@ -551,3 +612,7 @@ setting_row_display(HasUIContext auto &ctx, EntityParent ep_pair,
 } // namespace ui
 
 } // namespace afterhours
+
+#ifndef AH_COMPILED
+#include "setting_row_impl.h"
+#endif
