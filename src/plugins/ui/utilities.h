@@ -432,12 +432,46 @@ static void register_after_ui_updates(SystemManager &sm) {
         std::make_unique<ui::UpdateTooltips<InputAction>>());
 }
 
-/// setup() with an explicit starting resolution.
-template<typename InputAction = DefaultAction, typename... UserSystems>
-static Entity &setup_with_resolution(SystemManager &sm,
-                                     const window_manager::Resolution &rez,
-                                     UserSystems &&...user_systems) {
-    Entity &ui_root = init_ui_plugin<InputAction>();
+namespace detail {
+
+// Everything setup and the frame loop need to know about the caller's action
+// enum, as plain function pointers. Ports rather than prebuilt systems: the
+// bridges are still constructed after init_ui_plugin, in the order they
+// always were, so a system constructor that reads a UI singleton still finds
+// it. Setup ports are separate from what run() adds, because a setup-only TU
+// must not be handed pointers to the keymap and the renderers.
+struct UISetupPorts {
+    Entity &(*init)();
+    void (*register_before)(SystemManager &);
+    void (*register_after)(SystemManager &);
+};
+
+template<typename InputAction>
+UISetupPorts ui_setup_ports() {
+    return {&init_ui_plugin<InputAction>,
+            &register_before_ui_updates<InputAction>,
+            &register_after_ui_updates<InputAction>};
+}
+
+// The one place a user-system pack is still a pack. Every distinct pack used
+// to re-instantiate setup and the whole frame loop; now it instantiates this
+// collect and nothing past it.
+template<typename... UserSystems>
+std::vector<std::unique_ptr<SystemBase>> collect_user_systems(
+    UserSystems &&...user_systems) {
+    std::vector<std::unique_ptr<SystemBase>> systems;
+    systems.reserve(sizeof...(UserSystems));
+    (systems.push_back(std::forward<UserSystems>(user_systems)), ...);
+    return systems;
+}
+
+// Non-template on purpose, and inline only until there is a compiled UI TU to
+// put it in. It is the body setup_with_resolution used to be.
+inline Entity &setup_erased(
+    SystemManager &sm, const window_manager::Resolution &rez,
+    std::vector<std::unique_ptr<SystemBase>> user_systems,
+    const UISetupPorts &ports) {
+    Entity &ui_root = ports.init();
 
     // RunAutoLayout needs this; init_ui_plugin does not create it. Skip if the
     // app already owns one.
@@ -446,11 +480,32 @@ static Entity &setup_with_resolution(SystemManager &sm,
         window_manager::add_singleton_components(ui_root, rez, 60);
     }
 
-    register_before_ui_updates<InputAction>(sm);
-    // Fold: one register_update_system() call per system, in argument order.
-    (sm.register_update_system(std::forward<UserSystems>(user_systems)), ...);
-    register_after_ui_updates<InputAction>(sm);
+    ports.register_before(sm);
+    for (auto &system : user_systems)
+        sm.register_update_system(std::move(system));
+    ports.register_after(sm);
     return ui_root;
+}
+
+inline void append_render_systems(
+    SystemManager &sm,
+    std::vector<std::unique_ptr<SystemBase>> user_systems) {
+    for (auto &system : user_systems)
+        sm.register_render_system(std::move(system));
+}
+
+}  // namespace detail
+
+/// setup() with an explicit starting resolution.
+template<typename InputAction = DefaultAction, typename... UserSystems>
+static Entity &setup_with_resolution(SystemManager &sm,
+                                     const window_manager::Resolution &rez,
+                                     UserSystems &&...user_systems) {
+    return detail::setup_erased(
+        sm, rez,
+        detail::collect_user_systems(
+            std::forward<UserSystems>(user_systems)...),
+        detail::ui_setup_ports<InputAction>());
 }
 
 /// Creates the UI root and registers the update systems in the only order that
@@ -463,9 +518,11 @@ static Entity &setup_with_resolution(SystemManager &sm,
 /// composes stay public for custom ordering.
 template<typename InputAction = DefaultAction, typename... UserSystems>
 static Entity &setup(SystemManager &sm, UserSystems &&...user_systems) {
-    return setup_with_resolution<InputAction>(
+    return detail::setup_erased(
         sm, window_manager::Resolution{1280, 720},
-        std::forward<UserSystems>(user_systems)...);
+        detail::collect_user_systems(
+            std::forward<UserSystems>(user_systems)...),
+        detail::ui_setup_ports<InputAction>());
 }
 
 template<typename InputAction>
@@ -489,15 +546,19 @@ static void register_batched_render_systems(
 template<typename InputAction, typename... UserSystems>
 static void register_render_systems_after_ui(
     SystemManager &sm, InputAction toggle_debug, UserSystems &&...user_systems) {
+    auto systems = detail::collect_user_systems(
+        std::forward<UserSystems>(user_systems)...);
     register_render_systems<InputAction>(sm, toggle_debug);
-    (sm.register_render_system(std::forward<UserSystems>(user_systems)), ...);
+    detail::append_render_systems(sm, std::move(systems));
 }
 
 template<typename InputAction, typename... UserSystems>
 static void register_batched_render_systems_after_ui(
     SystemManager &sm, InputAction toggle_debug, UserSystems &&...user_systems) {
+    auto systems = detail::collect_user_systems(
+        std::forward<UserSystems>(user_systems)...);
     register_batched_render_systems<InputAction>(sm, toggle_debug);
-    (sm.register_render_system(std::forward<UserSystems>(user_systems)), ...);
+    detail::append_render_systems(sm, std::move(systems));
 }
 
 /// Conventional key bindings for the UI's own actions.
@@ -598,17 +659,23 @@ static input::ProvidesInputMapping::GameMapping default_keymap() {
 // (render_texture.texture / draw_texture_pro); the Metal/sokol backend drives
 // its own frame loop (see floatinghotel main.cpp), so run() is not built there.
 #if defined(AFTER_HOURS_USE_RAYLIB)
-/// Opens a window, wires input + UI, and runs the frame loop until the window
-/// closes. Returns a main()-style exit code.
-///
-///     int main() { return ui::run<>({.title = "hello"},
-///                                   std::make_unique<MySystem>()); }
-///
-/// This is the whole-app convenience path. Anything it decides for you --
-/// keymap, resolution singleton, clear color, system order -- is reachable
-/// piecemeal via graphics::init + default_keymap + setup + the loop below.
-template<typename InputAction = DefaultAction, typename... UserSystems>
-static int run(const graphics::Config &cfg, UserSystems &&...user_systems) {
+namespace detail {
+
+// One per action enum, where a lambda in run() would be one per pack.
+template<typename InputAction>
+void register_default_render(SystemManager &sm) {
+    register_render_systems<InputAction>(sm);
+}
+
+// The frame loop run() used to be, with the action enum behind the same
+// ports setup takes plus the two things only a whole app needs: a keymap and
+// the render registration. Inline until there is a compiled UI TU.
+inline int run_erased(
+    const graphics::Config &cfg,
+    std::vector<std::unique_ptr<SystemBase>> user_systems,
+    const UISetupPorts &ports,
+    input::ProvidesInputMapping::GameMapping (*keymap)(),
+    void (*register_render)(SystemManager &)) {
     if (!graphics::init(cfg)) {
         log_error("graphics::init failed; cannot run");
         return 1;
@@ -618,16 +685,16 @@ static int run(const graphics::Config &cfg, UserSystems &&...user_systems) {
     // setup_with_resolution.
     if (!EntityHelper::has_singleton<input::InputCollector>()) {
         input::add_singleton_components(EntityHelper::createEntity(),
-                                        default_keymap<InputAction>());
+                                        keymap());
     }
 
     SystemManager systems;
     // Input must tick before the UI reads the collector this frame.
     input::register_update_systems(systems);
-    setup_with_resolution<InputAction>(
-        systems, window_manager::Resolution{cfg.width, cfg.height},
-        std::forward<UserSystems>(user_systems)...);
-    register_render_systems<InputAction>(systems);
+    setup_erased(systems,
+                 window_manager::Resolution{cfg.width, cfg.height},
+                 std::move(user_systems), ports);
+    register_render(systems);
 
     while (!graphics::window_should_close()) {
         graphics::begin_frame();
@@ -659,6 +726,27 @@ static int run(const graphics::Config &cfg, UserSystems &&...user_systems) {
 
     graphics::shutdown();
     return 0;
+}
+
+}  // namespace detail
+
+/// Opens a window, wires input + UI, and runs the frame loop until the window
+/// closes. Returns a main()-style exit code.
+///
+///     int main() { return ui::run<>({.title = "hello"},
+///                                   std::make_unique<MySystem>()); }
+///
+/// This is the whole-app convenience path. Anything it decides for you --
+/// keymap, resolution singleton, clear color, system order -- is reachable
+/// piecemeal via graphics::init + default_keymap + setup + the loop above.
+template<typename InputAction = DefaultAction, typename... UserSystems>
+static int run(const graphics::Config &cfg, UserSystems &&...user_systems) {
+    return detail::run_erased(
+        cfg,
+        detail::collect_user_systems(
+            std::forward<UserSystems>(user_systems)...),
+        detail::ui_setup_ports<InputAction>(), &default_keymap<InputAction>,
+        &detail::register_default_render<InputAction>);
 }
 #endif
 
