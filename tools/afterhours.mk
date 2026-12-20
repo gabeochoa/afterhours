@@ -116,24 +116,11 @@ endif
 # yyjson is C and has no PCH to put types in.
 AH_C_DEBUG_FLAGS := $(if $(filter modules,$(AH_DEBUG)),-g,$(AH_DEBUG_FLAGS))
 
-# ccache will not cache a translation unit that includes a PCH at all unless
-# it is told to be sloppy about defines and time macros: measured with
-# ccache 4.8, two calls, both "Could not use precompiled header". The
-# include_file pair is the newly-created-header race, which explicit
-# prerequisites and an atomically renamed PCH are what make safe here.
-# hash_dir is left alone on purpose: turning it off shares objects across
-# clones by putting the wrong working directory in their debug info.
-AH_CXX := $(CXX)
-AH_CC := $(CC)
-ifeq ($(AH_CACHE),ccache)
-AH_CXX := ccache $(CXX)
-AH_CC := ccache $(CC)
-CCACHE_SLOPPINESS ?= pch_defines,time_macros,include_file_mtime,include_file_ctime
-CCACHE_BASEDIR ?= $(HOME)
-export CCACHE_SLOPPINESS CCACHE_BASEDIR
-else ifneq ($(AH_CACHE),none)
-$(error AH_CACHE is "$(AH_CACHE)"; use none or ccache)
-endif
+# One cache configuration for the repo and every game, in tools/cache.mk,
+# with what shares across clones and what does not measured there.
+include $(AH_TOOLS)/cache.mk
+AH_CXX := $(AH_CACHE_PREFIX) $(CXX)
+AH_CC := $(AH_CACHE_PREFIX) $(CC)
 
 # Pin <afterhours/...> to this checkout whatever its directory is called. A
 # bare -isystem on the parent silently picks up a sibling clone.

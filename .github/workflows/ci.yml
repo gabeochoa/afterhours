@@ -12,11 +12,33 @@ concurrency:
 jobs:
   test:
     runs-on: macos-latest
+    env:
+      AH_CACHE: ccache
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      # A runner is not a developer machine with fifty gigabytes to spare,
+      # and the repository cache is shared. Objects compress well.
+      CCACHE_MAXSIZE: 2G
     steps:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
-        run: brew install raylib fmt
+        run: brew install raylib fmt ccache
+
+      # Objects, not PCHs. A restored PCH is older than the checkout that
+      # just happened, so tools/ah_pch.py would rebuild it anyway; a rebuilt
+      # one in the same workspace is byte-identical, which is what lets the
+      # objects that include it hit. The key carries the commit so each run
+      # saves what it learned, and the restore key finds the last one.
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-macos-${{ github.sha }}
+          restore-keys: |
+            ccache-macos-
+
+      - name: Zero ccache statistics
+        run: ccache --zero-stats
 
       - name: Check boundaries
         run: make -C tests check-boundaries
@@ -64,6 +86,12 @@ jobs:
           else
             make -C examples all
           fi
+
+      # Always, because a cache nobody reads the statistics of is the
+      # downstream story this replaces: switched on, caching nothing.
+      - name: ccache statistics
+        if: always()
+        run: ccache --show-stats
 
   windows-json:
     runs-on: windows-latest
