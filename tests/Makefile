@@ -143,6 +143,7 @@ ALL_TESTS := \
 	shimmer_test \
 	particles_test \
 	trigger_volume_test \
+	interaction_test \
 	ui_modifiers_test \
 	rotation_hit_test \
 	ancestor_transform_test \
