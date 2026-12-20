@@ -107,11 +107,10 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-Enough to prove the mode end to end, and deliberately none of the
-subsystems with moves of their own planned. This change establishes the
-library; autolayout, drawing, graphics, input, files and theme I/O, JSON
-and settings, audio and capture, the ECS non-template half,
-`ComponentConfig` and rendering move separately.
+The proof modules that established the mode, and `ComponentConfig`'s
+special members and merge work. Autolayout, drawing, graphics, input,
+files and theme I/O, JSON and settings, audio and capture, the ECS
+non-template half and rendering still move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -119,16 +118,19 @@ and settings, audio and capture, the ECS non-template half,
 | `compression` | stored-block compressor, the whole inflater and its `BitReader` and `Huffman` types | nothing |
 | `hash` | the `core_hash` loop | the two constants |
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
+| `component_config` | every special member, the override merge, inheritance, automatic defaults, background resolution, the type-scale warning and the deprecated presets | the layout, every `with_*` setter, the `has_*` predicates and the extension templates |
 
-All four are `core`. Colour lives under `plugins/` and is core anyway,
-because the drawing helpers call it and a backend-only game should not
-have to build the UI to get a colour. Logging is not here: moving it out
-of the core template path is its own change, with its own sink design.
+The first four are `core`. Colour lives under `plugins/` and is core
+anyway, because the drawing helpers call it and a backend-only game should
+not have to build the UI to get a colour. `ComponentConfig` is `ui`, and
+its header keeps every include it had: the fields and setters name them
+all, so the win is the bodies and not the closure. Logging is not here:
+moving it out of the core template path is its own change, with its own
+sink design.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a
-touched unit. With modules this small the touched unit is expected to
-move little. That is the baseline the larger moves are measured against.
+touched unit. It is a UI game, so it builds the config bodies too.
 
 ## The fingerprint
 
