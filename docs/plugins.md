@@ -266,3 +266,15 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Vector operators (opt-in)
+
+`src/plugins/vector_operators.h` replaces the vendored `RaylibOpOverloads.h` without its surprises. Nothing appears until a translation unit asks:
+
+```cpp
+#include <afterhours/src/plugins/vector_operators.h>
+using namespace afterhours::vector_operators;
+Vec2 next = pos + velocity * dt;
+```
+
+Operators delegate to `math3d.h`, which is pinned against raymath, and they cover `Vec2`/`Vec3`/`Vec4` arithmetic plus matrix multiplication on raylib and the fallback types alike. There's no color arithmetic, no stream insertion, and no epsilon `operator==`; `vector2_equals` says that out loud.
