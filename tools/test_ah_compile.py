@@ -42,6 +42,15 @@ class CommandTests(unittest.TestCase):
         self.assertTrue(any("E2E" in f for f in flags))
         self.assertTrue(any("ROBOTO" in f for f in flags))
 
+    def test_a_dev_undefine_survives_define_sorting(self):
+        flags = ah_compile.pch_flags(
+            ["-std=c++20", "-O2", "-DNDEBUG", "-O1", "-UNDEBUG",
+             "-USOMETHING_PREDEFINED"], {})
+        self.assertNotIn("-DNDEBUG=1", flags)
+        self.assertIn("-UNDEBUG", flags)
+        self.assertIn("-USOMETHING_PREDEFINED", flags)
+        self.assertLess(flags.index("-O2"), flags.index("-O1"))
+
     def test_duplicate_include_dirs_collapse(self):
         with tempfile.TemporaryDirectory() as directory:
             flags = ah_compile.pch_flags(
@@ -56,10 +65,10 @@ class DecideTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
 
-    def decide(self, text, flags=None, name="x_test.cpp"):
+    def decide(self, text, flags=None, name="x_test.cpp", **kwargs):
         path = self.root / name
         path.write_text(text)
-        return ah_compile.decide(path, FLAGS + (flags or []))
+        return ah_compile.decide(path, FLAGS + (flags or []), **kwargs)
 
     def test_harness_defaults_to_none_and_full_ui(self):
         (self.root / "ui_test_harness.h").write_text(
@@ -124,6 +133,16 @@ class DecideTests(unittest.TestCase):
         ui = self.decide("#define AFTER_HOURS_EXAMPLE_UI\n"
                          '#include "example_helper.h"\n', name="ui.cpp")
         self.assertEqual(ui["profile"], "ui")
+
+    def test_an_optimised_game_can_ask_for_the_pch_back(self):
+        # The web is -O2 everywhere, which is a game and not a benchmark
+        # singleton. A dev profile's -O1 after the copied -O2 wins too.
+        web = self.decide("#include <afterhours/src/plugins/ui.h>\n",
+                          ["-O2"], allow_optimised=True)
+        self.assertEqual(web["profile"], "ui")
+        dev = self.decide("#include <afterhours/src/plugins/ui.h>\n",
+                          ["-O2", "-O1"], name="dev.cpp")
+        self.assertEqual(dev["profile"], "ui")
 
     def test_no_afterhours_no_pch(self):
         decision = self.decide("#include <cstdio>\nint main() {}\n")
