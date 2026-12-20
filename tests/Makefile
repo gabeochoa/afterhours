@@ -130,6 +130,7 @@ ALL_TESTS := \
 	file_drop_test \
 	timer_test \
 	jobs_test \
+	utility_jobs_paths_test \
 	frame_phases_test \
 	color_value_test \
 	value_types_test \
