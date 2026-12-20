@@ -266,3 +266,29 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## World blobs
+
+`src/plugins/world_blob.h` turns a whole entity collection into one byte blob and back, for save slots and network sync. Choose this only when you really want every runtime component. A game with a curated save shape still wants `snapshot.h` DTOs or its own JSON, because this blob's promise is the opposite one: the world comes back as it was.
+
+The component tuple is the schema, and each component says which fields travel:
+
+```cpp
+struct Pos : BaseComponent {
+  float x = 0, y = 0;
+  static bool serialize_blob(auto &a, Pos &self) { return a(self.x, self.y); }
+};
+using Save = world_blob::World<std::tuple<Pos, HasName, Holder>>;
+world_blob::Options options{.schema_version = 3,
+                            .is_static = [](const Entity &e) { return e.hasTag(WALL); },
+                            .fixup = clear_dangling_items};
+auto blob = Save::encode(world, options);
+auto result = Save::decode(world, *blob, options);
+if (!result) log_error("{}", result.message);
+```
+
+Fields can be fixed-width integers, enums, `bool`, `float`, `double`, strings, vectors, arrays, optionals, pairs and bitsets, or structs of your own with the same `serialize_blob`. For a type you don't own, specialize `world_blob::Codec<T>`. Anything else won't compile, `EntityHandle` included: handles don't survive a restore because slots and generations are rebuilt, so store `EntityID`s and resolve them in the fixup, which runs after the restore for exactly that job.
+
+Entity ids, types, tags and permanency travel. Cleanup-flagged entities don't, components outside the tuple don't, and singleton registrations clear with the rest of the runtime state, so re-register them in the fixup. `encode_dynamic_only` leaves out whatever `is_static` claims and the decoder keeps its own copies, which is how a periodic sync avoids resending the walls. Decoding builds the whole world away from the live collection first, so any refusal leaves the live world untouched.
+
+Positional payloads can't cross a layout change, and this decoder won't pretend otherwise. The blob carries a checksum over the tuple's type names, so adding, removing, renaming or reordering a component gets a `SchemaMismatch` instead of a misread. It can't see inside a component, though, which is why you bump `schema_version` when fields change. Migrating an old save to a new schema is your envelope's job, not this decoder's.

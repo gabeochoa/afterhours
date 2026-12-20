@@ -963,6 +963,58 @@ public:
     rebuild_handle_store_from_entities();
   }
 
+  [[nodiscard]] bool is_permanent(const EntityID id) const {
+    return permanent_ids.contains(id);
+  }
+
+  // Install a fully decoded world whose entities carry chosen ids, as a
+  // save or a peer supplied them. replace_all_entities alone isn't safe
+  // for this: a restored id can still sit in the process-wide free list
+  // or past the generator, so the next createEntity hands it out again,
+  // and a rebuilt slot table restarts generations at one, which lets an
+  // old handle resolve to whatever took its slot. This claims the ids,
+  // moves every slot generation past the old world's, and restores
+  // permanency. False leaves the collection untouched. No handle from
+  // before the restore survives it, and singleton registrations clear
+  // with the rest of the runtime state, so re-register afterwards.
+  bool restore_entities(Entities new_entities,
+                        const std::vector<EntityID> &permanent = {}) {
+    std::unordered_set<EntityID> ids;
+    ids.reserve(new_entities.size());
+    EntityID highest = -1;
+    for (const auto &sp : new_entities) {
+      if (!sp || sp->id < 0 || sp->cleanup || !ids.insert(sp->id).second)
+        return false;
+      highest = std::max(highest, sp->id);
+    }
+    for (const EntityID id : permanent)
+      if (!ids.contains(id))
+        return false;
+
+    std::vector<EntityHandle::Slot> old_gens;
+    old_gens.reserve(slots.size());
+    for (const Slot &s : slots)
+      old_gens.push_back(s.gen);
+    {
+      std::lock_guard<std::mutex> lock(detail::free_entity_ids_mutex());
+      std::erase_if(detail::free_entity_ids(),
+                    [&](EntityID id) { return ids.contains(id); });
+      int next = ENTITY_ID_GEN.load();
+      while (next <= highest &&
+             !ENTITY_ID_GEN.compare_exchange_weak(next, highest + 1)) {
+      }
+    }
+    replace_all_entities(std::move(new_entities));
+    permanent_ids.insert(permanent.begin(), permanent.end());
+    for (std::size_t i = 0; i < slots.size(); i++) {
+      const EntityHandle::Slot old = i < old_gens.size() ? old_gens[i] : 0;
+      slots[i].gen = bump_gen(std::max(old, slots[i].gen));
+      while (slots[i].gen == old)
+        slots[i].gen = bump_gen(slots[i].gen);
+    }
+    return true;
+  }
+
   OptEntity getEntityForID(const EntityID id) const {
     if (id == -1)
       return {};
