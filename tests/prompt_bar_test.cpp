@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <format>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -96,9 +97,9 @@ TEST(prompt_bar_renders_items_in_a_row_without_overlap) {
 
   UIComponent *prev_item = nullptr;
   for (int i = 0; i < 3; ++i) {
-    auto *item = h.find(fmt::format("prompt_item_{}", i));
-    auto *cap = h.find(fmt::format("prompt_keycap_{}", i));
-    auto *label = h.find(fmt::format("prompt_label_{}", i));
+    auto *item = h.find(std::format("prompt_item_{}", i));
+    auto *cap = h.find(std::format("prompt_keycap_{}", i));
+    auto *label = h.find(std::format("prompt_label_{}", i));
     CHECK(item != nullptr && cap != nullptr && label != nullptr);
     if (!item || !cap || !label)
       continue;
@@ -111,7 +112,7 @@ TEST(prompt_bar_renders_items_in_a_row_without_overlap) {
             prev_item->rect().x + prev_item->rect().width - 0.5f);
     CHECK(cap->rect().x >= item->rect().x - 0.5f);
     CHECK(label->rect().x >= cap->rect().x + cap->rect().width - 0.5f);
-    Entity &cap_ent = ent_for(h, fmt::format("prompt_keycap_{}", i).c_str());
+    Entity &cap_ent = ent_for(h, std::format("prompt_keycap_{}", i).c_str());
     CHECK(cap_ent.has<HasLabel>());
     if (cap_ent.has<HasLabel>())
       CHECK(cap_ent.get<HasLabel>().alignment == TextAlignment::Center);

@@ -1,6 +1,5 @@
 // Widgets nothing rebuilds get destroyed once they are past the grace window.
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/ah.h>
 #include <afterhours/src/plugins/ui/entity_management.h>

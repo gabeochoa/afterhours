@@ -1,4 +1,5 @@
 #include "ui_test_harness.h"
+#include <format>
 
 using namespace ui_test;
 using namespace afterhours::ui::imm;
@@ -22,7 +23,7 @@ static std::vector<std::string> draw_signature(bool draw_only) {
   div(h.context(), mk(h.root(), 0), cfg);
   std::vector<std::string> sig;
   for (const auto &c : h.render())
-    sig.push_back(fmt::format("{} {:.0f},{:.0f},{:.0f},{:.0f} {} {} {} {} {}",
+    sig.push_back(std::format("{} {:.0f},{:.0f},{:.0f},{:.0f} {} {} {} {} {}",
                               c.op, c.rect.x, c.rect.y, c.rect.width,
                               c.rect.height, (int)c.color.r, (int)c.color.g,
                               (int)c.color.b, (int)c.color.a, c.text));

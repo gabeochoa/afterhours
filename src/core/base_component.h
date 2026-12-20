@@ -1,12 +1,10 @@
 #pragma once
 
-#include <memory>
+#include <cstddef>
 #include <type_traits>
-#include <vector>
 
 #include "../logging.h"
 #include "../config.h"
-#include "../type_name.h"
 
 namespace afterhours {
 

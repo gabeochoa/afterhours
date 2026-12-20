@@ -1,6 +1,6 @@
 #pragma once
 
-#include <string>
+#include <string_view>
 
 template <typename T> [[nodiscard]] constexpr auto type_name() {
   std::string_view name, prefix, suffix;

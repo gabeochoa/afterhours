@@ -28,7 +28,6 @@
 // Run:   ./on_draw_example      (writes on_draw_example.png, exits 0)
 
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <cstdio>
 #include <filesystem>

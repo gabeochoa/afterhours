@@ -4,7 +4,6 @@
 
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/src/blend.h>
 #include <afterhours/src/graphics_types.h>

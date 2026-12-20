@@ -11,6 +11,7 @@
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/ui/grid.h>
+#include <format>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -19,7 +20,7 @@ using ui_test::ImmTestHarness;
 
 namespace {
 UIComponent *cell_at(ImmTestHarness &h, int r, int c) {
-  return h.find(fmt::format("cell_{}_{}", r, c));
+  return h.find(std::format("cell_{}_{}", r, c));
 }
 } // namespace
 
@@ -37,7 +38,7 @@ TEST(columns_line_up_across_rows) {
       grid_cell(h.context(), tbl, r, c,
                 ComponentConfig{}
                     .with_label(std::string((size_t)(1 + r * 4 + c), 'x'))
-                    .with_debug_name(fmt::format("cell_{}_{}", r, c)));
+                    .with_debug_name(std::format("cell_{}_{}", r, c)));
   h.layout_only();
 
   for (int c = 0; c < 4; c++) {
@@ -66,7 +67,7 @@ TEST(explicit_tracks_are_honoured) {
     for (int c = 0; c < 3; c++)
       grid_cell(h.context(), tbl, r, c,
                 ComponentConfig{}.with_debug_name(
-                    fmt::format("cell_{}_{}", r, c)));
+                    std::format("cell_{}_{}", r, c)));
   h.layout_only();
 
   CHECK(cell_at(h, 0, 0) != nullptr);
@@ -97,7 +98,7 @@ TEST(a_spanning_cell_covers_the_tracks_it_hides) {
             ComponentConfig{}.with_debug_name("cell_0_3"));
   for (int c = 0; c < 4; c++)
     grid_cell(h.context(), tbl, 1, c,
-              ComponentConfig{}.with_debug_name(fmt::format("cell_1_{}", c)));
+              ComponentConfig{}.with_debug_name(std::format("cell_1_{}", c)));
   h.layout_only();
 
   UIComponent *spanned = cell_at(h, 0, 0);
@@ -139,7 +140,7 @@ TEST(cells_and_gaps_together_fit_the_row) {
     for (int c = 0; c < 16; c++)
       grid_cell(h.context(), tbl, r, c,
                 ComponentConfig{}.with_debug_name(
-                    fmt::format("cell_{}_{}", r, c)));
+                    std::format("cell_{}_{}", r, c)));
   h.layout_only();
 
   UIComponent *first = cell_at(h, 0, 0);
@@ -180,7 +181,7 @@ TEST(a_sub_unit_gap_does_not_survive_grid_snapping) {
     for (int c = 0; c < 16; c++)
       grid_cell(h.context(), tbl, r, c,
                 ComponentConfig{}.with_debug_name(
-                    fmt::format("cell_{}_{}", r, c)));
+                    std::format("cell_{}_{}", r, c)));
   h.layout_only(true, {1280, 720});
 
   UIComponent *first = cell_at(h, 0, 0);

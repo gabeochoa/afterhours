@@ -44,7 +44,6 @@
 // build does not reach either -- it aborts, which is the point.
 
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/src/plugins/ui/text_input/utils.h>
 #include "example_helper.h"

@@ -2,7 +2,6 @@
 #define AFTER_HOURS_USE_NONE 1
 #endif
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 #define AFTER_HOURS_IMM_UI
 #include <afterhours/src/plugins/ui.h>
 #include <afterhours/ah.h>
@@ -14,6 +13,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <format>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -58,7 +58,7 @@ static std::string summarize() {
   Rectangle b = rect_of(g_button_id), p = rect_of(g_panel_id);
   int texts = 0;
   for (const auto &c : draw_calls()) if (c.op == "text") texts++;
-  return fmt::format("b={:.2f},{:.2f},{:.2f},{:.2f} p={:.2f},{:.2f} draws={} texts={}",
+  return std::format("b={:.2f},{:.2f},{:.2f},{:.2f} p={:.2f},{:.2f} draws={} texts={}",
                      b.x, b.y, b.width, b.height, p.width, p.height,
                      draw_calls().size(), texts);
 }

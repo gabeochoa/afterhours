@@ -18,7 +18,6 @@
 //   ./perf_stress_test text_cache   # just text cache benchmarks
 
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/src/ecs.h>
 #include <afterhours/src/plugins/autolayout.h>

@@ -8,7 +8,6 @@
 // file while handing back a deleted entity.
 
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/ah.h>
 

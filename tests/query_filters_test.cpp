@@ -15,7 +15,6 @@
 
 #define FMT_HEADER_ONLY
 #include <afterhours/ah.h>
-#include <fmt/format.h>
 
 #include <cstdio>
 #include <string>

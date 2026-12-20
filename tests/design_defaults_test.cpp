@@ -16,6 +16,8 @@
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/ui/styling_defaults.h>
+#include <cstdio>
+#include <format>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -136,8 +138,10 @@ TEST(the_two_spacing_scales_agree) {
     // would pass while being exactly the bug.
     const bool agrees = std::fabs(from_enum - from_defaults) < 0.01f;
     if (!agrees)
-      fmt::print("  {} disagrees: Spacing={} DefaultSpacing={}\n", p.name,
-                 from_enum, from_defaults);
+      std::fputs(std::format("  {} disagrees: Spacing={} DefaultSpacing={}\n",
+                             p.name, from_enum, from_defaults)
+                     .c_str(),
+                 stdout);
     CHECK(agrees);
   }
 }
@@ -153,7 +157,10 @@ TEST(spacing_resolves_to_whole_pixels) {
     const float px = resolve_to_pixels(spacing_to_size(s), screen_h);
     const bool whole = std::fabs(px - std::round(px)) < 0.01f;
     if (!whole)
-      fmt::print("  Spacing::{} resolves to {} px\n", static_cast<int>(s), px);
+      std::fputs(std::format("  Spacing::{} resolves to {} px\n",
+                             static_cast<int>(s), px)
+                     .c_str(),
+                 stdout);
     CHECK(whole);
   }
 }
