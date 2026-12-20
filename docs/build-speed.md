@@ -223,3 +223,40 @@ for its PCH while other files of that configuration wait on the lock.
 Parallelism across configurations is unaffected, and every build after that
 is the point. Editing a UI header still rebuilds the UI PCHs and everything
 downstream of them, which no arrangement of flags fixes.
+
+## Debug level
+
+`AH_DEBUG=full|modules|line|none`, in `tools/debug.mk`. Full is the
+development default, the catalog defaults to line tables because examples
+run as tests, and CI gets none from the `CI` environment variable rather
+than a workflow file, so every runner gets it. Object directories carry the
+profile name, because make does not track flags and switching levels
+otherwise links whatever was built last.
+
+Measured on the same busy machine as the PCH numbers, interleaved rounds,
+CPU from `wait4` rusage, n=5, each profile with its own PCH. Absolute
+seconds are a loaded machine's; the paired delta is the number.
+
+| Game screen, with PCH | CPU median | paired vs full | object |
+|---|---:|---:|---:|
+| full | 4.25s | | 10.45 MB |
+| modules | 4.24s | -0.01s | 9.81 MB |
+| line | 3.47s | -0.84s | 4.87 MB |
+| none | 2.69s | -1.56s | 3.53 MB |
+
+Hello says the same thing louder: modules -0.18s paired with rounds on both
+sides of zero, line -1.37s, none -3.14s, and 18.12 MB to 17.80, 9.23 and
+6.61 MB. So `-gmodules` is available and is not the default, which is not
+what the audit expected. Types in the PCH are not most of a screen's DWARF;
+what the screen instantiates itself is, and the PCH then has to still be
+there when the debugger asks about a library type. The real wins are line
+tables where locals are not needed and no debug info where nobody attaches
+a debugger, and both are defaults where that is true.
+
+Full per file is `AH_FULL_DEBUG_TESTS="slider_test"`,
+`AH_FULL_DEBUG_EXAMPLES=...`, `AH_FULL_DEBUG=1` for a catalog leaf, or
+`AH_FULL_DEBUG_SRCS` in a game. It compiles without a PCH as well as with
+`-g`, because measured, `-gmodules -g` against a modules PCH still carries
+a `DW_TAG_module` and no library types of its own. One file pays the parse
+and is honest about it. Remove its object first if it was built the other
+way in the same profile directory.

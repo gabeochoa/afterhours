@@ -63,6 +63,9 @@ pub const Options = struct {
     /// No PCH: implementation files, replaced logging, anything
     /// ah_pch.py check refuses.
     plain_sources: []const []const u8 = &.{},
+    /// Standalone debug info and no PCH. -g after -gmodules against a
+    /// modules PCH still references the module, so full means both.
+    full_debug_sources: []const []const u8 = &.{},
     impl: Impl = .{},
     debug: Debug = .full,
     pch: bool = true,
@@ -160,6 +163,19 @@ const Glue = struct {
         append(b, &argv, &.{"--"});
         append(b, &argv, self.pch_flags);
         return argv.items;
+    }
+
+    fn fullDebugSources(self: Glue, files: []const []const u8) void {
+        var flags: Strings = .empty;
+        append(self.b, &flags, self.flags);
+        append(self.b, &flags, &.{"-g"});
+        for (files) |file| {
+            self.exe.root_module.addCSourceFile(.{
+                .file = self.b.path(file),
+                .flags = flags.items,
+                .language = self.language,
+            });
+        }
     }
 
     fn sources(self: Glue, profile: ?[]const u8, files: []const []const u8) void {
@@ -276,6 +292,7 @@ pub fn add(b: *std.Build, exe: *std.Build.Step.Compile, options: Options) void {
     glue.sources("graphics", options.graphics_sources);
     glue.sources("ecs", options.ecs_sources);
     glue.sources(null, options.plain_sources);
+    glue.fullDebugSources(options.full_debug_sources);
 
     if (options.impl.files) glue.implSource("src/plugins/files.cpp");
     if (options.impl.settings) glue.implSource("src/plugins/settings.cpp");
