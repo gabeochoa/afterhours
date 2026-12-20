@@ -26,6 +26,7 @@
 //   }
 //
 
+#include "../../config.h"
 #include "imm_components.h"
 
 namespace afterhours {
@@ -42,8 +43,8 @@ namespace imm {
 /// div(ctx, mk(parent, 1), panel_config)
 ///     .decorate(with_brackets(ctx, teal, 20.0f, 2.0f));
 /// ```
-inline auto with_brackets(HasUIContext auto &ctx, Color color,
-                          float bracket_size = 15.0f, float thickness = 2.0f) {
+inline auto with_brackets(UIContextCore &ctx, Color color, float bracket_size = 15.0f,
+                   float thickness = 2.0f) {
   return [&ctx, color, bracket_size, thickness](Entity &parent) {
     UIComponent &cmp = parent.template get<UIComponent>();
     float w = cmp.computed[Axis::X];
@@ -102,6 +103,11 @@ inline auto with_brackets(HasUIContext auto &ctx, Color color,
   };
 }
 
+inline auto with_brackets(HasUIContext auto &ctx, Color color,
+                          float bracket_size = 15.0f, float thickness = 2.0f) {
+  return with_brackets(ctx.core(), color, bracket_size, thickness);
+}
+
 // ============================================================
 // Grid / Decorative Background Pattern
 // ============================================================
@@ -112,8 +118,8 @@ inline auto with_brackets(HasUIContext auto &ctx, Color color,
 /// div(ctx, mk(parent, 1), bg_config)
 ///     .decorate(with_grid_bg(ctx, 32.0f, colors::gray(40)));
 /// ```
-inline auto with_grid_bg(HasUIContext auto &ctx, float cell_size,
-                         Color line_color, float line_thickness = 1.0f) {
+inline auto with_grid_bg(UIContextCore &ctx, float cell_size, Color line_color,
+                  float line_thickness = 1.0f) {
   return [&ctx, cell_size, line_color, line_thickness](Entity &parent) {
     UIComponent &cmp = parent.template get<UIComponent>();
     float w = cmp.computed[Axis::X];
@@ -160,6 +166,11 @@ inline auto with_grid_bg(HasUIContext auto &ctx, float cell_size,
   };
 }
 
+inline auto with_grid_bg(HasUIContext auto &ctx, float cell_size,
+                         Color line_color, float line_thickness = 1.0f) {
+  return with_grid_bg(ctx.core(), cell_size, line_color, line_thickness);
+}
+
 // ============================================================
 // Quote / Blockquote
 // ============================================================
@@ -183,8 +194,7 @@ struct QuoteStyle {
 ///         QuoteStyle{.attribution = "— GLaDOS",
 ///                    .accent_color = colors::info()}));
 /// ```
-inline auto with_quote(HasUIContext auto &ctx,
-                       QuoteStyle style = QuoteStyle()) {
+inline auto with_quote(UIContextCore &ctx, QuoteStyle style = QuoteStyle()) {
   return [&ctx, style](Entity &parent) {
     // Accent bar
     div(ctx, mk(parent, 0),
@@ -195,6 +205,11 @@ inline auto with_quote(HasUIContext auto &ctx,
             .with_skip_tabbing(true)
             .with_debug_name("quote_accent"));
   };
+}
+
+inline auto with_quote(HasUIContext auto &ctx,
+                       QuoteStyle style = QuoteStyle()) {
+  return with_quote(ctx.core(), style);
 }
 
 } // namespace imm

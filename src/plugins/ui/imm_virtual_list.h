@@ -1,5 +1,10 @@
 #pragma once
 
+// The row, height and key callbacks are the caller's, so these stay
+// templates in the header with the action enum taken out: one body per
+// callback rather than one per callback and host enum. Erasing the
+// callbacks behind function references is its own move, with text.
+
 #include <algorithm>
 #include <array>
 #include <bitset>
@@ -9,6 +14,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "../../config.h"
 #include "../../ecs.h"
 #include "overlay.h"
 #include "../input_system.h"
@@ -143,9 +149,8 @@ void refresh_virtual_index(HasVirtualListIndex &idx, size_t count,
 ///   });
 /// ```
 template <typename RenderRow>
-ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
-                                detail::RowMetrics rows,
-                                RenderRow &&render_row,
+ElementResult virtual_list_impl(UIContextCore &ctx, EntityParent ep_pair,
+                                detail::RowMetrics rows, RenderRow &&render_row,
                                 ComponentConfig config = ComponentConfig(),
                                 const std::vector<size_t> *keys = nullptr) {
   auto [entity, parent] = deref(ep_pair);
@@ -366,9 +371,19 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
   return {true, entity};
 }
 
+template <typename RenderRow>
+ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
+                                detail::RowMetrics rows, RenderRow &&render_row,
+                                ComponentConfig config = ComponentConfig(),
+                                const std::vector<size_t> *keys = nullptr) {
+  return virtual_list_impl(ctx.core(), ep_pair, std::move(rows),
+                           std::forward<RenderRow>(render_row),
+                           std::move(config), keys);
+}
+
 /// Every row the same height.
 template <typename RenderRow>
-ElementResult virtual_list(HasUIContext auto &ctx, EntityParent ep_pair,
+ElementResult virtual_list(UIContextCore &ctx, EntityParent ep_pair,
                            size_t count, float row_height,
                            RenderRow &&render_row,
                            ComponentConfig config = ComponentConfig()) {
@@ -383,6 +398,15 @@ ElementResult virtual_list(HasUIContext auto &ctx, EntityParent ep_pair,
                            std::forward<RenderRow>(render_row), config);
 }
 
+template <typename RenderRow>
+ElementResult virtual_list(HasUIContext auto &ctx, EntityParent ep_pair,
+                           size_t count, float row_height,
+                           RenderRow &&render_row,
+                           ComponentConfig config = ComponentConfig()) {
+  return virtual_list(ctx.core(), ep_pair, count, row_height,
+                      std::forward<RenderRow>(render_row), std::move(config));
+}
+
 /// Rows of differing heights, retained: the prefix-height index lives on
 /// the list entity (`HasVirtualListIndex`), so `height_of(index)` is asked
 /// once per row until that row is invalidated or new. The window is found
@@ -394,12 +418,11 @@ ElementResult virtual_list(HasUIContext auto &ctx, EntityParent ep_pair,
 ///   [&](size_t i, Entity &row) { ... });
 /// ```
 template <typename HeightFn, typename RenderRow>
-ElementResult virtual_list(HasUIContext auto &ctx, EntityParent ep_pair,
+ElementResult virtual_list(UIContextCore &ctx, EntityParent ep_pair,
                            size_t count, HeightFn &&height_of,
                            RenderRow &&render_row,
                            ComponentConfig config = ComponentConfig())
-  requires std::invocable<HeightFn, size_t>
-{
+  requires std::invocable<HeightFn, size_t> {
   auto [entity, parent] = deref(ep_pair);
   auto &index = entity.template addComponentIfMissing<HasVirtualListIndex>();
   if (index.uniform_height > 0.f)
@@ -414,6 +437,18 @@ ElementResult virtual_list(HasUIContext auto &ctx, EntityParent ep_pair,
   rows.index = &index;
   return virtual_list_impl(ctx, ep_pair, rows,
                            std::forward<RenderRow>(render_row), config);
+}
+
+template <typename HeightFn, typename RenderRow>
+ElementResult virtual_list(HasUIContext auto &ctx, EntityParent ep_pair,
+                           size_t count, HeightFn &&height_of,
+                           RenderRow &&render_row,
+                           ComponentConfig config = ComponentConfig())
+  requires std::invocable<HeightFn, size_t>
+{
+  return virtual_list(ctx.core(), ep_pair, count,
+                      std::forward<HeightFn>(height_of),
+                      std::forward<RenderRow>(render_row), std::move(config));
 }
 
 /// Mark rows [first, last) of a measured virtual_list as changed: the next
@@ -466,25 +501,35 @@ inline void prepend_virtual_rows(Entity &list, size_t count) {
 }
 
 template <typename KeyFn, typename RenderRow>
-ElementResult virtual_list_keyed(HasUIContext auto &ctx, EntityParent ep_pair,
+ElementResult virtual_list_keyed(UIContextCore &ctx, EntityParent ep_pair,
                                  size_t count, float row_height, KeyFn &&key_of,
                                  RenderRow &&render_row,
                                  ComponentConfig config = ComponentConfig())
-  requires std::invocable<KeyFn, size_t>
-{
+  requires std::invocable<KeyFn, size_t> {
   std::vector<size_t> keys(count);
   for (size_t i = 0; i < count; i++) keys[i] = static_cast<size_t>(key_of(i));
   return virtual_list_impl(ctx, ep_pair, detail::RowMetrics::uniform_rows(count, row_height),
                            std::forward<RenderRow>(render_row), config, &keys);
 }
 
-template <typename KeyFn, typename HeightFn, typename RenderRow>
+template <typename KeyFn, typename RenderRow>
 ElementResult virtual_list_keyed(HasUIContext auto &ctx, EntityParent ep_pair,
-                                 size_t count, KeyFn &&key_of, HeightFn &&height_of,
+                                 size_t count, float row_height, KeyFn &&key_of,
                                  RenderRow &&render_row,
                                  ComponentConfig config = ComponentConfig())
-  requires std::invocable<KeyFn, size_t> && std::invocable<HeightFn, size_t>
+  requires std::invocable<KeyFn, size_t>
 {
+  return virtual_list_keyed(
+      ctx.core(), ep_pair, count, row_height, std::forward<KeyFn>(key_of),
+      std::forward<RenderRow>(render_row), std::move(config));
+}
+
+template <typename KeyFn, typename HeightFn, typename RenderRow>
+ElementResult virtual_list_keyed(UIContextCore &ctx, EntityParent ep_pair,
+                                 size_t count, KeyFn &&key_of,
+                                 HeightFn &&height_of, RenderRow &&render_row,
+                                 ComponentConfig config = ComponentConfig())
+  requires std::invocable<KeyFn, size_t> && std::invocable<HeightFn, size_t> {
   auto [entity, parent] = deref(ep_pair);
   (void)parent;
   auto &index = entity.template addComponentIfMissing<HasVirtualListIndex>();
@@ -496,6 +541,19 @@ ElementResult virtual_list_keyed(HasUIContext auto &ctx, EntityParent ep_pair,
   std::vector<size_t> keys(count);
   for (size_t i = 0; i < count; i++) keys[i] = static_cast<size_t>(key_of(i));
   return virtual_list_impl(ctx, ep_pair, rows, std::forward<RenderRow>(render_row), config, &keys);
+}
+
+template <typename KeyFn, typename HeightFn, typename RenderRow>
+ElementResult virtual_list_keyed(HasUIContext auto &ctx, EntityParent ep_pair,
+                                 size_t count, KeyFn &&key_of,
+                                 HeightFn &&height_of, RenderRow &&render_row,
+                                 ComponentConfig config = ComponentConfig())
+  requires std::invocable<KeyFn, size_t> && std::invocable<HeightFn, size_t>
+{
+  return virtual_list_keyed(
+      ctx.core(), ep_pair, count, std::forward<KeyFn>(key_of),
+      std::forward<HeightFn>(height_of), std::forward<RenderRow>(render_row),
+      std::move(config));
 }
 
 struct VirtualListRange {

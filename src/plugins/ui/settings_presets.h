@@ -70,17 +70,27 @@ bool apply_preset(Values &values,
 
 template <typename Values>
 ElementResult
-settings_preset_stepper(HasUIContext auto &ctx, EntityParent ep_pair,
+settings_preset_stepper(UIContextCore &ctx, EntityParent ep_pair,
                         Values &values,
                         const std::vector<SettingsPreset<Values>> &presets,
                         ComponentConfig config = ComponentConfig()) {
   const auto options = preset_option_names(presets);
   size_t index = active_preset_index(values, presets);
-  auto result = stepper(ctx, ep_pair, options, index, config);
+  auto result = stepper(ctx, ep_pair, detail::string_list(options), index, std::move(config));
   if (result && apply_preset(values, presets, index)) {
     return {true, result.ent()};
   }
   return {false, result.ent()};
+}
+
+template <typename Values>
+ElementResult
+settings_preset_stepper(HasUIContext auto &ctx, EntityParent ep_pair,
+                        Values &values,
+                        const std::vector<SettingsPreset<Values>> &presets,
+                        ComponentConfig config = ComponentConfig()) {
+  return settings_preset_stepper(ctx.core(), ep_pair, values, presets,
+                                 std::move(config));
 }
 
 }
