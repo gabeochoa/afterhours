@@ -327,6 +327,22 @@ def write_if_changed(path: Path, text: str) -> None:
     os.replace(temporary, path)
 
 
+def pin_include(out: Path) -> Path:
+    include_root = out / ".include"
+    include_root.mkdir(parents=True, exist_ok=True)
+    link = include_root / "afterhours"
+    if link.is_symlink() and Path(os.readlink(link)) == ROOT:
+        return include_root
+    # Two profiles in one parallel make reach here together, and unlink then
+    # symlink is how one of them used to die with FileExistsError. A private
+    # link renamed over the top has no moment where the name is wrong.
+    temporary = include_root / f".afterhours.tmp.{os.getpid()}"
+    temporary.unlink(missing_ok=True)
+    temporary.symlink_to(ROOT, target_is_directory=True)
+    os.replace(temporary, link)
+    return include_root
+
+
 def build(args: argparse.Namespace, flags: list[str], header: str,
           pch: Path) -> int:
     out = Path(args.out)
@@ -336,13 +352,7 @@ def build(args: argparse.Namespace, flags: list[str], header: str,
     # the flags and wins; this is the fallback that makes the script usable
     # on its own. (It is not part of the hash: it always points at ROOT,
     # which is.)
-    include_root = out / ".include"
-    include_root.mkdir(exist_ok=True)
-    link = include_root / "afterhours"
-    if not link.is_symlink() or Path(os.readlink(link)) != ROOT:
-        if link.is_symlink() or link.exists():
-            link.unlink()
-        link.symlink_to(ROOT, target_is_directory=True)
+    include_root = pin_include(out)
 
     header_path = pch.with_suffix(".h")
     # Catalog examples and test makes run in parallel processes against one

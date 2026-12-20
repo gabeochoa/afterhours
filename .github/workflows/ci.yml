@@ -92,3 +92,53 @@ jobs:
           output/json_test.exe
           output/settings_comment_test.exe
           output/mcp_server_test.exe
+
+  unity:
+    # The glue a game includes, built the way a game builds it. Unity is a
+    # clean-build win and an edit-loop loss, so this job is also where the
+    # development spelling is proved not to exist.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: brew install fmt
+
+      - name: Build glue unit tests
+        working-directory: tools
+        run: python3 -m unittest test_ah_unity test_ah_pch test_ah_tests
+
+      - name: Unity has no development spelling
+        working-directory: tools/fixtures/unity-game
+        shell: bash
+        run: |
+          for spelling in 1 dev true; do
+            if make AH_UNITY=$spelling ah-print; then
+              echo "AH_UNITY=$spelling was accepted"
+              exit 1
+            fi
+          done
+
+      - name: Loose, CI groups and release groups print the same thing
+        working-directory: tools/fixtures/unity-game
+        shell: bash
+        run: |
+          make -j4
+          make -j4 AH_UNITY=ci
+          make -j4 AH_UNITY=release AH_OPT=-O2 AH_DEBUG=line
+          ./build/off/game > /tmp/unity-off.out
+          ./build/ci/game > /tmp/unity-ci.out
+          ./build/release/game > /tmp/unity-release.out
+          cat /tmp/unity-off.out
+          diff /tmp/unity-off.out /tmp/unity-ci.out
+          diff /tmp/unity-off.out /tmp/unity-release.out
+
+      - name: A second unity make compiles nothing
+        working-directory: tools/fixtures/unity-game
+        shell: bash
+        run: |
+          make AH_UNITY=ci | tee /tmp/unity-again.log
+          if grep -q 'clang++.* -c ' /tmp/unity-again.log; then
+            echo "unity rebuilt something nobody touched"
+            exit 1
+          fi
