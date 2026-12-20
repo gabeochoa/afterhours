@@ -41,6 +41,9 @@
 //   AFTERHOURS_SINGLE_RENDER_PASS    one render pass
 //   AFTER_HOURS_DEBUG                debug tooling
 //   AFTER_HOURS_ENABLE_RANDOM        seedable RandomEngine (see below)
+//   AFTER_HOURS_COMPILED_LOGGING     logger sink in src/logging.cpp, once
+//   AFTER_HOURS_LEAN_LOGGING         no-op logs, no <format>
+//   AFTER_HOURS_REPLACE_LOGGING      the host supplies the log functions
 // ---------------------------------------------------------------------------
 
 // Derived: backend selection. Define your backend macro before including
