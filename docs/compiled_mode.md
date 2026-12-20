@@ -107,11 +107,10 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-Enough to prove the mode end to end, and deliberately none of the
-subsystems with moves of their own planned. This change establishes the
-library; autolayout, drawing, graphics, input, files and theme I/O, JSON
-and settings, audio and capture, the ECS non-template half,
-`ComponentConfig` and rendering move separately.
+The proof modules that established the mode, and autolayout, the first
+subsystem to follow them. Drawing, graphics, input, files and theme I/O,
+JSON and settings, audio and capture, the ECS non-template half,
+`ComponentConfig` and rendering still move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -119,16 +118,21 @@ and settings, audio and capture, the ECS non-template half,
 | `compression` | stored-block compressor, the whole inflater and its `BitReader` and `Huffman` types | nothing |
 | `hash` | the `core_hash` loop | the two constants |
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
+| `autolayout` | the solver: text measurement, standalone, parent and child expectations, constraints, violations, relative positions, both entry points, and fmt with them | `cmp` and `has_cmp`, the pixel, axis, stretch, gap, baseline and inset predicates, screen and grid accessors, the three setters, the static entity lookups, `SmallVector` and the spacing templates |
 
-All four are `core`. Colour lives under `plugins/` and is core anyway,
-because the drawing helpers call it and a backend-only game should not
-have to build the UI to get a colour. Logging is not here: moving it out
-of the core template path is its own change, with its own sink design.
+The first four are `core`. Colour lives under `plugins/` and is core
+anyway, because the drawing helpers call it and a backend-only game should
+not have to build the UI to get a colour. Autolayout is `ui`, for the same
+reason read the other way: an ECS-only game that asks for `core` never
+builds a widget header, and one that asks for no groups now gets the solver
+and has to give the library the fmt include path its own units already had.
+`to_cmp` moved despite being short, because it is virtual and gives
+`AutoLayout` a key function. Logging is not here: moving it out of the core
+template path is its own change, with its own sink design.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a
-touched unit. With modules this small the touched unit is expected to
-move little. That is the baseline the larger moves are measured against.
+touched unit. It is a UI game, so it builds the solver too.
 
 ## The fingerprint
 
