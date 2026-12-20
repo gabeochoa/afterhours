@@ -37,6 +37,18 @@ TEST(picker_keyboard_search_availability_and_focus) {
   picker.query = "sv";
   frame();
   CHECK(picker.count() == 1);
+  bool highlighted = false;
+  for (const auto &entity : ui::UICollectionHolder::get().collection.get_entities()) {
+    if (!entity || !entity->has<ui::HasLabel>()) continue;
+    const auto &label = entity->get<ui::HasLabel>();
+    if (label.label != "Save document" || label.spans.size() != 4) continue;
+    highlighted = label.spans[0].text == "S" && label.spans[1].text == "a" &&
+                  label.spans[2].text == "v" &&
+                  label.spans[0].weight == colors::FontWeight::Bold &&
+                  label.spans[2].weight == colors::FontWeight::Bold &&
+                  label.spans[1].weight == colors::FontWeight::Regular;
+  }
+  CHECK(highlighted);
   h.context().last_action = ui_test::TestInputAction::WidgetPress;
   frame();
   CHECK(calls == 0);
