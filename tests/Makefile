@@ -79,7 +79,6 @@ $(shell mkdir -p $(OUT))
 # AH_PCH_VERBOSE=1 says what each file got and why.
 PYTHON3 ?= python3
 AH_COMPILE := $(PYTHON3) $(AFTERHOURS_ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
-AH_CACHE_ROOT := $(AFTERHOURS_ROOT)
 include $(AFTERHOURS_ROOT)/tools/cache.mk
 AH_CXX := $(AH_CACHE_PREFIX) $(CXX)
 AH_CC := $(AH_CACHE_PREFIX) $(CC)
@@ -100,7 +99,7 @@ YYJSON_OBJ := $(IMPL)/yyjson.o
 
 define AH_TEST_COMPILE
 	@mkdir -p $(dir $@)
-	$(AH_COMPILE) -- $(AH_CXX) $(CXXFLAGS_T) $(AH_CACHE_FLAGS) $(DEPFLAGS) -MF $@.d $(INCLUDES_T) -c $< -o $@
+	$(AH_COMPILE) -- $(AH_CXX) $(CXXFLAGS_T) $(DEPFLAGS) -MF $@.d $(INCLUDES_T) -c $< -o $@
 endef
 
 # Implementation TUs never get a PCH: they define the sentinels that say they
@@ -108,7 +107,7 @@ endef
 # make and a catalog leaf cannot read half an object.
 define AH_IMPL_COMPILE
 	@mkdir -p $(dir $@)
-	$(AH_COMPILE) --no-pch --shared --depends Makefile -- $(1) $(AH_CACHE_FLAGS) -c $< -o $@
+	$(AH_COMPILE) --no-pch --shared --depends Makefile -- $(1) -c $< -o $@
 endef
 
 ALL_TESTS := \
@@ -824,7 +823,7 @@ $(SOKOL_IMPL_OBJ): ../examples/web/sokol_impl.cc
 
 $(IMPL)/entity_mapping_test_helper.o: ../examples/entity_mapping_test_helper.cpp
 	@mkdir -p $(dir $@)
-	$(AH_COMPILE) --shared --depends Makefile -- $(AH_CXX) $(CXXFLAGS) $(AH_CACHE_FLAGS) $(DEPFLAGS) -MF $@.d $(INCLUDES) -I../examples -c $< -o $@
+	$(AH_COMPILE) --shared --depends Makefile -- $(AH_CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d $(INCLUDES) -I../examples -c $< -o $@
 
 # Exceptions. A rule with prerequisites and no recipe adds to the pattern
 # rules above instead of replacing them. The single-collection tests need
@@ -901,10 +900,10 @@ $(OUT)/sokol_geometry_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 # is a web simulation and the other is its native control.
 $(OBJ)/web_probe_web.o: web_sim/web_probe.cpp web_sim/emscripten.h
 	@mkdir -p $(dir $@)
-	$(AH_COMPILE) --no-pch -- $(AH_CXX) $(CXXFLAGS) $(AH_CACHE_FLAGS) $(DEPFLAGS) -MF $@.d -DAFTER_HOURS_USE_SOKOL= -DSOKOL_GLES3=1 -D__EMSCRIPTEN__ -isystem $(CURDIR)/web_sim $(INCLUDES) -c $< -o $@
+	$(AH_COMPILE) --no-pch -- $(AH_CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d -DAFTER_HOURS_USE_SOKOL= -DSOKOL_GLES3=1 -D__EMSCRIPTEN__ -isystem $(CURDIR)/web_sim $(INCLUDES) -c $< -o $@
 $(OBJ)/web_probe_native.o: web_sim/web_probe.cpp
 	@mkdir -p $(dir $@)
-	$(AH_COMPILE) --no-pch -- $(AH_CXX) $(CXXFLAGS) $(AH_CACHE_FLAGS) $(DEPFLAGS) -MF $@.d -DAFTER_HOURS_USE_SOKOL= -DSOKOL_METAL=1 $(INCLUDES) -c $< -o $@
+	$(AH_COMPILE) --no-pch -- $(AH_CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d -DAFTER_HOURS_USE_SOKOL= -DSOKOL_METAL=1 $(INCLUDES) -c $< -o $@
 $(OUT)/web_metal_symbols.audit: $(OBJ)/web_probe_web.o $(OBJ)/web_probe_native.o
 	@if nm -u $(OBJ)/web_probe_web.o | grep -E '_?(metal|vulkan)_'; then echo "web probe references Metal/Vulkan symbols (R-144 regression)"; exit 1; fi
 	@if ! nm -u $(OBJ)/web_probe_native.o | grep -q '_metal_create_system_device'; then echo "native control lost Metal symbols (over-exclusion)"; exit 1; fi

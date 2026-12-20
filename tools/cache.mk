@@ -1,9 +1,8 @@
 # ccache, configured so it can cache this tree at all.
 #
-#   AH_CACHE_ROOT := $(ROOT)     # before the include
 #   include tools/cache.mk       # AH_CACHE=ccache turns it on
 #
-# Gives AH_CACHE_PREFIX (ccache or nothing) and AH_CACHE_FLAGS, and exports
+# Gives AH_CACHE_PREFIX (ccache or nothing) and exports
 # the settings. One file because the settings are the whole job and four
 # makefiles guessing them is how downstream ended up with ccache switched
 # on and caching no PCH translation unit: measured with ccache 4.8, two
@@ -17,13 +16,20 @@
 #
 # What shares, measured rather than hoped. A rebuilt PCH in the same
 # checkout is byte-identical, so branch switches, repeat clean builds and
-# CI, whose workspace path is stable, hit. Across clones a PCH translation
-# unit does not: clang stores absolute header paths in the PCH whatever
-# prefix maps say, so two clones' PCHs differ and ccache hashes the PCH.
-# Plain objects do share across clones, and only with both CCACHE_BASEDIR
-# and a debug prefix map, because otherwise ccache puts the working
-# directory in the hash to protect debug info. The map is to the repo root,
-# so a debugger started there finds the sources.
+# CI, whose workspace path is stable, hit. Across clones nothing here
+# shares, for two separate reasons. A PCH translation unit cannot: clang
+# stores absolute header paths in the PCH whatever prefix maps say, so two
+# clones' PCHs differ and ccache hashes the PCH. Plain objects could, with
+# CCACHE_BASEDIR and a debug prefix map, and that is how this file first
+# shipped and what CI caught: base_dir does not only change the hash, it
+# rewrites the include paths it recognises to be relative to the compile
+# directory before running the compiler. The bundled Roboto is found from
+# __FILE__ in src/backends/raylib/font_helper.h, so a test compiled in
+# tests/ baked in ../output/.afh-include/... and then ran from the repo root
+# and found no font. The debug prefix map was innocent; it only touches
+# DWARF. Sharing the small plain objects across clones is not worth a
+# special-case font path in every makefile, or the next __FILE__ asset
+# breaking the same way.
 #
 # 50 GB by default because 5 GB is a few configurations of 10 MB objects
 # evicting each other. CI sets its own, smaller. Nothing here caches the
@@ -32,17 +38,12 @@
 
 AH_CACHE ?= none
 AH_CACHE_PREFIX :=
-AH_CACHE_FLAGS :=
 
 ifeq ($(AH_CACHE),ccache)
 AH_CACHE_PREFIX := ccache
 CCACHE_SLOPPINESS ?= pch_defines,time_macros,include_file_mtime,include_file_ctime
-CCACHE_BASEDIR ?= $(HOME)
 CCACHE_MAXSIZE ?= 50G
-export CCACHE_SLOPPINESS CCACHE_BASEDIR CCACHE_MAXSIZE
-ifneq ($(strip $(AH_CACHE_ROOT)),)
-AH_CACHE_FLAGS := -fdebug-prefix-map=$(AH_CACHE_ROOT)=.
-endif
+export CCACHE_SLOPPINESS CCACHE_MAXSIZE
 else ifneq ($(AH_CACHE),none)
 $(error AH_CACHE is "$(AH_CACHE)"; use none or ccache)
 endif

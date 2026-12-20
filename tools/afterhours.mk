@@ -118,7 +118,6 @@ AH_C_DEBUG_FLAGS := $(if $(filter modules,$(AH_DEBUG)),-g,$(AH_DEBUG_FLAGS))
 
 # One cache configuration for the repo and every game, in tools/cache.mk,
 # with what shares across clones and what does not measured there.
-AH_CACHE_ROOT := $(abspath .)
 include $(AH_TOOLS)/cache.mk
 AH_CXX := $(AH_CACHE_PREFIX) $(CXX)
 AH_CC := $(AH_CACHE_PREFIX) $(CC)
@@ -129,7 +128,7 @@ AH_INCLUDE_ROOT := $(abspath $(AH_BUILD_DIR))/.afh-include
 $(shell mkdir -p $(AH_INCLUDE_ROOT) && ln -sfn $(AH_ROOT) $(AH_INCLUDE_ROOT)/afterhours)
 
 AH_CXXFLAGS ?= -std=c++20 -Wall -Wextra
-AH_COMPILE_FLAGS := $(AH_CXXFLAGS) $(AH_OPT) $(AH_DEBUG_FLAGS) $(AH_CACHE_FLAGS) \
+AH_COMPILE_FLAGS := $(AH_CXXFLAGS) $(AH_OPT) $(AH_DEBUG_FLAGS) \
     $(AH_BACKEND_DEFINE) -DFMT_HEADER_ONLY= $(AH_DEFINES) \
     -isystem $(AH_INCLUDE_ROOT) -isystem $(AH_ROOT)/vendor \
     -isystem $(BREW_PREFIX)/include $(AH_INCLUDES)

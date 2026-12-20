@@ -76,7 +76,6 @@ FLAGS = $(AH_BASE_FLAGS) -MD -MP $(EXTRA_FLAGS)
 # AH_PCH=0 turns the PCH off and changes nothing else.
 PYTHON3 ?= python3
 AH_COMPILE := $(PYTHON3) $(ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
-AH_CACHE_ROOT := $(ROOT)
 include $(ROOT)/tools/cache.mk
 AH_CXX := $(AH_CACHE_PREFIX) $(CXX)
 AH_CC := $(AH_CACHE_PREFIX) $(CC)
@@ -131,11 +130,11 @@ run: $(EXE)
 
 $(AH_OBJDIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)
-	$(AH_COMPILE) -- $(AH_CXX) $(FLAGS) $(AH_CACHE_FLAGS) -MF $@.d -c $< -o $@
+	$(AH_COMPILE) -- $(AH_CXX) $(FLAGS) -MF $@.d -c $< -o $@
 
 define AH_CATALOG_IMPL
 	@mkdir -p $(dir $@)
-	$(AH_COMPILE) --no-pch --shared --depends $(ROOT)/examples/catalog/common.mk -- $(AH_CXX) $(AH_BASE_FLAGS) $(AH_CACHE_FLAGS) -MD -MP -MF $@.d $(AH_IMPL_FLAGS) -c $< -o $@
+	$(AH_COMPILE) --no-pch --shared --depends $(ROOT)/examples/catalog/common.mk -- $(AH_CXX) $(AH_BASE_FLAGS) -MD -MP -MF $@.d $(AH_IMPL_FLAGS) -c $< -o $@
 endef
 
 # One rule per backend spelling would be four copies of one recipe; the
@@ -151,7 +150,7 @@ $(AH_IMPLDIR)/sokol_impl.o: $(ROOT)/examples/web/sokol_impl.cc
 
 $(AH_IMPLDIR)/yyjson.o: $(ROOT)/vendor/yyjson/yyjson.c $(ROOT)/vendor/yyjson/yyjson.h
 	@mkdir -p $(dir $@)
-	$(AH_COMPILE) --no-pch --shared --depends $(ROOT)/examples/catalog/common.mk -- $(AH_CC) -std=c99 -Wall -Wextra -g $(AH_CACHE_FLAGS) -MD -MP -MF $@.d -c $< -o $@
+	$(AH_COMPILE) --no-pch --shared --depends $(ROOT)/examples/catalog/common.mk -- $(AH_CC) -std=c99 -Wall -Wextra -g -MD -MP -MF $@.d -c $< -o $@
 
 $(EXE): $(AH_OBJECTS) $(AH_IMPL_OBJECTS)
 	$(CXX) $(AH_OBJECTS) $(AH_IMPL_OBJECTS) $(LDFLAGS) -o $@
