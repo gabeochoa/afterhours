@@ -502,7 +502,8 @@ lighting_zones_test \
 	text_unit_motion_types_test \
 	small_hot_edges_test \
 	text_input_clock_test \
-	text_input_psx_test
+	text_input_psx_test \
+	e2e_runner_only_test
 
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
