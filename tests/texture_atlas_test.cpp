@@ -257,6 +257,9 @@ static void check_live(const std::filesystem::path &root, const char *shot) {
         "drawing a missing name reports failure");
 
   graphics::begin_frame();
+  // Twice, as sokol_blend_test does: the headless pass loads whatever the
+  // render texture already held rather than clearing it.
+  draw_rectangle(RectangleType{0, 0, 480, 240}, Color{24, 28, 38, 255});
   draw_rectangle(RectangleType{0, 0, 480, 240}, Color{24, 28, 38, 255});
   const std::map<std::string, Vector2Type> places = {
       {"cola", {36, 36}}, {"mug", {150, 52}}, {"burger", {272, 60}},
@@ -284,8 +287,17 @@ static void check_live(const std::filesystem::path &root, const char *shot) {
           "burger drew tan at its place");
     check(star.r > 210 && star.g > 170 && star.b < 90,
           "star drew yellow at its place");
-    check(same(backdrop, Color{24, 28, 38, 255}),
-          "backdrop is untouched away from the sprites");
+    // Within a few counts rather than exact, again as sokol_blend_test
+    // samples blended pixels: exact passed on a real GPU and failed on
+    // CI's Metal, and a miss now prints what the pixel actually was.
+    const auto near = [](int a, int b) { return (a > b ? a - b : b - a) <= 6; };
+    const bool backdrop_ok = near(backdrop.r, 24) && near(backdrop.g, 28) &&
+                             near(backdrop.b, 38) && near(backdrop.a, 255);
+    if (!backdrop_ok)
+      std::printf("  backdrop pixel was %d,%d,%d,%d, expected about "
+                  "24,28,38,255\n",
+                  backdrop.r, backdrop.g, backdrop.b, backdrop.a);
+    check(backdrop_ok, "backdrop is untouched away from the sprites");
     if (shot) {
       Image frame{rgba->width, rgba->height, rgba->pixels};
       check(export_image(frame, shot), "screenshot written");
