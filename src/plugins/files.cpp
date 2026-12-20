@@ -1,12 +1,24 @@
 #define AFTERHOURS_FILES_CPP_COMPILED
 
-// No graphics needed in this TU; none backend keeps <raylib.h> out of this Windows TU.
-#if defined(_WIN32)
+// No graphics needed in this TU; none backend keeps <raylib.h> out of this
+// Windows TU. Header-only only: a compiled library is built with the
+// game's one config and its fingerprint would, correctly, refuse an
+// archive whose files unit quietly chose another backend, and the glue
+// gives this unit the same include paths the game got. That was the
+// known mixed-config case docs/compiled_mode.md named.
+#if defined(_WIN32) && !defined(AH_COMPILED) && \
+    !defined(AFTER_HOURS_COMPILED)
 #undef AFTER_HOURS_USE_RAYLIB
 #define AFTER_HOURS_USE_NONE
 #endif
 
 #include "files.h"
+
+#ifdef AH_COMPILED
+// The bodies files.h declares, in the unit a files game already links
+// rather than a second one it has to be told about.
+#include "files_impl.h"
+#endif
 
 #include <cstdlib>
 #include <format>
@@ -27,7 +39,21 @@
 #pragma GCC diagnostic ignored "-Wunused-variable"
 #endif
 
+// Raylib and winuser.h both declare these, raylib inside a namespace but
+// with C linkage, which is the whole reason this unit used to drop the
+// raylib backend on Windows. This unit calls neither, so the Windows
+// declarations get renamed for the one include that brings windows.h in.
+#if defined(_WIN32) && defined(AFTER_HOURS_USE_RAYLIB)
+#define CloseWindow afterhours_win32_CloseWindow
+#define ShowCursor afterhours_win32_ShowCursor
+#endif
+
 #include "../../vendor/sago/platform_folders.h"
+
+#if defined(_WIN32) && defined(AFTER_HOURS_USE_RAYLIB)
+#undef CloseWindow
+#undef ShowCursor
+#endif
 
 #ifdef __APPLE__
 #pragma clang diagnostic pop
