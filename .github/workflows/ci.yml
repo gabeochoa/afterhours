@@ -10,6 +10,26 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Separate from the macOS build, whose queue is the long pole and which
+  # never called a target that finds a Python test.
+  python-tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # Pillow is the tools' only non-stdlib import (the model kit and the
+      # sprite tools); without it those tests error instead of running.
+      - name: Install Pillow
+        run: python -m pip install Pillow
+
+      - name: Run Python tool tests
+        run: python tools/run_python_tests.py
+
   test:
     runs-on: macos-latest
     steps:
