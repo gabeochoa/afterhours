@@ -221,6 +221,21 @@ clear_shader_failures
 
 Put the assertion after whatever loads the shaders. Startup loads count, since nothing clears the collector at a script boundary, and `clear_shader_failures` is there for a script that wants a fresh window on purpose. The named form also fails when nothing ever loaded that shader, because otherwise it would pass just as happily with the load deleted. The failure names every broken shader rather than timing out, because a recorded failure can't un-happen on a later frame. What it can't give you is the GLSL compiler's own error: raylib prints that through its trace log and offers no way to ask for it back, so the reason says "fallback" or "no shader" and points you at the log.
 
+## Asset libraries
+
+`src/plugins/asset_libraries.h` gives textures, shaders, and fonts the named-library shape models and sounds already have, so games stop rewriting the same wrapper over `Library<T>`.
+
+```cpp
+TextureLibrary::get().load("resources/hand.png", "hand");
+ShaderLibrary::get().load("resources/lighting.vs", "resources/lighting.fs", "lighting");
+FontLibrary::get().load("resources/Roboto.ttf", "english");
+int time = ShaderLibrary::get().get_location("lighting", "time");
+```
+
+Failed loads store nothing, taken names keep the first asset, and `reload` compiles the replacement before dropping the old one, which makes a broken hot reload keep drawing. Shader loads refuse raylib's fallback program and even the hybrid a missing stage produces, because the collector from the section above knows what the handle can't tell you.
+
+The none backend makes no textures, fonts, or shaders, so every load fails there after logging. PSX textures charge the console budget while its fonts and shaders fail, and sokol only accepts the precompiled fragment shaders `graphics::load_shader` already supports. `FontLibrary` is for raw drawing; UI games should stay with `FontManager`, which owns fallback faces and measurement invalidation.
+
 ## Image tint
 
 Use `ComponentConfig{}.with_image_tint({255, 120, 60, 200})` with `image`, `sprite`, `image_button`, or `with_texture`. RGB multiplies the source pixels; tint alpha multiplies the widget's opacity and ancestor opacity. Omitting the option restores white tint on a reused widget. Backgrounds and labels keep their own colors.
