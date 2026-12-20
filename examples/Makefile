@@ -71,13 +71,16 @@ $(shell mkdir -p $(OUT))
 # optimised profiling builds stay plain and the UI examples do not.
 PYTHON3 ?= python3
 AH_COMPILE := $(PYTHON3) $(AFTERHOURS_ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
+AH_CACHE_ROOT := $(AFTERHOURS_ROOT)
+include $(AFTERHOURS_ROOT)/tools/cache.mk
+AH_CXX := $(AH_CACHE_PREFIX) $(CXX)
 OBJ := $(OUT)/obj/examples
 CXXFLAGS_T = $(CXXFLAGS)
 INCLUDES_T = $(INCLUDES)
 LDFLAGS_T =
 define AH_EXAMPLE_COMPILE
 	@mkdir -p $(dir $@)
-	$(AH_COMPILE) -- $(CXX) $(CXXFLAGS_T) $(DEPFLAGS) -MF $@.d $(INCLUDES_T) -c $< -o $@
+	$(AH_COMPILE) -- $(AH_CXX) $(CXXFLAGS_T) $(AH_CACHE_FLAGS) $(DEPFLAGS) -MF $@.d $(INCLUDES_T) -c $< -o $@
 endef
 .SECONDARY:
 $(OBJ)/%.o: %.cpp

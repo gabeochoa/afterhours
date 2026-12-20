@@ -340,8 +340,11 @@ def build_pch(args: argparse.Namespace, compiler: list[str], parsed: dict,
     if decision["harness"]:
         harness = next(Path(p) for p in decision["files"]
                        if Path(p).name == "ui_test_harness.h")
-        flags += ["-I", str(harness.parent)]
-        after = ["ui_test_harness.h"]
+        # Absolute, not an -I: ccache preprocesses the generated header in
+        # place of the PCH, from the consumer's flags, and a bare name in
+        # output/pch finds no harness. That was four uncacheable calls and
+        # "Preprocessing failed" before it was a path.
+        after = [str(harness)]
     namespace = argparse.Namespace(
         out=args.pch_dir, backend=decision["backend"],
         profile=decision["profile"], cxx=" ".join(compiler),

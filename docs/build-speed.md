@@ -223,3 +223,33 @@ for its PCH while other files of that configuration wait on the lock.
 Parallelism across configurations is unaffected, and every build after that
 is the point. Editing a UI header still rebuilds the UI PCHs and everything
 downstream of them, which no arrangement of flags fixes.
+
+## Cache
+
+`AH_CACHE=ccache` in any of the makefiles, and in CI. The settings live in
+`tools/cache.mk` because they are the whole job: without
+`sloppiness=pch_defines,time_macros` ccache will not cache a translation
+unit that includes a PCH at all, which is measured, two calls and both
+"Could not use precompiled header", and is the state downstream builds were
+in. A cold miss costs a few tenths of a second on a 17 MB object and a warm
+hit is about 0.05s, so this buys branch switches, repeat clean builds and
+CI, and nothing for the file you just edited.
+
+What shares was measured too, and it is less than the audit hoped. A PCH
+rebuilt in the same checkout is byte-identical, so a branch switch and CI,
+whose workspace path is stable, hit. Across clones a PCH translation unit
+does not: clang stores absolute header paths in the PCH whatever prefix
+maps say, two clones' PCHs differ, and ccache hashes the PCH. Plain objects
+do share across clones, and only with both `CCACHE_BASEDIR` and
+`-fdebug-prefix-map` to the repo root, because otherwise ccache puts the
+working directory in the hash to protect debug info. Turning `hash_dir` off
+would share more by putting the wrong directory in that debug info, so it
+stays on.
+
+CI restores objects, not PCHs. A restored PCH is older than the checkout
+that just happened and would be rebuilt anyway; the objects that include
+the rebuilt, byte-identical one hit. Statistics are printed on every run,
+because a cache nobody reads the statistics of is how this started. The
+harness PCH names its header by absolute path for the same reason: ccache
+preprocesses the generated header in place of the PCH, from the consumer's
+flags, and a bare `ui_test_harness.h` in `output/pch` finds nothing.
