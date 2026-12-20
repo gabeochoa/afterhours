@@ -107,11 +107,10 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-Enough to prove the mode end to end, and deliberately none of the
-subsystems with moves of their own planned. This change establishes the
-library; autolayout, drawing, graphics, input, files and theme I/O, JSON
-and settings, audio and capture, the ECS non-template half,
-`ComponentConfig` and rendering move separately.
+The proof modules that established the mode, and files and theme I/O.
+Autolayout, drawing, graphics, input, JSON and settings, audio and
+capture, the ECS non-template half, `ComponentConfig` and rendering
+still move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -119,11 +118,22 @@ and settings, audio and capture, the ECS non-template half,
 | `compression` | stored-block compressor, the whole inflater and its `BitReader` and `Huffman` types | nothing |
 | `hash` | the `core_hash` loop | the two constants |
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
+| `file_io` | whole-file reads, the atomic replace and the POSIX and Win32 spelling under it, the virtual-file callbacks | nothing |
+| `theme_io` | theme parsing, writing, load, save and hot reload, and `<sstream>` | the field table, `enum_from`, the `HotReloadTheme` constructor |
+| `files` | confined paths, the file-group journal and recovery, the temp sweep, in the `files.cpp` that already held platform folders | the seam forwards, path getters, dropped files |
 
-All four are `core`. Colour lives under `plugins/` and is core anyway,
-because the drawing helpers call it and a backend-only game should not
-have to build the UI to get a colour. Logging is not here: moving it out
-of the core template path is its own change, with its own sink design.
+The first four and `file_io` are `core`. Colour lives under `plugins/`
+and is core anyway, because the drawing helpers call it and a
+backend-only game should not have to build the UI to get a colour. The
+file seam is core for the same reason read twice: theme loading and the
+files plugin both call it, so it cannot be in a group either can leave
+out, and that is what lets a UI game link no files unit for a theme. The
+virtual-file callbacks live in the seam, so a pack registered through
+the files spelling still serves a theme. `theme_io` is `ui` and `files`
+is the pre-existing `src/plugins/files.cpp` in the `files` group, rather
+than a second unit a files game has to be told about. Logging is not
+here: moving it out of the core template path is its own change, with its
+own sink design.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a
@@ -187,11 +197,14 @@ Three things to know about it:
 afterhours header, drops the reference from one unit. It is for a unit that
 deliberately compiles a slice of the library under another config and
 shares no layout with the rest, and it is a claim its author has to be able
-to defend. `src/plugins/files.cpp` on Windows is the known case in this
-tree: it drops raylib and takes the none backend while including the ECS.
-It is not exempted here, because that would be hiding a real disagreement
-rather than fixing it; moving files into the library is where that gets
-resolved.
+to defend. Nothing in this tree uses it. `src/plugins/files.cpp` on
+Windows was the known case, dropping raylib for the none backend while
+including the ECS, because raylib and `winuser.h` both declare
+`CloseWindow` and `ShowCursor` with C linkage. In compiled mode it now
+keeps the game's backend and renames those two Windows declarations for
+the one include that brings `windows.h` in, which is a fix rather than
+an exemption. Header-only keeps the old spelling, so a Windows build
+that compiles that unit without a raylib include path still does.
 
 ## Moving a subsystem
 

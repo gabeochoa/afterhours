@@ -29,3 +29,6 @@ core src/lib/color.cpp
 core src/lib/compression.cpp
 core src/lib/hash.cpp
 core src/lib/local_time.cpp
+core src/lib/file_io.cpp
+ui src/lib/theme_io.cpp
+files src/plugins/files.cpp

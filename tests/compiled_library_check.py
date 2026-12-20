@@ -25,9 +25,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 failures = []
 
-# Every body the library holds today, called for real. A subsystem that
-# moves should add its own line here or in its own test: compiling is not
-# the failure a move invites, an unlinked body is.
+# Every core body the library holds today, called for real. A subsystem
+# that moves should add its own line here or in its own test: compiling is
+# not the failure a move invites, an unlinked body is. Subsystems with a
+# group of their own have their own check, because this game is core only
+# and a core game that does not say so gets the rest at the next manifest
+# line. The file seam is core and is called in compiled_files_check.py,
+# where there is a directory to write to.
 MAIN = r'''
 #include <chrono>
 #include <cstdint>
@@ -124,6 +128,7 @@ AH_ROOT := {root}
 AH_CONFIG := afterhours_config.h
 AH_BUILD_DIR := build/afterhours
 AH_COMMON_FLAGS := -I$(AH_ROOT) -isystem $(AH_ROOT)/vendor
+AH_LIB_GROUPS := core
 CXX := {cxx}
 all: game
 include $(AH_ROOT)/tools/afterhours_lib.mk
@@ -167,7 +172,7 @@ def make_game(work, cxx):
 
     library_lines = [line for line in built.stdout.splitlines()
                      if "/obj/src/lib/" in line and " -c " in line]
-    check(len(library_lines) == 5 and
+    check(len(library_lines) == 6 and
           all("-O2 -gline-tables-only" in line for line in library_lines),
           "every library object is -O2 -gline-tables-only",
           built.stdout)
@@ -180,7 +185,7 @@ def make_game(work, cxx):
     members = run(["ar", "t", str(archive)]).stdout
     check(all(name in members for name in
               ("config_fingerprint", "color", "compression", "hash",
-               "local_time")) and "config_check" not in members,
+               "local_time", "file_io")) and "config_check" not in members,
           "the archive holds the units and not the game-side check", members)
 
     again = run(["make", "-j2"], cwd=work)
@@ -230,6 +235,7 @@ def make_game(work, cxx):
         "files vendor/yyjson/yyjson.c\n"
         "backend src/lib/not_yet_written.mm\n")
     dry = run(["make", "-n", f"AH_LIB_MANIFEST={manifest}",
+               "AH_LIB_GROUPS=core files backend",
                "AH_BUILD_DIR=build/dry", "AH_TARGET_OS=Linux",
                "afterhours-lib"], cwd=work)
     check(dry.returncode == 0 and "yyjson.c.o" in dry.stdout and
@@ -261,6 +267,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .config = "afterhours_config.h",
+        .groups = &.{"core"},
         .include_dirs = &.{"vendor"},
         .system_include_dirs = &.{"vendor/afterhours/vendor"},
     };
