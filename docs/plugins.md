@@ -266,3 +266,9 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Styled markup and submenus
+
+`ui::parse_styled_text("[COLOR:Gold]+5[/COLOR] [BOLD]now[/BOLD]", white, resolve)` (`src/plugins/ui/styled_text.h`) turns markup into the `TextSpan` runs `with_styled_label` already takes. The game supplies the color-name resolver, colors nest, unknown brackets like `[E]` stay visible, `[[` escapes, and `[ITALIC]` is dropped until spans grow an italic face. `strip_styled_markup` gives the plain text for measurement.
+
+`ui::overlay::place_submenu(parent, row_y, w, h, screen_w, screen_h)` differs from `place(Right)` on purpose: it overlaps the parent so the pointer doesn't fall through a gap, keeps an edge inset, and stays right when neither side fits.
