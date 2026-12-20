@@ -231,7 +231,7 @@ private:
 
   void check(PendingE2ECommand &cmd, bool want_change) {
     const std::string usage =
-        std::format("{} before after [x y w h [budget_pct]]", cmd.name);
+        std::format("{} before after [budget_pct | x y w h [budget_pct]]", cmd.name);
     if (cmd.args.size() != 2 && cmd.args.size() != 3 && cmd.args.size() != 6 &&
         cmd.args.size() != 7) {
       cmd.fail("usage: " + usage);
