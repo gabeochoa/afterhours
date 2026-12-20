@@ -4,14 +4,8 @@
 
 #include "../animation/instant.h"
 #include "../texture_manager.h"
-#if __has_include(<magic_enum/magic_enum.hpp>)
-#include <magic_enum/magic_enum.hpp>
-#else
-#include "../../../vendor/magic_enum/magic_enum.hpp"
-#endif
 #include <algorithm>
 #include <functional>
-#include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -76,11 +70,14 @@ struct UIComponentDebug : BaseComponent {
   }
 
   std::string name() const {
-    if (type == UIComponentDebug::Type::custom ||
-        type == UIComponentDebug::Type::auto_label) {
+    switch (type) {
+    case Type::unknown:
+      return "unknown";
+    case Type::custom:
+    case Type::auto_label:
       return name_value;
     }
-    return std::string(magic_enum::enum_name<UIComponentDebug::Type>(type));
+    return "";
   }
 };
 

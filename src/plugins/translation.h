@@ -237,7 +237,7 @@ struct translation_plugin : developer::Plugin {
         if (want != got)
           out.push_back(fmt::format(
               "{} {}: inline tokens differ from English",
-              magic_enum::enum_name(language), magic_enum::enum_name(key)));
+              language_name(language), magic_enum::enum_name(key)));
       }
     }
     return out;
@@ -288,21 +288,18 @@ struct translation_plugin : developer::Plugin {
   }
 
   static std::string get_language_name(Language language) {
-    return std::string(magic_enum::enum_name(language));
+    return std::string(language_name(language));
   }
 
   static std::vector<std::string> get_available_languages() {
     std::vector<std::string> languages;
-    auto enum_values = magic_enum::enum_values<Language>();
-    for (auto lang : enum_values) {
-      languages.push_back(std::string(magic_enum::enum_name(lang)));
-    }
+    for (const auto &entry : LANGUAGE_NAMES)
+      languages.push_back(std::string(entry.name));
     return languages;
   }
 
   static size_t get_language_index(Language language) {
-    auto index = magic_enum::enum_index(language);
-    return index.value_or(0);
+    return enum_table::index_of(LANGUAGE_NAMES, language);
   }
 
   template <typename FontManager>

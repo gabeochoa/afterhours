@@ -4,12 +4,6 @@
 #include <optional>
 #include <vector>
 
-#if __has_include(<magic_enum/magic_enum.hpp>)
-#include <magic_enum/magic_enum.hpp>
-#else
-#include "../../vendor/magic_enum/magic_enum.hpp"
-#endif
-
 #include "../core/base_component.h"
 #include "animation.h"
 #include "ui/context.h"
@@ -61,7 +55,9 @@ enum struct MotionProperty : size_t {
   CornerRadius,
   Blur
 };
-constexpr size_t kMotionProperties = magic_enum::enum_count<MotionProperty>();
+// Written down, not reflected: counting cost a magic_enum scan in every TU.
+// motion_config_test holds it against the enum.
+constexpr size_t kMotionProperties = 7;
 
 enum struct MotionTrigger { Appear, State, Focus, Hover, Press, Change };
 

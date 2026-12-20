@@ -9,8 +9,8 @@
 //   roundness  = 0.5
 //   click_activation_mode = Press
 //
-// Colors are driven off Theme::Usage rather than a hand-written list, so a
-// usage added to the enum is serialized without touching this file. The
+// Colors are driven off Theme::USAGE_NAMES rather than a list in this file,
+// so a usage added there is serialized without touching this file. The
 // scalars use member-pointer tables for the same reason: the field list is
 // written once and both save and load read it.
 //
@@ -92,11 +92,13 @@ inline std::string to_snake(std::string_view camel) {
 }
 
 // Enum value whose name matches `text` ignoring case/underscores.
-template <typename E> std::optional<E> enum_from(std::string_view text) {
+template <typename E, size_t N>
+std::optional<E> enum_from(const enum_table::Entry<E> (&table)[N],
+                           std::string_view text) {
   const std::string want = normalize(text);
-  for (E value : magic_enum::enum_values<E>())
-    if (normalize(magic_enum::enum_name(value)) == want)
-      return value;
+  for (const auto &entry : table)
+    if (normalize(entry.name) == want)
+      return entry.value;
   return std::nullopt;
 }
 
@@ -236,7 +238,7 @@ inline ApplyResult read_into(std::string_view text, Theme &theme) {
     };
 
     // Colors, keyed by Theme::Usage name.
-    if (auto usage = enum_from<Theme::Usage>(key);
+    if (auto usage = enum_from(Theme::USAGE_NAMES, key);
         usage && Theme::is_valid(*usage)) {
       if (auto color = parse_color(value)) {
         theme.set_color(*usage, *color);
@@ -268,7 +270,7 @@ inline ApplyResult read_into(std::string_view text, Theme &theme) {
       continue;
 
     if (key_norm == normalize("click_activation_mode")) {
-      if (auto mode = enum_from<ClickActivationMode>(value)) {
+      if (auto mode = enum_from(CLICK_ACTIVATION_MODE_NAMES, value)) {
         theme.click_activation_mode = *mode;
         result.applied++;
       } else {
@@ -277,7 +279,7 @@ inline ApplyResult read_into(std::string_view text, Theme &theme) {
       continue;
     }
     if (key_norm == normalize("highlight_mode")) {
-      if (auto mode = enum_from<HighlightMode>(value)) {
+      if (auto mode = enum_from(HIGHLIGHT_MODE_NAMES, value)) {
         theme.highlight_mode = *mode;
         result.applied++;
       } else {
@@ -301,11 +303,11 @@ inline std::string to_string(const Theme &theme) {
   std::ostringstream out;
   out << "# afterhours theme\n\n";
 
-  for (Theme::Usage usage : magic_enum::enum_values<Theme::Usage>()) {
-    if (!Theme::is_valid(usage))
+  for (const auto &entry : Theme::USAGE_NAMES) {
+    if (!Theme::is_valid(entry.value))
       continue; // Custom/Default/None are markers, not colors.
-    out << to_snake(magic_enum::enum_name(usage)) << " = "
-        << format_color(theme.color_ref(usage)) << "\n";
+    out << to_snake(entry.name) << " = "
+        << format_color(theme.color_ref(entry.value)) << "\n";
   }
 
   out << "\n";
@@ -316,8 +318,8 @@ inline std::string to_string(const Theme &theme) {
   }
 
   out << "\nclick_activation_mode = "
-      << magic_enum::enum_name(theme.click_activation_mode) << "\n";
-  out << "highlight_mode = " << magic_enum::enum_name(theme.highlight_mode)
+      << click_activation_mode_name(theme.click_activation_mode) << "\n";
+  out << "highlight_mode = " << highlight_mode_name(theme.highlight_mode)
       << "\n";
 
   return out.str();
