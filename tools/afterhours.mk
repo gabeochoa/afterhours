@@ -34,6 +34,9 @@
 #   AH_DEFINES     extra -D, on the command line where a PCH can see them
 #   AH_INCLUDES    extra -I/-isystem
 #   AH_PCH_BEFORE / AH_PCH_AFTER   config and harness headers for the PCH
+#   AH_UNITY       off | ci | release                   (off)
+#   AH_UNITY_SIZE  sources per unity group              (8)
+#   AH_UNITY_EXCLUDE  sources that stay their own object, with their PCH
 #   AH_LANGUAGE    c++ | objective-c++  (objective-c++ for sokol on macOS)
 #   CXX, CC, PYTHON3, RAYLIB_PREFIX, BREW_PREFIX
 #
@@ -53,6 +56,9 @@ AH_BUILD_DIR ?= build/afterhours
 AH_DEBUG ?= full
 AH_CACHE ?= none
 AH_PCH ?= 1
+AH_UNITY ?= off
+AH_UNITY_SIZE ?= 8
+AH_UNITY_EXCLUDE ?=
 AH_OPT ?= -O0
 PYTHON3 ?= python3
 
@@ -135,6 +141,15 @@ else ifneq ($(AH_CACHE),none)
 $(error AH_CACHE is "$(AH_CACHE)"; use none or ccache)
 endif
 
+# Unity groups are for clean builds. Five similar screens measured 33.0
+# CPU-seconds serially and 6.7 in one group, and touching one of them then
+# rebuilt 6.7 seconds instead of 5.8: a CI and release win with an edit-loop
+# loss. The knob names the build that may have it rather than taking 1, so
+# there is no spelling that turns it on for development by accident.
+ifneq ($(filter-out off ci release,$(AH_UNITY)),)
+$(error AH_UNITY is "$(AH_UNITY)"; use off, ci or release. Unity is a clean-build win and an edit-loop loss, so development is off)
+endif
+
 # Pin <afterhours/...> to this checkout whatever its directory is called. A
 # bare -isystem on the parent silently picks up a sibling clone.
 AH_INCLUDE_ROOT := $(abspath $(AH_BUILD_DIR))/.afh-include
@@ -159,9 +174,33 @@ AH_IMPL ?= files $(if $(filter sokol,$(AH_BACKEND)),sokol)
 AH_IMPL_OBJECTS := $(addprefix $(AH_BUILD_DIR)/impl/,$(addsuffix .o,$(AH_IMPL)))
 
 ah_objects = $(addprefix $(AH_BUILD_DIR)/obj/,$(addsuffix .o,$(basename $(1))))
-AH_UI_OBJECTS := $(call ah_objects,$(AH_SRCS))
-AH_GRAPHICS_OBJECTS := $(call ah_objects,$(AH_GRAPHICS_SRCS))
-AH_ECS_OBJECTS := $(call ah_objects,$(AH_ECS_SRCS))
+
+# One group list per profile, generated while the object lists are still
+# being worked out: a changed source list is a changed group, and an
+# unchanged group keeps its timestamp. Plain sources and implementation
+# objects never join one. They are plain because they define an
+# implementation, replace logging, or carry configuration a neighbour must
+# not see, and unity is precisely neighbours seeing each other.
+AH_UNITY_DIR := $(AH_BUILD_DIR)/unity
+ah_unity = $(if $(strip $(2)),$(or $(shell $(PYTHON3) $(AH_TOOLS)/ah_unity.py \
+    --out $(AH_UNITY_DIR) --profile $(1) --size $(AH_UNITY_SIZE) $(2)),\
+    $(error tools/ah_unity.py produced no $(1) groups; its message is above)))
+AH_UNITY_UI :=
+AH_UNITY_GRAPHICS :=
+AH_UNITY_ECS :=
+ifneq ($(AH_UNITY),off)
+AH_UNITY_UI := $(call ah_unity,ui,$(filter-out $(AH_UNITY_EXCLUDE),$(AH_SRCS)))
+AH_UNITY_GRAPHICS := $(call ah_unity,graphics,$(filter-out $(AH_UNITY_EXCLUDE),$(AH_GRAPHICS_SRCS)))
+AH_UNITY_ECS := $(call ah_unity,ecs,$(filter-out $(AH_UNITY_EXCLUDE),$(AH_ECS_SRCS)))
+endif
+# With unity off every source is loose. With it on, only the excluded are.
+ah_loose = $(if $(filter off,$(AH_UNITY)),$(1),$(filter $(AH_UNITY_EXCLUDE),$(1)))
+AH_UI_OBJECTS := $(call ah_objects,$(call ah_loose,$(AH_SRCS))) \
+    $(AH_UNITY_UI:.cpp=.o)
+AH_GRAPHICS_OBJECTS := $(call ah_objects,$(call ah_loose,$(AH_GRAPHICS_SRCS))) \
+    $(AH_UNITY_GRAPHICS:.cpp=.o)
+AH_ECS_OBJECTS := $(call ah_objects,$(call ah_loose,$(AH_ECS_SRCS))) \
+    $(AH_UNITY_ECS:.cpp=.o)
 AH_PLAIN_OBJECTS := $(call ah_objects,$(AH_NO_PCH_SRCS))
 AH_OBJECTS := $(AH_UI_OBJECTS) $(AH_GRAPHICS_OBJECTS) $(AH_ECS_OBJECTS) \
     $(AH_PLAIN_OBJECTS) $(AH_IMPL_OBJECTS)
@@ -232,6 +271,11 @@ $(AH_BUILD_DIR)/obj/%.o: %.cpp
 $(AH_BUILD_DIR)/obj/%.o: %.cc
 	$(AH_COMPILE)
 
+# The generated file includes its members by absolute path, so the depfile
+# lists them all and ah_pch.py check follows them before a PCH is allowed.
+$(AH_UNITY_DIR)/%.o: $(AH_UNITY_DIR)/%.cpp
+	$(AH_COMPILE)
+
 # Implementation objects, compiled once in this configuration and never with
 # a PCH: files.cpp and settings.cpp define the sentinels that say they were
 # compiled, and sokol_impl.cc defines SOKOL_IMPL, so each is exactly the file
@@ -263,9 +307,10 @@ ah-clean:
 	rm -rf $(AH_BUILD_DIR)
 
 ah-print:
-	@echo "backend=$(AH_BACKEND) language=$(AH_LANGUAGE) debug=$(AH_DEBUG) cache=$(AH_CACHE) pch=$(AH_PCH)"
+	@echo "backend=$(AH_BACKEND) language=$(AH_LANGUAGE) debug=$(AH_DEBUG) cache=$(AH_CACHE) pch=$(AH_PCH) unity=$(AH_UNITY)"
 	@echo "objects: $(AH_OBJECTS)"
 	@echo "pchs: $(AH_PCHS)"
+	@echo "unity: $(AH_UNITY_UI) $(AH_UNITY_GRAPHICS) $(AH_UNITY_ECS)"
 	@echo "flags: $(AH_COMPILE_FLAGS)"
 
 -include $(addsuffix .d,$(AH_OBJECTS) $(AH_PCHS))

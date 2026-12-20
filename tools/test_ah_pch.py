@@ -11,6 +11,7 @@ Run: python3 -m unittest test_ah_pch (in tools/).
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -226,6 +227,26 @@ class DepfileTests(unittest.TestCase):
                 ah_pch.depfile_dependencies(depfile),
                 [Path("/tmp/x.h"), Path("/with space/ui.h"),
                  Path("/tmp/ah.h")])
+
+
+class PinIncludeTests(unittest.TestCase):
+
+    def test_two_profiles_in_one_parallel_make(self):
+        with tempfile.TemporaryDirectory() as directory:
+            code = ("import sys; sys.path.insert(0, %r); import ah_pch; "
+                    "from pathlib import Path; "
+                    "ah_pch.pin_include(Path(%r))"
+                    % (str(Path(ah_pch.__file__).parent), directory))
+            processes = [
+                subprocess.Popen([sys.executable, "-c", code],
+                                 stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True)
+                for _ in range(8)]
+            for process in processes:
+                _out, err = process.communicate()
+                self.assertEqual(process.returncode, 0, err)
+            link = Path(directory) / ".include" / "afterhours"
+            self.assertEqual(Path(os.readlink(link)), ah_pch.ROOT)
 
 
 if __name__ == "__main__":
