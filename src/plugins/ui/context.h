@@ -524,13 +524,23 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     visual_focus_id = ROOT;
     last_processed = ROOT;
     hot_id = ROOT;
+    prev_hot_id = ROOT;
     active_id = ROOT;
+    prev_active_id = ROOT;
     clear_text_selection();
     pointer_owned_externally = false;
     // Pristine, not just unfocused: has_interacted/focus_modality left set
     // would draw (or suppress) a ring the fresh context would not.
     has_interacted = false;
+    focus_source = FocusSource::Grab;
     focus_modality = FocusSource::Grab;
+    focus_set_file = nullptr;
+    focus_set_line = 0;
+    mouse = MousePointerState{};
+    deferred.clear();
+    scaling_mode.reset();
+    dt = 0.f;
+    theme = imm::ThemeDefaults::get().app_default;
     focused_ids.clear();
     focus_order.clear();
     prev_focus_index = -1;
