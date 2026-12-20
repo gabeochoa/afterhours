@@ -49,6 +49,24 @@ Search matches command lines, labels and categories using case-insensitive ASCII
 
 `picker.query`, `set_entries()`, and `result` support app control. `Style` provides search, row, selected-row and detail overrides. For custom rendering, include only `picker.h` and use `refresh()`, `count()`, `entry()`, `select()` / `move()` and `activate(console)`. WM's `command_picker` screen demonstrates counter, color, grid and zoom commands.
 
+## Markdown and code tokens
+
+Include `src/plugins/markdown.h` and `src/plugins/code_lexer.h` (both std only). Neither knows what anything looks like, so your palette, fonts and bullet glyph stay yours:
+
+```cpp
+for (const auto &block : afterhours::markdown::parse(text)) {
+  if (block.kind == afterhours::markdown::Kind::Code) {
+    auto tokens = afterhours::code_lexer::tokenize_line(
+        block.text, afterhours::code_lexer::language_from_tag(block.language), state);
+    draw_tokens(tokens, my_palette);   // kinds in, colours yours
+  } else {
+    draw(block.text, block.spans);     // spans index the visible text
+  }
+}
+```
+
+Blocks come one per source line: headings, paragraphs, bullet items, fenced code with its tag, images, tables with cells, and blanks. Quotes, ordered lists and rules aren't in the donor, so they return as paragraph text instead of a guess, and unclosed emphasis stays literal. The lexer is a scanner over comment and string dialects, with keywords and numbers inside what's left; its `State` is a copyable value, so you can cache one per line and re-lex only from the first line whose incoming state changed. Tokens always concatenate back to the source.
+
 ## Timing charts
 
 Include `src/plugins/charts.h` for backend-independent point bounds and nearest-sample lookup. Include `src/plugins/ui/line_chart.h` for `ui::imm::line_chart`.
