@@ -241,6 +241,20 @@ Set `enforce_min_touch_target = true` in `UIStylingDefaults::get().get_validatio
 
 The check uses click/drag listener bounds after transforms, scrolling, ancestor clipping and window clipping. Hidden, disabled, pointer-ignored and fully clipped controls are excluded. Partially clipped controls use their remaining clickable area. Register validation updates after UI layout and the overlay after UI rendering, before ending the frame. Both collection modes are supported.
 
+## Text storage
+
+`src/plugins/ui/text_input/storage.h` holds the `TextStorage` concept, `StringStorage`, and `GapBufferStorage` for a document you own and read in pieces:
+
+```cpp
+afterhours::text_input::HasTextInputStateT<GapBufferStorage> field{initial, 0};
+field.storage.for_each_chunk([&](std::string_view run) { draw(run); });
+std::string line = field.storage.substr(start, length);  // copies just that
+```
+
+Storage no longer promises a `std::string`. Readers take chunks (one or two contiguous runs, no copy), a `substr`, or `flattened()`, a contiguous view materialised once per mutation and invalidated by the next one. `text()` still returns a whole-document copy when you really want one. Editing ops read the flattened view, so the string-backed common path stopped copying the field on every keystroke rather than getting slower. On a 200 KB document, 20,000 inserts at the caret took 43 ms in a string and 0.2 ms in the gap buffer; flattening after each of 2,000 edits cost 13 ms against 112 ms for insert-plus-copy.
+
+Two limits are worth knowing. The imm widgets bind a `std::string &` and flatten every frame, so a gap buffer doesn't speed up `text_area`, and undo still snapshots whole strings. A custom storage backend needs `flattened`, `substr`, `at` and `for_each_chunk` to keep satisfying the concept.
+
 ## Checkbox marks
 
 `ui::imm::checkbox` draws a font-independent checkmark when checked and leaves the unchecked indicator empty. Marks use the existing text color, alignment and inset settings, scale with the control, and respect disabled styling and opacity. `with_checkbox_indicators("yes", "no")` supplies custom text; `("", "")` hides both indicators. The supplied boolean is authoritative on every call; pending clicks toggle that value. External changes update the mark without reporting user input. See WM’s `checkboxes` screen.
