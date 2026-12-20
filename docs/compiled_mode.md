@@ -107,11 +107,10 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-Enough to prove the mode end to end, and deliberately none of the
-subsystems with moves of their own planned. This change establishes the
-library; autolayout, drawing, graphics, input, files and theme I/O, JSON
-and settings, audio and capture, the ECS non-template half,
-`ComponentConfig` and rendering move separately.
+The proof modules that established the mode, and audio, image decoding
+and capture encoding. Autolayout, drawing, graphics, input, files and
+theme I/O, JSON and settings, the ECS non-template half,
+`ComponentConfig` and rendering still move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -119,16 +118,45 @@ and settings, audio and capture, the ECS non-template half,
 | `compression` | stored-block compressor, the whole inflater and its `BitReader` and `Huffman` types | nothing |
 | `hash` | the `core_hash` loop | the two constants |
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
+| `audio_helpers` | the raylib device, sound, music and stream forwards; the whole sokol mixer, its engine, voices, streams and WAV, OGG and MP3 decoders; sample loading, WAV export and the beep, and sokol_audio, dr_mp3 and stb_vorbis with them | the stub backend, which has no body to compile, and the raw stream's field accessors and one-call controls |
+| `sound_system` | the sound and music libraries, fades, captions being stamped, spatial gain, voice evaluation and allocation, the playback, fade, voice and music systems, and plugin installation | library lookups, bus and volume reads, voice handle forwards, thin play and fade overloads, the two enum templates, and the caption clock's default lambda |
+| `image` | decoding, encoding and export, the CPU pixel operations, generators, format conversions, texture bridges and text into an image, and stb_image with them | `pixel()`, `try_pixel()`, `draw_pixel()` and `image_valid()`, which a game's own pixel loop is made of, the format table and thin overloads |
+| `capture_async` | PNG encoding, the synchronous save and the async entry points, and stb_image_write and `<fstream>` with them | `SaveJob`, because `<future>` is in its public API |
+| `stb_image` | the stb implementation, on the backends that do not already have one | nothing |
 
-All four are `core`. Colour lives under `plugins/` and is core anyway,
-because the drawing helpers call it and a backend-only game should not
-have to build the UI to get a colour. Logging is not here: moving it out
-of the core template path is its own change, with its own sink design.
+The first four are `core`. Colour lives under `plugins/` and is core
+anyway, because the drawing helpers call it and a backend-only game
+should not have to build the UI to get a colour. The device and the
+sound system are `audio`, in two units so a game that only plays samples
+does not pull the ECS libraries in. Image, capture and stb are
+`backend`: the texture bridges and text into an image call the drawing
+helpers, so that unit is only as portable as the backend a game already
+chose, and capture shares its encoder. A game that asks for no groups
+now builds all of them, with the backend and fmt include paths its own
+units already had; a game with no sound should say which groups it wants.
+
+Stb has exactly one home per backend, and `src/lib/stb_image.cpp` is
+where that is written down. Raylib ships `stbi_*` in its own library, a
+sokol game already has one `SOKOL_IMPL` unit and stb rides it, and on
+none and psx the library unit is the file a header-only game used to
+have to remember `AFTERHOURS_STB_IMAGE_IMPLEMENTATION` in. That macro is
+ignored in compiled mode rather than honoured twice, so a game still
+carrying it gets no second decoder. A psx game therefore takes its
+decoder from the `backend` group, which its drawing helpers already
+need. The sokol audio decoders did not move at all in this sense:
+sokol_audio, stb_vorbis and dr_mp3 are declarations in the audio unit
+and implementations in that same `SOKOL_IMPL` unit. The one sokol name
+that stayed declared in `audio_helpers.h` is `audio_detail::stream_cb`,
+because sokol_audio is handed it at setup and a test drives the mixer
+through it without a device; the engine behind it is impl-only.
+
+Logging is not here: moving it out of the core template path is its own
+change, with its own sink design.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a
-touched unit. With modules this small the touched unit is expected to
-move little. That is the baseline the larger moves are measured against.
+touched unit. It names no groups, so it builds the audio and backend
+units too, even though hello plays no sound.
 
 ## The fingerprint
 
