@@ -21,6 +21,7 @@
 #include "../core/system.h"
 #include "../developer.h"
 #include "../logging.h"
+#include "redaction.h"
 
 namespace afterhours {
 
@@ -347,8 +348,14 @@ inline void telemetry::track_custom(std::string_view event_name,
     t->dropped_events++;
   }
 
-  q.push_back(telemetry_detail::QueuedEvent{
-      .name = std::string(event_name), .fields = fields, .retries = 0});
+  TelemetryFields safe_fields = fields;
+  for (auto &[key, value] : safe_fields)
+    value = redaction::is_secret_key(key)
+                ? std::string(redaction::MASK)
+                : redaction::redact(value);
+  q.push_back(telemetry_detail::QueuedEvent{.name = std::string(event_name),
+                                            .fields = std::move(safe_fields),
+                                            .retries = 0});
 }
 
 struct TelemetryPlugin {
