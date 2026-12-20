@@ -7,7 +7,11 @@
 #   make clean  - Remove test binaries
 
 CXX := clang++
-CXXFLAGS := -std=c++20 -Wall -Wextra -g
+# Full locally, none in CI, AH_DEBUG=modules|line to say otherwise.
+# AH_FULL_DEBUG_TESTS="slider_test" gives one test standalone debug info
+# and no PCH, for the day the debugger needs a type the PCH is holding.
+include ../tools/debug.mk
+CXXFLAGS := -std=c++20 -Wall -Wextra $(AH_DEBUG_FLAGS)
 # Backend and E2E defines are empty, not 1: everything tests defined(), a
 # source that defines one empty then matches instead of warning, and one
 # configuration does not hash to two PCHs by spelling.
@@ -79,8 +83,13 @@ $(shell mkdir -p $(OUT))
 # AH_PCH_VERBOSE=1 says what each file got and why.
 PYTHON3 ?= python3
 AH_COMPILE := $(PYTHON3) $(AFTERHOURS_ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
-OBJ := $(OUT)/obj/tests
-IMPL := $(OUT)/obj/tests-impl
+OBJ := $(OUT)/obj/tests-$(AH_DEBUG)
+AH_COMPILE_ARGS =
+AH_DEBUG_OVERRIDE =
+AH_FULL_DEBUG_TESTS ?=
+$(addprefix $(OUT)/,$(AH_FULL_DEBUG_TESTS)): AH_COMPILE_ARGS = --no-pch
+$(addprefix $(OUT)/,$(AH_FULL_DEBUG_TESTS)): AH_DEBUG_OVERRIDE = -g
+IMPL := $(OUT)/obj/tests-impl-$(AH_DEBUG)
 
 # One per configuration, with the flags its consumers actually used, minus
 # fixture paths. files.cpp is not one object: plain tests compile it with no
@@ -96,7 +105,7 @@ YYJSON_OBJ := $(IMPL)/yyjson.o
 
 define AH_TEST_COMPILE
 	@mkdir -p $(dir $@)
-	$(AH_COMPILE) -- $(CXX) $(CXXFLAGS_T) $(DEPFLAGS) -MF $@.d $(INCLUDES_T) -c $< -o $@
+	$(AH_COMPILE) $(AH_COMPILE_ARGS) -- $(CXX) $(CXXFLAGS_T) $(AH_DEBUG_OVERRIDE) $(DEPFLAGS) -MF $@.d $(INCLUDES_T) -c $< -o $@
 endef
 
 # Implementation TUs never get a PCH: they define the sentinels that say they
@@ -779,18 +788,27 @@ $(OUT)/e2e_script_info_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_T
 # lets the matrix below stay stated once, on the binary. Shared objects are
 # the exception and spell their own flags out.
 # Objects are the point, not intermediates make may delete after linking.
-.SECONDARY:
+# .PRECIOUS, not .SECONDARY: a secondary file that is missing stays
+# missing while its binary is current, so switching debug profile would
+# link whatever was built last.
+.PRECIOUS: $(OBJ)/%.o $(WIN_VULKAN_OUT)/obj-$(AH_DEBUG)/%.o
 
 $(OBJ)/%.o: %.cpp
 	$(AH_TEST_COMPILE)
 
 # Filter to objects: depfiles and the explicit header prerequisites below
-# list headers, and a bare $^ would hand them all to the linker.
-$(OUT)/%: $(OBJ)/%.o
+# list headers, and a bare $^ would hand them all to the linker. A static
+# pattern, not a pattern rule: an object reached only through a pattern
+# chain is an intermediate, and make will not remake a missing intermediate
+# while the binary is newer than the source, so switching debug profile
+# linked whatever was built last.
+$(TEST_BINS) $(OUT)/profiling_benchmark_on $(OUT)/profiling_benchmark_off \
+    $(OUT)/profiling_render_benchmark_on $(OUT)/profiling_render_benchmark_off: \
+    $(OUT)/%: $(OBJ)/%.o
 	$(CXX) $(filter %.o,$^) $(LDFLAGS_T) -o $@
 
 $(YYJSON_OBJ): ../vendor/yyjson/yyjson.c ../vendor/yyjson/yyjson.h
-	$(call AH_IMPL_COMPILE,$(CC) -std=c99 -Wall -Wextra -g $(DEPFLAGS) -MF $@.d)
+	$(call AH_IMPL_COMPILE,$(CC) -std=c99 -Wall -Wextra $(AH_C_DEBUG_FLAGS) $(DEPFLAGS) -MF $@.d)
 
 $(FILES_PLAIN_OBJ): ../src/plugins/files.cpp
 	$(call AH_IMPL_COMPILE,$(CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d $(INCLUDES))
@@ -1103,7 +1121,7 @@ WIN_VULKAN_TESTS := sokol_blend_test sokol_geometry_test sokol_raw_draw_test sok
 	sokol_resize_test sokol_include_order_test
 WIN_VULKAN_BINS := $(addprefix $(WIN_VULKAN_OUT)/,$(addsuffix .exe,$(WIN_VULKAN_TESTS))) \
 	$(WIN_VULKAN_OUT)/render_capture_vulkan_test.exe
-WIN_VULKAN_CXXFLAGS := -std=c++20 -Wall -Wextra -g -target x86_64-windows-gnu \
+WIN_VULKAN_CXXFLAGS := -std=c++20 -Wall -Wextra $(AH_C_DEBUG_FLAGS) -target x86_64-windows-gnu \
 	-DAFTER_HOURS_USE_VULKAN
 WIN_VULKAN_INCLUDES := $(INCLUDES) -isystem $(AFTERHOURS_ROOT)/vendor/vulkan/include
 WIN_VULKAN_LDFLAGS := -lvulkan-1 -lkernel32 -luser32 -lshell32 -lgdi32
@@ -1112,7 +1130,7 @@ $(WIN_VULKAN_OUT)/libvulkan-1.a: $(AFTERHOURS_ROOT)/vendor/vulkan/vulkan-1.def
 	@mkdir -p $(WIN_VULKAN_OUT)
 	zig dlltool -d $< -l $@ -m i386:x86-64
 
-WIN_VULKAN_OBJ := $(WIN_VULKAN_OUT)/obj
+WIN_VULKAN_OBJ := $(WIN_VULKAN_OUT)/obj-$(AH_DEBUG)
 define AH_WIN_COMPILE
 	@mkdir -p $(dir $@)
 	$(AH_COMPILE) --no-pch -- zig c++ $(WIN_VULKAN_CXXFLAGS) $(DEPFLAGS) -MF $@.d $(WIN_VULKAN_INCLUDES) -c $< -o $@
@@ -1124,7 +1142,7 @@ $(WIN_VULKAN_OBJ)/render_capture_vulkan_test.o: render_capture_test.cpp
 $(WIN_VULKAN_OBJ)/sokol_impl.o: ../examples/web/sokol_impl.cc
 	@mkdir -p $(dir $@)
 	$(AH_COMPILE) --no-pch --shared --depends Makefile -- zig c++ $(WIN_VULKAN_CXXFLAGS) $(DEPFLAGS) -MF $@.d $(WIN_VULKAN_INCLUDES) -c $< -o $@
-$(WIN_VULKAN_OUT)/%.exe: $(WIN_VULKAN_OBJ)/%.o $(WIN_VULKAN_OBJ)/sokol_impl.o $(WIN_VULKAN_OUT)/libvulkan-1.a
+$(WIN_VULKAN_BINS): $(WIN_VULKAN_OUT)/%.exe: $(WIN_VULKAN_OBJ)/%.o $(WIN_VULKAN_OBJ)/sokol_impl.o $(WIN_VULKAN_OUT)/libvulkan-1.a
 	zig c++ $(WIN_VULKAN_CXXFLAGS) $(filter %.o,$^) -L$(WIN_VULKAN_OUT) $(WIN_VULKAN_LDFLAGS) -o $@
 
 win-vulkan: $(WIN_VULKAN_BINS)
@@ -1156,7 +1174,7 @@ clean:
 # may still hold. PCH depfiles are not included: ah_compile.py checks the
 # PCH against its own depfile before every compile that uses it, and the
 # object depfile lists the headers either way.
--include $(wildcard $(OBJ)/*.d) $(wildcard $(IMPL)/*.d) $(wildcard $(WIN_VULKAN_OUT)/obj/*.d) $(wildcard $(OUT)/*.d)
+-include $(wildcard $(OBJ)/*.d) $(wildcard $(IMPL)/*.d) $(wildcard $(WIN_VULKAN_OBJ)/*.d) $(wildcard $(OUT)/*.d)
 
 $(OBJ)/profiling_benchmark_on.o: profiling_benchmark.cpp
 	$(AH_TEST_COMPILE)

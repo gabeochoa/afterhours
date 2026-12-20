@@ -26,7 +26,8 @@
 #   AH_IMPL        files settings yyjson file_watcher sokol
 #                  (files, plus sokol on the sokol backend)
 #   AH_BUILD_DIR   objects, depfiles and PCHs           (build/afterhours)
-#   AH_DEBUG       full | modules | line | none          (full)
+#   AH_DEBUG       full | modules | line | none          (full, none in CI)
+#   AH_FULL_DEBUG_SRCS  sources with standalone debug info and no PCH
 #   AH_CACHE       none | ccache                         (none)
 #   AH_PCH         0 compiles everything plain           (1)
 #   AH_OPT         optimisation flag                     (-O0)
@@ -50,7 +51,6 @@ AH_TOOLS := $(AH_ROOT)/tools
 
 AH_BACKEND ?= raylib
 AH_BUILD_DIR ?= build/afterhours
-AH_DEBUG ?= full
 AH_CACHE ?= none
 AH_PCH ?= 1
 AH_OPT ?= -O0
@@ -95,26 +95,10 @@ else
 $(error AH_BACKEND is "$(AH_BACKEND)"; use raylib, sokol, none or psx)
 endif
 
-# Debug level is a profile with a stated trade, not a flag somebody remembers.
-#   full     -g                  every type in every object
-#   modules  -gmodules           types once, in the PCH; files without a PCH
-#                                compile as full, which is what clang does
-#                                with -gmodules and nothing to reference
-#   line     -gline-tables-only  backtraces and profiling, no locals or types
-#   none     -g0                 CI, where nobody attaches a debugger
-ifeq ($(AH_DEBUG),full)
-AH_DEBUG_FLAGS := -g
-else ifeq ($(AH_DEBUG),modules)
-AH_DEBUG_FLAGS := -gmodules
-else ifeq ($(AH_DEBUG),line)
-AH_DEBUG_FLAGS := -gline-tables-only
-else ifeq ($(AH_DEBUG),none)
-AH_DEBUG_FLAGS := -g0
-else
-$(error AH_DEBUG is "$(AH_DEBUG)"; use full, modules, line or none)
-endif
-# yyjson is C and has no PCH to put types in.
-AH_C_DEBUG_FLAGS := $(if $(filter modules,$(AH_DEBUG)),-g,$(AH_DEBUG_FLAGS))
+# One debug profile for the repo and every game, in tools/debug.mk, with
+# the trade each level makes stated there, including why modules is
+# available and not the default.
+include $(AH_TOOLS)/debug.mk
 
 # ccache will not cache a translation unit that includes a PCH at all unless
 # it is told to be sloppy about defines and time macros: measured with
@@ -156,15 +140,16 @@ AH_LANGUAGE_FLAG := $(if $(filter objective-c++,$(AH_LANGUAGE)),-x objective-c++
 AH_DEPFLAGS = -MD -MP -MF $@.d
 
 AH_IMPL ?= files $(if $(filter sokol,$(AH_BACKEND)),sokol)
-AH_IMPL_OBJECTS := $(addprefix $(AH_BUILD_DIR)/impl/,$(addsuffix .o,$(AH_IMPL)))
+AH_IMPL_OBJECTS := $(addprefix $(AH_BUILD_DIR)/impl-$(AH_DEBUG)/,$(addsuffix .o,$(AH_IMPL)))
 
-ah_objects = $(addprefix $(AH_BUILD_DIR)/obj/,$(addsuffix .o,$(basename $(1))))
+ah_objects = $(addprefix $(AH_BUILD_DIR)/obj-$(AH_DEBUG)/,$(addsuffix .o,$(basename $(1))))
 AH_UI_OBJECTS := $(call ah_objects,$(AH_SRCS))
 AH_GRAPHICS_OBJECTS := $(call ah_objects,$(AH_GRAPHICS_SRCS))
 AH_ECS_OBJECTS := $(call ah_objects,$(AH_ECS_SRCS))
 AH_PLAIN_OBJECTS := $(call ah_objects,$(AH_NO_PCH_SRCS))
+AH_FULL_DEBUG_OBJECTS := $(call ah_objects,$(AH_FULL_DEBUG_SRCS))
 AH_OBJECTS := $(AH_UI_OBJECTS) $(AH_GRAPHICS_OBJECTS) $(AH_ECS_OBJECTS) \
-    $(AH_PLAIN_OBJECTS) $(AH_IMPL_OBJECTS)
+    $(AH_PLAIN_OBJECTS) $(AH_FULL_DEBUG_OBJECTS) $(AH_IMPL_OBJECTS)
 
 # One PCH per profile actually used. Computing a path runs the compiler's
 # --version, so an unused profile costs nothing and a used one costs that.
@@ -202,6 +187,8 @@ endif
 # Target-specific, so one pattern rule compiles every source and the profile
 # rides on the object list it came from.
 AH_PCH_FOR =
+AH_DEBUG_OVERRIDE =
+$(AH_FULL_DEBUG_OBJECTS): AH_DEBUG_OVERRIDE = -g
 $(AH_UI_OBJECTS): AH_PCH_FOR = $(AH_PCH_UI)
 $(AH_GRAPHICS_OBJECTS): AH_PCH_FOR = $(AH_PCH_GRAPHICS)
 $(AH_ECS_OBJECTS): AH_PCH_FOR = $(AH_PCH_ECS)
@@ -222,14 +209,14 @@ $(AH_PCHS):
 define AH_COMPILE
 	@mkdir -p $(dir $@)
 	$(if $(AH_PCH_FOR),$(PYTHON3) $(AH_TOOLS)/ah_pch.py check $< -- $(AH_COMPILE_FLAGS))
-	$(AH_CXX) $(AH_COMPILE_FLAGS) $(AH_LANGUAGE_FLAG) $(AH_DEPFLAGS) \
+	$(AH_CXX) $(AH_COMPILE_FLAGS) $(AH_DEBUG_OVERRIDE) $(AH_LANGUAGE_FLAG) $(AH_DEPFLAGS) \
 	    $(if $(AH_PCH_FOR),-include-pch $(AH_PCH_FOR)) -c $< -o $@
 endef
 
-$(AH_BUILD_DIR)/obj/%.o: %.cpp
+$(AH_BUILD_DIR)/obj-$(AH_DEBUG)/%.o: %.cpp
 	$(AH_COMPILE)
 
-$(AH_BUILD_DIR)/obj/%.o: %.cc
+$(AH_BUILD_DIR)/obj-$(AH_DEBUG)/%.o: %.cc
 	$(AH_COMPILE)
 
 # Implementation objects, compiled once in this configuration and never with
@@ -237,24 +224,24 @@ $(AH_BUILD_DIR)/obj/%.o: %.cc
 # compiled, and sokol_impl.cc defines SOKOL_IMPL, so each is exactly the file
 # ah_pch.py check refuses. The canonical sokol TU is the web example's; there
 # is no second copy to keep in step.
-$(AH_BUILD_DIR)/impl/files.o: $(AH_ROOT)/src/plugins/files.cpp
+$(AH_BUILD_DIR)/impl-$(AH_DEBUG)/files.o: $(AH_ROOT)/src/plugins/files.cpp
 	@mkdir -p $(dir $@)
 	$(AH_CXX) $(AH_COMPILE_FLAGS) $(AH_LANGUAGE_FLAG) $(AH_DEPFLAGS) -c $< -o $@
 
-$(AH_BUILD_DIR)/impl/settings.o: $(AH_ROOT)/src/plugins/settings.cpp
+$(AH_BUILD_DIR)/impl-$(AH_DEBUG)/settings.o: $(AH_ROOT)/src/plugins/settings.cpp
 	@mkdir -p $(dir $@)
 	$(AH_CXX) $(AH_COMPILE_FLAGS) $(AH_LANGUAGE_FLAG) $(AH_DEPFLAGS) -c $< -o $@
 
-$(AH_BUILD_DIR)/impl/file_watcher.o: $(AH_ROOT)/src/plugins/file_watcher.cpp
+$(AH_BUILD_DIR)/impl-$(AH_DEBUG)/file_watcher.o: $(AH_ROOT)/src/plugins/file_watcher.cpp
 	@mkdir -p $(dir $@)
 	$(AH_CXX) $(AH_COMPILE_FLAGS) $(AH_LANGUAGE_FLAG) $(AH_DEPFLAGS) -c $< -o $@
 
-$(AH_BUILD_DIR)/impl/yyjson.o: $(AH_ROOT)/vendor/yyjson/yyjson.c
+$(AH_BUILD_DIR)/impl-$(AH_DEBUG)/yyjson.o: $(AH_ROOT)/vendor/yyjson/yyjson.c
 	@mkdir -p $(dir $@)
 	$(AH_CC) -std=c99 -Wall -Wextra $(AH_OPT) $(AH_C_DEBUG_FLAGS) \
 	    $(AH_DEPFLAGS) -c $< -o $@
 
-$(AH_BUILD_DIR)/impl/sokol.o: $(AH_ROOT)/examples/web/sokol_impl.cc
+$(AH_BUILD_DIR)/impl-$(AH_DEBUG)/sokol.o: $(AH_ROOT)/examples/web/sokol_impl.cc
 	@mkdir -p $(dir $@)
 	$(AH_CXX) $(AH_COMPILE_FLAGS) $(AH_LANGUAGE_FLAG) $(AH_DEPFLAGS) -c $< -o $@
 

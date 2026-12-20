@@ -63,8 +63,12 @@ $(shell mkdir -p $(AFH_INCLUDE) && ln -sfn $(ROOT) $(AFH_INCLUDE)/afterhours)
 # compiling main.cpp and files.cpp writes a .d for one of them. The result
 # compiles and looks healthy while tracking nothing: editing a header
 # rebuilds nothing and you test a stale binary.
+# Examples run as tests, so backtraces are the default and locals are a
+# request: AH_DEBUG=modules, or AH_FULL_DEBUG=1 for this leaf standalone.
+AH_DEBUG_DEFAULT := line
+include $(ROOT)/tools/debug.mk
 AH_BASE_FLAGS = -std=c++23 -Wall -Wextra -Wpedantic -Wuninitialized -Wshadow \
-        -Wconversion -g -isystem $(ROOT)/vendor -isystem $(BREW_PREFIX)/include \
+        -Wconversion $(AH_DEBUG_FLAGS) -isystem $(ROOT)/vendor -isystem $(BREW_PREFIX)/include \
         -isystem $(AFH_INCLUDE) -DFMT_HEADER_ONLY
 FLAGS = $(AH_BASE_FLAGS) -MD -MP $(EXTRA_FLAGS)
 
@@ -76,8 +80,8 @@ FLAGS = $(AH_BASE_FLAGS) -MD -MP $(EXTRA_FLAGS)
 # AH_PCH=0 turns the PCH off and changes nothing else.
 PYTHON3 ?= python3
 AH_COMPILE := $(PYTHON3) $(ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
-AH_OBJDIR := $(OUT)/obj/catalog/$(NAME)
-AH_IMPLDIR := $(OUT)/obj/catalog-impl
+AH_OBJDIR := $(OUT)/obj/catalog/$(NAME)-$(AH_DEBUG)
+AH_IMPLDIR := $(OUT)/obj/catalog-impl-$(AH_DEBUG)
 
 # A leaf still lists files.cpp or sokol_impl.cc in SRCS, because that is what
 # it needs; it just stops being a private copy of it. The backend comes from
@@ -123,11 +127,14 @@ run: $(EXE)
 	@$(EXE)
 
 # Objects are the point, not intermediates make may delete after linking.
-.SECONDARY:
+# .PRECIOUS, not .SECONDARY: a secondary file that is missing stays
+# missing while its binary is current, so switching debug profile would
+# link whatever was built last.
+.PRECIOUS: $(AH_OBJDIR)/%.o
 
 $(AH_OBJDIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)
-	$(AH_COMPILE) -- $(CXX) $(FLAGS) -MF $@.d -c $< -o $@
+	$(AH_COMPILE) $(if $(filter 1,$(AH_FULL_DEBUG)),--no-pch) -- $(CXX) $(FLAGS) $(if $(filter 1,$(AH_FULL_DEBUG)),-g) -MF $@.d -c $< -o $@
 
 define AH_CATALOG_IMPL
 	@mkdir -p $(dir $@)
@@ -147,7 +154,7 @@ $(AH_IMPLDIR)/sokol_impl.o: $(ROOT)/examples/web/sokol_impl.cc
 
 $(AH_IMPLDIR)/yyjson.o: $(ROOT)/vendor/yyjson/yyjson.c $(ROOT)/vendor/yyjson/yyjson.h
 	@mkdir -p $(dir $@)
-	$(AH_COMPILE) --no-pch --shared --depends $(ROOT)/examples/catalog/common.mk -- $(CC) -std=c99 -Wall -Wextra -g -MD -MP -MF $@.d -c $< -o $@
+	$(AH_COMPILE) --no-pch --shared --depends $(ROOT)/examples/catalog/common.mk -- $(CC) -std=c99 -Wall -Wextra $(AH_C_DEBUG_FLAGS) -MD -MP -MF $@.d -c $< -o $@
 
 $(EXE): $(AH_OBJECTS) $(AH_IMPL_OBJECTS)
 	$(CXX) $(AH_OBJECTS) $(AH_IMPL_OBJECTS) $(LDFLAGS) -o $@

@@ -7,11 +7,12 @@
 #   make clean        - Remove build artifacts
 
 CXX := clang++
-CXXFLAGS := -std=c++20 -Wall -Wextra -g
+include ../tools/debug.mk
+CXXFLAGS := -std=c++20 -Wall -Wextra $(AH_DEBUG_FLAGS)
 CXXFLAGS_RAYLIB := $(CXXFLAGS) -DAFTER_HOURS_USE_RAYLIB=
 
 # Optimized flags for profiling (keeps debug symbols for sampling)
-CXXFLAGS_OPT := -std=c++20 -Wall -Wextra -O2 -g -fno-omit-frame-pointer
+CXXFLAGS_OPT := -std=c++20 -Wall -Wextra -O2 $(AH_DEBUG_FLAGS) -fno-omit-frame-pointer
 CXXFLAGS_OPT_RAYLIB := $(CXXFLAGS_OPT) -DAFTER_HOURS_USE_RAYLIB=
 
 # Paths
@@ -71,23 +72,32 @@ $(shell mkdir -p $(OUT))
 # optimised profiling builds stay plain and the UI examples do not.
 PYTHON3 ?= python3
 AH_COMPILE := $(PYTHON3) $(AFTERHOURS_ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
-OBJ := $(OUT)/obj/examples
+OBJ := $(OUT)/obj/examples-$(AH_DEBUG)
+# AH_FULL_DEBUG_EXAMPLES="graphics_example" for standalone debug info.
+AH_COMPILE_ARGS =
+AH_DEBUG_OVERRIDE =
+AH_FULL_DEBUG_EXAMPLES ?=
+$(addprefix $(OUT)/,$(AH_FULL_DEBUG_EXAMPLES)): AH_COMPILE_ARGS = --no-pch
+$(addprefix $(OUT)/,$(AH_FULL_DEBUG_EXAMPLES)): AH_DEBUG_OVERRIDE = -g
 CXXFLAGS_T = $(CXXFLAGS)
 INCLUDES_T = $(INCLUDES)
 LDFLAGS_T =
 define AH_EXAMPLE_COMPILE
 	@mkdir -p $(dir $@)
-	$(AH_COMPILE) -- $(CXX) $(CXXFLAGS_T) $(DEPFLAGS) -MF $@.d $(INCLUDES_T) -c $< -o $@
+	$(AH_COMPILE) $(AH_COMPILE_ARGS) -- $(CXX) $(CXXFLAGS_T) $(AH_DEBUG_OVERRIDE) $(DEPFLAGS) -MF $@.d $(INCLUDES_T) -c $< -o $@
 endef
-.SECONDARY:
+.PRECIOUS: $(OBJ)/%.o
 $(OBJ)/%.o: %.cpp
 	$(AH_EXAMPLE_COMPILE)
-$(OUT)/%: $(OBJ)/%.o
-	$(CXX) $(filter %.o,$^) $(LDFLAGS_T) -o $@
-	@echo "Built: $(notdir $@)"
 
 EXAMPLE_BINS_PATHS := $(addprefix $(OUT)/,graphics_example drawing_3d_example headless_validation imm_visual_check on_draw_example text_input_placeholder perf_stress_test calendar_stress_test perf_stress_test_opt calendar_stress_test_opt profile_harness)
 EXAMPLE_BINS := graphics_example drawing_3d_example headless_validation imm_visual_check on_draw_example text_input_placeholder perf_stress_test calendar_stress_test perf_stress_test_opt calendar_stress_test_opt profile_harness
+
+# A static pattern so objects are explicit prerequisites, not intermediates
+# make may leave missing. See tests/Makefile.
+$(EXAMPLE_BINS_PATHS): $(OUT)/%: $(OBJ)/%.o
+	$(CXX) $(filter %.o,$^) $(LDFLAGS_T) -o $@
+	@echo "Built: $(notdir $@)"
 
 # Targets
 .PHONY: all run run-3d test clean graphics_example drawing_3d_example headless_validation imm_visual_check on_draw_example text_input_placeholder perf_stress_test calendar_stress_test perf_stress_test_opt calendar_stress_test_opt profile_harness
