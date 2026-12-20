@@ -183,7 +183,7 @@ WEB_NAME := MyGame
 WEB_VERSION := 0.1.0
 WEB_TITLE := My Game
 WEB_SRCS := $(SRC_FILES) vendor/afterhours/src/plugins/files.cpp
-WEB_CXXFLAGS := -std=c++23 -O2 -DNDEBUG -DPLATFORM_WEB \
+WEB_CXXFLAGS := -std=c++20 -O2 -DNDEBUG -DPLATFORM_WEB \
     -DAFTER_HOURS_USE_RAYLIB $(INCLUDES) ...
 OBJ_DIR := ./output
 RAYLIB_WEB_SRC := /path/to/raylib   # source tree; builds PLATFORM_WEB .a

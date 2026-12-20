@@ -3,7 +3,7 @@
 
 #define AFTER_HOURS_EXAMPLE_UI
 #include "../../../example_helper.h"
-#include "../../../../src/plugins/autolayout.h"
+#include <afterhours/src/plugins/autolayout.h>
 #include "../../shared/vector.h"
 
 namespace afterhours {

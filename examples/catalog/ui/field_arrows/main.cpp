@@ -5,7 +5,7 @@
 #define AFTER_HOURS_EXAMPLE_GRAPHICS
 #define AFTER_HOURS_EXAMPLE_TEST_INPUT
 #include "../../../example_helper.h"
-#include "../../../../src/plugins/ui/text_input/component.h"
+#include <afterhours/src/plugins/ui/text_input/component.h>
 
 using namespace afterhours;
 using namespace afterhours::examples;

@@ -1,7 +1,7 @@
 
-#include "../../../../ah.h"
-#include "../../../../src/plugins/ui/component_init.h"
-#include "../../../../src/plugins/ui/imm_components.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/ui/component_init.h>
+#include <afterhours/src/plugins/ui/imm_components.h>
 
 #include <cstdio>
 

@@ -1,6 +1,6 @@
 #include <cstdio>
 
-#include "../../../../src/developer.h"
+#include <afterhours/src/developer.h>
 
 static Vector4Type transform(const MatrixType &m, Vector4Type v) {
   return {m.m0 * v.x + m.m4 * v.y + m.m8 * v.z + m.m12 * v.w,

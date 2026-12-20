@@ -1,7 +1,7 @@
 #include <cassert>
 #include <cstdio>
 
-#include "../../../../src/plugins/color.h"
+#include <afterhours/src/plugins/color.h>
 
 using namespace afterhours;
 

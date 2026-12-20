@@ -27,8 +27,8 @@ struct Texture {
 #define FontType game::Font
 #define TextureType game::Texture
 
-#include "../../../../ah.h"
-#include "../../../../src/plugins/color.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/color.h>
 
 static_assert(std::is_same_v<afterhours::Color, game::Color>);
 

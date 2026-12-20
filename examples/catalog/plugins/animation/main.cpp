@@ -4,7 +4,7 @@
 #define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_SYSTEM
 #include "../../../example_helper.h"
-#include "../../../../src/plugins/animation.h"
+#include <afterhours/src/plugins/animation.h>
 
 using namespace afterhours;
 using namespace afterhours::examples;

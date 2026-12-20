@@ -13,7 +13,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "../../../../src/crash_handler.h"
+#include <afterhours/src/crash_handler.h>
 
 int main() {
   std::fflush(stdout);

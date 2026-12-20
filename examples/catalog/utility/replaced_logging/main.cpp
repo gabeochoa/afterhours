@@ -31,8 +31,8 @@ inline void host_sink(const char *level, const std::string &message) {
     }                                                                          \
   } while (0)
 
-#include "../../../../ah.h"
-#include "../../../../src/crash_handler.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/crash_handler.h>
 
 int main(int argc, char **) {
   log_trace("dropped {}", 0);

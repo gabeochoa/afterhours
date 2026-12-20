@@ -1,4 +1,4 @@
-#include "../../../../src/plugins/e2e_testing/harness.h"
+#include <afterhours/src/plugins/e2e_testing/harness.h>
 
 #include <cstdio>
 #include <vector>

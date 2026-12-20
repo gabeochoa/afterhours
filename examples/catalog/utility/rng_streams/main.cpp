@@ -1,7 +1,7 @@
 #include <cstdio>
 #include <string>
 
-#include "../../../../src/random_engine.h"
+#include <afterhours/src/random_engine.h>
 
 using afterhours::RNGStream;
 

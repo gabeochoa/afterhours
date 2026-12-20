@@ -6,7 +6,7 @@
 #   WEB_NAME := MyGame
 #   WEB_VERSION := 0.1.0
 #   WEB_SRCS := $(SRC_FILES) vendor/afterhours/src/plugins/files.cpp
-#   WEB_CXXFLAGS := -std=c++23 -O2 -DNDEBUG -DPLATFORM_WEB \
+#   WEB_CXXFLAGS := -std=c++20 -O2 -DNDEBUG -DPLATFORM_WEB \
 #       -DAFTER_HOURS_USE_RAYLIB $(INCLUDES) ...
 #   OBJ_DIR := ./output
 #   RAYLIB_WEB_SRC := /path/to/raylib   # source tree with PLATFORM_WEB .a
@@ -80,7 +80,7 @@ WEB_INCLUDES ?= -isystem vendor/ -Isrc/ -I$(RAYLIB_WEB_SRC)/src
 WEB_DEFS ?= -DPLATFORM_WEB -DAFTER_HOURS_USE_RAYLIB -DFMT_HEADER_ONLY \
 	-DVector2Type=raylib::Vector2 -DRectangleType=raylib::Rectangle \
 	-DTextureType=raylib::Texture2D
-WEB_CXXFLAGS ?= -std=c++23 -O2 -DNDEBUG -Wall -Wno-unused-command-line-argument \
+WEB_CXXFLAGS ?= -std=c++20 -O2 -DNDEBUG -Wall -Wno-unused-command-line-argument \
 	$(WEB_DEFS) $(WEB_INCLUDES)
 
 WEB_LDFLAGS := $(RAYLIB_WEB_A) \

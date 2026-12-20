@@ -2,9 +2,9 @@
 #include <cstdio>
 #include <string>
 
-#include "../../../../ah.h"
-#include "../../../../src/plugins/ui.h"
-#include "../../../../src/plugins/ui/text_input/utils.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/ui.h>
+#include <afterhours/src/plugins/ui/text_input/utils.h>
 
 int main(int, char **) {
   using namespace afterhours;

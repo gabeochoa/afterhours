@@ -2,9 +2,9 @@
 #include <cassert>
 #include <cstdio>
 
-#include "../../../../ah.h"
-#include "../../../../src/drawing_helpers.h"
-#include "../../../../src/font_helper.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/drawing_helpers.h>
+#include <afterhours/src/font_helper.h>
 
 using namespace afterhours;
 namespace budget = psx::budget;

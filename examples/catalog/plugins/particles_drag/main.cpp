@@ -2,7 +2,7 @@
 #include <cmath>
 #include <cstdio>
 
-#include "../../../../src/plugins/particles.h"
+#include <afterhours/src/plugins/particles.h>
 
 using namespace afterhours::particles;
 

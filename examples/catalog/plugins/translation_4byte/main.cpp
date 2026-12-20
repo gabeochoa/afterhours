@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "../../../../src/plugins/translation.h"
+#include <afterhours/src/plugins/translation.h>
 
 using namespace afterhours;
 using namespace afterhours::translation;

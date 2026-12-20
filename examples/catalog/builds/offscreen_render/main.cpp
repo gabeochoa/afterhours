@@ -1,8 +1,8 @@
 #include <cstdio>
 #include <filesystem>
 
-#include "../../../../src/drawing_helpers.h"
-#include "../../../../src/plugins/color.h"
+#include <afterhours/src/drawing_helpers.h>
+#include <afterhours/src/plugins/color.h>
 
 #define AFTER_HOURS_EXAMPLE_GRAPHICS
 #include "../../../example_helper.h"

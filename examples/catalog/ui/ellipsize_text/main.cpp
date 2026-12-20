@@ -3,9 +3,9 @@
 #include <cstring>
 #include <string>
 
-#include "../../../../ah.h"
-#include "../../../../src/font_helper.h"
-#include "../../../../src/plugins/ui/text_units.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/font_helper.h>
+#include <afterhours/src/plugins/ui/text_units.h>
 
 int main(int, char **) {
   using afterhours::ui::ellipsize_text;

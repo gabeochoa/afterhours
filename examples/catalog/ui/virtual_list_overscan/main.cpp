@@ -4,11 +4,11 @@
 #include <string>
 #include <vector>
 
-#include "../../../../ah.h"
-#include "../../../../src/plugins/autolayout.h"
-#include "../../../../src/plugins/ui/component_init.h"
-#include "../../../../src/plugins/ui/imm_components.h"
-#include "../../../../src/plugins/ui/rendering.h"
+#include <afterhours/ah.h>
+#include <afterhours/src/plugins/autolayout.h>
+#include <afterhours/src/plugins/ui/component_init.h>
+#include <afterhours/src/plugins/ui/imm_components.h>
+#include <afterhours/src/plugins/ui/rendering.h>
 
 using namespace afterhours;
 using namespace afterhours::ui;

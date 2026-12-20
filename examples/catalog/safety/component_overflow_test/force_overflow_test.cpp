@@ -1,6 +1,6 @@
 #include <iostream>
 
-#include "../../../../ah.h"
+#include <afterhours/ah.h>
 
 using namespace afterhours;
 

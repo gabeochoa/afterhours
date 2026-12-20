@@ -1,7 +1,7 @@
 #define AFTER_HOURS_EXAMPLE_E2E
 #include "../../../example_helper.h"
 
-#include "../../../../src/plugins/ui/text_input/utils.h"
+#include <afterhours/src/plugins/ui/text_input/utils.h>
 
 using namespace afterhours;
 using namespace afterhours::examples;

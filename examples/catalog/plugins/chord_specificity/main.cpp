@@ -3,7 +3,7 @@
 
 #define AFTER_HOURS_EXAMPLE_TEST_INPUT
 #include "../../../example_helper.h"
-#include "../../../../src/plugins/input_system.h"
+#include <afterhours/src/plugins/input_system.h>
 
 using namespace afterhours;
 using namespace afterhours::examples;
