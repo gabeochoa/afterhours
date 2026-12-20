@@ -266,3 +266,18 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Stream decoders
+
+Include `src/plugins/stream_decoders.h` when bytes arrive in chunks nobody chose. `SSEDecoder`, `ContentLengthDecoder` and `NewlineDecoder` all take `feed(bytes)` and yield whole messages from `next()`, holding a trailing partial and making a malformed or oversized message a sticky error instead of a hang.
+
+```cpp
+stream::SSEDecoder decoder;
+while (auto bytes = read_somehow()) {
+  decoder.feed(*bytes);
+  while (auto event = decoder.next())
+    handle(event->type, event->data);
+}
+```
+
+Server-sent events keep their type, carrying id and retry field, and comment heartbeats dispatch nothing. Content-Length framing speaks the LSP base protocol, with `frame_content_length` for the writing side, and newline framing matches what the MCP server already does. `ReconnectPolicy` pins bounded exponential backoff as a pure value, and a server's retry field replaces its first delay. There's no HTTP or WebSocket client here: opening connections, and what messages mean, stays with the app.
