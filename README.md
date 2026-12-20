@@ -172,9 +172,9 @@ This pairs with the files plugin: a `.app` puts the binary in
 Linux `.desktop` and Windows packaging are not implemented; `--platform` errors
 for them rather than producing something untested.
 
-## Web (Emscripten / raylib)
+## Web (Emscripten)
 
-`tools/web.mk` + `tools/web/shell.html` package a raylib game as
+`tools/web.mk` + `tools/web/shell.html` package a game as
 `index.html` / `.js` / `.wasm` / `.data`. Opt-in. include the makefile when you
 want `make web`:
 
@@ -190,8 +190,32 @@ RAYLIB_WEB_SRC := /path/to/raylib   # source tree; builds PLATFORM_WEB .a
 include vendor/afterhours/tools/web.mk
 ```
 
-Prerequisites: Emscripten SDK on PATH (or at `EMSDK`, default `F:/emsdk` with
-MSYS path fix), and a raylib **source** checkout for `make web-raylib`.
+Sokol is the shorter half, because it needs no library beyond the SDK:
+
+```make
+WEB_BACKEND := sokol
+WEB_NAME := MyGame
+WEB_SRCS := $(SRC_FILES) vendor/afterhours/src/plugins/files.cpp \
+    vendor/afterhours/vendor/yyjson/yyjson.c
+WEB_TEST_ARGS := --query testsave=1 --expect-storage my_save_v2
+include vendor/afterhours/tools/web.mk
+```
+
+The shared sokol implementation TU is added unless `WEB_SRCS` already names
+one, `.c` files compile as C, and an empty `WEB_RESOURCES_DIR` means a game
+with no resources. Sokol gets `ALLOW_MEMORY_GROWTH`, the opposite of raylib,
+because sokol_app drives requestAnimationFrame and no miniaudio heap view has
+to survive it.
+
+`make web-test` is the part worth keeping either way. It serves the build
+itself, boots it in headless Chrome, and fails on a JS exception, a request
+the server couldn't answer, a page that never asked for its wasm, a blank
+canvas, or a localStorage save that isn't in the browser profile afterwards.
+Linking proved none of those.
+
+Prerequisites: Emscripten SDK on PATH, at `~/emsdk`, or at `EMSDK` (the MSYS
+path fix is still there). Raylib also needs a raylib **source** checkout for
+`make web-raylib`.
 
 Gotchas encoded in the flags (re-test audio if you change them):
 
@@ -213,8 +237,8 @@ defined; no-ops are unnecessary because desktop never includes `web.h`):
 - `graphics::web_apply_fullscreen` / `web_request_fullscreen_now` /
   `web_exit_fullscreen` / `web_is_fullscreen`
 
-The sokol demo under `examples/web/` is separate (Metal/WebGL2 via sokol_app);
-use `tools/web.mk` for raylib games.
+`examples/web/` builds its sokol demo through this file, so the sokol branch
+has a real consumer in the tree.
 
 ## behaviour changes worth knowing
 
