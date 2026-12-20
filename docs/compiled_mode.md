@@ -107,11 +107,10 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-Enough to prove the mode end to end, and deliberately none of the
-subsystems with moves of their own planned. This change establishes the
-library; autolayout, drawing, graphics, input, files and theme I/O, JSON
-and settings, audio and capture, the ECS non-template half,
-`ComponentConfig` and rendering move separately.
+The proof modules that established the mode, and JSON with the
+settings splice. Autolayout, drawing, graphics, input, files and theme
+I/O, audio and capture, the ECS non-template half, `ComponentConfig`
+and rendering still move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -119,11 +118,24 @@ and settings, audio and capture, the ECS non-template half,
 | `compression` | stored-block compressor, the whole inflater and its `BitReader` and `Huffman` types | nothing |
 | `hash` | the `core_hash` loop | the two constants |
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
+| `json` | parsing, dumping, access, mutation, iterators and streams, and yyjson.h with them | `get<T>`, the template constructors, forwards that name no yyjson function |
+| `settings_json_preserve` | the comment scanner and splice | nothing |
+| `yyjson` | the vendored C unit a JSON consumer already compiled | nothing |
 
-All four are `core`. Colour lives under `plugins/` and is core anyway,
-because the drawing helpers call it and a backend-only game should not
-have to build the UI to get a colour. Logging is not here: moving it out
-of the core template path is its own change, with its own sink design.
+The first four are `core`. Colour lives under `plugins/` and is core
+anyway, because the drawing helpers call it and a backend-only game
+should not have to build the UI to get a colour. JSON, the settings
+splice and `yyjson.c` are `files` together, so a settings or MCP game
+names one group rather than discovering a C unit at link time, and
+`yyjson.c` is compiled as C by its extension in both sets of glue.
+yyjson is behind opaque pointers in the header, iterator included: it
+holds yyjson's cursor fields as pointers and counts and rebuilds the
+struct per step, because at the end yyjson's `next()` answers null
+while its cursor still names the last value. Settings load and save
+stay templates in a game's settings type, and `settings.cpp` is a
+sentinel with no bodies, so neither is a library unit. Logging is not
+here: moving it out of the core template path is its own change, with
+its own sink design.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a
