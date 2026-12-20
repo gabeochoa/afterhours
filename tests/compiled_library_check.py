@@ -16,6 +16,7 @@ where it matters is worse than one you run on purpose.
 
 import argparse
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -167,7 +168,16 @@ def make_game(work, cxx):
 
     library_lines = [line for line in built.stdout.splitlines()
                      if "/obj/src/lib/" in line and " -c " in line]
-    check(len(library_lines) == 5 and
+    # Counted from the manifest, not written here: a subsystem that moves
+    # adds a line there and should not have to find this number too. A .mm
+    # unit is skipped where the target is not Apple, as the glue does.
+    listed = [line.split()[1] for line in
+              (ROOT / "tools/afterhours_lib_sources.txt").read_text().splitlines()
+              if len(line.split()) == 2 and not line.startswith("#")]
+    expected = [source for source in listed if source.startswith("src/lib/")
+                and (platform.system() == "Darwin"
+                     or not source.endswith(".mm"))]
+    check(len(library_lines) == len(expected) and
           all("-O2 -gline-tables-only" in line for line in library_lines),
           "every library object is -O2 -gline-tables-only",
           built.stdout)

@@ -18,7 +18,7 @@
 #include "metal_state.h"
 
 namespace afterhours::graphics::metal_detail {
-inline void ensure_sokol_gl_and_fonts();
+void ensure_sokol_gl_and_fonts();
 }
 
 namespace afterhours {

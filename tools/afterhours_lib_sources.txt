@@ -29,3 +29,5 @@ core src/lib/color.cpp
 core src/lib/compression.cpp
 core src/lib/hash.cpp
 core src/lib/local_time.cpp
+backend src/lib/drawing.cpp
+backend src/lib/drawing_sokol.mm
