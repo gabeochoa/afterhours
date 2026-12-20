@@ -8,7 +8,10 @@
 
 CXX := clang++
 CXXFLAGS := -std=c++20 -Wall -Wextra -g
-CXXFLAGS_RAYLIB := $(CXXFLAGS) -DAFTER_HOURS_USE_RAYLIB
+# Backend and E2E defines are empty, not 1: everything tests defined(), a
+# source that defines one empty then matches instead of warning, and one
+# configuration does not hash to two PCHs by spelling.
+CXXFLAGS_RAYLIB := $(CXXFLAGS) -DAFTER_HOURS_USE_RAYLIB=
 
 # Homebrew prefix differs per machine (/opt/homebrew on Apple-Silicon default,
 # ~/homebrew for a per-user install). Auto-detect via `brew --prefix raylib`
@@ -33,7 +36,8 @@ endif
 # source. Generate a private include dir containing a symlink named exactly
 # `afterhours` -> this checkout root, and use it as the sole afterhours root.
 AFTERHOURS_ROOT := $(realpath ..)
-INCLUDE_ROOT := $(CURDIR)/.afh-include
+# One for the whole repo, so tests and examples with the same flags share a PCH.
+INCLUDE_ROOT := $(AFTERHOURS_ROOT)/output/.afh-include
 $(shell mkdir -p $(INCLUDE_ROOT) && ln -sfn $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours)
 
 # Emits a .d beside each binary listing the headers it pulled in. Without this,
@@ -59,6 +63,49 @@ endif
 # examples/catalog/common.mk) instead of littering the source tree.
 OUT := $(realpath ..)/output
 $(shell mkdir -p $(OUT))
+
+# Objects, shared implementation objects and per-configuration PCHs.
+#
+# Every test used to compile and link in one command, so sokol_impl.cc was
+# compiled 38 times and files.cpp 34, there was no object for a cache to
+# hit, and a multi-TU rule's .d covered only the last file clang saw. Now a
+# test is one object, the implementation TUs are one object per
+# configuration, and tools/ah_compile.py reads the compile it was handed to
+# decide whether a PCH is honest for it. The flags stay here, in the
+# target-specific variables below, because a second copy of this matrix in a
+# script is a second place to be wrong: plain flags alone hide the none
+# backend (the harness), sokol (the source) and raylib (src/config.h).
+# AH_PCH=0 turns the PCH off and changes nothing else;
+# AH_PCH_VERBOSE=1 says what each file got and why.
+PYTHON3 ?= python3
+AH_COMPILE := $(PYTHON3) $(AFTERHOURS_ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
+OBJ := $(OUT)/obj/tests
+IMPL := $(OUT)/obj/tests-impl
+
+# One per configuration, with the flags its consumers actually used, minus
+# fixture paths. files.cpp is not one object: plain tests compile it with no
+# backend define, raylib tests with raylib, and sokol tests as
+# Objective-C++ with sokol, and quietly picking one of those for everybody
+# is the mixed-configuration ODR problem this is supposed to remove.
+SOKOL_IMPL_OBJ := $(IMPL)/sokol_impl.o
+FILES_PLAIN_OBJ := $(IMPL)/files-plain.o
+FILES_RAYLIB_OBJ := $(IMPL)/files-raylib.o
+FILES_SOKOL_OBJ := $(IMPL)/files-sokol.o
+SETTINGS_OBJ := $(IMPL)/settings-raylib.o
+YYJSON_OBJ := $(IMPL)/yyjson.o
+
+define AH_TEST_COMPILE
+	@mkdir -p $(dir $@)
+	$(AH_COMPILE) -- $(CXX) $(CXXFLAGS_T) $(DEPFLAGS) -MF $@.d $(INCLUDES_T) -c $< -o $@
+endef
+
+# Implementation TUs never get a PCH: they define the sentinels that say they
+# were compiled, or SOKOL_IMPL. --shared locks and renames, so a parallel
+# make and a catalog leaf cannot read half an object.
+define AH_IMPL_COMPILE
+	@mkdir -p $(dir $@)
+	$(AH_COMPILE) --no-pch --shared --depends Makefile -- $(1) -c $< -o $@
+endef
 
 ALL_TESTS := \
 	prompt_bar_test \
@@ -717,35 +764,69 @@ $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_ax
 # Linux too).
 $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test $(OUT)/input_overlay_test $(OUT)/mouse_press_edge_test: LDFLAGS_T = $(subst -lraylib,,$(subst $(RAYLIB_LIB)/libraylib.a,,$(LDFLAGS_RAYLIB)))
 
-$(OUT)/text_input_no_host_enum_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
-$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/middle_click_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
-$(OUT)/raw_text_edit_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
-$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
-$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test $(OUT)/input_activity_snapshot_test $(OUT)/e2e_gamepad_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
-$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/wheel_delta_kind_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
-$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
-$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test $(OUT)/input_activity_snapshot_test $(OUT)/e2e_gamepad_test $(OUT)/form_binding_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
-$(OUT)/e2e_right_hold_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
-$(OUT)/e2e_script_info_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/text_input_no_host_enum_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
+$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/middle_click_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
+$(OUT)/raw_text_edit_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
+$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
+$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test $(OUT)/input_activity_snapshot_test $(OUT)/e2e_gamepad_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
+$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/wheel_delta_kind_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
+$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
+$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test $(OUT)/input_activity_snapshot_test $(OUT)/e2e_gamepad_test $(OUT)/form_binding_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
+$(OUT)/e2e_right_hold_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING=
+$(OUT)/e2e_script_info_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING=
 
-# Filter to sources: the .d files list every header as a prerequisite, and a
-# bare $^ would hand them all to clang. .cc is the sokol implementation TU.
-$(OUT)/%: %.cpp
-	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $(filter %.cpp %.cc %.o,$^) $(LDFLAGS_T) -o $@
+# Target-specific flags propagate from a binary to its object, which is what
+# lets the matrix below stay stated once, on the binary. Shared objects are
+# the exception and spell their own flags out.
+# Objects are the point, not intermediates make may delete after linking.
+.SECONDARY:
 
-YYJSON_OBJ := $(OUT)/yyjson.o
+$(OBJ)/%.o: %.cpp
+	$(AH_TEST_COMPILE)
+
+# Filter to objects: depfiles and the explicit header prerequisites below
+# list headers, and a bare $^ would hand them all to the linker.
+$(OUT)/%: $(OBJ)/%.o
+	$(CXX) $(filter %.o,$^) $(LDFLAGS_T) -o $@
+
 $(YYJSON_OBJ): ../vendor/yyjson/yyjson.c ../vendor/yyjson/yyjson.h
-	$(CC) -std=c99 -Wall -Wextra -g -c $< -o $@
+	$(call AH_IMPL_COMPILE,$(CC) -std=c99 -Wall -Wextra -g $(DEPFLAGS) -MF $@.d)
 
-# Exceptions. A rule with prerequisites and no recipe adds to the pattern rule
-# above instead of replacing it.
-$(OUT)/ui_update_lifecycle_single_test: ui_update_lifecycle_single_test.cpp
-	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
+$(FILES_PLAIN_OBJ): ../src/plugins/files.cpp
+	$(call AH_IMPL_COMPILE,$(CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d $(INCLUDES))
 
-$(OUT)/touch_target_single_test: touch_target_single_test.cpp
-	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
+$(FILES_RAYLIB_OBJ): ../src/plugins/files.cpp
+	$(call AH_IMPL_COMPILE,$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) -MF $@.d $(INCLUDES_RAYLIB))
 
-$(OUT)/entity_mapping_test: ../examples/entity_mapping_test_helper.cpp
+$(FILES_SOKOL_OBJ): ../src/plugins/files.cpp
+	$(call AH_IMPL_COMPILE,$(CXX) $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL= -x objective-c++ $(DEPFLAGS) -MF $@.d $(INCLUDES))
+
+$(SETTINGS_OBJ): ../src/plugins/settings.cpp
+	$(call AH_IMPL_COMPILE,$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) -MF $@.d $(INCLUDES_RAYLIB))
+
+$(IMPL)/file_watcher.o: ../src/plugins/file_watcher.cpp
+	$(call AH_IMPL_COMPILE,$(CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d $(INCLUDES))
+
+$(IMPL)/native_dialogs.o: ../src/plugins/native_dialogs.cpp
+	$(call AH_IMPL_COMPILE,$(CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d $(INCLUDES))
+
+$(IMPL)/native_dialogs_macos.o: ../src/plugins/native_dialogs_macos.mm
+	$(call AH_IMPL_COMPILE,$(CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d $(INCLUDES))
+
+# The canonical sokol TU is the web example's rather than a second copy, and
+# it must be Objective-C++ for Metal.
+$(SOKOL_IMPL_OBJ): ../examples/web/sokol_impl.cc
+	$(call AH_IMPL_COMPILE,$(CXX) $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL= -x objective-c++ $(DEPFLAGS) -MF $@.d $(INCLUDES))
+
+$(IMPL)/entity_mapping_test_helper.o: ../examples/entity_mapping_test_helper.cpp
+	@mkdir -p $(dir $@)
+	$(AH_COMPILE) --shared --depends Makefile -- $(CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d $(INCLUDES) -I../examples -c $< -o $@
+
+# Exceptions. A rule with prerequisites and no recipe adds to the pattern
+# rules above instead of replacing them. The single-collection tests need
+# no exception any more: their in-source define is what makes ah_compile.py
+# compile them plain, in their own configuration.
+$(OUT)/entity_mapping_test: $(IMPL)/entity_mapping_test_helper.o
 $(OUT)/entity_mapping_test: INCLUDES_T += -I../examples
 $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
@@ -765,23 +846,25 @@ $(OUT)/json_test: $(YYJSON_OBJ)
 $(OUT)/mcp_server_test: $(YYJSON_OBJ)
 $(OUT)/settings_comment_test: $(YYJSON_OBJ)
 $(OUT)/settings_table_test: $(YYJSON_OBJ)
-$(OUT)/plugin_context_test: ../src/plugins/files.cpp ../src/plugins/settings.cpp $(YYJSON_OBJ)
-$(OUT)/files_atomic_write_test: ../src/plugins/files.cpp
-$(OUT)/files_file_group_test: ../src/plugins/files.cpp
-$(OUT)/files_confined_path_test: ../src/plugins/files.cpp
-$(OUT)/files_resource_path_test: ../src/plugins/files.cpp
-$(OUT)/files_test_roots_test: ../src/plugins/files.cpp
-$(OUT)/files_e2e_temp_roots_test: ../src/plugins/files.cpp
-$(OUT)/files_e2e_tmpdir_env_test: ../src/plugins/files.cpp
-$(OUT)/files_cache_path_test: ../src/plugins/files.cpp
-$(OUT)/files_documents_test: ../src/plugins/files.cpp
-$(OUT)/bundle_test: ../src/plugins/files.cpp
-$(OUT)/file_watcher_test: ../src/plugins/file_watcher.cpp
+$(OUT)/plugin_context_test: $(FILES_RAYLIB_OBJ) $(SETTINGS_OBJ) $(YYJSON_OBJ)
+$(OUT)/files_atomic_write_test: $(FILES_PLAIN_OBJ)
+$(OUT)/files_file_group_test: $(FILES_PLAIN_OBJ)
+$(OUT)/files_confined_path_test: $(FILES_PLAIN_OBJ)
+$(OUT)/files_resource_path_test: $(FILES_PLAIN_OBJ)
+$(OUT)/files_test_roots_test: $(FILES_PLAIN_OBJ)
+$(OUT)/files_e2e_temp_roots_test: $(FILES_PLAIN_OBJ)
+$(OUT)/files_e2e_tmpdir_env_test: $(FILES_PLAIN_OBJ)
+$(OUT)/files_cache_path_test: $(FILES_PLAIN_OBJ)
+$(OUT)/files_documents_test: $(FILES_PLAIN_OBJ)
+$(OUT)/bundle_test: $(FILES_PLAIN_OBJ)
+$(OUT)/file_watcher_test: $(IMPL)/file_watcher.o
 
-$(OUT)/native_dialogs_async_test: ../src/plugins/native_dialogs.cpp
+$(OUT)/native_dialogs_async_test: $(IMPL)/native_dialogs.o
 
-$(OUT)/native_dialogs_macos_test: native_dialogs_macos_test.mm ../src/plugins/native_dialogs_macos.mm
-	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) $(filter %.mm,$^) -framework Cocoa -o $@
+$(OBJ)/native_dialogs_macos_test.o: native_dialogs_macos_test.mm
+	$(AH_TEST_COMPILE)
+$(OUT)/native_dialogs_macos_test: $(IMPL)/native_dialogs_macos.o
+$(OUT)/native_dialogs_macos_test: LDFLAGS_T = -framework Cocoa
 
 ifeq ($(UNAME_S),Darwin)
 $(OUT)/reduced_motion_test: LDFLAGS_T += -framework AppKit
@@ -789,200 +872,232 @@ $(OUT)/appearance_test: LDFLAGS_T += -framework AppKit
 endif
 
 ifeq ($(UNAME_S),Darwin)
-$(OUT)/gesture_availability_macos_test: gesture_availability_test.cpp
-	$(CXX) $(CXXFLAGS) -DAFTER_HOURS_ENABLE_MACOS_GESTURES -fblocks $(DEPFLAGS) $(INCLUDES) $< -framework AppKit -o $@
+$(OBJ)/gesture_availability_macos_test.o: gesture_availability_test.cpp
+	$(AH_TEST_COMPILE)
+$(OUT)/gesture_availability_macos_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_MACOS_GESTURES -fblocks
+$(OUT)/gesture_availability_macos_test: LDFLAGS_T = -framework AppKit
 endif
 
 # Sokol's implementation TU must be Objective-C++ for Metal; reuse the web
 # example's rather than keeping a second copy.
 SOKOL_FRAMEWORKS := -framework Metal -framework MetalKit -framework Cocoa \
                     -framework QuartzCore -framework AudioToolbox -framework Foundation
-$(OUT)/sokol_blend_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_blend_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_blend_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_blend_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_blend_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-$(OUT)/sokol_capture_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_capture_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_capture_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_capture_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_capture_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_capture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-$(OUT)/sokol_geometry_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_geometry_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_geometry_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_geometry_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_geometry_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-$(OUT)/web_metal_symbols_test: web_metal_symbols_test.cpp web_sim/web_probe.cpp web_sim/emscripten.h
-	$(CXX) $(CXXFLAGS) -c -DAFTER_HOURS_USE_SOKOL -DSOKOL_GLES3=1 -D__EMSCRIPTEN__ -isystem $(CURDIR)/web_sim $(INCLUDES) web_sim/web_probe.cpp -o $(OUT)/web_probe_web.o
-	@if nm -u $(OUT)/web_probe_web.o | grep -E '_?(metal|vulkan)_'; then echo "web probe references Metal/Vulkan symbols (R-144 regression)"; exit 1; fi
-	$(CXX) $(CXXFLAGS) -c -DAFTER_HOURS_USE_SOKOL -DSOKOL_METAL=1 $(INCLUDES) web_sim/web_probe.cpp -o $(OUT)/web_probe_native.o
-	@if ! nm -u $(OUT)/web_probe_native.o | grep -q '_metal_create_system_device'; then echo "native control lost Metal symbols (over-exclusion)"; exit 1; fi
-	@echo "web: no undefined metal_*/vulkan_* symbols" > $(OUT)/web_metal_symbols.audit
-	@echo "native: metal_* symbols referenced" >> $(OUT)/web_metal_symbols.audit
-	$(CXX) $(CXXFLAGS) -DWEB_METAL_AUDIT_PATH=\"$$(realpath $(OUT)/web_metal_symbols.audit)\" $(INCLUDES) $< -o $@
+# Two probe objects and the audit they prove, rather than one recipe that
+# compiles three files and tracks none of them. The probes get no PCH: one
+# is a web simulation and the other is its native control.
+$(OBJ)/web_probe_web.o: web_sim/web_probe.cpp web_sim/emscripten.h
+	@mkdir -p $(dir $@)
+	$(AH_COMPILE) --no-pch -- $(CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d -DAFTER_HOURS_USE_SOKOL= -DSOKOL_GLES3=1 -D__EMSCRIPTEN__ -isystem $(CURDIR)/web_sim $(INCLUDES) -c $< -o $@
+$(OBJ)/web_probe_native.o: web_sim/web_probe.cpp
+	@mkdir -p $(dir $@)
+	$(AH_COMPILE) --no-pch -- $(CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d -DAFTER_HOURS_USE_SOKOL= -DSOKOL_METAL=1 $(INCLUDES) -c $< -o $@
+$(OUT)/web_metal_symbols.audit: $(OBJ)/web_probe_web.o $(OBJ)/web_probe_native.o
+	@if nm -u $(OBJ)/web_probe_web.o | grep -E '_?(metal|vulkan)_'; then echo "web probe references Metal/Vulkan symbols (R-144 regression)"; exit 1; fi
+	@if ! nm -u $(OBJ)/web_probe_native.o | grep -q '_metal_create_system_device'; then echo "native control lost Metal symbols (over-exclusion)"; exit 1; fi
+	@echo "web: no undefined metal_*/vulkan_* symbols" > $@
+	@echo "native: metal_* symbols referenced" >> $@
+$(OUT)/web_metal_symbols_test: $(OUT)/web_metal_symbols.audit
+$(OUT)/web_metal_symbols_test: CXXFLAGS_T += -DWEB_METAL_AUDIT_PATH=\"$(OUT)/web_metal_symbols.audit\"
 
-# The multi-TU sokol rules emit a .d covering only sokol_impl.cc, so header
-# edits rebuild nothing without an explicit prerequisite (stale-binary trap).
+# These explicit header prerequisites date from one-command compiles whose
+# .d covered only sokol_impl.cc. Per-object depfiles cover them now; the
+# lines stay because they also say what each test is about.
 $(OUT)/sokol_blend_test: ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_capture_test: ../src/backends/sokol/drawing_helpers.h ../src/capture.h ../src/graphics_common.h
-$(OUT)/sokol_text_effects_pixel_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_text_effects_pixel_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_text_effects_pixel_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_text_effects_pixel_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_text_effects_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_text_effects_pixel_test: ../src/plugins/ui/text_effects.h ../src/plugins/ui/rendering.h text_effects_pixel_cases.h
 $(OUT)/text_effects_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_geometry_test: ../src/backends/sokol/drawing_helpers.h
-$(OUT)/sokol_raw_draw_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_raw_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_raw_draw_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_raw_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_raw_draw_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_raw_draw_test: ../src/backends/sokol/drawing_helpers.h ../src/drawing_helpers.h
-$(OUT)/sokol_effect_uniforms_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_effect_uniforms_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_effect_uniforms_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_effect_uniforms_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_effect_uniforms_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_effect_uniforms_test: ../src/plugins/effects.h ../src/backends/sokol/backend.h
-$(OUT)/sokol_shader_fallback_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_shader_fallback_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_shader_fallback_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_shader_fallback_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_shader_fallback_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_shader_fallback_test: ../src/graphics.h ../src/shader_failures.h ../src/plugins/effects.h ../src/plugins/e2e_testing/shader_commands.h ../src/backends/sokol/backend.h
-$(OUT)/sokol_texture_raii_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_texture_raii_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_texture_raii_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_texture_raii_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_texture_raii_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_texture_raii_test: ../src/backends/sokol/drawing_helpers.h ../src/drawing_helpers.h
-$(OUT)/sokol_cpu_image_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_cpu_image_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_cpu_image_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_cpu_image_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_cpu_image_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_cpu_image_test: ../src/image.h ../src/backends/sokol/drawing_helpers.h
-$(OUT)/sokol_mesh3d_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_mesh3d_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_mesh3d_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_mesh3d_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_mesh3d_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mesh3d_test: ../src/drawing_helpers_3d.h ../src/backends/sokol/drawing_helpers_3d.h
-$(OUT)/sokol_audio_engine_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_audio_engine_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_audio_engine_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_audio_engine_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_audio_engine_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_audio_engine_test: ../src/plugins/audio_helpers.h
-$(OUT)/sokol_graphics_window_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_graphics_window_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_graphics_window_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_graphics_window_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_graphics_window_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_graphics_window_test: ../src/graphics.h ../src/backends/sokol/backend.h
-$(OUT)/sokol_files_misc_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_files_misc_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_files_misc_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_files_misc_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_files_misc_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_files_misc_test: ../src/compression.h ../src/plugins/font_atlas.h
-$(OUT)/sokol_math3d_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_math3d_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_math3d_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_math3d_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_math3d_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_math3d_test: ../src/plugins/math3d.h
-$(OUT)/sokol_low_level_draw_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_low_level_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_low_level_draw_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_low_level_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_low_level_draw_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_low_level_draw_test: ../src/low_level_draw.h ../src/backends/sokol/drawing_helpers.h
-$(OUT)/sokol_vao_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_vao_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_vao_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_vao_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_vao_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_vao_test: ../src/low_level_draw.h ../src/backends/sokol/drawing_helpers.h
-$(OUT)/sokol_rounded_outline_mask_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_rounded_outline_mask_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_rounded_outline_mask_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_rounded_outline_mask_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_rounded_outline_mask_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_rounded_outline_mask_test: ../src/backends/sokol/drawing_helpers.h ../src/plugins/ui/rounded_corners.h
-$(OUT)/sokol_hidpi_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_hidpi_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_hidpi_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_hidpi_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_hidpi_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-$(OUT)/capture_supersample_test: ../examples/web/sokol_impl.cc
-$(OUT)/capture_supersample_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/capture_supersample_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/capture_supersample_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/capture_supersample_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/capture_supersample_test: ../src/backends/sokol/drawing_helpers.h ../src/backends/sokol/backend.h
-$(OUT)/sokol_resize_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_resize_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_resize_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_resize_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_resize_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_resize_test: ../src/backends/sokol/backend.h ../src/backends/sokol/window_macos.h ../src/backends/sokol/capture_impl.h
-$(OUT)/sokol_multires_capture_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_multires_capture_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_multires_capture_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_multires_capture_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_multires_capture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-$(OUT)/sokol_headless_run_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_headless_run_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_headless_run_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_headless_run_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_headless_run_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-$(OUT)/sokol_lazy_gl_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_lazy_gl_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_lazy_gl_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_lazy_gl_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_lazy_gl_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_lazy_gl_test: ../src/backends/sokol/drawing_helpers.h ../src/backends/sokol/backend.h
-$(OUT)/sokol_include_order_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_include_order_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_include_order_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_include_order_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_include_order_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-$(OUT)/sokol_wrappers_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_wrappers_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_wrappers_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_wrappers_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_wrappers_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_wrappers_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_wrappers_test: ../src/backends/sokol/drawing_helpers.h ../src/backends/sokol/backend.h
-$(OUT)/sokol_frame_dt_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_frame_dt_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_frame_dt_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_frame_dt_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_frame_dt_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_frame_dt_test: ../src/backends/sokol/backend.h
-$(OUT)/sokol_msaa_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_msaa_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_msaa_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_msaa_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_msaa_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_msaa_test: ../src/backends/sokol/drawing_helpers.h ../src/backends/sokol/backend.h
-$(OUT)/sokol_cmd_chords_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_cmd_chords_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_cmd_chords_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_cmd_chords_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_cmd_chords_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_cmd_chords_test: ../src/backends/sokol/backend.h
-$(OUT)/sokol_startup_order_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_startup_order_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_startup_order_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_startup_order_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_startup_order_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_startup_order_test: ../src/backends/sokol/backend.h ../src/backends/sokol/capture_impl.h
 
-$(OUT)/staging_texture_leak_test: ../examples/web/sokol_impl.cc
-$(OUT)/staging_texture_leak_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/staging_texture_leak_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/staging_texture_leak_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/staging_texture_leak_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/staging_texture_leak_test: ../src/backends/sokol/capture_impl.h
 
-$(OUT)/render_capture_metal_test: render_capture_test.cpp ../examples/web/sokol_impl.cc
-	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
+$(OBJ)/render_capture_metal_test.o: render_capture_test.cpp
+	$(AH_TEST_COMPILE)
+$(OUT)/render_capture_metal_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/render_capture_metal_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL= -x objective-c++
+$(OUT)/render_capture_metal_test: LDFLAGS_T = $(SOKOL_FRAMEWORKS)
 
-$(OUT)/triangle_winding_metal_test: triangle_winding_test.cpp ../examples/web/sokol_impl.cc
-	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
+$(OBJ)/triangle_winding_metal_test.o: triangle_winding_test.cpp
+	$(AH_TEST_COMPILE)
+$(OUT)/triangle_winding_metal_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/triangle_winding_metal_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL= -x objective-c++
+$(OUT)/triangle_winding_metal_test: LDFLAGS_T = $(SOKOL_FRAMEWORKS)
 
-$(OUT)/image_metal_test: image_test.cpp ../examples/web/sokol_impl.cc
-	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
+$(OBJ)/image_metal_test.o: image_test.cpp
+	$(AH_TEST_COMPILE)
+$(OUT)/image_metal_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/image_metal_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL= -x objective-c++
+$(OUT)/image_metal_test: LDFLAGS_T = $(SOKOL_FRAMEWORKS)
 
-$(OUT)/blur_shader_test: ../src/plugins/files.cpp
-$(OUT)/effect_uniforms_test: ../src/plugins/files.cpp
-$(OUT)/shader_fallback_test: ../src/plugins/files.cpp
-$(OUT)/sokol_shader_fallback_test: ../src/plugins/files.cpp
-$(OUT)/texture_raii_test: ../src/plugins/files.cpp
-$(OUT)/texture_rgba_io_test: ../src/plugins/files.cpp
-$(OUT)/drawing_helpers_3d_test: ../src/plugins/files.cpp
-$(OUT)/low_level_draw_test: ../src/plugins/files.cpp
-$(OUT)/vao_test: ../src/plugins/files.cpp
-$(OUT)/sokol_vao_test: ../src/plugins/files.cpp
-$(OUT)/sokol_low_level_draw_test: ../src/plugins/files.cpp
-$(OUT)/cpu_image_test: ../src/plugins/files.cpp
-$(OUT)/mesh3d_test: ../src/plugins/files.cpp
-$(OUT)/audio_engine_test: ../src/plugins/files.cpp
-$(OUT)/graphics_window_test: ../src/plugins/files.cpp
-$(OUT)/files_misc_test: ../src/plugins/files.cpp
-$(OUT)/sokol_files_misc_test: ../src/plugins/files.cpp
-$(OUT)/sokol_graphics_window_test: ../src/plugins/files.cpp
-$(OUT)/sokol_audio_engine_test: ../src/plugins/files.cpp
-$(OUT)/sokol_mesh3d_test: ../src/plugins/files.cpp
-$(OUT)/sokol_cpu_image_test: ../src/plugins/files.cpp
-$(OUT)/sokol_texture_raii_test: ../src/plugins/files.cpp
-$(OUT)/sokol_effect_uniforms_test: ../src/plugins/files.cpp
+$(OUT)/blur_shader_test: $(FILES_RAYLIB_OBJ)
+$(OUT)/effect_uniforms_test: $(FILES_RAYLIB_OBJ)
+$(OUT)/shader_fallback_test: $(FILES_RAYLIB_OBJ)
+$(OUT)/sokol_shader_fallback_test: $(FILES_SOKOL_OBJ)
+$(OUT)/texture_raii_test: $(FILES_RAYLIB_OBJ)
+$(OUT)/texture_rgba_io_test: $(FILES_RAYLIB_OBJ)
+$(OUT)/drawing_helpers_3d_test: $(FILES_RAYLIB_OBJ)
+$(OUT)/low_level_draw_test: $(FILES_RAYLIB_OBJ)
+$(OUT)/vao_test: $(FILES_RAYLIB_OBJ)
+$(OUT)/sokol_vao_test: $(FILES_SOKOL_OBJ)
+$(OUT)/sokol_low_level_draw_test: $(FILES_SOKOL_OBJ)
+$(OUT)/cpu_image_test: $(FILES_RAYLIB_OBJ)
+$(OUT)/mesh3d_test: $(FILES_RAYLIB_OBJ)
+$(OUT)/audio_engine_test: $(FILES_RAYLIB_OBJ)
+$(OUT)/graphics_window_test: $(FILES_RAYLIB_OBJ)
+$(OUT)/files_misc_test: $(FILES_RAYLIB_OBJ)
+$(OUT)/sokol_files_misc_test: $(FILES_SOKOL_OBJ)
+$(OUT)/sokol_graphics_window_test: $(FILES_SOKOL_OBJ)
+$(OUT)/sokol_audio_engine_test: $(FILES_SOKOL_OBJ)
+$(OUT)/sokol_mesh3d_test: $(FILES_SOKOL_OBJ)
+$(OUT)/sokol_cpu_image_test: $(FILES_SOKOL_OBJ)
+$(OUT)/sokol_texture_raii_test: $(FILES_SOKOL_OBJ)
+$(OUT)/sokol_effect_uniforms_test: $(FILES_SOKOL_OBJ)
 
-$(OUT)/image_raylib_test: image_test.cpp
-	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+$(OBJ)/image_raylib_test.o: image_test.cpp
+	$(AH_TEST_COMPILE)
+$(OUT)/image_raylib_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/image_raylib_test: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/image_raylib_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
-$(OUT)/logging_stubs_replace_test: logging_stubs_test.cpp
-	$(CXX) $(CXXFLAGS_T) -DLOGGING_STUBS_REPLACE $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
+$(OBJ)/logging_stubs_replace_test.o: logging_stubs_test.cpp
+	$(AH_TEST_COMPILE)
+$(OUT)/logging_stubs_replace_test: CXXFLAGS_T += -DLOGGING_STUBS_REPLACE
 
-$(OUT)/texture_usable_metal_test: texture_usable_test.cpp ../examples/web/sokol_impl.cc
-	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
+$(OBJ)/texture_usable_metal_test.o: texture_usable_test.cpp
+	$(AH_TEST_COMPILE)
+$(OUT)/texture_usable_metal_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/texture_usable_metal_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL= -x objective-c++
+$(OUT)/texture_usable_metal_test: LDFLAGS_T = $(SOKOL_FRAMEWORKS)
 
-$(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
-	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+$(OBJ)/texture_usable_raylib_test.o: texture_usable_test.cpp
+	$(AH_TEST_COMPILE)
+$(OUT)/texture_usable_raylib_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/texture_usable_raylib_test: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/texture_usable_raylib_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
-$(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
-	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+$(OUT)/per_draw_filter_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/per_draw_filter_test: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/per_draw_filter_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
 # Windows/Vulkan cross-build (from macOS, via zig). The .exes link on the Mac
 # and run on the Windows box. They render headless and read pixels back, so
 # they can't run until the headless device + capture land (Phases 3-4);
 # in this phase linking is the check. Not part of `all`.
-# Header edits don't rebuild the .exes (no .d tracking here, same trap as
-# the Metal rules); delete output/win/ to force a rebuild.
+# Objects and one shared sokol implementation object, with depfiles, so a
+# header edit rebuilds what it should. No PCH: a cross PCH through zig c++
+# is not exercised, and sixteen files is not the edit loop.
 WIN_VULKAN_OUT := $(OUT)/win
 WIN_VULKAN_TESTS := sokol_blend_test sokol_geometry_test sokol_raw_draw_test sokol_effect_uniforms_test sokol_texture_raii_test sokol_cpu_image_test sokol_mesh3d_test sokol_audio_engine_test sokol_graphics_window_test sokol_files_misc_test sokol_math3d_test sokol_low_level_draw_test sokol_vao_test sokol_hidpi_test \
 	sokol_resize_test sokol_include_order_test
@@ -997,11 +1112,20 @@ $(WIN_VULKAN_OUT)/libvulkan-1.a: $(AFTERHOURS_ROOT)/vendor/vulkan/vulkan-1.def
 	@mkdir -p $(WIN_VULKAN_OUT)
 	zig dlltool -d $< -l $@ -m i386:x86-64
 
-$(WIN_VULKAN_OUT)/%.exe: %.cpp ../examples/web/sokol_impl.cc $(WIN_VULKAN_OUT)/libvulkan-1.a
-	zig c++ $(WIN_VULKAN_CXXFLAGS) $(WIN_VULKAN_INCLUDES) $(filter %.cpp %.cc,$^) -L$(WIN_VULKAN_OUT) $(WIN_VULKAN_LDFLAGS) -o $@
-
-$(WIN_VULKAN_OUT)/render_capture_vulkan_test.exe: render_capture_test.cpp ../examples/web/sokol_impl.cc $(WIN_VULKAN_OUT)/libvulkan-1.a
-	zig c++ $(WIN_VULKAN_CXXFLAGS) $(WIN_VULKAN_INCLUDES) $(filter %.cpp %.cc,$^) -L$(WIN_VULKAN_OUT) $(WIN_VULKAN_LDFLAGS) -o $@
+WIN_VULKAN_OBJ := $(WIN_VULKAN_OUT)/obj
+define AH_WIN_COMPILE
+	@mkdir -p $(dir $@)
+	$(AH_COMPILE) --no-pch -- zig c++ $(WIN_VULKAN_CXXFLAGS) $(DEPFLAGS) -MF $@.d $(WIN_VULKAN_INCLUDES) -c $< -o $@
+endef
+$(WIN_VULKAN_OBJ)/%.o: %.cpp
+	$(AH_WIN_COMPILE)
+$(WIN_VULKAN_OBJ)/render_capture_vulkan_test.o: render_capture_test.cpp
+	$(AH_WIN_COMPILE)
+$(WIN_VULKAN_OBJ)/sokol_impl.o: ../examples/web/sokol_impl.cc
+	@mkdir -p $(dir $@)
+	$(AH_COMPILE) --no-pch --shared --depends Makefile -- zig c++ $(WIN_VULKAN_CXXFLAGS) $(DEPFLAGS) -MF $@.d $(WIN_VULKAN_INCLUDES) -c $< -o $@
+$(WIN_VULKAN_OUT)/%.exe: $(WIN_VULKAN_OBJ)/%.o $(WIN_VULKAN_OBJ)/sokol_impl.o $(WIN_VULKAN_OUT)/libvulkan-1.a
+	zig c++ $(WIN_VULKAN_CXXFLAGS) $(filter %.o,$^) -L$(WIN_VULKAN_OUT) $(WIN_VULKAN_LDFLAGS) -o $@
 
 win-vulkan: $(WIN_VULKAN_BINS)
 .PHONY: win-vulkan
@@ -1023,17 +1147,24 @@ test: check-boundaries all
 
 clean:
 	rm -rf $(TEST_BINS) $(addsuffix .d,$(TEST_BINS)) $(addsuffix .dSYM,$(TEST_BINS))
+	rm -rf $(OBJ) $(IMPL) $(OUT)/web_metal_symbols.audit
 	rm -f input_system_mouse_delta_backend_smoke.o smoke_raylib.o smoke_sokol.o
 	rm -rf $(INCLUDE_ROOT)
 	rm -rf $(WIN_VULKAN_OUT)
 
--include $(wildcard $(OUT)/*.d)
+# Per-object depfiles, plus the old per-binary ones a stale output directory
+# may still hold. PCH depfiles are not included: ah_compile.py checks the
+# PCH against its own depfile before every compile that uses it, and the
+# object depfile lists the headers either way.
+-include $(wildcard $(OBJ)/*.d) $(wildcard $(IMPL)/*.d) $(wildcard $(WIN_VULKAN_OUT)/obj/*.d) $(wildcard $(OUT)/*.d)
 
-$(OUT)/profiling_benchmark_on: profiling_benchmark.cpp
-	$(CXX) $(CXXFLAGS) -O2 -DAFTERHOURS_ENABLE_PROFILING=1 $(DEPFLAGS) $(INCLUDES) $< -o $@
+$(OBJ)/profiling_benchmark_on.o: profiling_benchmark.cpp
+	$(AH_TEST_COMPILE)
+$(OUT)/profiling_benchmark_on: CXXFLAGS_T = $(CXXFLAGS) -O2 -DAFTERHOURS_ENABLE_PROFILING=1
 
-$(OUT)/profiling_benchmark_off: profiling_benchmark.cpp
-	$(CXX) $(CXXFLAGS) -O2 -DAFTERHOURS_ENABLE_PROFILING=0 $(DEPFLAGS) $(INCLUDES) $< -o $@
+$(OBJ)/profiling_benchmark_off.o: profiling_benchmark.cpp
+	$(AH_TEST_COMPILE)
+$(OUT)/profiling_benchmark_off: CXXFLAGS_T = $(CXXFLAGS) -O2 -DAFTERHOURS_ENABLE_PROFILING=0
 
 .PHONY: profiling-benchmark
 profiling-benchmark: $(OUT)/profiling_benchmark_on $(OUT)/profiling_benchmark_off
@@ -1042,11 +1173,17 @@ profiling-benchmark: $(OUT)/profiling_benchmark_on $(OUT)/profiling_benchmark_of
 	$(OUT)/profiling_benchmark_on record
 	$(OUT)/profiling_benchmark_on panel
 
-$(OUT)/profiling_render_benchmark_on: profiling_benchmark.cpp
-	$(CXX) $(CXXFLAGS_RAYLIB) -O2 -DAFTERHOURS_ENABLE_PROFILING=1 $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+$(OBJ)/profiling_render_benchmark_on.o: profiling_benchmark.cpp
+	$(AH_TEST_COMPILE)
+$(OUT)/profiling_render_benchmark_on: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -O2 -DAFTERHOURS_ENABLE_PROFILING=1
+$(OUT)/profiling_render_benchmark_on: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/profiling_render_benchmark_on: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
-$(OUT)/profiling_render_benchmark_off: profiling_benchmark.cpp
-	$(CXX) $(CXXFLAGS_RAYLIB) -O2 -DAFTERHOURS_ENABLE_PROFILING=0 $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+$(OBJ)/profiling_render_benchmark_off.o: profiling_benchmark.cpp
+	$(AH_TEST_COMPILE)
+$(OUT)/profiling_render_benchmark_off: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -O2 -DAFTERHOURS_ENABLE_PROFILING=0
+$(OUT)/profiling_render_benchmark_off: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/profiling_render_benchmark_off: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
 .PHONY: profiling-render-benchmark
 profiling-render-benchmark: $(OUT)/profiling_render_benchmark_on $(OUT)/profiling_render_benchmark_off
@@ -1075,9 +1212,9 @@ $(OUT)/house_of_cards_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath .
 $(OUT)/instance_batcher_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/instance_batcher_persist_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 
-$(OUT)/sokol_mouse_pre_init_test: ../examples/web/sokol_impl.cc
-$(OUT)/sokol_mouse_pre_init_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_mouse_pre_init_test: $(SOKOL_IMPL_OBJ)
+$(OUT)/sokol_mouse_pre_init_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_mouse_pre_init_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mouse_pre_init_test: ../src/backends/sokol/backend.h
 
-$(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=

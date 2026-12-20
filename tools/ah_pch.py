@@ -290,9 +290,12 @@ def depfile_dependencies(depfile: Path) -> list[Path] | None:
     if not depfile.is_file():
         return None
     text = depfile.read_text(errors="replace").replace("\\\n", " ")
-    # One rule, written by clang with -MT. Escaped spaces and hashes are the
-    # only quoting make depfiles have.
-    _, sep, rest = text.partition(":")
+    # The first rule only. -MP follows it with a phony target per header,
+    # and reading those as dependencies makes every file look missing and
+    # every PCH look stale, which is how this was found. Escaped spaces and
+    # hashes are the only quoting make depfiles have.
+    first = next((line for line in text.splitlines() if ":" in line), "")
+    _, sep, rest = first.partition(":")
     if not sep:
         return None
     names = re.findall(r"(?:\\ |\\#|[^\s])+", rest)

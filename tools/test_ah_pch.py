@@ -220,7 +220,8 @@ class DepfileTests(unittest.TestCase):
             depfile = Path(directory) / "x.pch.d"
             depfile.write_text(
                 "/tmp/x.pch: /tmp/x.h /with\\ space/ui.h \\\n"
-                "  /tmp/ah.h\n")
+                "  /tmp/ah.h\n"
+                "\n/tmp/x.h:\n\n/tmp/ah.h:\n")
             self.assertEqual(
                 ah_pch.depfile_dependencies(depfile),
                 [Path("/tmp/x.h"), Path("/with space/ui.h"),
