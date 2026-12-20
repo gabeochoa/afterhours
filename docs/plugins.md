@@ -266,3 +266,21 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Document lifecycle
+
+Include `src/plugins/document_lifecycle.h` for the editor plumbing around a document: recent files, timestamped version snapshots, launch recovery, and dirty state. Menus and dialogs stay yours.
+
+```cpp
+documents::SavedVersion saved(buffer.version());
+if (saved.dirty(buffer.version())) documents::write_recovery(recovery_path, text);
+// after a real save succeeds, not before:
+saved.mark_saved(buffer.version());
+documents::clear_recovery(recovery_path);
+documents::write_snapshot(history_dir, doc_path, text, epoch_seconds_now);
+recent.add(doc_path);
+```
+
+Dirty is `saved_version != version`, so no edit site sets a flag by hand, and `mark_unsaved()` covers a recovered document that has no saved version. Recovery is offered only when it's newer than the real save. An untitled document has no save to beat, while equal times don't count, because a real save clears its recovery and shouldn't resurrect one.
+
+Snapshots land in local-time timestamped files, never overwriting an earlier save from the same second, and ordering parses the suffix rather than trusting lexical order. The directory is the source of truth, so there's no index to disagree with it, and a hashed suffix keeps two `notes.txt` in different folders apart. Pruning and the recent-files cap both take a count, and `RecentFiles::prune_missing()` is explicit, since a file on an unmounted disk isn't gone for good.
