@@ -123,6 +123,9 @@ MAKEFILE = """
 AH_ROOT := {root}
 AH_CONFIG := afterhours_config.h
 AH_BUILD_DIR := build/afterhours
+# Core only, said out loud: this game calls no UI, and no groups means
+# every group in the list, so it would otherwise build one.
+AH_LIB_GROUPS := core
 AH_COMMON_FLAGS := -I$(AH_ROOT) -isystem $(AH_ROOT)/vendor
 CXX := {cxx}
 all: game
@@ -230,6 +233,7 @@ def make_game(work, cxx):
         "files vendor/yyjson/yyjson.c\n"
         "backend src/lib/not_yet_written.mm\n")
     dry = run(["make", "-n", f"AH_LIB_MANIFEST={manifest}",
+               "AH_LIB_GROUPS=core files backend",
                "AH_BUILD_DIR=build/dry", "AH_TARGET_OS=Linux",
                "afterhours-lib"], cwd=work)
     check(dry.returncode == 0 and "yyjson.c.o" in dry.stdout and
@@ -261,6 +265,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .config = "afterhours_config.h",
+        .groups = &.{"core"},
         .include_dirs = &.{"vendor"},
         .system_include_dirs = &.{"vendor/afterhours/vendor"},
     };

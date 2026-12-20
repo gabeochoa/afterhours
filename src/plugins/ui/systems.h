@@ -6,6 +6,7 @@
 #include <set>
 #include <vector>
 
+#include "../../config.h"
 #include "../../ecs.h"
 #include "../../logging.h"
 #include "../../rect.h"
@@ -2597,6 +2598,39 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
   }
 };
 
-} // namespace afterhours
+// The closed DefaultAction set, instantiated once in compiled mode
+// (src/lib/ui_default_systems.cpp). A custom action enum still
+// instantiates these from the header, and header-only always does. This
+// is a bridge, not the compiled UI: delete a line when its system moves
+// behind the UI context core and an action port, and the block when none
+// is left. See docs/compiled_mode.md. A system added above and not added
+// here fails tests/compiled_default_action_check.py rather than silently
+// going back to every game unit.
+#ifdef AH_COMPILED
+extern template struct BeginUIContextManager<DefaultAction>;
+extern template struct PublishContextTheme<DefaultAction>;
+extern template struct TrackIfComponentWillBeRendered<DefaultAction>;
+extern template struct EndUIContextManager<DefaultAction>;
+extern template struct ComputeVisualFocusId<DefaultAction>;
+extern template struct RevealKeyboardFocus<DefaultAction>;
+extern template struct ResolveHitTarget<DefaultAction>;
+extern template struct HandleClicks<DefaultAction>;
+extern template struct InputExclusivitySystem<DefaultAction>;
+extern template struct CloseDropdownOnClickOutside<DefaultAction>;
+extern template struct HandleTabbing<DefaultAction>;
+extern template struct DispatchShortcuts<DefaultAction>;
+extern template struct HandleTrayNavigation<DefaultAction>;
+extern template struct HandleDrags<DefaultAction>;
+extern template struct HandleSelectableText<DefaultAction>;
+extern template struct HandleLeftRight<DefaultAction>;
+extern template struct HandleSelectOnFocus<DefaultAction>;
+extern template struct UpdateDropdownOptions<DefaultAction>;
+extern template struct HandleDragGroupsPreLayout<DefaultAction>;
+extern template struct HandleDragGroupsPostLayout<DefaultAction>;
+extern template struct HandleScrollbarDrag<DefaultAction>;
+extern template struct HandleScrollInput<DefaultAction>;
+#endif
+
+} // namespace ui
 
 } // namespace afterhours

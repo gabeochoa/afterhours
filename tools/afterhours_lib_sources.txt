@@ -29,3 +29,10 @@ core src/lib/color.cpp
 core src/lib/compression.cpp
 core src/lib/hash.cpp
 core src/lib/local_time.cpp
+ui src/lib/ui_default_systems.cpp
+ui src/lib/ui_default_setup.cpp
+ui src/lib/ui_default_keymap.cpp
+ui src/lib/ui_default_render.cpp
+ui src/lib/ui_default_render_bridge.cpp
+ui src/lib/ui_default_render_imm.cpp
+ui src/lib/ui_default_render_batched.cpp
