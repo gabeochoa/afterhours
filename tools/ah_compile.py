@@ -26,6 +26,10 @@ include ah.h. A file that includes autolayout and ah.h gets the ECS PCH and
 parses autolayout itself, rather than being handed menus, theme I/O and
 whatever symbols come with them.
 
+--allow-optimised is for a build that is optimised everywhere, which is
+the web: an -O2 benchmark singleton is not worth a PCH, and an -O2 game is
+exactly the clean build one is for.
+
 --shared is for implementation objects several parallel makes may want at
 once, which is how the catalog runs: locked, freshness decided inside the
 lock from the depfile, and renamed into place so no link reads half an
@@ -66,10 +70,15 @@ DATA_DEFINES = {
 PROMOTED = {"AFTER_HOURS_ENABLE_E2E_TESTING"}
 
 # Compiles that must stay exactly as they were.
-def plain_reason(flags: list[str], defines: dict[str, str]) -> str | None:
+def plain_reason(flags: list[str], defines: dict[str, str],
+                 allow_optimised: bool = False) -> str | None:
     if any(flag.startswith("-Werror") for flag in flags):
         return "a -Werror test exists to parse the headers"
-    if any(flag in ("-O2", "-O3", "-Os", "-O4") for flag in flags):
+    # The last -O wins, which is how a dev web profile puts -O1 after the
+    # -O2 a game copied into its flag list years ago.
+    optimisation = [f for f in flags if f.startswith("-O")]
+    if not allow_optimised and optimisation \
+            and optimisation[-1] in ("-O2", "-O3", "-Os", "-O4"):
         return "an optimised singleton, not the edit loop"
     if "__EMSCRIPTEN__" in defines:
         return "a web simulation, not a native configuration"
@@ -180,10 +189,11 @@ def source_defines(path: Path) -> dict[str, str]:
     return defines
 
 
-def decide(source: Path, flags: list[str]) -> dict:
+def decide(source: Path, flags: list[str],
+           allow_optimised: bool = False) -> dict:
     """Backend, profile, added defines and why not, from one real compile."""
     defines = ah_pch.defines_from(flags)
-    reason = plain_reason(flags, defines)
+    reason = plain_reason(flags, defines, allow_optimised)
     files = local_files(source)
     names = [path.name for path in files]
     includes = includes_of(files)
@@ -308,25 +318,35 @@ def pch_flags(flags: list[str], added: dict[str, str]) -> list[str]:
         i += 1
     # Defines sorted at the end, wherever the makefile or this wrapper put
     # them: a promoted E2E and a target-specific E2E are one configuration,
-    # not two PCHs that differ by argument order.
+    # not two PCHs that differ by argument order. Undefines are applied in
+    # order first, because sorting -DNDEBUG after a dev profile's -UNDEBUG
+    # builds a PCH clang then refuses to use with the original flags.
     defines = {}
+    undefines = set()
     rest = []
     i = 0
     while i < len(out):
         if out[i] == "-D":
             name, _sep, value = out[i + 1].partition("=")
             defines[name] = value if _sep else "1"
+            undefines.discard(name)
             i += 2
         elif out[i].startswith("-D"):
             name, _sep, value = out[i][2:].partition("=")
             defines[name] = value if _sep else "1"
+            undefines.discard(name)
             i += 1
+        elif out[i] == "-U" or out[i].startswith("-U"):
+            name = out[i + 1] if out[i] == "-U" else out[i][2:]
+            defines.pop(name, None)
+            undefines.add(name)
+            i += 2 if out[i] == "-U" else 1
         else:
             rest.append(out[i])
             i += 1
     defines.update(added)
-    return rest + [f"-D{name}={value}"
-                   for name, value in sorted(defines.items())]
+    return rest + [f"-U{name}" for name in sorted(undefines - set(defines))] \
+        + [f"-D{name}={value}" for name, value in sorted(defines.items())]
 
 
 def build_pch(args: argparse.Namespace, compiler: list[str], parsed: dict,
@@ -419,6 +439,9 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pch-dir", default="output/pch")
     parser.add_argument("--no-pch", action="store_true")
+    parser.add_argument("--allow-optimised", action="store_true",
+                        help="a build that is optimised everywhere, "
+                             "like the web, still gets a PCH")
     parser.add_argument("--shared", action="store_true",
                         help="locked, atomic, freshness inside the lock")
     parser.add_argument("--depends", action="append", default=[],
@@ -441,7 +464,7 @@ def main(argv: list[str]) -> int:
                 "added": {}, "harness": False,
                 "reason": "PCH off" if off else None, "files": []}
     if not off:
-        decision = decide(source, parsed["flags"])
+        decision = decide(source, parsed["flags"], args.allow_optimised)
     pch = None
     if decision["profile"]:
         try:
