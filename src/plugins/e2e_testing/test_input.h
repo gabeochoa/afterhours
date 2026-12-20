@@ -4,6 +4,7 @@
 
 #include "input_injector.h"
 
+#include <optional>
 #include <queue>
 #include <string_view>
 #include <vector>
@@ -48,7 +49,7 @@ inline void push_char(int codepoint) {
   detail::key_queue.push(kp);
 }
 
-inline bool push_text(std::string_view text) {
+inline std::optional<std::vector<int>> decode_text(std::string_view text) {
   std::vector<int> codepoints;
   for (size_t i = 0; i < text.size();) {
     const auto lead = static_cast<unsigned char>(text[i]);
@@ -58,22 +59,29 @@ inline bool push_text(std::string_view text) {
                     : (lead & 0xF8) == 0xF0 ? 4
                                             : 0;
     if (len == 0 || i + len > text.size())
-      return false;
+      return std::nullopt;
     int cp = len == 1 ? lead : lead & (0x7F >> len);
     for (int k = 1; k < len; ++k) {
       const auto b = static_cast<unsigned char>(text[i + k]);
       if ((b & 0xC0) != 0x80)
-        return false;
+        return std::nullopt;
       cp = (cp << 6) | (b & 0x3F);
     }
     constexpr int min_for_len[] = {0, 0, 0x80, 0x800, 0x10000};
     if (cp < min_for_len[len] || cp > 0x10FFFF ||
         (cp >= 0xD800 && cp <= 0xDFFF))
-      return false;
+      return std::nullopt;
     codepoints.push_back(cp);
     i += len;
   }
-  for (int cp : codepoints)
+  return codepoints;
+}
+
+inline bool push_text(std::string_view text) {
+  const auto codepoints = decode_text(text);
+  if (!codepoints)
+    return false;
+  for (int cp : *codepoints)
     push_char(cp);
   return true;
 }

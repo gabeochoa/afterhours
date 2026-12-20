@@ -162,6 +162,35 @@ Quote arguments containing spaces: `assert_ui header "text=My Project" hidden=fa
 
 Text commands such as `type`, `expect_text` and the value in `expect_input_text` still accept the unquoted rest of the line verbatim. To use escapes there, quote the entire text. Custom handlers receive decoded arguments and should not tokenize them again.
 
+## Coroutine tests
+
+Scripts are for game vocabulary. When a test needs local state across a wait, a loop over generated cases, or an assertion on a C++ struct, include `src/plugins/e2e_testing/test_app.h` and write it as a coroutine. Nothing else includes that header, so a game that doesn't want coroutines doesn't compile them.
+
+```cpp
+TEST(generated_orders) {
+  using namespace afterhours::testing;
+  OrderBook expected;
+  for (int i = 0; i < 5; ++i) {
+    expected.typed += std::format("item{}", i);
+    ++expected.submits;
+    co_await type_text(std::format("item{}", i));
+    co_await press_key(afterhours::keys::ENTER);
+    expect(game.book == expected, "the whole book so far");
+  }
+  co_await wait_for_condition([] { return game.idle; }, 300, "the game");
+}
+
+// in main, before graphics: --list-tests prints test_list_text() and exits;
+// --run-test <name> [--test-frame-budget N] fills in the plugin below.
+const auto args = afterhours::testing::parse_test_app_args(argc, argv);
+PluginContext(systems).use(CoroutineTestsPlugin{.run_test = args.run_test,
+                                                .frame_budget = args.frame_budget});
+```
+
+The runner ticks in `PreUpdate` and owns `test_input::reset_frame()`, so don't tick the e2e script app beside it. Input goes through the library injector, not a private queue, and `press_key` waits out the injector's one-frame delay: the line after it can assert on what the game did. Typing and `press_keys` default to one input per frame, which keeps a typing test readable; `InputPacing::Immediate` sends the lot at once. A helper that returns `TestApp` composes with `co_await`, so `launch_game()` and friends don't need a second mechanism.
+
+A test that doesn't finish inside its frame budget fails by name rather than hanging the run, and so does a condition that never comes true. `expect` and `expect_eq` carry the file and line. The `TEST()` macro is the donor games' spelling; define `AFTERHOURS_TEST_APP_NO_TEST_MACRO` first if your own harness already owns that name, and register with `test_registry()` instead.
+
 ## E2E wall-clock waits
 
 `wait SECONDS` and `wait_until SECONDS cmd ...` count the host's `dt`, so `--time-scale 4` makes them four times faster in real time and a slow headless tick makes them slower. That is right for anything the frame loop drives. A thread, subprocess or socket keeps real time instead, so use `wait_wall SECONDS` to pause the script for that long on `steady_clock`, or `wait_until_wall SECONDS cmd ...` to retry a check until a real-time deadline. Frames keep running during both. The per-script timeout pauses until the deadline, and `is_idle_waiting()` stays false, so the host renders every frame. An expired `wait_until_wall` fails the script with the last mismatch, e.g. `wait_until_wall 2s: worker still busy`. A custom handler that calls `retry()` inside one is not timed out after 30 frames.
