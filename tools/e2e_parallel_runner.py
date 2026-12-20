@@ -237,7 +237,7 @@ def unmet_requires(headers: Headers, provides: set[str]) -> list[str]:
         if sep and kind == "file":
             ok = Path(arg).exists()
         elif sep and kind == "env":
-            ok = bool(os.environ.get(arg))
+            ok = bool(headers.env.get(arg) or os.environ.get(arg))
         elif sep and kind == "cmd":
             ok = shutil.which(arg) is not None
         elif sep and kind == "os":

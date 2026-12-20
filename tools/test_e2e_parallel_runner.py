@@ -226,6 +226,12 @@ class RunnerTests(unittest.TestCase):
         proc, _ = self.run_runner([needy])
         self.assertEqual(proc.returncode, 0, proc.stdout)
         self.assertIn("SKIP    needy", proc.stdout)
+        self_sufficient = self.script(
+            "self_sufficient",
+            "# env: GAME_FIXTURE=pro\n# requires: env:GAME_FIXTURE\n"
+            "fixture_print hi\n")
+        proc, _ = self.run_runner([self_sufficient])
+        self.assertIn("PASS    self_sufficient", proc.stdout)
 
     def test_batch_group_serializes(self) -> None:
         marker = self.dir / "marks.txt"
