@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef AFTER_HOURS_LITE_RUNTIME
+#error "translation is not in the lite runtime profile: a translator's named arguments are fmt's, and a typo there has to render the raw string. See docs/lite-profile.md"
+#endif
+
 #include <cstdlib>
 
 #include <fmt/args.h>

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../format_text.h"
+
 // Menus: one anchored list, three entry points. dropdown_menu opens under a
 // trigger button, context_menu opens at a point, popover anchors caller-drawn
 // content. All share MenuItem and overlay::place, so flipping and dismissal
@@ -71,7 +73,7 @@ bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
       !is_point_inside_entity_tree(state.panel, ctx.mouse.pos);
   using Action = std::remove_cvref_t<decltype(ctx.last_action)>;
   bool escape = false;
-  if constexpr (magic_enum::enum_contains<Action>("MenuBack"))
+  if constexpr (requires { Action::MenuBack; })
     escape = inside && ctx.pressed(Action::MenuBack);
   if (open && inside && !escape && !outside_press) return false;
   if (inside) ctx.restore_focus(state.restore_focus);
@@ -247,7 +249,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
     // Square rows: rounding each one carves notches out of the edge it shares
     // with its neighbour, which reads as a gap between them.
     auto row = ComponentConfig::inherit_from(
-                   config, fmt::format("menu_item_{}", index))
+                   config, format_text("menu_item_{}", index))
                    .with_size(ComponentSize{percent(1.0f), pixels(item_h)})
                    .disable_rounded_corners()
                    .without_border()
@@ -329,7 +331,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
       const MenuMark mark = item.mark;
       div(ctx, mk(item_el.ent(), 2),
           ComponentConfig::inherit_from(config,
-                                        fmt::format("menu_mark_{}", index))
+                                        format_text("menu_mark_{}", index))
               .with_size(ComponentSize{pixels(item_h), pixels(item_h)})
               .with_absolute_position(-row_pad, -row_pad_y)
               .without_border()

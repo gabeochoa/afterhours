@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <format>
+#include "../../../format_text.h"
 #include <functional>
 
 namespace afterhours {
@@ -279,7 +279,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         .x;
   };
   const uint64_t measure_key = TextMeasureCache::compute_hash(
-      std::format("{}", measure_memo::generation()), font_name,
+      format_text("{}", measure_memo::generation()), font_name,
       resolved_font_size, 1.f);
   // The 6px horizontal padding each side is already out of viewport_width.
   const float wrap_width = (config.text_area_word_wrap &&

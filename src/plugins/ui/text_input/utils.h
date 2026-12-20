@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../../enum_reflection.h"
+
 #include "../../animation/instant.h"
 #include "../../clipboard.h"
 #include "../../input_system.h"
@@ -682,7 +684,7 @@ inline bool default_text_chord_pressed(std::string_view name, bool repeat) {
 template <typename InputAction>
 inline bool text_action_pressed(auto &ctx, std::string_view name,
                                 bool repeat = false) {
-  if (const auto value = magic_enum::enum_cast<InputAction>(name))
+  if (const auto value = enum_from_name<InputAction>(name))
     return repeat ? ctx.pressed_or_repeat(*value) : ctx.pressed(*value);
   return default_text_chord_pressed(name, repeat);
 }

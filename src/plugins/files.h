@@ -6,12 +6,9 @@
 #include <charconv>
 #include <cstdint>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
 #include <functional>
 #include <mutex>
 #include <optional>
-#include <sstream>
 #include <span>
 #include <string>
 #include <string_view>
@@ -23,6 +20,7 @@
 #include "../core/system.h"
 #include "../developer.h"
 #include "../file_drop.h"
+#include "../file_system.h"
 #include "../logging.h"
 
 #include <fcntl.h>
@@ -55,7 +53,6 @@ void _require_files_cpp_compiled();
 #endif
 
 namespace afterhours {
-namespace fs = std::filesystem;
 
 namespace files_plugin_internal {
 #ifdef _WIN32
@@ -257,7 +254,7 @@ struct files : developer::Plugin {
   // caller's own .tmp file.
   static constexpr const char *TEMP_SUFFIX = ".afh-tmp";
 
-  // Defined here rather than in files.cpp: these are plain std::filesystem
+  // Defined here rather than in files.cpp: these are plain path
   // helpers with no singleton or platform_folders dependency, and theme_io
   // (pulled in by ui.h) needs them without forcing every UI consumer to link
   // files.cpp.
@@ -407,14 +404,7 @@ struct files : developer::Plugin {
       if (auto served = cb(path))
         return served;
     }
-    std::ifstream in(path, std::ios::binary);
-    if (!in)
-      return std::nullopt;
-    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),
-                                    std::istreambuf_iterator<char>());
-    if (in.bad())
-      return std::nullopt;
-    return bytes;
+    return read_whole_file(path);
   }
 
   // Whole file, or nullopt if missing/unreadable.
@@ -931,17 +921,12 @@ private:
 
     // Straight from disk, never through the virtual-file callbacks. An asset
     // pack shouldn't be able to invent a pending save or hide a real one.
-    std::ifstream in(journal, std::ios::binary);
-    if (!in) {
-      log_warn("recover_file_group: {} couldn't be opened", journal.string());
+    const auto read = read_whole_file(journal);
+    if (!read) {
+      log_warn("recover_file_group: {} couldn't be read", journal.string());
       return FileGroupRecovery::Failed;
     }
-    const std::string bytes((std::istreambuf_iterator<char>(in)),
-                            std::istreambuf_iterator<char>());
-    if (in.bad()) {
-      log_warn("recover_file_group: reading {} failed", journal.string());
-      return FileGroupRecovery::Failed;
-    }
+    const std::string bytes(read->begin(), read->end());
 
     // The whole journal validates before any member moves, so a damaged one
     // can't half-apply itself on the way to being refused.

@@ -1,6 +1,8 @@
 
 #pragma once
 
+#include "../../file_system.h"
+
 #include "../../blend.h"
 
 #include <bitset>
@@ -8,7 +10,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <filesystem>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -1871,7 +1872,7 @@ extern "C" int vulkan_capture_render_texture_png_to_memory(
 #endif
 
 inline bool capture_render_texture(const graphics::RenderTextureType &rt,
-                                   const std::filesystem::path &path) {
+                                   const fs::path &path) {
   if (rt.color_img_id == 0)
     return false;
 #ifdef AFTER_HOURS_USE_VULKAN

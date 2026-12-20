@@ -32,6 +32,10 @@
 //   2) call perf_commands::register_perf_commands(sm)
 #pragma once
 
+#ifdef AFTER_HOURS_LITE_RUNTIME
+#error "e2e testing is not in the lite runtime profile: its commands are std::format and std::filesystem through and through. See docs/lite-profile.md"
+#endif
+
 #include "../key_codes.h"
 #include "command_handlers.h"
 #include "concepts.h"

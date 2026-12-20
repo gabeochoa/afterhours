@@ -7,7 +7,9 @@
 // does not say otherwise and a CI binary must not. Each binary that
 // includes this static-asserts its own flags first.
 
+#ifndef AFTER_HOURS_LITE_RUNTIME
 #define FMT_HEADER_ONLY
+#endif
 #include <cstdio>
 
 #include <afterhours/ah.h>

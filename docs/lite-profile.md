@@ -1,10 +1,14 @@
 # The lite profile
 
 afterhours can be built with `-fno-exceptions`, with `-fno-rtti`, or with
-both, for core and UI work. The compiler flags are the switches. There is
-no afterhours define to keep in sync with them, and ordinary source calls
-stay where they were, apart from the one declaration a derived component
-now owes.
+both, for core and UI work. The compiler flags are the switches for those
+two, and ordinary source calls stay where they were, apart from the one
+declaration a derived component now owes. `AFTER_HOURS_LITE_RUNTIME` is
+the third profile and the only define: ECS, UI, graphics, and files with
+no stream headers, no `std::filesystem`, no format library, no
+magic_enum, and no `<chrono>` in consumer units. It is a dependency and
+code-size profile, not a compile-time miracle, and it changes what a path
+is, so it belongs on the command line for a whole target.
 
 This is a tested profile, not a claim about every header in the tree. The
 ordinary test suite builds and runs the flag binaries, so CI needs no
@@ -30,12 +34,36 @@ separate workflow:
   derived systems, exact queries, vtables, and `ComponentConfig`
   extensions through `std::any`.
 
-Each source static-asserts that its flags really are off. Losing one in
-`tests/Makefile` fails the build instead of passing quietly.
+- `lite_runtime_hello_test` is that hello again in the lite runtime, and
+  `lite_runtime_ui_test` is the wider closure a game reaches for next:
+  every UI header, text input, colour swatches, charts, menus, modals,
+  validation, the profiler with profiling on, image and font files, and a
+  sparse game action enum with half the vocabulary missing, running a real
+  headless screen.
+- `lite_runtime_profile_test` is none-backend ECS, files with Unicode
+  names through an atomic write, a file-group journal, a directory walk, a
+  permission-denied directory, and a confined resolve with links in it,
+  JSON, the frame loop clock, and the formatter's spellings against
+  `std::format`'s. `files.cpp` is compiled as its own unit beside it.
 
-Do not mix exception or RTTI settings across translation units that share inline or
-polymorphic types. That is an ODR and ABI hazard even when a linker accepts
-it, and binary compatibility across the flag is not promised.
+Each source static-asserts that its flags really are off. Losing one in
+`tests/Makefile` fails the build instead of passing quietly. The lite
+binaries go further: each unit is compiled on its own and
+`tests/lite_runtime_dep_check.py` reads the compiler's dependency file
+before anything links, because a grep would not have caught `<chrono>`
+bringing `<format>` and the streams back through one `steady_clock::now()`.
+Clang `-MD` over several sources writes only the last unit's
+dependencies, which is why `files.cpp` gets a file of its own. The audit's
+negative control is in `make check-boundaries`: a unit that really
+includes `<filesystem>` is refused, an empty dependency file is refused,
+the checked formatter refuses the strings it says it refuses, and the
+enum tables still hold every enumerator.
+
+Do not mix exception, RTTI, or lite runtime settings across translation
+units that share inline or polymorphic types. That is an ODR and ABI
+hazard even when a linker accepts it, and binary compatibility across a
+flag is not promised. The lite define is the sharpest of the three,
+because `afterhours::fs::path` is a different type under it.
 
 ## What errors do
 
@@ -179,6 +207,109 @@ tokens are inline variable addresses, on the same terms as static
 component ids: a hidden-visibility shared library can hold its own copy of
 both, so neither passes types across that boundary.
 
+## The lite runtime
+
+Define `AFTER_HOURS_LITE_RUNTIME` for the whole target. It composes with
+both compiler flags, and the tested binaries use all three, but neither
+flag is required by it. What a consumer unit in the tested closure does
+not parse is `<filesystem>`, `<format>`, `<fstream>`, `<sstream>`,
+`<iostream>`, `<istream>`, `<ostream>`, `<regex>`, `<iomanip>`, `<print>`,
+`<chrono>`, `<thread>`, `<future>`, fmt, magic_enum, or cpp-httplib.
+libc++ internals are not promised away: `<string>` reaches a `__format`
+trait and `<vector>` reaches `<ios>` and `<streambuf>` through locale, so
+banning those would be banning the containers this profile keeps.
+
+Strings go through `afterhours::format_text`, which is `std::format`
+ordinarily and a checked `{}` formatter here. The format string is
+validated at compile time against the argument types, so a missing
+argument, mixed automatic and manual indexes, an unknown presentation, or
+a spec a type cannot take is a build error in both profiles. It speaks the
+subset the tree uses and the ordinary neighbours: indexes, `{{` and `}}`,
+fill and alignment, sign, `#` on integers, zero padding, width, precision,
+and `s d c b B o x X e E f F g G a A p`. Floats go through
+`std::to_chars`, so `{}` is the shortest round trip and `{:.3f}`, `{:.3g}`,
+`{:05.2f}`, infinities, and negative zero spell as `std::format` spells
+them; the profile test holds those expectations. Refused at compile time,
+rather than spelled wrongly, are locale, debug presentation, nested width
+or precision arguments, `#` on a float, a non-ASCII fill, and width or
+precision past 4096. Width counts bytes rather than columns, so padding a
+non-ASCII label to a width can differ. A game type joins with a
+`lite_formatter` specialization and takes `{}` with no spec, which is what
+`Dim`, `Size`, and `Axis` do. The UI no longer includes fmt in either
+profile. If your own code called `fmt::` through a UI header, include it
+yourself or use `format_text`; one unspecced float in a debug line now
+says `1e+06` where fmt said `1000000`.
+
+Paths are `afterhours::fs::path`: `std::filesystem::path` ordinarily, and
+the subset in `src/file_system.h` here, over POSIX and the wide Windows
+CRT and Win32 calls. That is the main interface break. A lite path does
+not convert to a `std::filesystem::path`; `path.string()` is the way out,
+and a game function taking the standard type has to take `fs::path` or a
+string instead. Joining, parts, filename, parent, stem and extension,
+lexical normalisation, absolute, canonical and weakly canonical, status,
+directories, remove and remove-all, iteration including
+`skip_permission_denied`, equivalence, a modification stamp, and the
+temporary directory are there, with the `error_code` meanings the callers
+rely on. Permissions, copies, hard links, space, and relative paths are
+not, and a game that needs them calls the operating system. A directory's
+entries are read when it is opened, so deleting a temp file while sweeping
+its directory cannot confuse the walk.
+
+Unicode is why a path is a type and not a string. On Windows the storage
+is UTF-16 and `c_str()` is what `_wopen` takes, so a path from the
+operating system or a wide string survives exactly. Narrow strings are
+UTF-8 in afterhours and are decoded as UTF-8 rather than through the ANSI
+code page, which is also what sago's Windows folders return; the
+executable directory and the reveal command are wide for the same reason.
+On POSIX the bytes are kept as they are. Two limits stay: `string()` of a
+path that was never valid UTF-8 or UTF-16 has replacement characters in
+it, and a capture handed to raylib's narrow C API is raylib's limit on
+Windows. Files themselves are C stdio in both profiles, through
+`read_whole_file`, `write_whole_file`, and `open_binary_file`, so a font,
+a theme, an image, a journal, and a save owe no stream header. Sago's two
+Linux files are read the same way in the local patch.
+
+Enum names are written down. The library's own tables sit beside its
+enums and are read in both profiles. Whether a game's action enum carries
+`WidgetNext` is `requires { InputAction::WidgetNext; }`, so tabbing,
+menus, drags, modals, and colour swatches need no reflection at all. How
+many actions there are, which bit one is, and the action a runtime string
+names do need a table, so a lite game with its own action enum declares
+one `afterhours::enum_table_for<MyAction>` specialization beside it, as
+`src/enum_table.h` shows. `DefaultAction` declares its own, an undeclared
+enum is a compile error naming what to write, and ordinary builds keep
+answering with magic_enum, sparse and negative values included. Arbitrary
+enum introspection anywhere else is not in the profile.
+
+`<chrono>` is the surprise. On Apple libc++ it includes the chrono
+formatter and stream operators, so the logger's throttle, the frame loop,
+and the profiler were each enough to put `<format>` back into hello.
+`steady_now_ns()` and `time_span` in `src/monotonic_clock.h` are what the
+library actually asks a clock. `log_once_per` still takes a
+`std::chrono` duration in a unit that includes that header itself, read by
+its count and period, or a `time_span` in one that does not. The condition
+variable still declares the duration it waits on. Calendar time is not
+this: `local_time.h` says what day it is and is not claimed. Profiling
+keeps `steady_clock` ordinarily, because a test may move a stamp an hour
+into the future, and counts nanoseconds here.
+
+Stream operators are wrappers over name and `to_string` functions and are
+ordinary-profile only: `Dim`, `Size`, `ComponentSize`, `Axis`, `AxisArray`,
+`Resolution`, and JSON's stream parse and operators. `ui::to_string(Size)`
+keeps the stream's `{:g}` floats, so a debug tree and a theme file read as
+they did, while `{}` keeps the shortest round trip. An invalid `Dim` or
+`Axis` now says `Unknown` through a stream instead of nothing.
+
+E2E, MCP, telemetry, translation, settings, and `capture_async` refuse
+the define with an error naming why, rather than quietly carrying their
+libraries back in. They are leaf work: keep them in an ordinary unit or
+target, or own the thread, sink, or serializer. `AFTER_HOURS_ENABLE_E2E_TESTING`
+with the define is an error in `config.h` for the same reason. A replaced
+logger is the game's own macros, so a lite game that replaces logging owes
+a `log_once_per` that takes a `time_span` and a formatter that is not
+`std::format`.
+
+
 ## What is not claimed
 
 - Translation. `fmt::vformat` takes translator strings, and a typo there
@@ -201,6 +332,16 @@ both, so neither passes types across that boundary.
   `/EHs-c-` and `/GR-` standard library behavior, `std::any` included,
   needs its own run before anyone claims it.
 
+The lite runtime's own list is shorter and sharper. Sokol, PSX, Vulkan,
+web, and MSVC are not tested units: the backend signatures name `fs::path`
+in all of them and the Windows path arm is cross-compiled, but no CI run
+executes it, and libstdc++ and MSVC condition variables may yet drag
+`<chrono>` in where Apple libc++ does not. Audio, models, asset packs,
+native dialogs, jobs, pathfinding, bug notes, file watching, and every
+other plugin not named above are not claimed either, however clean some of
+their headers look.
+
 Own containers and a freestanding build are not this profile. `std::string`,
-`std::vector`, `std::function`, `std::optional`, `std::filesystem::path`,
-and the rest are still the public interface.
+`std::vector`, `std::function`, `std::optional`, and the rest are still
+the public interface, and replacing them would be a fork rather than a
+profile.
