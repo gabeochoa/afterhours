@@ -280,6 +280,7 @@ ALL_TESTS := \
 	audio_stub_build_test \
 	notimplemented_log_test \
 	local_time_test \
+	utility_text_time_test \
 	font_catalog_test \
 	frame_rate_stats_test \
 	tunable_test \

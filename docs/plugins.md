@@ -266,3 +266,14 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Middle ellipsis, ISO time, and hex previews
+
+`ui::ellipsize_middle(text, max_width, width)` (`text_units.h`) keeps a filename's head and extension, splitting on graphemes like the end-ellipsis beside it. `parse_iso8601` and `relative_time(when, now)` live in `src/local_time.h`: the parser is strict (February 30 is `nullopt`, no zone means UTC, fractions and `+05:30` offsets work), and relative time takes an explicit now so rows in one frame agree.
+
+```cpp
+if (auto when = parse_iso8601("2025-11-01T16:34:56+05:30"))
+  label = relative_time(*when, std::chrono::system_clock::now()); // "3h"
+```
+
+`hex_view::make(bytes, offset, limit, address_base)` returns bounded address/hex/ASCII lines for binary previews, with `visible_rows` for scrolling them.
