@@ -3,7 +3,6 @@
 
 #include "../../../example_helper.h"
 #include "../../../../src/plugins/autolayout.h"
-#define AFTER_HOURS_IMM_UI
 #include "../../../../src/plugins/ui.h"
 
 namespace afterhours {

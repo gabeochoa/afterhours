@@ -2,7 +2,6 @@
 #define AFTER_HOURS_USE_NONE 1
 #endif
 #define FMT_HEADER_ONLY
-#define AFTER_HOURS_IMM_UI
 #include <afterhours/src/plugins/ui.h>
 #include <afterhours/ah.h>
 #include <afterhours/src/plugins/autolayout.h>

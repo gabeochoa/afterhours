@@ -2,7 +2,6 @@
 
 #include <iostream>
 
-#define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_ENTITY_QUERY
 #include "../../../../ah.h"
 #include "../../shared/vector.h"

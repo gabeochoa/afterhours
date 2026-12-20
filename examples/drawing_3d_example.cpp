@@ -21,9 +21,7 @@ namespace raylib {
 #ifndef AFTER_HOURS_USE_RAYLIB
 #define AFTER_HOURS_USE_RAYLIB
 #endif
-#define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_ENTITY_QUERY
-#define AFTER_HOURS_SYSTEM
 
 #include <afterhours/ah.h>
 #include <afterhours/src/developer.h>

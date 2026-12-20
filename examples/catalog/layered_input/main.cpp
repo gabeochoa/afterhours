@@ -7,8 +7,6 @@
 #include <cassert>
 #include <cstdio>
 
-#define AFTER_HOURS_ENTITY_HELPER
-#define AFTER_HOURS_SYSTEM
 #include "../../../ah.h"
 #include "../../../src/plugins/input_system.h"
 

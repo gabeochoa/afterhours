@@ -44,9 +44,7 @@
 
 #include "../../shared/vector.h"
 
-#define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_ENTITY_QUERY
-#define AFTER_HOURS_SYSTEM
 #include "../../../../ah.h"
 #include "../../../../src/plugins/autolayout.h"
 #include "../../../../src/plugins/ui.h"

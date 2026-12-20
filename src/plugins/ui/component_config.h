@@ -1864,6 +1864,14 @@ inline std::vector<const T *> extensions_all(const ComponentConfig &config) {
   return out;
 }
 
+inline UIStylingDefaults::UIStylingDefaults() = default;
+inline UIStylingDefaults::~UIStylingDefaults() = default;
+
+inline UIStylingDefaults &UIStylingDefaults::get() {
+  static UIStylingDefaults instance;
+  return instance;
+}
+
 } // namespace imm
 
 } // namespace ui

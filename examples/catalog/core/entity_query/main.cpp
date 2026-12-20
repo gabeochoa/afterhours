@@ -2,7 +2,6 @@
 #include <iostream>
 #include <string>
 
-#define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_ENTITY_QUERY
 #include "../../../../ah.h"
 
