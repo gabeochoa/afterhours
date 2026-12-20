@@ -231,7 +231,7 @@ struct Navigator : System<ui::UIContext<InputAction>> {
         context, mk(panel.ent()), tree.query,
         ComponentConfig{}
             .with_size({percent(1), pixels(36)})
-            .with_placeholder("Search names, categories, descriptions")
+            .with_placeholder("Search screens")
             .with_custom_background(context.theme.background)
             .with_auto_text_color(false)
             .with_custom_text_color(context.theme.font)
@@ -320,6 +320,7 @@ struct Navigator : System<ui::UIContext<InputAction>> {
                   .with_label(text)
                   .with_size({percent(1), pixels(row_height)})
                   .with_alignment(TextAlignment::Left)
+                  .with_text_inset(8, 0)
                   .with_font_size(16)
                   .with_render_layer(layer)
                   .with_auto_text_color(false)
@@ -390,6 +391,7 @@ struct HUD : System<ui::UIContext<InputAction>> {
             .with_custom_text_color(context.theme.font)
             .with_auto_text_color(false)
             .with_render_layer(1900)
+            .with_text_inset(10, 4)
             .with_debug_name("gallery_hud"));
     div(context, mk(entity, 901),
         ComponentConfig{}
@@ -403,6 +405,7 @@ struct HUD : System<ui::UIContext<InputAction>> {
             .with_custom_text_color(context.theme.font)
             .with_auto_text_color(false)
             .with_render_layer(1900)
+            .with_text_inset(8, 4)
             .with_debug_name("gallery_hud_index"));
   }
 };
