@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace afterhours {
@@ -171,5 +172,87 @@ make_command(std::function<void(State &)> do_fn,
   return std::make_unique<LambdaCommand<State>>(
       std::move(do_fn), std::move(undo_fn), std::move(desc));
 }
+
+/// Undo over whole-state snapshots, for tools that have no commands to
+/// record: a theme builder, a tuning panel, a level's settings. Feed it the
+/// state at the start and end of each frame and consecutive changed frames
+/// become one gesture, so a slider drag undoes in one step instead of sixty.
+/// An unchanged frame closes the gesture, and so does a different `target`,
+/// which is what stops two sliders dragged back to back merging into one step.
+///
+/// `Equal` exists because plenty of snapshots can't spell operator== -- the
+/// theme builder compares colours field by field.
+template <typename Snapshot, typename Equal = std::equal_to<Snapshot>>
+struct SnapshotHistory {
+  std::vector<Snapshot> undo_stack;
+  std::vector<Snapshot> redo_stack;
+  size_t max_depth = 100;
+  Equal equal{};
+
+  SnapshotHistory() = default;
+  explicit SnapshotHistory(size_t depth, Equal eq = {})
+      : max_depth(depth), equal(std::move(eq)) {}
+
+  [[nodiscard]] bool can_undo() const { return !undo_stack.empty(); }
+  [[nodiscard]] bool can_redo() const { return !redo_stack.empty(); }
+  [[nodiscard]] size_t undo_count() const { return undo_stack.size(); }
+  [[nodiscard]] size_t redo_count() const { return redo_stack.size(); }
+  [[nodiscard]] bool gesture_open() const { return open; }
+
+  /// The per-frame step. `suppressed` marks a frame whose change wasn't the
+  /// person's -- undo itself, an import, a preset load -- and leaves the
+  /// history, open gesture included, exactly as it was.
+  void record_edit(const Snapshot &frame_start, const Snapshot &frame_end,
+                   bool suppressed = false, std::string_view target = {}) {
+    if (suppressed)
+      return;
+    if (equal(frame_start, frame_end)) {
+      open = false;
+      return;
+    }
+    if (open && target == open_target)
+      return;
+    undo_stack.push_back(frame_start);
+    if (undo_stack.size() > max_depth)
+      undo_stack.erase(undo_stack.begin());
+    redo_stack.clear();
+    open = true;
+    open_target = target;
+  }
+
+  /// For a tool that knows the gesture ended -- the pointer came up -- and
+  /// doesn't want to wait for an unchanged frame to notice.
+  void close_gesture() { open = false; }
+
+  bool undo(Snapshot &current) {
+    if (undo_stack.empty())
+      return false;
+    redo_stack.push_back(current);
+    current = undo_stack.back();
+    undo_stack.pop_back();
+    open = false;
+    return true;
+  }
+
+  bool redo(Snapshot &current) {
+    if (redo_stack.empty())
+      return false;
+    undo_stack.push_back(current);
+    current = redo_stack.back();
+    redo_stack.pop_back();
+    open = false;
+    return true;
+  }
+
+  void clear() {
+    undo_stack.clear();
+    redo_stack.clear();
+    open = false;
+  }
+
+private:
+  bool open = false;
+  std::string open_target;
+};
 
 } // namespace afterhours
