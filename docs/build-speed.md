@@ -115,3 +115,66 @@ correct rather than stale. And a file given a profile larger than it uses
 pays for headers it never asked for, and may acquire symbols it never
 linked, so match the profile to the file: ECS files get `ecs`, screens get
 `ui`, and a file that includes neither gets nothing.
+
+## Not re-deriving it per game
+
+`tools/afterhours.mk` and `tools/afterhours.zig` own the PCH, objects,
+dependencies, debug level, cache and the implementation objects. Games were
+each re-deriving that in Make, Zig and web scripts, with different flags and
+the same stale-dependency bugs: `-MMD` beside `-isystem`, which tracks no
+afterhours header at all, a PCH that every object depends on with no
+eligibility check, ccache turned on without the settings that let it cache
+a PCH translation unit, and `sokol_impl.cc` and `files.cpp` recompiled per
+binary.
+
+```make
+AH_BACKEND := raylib
+AH_SRCS := src/main.cpp src/hud.cpp
+AH_ECS_SRCS := src/sim.cpp
+AH_NO_PCH_SRCS := src/stb_impl.cpp
+AH_IMPL := files settings yyjson
+AH_DEBUG := modules
+AH_CACHE := ccache
+include vendor/afterhours/tools/afterhours.mk
+
+game: $(AH_OBJECTS)
+	$(CXX) $^ $(LDFLAGS) -o $@
+```
+
+```zig
+const ah = @import("vendor/afterhours/tools/afterhours.zig");
+ah.add(b, exe, .{
+    .root = "vendor/afterhours",
+    .backend = .raylib,
+    .ui_sources = &.{ "src/main.cpp", "src/hud.cpp" },
+    .ecs_sources = &.{"src/sim.cpp"},
+    .impl = .{ .files = true, .settings = true, .yyjson = true },
+    .debug = .modules,
+});
+```
+
+Sources are listed by the profile they should get, because that is the one
+thing the glue cannot infer honestly from a file name. Implementation
+objects (`files`, `settings`, `yyjson`, `file_watcher`, `sokol`) compile
+once in the game's configuration and never with a PCH: they define the
+sentinels that say they were compiled, or `SOKOL_IMPL`. The canonical sokol
+translation unit is the web example's, so there is still one copy.
+
+This is compile-speed glue and nothing else. It does not package, sign,
+bundle, zip for itch, stamp a version or build for the web, and linking
+frameworks and raylib stays the game's. Shared build, release and Sokol
+scaffolding is the gaps list's first item, with different donor projects
+and a release to test it against; putting the two in one file is how ten
+projects ended up sharing a Makefile family nobody could change in one
+place. If that work lands a `tools/game.mk`, it should include this one.
+
+Under Zig the cache is Zig's own content cache, so there is no ccache to
+configure. The PCH is the awkward part: `std.Build` has no PCH concept, no
+way to name a generated file in a C source's flags, and does not show the
+clang arguments it adds itself. So a Run step builds it with `zig c++` at a
+path the helper chooses and the sources name it. That is tested native on
+macOS with Zig 0.16. A cross build passes the module's triple, and if Zig's
+own arguments ever disagree with the PCH clang refuses it rather than
+compiling something else; `pch = false` is the escape hatch. Native Apple
+clang is still faster per file than `zig c++`, which is a reason to cross
+with Zig and iterate with Make where a game has both.
