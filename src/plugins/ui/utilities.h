@@ -224,6 +224,17 @@ inline void run_systems_on_ui_entities(
     }
 }
 
+namespace detail {
+// Bridge vectors erase on the way in, so capture the name first. A
+// factory system keeps whatever its factory captured.
+template<typename S>
+void push_named_system(std::vector<std::unique_ptr<SystemBase>> &systems,
+                       std::unique_ptr<S> system) {
+    if (system) system->set_captured_name(::type_name<S>());
+    systems.push_back(std::move(system));
+}
+}  // namespace detail
+
 // Bridge system: runs ClearUIComponentChildren + BeginUIContextManager
 // on UI collection entities.
 template<typename InputAction>
@@ -233,8 +244,8 @@ struct UIPluginPreUpdateBridge : System<> {
     UIPluginPreUpdateBridge() {
         for (const auto &factory : imm::ui_extension_system_factories())
             systems.push_back(factory());
-        systems.push_back(std::make_unique<ui::ClearUIComponentChildren>());
-        systems.push_back(
+        detail::push_named_system(systems, std::make_unique<ui::ClearUIComponentChildren>());
+        detail::push_named_system(systems,
             std::make_unique<ui::BeginUIContextManager<InputAction>>());
     }
 
@@ -252,16 +263,16 @@ struct UIPluginPreUpdateBridge : System<> {
 template<typename InputAction>
 inline std::vector<std::unique_ptr<SystemBase>> make_layout_systems() {
     std::vector<std::unique_ptr<SystemBase>> systems;
-    systems.push_back(
+    detail::push_named_system(systems,
         std::make_unique<ui::UpdateDropdownOptions<InputAction>>());
-    systems.push_back(std::make_unique<ui::ClearVisibity>());
-    systems.push_back(
+    detail::push_named_system(systems, std::make_unique<ui::ClearVisibity>());
+    detail::push_named_system(systems,
         std::make_unique<ui::HandleDragGroupsPreLayout<InputAction>>());
-    systems.push_back(std::make_unique<ui::BuildUIEntityMapping>());
-    systems.push_back(
+    detail::push_named_system(systems, std::make_unique<ui::BuildUIEntityMapping>());
+    detail::push_named_system(systems,
         std::make_unique<ui::PublishContextTheme<InputAction>>());
-    systems.push_back(std::make_unique<ui::RunAutoLayout>());
-    systems.push_back(std::make_unique<ui::MeasureScrollViews>());
+    detail::push_named_system(systems, std::make_unique<ui::RunAutoLayout>());
+    detail::push_named_system(systems, std::make_unique<ui::MeasureScrollViews>());
     return systems;
 }
 
@@ -269,36 +280,36 @@ inline std::vector<std::unique_ptr<SystemBase>> make_layout_systems() {
 template<typename InputAction>
 inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
     std::vector<std::unique_ptr<SystemBase>> systems;
-    systems.push_back(std::make_unique<
+    detail::push_named_system(systems, std::make_unique<
                   ui::TrackIfComponentWillBeRendered<InputAction>>());
-    systems.push_back(std::make_unique<ui::HandleTabbing<InputAction>>());
-    systems.push_back(
+    detail::push_named_system(systems, std::make_unique<ui::HandleTabbing<InputAction>>());
+    detail::push_named_system(systems,
         std::make_unique<ui::DispatchShortcuts<InputAction>>());
-    systems.push_back(
+    detail::push_named_system(systems,
         std::make_unique<ui::InputExclusivitySystem<InputAction>>());
-    systems.push_back(
+    detail::push_named_system(systems,
         std::make_unique<ui::ResolveHitTarget<InputAction>>());
-    systems.push_back(
+    detail::push_named_system(systems,
         std::make_unique<ui::HandleScrollbarDrag<InputAction>>());
-    systems.push_back(std::make_unique<ui::HandleClicks<InputAction>>());
-    systems.push_back(
+    detail::push_named_system(systems, std::make_unique<ui::HandleClicks<InputAction>>());
+    detail::push_named_system(systems,
         std::make_unique<ui::HandleTrayNavigation<InputAction>>());
-    systems.push_back(
+    detail::push_named_system(systems,
         std::make_unique<ui::HandleScrollInput<InputAction>>());
-    systems.push_back(std::make_unique<ui::SyncScrollViews>());
-    systems.push_back(
+    detail::push_named_system(systems, std::make_unique<ui::SyncScrollViews>());
+    detail::push_named_system(systems,
         std::make_unique<ui::CloseDropdownOnClickOutside<InputAction>>());
-    systems.push_back(std::make_unique<ui::HandleDrags<InputAction>>());
-    systems.push_back(
+    detail::push_named_system(systems, std::make_unique<ui::HandleDrags<InputAction>>());
+    detail::push_named_system(systems,
         std::make_unique<ui::HandleDragGroupsPostLayout<InputAction>>());
-    systems.push_back(std::make_unique<ui::HandleLeftRight<InputAction>>());
-    systems.push_back(
+    detail::push_named_system(systems, std::make_unique<ui::HandleLeftRight<InputAction>>());
+    detail::push_named_system(systems,
         std::make_unique<ui::HandleSelectOnFocus<InputAction>>());
-    systems.push_back(
+    detail::push_named_system(systems,
         std::make_unique<ui::ComputeVisualFocusId<InputAction>>());
-    systems.push_back(
+    detail::push_named_system(systems,
         std::make_unique<ui::RevealKeyboardFocus<InputAction>>());
-    systems.push_back(
+    detail::push_named_system(systems,
     std::make_unique<ui::EndUIContextManager<InputAction>>());
     return systems;
 }
@@ -352,12 +363,12 @@ struct UIPluginRenderBridge : System<> {
 
     UIPluginRenderBridge(InputAction toggle_debug, bool use_batched) {
         if (use_batched) {
-            systems.push_back(
+            detail::push_named_system(systems,
                 std::make_unique<ui::RenderBatched<InputAction>>());
         } else {
-            systems.push_back(std::make_unique<ui::RenderImm<InputAction>>());
+            detail::push_named_system(systems, std::make_unique<ui::RenderImm<InputAction>>());
         }
-        systems.push_back(
+        detail::push_named_system(systems,
             std::make_unique<ui::RenderDebugAutoLayoutRoots<InputAction>>(
                 toggle_debug));
     }

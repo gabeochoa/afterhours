@@ -2,7 +2,10 @@
 
 #include <string>
 
-template <typename T> [[nodiscard]] constexpr auto type_name() {
+// consteval, not constexpr: every caller knows the type here, and at -O0
+// a constexpr template is still a function per type in the object, which
+// captured system names would have paid for every system in a game.
+template <typename T> [[nodiscard]] consteval auto type_name() {
   std::string_view name, prefix, suffix;
 #ifdef __clang__
   name = __PRETTY_FUNCTION__;

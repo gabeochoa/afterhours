@@ -462,7 +462,7 @@ template <typename Ctx> inline void register_bridge() {
       apply_motion_hook(*static_cast<Ctx *>(raw), entity, config);
     });
     ui::imm::register_ui_extension_system(
-        [] { return std::make_unique<motion::AdvanceTracks>(); });
+        [] { return named_system(std::make_unique<motion::AdvanceTracks>()); });
     return true;
   }();
   (void)once;

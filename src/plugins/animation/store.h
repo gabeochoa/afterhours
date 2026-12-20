@@ -1,11 +1,13 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
-#include <typeindex>
-#include <typeinfo>
+#include <span>
 #include <unordered_map>
 
+#include "../../core/hash.h"
 #include "../../core/system.h"
+#include "../../type_name.h"
 #include "../profiling.h"
 #include "track.h"
 
@@ -75,8 +77,17 @@ inline Entity &root_entity() {
 }
 
 template <typename E> size_t track_key(E key) {
-  const size_t type_salt = std::hash<std::type_index>{}(std::type_index(typeid(E)));
-  return (type_salt * 1099511628211ull) ^ static_cast<size_t>(key);
+  // FNV-1a over the compile-time type name, once per enum. Internal map
+  // keys only, never written down, so the spelling a compiler gives the
+  // type does not have to survive anything. Two same-named enums in
+  // different anonymous namespaces share a name and would share tracks
+  // where typeid kept them apart; name the namespace if that is you.
+  static const size_t type_salt = [] {
+    const std::string_view name = type_name<E>();
+    return static_cast<size_t>(core_hash(std::span<const std::uint8_t>(
+        reinterpret_cast<const std::uint8_t *>(name.data()), name.size())));
+  }();
+  return (type_salt * CORE_HASH_PRIME) ^ static_cast<size_t>(key);
 }
 
 template <typename T = float, typename E> Track<T> &anim(E key) {
