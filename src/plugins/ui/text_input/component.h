@@ -6,11 +6,11 @@
 #include "../../clipboard.h"
 #include "../../input_system.h"
 #include "../../key_codes.h"
-#include "../../../graphics.h"
+#include "../../../clock.h"
 #include "../component_init.h"
 #include "../element_result.h"
 #include "../entity_management.h"
-#include "../rendering.h"
+#include "../text_position.h"
 #include "../rounded_corners.h"
 #include "state.h"
 #include "utils.h"
@@ -539,7 +539,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
                      : display_pos;
 
         // Multi-click detection (double = word, triple = select all)
-        float now = static_cast<float>(graphics::get_time());
+        float now = static_cast<float>(clock::now());
         if (s.last_click_time >= 0.f &&
             (now - s.last_click_time) < text_selection::kMultiClickTime &&
             (click_pos > s.last_click_pos

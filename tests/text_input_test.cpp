@@ -3,9 +3,9 @@
 // to Theme::Usage::Secondary, so with_font_size and with_custom_background are
 // both silently dropped.
 //
-// Raylib rather than the recording backend: text_input pulls in graphics.h,
-// which requires a real backend macro. These assert on component state after
-// layout, so no draw calls are needed.
+// Still built on raylib by the Makefile, though a field no longer needs a
+// window backend (text_input_clock_test runs the widget on none and PSX).
+// These assert on component state after layout, so no draw calls are needed.
 
 #include "ui_test_harness.h"
 

@@ -15,7 +15,8 @@
 #include <optional>
 #include <utility>
 
-#include "../../ui.h"
+#include "../context.h"
+#include "../default_keymap.h"
 #include "utils.h"
 
 namespace afterhours {
