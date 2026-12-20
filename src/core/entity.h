@@ -20,8 +20,18 @@
 namespace afterhours {
 using TagId = std::uint8_t;
 using TagBitset = std::bitset<AFTER_HOURS_MAX_ENTITY_TAGS>;
+// Still answerable when both types are known here, which is all a
+// statically typed pointer can honestly say. An erased BaseComponent*
+// cannot: the slot it came from is the identity, so that question is
+// has_child_of, get_with_child, or components::component_is_a, and asking
+// it here is a compile error rather than a quiet false.
 template <typename Base, typename Derived> bool child_of(Derived *derived) {
-  return dynamic_cast<Base *>(derived) != nullptr;
+  static_assert(!(std::is_base_of_v<Derived, Base> &&
+                  !std::is_same_v<Derived, Base>),
+                "child_of cannot see through an erased pointer without "
+                "RTTI; use Entity::has_child_of or "
+                "components::component_is_a on the component id");
+  return derived != nullptr && std::is_base_of_v<Base, Derived>;
 }
 
 using ComponentBitSet = Bitset<max_num_components>;
@@ -186,7 +196,7 @@ struct Entity {
     // slots that hold something rather than asking all 128.
     for (size_t i = componentSet.next_set(0); i < max_num_components;
          i = componentSet.next_set(i + 1)) {
-      if (child_of<T>(componentArray[i].get())) {
+      if (components::component_is_a<T>(i)) {
         return true;
       }
     }
@@ -311,7 +321,7 @@ struct Entity {
 #endif
     for (size_t i = componentSet.next_set(0); i < max_num_components;
          i = componentSet.next_set(i + 1)) {
-      if (child_of<T>(componentArray[i].get())) {
+      if (components::component_is_a<T>(i)) {
         return static_cast<T &>(*componentArray[i]);
       }
     }
@@ -326,7 +336,7 @@ struct Entity {
 #endif
     for (size_t i = componentSet.next_set(0); i < max_num_components;
          i = componentSet.next_set(i + 1)) {
-      if (child_of<T>(componentArray[i].get())) {
+      if (components::component_is_a<T>(i)) {
         return static_cast<const T &>(*componentArray[i]);
       }
     }

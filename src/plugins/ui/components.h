@@ -266,6 +266,14 @@ struct HasDropdownState : ui::HasCheckboxState {
   }
 };
 
+} // namespace ui
+
+template <> struct component_base<ui::HasDropdownState> {
+  using type = ui::HasCheckboxState;
+};
+
+namespace ui {
+
 struct HasNavigationBarState : ui::HasDropdownState {
   HasNavigationBarState(const Options &opts,
                         const std::function<void(size_t)> opt_changed = nullptr)
@@ -276,6 +284,14 @@ struct HasNavigationBarState : ui::HasDropdownState {
                         const std::function<void(size_t)> opt_changed = nullptr)
       : HasNavigationBarState(Options(opts.begin(), opts.end()), opt_changed) {}
 };
+
+} // namespace ui
+
+template <> struct component_base<ui::HasNavigationBarState> {
+  using type = ui::HasDropdownState;
+};
+
+namespace ui {
 
 struct HasRoundedCorners : BaseComponent {
   std::bitset<4> rounded_corners = std::bitset<4>().reset();
