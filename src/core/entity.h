@@ -17,6 +17,13 @@
 #include "entity_handle.h"
 #include "pointer_policy.h"
 
+// The id free list, Entity's special members and its cleanup walk are
+// defined in entity_impl.h: inline in header-only mode, once in the static
+// library in compiled mode (see docs/compiled_mode.md). The component and
+// tag accessors stay here. has() and get() are the frame path and are
+// templates besides, the tag predicates are a bitset test each, and the
+// mutation generations are relaxed atomics a query reads per check.
+
 namespace afterhours {
 using TagId = std::uint8_t;
 using TagBitset = std::bitset<AFTER_HOURS_MAX_ENTITY_TAGS>;
@@ -44,34 +51,15 @@ namespace detail {
 // Entity IDs are process-wide, so their free list has to be too. A list per
 // collection handed the same ID to two collections, and a shared entity such
 // as the UI root was freed twice.
-inline std::mutex &free_entity_ids_mutex() {
-  static std::mutex m;
-  return m;
-}
-inline std::vector<EntityID> &free_entity_ids() {
-  static std::vector<EntityID> ids;
-  return ids;
-}
-inline EntityID alloc_entity_id() {
-  std::lock_guard<std::mutex> lock(free_entity_ids_mutex());
-  auto &ids = free_entity_ids();
-  if (!ids.empty()) {
-    const EntityID id = ids.back();
-    ids.pop_back();
-    return id;
-  }
-  return ENTITY_ID_GEN++;
-}
-inline void free_entity_id(EntityID id) {
-  if (id < 0)
-    return;
-  std::lock_guard<std::mutex> lock(free_entity_ids_mutex());
-  free_entity_ids().push_back(id);
-}
-inline void clear_free_entity_ids() {
-  std::lock_guard<std::mutex> lock(free_entity_ids_mutex());
-  free_entity_ids().clear();
-}
+std::mutex &free_entity_ids_mutex();
+
+std::vector<EntityID> &free_entity_ids();
+
+EntityID alloc_entity_id();
+
+void free_entity_id(EntityID id);
+
+void clear_free_entity_ids();
 } // namespace detail
 
 inline std::atomic<std::size_t> COMPONENT_MUTATION_GEN = 0;
@@ -126,36 +114,19 @@ struct Entity {
   // rather than in the header cache line.
   LevelScopeId level_scope_id = NO_LEVEL_SCOPE;
 
-  Entity() : id(ENTITY_ID_GEN++) {}
-  explicit Entity(EntityID id_) : id(id_) {}
+  Entity();
+  explicit Entity(EntityID id_);
   Entity(const Entity &) = delete;
-  Entity(Entity &&other) noexcept = default;
+  Entity(Entity &&other) noexcept;
 
-  virtual ~Entity() {}
+  virtual ~Entity();
 
   // Run every component destructor now, rather than whenever the shell
   // leaves the entity pool. Level cleanup needs the destructors inside
   // its destroy phase; recycle() needs the same walk before reuse.
-  void clear_components() {
-    for (size_t i = componentSet.next_set(0); i < max_num_components;
-         i = componentSet.next_set(i + 1)) {
-      note_component_mutation(i);
-      componentArray[i].reset();
-    }
-    componentSet.reset();
-  }
+  void clear_components();
 
-  void recycle(EntityID new_id) {
-    clear_components();
-    tags.reset();
-    cleanup = false;
-    level_scope_id = NO_LEVEL_SCOPE;
-    entity_type = 0;
-    user_data = 0;
-    ah_slot_index = EntityHandle::INVALID_SLOT;
-    ah_owner_collection = nullptr;
-    id = new_id;
-  }
+  void recycle(EntityID new_id);
 
   template <typename T> [[nodiscard]] bool has() const {
     const bool result = componentSet[components::get_type_id<T>()];
@@ -470,3 +441,7 @@ struct OptEntity {
 template <> struct is_pointer_like<RefEntity> : std::true_type {};
 template <> struct is_pointer_like<OptEntity> : std::true_type {};
 } // namespace afterhours
+
+#ifndef AH_COMPILED
+#include "entity_impl.h"
+#endif

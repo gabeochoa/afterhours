@@ -1,8 +1,6 @@
 
 #pragma once
 
-#include <algorithm>
-#include <cmath>
 #include <concepts>
 #include <cstdint>
 
@@ -12,21 +10,26 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <typeinfo>
 #include <unordered_map>
 #include <vector>
 
-#include <cstdlib>
-#if __has_include(<cxxabi.h>)
-#include <cxxabi.h>
-#define AFTER_HOURS_HAS_CXXABI 1
-#endif
 
+#include "../config.h"
 #include "../logging.h"
 #include "base_component.h"
 #include "entity.h"
 #include "entity_helper.h"
 #include "system_timing.h"
+
+// Demangling, a system's name and lifecycle, and the whole SystemManager
+// are defined in system_impl.h: inline in header-only mode, once in the
+// static library in compiled mode (see docs/compiled_mode.md).
+// System<...>, the type lists under it and run_system_over stay here.
+// run_system_over is a template today and de-templating it is item 45's;
+// the manager bodies below instantiate it for SystemBase in the library
+// unit either way, and after item 45 its erased pass is the obvious next
+// body for system_impl.h. The empty virtual defaults stay inline, and so
+// does frame_count(), which is one read of the mouse-edge clock.
 
 namespace afterhours {
 
@@ -106,19 +109,9 @@ struct filter_components<T, Rest...> {
                                     typename list_prepend<prev, T>::type, prev>;
 };
 namespace detail {
-// typeid hands back a mangled name. Called once per system, off the frame path.
-inline std::string demangle_type(const char *mangled) {
-#ifdef AFTER_HOURS_HAS_CXXABI
-    int status = 0;
-    char *out = abi::__cxa_demangle(mangled, nullptr, nullptr, &status);
-    if (status == 0 && out) {
-        std::string result(out);
-        std::free(out);
-        return result;
-    }
-#endif
-    return std::string(mangled ? mangled : "?");
-}
+// typeid hands back a mangled name. Called once per system, off the frame
+// path, and the only reason this subsystem wanted <cxxabi.h> and <typeinfo>.
+std::string demangle_type(const char *mangled);
 } // namespace detail
 
 class SystemBase {
@@ -128,11 +121,7 @@ class SystemBase {
 
     // What a profile calls this system. Defaults to the derived type so
     // nothing has to be named by hand.
-    virtual std::string_view name() const {
-        if (cached_name_.empty())
-            cached_name_ = detail::demangle_type(typeid(*this).name());
-        return cached_name_;
-    }
+    virtual std::string_view name() const;
 
     // The manager calls the non-const overload. It forwards to the const one
     // so a system can override either and its gate is honoured.
@@ -149,17 +138,7 @@ class SystemBase {
     }
     virtual void on_deactivate(const float) const {}
     bool is_active() const { return active; }
-    bool advance_lifecycle(const float dt) {
-        const bool running = should_run(dt);
-        if (running != active) {
-            active = running;
-            if (running)
-                on_activate(dt);
-            else
-                on_deactivate(dt);
-        }
-        return running;
-    }
+    bool advance_lifecycle(const float dt);
     virtual void once(const float) {}
     virtual void once(const float) const {}
     virtual void on_iteration_begin(const float) {}
@@ -630,13 +609,8 @@ inline int run_system_over(Sys &system, Entities &entities, const float dt,
 
 struct SystemManager {
     // Static: set once, not per manager. Apps often have several.
-    static SystemProfileHook &profile_hook() {
-        static SystemProfileHook hook;
-        return hook;
-    }
-    static void set_profile_hook(SystemProfileHook hook) {
-        profile_hook() = std::move(hook);
-    }
+    static SystemProfileHook &profile_hook();
+    static void set_profile_hook(SystemProfileHook hook);
 
     // Frame identity for once-per-frame sampling (input mouse edges).
     // The clock lives in mouse_edges.h because the graphics API reads
@@ -654,31 +628,9 @@ struct SystemManager {
 #if AFTERHOURS_ENABLE_PROFILING
         profiling::detail::TimingScope timing;
 #endif
-        ProfileScope(const SystemBase *s, SystemPhase p)
-#if AFTERHOURS_ENABLE_PROFILING
-            : timing(s->name(), p)
-#endif
-        {
-            // Unconditional, unlike the hook: a crash report wants the system
-            // name whether or not anyone is profiling, and it is a pointer
-            // store.
-            crash::set_running_system(s->name().data());
-            if (profile_hook()) {
-                sys = s;
-                phase = p;
-                profile_hook().begin(s->name(), p);
-            }
-        }
-        // Re-checked: a system may clear the hook while it runs, and calling
-        // a cleared std::function here would throw out of a destructor.
-        ~ProfileScope() {
-#if AFTERHOURS_ENABLE_PROFILING
-            timing.entity_count = entity_count;
-#endif
-            if (sys && profile_hook().end)
-                profile_hook().end(sys->name(), phase, entity_count);
-            crash::set_running_system(nullptr);
-        }
+        ProfileScope(const SystemBase *s, SystemPhase p);
+
+        ~ProfileScope();
         ProfileScope(const ProfileScope &) = delete;
         ProfileScope &operator=(const ProfileScope &) = delete;
     };
@@ -701,211 +653,69 @@ struct SystemManager {
     std::unordered_map<SystemBase *, std::string> system_groups;
     std::unordered_map<std::string, bool> group_states;
 
-    void assign_group(SystemBase *sys, std::string_view group) {
-        system_groups[sys] = std::string(group);
-    }
+    void assign_group(SystemBase *sys, std::string_view group);
 
-    bool system_group_enabled(SystemBase *sys) const {
-        const auto it = system_groups.find(sys);
-        if (it == system_groups.end()) return true;
-        const auto g = group_states.find(it->second);
-        return g == group_states.end() || g->second;
-    }
+    bool system_group_enabled(SystemBase *sys) const;
 
     void run_update_list(std::vector<std::unique_ptr<SystemBase>> &list,
                          Entities &entities, const float dt,
-                         SystemPhase phase, bool merge_after) {
-        for (auto &system : list) {
-            if (!system_group_enabled(system.get()) ||
-                !system->advance_lifecycle(dt))
-                continue;
-            ProfileScope profile_scope(system.get(), phase);
-            system->once(dt);
-            profile_scope.entity_count = run_system_over(
-                *system, entities, dt, EntityHelper::get_default_collection(),
-                false);
-            system->after(dt);
-            if (merge_after) EntityHelper::merge_entity_arrays();
-        }
-    }
+                         SystemPhase phase, bool merge_after);
 
     void run_render_list(std::vector<std::unique_ptr<SystemBase>> &list,
-                         Entities &entities, const float dt) {
-        for (auto &system : list) {
-            if (!system_group_enabled(system.get()) ||
-                !system->advance_lifecycle(dt))
-                continue;
-            ProfileScope profile_scope(system.get(), SystemPhase::Render);
-            system->once(dt);
-            profile_scope.entity_count = run_system_over(
-                *system, entities, dt, EntityHelper::get_default_collection(),
-                false);
-            system->after(dt);
-#ifndef AFTERHOURS_SINGLE_RENDER_PASS
-            const SystemBase &sys = *system;
-            sys.once(dt);
-            run_system_over(sys, entities, dt,
-                            EntityHelper::get_default_collection(), false);
-            sys.after(dt);
-#endif
-        }
-    }
+                         Entities &entities, const float dt);
 
    public:
-    void register_update_system(std::unique_ptr<SystemBase> system) {
-        update_systems_.emplace_back(std::move(system));
-    }
+    void register_update_system(std::unique_ptr<SystemBase> system);
 
     void register_update_system(std::unique_ptr<SystemBase> system,
-                                std::string_view group) {
-        assign_group(system.get(), group);
-        update_systems_.emplace_back(std::move(system));
-    }
+                                std::string_view group);
 
-    void register_fixed_update_system(std::unique_ptr<SystemBase> system) {
-        fixed_update_systems_.emplace_back(std::move(system));
-    }
+    void register_fixed_update_system(std::unique_ptr<SystemBase> system);
 
     void register_fixed_update_system(std::unique_ptr<SystemBase> system,
-                                      std::string_view group) {
-        assign_group(system.get(), group);
-        fixed_update_systems_.emplace_back(std::move(system));
-    }
+                                      std::string_view group);
 
-    void register_render_system(std::unique_ptr<SystemBase> system) {
-        render_systems_.emplace_back(std::move(system));
-    }
+    void register_render_system(std::unique_ptr<SystemBase> system);
 
     void register_render_system(std::unique_ptr<SystemBase> system,
-                                std::string_view group) {
-        assign_group(system.get(), group);
-        render_systems_.emplace_back(std::move(system));
-    }
+                                std::string_view group);
 
     void register_system(Stage stage, std::unique_ptr<SystemBase> system,
-                         std::string_view group = {}) {
-        if (!group.empty()) assign_group(system.get(), group);
-        switch (stage) {
-            case Stage::PreUpdate:
-                pre_update_systems.emplace_back(std::move(system));
-                break;
-            case Stage::FixedUpdate:
-                fixed_update_systems_.emplace_back(std::move(system));
-                break;
-            case Stage::Update:
-                update_systems_.emplace_back(std::move(system));
-                break;
-            case Stage::PostUpdate:
-                post_update_systems.emplace_back(std::move(system));
-                break;
-            case Stage::PreRender:
-                pre_render_systems.emplace_back(std::move(system));
-                break;
-            case Stage::Render:
-                render_systems_.emplace_back(std::move(system));
-                break;
-            case Stage::OverlayRender:
-                overlay_render_systems.emplace_back(std::move(system));
-                break;
-        }
-    }
+                         std::string_view group = {});
 
     void register_system(Stage stage,
                          const std::function<void(float)> &cb,
-                         std::string_view group = {}) {
-        register_system(stage, std::make_unique<CallbackSystem>(cb), group);
-    }
+                         std::string_view group = {});
 
-    void set_group_enabled(std::string_view group, bool enabled) {
-        group_states[std::string(group)] = enabled;
-    }
+    void set_group_enabled(std::string_view group, bool enabled);
 
-    bool group_enabled(std::string_view group) const {
-        const auto it = group_states.find(std::string(group));
-        return it == group_states.end() || it->second;
-    }
+    bool group_enabled(std::string_view group) const;
 
     std::vector<std::string_view> systems_in_group(
-        std::string_view group) const {
-        std::vector<std::string_view> out;
-        auto scan = [&](const auto &list) {
-            for (const auto &sys : list) {
-                const auto it = system_groups.find(sys.get());
-                if (it != system_groups.end() && it->second == group)
-                    out.push_back(sys->name());
-            }
-        };
-        scan(pre_update_systems);
-        scan(update_systems_);
-        scan(post_update_systems);
-        scan(fixed_update_systems_);
-        scan(pre_render_systems);
-        scan(render_systems_);
-        scan(overlay_render_systems);
-        return out;
-    }
+        std::string_view group) const;
 
-    void register_update_system(const std::function<void(float)> &cb) {
-        register_update_system(std::make_unique<CallbackSystem>(cb));
-    }
+    void register_update_system(const std::function<void(float)> &cb);
 
-    void register_fixed_update_system(const std::function<void(float)> &cb) {
-        register_fixed_update_system(std::make_unique<CallbackSystem>(cb));
-    }
+    void register_fixed_update_system(const std::function<void(float)> &cb);
 
-    void register_render_system(const std::function<void(float)> &cb) {
-        register_render_system(std::make_unique<CallbackSystem>(cb));
-    }
+    void register_render_system(const std::function<void(float)> &cb);
 
-    void tick(Entities &entities, const float dt) {
-        run_update_list(pre_update_systems, entities, dt, SystemPhase::Update,
-                        true);
-        run_update_list(update_systems_, entities, dt, SystemPhase::Update,
-                        true);
-        run_update_list(post_update_systems, entities, dt, SystemPhase::Update,
-                        true);
-    }
+    void tick(Entities &entities, const float dt);
 
-    void fixed_tick(Entities &entities, const float dt) {
-        run_update_list(fixed_update_systems_, entities, dt,
-                        SystemPhase::FixedUpdate, false);
-    }
+    void fixed_tick(Entities &entities, const float dt);
 
-    void render(Entities &entities, const float dt) {
-        run_render_list(pre_render_systems, entities, dt);
-        run_render_list(render_systems_, entities, dt);
-        run_render_list(overlay_render_systems, entities, dt);
-    }
+    void render(Entities &entities, const float dt);
 
-    void tick_all(Entities &entities, const float dt) { tick(entities, dt); }
+    void tick_all(Entities &entities, const float dt);
 
-    void fixed_tick_all(Entities &entities, const float dt) {
-        VALIDATE(fixed_tick_rate > 0.f, "fixed_tick_rate must be positive");
-        accumulator += dt;
-        int num_ticks = (int) std::floor(accumulator / fixed_tick_rate);
-        accumulator -= (float) num_ticks * fixed_tick_rate;
-        if (max_fixed_ticks > 0) num_ticks = std::min(num_ticks, max_fixed_ticks);
+    void fixed_tick_all(Entities &entities, const float dt);
 
-        while (num_ticks > 0) {
-            fixed_tick(entities, fixed_tick_rate);
-            num_ticks--;
-        }
-    }
+    void render_all(const float dt);
 
-    void render_all(const float dt) {
-        auto &entities = EntityHelper::get_entities_for_mod();
-        render(entities, dt);
-    }
-
-    void run(const float dt) {
-        mouse_edges::begin_run();
-        auto &entities = EntityHelper::get_entities_for_mod();
-        fixed_tick_all(entities, dt);
-        tick_all(entities, dt);
-
-        EntityHelper::cleanup();
-
-        render_all(dt);
-    }
+    void run(const float dt);
 };
 }  // namespace afterhours
+
+#ifndef AH_COMPILED
+#include "system_impl.h"
+#endif

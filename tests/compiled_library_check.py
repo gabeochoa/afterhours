@@ -25,9 +25,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 failures = []
 
-# Every body the library holds today, called for real. A subsystem that
-# moves should add its own line here or in its own test: compiling is not
-# the failure a move invites, an unlinked body is.
+# The proof modules, called for real. A subsystem that moves should add
+# its own line here or in its own test: compiling is not the failure a move
+# invites, an unlinked body is. The ECS has its own check, because a game
+# that runs systems is a different game from this one.
 MAIN = r'''
 #include <chrono>
 #include <cstdint>
@@ -167,7 +168,7 @@ def make_game(work, cxx):
 
     library_lines = [line for line in built.stdout.splitlines()
                      if "/obj/src/lib/" in line and " -c " in line]
-    check(len(library_lines) == 5 and
+    check(len(library_lines) == 6 and
           all("-O2 -gline-tables-only" in line for line in library_lines),
           "every library object is -O2 -gline-tables-only",
           built.stdout)
@@ -180,7 +181,7 @@ def make_game(work, cxx):
     members = run(["ar", "t", str(archive)]).stdout
     check(all(name in members for name in
               ("config_fingerprint", "color", "compression", "hash",
-               "local_time")) and "config_check" not in members,
+               "local_time", "ecs")) and "config_check" not in members,
           "the archive holds the units and not the game-side check", members)
 
     again = run(["make", "-j2"], cwd=work)
