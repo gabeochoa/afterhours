@@ -323,7 +323,7 @@ struct ReconnectPolicy {
       return std::nullopt;
     std::int64_t delay = server_retry_ms.value_or(initial_delay_ms);
     for (int i = 1; i < attempt && delay < max_delay_ms; ++i)
-      delay *= std::max(1, multiplier);
+      delay *= multiplier < 1 ? 1 : multiplier;
     return std::clamp(delay, std::int64_t{0}, max_delay_ms);
   }
 };
