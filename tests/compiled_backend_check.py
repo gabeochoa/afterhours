@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build one drawing game both ways, on every backend, and compare pixels.
+"""Build one drawing and graphics game both ways, and compare pixels.
 
 The game is tests/fixtures/compiled_backend/probe.cpp. For each backend it
 is built through tools/afterhours_lib.mk exactly as a downstream game
@@ -169,19 +169,68 @@ def one_backend(parent, backend, args):
     if built.returncode != 0:
         return
     members = run(["ar", "t", str(work / "build/afterhours/libafterhours.a")]).stdout
-    check("drawing" in members, "the archive holds a drawing object", members)
+    check("drawing" in members and "graphics_common" in members,
+          "the archive holds drawing and graphics objects", members)
     # The point of the exercise, read off the dependency file rather than
-    # believed: a compiled game unit never saw a drawing body.
+    # believed: a compiled game unit never saw a drawing or backend body,
+    # a headless GL context or rlgl.
     deps = (work / "game.o.d").read_text()
-    check("draw_api.h" in deps and "drawing_helpers_impl.h" not in deps,
-          "the compiled unit saw declarations and no drawing impl", deps[-2000:])
+    bodies = ("drawing_helpers_impl.h", "graphics_impl.h",
+              "graphics_common_impl.h", "backend_impl.h", "headless.h",
+              "windowed.h", "/rlgl.h")
+    check("draw_api.h" in deps and not any(body in deps for body in bodies),
+          "the compiled unit saw declarations and no impl", deps[-2000:])
+
+    if backend in ("raylib", "sokol"):
+        # Nothing but init. The backend registers itself from an inline
+        # variable in its header; if that reference ever moves into the
+        # archive object, this program finds no backend and says so.
+        (work / "init_only.cpp").write_text(
+            '#include "src/graphics.h"\n'
+            "#include <cstdio>\n"
+            "int main() {\n"
+            "  afterhours::graphics::Config cfg;\n"
+            "  cfg.display = afterhours::graphics::DisplayMode::Headless;\n"
+            "  cfg.width = 32; cfg.height = 24;\n"
+            "  if (!afterhours::graphics::init(cfg)) {\n"
+            '    std::printf("SKIP no headless GPU\\n"); return 0;\n'
+            "  }\n"
+            '  std::printf("registered\\n");\n'
+            "  afterhours::graphics::shutdown();\n"
+            "}\n")
+        flags = [args.cxx, "-std=c++20", "-O0",
+                 *common_flags(work, backend, args), f"-I{work}",
+                 "-DAH_COMPILED=1",
+                 '-DAFTER_HOURS_USER_CONFIG="afterhours_config.h"']
+        built_init = run([*flags, "-c", str(work / "init_only.cpp"),
+                          "-o", str(work / "init_only.o")])
+        if built_init.returncode == 0:
+            objects = [work / "init_only.o"]
+            if extra:
+                objects.append(work / "extra.o")
+            built_init = run(
+                [args.cxx, *[str(o) for o in objects],
+                 str(work / "build/afterhours/config_check.o"),
+                 str(work / "build/afterhours/libafterhours.a"),
+                 *link_flags(backend, args), "-o", str(work / "init_only")])
+        ran = run([str(work / "init_only")], cwd=work) \
+            if built_init.returncode == 0 else built_init
+        check(built_init.returncode == 0 and ran.returncode == 0 and
+              ("registered" in ran.stdout or "SKIP" in ran.stdout),
+              "init alone finds a registered backend",
+              built_init.stdout + built_init.stderr + ran.stdout + ran.stderr)
+        print("    init only: " +
+              ("registered" if "registered" in ran.stdout else "SKIP"))
 
     plain = build_header_only(work, backend, args, extra, extra_flags)
     check(plain.returncode == 0, "the same source builds header-only",
           plain.stdout + plain.stderr)
     if plain.returncode != 0:
         return
-    check("drawing_helpers_impl.h" in (work / "header_only.o.d").read_text(),
+    header_deps = (work / "header_only.o.d").read_text()
+    check("drawing_helpers_impl.h" in header_deps and
+          "graphics_common_impl.h" in header_deps and
+          (backend in ("none", "psx") or "backend_impl.h" in header_deps),
           "the header-only unit did see the bodies")
 
     compiled = run([str(work / "game")], cwd=work)
@@ -194,7 +243,9 @@ def one_backend(parent, backend, args):
           compiled.stdout + "--- header-only\n" + header.stdout)
     for line in compiled.stdout.splitlines():
         if line.startswith(("references", "frame", "target", "calls", "SKIP",
-                            "psx", "texture", "blend")):
+                            "psx", "texture", "blend", "graphics", "camera",
+                            "shader", "capture", "resized", "common",
+                            "screenshot")):
             print("    " + line)
 
 

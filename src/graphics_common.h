@@ -44,16 +44,17 @@ enum class TraceLogLevel {
 
 #ifdef AFTER_HOURS_USE_RAYLIB
 
+// raylib.h only. Its types are in public layouts, so a game unit pays for
+// it; rlgl.h is the immediate-mode GL surface under the drawing and
+// backend bodies, and those include backends/raylib/rlgl_include.h.
 #if defined(__has_include)
 #if __has_include(<raylib.h>)
 namespace raylib {
 #include <raylib.h>
-#include <rlgl.h>
 } // namespace raylib
 #elif __has_include("raylib/raylib.h")
 namespace raylib {
 #include "raylib/raylib.h"
-#include "raylib/rlgl.h"
 } // namespace raylib
 #else
 #error "raylib headers not found"
@@ -61,7 +62,6 @@ namespace raylib {
 #else
 namespace raylib {
 #include <raylib.h>
-#include <rlgl.h>
 } // namespace raylib
 #endif
 
@@ -357,32 +357,8 @@ struct PresentedFrame {
   float scale = 1.f;
 };
 
-inline PresentedFrame presented_frame(int canvas_w, int canvas_h, int window_w,
-                                      int window_h) {
-  PresentedFrame pf;
-  pf.canvas_w = canvas_w;
-  pf.canvas_h = canvas_h;
-  pf.window_w = window_w;
-  pf.window_h = window_h;
-  pf.dest_w = static_cast<float>(window_w);
-  pf.dest_h = static_cast<float>(window_h);
-  if (canvas_w <= 0 || canvas_h <= 0 || window_w <= 0 || window_h <= 0)
-    return pf;
-  int dest_w = window_w;
-  int dest_h = static_cast<int>(
-      std::round(static_cast<double>(dest_w) * canvas_h / canvas_w));
-  if (dest_h > window_h) {
-    dest_h = window_h;
-    dest_w = static_cast<int>(
-        std::round(static_cast<double>(dest_h) * canvas_w / canvas_h));
-  }
-  pf.dest_x = static_cast<float>((window_w - dest_w) / 2);
-  pf.dest_y = static_cast<float>((window_h - dest_h) / 2);
-  pf.dest_w = static_cast<float>(dest_w);
-  pf.dest_h = static_cast<float>(dest_h);
-  pf.scale = dest_w > 0 ? static_cast<float>(canvas_w) / dest_w : 1.f;
-  return pf;
-}
+PresentedFrame presented_frame(int canvas_w, int canvas_h, int window_w,
+                               int window_h);
 
 struct BackendInterface {
   bool (*init)(const Config &) = nullptr;
@@ -438,104 +414,26 @@ inline RenderTextureType &dummy_texture() {
 
 } // namespace detail
 
-inline bool init(const Config &cfg) {
-  detail::frame_count() = 0;
-  auto &backend = get_backend();
-  if (backend.init) {
-    return backend.init(cfg);
-  }
-  return false;
-}
+bool init(const Config &cfg);
 
-inline void shutdown() {
-  auto &backend = get_backend();
-  if (backend.shutdown) {
-    backend.shutdown();
-  }
-  auto &state = detail::auto_capture_state();
-  state.enabled = false;
-  state.interval = 0;
-  state.directory.clear();
-}
+void shutdown();
 
-inline void begin_frame() {
-  capture::begin_frame();
-  auto &backend = get_backend();
-  if (backend.begin_frame) {
-    backend.begin_frame();
-  }
-}
+void begin_frame();
 
-inline bool capture_frame(const std::filesystem::path &path) {
-  auto &backend = get_backend();
-  if (backend.capture_frame) {
-    return backend.capture_frame(path);
-  }
-  return false;
-}
+bool capture_frame(const std::filesystem::path &path);
 
-inline bool capture_presented_frame(const std::filesystem::path &path,
-                                    int window_w, int window_h) {
-  auto &backend = get_backend();
-  if (backend.capture_presented_frame) {
-    return backend.capture_presented_frame(path, window_w, window_h);
-  }
-  return false;
-}
+bool capture_presented_frame(const std::filesystem::path &path, int window_w,
+                             int window_h);
 
-inline void end_frame() {
-  mouse_edges::close_frame();
-  auto &backend = get_backend();
-  if (backend.end_frame) {
-    backend.end_frame();
-  }
-  detail::frame_count()++;
-  auto &state = detail::auto_capture_state();
-  if (state.enabled && state.interval > 0) {
-    if (detail::frame_count() % state.interval == 0) {
-      auto filename = "frame_" + std::to_string(detail::frame_count()) + ".png";
-      auto path = state.directory / filename;
-      capture_frame(path);
-    }
-  }
-}
+void end_frame();
 
-inline void capture_every_n_frames(int n, const std::filesystem::path &dir) {
-  auto &state = detail::auto_capture_state();
-  if (n <= 0) {
-    state.enabled = false;
-    state.interval = 0;
-    state.directory.clear();
-    return;
-  }
-  state.interval = n;
-  state.directory = dir;
-  state.enabled = true;
-  std::filesystem::create_directories(dir);
-}
+void capture_every_n_frames(int n, const std::filesystem::path &dir);
 
-inline void stop_auto_capture() {
-  auto &state = detail::auto_capture_state();
-  state.enabled = false;
-  state.interval = 0;
-  state.directory.clear();
-}
+void stop_auto_capture();
 
-inline float get_delta_time() {
-  auto &backend = get_backend();
-  if (backend.get_delta_time) {
-    return backend.get_delta_time();
-  }
-  return 0.0f;
-}
+float get_delta_time();
 
-inline bool is_headless() {
-  auto &backend = get_backend();
-  if (backend.is_headless) {
-    return backend.is_headless();
-  }
-  return false;
-}
+bool is_headless();
 
 inline int get_frame_count() { return detail::frame_count(); }
 
@@ -546,20 +444,12 @@ inline std::uint64_t &context_epoch() {
 
 inline void bump_context_epoch() { ++context_epoch(); }
 
-inline RenderTextureType &get_render_texture() {
-  auto &backend = get_backend();
-  if (backend.get_render_texture) {
-    return backend.get_render_texture();
-  }
-  return detail::dummy_texture();
-}
+RenderTextureType &get_render_texture();
 
-inline bool resize_render_target(int logical_w, int logical_h, int scale = 0) {
-  auto &backend = get_backend();
-  if (backend.resize_render_target) {
-    return backend.resize_render_target(logical_w, logical_h, scale);
-  }
-  return false;
-}
+bool resize_render_target(int logical_w, int logical_h, int scale = 0);
 
 } // namespace afterhours::graphics
+
+#ifndef AH_COMPILED
+#include "graphics_common_impl.h"
+#endif
