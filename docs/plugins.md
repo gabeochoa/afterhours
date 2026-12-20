@@ -203,6 +203,23 @@ run_fixed_steps(systems, entities, cfg, dt);    // step_count() fixed_ticks
 
 `substeps_for_time_scale` rounds a fractional scale to a whole step, minimum 1. Without `fixed_dt`, `apply_time_scale` does nothing.
 
+## Strict command lines
+
+A game that rejects unknown flags used to hand-copy the library's list, and pharmasea's copy fell behind until it exited on flags this repo documents. `parse_e2e_args` now publishes `consumed_flags`, and `src/plugins/e2e_testing/strict_cli.h` adds typed game flags on top of the same table the parser reads:
+
+```cpp
+CLIFlags flags("toss");
+flags.bool_flag("--test", "Run tests", false, "-t")
+    .int_flag("--seed", "RNG seed", 7)
+    .string_flag("--username", "Player name");
+const CLIResult cli = flags.parse(argc, argv);
+if (!cli.ok()) { fprintf(stderr, "%s\n", cli.error.c_str()); return 2; }
+if (cli.help_requested) { puts(cli.help_text.c_str()); return 0; }
+const int seed = cli.get_int("--seed");  // --seed=42 and --seed 42 both work
+```
+
+One scan handles both sets, so `--username --headless` is a username and not also a library flag. Unknown flags, missing values, and numbers with leftovers fail naming the flag; `--help` lists game flags with aliases and defaults, then every library flag. Adding a row to `E2E_FLAG_SPECS` teaches the parser, `should_run_e2e`, help, and the table-derived test at once, which is why a new library flag can't break a strict game. Declaring a library flag yourself is a loud error, and so is reading one as the wrong type.
+
 ## Shader failures in tests
 
 Raylib doesn't fail a shader load in any way a test can see. A program that won't link, or a `.fs` that got renamed, comes back as raylib's default program with a perfectly good id, so `shader.id != 0` calls it loaded and a screenshot still looks plausible while the water draws flat. The loaders now record those loads instead of letting them pass quietly.
