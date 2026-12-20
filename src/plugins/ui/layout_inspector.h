@@ -8,7 +8,6 @@
 #include "fmt/format.h"
 #include "systems.h"
 #include "ui_core_components.h"
-#include <magic_enum/magic_enum.hpp>
 
 namespace afterhours {
 namespace ui {
@@ -85,8 +84,65 @@ struct LayoutInspector : SystemWithUIContext<> {
     return "None";
   }
 
-  template <typename E> std::string enum_str(E value) const {
-    return std::string(magic_enum::enum_name(value));
+  // The four enums the panel prints. Switches rather than reflection, so a
+  // new enumerator is a -Wswitch warning here instead of a scan in every TU
+  // that includes the inspector.
+  std::string enum_str(JustifyContent value) const {
+    switch (value) {
+    case JustifyContent::FlexStart:
+      return "FlexStart";
+    case JustifyContent::FlexEnd:
+      return "FlexEnd";
+    case JustifyContent::Center:
+      return "Center";
+    case JustifyContent::SpaceBetween:
+      return "SpaceBetween";
+    case JustifyContent::SpaceAround:
+      return "SpaceAround";
+    }
+    return "";
+  }
+
+  std::string enum_str(AlignItems value) const {
+    switch (value) {
+    case AlignItems::FlexStart:
+      return "FlexStart";
+    case AlignItems::FlexEnd:
+      return "FlexEnd";
+    case AlignItems::Center:
+      return "Center";
+    case AlignItems::Stretch:
+      return "Stretch";
+    case AlignItems::Baseline:
+      return "Baseline";
+    }
+    return "";
+  }
+
+  std::string enum_str(SelfAlign value) const {
+    switch (value) {
+    case SelfAlign::Auto:
+      return "Auto";
+    case SelfAlign::FlexStart:
+      return "FlexStart";
+    case SelfAlign::FlexEnd:
+      return "FlexEnd";
+    case SelfAlign::Center:
+      return "Center";
+    case SelfAlign::Baseline:
+      return "Baseline";
+    }
+    return "";
+  }
+
+  std::string enum_str(FlexWrap value) const {
+    switch (value) {
+    case FlexWrap::Wrap:
+      return "Wrap";
+    case FlexWrap::NoWrap:
+      return "NoWrap";
+    }
+    return "";
   }
 
   void draw_panel_line(float &y, const std::string &label,

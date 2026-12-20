@@ -208,7 +208,7 @@ int main() {
 
   check(kMotionProperties == 7 &&
             kMotionProperties == magic_enum::enum_count<MotionProperty>(),
-        "kMotionProperties comes from magic_enum, no Count sentinel");
+        "kMotionProperties is written down and still counts the enum");
 
   {
     ui::imm::ComponentConfig cfg;

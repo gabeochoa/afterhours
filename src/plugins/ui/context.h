@@ -78,6 +78,26 @@ enum struct DefaultAction {
   TextWordRight,
 };
 
+} // namespace ui
+} // namespace afterhours
+
+// DefaultAction goes through the same magic_enum path a game's own action
+// enum does, because UIContext cannot tell them apart. What the library can
+// say is where its own enum lives: 0 to 27 today, so the scan stops at 64
+// instead of running -128 to 128 in every UI TU. The headroom is the point.
+// An exact range would silently drop an action appended past it, while this
+// one keeps setup_test's count honest until the enum really grows into it.
+// A game's enum is untouched and keeps the full range, sparse and negative
+// values included.
+template <>
+struct magic_enum::customize::enum_range<afterhours::ui::DefaultAction> {
+  static constexpr int min = 0;
+  static constexpr int max = 64;
+};
+
+namespace afterhours {
+namespace ui {
+
 static inline bool is_mouse_inside(const input::MousePosition &mouse_pos,
                                    const RectangleType &rect) {
   return mouse_pos.x >= rect.x && mouse_pos.x <= rect.x + rect.width &&
