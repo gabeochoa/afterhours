@@ -49,7 +49,7 @@
 // library owns this one: bump it when a compiled declaration or layout
 // changes in a way no config axis below can see, so a stale archive fails
 // to link instead of being read through the new headers.
-#define AFTER_HOURS_COMPILED_ABI_VERSION 1
+#define AFTER_HOURS_COMPILED_ABI_VERSION 2
 
 // Also fingerprinted. Give a config with custom host types or a replaced
 // logger its own integer, because the fingerprint sees type sizes and the

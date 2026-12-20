@@ -25,9 +25,10 @@ namespace afterhours {
 
 namespace ui {
 
-// Definition of UIContext::styling_defaults() (declared in context.h)
-template <typename InputAction>
-imm::UIStylingDefaults &UIContext<InputAction>::styling_defaults() {
+// Definition of UIContextCore::styling_defaults() (declared in context.h).
+// On the core rather than the shell, so it is one function and not one per
+// host enum; UIContext<InputAction>::styling_defaults() still names it.
+inline imm::UIStylingDefaults &UIContextCore::styling_defaults() {
   return imm::UIStylingDefaults::get();
 }
 

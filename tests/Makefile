@@ -62,6 +62,8 @@ $(shell mkdir -p $(OUT))
 
 ALL_TESTS := \
 	compiled_library_test \
+	compiled_ui_test \
+	ui_context_core_test \
 	config_fingerprint_test \
 	prompt_bar_test \
 	subtree_rotation_test \
@@ -1063,6 +1065,8 @@ $(OUT)/config_fingerprint_test: CXXFLAGS_T += -DAFTERHOURS_REPO_ROOT=\"$(AFTERHO
 $(OUT)/config_fingerprint_test: config_fingerprint_check.py ../src/config.h ../src/config_fingerprint.h
 $(OUT)/compiled_library_test: CXXFLAGS_T += -DAFTERHOURS_REPO_ROOT=\"$(AFTERHOURS_ROOT)\" -DAFTERHOURS_TEST_CXX=\"$(CXX)\"
 $(OUT)/compiled_library_test: compiled_library_check.py ../tools/afterhours_lib.mk ../tools/afterhours_lib_sources.txt
+$(OUT)/compiled_ui_test: CXXFLAGS_T += -DAFTERHOURS_REPO_ROOT=\"$(AFTERHOURS_ROOT)\" -DAFTERHOURS_TEST_CXX=\"$(CXX)\" -DAFTERHOURS_TEST_INCLUDE=\"$(BREW_PREFIX)/include\"
+$(OUT)/compiled_ui_test: compiled_ui_check.py ../tools/afterhours_lib.mk ../tools/afterhours_lib_sources.txt
 
 $(OUT)/font_atlas_measure_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/font_prewarm_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
