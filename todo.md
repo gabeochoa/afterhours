@@ -15,6 +15,175 @@ bypass injected state. Use the existing Makefile targets or
 `tests/run_mouse_delta_backend_checks.sh`. Six supposed text-area defects were
 misbuilt tests, not widget failures. The old request to add a test Makefile is resolved.
 
+## Current bug and coverage pass (2026-12-19)
+
+This is the next pass, ahead of another feature collection. The fifth gaps
+collection shipped its library items, but it leapfrogged most of December 14's
+fourth collection, and current consumers haven't exercised the new surface
+yet. Fix the silent failures below and make the existing examples and tests
+catch the important classes without adding a new test file for each one.
+
+### Make the suite tell the truth first
+
+- [ ] Fix stale test dependencies. A single clang call over several sources
+  writes one `.d` covering only the last source, so locally editing a shared
+  test, a header, or code used with `files.cpp` can rebuild nothing for
+  sokol variants and other multi-source tests. The suite then runs a stale
+  binary and looks green. Compile each real source separately and merge its
+  dependencies, taking care not to compile an included shared `*_test.cpp`
+  again as its own program. Sokol's implementation is also the same
+  translation unit for roughly 35 Metal tests, so build and link it once.
+- [ ] Replace the compile-only backend smoke in CI with a small linked
+  consumer sweep. CI currently compiles `ah.h` with `-c` for none, raylib,
+  and sokol, while the Windows job runs only three JSON-related tests. The
+  sweep should link the graphics backend and commonly used plugins and call
+  public entry points that consumers actually use, including capture,
+  sound, input, files, and crash reporting where the backend supports them.
+  Don't rerun the whole suite for every backend; the shared raylib/sokol
+  cases already cover behavior, and this job is for missing symbols and
+  backend-only breakage.
+- [ ] Build `examples/web` with real Emscripten in CI and make the example
+  install the crash handler. It isn't in `examples/run_all_as_tests.sh`
+  today, and it builds only because it doesn't include the broken header a
+  real game needs.
+- [ ] Add one representative consumer compile with the library on `-I`, not
+  `-isystem`, under strict warnings such as `-Wshadow -Wconversion`.
+  Catalog examples already request those warnings, but system-header
+  treatment suppresses them inside the library. Fix the reported library
+  warnings or keep an explicit, reviewed allowance list; don't turn every
+  example strict until this one compile is clean.
+
+### Silent correctness bugs
+
+Each bug belongs in the test that already owns its area. The entity, JSON,
+headless-time, compression, and sokol-screenshot checks were reproduced red
+during scouting; the sound and web items were verified from current source
+and the installed Emscripten header.
+
+- [ ] Release cached entity membership on removal. Membership lists in
+  `src/core/entity_collection.h` own `shared_ptr`s, so
+  `delete_all_entities(false)` and `reset_for_new_session()` keep deleted
+  entities alive until a later query rebuilds that component. Check cleanup,
+  level teardown, and entity-list replacement through the same ownership
+  lens. Existing index answers for these paths passed during scouting, so
+  don't rewrite the index on suspicion. Extend
+  `tests/entity_membership_test.cpp`; PR #518 predates the collection
+  rewrite and needs rebasing rather than trust.
+- [ ] Make `Json::value(key, "fallback")` own its string. It currently
+  deduces `const char*` in `src/plugins/json.h` and returns a pointer into
+  the yyjson document, exactly the shape an nlohmann migration stores past
+  the parse. Explicit `get<const char*>()` and `get<std::string_view>()`
+  can keep borrowing. Extend `tests/json_test.cpp`.
+- [ ] Use the real Emscripten callstack API in
+  `src/plugins/crash_handler.h`. Current Emscripten declares
+  `int emscripten_get_callstack(int, char*, int)`, while the library calls
+  a legacy no-argument form and `tests/web_sim/emscripten.h` declares that
+  friendlier shape. Three web consumers carry shims. Correct the mock as
+  well as the code; a mock easier than the platform is worse than no test.
+- [ ] Make `sound_system` reach the sokol mixer. The thin wrappers in
+  `src/plugins/audio_helpers.h` work on raylib and sokol and have safe stub
+  answers, but nearly every playback, loading, pool, bus, pause, and voice
+  call in `src/plugins/sound_system.h` is gated to raylib. A sokol game
+  therefore gets no aliases, bus volumes that do nothing, and a silent
+  plugin even though its mixer can play sound. Keep the backend-specific pan
+  conversion. Extend the shared `tests/audio_engine_test.cpp` so it drives
+  the plugin and drives the sokol mixer buffer, not only the wrappers.
+- [ ] Define sokol `graphics::take_screenshot`. The public call references
+  `metal_take_screenshot`, which doesn't exist, so calling it fails to link.
+  Headless capture already knows how to read the offscreen canvas. A
+  windowed swapchain may still need an honest warning and a render-texture
+  workaround; don't pretend a window capture happened. Extend
+  `tests/sokol_capture_test.cpp`.
+- [ ] Make `compress_data` compress. `src/compression.h` emits stored
+  DEFLATE blocks, so round-trips pass while a save doesn't get smaller and a
+  web consumer had to write its own pre-pass for storage quotas. Emit real
+  fixed-Huffman matches, keep stored blocks when they'd be smaller, and
+  cross-check our output through raylib. Extend the shared
+  `tests/files_misc_test.cpp` with a save-shaped payload and incompressible
+  data across a block boundary.
+- [ ] Give headless raylib a frame time and FPS. Its simulated clock works,
+  but `get_frame_time()` and `get_fps()` still ask a window that never
+  opened and read zero, forcing consumers to keep a second clock for HUDs
+  and E2E expectations. Derive both from the simulated step and extend
+  `tests/headless_time_test.cpp`.
+- [ ] Let games observe timer and trigger fires. `TriggerUpdateSystem`
+  advances a due trigger and discards the result, while an auto-reset timer
+  resets itself in the same system call and is never ready afterward. The
+  timer example also advances its trigger manually, so its 1.5-second
+  trigger fires at 0.8 seconds; asserting only the final count hid that.
+  Record pending fires for the game to consume, preserve overshoot, keep
+  manual use from seeing a fire twice, and assert timing in both
+  `tests/timer_test.cpp` and the catalog example.
+- [ ] Clean up consumer-facing warnings. Rename the shadowing `step`
+  parameter in `src/plugins/animation/track.h`, and make non-template helpers
+  in public headers `inline` rather than `static`, starting with
+  `src/plugins/color.h` and `src/plugins/texture_manager.h`. Single-unit
+  backend implementation headers don't need the same treatment.
+- [ ] Rotate sokol text in the batched renderer, or explicitly document why
+  it remains unsupported. Text effects correctly follow plain text, but
+  plain batched sokol text still doesn't turn at all; see
+  `docs/text-effects.md`. This is larger than the items above and shouldn't
+  block the first sweep.
+
+### Keep coverage important, not just numerous
+
+The repo has 463 test files and 169 example C++ files, but count alone isn't
+the problem. Many short tests are backend variants of one shared case or
+compile-out proofs for a configuration that can't share a binary. Deleting
+them for appearances would lose real coverage.
+
+- [ ] Default to extending the existing owning test. Add a file only for a
+  genuinely new area or a configuration that needs its own binary.
+- [ ] Drive the layer consumers use. Wrapper tests missed a silent sound
+  plugin, a declaration missed a missing screenshot symbol, and round-trips
+  missed compression that didn't shrink anything. Assert the observable
+  result: audible mix, written PNG, smaller save, expired weak pointer,
+  correct time.
+- [ ] Treat examples as consumer proofs, not smoke decorations. They should
+  install ordinary facilities such as crash reporting, use public calls, and
+  assert timing or output rather than only a final count. Keep catalog
+  discovery strict so a new example can't quietly opt out, and bring the web
+  example under CI.
+- [ ] Measure compile cost and behavioral duplication before pruning. Remove
+  or fold tests only when another test guards the same behavior, a test
+  mirrors its implementation, or no code change can make it fail. Keep
+  backend variants, disabled-configuration proofs, and awkward guards such
+  as `config_size_test` while the hand-maintained override list remains.
+- [ ] Prefer shared build products and a small backend matrix over more
+  binaries. A fresh CI suite already takes tens of minutes; the shared sokol
+  object and one linked sweep should buy back time before anyone proposes
+  consolidating the 191 UI-harness binaries, whose isolation may be doing
+  real work against global state.
+
+### After this pass
+
+These came from the same review, but they aren't bug-sweep work:
+
+- [ ] Bump Cartographer first, then the other active consumers. Cartographer
+  was active on December 19 but still pinned before the fifth collection,
+  while Mailboy, Pharmasea, Replant, Pong, and Tetr were on early-December
+  pins. WM's labs found two bugs and a 453ms text blur within hours, so real
+  adoption is likely to teach more than another speculative API round. The
+  fifth collection's items 27 and 28 stay consumer work.
+- [ ] Decide whether web is shipping soon enough to fund as a project. The
+  pieces are E2E parity, durable IDBFS or `localStorage` persistence,
+  WebGL2 depth and canvas-blending defects, cursor hiding, deferred jobs
+  without COOP/COEP, download/upload helpers, and HTTPS telemetry instead of
+  the clone Cartographer and Mailboy share.
+- [ ] Remeasure Mailboy before optimizing. Its compound-widget entity cost,
+  unconditional UI passes, colour-only render targets, and unbatched render
+  default are still the best-measured performance asks, but December 19's
+  parity work may have changed the default-renderer answer.
+- [ ] Settle the game runner separately from Replant's non-ECS question.
+  Pong and Tetr justify revisiting startup and the main loop; standalone
+  facades for every plugin still have only one consumer in that shape.
+- [ ] Triage the 41 open PRs, mostly November 3D and editor work. Re-land
+  what a current consumer needs and close the rest rather than letting each
+  entity or backend change make the pile less mergeable.
+- [ ] Keep the afterhours-online session layer and GNS thread-safety work in
+  that repo. They're real, but they shouldn't compete with this library
+  pass.
+
 ## Pending consumer work
 
 - D2/D16: obtain current minimal reproductions for ordinary row expand and nested
