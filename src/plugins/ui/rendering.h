@@ -15,6 +15,7 @@
 #include "text_effects.h"
 #include "text_selection.h"
 #include "text_stroke.h"
+#include "text_unit_motion.h"
 #include "text_units.h"
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 #include "../e2e_testing/test_input.h"
