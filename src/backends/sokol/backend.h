@@ -129,27 +129,6 @@ struct ShaderRecord {
 inline std::unordered_map<uint32_t, ShaderRecord> g_shaders;
 inline uint32_t g_active_shader_id = 0;
 
-// Offscreen render target for headless (windowless) mode, created in metal_init.
-inline RenderTextureType g_headless_rt{};
-inline std::optional<std::pair<int, int>> g_pending_headless_size;
-inline std::optional<std::pair<int, int>> g_headless_min_size;
-inline int g_pending_headless_scale = 0;
-
-inline bool request_headless_resize(int width, int height) {
-  if (!g_headless || !g_initialized || width <= 0 || height <= 0)
-    return false;
-  if (g_headless_min_size) {
-    width = std::max(width, g_headless_min_size->first);
-    height = std::max(height, g_headless_min_size->second);
-  }
-  const int scale = std::max(1, g_headless_rt.scale);
-  const int limit = sg_query_limits().max_image_size_2d / scale;
-  if (width > limit || height > limit)
-    return false;
-  g_pending_headless_size = std::pair{width, height};
-  return true;
-}
-
 inline void apply_headless_resize() {
   if (!g_pending_headless_size || g_pass_active)
     return;
