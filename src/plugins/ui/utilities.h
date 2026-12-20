@@ -8,6 +8,7 @@
 #endif
 
 #include "text_cache.h"
+#include "../../config.h"
 #include "../../developer.h"
 #include "../../ecs.h"
 #include "../../logging.h"
@@ -99,7 +100,7 @@ static void warn_missing_text_actions() {}
 // collection so external code (toast, modal, game code) can find them.
 // Returns a reference to the root entity.
 template<typename InputAction>
-static Entity &init_ui_plugin() {
+Entity &init_ui_plugin() {
     auto &ui_coll = UICollectionHolder::get().collection;
     Entity &ui_root = ui_coll.createPermanentEntity();
 #ifndef AFTER_HOURS_UI_SINGLE_COLLECTION
@@ -379,7 +380,7 @@ struct UIPluginRenderBridge : System<> {
 // --- Registration functions ---
 
 template<typename InputAction>
-static void enforce_singletons(SystemManager &) {
+void enforce_singletons(SystemManager &) {
     // Compile-time validation only. UI singletons live in the UI collection
     // and are accessed via bridge systems, so EnforceSingleton systems
     // (which iterate default collection) are not needed.
@@ -394,20 +395,20 @@ static void enforce_singletons(SystemManager &) {
 }
 
 template<typename InputAction>
-static void register_before_ui_updates(SystemManager &sm) {
+void register_before_ui_updates(SystemManager &sm) {
     sm.register_update_system(
         std::make_unique<ui::UIPluginPreUpdateBridge<InputAction>>());
 }
 
 // Custom-loop split: register these two around host systems, not the bridge.
 template<typename InputAction>
-static void register_layout_systems(SystemManager &sm) {
+void register_layout_systems(SystemManager &sm) {
     sm.register_update_system(
         std::make_unique<ui::UIPluginLayoutBridge<InputAction>>());
 }
 
 template<typename InputAction>
-static void register_post_layout_systems(SystemManager &sm) {
+void register_post_layout_systems(SystemManager &sm) {
     sm.register_update_system(
         std::make_unique<ui::UIPluginPostLayoutBridge<InputAction>>());
     if (!EntityHelper::has_singleton<ui::TooltipState>()) {
@@ -420,7 +421,7 @@ static void register_post_layout_systems(SystemManager &sm) {
 }
 
 template<typename InputAction>
-static void register_after_ui_updates(SystemManager &sm) {
+void register_after_ui_updates(SystemManager &sm) {
     sm.register_update_system(
         std::make_unique<ui::UIPluginPostUpdateBridge<InputAction>>());
     if (!EntityHelper::has_singleton<ui::TooltipState>()) {
@@ -469,7 +470,7 @@ static Entity &setup(SystemManager &sm, UserSystems &&...user_systems) {
 }
 
 template<typename InputAction>
-static void register_render_systems(
+void register_render_systems(
     SystemManager &sm, InputAction toggle_debug = InputAction::None) {
     sm.register_render_system(
         std::make_unique<ui::UIPluginRenderBridge<InputAction>>(
@@ -478,7 +479,7 @@ static void register_render_systems(
 }
 
 template<typename InputAction>
-static void register_batched_render_systems(
+void register_batched_render_systems(
     SystemManager &sm, InputAction toggle_debug = InputAction::None) {
     sm.register_render_system(
         std::make_unique<ui::UIPluginRenderBridge<InputAction>>(
@@ -510,7 +511,7 @@ static void register_batched_render_systems_after_ui(
 ///     auto m = ui::default_keymap<MyAction>();
 ///     m[(int)MyAction::Jump] = {keys::SPACE};   // add your own on top
 template<typename InputAction>
-static input::ProvidesInputMapping::GameMapping default_keymap() {
+input::ProvidesInputMapping::GameMapping default_keymap() {
     using KeyChord = input::KeyChord;
     input::ProvidesInputMapping::GameMapping mapping;
 
@@ -660,6 +661,47 @@ static int run(const graphics::Config &cfg, UserSystems &&...user_systems) {
     graphics::shutdown();
     return 0;
 }
+#endif
+
+// The closed DefaultAction bridges and the setup around them in compiled
+// mode, on the terms systems.h gives for its block. The functions named
+// here are not static, because internal linkage cannot be instantiated
+// in one unit and called from another; a function template is already
+// allowed in every unit that includes it, so header-only loses nothing
+// and stops keeping a private copy per unit.
+//
+// What is deliberately absent: setup, setup_with_resolution, run and the
+// after-ui registrations, because the caller's system pack is part of
+// their type and there is no closed set of packs to instantiate. They
+// stay a shell in the calling unit until the pack is erased before the
+// real work, at which point the erased body is an ordinary compiled
+// function and needs none of this. UIContext and the immediate-mode
+// widgets are absent too: those move behind a context core and an action
+// port, and instantiating the shell here would only have to be undone
+// there. The systems above are what that work does not touch.
+#ifdef AH_COMPILED
+extern template Entity &init_ui_plugin<DefaultAction>();
+extern template std::vector<std::unique_ptr<SystemBase>>
+make_layout_systems<DefaultAction>();
+extern template std::vector<std::unique_ptr<SystemBase>>
+make_post_layout_systems<DefaultAction>();
+extern template struct UIPluginPreUpdateBridge<DefaultAction>;
+extern template struct UIPluginLayoutBridge<DefaultAction>;
+extern template struct UIPluginPostLayoutBridge<DefaultAction>;
+extern template struct UIPluginPostUpdateBridge<DefaultAction>;
+extern template struct UIPluginRenderBridge<DefaultAction>;
+extern template void enforce_singletons<DefaultAction>(SystemManager &);
+extern template void register_before_ui_updates<DefaultAction>(SystemManager &);
+extern template void register_layout_systems<DefaultAction>(SystemManager &);
+extern template void
+register_post_layout_systems<DefaultAction>(SystemManager &);
+extern template void register_after_ui_updates<DefaultAction>(SystemManager &);
+extern template void register_render_systems<DefaultAction>(SystemManager &,
+                                                             DefaultAction);
+extern template void
+register_batched_render_systems<DefaultAction>(SystemManager &, DefaultAction);
+extern template input::ProvidesInputMapping::GameMapping
+default_keymap<DefaultAction>();
 #endif
 
 }  // namespace ui

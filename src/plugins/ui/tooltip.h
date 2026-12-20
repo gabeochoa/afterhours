@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 
+#include "../../config.h"
 #include "../../developer.h"
 #include "components.h"
 #include "context.h"
@@ -213,6 +214,14 @@ struct RenderTooltip : System<UIContext<InputAction>> {
     end_scissor_mode();
   }
 };
+
+// Compiled mode, on the terms systems.h gives for its block. Updating is
+// an update system and lives with them; drawing is what a render
+// registration needs whichever renderer it asked for.
+#ifdef AH_COMPILED
+extern template struct UpdateTooltips<DefaultAction>;
+extern template struct RenderTooltip<DefaultAction>;
+#endif
 
 } // namespace ui
 } // namespace afterhours
