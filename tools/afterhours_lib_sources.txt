@@ -29,3 +29,6 @@ core src/lib/color.cpp
 core src/lib/compression.cpp
 core src/lib/hash.cpp
 core src/lib/local_time.cpp
+files src/lib/json.cpp
+files src/lib/settings_json_preserve.cpp
+files vendor/yyjson/yyjson.c

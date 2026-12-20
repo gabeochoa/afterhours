@@ -1,0 +1,27 @@
+// Runs tests/compiled_json_check.py, which is where the test is: JSON,
+// comment-preserving settings and MCP in both modes, with the same
+// answers required from both.
+
+#include <cstdlib>
+#include <string>
+
+#ifndef AFTERHOURS_REPO_ROOT
+#error "compiled_json_test needs AFTERHOURS_REPO_ROOT (see tests/Makefile)"
+#endif
+
+int main() {
+  std::string command = "python3 '";
+  command += AFTERHOURS_REPO_ROOT;
+  command += "/tests/compiled_json_check.py'";
+#ifdef AFTERHOURS_TEST_CXX
+  command += " --cxx '";
+  command += AFTERHOURS_TEST_CXX;
+  command += "'";
+#endif
+#ifdef AFTERHOURS_BREW_INCLUDE
+  command += " --brew-include '";
+  command += AFTERHOURS_BREW_INCLUDE;
+  command += "'";
+#endif
+  return std::system(command.c_str()) == 0 ? 0 : 1;
+}

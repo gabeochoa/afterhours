@@ -1,5 +1,9 @@
 #pragma once
 
+// Config first, so a game that enables MCP in its afterhours_config.h
+// rather than on a command line still gets a server.
+#include "../config.h"
+
 #ifdef AFTER_HOURS_ENABLE_MCP
 
 #include <algorithm>
