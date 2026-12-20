@@ -182,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
                              "such as .json")
     parser.add_argument("--no-companions", action="store_true",
                         help="don't pull a header's .cpp in beside it")
-    parser.add_argument("--out", help="generated header to write")
+    parser.add_argument("--out", help="generated header to write, relative to --root")
     parser.add_argument("--name", default="SHARED_CODE_HASH",
                         help="constant name (default SHARED_CODE_HASH)")
     parser.add_argument("--list", action="store_true",
