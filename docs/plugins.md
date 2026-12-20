@@ -142,6 +142,29 @@ The older `capture_render_texture_to_memory` now consistently returns encoded PN
 
 Backend tests capture the same nonsquare target with a translucent red top and opaque blue bottom. They verify dimensions, channel order, orientation, alpha, legacy PNG signatures, byte-for-byte PNG decode versus RGBA, and failed readback. No CPU image editing or mutable texture upload API is added here.
 
+## Named frames in tests
+
+A baseline answers whether a screen still looks like last month's PNG. Plenty of assertions don't need that commitment: a badge should appear when an item merges, a tooltip should leave nothing behind, the rest of the screen shouldn't move when a panel opens. Include `src/plugins/e2e_testing/named_frames.h` and register the handler with however the game captures its render target:
+
+```cpp
+ScreenshotBaselineOptions opts;
+opts.logical_size = ImageSize{1280, 720};
+sm.register_update_system(std::make_unique<HandleNamedFramesCommand>(
+    [&] { return image_from_capture(capture_render_texture_rgba(target)); },
+    opts));
+```
+
+```
+capture_frame before
+click_ui merge
+capture_frame after
+expect_frame_changed before after 900 60 200 120
+expect_frame_unchanged before after 0 0 800 720
+clear_frames
+```
+
+Regions are logical when `logical_size` is set, so one rectangle works at 1x and 2x, and the comparison itself is the baseline code's: a region that doesn't lie fully inside the frame is refused rather than clipped, mismatched aspects aren't stretched, and nothing touches disk. An optional last number is the mismatch budget in percent. `capture_frame` waits for the next render before reading pixels, like `screenshot_fresh`; a raw-draw host that never clears the visible-text registry passes `false` as the handler's last argument and settles frames itself. Capturing a name that's already held fails, because silently asserting against a stale frame from an earlier script is worse than making the script say `clear_frames`. C++ tests can use `NamedFrames` directly with the same semantics.
+
 ## E2E key chords
 
 `key Cmd+A` holds the actual Super modifier (Command on macOS, Windows/Super elsewhere). `Cmd`, `Super`, `Win` and `Meta` are case-insensitive aliases; `Ctrl` remains Control and `Option` means Alt. Combine modifiers with `+`. Scripts that intended Control must use `Ctrl+`, not `Cmd+`.
