@@ -1,678 +1,29 @@
 #pragma once
 
-#include "../../graphics_common.h"
+#include "../../config.h"
 
-#include "../../capture.h"
-#include "../../blend.h"
-
-#include <algorithm>
-#include <atomic>
-#include <bitset>
-#include <cstring>
-#include <functional>
+#include <cstddef>
 #include <optional>
 #include <span>
-#include <vector>
+#include <string>
 
 #include "../../memory/arena.h"
-#include "../../render_counters.h"
-#include "../profiling.h"
-#include "components.h"
-#include "border_rendering.h"
-#include "text_effects.h"
-#include "text_stroke.h"
+#include "render_types.h"
+
+// The command buffer and the renderer that executes it, declared over
+// render_types.h. Collecting text into an arena, batching, scissors,
+// shaders, blends and the text, image, ring and nine-slice draws are
+// bodies in render_primitives_impl.h, and capture, the render counters,
+// profiling and the text effect rasteriser are only included there.
+//
+// The buffer's constructor and its size, empty, clear and commands
+// accessors stay inline, with the renderer's stats and the rotation
+// template. Everything that adds a command moved, thin forwards to a
+// factory included, so a compiled unit that only collects commands does
+// not parse the factories either.
 
 namespace afterhours {
 namespace ui {
-
-struct TextUnitInstance {
-  const char *text;
-  float x;
-  float y;
-  float font_size;
-  Color color;
-  float rotation = 0.f;
-  // This unit's slice of a line gradient. Plain fields rather than an
-  // optional, because units are copied into uninitialized arena memory.
-  bool has_gradient = false;
-  Color gradient_from{};
-  Color gradient_to{};
-  bool gradient_horizontal = true;
-};
-
-// TextEffects flattened for the command buffer. A text command carries a
-// pointer to one of these only when it has an effect worth rasterising,
-// because putting it in the union would grow every rectangle in the frame
-// by the size of a decoration almost none of them have. The shadow's colour
-// and offset keep their old fields; only the blur is new here.
-struct TextEffectData {
-  float horizontal_scale;
-  float shadow_blur;
-  bool has_gradient;
-  Color gradient_from;
-  Color gradient_to;
-  bool gradient_horizontal;
-  bool has_chromatic;
-  Color chromatic_first;
-  Color chromatic_second;
-  float chromatic_offset_x;
-  float chromatic_offset_y;
-};
-
-namespace detail {
-inline TextEffectData pack_text_effects(const TextEffects &effects) {
-  TextEffectData out{};
-  out.horizontal_scale = effects.scale_x();
-  out.shadow_blur = effects.has_shadow() ? effects.shadow->blur_radius : 0.f;
-  out.has_gradient = effects.has_gradient();
-  if (out.has_gradient) {
-    out.gradient_from = effects.gradient->from;
-    out.gradient_to = effects.gradient->to;
-    out.gradient_horizontal = effects.gradient->horizontal;
-  }
-  out.has_chromatic = effects.has_chromatic();
-  if (out.has_chromatic) {
-    out.chromatic_first = effects.chromatic->first;
-    out.chromatic_second = effects.chromatic->second;
-    out.chromatic_offset_x = effects.chromatic->offset_x;
-    out.chromatic_offset_y = effects.chromatic->offset_y;
-  }
-  return out;
-}
-
-inline TextEffects unpack_text_effects(const TextEffectData *packed,
-                                       bool has_shadow, Color shadow_color,
-                                       float shadow_x, float shadow_y) {
-  TextEffects out;
-  if (!packed) {
-    if (has_shadow)
-      out.shadow = TextShadow{shadow_color, shadow_x, shadow_y};
-    return out;
-  }
-  const TextEffectData &data = *packed;
-  out.horizontal_scale = data.horizontal_scale;
-  if (has_shadow)
-    out.shadow = TextShadow{shadow_color, shadow_x, shadow_y, data.shadow_blur};
-  if (data.has_gradient)
-    out.gradient =
-        TextGradient{data.gradient_from, data.gradient_to, data.gradient_horizontal};
-  if (data.has_chromatic)
-    out.chromatic = TextChromatic{data.chromatic_first, data.chromatic_second,
-                                  data.chromatic_offset_x,
-                                  data.chromatic_offset_y};
-  return out;
-}
-} // namespace detail
-
-enum class RenderPrimitiveType {
-  Line,
-  Border,
-  Rectangle,
-  RoundedRectangle,
-  GradientRectangle,
-  RectangleOutline,
-  RoundedRectangleOutline,
-  Text,
-  TextUnits,
-  Image,
-  ScissorStart,
-  ScissorEnd,
-  ShaderStart,
-  ShaderEnd,
-  BlendStart,
-  BlendEnd,
-  Ring,
-  RingSegment,
-  NineSlice,
-  Custom
-};
-
-// Render primitive struct with union for different primitive data
-struct RenderPrimitive {
-  // A per-widget custom-draw callback. Receives the widget's final on-screen
-  // rect and draws with the raw afterhours::draw_* primitives. Owned by the
-  // widget's HasOnDraw component (below); a Custom command holds a pointer to
-  // it so RenderPrimitive stays trivially destructible for the arena.
-  using CustomDrawFn = std::function<void(RectangleType)>;
-
-  struct DrawContext {
-    RectangleType rect;
-    float scale = 1.f;
-  };
-  using CustomDrawContextFn = std::function<void(const DrawContext &)>;
-
-  struct DrawCallback {
-    CustomDrawContextFn fn;
-    DrawCallback() = default;
-    DrawCallback(std::nullptr_t) : fn(nullptr) {}
-    template <typename F>
-      requires std::invocable<F &, const DrawContext &>
-    DrawCallback(F f) : fn(std::move(f)) {}
-    template <typename F>
-      requires(!std::invocable<F &, const DrawContext &> &&
-               std::invocable<F &, RectangleType>)
-    DrawCallback(F f)
-        : fn([f = std::move(f)](const DrawContext &d) mutable { f(d.rect); }) {}
-    explicit operator bool() const { return static_cast<bool>(fn); }
-    void operator()(const DrawContext &d) const { fn(d); }
-    void operator()(RectangleType r) const { fn(DrawContext{r, 1.f}); }
-  };
-
-  RenderPrimitiveType type;
-  int layer = 0;
-  EntityID entity_id = -1; // For debugging
-
-  // Union of all primitive data types
-  union PrimitiveData {
-    struct {
-      Vector2Type start, end;
-      float thickness;
-      Color color;
-    } line;
-
-    struct {
-      RectangleType rect;
-      Color fill_color;
-      float roundness;
-      int segments;
-      std::bitset<4> corners;
-      float rotation; // Rotation in degrees (clockwise, around center)
-      float rot_center_x;
-      float rot_center_y;
-    } rectangle;
-
-    struct {
-      RectangleType rect;
-      Color color;
-      float roundness;
-      int segments;
-      std::bitset<4> corners;
-      BorderEdge edge;
-      float thickness; // Line thickness for outline (0 = default thin line)
-      float rotation;
-      float rot_center_x;
-      float rot_center_y;
-    } outline;
-
-    struct {
-      RectangleType rect;
-      // Stops between the ends, in arena memory; empty for a two-stop fill.
-      const GradientStop *inner_stops;
-      size_t inner_stop_count;
-      Color from;
-      Color to;
-      float roundness;
-      int segments;
-      std::bitset<4> corners;
-      bool horizontal;
-      float rotation;
-      float rot_center_x;
-      float rot_center_y;
-    } gradient;
-    struct {
-      RectangleType rect;
-      const char *text; // Points into arena memory
-      const char *font_name;
-      float font_size;
-      Color color;
-      TextAlignment alignment;
-      // Rotation data (for rotating text with its parent component)
-      float rotation;     // Rotation angle in degrees
-      float rot_center_x; // Rotation center X (component center)
-      float rot_center_y; // Rotation center Y (component center)
-      // Optional stroke/shadow data
-      bool has_stroke;
-      float stroke_thickness;
-      Color stroke_color;
-      bool has_shadow;
-      float shadow_offset_x;
-      float shadow_offset_y;
-      Color shadow_color;
-      float letter_spacing;
-      const TextEffectData *effects;
-    } text;
-
-    struct {
-      RectangleType rect;
-      const char *font_name;
-      const TextUnitInstance *units;
-      size_t count;
-      float letter_spacing;
-      float rotation;
-      float rot_center_x;
-      float rot_center_y;
-      bool has_stroke;
-      float stroke_thickness;
-      Color stroke_color;
-      bool has_shadow;
-      float shadow_offset_x;
-      float shadow_offset_y;
-      Color shadow_color;
-      const TextEffectData *effects;
-    } text_units;
-
-    struct {
-      RectangleType dest_rect;
-      RectangleType source_rect;
-      TextureType texture;
-      Color tint;
-      int filter = -1; // Per-draw filter override; -1 = texture's own
-      float rotation;
-      float rot_center_x;
-      float rot_center_y;
-    } image;
-
-    struct {
-      int x;
-      int y;
-      int width;
-      int height;
-    } scissor;
-
-    struct {
-      graphics::ShaderType *shader;
-    } shader;
-
-    struct {
-      blend::Mode mode;
-    } blend;
-
-    struct {
-      float center_x;
-      float center_y;
-      float inner_radius;
-      float outer_radius;
-      int segments;
-      Color color;
-    } ring;
-
-    struct {
-      float center_x;
-      float center_y;
-      float inner_radius;
-      float outer_radius;
-      float start_angle;
-      float end_angle;
-      int segments;
-      Color color;
-    } ring_segment;
-
-    struct {
-      RectangleType rect;
-      TextureType texture;
-      int left, top, right, bottom;
-      Color tint;
-      float rotation;
-      float rot_center_x;
-      float rot_center_y;
-    } nine_slice;
-
-    struct {
-      RectangleType rect;
-      const CustomDrawContextFn *fn_ctx;
-      const CustomDrawFn *fn;
-      float scale;
-      float rotation;
-      float rot_center_x;
-      float rot_center_y;
-    } custom;
-
-    // Default constructor for union
-    PrimitiveData() { std::memset(this, 0, sizeof(PrimitiveData)); }
-  } data;
-
-  RenderPrimitive()
-      : type(RenderPrimitiveType::Rectangle), layer(0), entity_id(-1), data() {}
-
-private:
-  // Helper constructor for factory methods
-  RenderPrimitive(RenderPrimitiveType t, int l, EntityID eid)
-      : type(t), layer(l), entity_id(eid), data() {}
-
-public:
-  static RenderPrimitive line(Vector2Type start, Vector2Type end,
-                              float thickness, Color color, int layer,
-                              EntityID entity_id) {
-    RenderPrimitive p(RenderPrimitiveType::Line, layer, entity_id);
-    p.data.line = {start, end, thickness, color};
-    return p;
-  }
-
-  // Factory methods for cleaner construction
-  static RenderPrimitive rectangle(const RectangleType &rect, Color fill,
-                                   int layer, EntityID entity_id = -1,
-                                   float rotation = 0.0f,
-                                   float rot_center_x = 0.f,
-                                   float rot_center_y = 0.f) {
-    RenderPrimitive cmd(RenderPrimitiveType::Rectangle, layer, entity_id);
-    cmd.data.rectangle.rect = rect;
-    cmd.data.rectangle.fill_color = fill;
-    cmd.data.rectangle.roundness = 0.0f;
-    cmd.data.rectangle.segments = 0;
-    cmd.data.rectangle.corners.reset();
-    cmd.data.rectangle.rotation = rotation;
-    cmd.data.rectangle.rot_center_x = rot_center_x;
-    cmd.data.rectangle.rot_center_y = rot_center_y;
-    return cmd;
-  }
-
-  static RenderPrimitive
-  rounded_rectangle(const RectangleType &rect, Color fill, float roundness,
-                    int segments, const std::bitset<4> &corners, int layer,
-                    EntityID entity_id = -1, float rotation = 0.0f,
-                    float rot_center_x = 0.f, float rot_center_y = 0.f) {
-    RenderPrimitive cmd(RenderPrimitiveType::RoundedRectangle, layer,
-                        entity_id);
-    cmd.data.rectangle.rect = rect;
-    cmd.data.rectangle.fill_color = fill;
-    cmd.data.rectangle.roundness = roundness;
-    cmd.data.rectangle.segments = segments;
-    cmd.data.rectangle.corners = corners;
-    cmd.data.rectangle.rotation = rotation;
-    cmd.data.rectangle.rot_center_x = rot_center_x;
-    cmd.data.rectangle.rot_center_y = rot_center_y;
-    return cmd;
-  }
-
-  static RenderPrimitive rectangle_outline(const RectangleType &rect,
-                                           Color color, int layer,
-                                           EntityID entity_id = -1,
-                                           float thickness = 0.0f,
-                                           float rotation = 0.f,
-                                           float rot_center_x = 0.f,
-                                           float rot_center_y = 0.f) {
-    RenderPrimitive cmd(RenderPrimitiveType::RectangleOutline, layer,
-                        entity_id);
-    cmd.data.outline.rect = rect;
-    cmd.data.outline.color = color;
-    cmd.data.outline.roundness = 0.0f;
-    cmd.data.outline.segments = 0;
-    cmd.data.outline.corners.reset();
-    cmd.data.outline.thickness = thickness;
-    cmd.data.outline.rotation = rotation;
-    cmd.data.outline.rot_center_x = rot_center_x;
-    cmd.data.outline.rot_center_y = rot_center_y;
-    return cmd;
-  }
-
-  static RenderPrimitive
-  rounded_rectangle_outline(const RectangleType &rect, Color color,
-                            float roundness, int segments,
-                            const std::bitset<4> &corners, int layer,
-                            EntityID entity_id = -1, float thickness = 0.0f,
-                            float rotation = 0.f, float rot_center_x = 0.f,
-                            float rot_center_y = 0.f) {
-    RenderPrimitive cmd(RenderPrimitiveType::RoundedRectangleOutline, layer,
-                        entity_id);
-    cmd.data.outline.rect = rect;
-    cmd.data.outline.color = color;
-    cmd.data.outline.roundness = roundness;
-    cmd.data.outline.segments = segments;
-    cmd.data.outline.corners = corners;
-    cmd.data.outline.thickness = thickness;
-    cmd.data.outline.rotation = rotation;
-    cmd.data.outline.rot_center_x = rot_center_x;
-    cmd.data.outline.rot_center_y = rot_center_y;
-    return cmd;
-  }
-
-  // `inner_stops` must outlive the render pass; the command buffer copies
-  // them into its arena, the way it already does for text units.
-  static RenderPrimitive gradient_rectangle(
-      const RectangleType &rect, Color from, Color to, bool horizontal,
-      int layer, EntityID entity_id = -1, float rotation = 0.0f,
-      float rot_center_x = 0.0f, float rot_center_y = 0.0f,
-      float roundness = 0.0f, int segments = 8,
-      const std::bitset<4> &corners = std::bitset<4>().reset(),
-      const GradientStop *inner_stops = nullptr, size_t inner_stop_count = 0) {
-    RenderPrimitive cmd(RenderPrimitiveType::GradientRectangle, layer,
-                        entity_id);
-    cmd.data.gradient.rect = rect;
-    cmd.data.gradient.inner_stops = inner_stops;
-    cmd.data.gradient.inner_stop_count = inner_stops ? inner_stop_count : 0;
-    cmd.data.gradient.from = from;
-    cmd.data.gradient.to = to;
-    cmd.data.gradient.roundness = roundness;
-    cmd.data.gradient.segments = segments;
-    cmd.data.gradient.corners = corners;
-    cmd.data.gradient.horizontal = horizontal;
-    cmd.data.gradient.rotation = rotation;
-    cmd.data.gradient.rot_center_x = rot_center_x;
-    cmd.data.gradient.rot_center_y = rot_center_y;
-    return cmd;
-  }
-  static RenderPrimitive image(const RectangleType &dest_rect,
-                               const RectangleType &source_rect,
-                               TextureType texture, Color tint, int layer,
-                               EntityID entity_id = -1, int filter = -1,
-                               float rotation = 0.f, float rot_center_x = 0.f,
-                               float rot_center_y = 0.f) {
-    RenderPrimitive cmd(RenderPrimitiveType::Image, layer, entity_id);
-    cmd.data.image.dest_rect = dest_rect;
-    cmd.data.image.source_rect = source_rect;
-    cmd.data.image.texture = texture;
-    cmd.data.image.tint = tint;
-    cmd.data.image.filter = filter;
-    cmd.data.image.rotation = rotation;
-    cmd.data.image.rot_center_x = rot_center_x;
-    cmd.data.image.rot_center_y = rot_center_y;
-    return cmd;
-  }
-
-  static RenderPrimitive scissor_start(int x, int y, int width, int height,
-                                       int layer, EntityID entity_id = -1) {
-    RenderPrimitive cmd(RenderPrimitiveType::ScissorStart, layer, entity_id);
-    cmd.data.scissor.x = x;
-    cmd.data.scissor.y = y;
-    cmd.data.scissor.width = width;
-    cmd.data.scissor.height = height;
-    return cmd;
-  }
-
-  static RenderPrimitive scissor_end(int layer, EntityID entity_id = -1) {
-    return RenderPrimitive(RenderPrimitiveType::ScissorEnd, layer, entity_id);
-  }
-
-  static RenderPrimitive shader_start(graphics::ShaderType *shader, int layer,
-                                      EntityID entity_id = -1) {
-    RenderPrimitive cmd(RenderPrimitiveType::ShaderStart, layer, entity_id);
-    cmd.data.shader.shader = shader;
-    return cmd;
-  }
-
-  static RenderPrimitive shader_end(int layer, EntityID entity_id = -1) {
-    return RenderPrimitive(RenderPrimitiveType::ShaderEnd, layer, entity_id);
-  }
-
-  static RenderPrimitive blend_start(blend::Mode mode, int layer,
-                                     EntityID entity_id = -1) {
-    RenderPrimitive cmd(RenderPrimitiveType::BlendStart, layer, entity_id);
-    cmd.data.blend.mode = mode;
-    return cmd;
-  }
-
-  static RenderPrimitive blend_end(int layer, EntityID entity_id = -1) {
-    return RenderPrimitive(RenderPrimitiveType::BlendEnd, layer, entity_id);
-  }
-
-  static RenderPrimitive ring(float center_x, float center_y,
-                              float inner_radius, float outer_radius,
-                              int segments, Color color, int layer,
-                              EntityID entity_id = -1) {
-    RenderPrimitive cmd(RenderPrimitiveType::Ring, layer, entity_id);
-    cmd.data.ring.center_x = center_x;
-    cmd.data.ring.center_y = center_y;
-    cmd.data.ring.inner_radius = inner_radius;
-    cmd.data.ring.outer_radius = outer_radius;
-    cmd.data.ring.segments = segments;
-    cmd.data.ring.color = color;
-    return cmd;
-  }
-
-  static RenderPrimitive ring_segment(float center_x, float center_y,
-                                      float inner_radius, float outer_radius,
-                                      float start_angle, float end_angle,
-                                      int segments, Color color, int layer,
-                                      EntityID entity_id = -1) {
-    RenderPrimitive cmd(RenderPrimitiveType::RingSegment, layer, entity_id);
-    cmd.data.ring_segment.center_x = center_x;
-    cmd.data.ring_segment.center_y = center_y;
-    cmd.data.ring_segment.inner_radius = inner_radius;
-    cmd.data.ring_segment.outer_radius = outer_radius;
-    cmd.data.ring_segment.start_angle = start_angle;
-    cmd.data.ring_segment.end_angle = end_angle;
-    cmd.data.ring_segment.segments = segments;
-    cmd.data.ring_segment.color = color;
-    return cmd;
-  }
-
-  static RenderPrimitive nine_slice(const RectangleType &rect,
-                                    TextureType texture, int left, int top,
-                                    int right, int bottom, Color tint,
-                                    int layer, EntityID entity_id = -1,
-                                    float rotation = 0.f,
-                                    float rot_center_x = 0.f,
-                                    float rot_center_y = 0.f) {
-    RenderPrimitive cmd(RenderPrimitiveType::NineSlice, layer, entity_id);
-    cmd.data.nine_slice.rect = rect;
-    cmd.data.nine_slice.texture = texture;
-    cmd.data.nine_slice.left = left;
-    cmd.data.nine_slice.top = top;
-    cmd.data.nine_slice.right = right;
-    cmd.data.nine_slice.bottom = bottom;
-    cmd.data.nine_slice.tint = tint;
-    cmd.data.nine_slice.rotation = rotation;
-    cmd.data.nine_slice.rot_center_x = rot_center_x;
-    cmd.data.nine_slice.rot_center_y = rot_center_y;
-    return cmd;
-  }
-
-  static RenderPrimitive custom(const RectangleType &rect,
-                                const CustomDrawFn *fn, int layer,
-                                EntityID entity_id = -1,
-                                float rotation = 0.f,
-                                float rot_center_x = 0.f,
-                                float rot_center_y = 0.f) {
-    RenderPrimitive cmd(RenderPrimitiveType::Custom, layer, entity_id);
-    cmd.data.custom.rect = rect;
-    cmd.data.custom.fn_ctx = nullptr;
-    cmd.data.custom.fn = fn;
-    cmd.data.custom.scale = 1.f;
-    cmd.data.custom.rotation = rotation;
-    cmd.data.custom.rot_center_x = rot_center_x;
-    cmd.data.custom.rot_center_y = rot_center_y;
-    return cmd;
-  }
-
-  static RenderPrimitive custom(const RectangleType &rect,
-                                const CustomDrawContextFn *fn, float scale,
-                                int layer, EntityID entity_id = -1,
-                                float rotation = 0.f,
-                                float rot_center_x = 0.f,
-                                float rot_center_y = 0.f) {
-    RenderPrimitive cmd(RenderPrimitiveType::Custom, layer, entity_id);
-    cmd.data.custom.rect = rect;
-    cmd.data.custom.fn_ctx = fn;
-    cmd.data.custom.fn = nullptr;
-    cmd.data.custom.scale = scale;
-    cmd.data.custom.rotation = rotation;
-    cmd.data.custom.rot_center_x = rot_center_x;
-    cmd.data.custom.rot_center_y = rot_center_y;
-    return cmd;
-  }
-};
-
-// Static assertion to ensure RenderPrimitive is trivially destructible for
-// ArenaVector
-static_assert(std::is_trivially_destructible_v<RenderPrimitive>,
-              "RenderPrimitive must be trivially destructible for ArenaVector");
-
-// Per-widget custom-draw callbacks, invoked during the render pass with the
-// widget's final on-screen rect. `bg` draws behind the widget's own fill; `fg`
-// on top of all its primitives. Lets callers draw visuals imm can't express
-// (gradients, feeds, brackets) inline, without a debug-name rect lookup or
-// separate BG/FG render systems. Set via ComponentConfig::with_on_draw_bg/fg.
-struct HasOnDraw : BaseComponent {
-  RenderPrimitive::DrawCallback bg;
-  RenderPrimitive::DrawCallback fg;
-  // Drawn after the widget's whole subtree, unlike fg (own primitives only).
-  RenderPrimitive::CustomDrawFn over;
-};
-
-// The ends stay inline and only the stops between them live in a vector,
-// so the two-stop fill every existing caller asks for still allocates
-// nothing and `from`/`to` keep meaning what they always did. Interior
-// stops arrive normalized (see normalized_gradient_stops), a hard edge at
-// an end included.
-struct GradientFill {
-  Color from{0, 0, 0, 255};
-  Color to{0, 0, 0, 255};
-  bool horizontal = true;
-  std::vector<GradientStop> inner_stops;
-
-  std::vector<GradientStop> stops() const {
-    std::vector<GradientStop> out;
-    out.reserve(inner_stops.size() + 2);
-    out.push_back(GradientStop{0.f, from});
-    out.insert(out.end(), inner_stops.begin(), inner_stops.end());
-    out.push_back(GradientStop{1.f, to});
-    return out;
-  }
-  bool any_visible_stop() const {
-    return from.a > 0 || to.a > 0 ||
-           std::any_of(inner_stops.begin(), inner_stops.end(),
-                       [](const GradientStop &s) { return s.color.a > 0; });
-  }
-};
-struct LineStroke {
-  Vector2Type from{0.f, 0.5f};
-  Vector2Type to{1.f, 0.5f};
-  Color color{255, 255, 255, 255};
-  float thickness = 1.f;
-};
-
-struct HasGradient : BaseComponent, GradientFill {};
-// Several lines, painted in order, so a cross or a ticks row is one widget
-// rather than one widget per stroke.
-struct HasLine : BaseComponent {
-  std::vector<LineStroke> lines;
-};
-using afterhours::gradient_lerp;
-
-// The single colour auto-contrast should judge a gradient by. Text may sit
-// anywhere on the fill (left-aligned text on a horizontal gradient sits on
-// the `from` stop), so the hint is the worst-case stop, not the midpoint:
-// light text is judged by the lightest stop and dark text by the darkest,
-// and the hint is whichever stop makes the better of those two worst cases
-// win. A midpoint hint reads fine at the centre and can be illegible at an
-// end the text actually covers.
-inline Color gradient_background_hint(const GradientFill &fill) {
-  Color darkest = fill.from, lightest = fill.from;
-  float worst_light = colors::contrast_ratio(colors::UI_WHITE, fill.from);
-  float worst_dark = colors::contrast_ratio(colors::UI_BLACK, fill.from);
-  const auto consider = [&](Color color) {
-    worst_light =
-        std::min(worst_light, colors::contrast_ratio(colors::UI_WHITE, color));
-    worst_dark =
-        std::min(worst_dark, colors::contrast_ratio(colors::UI_BLACK, color));
-    if (colors::luminance(color) < colors::luminance(darkest))
-      darkest = color;
-    if (colors::luminance(color) >= colors::luminance(lightest))
-      lightest = color;
-  };
-  consider(fill.to);
-  for (const auto &stop : fill.inner_stops)
-    consider(stop.color);
-  return worst_light >= worst_dark ? darkest : lightest;
-}
-inline Color gradient_background_hint(Color from, Color to) {
-  return gradient_background_hint(GradientFill{from, to});
-}
-
-inline Vector2Type line_point(const RectangleType &rect, Vector2Type normalized) {
-  return Vector2Type{rect.x + normalized.x * rect.width,
-                     rect.y + normalized.y * rect.height};
-}
 
 // Render command buffer using arena allocation for zero-allocation rendering
 class RenderCommandBuffer {
@@ -682,40 +33,21 @@ private:
 
   // Null when nothing needs a raster, and also when the arena is out of
   // room; the caller tells those apart by asking the effects.
-  const TextEffectData *store_effects(const TextEffects &effects) {
-    if (!effects.needs_raster())
-      return nullptr;
-    TextEffectData *out = arena_->create<TextEffectData>();
-    if (out)
-      *out = detail::pack_text_effects(effects);
-    return out;
-  }
+  const TextEffectData *store_effects(const TextEffects &effects);
 
-  void log_arena_exhausted(const char *what, size_t bytes) {
-    static std::atomic<bool> logged{false};
-    if (!logged.exchange(true, std::memory_order_relaxed))
-      log_error("render arena exhausted allocating {} ({} bytes); skipping "
-                "that command",
-                what, bytes);
-  }
+  void log_arena_exhausted(const char *what, size_t bytes);
 
 public:
   explicit RenderCommandBuffer(Arena &arena, size_t initial_capacity = 512)
       : commands_(arena, initial_capacity), arena_(&arena) {}
 
   void add_line(Vector2Type start, Vector2Type end, float thickness,
-                Color color, int layer, EntityID entity_id) {
-    commands_.push_back(RenderPrimitive::line(start, end, thickness, color,
-                                               layer, entity_id));
-  }
+                Color color, int layer, EntityID entity_id);
 
   // Add a filled rectangle
   void add_rectangle(const RectangleType &rect, Color fill, int layer,
                      EntityID entity_id = -1, float rotation = 0.0f,
-                     float rot_center_x = 0.f, float rot_center_y = 0.f) {
-    commands_.push_back(RenderPrimitive::rectangle(
-        rect, fill, layer, entity_id, rotation, rot_center_x, rot_center_y));
-  }
+                     float rot_center_x = 0.f, float rot_center_y = 0.f);
 
   void add_gradient_rectangle(
       const RectangleType &rect, Color from, Color to, bool horizontal,
@@ -723,23 +55,7 @@ public:
       float rot_center_x = 0.0f, float rot_center_y = 0.0f,
       float roundness = 0.0f, int segments = 8,
       const std::bitset<4> &corners = std::bitset<4>().reset(),
-      std::span<const GradientStop> inner_stops = {}) {
-    GradientStop *copy = nullptr;
-    if (!inner_stops.empty()) {
-      copy = arena_->create_array_uninitialized<GradientStop>(
-          inner_stops.size());
-      if (!copy) {
-        log_arena_exhausted("gradient stops",
-                            inner_stops.size() * sizeof(GradientStop));
-        return;
-      }
-      std::copy(inner_stops.begin(), inner_stops.end(), copy);
-    }
-    commands_.push_back(RenderPrimitive::gradient_rectangle(
-        rect, from, to, horizontal, layer, entity_id, rotation, rot_center_x,
-        rot_center_y, roundness, segments, corners, copy,
-        inner_stops.size()));
-  }
+      std::span<const GradientStop> inner_stops = {});
 
   // Add a rounded rectangle
   void add_rounded_rectangle(const RectangleType &rect, Color fill,
@@ -747,33 +63,18 @@ public:
                              const std::bitset<4> &corners, int layer,
                              EntityID entity_id = -1, float rotation = 0.0f,
                              float rot_center_x = 0.f,
-                             float rot_center_y = 0.f) {
-    commands_.push_back(RenderPrimitive::rounded_rectangle(
-        rect, fill, roundness, segments, corners, layer, entity_id, rotation,
-        rot_center_x, rot_center_y));
-  }
+                             float rot_center_y = 0.f);
 
   void add_border(RectangleType rect, Color color, float roundness, int segments,
                   std::bitset<4> corners, float thickness, int layer, EntityID id, BorderEdge edge = BorderEdge::All,
                   float rotation = 0.f, float rot_center_x = 0.f,
-                  float rot_center_y = 0.f) {
-    auto command = RenderPrimitive::rounded_rectangle_outline(
-        rect, color, roundness, segments, corners, layer, id, thickness,
-        rotation, rot_center_x, rot_center_y);
-    command.type = RenderPrimitiveType::Border;
-    command.data.outline.edge = edge;
-    commands_.push_back(command);
-  }
+                  float rot_center_y = 0.f);
 
   // Add rectangle outline
   void add_rectangle_outline(const RectangleType &rect, Color color, int layer,
                              EntityID entity_id = -1, float thickness = 0.0f,
                              float rotation = 0.f, float rot_center_x = 0.f,
-                             float rot_center_y = 0.f) {
-    commands_.push_back(RenderPrimitive::rectangle_outline(
-        rect, color, layer, entity_id, thickness, rotation, rot_center_x,
-        rot_center_y));
-  }
+                             float rot_center_y = 0.f);
 
   // Add rounded rectangle outline
   void add_rounded_rectangle_outline(const RectangleType &rect, Color color,
@@ -782,11 +83,7 @@ public:
                                      EntityID entity_id = -1,
                                      float thickness = 0.0f, float rotation = 0.f,
                                      float rot_center_x = 0.f,
-                                     float rot_center_y = 0.f) {
-    commands_.push_back(RenderPrimitive::rounded_rectangle_outline(
-        rect, color, roundness, segments, corners, layer, entity_id,
-        thickness, rotation, rot_center_x, rot_center_y));
-  }
+                                     float rot_center_y = 0.f);
 
   // Add text with optional stroke and shadow
   void add_text(const RectangleType &rect, const std::string &text,
@@ -796,57 +93,7 @@ public:
                 const std::optional<TextShadow> &shadow = std::nullopt,
                 float rotation = 0.0f, float rot_center_x = 0.0f,
                 float rot_center_y = 0.0f, float letter_spacing = 0.0f,
-                TextEffects effects = {}) {
-    if (!effects.shadow.has_value())
-      effects.shadow = shadow;
-    // Copy strings to arena for stable pointers
-    char *text_copy = arena_->create_array_uninitialized<char>(text.size() + 1);
-    if (!text_copy) {
-      log_arena_exhausted("text", text.size() + 1);
-      return;
-    }
-    std::copy(text.begin(), text.end(), text_copy);
-    text_copy[text.size()] = '\0';
-
-    char *font_copy =
-        arena_->create_array_uninitialized<char>(font_name.size() + 1);
-    if (!font_copy) {
-      log_arena_exhausted("font name", font_name.size() + 1);
-      return;
-    }
-    std::copy(font_name.begin(), font_name.end(), font_copy);
-    font_copy[font_name.size()] = '\0';
-
-    auto &cmd = commands_.emplace_back();
-    cmd.type = RenderPrimitiveType::Text;
-    cmd.layer = layer;
-    cmd.entity_id = entity_id;
-    cmd.data.text.rect = rect;
-    cmd.data.text.text = text_copy;
-    cmd.data.text.font_name = font_copy;
-    cmd.data.text.font_size = font_size;
-    cmd.data.text.color = color;
-    cmd.data.text.alignment = alignment;
-    cmd.data.text.rotation = rotation;
-    cmd.data.text.rot_center_x = rot_center_x;
-    cmd.data.text.rot_center_y = rot_center_y;
-
-    // Stroke data
-    cmd.data.text.has_stroke = stroke.has_value() && stroke->has_stroke();
-    if (cmd.data.text.has_stroke) {
-      cmd.data.text.stroke_thickness = stroke->thickness;
-      cmd.data.text.stroke_color = stroke->color;
-    }
-
-    cmd.data.text.has_shadow = effects.has_shadow();
-    if (cmd.data.text.has_shadow) {
-      cmd.data.text.shadow_offset_x = effects.shadow->offset_x;
-      cmd.data.text.shadow_offset_y = effects.shadow->offset_y;
-      cmd.data.text.shadow_color = effects.shadow->color;
-    }
-    cmd.data.text.letter_spacing = letter_spacing;
-    cmd.data.text.effects = store_effects(effects);
-  }
+                TextEffects effects = {});
 
   void add_text_units(const RectangleType &rect, const TextUnitInstance *units, size_t count,
                       const std::string &font_name, int layer, EntityID entity_id = -1,
@@ -854,151 +101,63 @@ public:
                       const std::optional<TextShadow> &shadow = std::nullopt,
                       float rotation = 0.0f, float rot_center_x = 0.0f,
                       float rot_center_y = 0.0f, float letter_spacing = 0.0f,
-                      TextEffects effects = {}) {
-    if (!effects.shadow.has_value())
-      effects.shadow = shadow;
-    TextUnitInstance *copy = arena_->create_array_uninitialized<TextUnitInstance>(count);
-    if (count > 0 && !copy) {
-      log_arena_exhausted("text units", count * sizeof(TextUnitInstance));
-      return;
-    }
-    if (copy)
-      std::copy(units, units + count, copy);
-    char *font_copy = arena_->create_array_uninitialized<char>(font_name.size() + 1);
-    if (!font_copy) {
-      log_arena_exhausted("font name", font_name.size() + 1);
-      return;
-    }
-    std::copy(font_name.begin(), font_name.end(), font_copy);
-    font_copy[font_name.size()] = '\0';
-    auto &cmd = commands_.emplace_back();
-    cmd.type = RenderPrimitiveType::TextUnits;
-    cmd.layer = layer;
-    cmd.entity_id = entity_id;
-    cmd.data.text_units.rect = rect;
-    cmd.data.text_units.font_name = font_copy;
-    cmd.data.text_units.units = copy;
-    cmd.data.text_units.count = count;
-    cmd.data.text_units.letter_spacing = letter_spacing;
-    cmd.data.text_units.rotation = rotation;
-    cmd.data.text_units.rot_center_x = rot_center_x;
-    cmd.data.text_units.rot_center_y = rot_center_y;
-    cmd.data.text_units.has_stroke = stroke.has_value() && stroke->has_stroke();
-    if (cmd.data.text_units.has_stroke) {
-      cmd.data.text_units.stroke_thickness = stroke->thickness;
-      cmd.data.text_units.stroke_color = stroke->color;
-    }
-    cmd.data.text_units.has_shadow = effects.has_shadow();
-    if (cmd.data.text_units.has_shadow) {
-      cmd.data.text_units.shadow_offset_x = effects.shadow->offset_x;
-      cmd.data.text_units.shadow_offset_y = effects.shadow->offset_y;
-      cmd.data.text_units.shadow_color = effects.shadow->color;
-    }
-    cmd.data.text_units.effects = store_effects(effects);
-  }
+                      TextEffects effects = {});
 
   // Add image
   void add_image(const RectangleType &dest_rect,
                  const RectangleType &source_rect, TextureType texture,
                  Color tint, int layer, EntityID entity_id = -1,
                  int filter = -1, float rotation = 0.f,
-                 float rot_center_x = 0.f, float rot_center_y = 0.f) {
-    commands_.push_back(RenderPrimitive::image(dest_rect, source_rect, texture,
-                                               tint, layer, entity_id, filter,
-                                               rotation, rot_center_x,
-                                               rot_center_y));
-  }
+                 float rot_center_x = 0.f, float rot_center_y = 0.f);
 
   // Add a custom draw callback. `fn` must outlive the render pass (it lives on
   // the widget's HasOnDraw component). Executed in z-order at flush time.
   void add_custom(const RectangleType &rect,
                   const RenderPrimitive::CustomDrawFn *fn, int layer,
                   EntityID entity_id = -1, float rotation = 0.f,
-                  float rot_center_x = 0.f, float rot_center_y = 0.f) {
-    commands_.push_back(RenderPrimitive::custom(
-        rect, fn, layer, entity_id, rotation, rot_center_x, rot_center_y));
-  }
+                  float rot_center_x = 0.f, float rot_center_y = 0.f);
 
   void add_custom(const RectangleType &rect,
                   const RenderPrimitive::CustomDrawContextFn *fn, float scale,
                   int layer, EntityID entity_id = -1, float rotation = 0.f,
-                  float rot_center_x = 0.f, float rot_center_y = 0.f) {
-    commands_.push_back(RenderPrimitive::custom(rect, fn, scale, layer,
-                                                entity_id, rotation,
-                                                rot_center_x, rot_center_y));
-  }
+                  float rot_center_x = 0.f, float rot_center_y = 0.f);
 
   // Add scissor start
   void add_scissor_start(int x, int y, int width, int height, int layer,
-                         EntityID entity_id = -1) {
-    commands_.push_back(
-        RenderPrimitive::scissor_start(x, y, width, height, layer, entity_id));
-  }
+                         EntityID entity_id = -1);
 
   // Add scissor end
-  void add_scissor_end(int layer, EntityID entity_id = -1) {
-    commands_.push_back(RenderPrimitive::scissor_end(layer, entity_id));
-  }
+  void add_scissor_end(int layer, EntityID entity_id = -1);
 
-  void add_shader_start(graphics::ShaderType *shader, int layer, EntityID entity_id = -1) {
-    commands_.push_back(RenderPrimitive::shader_start(shader, layer, entity_id));
-  }
+  void add_shader_start(graphics::ShaderType *shader, int layer, EntityID entity_id = -1);
 
-  void add_shader_end(int layer, EntityID entity_id = -1) {
-    commands_.push_back(RenderPrimitive::shader_end(layer, entity_id));
-  }
+  void add_shader_end(int layer, EntityID entity_id = -1);
 
-  void add_blend_start(blend::Mode mode, int layer, EntityID entity_id = -1) {
-    commands_.push_back(RenderPrimitive::blend_start(mode, layer, entity_id));
-  }
+  void add_blend_start(blend::Mode mode, int layer, EntityID entity_id = -1);
 
-  void add_blend_end(int layer, EntityID entity_id = -1) {
-    commands_.push_back(RenderPrimitive::blend_end(layer, entity_id));
-  }
+  void add_blend_end(int layer, EntityID entity_id = -1);
 
   // Add ring (for circular progress background)
   void add_ring(float center_x, float center_y, float inner_radius,
                 float outer_radius, int segments, Color color, int layer,
-                EntityID entity_id = -1) {
-    commands_.push_back(RenderPrimitive::ring(center_x, center_y, inner_radius,
-                                              outer_radius, segments, color,
-                                              layer, entity_id));
-  }
+                EntityID entity_id = -1);
 
   // Add ring segment (for circular progress fill)
   void add_ring_segment(float center_x, float center_y, float inner_radius,
                         float outer_radius, float start_angle, float end_angle,
                         int segments, Color color, int layer,
-                        EntityID entity_id = -1) {
-    commands_.push_back(RenderPrimitive::ring_segment(
-        center_x, center_y, inner_radius, outer_radius, start_angle, end_angle,
-        segments, color, layer, entity_id));
-  }
+                        EntityID entity_id = -1);
 
   // Add nine-slice border
   void add_nine_slice(const RectangleType &rect, TextureType texture, int left,
                       int top, int right, int bottom, Color tint, int layer,
                       EntityID entity_id = -1, float rotation = 0.f,
-                      float rot_center_x = 0.f, float rot_center_y = 0.f) {
-    commands_.push_back(RenderPrimitive::nine_slice(
-        rect, texture, left, top, right, bottom, tint, layer, entity_id,
-        rotation, rot_center_x, rot_center_y));
-  }
+                      float rot_center_x = 0.f, float rot_center_y = 0.f);
 
   // By layer only: a type tiebreak would move scissors off what they clip.
   // Stable, so emission order still decides within a layer. Opt-in via
   // UIStylingDefaults::sort_draws_by_layer.
-  void sort() {
-    for (size_t i = 1; i < commands_.size(); ++i) {
-      RenderPrimitive key = commands_[i];
-      size_t j = i;
-      while (j > 0 && commands_[j - 1].layer > key.layer) {
-        commands_[j] = commands_[j - 1];
-        --j;
-      }
-      commands_[j] = key;
-    }
-  }
+  void sort();
 
   [[nodiscard]] const ArenaVector<RenderPrimitive> &commands() const {
     return commands_;
@@ -1044,259 +203,7 @@ public:
     size_t creates = 0;
   };
 
-  void render(const RenderCommandBuffer &buffer, FontManager &fonts) {
-    text_effect::begin_frame();
-    statistics = {}; // Reset stats
-    const auto &commands = buffer.commands();
-    statistics.total_commands = commands.size();
-
-    std::optional<std::array<int, 4>> active_clip;
-    blend::Mode active_blend = blend::current();
-    std::optional<graphics::ShaderType> active_shader;
-    size_t i = 0;
-    while (i < commands.size()) {
-      const auto &cmd = commands[i];
-      capture::Scope attribute(cmd.entity_id, cmd.layer);
-
-      switch (cmd.type) {
-      case RenderPrimitiveType::Border: {
-        const auto &border = cmd.data.outline;
-        with_primitive_rotation(
-            border.rect, border.rotation, border.rot_center_x,
-            border.rot_center_y, [&] {
-              draw_uniform_border(border.rect, border.roundness, border.segments,
-                                  border.corners, border.thickness,
-                                  border.color, border.edge);
-            });
-        note_draw();
-        ++i;
-        break;
-      }
-      case RenderPrimitiveType::Line:
-        draw_line_ex(cmd.data.line.start, cmd.data.line.end,
-                     cmd.data.line.thickness, cmd.data.line.color);
-        note_draw();
-        ++i;
-        break;
-
-      case RenderPrimitiveType::GradientRectangle: {
-        const auto &g = cmd.data.gradient;
-        const bool rotated = g.rotation != 0.f;
-        if (rotated)
-          push_rotation(g.rot_center_x != 0.f || g.rot_center_y != 0.f
-                            ? g.rot_center_x
-                            : g.rect.x + g.rect.width * .5f,
-                        g.rot_center_x != 0.f || g.rot_center_y != 0.f
-                            ? g.rot_center_y
-                            : g.rect.y + g.rect.height * .5f,
-                        g.rotation);
-        if (g.inner_stop_count == 0) {
-          draw_rectangle_rounded_gradient(g.rect, g.roundness, g.segments,
-                                          g.corners, g.from, g.to,
-                                          g.horizontal);
-        } else {
-          GradientFill fill{g.from, g.to, g.horizontal};
-          fill.inner_stops.assign(g.inner_stops,
-                                  g.inner_stops + g.inner_stop_count);
-          draw_rectangle_rounded_gradient(g.rect, g.roundness, g.segments,
-                                          g.corners, fill.stops(),
-                                          g.horizontal);
-        }
-        if (rotated)
-          pop_rotation();
-        note_draw();
-        ++i;
-        break;
-      }
-      case RenderPrimitiveType::Rectangle: {
-        size_t batch_end = find_batch_end(commands, i);
-        render_rectangle_batch(commands, i, batch_end);
-        statistics.rectangle_batches++;
-        i = batch_end;
-        break;
-      }
-
-      case RenderPrimitiveType::RoundedRectangle: {
-        size_t batch_end = find_batch_end(commands, i);
-        render_rounded_rectangle_batch(commands, i, batch_end);
-        statistics.rectangle_batches++;
-        i = batch_end;
-        break;
-      }
-
-      case RenderPrimitiveType::RectangleOutline: {
-        size_t batch_end = find_batch_end(commands, i);
-        render_outline_batch(commands, i, batch_end);
-        i = batch_end;
-        break;
-      }
-
-      case RenderPrimitiveType::RoundedRectangleOutline: {
-        size_t batch_end = find_batch_end(commands, i);
-        render_rounded_outline_batch(commands, i, batch_end);
-        i = batch_end;
-        break;
-      }
-
-      case RenderPrimitiveType::Text:
-        render_text(cmd, fonts);
-        statistics.text_commands++;
-        i++;
-        break;
-
-      case RenderPrimitiveType::TextUnits:
-        render_text_units(cmd, fonts);
-        statistics.text_commands++;
-        i++;
-        break;
-
-      case RenderPrimitiveType::Image:
-        render_image(cmd);
-        statistics.image_commands++;
-        i++;
-        break;
-
-      case RenderPrimitiveType::ScissorStart: {
-        std::array<int, 4> clip{cmd.data.scissor.x, cmd.data.scissor.y,
-                                cmd.data.scissor.width, cmd.data.scissor.height};
-        if (active_clip && *active_clip == clip) {
-          i++;
-          break;
-        }
-        active_clip = clip;
-        begin_scissor_mode(clip[0], clip[1], clip[2], clip[3]);
-        statistics.scissor_operations++;
-        i++;
-        break;
-      }
-
-      case RenderPrimitiveType::ScissorEnd:
-        if (active_clip && i + 1 < commands.size() &&
-            commands[i + 1].type == RenderPrimitiveType::ScissorStart) {
-          const auto &next = commands[i + 1].data.scissor;
-          if (*active_clip == std::array<int, 4>{next.x, next.y, next.width, next.height}) {
-            i += 2;
-            break;
-          }
-        }
-        if (!active_clip) {
-          i++;
-          break;
-        }
-        active_clip.reset();
-        end_scissor_mode();
-        statistics.scissor_operations++;
-        i++;
-        break;
-
-      case RenderPrimitiveType::ShaderStart: {
-        auto *shader = cmd.data.shader.shader;
-        if (!shader || shader->id == 0 ||
-            (active_shader && active_shader->id == shader->id)) {
-          i++;
-          break;
-        }
-        active_shader = *shader;
-        ::afterhours::begin_shader_mode(*shader);
-        statistics.shader_operations++;
-        i++;
-        break;
-      }
-
-      case RenderPrimitiveType::ShaderEnd:
-        if (active_shader && i + 1 < commands.size() &&
-            commands[i + 1].type == RenderPrimitiveType::ShaderStart &&
-            commands[i + 1].data.shader.shader &&
-            commands[i + 1].data.shader.shader->id == active_shader->id) {
-          i += 2;
-          break;
-        }
-        if (!active_shader) {
-          i++;
-          break;
-        }
-        active_shader.reset();
-        ::afterhours::end_shader_mode();
-        statistics.shader_operations++;
-        i++;
-        break;
-
-      case RenderPrimitiveType::BlendStart:
-        // set_blend_mode flushes on change, so a redundant start is not free.
-        if (cmd.data.blend.mode != active_blend) {
-          set_blend_mode(cmd.data.blend.mode);
-          active_blend = cmd.data.blend.mode;
-          statistics.blend_operations++;
-        }
-        i++;
-        break;
-
-      case RenderPrimitiveType::BlendEnd:
-        if (i + 1 < commands.size() &&
-            commands[i + 1].type == RenderPrimitiveType::BlendStart &&
-            commands[i + 1].data.blend.mode == active_blend) {
-          i += 2; // adjacent End/Start of the active mode draws nothing apart
-          break;
-        }
-        if (active_blend != blend::Mode::Alpha) {
-          set_blend_mode(blend::Mode::Alpha);
-          active_blend = blend::Mode::Alpha;
-          statistics.blend_operations++;
-        }
-        i++;
-        break;
-
-      case RenderPrimitiveType::Ring:
-        render_ring(cmd);
-        note_draw();
-        i++;
-        break;
-
-      case RenderPrimitiveType::RingSegment:
-        render_ring_segment(cmd);
-        note_draw();
-        i++;
-        break;
-
-      case RenderPrimitiveType::NineSlice:
-        render_nine_slice(cmd);
-        note_draw(true);
-        i++;
-        break;
-
-      case RenderPrimitiveType::Custom:
-        with_primitive_rotation(
-            cmd.data.custom.rect, cmd.data.custom.rotation,
-            cmd.data.custom.rot_center_x, cmd.data.custom.rot_center_y, [&] {
-              if (cmd.data.custom.fn_ctx && *cmd.data.custom.fn_ctx) {
-                (*cmd.data.custom.fn_ctx)(RenderPrimitive::DrawContext{
-                    cmd.data.custom.rect, cmd.data.custom.scale});
-                note_draw();
-              } else if (cmd.data.custom.fn && *cmd.data.custom.fn) {
-                (*cmd.data.custom.fn)(cmd.data.custom.rect);
-                note_draw();
-              }
-            });
-        i++;
-        break;
-
-      default:
-        i++;
-        break;
-      }
-    }
-#if AFTERHOURS_ENABLE_PROFILING
-    statistics.creates =
-        static_cast<size_t>(render_counters::take_creates());
-    auto &collector = profiling::default_collector();
-    AFTERHOURS_PROFILE_COUNTER(collector, "render.draws", "count",
-                               static_cast<double>(statistics.draws));
-    AFTERHOURS_PROFILE_COUNTER(collector, "render.binds", "count",
-                               static_cast<double>(statistics.binds));
-    AFTERHOURS_PROFILE_COUNTER(collector, "render.creates", "count",
-                               static_cast<double>(statistics.creates));
-#endif
-  }
+  void render(const RenderCommandBuffer &buffer, FontManager &fonts);
 
   [[nodiscard]] const Stats &stats() const { return statistics; }
 
@@ -1306,291 +213,44 @@ private:
   // A bind is the texture a draw samples; text draws bind the font texture.
   // Compiled out when profiling is off (same pattern as
   // render_counters::note_create), so disabled builds pay nothing per draw.
-  void note_draw(bool binds_texture = false) {
-#if AFTERHOURS_ENABLE_PROFILING
-    ++statistics.draws;
-    if (binds_texture) ++statistics.binds;
-#else
-    (void)binds_texture;
-#endif
-  }
+  void note_draw(bool binds_texture = false);
 
   // Find the end of a batch of commands with same type and layer
   static size_t find_batch_end(const ArenaVector<RenderPrimitive> &cmds,
-                               size_t start) {
-    if (start >= cmds.size())
-      return start;
-    const auto &first = cmds[start];
-    size_t end = start + 1;
-    while (end < cmds.size() && cmds[end].type == first.type &&
-           cmds[end].layer == first.layer) {
-      end++;
-    }
-    return end;
-  }
+                               size_t start);
 
   void render_rectangle_batch(const ArenaVector<RenderPrimitive> &cmds,
-                              size_t start, size_t end) {
-    for (size_t i = start; i < end; ++i) {
-      capture::Scope attribute(cmds[i].entity_id, cmds[i].layer);
-      const auto &rect = cmds[i].data.rectangle;
-      const bool has_center = rect.rot_center_x != 0.f || rect.rot_center_y != 0.f;
-      const float cx = has_center ? rect.rot_center_x
-                                  : rect.rect.x + rect.rect.width * .5f;
-      const float cy = has_center ? rect.rot_center_y
-                                  : rect.rect.y + rect.rect.height * .5f;
-      if (rect.rotation != 0.f && has_center &&
-          (cx != rect.rect.x + rect.rect.width * .5f ||
-           cy != rect.rect.y + rect.rect.height * .5f)) {
-        push_rotation(cx, cy, rect.rotation);
-        draw_rectangle_rounded(rect.rect, 0.0f, 0, rect.fill_color,
-                               std::bitset<4>().reset());
-        pop_rotation();
-      } else {
-        draw_rectangle_rounded_rotated(rect.rect, 0.0f, 0, rect.fill_color,
-                                       std::bitset<4>().reset(), rect.rotation);
-      }
-      note_draw();
-    }
-  }
+                              size_t start, size_t end);
 
   void render_rounded_rectangle_batch(const ArenaVector<RenderPrimitive> &cmds,
-                                      size_t start, size_t end) {
-    for (size_t i = start; i < end; ++i) {
-      capture::Scope attribute(cmds[i].entity_id, cmds[i].layer);
-      const auto &rect = cmds[i].data.rectangle;
-      const bool has_center = rect.rot_center_x != 0.f || rect.rot_center_y != 0.f;
-      const float cx = has_center ? rect.rot_center_x
-                                  : rect.rect.x + rect.rect.width * .5f;
-      const float cy = has_center ? rect.rot_center_y
-                                  : rect.rect.y + rect.rect.height * .5f;
-      if (rect.rotation != 0.f && has_center &&
-          (cx != rect.rect.x + rect.rect.width * .5f ||
-           cy != rect.rect.y + rect.rect.height * .5f)) {
-        push_rotation(cx, cy, rect.rotation);
-        draw_rectangle_rounded(rect.rect, rect.roundness, rect.segments,
-                               rect.fill_color, rect.corners);
-        pop_rotation();
-      } else {
-        draw_rectangle_rounded_rotated(rect.rect, rect.roundness, rect.segments,
-                                       rect.fill_color, rect.corners,
-                                       rect.rotation);
-      }
-      note_draw();
-    }
-  }
+                                      size_t start, size_t end);
 
   void render_outline_batch(const ArenaVector<RenderPrimitive> &cmds,
-                            size_t start, size_t end) {
-    for (size_t i = start; i < end; ++i) {
-      capture::Scope attribute(cmds[i].entity_id, cmds[i].layer);
-      const auto &outline = cmds[i].data.outline;
-      const bool rotated = outline.rotation != 0.f;
-      if (rotated)
-        push_rotation(outline.rot_center_x != 0.f || outline.rot_center_y != 0.f
-                          ? outline.rot_center_x
-                          : outline.rect.x + outline.rect.width * .5f,
-                      outline.rot_center_x != 0.f || outline.rot_center_y != 0.f
-                          ? outline.rot_center_y
-                          : outline.rect.y + outline.rect.height * .5f,
-                      outline.rotation);
-      if (outline.thickness > 1.0f) {
-        // Draw multiple outlines for thickness effect
-        for (float t = 0; t < outline.thickness; t += 1.0f) {
-          RectangleType thickRect = {outline.rect.x - t, outline.rect.y - t,
-                                     outline.rect.width + t * 2.0f,
-                                     outline.rect.height + t * 2.0f};
-          draw_rectangle_outline(thickRect, outline.color);
-          note_draw();
-        }
-      } else {
-        draw_rectangle_outline(outline.rect, outline.color);
-        note_draw();
-      }
-      if (rotated)
-        pop_rotation();
-    }
-  }
+                            size_t start, size_t end);
 
   void render_rounded_outline_batch(const ArenaVector<RenderPrimitive> &cmds,
-                                    size_t start, size_t end) {
-    for (size_t i = start; i < end; ++i) {
-      capture::Scope attribute(cmds[i].entity_id, cmds[i].layer);
-      const auto &outline = cmds[i].data.outline;
-      push_rotation(outline.rot_center_x != 0.f || outline.rot_center_y != 0.f
-                        ? outline.rot_center_x
-                        : outline.rect.x + outline.rect.width * .5f,
-                    outline.rot_center_x != 0.f || outline.rot_center_y != 0.f
-                        ? outline.rot_center_y
-                        : outline.rect.y + outline.rect.height * .5f,
-                    outline.rotation);
-      if (outline.thickness > 1.0f) {
-        // roundness is a FRACTION of the shorter side, so reusing it on the
-        // grown rect grows the radius too and the rings bow apart at the
-        // corners. An outward offset of t keeps them concentric only if the
-        // radius also grows by t.
-        const float base =
-            std::min(outline.rect.width, outline.rect.height);
-        const float r0 = outline.roundness * 0.5f * base;
-        for (float t = 0; t < outline.thickness; t += 1.0f) {
-          RectangleType thickRect = {outline.rect.x - t, outline.rect.y - t,
-                                     outline.rect.width + t * 2.0f,
-                                     outline.rect.height + t * 2.0f};
-          const float shorter =
-              std::min(thickRect.width, thickRect.height);
-          const float rn =
-              shorter <= 0.f
-                  ? 0.f
-                  : std::clamp(2.f * (r0 + t) / shorter, 0.f, 1.f);
-          draw_rectangle_rounded_lines(thickRect, rn, outline.segments,
-                                       outline.color, outline.corners);
-          note_draw();
-        }
-      } else {
-        draw_rectangle_rounded_lines(outline.rect, outline.roundness,
-                                     outline.segments, outline.color,
-                                     outline.corners);
-        note_draw();
-      }
-      pop_rotation();
-    }
-  }
+                                    size_t start, size_t end);
 
-  void render_text(const RenderPrimitive &cmd, FontManager &fonts) {
-    if (!cmd.data.text.text)
-      return;
-    if (cmd.data.text.font_name && cmd.data.text.font_name[0] != '\0')
-      fonts.set_active(cmd.data.text.font_name);
-    Font font = fonts.get_active_font();
-    const float fontSize = cmd.data.text.font_size;
-    const float spacing = 1.0f + cmd.data.text.letter_spacing;
-    const TextEffects effects = detail::unpack_text_effects(
-        cmd.data.text.effects, cmd.data.text.has_shadow,
-        cmd.data.text.shadow_color, cmd.data.text.shadow_offset_x,
-        cmd.data.text.shadow_offset_y);
+  void render_text(const RenderPrimitive &cmd, FontManager &fonts);
 
-    Vector2Type startPos = {cmd.data.text.rect.x, cmd.data.text.rect.y};
-    Vector2Type textSize =
-        measure_text_utf8(font, cmd.data.text.text, fontSize, spacing);
-    // Alignment sees the squeezed advance, exactly as position_text_ex does
-    // for the immediate path. Centring on the unsqueezed width here is how
-    // the two renderers would drift apart.
-    textSize.x *= effects.scale_x();
-    startPos.y =
-        cmd.data.text.rect.y + (cmd.data.text.rect.height - textSize.y) / 2.0f;
-    if (cmd.data.text.alignment == TextAlignment::Center)
-      startPos.x = std::max(
-          cmd.data.text.rect.x,
-          cmd.data.text.rect.x + (cmd.data.text.rect.width - textSize.x) / 2.0f);
-    else if (cmd.data.text.alignment == TextAlignment::Right)
-      startPos.x = std::max(cmd.data.text.rect.x, cmd.data.text.rect.x +
-                                                       cmd.data.text.rect.width -
-                                                       textSize.x);
-    const std::optional<TextStroke> stroke =
-        cmd.data.text.has_stroke
-            ? std::optional<TextStroke>(TextStroke{cmd.data.text.stroke_color,
-                                                   cmd.data.text.stroke_thickness})
-            : std::nullopt;
-    const int layers = text_effect::draw_layers(
-        font, cmd.data.text.text, startPos, fontSize, spacing,
-        cmd.data.text.color, stroke, effects, cmd.data.text.rotation,
-        cmd.data.text.rot_center_x, cmd.data.text.rot_center_y);
-    for (int i = 0; i < layers; ++i)
-      note_draw(true);
-  }
+  void render_text_units(const RenderPrimitive &cmd, FontManager &fonts);
 
-  void render_text_units(const RenderPrimitive &cmd, FontManager &fonts) {
-    const auto &tu = cmd.data.text_units;
-    if (!tu.units || tu.count == 0)
-      return;
-    if (tu.font_name && tu.font_name[0] != '\0')
-      fonts.set_active(tu.font_name);
-    Font font = fonts.get_active_font();
-    const float spacing = 1.0f + tu.letter_spacing;
-    const TextEffects effects = detail::unpack_text_effects(
-        tu.effects, tu.has_shadow, tu.shadow_color, tu.shadow_offset_x,
-        tu.shadow_offset_y);
-    const std::optional<TextStroke> stroke =
-        tu.has_stroke ? std::optional<TextStroke>(
-                            TextStroke{tu.stroke_color, tu.stroke_thickness})
-                      : std::nullopt;
-    for (size_t i = 0; i < tu.count; ++i) {
-      const TextUnitInstance &u = tu.units[i];
-      if (!u.text)
-        continue;
-      Vector2Type size = measure_text_utf8(font, u.text, u.font_size, spacing);
-      size.x *= effects.scale_x();
-      Vector2Type pos{tu.rect.x + u.x, tu.rect.y + u.y + (tu.rect.height - size.y) / 2.0f};
-      const float rotation = tu.rotation + u.rotation;
-      const float center_x = u.rotation != 0.f ? pos.x + size.x / 2.f : tu.rot_center_x;
-      const float center_y = u.rotation != 0.f ? pos.y + size.y / 2.f : tu.rot_center_y;
-      TextEffects unit = effects;
-      if (u.has_gradient)
-        unit.gradient =
-            TextGradient{u.gradient_from, u.gradient_to, u.gradient_horizontal};
-      const int layers = text_effect::draw_layers(
-          font, u.text, pos, u.font_size, spacing, u.color, stroke, unit,
-          rotation, center_x, center_y);
-      for (int n = 0; n < layers; ++n)
-        note_draw(true);
-    }
-  }
+  void render_image(const RenderPrimitive &cmd);
 
-  void render_image(const RenderPrimitive &cmd) {
-    const bool rotated = cmd.data.image.rotation != 0.f;
-    if (rotated)
-      push_rotation(cmd.data.image.rot_center_x != 0.f ||
-                            cmd.data.image.rot_center_y != 0.f
-                        ? cmd.data.image.rot_center_x
-                        : cmd.data.image.dest_rect.x +
-                              cmd.data.image.dest_rect.width * .5f,
-                    cmd.data.image.rot_center_x != 0.f ||
-                            cmd.data.image.rot_center_y != 0.f
-                        ? cmd.data.image.rot_center_y
-                        : cmd.data.image.dest_rect.y +
-                              cmd.data.image.dest_rect.height * .5f,
-                    cmd.data.image.rotation);
-    texture_manager::draw_texture_pro(
-        cmd.data.image.texture, cmd.data.image.source_rect,
-        cmd.data.image.dest_rect,
-        {cmd.data.image.dest_rect.width, cmd.data.image.dest_rect.height}, 0.f,
-        cmd.data.image.tint, cmd.data.image.filter);
-    if (rotated)
-      pop_rotation();
-    note_draw(true);
-  }
+  void render_ring(const RenderPrimitive &cmd);
 
-  void render_ring(const RenderPrimitive &cmd) {
-    draw_ring(cmd.data.ring.center_x, cmd.data.ring.center_y,
-              cmd.data.ring.inner_radius, cmd.data.ring.outer_radius,
-              cmd.data.ring.segments, cmd.data.ring.color);
-  }
+  void render_ring_segment(const RenderPrimitive &cmd);
 
-  void render_ring_segment(const RenderPrimitive &cmd) {
-    draw_ring_segment(
-        cmd.data.ring_segment.center_x, cmd.data.ring_segment.center_y,
-        cmd.data.ring_segment.inner_radius, cmd.data.ring_segment.outer_radius,
-        cmd.data.ring_segment.start_angle, cmd.data.ring_segment.end_angle,
-        cmd.data.ring_segment.segments, cmd.data.ring_segment.color);
-  }
-
-  void render_nine_slice(const RenderPrimitive &cmd) {
-    const auto &n = cmd.data.nine_slice;
-    with_primitive_rotation(n.rect, n.rotation, n.rot_center_x,
-                            n.rot_center_y, [&] {
-                              draw_texture_npatch(n.texture, n.rect, n.left,
-                                                  n.top, n.right, n.bottom,
-                                                  n.tint);
-                            });
-  }
+  void render_nine_slice(const RenderPrimitive &cmd);
 };
 
 // Global render arena for command buffering
 // Reset at frame start, after previous frame's render is complete
-inline Arena &get_render_arena() {
-  static Arena arena(2 * 1024 * 1024); // 2MB for render commands
-  return arena;
-}
+Arena &get_render_arena();
 
 } // namespace ui
 } // namespace afterhours
+
+#ifndef AH_COMPILED
+#include "render_primitives_impl.h"
+#endif
