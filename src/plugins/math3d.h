@@ -13,7 +13,7 @@
 #include <cmath>
 
 #include "../config.h"
-#include "../developer.h"
+#include "../host_types.h"
 
 namespace afterhours {
 

@@ -6,6 +6,8 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
+- **Host types split from the ECS (`src/host_types.h`).** The replaceable vector, rectangle, texture, colour, font, matrix, and mesh types, draw and matrix modes, and `distance_sq` moved out of `developer.h`, which re-exports them beside the ECS and plugin helpers. Rect, capture, measure memo, colour, math, overlay, low level state, and the font helpers take only the types, so `graphics.h` no longer drags in queries and systems. Apps that named ECS types through one of those value headers need `developer.h` or `ecs.h` themselves. Covered by `host_types_test`, including a host-defined `Vector2Type`.
+
 - **Graphics types split from drawing helpers (`src/graphics_types.h`).** Display and cursor modes, render texture and shader handles, `Camera2D`, `Config`, and `ColorLike` moved out of `graphics_common.h`; rlgl stays there. UI components and context and the input system stop including backend drawing bodies for a shader pointer, a blend mode, and one line of gamepad text, while tooltip includes the drawing helpers it calls. A TU that uses `input::RenderConnectedGamepads` on raylib now includes `drawing_helpers.h` itself. Old graphics and drawing includes keep re-exporting the types. Covered by `graphics_types_test`.
 
 - **Component config no longer includes the layout solver.** `component_config.h` and `styling_defaults.h` include the components, layout types, text selection, and UI collection headers they actually use, which `autolayout.h` used to re-export for them. Apps that named `AutoLayout`, the window manager, or fmt through a config include need that include themselves now; `ui.h` is unchanged. Covered by `component_config_header_test`.
