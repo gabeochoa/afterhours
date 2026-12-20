@@ -1,6 +1,6 @@
 #pragma once
 
-#include "input_system.h"
+#include "input_types.h"
 #include <array>
 #include <charconv>
 #include <optional>
@@ -45,8 +45,8 @@ constexpr NamedCode GAMEPAD_AXES[] = {
 };
 
 constexpr NamedCode MOUSE_AXES[] = {
-    {static_cast<int>(input::MouseAxis::X), "X"},
-    {static_cast<int>(input::MouseAxis::Y), "Y"},
+    {static_cast<int>(input_types::MouseAxis::X), "X"},
+    {static_cast<int>(input_types::MouseAxis::Y), "Y"},
 };
 
 inline std::optional<int> integer(std::string_view text) {
@@ -94,19 +94,19 @@ inline bool valid_key(int key) {
 }
 }
 
-inline std::string encode(const input::AnyInput &binding) {
+inline std::string encode(const input_types::AnyInput &binding) {
     return std::visit([](const auto &value) -> std::string {
         using T = std::decay_t<decltype(value)>;
-        if constexpr (std::is_same_v<T, input::KeyChord>) {
+        if constexpr (std::is_same_v<T, input_types::KeyChord>) {
             return "v1:key:" + std::to_string(value.key) + ":" +
                    std::to_string(value.required_modifiers) + ":" +
                    std::to_string(value.has_explicit_modifiers);
-        } else if constexpr (std::is_same_v<T, input::GamepadAxisWithDir>) {
+        } else if constexpr (std::is_same_v<T, input_types::GamepadAxisWithDir>) {
             return "v1:gamepad_axis:" +
                    detail::code_name(detail::GAMEPAD_AXES,
                                      static_cast<int>(value.axis)) +
                    ":" + std::to_string(value.dir);
-        } else if constexpr (std::is_same_v<T, input::MouseAxisWithDir>) {
+        } else if constexpr (std::is_same_v<T, input_types::MouseAxisWithDir>) {
             return "v1:mouse_axis:" +
                    detail::code_name(detail::MOUSE_AXES,
                                      static_cast<int>(value.axis)) +
@@ -122,7 +122,7 @@ inline std::string encode(const input::AnyInput &binding) {
     }, binding);
 }
 
-inline std::optional<input::AnyInput> decode(std::string_view text) {
+inline std::optional<input_types::AnyInput> decode(std::string_view text) {
     std::array<std::string_view, 5> fields;
     std::size_t count = 0;
     for (;;) {
@@ -142,7 +142,7 @@ inline std::optional<input::AnyInput> decode(std::string_view text) {
         if (!modifiers || *modifiers < 0 || *modifiers > 15 ||
             !explicit_modifiers || (*explicit_modifiers != 0 && *explicit_modifiers != 1))
             return std::nullopt;
-        input::KeyChord key{*code};
+        input_types::KeyChord key{*code};
         key.required_modifiers = static_cast<std::uint8_t>(*modifiers);
         key.has_explicit_modifiers = *explicit_modifiers != 0;
         return key;
@@ -153,7 +153,7 @@ inline std::optional<input::AnyInput> decode(std::string_view text) {
                                              gamepad_buttons::LEFT_FACE_UP,
                                              gamepad_buttons::RIGHT_THUMB);
         if (!code) return std::nullopt;
-        return static_cast<input::GamepadButton>(*code);
+        return static_cast<input_types::GamepadButton>(*code);
     }
     if (count != 4) return std::nullopt;
     const auto direction = detail::integer(fields[3]);
@@ -163,25 +163,25 @@ inline std::optional<input::AnyInput> decode(std::string_view text) {
                                              gamepad_axes::LEFT_X,
                                              gamepad_axes::RIGHT_TRIGGER);
         if (!code) return std::nullopt;
-        return input::GamepadAxisWithDir{static_cast<input::GamepadAxis>(*code), *direction};
+        return input_types::GamepadAxisWithDir{static_cast<input_types::GamepadAxis>(*code), *direction};
     }
     if (fields[1] == "mouse_axis") {
         const auto code = detail::code_value(detail::MOUSE_AXES, fields[2], 0, 1);
         if (!code) return std::nullopt;
-        return input::MouseAxisWithDir{static_cast<input::MouseAxis>(*code), *direction};
+        return input_types::MouseAxisWithDir{static_cast<input_types::MouseAxis>(*code), *direction};
     }
     return std::nullopt;
 }
 
-inline std::vector<std::string> encode_bindings(const input::ValidInputs &bindings) {
+inline std::vector<std::string> encode_bindings(const input_types::ValidInputs &bindings) {
     std::vector<std::string> result;
     result.reserve(bindings.size());
     for (const auto &binding : bindings) result.push_back(encode(binding));
     return result;
 }
 
-inline std::optional<input::ValidInputs> decode_bindings(std::span<const std::string> records) {
-    input::ValidInputs result;
+inline std::optional<input_types::ValidInputs> decode_bindings(std::span<const std::string> records) {
+    input_types::ValidInputs result;
     result.reserve(records.size());
     for (const auto &record : records) {
         auto binding = decode(record);

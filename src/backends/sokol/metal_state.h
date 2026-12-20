@@ -12,9 +12,16 @@
 #include <set>
 #include <utility>
 #include <vector>
-// For sapp_dpi_scale/sapp_width/sapp_height used by the shim accessors below.
-// Declarations only (no SOKOL_IMPL); include-guard makes this safe to repeat.
+// For sapp_dpi_scale/sapp_width/sapp_height below, and the sg handles the
+// blur pipeline holds. Declarations only (no SOKOL_IMPL); the include
+// guards make this safe to repeat. This header can now arrive before
+// backend.h, through a font helper, so it makes the same NO_ENTRY choice
+// backend.h would have: afterhours calls sapp_run() itself.
+#ifndef SOKOL_NO_ENTRY
+#define SOKOL_NO_ENTRY
+#endif
 #include <sokol/sokol_app.h>
+#include <sokol/sokol_gfx.h>
 
 namespace afterhours::graphics::metal_detail {
 
