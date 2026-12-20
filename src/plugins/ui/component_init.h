@@ -3,6 +3,7 @@
 #include "tooltip.h"
 
 #include <algorithm>
+#include <format>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -19,7 +20,6 @@
 #include "context.h"
 #include "selectable_text.h"
 #include "entity_management.h"
-#include "fmt/format.h"
 
 namespace afterhours {
 
@@ -781,7 +781,7 @@ Entity &parent, const ComponentConfig &config,
     // Auto-derive debug name from label: "<label> <component_type>"
     entity.get<UIComponentDebug>().set_from_label(
         debug_name.empty() ? config.label
-                           : fmt::format("{} {}", config.label, debug_name));
+                           : std::format("{} {}", config.label, debug_name));
   }
 
   UIComponent &parent_cmp = parent.get<UIComponent>();

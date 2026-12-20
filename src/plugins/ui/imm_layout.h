@@ -5,6 +5,7 @@
 #include <bitset>
 #include <chrono>
 #include <fstream>
+#include <format>
 #include <string>
 #include <utility>
 
@@ -16,7 +17,6 @@
 #include "element_result.h"
 #include "measure_config.h"
 #include "entity_management.h"
-#include "fmt/format.h"
 #include "rendering.h"
 #include "rounded_corners.h"
 
@@ -465,9 +465,9 @@ ElementResult alert(HasUIContext auto &ctx, EntityParent ep_pair,
         colors::mix(ctx.theme.surface, LEVEL_COLOR, 0.22f));
   if (!config.has_border())
     config.with_border_left(LEVEL_COLOR, DefaultSpacing::resolve(4.f));
-  const std::string ACCESSIBLE_VALUE = fmt::format(
+  const std::string ACCESSIBLE_VALUE = std::format(
       "{}: {}", alert_level_name(level),
-      HAS_TITLE ? fmt::format("{} {}", TITLE, message)
+      HAS_TITLE ? std::format("{} {}", TITLE, message)
                 : std::string(message));
   config.with_accessible(AccessibleRole::Text,
                          HAS_TITLE ? TITLE : std::string("alert"))
@@ -711,7 +711,7 @@ ElementResult icon_row(HasUIContext auto &ctx, EntityParent ep_pair,
                    afterhours::texture_manager::HasTexture::Alignment::Center)
                .with_size(ComponentSize{icon_width, icon_height})
                .with_skip_grid_snap(config.skip_grid_snap)
-               .with_debug_name(fmt::format("icon_row_item_{}", i)));
+               .with_debug_name(std::format("icon_row_item_{}", i)));
     i++;
   }
 

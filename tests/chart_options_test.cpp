@@ -38,4 +38,35 @@ TEST(chart_options_defaults_and_colors) {
   CHECK(label_colored);
 }
 
+// The axis and point labels are the UI's spec'd float output ({:.3g} and
+// {:.2f}). They moved from fmt to std::format, which spells every case here
+// the same way fmt did, exponent and rounding included. Pin the drawn text
+// rather than the formatter, so a toolchain that spells one differently
+// fails where a player would see it.
+TEST(chart_float_labels_keep_their_spelling) {
+  ImmTestHarness h;
+  LineChartOptions opts;
+  opts.unit = "ms";
+  opts.selected_index = 1;
+  opts.show_hover = false;
+  ChartSeries s{"s",
+                {{0.0001, 0}, {1, 2.675}, {1000000, 1234.5678}},
+                Color{10, 20, 30, 255}};
+  line_chart(h.context(), mk(h.root(), 0), {s}, opts,
+             ComponentConfig{}.with_size({pixels(480), pixels(220)})
+                 .with_debug_name("chart"));
+  h.render();
+  std::vector<std::string> texts;
+  for (auto &c : h.drawn("text"))
+    texts.push_back(c.text);
+  auto drawn = [&](const std::string &want) {
+    return std::find(texts.begin(), texts.end(), want) != texts.end();
+  };
+  CHECK(drawn("1.23e+03")); // high, {:.3g}
+  CHECK(drawn("0"));        // low, no trailing .0
+  CHECK(drawn("0.0001"));   // start, not 1e-04 at this precision
+  CHECK(drawn("1e+06"));    // end
+  CHECK(drawn("2.67 ms"));  // selected point, {:.2f} rounds the stored double
+}
+
 int main() { return ui_test::run_registered_tests("chart_options_test"); }

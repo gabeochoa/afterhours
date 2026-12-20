@@ -158,4 +158,29 @@ TEST(overlay_and_cleanup_visit_a_shared_root_once) {
   config() = {};
 }
 
+// This message is the UI's one unspecced float output a person reads, and
+// unspecced is where fmt and std::format part: fmt writes 1000000 and
+// 0.0001, std::format writes 1e+06 and 1e-04. Ordinary sizes spell the
+// same either way. Both are pinned so the change is a decision on record
+// rather than something a later reader discovers.
+TEST(touch_target_message_float_spelling) {
+  ui_test::ImmTestHarness h;
+  h.begin_frame();
+  auto small = button(h.context(), mk(h.root(), 0), target(32.5f, 44));
+  h.layout_only();
+  config() = {};
+  config().mode = ValidationMode::Warn;
+  config().enforce_min_touch_target = true;
+  config().highlight_violations = true;
+  validate(h);
+  CHECK(small.ent().has<ValidationViolation>());
+  CHECK(small.ent().get<ValidationViolation>().message ==
+        "Clickable area 32.5x44 is below 44x44");
+  config().min_touch_target_size = 1000000.f;
+  validate(h);
+  CHECK(small.ent().get<ValidationViolation>().message ==
+        "Clickable area 32.5x44 is below 1e+06x1e+06");
+  config() = {};
+}
+
 int main() { return ui_test::run_registered_tests("touch target validation"); }
