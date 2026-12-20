@@ -2,11 +2,11 @@
 #pragma once
 
 #include <algorithm>
-#include <cmath>
 #include <optional>
 #include <string>
 #include <string_view>
 
+#include "../config.h"
 #include "../core/base_component.h"
 #include "../developer.h"
 
@@ -132,7 +132,7 @@ static const Color soft_red = Color{215, 85, 85, 255};
 static const Color soft_orange = Color{235, 155, 65, 255};
 static const Color soft_yellow = Color{215, 155, 65, 255};
 
-static Color darken(const Color &color, const float factor = 0.8f) {
+inline Color darken(const Color &color, const float factor = 0.8f) {
   Color darkerColor;
   darkerColor.r = static_cast<unsigned char>(color.r * factor);
   darkerColor.g = static_cast<unsigned char>(color.g * factor);
@@ -141,7 +141,7 @@ static Color darken(const Color &color, const float factor = 0.8f) {
   return darkerColor;
 }
 
-static Color lighten(const Color &color, const float amount = 0.2f) {
+inline Color lighten(const Color &color, const float amount = 0.2f) {
   Color lighterColor;
   lighterColor.r = static_cast<unsigned char>(
       std::min(255, static_cast<int>(color.r + (255 - color.r) * amount)));
@@ -153,7 +153,7 @@ static Color lighten(const Color &color, const float amount = 0.2f) {
   return lighterColor;
 }
 
-static Color lerp(const Color &a, const Color &b, float t) {
+inline Color lerp(const Color &a, const Color &b, float t) {
   return Color{
       static_cast<unsigned char>(a.r + static_cast<int>((b.r - a.r) * t)),
       static_cast<unsigned char>(a.g + static_cast<int>((b.g - a.g) * t)),
@@ -162,7 +162,7 @@ static Color lerp(const Color &a, const Color &b, float t) {
   };
 }
 
-static Color increase(const Color &color, const int factor = 10) {
+inline Color increase(const Color &color, const int factor = 10) {
   Color darkerColor;
   darkerColor.r = static_cast<unsigned char>(color.r + factor);
   darkerColor.g = static_cast<unsigned char>(color.g + factor);
@@ -171,13 +171,13 @@ static Color increase(const Color &color, const int factor = 10) {
   return darkerColor;
 }
 
-static Color set_opacity(const Color &color, const unsigned char alpha) {
+inline Color set_opacity(const Color &color, const unsigned char alpha) {
   Color transparentColor = color;
   transparentColor.a = alpha;
   return transparentColor;
 }
 
-static Color opacity_pct(const Color &color, const float percentage) {
+inline Color opacity_pct(const Color &color, const float percentage) {
   Color transparentColor = color;
   // Scale the alpha the colour already had, do not replace it: setting 255*pct
   // made a fully transparent fill become half-opaque at opacity 0.5, which is
@@ -188,7 +188,7 @@ static Color opacity_pct(const Color &color, const float percentage) {
 }
 
 // Additional color utility functions
-static Color get_opposite(const Color &color) {
+inline Color get_opposite(const Color &color) {
   Color opposite;
   opposite.r = static_cast<unsigned char>(255 - color.r);
   opposite.g = static_cast<unsigned char>(255 - color.g);
@@ -197,15 +197,15 @@ static Color get_opposite(const Color &color) {
   return opposite;
 }
 
-static unsigned char comp_min(const Color &a) {
+inline unsigned char comp_min(const Color &a) {
   return static_cast<unsigned char>(std::min({a.r, a.g, a.b}));
 }
 
-static unsigned char comp_max(const Color &a) {
+inline unsigned char comp_max(const Color &a) {
   return static_cast<unsigned char>(std::max({a.r, a.g, a.b}));
 }
 
-static bool is_empty(const Color &c) {
+inline bool is_empty(const Color &c) {
   return c.r == 0 && c.g == 0 && c.b == 0 && c.a == 0;
 }
 
@@ -219,123 +219,29 @@ struct HSV {
   float v = 0.f; // 0..1
 };
 
-static HSV to_hsv(const Color &color) {
-  const float r = color.r / 255.f;
-  const float g = color.g / 255.f;
-  const float b = color.b / 255.f;
-  const float cmax = std::max({r, g, b});
-  const float cmin = std::min({r, g, b});
-  const float delta = cmax - cmin;
+HSV to_hsv(const Color &color);
 
-  HSV hsv{0.f, cmax == 0.f ? 0.f : delta / cmax, cmax};
-  if (delta == 0.f)
-    return hsv;
-  if (cmax == r)
-    hsv.h = 60.f * std::fmod((g - b) / delta, 6.f);
-  else if (cmax == g)
-    hsv.h = 60.f * ((b - r) / delta + 2.f);
-  else
-    hsv.h = 60.f * ((r - g) / delta + 4.f);
-  hsv.h = std::fmod(hsv.h + 360.f, 360.f);
-  return hsv;
-}
-
-static Color from_hsv(const HSV &hsv, unsigned char alpha = 255) {
-  const float h = std::fmod(std::fmod(hsv.h, 360.f) + 360.f, 360.f);
-  const float s = std::clamp(hsv.s, 0.f, 1.f);
-  const float v = std::clamp(hsv.v, 0.f, 1.f);
-  const float c = v * s;
-  const float x = c * (1.f - std::abs(std::fmod(h / 60.f, 2.f) - 1.f));
-  const float m = v - c;
-
-  float r = 0.f, g = 0.f, b = 0.f;
-  if (h < 60.f) { r = c; g = x; }
-  else if (h < 120.f) { r = x; g = c; }
-  else if (h < 180.f) { g = c; b = x; }
-  else if (h < 240.f) { g = x; b = c; }
-  else if (h < 300.f) { r = x; b = c; }
-  else { r = c; b = x; }
-
-  return Color{static_cast<unsigned char>(std::round((r + m) * 255.f)),
-               static_cast<unsigned char>(std::round((g + m) * 255.f)),
-               static_cast<unsigned char>(std::round((b + m) * 255.f)), alpha};
-}
+Color from_hsv(const HSV &hsv, unsigned char alpha = 255);
 
 // "RRGGBB", or "RRGGBBAA" with include_alpha. No leading '#'.
-static std::string to_hex_string(const Color &color,
-                                 bool include_alpha = false) {
-  static constexpr char digits[] = "0123456789ABCDEF";
-  const unsigned char bytes[4] = {color.r, color.g, color.b, color.a};
-  std::string out;
-  const int count = include_alpha ? 4 : 3;
-  out.reserve(static_cast<size_t>(count * 2));
-  for (int i = 0; i < count; i++) {
-    out += digits[bytes[i] >> 4];
-    out += digits[bytes[i] & 0xF];
-  }
-  return out;
-}
+std::string to_hex_string(const Color &color, bool include_alpha = false);
 
 // Accepts an optional '#', then 3 ("36C" -> 33 66 CC), 6, or 8 hex digits.
-static std::optional<Color> parse_hex(std::string_view text) {
-  if (!text.empty() && text.front() == '#')
-    text.remove_prefix(1);
-  if (text.size() != 3 && text.size() != 6 && text.size() != 8)
-    return std::nullopt;
-
-  auto digit = [](char ch) -> int {
-    if (ch >= '0' && ch <= '9') return ch - '0';
-    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
-    if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
-    return -1;
-  };
-  unsigned char bytes[4] = {0, 0, 0, 255};
-  if (text.size() == 3) {
-    for (int i = 0; i < 3; i++) {
-      const int d = digit(text[static_cast<size_t>(i)]);
-      if (d < 0) return std::nullopt;
-      bytes[i] = static_cast<unsigned char>(d * 16 + d);
-    }
-  } else {
-    const int count = text.size() == 6 ? 3 : 4;
-    for (int i = 0; i < count; i++) {
-      const int hi = digit(text[static_cast<size_t>(i * 2)]);
-      const int lo = digit(text[static_cast<size_t>(i * 2 + 1)]);
-      if (hi < 0 || lo < 0) return std::nullopt;
-      bytes[i] = static_cast<unsigned char>(hi * 16 + lo);
-    }
-  }
-  return Color{bytes[0], bytes[1], bytes[2], bytes[3]};
-}
+std::optional<Color> parse_hex(std::string_view text);
 
 // Accessibility and contrast utilities inspired by Aether's Garnish library
 // https://github.com/Aeastr/Garnish
 
-// ============================================================
-// Luminance and Brightness (Garnish-inspired)
-// ============================================================
-
 // Helper: linearize a single sRGB component for luminance calculation
-static float linearize_srgb_component(unsigned char component) {
-  float c = static_cast<float>(component) / 255.0f;
-  if (c <= 0.04045f) {
-    return c / 12.92f;
-  }
-  return std::pow((c + 0.055f) / 1.055f, 2.4f);
-}
+float linearize_srgb_component(unsigned char component);
 
 // Relative luminance per WCAG 2.1 (returns 0.0 to 1.0)
 // Uses sRGB linearization as specified by WCAG
-static float luminance(const Color &color) {
-  float r = linearize_srgb_component(color.r);
-  float g = linearize_srgb_component(color.g);
-  float b = linearize_srgb_component(color.b);
-  return 0.2126f * r + 0.7152f * g + 0.0722f * b;
-}
+float luminance(const Color &color);
 
 // Perceived brightness (0.0 to 1.0) - simpler weighted average
 // Formula: (0.299*R + 0.587*G + 0.114*B) / 255
-static float brightness(const Color &color) {
+inline float brightness(const Color &color) {
   return (0.299f * static_cast<float>(color.r) +
           0.587f * static_cast<float>(color.g) +
           0.114f * static_cast<float>(color.b)) /
@@ -343,41 +249,19 @@ static float brightness(const Color &color) {
 }
 
 // Classification: is the color perceived as light?
-static bool is_light(const Color &color, float threshold = 0.5f) {
-  return luminance(color) >= threshold;
-}
+bool is_light(const Color &color, float threshold = 0.5f);
 
 // Classification: is the color perceived as dark?
-static bool is_dark(const Color &color, float threshold = 0.5f) {
-  return luminance(color) < threshold;
-}
+bool is_dark(const Color &color, float threshold = 0.5f);
 
 // The automatic hover look for one colour: dark lightens, light darkens.
 // HasColor::hover_bg applies it to a flat fill and the gradient renderers
 // apply it to each stop, so the two can't drift into different hovers.
-static Color hover_variant(const Color &color) {
-  return is_dark(color) ? lighten(color, 0.15f) : darken(color, 0.85f);
-}
-
-// ============================================================
-// Contrast Ratio (WCAG 2.1)
-// ============================================================
+Color hover_variant(const Color &color);
 
 // Returns contrast ratio between two colors (1:1 to 21:1)
 // Formula: (L1 + 0.05) / (L2 + 0.05) where L1 >= L2
-static float contrast_ratio(const Color &foreground, const Color &background) {
-  float l1 = luminance(foreground);
-  float l2 = luminance(background);
-  // Ensure l1 is the lighter luminance
-  if (l1 < l2) {
-    std::swap(l1, l2);
-  }
-  return (l1 + 0.05f) / (l2 + 0.05f);
-}
-
-// ============================================================
-// WCAG Compliance Levels
-// ============================================================
+float contrast_ratio(const Color &foreground, const Color &background);
 
 enum struct WCAGLevel {
   Fail,     // < 3:1
@@ -388,74 +272,24 @@ enum struct WCAGLevel {
 };
 
 // Determine WCAG compliance level for a color pair
-static WCAGLevel wcag_compliance(const Color &foreground,
-                                 const Color &background) {
-  float ratio = contrast_ratio(foreground, background);
-  if (ratio >= 7.0f) {
-    return WCAGLevel::AAA;
-  }
-  if (ratio >= 4.5f) {
-    return WCAGLevel::AA;
-  }
-  if (ratio >= 3.0f) {
-    return WCAGLevel::AALarge;
-  }
-  return WCAGLevel::Fail;
-}
+WCAGLevel wcag_compliance(const Color &foreground, const Color &background);
 
 // Check if color pair meets WCAG AA (4.5:1 for normal text)
-static bool meets_wcag_aa(const Color &foreground, const Color &background) {
-  return contrast_ratio(foreground, background) >= 4.5f;
-}
+bool meets_wcag_aa(const Color &foreground, const Color &background);
 
 // Check if color pair meets WCAG AAA (7:1 for normal text)
-static bool meets_wcag_aaa(const Color &foreground, const Color &background) {
-  return contrast_ratio(foreground, background) >= 7.0f;
-}
-
-// ============================================================
-// Auto-Contrast Text Generation (Core Garnish Feature)
-// ============================================================
+bool meets_wcag_aaa(const Color &foreground, const Color &background);
 
 // Monochromatic: Returns white or black text based on background luminance
-static Color auto_text_color(const Color &background) {
-  // Use luminance threshold of ~0.179 (W3C recommendation for text)
-  // This is derived from the contrast ratio formula
-  if (luminance(background) > 0.179f) {
-    return UI_BLACK;
-  }
-  return UI_WHITE;
-}
+Color auto_text_color(const Color &background);
 
 // Bi-chromatic: Returns one of two provided colors for best contrast
 // Falls back to pure white/black if neither option achieves minimum contrast
-static Color auto_text_color(const Color &background, const Color &light_option,
-                             const Color &dark_option,
-                             float min_contrast = 4.5f) {
-  float light_contrast = contrast_ratio(light_option, background);
-  float dark_contrast = contrast_ratio(dark_option, background);
-
-  // Pick the better of the two provided options
-  Color best_option =
-      (light_contrast > dark_contrast) ? light_option : dark_option;
-  float best_contrast = std::max(light_contrast, dark_contrast);
-
-  // If neither achieves minimum contrast, fall back to pure white/black
-  if (best_contrast < min_contrast) {
-    float white_contrast = contrast_ratio(UI_WHITE, background);
-    float black_contrast = contrast_ratio(UI_BLACK, background);
-    return (white_contrast > black_contrast) ? UI_WHITE : UI_BLACK;
-  }
-
-  return best_option;
-}
-
-// ============================================================
-// Color Harmony Utilities
-// ============================================================
+Color auto_text_color(const Color &background, const Color &light_option,
+                      const Color &dark_option, float min_contrast = 4.5f);
 
 // Mix two colors with weighted blend (weight 0.0 = all a, 1.0 = all b)
-static Color mix(const Color &a, const Color &b, float weight = 0.5f) {
+inline Color mix(const Color &a, const Color &b, float weight = 0.5f) {
   weight = std::clamp(weight, 0.0f, 1.0f);
   float inv_weight = 1.0f - weight;
   return Color{
@@ -467,52 +301,11 @@ static Color mix(const Color &a, const Color &b, float weight = 0.5f) {
 }
 
 // Adjust color luminance to achieve target contrast against background
-static Color ensure_contrast(const Color &color, const Color &background,
-                             float min_contrast = 4.5f) {
-  float current = contrast_ratio(color, background);
-  if (current >= min_contrast) {
-    return color; // Already meets requirement
-  }
-
-  // Determine if we should lighten or darken the color
-  float bg_lum = luminance(background);
-  bool should_lighten = bg_lum < 0.5f;
-
-  // Binary search for the right adjustment amount
-  Color result = color;
-  float lo = 0.0f, hi = 1.0f;
-  for (int i = 0; i < 16; ++i) { // 16 iterations for precision
-    float mid = (lo + hi) / 2.0f;
-    Color candidate =
-        should_lighten ? lighten(color, mid) : darken(color, 1.0f - mid);
-    float ratio = contrast_ratio(candidate, background);
-    if (ratio >= min_contrast) {
-      result = candidate;
-      hi = mid; // Try less adjustment
-    } else {
-      lo = mid; // Need more adjustment
-    }
-  }
-  return result;
-}
+Color ensure_contrast(const Color &color, const Color &background,
+                      float min_contrast = 4.5f);
 
 // Generate an optimal contrasting shade of the input color
-static Color contrasting_shade(const Color &color,
-                               float target_contrast = 4.5f) {
-  // Create a contrasting version by adjusting luminance significantly
-  float lum = luminance(color);
-  if (lum > 0.5f) {
-    // Color is light, create a dark shade
-    return ensure_contrast(darken(color, 0.3f), color, target_contrast);
-  } else {
-    // Color is dark, create a light shade
-    return ensure_contrast(lighten(color, 0.5f), color, target_contrast);
-  }
-}
-
-// ============================================================
-// Font Weight Optimization
-// ============================================================
+Color contrasting_shade(const Color &color, float target_contrast = 4.5f);
 
 enum struct FontWeight {
   Light = 300,
@@ -524,21 +317,8 @@ enum struct FontWeight {
 
 // Suggests minimum font weight for readability given contrast ratio
 // Lower contrast requires bolder fonts for legibility
-static FontWeight suggested_font_weight(const Color &foreground,
-                                        const Color &background) {
-  float ratio = contrast_ratio(foreground, background);
-  if (ratio >= 7.0f) {
-    return FontWeight::Light; // High contrast, any weight works
-  }
-  if (ratio >= 4.5f) {
-    return FontWeight::Regular; // AA compliant, normal weight
-  }
-  if (ratio >= 3.0f) {
-    return FontWeight::Medium; // Large text threshold, bump weight
-  }
-  // Below AA, recommend bolder fonts for readability
-  return FontWeight::Bold;
-}
+FontWeight suggested_font_weight(const Color &foreground,
+                                 const Color &background);
 
 } // namespace colors
 
@@ -579,3 +359,7 @@ public:
   }
 };
 } // namespace afterhours
+
+#ifndef AH_COMPILED
+#include "color_impl.h"
+#endif
