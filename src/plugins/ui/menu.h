@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,7 @@ struct MenuItem {
   bool disabled = false;
   MenuMark mark = MenuMark::None;
   bool checked = false;
+  std::optional<int> id{};     // what the row means, so dispatch isn't an index
 
   static MenuItem sep() {
     MenuItem m;
