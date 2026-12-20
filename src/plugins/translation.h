@@ -169,23 +169,35 @@ struct translation_plugin : developer::Plugin {
       return empty;
     }
 
-    std::string get_string(StringKeyEnum key) const {
-      const auto &trans_map = get_translations_for_language(current_language);
-      auto it = trans_map.find(key);
-      if (it != trans_map.end()) {
-        return it->second.get_text();
+    // Per key, not per language: a partial map falls back to English
+    // instead of rendering the marker, and lookup holds no state, so a
+    // language switch can't leave the previous language in place.
+    const TranslatableStringType *find(StringKeyEnum key) const {
+      const auto language = translations.find(current_language);
+      if (language != translations.end()) {
+        const auto it = language->second.find(key);
+        if (it != language->second.end())
+          return &it->second;
       }
+      const auto english = translations.find(Language::English);
+      if (english != translations.end()) {
+        const auto it = english->second.find(key);
+        if (it != english->second.end())
+          return &it->second;
+      }
+      return nullptr;
+    }
+
+    std::string get_string(StringKeyEnum key) const {
+      if (const auto *found = find(key))
+        return found->get_text();
       log_warn("Translation not found for key: {}", magic_enum::enum_name(key));
       return "MISSING_TRANSLATION";
     }
 
     TranslatableStringType get_translatable_string(StringKeyEnum key) const {
-      const auto &trans_map = get_translations_for_language(current_language);
-      auto it = trans_map.find(key);
-      if (it != trans_map.end()) {
-        return TranslatableStringType(it->second.get_text(),
-                                      it->second.get_description());
-      }
+      if (const auto *found = find(key))
+        return *found;
       log_warn("Translation not found for key: {}", magic_enum::enum_name(key));
       return TranslatableStringType("MISSING_TRANSLATION", true);
     }
@@ -213,6 +225,31 @@ struct translation_plugin : developer::Plugin {
 
   static void register_update_systems(SystemManager &) {}
 
+  // Every key the enum declares, in every language the game ships.
+  // Run it in a test: fallback keeps a partial locale playable, and this
+  // is what stops partial from quietly staying that way.
+  static std::vector<std::string>
+  completeness_problems(const LanguageMap &translations) {
+    if (translations.empty())
+      return {"no languages to check"};
+    std::vector<std::string> out;
+    if (!translations.contains(Language::English))
+      out.push_back("no English map, so missing keys have no fallback");
+    for (const auto &[language, strings] : translations)
+      for (const auto key : magic_enum::enum_values<StringKeyEnum>()) {
+        const auto it = strings.find(key);
+        if (it == strings.end())
+          out.push_back(fmt::format("{} {}: missing",
+                                    magic_enum::enum_name(language),
+                                    magic_enum::enum_name(key)));
+        else if (it->second.empty())
+          out.push_back(fmt::format("{} {}: empty",
+                                    magic_enum::enum_name(language),
+                                    magic_enum::enum_name(key)));
+      }
+    return out;
+  }
+
   // Inline tokens a locale dropped, renamed or invented, one line each.
   // Order doesn't matter -- moving the watermelon is the translator's job --
   // but the multiset has to match English. Run it in a test, not at boot:
@@ -229,7 +266,7 @@ struct translation_plugin : developer::Plugin {
       for (const auto &[key, source] : english->second) {
         const auto it = strings.find(key);
         if (it == strings.end())
-          continue; // untranslated falls back, which isn't this check's job
+          continue; // completeness_problems owns missing keys; lookup falls back per key
         auto want = ui::inline_tokens(source.get_text());
         auto got = ui::inline_tokens(it->second.get_text());
         std::sort(want.begin(), want.end());
