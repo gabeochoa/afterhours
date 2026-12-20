@@ -8,11 +8,11 @@
 
 CXX := clang++
 CXXFLAGS := -std=c++20 -Wall -Wextra -g
-CXXFLAGS_RAYLIB := $(CXXFLAGS) -DAFTER_HOURS_USE_RAYLIB
+CXXFLAGS_RAYLIB := $(CXXFLAGS) -DAFTER_HOURS_USE_RAYLIB=
 
 # Optimized flags for profiling (keeps debug symbols for sampling)
 CXXFLAGS_OPT := -std=c++20 -Wall -Wextra -O2 -g -fno-omit-frame-pointer
-CXXFLAGS_OPT_RAYLIB := $(CXXFLAGS_OPT) -DAFTER_HOURS_USE_RAYLIB
+CXXFLAGS_OPT_RAYLIB := $(CXXFLAGS_OPT) -DAFTER_HOURS_USE_RAYLIB=
 
 # Paths
 # Homebrew prefix differs per machine (/opt/homebrew on Apple-Silicon default,
@@ -39,7 +39,8 @@ endif
 # containing a symlink named exactly `afterhours` -> this checkout root, and use
 # it as the sole afterhours root.
 AFTERHOURS_ROOT := $(realpath ..)
-INCLUDE_ROOT := $(CURDIR)/.afh-include
+# One for the whole repo, so tests and examples with the same flags share a PCH.
+INCLUDE_ROOT := $(AFTERHOURS_ROOT)/output/.afh-include
 $(shell mkdir -p $(INCLUDE_ROOT) && ln -sfn $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours)
 
 # -MD, not -MMD: afterhours headers arrive via -isystem, and -MMD omits system
@@ -64,6 +65,27 @@ endif
 OUT := $(AFTERHOURS_ROOT)/output
 $(shell mkdir -p $(OUT))
 
+# Objects and per-configuration PCHs, as in tests/Makefile. The flags stay
+# stated per binary below and propagate to its object; tools/ah_compile.py
+# decides from the compile it was handed whether a PCH is honest, so the
+# optimised profiling builds stay plain and the UI examples do not.
+PYTHON3 ?= python3
+AH_COMPILE := $(PYTHON3) $(AFTERHOURS_ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
+OBJ := $(OUT)/obj/examples
+CXXFLAGS_T = $(CXXFLAGS)
+INCLUDES_T = $(INCLUDES)
+LDFLAGS_T =
+define AH_EXAMPLE_COMPILE
+	@mkdir -p $(dir $@)
+	$(AH_COMPILE) -- $(CXX) $(CXXFLAGS_T) $(DEPFLAGS) -MF $@.d $(INCLUDES_T) -c $< -o $@
+endef
+.SECONDARY:
+$(OBJ)/%.o: %.cpp
+	$(AH_EXAMPLE_COMPILE)
+$(OUT)/%: $(OBJ)/%.o
+	$(CXX) $(filter %.o,$^) $(LDFLAGS_T) -o $@
+	@echo "Built: $(notdir $@)"
+
 EXAMPLE_BINS_PATHS := $(addprefix $(OUT)/,graphics_example drawing_3d_example headless_validation imm_visual_check on_draw_example text_input_placeholder perf_stress_test calendar_stress_test perf_stress_test_opt calendar_stress_test_opt profile_harness)
 EXAMPLE_BINS := graphics_example drawing_3d_example headless_validation imm_visual_check on_draw_example text_input_placeholder perf_stress_test calendar_stress_test perf_stress_test_opt calendar_stress_test_opt profile_harness
 
@@ -75,45 +97,42 @@ $(EXAMPLE_BINS): %: $(OUT)/%
 
 all: $(addprefix $(OUT)/,graphics_example drawing_3d_example headless_validation text_input_placeholder perf_stress_test calendar_stress_test profile_harness)
 
-$(OUT)/graphics_example: graphics_example.cpp example_helper.h
-	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $(filter %.cpp,$^) $(LDFLAGS_RAYLIB) -o $@
-	@echo "Built: graphics_example"
+$(OUT)/graphics_example: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/graphics_example: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/graphics_example: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
-$(OUT)/drawing_3d_example: drawing_3d_example.cpp
-	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $(filter %.cpp,$^) $(LDFLAGS_RAYLIB) -o $@
-	@echo "Built: drawing_3d_example"
+$(OUT)/drawing_3d_example: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/drawing_3d_example: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/drawing_3d_example: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
 # Headless validation - compares headless vs windowed rendering output
-$(OUT)/headless_validation: headless_validation.cpp
-	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $(filter %.cpp,$^) $(LDFLAGS_RAYLIB) -o $@
-	@echo "Built: headless_validation"
+$(OUT)/headless_validation: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/headless_validation: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/headless_validation: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
 # Placeholder repro - clicking a hint and typing used to abort the process.
 # Backend-free: it drives insert_char directly, so it needs no window and no
 # raylib, and runs anywhere.
-$(OUT)/text_input_placeholder: text_input_placeholder.cpp example_helper.h
-	$(CXX) $(CXXFLAGS) -DAFTER_HOURS_USE_NONE $(DEPFLAGS) -isystem $(INCLUDE_ROOT) -isystem $(BREW_PREFIX)/include $(filter %.cpp,$^) -o $@
-	@echo "Built: text_input_placeholder"
+$(OUT)/text_input_placeholder: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_USE_NONE=
+$(OUT)/text_input_placeholder: INCLUDES_T = -isystem $(INCLUDE_ROOT) -isystem $(BREW_PREFIX)/include
 
 # imm visual regression - renders imm UI to a hidden window, captures a PNG
-$(OUT)/imm_visual_check: imm_visual_check.cpp example_helper.h
-	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $(filter %.cpp,$^) $(LDFLAGS_RAYLIB) -o $@
-	@echo "Built: imm_visual_check"
+$(OUT)/imm_visual_check: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/imm_visual_check: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/imm_visual_check: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
 # on_draw example - pedagogical demo of with_on_draw_bg / with_on_draw_fg
-$(OUT)/on_draw_example: on_draw_example.cpp example_helper.h
-	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $(filter %.cpp,$^) $(LDFLAGS_RAYLIB) -o $@
-	@echo "Built: on_draw_example"
+$(OUT)/on_draw_example: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/on_draw_example: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/on_draw_example: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
 # Performance stress tests - no raylib dependency
-$(OUT)/perf_stress_test: perf_stress_test.cpp
-	$(CXX) $(CXXFLAGS) -DAFTER_HOURS_USE_NONE $(DEPFLAGS) $(INCLUDES) $(filter %.cpp,$^) -o $@
-	@echo "Built: perf_stress_test"
+$(OUT)/perf_stress_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_USE_NONE=
 
 # Calendar layout stress test - full rendering pipeline
-$(OUT)/calendar_stress_test: calendar_stress_test.cpp
-	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $(filter %.cpp,$^) $(LDFLAGS_RAYLIB) -o $@
-	@echo "Built: calendar_stress_test"
+$(OUT)/calendar_stress_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/calendar_stress_test: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/calendar_stress_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
 run: graphics_example
 	$(OUT)/graphics_example
@@ -125,17 +144,17 @@ test:
 	$(MAKE) -C ../tests test
 
 # Optimized profiling builds
-$(OUT)/perf_stress_test_opt: perf_stress_test.cpp
-	$(CXX) $(CXXFLAGS_OPT) -DAFTER_HOURS_USE_NONE $(DEPFLAGS) $(INCLUDES) $(filter %.cpp,$^) -o $@
-	@echo "Built: perf_stress_test_opt (O2)"
+$(OBJ)/perf_stress_test_opt.o: perf_stress_test.cpp
+	$(AH_EXAMPLE_COMPILE)
+$(OUT)/perf_stress_test_opt: CXXFLAGS_T = $(CXXFLAGS_OPT) -DAFTER_HOURS_USE_NONE=
 
-$(OUT)/calendar_stress_test_opt: calendar_stress_test.cpp
-	$(CXX) $(CXXFLAGS_OPT_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $(filter %.cpp,$^) $(LDFLAGS_RAYLIB) -o $@
-	@echo "Built: calendar_stress_test_opt (O2)"
+$(OBJ)/calendar_stress_test_opt.o: calendar_stress_test.cpp
+	$(AH_EXAMPLE_COMPILE)
+$(OUT)/calendar_stress_test_opt: CXXFLAGS_T = $(CXXFLAGS_OPT_RAYLIB)
+$(OUT)/calendar_stress_test_opt: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/calendar_stress_test_opt: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
-$(OUT)/profile_harness: profile_harness.cpp
-	$(CXX) $(CXXFLAGS_OPT) -DAFTER_HOURS_USE_NONE $(DEPFLAGS) $(INCLUDES) $(filter %.cpp,$^) -o $@
-	@echo "Built: profile_harness (O2)"
+$(OUT)/profile_harness: CXXFLAGS_T = $(CXXFLAGS_OPT) -DAFTER_HOURS_USE_NONE=
 
 profile-layout: perf_stress_test_opt
 	@echo "Profiling layout benchmark (10s sample)..."
@@ -164,6 +183,6 @@ clean:
 	rm -rf headless_validation_output/
 	rm -rf $(INCLUDE_ROOT)
 	rm -f $(addsuffix .d,$(EXAMPLE_BINS_PATHS))
-	rm -rf $(addsuffix .dSYM,$(EXAMPLE_BINS_PATHS))
+	rm -rf $(addsuffix .dSYM,$(EXAMPLE_BINS_PATHS)) $(OBJ)
 
--include $(wildcard $(OUT)/*.d)
+-include $(wildcard $(OBJ)/*.d) $(wildcard $(OUT)/*.d)
