@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include "../../number_parse.h"
+
 namespace afterhours {
 namespace testing {
 
@@ -99,14 +101,9 @@ inline std::optional<float> parse_timeout_seconds(const std::string &text) {
     std::string value = trim_copy(text);
     if (!value.empty() && (value.back() == 's' || value.back() == 'S'))
         value.pop_back();
-    try {
-        std::size_t used = 0;
-        const float seconds = std::stof(value, &used);
-        if (used != value.size() || seconds <= 0.f) return std::nullopt;
-        return seconds;
-    } catch (...) {
-        return std::nullopt;
-    }
+    const std::optional<float> seconds = parse_number<float>(value);
+    if (!seconds || *seconds <= 0.f) return std::nullopt;
+    return seconds;
 }
 
 }

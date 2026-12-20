@@ -1059,7 +1059,8 @@ struct MetalPlatformAPI {
       log_error("load_shader: fragment shader path is null");
       return shader;
     }
-    if (!std::filesystem::exists(fsFileName)) {
+    std::error_code ec;
+    if (!std::filesystem::exists(fsFileName, ec)) {
       log_error("load_shader: file not found '{}'", fsFileName);
       return shader;
     }

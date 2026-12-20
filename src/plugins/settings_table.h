@@ -2,12 +2,14 @@
 
 #include <format>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "../number_parse.h"
 #include "settings.h"
 
 #if defined(AFTER_HOURS_ENABLE_E2E_TESTING)
@@ -49,17 +51,21 @@ inline bool parse_setting_bool(std::string_view s, bool &out) {
 }
 
 template <typename M> bool parse_setting_number(std::string_view s, M &out) {
-  try {
-    size_t used = 0;
-    if constexpr (std::is_floating_point_v<M>) {
-      out = static_cast<M>(std::stod(std::string(s), &used));
-    } else {
-      out = static_cast<M>(std::stoll(std::string(s), &used));
-    }
-    return used == s.size();
-  } catch (...) {
-    return false;
+  // Through double/long long and then the member's own type, as before:
+  // a float setting written 1e100 still becomes an infinity rather than
+  // a parse error, and an int setting still wraps the way the cast did.
+  if constexpr (std::is_floating_point_v<M>) {
+    const std::optional<double> value = parse_number<double>(s);
+    if (!value)
+      return false;
+    out = static_cast<M>(*value);
+  } else {
+    const std::optional<long long> value = parse_number<long long>(s);
+    if (!value)
+      return false;
+    out = static_cast<M>(*value);
   }
+  return true;
 }
 
 template <typename M> std::string format_setting_value(const M &value) {

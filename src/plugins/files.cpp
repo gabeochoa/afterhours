@@ -8,6 +8,8 @@
 
 #include "files.h"
 
+#include "../exception_policy.h"
+
 #include <cstdlib>
 #include <format>
 #include <random>
@@ -105,7 +107,8 @@ std::filesystem::path resolve_resource_root(const std::string &root_folder) {
         return fs::weakly_canonical(resources, ec);
     }
   }
-  return fs::current_path() / fs::path(root_folder);
+  const fs::path cwd = fs::current_path(ec);
+  return ec ? fs::path(root_folder) : cwd / fs::path(root_folder);
 }
 } // namespace
 #endif // !__EMSCRIPTEN__
@@ -144,13 +147,14 @@ files::ProvidesResourcePaths::ProvidesResourcePaths(
   std::tie(save_folder_path, config_folder_path) = default_roots(game_name);
   resource_folder_path = fs::path("/") / fs::path(root_folder);
   cache_folder_path = fs::path("/cache") / fs::path(game_name);
-  fs::create_directories(cache_folder_path);
+  std::error_code ec;
+  fs::create_directories(cache_folder_path, ec);
 
-  if (!fs::exists(save_folder_path)) {
-    fs::create_directories(save_folder_path);
+  if (!fs::exists(save_folder_path, ec)) {
+    fs::create_directories(save_folder_path, ec);
   }
-  if (!fs::exists(config_folder_path)) {
-    fs::create_directories(config_folder_path);
+  if (!fs::exists(config_folder_path, ec)) {
+    fs::create_directories(config_folder_path, ec);
   }
 #else
   // Native: use platform-specific directories
@@ -158,8 +162,9 @@ files::ProvidesResourcePaths::ProvidesResourcePaths(
   resource_folder_path = resolve_resource_root(root_folder);
   cache_folder_path = fs::path(sago::getCacheDir()) / fs::path(game_name);
 
-  if (!fs::exists(save_folder_path)) {
-    bool was_created = fs::create_directories(save_folder_path);
+  std::error_code ec;
+  if (!fs::exists(save_folder_path, ec)) {
+    bool was_created = fs::create_directories(save_folder_path, ec);
     if (was_created) {
       log_info("Created save folder: %s", save_folder_path.string().c_str());
     }
@@ -173,17 +178,23 @@ void files::ProvidesResourcePaths::for_resources_in_group(
     const {
   auto folder_path = resource_folder_path / fs::path(group);
 
-  try {
-    auto dir_iter = fs::directory_iterator{folder_path};
-    for (auto const &dir_entry : dir_iter) {
-      cb(dir_entry.path().stem().string(), dir_entry.path().string(),
-         dir_entry.path().extension().string());
-    }
-  } catch (const std::exception &e) {
-    log_warn("Exception while iterating over group resources %s: %s",
-             group.c_str(), e.what());
-    return;
-  }
+  // The directory reports through error_code; the callback is the
+  // game's, so it keeps the guard it had where exceptions exist.
+  call_catching_std_exception(
+      [&] {
+        std::error_code ec;
+        for (fs::directory_iterator it(folder_path, ec), end;
+             !ec && it != end; it.increment(ec))
+          cb(it->path().stem().string(), it->path().string(),
+             it->path().extension().string());
+        if (ec)
+          log_warn("Could not iterate over group resources %s: %s",
+                   group.c_str(), ec.message().c_str());
+      },
+      [&](const char *what) {
+        log_warn("Exception while iterating over group resources %s: %s",
+                 group.c_str(), what);
+      });
 }
 
 void files::ProvidesResourcePaths::for_resources_in_folder(
@@ -191,24 +202,29 @@ void files::ProvidesResourcePaths::for_resources_in_folder(
     const std::function<void(std::string, std::string)> &cb) const {
   auto folder_path = resource_folder_path / fs::path(group) / fs::path(folder);
 
-  try {
-    auto dir_iter = fs::directory_iterator{folder_path};
-    for (auto const &dir_entry : dir_iter) {
-      cb(dir_entry.path().stem().string(), dir_entry.path().string());
-    }
-  } catch (const std::exception &e) {
-    log_warn("Exception while iterating over folder resources %s/%s: %s",
-             group.c_str(), folder.c_str(), e.what());
-    return;
-  }
+  call_catching_std_exception(
+      [&] {
+        std::error_code ec;
+        for (fs::directory_iterator it(folder_path, ec), end;
+             !ec && it != end; it.increment(ec))
+          cb(it->path().stem().string(), it->path().string());
+        if (ec)
+          log_warn("Could not iterate over folder resources %s/%s: %s",
+                   group.c_str(), folder.c_str(), ec.message().c_str());
+      },
+      [&](const char *what) {
+        log_warn("Exception while iterating over folder resources %s/%s: %s",
+                 group.c_str(), folder.c_str(), what);
+      });
 }
 
 bool files::ProvidesResourcePaths::ensure_directory_exists(
     const fs::path &path) {
-  if (fs::exists(path)) {
+  std::error_code ec;
+  if (fs::exists(path, ec)) {
     return true;
   }
-  bool was_created = fs::create_directories(path);
+  bool was_created = fs::create_directories(path, ec);
   if (was_created) {
     log_info("Created directory: %s", path.string().c_str());
     return true;
@@ -292,8 +308,13 @@ files::TestRoots::TestRoots() {
   save = root / "save";
   config = root / "config";
   temp = root / "temp";
-  for (const fs::path &dir : {save, config, temp})
-    fs::create_directory(dir);
+  for (const fs::path &dir : {save, config, temp}) {
+    if (!fs::create_directory(dir, ec)) {
+      log_error("TestRoots: cannot create {}: {}", dir.string(),
+                ec.message());
+      std::abort();
+    }
+  }
 
   previous = active_test_roots;
   active_test_roots = this;

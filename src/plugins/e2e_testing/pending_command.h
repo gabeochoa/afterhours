@@ -5,6 +5,7 @@
 #include "../key_codes.h"
 
 #include "../../ecs.h"
+#include "../../number_parse.h"
 
 #include <chrono>
 #include <functional>
@@ -18,18 +19,15 @@ namespace testing {
 
 namespace detail {
 
-// Parse string to type T using appropriate method
-template <typename T> T parse_string(const std::string &s) {
+// A script argument as T, or nothing when it is not one. Numbers parse a
+// prefix, as std::stoi did: "12abc" is 12, and scripts in the wild may
+// be leaning on that.
+template <typename T> std::optional<T> try_parse_string(const std::string &s) {
   if constexpr (std::is_same_v<T, std::string>)
     return s;
-  else if constexpr (std::is_same_v<T, int>)
-    return std::stoi(s);
-  else if constexpr (std::is_same_v<T, long>)
-    return std::stol(s);
-  else if constexpr (std::is_same_v<T, float>)
-    return std::stof(s);
-  else if constexpr (std::is_same_v<T, double>)
-    return std::stod(s);
+  else if constexpr (std::is_same_v<T, int> || std::is_same_v<T, long> ||
+                     std::is_same_v<T, float> || std::is_same_v<T, double>)
+    return parse_number_prefix<T>(s).value;
   else if constexpr (std::is_same_v<T, bool>)
     return s == "true" || s == "1" || s == "yes" || s == "on";
   else
@@ -245,40 +243,36 @@ struct PendingE2ECommand : BaseComponent {
     return idx < args.size() ? args[idx] : empty;
   }
 
-  // TODO should this be allowed to throw an exception? or auto fail() ?
   // Get arg as type T, or default if missing/invalid
   // Usage: cmd.arg_as<int>(0), cmd.arg_as<float>(1, 0.5f)
   template <typename T> T arg_as(size_t idx, T def = T{}) const {
     if (idx >= args.size())
       return def;
-    try {
-      return detail::parse_string<T>(args[idx]);
-    } catch (...) {
-      return def;
-    }
+    return detail::try_parse_string<T>(args[idx]).value_or(def);
   }
 
-  // Get arg as type T with custom parser
+  // Get arg as type T with custom parser. A parser may throw where
+  // exceptions exist; without them it has to return something.
   template <typename T, typename Parser>
   T arg_as(size_t idx, T def, Parser parser) const {
     if (idx >= args.size())
       return def;
+#if AFTER_HOURS_EXCEPTIONS
     try {
       return parser(args[idx]);
     } catch (...) {
       return def;
     }
+#else
+    return parser(args[idx]);
+#endif
   }
 
   // Get arg as optional<T>, nullopt if missing or parse fails
   template <typename T> std::optional<T> maybe_arg_as(size_t idx) const {
     if (idx >= args.size())
       return std::nullopt;
-    try {
-      return detail::parse_string<T>(args[idx]);
-    } catch (...) {
-      return std::nullopt;
-    }
+    return detail::try_parse_string<T>(args[idx]);
   }
 
   // Get arg as optional<T> with custom parser
@@ -286,11 +280,15 @@ struct PendingE2ECommand : BaseComponent {
   std::optional<T> maybe_arg_as(size_t idx, Parser parser) const {
     if (idx >= args.size())
       return std::nullopt;
+#if AFTER_HOURS_EXCEPTIONS
     try {
       return parser(args[idx]);
     } catch (...) {
       return std::nullopt;
     }
+#else
+    return parser(args[idx]);
+#endif
   }
 
   // Get a coordinate arg as pixels. If the raw string ends with '%', it is
@@ -298,15 +296,33 @@ struct PendingE2ECommand : BaseComponent {
   // screen width or height depending on the axis).
   // Usage: cmd.coord_arg(0, screen_w)  // x-axis
   //        cmd.coord_arg(1, screen_h)  // y-axis
+  std::optional<float> maybe_coord_arg(size_t idx, float screen_dim) const {
+    if (idx >= args.size())
+      return std::nullopt;
+    const std::string &s = args[idx];
+    if (!s.empty() && s.back() == '%') {
+      const auto pct =
+          parse_number_prefix<float>(std::string_view(s).substr(0, s.size() - 1));
+      if (!pct.ok())
+        return std::nullopt;
+      return (*pct.value / 100.0f) * screen_dim;
+    }
+    return parse_number_prefix<float>(s).value;
+  }
+
+  // Missing is 0, as it was. Present but not a number threw out of
+  // std::stof, so it still throws normally and is fatal without
+  // exceptions; a handler reading a script checks maybe_coord_arg first,
+  // which every built-in one now does.
   float coord_arg(size_t idx, float screen_dim) const {
     if (idx >= args.size())
       return 0.f;
     const std::string &s = args[idx];
-    if (!s.empty() && s.back() == '%') {
-      float pct = std::stof(s.substr(0, s.size() - 1));
-      return (pct / 100.0f) * screen_dim;
-    }
-    return std::stof(s);
+    if (!s.empty() && s.back() == '%')
+      return (require_number<float>(std::string_view(s).substr(0, s.size() - 1)) /
+              100.0f) *
+             screen_dim;
+    return require_number<float>(s);
   }
 
 private:

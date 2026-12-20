@@ -293,7 +293,8 @@ check_screenshot_baseline(const std::filesystem::path &current_path,
                   : ExpectScreenshotStatus::Updated;
     return r;
   }
-  if (!std::filesystem::exists(baseline)) {
+  std::error_code exists_ec;
+  if (!std::filesystem::exists(baseline, exists_ec)) {
     r.status = ExpectScreenshotStatus::MissingBaseline;
     return r;
   }
@@ -435,8 +436,15 @@ inline void take_expect_screenshot(const ScreenshotCaptureFn &fn,
         cmd.consume();
         return;
     }
-    const auto current = std::filesystem::temp_directory_path() /
-                           ("afterhours-expect-" + name + ".png");
+    std::error_code temp_ec;
+    const std::filesystem::path temp =
+        std::filesystem::temp_directory_path(temp_ec);
+    if (temp_ec) {
+        cmd.fail(std::format("expect_screenshot '{}' has no temp directory: {}",
+                             name, temp_ec.message()));
+        return;
+    }
+    const auto current = temp / ("afterhours-expect-" + name + ".png");
     if (!fn(current.string())) {
         cmd.fail(std::format("expect_screenshot '{}' failed to capture", name));
         return;
