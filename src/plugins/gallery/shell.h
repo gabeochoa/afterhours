@@ -232,6 +232,7 @@ struct Navigator : System<ui::UIContext<InputAction>> {
         ComponentConfig{}
             .with_size({percent(1), pixels(36)})
             .with_placeholder("Search screens")
+            .with_text_inset(10, 0)
             .with_custom_background(context.theme.background)
             .with_auto_text_color(false)
             .with_custom_text_color(context.theme.font)
