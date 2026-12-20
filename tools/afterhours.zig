@@ -13,6 +13,9 @@
 //!         .debug = .modules,
 //!     });
 //!
+//! `ah.collectCpp(b, "src", .{})` walks a directory for the games whose
+//! sources don't need sorting into profiles by hand.
+//!
 //! Like the .mk, this does not package, sign, bundle or build for the web,
 //! and linking frameworks and raylib stays the game's. Tested with Zig
 //! 0.16; std.Build moves, and this file will need the same attention every
@@ -296,4 +299,78 @@ pub fn add(b: *std.Build, exe: *std.Build.Step.Compile, options: Options) void {
             .language = .c,
         });
     }
+}
+
+pub const CollectOptions = struct {
+    depth: enum { flat, recursive } = .recursive,
+    /// Paths or directory prefixes to leave out, spelled the way the
+    /// result spells them: `src/testing/` drops that whole directory.
+    exclude: []const []const u8 = &.{},
+};
+
+/// Every .cpp under a directory, sorted.
+///
+/// A game whose sources all want the same treatment shouldn't have to edit
+/// build.zig to add a file, which is how pharmasea's build already worked.
+/// Hand the result to whichever profile fits, and list the exceptions
+/// yourself:
+///
+///     .plain_sources = ah.collectCpp(b, "src", .{ .exclude = &.{"src/testing/"} }),
+///
+/// Walk order is filesystem order, so the result is sorted: otherwise the
+/// same tree keys Zig's cache differently on another machine. A directory
+/// that isn't there, or one holding no .cpp at all, stops the build by
+/// name rather than linking a game with no main in it.
+pub fn collectCpp(
+    b: *std.Build,
+    sub_path: []const u8,
+    options: CollectOptions,
+) []const []const u8 {
+    const io = b.graph.io;
+    var dir = b.build_root.handle.openDir(io, sub_path, .{ .iterate = true }) catch |err|
+        std.debug.panic("collectCpp cannot open {s}: {t} (submodules checked out?)", .{ sub_path, err });
+    defer dir.close(io);
+
+    var list: Strings = .empty;
+    switch (options.depth) {
+        .flat => {
+            var it = dir.iterate();
+            while (it.next(io) catch @panic("iterate failed")) |entry| {
+                if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".cpp")) continue;
+                collectOne(b, &list, b.pathJoin(&.{ sub_path, entry.name }), options);
+            }
+        },
+        .recursive => {
+            var walker = dir.walk(b.allocator) catch @panic("OOM");
+            defer walker.deinit();
+            while (walker.next(io) catch @panic("walk failed")) |entry| {
+                if (entry.kind != .file or !std.mem.endsWith(u8, entry.basename, ".cpp")) continue;
+                // entry.path is only valid until the next next(); pathJoin dupes it.
+                collectOne(b, &list, b.pathJoin(&.{ sub_path, entry.path }), options);
+            }
+        },
+    }
+    if (list.items.len == 0) {
+        std.debug.panic("collectCpp found no .cpp files under {s}", .{sub_path});
+    }
+    std.mem.sort([]const u8, list.items, {}, struct {
+        fn lessThan(_: void, a: []const u8, c: []const u8) bool {
+            return std.mem.lessThan(u8, a, c);
+        }
+    }.lessThan);
+    return list.items;
+}
+
+fn collectOne(
+    b: *std.Build,
+    list: *Strings,
+    path: []const u8,
+    options: CollectOptions,
+) void {
+    for (options.exclude) |excluded| {
+        const directory = std.mem.endsWith(u8, excluded, "/");
+        if (std.mem.eql(u8, path, excluded) or
+            (directory and std.mem.startsWith(u8, path, excluded))) return;
+    }
+    list.append(b.allocator, path) catch @panic("OOM");
 }
