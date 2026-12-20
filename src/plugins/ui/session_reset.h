@@ -107,10 +107,14 @@ bool reset_ui_session(const UISessionReset &options = {}) {
   context->theme = imm::ThemeDefaults::get().theme;
 
   std::unordered_set<EntityID> keep{root_id};
-  if (auto *toasts = EntityHelper::get_singleton_cmp<toast::ToastRoot>();
+  if (auto *toasts = EntityHelper::has_singleton<toast::ToastRoot>()
+                          ? EntityHelper::get_singleton_cmp<toast::ToastRoot>()
+                          : nullptr;
       toasts && toasts->entity_id >= 0)
     keep.insert(toasts->entity_id);
-  if (auto *modals = EntityHelper::get_singleton_cmp<modal::ModalRoot>()) {
+  if (auto *modals = EntityHelper::has_singleton<modal::ModalRoot>()
+                          ? EntityHelper::get_singleton_cmp<modal::ModalRoot>()
+                          : nullptr) {
     modals->modal_stack.clear();
     modals->modal_sequence = 0;
   }
