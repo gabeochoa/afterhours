@@ -29,3 +29,4 @@ core src/lib/color.cpp
 core src/lib/compression.cpp
 core src/lib/hash.cpp
 core src/lib/local_time.cpp
+ui src/lib/autolayout.cpp
