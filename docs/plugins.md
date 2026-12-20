@@ -156,6 +156,21 @@ With `AFTER_HOURS_ENABLE_E2E_TESTING` defined, `graphics::is_key_pressed`, `is_k
 
 `gamepad_button PAD BUTTON` taps a button: one delayed press, held for two frames. `gamepad_down PAD BUTTON` holds it until `gamepad_up PAD BUTTON`. `gamepad_axis PAD AXIS VALUE` holds an axis at VALUE (-1 to 1) until the next `gamepad_axis` for it; set 0 to centre it. Buttons and axes use the `gamepad_buttons` / `gamepad_axes` names, case-insensitive: `gamepad_button 0 RIGHT_FACE_DOWN`, `gamepad_axis 0 LEFT_X 0.8`. A disconnected pad, unknown name or out-of-range value fails the command. Reset, skip and timeout disconnect every virtual pad.
 
+## Numeric state assertions
+
+`expect_state` used to compare strings, so a game that wanted to know whether the ball was moving right wrote its own `gt`. Give it an operator and it compares numbers:
+
+```
+expect_state screen gameplay
+expect_state ball_vx gt 10
+expect_state day >= 3
+expect_state ball_vx near 12 0.5
+```
+
+The two-argument form hasn't changed. Operators are `gt lt gte lte eq ne near`, and `> < >= <= == !=` mean the same thing; `near` takes an explicit tolerance and includes it. Numbers have to be whole strings, because `7abc` shouldn't pass as 7, and `nan` and `inf` aren't numbers here. A state that reads `menu` isn't read as 0 either: the command retries like any other check, so a state backed by an entity that doesn't exist yet can still land, and the timeout quotes what it actually read. A malformed operator, value, or tolerance fails at once instead.
+
+`register_state_float(name, get)` and its setter form join `register_state_int`, and `set_state` now fails the command when a setter refuses a value rather than throwing through the frame.
+
 ## E2E arguments
 
 Quote arguments containing spaces: `assert_ui header "text=My Project" hidden=false` or `assert_ui header text="My Project"`. Inside double quotes, `\"` means a literal quote and `\\` means a backslash. Other backslash sequences stay literal; `""` is an empty argument. Unclosed quotes fail the script with its line number.

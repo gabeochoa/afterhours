@@ -7,6 +7,8 @@
 
 #include <cstdio>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace afterhours;
 using afterhours::testing::PendingE2ECommand;
@@ -27,6 +29,14 @@ static PendingE2ECommand run_expect(const std::string &name,
   PendingE2ECommand cmd;
   cmd.name = "expect_state";
   cmd.args = {name, value};
+  sc::HandleExpectStateCommand{}.for_each_with(dummy_entity, cmd, 0.f);
+  return cmd;
+}
+
+static PendingE2ECommand run_expect_args(std::vector<std::string> args) {
+  PendingE2ECommand cmd;
+  cmd.name = "expect_state";
+  cmd.args = std::move(args);
   sc::HandleExpectStateCommand{}.for_each_with(dummy_entity, cmd, 0.f);
   return cmd;
 }
@@ -93,17 +103,91 @@ int main() {
   {
     const char *path = "/tmp/afterhours_state_commands_test.e2e";
     FILE *f = fopen(path, "w");
-    fputs("set_state screen gameplay\nexpect_state screen gameplay\n", f);
+    fputs("set_state screen gameplay\nexpect_state screen gameplay\nexpect_state ball_vx >= 3\n", f);
     fclose(f);
     auto cmds = testing::parse_script(path);
-    check(cmds.size() == 2, "state script parses two commands");
-    if (cmds.size() == 2) {
+    check(cmds.size() == 3, "state script parses its commands");
+    if (cmds.size() == 3) {
       check(cmds[0].args.size() == 2 && cmds[0].args[0] == "screen" &&
                 cmds[0].args[1] == "gameplay",
             "set_state parses name+value");
       check(cmds[1].args.size() == 2, "expect_state parses name+value");
+      check(cmds[2].args == std::vector<std::string>{"ball_vx", ">=", "3"},
+            "a symbolic operator survives script parsing");
     }
     remove(path);
+  }
+
+  {
+    float velocity = 12.5f;
+    sc::register_state_float("ball_vx", [&] { return velocity; },
+                             [&](float v) { velocity = v; });
+    check(run_expect_args({"ball_vx", "gt", "10"}).succeeded(), "gt passes");
+    check(run_expect_args({"ball_vx", "lt", "20"}).succeeded(), "lt passes");
+    check(run_expect_args({"ball_vx", "gte", "12.5"}).succeeded(),
+          "gte includes the boundary");
+    check(run_expect_args({"ball_vx", "lte", "12.5"}).succeeded(),
+          "lte includes the boundary");
+    check(run_expect_args({"level", "eq", "7.0"}).succeeded(),
+          "eq compares numbers, so 7 matches 7.0");
+    check(run_expect_args({"level", "ne", "8"}).succeeded(), "ne passes");
+    check(run_expect_args({"ball_vx", "near", "12", "0.5"}).succeeded(),
+          "near includes its tolerance");
+    check(run_expect_args({"ball_vx", ">=", "12.5"}).succeeded() &&
+              run_expect_args({"ball_vx", "<", "20"}).succeeded() &&
+              run_expect_args({"level", "!=", "8"}).succeeded(),
+          "symbolic operators mean the same thing");
+    check(run_expect_args({"ball_vx", "gt", "-5"}).succeeded(),
+          "negative expected values parse");
+
+    for (const auto &args :
+         std::vector<std::vector<std::string>>{{"ball_vx", "gt", "20"},
+                                               {"ball_vx", "lt", "10"},
+                                               {"ball_vx", "gte", "13"},
+                                               {"ball_vx", "lte", "12"},
+                                               {"ball_vx", "near", "12", "0.4"}}) {
+      const auto c = run_expect_args(args);
+      check(c.is_retry() && c.last_mismatch.find("12.5") != std::string::npos &&
+                c.last_mismatch.find(args[1]) != std::string::npos,
+            "failing " + args[1] + " retries quoting actual and operator");
+    }
+    check(run_expect_args({"ball_vx", "near", "12", "0.4"})
+                  .last_mismatch.find("near 12 +/-0.4") != std::string::npos,
+          "near mismatch quotes the tolerance");
+
+    auto c = run_expect_args({"screen", "gt", "3"});
+    check(c.is_retry() &&
+              c.last_mismatch.find("'gameplay', which is not a number") !=
+                  std::string::npos,
+          "a menu name is refused as a number, never read as 0");
+
+    for (const auto &args : std::vector<std::vector<std::string>>{
+             {"ball_vx", "gt", "7abc"},
+             {"ball_vx", "gt", "nan"},
+             {"ball_vx", "gt", "inf"},
+             {"ball_vx", "roughly", "12"},
+             {"ball_vx", "near", "12"},
+             {"ball_vx", "near", "12", "-1"},
+             {"ball_vx", "gt", "1", "extra"}}) {
+      const auto bad = run_expect_args(args);
+      check(bad.is_consumed() && !bad.succeeded() && !bad.error_message.empty(),
+            "malformed numeric expect fails at once: " + args[1]);
+    }
+    check(run_expect_args({"ball_vx", "gt", "7abc"})
+                  .error_message.find("'7abc' is not a number") !=
+              std::string::npos,
+          "a number with a typo after it is not that number");
+
+    check(run_expect_args({"screen", "gt"}).is_retry(),
+          "two arguments still compare strings, even when one spells gt");
+    check(run_set("ball_vx", "3.25").succeeded() && velocity == 3.25f,
+          "set_state writes a float state");
+    const auto refused = run_set("ball_vx", "fast");
+    check(!refused.succeeded() && velocity == 3.25f &&
+              refused.error_message.find("refused 'fast'") != std::string::npos,
+          "set_state refusal fails the command instead of throwing");
+    check(!run_set("level", "7abc").succeeded() && level == 7,
+          "set_state int refuses a number with leftovers");
   }
 
   sc::clear_states();
