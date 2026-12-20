@@ -223,3 +223,84 @@ for its PCH while other files of that configuration wait on the lock.
 Parallelism across configurations is unaffected, and every build after that
 is the point. Editing a UI header still rebuilds the UI PCHs and everything
 downstream of them, which no arrangement of flags fixes.
+
+## Shards and affected tests
+
+```sh
+make -C tests test-shards
+make -C tests test-shard SHARD=none-ui-1 JOBS=8
+make -C tests test-deps                 # bootstrap the .d graph, once
+make -C tests test-affected BASE=HEAD   # working tree included
+make -C tests affected BASE=origin/main # just the list
+```
+
+`tests/Makefile` stays the only test matrix. `tools/ah_tests.py` reads
+`make -n -B all` and the decision `ah_compile.py` makes for each real
+compile, because plain flags alone hide the none harness, an in-source
+sokol backend and `src/config.h` defaulting to raylib. That gives twelve
+shards on macOS: none UI in three, raylib UI in two, raylib graphics,
+raylib ECS, raylib plain, none ECS, none plain, sokol, and the twenty
+outliers with configurations of their own (single collection, profiling,
+replaced logging, STB implementations, the web simulation, the pedantic
+`-Werror` test, PSX, macOS gestures). A group splits round robin over sorted
+names when a rough profile weight says it would dominate the others, so
+`capture_*` and `e2e_*` do not all land in one job. The weights are the
+audit's stratified compile seconds, not timings of these tests, and the
+small shards are configuration purity rather than balance: `none-ecs` is 17
+tests against 41 in a none-UI shard. `ah_tests.py shards --json` is there
+for a CI matrix.
+
+A shard is not a linked-together binary, deliberately. The tests have 24
+top-level type names in more than one file, 17 copies of `TestEntry`, five
+tests that double raylib's input functions and must not link the real
+archive, backend variants of one source, crash tests, and a Metal backend
+that cannot be re-initialised. Renaming 472 mains solves the first symbol
+and none of the rest, and every global constructor would run before a fork
+could isolate anything. So the runner keeps one process per test, starts
+expensive and serial work first, never overlaps two sokol tests, never
+overlaps variants that share a local `.cpp` and the fixed scratch paths in
+it, and gives each test a private `TMPDIR`. A failure prints that test's
+output and the rest still run, a timeout kills the process group, and a
+missing binary is an error rather than the skip a shell glob used to make
+it. What this does not save is the 472 links. They measured about 0.05 to
+0.16s each in the audit, and links were never the edit loop.
+
+Affected selection is the per-object `.d` graph, shared implementation
+objects and the web-metal probes included, plus the data defines that name
+fixture and model paths. Counted on the real graph (484 depfiles, 472
+tests), not estimated:
+
+| changed | tests | compile weight |
+|---|---:|---:|
+| `src/plugins/ui/text_input/text_area.h` | 11 | 3.6% |
+| `src/backends/sokol/drawing_helpers.h` | 34 | 6.2% |
+| `src/plugins/files.cpp` | 34 | 5.1% |
+| `src/backends/raylib/drawing_helpers.h` | 108 | 27.2% |
+| `tests/ui_test_harness.h` | 194 | 64.0% |
+| `src/plugins/ui/rendering.h` | 206 | 66.8% |
+| `src/logging.h` | 443 | 96.8% |
+| a doc, or a catalog example no test includes | 0 | 0% |
+
+The weight is the same rough profile ratio the shards use. There is no
+small core-header edit, and selection says so instead of hiding it.
+
+Everything it cannot prove runs everything. A missing, empty or unreadable
+depfile, `tests/Makefile` or the compile tools, a runtime asset under
+`src/assets/` or `resources/` that no depfile mentions, and code under
+`src/`, `tests/` or `vendor/` that no depfile mentions all fall back to the
+whole suite, with the reason on stderr. That last one is the new-header
+case: a stale graph cannot place a file that did not exist when it was
+written, and `__has_include` means an unchanged header can start including
+it. `make test-deps` refreshes the graph with the preprocessor over the
+makefile's own commands when somebody asks; selection never does it behind
+their back, and a real compile overwrites each depfile anyway. The graph is
+still the pre-edit graph in one respect that matters and is safe: editing a
+header to include a new one selects everything that included the edited
+header, plus everything again if the new header is in the same change.
+Boundary scripts select no binaries, so `test-affected` runs
+`check-boundaries` first and always.
+
+Two costs. Reading the manifest and 484 depfiles is seconds, not
+milliseconds, and most of a depfile is the SDK. And shards run in separate
+CI jobs would each rebuild their configuration's PCH; that is what the
+cache is for, and no workflow changes here.
