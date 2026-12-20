@@ -23,8 +23,11 @@
 #include "../graphics_common.h"
 // Only the raylib branch loads shaders, and it loads them through graphics::
 // so a fallback reaches shader_failures(). graphics.h #errors without a
-// backend, and the stub below has to keep building on none.
+// backend, and the stub below has to keep building on none. Instancing
+// below still calls rlgl directly, so it says so rather than getting it
+// through the graphics types.
 #ifdef AFTER_HOURS_USE_RAYLIB
+#include "../backends/raylib/rlgl_include.h"
 #include "../graphics.h"
 #endif
 #include "../library.h"

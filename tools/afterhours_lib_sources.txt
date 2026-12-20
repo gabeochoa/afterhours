@@ -31,3 +31,6 @@ core src/lib/hash.cpp
 core src/lib/local_time.cpp
 backend src/lib/drawing.cpp
 backend src/lib/drawing_sokol.mm
+backend src/lib/graphics_common.cpp
+backend src/lib/graphics.cpp
+backend src/lib/graphics_sokol.mm

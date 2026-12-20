@@ -19,6 +19,8 @@
 #include <unordered_map>
 
 #include "../../graphics.h"
+#include <fontstash/fontstash.h>
+#include <sokol/sokol_fontstash.h>
 #include "../../low_level_state.h"
 #include "../../render_counters.h"
 #include "image_decode.h"

@@ -107,10 +107,10 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-The proof modules that established the mode, and drawing, the first
-subsystem with a body per backend. Autolayout, graphics, input, files
-and theme I/O, JSON and settings, audio and capture, the ECS
-non-template half, `ComponentConfig` and rendering move separately.
+The proof modules that established the mode, and the backend: drawing
+and graphics. Autolayout, input, files and theme I/O, JSON and settings,
+audio and capture encoding, the ECS non-template half, `ComponentConfig`
+and rendering move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -119,8 +119,10 @@ non-template half, `ComponentConfig` and rendering move separately.
 | `hash` | the `core_hash` loop | the two constants |
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
 | `drawing` | every backend's 2D drawing, textures, render textures, capture and low-level bodies, plus the common gradient, strip and spline tessellation | blend scopes, RAII texture and scissor types, collision arithmetic and wrappers thin enough that a call would be the whole body |
+| `graphics_common` | backend dispatch, frames, auto capture and presented-frame geometry | the state accessors, frame count and context epoch |
+| `graphics` | every graphics forwarder, shader file probing, the e2e input branches, both backends' `PlatformAPI` methods, callbacks, run loops, headless and windowed raylib, headless sokol init and capture, and rlgl with them | constants, backend state handles, `InputState`, window geometry, the shader failure collector and the `ColorLike` clear template |
 
-The first four are `core` and drawing is `backend`. Colour lives under
+The first four are `core` and the rest are `backend`. Colour lives under
 `plugins/` and is core anyway, because the drawing helpers call it and a
 backend-only game should not have to build the UI to get a colour.
 Logging is not here: moving it out of the core template path is its own
@@ -136,6 +138,22 @@ Font loading and measurement and the 3D drawing helpers are still
 headers. `Font` is a backend type, so the draw API includes the font
 helper for the type; the 3D surface has its own types and its own move.
 
+Graphics is declarations in `src/graphics.h`, `src/graphics_common.h`
+and each backend's `backend.h`. `PlatformAPI`, `RaylibPlatformAPI` and
+`MetalPlatformAPI` stay reachable by name, with their constants, because
+the input plugin and games call them directly; sokol's own declaration
+headers stay too, because the state holds `sg` and `sgl` handles and they
+were never the cost. Registration is the part to be careful with. Each
+backend header keeps an inline `AutoRegister` that calls its
+`ensure_registered()`, and that reference is what pulls the backend
+object out of the archive. A static initializer inside the object would
+only run if something else had already pulled it in, so a game that calls
+nothing but `graphics::init()` would find no backend registered. The
+compiled check builds exactly that program. rlgl left
+`graphics_common.h`: raylib.h is the type header a game unit pays for,
+and the drawing and backend bodies and `models.h` include
+`backends/raylib/rlgl_include.h` for the GL surface underneath.
+
 Two units a game already owned stay the game's. A sokol game still
 compiles one `SOKOL_IMPL` translation unit, because sokol, fontstash, stb
 and the Metal and Vulkan readback that touches sokol's internals live
@@ -148,8 +166,8 @@ needs a unit of its own for it.
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a
 touched unit. `tests/compiled_backend_check.py` does the same for
-drawing on every backend the machine can run, and requires the same
-pixels, or the same recorded calls, from both modes.
+drawing and graphics on every backend the machine can run, and requires
+the same pixels, or the same recorded calls, from both modes.
 
 ## The fingerprint
 
