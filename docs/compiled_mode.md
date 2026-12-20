@@ -107,11 +107,11 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-Enough to prove the mode end to end, and deliberately none of the
-subsystems with moves of their own planned. This change establishes the
-library; autolayout, drawing, graphics, input, files and theme I/O, JSON
-and settings, audio and capture, the ECS non-template half,
-`ComponentConfig` and rendering move separately.
+The core modules that proved the mode end to end, and the UI context
+with the action enum taken out of it. Autolayout, drawing, graphics,
+input, files and theme I/O, JSON and settings, audio and capture, the ECS
+non-template half, `ComponentConfig`, rendering and the immediate-mode
+widgets move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -119,11 +119,28 @@ and settings, audio and capture, the ECS non-template half,
 | `compression` | stored-block compressor, the whole inflater and its `BitReader` and `Huffman` types | nothing |
 | `hash` | the `core_hash` loop | the two constants |
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
+| `ui_context` | `UIContextCore`: focus and its origin, tabbing and scopes, input gates, selection, deferred work, the shortcut walk | trivial accessors, `is_input_allowed`, the mouse press and click questions hit testing asks per widget, and everything that names the host enum |
 
-All four are `core`. Colour lives under `plugins/` and is core anyway,
+The first four are `core`. Colour lives under `plugins/` and is core anyway,
 because the drawing helpers call it and a backend-only game should not
 have to build the UI to get a colour. Logging is not here: moving it out
 of the core template path is its own change, with its own sink design.
+
+`ui_context` is the first `ui` unit, and it sets the shape the widgets
+follow. `UIContext<InputAction>` is still the component, still final, and
+still the only thing a singleton holds; it derives from `UIContextCore`,
+which is deliberately not a `BaseComponent`, so there is no second
+component id for `has_child_of` or a singleton to find beside it. Compiled
+code takes `UIContextCore&` and, where it needs input, a `UIActionPort`:
+function pointers into the shell, made per call and never stored. Not a
+frame's answers computed up front, because `pressed()` consumes and who
+asks first is the behaviour, and not a name lookup either, because an
+alias like `MenuBack = Escape` has no name to find. The port also answers
+whether the enum carries an action at all, since code guarded on
+`WidgetNext` existing must leave the `WidgetDown` nested under it
+unconsumed. `tests/compiled_ui_check.py` builds the UI suites through the
+glue and again header-only and requires the same output; a subsystem that
+moves adds its suite there.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a
@@ -141,7 +158,7 @@ time with every axis labelled:
 ```
 afterhours::detail::AFTERHOURS_config_fingerprint__link_libafterhours_built_with_exactly_this_config(
     afterhours::detail::config_fingerprint<
-        afterhours::detail::compiled_abi_version<1ll>,
+        afterhours::detail::compiled_abi_version<2ll>,
         afterhours::detail::backend<8ll>,
         afterhours::detail::max_components<192ll>, ...>*)
 ```
