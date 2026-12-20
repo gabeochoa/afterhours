@@ -41,6 +41,18 @@ For a toggleable terminal, construct `terminal::Overlay controls(mapping, termin
 
 Opening focuses the input and blocks background UI. Escape dismisses suggestions first, then closes and restores focus. Closing restores the previous input layer unless the app has already switched to another layer. Layer transitions clear collected actions; handle toggling before gameplay consumers run. Raw keyboard polling bypasses input layers and remains the app's responsibility. The mapping must outlive the controls; destruction restores its layer. WM uses F2 and an Open overlay button; Space increments a jump counter outside the overlay and only types spaces inside it.
 
+Hand-drawn games that don't want the imm UI include only `src/plugins/terminal/raw_input.h` and drive a `Console` themselves:
+
+```cpp
+terminal::RawInput raw; // grave toggles; set raw.toggle_key to change it
+bool consumed = terminal::update_raw_input(raw, console,
+    {graphics::is_key_pressed, graphics::get_char_pressed});
+if (consumed) return; // skip gameplay keys this frame
+// draw console.output() and console.input however the game draws
+```
+
+Escape closes, Enter submits, Tab completes, Up/Down recall history (the draft comes back), Backspace removes a whole UTF-8 codepoint, and typed characters respect `raw.max_input` without splitting one. Control keys drain the character queue, so the grave that opened the console never lands in the line. Drawing, focus, and input layers stay with the game.
+
 ## Command picker
 
 Include `src/plugins/command_picker/command_picker.h`. Own a `command_picker::Picker` with entries `{command_line, label, category, shortcut_label}` and call `command_picker::panel(ctx, mk(parent), console, picker, config, style)`. Entries reference commands in an existing `terminal::Console`; command lines can include preset arguments. No terminal panel is required. Shortcut labels are display metadata; applications bind their own shortcuts.
