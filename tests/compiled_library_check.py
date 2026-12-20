@@ -25,9 +25,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 failures = []
 
-# Every body the library holds today, called for real. A subsystem that
-# moves should add its own line here or in its own test: compiling is not
-# the failure a move invites, an unlinked body is.
+# Every core body the library holds today, called for real. A subsystem
+# that moves should add its own line here or in its own test: compiling is
+# not the failure a move invites, an unlinked body is. ComponentConfig has
+# its own check, because this game is core only and needs no fmt, and a core
+# game that does not say so gets the UI at the next manifest line.
 MAIN = r'''
 #include <chrono>
 #include <cstdint>
@@ -124,6 +126,7 @@ AH_ROOT := {root}
 AH_CONFIG := afterhours_config.h
 AH_BUILD_DIR := build/afterhours
 AH_COMMON_FLAGS := -I$(AH_ROOT) -isystem $(AH_ROOT)/vendor
+AH_LIB_GROUPS := core
 CXX := {cxx}
 all: game
 include $(AH_ROOT)/tools/afterhours_lib.mk
@@ -230,6 +233,7 @@ def make_game(work, cxx):
         "files vendor/yyjson/yyjson.c\n"
         "backend src/lib/not_yet_written.mm\n")
     dry = run(["make", "-n", f"AH_LIB_MANIFEST={manifest}",
+               "AH_LIB_GROUPS=core files backend",
                "AH_BUILD_DIR=build/dry", "AH_TARGET_OS=Linux",
                "afterhours-lib"], cwd=work)
     check(dry.returncode == 0 and "yyjson.c.o" in dry.stdout and
@@ -261,6 +265,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .config = "afterhours_config.h",
+        .groups = &.{"core"},
         .include_dirs = &.{"vendor"},
         .system_include_dirs = &.{"vendor/afterhours/vendor"},
     };

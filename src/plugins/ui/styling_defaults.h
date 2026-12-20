@@ -14,6 +14,9 @@ namespace afterhours {
 
 namespace ui {
 
+// Full type in context.h; HasUIContext below only needs the name.
+template <typename InputAction> struct UIContext;
+
 namespace imm {
 
 // Minimum touch target size for accessibility (WCAG 2.5.5 Target Size)
