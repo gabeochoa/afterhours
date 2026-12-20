@@ -14,9 +14,12 @@ using Texture = raylib::Texture2D;
 using Color = raylib::Color;
 
 } // namespace texture_manager
+// Declared here so the wrapper below need not include the drawing API.
+// The filter default is draw_api.h's, and a default may only be given
+// once, so this spelling does not repeat it.
 void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
                       Vector2Type origin, float rotation, ColorType tint,
-                      int filter = -1);
+                      int filter);
 namespace texture_manager {
 
 inline void draw_texture_pro(const Texture sheet, const Rectangle frame,
