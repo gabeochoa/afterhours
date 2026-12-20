@@ -184,6 +184,10 @@ def decide(source: Path, flags: list[str]) -> dict:
     """Backend, profile, added defines and why not, from one real compile."""
     defines = ah_pch.defines_from(flags)
     reason = plain_reason(flags, defines)
+    # Its own configuration, as opposed to no profile this can prove.
+    # tools/ah_tests.py shards these together and does not re-derive it
+    # from the wording of a reason.
+    special = reason is not None
     files = local_files(source)
     names = [path.name for path in files]
     includes = includes_of(files)
@@ -254,9 +258,11 @@ def decide(source: Path, flags: list[str]) -> dict:
         problems = ah_pch.source_problems(source, {**defines, **added})
         if problems:
             reason = problems[0]
+            special = True
     return {"backend": backend, "profile": profile if not reason else None,
             "wanted": profile, "added": added, "harness": harness,
-            "reason": reason, "files": [str(p) for p in files]}
+            "reason": reason, "special": special,
+            "files": [str(p) for p in files]}
 
 
 def pch_flags(flags: list[str], added: dict[str, str]) -> list[str]:
@@ -439,7 +445,8 @@ def main(argv: list[str]) -> int:
         or source.suffix in (".c", ".m")
     decision = {"backend": None, "profile": None, "wanted": None,
                 "added": {}, "harness": False,
-                "reason": "PCH off" if off else None, "files": []}
+                "reason": "PCH off" if off else None, "special": False,
+                "files": []}
     if not off:
         decision = decide(source, parsed["flags"])
     pch = None
