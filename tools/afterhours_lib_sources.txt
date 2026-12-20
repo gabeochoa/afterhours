@@ -29,3 +29,8 @@ core src/lib/color.cpp
 core src/lib/compression.cpp
 core src/lib/hash.cpp
 core src/lib/local_time.cpp
+audio src/lib/audio_helpers.cpp
+audio src/lib/sound_system.cpp
+backend src/lib/image.cpp
+backend src/lib/capture_async.cpp
+backend src/lib/stb_image.cpp
