@@ -138,6 +138,13 @@ default_roots(const std::string &game_name) {
 files::ProvidesResourcePaths::ProvidesResourcePaths(
     const std::string &game_name, const std::string &root_folder)
     : game_name(game_name), root_folder(root_folder) {
+  if (game_name.find_first_not_of(" \t\r\n") == std::string::npos ||
+      game_name == "." || game_name == "..") {
+    log_error("files: a game name is required (files::init(\"My Game\") or "
+              "FilesPlugin{{.game_name = \"My Game\"}}); an empty name would "
+              "put saves in the shared platform folder");
+    std::abort();
+  }
 #ifdef __EMSCRIPTEN__
   // Emscripten virtual filesystem: files preloaded with --preload-file are
   // available at the mount point. Save/config use in-memory directories.
