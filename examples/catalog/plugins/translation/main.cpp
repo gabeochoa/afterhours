@@ -70,7 +70,8 @@ int main() {
     translations[Language::Japanese][StringKey::PlayerHealth] =
         DemoTranslationPlugin::TranslatableStringType("体力: {amount}", "Player health display");
 
-    std::cout << "  - Added translations for 3 languages" << std::endl;
+    std::cout << "  - Added translations for " << translations.size()
+              << " languages" << std::endl;
     std::cout << "  - English, Korean, Japanese" << std::endl;
 
     // Test 2: Initialize translation plugin
@@ -133,7 +134,13 @@ int main() {
         if (i < languages.size() - 1) std::cout << ", ";
     }
     std::cout << std::endl;
-    assert(languages.size() == 3);
+    // Available means every Language the library knows, which isn't the
+    // three this example translated, so derive it from the enum.
+    const auto language_values = magic_enum::enum_values<Language>();
+    assert(languages.size() == language_values.size());
+    for (size_t i = 0; i < languages.size(); i++)
+        assert(languages[i] == magic_enum::enum_name(language_values[i]));
+    assert(translations.size() == 3);
 
     // Test 7: Language index
     std::cout << "\n7. Language indices:" << std::endl;
