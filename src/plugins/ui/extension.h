@@ -26,10 +26,17 @@ inline void register_init_hook(InitHook hook) {
   init_hooks().push_back(std::move(hook));
 }
 
+// Hooks are stored and stay std::function. Running them needs only the
+// address they were always handed, not the context type.
+inline void run_init_hooks_core(void *ctx, Entity &entity,
+                                const ComponentConfig &config) {
+  for (const InitHook &hook : init_hooks())
+    hook(ctx, entity, config);
+}
+
 template <typename Ctx>
 inline void run_init_hooks(Ctx &ctx, Entity &entity, const ComponentConfig &config) {
-  for (const InitHook &hook : init_hooks())
-    hook(static_cast<void *>(&ctx), entity, config);
+  run_init_hooks_core(static_cast<void *>(&ctx), entity, config);
 }
 
 inline std::vector<UIExtensionSystemFactory> &ui_extension_system_factories() {

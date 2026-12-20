@@ -9,6 +9,7 @@
 #ifdef AFTER_HOURS_ENTITY_ALLOC_DEBUG
 #include "../debug_allocator.h"
 #endif
+#include "../function_ref.h"
 #include "../singleton.h"
 #include "entity.h"
 
@@ -249,7 +250,9 @@ struct EntityHelper {
     return get_default_collection().session_generation();
   }
 
-  static void forEachEntity(const std::function<ForEachFlow(Entity &)> &cb) {
+  // Borrowed for the walk, so a lambda at the call site is not first
+  // turned into an owning std::function nobody keeps.
+  static void forEachEntity(FunctionRef<ForEachFlow(Entity &)> cb) {
     for (const auto &e : get_entities()) {
       if (!e)
         continue;
