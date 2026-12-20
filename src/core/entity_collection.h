@@ -1,6 +1,5 @@
 #pragma once
 
-#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -15,11 +14,23 @@
 #ifdef AFTER_HOURS_ENTITY_ALLOC_DEBUG
 #include "../debug_allocator.h"
 #endif
+#include "../config.h"
 #include "../logging.h"
 #include "../type_name.h"
 #include "base_component.h"
 #include "entity.h"
 #include "entity_handle.h"
+
+// Membership, indexes, slots, creation, merge, cleanup, level scopes,
+// sessions and the handle store are defined in entity_collection_impl.h:
+// inline in header-only mode, once in the static library in compiled mode
+// (see docs/compiled_mode.md). What stays is what a frame calls per entity
+// or per widget: slot_for, handle_for, resolve and getEntityForID with its
+// O(1) fast path, the freshness predicates, and the one-line accessors and
+// creation forwards. The index and singleton templates stay because they
+// are templates; the component-id cores under the singleton templates are
+// item 45's, and singleton_entity_if_registered stays with them so that
+// change and this one do not both rewrite that seam.
 
 namespace afterhours {
 
@@ -147,23 +158,7 @@ struct EntityCollection {
 
   // One pass over the entities feeds every registered index. Doing it per
   // index is what the hand-rolled versions downstream ended up paying.
-  void ensure_indexes_fresh() const {
-    if (indexes_are_fresh())
-      return;
-    for (auto &[_, idx] : indexes)
-      idx->clear();
-    ++stats().index_rebuilds;
-    for (const auto &sp : entities_DO_NOT_USE) {
-      if (!sp || sp->cleanup)
-        continue;
-      const EntityHandle h = handle_for(*sp);
-      if (h.is_invalid())
-        continue;
-      for (auto &[_, idx] : indexes)
-        idx->consider(*sp, h);
-    }
-    indexed_version = version;
-  }
+  void ensure_indexes_fresh() const;
 
   template <typename C, typename Key>
   const std::vector<EntityHandle> &indexed(const Key &key) const {
@@ -228,72 +223,12 @@ struct EntityCollection {
            s.entity_size == entities_DO_NOT_USE.size();
   }
 
-  void ensure_membership_fresh(ComponentID id) const {
-    if (id >= max_num_components)
-      return;
-    if (membership_lists_.size() != max_num_components) {
-      membership_lists_.assign(max_num_components, Entities{});
-      membership_stamps_.assign(max_num_components, MembershipStamp{});
-    }
-    if (membership_is_fresh(id))
-      return;
-    Entities &list = membership_lists_[id];
-    list.clear();
-    ++stats().membership_rebuilds;
-    for (const auto &sp : entities_DO_NOT_USE) {
-      if (sp && sp->componentSet.test(id))
-        list.push_back(sp);
-    }
-    membership_stamps_[id] = {version,
-                              COMPONENT_MUTATION_GEN.load(
-                                  std::memory_order_relaxed),
-                              component_mutation_gen(id),
-                              entities_DO_NOT_USE.size()};
-  }
+  void ensure_membership_fresh(ComponentID id) const;
 
-  const Entities &membership_for(ComponentID id) const {
-    static const Entities none;
-    if (id >= max_num_components)
-      return none;
-    ensure_membership_fresh(id);
-    if (id >= membership_lists_.size())
-      return none;
-    return membership_lists_[id];
-  }
+  const Entities &membership_for(ComponentID id) const;
 
   Entities membership_candidates(
-      const std::vector<ComponentID> &ids) const {
-    Entities out;
-    if (ids.empty())
-      return out;
-    for (const ComponentID id : ids) {
-      if (id >= max_num_components)
-        return out;
-      ensure_membership_fresh(id);
-    }
-    const Entities *smallest = nullptr;
-    for (const ComponentID id : ids) {
-      if (id >= membership_lists_.size())
-        return out;
-      const Entities &list = membership_lists_[id];
-      if (!smallest || list.size() < smallest->size())
-        smallest = &list;
-    }
-    out.reserve(smallest->size());
-    for (const auto &sp : *smallest) {
-      bool has_all = true;
-      for (const ComponentID id : ids) {
-        if (!sp->componentSet.test(id)) {
-          has_all = false;
-          break;
-        }
-      }
-      if (has_all)
-        out.push_back(sp);
-    }
-    stats().membership_candidates += out.size();
-    return out;
-  }
+      const std::vector<ComponentID> &ids) const;
 
   // Bump a slot generation counter so old handles become stale.
   // Returns a non-zero generation (wraparound skips 0).
@@ -305,22 +240,13 @@ struct EntityCollection {
 
   void reserve_temp_space() { temp_entities.reserve(100); }
 
-  void reserve_entities(size_t count) {
-    max_pool_size_ = std::max(max_pool_size_, count * 2);
-    entity_pool_.reserve(count);
-    for (size_t i = 0; i < count; ++i) {
-      entity_pool_.push_back(std::make_shared<Entity>(EntityID{-1}));
-    }
-  }
+  void reserve_entities(size_t count);
 
   size_t pool_size() const { return entity_pool_.size(); }
 
   EntityID alloc_entity_id() { return detail::alloc_entity_id(); }
 
-  static std::size_t free_id_count() {
-    std::lock_guard<std::mutex> lock(detail::free_entity_ids_mutex());
-    return detail::free_entity_ids().size();
-  }
+  static std::size_t free_id_count();
 
   Entities &get_temp() { return temp_entities; }
   const Entities &get_temp() const { return temp_entities; }
@@ -331,26 +257,11 @@ struct EntityCollection {
   // Allocate a slot index for a (merged) entity.
   // - Reuses a free slot if available
   // - Otherwise grows the slot table
-  EntityHandle::Slot alloc_slot_index() {
-    if (!free_slots.empty()) {
-      const EntityHandle::Slot slot = free_slots.back();
-      free_slots.pop_back();
-      return slot;
-    }
-    slots.push_back(Slot{});
-    return static_cast<EntityHandle::Slot>(slots.size() - 1);
-  }
+  EntityHandle::Slot alloc_slot_index();
 
   // Ensure `id_to_slot[id]` is in-bounds.
   // New entries are initialized to INVALID_SLOT.
-  void ensure_id_mapping_size(const EntityID id) {
-    if (id < 0)
-      return;
-    const auto need = static_cast<std::size_t>(id) + 1;
-    if (id_to_slot.size() < need) {
-      id_to_slot.resize(need, EntityHandle::INVALID_SLOT);
-    }
-  }
+  void ensure_id_mapping_size(const EntityID id);
 
   // This collection's slot for an entity, which needn't be the entity's own
   // ah_slot_index when another collection owns it.
@@ -372,69 +283,14 @@ struct EntityCollection {
 
   // Assign a stable slot in this collection, whether it owns the entity or
   // only aliases it. Also updates the O(1) `EntityID -> slot` mapping.
-  void assign_slot_to_entity(const EntityType &sp) {
-    if (!sp || slot_for(*sp) != EntityHandle::INVALID_SLOT)
-      return;
-    if (!sp->ah_owner_collection)
-      sp->ah_owner_collection = this;
-
-    const EntityHandle::Slot slot = alloc_slot_index();
-    if (slot >= slots.size()) {
-      log_error("alloc_slot_index returned out-of-range slot {}", slot);
-      return;
-    }
-    slots[slot].ent = sp;
-    if (sp->ah_owner_collection == this)
-      sp->ah_slot_index = slot;
-    // An entity entered the slot table, so any index built before now is short
-    // one row. Bumping here rather than at each caller means a path added later
-    // cannot forget to.
-    ++version;
-
-    ensure_id_mapping_size(sp->id);
-    if (sp->id >= 0)
-      id_to_slot[static_cast<std::size_t>(sp->id)] = slot;
-  }
+  void assign_slot_to_entity(const EntityType &sp);
 
   // Invalidate an entity's slot and ID mapping (if any).
   // - Clears id_to_slot[entity.id]
   // - Clears slots[slot].ent
   // - Bumps slots[slot].gen (stales old handles)
   // - Adds slot back to the free list
-  void invalidate_entity_slot_if_any(const EntityType &sp) {
-    if (!sp)
-      return;
-    for (size_t c = sp->componentSet.next_set(0); c < max_num_components;
-         c = sp->componentSet.next_set(c + 1))
-      note_component_mutation(c);
-    const EntityID id = sp->id;
-    const EntityHandle::Slot slot = slot_for(*sp);
-    if (sp->ah_owner_collection == this)
-      sp->ah_slot_index = EntityHandle::INVALID_SLOT;
-
-    if (id >= 0 && static_cast<std::size_t>(id) < id_to_slot.size()) {
-      if (id_to_slot[static_cast<std::size_t>(id)] == slot) {
-        id_to_slot[static_cast<std::size_t>(id)] = EntityHandle::INVALID_SLOT;
-      }
-    }
-
-    if (slot == EntityHandle::INVALID_SLOT)
-      return;
-    if (slot >= slots.size()) {
-      log_error("invalidate_entity_slot_if_any: out-of-range slot {}", slot);
-      return;
-    }
-
-    Slot &s = slots[slot];
-    if (s.ent) {
-      s.ent.reset();
-    }
-    s.gen = bump_gen(s.gen);
-    free_slots.push_back(slot);
-    // An entity left, so an index built before now holds a row that resolves
-    // to nothing. The same reason as assign_slot_to_entity above.
-    ++version;
-  }
+  void invalidate_entity_slot_if_any(const EntityType &sp);
 
   // Return a stable handle for a currently-merged entity.
   // Returns invalid if the entity has no slot yet (temp pre-merge) or if the
@@ -484,34 +340,16 @@ struct EntityCollection {
   // Make `id` the load new entities join. A scope already on the stack
   // moves to the top instead of appearing twice, so reactivating the
   // level underneath a cancelled load does what it looks like.
-  void activate_level_scope(LevelScopeId id) {
-    if (id == NO_LEVEL_SCOPE)
-      return;
-    deactivate_level_scope(id);
-    level_scope_stack_.push_back(id);
-  }
+  void activate_level_scope(LevelScopeId id);
 
   // Drop `id` wherever it sits. Whatever was underneath becomes current
   // again, and scopes above it stay above.
-  void deactivate_level_scope(LevelScopeId id) {
-    std::erase(level_scope_stack_, id);
-  }
+  void deactivate_level_scope(LevelScopeId id);
 
   // Entities a level cleanup for `id` would destroy: stamped with it and
   // not permanent, across both the merged and the pending lists.
   [[nodiscard]] std::size_t
-  count_level_scope_entities(LevelScopeId id) const {
-    if (id == NO_LEVEL_SCOPE)
-      return 0;
-    std::size_t count = 0;
-    for (const Entities *list : {&entities_DO_NOT_USE, &temp_entities}) {
-      for (const auto &sp : *list) {
-        if (sp && sp->level_scope_id == id && !permanent_ids.contains(sp->id))
-          ++count;
-      }
-    }
-    return count;
-  }
+  count_level_scope_entities(LevelScopeId id) const;
 
   Entity &createEntity() {
     return createEntityWithOptions({.is_permanent = false});
@@ -521,59 +359,9 @@ struct EntityCollection {
     return createEntityWithOptions({.is_permanent = true});
   }
 
-  Entity &createEntityWithOptions(const CreationOptions &options) {
-    if (temp_entities.capacity() == 0) [[unlikely]]
-      reserve_temp_space();
+  Entity &createEntityWithOptions(const CreationOptions &options);
 
-    EntityType e;
-    if (!entity_pool_.empty()) {
-      e = std::move(entity_pool_.back());
-      entity_pool_.pop_back();
-      e->recycle(alloc_entity_id());
-    } else {
-      e = std::make_shared<Entity>(alloc_entity_id());
-    }
-    e->ah_owner_collection = this;
-    // Permanent entities are app-owned by definition -- settings and the
-    // other app singletons must survive every level switch, including one
-    // whose load happened to create them -- so they never take a stamp.
-    e->level_scope_id =
-        options.is_permanent ? NO_LEVEL_SCOPE : current_level_scope_id();
-    temp_entities.push_back(e);
-    // Identity does not wait for the merge: handle_for works immediately, so a
-    // caller building an entity and its children needs no mid-frame merge.
-    assign_slot_to_entity(e);
-
-    if (options.is_permanent) {
-      permanent_ids.insert(e->id);
-    }
-
-    return *e;
-  }
-
-  void merge_entity_arrays() {
-    if (temp_entities.empty())
-      return;
-    ++version;
-
-    for (const auto &entity : temp_entities) {
-      if (!entity)
-        continue;
-      if (entity->cleanup) {
-        // Dropped here rather than reaching cleanup()'s sweep, so this is the
-        // only place its slot and singleton registrations can be released.
-        for (auto it = singletonMap.begin(); it != singletonMap.end();)
-          it = it->second == entity.get() ? singletonMap.erase(it) : ++it;
-        invalidate_entity_slot_if_any(entity);
-        if (owns(*entity))
-          detail::free_entity_id(entity->id);
-        continue;
-      }
-      entities_DO_NOT_USE.push_back(entity);
-      assign_slot_to_entity(entity);
-    }
-    temp_entities.clear();
-  }
+  void merge_entity_arrays();
 
   template <typename Component> void registerSingleton(Entity &ent) {
     const ComponentID id = components::get_type_id<Component>();
@@ -678,41 +466,13 @@ struct EntityCollection {
     return singletonMap.contains(id);
   }
 
-  void markIDForCleanup(const int e_id) {
-    if (e_id < 0)
-      return;
-    // Fast path: use the id_to_slot mapping for O(1) lookup.
-    const auto idx = static_cast<std::size_t>(e_id);
-    if (idx < id_to_slot.size()) {
-      const auto slot = id_to_slot[idx];
-      if (slot != EntityHandle::INVALID_SLOT && slot < slots.size()) {
-        if (auto &sp = slots[slot].ent; sp && sp->id == e_id) {
-          sp->cleanup = true;
-          return;
-        }
-      }
-    }
-    // Fallback: linear scan (handles edge cases where id_to_slot is stale).
-    for (const auto &sp : get_entities()) {
-      if (sp && sp->id == e_id) {
-        sp->cleanup = true;
-        return;
-      }
-    }
-  }
+  void markIDForCleanup(const int e_id);
 
 private:
   // Build a set of entity pointers that are registered as singletons.
   // This lets a sweep skip the singletonMap scan for the vast majority of
   // entities that are not singletons.
-  std::unordered_set<Entity *> singleton_entity_set() const {
-    std::unordered_set<Entity *> singleton_entities;
-    singleton_entities.reserve(singletonMap.size());
-    for (const auto &[_, ptr] : singletonMap) {
-      singleton_entities.insert(ptr);
-    }
-    return singleton_entities;
-  }
+  std::unordered_set<Entity *> singleton_entity_set() const;
 
   // Finish removing one entity both sweeps share: deregister its
   // singletons, stale its handle, free its id, and pool the shell.
@@ -724,92 +484,14 @@ private:
   void retire_removed_entity(
       EntityType removed,
       std::unordered_set<Entity *> &singleton_entities,
-      bool destroy_components) {
-    if (!removed)
-      return;
-    // Remove any singleton registrations pointing at this entity,
-    // but only if this entity is actually a singleton.
-    if (singleton_entities.count(removed.get())) {
-      Entity *removed_ptr = removed.get();
-      for (auto it = singletonMap.begin(); it != singletonMap.end();) {
-        if (it->second == removed_ptr) {
-          it = singletonMap.erase(it);
-        } else {
-          ++it;
-        }
-      }
-      singleton_entities.erase(removed_ptr);
-    }
-    // An alias collection only drops its reference. Destroying components,
-    // pooling, or freeing the ID could recycle an entity its owner has live.
-    const bool owned = owns(*removed);
-    if (destroy_components && owned) {
-      removed->clear_components();
-      removed->tags.reset();
-      removed->level_scope_id = NO_LEVEL_SCOPE;
-    }
-    invalidate_entity_slot_if_any(removed);
-    if (owned) {
-      detail::free_entity_id(removed->id);
-      if (entity_pool_.size() < max_pool_size_)
-        entity_pool_.push_back(std::move(removed));
-    }
-  }
+      bool destroy_components);
 
   std::size_t destroy_level_scope_from(
       Entities &entities, LevelScopeId id,
-      std::unordered_set<Entity *> &singleton_entities) {
-    // Detach the list before any component destructor runs. A destructor
-    // that creates an entity appends to temp_entities, and compacting
-    // that same vector in place would either lose the new entity or
-    // iterate through a reallocation. Survivors go back in their
-    // original relative order, which UI tab order depends on.
-    Entities old = std::move(entities);
-    entities.clear();
-    entities.reserve(old.size());
-    std::size_t destroyed = 0;
-    for (auto &sp : old) {
-      if (!sp || sp->level_scope_id != id) {
-        entities.push_back(std::move(sp));
-        continue;
-      }
-      if (permanent_ids.contains(sp->id)) {
-        // Made permanent after the load created it -- the UI root takes
-        // exactly this path -- so it's app-owned now. Detach it from the
-        // dead load instead of destroying it.
-        sp->level_scope_id = NO_LEVEL_SCOPE;
-        entities.push_back(std::move(sp));
-        continue;
-      }
-      retire_removed_entity(std::move(sp), singleton_entities,
-                            /*destroy_components=*/true);
-      ++destroyed;
-    }
-    return destroyed;
-  }
+      std::unordered_set<Entity *> &singleton_entities);
 
 public:
-  void cleanup() {
-    merge_entity_arrays();
-    Entities &entities = get_entities_for_mod();
-    std::unordered_set<Entity *> singleton_entities = singleton_entity_set();
-
-    // Stable compaction: survivors keep their relative order. Read cursor
-    // scans, write cursor packs, and the tail is dropped once at the end.
-    std::size_t write = 0;
-    for (std::size_t read = 0; read < entities.size(); ++read) {
-      const auto &sp = entities[read];
-      if (sp && !sp->cleanup) {
-        if (write != read)
-          entities[write] = std::move(entities[read]);
-        ++write;
-        continue;
-      }
-      retire_removed_entity(std::move(entities[read]), singleton_entities,
-                            /*destroy_components=*/false);
-    }
-    entities.resize(write);
-  }
+  void cleanup();
 
   // Destroy only the entities one level load created, in both lists, and
   // return how many went. Everything else stays exactly as it was,
@@ -818,102 +500,15 @@ public:
   // removal still belongs to the next cleanup(), not to this switch.
   // Handles stale and indexes see the version bump, so nothing built
   // from the old level resolves afterwards.
-  std::size_t destroy_level_scope_entities(LevelScopeId id) {
-    if (id == NO_LEVEL_SCOPE)
-      return 0;
-    std::unordered_set<Entity *> singleton_entities = singleton_entity_set();
-    // Pending entities are the newest ones, so they go first.
-    return destroy_level_scope_from(temp_entities, id, singleton_entities) +
-           destroy_level_scope_from(entities_DO_NOT_USE, id,
-                                    singleton_entities);
-  }
+  std::size_t destroy_level_scope_entities(LevelScopeId id);
 
-  void delete_all_entities_NO_REALLY_I_MEAN_ALL() {
-    Entities &entities = get_entities_for_mod();
-
-    // Invalidate slots for all entities we currently know about.
-    for (auto &sp : entities) {
-      invalidate_entity_slot_if_any(sp);
-    }
-    for (auto &sp : temp_entities) {
-      invalidate_entity_slot_if_any(sp);
-    }
-
-    entities.clear();
-    temp_entities.clear();
-    permanent_ids.clear();
-    singletonMap.clear();
-    // Deleting everything ends every level with it, whether this came
-    // from shutdown() or a session reset. A scope left on the stack
-    // would stamp whatever the next session creates with a dead load.
-    level_scope_stack_.clear();
-  }
+  void delete_all_entities_NO_REALLY_I_MEAN_ALL();
 
   std::uint64_t session_generation() const { return session_generation_; }
 
-  void reset_for_new_session() {
-    delete_all_entities_NO_REALLY_I_MEAN_ALL();
-    slots.clear();
-    free_slots.clear();
-    id_to_slot.clear();
-    detail::clear_free_entity_ids();
-    entity_pool_.clear();
-    for (auto &[_, idx] : indexes)
-      idx->clear();
-    indexed_version = static_cast<std::size_t>(-1);
-    ++version;
-    ENTITY_ID_GEN.store(0);
-    ++session_generation_;
-  }
+  void reset_for_new_session();
 
-  void delete_all_entities(const bool include_permanent) {
-    merge_entity_arrays();
-
-    if (include_permanent) {
-      delete_all_entities_NO_REALLY_I_MEAN_ALL();
-      return;
-    }
-
-    Entities &entities = get_entities_for_mod();
-
-    // Build singleton membership set for fast skip.
-    std::unordered_set<Entity *> singleton_entities;
-    singleton_entities.reserve(singletonMap.size());
-    for (const auto &[_, ptr] : singletonMap) {
-      singleton_entities.insert(ptr);
-    }
-
-    std::size_t i = 0;
-    while (i < entities.size()) {
-      const auto &sp = entities[i];
-      const bool keep = sp && permanent_ids.contains(sp->id);
-      if (keep) {
-        ++i;
-        continue;
-      }
-
-      // Remove singleton registrations only if this entity is a singleton.
-      if (sp && singleton_entities.count(sp.get())) {
-        Entity *removed = sp.get();
-        for (auto it = singletonMap.begin(); it != singletonMap.end();) {
-          if (it->second == removed) {
-            it = singletonMap.erase(it);
-          } else {
-            ++it;
-          }
-        }
-        singleton_entities.erase(removed);
-      }
-
-      // Invalidate slot/id mapping so lookups and handles don't retain
-      // references to removed entities.
-      invalidate_entity_slot_if_any(entities[i]);
-
-      if (i != entities.size() - 1)
-        std::swap(entities[i], entities.back());
-      entities.pop_back();
-    }
-  }
+  void delete_all_entities(const bool include_permanent);
 
   // Rebuild the handle store (slots/free list/id mapping) from the current
   // `entities_DO_NOT_USE` contents. This is intended for integration points
@@ -921,47 +516,11 @@ public:
   //
   // Note: this does NOT preserve handle values across rebuilds; it creates a
   // fresh slot table consistent with the current entities.
-  void rebuild_handle_store_from_entities() {
-    // Every handle recorded anywhere is about to mean something else, and
-    // clearing to an empty entity list would otherwise bump nothing.
-    ++version;
-    slots.clear();
-    free_slots.clear();
-    id_to_slot.clear();
-
-    // Ensure owned entities don't think they already have a slot. An alias
-    // keeps whatever slot its owner gave it.
-    for (auto &sp : entities_DO_NOT_USE) {
-      if (sp && sp->ah_owner_collection == this)
-        sp->ah_slot_index = EntityHandle::INVALID_SLOT;
-    }
-
-    for (auto &sp : entities_DO_NOT_USE) {
-      if (!sp)
-        continue;
-      if (sp->cleanup)
-        continue;
-      for (size_t c = sp->componentSet.next_set(0); c < max_num_components;
-           c = sp->componentSet.next_set(c + 1))
-        note_component_mutation(c);
-      assign_slot_to_entity(sp);
-    }
-  }
+  void rebuild_handle_store_from_entities();
 
   // Replace the entire entity list with a new one and rebuild handle/id
   // indices accordingly.
-  void replace_all_entities(Entities new_entities) {
-    // Clear all runtime-only state.
-    entities_DO_NOT_USE.clear();
-    temp_entities.clear();
-    permanent_ids.clear();
-    singletonMap.clear();
-    level_scope_stack_.clear();
-
-    // Replace and rebuild indices.
-    entities_DO_NOT_USE = std::move(new_entities);
-    rebuild_handle_store_from_entities();
-  }
+  void replace_all_entities(Entities new_entities);
 
   OptEntity getEntityForID(const EntityID id) const {
     if (id == -1)
@@ -1002,24 +561,11 @@ public:
 
   // Fast path is the O(1) id_to_slot lookup; the scan is a fallback for
   // entities whose slot mapping is stale or absent (e.g. not yet merged).
-  std::shared_ptr<Entity> getEntityAsSharedPtr(const Entity &entity) const {
-    const EntityID id = entity.id;
-    if (id >= 0) {
-      const std::size_t idx = static_cast<std::size_t>(id);
-      if (idx < id_to_slot.size()) {
-        const EntityHandle::Slot slot = id_to_slot[idx];
-        if (slot != EntityHandle::INVALID_SLOT && slot < slots.size()) {
-          if (const auto &sp = slots[slot].ent; sp && sp->id == id)
-            return sp;
-        }
-      }
-    }
-    for (const std::shared_ptr<Entity> &current_entity : get_entities()) {
-      if (entity.id == current_entity->id)
-        return current_entity;
-    }
-    return {};
-  }
+  std::shared_ptr<Entity> getEntityAsSharedPtr(const Entity &entity) const;
 };
 
 } // namespace afterhours
+
+#ifndef AH_COMPILED
+#include "entity_collection_impl.h"
+#endif

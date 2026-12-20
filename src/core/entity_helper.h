@@ -9,11 +9,17 @@
 #ifdef AFTER_HOURS_ENTITY_ALLOC_DEBUG
 #include "../debug_allocator.h"
 #endif
+#include "../config.h"
 #include "../singleton.h"
 #include "entity.h"
 
 // Include entity_collection.h first so EntityCollection is fully defined
 #include "entity_collection.h"
+
+// Almost all of EntityHelper is a one-line forward to the default
+// collection, and those stay inline: moving them would add a call to every
+// create and lookup to save a declaration of the same length. The two
+// bodies that walk the entity list are in entity_helper_impl.h.
 
 namespace afterhours {
 using EntityType = std::shared_ptr<Entity>;
@@ -149,17 +155,7 @@ struct EntityHelper {
     return get_default_collection().resolve(h);
   }
 
-  static RefEntities get_ref_entities() {
-    RefEntities matching;
-    const auto &ents = get_entities();
-    matching.reserve(ents.size());
-    for (const auto &e : ents) {
-      if (!e)
-        continue;
-      matching.push_back(*e);
-    }
-    return matching;
-  }
+  static RefEntities get_ref_entities();
 
   static Entity &createEntity() {
     return get_default_collection().createEntity();
@@ -249,17 +245,7 @@ struct EntityHelper {
     return get_default_collection().session_generation();
   }
 
-  static void forEachEntity(const std::function<ForEachFlow(Entity &)> &cb) {
-    for (const auto &e : get_entities()) {
-      if (!e)
-        continue;
-      const auto fef = cb(*e);
-      if (fef == 1)
-        continue;
-      if (fef == 2)
-        break;
-    }
-  }
+  static void forEachEntity(const std::function<ForEachFlow(Entity &)> &cb);
 
   static std::shared_ptr<Entity> getEntityAsSharedPtr(const Entity &entity) {
     return get_default_collection().getEntityAsSharedPtr(entity);
@@ -290,3 +276,7 @@ template <typename Component> Component &get_singleton() {
 }
 
 } // namespace afterhours
+
+#ifndef AH_COMPILED
+#include "entity_helper_impl.h"
+#endif

@@ -107,11 +107,10 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-Enough to prove the mode end to end, and deliberately none of the
-subsystems with moves of their own planned. This change establishes the
-library; autolayout, drawing, graphics, input, files and theme I/O, JSON
-and settings, audio and capture, the ECS non-template half,
-`ComponentConfig` and rendering move separately.
+The proof modules that established the mode, and the ECS non-template
+half. Autolayout, drawing, graphics, input, files and theme I/O, JSON and
+settings, audio and capture, `ComponentConfig` and rendering still move
+separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -119,16 +118,19 @@ and settings, audio and capture, the ECS non-template half,
 | `compression` | stored-block compressor, the whole inflater and its `BitReader` and `Huffman` types | nothing |
 | `hash` | the `core_hash` loop | the two constants |
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
+| `ecs` | the id free list, `Entity` special members and cleanup, membership and indexes, slots, creation, merge, cleanup, level scopes, sessions, the handle store, demangling, a system's name and lifecycle, and the whole `SystemManager` | `has` and `get`, tags, mutation generations, `slot_for`, `handle_for`, `resolve` and `getEntityForID`, the freshness predicates, `EntityHelper`'s forwards, queries, `System<...>` and `run_system_over` |
 
-All four are `core`. Colour lives under `plugins/` and is core anyway,
+All five are `core`. Colour lives under `plugins/` and is core anyway,
 because the drawing helpers call it and a backend-only game should not
-have to build the UI to get a colour. Logging is not here: moving it out
-of the core template path is its own change, with its own sink design.
+have to build the UI to get a colour. The ECS is one unit rather than four,
+with an impl header per public header: core is never optional, so four
+units would parse the same headers four times for a granularity no game
+can use. Logging is not here: moving it out of the core template path is
+its own change, with its own sink design.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a
-touched unit. With modules this small the touched unit is expected to
-move little. That is the baseline the larger moves are measured against.
+touched unit.
 
 ## The fingerprint
 
