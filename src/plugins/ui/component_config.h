@@ -20,7 +20,7 @@
 #include "inline_objects.h"
 #include "overlay.h"
 #include "text_unit_motion.h"
-#include "render_primitives.h"
+#include "render_types.h"
 #include "rounded_corners.h"
 #include "styling_defaults.h"
 #include "theme.h"
@@ -46,7 +46,9 @@ struct TextureConfig {
 // - Make it obvious which components need new features when adding them
 // See: https://en.cppreference.com/w/cpp/language/constraints
 
-// Defined beside the components that carry them, in render_primitives.h.
+// Defined beside the components that carry them, in render_types.h. A
+// callback, a gradient and a line are all this file needs, so it does
+// not include the command buffer or the renderer that executes one.
 using afterhours::ui::GradientFill;
 using afterhours::ui::LineStroke;
 enum struct ButtonVariant { Filled, Outline, Ghost };

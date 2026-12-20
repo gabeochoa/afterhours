@@ -107,11 +107,11 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-Enough to prove the mode end to end, and deliberately none of the
-subsystems with moves of their own planned. This change establishes the
-library; autolayout, drawing, graphics, input, files and theme I/O, JSON
-and settings, audio and capture, the ECS non-template half,
-`ComponentConfig` and rendering move separately.
+The proof modules that established the mode, and rendering: its types,
+the command buffer and batched renderer, and the non-template detail
+under both widget renderers. Autolayout, drawing, graphics, input,
+files and theme I/O, JSON and settings, audio and capture, the ECS
+non-template half and `ComponentConfig` still move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -119,16 +119,43 @@ and settings, audio and capture, the ECS non-template half,
 | `compression` | stored-block compressor, the whole inflater and its `BitReader` and `Huffman` types | nothing |
 | `hash` | the `core_hash` loop | the two constants |
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
+| `render_types` | the render command factories, a gradient's stops and the colour auto-contrast judges a gradient by | the layout, constructors, the draw callback and its templates, `any_visible_stop` and `line_point` |
+| `render_primitives` | collecting commands into an arena, sorting, batching, scissors, shaders, blends, and the text, image, ring and nine-slice draws, with capture, the render counters, profiling and the text rasteriser | the buffer's constructor and accessors, the renderer's stats, and the rotation template |
+| `rendering` | snap and offset geometry, clip, scroll and opacity walks, focus and over-paint submission, text positioning and overflow reporting, wrap measurement, label colour, text and run drawing, texture placement and the radial glow | `RenderImm`, `RenderBatched`, the debug roots and every sink or action-enum template, the focus ring's geometry, text insets and one-call forwards |
 
-All four are `core`. Colour lives under `plugins/` and is core anyway,
-because the drawing helpers call it and a backend-only game should not
-have to build the UI to get a colour. Logging is not here: moving it out
-of the core template path is its own change, with its own sink design.
+The first four are `core`. Colour lives under `plugins/` and is core
+anyway, because the drawing helpers call it and a backend-only game
+should not have to build the UI to get a colour. Rendering is `ui`, in
+three units for the same reason read the other way: a screen that only
+configures components takes `render_types.h` and a gradient factory, a
+game that collects commands of its own does not pull the widget
+renderers in, and an ECS-only game that asks for `core` builds no UI
+header at all. A game that asks for no groups now gets the UI and has to
+give the library the fmt and backend include paths its own units already
+had.
+
+`render_types.h` is the split that is worth having in header-only mode
+too. Component configuration needs a draw callback, a gradient and a
+line, and it used to get them with the command buffer, the batched
+renderer, the arena and the text effect and stroke rasterisers. It
+includes the types now, and the types include `ui_core_components.h`
+for `TextAlignment`, which the old header only had by accident of
+include order, so they compile alone. `rendering.h` still does not: its
+templates name `UIStylingDefaults` and `HasTextUnitMotion`, so
+`src/lib/rendering.cpp` includes the context and component
+configuration first and says why, in the order `ui.h` has always used.
+
+Several rendering bodies were `static inline`, which gave every unit
+its own copy and, for the overflow warnings in `position_text_ex`, its
+own idea of what had already been reported. They are ordinary functions
+now, so a warning fires once per process in both modes. Logging is not
+here: moving it out of the core template path is its own change, with
+its own sink design.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a
-touched unit. With modules this small the touched unit is expected to
-move little. That is the baseline the larger moves are measured against.
+touched unit. It is a UI game, so it builds and links the rendering
+units too.
 
 ## The fingerprint
 
