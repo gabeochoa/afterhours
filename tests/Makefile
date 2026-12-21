@@ -365,6 +365,7 @@ lighting_zones_test \
 	canonical_snapshot_test \
 	event_phases_test \
 	draw_only_test \
+	strip_test \
 	entity_pool_test \
 	level_scope_test \
 	upstream_plugins_test \

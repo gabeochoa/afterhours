@@ -26,6 +26,7 @@
 #include "imm_primitives.h"
 #include "imm_layout.h"
 #include "imm_virtual_list.h"
+#include "imm_strip.h"
 #include "imm_controls.h"
 #include "imm_value.h"
 #include "imm_containers.h"
