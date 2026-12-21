@@ -266,3 +266,7 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Reusing a process between scripts
+
+`ui::reset_world<MyAction>()` (`src/plugins/ui/world_reset.h`) destroys both collections, clears the UI registries and text caches, and initialises the UI plugin again, keeping the graphics device, fonts, inline-object textures and resolution by default. In a batch, call it from `runner.set_between_scripts_callback(...)`, which runs after the finished script is tallied and after the runner has let go of its command entities, and rebuild app singletons and settings in `on_reset`. Systems are code and stay registered; a system holding state between frames, cached environment reads, files, threads and sockets are the host's to reset. This is the whole world where a UI session reset keeps the root and non-UI entities: use that to switch screens, this to make script B unable to see script A.
