@@ -106,11 +106,12 @@ inline size_t pixel_x_to_byte_offset(const std::string &text, float local_x,
 /// Usage:
 /// ```cpp
 /// std::string username;
-/// if (text_input(ctx, mk(parent), username,
-///                ComponentConfig{}.with_label("Username"))) {
-///   // Text was changed
-/// }
+/// auto res = text_input(ctx, mk(parent), username,
+///                       ComponentConfig{}.with_label("Username"));
+/// if (res) { /* text changed, as the bool has always meant */ }
+/// if (res.submitted()) { /* Enter, this frame, with live state in scope */ }
 /// ```
+/// res.changed() names the bool. Neither fact sticks to the next frame.
 ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
                          std::string &text,
                          ComponentConfig config = ComponentConfig()) {
@@ -825,8 +826,8 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
 
   text = state.text();
   entity.template addComponentIfMissing<FocusClusterRoot>();
-  ElementResult result{state.changed_since, entity};
-  return result;
+  return ElementResult::for_text_field(entity, state.changed_since,
+                                       submit_state.submitted);
 }
 
 } // namespace text_input

@@ -91,13 +91,21 @@ inline Vector2Type field_local_point(const UIComponent &cmp,
 ///
 /// A chat composer that grows to five lines and sends on Enter:
 /// ```cpp
-/// text_area(ctx, mk(parent), draft,
-///           ComponentConfig{}
-///               .with_size(ComponentSize{percent(1.f), pixels(36)})
-///               .with_auto_grow()
-///               .with_max_lines(5)
-///               .with_submit_on_enter());
+/// auto res = text_area(ctx, mk(parent), draft,
+///                      ComponentConfig{}
+///                          .with_size(ComponentSize{percent(1.f), pixels(36)})
+///                          .with_auto_grow()
+///                          .with_max_lines(5)
+///                          .with_submit_on_enter());
+/// if (res.submitted()) { /* send draft, with live state in scope */ }
 /// ```
+/// submitted() mirrors with_on_submit exactly, so it inherits this
+/// widget's Enter rules rather than inventing its own: by default Enter
+/// breaks the line and nothing submits, with_submit_on_enter() submits on
+/// Enter and breaks on Shift+Enter, and with_single_line() submits on
+/// both. There is no Cmd/Ctrl+Enter submit to report, because on_submit
+/// doesn't have one either. The bool and changed() still mean the text
+/// changed, so a Shift+Enter newline reports changed, not submitted.
 ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                         std::string &text,
                         ComponentConfig config = ComponentConfig()) {
@@ -778,8 +786,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
 
   text = state.text();
   entity.template addComponentIfMissing<FocusClusterRoot>();
-  ElementResult result{state.changed_since, entity};
-  return result;
+  return ElementResult::for_text_field(entity, state.changed_since,
+                                       submit_state.submitted);
 }
 
 } // namespace text_input
