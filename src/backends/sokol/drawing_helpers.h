@@ -1446,6 +1446,7 @@ inline graphics::RenderTextureType load_msaa_render_texture(int w, int h,
   return load_render_texture_with_samples(w, h, samples);
 }
 
+// Deferred the same way unload_texture is; see there.
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
   // Same post-shutdown case as unload_texture (a RenderTarget outliving
   // graphics::shutdown): nothing left to release.
@@ -2351,6 +2352,12 @@ inline bool update_texture_rgba(TextureType texture,
   return true;
 }
 
+// The handle is gone when this returns; the GPU object is not. Sokol defers a
+// Metal release until garbage collection in a later sg_commit, because the GPU
+// may still be reading it, so an eviction reclaims nothing for the rest of the
+// frame and a loop that creates and destroys with no frame between them
+// eventually asserts in sokol's pool. graphics::flush_deleted_resources()
+// drains the queue between frames (hanabi #212).
 inline void unload_texture(TextureType &texture) {
   // Post-shutdown (an OwnedTexture outliving graphics::shutdown): the GPU is
   // gone, so there is nothing to release; clear the handle instead of
