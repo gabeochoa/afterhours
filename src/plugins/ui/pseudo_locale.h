@@ -137,5 +137,37 @@ pseudo_localize_spans(const std::vector<TextSpan> &spans, PseudoLocale mode) {
   return out;
 }
 
+namespace detail {
+
+// The text to build a label from, borrowed rather than copied when the
+// mode changes nothing. pseudo_localize has to return a std::string, so
+// its None answer is a fresh copy; a caller that asks every frame then
+// pays a heap allocation per long label for a transform that is off
+// (Hanabi's allocation gate measured exactly that, two copies per label
+// because apply_label asked twice). Here None hands the original back by
+// reference, and a real mode transforms once into the caller's storage.
+// The storage must outlive the reference, which is why the caller owns it
+// rather than this function hiding a static.
+inline const std::string &localized_or_original(const std::string &text,
+                                                PseudoLocale mode,
+                                                std::string &storage) {
+  if (mode == PseudoLocale::None)
+    return text;
+  storage = pseudo_localize(text, mode);
+  return storage;
+}
+
+inline const std::vector<TextSpan> &
+localized_spans_or_original(const std::vector<TextSpan> &spans,
+                            PseudoLocale mode,
+                            std::vector<TextSpan> &storage) {
+  if (mode == PseudoLocale::None || spans.empty())
+    return spans;
+  storage = pseudo_localize_spans(spans, mode);
+  return storage;
+}
+
+} // namespace detail
+
 } // namespace ui
 } // namespace afterhours
