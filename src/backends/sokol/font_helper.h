@@ -51,19 +51,37 @@ inline std::string fontstash_name(const char *name) {
 inline void mesh_font_fallbacks(FONScontext *ctx, int new_id);
 inline const char *drawable_text(int font_id, const char *text,
                                  std::string &storage);
+
+// Everything keyed on a fontstash id, dropped together. Shutdown calls this
+// rather than leaving the next context to notice it is new, because a freed
+// context's address comes straight back from the allocator: the pointer
+// comparison in register_loaded_font cannot tell a recreated context from
+// the one it replaced, and the new context would inherit fallback pairs and
+// cmap coverage for faces it never loaded. Coverage is the part that bites
+// quietly -- a missing arrow comes back covered by a font that no longer
+// exists, so nothing substitutes and nothing warns.
+inline void reset_font_tracking() {
+  graphics::metal_detail::g_font_fallback_ctx = nullptr;
+  graphics::metal_detail::g_font_fallback_pairs.clear();
+  graphics::metal_detail::g_font_ids.clear();
+  graphics::metal_detail::g_font_coverage.clear();
+  graphics::metal_detail::g_missing_glyphs_warned.clear();
+  graphics::metal_detail::g_active_font = FONS_INVALID;
+}
+
 inline Font register_loaded_font(FONScontext *ctx, int id,
                                  font_coverage::Ranges *ranges) {
-  if (ranges)
-    graphics::metal_detail::g_font_coverage[id] = std::move(*ranges);
   // Font ids belong to one fontstash context; a new context resets
   // tracking, since ids from a dead context are meaningless in a new
-  // one. Production never recreates the context; tests do.
+  // one. Production never recreates the context; tests do. This catches a
+  // context swapped without a shutdown; shutdown itself resets, for the
+  // reused-address case a pointer comparison cannot see.
   if (ctx != graphics::metal_detail::g_font_fallback_ctx) {
+    reset_font_tracking();
     graphics::metal_detail::g_font_fallback_ctx = ctx;
-    graphics::metal_detail::g_font_fallback_pairs.clear();
-    graphics::metal_detail::g_font_ids.clear();
-    graphics::metal_detail::g_active_font = FONS_INVALID;
   }
+  if (ranges)
+    graphics::metal_detail::g_font_coverage[id] = std::move(*ranges);
   // Track loaded fonts and set the first one as active default
   auto &md = graphics::metal_detail::g_font_ids;
   if (std::find(md.begin(), md.end(), id) == md.end())
@@ -411,6 +429,24 @@ inline bool font_has_glyph(const Font font, int codepoint) {
                                static_cast<uint32_t>(codepoint));
 }
 
+// The string as it will actually draw, with a replacement glyph standing in
+// for anything no loaded face covers, and one warning per codepoint that
+// needed one. Raylib has warned since warn_on_missing_glyphs; sokol
+// substituted silently, which left hanabi -- the app that filed it -- with a
+// box on screen and nothing in the terminal naming the character.
+//
+// Once per codepoint, not once per (font, codepoint), to match raylib's
+// warn_once(0x110000 + cp): the reader's question is "which character is
+// that box", and the same character in a second label is the same answer.
+//
+// The warning rides the substitution pass, so it costs no second decode of
+// the string and needs no memo per string -- raylib keeps one because its
+// warning is a separate walk. Riding the pass also means the warning agrees
+// with the pixels by construction. It stays quiet for a codepoint a fallback
+// face draws, and for the modifiers and joiners the pass drops on purpose.
+// Raylib asks only the requested face, so it can warn about a character its
+// own fallback chain drew correctly; that is worth fixing there rather than
+// copying here.
 inline const char *drawable_text(int font_id, const char *text,
                                  std::string &storage) {
   const auto covered = [&](uint32_t cp) {
@@ -422,8 +458,20 @@ inline const char *drawable_text(int font_id, const char *text,
         return true;
     return false;
   };
-  return font_coverage::visible_text(text, covered, storage) ? storage.c_str()
-                                                             : text;
+  // An explicit set rather than warn_once, whose gate is process-wide and
+  // cannot be dropped when the fontstash context is recreated.
+  const auto missing = [](uint32_t cp) {
+    if (!graphics::metal_detail::g_missing_glyphs_warned.insert(cp).second)
+      return;
+    log_warn("no loaded font has a glyph for U+{:04X}, which draws as a "
+             "replacement glyph. Load a face that covers it -- every loaded "
+             "face already falls back to every other -- or draw the mark as "
+             "a vector.",
+             cp);
+  };
+  return font_coverage::visible_text(text, covered, storage, missing)
+             ? storage.c_str()
+             : text;
 }
 
 } // namespace afterhours

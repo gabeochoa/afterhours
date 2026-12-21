@@ -219,9 +219,15 @@ inline uint32_t decode_utf8(const unsigned char *s, size_t &len) {
   return cp;
 }
 
-template <typename Covered>
+// `missing` is called with each codepoint this pass had to stand in for --
+// the ones a reader sees a replacement glyph for, not every uncovered
+// codepoint. A skin-tone modifier, a zero-width joiner's tail and the second
+// half of a flag are all dropped on purpose, so warning about them would
+// teach people to ignore the warning. It rides this walk rather than
+// decoding the string again, since the draw path runs it every frame.
+template <typename Covered, typename Missing>
 inline bool visible_text(const char *text, Covered &&covered,
-                         std::string &out) {
+                         std::string &out, Missing &&missing) {
   if (!text)
     return false;
   size_t i = 0;
@@ -272,11 +278,18 @@ inline bool visible_text(const char *text, Covered &&covered,
       half_flag = false;
     }
     res += replacement;
+    missing(cp);
   }
   if (!changed)
     return false;
   out = std::move(res);
   return true;
+}
+
+template <typename Covered>
+inline bool visible_text(const char *text, Covered &&covered,
+                         std::string &out) {
+  return visible_text(text, covered, out, [](uint32_t) {});
 }
 
 } // namespace afterhours::font_coverage

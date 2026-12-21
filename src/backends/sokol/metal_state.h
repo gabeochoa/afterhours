@@ -60,6 +60,11 @@ inline std::set<std::pair<int, int>> g_font_fallback_pairs;
 inline std::map<int, std::vector<std::pair<uint32_t, uint32_t>>>
     g_font_coverage;
 
+// Codepoints drawable_text has already warned about. The set is what keeps
+// the warning to once per codepoint without a memo per string; it belongs to
+// the loaded faces, so a new fontstash context starts it over.
+inline std::set<uint32_t> g_missing_glyphs_warned;
+
 inline bool g_initialized = false;
 
 inline bool g_in_texture_mode = false;
