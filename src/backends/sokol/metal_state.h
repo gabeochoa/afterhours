@@ -43,6 +43,14 @@ inline frame_loop::CadenceDriver g_cadence;
 inline uint64_t g_last_frame_tick = 0;
 inline double g_frame_dt = 0.0;
 inline bool g_on_demand = false;
+// A frame callback is on the stack. Synchronous draws can reach the
+// callback from inside itself -- a window zoom animates in a nested run
+// loop, its resize notifications ask for a draw -- and a second pass
+// inside the first trips sokol's current-pass assert.
+inline bool g_in_frame_callback = false;
+// The next callback is drive_one_frame()'s, so cadence doesn't get a vote.
+inline bool g_drive_frame_pending = false;
+inline std::uint64_t g_frame_callbacks_run = 0;
 
 inline uint64_t g_start_time = 0;
 inline double g_simulated_time = 0.0;

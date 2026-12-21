@@ -292,11 +292,26 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
     context.focus_source = FocusSource::Grab;
     // A click on the already-focused widget does not move focus, so
     // set_focus never sees it.
-    if (context.mouse.just_pressed) {
+    if (context.mouse.just_pressed && !context.pointer_owned_externally) {
       context.has_interacted = true;
     }
 
-    {
+    if (context.pointer_owned_externally) {
+      // The tracker has the keyboard too. input:: already answers as if
+      // nothing was pressed, but a collector filled before the tracker
+      // opened still holds that frame's actions, and the char and
+      // injector queues keep what arrives while it's up. Empty all of it
+      // every owned frame, so nothing is waiting to replay on close.
+      input::drain_keyboard();
+      context.all_actions.reset();
+      context.all_actions_repeat.reset();
+      if (input::PossibleInputCollector inpc = input::get_input_collector();
+          inpc.has_value()) {
+        inpc.inputs().clear();
+        inpc.inputs_pressed().clear();
+        inpc.inputs_pressed_repeat().clear();
+      }
+    } else {
       input::PossibleInputCollector inpc = input::get_input_collector();
       if (inpc.has_value()) {
         context.all_actions = inputs_as_bits(inpc.inputs());
