@@ -81,6 +81,7 @@ inline void raylib_shutdown() {
       },
       storage());
   storage() = std::monostate{};
+  gpu_ledger::clear();
   bump_context_epoch();
 }
 

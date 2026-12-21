@@ -104,6 +104,7 @@ ALL_TESTS := \
 	glyph_placeholder_test \
 	monospace_cell_test \
 	font_memory_test \
+	gpu_memory_raylib_test \
 	font_unload_test \
 	font_unload_manager_test \
 	ui_texture_lifecycle_test \
@@ -538,6 +539,7 @@ ALL_TESTS += sokol_cmd_chords_test
 ALL_TESTS += sokol_mouse_pre_init_test
 ALL_TESTS += sokol_startup_order_test
 ALL_TESTS += staging_texture_leak_test
+ALL_TESTS += gpu_memory_test
 endif
 
 RAYLIB_TESTS := \
@@ -973,6 +975,12 @@ $(OUT)/texture_usable_metal_test: texture_usable_test.cpp ../examples/web/sokol_
 
 $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
+
+$(OUT)/gpu_memory_test: gpu_memory_test.cpp ../examples/web/sokol_impl.cc ../src/gpu_memory.h ../src/backends/sokol/backend.h ../src/backends/sokol/drawing_helpers.h
+	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\" -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
+
+$(OUT)/gpu_memory_raylib_test: gpu_memory_test.cpp ../src/gpu_memory.h ../src/backends/raylib/gpu_memory.h ../src/backends/raylib/drawing_helpers.h
+	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\" $< $(LDFLAGS_RAYLIB) -o $@
 
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@

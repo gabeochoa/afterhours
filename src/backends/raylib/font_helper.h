@@ -19,6 +19,7 @@
 
 #include "../../developer.h"
 #include "../../warn_once.h"
+#include "gpu_memory.h"
 
 namespace afterhours {
 
@@ -303,6 +304,9 @@ inline void prepare_font_texture(
   raylib::SetTextureFilter(
       font.texture,
       resolve_font_filter(atlas_config, font.texture.mipmaps));
+  // After the mipmaps, because they are a third of what the atlas costs. Every
+  // font load in this header ends here, the bundled default included.
+  gpu_ledger::record_raylib_texture(font.texture);
 }
 
 inline raylib::Font
@@ -687,6 +691,7 @@ inline void unload_font(raylib::Font &font) {
     return f.glyphs == font.glyphs;
   });
   measure_memo::invalidate();
+  gpu_ledger::erase_raylib_texture(font.texture);
   raylib::UnloadFont(font);
   font = raylib::Font{};
 }

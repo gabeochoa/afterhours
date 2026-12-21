@@ -1299,10 +1299,10 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
   cd.pixel_format = color_fmt;
   cd.sample_count = sc;
   cd.label = "rt-color";
-  sg_image color = sg_make_image(&cd);
+  sg_image color = graphics::metal_detail::gpu_make_image(&cd);
   if (sg_query_image_state(color) != SG_RESOURCESTATE_VALID) {
     log_error("load_render_texture: color image creation failed ({}x{})", w, h);
-    sg_destroy_image(color);
+    graphics::metal_detail::gpu_destroy_image(color);
     return rt; // empty (only width/height set) — caller sees invalid ids
   }
 
@@ -1314,11 +1314,11 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
   dd.pixel_format = depth_fmt;
   dd.sample_count = sc;
   dd.label = "rt-depth";
-  sg_image depth = sg_make_image(&dd);
+  sg_image depth = graphics::metal_detail::gpu_make_image(&dd);
   if (sg_query_image_state(depth) != SG_RESOURCESTATE_VALID) {
     log_error("load_render_texture: depth image creation failed ({}x{})", w, h);
-    sg_destroy_image(depth);
-    sg_destroy_image(color);
+    graphics::metal_detail::gpu_destroy_image(depth);
+    graphics::metal_detail::gpu_destroy_image(color);
     return rt;
   }
 
@@ -1329,8 +1329,8 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
   if (sg_query_view_state(color_view) != SG_RESOURCESTATE_VALID) {
     log_error("load_render_texture: color view creation failed");
     sg_destroy_view(color_view);
-    sg_destroy_image(depth);
-    sg_destroy_image(color);
+    graphics::metal_detail::gpu_destroy_image(depth);
+    graphics::metal_detail::gpu_destroy_image(color);
     return rt;
   }
 
@@ -1342,8 +1342,8 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
     log_error("load_render_texture: depth view creation failed");
     sg_destroy_view(depth_view);
     sg_destroy_view(color_view);
-    sg_destroy_image(depth);
-    sg_destroy_image(color);
+    graphics::metal_detail::gpu_destroy_image(depth);
+    graphics::metal_detail::gpu_destroy_image(color);
     return rt;
   }
 
@@ -1359,14 +1359,14 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
     rd.pixel_format = color_fmt;
     rd.sample_count = 1;
     rd.label = "rt-resolve";
-    resolve = sg_make_image(&rd);
+    resolve = graphics::metal_detail::gpu_make_image(&rd);
     if (sg_query_image_state(resolve) != SG_RESOURCESTATE_VALID) {
       log_error("load_render_texture: resolve image creation failed");
-      sg_destroy_image(resolve);
+      graphics::metal_detail::gpu_destroy_image(resolve);
       sg_destroy_view(depth_view);
       sg_destroy_view(color_view);
-      sg_destroy_image(depth);
-      sg_destroy_image(color);
+      graphics::metal_detail::gpu_destroy_image(depth);
+      graphics::metal_detail::gpu_destroy_image(color);
       return rt;
     }
     sg_view_desc rvd{};
@@ -1376,11 +1376,11 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
     if (sg_query_view_state(resolve_view) != SG_RESOURCESTATE_VALID) {
       log_error("load_render_texture: resolve view creation failed");
       sg_destroy_view(resolve_view);
-      sg_destroy_image(resolve);
+      graphics::metal_detail::gpu_destroy_image(resolve);
       sg_destroy_view(depth_view);
       sg_destroy_view(color_view);
-      sg_destroy_image(depth);
-      sg_destroy_image(color);
+      graphics::metal_detail::gpu_destroy_image(depth);
+      graphics::metal_detail::gpu_destroy_image(color);
       return rt;
     }
   }
@@ -1393,11 +1393,11 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
     log_error("load_render_texture: texture view creation failed");
     sg_destroy_view(tex_view);
     if (resolve_view.id) sg_destroy_view(resolve_view);
-    if (resolve.id) sg_destroy_image(resolve);
+    if (resolve.id) graphics::metal_detail::gpu_destroy_image(resolve);
     sg_destroy_view(depth_view);
     sg_destroy_view(color_view);
-    sg_destroy_image(depth);
-    sg_destroy_image(color);
+    graphics::metal_detail::gpu_destroy_image(depth);
+    graphics::metal_detail::gpu_destroy_image(color);
     return rt;
   }
 
@@ -1413,11 +1413,11 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
     sg_destroy_sampler(smp);
     sg_destroy_view(tex_view);
     if (resolve_view.id) sg_destroy_view(resolve_view);
-    if (resolve.id) sg_destroy_image(resolve);
+    if (resolve.id) graphics::metal_detail::gpu_destroy_image(resolve);
     sg_destroy_view(depth_view);
     sg_destroy_view(color_view);
-    sg_destroy_image(depth);
-    sg_destroy_image(color);
+    graphics::metal_detail::gpu_destroy_image(depth);
+    graphics::metal_detail::gpu_destroy_image(color);
     return rt;
   }
 
@@ -1459,15 +1459,15 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
   if (rt.resolve_view_id)
     sg_destroy_view({rt.resolve_view_id});
   if (rt.resolve_img_id)
-    sg_destroy_image({rt.resolve_img_id});
+    graphics::metal_detail::gpu_destroy_image({rt.resolve_img_id});
   if (rt.depth_view_id)
     sg_destroy_view({rt.depth_view_id});
   if (rt.color_view_id)
     sg_destroy_view({rt.color_view_id});
   if (rt.depth_img_id)
-    sg_destroy_image({rt.depth_img_id});
+    graphics::metal_detail::gpu_destroy_image({rt.depth_img_id});
   if (rt.color_img_id)
-    sg_destroy_image({rt.color_img_id});
+    graphics::metal_detail::gpu_destroy_image({rt.color_img_id});
   if (rt.sampler_id)
     sg_destroy_sampler({rt.sampler_id});
   rt = {};
@@ -2118,7 +2118,7 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
     id.data = sg_image_data{};
   }
   id.label = "tex-image";
-  sg_image img = sg_make_image(&id);
+  sg_image img = graphics::metal_detail::gpu_make_image(&id);
   if (dynamic && sg_query_image_state(img) == SG_RESOURCESTATE_VALID) {
     sg_image_data data{};
     data.mip_levels[0].ptr = rgba;
@@ -2136,7 +2136,7 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
     // Bail before making the view/sampler — otherwise those GPU objects leak
     // (the caller gets an empty TextureType and won't unload_texture it).
     log_error("load_texture_from_pixels: sg_make_image failed ({}x{})", w, h);
-    sg_destroy_image(img); // safe on a failed image; frees the pool slot
+    graphics::metal_detail::gpu_destroy_image(img); // safe on a failed image; frees the pool slot
     return TextureType{};
   }
 
@@ -2147,7 +2147,7 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
   if (sg_query_view_state(view) != SG_RESOURCESTATE_VALID) {
     log_error("load_texture_from_pixels: sg_make_view failed ({}x{})", w, h);
     sg_destroy_view(view);
-    sg_destroy_image(img);
+    graphics::metal_detail::gpu_destroy_image(img);
     return TextureType{};
   }
 
@@ -2161,7 +2161,7 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
               "sampler pool is full, raise AFTERHOURS_SG_SAMPLER_POOL_SIZE",
               w, h);
     sg_destroy_view(view);
-    sg_destroy_image(img);
+    graphics::metal_detail::gpu_destroy_image(img);
     return TextureType{};
   }
 
@@ -2364,7 +2364,7 @@ inline void unload_texture(TextureType &texture) {
   if (texture.sampler_id)
     sg_destroy_sampler({texture.sampler_id});
   if (texture.img_id)
-    sg_destroy_image({texture.img_id});
+    graphics::metal_detail::gpu_destroy_image({texture.img_id});
   texture = TextureType{};
 }
 
@@ -2703,7 +2703,7 @@ inline std::uint32_t backend_load_vertex_buffer(
   desc.usage.stream_update = dynamic;
   desc.data = dynamic ? sg_range{} : sg_range{bytes.data(), bytes.size()};
   desc.label = "vao-vbo";
-  st.gpu = sg_make_buffer(&desc);
+  st.gpu = graphics::metal_detail::gpu_make_buffer(&desc);
   if (dynamic && sg_query_buffer_state(st.gpu) == SG_RESOURCESTATE_VALID)
     sg_update_buffer(st.gpu, sg_range{bytes.data(), bytes.size()});
   vbos()[id] = std::move(st);
@@ -2739,7 +2739,7 @@ inline void backend_unload_vertex_buffer(std::uint32_t id) {
     return;
   }
   if (it->second.gpu.id)
-    sg_destroy_buffer(it->second.gpu);
+    graphics::metal_detail::gpu_destroy_buffer(it->second.gpu);
   vbos().erase(it);
 }
 inline std::uint32_t backend_load_vertex_array() {
@@ -2999,7 +2999,7 @@ inline TextureType backend_load_texture_depth(int w, int h, bool) {
   id.height = h;
   id.pixel_format = SG_PIXELFORMAT_DEPTH_STENCIL;
   id.label = "fb-depth";
-  sg_image img = sg_make_image(&id);
+  sg_image img = graphics::metal_detail::gpu_make_image(&id);
   TextureType tex{};
   tex.width = static_cast<float>(w);
   tex.height = static_cast<float>(h);

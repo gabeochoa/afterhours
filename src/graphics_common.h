@@ -2,6 +2,7 @@
 
 #include "config.h"
 #include "frame_loop.h"
+#include "gpu_memory.h"
 #include "mouse_edges.h"
 #include <cmath>
 #include <concepts>

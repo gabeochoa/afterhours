@@ -489,6 +489,7 @@ inline std::optional<Layer> upload(const std::vector<unsigned char> &rgba,
   image.mipmaps = 1;
   image.format = raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
   out.texture = raylib::LoadTextureFromImage(image);
+  gpu_ledger::record_raylib_texture(out.texture);
   if (out.texture.id != 0)
     raylib::SetTextureFilter(out.texture, raylib::TEXTURE_FILTER_BILINEAR);
 #else
