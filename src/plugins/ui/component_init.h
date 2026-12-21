@@ -486,6 +486,8 @@ inline void apply_gradient_line(Entity &entity, const ComponentConfig &config) {
     static_cast<GradientFill &>(*g) = *config.gradient;
   if (auto *l = entity.toggleComponent<HasLine>(!config.lines.empty()))
     l->lines = config.lines;
+  if (auto *p = entity.toggleComponent<HasPath>(!config.paths.empty()))
+    p->paths = config.paths;
 }
 
 inline void apply_on_draw(Entity &entity, const ComponentConfig &config) {
@@ -738,6 +740,8 @@ inline void apply_restyle(HasUIContext auto &ctx, Entity &entity,
         *config.gradient;
   if (!config.lines.empty())
     entity.addComponentIfMissing<HasLine>().lines = config.lines;
+  if (!config.paths.empty())
+    entity.addComponentIfMissing<HasPath>().paths = config.paths;
 
   // apply_label seeds HasLabel::background_hint from the config background and
   // auto-contrast text reads it. A live hint means auto-contrast is on, so a
