@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../../developer.h"
+#include "../../frame_loop.h"
 #include "../../logging.h"
 #include "instant.h"
 #include "spring.h"
@@ -112,6 +113,13 @@ template <typename T> struct Track {
     return C::from(has_step ? step.target : pos);
   }
   bool active() const { return is_active; }
+  // Moving now, as against waiting out a delay. The difference is a
+  // continuous demand against one deadline.
+  bool moving() const { return is_active && delay_left <= 0.f; }
+  std::optional<float> delay_remaining() const {
+    return is_active && delay_left > 0.f ? std::optional<float>(delay_left)
+                                         : std::nullopt;
+  }
   bool reversed() const { return dir < 0.f; }
 
   Track &from(T v) {
@@ -308,6 +316,11 @@ private:
   }
 
   void begin(const Step &s) {
+    // A track started during a frame, after the animation system already ran,
+    // would otherwise sit still until whatever cadence the app was on came
+    // round -- half a second at idle, measured, and then half the tween in
+    // one frame. One frame now; AdvanceTracks declares the rest.
+    frame_loop::request_frame(frame_loop::FrameReason::Animation);
     has_step = true;
     dir = 1.f;
     if (!is_active)

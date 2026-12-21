@@ -6,9 +6,11 @@
 #include <concepts>
 #include <cstdint>
 
+#include "../frame_loop.h"
 #include "../mouse_edges.h"
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -169,6 +171,24 @@ class SystemBase {
     virtual void after(const float) {}
     virtual void after(const float) const {}
     virtual bool should_iterate() const { return true; }
+
+    // When this system will next change something visual, on
+    // frame_loop::now_seconds()'s clock, or nothing. Asked after the system
+    // runs and merged with everyone else's, so a toast, a debounce and an
+    // auth poll can each say their own time instead of the host giving all
+    // timed work a conservative periodic cadence and hoping. Return a time,
+    // not a duration: a system that knows it expires at T should not have to
+    // know what the host thinks now is.
+    virtual std::optional<double> next_frame_at() const {
+        return std::nullopt;
+    }
+    // Something here is moving and wants regular frames until it stops
+    // saying so. The terminal frame is the one that no longer declares it,
+    // which is why this is asked every frame rather than registered once.
+    virtual bool wants_continuous_frames() const { return false; }
+    virtual frame_loop::FrameReason frame_reason() const {
+        return frame_loop::FrameReason::Timer;
+    }
 
     // The only entity that can possibly match. Empty when the caller has to
     // scan. See System's override.
@@ -628,6 +648,22 @@ inline int run_system_over(Sys &system, Entities &entities, const float dt,
     return visited;
 }
 
+// Collect one system's schedule. The manager does this for its own lists and
+// the UI bridges for theirs, because a bridge child with a deadline is still
+// a system with a deadline. Keyed by instance, not by type: two toasts are
+// two deadlines.
+inline void publish_frame_schedule(const SystemBase &system) {
+    const auto at = system.next_frame_at();
+    const bool continuous = system.wants_continuous_frames();
+    if (!at && !continuous) return;
+    const std::string key =
+        "system:" +
+        std::to_string(reinterpret_cast<std::uintptr_t>(&system));
+    if (at) frame_loop::declare_next_frame_at(key, *at, system.frame_reason());
+    if (continuous)
+        frame_loop::declare_continuous(key, system.frame_reason());
+}
+
 struct SystemManager {
     // Static: set once, not per manager. Apps often have several.
     static SystemProfileHook &profile_hook() {
@@ -725,6 +761,7 @@ struct SystemManager {
                 *system, entities, dt, EntityHelper::get_default_collection(),
                 false);
             system->after(dt);
+            publish_frame_schedule(*system);
             if (merge_after) EntityHelper::merge_entity_arrays();
         }
     }
@@ -748,6 +785,7 @@ struct SystemManager {
                             EntityHelper::get_default_collection(), false);
             sys.after(dt);
 #endif
+            publish_frame_schedule(*system);
         }
     }
 

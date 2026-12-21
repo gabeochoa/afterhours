@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../../frame_loop.h"
 #include "../../animation/instant.h"
 #include "../../clipboard.h"
 #include "../../input_system.h"
@@ -217,6 +218,22 @@ inline void move_cursor_right(AnyTextInputState auto &s) {
     s.cursor_position = ui::next_grapheme_end(s.text(), s.cursor_position);
 }
 
+// When the caret next changes, said out loud. A blinking caret was the
+// measured case for a deadline registry: at a two-frame-a-second idle pulse a
+// 530ms half-cycle blinks unevenly, and at the 100ms cadence that fixes it an
+// idle app draws five frames for every one that shows anything new. One key,
+// because one field has the caret.
+inline void publish_caret_deadline(const AnyTextInputState auto &s) {
+  if (motion::is_instant() || !(s.cursor_blink_rate > 0.0f))
+    return;
+  const float next = s.cursor_blink_timer < s.cursor_blink_rate
+                         ? s.cursor_blink_rate - s.cursor_blink_timer
+                         : s.cursor_blink_rate * 2.0f - s.cursor_blink_timer;
+  if (next > 0.0f)
+    frame_loop::declare_next_frame_in("ui.caret", next,
+                                      frame_loop::FrameReason::Timer);
+}
+
 // Update blink timer, returns true if cursor visible
 inline bool update_blink(AnyTextInputState auto &s, float dt) {
   if (motion::is_instant())
@@ -224,11 +241,16 @@ inline bool update_blink(AnyTextInputState auto &s, float dt) {
   s.cursor_blink_timer += dt;
   if (s.cursor_blink_timer >= s.cursor_blink_rate * 2.0f)
     s.cursor_blink_timer = 0.0f;
+  publish_caret_deadline(s);
   return s.cursor_blink_timer < s.cursor_blink_rate;
 }
 
 inline void reset_blink(AnyTextInputState auto &s) {
   s.cursor_blink_timer = 0.0f;
+  // Typing resets the blink after the field already published the old
+  // deadline, and the same key replaces it rather than drawing an early
+  // frame to find out.
+  publish_caret_deadline(s);
 }
 
 // Enhanced CJK detection with more precise Unicode range checking
