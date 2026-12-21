@@ -111,6 +111,34 @@ static inline RectangleType fill_rect_for(const Entity &entity,
   return {draw_rect.x + inset->x, draw_rect.y + inset->y, w, h};
 }
 
+// The glass a widget declared, in the shape its fill will be drawn in.
+// Rotated and custom-shaded widgets draw sharp: the backdrop under a
+// rotated card is not the axis-aligned rect the detour samples, and a
+// shader scope is not something the blur can put back afterwards. The
+// tint and fill still paint, which is the flat wash this replaces.
+static inline std::optional<RoundedClipShape>
+backdrop_blur_shape(const Entity &entity, RectangleType draw_rect,
+                    std::bitset<4> corners, float roundness, int segments,
+                    float rotation) {
+  if (!entity.has<HasBackdropBlur>() ||
+      entity.get<HasBackdropBlur>().material.radius <= 0.f)
+    return std::nullopt;
+  if (rotation != 0.f || entity.has<HasShader>()) {
+    warn_once(static_cast<int>(entity.id),
+              "backdrop blur on a rotated or custom-shaded widget draws "
+              "sharp");
+    return std::nullopt;
+  }
+  const RectangleType fill = fill_rect_for(entity, draw_rect);
+  if (!(fill.width > 0.f) || !(fill.height > 0.f))
+    return std::nullopt;
+  return RoundedClipShape{
+      fill,
+      corners.any() ? rounded_rect::radius_for_roundness(fill, roundness)
+                    : 0.f,
+      corners, std::max(8, segments)};
+}
+
 static inline bool is_hidden_for_render(const Entity &entity) {
   const Entity *current = &entity;
   for (int depth = 0; depth < 64; ++depth) {
@@ -2082,6 +2110,15 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     render_glow(entity, draw_rect, corner_settings, effective_opacity,
                 roundness, segments);
 
+    // Glass after the shadow and before the fill: the shadow belongs on
+    // the backdrop, and the fill is the tint a caller may be using
+    // instead of the material's.
+    if (const auto glass = detail::backdrop_blur_shape(
+            entity, draw_rect, corner_settings, roundness, segments,
+            rotation))
+      draw_backdrop_blur(*glass, entity.get<HasBackdropBlur>().material,
+                         effective_opacity);
+
     // Custom draw (behind): drawn before the widget's own fill.
     if (entity.has<HasOnDraw>() && entity.get<HasOnDraw>().bg)
       entity.get<HasOnDraw>().bg(RenderPrimitive::DrawContext{
@@ -2401,7 +2438,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     if (entity.has_any<HasColor, HasLabel, HasBorder, HasNineSliceBorder,
                        HasBevelBorder, ui::HasImage,
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
-                       HasCircularProgressState, HasScrollView>() ||
+                       HasCircularProgressState, HasScrollView,
+                       HasBackdropBlur>() ||
         context.visual_focus_id == entity.id) {
       const bool shaded = entity.has<HasShader>() && entity.get<HasShader>().shader &&
                           entity.get<HasShader>().shader->id != 0;
@@ -2887,6 +2925,13 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                    effective_opacity, layer, roundness, segments);
     collect_glow(buffer, entity, draw_rect, corner_settings,
                  effective_opacity, layer, roundness, segments, rotation);
+
+    if (const auto glass = detail::backdrop_blur_shape(
+            entity, draw_rect, corner_settings, roundness, segments,
+            rotation))
+      buffer.add_backdrop_blur(*glass,
+                               entity.get<HasBackdropBlur>().material,
+                               effective_opacity, layer, entity.id);
 
     // Custom draw (behind): enqueued before the fill so it renders under the
     // widget; the fn pointer is stable on the HasOnDraw component for the frame.
@@ -3424,7 +3469,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     if (entity.has_any<HasColor, HasLabel, HasBorder, HasNineSliceBorder,
                        HasBevelBorder, ui::HasImage,
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
-                       HasCircularProgressState, HasScrollView>() ||
+                       HasCircularProgressState, HasScrollView,
+                       HasBackdropBlur>() ||
         context.visual_focus_id == entity.id) {
       const bool shaded = entity.has<HasShader>() && entity.get<HasShader>().shader;
       if (shaded)

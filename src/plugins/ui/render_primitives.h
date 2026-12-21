@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../../graphics_common.h"
-#include "../../rounded_clip.h"
+#include "../../backdrop_blur.h"
 
 #include "../../capture.h"
 #include "../../blend.h"
@@ -46,6 +46,7 @@ enum class RenderPrimitiveType {
   ScissorEnd,
   RoundedClipStart,
   RoundedClipEnd,
+  BackdropBlur,
   ShaderStart,
   ShaderEnd,
   BlendStart,
@@ -230,6 +231,15 @@ struct RenderPrimitive {
       int segments;
     } rounded_clip;
 
+    struct {
+      RectangleType rect;
+      float radius;
+      std::bitset<4> corners;
+      int segments;
+      ::afterhours::BackdropBlur material;
+      float opacity;
+    } backdrop_blur;
+
     // Default constructor for union
     PrimitiveData() { std::memset(this, 0, sizeof(PrimitiveData)); }
   } data;
@@ -373,6 +383,20 @@ public:
 
   static RenderPrimitive rounded_clip_end(int layer, EntityID entity_id = -1) {
     return RenderPrimitive(RenderPrimitiveType::RoundedClipEnd, layer, entity_id);
+  }
+
+  static RenderPrimitive backdrop_blur(RoundedClipShape shape,
+                                       ::afterhours::BackdropBlur material,
+                                       float opacity, int layer,
+                                       EntityID entity_id = -1) {
+    RenderPrimitive cmd(RenderPrimitiveType::BackdropBlur, layer, entity_id);
+    cmd.data.backdrop_blur.rect = shape.rect;
+    cmd.data.backdrop_blur.radius = shape.radius;
+    cmd.data.backdrop_blur.corners = shape.corners;
+    cmd.data.backdrop_blur.segments = shape.segments;
+    cmd.data.backdrop_blur.material = material;
+    cmd.data.backdrop_blur.opacity = opacity;
+    return cmd;
   }
 
   static RenderPrimitive shader_start(graphics::ShaderType *shader, int layer,
@@ -708,6 +732,11 @@ public:
   void add_rounded_clip_end(int layer, EntityID entity_id = -1) {
     commands_.push_back(RenderPrimitive::rounded_clip_end(layer, entity_id));
   }
+  void add_backdrop_blur(RoundedClipShape shape, ::afterhours::BackdropBlur material,
+                         float opacity, int layer, EntityID entity_id = -1) {
+    commands_.push_back(
+        RenderPrimitive::backdrop_blur(shape, material, opacity, layer, entity_id));
+  }
 
   void add_shader_start(graphics::ShaderType *shader, int layer, EntityID entity_id = -1) {
     commands_.push_back(RenderPrimitive::shader_start(shader, layer, entity_id));
@@ -943,6 +972,22 @@ public:
             note_draw(true);
           }
         }
+        i++;
+        break;
+      }
+
+      case RenderPrimitiveType::BackdropBlur: {
+        const auto &glass = cmd.data.backdrop_blur;
+        // Everything under the card has been executed by now, which is
+        // the whole reason this is a command and not a collection-time
+        // decision. The detour suspends and restores the scissor, so
+        // active_clip still describes the pass.
+        if (draw_backdrop_blur(
+                RoundedClipShape{glass.rect, glass.radius, glass.corners,
+                                 glass.segments},
+                glass.material, glass.opacity))
+          note_draw(true);
+        active_blend = blend::current();
         i++;
         break;
       }

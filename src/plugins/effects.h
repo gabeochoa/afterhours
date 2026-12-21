@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../backdrop_blur.h"
 #include "../config.h"
 #include "../drawing_helpers.h"
 #include "../graphics.h"
@@ -412,8 +413,11 @@ struct BlurPass {
     ready = true;
   }
 
-  static bool usable(const Effect &effect, float radius, RectangleType rect) {
-    return effect.ok() && radius >= 0.25f && rect.width >= 2.f && rect.height >= 2.f;
+  static bool usable(const Effect &, float radius, RectangleType rect) {
+    // The kernel is carried by the backend now, so a missing resources
+    // directory no longer turns blur off. The Effect above stays for
+    // callers that reload or inspect the shipped shader.
+    return radius >= 0.25f && rect.width >= 2.f && rect.height >= 2.f;
   }
 
   static RectangleType clamp_to(RectangleType rect, float fw, float fh) {
@@ -425,93 +429,64 @@ struct BlurPass {
   }
 
   void blur_a(float radius) {
-    const RectangleType half{0.f, 0.f, static_cast<float>(w), static_cast<float>(h)};
-    const ColorType white{255, 255, 255, 255};
-#ifdef AFTER_HOURS_SOKOL
-    begin_texture_mode(b);
-    blur_render_texture(a, b, radius / 6.46f / static_cast<float>(w), 0.f);
-    end_texture_mode();
-    begin_texture_mode(a);
-    blur_render_texture(b, a, 0.f, radius / 6.46f / static_cast<float>(h));
-    end_texture_mode();
-    return;
-#endif
-    begin_texture_mode(b);
-    effect.set("direction", Vector2Type{radius / 6.46f / static_cast<float>(w), 0.f});
-    {
-      Effect::Scope scope(effect);
-      draw_texture_pro(texture_of(a), {0.f, 0.f, half.width, -half.height}, half, {0.f, 0.f}, 0.f, white);
-    }
-    end_texture_mode();
-
-    begin_texture_mode(a);
-    effect.set("direction", Vector2Type{0.f, radius / 6.46f / static_cast<float>(h)});
-    {
-      Effect::Scope scope(effect);
-      draw_texture_pro(texture_of(b), {0.f, 0.f, half.width, -half.height}, half, {0.f, 0.f}, 0.f, white);
-    }
+    const RectangleType full{0.f, 0.f, static_cast<float>(w),
+                             static_cast<float>(h)};
+    auto blurred = backdrop_blur_detail::blur_region(a, full, radius, 1.f);
+    if (!blurred || !begin_texture_mode(a))
+      return;
+    detail::clear_layer_background(Color{0, 0, 0, 0});
+    blur_render_texture_region(blurred->final->rt, a, blurred->src, full,
+                               {0, 0});
     end_texture_mode();
   }
 
-  void apply(graphics::RenderTextureType &frame, RectangleType rect, float radius) {
-    radius = std::clamp(radius, 0.f, 8.f);
+  // Rect and radius are in the texture's own pixels, as they always were.
+  // The radius is no longer clamped to 8: the shared path halves the
+  // padded region until the kernel can cover it, so 40 is a blur rather
+  // than five taps twenty pixels apart. The frame is left active, which
+  // is also what this did before.
+  void apply(graphics::RenderTextureType &frame, RectangleType rect,
+             float radius) {
     if (!usable(effect, radius, rect))
       return;
-    const float fw = texture_width(frame);
-    const float fh = texture_height(frame);
-    rect = clamp_to(rect, fw, fh);
-    end_texture_mode();
-    ensure(static_cast<int>(rect.width / 2.f), static_cast<int>(rect.height / 2.f));
-    const RectangleType half{0.f, 0.f, static_cast<float>(w), static_cast<float>(h)};
-    const RectangleType src{rect.x, fh - rect.y - rect.height, rect.width, -rect.height};
-    const ColorType white{255, 255, 255, 255};
-
-    begin_texture_mode(a);
-#ifdef AFTER_HOURS_SOKOL
-    {
-      const TexturedQuadParams quad{{0.f, 0.f},
-                                    {0.f, 0.f},
-                                    {half.width, half.height},
-                                    {half.width, half.height},
-                                    {rect.x / fw, 1.f - (rect.y + rect.height) / fh},
-                                    {rect.width / fw, rect.height / fh}};
-      textured_quad_render_texture(frame, a, quad);
+    rect = clamp_to(rect, texture_width(frame), texture_height(frame));
+    if (active_render_texture() && active_render_texture() != &frame) {
+      log_error("BlurPass::apply: another target is active");
+      return;
     }
-#else
-    draw_texture_pro(texture_of(frame), src, half, {0.f, 0.f}, 0.f, white);
-#endif
-    end_texture_mode();
-
-    blur_a(radius);
-
-    begin_texture_mode(frame);
-#ifdef AFTER_HOURS_SOKOL
-    {
-      const TexturedQuadParams quad{{0.f, 0.f},
-                                    {rect.x, rect.y},
-                                    {rect.width, rect.height},
-                                    {fw, fh},
-                                    {0.f, 1.f},
-                                    {1.f, -1.f}};
-      textured_quad_render_texture(a, frame, quad);
+    const bool was_active = active_render_texture() == &frame;
+    const auto scissor = draw_transform_detail::scissor();
+    if (scissor)
+      end_scissor_mode();
+    auto blurred = backdrop_blur_detail::blur_region(frame, rect, radius, 1.f);
+    if (!blurred) {
+      if (scissor)
+        begin_scissor_mode((*scissor)[0], (*scissor)[1], (*scissor)[2],
+                           (*scissor)[3]);
+      return;
     }
-    return;
-#endif
-    draw_texture_pro(texture_of(a), {0.f, 0.f, half.width, -half.height}, rect, {0.f, 0.f}, 0.f, white);
+    if (!was_active && !begin_texture_mode(frame))
+      return;
+    if (scissor)
+      begin_scissor_mode((*scissor)[0], (*scissor)[1], (*scissor)[2],
+                         (*scissor)[3]);
+    blur_render_texture_region(blurred->final->rt, frame, blurred->src, rect,
+                               {0, 0});
   }
 
-  void apply_screen(RectangleType rect, float radius, float pixel_scale, Vector2Type screen_px) {
-    radius = std::clamp(radius, 0.f, 8.f);
+  // The frame being drawn, which on sokol means the readable one. Rect
+  // and radius are logical; pixel_scale and screen_px stay in the
+  // signature for the callers that already worked them out, and only the
+  // clamp still needs them.
+  void apply_screen(RectangleType rect, float radius, float pixel_scale,
+                    Vector2Type screen_px) {
     if (!usable(effect, radius, rect) || pixel_scale <= 0.f)
       return;
-    rect = clamp_to(rect, screen_px.x / pixel_scale, screen_px.y / pixel_scale);
-    const RectangleType src{rect.x * pixel_scale, screen_px.y - (rect.y + rect.height) * pixel_scale,
-                            rect.width * pixel_scale, rect.height * pixel_scale};
-    ensure(static_cast<int>(src.width / 2.f), static_cast<int>(src.height / 2.f));
-    copy_screen_to_render_texture(a, src);
-    blur_a(radius);
-    const RectangleType half{0.f, 0.f, static_cast<float>(w), static_cast<float>(h)};
-    draw_texture_pro(texture_of(a), {0.f, 0.f, half.width, -half.height}, rect, {0.f, 0.f}, 0.f, {255, 255, 255, 255});
+    rect = clamp_to(rect, screen_px.x / pixel_scale,
+                    screen_px.y / pixel_scale);
+    draw_backdrop_blur(
+        RoundedClipShape{rect, 0.f, std::bitset<4>().reset(), 8},
+        BackdropBlur{radius});
   }
 };
 

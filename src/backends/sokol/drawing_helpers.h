@@ -1694,8 +1694,37 @@ inline bool begin_texture_mode(graphics::RenderTextureType &rt) {
   return true;
 }
 
-inline void copy_screen_to_render_texture(graphics::RenderTextureType &, RectangleType) {
-  log_error("@notimplemented copy_screen_to_render_texture");
+bool blur_render_texture_region(const graphics::RenderTextureType &src,
+                                const graphics::RenderTextureType &dst,
+                                RectangleType src_rect, RectangleType dest_rect,
+                                Vector2Type direction, float saturation);
+graphics::RenderTextureType *active_render_texture();
+
+// The readable frame, copied. src keeps the convention the raylib blit
+// and BlurPass already used -- physical pixels, y from the bottom --
+// because changing it here would silently flip an existing caller. A
+// swapchain has nothing to copy from and says so.
+inline void copy_screen_to_render_texture(graphics::RenderTextureType &dst,
+                                          RectangleType src) {
+  graphics::RenderTextureType *source = active_render_texture();
+  if (!source || source->color_img_id == 0)
+    source = &graphics::metal_detail::g_window_rt;
+  if (source->color_img_id == 0 || dst.color_img_id == 0) {
+    graphics::require_readable_frame();
+    log_error("copy_screen_to_render_texture: no readable frame yet "
+              "(Config::readable_frame)");
+    return;
+  }
+  const RectangleType top{src.x, source->height - src.y - src.height,
+                          src.width, src.height};
+  if (!begin_texture_mode(dst))
+    return;
+  blur_render_texture_region(
+      *source, dst, top,
+      RectangleType{0, 0, static_cast<float>(dst.width),
+                    static_cast<float>(dst.height)},
+      Vector2Type{0, 0}, 1.f);
+  end_texture_mode();
 }
 
 inline void end_texture_mode() {
@@ -1912,6 +1941,7 @@ struct TexturedQuadParams {
   float dst_extent[2];
   float src_pos[2];
   float src_size[2];
+  float extras[4] = {1.f, 0.f, 0.f, 0.f}; // saturation, then padding
 };
 
 inline bool textured_quad_render_texture(const graphics::RenderTextureType &src,
@@ -1931,7 +1961,7 @@ using namespace metal;
 struct VsOut { float4 pos [[position]]; float2 uv; };
 struct Params {
   float2 direction; float2 dst_pos; float2 dst_size; float2 dst_extent;
-  float2 src_pos; float2 src_size;
+  float2 src_pos; float2 src_size; float4 extras;
 };
 vertex VsOut _main(uint vid [[vertex_id]], constant Params &p [[buffer(0)]]) {
   float2 q = float2(float((vid << 1) & 2), float(vid & 2)) * 0.5f;
@@ -1949,7 +1979,7 @@ using namespace metal;
 struct FsIn { float4 pos [[position]]; float2 uv; };
 struct Params {
   float2 direction; float2 dst_pos; float2 dst_size; float2 dst_extent;
-  float2 src_pos; float2 src_size;
+  float2 src_pos; float2 src_size; float4 extras;
 };
 fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
                       sampler smp [[sampler(0)]], constant Params &p [[buffer(0)]]) {
@@ -1958,6 +1988,8 @@ fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
   sum += tex.sample(smp, in.uv - p.direction * 1.3846153846f) * 0.3162162162f;
   sum += tex.sample(smp, in.uv + p.direction * 3.2307692308f) * 0.0702702703f;
   sum += tex.sample(smp, in.uv - p.direction * 3.2307692308f) * 0.0702702703f;
+  float grey = dot(sum.rgb, float3(0.2126f, 0.7152f, 0.0722f));
+  sum.rgb = grey + (sum.rgb - grey) * p.extras.x;
   return sum;
 }
 )MSL";
@@ -2023,6 +2055,39 @@ inline bool blur_render_texture(const graphics::RenderTextureType &src,
   const float w = static_cast<float>(dst.width), h = static_cast<float>(dst.height);
   const TexturedQuadParams params{{dir_x, dir_y}, {0.f, 0.f}, {w, h}, {w, h}, {0.f, 1.f}, {1.f, -1.f}};
   return textured_quad_render_texture(src, dst, params);
+}
+
+// One separable pass, or an exact copy when the direction is zero, from a
+// physical top-left region of src into dst, which must be the active
+// target. Unblended: the region replaces what was in the scratch target.
+inline bool blur_render_texture_region(const graphics::RenderTextureType &src,
+                                       const graphics::RenderTextureType &dst,
+                                       RectangleType src_rect,
+                                       RectangleType dest_rect,
+                                       Vector2Type direction,
+                                       float saturation = 1.f) {
+  if (src.width <= 0 || src.height <= 0 || dst.width <= 0 || dst.height <= 0)
+    return false;
+#ifdef AFTER_HOURS_USE_VULKAN
+  // The textured quad below throws on Vulkan; glass drawing sharp is a
+  // better answer than a card taking the app down.
+  log_error("@notimplemented blur_render_texture_region on the Vulkan backend");
+  return false;
+#endif
+  TexturedQuadParams params{
+      {direction.x, direction.y},
+      {dest_rect.x, dest_rect.y},
+      {dest_rect.width, dest_rect.height},
+      {static_cast<float>(dst.width), static_cast<float>(dst.height)},
+      {src_rect.x / src.width, src_rect.y / src.height},
+      {src_rect.width / src.width, src_rect.height / src.height}};
+  params.extras[0] = saturation;
+  return textured_quad_render_texture(src, dst, params);
+}
+
+inline graphics::RenderTextureType *active_render_texture() {
+  const auto &stack = texture_mode_stack();
+  return stack.empty() ? nullptr : stack.back().rt;
 }
 
 inline void draw_render_texture(const graphics::RenderTextureType &rt, float x,
