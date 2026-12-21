@@ -98,9 +98,17 @@ inline std::string encode(const input::AnyInput &binding) {
     return std::visit([](const auto &value) -> std::string {
         using T = std::decay_t<decltype(value)>;
         if constexpr (std::is_same_v<T, input::KeyChord>) {
-            return "v1:key:" + std::to_string(value.key) + ":" +
+            // An exact chord carries a sixth field and nothing else does,
+            // so a binding that isn't exact saves byte-for-byte the way it
+            // always has. An older build refuses the longer record rather
+            // than reading it back as a subset chord, which is the honest
+            // failure: refusing a remap beats quietly widening it.
+            std::string record = "v1:key:" + std::to_string(value.key) + ":" +
                    std::to_string(value.required_modifiers) + ":" +
                    std::to_string(value.has_explicit_modifiers);
+            if (value.modifier_match == input::ModifierMatch::Exact)
+                record += ":exact";
+            return record;
         } else if constexpr (std::is_same_v<T, input::GamepadAxisWithDir>) {
             return "v1:gamepad_axis:" +
                    detail::code_name(detail::GAMEPAD_AXES,
@@ -123,7 +131,7 @@ inline std::string encode(const input::AnyInput &binding) {
 }
 
 inline std::optional<input::AnyInput> decode(std::string_view text) {
-    std::array<std::string_view, 5> fields;
+    std::array<std::string_view, 6> fields;
     std::size_t count = 0;
     for (;;) {
         if (count == fields.size()) return std::nullopt;
@@ -136,15 +144,26 @@ inline std::optional<input::AnyInput> decode(std::string_view text) {
     if (fields[1] == "key") {
         const auto code = detail::integer(fields[2]);
         if (!code) return std::nullopt;
-        if (count != 5 || !detail::valid_key(*code)) return std::nullopt;
+        if ((count != 5 && count != 6) || !detail::valid_key(*code))
+            return std::nullopt;
         const auto modifiers = detail::integer(fields[3]);
         const auto explicit_modifiers = detail::integer(fields[4]);
         if (!modifiers || *modifiers < 0 || *modifiers > 15 ||
             !explicit_modifiers || (*explicit_modifiers != 0 && *explicit_modifiers != 1))
             return std::nullopt;
+        // "exact" is the only sixth field there is, and an exact chord
+        // always says something about modifiers, so a record claiming
+        // exact-and-not-explicit came from somewhere else.
+        const bool exact = count == 6;
+        if (exact && (fields[5] != "exact" || *explicit_modifiers != 1))
+            return std::nullopt;
         input::KeyChord key{*code};
         key.required_modifiers = static_cast<std::uint8_t>(*modifiers);
         key.has_explicit_modifiers = *explicit_modifiers != 0;
+        key.modifier_match = exact          ? input::ModifierMatch::Exact
+                             : key.has_explicit_modifiers
+                                 ? input::ModifierMatch::Subset
+                                 : input::ModifierMatch::Any;
         return key;
     }
     if (fields[1] == "gamepad_button") {

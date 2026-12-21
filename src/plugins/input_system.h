@@ -1035,6 +1035,20 @@ struct input : developer::Plugin {
         MouseAxis,
     };
 
+    // How a chord's modifiers have to relate to the ones actually down.
+    // Three, because two wasn't enough to say what apps mean: a bare key
+    // used to match under anything, so a focus ring on Tab also walked on
+    // Ctrl+Tab, and there was no way to ask for Tab and nothing else.
+    enum class ModifierMatch : uint8_t {
+        // The key alone; modifiers aren't consulted. KeyChord(key).
+        Any = 0,
+        // At least these. Cmd+Left also matches Cmd+Opt+Left, which is what
+        // KeyChord(key, mods) has always meant and still does.
+        Subset = 1,
+        // These and no others, including none at all.
+        Exact = 2,
+    };
+
     struct ActionDone {
         DeviceMedium medium;
         GamepadID id;
@@ -1044,6 +1058,7 @@ struct input : developer::Plugin {
         KeyCode matched_key = 0;
         uint8_t required_modifiers = 0;
         bool has_explicit_modifiers = false;
+        ModifierMatch modifier_match = ModifierMatch::Any;
 
         ActionDone() = default;
         ActionDone(const ActionDone &) = default;
@@ -1053,7 +1068,8 @@ struct input : developer::Plugin {
 
         ActionDone(DeviceMedium m, GamepadID i, int a, float amount,
                    float length, KeyCode key = 0, uint8_t mods = 0,
-                   bool explicit_mods = false)
+                   bool explicit_mods = false,
+                   ModifierMatch match = ModifierMatch::Any)
             : medium(m),
               id(i),
               action(a),
@@ -1061,7 +1077,13 @@ struct input : developer::Plugin {
               length_pressed(length),
               matched_key(key),
               required_modifiers(mods),
-              has_explicit_modifiers(explicit_mods) {}
+              has_explicit_modifiers(explicit_mods),
+              // A caller that only knows the old bool (a test building an
+              // ActionDone by hand) still gets a claim that suppresses the
+              // way it used to.
+              modifier_match(match == ModifierMatch::Any && explicit_mods
+                                 ? ModifierMatch::Subset
+                                 : match) {}
     };
 
     using ActionDoneInputAction = ActionDone;
@@ -1069,7 +1091,11 @@ struct input : developer::Plugin {
     struct KeyChord {
         KeyCode key = 0;
         uint8_t required_modifiers = 0;
+        // Kept in step with modifier_match, and still the field older code
+        // and saved bindings read: it means "this chord says something
+        // about modifiers", which both Subset and Exact do.
         bool has_explicit_modifiers = false;
+        ModifierMatch modifier_match = ModifierMatch::Any;
 
         static constexpr uint8_t MOD_SHIFT = 1;
         static constexpr uint8_t MOD_CTRL  = 2;
@@ -1081,7 +1107,38 @@ struct input : developer::Plugin {
         KeyChord(KeyCode k)
             : key(k), required_modifiers(0), has_explicit_modifiers(false) {}
         KeyChord(KeyCode k, uint8_t mods)
-            : key(k), required_modifiers(mods), has_explicit_modifiers(true) {}
+            : key(k),
+              required_modifiers(mods),
+              has_explicit_modifiers(true),
+              modifier_match(ModifierMatch::Subset) {}
+
+        // These modifiers and no others. exactly(keys::TAB) is Tab on its
+        // own, which the bare form can't say, and exactly(keys::LEFT,
+        // MOD_SUPER) won't fire under Cmd+Opt. An app that handles its own
+        // shortcuts outside the action table needs this rather than the
+        // suppression pass, since suppression can only see claims the
+        // table made.
+        static KeyChord exactly(KeyCode k, uint8_t mods = 0) {
+            KeyChord chord(k, mods);
+            chord.modifier_match = ModifierMatch::Exact;
+            return chord;
+        }
+
+        // The one place the three modes are decided, so the matcher and
+        // binding_held can't drift apart. A chord assembled field by field
+        // with only the old bool set reads as Subset.
+        bool modifiers_match(uint8_t current) const {
+            switch (modifier_match) {
+                case ModifierMatch::Exact:
+                    return current == required_modifiers;
+                case ModifierMatch::Subset:
+                    return (current & required_modifiers) == required_modifiers;
+                case ModifierMatch::Any:
+                    return !has_explicit_modifiers ||
+                           (current & required_modifiers) == required_modifiers;
+            }
+            return true;
+        }
         bool operator==(const KeyChord &) const = default;
     };
 
@@ -1252,6 +1309,7 @@ struct input : developer::Plugin {
         KeyCode matched_key = 0;
         uint8_t matched_modifiers = 0;
         bool matched_explicit = false;
+        ModifierMatch matched_modifier_match = ModifierMatch::Any;
         BindingActivity activity;
     };
 
@@ -1269,20 +1327,16 @@ struct input : developer::Plugin {
             KeyCode key = 0;
             uint8_t mods = 0;
             bool explicit_mods = false;
+            ModifierMatch match = ModifierMatch::Any;
             if (inp.index() == 0) {
                 const auto &chord = std::get<0>(inp);
                 temp_medium = DeviceMedium::Keyboard;
                 key = chord.key;
                 mods = chord.required_modifiers;
                 explicit_mods = chord.has_explicit_modifiers;
-                if (key_check(chord.key)) {
-                    if (chord.has_explicit_modifiers) {
-                        if ((current_mods & chord.required_modifiers) == chord.required_modifiers)
-                            temp = 1.f;
-                    } else {
-                        temp = 1.f;
-                    }
-                }
+                match = chord.modifier_match;
+                if (key_check(chord.key) && chord.modifiers_match(current_mods))
+                    temp = 1.f;
             } else if (inp.index() == 1) {
                 temp_medium = DeviceMedium::GamepadAxis;
                 temp = axis_check(id, std::get<1>(inp));
@@ -1307,6 +1361,7 @@ struct input : developer::Plugin {
                 result.matched_key = key;
                 result.matched_modifiers = mods;
                 result.matched_explicit = explicit_mods;
+                result.matched_modifier_match = match;
             }
         }
         return result;
@@ -1341,27 +1396,44 @@ struct input : developer::Plugin {
             is_key_down);
     }
 
-    // When an exclusive chord matches a key, suppress permissive (bare-key)
-    // actions that matched the same physical key. E.g., if Shift+LEFT fires
-    // TextSelectLeft (exclusive), don't also fire WidgetLeft (permissive LEFT).
+    // When a chord that says something about modifiers matches a key,
+    // suppress the looser actions that matched the same physical key. E.g.
+    // if Shift+LEFT fires TextSelectLeft, don't also fire WidgetLeft
+    // (bare LEFT), and if Ctrl+Shift+Z fires Redo, don't also fire Undo.
+    //
+    // An exact chord is never suppressed and suppresses everything else on
+    // its key. Both halves matter. It only matches when the modifiers are
+    // precisely what it asked for, so no other claim is more specific --
+    // and the old subset test got that backwards, because every mask is a
+    // superset of exactly-none's 0, which would have erased the very
+    // binding this mode exists for. Suppressing the rest gives an exact
+    // chord the key outright: exactly(TAB, CTRL) beside a bare TAB and a
+    // Ctrl+Tab subset chord means the exact one alone fires.
     static void suppress_permissive_duplicates(std::vector<ActionDone> &actions) {
-        // Collect keys claimed by exclusive chord matches
-        std::vector<std::pair<KeyCode, uint8_t>> claimed;
+        struct Claim {
+            KeyCode key;
+            uint8_t mods;
+            bool exact;
+        };
+        std::vector<Claim> claimed;
         for (const auto &ad : actions) {
             if (ad.medium == DeviceMedium::Keyboard &&
                 ad.has_explicit_modifiers && ad.matched_key != 0) {
-                claimed.emplace_back(ad.matched_key, ad.required_modifiers);
+                claimed.push_back({ad.matched_key, ad.required_modifiers,
+                                   ad.modifier_match == ModifierMatch::Exact});
             }
         }
         if (claimed.empty()) return;
 
         std::erase_if(actions, [&](const ActionDone &ad) {
             if (ad.medium != DeviceMedium::Keyboard) return false;
-            for (const auto &[key, mods] : claimed) {
-                if (ad.matched_key != key) continue;
+            if (ad.modifier_match == ModifierMatch::Exact) return false;
+            for (const auto &claim : claimed) {
+                if (ad.matched_key != claim.key) continue;
+                if (claim.exact) return true;
                 if (!ad.has_explicit_modifiers) return true;
-                if (mods != ad.required_modifiers &&
-                    (mods & ad.required_modifiers) == ad.required_modifiers)
+                if (claim.mods != ad.required_modifiers &&
+                    (claim.mods & ad.required_modifiers) == ad.required_modifiers)
                     return true;
             }
             return false;
@@ -1619,7 +1691,8 @@ struct input : developer::Plugin {
                     dest.push_back(ActionDone(r.medium, gid, action, r.value,
                                              dt, r.matched_key,
                                              r.matched_modifiers,
-                                             r.matched_explicit));
+                                             r.matched_explicit,
+                                             r.matched_modifier_match));
             };
 
             for (const auto &kv : input_mapper.mapping) {
@@ -1873,8 +1946,7 @@ inline bool binding_held(const input::AnyInput &binding, int gamepad_id,
     if (binding.index() == 0) {
         const auto &chord = std::get<0>(binding);
         return input::peek_key_down(chord.key) &&
-               (!chord.has_explicit_modifiers ||
-                (modifiers & chord.required_modifiers) == chord.required_modifiers);
+               chord.modifiers_match(modifiers);
     }
     if (binding.index() == 1)
         return input::visit_axis(gamepad_id, std::get<1>(binding)) > 0.f;
@@ -2205,7 +2277,8 @@ struct LayeredInputSystem
                 dest.push_back(input::ActionDone(r.medium, gid, action, r.value,
                                                  dt, r.matched_key,
                                                  r.matched_modifiers,
-                                                 r.matched_explicit));
+                                                 r.matched_explicit,
+                                             r.matched_modifier_match));
             return r.value > 0.f;
         };
 
