@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "config.h"
+#include "backend_required.h"
 
 // Rect geometry lives beside the draw calls that consume it.
 #include "rect.h"
@@ -22,7 +22,7 @@
 #elif defined(AFTER_HOURS_USE_PSX)
 #define AFTER_HOURS_BACKEND_PSX
 #include "backends/psx/drawing_helpers.h"
-#else
+#elif defined(AFTER_HOURS_USE_NONE)
 // The `none` backend records draw calls rather than issuing them (see its
 // drawing_helpers.h). Callers that want to assert on what was drawn -- tests,
 // mostly -- can key off this instead of re-deriving the backend condition.

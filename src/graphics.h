@@ -25,7 +25,7 @@ using PlatformAPI = RaylibPlatformAPI;
 using PlatformAPI = MetalPlatformAPI;
 #else
 #error                                                                         \
-    "No graphics backend defined. Define AFTER_HOURS_USE_RAYLIB, AFTER_HOURS_USE_SOKOL, AFTER_HOURS_USE_METAL, or AFTER_HOURS_USE_VULKAN (AFTER_HOURS_USE_NONE and AFTER_HOURS_USE_PSX have no graphics API)."
+    "afterhours: graphics.h needs a graphics backend and this translation unit selected none (or selected none/psx, which have no graphics API). Define AFTER_HOURS_USE_RAYLIB or AFTER_HOURS_USE_SOKOL before including any afterhours header; if this target relied on raylib being the old silent default, AFTER_HOURS_USE_RAYLIB is the one-line fix and AFTER_HOURS_LEGACY_RAYLIB_DEFAULT restores the old guess while a build is migrated."
 #endif
 
 using Camera2D = PlatformAPI::Camera2D;

@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+// Links no graphics; say so rather than inheriting a backend guess.
+#define AFTER_HOURS_USE_NONE
 #include "../../../../src/plugins/translation.h"
 
 using namespace afterhours;
