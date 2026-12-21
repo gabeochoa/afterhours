@@ -162,6 +162,18 @@ Quote arguments containing spaces: `assert_ui header "text=My Project" hidden=fa
 
 Text commands such as `type`, `expect_text` and the value in `expect_input_text` still accept the unquoted rest of the line verbatim. To use escapes there, quote the entire text. Custom handlers receive decoded arguments and should not tokenize them again.
 
+## E2E assert_ui properties
+
+`assert_ui <name> prop=value ...` and `assert_ui_text "<text>" prop=value ...` share one property list. Geometry is `x=`, `y=`, `w=`, `h=` (a whole number compares rounded, a decimal within 0.01) and `scroll_x=`/`scroll_y=`; the rest are `hidden=true|false`, `text=`, `role=`, `accessible_name=`, `accessible_value=`, `accessible_description=`, and the colours below.
+
+`bg=#rrggbb[aa]` and `fg=#rrggbb[aa]` read the fill and the label's single resolved colour, at effective opacity, so a faded ancestor changes the alpha you assert. A styled label's runs aren't in either one: syntax colour lives in `HasLabel::spans`, and `text=` only sees the concatenated string. `spans=<n>`, `spanN_color=#rrggbb[aa]` and `spanN_text=` read those runs directly, with N zero-based like the vector `with_styled_label` took:
+
+```
+assert_ui code_block_line spans=3 span0_color=#c695ea span1_text="x = "
+```
+
+Span colours take the same effective-opacity rule as `fg=`. A plain label has `spans=0`, asking it for `span0_color` says it has no spans, and an index past the end names how many spans there are. These are the stored runs, before wrapping or ellipsis cuts them into painted fragments, and span weight isn't asserted.
+
 ## E2E wall-clock waits
 
 `wait SECONDS` and `wait_until SECONDS cmd ...` count the host's `dt`, so `--time-scale 4` makes them four times faster in real time and a slow headless tick makes them slower. That is right for anything the frame loop drives. A thread, subprocess or socket keeps real time instead, so use `wait_wall SECONDS` to pause the script for that long on `steady_clock`, or `wait_until_wall SECONDS cmd ...` to retry a check until a real-time deadline. Frames keep running during both. The per-script timeout pauses until the deadline, and `is_idle_waiting()` stays false, so the host renders every frame. An expired `wait_until_wall` fails the script with the last mismatch, e.g. `wait_until_wall 2s: worker still busy`. A custom handler that calls `retry()` inside one is not timed out after 30 frames.

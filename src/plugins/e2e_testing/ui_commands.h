@@ -27,6 +27,7 @@
 #include <cstdlib>
 #include <format>
 #include <functional>
+#include <limits>
 #include <map>
 #include <string_view>
 #include <magic_enum/magic_enum.hpp>
@@ -1608,6 +1609,34 @@ inline bool parse_prop_assertion(const std::string &arg, std::string &prop,
   return true;
 }
 
+// The alpha every colour property compares at: own HasOpacity times
+// ancestors', which is what bg= and fg= have always used.
+inline Color with_effective_opacity(const Entity &entity, Color color) {
+  const float opacity = ui::detail::compute_effective_opacity(entity);
+  return opacity < 1.0f ? colors::opacity_pct(color, opacity) : color;
+}
+
+// "span12_color" -> {12, "color"}. Indices are zero-based, like the vector
+// a script author handed to with_styled_label; only color and text are
+// properties, so span0_weight stays an unknown property rather than a
+// half-understood one.
+inline bool parse_span_property(const std::string &prop, size_t &index,
+                                std::string_view &field) {
+  std::string_view rest = prop;
+  if (!rest.starts_with("span")) return false;
+  rest.remove_prefix(4);
+  const size_t digits = rest.find_first_not_of("0123456789");
+  if (digits == 0 || digits == std::string_view::npos ||
+      rest[digits] != '_')
+    return false;
+  const char *end = rest.data() + digits;
+  if (std::from_chars(rest.data(), end, index).ec ==
+      std::errc::result_out_of_range)
+    index = std::numeric_limits<size_t>::max();
+  field = rest.substr(digits + 1);
+  return field == "color" || field == "text";
+}
+
 // Check a single property assertion against an entity.
 // Returns empty string on match, error message on mismatch.
 inline std::string check_ui_property(const Entity &entity,
@@ -1678,11 +1707,60 @@ inline std::string check_ui_property(const Entity &entity,
           entity.get<ui::HasLabel>(), ui::imm::ThemeDefaults::get().get_theme());
     }
     // Match what rendering draws: the colour above is the pre-opacity value,
-    // and the fill / label paths scale alpha by the effective opacity (own
-    // HasOpacity times ancestors'). Hover is not applied: it needs the live
-    // pointer state and context theme, which this check cannot see.
-    const float opacity = ui::detail::compute_effective_opacity(entity);
-    if (opacity < 1.0f) actual = colors::opacity_pct(actual, opacity);
+    // and the fill / label paths scale alpha by the effective opacity. Hover
+    // is not applied: it needs the live pointer state and context theme,
+    // which this check cannot see.
+    actual = with_effective_opacity(entity, actual);
+    if (actual.r != want.r || actual.g != want.g || actual.b != want.b ||
+        actual.a != want.a)
+      return std::format("{}={} but got {}", prop, format_hex_color(want),
+                         format_hex_color(actual));
+    return "";
+  }
+  else if (prop == "spans" || prop.starts_with("span")) {
+    // The runs HasLabel stores, which is where syntax colour actually
+    // lives: fg= reads the label's single resolved colour and text= the
+    // concatenated string, so neither could see a highlighted line change
+    // hue. These are the stored runs, before wrapping or ellipsis cuts
+    // them into painted fragments.
+    static const std::vector<ui::TextSpan> no_spans;
+    const auto &spans =
+        entity.has<ui::HasLabel>() ? entity.get<ui::HasLabel>().spans : no_spans;
+    if (prop == "spans") {
+      long long want = 0;
+      const char *end = expected.data() + expected.size();
+      const auto parsed = std::from_chars(expected.data(), end, want);
+      // ec, not just ptr: an empty value leaves ptr at end and want at 0,
+      // so `spans=` would otherwise pass as spans=0.
+      if (parsed.ec != std::errc() || parsed.ptr != end || want < 0)
+        return std::format("spans={} is not a non-negative whole number",
+                           expected);
+      if (want != static_cast<long long>(spans.size()))
+        return std::format("spans={} but got {}", want, spans.size());
+      return "";
+    }
+    size_t index = 0;
+    std::string_view field;
+    if (!parse_span_property(prop, index, field))
+      return std::format("unknown property '{}'", prop);
+    Color want;
+    if (field == "color" && !parse_hex_color(expected, want))
+      return std::format("{}={} is not a #rrggbb[aa] colour", prop, expected);
+    if (spans.empty())
+      return std::format("{}={} but element has no spans", prop, expected);
+    if (index >= spans.size())
+      return std::format(
+          "{}={} but span {} is out of range: element has {} span(s) "
+          "(indices 0..{})",
+          prop, expected, index, spans.size(), spans.size() - 1);
+    const ui::TextSpan &span = spans[index];
+    if (field == "text") {
+      if (span.text != expected)
+        return std::format("{}=\"{}\" but got \"{}\"", prop, expected,
+                           span.text);
+      return "";
+    }
+    const Color actual = with_effective_opacity(entity, span.color);
     if (actual.r != want.r || actual.g != want.g || actual.b != want.b ||
         actual.a != want.a)
       return std::format("{}={} but got {}", prop, format_hex_color(want),
