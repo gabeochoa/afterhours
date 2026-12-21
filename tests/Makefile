@@ -75,6 +75,7 @@ ALL_TESTS := \
 	border_only_test \
 	checkbox_mark_test \
 	touch_target_test \
+	hit_expand_config_test \
 	touch_target_single_test \
 	font_tier_scaling_test \
 	text_scale_test \
