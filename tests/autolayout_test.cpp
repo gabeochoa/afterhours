@@ -3714,10 +3714,13 @@ TEST(expand_in_row_under_percent_parent) {
   CHECK_APPROX(t.ui(label).computed[Axis::X], 358.f);
 }
 
-// Overflow warnings must stay actionable. A child that sticks out only by its
-// own margin is the content-box model working as documented, and a caller
-// cannot do anything about it; genuine overflow still has to be reported.
-TEST(overflow_warning_ignores_margin_but_catches_real_overflow) {
+// Overflow warnings must stay actionable, and this one is stated on the
+// margin box. A percent(1.0f) child plus a margin used to need a concession
+// here, because percent resolved without subtracting the margin; percent
+// sizes are charged their own margin now, so it fits on its own and the
+// concession was only left forgiving a positive margin twice and lowering
+// the bar for a negative one.
+TEST(overflow_warning_is_the_margin_box_and_catches_real_overflow) {
   {
     TestLayout t;
     auto &root = t.make_ui(pixels(300), pixels(300));
@@ -3736,8 +3739,55 @@ TEST(overflow_warning_ignores_margin_but_catches_real_overflow) {
     auto &child = t.make_ui(pixels(500), pixels(50));
     t.add_child(root, child);
     t.run(root);
-    EXPECT_WARN("extends outside parent");
+    EXPECT_WARN("margin box extends outside parent");
   }
+}
+
+// Overlapping avatars at -7 and a footer pulled -4 to meet its card's edge
+// are ordinary design, and they are exactly what the margin term tripped on:
+// this child's margin box ends at 98 in a 100-wide parent and was tested
+// against 100 - 7 + 4.
+TEST(negative_margin_that_fits_is_not_overflow) {
+  TestLayout t;
+  auto &root = t.make_ui(pixels(100), pixels(100));
+  TestLayout::ui(root).set_flex_direction(FlexDirection::Column);
+  auto &child = t.make_ui(pixels(105), pixels(20));
+  t.ui(child).set_desired_margin(Margin{.left = pixels(-7)});
+  t.add_child(root, child);
+  t.run(root);
+  CHECK_APPROX(t.ui(child).computed_rel[Axis::X] + t.ui(child).computed[Axis::X] +
+                   t.ui(child).computed_margin[Axis::X],
+               98.f);
+  // No EXPECT_WARN: the runner fails the test if an undeclared warning fires.
+}
+
+// The other direction, which a warning wrong both ways also cost: a real
+// overflow smaller than the child's margin passed quietly, because the
+// margin was inside the end and again in the bar it was tested against.
+TEST(overflow_smaller_than_the_margin_is_still_overflow) {
+  TestLayout t;
+  auto &root = t.make_ui(pixels(100), pixels(100));
+  TestLayout::ui(root).set_flex_direction(FlexDirection::Column);
+  // Margin box ends at 108: 8 past the content box, inside its own 10 of
+  // margin, and past the 4px base tolerance.
+  auto &child = t.make_ui(pixels(98), pixels(20));
+  t.ui(child).set_desired_margin(Margin{.left = pixels(10)});
+  t.add_child(root, child);
+  t.run(root);
+  EXPECT_WARN("margin box extends outside parent");
+}
+
+// A negative margin is not a licence either. The box it means is the margin
+// box, so a child pulled left and still ending past the content box warns.
+TEST(negative_margin_still_warns_when_the_margin_box_overruns) {
+  TestLayout t;
+  auto &root = t.make_ui(pixels(100), pixels(100));
+  TestLayout::ui(root).set_flex_direction(FlexDirection::Column);
+  auto &child = t.make_ui(pixels(120), pixels(20));
+  t.ui(child).set_desired_margin(Margin{.left = pixels(-7)});
+  t.add_child(root, child);
+  t.run(root);
+  EXPECT_WARN("margin box extends outside parent");
 }
 
 // ---------------------------------------------------------------------------
