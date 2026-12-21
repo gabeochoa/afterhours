@@ -693,22 +693,11 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       }
     }
 
-    // Character-level selection movement (Shift+Arrow via chord actions).
-    // These are kept for backward compatibility; the shift_held path in
-    // navigate() handles selection automatically.
-    {
-      if (text_action_pressed<InputAction>(ctx, "TextSelectLeft", true)) {
-        navigate([&] { move_cursor_left(state); });
-      }
-    }
-    {
-      if (text_action_pressed<InputAction>(ctx, "TextSelectRight", true)) {
-        navigate([&] { move_cursor_right(state); });
-      }
-    }
-
-    // Plain left/right movement (collapses selection when shift not held).
-    if (ctx.pressed_or_repeat(InputAction::WidgetLeft)) {
+    // Left/right, one owner however Shift+Arrow arrived (see
+    // text_arrow_pressed). Unshifted with a selection they collapse to its
+    // near edge rather than stepping one character from the caret.
+    if (text_arrow_pressed<InputAction>(ctx, InputAction::WidgetLeft,
+                                        "TextSelectLeft")) {
       navigate([&] {
         if (!shift_held && state.has_selection()) {
           state.cursor_position = state.selection_start();
@@ -717,7 +706,8 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
         }
       });
     }
-    if (ctx.pressed_or_repeat(InputAction::WidgetRight)) {
+    if (text_arrow_pressed<InputAction>(ctx, InputAction::WidgetRight,
+                                        "TextSelectRight")) {
       navigate([&] {
         if (!shift_held && state.has_selection()) {
           state.cursor_position = state.selection_end();

@@ -1341,10 +1341,43 @@ struct input : developer::Plugin {
             is_key_down);
     }
 
+    // Chords the library itself will act on, for actions the host has no
+    // name for. They are not in anybody's mapping, so collection cannot
+    // see them in the action list, and a default that does not claim its
+    // key fires beside the host's bare binding for the same press:
+    // Cmd+Backspace deleted the line and then the newline before it, and
+    // Shift+Left selected two characters. The UI registers its text chords
+    // at setup (text_input::register_default_text_chord_claims); nothing
+    // here knows what a text field is.
+    //
+    // One list, replaced whole. Two UI contexts with different enums in one
+    // process would each want their own, and the last one constructed
+    // wins -- the same bargain the input collector singleton already makes.
+    static std::vector<KeyChord> &default_chord_claims() {
+        static std::vector<KeyChord> claims;
+        return claims;
+    }
+    static void set_default_chord_claims(std::vector<KeyChord> claims) {
+        default_chord_claims() = std::move(claims);
+    }
+
     // When an exclusive chord matches a key, suppress permissive (bare-key)
     // actions that matched the same physical key. E.g., if Shift+LEFT fires
     // TextSelectLeft (exclusive), don't also fire WidgetLeft (permissive LEFT).
-    static void suppress_permissive_duplicates(std::vector<ActionDone> &actions) {
+    //
+    // A default claim counts exactly as an explicit host claim does, with
+    // one difference in when it is live: a library default matches its
+    // modifiers exactly, so it claims its key only on the press it would
+    // act on. Shift+Cmd+Backspace is not delete-to-line-start, and taking
+    // the bare Backspace away for a chord nobody handles would be a new
+    // bug in the other direction. `key_check` is the question this list was
+    // collected with -- down, pressed, or pressed-or-repeat -- so a claim
+    // is live in a list exactly when the chord is.
+    template <typename KeyCheckFn>
+    static void suppress_permissive_duplicates(
+        std::vector<ActionDone> &actions,
+        const std::vector<KeyChord> &default_claims, uint8_t current_modifiers,
+        KeyCheckFn key_check) {
         // Collect keys claimed by exclusive chord matches
         std::vector<std::pair<KeyCode, uint8_t>> claimed;
         for (const auto &ad : actions) {
@@ -1352,6 +1385,12 @@ struct input : developer::Plugin {
                 ad.has_explicit_modifiers && ad.matched_key != 0) {
                 claimed.emplace_back(ad.matched_key, ad.required_modifiers);
             }
+        }
+        for (const auto &chord : default_claims) {
+            if (chord.key != 0 &&
+                chord.required_modifiers == current_modifiers &&
+                key_check(chord.key))
+                claimed.emplace_back(chord.key, chord.required_modifiers);
         }
         if (claimed.empty()) return;
 
@@ -1366,6 +1405,13 @@ struct input : developer::Plugin {
             }
             return false;
         });
+    }
+
+    // The action list alone, with no default claims: what a caller holding
+    // a list it built itself can ask without knowing the frame's keys.
+    static void suppress_permissive_duplicates(std::vector<ActionDone> &actions) {
+        suppress_permissive_duplicates(actions, {}, 0,
+                                       [](KeyCode) { return false; });
     }
 
     struct Repeat {
@@ -1459,6 +1505,21 @@ struct input : developer::Plugin {
     };
 
     using InputCollectorInputAction = InputCollector;
+
+    // All three lists, each asked the question it was collected with. One
+    // place, so the plain and layered systems cannot drift into claiming a
+    // chord in the pressed list and delivering the bare key in the held one.
+    static void suppress_permissive_duplicates(InputCollector &collector) {
+        const uint8_t modifiers = get_current_modifiers();
+        suppress_permissive_duplicates(collector.inputs, default_chord_claims(),
+                                       modifiers, is_key_down);
+        suppress_permissive_duplicates(collector.inputs_pressed,
+                                       default_chord_claims(), modifiers,
+                                       is_key_pressed);
+        suppress_permissive_duplicates(collector.inputs_pressed_repeat,
+                                       default_chord_claims(), modifiers,
+                                       is_key_pressed_repeat);
+    }
 
     static std::vector<int> actions_using(
         const std::map<int, ValidInputs> &mapping, const AnyInput &binding) {
@@ -1636,9 +1697,7 @@ struct input : developer::Plugin {
             }
 
             collector.device_activity.end_frame(is_mouse_button_down(0) || is_mouse_button_down(1));
-            suppress_permissive_duplicates(collector.inputs);
-            suppress_permissive_duplicates(collector.inputs_pressed);
-            suppress_permissive_duplicates(collector.inputs_pressed_repeat);
+            suppress_permissive_duplicates(collector);
 
             collector.note_activity_frame();
             if (collector.inputs.empty()) {
@@ -2239,9 +2298,7 @@ struct LayeredInputSystem
         collector.device_activity.end_frame(
             !state.unfocused &&
             (input::is_mouse_button_down(0) || input::is_mouse_button_down(1)));
-        input::suppress_permissive_duplicates(collector.inputs);
-        input::suppress_permissive_duplicates(collector.inputs_pressed);
-        input::suppress_permissive_duplicates(collector.inputs_pressed_repeat);
+        input::suppress_permissive_duplicates(collector);
 
         // Remember what this collection actually delivered, plus every
         // bound control that's physically held. The second part covers a
