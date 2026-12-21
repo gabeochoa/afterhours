@@ -1647,6 +1647,145 @@ draw_texture_in_rect(texture_manager::Texture texture, RectangleType rect,
 
 namespace detail {
 
+// The stripes Theme::show_layout_violations paints for one child, in screen
+// space. Layout already decided what's wrong and by how much
+// (UIComponent::layout_violation), so nothing here re-tests the geometry: a
+// second detector in the renderer would eventually disagree with the warning
+// it exists to make visible, and the tolerances that keep grid snapping from
+// crying wolf live in autolayout, not here.
+//
+// What the stripe marks is the part that doesn't fit, not the whole child.
+// The solver's correction still produces a plausible-looking layout, so the
+// useful question isn't "which widget is involved" but "how much of it runs
+// past the parent, and off which edge". A child outlined end to end answers
+// neither, and on a row that's 16px too long it would light up a button that
+// is mostly fine.
+//
+// A wrap is the case with nothing outside to cover: the row ran out of room,
+// then a wrap that was allowed put the child on the next line, so it ends up
+// inside its parent. That gets a bar along the child's leading edge, which
+// says "this is the one that didn't fit" without claiming pixels are outside
+// when they aren't. When a child both wraps and overflows, which is the
+// ordinary NoWrap case, the overflow stripe is the whole story and the bar
+// would just be noise beside it.
+struct LayoutViolationStripe {
+  RectangleType rect;
+  // True when the child ran off the bottom, so the parent's edge is the top
+  // of the stripe rather than its left. The stripe's own shape can't say
+  // this: a narrow column that runs 60px too tall produces a stripe taller
+  // than it is wide, which is also what running off the right looks like.
+  bool off_the_bottom = false;
+};
+
+inline std::vector<LayoutViolationStripe>
+layout_violation_stripes(const Entity &entity) {
+  std::vector<LayoutViolationStripe> out;
+  if (!entity.has<UIComponent>())
+    return out;
+  const UIComponent &cmp = entity.get<UIComponent>();
+  const LayoutViolation &v = cmp.layout_violation;
+  if (!v.any())
+    return out;
+
+  // The child's margin box, because that's the box layout measured: the
+  // amounts are child_end - content, and child_end includes the margin. The
+  // painted rect drops the margin, so using it would put the stripe short of
+  // the edge it is supposed to sit on whenever a margin is involved.
+  RectangleType box{cmp.computed_rel[Axis::X], cmp.computed_rel[Axis::Y],
+                    std::max(0.f, cmp.computed[Axis::X]) +
+                        cmp.computed_margin[Axis::X],
+                    std::max(0.f, cmp.computed[Axis::Y]) +
+                        cmp.computed_margin[Axis::Y]};
+  if (entity.has<HasUIModifiers>())
+    box = entity.get<HasUIModifiers>().apply_modifier(box);
+  // Scale rides along in apply_modifier and the ancestor steps, so the
+  // amounts have to be scaled by whatever the box was scaled by. Reading the
+  // ratio back off the box covers both without knowing which one applied.
+  const float laid_out_w = std::max(0.f, cmp.computed[Axis::X]) +
+                           cmp.computed_margin[Axis::X];
+  const float laid_out_h = std::max(0.f, cmp.computed[Axis::Y]) +
+                           cmp.computed_margin[Axis::Y];
+  box = apply_ancestor_transform(entity, box);
+  const float scale_x = laid_out_w > 0.f ? box.width / laid_out_w : 1.f;
+  const float scale_y = laid_out_h > 0.f ? box.height / laid_out_h : 1.f;
+
+  if (v.past_right > 0.f) {
+    const float w = std::min(box.width, v.past_right * scale_x);
+    if (w > 0.f && box.height > 0.f)
+      out.push_back({{box.x + box.width - w, box.y, w, box.height}, false});
+  }
+  if (v.past_bottom > 0.f) {
+    const float h = std::min(box.height, v.past_bottom * scale_y);
+    // Stop short of the right stripe when both axes run over. Two translucent
+    // reds stacked in the corner would read as a third, worse problem.
+    const float w = v.past_right > 0.f
+                        ? box.width - std::min(box.width, v.past_right * scale_x)
+                        : box.width;
+    if (h > 0.f && w > 0.f)
+      out.push_back({{box.x, box.y + box.height - h, w, h}, true});
+  }
+  if (out.empty() && v.wrap) {
+    constexpr float kWrapBar = 4.f;
+    const float w = std::min(box.width, kWrapBar);
+    if (w > 0.f && box.height > 0.f)
+      out.push_back({{box.x, box.y, w, box.height}, false});
+  }
+  return out;
+}
+
+// Fixed red, not a theme colour. A theme is free to make its error colour
+// tasteful, and a debug stripe that matches the app around it is one nobody
+// notices, which is the problem this exists to solve. The fill stays
+// translucent so the content under it is still readable; the edge marks where
+// the parent stopped, which is the number the caller has to change.
+inline constexpr Color kLayoutViolationFill{255, 40, 40, 110};
+inline constexpr Color kLayoutViolationEdge{255, 40, 40, 255};
+inline constexpr float kLayoutViolationEdgePx = 2.f;
+
+// Paints one layer's violations after that layer's widgets, for the same
+// reason the scrollbars go there: a stripe under the panel it belongs to
+// wouldn't be visible, and a stripe over a modal on a higher layer would be
+// lying about what's on screen.
+//
+// Deliberately unclipped. The overflow is usually inside something that clips
+// -- a find bar, a panel with Overflow::Hidden -- and honouring that scissor
+// would cut the stripe off exactly at the edge it exists to show you past.
+// That's the one place this departs from how the widget itself draws.
+template <typename InputAction, typename Draw>
+void draw_layer_layout_violations(UIContext<InputAction> &context,
+                                  size_t begin, size_t end, Draw draw) {
+  // The context's theme, not the per-entity snapshot the colours read. A
+  // snapshot is taken when the widget is built, so a debug key that flips the
+  // flag after the screen was built wouldn't show anything until the next
+  // rebuild, and the whole point of a runtime field is that it answers now.
+  if (!context.theme.show_layout_violations)
+    return;
+  for (size_t index = begin; index < end; ++index) {
+    const auto &cmd = context.render_cmds[index];
+    auto owner = UICollectionHolder::getEntityForID(cmd.id);
+    if (!owner.valid())
+      continue;
+    Entity &entity = owner.asE();
+    if (!entity.has<UIComponent>() || is_hidden_for_render(entity))
+      continue;
+    const UIComponent &cmp = entity.get<UIComponent>();
+    if (!cmp.was_rendered_to_screen || !cmp.layout_violation.any())
+      continue;
+    for (const auto &marked : layout_violation_stripes(entity)) {
+      const RectangleType &stripe = marked.rect;
+      draw(cmd, stripe, kLayoutViolationFill);
+      draw(cmd,
+           marked.off_the_bottom
+               ? RectangleType{stripe.x, stripe.y, stripe.width,
+                               std::min(kLayoutViolationEdgePx, stripe.height)}
+               : RectangleType{stripe.x, stripe.y,
+                               std::min(kLayoutViolationEdgePx, stripe.width),
+                               stripe.height},
+           kLayoutViolationEdge);
+    }
+  }
+}
+
 template <typename InputAction, typename Draw>
 void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
                            size_t end, Draw draw) {
@@ -2556,12 +2695,19 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
       if (has_clip) end_scissor_mode();
     };
+    const auto violation = [](const RenderInfo &cmd, RectangleType rect,
+                              ColorType color) {
+      capture::Scope attribute(cmd.id, cmd.layer);
+      draw_rectangle(rect, color);
+    };
     size_t layer_begin = 0;
     int cursor_to_set = 0; // Default cursor
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
       const auto &cmd = context.render_cmds[index];
       if (cmd.layer != context.render_cmds[layer_begin].layer) {
         detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar);
+        detail::draw_layer_layout_violations(context, layer_begin, index,
+                                             violation);
         layer_begin = index;
       }
       auto id = cmd.id;
@@ -2580,6 +2726,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         if (over.after_command == index) detail::draw_over_paint(over);
     }
     detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
+    detail::draw_layer_layout_violations(
+        context, layer_begin, context.render_cmds.size(), violation);
     set_mouse_cursor(cursor_to_set);
     context.render_cmds.clear();
   }
@@ -3507,12 +3655,18 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                    cmd.layer, cmd.id);
       if (has_clip) buffer.add_scissor_end(cmd.layer, cmd.id);
     };
+    const auto violation = [&](const RenderInfo &cmd, RectangleType rect,
+                               ColorType color) {
+      buffer.add_rectangle(rect, color, cmd.layer, cmd.id);
+    };
     size_t layer_begin = 0;
     int cursor_to_set = 0; // Default cursor
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
       const auto &cmd = context.render_cmds[index];
       if (cmd.layer != context.render_cmds[layer_begin].layer) {
         detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar);
+        detail::draw_layer_layout_violations(context, layer_begin, index,
+                                             violation);
         layer_begin = index;
       }
       auto id = cmd.id;
@@ -3531,6 +3685,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         if (over.after_command == index) detail::collect_over_paint(buffer, over);
     }
     detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
+    detail::draw_layer_layout_violations(
+        context, layer_begin, context.render_cmds.size(), violation);
     set_mouse_cursor(cursor_to_set);
     context.render_cmds.clear();
 
