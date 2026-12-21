@@ -1158,8 +1158,7 @@ struct HandleExpectInputTextCommand : System<PendingE2ECommand> {
     auto res = resolve_ui_single(
         pos[0], scope, UIMatchKind::DebugName, UIVisibility::Any,
         [](Entity &e) {
-          return e.has<text_input::HasTextInputState>() ||
-                 e.has<text_input::HasTextAreaState>();
+          return e.has<text_input::HasTextInputState>();
         });
     if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
     if (!res.entity) {
@@ -1168,9 +1167,7 @@ struct HandleExpectInputTextCommand : System<PendingE2ECommand> {
     }
     Entity &entity = res.entity.asE();
     const std::string actual =
-        entity.has<text_input::HasTextInputState>()
-            ? entity.get<text_input::HasTextInputState>().text()
-            : entity.get<text_input::HasTextAreaState>().text();
+        entity.get<text_input::HasTextInputState>().text();
     if (actual == pos[1]) {
       cmd.consume();
     } else {
@@ -1202,8 +1199,7 @@ struct HandleExpectSelectedTextCommand : System<PendingE2ECommand> {
     auto res = resolve_ui_single(
         pos[0], scope, UIMatchKind::DebugName, UIVisibility::Any,
         [](Entity &e) {
-          return e.has<text_input::HasTextInputState>() ||
-                 e.has<text_input::HasTextAreaState>();
+          return e.has<text_input::HasTextInputState>();
         });
     if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
     if (!res.entity) {
@@ -1212,9 +1208,7 @@ struct HandleExpectSelectedTextCommand : System<PendingE2ECommand> {
     }
     Entity &entity = res.entity.asE();
     const std::string got =
-        entity.has<text_input::HasTextAreaState>()
-            ? entity.get<text_input::HasTextAreaState>().selected_text()
-            : entity.get<text_input::HasTextInputState>().selected_text();
+        entity.get<text_input::HasTextInputState>().selected_text();
     if (got == pos[1]) {
       cmd.consume();
     } else {
@@ -1251,20 +1245,13 @@ inline void reset_multi_click(const std::string &name) {
                    .whereHasComponent<ui::UIComponentDebug>()
                    .whereLambda([&](const Entity &e) {
                      return e.get<ui::UIComponentDebug>().name() == name &&
-                            (e.has<text_input::HasTextInputState>() ||
-                             e.has<text_input::HasTextAreaState>());
+                            e.has<text_input::HasTextInputState>();
                    })
                    .first();
   for (Entity &e : query.gen()) {
-    if (e.has<text_input::HasTextAreaState>()) {
-      auto &s = e.get<text_input::HasTextAreaState>();
-      s.click_count = 0;
-      s.last_click_time = -1.f;
-    } else {
-      auto &s = e.get<text_input::HasTextInputState>();
-      s.click_count = 0;
-      s.last_click_time = -1.f;
-    }
+    auto &s = e.get<text_input::HasTextInputState>();
+    s.click_count = 0;
+    s.last_click_time = -1.f;
   }
 }
 
@@ -1398,8 +1385,7 @@ struct HandleExpectInputSelectionCommand : System<PendingE2ECommand> {
     auto res = resolve_ui_single(
         pos[0], scope, UIMatchKind::DebugName, UIVisibility::Any,
         [](Entity &e) {
-          return e.has<text_input::HasTextInputState>() ||
-                 e.has<text_input::HasTextAreaState>();
+          return e.has<text_input::HasTextInputState>();
         });
     if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
     if (!res.entity) {
@@ -1407,15 +1393,9 @@ struct HandleExpectInputSelectionCommand : System<PendingE2ECommand> {
       return;
     }
     Entity &entity = res.entity.asE();
-    const bool multiline = entity.has<text_input::HasTextAreaState>();
-    const auto sel_start =
-        multiline
-            ? entity.get<text_input::HasTextAreaState>().selection_start()
-            : entity.get<text_input::HasTextInputState>().selection_start();
-    const auto sel_end =
-        multiline
-            ? entity.get<text_input::HasTextAreaState>().selection_end()
-            : entity.get<text_input::HasTextInputState>().selection_end();
+    const auto &state = entity.get<text_input::HasTextInputState>();
+    const auto sel_start = state.selection_start();
+    const auto sel_end = state.selection_end();
     auto actual_start = static_cast<int>(sel_start);
     auto actual_end = static_cast<int>(sel_end);
     if (actual_start == expected_start && actual_end == expected_end) {

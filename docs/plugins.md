@@ -255,6 +255,22 @@ Storage no longer promises a `std::string`. Readers take chunks (one or two cont
 
 Two limits are worth knowing. The imm widgets bind a `std::string &` and flatten every frame, so a gap buffer doesn't speed up `text_area`, and undo still snapshots whole strings. A custom storage backend needs `flattened`, `substr`, `at` and `for_each_chunk` to keep satisfying the concept.
 
+## One text field, either shape
+
+`HasTextInputState` and `HasTextAreaState` are the same component, and `text_field()` draws it in whichever shape the config says:
+
+```cpp
+text_field(ctx, mk(parent), draft,
+           ComponentConfig{}
+               .with_size(ComponentSize{percent(1.f), pixels(36)})
+               .with_multiline(grown)
+               .with_auto_grow()
+               .with_max_lines(5)
+               .with_submit_on_enter());
+```
+
+Use `text_field` rather than branching between `text_input()` and `text_area()` when a field can change shape. An imm entity's identity is its call site, so the branch is two fields however unified the state underneath is; one call site keeps the text, caret, selection, undo, focus and submit listener, line breaks included. The length cap follows the shape (256 bytes on one row, unlimited on several) unless you set your own, paste maps breaks to spaces only while the field is one row, and Escape in a text area still belongs to whatever encloses it. A state you build by hand and never draw starts single-line: `set_multiline(true)` if it is a document.
+
 ## Checkbox marks
 
 `ui::imm::checkbox` draws a font-independent checkmark when checked and leaves the unchecked indicator empty. Marks use the existing text color, alignment and inset settings, scale with the control, and respect disabled styling and opacity. `with_checkbox_indicators("yes", "no")` supplies custom text; `("", "")` hides both indicators. The supplied boolean is authoritative on every call; pending clicks toggle that value. External changes update the mark without reporting user input. See WM’s `checkboxes` screen.

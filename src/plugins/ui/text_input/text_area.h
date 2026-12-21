@@ -135,6 +135,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   auto &state = init_state<HasTextAreaState>(
       entity,
       [&](HasTextAreaState &s) {
+        s.set_multiline(true);
         // Update area config from component config
         s.area_config.line_height = line_height;
         s.area_config.single_line = config.text_area_single_line;
@@ -158,6 +159,13 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   state.copy_disabled = config.text_copy_disabled;
   state.cut_disabled = config.text_cut_disabled;
   state.paste_disabled = config.text_paste_disabled;
+  // Neither is this widget's to claim. Masking is text_input's, and Escape
+  // here has always belonged to whatever encloses the field: modal asks the
+  // state whether Escape blurs before it closes itself, and one state for
+  // both widgets would otherwise have a text area answer yes and swallow
+  // the press for good.
+  state.masked = false;
+  state.escape_blurs = false;
 
   if (state.disabled) {
     config.opacity = std::min(config.opacity, ctx.theme.disabled_opacity);
@@ -216,7 +224,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   if (!field_config.has_border())
     field_config.with_border(ctx.theme.control_border(ctx.theme.secondary),
                              1.f);
-  auto field_result = div(ctx, mk(entity, 0), field_config);
+  auto field_result = div(ctx, detail::text_field_pair(entity), field_config);
 
   auto &field_entity = field_result.ent();
   field_entity.template addComponentIfMissing<ConsumesDirectionalInput>();
@@ -306,6 +314,10 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   bool parent_has_focus = ctx.has_focus(entity.id);
   const bool gained_focus = !state.is_focused && (field_has_focus || parent_has_focus);
   state.is_focused = !state.disabled && (field_has_focus || parent_has_focus);
+  // text_input reads this to tell a focus it just gained from one it already
+  // had, and selects everything on the former. A field that was focused here
+  // and shrinks back to one row has not just gained anything.
+  state.was_focused = state.is_focused;
 
   // The focus ring text_input has always had: a 2px accent border while
   // focused, over the 1px default border on the field config.
@@ -482,10 +494,12 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
 
   // Click to focus AND position the caret. Clicking used to only focus, so
   // there was no way to put the cursor anywhere but where typing left it.
+  // Refreshed, not installed once: see text_input's listener.
   field_entity.template addComponentIfMissing<HasClickListener>(
-      [&ctx](Entity &ent) {
+                          [](Entity &) {})
+      .cb = [&ctx](Entity &ent) {
         HasTextAreaState *sp = state_for_field<HasTextAreaState>(ent);
-        if (!sp)
+        if (!sp || !sp->multiline)
           return;
         auto &s = *sp;
         if (s.disabled)
@@ -538,16 +552,18 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         }
         reset_preferred_column(s);
         reset_blink(s);
-      });
+      };
 
   // Drag to extend the selection. The anchor is set on the press above; this
   // only moves the cursor end, and only while the button is actually held --
   // HasDragListener keeps firing after the pointer leaves the field, which is
   // what lets a drag run off the bottom and keep selecting.
-  field_entity.template addComponentIfMissing<HasDragListener>(
-      [&ctx](Entity &ent) {
+  field_entity.template addComponentIfMissing<HasDragListener>([](Entity &) {})
+      .cb = [&ctx](Entity &ent) {
         HasTextAreaState *sp = state_for_field<HasTextAreaState>(ent);
-        if (!sp)
+        // text_input installs no drag listener, so this one outlives a field
+        // that shrank back to one row and has to know to keep its hands off.
+        if (!sp || !sp->multiline)
           return;
         auto &s = *sp;
         if (s.disabled || !ctx.mouse.left_down)
@@ -569,7 +585,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
           s.selection_anchor = s.cursor_position;
         s.cursor_position = at;
         reset_blink(s);
-      });
+      };
 
   // Handle input when focused
   if (state.is_focused) {
