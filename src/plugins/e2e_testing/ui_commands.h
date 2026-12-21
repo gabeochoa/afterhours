@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 
 #include "../key_codes.h"
 #include "command_handlers.h"
@@ -71,6 +72,7 @@ enum struct UIVisibility {
   RenderedPartiallyVisible,
   Clickable,
 };
+
 inline bool is_within_scope(const Entity &entity, EntityID scope);
 inline bool is_partially_visible(const Entity &entity);
 inline std::string describe_candidate(Entity &entity) {
@@ -1608,6 +1610,104 @@ inline bool parse_prop_assertion(const std::string &arg, std::string &prop,
   return true;
 }
 
+// One border side as a script can assert it. HasBorder keeps the config
+// Size per side (apply_border copies it verbatim and layout never touches
+// it), so the pixels have to be resolved here: both renderers make this
+// same resolve_to_pixels call on a copy, with the resolution singleton and
+// ThemeDefaults standing in for the context this check cannot see.
+struct ResolvedBorderSide {
+  bool drawn = false;
+  float px = 0.f;
+  Color color{};
+  ui::BorderStyle style = ui::BorderStyle::Solid;
+};
+
+inline std::array<ResolvedBorderSide, 4>
+resolved_border_sides(const Entity &entity) {
+  std::array<ResolvedBorderSide, 4> out{};
+  // check_ui_property can't get here without one -- it reads UIComponent on
+  // its first line -- but the scaling mode below shouldn't depend on that.
+  if (!entity.has<ui::HasBorder>() || !entity.has<ui::UIComponent>())
+    return out;
+  const ui::Border &border = entity.get<ui::HasBorder>().border;
+  const std::array sides{border.top, border.right, border.bottom, border.left};
+  auto *pcr = EntityHelper::get_singleton_cmp<
+      window_manager::ProvidesCurrentResolution>();
+  const float screen_height = pcr ? static_cast<float>(pcr->height()) : 720.f;
+  const float opacity = ui::detail::compute_effective_opacity(entity);
+  for (size_t i = 0; i < sides.size(); ++i) {
+    if (!sides[i].has_border()) continue;
+    out[i].drawn = true;
+    out[i].px = ui::resolve_to_pixels(
+        sides[i].thickness, screen_height,
+        entity.get<ui::UIComponent>().resolved_scaling_mode,
+        ui::imm::ThemeDefaults::get().get_theme().ui_scale);
+    out[i].color = opacity < 1.0f
+                       ? colors::opacity_pct(sides[i].color, opacity)
+                       : sides[i].color;
+    out[i].style = sides[i].style;
+  }
+  return out;
+}
+
+// "top none, right none, bottom #1e1e1eff@1px, left none", which is what an
+// error has to say: a script author who guessed wrong needs the border
+// that is there, not another guess.
+inline std::string
+describe_border(const std::array<ResolvedBorderSide, 4> &sides) {
+  const std::array names{"top", "right", "bottom", "left"};
+  std::string out;
+  for (size_t i = 0; i < sides.size(); ++i) {
+    if (!out.empty()) out += ", ";
+    out += sides[i].drawn
+               ? std::format("{} {}@{}px{}", names[i],
+                             format_hex_color(sides[i].color),
+                             format_dim(sides[i].px),
+                             sides[i].style == ui::BorderStyle::Dotted
+                                 ? " dotted"
+                                 : "")
+               : std::format("{} none", names[i]);
+  }
+  return out;
+}
+
+// border / border_color, or border_<side> / border_<side>_color with side
+// an index into the array above. -1 means the uniform spelling.
+inline bool parse_border_property(const std::string &prop, int &side,
+                                  bool &colour) {
+  if (prop == "border" || prop == "border_color") {
+    side = -1;
+    colour = prop == "border_color";
+    return true;
+  }
+  const std::array names{"top", "right", "bottom", "left"};
+  for (size_t i = 0; i < names.size(); ++i) {
+    if (prop == std::format("border_{}", names[i]) ||
+        prop == std::format("border_{}_color", names[i])) {
+      side = static_cast<int>(i);
+      colour = prop.ends_with("_color");
+      return true;
+    }
+  }
+  return false;
+}
+
+inline bool parse_border_thickness(const std::string &expected, float &want,
+                                   bool &decimal) {
+  decimal = expected.find_first_of(".eE") != std::string::npos;
+  if (expected == "none") {
+    want = 0.f;
+    decimal = false;
+    return true;
+  }
+  if (expected.empty()) return false;
+  char *end = nullptr;
+  want = std::strtof(expected.c_str(), &end);
+  return end == expected.c_str() + expected.size() && std::isfinite(want) &&
+         want >= 0.f;
+}
+
+
 // Check a single property assertion against an entity.
 // Returns empty string on match, error message on mismatch.
 inline std::string check_ui_property(const Entity &entity,
@@ -1687,6 +1787,96 @@ inline std::string check_ui_property(const Entity &entity,
         actual.a != want.a)
       return std::format("{}={} but got {}", prop, format_hex_color(want),
                          format_hex_color(actual));
+    return "";
+  }
+  else if (prop == "border" || prop.starts_with("border_")) {
+    int side = -1;
+    bool colour = false;
+    if (!parse_border_property(prop, side, colour))
+      return std::format("unknown property '{}'", prop);
+    const auto sides = resolved_border_sides(entity);
+    const std::string actual_sides = describe_border(sides);
+    const bool any_drawn = std::any_of(
+        sides.begin(), sides.end(),
+        [](const ResolvedBorderSide &s) { return s.drawn; });
+    const bool all_drawn = std::all_of(
+        sides.begin(), sides.end(),
+        [](const ResolvedBorderSide &s) { return s.drawn; });
+    if (colour) {
+      Color want;
+      if (!parse_hex_color(expected, want))
+        return std::format("{}={} is not a #rrggbb[aa] colour", prop,
+                           expected);
+      if (side >= 0 && !sides[side].drawn)
+        return std::format("{}={} but that side has no border ({})", prop,
+                           expected, actual_sides);
+      if (side < 0 && !any_drawn)
+        return std::format("{}={} but element has no border", prop,
+                           expected);
+      // Uniform is per property and needs every side: a bottom rule does
+      // not answer to border_color over the three sides that aren't there,
+      // while one colour at two widths still has a colour. Style isn't
+      // asserted, so solid beside dotted can still be uniform here; the
+      // refusal prints dotted so nobody has to guess.
+      const auto same = [&](const Color &c) {
+        return c.r == sides[0].color.r && c.g == sides[0].color.g &&
+               c.b == sides[0].color.b && c.a == sides[0].color.a;
+      };
+      if (side < 0 &&
+          (!all_drawn ||
+           !std::all_of(sides.begin(), sides.end(),
+                        [&](const ResolvedBorderSide &s) {
+                          return same(s.color);
+                        })))
+        return std::format("{}={} but the border is per-side ({})", prop,
+                           expected, actual_sides);
+      const Color actual = sides[side >= 0 ? side : 0].color;
+      if (actual.r != want.r || actual.g != want.g || actual.b != want.b ||
+          actual.a != want.a)
+        return std::format("{}={} but got {} ({})", prop,
+                           format_hex_color(want), format_hex_color(actual),
+                           actual_sides);
+      return "";
+    }
+    float want = 0.f;
+    bool decimal = false;
+    if (!parse_border_thickness(expected, want, decimal))
+      return std::format("{}={} is not a non-negative thickness or none",
+                         prop, expected);
+    // Zero means absent, strictly: the removed-chrome test this exists for
+    // shouldn't pass over a 0.4px rule that rounds to nothing.
+    if (side >= 0) {
+      if (want == 0.f)
+        return sides[side].drawn
+                   ? std::format("{}={} but got {} ({})", prop, expected,
+                                 format_dim(sides[side].px), actual_sides)
+                   : "";
+      if (!sides[side].drawn)
+        return std::format("{}={} but got none ({})", prop, expected,
+                           actual_sides);
+      if (decimal ? std::fabs(sides[side].px - want) > 0.01f
+                  : std::lroundf(sides[side].px) != std::lroundf(want))
+        return std::format("{}={} but got {} ({})", prop, expected,
+                           format_dim(sides[side].px), actual_sides);
+      return "";
+    }
+    if (want == 0.f)
+      return any_drawn ? std::format("{}={} but the border is ({})", prop,
+                                     expected, actual_sides)
+                       : "";
+    if (!any_drawn)
+      return std::format("{}={} but element has no border", prop, expected);
+    if (!all_drawn ||
+        !std::all_of(sides.begin(), sides.end(),
+                     [&](const ResolvedBorderSide &s) {
+                       return std::fabs(s.px - sides[0].px) <= 0.01f;
+                     }))
+      return std::format("{}={} but the border is per-side ({})", prop,
+                         expected, actual_sides);
+    if (decimal ? std::fabs(sides[0].px - want) > 0.01f
+                : std::lroundf(sides[0].px) != std::lroundf(want))
+      return std::format("{}={} but got {} ({})", prop, expected,
+                         format_dim(sides[0].px), actual_sides);
     return "";
   }
   else {
