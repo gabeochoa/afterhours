@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../../blend.h"
+#include "../../texture_sampling.h"
 
 #include <bitset>
 #include <algorithm>
@@ -902,28 +903,82 @@ inline void draw_texture_rec(TextureType tex, RectangleType src,
   raylib::DrawTextureRec(tex, src, pos, tint);
 }
 
-inline std::unordered_map<unsigned int, int> &known_texture_filters() {
-  static std::unordered_map<unsigned int, int> m;
+// What sampling each texture carries. Raylib won't say -- there's no getter,
+// and the GL state is behind rlgl -- so unlike sokol, which reads the live
+// sampler back, this has to be remembered. A texture we never set up is
+// point-sampled with one mip level, which is what rlLoadTexture leaves.
+inline std::unordered_map<unsigned int, sampling::State> &
+known_texture_sampling() {
+  static std::unordered_map<unsigned int, sampling::State> m;
   return m;
 }
 
-inline int known_texture_filter(TextureType tex) {
-  const auto &m = known_texture_filters();
+inline sampling::State known_sampling(TextureType tex) {
+  const auto &m = known_texture_sampling();
   const auto it = m.find(tex.id);
-  return it == m.end() ? raylib::TEXTURE_FILTER_POINT : it->second;
+  return it == m.end() ? sampling::State{sampling::kFilterPoint, 1}
+                       : it->second;
 }
+
+inline int known_texture_filter(TextureType tex) {
+  return known_sampling(tex).filter;
+}
+
+namespace detail_sampling {
+// Put a whole sampling state on a texture, and say what actually landed.
+//
+// Order matters more than it looks. rlTextureParameters resets
+// GL_TEXTURE_MAX_ANISOTROPY to 1 at the top of every call, whatever parameter
+// you came to set, so anisotropy has to go last or the next wrap change takes
+// it away again. SetTextureFilter is no help either: its ANISOTROPIC_4X/8X/16X
+// cases set the anisotropy and leave the min and mag filters exactly as they
+// were, so a point-sampled texture stays point-sampled at 16x.
+//
+// We also can't hand raylib an arbitrary level through SetTextureFilter, since
+// its enum only names 4, 8 and 16. RL_TEXTURE_FILTER_ANISOTROPIC takes the
+// number directly, so that's the call, and rlgl clamps it to the device.
+//
+// A texture with one mip level can't blend between levels or sample a
+// stretched footprint. Generating the chain here is what makes trilinear and
+// anisotropy mean something on this backend, rather than a filter name the GL
+// driver quietly can't honour; sokol builds its chain at load.
+inline sampling::State apply(TextureType &tex, sampling::State wanted) {
+  if (tex.id == 0)
+    return wanted;
+  if (wanted.filter == sampling::kFilterTrilinear && tex.mipmaps <= 1)
+    raylib::GenTextureMipmaps(&tex);
+  if (wanted.filter == sampling::kFilterTrilinear && tex.mipmaps <= 1) {
+    // Mipmaps didn't generate (a 1x1 texture has nowhere to go, and NPOT can
+    // refuse on old GL). Downgrade rather than leave GL_LINEAR_MIPMAP_LINEAR
+    // on an incomplete texture, which samples black.
+    wanted = {sampling::kFilterBilinear, 1};
+  }
+  raylib::SetTextureFilter(tex, wanted.filter);
+  if (wanted.anisotropy > 1)
+    raylib::rlTextureParameters(tex.id, RL_TEXTURE_FILTER_ANISOTROPIC,
+                                wanted.anisotropy);
+  known_texture_sampling()[tex.id] = wanted;
+  return wanted;
+}
+} // namespace detail_sampling
 
 inline void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
                              Vector2Type origin, float rotation, Color tint,
                              int filter) {
-  const int saved = known_texture_filter(tex);
-  if (filter >= 0 && filter != saved) {
-    raylib::rlDrawRenderBatchActive();
-    raylib::SetTextureFilter(tex, filter);
-    raylib::DrawTexturePro(tex, src, dest, origin, rotation, tint);
-    raylib::rlDrawRenderBatchActive();
-    raylib::SetTextureFilter(tex, saved);
-    return;
+  const sampling::State saved = known_sampling(tex);
+  if (filter >= 0) {
+    // The whole state, not the filter alone: a per-draw trilinear override
+    // shouldn't strip the anisotropy the texture was given, and restoring
+    // only the filter wouldn't put it back either.
+    const sampling::State wanted = sampling::with_filter(saved, filter);
+    if (!(wanted == saved)) {
+      raylib::rlDrawRenderBatchActive();
+      detail_sampling::apply(tex, wanted);
+      raylib::DrawTexturePro(tex, src, dest, origin, rotation, tint);
+      raylib::rlDrawRenderBatchActive();
+      detail_sampling::apply(tex, saved);
+      return;
+    }
   }
   raylib::DrawTexturePro(tex, src, dest, origin, rotation, tint);
 }
@@ -1001,6 +1056,7 @@ inline std::vector<uint8_t> capture_screen_to_memory() {
   return result;
 }
 
+inline constexpr int TEXTURE_FILTER_POINT = raylib::TEXTURE_FILTER_POINT;
 inline constexpr int TEXTURE_FILTER_BILINEAR = raylib::TEXTURE_FILTER_BILINEAR;
 inline constexpr int TEXTURE_FILTER_TRILINEAR =
     raylib::TEXTURE_FILTER_TRILINEAR;
@@ -1009,9 +1065,21 @@ inline constexpr int TEXTURE_WRAP_CLAMP = raylib::TEXTURE_WRAP_CLAMP;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT =
     raylib::TEXTURE_WRAP_MIRROR_REPEAT;
 
+// Trilinear by default, matching sokol, where the loaders below have always
+// taken a filter and this one hadn't. Raylib leaves a fresh texture
+// point-sampled with a single mip level, so an icon atlas loaded this way was
+// nearest-neighbour on raylib and bilinear-with-mips on sokol -- the two
+// backends didn't even agree about the default, let alone about quality.
+// Generating the chain costs a third more texture memory, which is the price
+// sokol already pays on every load. set_texture_filter(tex,
+// TEXTURE_FILTER_POINT) gets square texels back.
 inline TextureType load_texture(const char *path) {
   auto texture = raylib::LoadTexture(path);
-  if (texture.id != 0) render_counters::note_create();
+  if (texture.id != 0) {
+    render_counters::note_create();
+    detail_sampling::apply(texture,
+                           sampling::from_filter(TEXTURE_FILTER_TRILINEAR));
+  }
   return texture;
 }
 
@@ -1022,7 +1090,7 @@ inline bool texture_is_usable() {
 
 inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
                                           int h,
-                                          int filter = TEXTURE_FILTER_BILINEAR) {
+                                          int filter = TEXTURE_FILTER_TRILINEAR) {
   if (rgba == nullptr || w <= 0 || h <= 0) {
     log_error("load_texture_from_rgba: invalid pixel data ({}x{})", w, h);
     std::abort();
@@ -1035,8 +1103,7 @@ inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
     return texture;
   }
   render_counters::note_create();
-  raylib::SetTextureFilter(texture, filter);
-  known_texture_filters()[texture.id] = filter;
+  detail_sampling::apply(texture, sampling::from_filter(filter));
   return texture;
 }
 
@@ -1098,6 +1165,9 @@ read_texture_rgba(TextureType texture,
 
 inline void unload_texture(TextureType &texture) {
   if (texture.id != 0) {
+    // GL hands texture ids back, so a remembered state would otherwise
+    // describe whatever gets that id next.
+    known_texture_sampling().erase(texture.id);
     raylib::UnloadTexture(texture);
     texture = TextureType{};
   }
@@ -1106,19 +1176,47 @@ inline void unload_texture(TextureType &texture) {
 inline void gen_texture_mipmaps(TextureType &texture) {
   if (texture.id != 0) {
     raylib::GenTextureMipmaps(&texture);
+    // SetTextureFilter reads texture.mipmaps to decide whether bilinear means
+    // the closest level or the only one, so a chain arriving later has to be
+    // followed by re-applying the state.
+    detail_sampling::apply(texture, known_sampling(texture));
   }
 }
 
+// See the sokol header, or texture_sampling.h, for why these two can't be
+// independent. Raylib's own TEXTURE_FILTER_ANISOTROPIC_4X/8X/16X are accepted
+// here and mean trilinear at that level, which is more than SetTextureFilter
+// does with them on its own.
 inline void set_texture_filter(TextureType &texture, int filter) {
-  if (texture.id != 0) {
-    raylib::SetTextureFilter(texture, filter);
-    known_texture_filters()[texture.id] = filter;
-  }
+  if (texture.id != 0)
+    detail_sampling::apply(
+        texture, sampling::with_filter(known_sampling(texture), filter));
+}
+
+inline void set_texture_anisotropy(TextureType &texture, int anisotropy) {
+  if (texture.id != 0)
+    detail_sampling::apply(texture, sampling::with_anisotropy(
+                                        known_sampling(texture), anisotropy));
+}
+
+inline int texture_anisotropy(const TextureType &texture) {
+  return known_sampling(texture).anisotropy;
+}
+
+inline int texture_filter(const TextureType &texture) {
+  return known_sampling(texture).filter;
 }
 
 inline void set_texture_wrap(TextureType &texture, int wrap) {
   if (texture.id != 0) {
     raylib::SetTextureWrap(texture, wrap);
+    // rlTextureParameters resets anisotropy to 1 before it sets anything, the
+    // wrap included. Without this, changing a floor texture to repeat would
+    // quietly take away the anisotropy it was repeating for.
+    const sampling::State state = known_sampling(texture);
+    if (state.anisotropy > 1)
+      raylib::rlTextureParameters(texture.id, RL_TEXTURE_FILTER_ANISOTROPIC,
+                                  state.anisotropy);
   }
 }
 
@@ -1127,7 +1225,7 @@ inline void draw_fps(int x, int y) { raylib::DrawFPS(x, y); }
 inline TextureType
 load_texture_with_color_key(const char *path, const Color key,
                             const Color replacement,
-                            int filter = TEXTURE_FILTER_BILINEAR) {
+                            int filter = TEXTURE_FILTER_TRILINEAR) {
   raylib::Image img = raylib::LoadImage(path);
   if (img.data == nullptr) {
     return TextureType{};
@@ -1137,8 +1235,7 @@ load_texture_with_color_key(const char *path, const Color key,
   raylib::UnloadImage(img);
   if (texture.id != 0) {
     render_counters::note_create();
-    raylib::SetTextureFilter(texture, filter);
-    known_texture_filters()[texture.id] = filter;
+    detail_sampling::apply(texture, sampling::from_filter(filter));
   }
   return texture;
 }
