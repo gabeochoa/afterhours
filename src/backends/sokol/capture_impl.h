@@ -291,6 +291,7 @@ extern "C" int metal_capture_render_texture_png_to_memory(
 }
 
 #include "window_macos.h"
+#include "file_drop_macos.h"
 
 // Create the system default Metal device for headless (windowless) rendering,
 // where there is no sokol_app to hand us one. Returned as a retained void* fed
