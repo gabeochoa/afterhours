@@ -325,6 +325,90 @@ TEST(auto_grow_stops_at_max_lines) {
 }
 
 // ---------------------------------------------------------------------------
+// rows() / capped_rows() -- the count auto-grow used to keep to itself, so
+// an app drawing the box around the field read layout_cache directly.
+// ---------------------------------------------------------------------------
+
+namespace {
+// One frame of an auto-growing field; returns its state.
+ti::HasTextAreaState *area_frame(ImmTestHarness &h, std::string &text,
+                                 size_t max_lines = 0) {
+  ti::HasTextAreaState *state = nullptr;
+  h.begin_frame();
+  auto r = text_area(
+      h.context(), mk(h.root(), 0), text,
+      area_config(200.f, LINE_H).with_auto_grow().with_max_lines(max_lines));
+  state = &r.ent().get<ti::HasTextAreaState>();
+  h.layout_only();
+  return state;
+}
+} // namespace
+
+TEST(rows_counts_wraps_where_line_count_counts_source_lines) {
+  ImmTestHarness h;
+  std::string text = "the quick brown fox jumps over the lazy dog";
+  auto *state = area_frame(h, text);
+  CHECK(state->line_count() == 1);
+  CHECK(state->rows() > 1);
+  // No cap configured, so the capped count is the count.
+  CHECK(state->capped_rows() == state->rows());
+}
+
+TEST(rows_and_capped_rows_are_exact_on_hard_breaks) {
+  ImmTestHarness h;
+  std::string text = "a\nb\nc\nd\ne\nf\ng\nh";
+  auto *state = area_frame(h, text, 3);
+  CHECK(state->rows() == 8);
+  CHECK(state->capped_rows() == 3);
+}
+
+TEST(rows_is_one_for_empty_and_before_the_first_call) {
+  ti::HasTextAreaState unwrapped("a\nb\nc");
+  CHECK(unwrapped.rows() == 1);
+  CHECK(unwrapped.capped_rows() == 1);
+
+  ImmTestHarness h;
+  std::string text;
+  auto *state = area_frame(h, text, 5);
+  CHECK(state->rows() == 1);
+  CHECK(state->capped_rows() == 1);
+}
+
+TEST(capped_rows_is_one_for_a_single_line_field) {
+  ImmTestHarness h;
+  std::string text = "a\nb\nc";
+  ti::HasTextAreaState *state = nullptr;
+  h.begin_frame();
+  auto r = text_area(h.context(), mk(h.root(), 0), text,
+                     area_config(200.f, LINE_H).with_single_line());
+  state = &r.ent().get<ti::HasTextAreaState>();
+  h.layout_only();
+  CHECK(state->capped_rows() == 1);
+}
+
+// The timing contract: the wrap rebuilds inside the call, auto-grow sizes
+// from the cache on entry. On the frame the text grows, rows() already says
+// three while the field is still one row tall; next frame they agree, which
+// is what lets chrome sized from last frame's read match the field.
+TEST(rows_leads_auto_grow_by_one_frame_on_a_change) {
+  ImmTestHarness h;
+  std::string text = "a";
+  auto *state = area_frame(h, text);
+  const float one_row = h.find("text_area_field")->rect().height;
+  CHECK(state->rows() == 1);
+
+  text = "a\nb\nc";
+  state = area_frame(h, text);
+  CHECK(state->rows() == 3);
+  CHECK_APPROX(h.find("text_area_field")->rect().height, one_row);
+
+  state = area_frame(h, text);
+  CHECK(state->rows() == 3);
+  CHECK_APPROX(h.find("text_area_field")->rect().height - one_row,
+               LINE_H * 2.f);
+}
+
+// ---------------------------------------------------------------------------
 // Enter vs Shift+Enter
 // ---------------------------------------------------------------------------
 
