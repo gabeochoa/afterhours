@@ -533,6 +533,7 @@ ALL_TESTS += sokol_lazy_gl_test
 ALL_TESTS += sokol_include_order_test
 ALL_TESTS += sokol_wrappers_test
 ALL_TESTS += sokol_frame_dt_test
+ALL_TESTS += sokol_frame_pool_test
 ALL_TESTS += sokol_msaa_test
 ALL_TESTS += sokol_cmd_chords_test
 ALL_TESTS += sokol_mouse_pre_init_test
@@ -911,6 +912,10 @@ $(OUT)/sokol_frame_dt_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_frame_dt_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_frame_dt_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_frame_dt_test: ../src/backends/sokol/backend.h
+$(OUT)/sokol_frame_pool_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_frame_pool_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_frame_pool_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_frame_pool_test: ../src/backends/sokol/backend.h ../src/backends/sokol/metal_state.h
 $(OUT)/sokol_msaa_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_msaa_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_msaa_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)

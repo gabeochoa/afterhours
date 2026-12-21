@@ -56,6 +56,8 @@ Started partway through the project's life, so it does not go all the way back.
 
 ### Behaviour
 
+- **A sokol frame owns an autorelease pool on Apple.** `begin_drawing` pushes one before anything touches Metal and `end_drawing` drains it after the commit, so the command buffer and pass descriptors `sg_begin_pass` autoreleases no longer live for the process in a render loop that is not a Cocoa run loop. A texture pass in the middle and `begin_drawing` again to resume are the same frame; a nested begin and an end with no frame are no-ops instead of sokol asserts. Consumers with their own per-frame pool can delete it. Covered by `sokol_frame_pool_test`.
+
 - **Bundled default font reloads across GL context shutdown.** `bundled_default_font()` is invalidated via `graphics::context_epoch()` on raylib shutdown/close, and `font_display_scale()` only applies DPI scale with `FLAG_WINDOW_HIGHDPI`. Covered by `default_font_test` and `font_display_size_test`.
 - **E2E mouse-down polls mark injected presses read.** Raylib `input::is_mouse_button_down` and `test_input::is_mouse_button_down` now delegate through `input_injector`, so polling button-down no longer leaves an injected press unread. Covered by `e2e_unread_press_test`.
 - **E2E bus-aware volume commands.** With `AFTER_HOURS_ENABLE_E2E_TESTING`, `register_audio_commands` now also handles `set_volume <bus|master> <0..1>` (clamped) and `expect_volume <bus|master> <min> [max]`; bus names resolve through `sound_system::known_buses()` and an unknown bus is a command failure, never a crash. Without the macro the handlers and `known_buses()`/`has_bus()` compile out entirely. Covered by `e2e_audio_volume_test` (enabled) and `e2e_audio_volume_disabled_test` (compile-out).
