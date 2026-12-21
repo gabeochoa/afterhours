@@ -107,6 +107,7 @@ struct HostInputState {
   bool key_edge = false;
   bool button_edge = false;
   bool window_resized = false;
+  bool window_changed = false;
   bool files_dropped = false;
   bool pointer_moved = false;
   bool have_mouse = false;
@@ -180,8 +181,8 @@ inline void clear_frame_input() {
   s.chars.clear();
   s.keys.clear();
   s.wheel_x = s.wheel_y = 0.f;
-  s.key_edge = s.button_edge = s.window_resized = s.files_dropped =
-        s.pointer_moved = false;
+  s.key_edge = s.button_edge = s.window_resized = s.window_changed =
+        s.files_dropped = s.pointer_moved = false;
   std::fill(std::begin(s.key_pressed), std::end(s.key_pressed), false);
   std::fill(std::begin(s.key_released), std::end(s.key_released), false);
   std::fill(std::begin(s.key_repeat), std::end(s.key_repeat), false);
@@ -194,6 +195,8 @@ struct HostInputActivity {
   bool immediate = false;
   bool continuous = false;
 };
+
+inline void poll_window_events();
 
 // Take what the last poll produced, once. Raylib's state does not move
 // between polls, so a second look would only latch the same edges again --
@@ -216,10 +219,16 @@ inline void capture_host_input() {
   }
   s.have_mouse = true;
   s.last_mouse = mouse;
-  if (raylib::IsWindowResized()) {
+  if (raylib::IsWindowResized())
     s.window_resized = true;
-    found |= input_activity::Bits::Window;
-  }
+  // Focus and occlusion are only visible by asking, and begin_frame asking
+  // was too late for a loop deciding whether there is a frame. The push
+  // requests the frame and notes the generation; the latch is what stops a
+  // queue nobody takes from admitting every callback after it.
+  const std::size_t queued = window_events::pending_count();
+  poll_window_events();
+  if (window_events::pending_count() != queued)
+    s.window_changed = true;
   if (file_drop::enabled() && raylib::IsFileDropped()) {
     s.files_dropped = true;
     found |= input_activity::Bits::Window;
@@ -240,10 +249,13 @@ inline void capture_host_input() {
   // queue nothing. Every key, because the latch is what a deferred frame
   // reads and stopping at the first edge would keep the rest for nobody.
   for (int k = 32; k < 512; k++) {
-    s.key_pressed[k] = s.key_pressed[k] || raylib::IsKeyPressed(k);
-    s.key_released[k] = s.key_released[k] || raylib::IsKeyReleased(k);
-    s.key_repeat[k] = s.key_repeat[k] || raylib::IsKeyPressedRepeat(k);
-    if (s.key_pressed[k] || s.key_released[k] || s.key_repeat[k]) {
+    const bool pressed = raylib::IsKeyPressed(k);
+    const bool released = raylib::IsKeyReleased(k);
+    const bool repeat = raylib::IsKeyPressedRepeat(k);
+    s.key_pressed[k] = s.key_pressed[k] || pressed;
+    s.key_released[k] = s.key_released[k] || released;
+    s.key_repeat[k] = s.key_repeat[k] || repeat;
+    if (pressed || released || repeat) {
       s.key_edge = true;
       found |= input_activity::Bits::Key;
     }
@@ -279,7 +291,7 @@ inline input_activity::Snapshot pending_input_activity() {
     out.bits |= input_activity::Bits::Text;
   if (s.wheel_x != 0.f || s.wheel_y != 0.f)
     out.bits |= input_activity::Bits::Wheel;
-  if (s.window_resized || s.files_dropped ||
+  if (s.window_resized || s.window_changed || s.files_dropped ||
       window_events::pending_count() > 0)
     out.bits |= input_activity::Bits::Window;
   return out;
@@ -295,7 +307,8 @@ inline HostInputActivity host_input_activity() {
   const auto &s = host_input_state();
   if (!raylib::IsWindowReady())
     return {};
-  return {s.key_edge || s.button_edge || s.window_resized || s.files_dropped ||
+  return {s.key_edge || s.button_edge || s.window_resized ||
+                  s.window_changed || s.files_dropped ||
               !s.chars.empty() || !s.keys.empty(),
           s.pointer_moved || s.wheel_x != 0.f || s.wheel_y != 0.f ||
               host_input_held()};
@@ -315,26 +328,40 @@ inline bool &run_loop_active() {
   return active;
 }
 
+// Raylib has no lifecycle callback, so this is transitions between polls:
+// focus, occlusion, size and scale. There is no activation or exposure
+// separate from those to report, and inventing them from focus would tell an
+// app two things about one event. Idempotent within a poll -- size is compared
+// rather than IsWindowResized() trusted, because that flag stays up until the
+// next poll and both the input capture and begin_frame ask here.
 inline void poll_window_events() {
   using namespace window_events;
   static float last_dpi = 0.f;
   static bool was_occluded = false;
+  static bool was_focused = false;
+  static int last_width = 0;
+  static int last_height = 0;
   if (!raylib::IsWindowReady())
     return;
-  const auto dpi = raylib::GetWindowScaleDPI();
-  const float scale = dpi.x;
+  const float scale = raylib::GetWindowScaleDPI().x;
+  const int width = raylib::GetScreenWidth();
+  const int height = raylib::GetScreenHeight();
+  const bool focused = raylib::IsWindowFocused();
+  if (focused != was_focused) {
+    push({focused ? Type::Focused : Type::Unfocused, width, height, scale});
+    was_focused = focused;
+  }
   const bool occ = raylib::IsWindowHidden() || raylib::IsWindowMinimized();
   if (occ != was_occluded) {
-    push({occ ? Type::Occluded : Type::Revealed, raylib::GetScreenWidth(),
-          raylib::GetScreenHeight(), scale});
+    push({occ ? Type::Occluded : Type::Revealed, width, height, scale});
     was_occluded = occ;
   }
-  if (raylib::IsWindowResized())
-    push({Type::Resized, raylib::GetScreenWidth(), raylib::GetScreenHeight(),
-          scale});
+  if (last_width > 0 && (width != last_width || height != last_height))
+    push({Type::Resized, width, height, scale});
+  last_width = width;
+  last_height = height;
   if (last_dpi > 0.f && scale > 0.f && scale != last_dpi)
-    push({Type::ScaleChanged, raylib::GetScreenWidth(),
-          raylib::GetScreenHeight(), scale});
+    push({Type::ScaleChanged, width, height, scale});
   if (scale > 0.f)
     last_dpi = scale;
 }

@@ -537,6 +537,7 @@ ALL_TESTS += sokol_wrappers_test
 ALL_TESTS += sokol_frame_dt_test
 ALL_TESTS += sokol_mixed_admission_test
 ALL_TESTS += sokol_pending_activity_test
+ALL_TESTS += sokol_window_lifecycle_test
 ALL_TESTS += sokol_msaa_test
 ALL_TESTS += sokol_cmd_chords_test
 ALL_TESTS += sokol_mouse_pre_init_test
@@ -925,6 +926,10 @@ $(OUT)/sokol_pending_activity_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x obj
 $(OUT)/sokol_pending_activity_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_pending_activity_test: ../src/backends/sokol/backend.h
 $(OUT)/pending_input_activity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/sokol_window_lifecycle_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_window_lifecycle_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_window_lifecycle_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_window_lifecycle_test: ../src/backends/sokol/backend.h ../src/backends/sokol/window_macos.h
 $(OUT)/sokol_msaa_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_msaa_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_msaa_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
