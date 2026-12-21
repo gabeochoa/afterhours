@@ -187,6 +187,15 @@ enum struct DiagnosticFullActions {
   TextDeleteWordForward,
   TextDeleteLineBack,
   TextDeleteLineForward,
+  TextCharLeft,
+  TextCharRight,
+  TextLineUp,
+  TextLineDown,
+  TextDocumentStart,
+  TextDocumentEnd,
+  TextPageUp,
+  TextPageDown,
+  TextTranspose,
 };
 
 std::string captured_warnings;

@@ -76,6 +76,17 @@ enum struct DefaultAction {
   TextUndo,
   TextWordLeft,
   TextWordRight,
+  // Cocoa's rest: emacs characters and lines, document and page motion,
+  // transpose. Empty on platforms with no convention for them.
+  TextCharLeft,
+  TextCharRight,
+  TextLineUp,
+  TextLineDown,
+  TextDocumentStart,
+  TextDocumentEnd,
+  TextPageUp,
+  TextPageDown,
+  TextTranspose,
 };
 
 static inline bool is_mouse_inside(const input::MousePosition &mouse_pos,
