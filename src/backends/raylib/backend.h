@@ -32,6 +32,21 @@ namespace raylib_backend {
 // Backend storage using std::variant for runtime selection
 using Backend = std::variant<std::monostate, RaylibWindowed, RaylibHeadless>;
 
+// Presented frames (graphics_common.h). Raylib has no presented handler to
+// register, so a frame is counted where it is finished and snapshot there
+// if capture is on: the headless target at end_frame, the screen buffer
+// before EndDrawing swaps it away.
+struct PresentedState {
+  bool enabled = false;
+  std::uint64_t count = 0;
+  std::optional<PresentedPixels> pixels;
+};
+inline PresentedState &presented_state() {
+  static PresentedState state;
+  return state;
+}
+inline void note_present(bool windowed);
+
 inline Backend &storage() {
   static Backend backend;
   return backend;
@@ -143,6 +158,10 @@ inline void raylib_end_frame() {
         }
       },
       storage());
+  // A window presents at EndDrawing, not when its canvas closes; counting
+  // both would count every frame twice.
+  if (std::holds_alternative<RaylibHeadless>(storage()))
+    note_present(false);
 }
 
 inline bool raylib_capture_frame(const std::filesystem::path &path) {
@@ -263,6 +282,64 @@ inline bool raylib_capture_presented_frame(const std::filesystem::path &path,
 
 /// Ensure the raylib backend is registered. Call this before graphics::init().
 /// Safe to call multiple times.
+inline void note_present(bool windowed) {
+  auto &state = presented_state();
+  ++state.count;
+  if (!state.enabled)
+    return;
+  raylib::Image image{};
+  if (windowed) {
+    image = raylib::LoadImageFromScreen();
+  } else {
+    RenderTextureType &rt = raylib_get_render_texture();
+    if (rt.id == 0)
+      return;
+    image = raylib::LoadImageFromTexture(rt.texture);
+    if (image.data)
+      raylib::ImageFlipVertical(&image);
+  }
+  if (!image.data) {
+    state.pixels.reset();
+    return;
+  }
+  raylib::ImageFormat(&image, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+  PresentedPixels pixels;
+  pixels.width = image.width;
+  pixels.height = image.height;
+  const auto *bytes = static_cast<const std::uint8_t *>(image.data);
+  pixels.rgba.assign(bytes, bytes + static_cast<size_t>(image.width) *
+                                        image.height * 4);
+  pixels.count = state.count;
+  pixels.presented_at = detail::presented_now();
+  pixels.windowed = windowed;
+  raylib::UnloadImage(image);
+  state.pixels = std::move(pixels);
+}
+
+inline bool raylib_enable_presented_capture(bool enabled) {
+  presented_state().enabled = enabled;
+  if (!enabled)
+    presented_state().pixels.reset();
+  return true;
+}
+inline std::uint64_t raylib_presented_count() {
+  return presented_state().count;
+}
+inline std::optional<PresentedPixels> raylib_presented_pixels() {
+  return presented_state().pixels;
+}
+inline bool raylib_save_presented_png(const std::filesystem::path &path) {
+  const auto &pixels = presented_state().pixels;
+  if (!pixels)
+    return false;
+  if (path.has_parent_path())
+    std::filesystem::create_directories(path.parent_path());
+  raylib::Image image{const_cast<std::uint8_t *>(pixels->rgba.data()),
+                      pixels->width, pixels->height, 1,
+                      raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+  return raylib::ExportImage(image, path.string().c_str());
+}
+
 inline void ensure_registered() {
   static bool registered = false;
   if (!registered) {
@@ -277,6 +354,10 @@ inline void ensure_registered() {
     iface.is_headless = raylib_is_headless;
     iface.get_render_texture = raylib_get_render_texture;
     iface.resize_render_target = raylib_resize_render_target;
+    iface.enable_presented_capture = raylib_enable_presented_capture;
+    iface.presented_count = raylib_presented_count;
+    iface.presented_pixels = raylib_presented_pixels;
+    iface.save_presented_png = raylib_save_presented_png;
     register_backend(iface);
     registered = true;
   }
@@ -553,7 +634,12 @@ struct RaylibPlatformAPI {
 
   // ── Frame ──
   static void begin_drawing() { raylib::BeginDrawing(); }
-  static void end_drawing() { raylib::EndDrawing(); }
+  static void end_drawing() {
+    // Before the swap: afterwards the back buffer is somebody else's.
+    if (raylib::IsWindowReady())
+      raylib_backend::note_present(true);
+    raylib::EndDrawing();
+  }
   static void clear_background(afterhours::ColorLike auto c) {
     raylib::ClearBackground(raylib::Color{c.r, c.g, c.b, c.a});
   }

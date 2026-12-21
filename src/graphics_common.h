@@ -7,7 +7,10 @@
 #include <concepts>
 #include <cstdint>
 #include <filesystem>
+#include <chrono>
 #include <functional>
+#include <optional>
+#include <vector>
 #include <string>
 #include <utility>
 
@@ -384,6 +387,39 @@ inline PresentedFrame presented_frame(int canvas_w, int canvas_h, int window_w,
   return pf;
 }
 
+// What the window actually presented, as opposed to what a fresh offscreen
+// render says it should have. Two defects in one day were invisible to
+// every other instrument: a frame that overran the vertex buffer left the
+// tree, the layout and the draw calls correct while the window showed half
+// a shell, and a live resize presented a size the window had already left
+// while every rect matched.
+//
+// Capture is opt-in because it is not free. On Metal it clears the layer's
+// framebufferOnly and retains one drawable out of the pool; headless and
+// raylib snapshot the frame at present, which is a readback a frame. The
+// count runs either way, so a script can wait on frames reaching the
+// screen without paying for pixels. Pixels are RGBA, top row first, at the
+// drawable's own size -- device pixels in a window, which is the size the
+// person got. Enable it before the frame you want: the drawable already
+// handed out was made framebuffer-only, and no honest call can read it
+// back afterwards.
+struct PresentedPixels {
+  int width = 0;
+  int height = 0;
+  std::vector<std::uint8_t> rgba;
+  std::uint64_t count = 0;     // presented frames, this one included
+  double presented_at = 0.0;   // steady-clock seconds
+  bool windowed = false;       // a real drawable, not a headless target
+};
+
+namespace detail {
+inline double presented_now() {
+  return std::chrono::duration<double>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+} // namespace detail
+
 struct BackendInterface {
   bool (*init)(const Config &) = nullptr;
   void (*shutdown)() = nullptr;
@@ -396,6 +432,10 @@ struct BackendInterface {
   bool (*is_headless)() = nullptr;
   RenderTextureType &(*get_render_texture)() = nullptr;
   bool (*resize_render_target)(int, int, int) = nullptr;
+  bool (*enable_presented_capture)(bool) = nullptr;
+  std::uint64_t (*presented_count)() = nullptr;
+  std::optional<PresentedPixels> (*presented_pixels)() = nullptr;
+  bool (*save_presented_png)(const std::filesystem::path &) = nullptr;
 };
 
 namespace detail {
@@ -481,6 +521,31 @@ inline bool capture_presented_frame(const std::filesystem::path &path,
     return backend.capture_presented_frame(path, window_w, window_h);
   }
   return false;
+}
+
+inline bool enable_presented_capture(bool enabled = true) {
+  auto &backend = get_backend();
+  return backend.enable_presented_capture &&
+         backend.enable_presented_capture(enabled);
+}
+
+// Frames that reached the screen (or the headless target), capture or not.
+inline std::uint64_t presented_count() {
+  auto &backend = get_backend();
+  return backend.presented_count ? backend.presented_count() : 0;
+}
+
+// The last presented frame's pixels, or nothing when capture is off or no
+// frame has presented since it was turned on.
+inline std::optional<PresentedPixels> presented_pixels() {
+  auto &backend = get_backend();
+  return backend.presented_pixels ? backend.presented_pixels()
+                                  : std::nullopt;
+}
+
+inline bool save_presented_png(const std::filesystem::path &path) {
+  auto &backend = get_backend();
+  return backend.save_presented_png && backend.save_presented_png(path);
 }
 
 inline void end_frame() {
