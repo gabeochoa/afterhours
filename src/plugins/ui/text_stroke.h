@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../../drawing_helpers.h"
+#include "../../memory_pressure.h"
 
 namespace afterhours::ui::text_stroke {
 
@@ -359,11 +360,29 @@ inline void begin_frame() {}
 inline void clear_cache() {}
 #endif
 
+// Outline atlases are rasterised from a face the app still owns, so they
+// rebuild on the next draw -- but rebuilding costs a distance transform
+// per line, which is why this one waits for Critical where the CPU memos
+// go at Warning. The font atlas itself isn't the library's to drop:
+// nothing here knows how to reload a face an app handed in.
+inline void subscribe_to_memory_pressure() {
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  static const bool subscribed = [] {
+    memory_pressure::subscribe([](memory_pressure::Level level) {
+      if (level == memory_pressure::Level::Critical) clear_cache();
+    });
+    return true;
+  }();
+  (void)subscribed;
+#endif
+}
+
 inline void draw(Font font, const std::string &text, Vector2Type position,
                  float size, float spacing, float thickness, Color color,
                  float rotation, float center_x, float center_y) {
   if (!(thickness > 0) || !std::isfinite(thickness) || !(size > 0) ||
       !std::isfinite(size) || text.empty()) return;
+  subscribe_to_memory_pressure();
 #ifdef AFTER_HOURS_USE_RAYLIB
   const auto outline = outline_font(font, text, size, thickness);
   if (outline.texture.id == 0) return;

@@ -297,6 +297,7 @@ lighting_zones_test \
 	fit_content_test \
 	label_inset_test \
 	text_memo_test \
+	memory_pressure_test \
 	pseudo_locale_test \
 	editing_capability_test \
 	autolayout_test \

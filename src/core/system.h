@@ -6,6 +6,7 @@
 #include <concepts>
 #include <cstdint>
 
+#include "../memory_pressure.h"
 #include "../mouse_edges.h"
 #include <functional>
 #include <memory>
@@ -858,6 +859,13 @@ struct SystemManager {
     }
 
     void tick(Entities &entities, const float dt) {
+        // Pressure handlers run here, on the manager's thread and before
+        // any system, however the event arrived. The dispatch queue that
+        // noticed it never touches app code, and the first manager to
+        // tick takes the queue, so several managers can't deliver one
+        // event several times. With nothing pending this is one atomic
+        // load.
+        memory_pressure::distribute();
         run_update_list(pre_update_systems, entities, dt, SystemPhase::Update,
                         true);
         run_update_list(update_systems_, entities, dt, SystemPhase::Update,

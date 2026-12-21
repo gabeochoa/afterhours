@@ -11,6 +11,7 @@
 #include "../../byte_cache.h"
 #include "../../developer.h"
 #include "../../ecs.h"
+#include "../../memory_pressure.h"
 
 namespace afterhours {
 
@@ -78,6 +79,7 @@ public:
   [[nodiscard]] Vector2Type measure(std::string_view text,
                                     std::string_view font_name, float font_size,
                                     float spacing = 1.0f) {
+    subscribe_to_memory_pressure();
     if (!measure_fn_) {
       return {0.0f, 0.0f};
     }
@@ -180,6 +182,23 @@ public:
   }
 
 private:
+  // The singleton cache gives its entries back at Warning; every one is a
+  // measurement the installed function can take again. The handler looks
+  // the singleton up when pressure arrives rather than capturing this,
+  // because a session reset can retire the entity that held it. A cache
+  // an app keeps outside the singleton is the app's to subscribe.
+  static void subscribe_to_memory_pressure() {
+    static const bool subscribed = [] {
+      memory_pressure::subscribe([](memory_pressure::Level level) {
+        if (level == memory_pressure::Level::Normal) return;
+        if (auto *cache = EntityHelper::get_singleton_cmp<TextMeasureCache>())
+          cache->clear();
+      });
+      return true;
+    }();
+    (void)subscribed;
+  }
+
   void prune_stale_entries() {
     if (current_generation_ < max_age_)
       return;

@@ -9,6 +9,7 @@
 #include <unordered_map>
 
 #include "developer.h"
+#include "memory_pressure.h"
 
 namespace afterhours {
 
@@ -128,7 +129,12 @@ inline bool lookup(const Key &key, Vector2Type &out) {
   return true;
 }
 
+// Defined below clear(); store() is where the subscription gets made,
+// because a cache nobody has filled has nothing to give back.
+inline void subscribe_to_memory_pressure();
+
 inline void store(const Key &key, const Vector2Type &size) {
+  subscribe_to_memory_pressure();
   auto &idx = index();
   const auto existing = idx.find(key.hash);
   if (existing != idx.end()) {
@@ -160,6 +166,20 @@ inline std::uint64_t &generation() {
 inline void invalidate() {
   clear();
   generation()++;
+}
+
+// Every entry is a measurement the backend can take again, so Warning is
+// enough to let them go. clear() rather than invalidate(): the wrap memo
+// subscribes for itself, and bumping the generation here would make that
+// look like a font reload.
+inline void subscribe_to_memory_pressure() {
+  static const bool subscribed = [] {
+    memory_pressure::subscribe([](memory_pressure::Level level) {
+      if (level != memory_pressure::Level::Normal) clear();
+    });
+    return true;
+  }();
+  (void)subscribed;
 }
 
 } // namespace measure_memo

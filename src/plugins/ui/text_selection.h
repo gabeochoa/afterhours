@@ -29,6 +29,7 @@
 
 #include "../../ecs.h"
 #include "../../measure_memo.h"
+#include "../../memory_pressure.h"
 #include "ui_core_components.h"
 
 namespace afterhours {
@@ -151,8 +152,11 @@ inline const std::vector<TextRunLine> *lookup(std::uint64_t key) {
   return &it->second->lines;
 }
 
+inline void subscribe_to_memory_pressure();
+
 inline const std::vector<TextRunLine> &store(std::uint64_t key,
                                              std::vector<TextRunLine> lines) {
+  subscribe_to_memory_pressure();
   auto &idx = index();
   const auto dup = idx.find(key);
   if (dup != idx.end()) {
@@ -171,6 +175,18 @@ inline const std::vector<TextRunLine> &store(std::uint64_t key,
 inline void clear() {
   lru().clear();
   index().clear();
+}
+
+// Wrapped lines re-wrap on the next draw, so Warning lets them go, the
+// same call the measure memo makes for itself.
+inline void subscribe_to_memory_pressure() {
+  static const bool subscribed = [] {
+    memory_pressure::subscribe([](memory_pressure::Level level) {
+      if (level != memory_pressure::Level::Normal) clear();
+    });
+    return true;
+  }();
+  (void)subscribed;
 }
 
 } // namespace wrap_memo
