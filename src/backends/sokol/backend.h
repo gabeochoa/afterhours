@@ -67,6 +67,8 @@ graphics::RenderTextureType load_msaa_render_texture(int w, int h, int samples);
 void unload_render_texture(graphics::RenderTextureType &rt);
 void begin_texture_mode(graphics::RenderTextureType &rt);
 void end_texture_mode();
+// Defined with the draw calls it submits, in drawing_helpers.h.
+bool graphics_prewarm();
 } // namespace afterhours
 
 #ifdef AFTER_HOURS_USE_METAL
@@ -131,6 +133,9 @@ inline uint32_t g_active_shader_id = 0;
 
 // Offscreen render target for headless (windowless) mode, created in metal_init.
 inline RenderTextureType g_headless_rt{};
+// prewarm's own 64x64 target, kept so a second call does not defer the first
+// one's release and so the headless target's colour is never the scratch.
+inline RenderTextureType g_prewarm_rt{};
 inline std::optional<std::pair<int, int>> g_pending_headless_size;
 inline std::optional<std::pair<int, int>> g_headless_min_size;
 inline int g_pending_headless_scale = 0;
@@ -513,6 +518,7 @@ inline void sokol_frame_cb() {
 inline void sokol_cleanup_cb() {
   if (g_cleanup_fn)
     g_cleanup_fn();
+  ::afterhours::unload_render_texture(g_prewarm_rt);
   if (g_fons_ctx) {
     sfons_destroy(g_fons_ctx);
     g_fons_ctx = nullptr;
@@ -1538,6 +1544,7 @@ inline void metal_shutdown() {
   metal_detail::g_pending_headless_size.reset();
   metal_detail::g_pending_headless_scale = 0;
   metal_detail::g_headless_min_size.reset();
+  unload_render_texture(metal_detail::g_prewarm_rt);
   unload_render_texture(metal_detail::g_headless_rt);
   if (metal_detail::g_fons_ctx) {
     sfons_destroy(metal_detail::g_fons_ctx);
