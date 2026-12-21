@@ -24,7 +24,11 @@
 #include "../backends/sokol/backend.h"
 #endif
 
+#include "synthetic_input.h"
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+// The readers below need only synthetic_input.h now, but this header used
+// to bring the harness spellings (testing::test_input) with it under the
+// macro, and downstream tests include it and use them.
 #include "e2e_testing/test_input.h"
 #endif
 
@@ -34,9 +38,7 @@ struct input : developer::Plugin {
     static constexpr float DEADZONE = 0.25f;
     static constexpr float MOUSE_DELTA_SCALE = 40.f;
     static constexpr int MAX_GAMEPAD_ID = 8;
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-    static_assert(testing::input_injector::GAMEPAD_COUNT == MAX_GAMEPAD_ID);
-#endif
+    static_assert(synthetic_input::injector::GAMEPAD_COUNT == MAX_GAMEPAD_ID);
 
     struct ProvidesInputConfig : BaseComponent {
         float gamepad_deadzone = DEADZONE;
@@ -64,23 +66,32 @@ struct input : developer::Plugin {
         mouse_edges::advance_to(frame);
     }
 
+   private:
+    // What an edge sample reads. A backend with no mouse samples false
+    // rather than calling a stub that logs once per button -- unless
+    // synthetic input is armed, when it has a mouse after all.
+    static bool sample_mouse_button_down(const int button) {
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+        return is_mouse_button_down(button);
+#else
+        return synthetic_input::armed() && is_mouse_button_down(button);
+#endif
+    }
+
+   public:
     // Sample every mouse button's down-state for `frame`, unless this
     // frame already has a sample. InputSystem and LayeredInputSystem
     // call the no-argument form at the start of their tick, and readers
     // sample lazily if they get there first. Sampling goes through
-    // is_mouse_button_down, so in E2E test mode buttons 0-2 read the
-    // injector and buttons 3-7 read false instead of leaking the real
+    // is_mouse_button_down, so with synthetic input armed buttons 0-2 read
+    // the injector and buttons 3-7 read false instead of leaking the real
     // mouse. A caller numbering frames on its own clock while a
     // SystemManager also runs can't stamp a frame nobody reads, because
     // advance_to only ever moves the shared clock forward.
     static void update_mouse_button_edges(const std::uint64_t frame) {
         mouse_edges::advance_to(frame);
-#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
         mouse_edges::ensure_sampled(
-            [](int button) { return is_mouse_button_down(button); });
-#else
-        mouse_edges::ensure_sampled([](int) { return false; });
-#endif
+            [](int button) { return sample_mouse_button_down(button); });
     }
 
     static void update_mouse_button_edges() {
@@ -91,22 +102,14 @@ struct input : developer::Plugin {
     // and for mode switches that must not inherit a press from before
     // them.
     static void reset_mouse_button_edges() {
-#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
         mouse_edges::reset(
-            [](int button) { return is_mouse_button_down(button); });
-#else
-        mouse_edges::reset([](int) { return false; });
-#endif
+            [](int button) { return sample_mouse_button_down(button); });
     }
 
    private:
     static bool mouse_button_pressed_from_edges(const MouseButton button) {
-#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
         return mouse_edges::pressed(
-            button, [](int b) { return is_mouse_button_down(b); });
-#else
-        return mouse_edges::pressed(button, [](int) { return false; });
-#endif
+            button, [](int b) { return sample_mouse_button_down(b); });
     }
 
    public:
@@ -119,12 +122,10 @@ struct input : developer::Plugin {
     using GamepadButton = raylib::GamepadButton;
 
     static MousePosition get_mouse_position() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
-            auto &m = testing::input_injector::detail::mouse;
+        if (synthetic_input::armed()) {
+            auto &m = synthetic_input::injector::detail::mouse;
             return {m.pos.x, m.pos.y};
         }
-#endif
         const raylib::Vector2 raw = raylib::GetMousePosition();
         // Shared with content_to_window and with the sokol backend, so a
         // presented render texture and a hit test cannot drift apart. This
@@ -148,167 +149,107 @@ struct input : developer::Plugin {
         return {mapped.x, mapped.y};
     }
     static MousePosition get_mouse_delta() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
-            auto d = testing::input_injector::get_mouse_delta();
+        if (synthetic_input::armed()) {
+            auto d = synthetic_input::injector::get_mouse_delta();
             return {d.x, d.y};
         }
-#endif
         raylib::Vector2 v = raylib::GetMouseDelta();
         return {v.x, v.y};
     }
 
     static bool is_mouse_button_up(const MouseButton button) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_mouse_button_up(
+        return synthetic_input::queued::is_mouse_button_up(
             button, [](int b) { return raylib::IsMouseButtonUp(b); });
-#else
-        return raylib::IsMouseButtonUp(button);
-#endif
     }
 
     static bool is_mouse_button_down(const MouseButton button) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
+        if (synthetic_input::armed()) {
             if (button == 0)
-                return testing::input_injector::is_mouse_button_down();
+                return synthetic_input::injector::is_mouse_button_down();
             if (button == 1)
-                return testing::input_injector::is_mouse_right_button_down();
+                return synthetic_input::injector::is_mouse_right_button_down();
             if (button == 2)
-                return testing::input_injector::is_mouse_middle_button_down();
+                return synthetic_input::injector::is_mouse_middle_button_down();
             return false;
         }
-#endif
         return raylib::IsMouseButtonDown(button);
     }
     static bool is_mouse_button_pressed(const MouseButton button) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        // In test mode the injector already answers every reader in the
+        // Armed, the injector already answers every reader in the
         // frame; outside it the backend is raylib::IsMouseButtonPressed,
         // which is broken on macOS (glfwSwapBuffers pumps Cocoa events
         // before PollInputEvents copies current to previous), so the
         // frame-sampled edges stand in for it.
-        return testing::test_input::is_mouse_button_pressed(
+        return synthetic_input::queued::is_mouse_button_pressed(
             button, [](int b) { return mouse_button_pressed_from_edges(b); });
-#else
-        return mouse_button_pressed_from_edges(button);
-#endif
     }
     static bool is_mouse_button_released(const MouseButton button) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_mouse_button_released(
+        return synthetic_input::queued::is_mouse_button_released(
             button, [](int b) { return raylib::IsMouseButtonReleased(b); });
-#else
-        return raylib::IsMouseButtonReleased(button);
-#endif
     }
     static bool is_gamepad_available(const GamepadID id) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_gamepad_available(
+        return synthetic_input::queued::is_gamepad_available(
             id, raylib::IsGamepadAvailable);
-#else
-        return raylib::IsGamepadAvailable(id);
-#endif
     }
-    // False when there's no window and in E2E test mode, where the script
-    // is the only source of input and a real window losing focus mustn't
+    // False when there's no window and with synthetic input armed, where
+    // the driver is the only source of input and a real window losing focus mustn't
     // blank it. The layered system only acts on having seen focus and then
     // losing it, so a run that never reports focus polls normally.
     static bool is_window_focused() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) return false;
-#endif
+        if (synthetic_input::armed()) return false;
         return raylib::IsWindowFocused();
     }
     static bool is_key_pressed(const KeyCode keycode) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_key_pressed(keycode,
+        return synthetic_input::queued::is_key_pressed(keycode,
                                                    raylib::IsKeyPressed);
-#else
-        return raylib::IsKeyPressed(keycode);
-#endif
     }
     static bool is_key_pressed_repeat(const KeyCode keycode) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_key_pressed(keycode,
+        return synthetic_input::queued::is_key_pressed(keycode,
                                                    raylib::IsKeyPressedRepeat);
-#else
-        return raylib::IsKeyPressedRepeat(keycode);
-#endif
     }
     static bool is_key_down(const KeyCode keycode) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_key_down(keycode, raylib::IsKeyDown);
-#else
-        return raylib::IsKeyDown(keycode);
-#endif
+        return synthetic_input::queued::is_key_down(keycode, raylib::IsKeyDown);
     }
     static bool peek_key_down(const KeyCode keycode) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::peek_key_down(keycode, raylib::IsKeyDown);
-#else
-        return raylib::IsKeyDown(keycode);
-#endif
+        return synthetic_input::queued::peek_key_down(keycode, raylib::IsKeyDown);
     }
     static int get_char_pressed() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::get_char_pressed(raylib::GetCharPressed);
-#else
-        return raylib::GetCharPressed();
-#endif
+        return synthetic_input::queued::get_char_pressed(raylib::GetCharPressed);
     }
     static float get_mouse_wheel_move() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
-            auto w = testing::input_injector::consume_wheel();
+        if (synthetic_input::armed()) {
+            auto w = synthetic_input::injector::consume_wheel();
             return w.y;
         }
-#endif
         return raylib::GetMouseWheelMove();
     }
     static MousePosition get_mouse_wheel_move_v() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
-            auto w = testing::input_injector::consume_wheel();
+        if (synthetic_input::armed()) {
+            auto w = synthetic_input::injector::consume_wheel();
             return {w.x, w.y};
         }
-#endif
         raylib::Vector2 v = raylib::GetMouseWheelMoveV();
         return {v.x, v.y};
     }
     static WheelDeltaKind get_mouse_wheel_kind() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode)
-            return testing::input_injector::consume_wheel_kind();
-#endif
+        if (synthetic_input::armed())
+            return synthetic_input::injector::consume_wheel_kind();
         return WheelDeltaKind::Notched;
     }
     static float get_gamepad_axis_mvt(const GamepadID gamepad_id,
                                       const GamepadAxis axis) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::get_gamepad_axis(
+        return synthetic_input::queued::get_gamepad_axis(
             gamepad_id, axis, raylib::GetGamepadAxisMovement);
-#else
-        return raylib::GetGamepadAxisMovement(gamepad_id, axis);
-#endif
     }
     static bool is_gamepad_button_pressed(const GamepadID gamepad_id,
                                           const GamepadButton button) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_gamepad_button_pressed(
+        return synthetic_input::queued::is_gamepad_button_pressed(
             gamepad_id, button, raylib::IsGamepadButtonPressed);
-#else
-        return raylib::IsGamepadButtonPressed(gamepad_id, button);
-#endif
     }
     static bool is_gamepad_button_down(const GamepadID gamepad_id,
                                        const GamepadButton button) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_gamepad_button_down(
+        return synthetic_input::queued::is_gamepad_button_down(
             gamepad_id, button, raylib::IsGamepadButtonDown);
-#else
-        return raylib::IsGamepadButtonDown(gamepad_id, button);
-#endif
     }
 
     static std::string get_gamepad_name(const GamepadID gamepad_id) {
@@ -673,180 +614,114 @@ struct input : developer::Plugin {
     }
 
     static MousePosition get_mouse_position() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::get_mouse_position<MousePosition>(
+        return synthetic_input::queued::get_mouse_position<MousePosition>(
             []() { return letterboxed_mouse_position(); });
-#else
-        return letterboxed_mouse_position();
-#endif
     }
     static MousePosition get_mouse_delta() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
-            auto d = testing::input_injector::get_mouse_delta();
+        if (synthetic_input::armed()) {
+            auto d = synthetic_input::injector::get_mouse_delta();
             return {d.x, d.y};
         }
-#endif
         auto d = graphics::MetalPlatformAPI::get_mouse_delta();
         return {d.x, d.y};
     }
     static bool is_mouse_button_up(const MouseButton btn) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return !is_mouse_button_down(btn);
-#else
-        return graphics::MetalPlatformAPI::is_mouse_button_up(btn);
-#endif
     }
     static bool is_mouse_button_down(const MouseButton btn) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_mouse_button_down(btn, [](int b) {
+        return synthetic_input::queued::is_mouse_button_down(btn, [](int b) {
             return graphics::MetalPlatformAPI::is_mouse_button_down(b);
         });
-#else
-        return graphics::MetalPlatformAPI::is_mouse_button_down(btn);
-#endif
     }
     static bool is_mouse_button_pressed(const MouseButton btn) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_mouse_button_pressed(btn, [](int b) {
+        return synthetic_input::queued::is_mouse_button_pressed(btn, [](int b) {
             return graphics::MetalPlatformAPI::is_mouse_button_pressed(b);
         });
-#else
-        return graphics::MetalPlatformAPI::is_mouse_button_pressed(btn);
-#endif
     }
     static bool is_mouse_button_released(const MouseButton btn) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_mouse_button_released(btn, [](int b) {
+        return synthetic_input::queued::is_mouse_button_released(btn, [](int b) {
             return graphics::MetalPlatformAPI::is_mouse_button_released(b);
         });
-#else
-        return graphics::MetalPlatformAPI::is_mouse_button_released(btn);
-#endif
     }
     static float get_mouse_wheel_move() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
-            auto w = testing::input_injector::consume_wheel();
+        if (synthetic_input::armed()) {
+            auto w = synthetic_input::injector::consume_wheel();
             return w.y;
         }
-#endif
         return graphics::MetalPlatformAPI::get_mouse_wheel_move();
     }
     static MousePosition get_mouse_wheel_move_v() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
-            auto w = testing::input_injector::consume_wheel();
+        if (synthetic_input::armed()) {
+            auto w = synthetic_input::injector::consume_wheel();
             return {w.x, w.y};
         }
-#endif
         auto v = graphics::MetalPlatformAPI::get_mouse_wheel_move_v();
         return {v.x, v.y};
     }
     static WheelDeltaKind get_mouse_wheel_kind() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode)
-            return testing::input_injector::consume_wheel_kind();
-#endif
+        if (synthetic_input::armed())
+            return synthetic_input::injector::consume_wheel_kind();
         return graphics::MetalPlatformAPI::get_mouse_wheel_precise()
                    ? WheelDeltaKind::Precise
                    : WheelDeltaKind::Notched;
     }
     static int get_char_pressed() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::get_char_pressed(
+        return synthetic_input::queued::get_char_pressed(
             []() { return graphics::MetalPlatformAPI::get_char_pressed(); });
-#else
-        return graphics::MetalPlatformAPI::get_char_pressed();
-#endif
     }
     static bool is_key_pressed(const KeyCode keycode) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_key_pressed(keycode, [](int k) {
+        return synthetic_input::queued::is_key_pressed(keycode, [](int k) {
             return graphics::MetalPlatformAPI::is_key_pressed(k);
         });
-#else
-        return graphics::MetalPlatformAPI::is_key_pressed(keycode);
-#endif
     }
     static bool is_key_pressed_repeat(const KeyCode keycode) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_key_pressed(keycode, [](int k) {
+        return synthetic_input::queued::is_key_pressed(keycode, [](int k) {
             return graphics::MetalPlatformAPI::is_key_pressed_repeat(k);
         });
-#else
-        return graphics::MetalPlatformAPI::is_key_pressed_repeat(keycode);
-#endif
     }
     static bool is_key_down(const KeyCode keycode) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_key_down(keycode, [](int k) {
+        return synthetic_input::queued::is_key_down(keycode, [](int k) {
             return graphics::MetalPlatformAPI::is_key_down(k);
         });
-#else
-        return graphics::MetalPlatformAPI::is_key_down(keycode);
-#endif
     }
     static bool peek_key_down(const KeyCode keycode) {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::peek_key_down(keycode, [](int k) {
+        return synthetic_input::queued::peek_key_down(keycode, [](int k) {
             return graphics::MetalPlatformAPI::is_key_down(k);
         });
-#else
-        return graphics::MetalPlatformAPI::is_key_down(keycode);
-#endif
     }
 
-    // See the raylib arm: headless and E2E runs never report focus.
+    // See the raylib arm: headless and synthetic runs never report focus.
     static bool is_window_focused() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) return false;
-#endif
+        if (synthetic_input::armed()) return false;
         return graphics::MetalPlatformAPI::is_window_focused();
     }
 
-    // Gamepad not yet supported on Metal — return safe defaults silently
-    // since the input system polls these every frame.
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+    // No hardware gamepad on Metal: safe defaults silently, since the input
+    // system polls these every frame, and an armed synthetic pad if there
+    // is one.
     static bool is_gamepad_available(const GamepadID id) {
-        return testing::test_input::is_gamepad_available(
+        return synthetic_input::queued::is_gamepad_available(
             id, [](int) { return false; });
     }
     static float get_gamepad_axis_mvt(const GamepadID id,
                                       const GamepadAxis axis) {
-        return testing::test_input::get_gamepad_axis(
+        return synthetic_input::queued::get_gamepad_axis(
             id, axis, [](int, int) { return 0.f; });
     }
     static bool is_gamepad_button_pressed(const GamepadID id,
                                           const GamepadButton button) {
-        return testing::test_input::is_gamepad_button_pressed(
+        return synthetic_input::queued::is_gamepad_button_pressed(
             id, button.value, [](int, int) { return false; });
     }
     static bool is_gamepad_button_down(const GamepadID id,
                                        const GamepadButton button) {
-        return testing::test_input::is_gamepad_button_down(
+        return synthetic_input::queued::is_gamepad_button_down(
             id, button.value, [](int, int) { return false; });
     }
     // sokol_app has no gamepad API; name/count/pressed report unavailable.
     static std::string get_gamepad_name(const GamepadID) { return ""; }
     static int get_gamepad_axis_count(const GamepadID) { return 0; }
     static int get_gamepad_button_pressed() { return -1; }
-#else
-    static bool is_gamepad_available(const GamepadID) { return false; }
-    static float get_gamepad_axis_mvt(const GamepadID, const GamepadAxis) {
-        return 0.f;
-    }
-    static bool is_gamepad_button_pressed(const GamepadID,
-                                          const GamepadButton) {
-        return false;
-    }
-    static bool is_gamepad_button_down(const GamepadID, const GamepadButton) {
-        return false;
-    }
-    static std::string get_gamepad_name(const GamepadID) { return ""; }
-    static int get_gamepad_axis_count(const GamepadID) { return 0; }
-    static int get_gamepad_button_pressed() { return -1; }
-#endif
 
     static void draw_text(const std::string &, const int, const int,
                           const int) {
@@ -872,7 +747,7 @@ struct input : developer::Plugin {
     }
 
 #else
-    // ── No backend — all stubs return defaults ──
+    // ── No backend — stubs, plus synthetic input when armed ──
     using MousePosition = MyVec2;
     using KeyCode = int;
     using GamepadID = int;
@@ -888,77 +763,127 @@ struct input : developer::Plugin {
         bool operator==(const GamepadButton &) const = default;
     };
 
-    // TODO good luck ;)
+    // No hardware, but the same readers: armed synthetic input is a whole
+    // mouse and keyboard here, which is what makes a headless soak on the
+    // none backend drive the real handlers. Unarmed, each stub logs and
+    // answers exactly what it always did.
     static MousePosition get_mouse_position() {
-        log_error("@notimplemented get_mouse_position");
-        return {0, 0};
+        return synthetic_input::queued::get_mouse_position<MousePosition>(
+            []() -> MousePosition {
+                log_error("@notimplemented get_mouse_position");
+                return {0, 0};
+            });
     }
     static MousePosition get_mouse_delta() {
+        if (synthetic_input::armed()) {
+            auto d = synthetic_input::injector::get_mouse_delta();
+            return {d.x, d.y};
+        }
         log_error("@notimplemented get_mouse_delta");
         return {0, 0};
     }
-    static bool is_mouse_button_up(const MouseButton) {
-        log_error("@notimplemented is_mouse_button_up");
-        return false;
+    static bool is_mouse_button_up(const MouseButton button) {
+        return synthetic_input::queued::is_mouse_button_up(button, [](int) {
+            log_error("@notimplemented is_mouse_button_up");
+            return false;
+        });
     }
-    static bool is_mouse_button_down(const MouseButton) {
-        log_error("@notimplemented is_mouse_button_down");
-        return false;
+    static bool is_mouse_button_down(const MouseButton button) {
+        return synthetic_input::queued::is_mouse_button_down(button, [](int) {
+            log_error("@notimplemented is_mouse_button_down");
+            return false;
+        });
     }
     static bool is_mouse_button_pressed(const MouseButton button) {
-        return mouse_button_pressed_from_edges(button);
+        return synthetic_input::queued::is_mouse_button_pressed(
+            button, [](int b) { return mouse_button_pressed_from_edges(b); });
     }
-    static bool is_mouse_button_released(const MouseButton) {
-        log_error("@notimplemented is_mouse_button_released");
-        return false;
+    static bool is_mouse_button_released(const MouseButton button) {
+        return synthetic_input::queued::is_mouse_button_released(
+            button, [](int) {
+                log_error("@notimplemented is_mouse_button_released");
+                return false;
+            });
     }
     static float get_mouse_wheel_move() {
+        if (synthetic_input::armed())
+            return synthetic_input::injector::consume_wheel().y;
         log_error("@notimplemented get_mouse_wheel_move");
         return 0.f;
     }
     static MousePosition get_mouse_wheel_move_v() {
+        if (synthetic_input::armed()) {
+            auto w = synthetic_input::injector::consume_wheel();
+            return {w.x, w.y};
+        }
         log_error("@notimplemented get_mouse_wheel_move_v");
         return {0, 0};
     }
     static WheelDeltaKind get_mouse_wheel_kind() {
+        if (synthetic_input::armed())
+            return synthetic_input::injector::consume_wheel_kind();
         return WheelDeltaKind::Notched;
     }
     static int get_char_pressed() {
-        log_error("@notimplemented get_char_pressed");
-        return 0;
+        return synthetic_input::queued::get_char_pressed([]() {
+            log_error("@notimplemented get_char_pressed");
+            return 0;
+        });
     }
-    static bool is_key_pressed(const KeyCode) {
-        log_error("@notimplemented is_key_pressed");
-        return false;
+    static bool is_key_pressed(const KeyCode keycode) {
+        return synthetic_input::queued::is_key_pressed(keycode, [](int) {
+            log_error("@notimplemented is_key_pressed");
+            return false;
+        });
     }
-    static bool is_key_pressed_repeat(const KeyCode) {
-        warn_once(0, "@notimplemented is_key_pressed_repeat on this "
-                     "backend (no raylib/sokol)");
-        return false;
+    static bool is_key_pressed_repeat(const KeyCode keycode) {
+        return synthetic_input::queued::is_key_pressed(keycode, [](int) {
+            warn_once(0, "@notimplemented is_key_pressed_repeat on this "
+                         "backend (no raylib/sokol)");
+            return false;
+        });
     }
-    static bool is_key_down(const KeyCode) {
-        log_error("@notimplemented is_key_down");
-        return false;
+    static bool is_key_down(const KeyCode keycode) {
+        return synthetic_input::queued::is_key_down(keycode, [](int) {
+            log_error("@notimplemented is_key_down");
+            return false;
+        });
     }
-    static bool peek_key_down(const KeyCode) { return false; }
-    static bool is_gamepad_available(const GamepadID) {
-        log_error("@notimplemented is_gamepad_available");
-        return false;
+    static bool peek_key_down(const KeyCode keycode) {
+        return synthetic_input::queued::peek_key_down(
+            keycode, [](int) { return false; });
+    }
+    static bool is_gamepad_available(const GamepadID id) {
+        return synthetic_input::queued::is_gamepad_available(id, [](int) {
+            log_error("@notimplemented is_gamepad_available");
+            return false;
+        });
     }
     // No window to focus, and the layered system polls this every frame.
     static bool is_window_focused() { return false; }
-    static float get_gamepad_axis_mvt(const GamepadID, const GamepadAxis) {
-        log_error("@notimplemented get_gamepad_axis_mvt");
-        return 0.f;
+    static float get_gamepad_axis_mvt(const GamepadID id,
+                                      const GamepadAxis axis) {
+        return synthetic_input::queued::get_gamepad_axis(
+            id, axis, [](int, int) {
+                log_error("@notimplemented get_gamepad_axis_mvt");
+                return 0.f;
+            });
     }
-    static bool is_gamepad_button_pressed(const GamepadID,
-                                          const GamepadButton) {
-        log_error("@notimplemented is_gamepad_button_pressed");
-        return false;
+    static bool is_gamepad_button_pressed(const GamepadID id,
+                                          const GamepadButton button) {
+        return synthetic_input::queued::is_gamepad_button_pressed(
+            id, button.value, [](int, int) {
+                log_error("@notimplemented is_gamepad_button_pressed");
+                return false;
+            });
     }
-    static bool is_gamepad_button_down(const GamepadID, const GamepadButton) {
-        log_error("@notimplemented is_gamepad_button_down");
-        return false;
+    static bool is_gamepad_button_down(const GamepadID id,
+                                       const GamepadButton button) {
+        return synthetic_input::queued::is_gamepad_button_down(
+            id, button.value, [](int, int) {
+                log_error("@notimplemented is_gamepad_button_down");
+                return false;
+            });
     }
     static std::string get_gamepad_name(const GamepadID) { return ""; }
     static int get_gamepad_axis_count(const GamepadID) { return 0; }
@@ -999,31 +924,25 @@ struct input : developer::Plugin {
     /// than a cumulative scale so callers compose it (`zoom *= 1 + delta`)
     /// without tracking gesture boundaries.
     static float get_pinch_delta() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
-            return testing::input_injector::consume_pinch();
+        if (synthetic_input::armed()) {
+            return synthetic_input::injector::consume_pinch();
         }
-#endif
         return gestures::consume_pinch_delta();
     }
 
     /// Whether a pinch is mid-gesture. Useful to anchor the zoom where the
     /// gesture began, and to suppress momentum scroll while it is live.
     static bool is_pinching() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
-            return testing::input_injector::is_pinching();
+        if (synthetic_input::armed()) {
+            return synthetic_input::injector::is_pinching();
         }
-#endif
         return gestures::is_pinching();
     }
 
     static gestures::Availability gesture_availability() {
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        if (testing::test_input::detail::test_mode) {
+        if (synthetic_input::armed()) {
             return gestures::Availability::Available;
         }
-#endif
         return gestures::gesture_availability();
     }
 
