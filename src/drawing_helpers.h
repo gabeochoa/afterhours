@@ -73,21 +73,80 @@ inline void draw_text_with_shadow(const Font font, const char *text,
   draw_text_ex(font, text, Vector2Type{x, y}, size, spacing, color);
 }
 
-// Rounded rects sized in pixels, not in `with_roundness` fractions of the
-// short side: the same `px` radius on a row and on a panel. `roundness` in
-// the backend calls is a fraction of half the short side, and the default
-// corner mask is empty (a square fill that silently discards the radius),
-// so these convert and always pass the all-corners mask.
+// Rounded rects whose corner is a radius in pixels, not a fraction. The
+// backend `roundness` is a fraction of HALF the short side, so a capsule is
+// 1 rather than a half and a 6px corner on a 22px track is 12/22 --
+// arithmetic that is correct only while the track stays 22px, and wrong in a
+// way that still looks like a rounded rectangle. These take the radius the
+// token already states; the fraction spellings stay for callers who mean a
+// proportion.
+//
+// `roundness_for_px` capped its answer at 0.5 until now, which is a quarter
+// of the short side: the pixel helpers that existed could not draw a capsule
+// at all, and a 6px corner on a 22px track came out 5.5px. Anything drawn
+// through them at more than a quarter of its short side gets rounder here,
+// by the amount it was always asking for.
 inline float roundness_for_px(const RectangleType rect, const float px) {
   const float s = std::min(rect.width, rect.height);
-  return s <= 0.f ? 0.f : std::min(0.5f, px * 2.f / s);
+  if (!(s > 0.f) || !(px > 0.f))
+    return 0.f;
+  return std::min(1.f, px * 2.f / s);
 }
 
+inline void draw_rectangle_rounded_radius(
+    const RectangleType rect, const float radius_px, const Color color,
+    const int segments = 8,
+    const std::bitset<4> corners = std::bitset<4>().set()) {
+  draw_rectangle_rounded(rect, roundness_for_px(rect, radius_px), segments,
+                         color, corners);
+}
+
+// The outline of the same shape. A partial corner mask has no thick backend
+// call -- `draw_rectangle_rounded_lines_ex` rounds every corner -- so a thick
+// partial outline walks inward a pixel at a time, shrinking the radius with
+// the rect so the inner edge stays concentric. Thickness rounds to whole
+// pixels on that path, the way sokol's lines_ex already does.
+inline void draw_rectangle_rounded_lines_radius(
+    const RectangleType rect, const float radius_px, const float thickness,
+    const Color color, const int segments = 8,
+    const std::bitset<4> corners = std::bitset<4>().set()) {
+  if (!(thickness > 0.f))
+    return;
+  if (corners.all()) {
+    draw_rectangle_rounded_lines_ex(rect, roundness_for_px(rect, radius_px),
+                                    segments, thickness, color);
+    return;
+  }
+  const int layers = std::max(1, static_cast<int>(std::round(thickness)));
+  for (int i = 0; i < layers; ++i) {
+    const float inset = static_cast<float>(i);
+    const RectangleType r{rect.x + inset, rect.y + inset,
+                          rect.width - 2.f * inset,
+                          rect.height - 2.f * inset};
+    if (!(r.width > 0.f) || !(r.height > 0.f))
+      break;
+    draw_rectangle_rounded_lines(
+        r, roundness_for_px(r, std::max(0.f, radius_px - inset)), segments,
+        color, corners);
+  }
+}
+
+// Rotation in degrees, clockwise, about the rect's centre -- the rotated
+// backend call's own convention, with the radius resolved against the
+// unrotated rect, which is the shape being turned.
+inline void draw_rectangle_rounded_rotated_radius(
+    const RectangleType rect, const float radius_px, const Color color,
+    const float rotation, const int segments = 8,
+    const std::bitset<4> corners = std::bitset<4>().set()) {
+  draw_rectangle_rounded_rotated(rect, roundness_for_px(rect, radius_px),
+                                 segments, color, corners, rotation);
+}
+
+// The earlier pixel spellings, kept: they are the all-corners cases above.
 inline void draw_rectangle_rounded_px(const RectangleType rect,
                                         const float px, const Color color,
                                         const int segments = 8) {
-  draw_rectangle_rounded(rect, roundness_for_px(rect, px), segments, color,
-                         std::bitset<4>().set());
+  draw_rectangle_rounded_radius(rect, px, color, segments);
 }
 
 inline void draw_rectangle_rounded_lines_px(const RectangleType rect,
@@ -95,8 +154,7 @@ inline void draw_rectangle_rounded_lines_px(const RectangleType rect,
                                               const float thickness,
                                               const Color color,
                                               const int segments = 8) {
-  draw_rectangle_rounded_lines_ex(rect, roundness_for_px(rect, px), segments,
-                                  thickness, color);
+  draw_rectangle_rounded_lines_radius(rect, px, thickness, color, segments);
 }
 
 // One stop of a linear gradient. `position` runs 0..1 along the gradient
