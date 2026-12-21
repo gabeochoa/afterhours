@@ -132,7 +132,8 @@ TEST(wrap_memo_entries_die_with_the_measure_generation) {
   using afterhours::ui::detail::TextRunLine;
   const std::vector<TextSpan> runs{{"generation probe", Color{9, 9, 9, 255}}};
   const auto key = wm::key_for(runs, 100.f, 20.f, 1.f, "Face");
-  wm::store(key, {TextRunLine{TextSpan{"generation probe", Color{}}}});
+  wm::store(key,
+            {{TextRunLine{TextSpan{"generation probe", Color{}}}}, {{0, 16}}});
   CHECK(wm::lookup(key) != nullptr);
   afterhours::measure_memo::invalidate();
   CHECK(wm::lookup(key) == nullptr);
