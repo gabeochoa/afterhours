@@ -162,6 +162,10 @@ Quote arguments containing spaces: `assert_ui header "text=My Project" hidden=fa
 
 Text commands such as `type`, `expect_text` and the value in `expect_input_text` still accept the unquoted rest of the line verbatim. To use escapes there, quote the entire text. Custom handlers receive decoded arguments and should not tokenize them again.
 
+## E2E held modifiers
+
+`hold_modifier ctrl` keeps Ctrl down across the commands between it and `release_modifier ctrl`, which is how a script reaches a rule that reads the modifier state when its click listener fires: Cmd+click opens the web page, Shift-click extends a selection. The names are `ctrl`, `shift`, `alt` and `super`, with the same aliases `key` chords accept (`cmd`, `option`, `meta`), and several may be named at once. Prefer it over `hold_key CTRL`, which emits a press an app mapping the modifier to an action will see fire, and which a `key` chord in between releases. A `key` chord or `shift_tab` inside a hold doesn't end it, and the runner lets go at the end of the script, so forgetting the release can't leave Ctrl down for the script that follows.
+
 ## E2E wall-clock waits
 
 `wait SECONDS` and `wait_until SECONDS cmd ...` count the host's `dt`, so `--time-scale 4` makes them four times faster in real time and a slow headless tick makes them slower. That is right for anything the frame loop drives. A thread, subprocess or socket keeps real time instead, so use `wait_wall SECONDS` to pause the script for that long on `steady_clock`, or `wait_until_wall SECONDS cmd ...` to retry a check until a real-time deadline. Frames keep running during both. The per-script timeout pauses until the deadline, and `is_idle_waiting()` stays false, so the host renders every frame. An expired `wait_until_wall` fails the script with the last mismatch, e.g. `wait_until_wall 2s: worker still busy`. A custom handler that calls `retry()` inside one is not timed out after 30 frames.

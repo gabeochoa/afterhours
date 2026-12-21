@@ -108,12 +108,19 @@ struct HandleKeyReleaseSystem : System<> {
         if (release_countdown == 0) return;
         if (--release_countdown > 0) return;
 
-        // Release all pending keys
-        if (pending_ctrl) input_injector::set_key_up(keys::LEFT_CONTROL);
-        if (pending_shift) input_injector::set_key_up(keys::LEFT_SHIFT);
-        if (pending_alt) input_injector::set_key_up(keys::LEFT_ALT);
-        if (pending_super) input_injector::set_key_up(keys::LEFT_SUPER);
-        if (pending_key > 0) input_injector::set_key_up(pending_key);
+        // Release all pending keys. Not a modifier the script is holding
+        // with hold_modifier, though: `key CTRL+A` between a hold and its
+        // release would otherwise end the hold two frames later, and the
+        // click the script was setting up would land bare.
+        const auto release = [](int key) {
+            if (!input_injector::modifier_is_script_held(key))
+                input_injector::set_key_up(key);
+        };
+        if (pending_ctrl) release(keys::LEFT_CONTROL);
+        if (pending_shift) release(keys::LEFT_SHIFT);
+        if (pending_alt) release(keys::LEFT_ALT);
+        if (pending_super) release(keys::LEFT_SUPER);
+        if (pending_key > 0) release(pending_key);
         reset();
     }
 };
@@ -176,6 +183,52 @@ struct HandleHoldKeyCommand : System<PendingE2ECommand> {
             input_injector::set_key_down(code);
         else
             input_injector::set_key_up(code);
+        cmd.consume();
+    }
+};
+
+// 'hold_modifier ctrl' / 'release_modifier ctrl' (shift, alt, super, and
+// their chord aliases; several may be named at once). `key` holds a chord's
+// modifiers for two frames and the click commands take no modifiers at all,
+// so without these a rule that reads the modifier state when its click
+// listener fires -- Cmd+click opens the web page, Shift-click extends a
+// selection -- cannot be driven from a script.
+//
+// hold_key CTRL looks close and isn't: it emits a press, so an app mapping
+// the modifier to an action fires it (and the runner reports an unread press
+// when nothing does), and a `key` chord in between releases it. These hold
+// without pressing, survive taps, and the runner lets go at the end of the
+// script whether or not the script remembered to.
+struct HandleHoldModifierCommand : System<PendingE2ECommand> {
+    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
+                               float) override {
+        if (cmd.is_consumed() || (!cmd.is("hold_modifier") &&
+                                  !cmd.is("release_modifier")))
+            return;
+        if (cmd.args.empty()) {
+            cmd.fail(cmd.name +
+                     " needs a modifier: ctrl, shift, alt or super");
+            return;
+        }
+        // Every name first, so a typo in the second one doesn't leave the
+        // first held down behind a failed command.
+        std::vector<int> codes;
+        for (const std::string &arg : cmd.args) {
+            const int code = modifier_from_name(arg);
+            if (code == 0) {
+                cmd.fail(cmd.name + ": '" + arg +
+                         "' isn't a modifier (ctrl, shift, alt, super); "
+                         "hold_key takes ordinary keys");
+                return;
+            }
+            codes.push_back(code);
+        }
+        for (int code : codes) {
+            if (cmd.is("hold_modifier"))
+                input_injector::hold_modifier(code);
+            else
+                input_injector::release_modifier(code);
+        }
         cmd.consume();
     }
 };

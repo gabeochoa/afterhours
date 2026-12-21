@@ -334,6 +334,32 @@ inline std::string key_to_name(int key) {
   return "KEY " + std::to_string(key);
 }
 
+// Map a modifier name to its (left) key code, case-insensitively, or 0
+// when the name isn't a modifier. The aliases match parse_key_combo's, so a
+// script can spell Cmd the same way in `key CMD+A` and `hold_modifier cmd`.
+// Left variants only: a chord matcher reads either side, and a script that
+// cares which physical key it is has hold_key RIGHT_CONTROL.
+inline int modifier_from_name(const std::string &name) {
+  static constexpr std::array<std::pair<std::string_view, int>, 11> names = {{
+      {"CTRL", keys::LEFT_CONTROL},
+      {"CONTROL", keys::LEFT_CONTROL},
+      {"SHIFT", keys::LEFT_SHIFT},
+      {"ALT", keys::LEFT_ALT},
+      {"OPTION", keys::LEFT_ALT}, // Mac name for Alt
+      {"SUPER", keys::LEFT_SUPER},
+      {"CMD", keys::LEFT_SUPER},
+      {"COMMAND", keys::LEFT_SUPER},
+      {"WIN", keys::LEFT_SUPER},
+      {"META", keys::LEFT_SUPER},
+      {"GUI", keys::LEFT_SUPER},
+  }};
+  const std::string upper = detail::to_upper(name);
+  for (const auto &[modifier, code] : names)
+    if (modifier == upper)
+      return code;
+  return 0;
+}
+
 // Key combo with modifiers
 struct KeyCombo {
   bool ctrl = false;
