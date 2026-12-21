@@ -72,6 +72,9 @@ Vector2 GetMouseWheelMoveV() { return {hw.wheel_x, hw.wheel_y}; }
 bool IsGamepadButtonPressed(int, int) { return true; }
 bool IsGamepadButtonDown(int, int) { return true; }
 float GetGamepadAxisMovement(int, int) { return 0.25f; }
+const char *GetGamepadName(int) { return "real controller"; }
+int GetGamepadAxisCount(int) { return 4; }
+int GetGamepadButtonPressed() { return 9; }
 } // namespace raylib
 
 int main() {
@@ -97,6 +100,7 @@ int main() {
   CHECK(input::is_key_down(keys::H));
   CHECK(input::is_window_focused());
   CHECK(graphics::get_char_pressed() == 'h');
+  CHECK(input::get_gamepad_name(0) == "real controller");
 
   // Even writing the low-level state by hand does not reach a reader in an
   // ordinary build. The e2e build keeps that additive spelling; shipping
@@ -224,6 +228,10 @@ int main() {
       0, raylib::GAMEPAD_BUTTON_RIGHT_FACE_DOWN));
   CHECK(input::is_gamepad_button_down(
       0, raylib::GAMEPAD_BUTTON_RIGHT_FACE_DOWN));
+  CHECK(input::get_gamepad_name(0) == "synthetic");
+  CHECK(input::get_gamepad_axis_count(0) == 6);
+  CHECK(input::get_gamepad_button_pressed() ==
+        raylib::GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
   CHECK(synth::post(synth::GamepadConnection{0, false}));
   CHECK(!input::is_gamepad_available(0));
 

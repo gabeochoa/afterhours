@@ -112,6 +112,29 @@ struct input : developer::Plugin {
             button, [](int b) { return sample_mouse_button_down(b); });
     }
 
+    // Gamepad metadata while armed, so a synthetic pad does not report the
+    // real controller's name, axes or last button.
+    static std::string synthetic_gamepad_name(const int id) {
+        return synthetic_input::injector::is_gamepad_available(id)
+                   ? "synthetic"
+                   : "";
+    }
+    static int synthetic_gamepad_axis_count(const int id) {
+        return synthetic_input::injector::is_gamepad_available(id)
+                   ? synthetic_input::injector::GAMEPAD_AXIS_COUNT
+                   : 0;
+    }
+    static int synthetic_gamepad_button_pressed() {
+        for (int id = 0; id < MAX_GAMEPAD_ID; ++id)
+            for (int button = 0;
+                 button < synthetic_input::injector::GAMEPAD_BUTTON_COUNT;
+                 ++button)
+                if (synthetic_input::injector::consume_gamepad_press(id,
+                                                                      button))
+                    return button;
+        return -1;
+    }
+
    public:
 
 #ifdef AFTER_HOURS_USE_RAYLIB
@@ -253,13 +276,19 @@ struct input : developer::Plugin {
     }
 
     static std::string get_gamepad_name(const GamepadID gamepad_id) {
+        if (synthetic_input::armed())
+            return synthetic_gamepad_name(gamepad_id);
         const char *name = raylib::GetGamepadName(gamepad_id);
         return name ? name : "";
     }
     static int get_gamepad_axis_count(const GamepadID gamepad_id) {
+        if (synthetic_input::armed())
+            return synthetic_gamepad_axis_count(gamepad_id);
         return raylib::GetGamepadAxisCount(gamepad_id);
     }
     static int get_gamepad_button_pressed() {
+        if (synthetic_input::armed())
+            return synthetic_gamepad_button_pressed();
         return raylib::GetGamepadButtonPressed();
     }
 
@@ -719,9 +748,17 @@ struct input : developer::Plugin {
             id, button.value, [](int, int) { return false; });
     }
     // sokol_app has no gamepad API; name/count/pressed report unavailable.
-    static std::string get_gamepad_name(const GamepadID) { return ""; }
-    static int get_gamepad_axis_count(const GamepadID) { return 0; }
-    static int get_gamepad_button_pressed() { return -1; }
+    static std::string get_gamepad_name(const GamepadID id) {
+        return synthetic_input::armed() ? synthetic_gamepad_name(id) : "";
+    }
+    static int get_gamepad_axis_count(const GamepadID id) {
+        return synthetic_input::armed() ? synthetic_gamepad_axis_count(id)
+                                        : 0;
+    }
+    static int get_gamepad_button_pressed() {
+        return synthetic_input::armed() ? synthetic_gamepad_button_pressed()
+                                        : -1;
+    }
 
     static void draw_text(const std::string &, const int, const int,
                           const int) {
@@ -885,9 +922,17 @@ struct input : developer::Plugin {
                 return false;
             });
     }
-    static std::string get_gamepad_name(const GamepadID) { return ""; }
-    static int get_gamepad_axis_count(const GamepadID) { return 0; }
-    static int get_gamepad_button_pressed() { return -1; }
+    static std::string get_gamepad_name(const GamepadID id) {
+        return synthetic_input::armed() ? synthetic_gamepad_name(id) : "";
+    }
+    static int get_gamepad_axis_count(const GamepadID id) {
+        return synthetic_input::armed() ? synthetic_gamepad_axis_count(id)
+                                        : 0;
+    }
+    static int get_gamepad_button_pressed() {
+        return synthetic_input::armed() ? synthetic_gamepad_button_pressed()
+                                        : -1;
+    }
     static void draw_text(const std::string &, const int, const int,
                           const int) {
         log_error("@notimplemented draw_text");
