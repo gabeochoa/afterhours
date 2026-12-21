@@ -105,6 +105,7 @@ ALL_TESTS := \
 	monospace_cell_test \
 	font_memory_test \
 	font_unload_test \
+	font_family_test \
 	font_unload_manager_test \
 	ui_texture_lifecycle_test \
 	ui_update_lifecycle_test \
