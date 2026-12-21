@@ -22,7 +22,7 @@ INCLUDES  := -isystem $(AH_INC) -isystem $(VENDOR)
 CXXFLAGS  := -std=c++20 -DAFTER_HOURS_USE_SOKOL
 FRAMEWORKS := -framework Metal -framework MetalKit -framework Cocoa \
     -framework Foundation -framework QuartzCore -framework CoreGraphics \
-    -framework ImageIO -framework CoreServices -framework AudioToolbox
+    -framework ImageIO -framework CoreServices -framework AudioToolbox -framework CoreText
 
 headless_capture: headless_capture.mm sokol_impl.mm
 	clang++ $(CXXFLAGS) $(INCLUDES) -x objective-c++ -c sokol_impl.mm -o sokol_impl.o
