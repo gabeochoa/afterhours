@@ -231,7 +231,11 @@ static void windowed_menu() {
     if (windowed_frames > 900)
       g::request_quit();
   };
-  g::run(cfg);
+  // [NSApp run] never returns on macOS, so g::run() doesn't either.
+  // Assertions after it are dead code that looks like a test, which is
+  // how this one first shipped: the checking belongs in cleanup, which
+  // applicationWillTerminate calls, and it sets the exit code there.
+  cfg.cleanup = [] {
   alarm(0);
   check(tracking_frames >= 12, "frames kept running while AppKit tracked the menu");
   check(driven_ran >= 12, "drive_one_frame reported Ran for them");
@@ -239,6 +243,11 @@ static void windowed_menu() {
         "control: the bar hadn't reached the sampled pixel before the menu");
   check(green_while_tracking > 150,
         "the UI painted a later frame underneath the open menu");
+  printf("\n%d/%d checks passed\n", checks_passed, checks_run);
+  fflush(stdout);
+  _exit(checks_passed == checks_run ? 0 : 1);
+  };
+  g::run(cfg);
 }
 #endif
 
