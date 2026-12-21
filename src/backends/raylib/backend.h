@@ -726,8 +726,14 @@ struct RaylibPlatformAPI {
     file_drop::set_enabled(cfg.enable_file_drop);
     const bool headless = cfg.display == DisplayMode::Headless;
     if (!headless) {
-      if (cfg.flags)
-        set_config_flags(cfg.flags);
+      unsigned int flags = cfg.flags;
+      // A hint, and only 4x: raylib has no spelling for 2 or 8, and no way
+      // to read back what the driver granted. Only added, never cleared, so
+      // an app that already spells the hint in flags keeps it.
+      if (normalize_msaa_samples(cfg.msaa_samples) > 1)
+        flags |= raylib::FLAG_MSAA_4X_HINT;
+      if (flags)
+        set_config_flags(flags);
       init_window(cfg.width, cfg.height, cfg.title);
       // InitWindow has no position parameter; this lands before the first
       // frame, so the window never presents at the default placement.
