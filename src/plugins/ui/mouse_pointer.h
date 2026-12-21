@@ -1,8 +1,11 @@
 #pragma once
 
+#include <array>
 #include <cmath>
+#include <optional>
 
 #include "../../ecs.h"
+#include "../../frame_loop.h"
 #include "../input_system.h"
 
 namespace afterhours {
@@ -35,6 +38,12 @@ struct MousePointerState {
   bool middle_down = false;
   bool middle_just_pressed = false;
   bool middle_just_released = false;
+
+  // The transition this frame presented, if one was queued: its point is
+  // pos, and its modifiers are the ones the event carried rather than the
+  // ones still held. A reader that cares whether a click was a Shift-click
+  // should ask here, not the keyboard.
+  std::optional<pointer::Edge> presented_edge;
 
   int click_count = 0;
   float clock_s = 0.f;
@@ -94,7 +103,27 @@ struct MousePointerState {
 
   void update(float dt, EntityID hot_id) {
     const auto prev_pos = pos;
-    pos = input::get_mouse_position();
+    const std::array<bool, pointer::kButtons> was{left_down, right_down,
+                                                   middle_down};
+    // One queued transition per button, at its own point, and the live
+    // levels for a button with nothing queued. This is what makes a tap
+    // between frames a press frame and then a release frame, and a press
+    // during a slow frame land on the tab it pressed rather than wherever
+    // the hand dragged to while the frame was running.
+    const auto presented = input::present_pointer_edges(
+        was, {input::is_mouse_button_down(0), input::is_mouse_button_down(1),
+              input::is_mouse_button_down(2)});
+    presented_edge = presented.point;
+    if (presented.point) {
+      pos = {presented.point->x, presented.point->y};
+    } else {
+      pos = input::get_mouse_position();
+    }
+    // A transition still waiting is a frame somebody has to render. On
+    // demand, the release of a tap would otherwise sit in the queue with
+    // the button reading down until unrelated input asked for a frame.
+    if (presented.more_pending)
+      frame_loop::request_frame();
     // A backend with no cursor yet (pre-init sokol) can report NaN; pin
     // it off-screen so every read below sees the pre-event position.
     if (!std::isfinite(pos.x) || !std::isfinite(pos.y)) {
@@ -111,20 +140,26 @@ struct MousePointerState {
                                              pos.y - prev_pos.y}
                       : input::MousePosition{0.f, 0.f};
 
-    const bool prev_left_down = left_down;
-    left_down = input::is_mouse_button_down(0);
-    just_pressed = !prev_left_down && left_down;
-    just_released = prev_left_down && !left_down;
+    left_down = presented.down[0];
+    just_pressed = !was[0] && left_down;
+    just_released = was[0] && !left_down;
+    right_down = presented.down[1];
+    right_just_pressed = !was[1] && right_down;
+    right_just_released = was[1] && !right_down;
+    middle_down = presented.down[2];
+    middle_just_pressed = !was[2] && middle_down;
+    middle_just_released = was[2] && !middle_down;
 
-    const bool prev_right_down = right_down;
-    right_down = input::is_mouse_button_down(1);
-    right_just_pressed = !prev_right_down && right_down;
-    right_just_released = prev_right_down && !right_down;
-
-    const bool prev_middle_down = middle_down;
-    middle_down = input::is_mouse_button_down(2);
-    middle_just_pressed = !prev_middle_down && middle_down;
-    middle_just_released = prev_middle_down && !middle_down;
+    // The release judges its own distance. A gesture that began and ended
+    // between frames had no held frame to notice the hand travelling, and
+    // the press frame showed the press point, so press_moved is still false
+    // here however far away the release happened.
+    if (just_released && !press_moved) {
+      const float dx = pos.x - press_pos.x;
+      const float dy = pos.y - press_pos.y;
+      press_moved =
+          dx * dx + dy * dy > press_drag_threshold_px * press_drag_threshold_px;
+    }
 
     clock_s += dt;
     if (just_released) {
