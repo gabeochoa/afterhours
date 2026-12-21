@@ -332,8 +332,8 @@ inline void ensure_sokol_gl_and_fonts() {
 
   // Fontstash drops glyph images that cannot fit, then retries the
   // failed glyph after the error callback. Expanding here makes the
-  // retry succeed and the glyph draw; only a full-at-cap atlas still
-  // omits glyphs. Measurement reads font advances separately, so
+  // retry succeed and the glyph draw; a full-at-cap atlas draws the box
+  // fontstash stands in for a refused glyph. Measurement reads font advances separately, so
   // exhaustion never shortened layout even before this recovery.
   fonsSetErrorCallback(
       g_fons_ctx,
@@ -342,7 +342,7 @@ inline void ensure_sokol_gl_and_fonts() {
           if (!expand_font_atlas(graphics::metal_detail::g_fons_ctx)) {
             warn_once(0,
                       "font atlas is full and cannot grow; glyphs past this "
-                      "point are not drawn.");
+                      "point draw as boxes.");
           }
         } else {
           warn_once(1, "fontstash error {}", error);

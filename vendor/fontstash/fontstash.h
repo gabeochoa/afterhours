@@ -76,6 +76,12 @@ struct FONSquad
 {
 	float x0,y0,s0,t0;
 	float x1,y1,s1,t1;
+	// afterhours: the atlas refused this glyph, so the quad is the box that
+	// stands in for it rather than a glyph image. Its UVs name the reserved
+	// white texel, which makes it a solid block to a reader that does not
+	// look; one that does draws the outline. Zero for a real glyph, and for
+	// a refused space, which has an advance and no ink either way.
+	int substitute;
 };
 typedef struct FONSquad FONSquad;
 
@@ -1243,6 +1249,95 @@ static void fons__getQuad(FONScontext* stash, FONSfont* font,
 	}
 
 	*x += (int)(glyph->xadv / 10.0f + 0.5f);
+	q->substitute = 0;
+}
+
+// afterhours: a glyph the atlas refused.
+//
+// fons__getGlyph returning NULL used to mean no quad and no advance, so the
+// character was absent and everything after it moved up to close the gap --
+// indistinguishable from text that was never there, and disagreeing with the
+// width fonsTextAdvance measured for the same string. Every other typographic
+// system draws a substitute for exactly this reason.
+//
+// The box is not in the atlas and cannot be: the atlas being full is the
+// condition, and a reserved .notdef at one size is the wrong size at every
+// other. It is drawn from the white rect fons__addWhiteRect puts at 0,0 before
+// any glyph, so it costs no atlas space at all. Advance, kerning and spacing
+// are the ones fons__getQuad would have applied, read from the font the way
+// fonsTextAdvance reads them, so drawn and measured widths agree at the cap
+// as they do below it.
+static int fons__invisible(unsigned int codepoint)
+{
+	return codepoint <= 0x20 || codepoint == 0x7f || codepoint == 0xa0 ||
+		(codepoint >= 0x2000 && codepoint <= 0x200f) ||
+		codepoint == 0x202f || codepoint == 0x205f || codepoint == 0x2060 ||
+		codepoint == 0x3000 || codepoint == 0xfeff;
+}
+
+static int fons__substituteQuad(FONScontext* stash, FONSfont* font,
+								int prevGlyphIndex, unsigned int codepoint,
+								short isize, float scale, float spacing,
+								float* x, float* y, FONSquad* q, int* index)
+{
+	int i, g, advance, lsb, x0, y0, x1, y1, advance_px;
+	float size, render_scale, width, height, left;
+	FONSfont* renderFont = font;
+
+	q->x0 = q->x1 = *x;
+	q->y0 = q->y1 = *y;
+	q->s0 = q->s1 = 0.5f * stash->itw;
+	q->t0 = q->t1 = 0.5f * stash->ith;
+	q->substitute = 0;
+	*index = -1;
+	if (isize < 2) return 0;
+	size = isize / 10.0f;
+
+	g = fons__tt_getGlyphIndex(&font->font, (int)codepoint);
+	if (g == 0) {
+		for (i = 0; i < font->nfallbacks; ++i) {
+			FONSfont* fallbackFont = stash->fonts[font->fallbacks[i]];
+			int fallbackIndex = fons__tt_getGlyphIndex(&fallbackFont->font, (int)codepoint);
+			if (fallbackIndex != 0) {
+				g = fallbackIndex;
+				renderFont = fallbackFont;
+				break;
+			}
+		}
+	}
+	*index = g;
+	render_scale = fons__tt_getPixelHeightScale(&renderFont->font, size);
+	fons__tt_buildGlyphBitmap(&renderFont->font, g, size, render_scale,
+							  &advance, &lsb, &x0, &y0, &x1, &y1);
+	if (prevGlyphIndex != -1) {
+		float adv = fons__tt_getGlyphKernAdvance(&font->font, prevGlyphIndex, g) * scale;
+		*x += (int)(adv + spacing + 0.5f);
+	}
+	// The cached glyph's own quantisation, so this is the advance the glyph
+	// would have had and not a nearby one.
+	advance_px = (int)((short)(render_scale * advance * 10.0f) / 10.0f + 0.5f);
+	left = *x;
+	*x += advance_px;
+	if (fons__invisible(codepoint)) {
+		q->x0 = q->x1 = left;
+		return 0;
+	}
+	// A combining mark advances nothing and still has to be seen.
+	width = advance_px > 2 ? (float)(advance_px - 2) : size * 0.35f;
+	if (width < 2.0f) width = 2.0f;
+	height = font->ascender * size * 0.85f;
+	if (height < 2.0f) height = 2.0f;
+	q->x0 = (float)(int)(left + (advance_px > 2 ? 1.0f : 0.0f));
+	q->x1 = q->x0 + width;
+	if (stash->params.flags & FONS_ZERO_TOPLEFT) {
+		q->y0 = (float)(int)(*y - height);
+		q->y1 = (float)(int)(*y);
+	} else {
+		q->y0 = (float)(int)(*y + height);
+		q->y1 = (float)(int)(*y);
+	}
+	q->substitute = 1;
+	return 1;
 }
 
 static void fons__flush(FONScontext* stash)
@@ -1274,6 +1369,41 @@ static __inline void fons__vertex(FONScontext* stash, float x, float y, float s,
 	stash->tcoords[stash->nverts*2+1] = t;
 	stash->colors[stash->nverts] = c;
 	stash->nverts++;
+}
+
+static void fons__drawQuad(FONScontext* stash, const FONSquad* q, unsigned int color)
+{
+	if (stash->nverts+6 > FONS_VERTEX_COUNT)
+		fons__flush(stash);
+	fons__vertex(stash, q->x0, q->y0, q->s0, q->t0, color);
+	fons__vertex(stash, q->x1, q->y1, q->s1, q->t1, color);
+	fons__vertex(stash, q->x1, q->y0, q->s1, q->t0, color);
+	fons__vertex(stash, q->x0, q->y0, q->s0, q->t0, color);
+	fons__vertex(stash, q->x0, q->y1, q->s0, q->t1, color);
+	fons__vertex(stash, q->x1, q->y1, q->s1, q->t1, color);
+}
+
+// The substitute as an outline rather than the solid block its UVs would give:
+// a box is the recognisable failure, a filled rectangle is a redaction.
+static void fons__drawSubstitute(FONScontext* stash, const FONSquad* q, unsigned int color)
+{
+	float top = q->y0 < q->y1 ? q->y0 : q->y1;
+	float bottom = q->y0 < q->y1 ? q->y1 : q->y0;
+	float thickness = (float)(int)((bottom - top) / 14.0f + 0.5f);
+	FONSquad bar;
+	int i;
+	if (thickness < 1.0f) thickness = 1.0f;
+	if (thickness * 2.0f > bottom - top) thickness = (bottom - top) * 0.5f;
+	bar = *q;
+	for (i = 0; i < 4; i++) {
+		bar.x0 = q->x0; bar.x1 = q->x1; bar.y0 = top; bar.y1 = bottom;
+		if (i == 0) bar.y1 = top + thickness;
+		if (i == 1) bar.y0 = bottom - thickness;
+		if (i == 2) { bar.x1 = q->x0 + thickness; bar.y0 = top + thickness; bar.y1 = bottom - thickness; }
+		if (i == 3) { bar.x0 = q->x1 - thickness; bar.y0 = top + thickness; bar.y1 = bottom - thickness; }
+		if (bar.x1 > bar.x0 && bar.y1 > bar.y0)
+			fons__drawQuad(stash, &bar, color);
+	}
 }
 
 static float fons__getVertAlign(FONScontext* stash, FONSfont* font, int align, short isize)
@@ -1332,10 +1462,10 @@ FONS_DEF float fonsDrawText(FONScontext* stash,
 	if (state->align & FONS_ALIGN_LEFT) {
 		// empty
 	} else if (state->align & FONS_ALIGN_RIGHT) {
-		width = fonsTextBounds(stash, x,y, str, end, NULL);
+		width = fonsTextAdvance(stash, str, end);
 		x -= width;
 	} else if (state->align & FONS_ALIGN_CENTER) {
-		width = fonsTextBounds(stash, x,y, str, end, NULL);
+		width = fonsTextAdvance(stash, str, end);
 		x -= width * 0.5f;
 	}
 	// Align vertically.
@@ -1347,19 +1477,13 @@ FONS_DEF float fonsDrawText(FONScontext* stash,
 		glyph = fons__getGlyph(stash, font, codepoint, isize, iblur);
 		if (glyph != NULL) {
 			fons__getQuad(stash, font, prevGlyphIndex, glyph, scale, state->spacing, &x, &y, &q);
-
-			if (stash->nverts+6 > FONS_VERTEX_COUNT)
-				fons__flush(stash);
-
-			fons__vertex(stash, q.x0, q.y0, q.s0, q.t0, state->color);
-			fons__vertex(stash, q.x1, q.y1, q.s1, q.t1, state->color);
-			fons__vertex(stash, q.x1, q.y0, q.s1, q.t0, state->color);
-
-			fons__vertex(stash, q.x0, q.y0, q.s0, q.t0, state->color);
-			fons__vertex(stash, q.x0, q.y1, q.s0, q.t1, state->color);
-			fons__vertex(stash, q.x1, q.y1, q.s1, q.t1, state->color);
+			fons__drawQuad(stash, &q, state->color);
+			prevGlyphIndex = glyph->index;
+		} else if (fons__substituteQuad(stash, font, prevGlyphIndex, codepoint,
+										 isize, scale, state->spacing, &x, &y, &q,
+										 &prevGlyphIndex)) {
+			fons__drawSubstitute(stash, &q, state->color);
 		}
-		prevGlyphIndex = glyph != NULL ? glyph->index : -1;
 	}
 	fons__flush(stash);
 
@@ -1387,10 +1511,10 @@ FONS_DEF int fonsTextIterInit(FONScontext* stash, FONStextIter* iter,
 	if (state->align & FONS_ALIGN_LEFT) {
 		// empty
 	} else if (state->align & FONS_ALIGN_RIGHT) {
-		width = fonsTextBounds(stash, x,y, str, end, NULL);
+		width = fonsTextAdvance(stash, str, end);
 		x -= width;
 	} else if (state->align & FONS_ALIGN_CENTER) {
-		width = fonsTextBounds(stash, x,y, str, end, NULL);
+		width = fonsTextAdvance(stash, str, end);
 		x -= width * 0.5f;
 	}
 	// Align vertically.
@@ -1428,9 +1552,18 @@ FONS_DEF int fonsTextIterNext(FONScontext* stash, FONStextIter* iter, FONSquad* 
 		iter->x = iter->nextx;
 		iter->y = iter->nexty;
 		glyph = fons__getGlyph(stash, iter->font, iter->codepoint, iter->isize, iter->iblur);
-		if (glyph != NULL)
+		if (glyph != NULL) {
 			fons__getQuad(stash, iter->font, iter->prevGlyphIndex, glyph, iter->scale, iter->spacing, &iter->nextx, &iter->nexty, quad);
-		iter->prevGlyphIndex = glyph != NULL ? glyph->index : -1;
+			iter->prevGlyphIndex = glyph->index;
+		} else {
+			// A quad with substitute set, and the advance the glyph would have
+			// had. Returning the previous quad unchanged, which is what this
+			// did, handed every CPU reader a stale glyph to copy.
+			fons__substituteQuad(stash, iter->font, iter->prevGlyphIndex,
+								 iter->codepoint, iter->isize, iter->scale,
+								 iter->spacing, &iter->nextx, &iter->nexty, quad,
+								 &iter->prevGlyphIndex);
+		}
 		break;
 	}
 	iter->next = str;
