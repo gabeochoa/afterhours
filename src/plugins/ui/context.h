@@ -111,7 +111,11 @@ using AcceptsValueInput = ConsumesDirectionalInput;
 enum struct FocusSource {
   Grab,
   Pointer,
-  Explicit
+  Explicit,
+  // Given back where it was: a pane switch, a modal closing. Not a new
+  // arrival, so a text field keeps its caret instead of selecting all and
+  // a select-on-focus widget is not clicked by coming back.
+  Restore
 };
 
 // The focusable ids for one frame, in a flat buffer that keeps its
@@ -399,9 +403,244 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     if (target.template is_missing<UIComponent>() ||
         target.template has_any<DoesNotTakeFocus, ShouldHide>())
       return false;
-    set_focus(target.id, FocusSource::Explicit);
+    set_focus(target.id, FocusSource::Restore);
     return true;
   }
+
+  // --- Focus per scope (hanabi #335) ---------------------------------------
+  //
+  // with_focus_scope() already confines Tab (#336); this is the other half
+  // a split view needs and cannot build on top: which widget in each pane
+  // had the caret, and which pane the app says is active. Not plural
+  // singletons -- one collection, one pointer, one focus_id, as before --
+  // just a remembered handle per scope and a name for the active one.
+  //
+  // Handles, not ids, for scope and target alike: a pane closed and
+  // another opened in its slot must not inherit a caret. Memory is written
+  // at the end of a frame and on a switch, for every scope the focused
+  // widget sits in, and never while an input gate is up, so a modal or a
+  // dropdown inside a pane does not overwrite that pane's composer with
+  // its own button.
+
+  [[nodiscard]] EntityID active_focus_scope() const {
+    OptEntity opt = UICollectionHolder::resolve(active_focus_scope_);
+    return opt.valid() && opt.asE().template has<FocusScope>() ? opt.asE().id
+                                                                : ROOT;
+  }
+
+  /// What this scope would be given back, or ROOT. For an app that wants to
+  /// draw the inactive pane's caret where it left it.
+  [[nodiscard]] EntityID remembered_focus(EntityID scope) const {
+    for (const auto &entry : focus_scope_memory_) {
+      OptEntity owner = UICollectionHolder::resolve(entry.scope);
+      if (!owner.valid() || owner.asE().id != scope)
+        continue;
+      OptEntity target = UICollectionHolder::resolve(entry.focus);
+      return target.valid() ? target.asE().id : ROOT;
+    }
+    return ROOT;
+  }
+
+  /// Name the active scope: the pane the keyboard belongs to. Call it on a
+  /// switch, or every frame with the same id -- same scope is a no-op, so a
+  /// click in the pane is never undone by the app agreeing with it
+  /// afterwards. False when the id is not a live focus scope.
+  ///
+  /// The outgoing pane's focus is remembered and the incoming one's is
+  /// restored at once when it can be, so text built later in this same
+  /// pass already knows it has the caret. When it cannot -- the pane is
+  /// being built for the first time, or its widget was hidden last frame --
+  /// the restore is pending and HandleTabbing applies it after layout,
+  /// falling back to the scope's first tab stop. Focus outside every scope
+  /// (a modal, a menu) is left where it is and the switch lands when that
+  /// focus comes back. ROOT clears the active scope and moves nothing.
+  bool set_active_focus_scope(EntityID scope) {
+    if (scope == ROOT) {
+      remember_focus_scopes();
+      active_focus_scope_ = EntityHandle::invalid();
+      focus_scope_pending_ = false;
+      return true;
+    }
+    OptEntity opt = UICollectionHolder::getEntityForID(scope);
+    if (!opt.valid() || !opt.asE().template has<FocusScope>())
+      return false;
+    if (active_focus_scope() == scope)
+      return true;
+    remember_focus_scopes();
+    active_focus_scope_ = UICollectionHolder::handle_for(opt.asE());
+    focus_scope_pending_ = true;
+    if (contains_in_subtree(scope, focus_id)) {
+      // A click got here first. Keep what the person just pressed.
+      remember_focus_scopes();
+      focus_scope_pending_ = false;
+      return true;
+    }
+    if (restore_remembered_focus(scope)) {
+      focus_scope_pending_ = false;
+      return true;
+    }
+    if (focus_id == ROOT || focus_id == FAKE ||
+        nearest_focus_scope(focus_id) != ROOT) {
+      // Nobody, or the pane being left: clear it, so the old composer does
+      // not eat this frame's typing while the new pane is being built.
+      set_focus(ROOT, FocusSource::Grab);
+    }
+    return true;
+  }
+
+  /// Drop a scope's memory, and its claim to be active. Closing a pane
+  /// does this by itself when the entity goes; this is for a pane reused
+  /// for something else.
+  void forget_focus_scope(EntityID scope) {
+    std::erase_if(focus_scope_memory_, [&](const FocusScopeMemory &entry) {
+      OptEntity owner = UICollectionHolder::resolve(entry.scope);
+      return !owner.valid() || owner.asE().id == scope;
+    });
+    if (active_focus_scope() == scope) {
+      active_focus_scope_ = EntityHandle::invalid();
+      focus_scope_pending_ = false;
+    }
+  }
+
+  // Write the current focus into every scope around it. EndUIContextManager
+  // calls it each frame; a switch calls it before it moves anything.
+  void remember_focus_scopes() {
+    if (focus_id < 0 || !input_gates.empty())
+      return;
+    OptEntity focused = UICollectionHolder::getEntityForID(focus_id);
+    if (!focused.valid())
+      return;
+    const EntityHandle focus = UICollectionHolder::handle_for(focused.asE());
+    EntityID cur = focus_id;
+    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
+      OptEntity opt = UICollectionHolder::getEntityForID(cur);
+      if (!opt.valid())
+        return;
+      Entity &e = opt.asE();
+      if (e.template has<FocusScope>()) {
+        const EntityHandle scope = UICollectionHolder::handle_for(e);
+        auto it = std::find_if(focus_scope_memory_.begin(),
+                               focus_scope_memory_.end(),
+                               [&](const FocusScopeMemory &entry) {
+                                 return entry.scope == scope;
+                               });
+        if (it == focus_scope_memory_.end())
+          focus_scope_memory_.push_back({scope, focus});
+        else
+          it->focus = focus;
+      }
+      if (!e.template has<UIComponent>())
+        return;
+      cur = e.template get<UIComponent>().parent;
+    }
+  }
+
+  // Scopes and targets that died, stopped being scopes, or were recycled.
+  void prune_focus_scopes() {
+    std::erase_if(focus_scope_memory_, [](const FocusScopeMemory &entry) {
+      OptEntity scope = UICollectionHolder::resolve(entry.scope);
+      return !scope.valid() || !scope.asE().template has<FocusScope>() ||
+             !UICollectionHolder::resolve(entry.focus).valid();
+    });
+    if (active_focus_scope() == ROOT) {
+      active_focus_scope_ = EntityHandle::invalid();
+      focus_scope_pending_ = false;
+    }
+  }
+
+  // HandleTabbing, after the tab order is known. True when the active scope
+  // has answered the initial-focus question, including by answering that
+  // an empty pane gets nobody.
+  bool apply_active_focus_scope() {
+    prune_focus_scopes();
+    const EntityID scope = active_focus_scope();
+    if (scope == ROOT || !is_input_allowed(scope))
+      return false; // no scope, or a modal over it: ordinary rules
+    if (contains_in_subtree(scope, focus_id)) {
+      // Unless it stopped being somewhere a caret can be: a switch restores
+      // during the build, before the widget it restored is rebuilt hidden.
+      OptEntity focused = UICollectionHolder::getEntityForID(focus_id);
+      if (focused.valid() && focus_target_usable(focused.asE(), scope)) {
+        focus_scope_pending_ = false;
+        return true;
+      }
+      focus_scope_pending_ = true;
+      set_focus(ROOT, FocusSource::Grab);
+    }
+    if (!focus_scope_pending_) {
+      if (focus_id != ROOT && focus_id != FAKE)
+        return true; // a click elsewhere is not this system's to undo
+      // Blurred. The ordinary grab, but in this pane and in tree order.
+      for (EntityID id : focus_order)
+        if (contains_in_subtree(scope, id)) {
+          try_to_grab(id);
+          break;
+        }
+      return true;
+    }
+    if (focus_id != ROOT && focus_id != FAKE &&
+        nearest_focus_scope(focus_id) == ROOT)
+      return true; // a modal or menu has it; the switch waits
+    if (restore_remembered_focus(scope)) {
+      focus_scope_pending_ = false;
+      return true;
+    }
+    for (EntityID id : focus_order) {
+      if (!contains_in_subtree(scope, id))
+        continue;
+      if (!grab_initial_focus && !pressed_forward_navigation())
+        return true; // still pending: Tab is what starts this pane
+      set_focus(id, grab_initial_focus ? FocusSource::Grab
+                                       : FocusSource::Explicit);
+      focus_scope_pending_ = false;
+      return true;
+    }
+    set_focus(ROOT, FocusSource::Grab);
+    return true; // empty this frame, and still pending for the frame it is not
+  }
+
+private:
+  struct FocusScopeMemory {
+    EntityHandle scope;
+    EntityHandle focus;
+  };
+  std::vector<FocusScopeMemory> focus_scope_memory_;
+  EntityHandle active_focus_scope_ = EntityHandle::invalid();
+  bool focus_scope_pending_ = false;
+
+  [[nodiscard]] bool focus_target_usable(Entity &e, EntityID scope) const {
+    if (e.template is_missing<UIComponent>() ||
+        e.template has_any<DoesNotTakeFocus, ShouldHide>() ||
+        is_disabled(e) || !e.template get<UIComponent>().was_rendered_to_screen ||
+        e.template get<UIComponent>().should_hide ||
+        !contains_in_subtree(scope, e.id) || !is_input_allowed(e.id))
+      return false;
+    EntityID cur = e.id;
+    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
+      OptEntity opt = UICollectionHolder::getEntityForID(cur);
+      if (!opt.valid())
+        return false;
+      if (opt.asE().template has<Inert>())
+        return false;
+      if (!opt.asE().template has<UIComponent>())
+        break;
+      cur = opt.asE().template get<UIComponent>().parent;
+    }
+    return true;
+  }
+
+  bool restore_remembered_focus(EntityID scope) {
+    const EntityID target = remembered_focus(scope);
+    if (target == ROOT)
+      return false;
+    OptEntity opt = UICollectionHolder::getEntityForID(target);
+    if (!opt.valid() || !focus_target_usable(opt.asE(), scope))
+      return false;
+    set_focus(target, FocusSource::Restore);
+    return true;
+  }
+
+public:
 
   // :focus-visible: the ring exists for users who cannot see a pointer.
   [[nodiscard]] bool focus_visible() const {
@@ -412,6 +651,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   [[nodiscard]] std::string focus_origin() const {
     const char *src = focus_source == FocusSource::Grab      ? "Grab"
                       : focus_source == FocusSource::Pointer ? "Pointer"
+                      : focus_source == FocusSource::Restore ? "Restore"
                                                              : "Explicit";
     if (!focus_set_file)
       return std::string(src) + " (never set)";
@@ -533,6 +773,9 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     focus_modality = FocusSource::Grab;
     focused_ids.clear();
     focus_order.clear();
+    focus_scope_memory_.clear();
+    active_focus_scope_ = EntityHandle::invalid();
+    focus_scope_pending_ = false;
     prev_focus_index = -1;
     render_cmds.clear();
     input_gates.clear();
@@ -545,6 +788,14 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   void try_to_grab(EntityID id) {
     focused_ids.insert(id);
     if (!has_focus(ROOT))
+      return;
+    // An active scope is where initial focus goes. Without this the
+    // per-entity pass below would hand it to whichever pane the collection
+    // happened to visit first. A scope behind a modal gate does not count:
+    // the modal is what should be grabbed then.
+    if (const EntityID scope = active_focus_scope();
+        scope != ROOT && is_input_allowed(scope) &&
+        !contains_in_subtree(scope, id))
       return;
     if (grab_initial_focus) {
       // Grab, not Explicit: this runs every frame for whichever widget happens

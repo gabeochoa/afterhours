@@ -185,6 +185,8 @@ struct SelectOnFocus : BaseComponent {};
 struct FocusClusterRoot : BaseComponent {};
 struct InFocusCluster : BaseComponent {};
 
+// A subtree Tab is confined to (with_focus_scope), and a pane UIContext
+// remembers focus for: set_active_focus_scope() in context.h.
 struct FocusScope : BaseComponent {};
 
 struct FocusProxy : BaseComponent {
