@@ -46,6 +46,7 @@ inline void push_char(int codepoint) {
   kp.is_char = true;
   kp.char_value = codepoint;
   detail::key_queue.push(kp);
+  input_activity::note(input_activity::Bits::Text);
 }
 
 inline bool push_text(std::string_view text) {
@@ -84,6 +85,45 @@ inline void clear_queue() {
     detail::key_queue.pop();
 }
 
+// What the injector has pending, in the same bits a backend reports. A test
+// that drives a host loop by deciding whether a frame is due has to be able
+// to see its own script, or the only input it can inject is input the loop
+// ignores.
+inline input_activity::Snapshot pending_activity() {
+  input_activity::Snapshot out;
+  out.generation = input_activity::generation();
+  const auto &mouse = input_injector::detail::mouse;
+  if (mouse.delta.x != 0.f || mouse.delta.y != 0.f || mouse.just_pressed ||
+      mouse.just_released || mouse.right_just_pressed ||
+      mouse.right_just_released || mouse.middle_just_pressed ||
+      mouse.middle_just_released ||
+      input_injector::detail::pending_click.pending ||
+      input_injector::detail::pinch != 0.f)
+    out.bits |= input_activity::Bits::Pointer;
+  out.held = mouse.left_down || mouse.right_down || mouse.middle_down;
+  for (int k = 0; k < 512; k++) {
+    if (input_injector::detail::synthetic_press_count[k] > 0 ||
+        input_injector::detail::synthetic_release_count[k] > 0)
+      out.bits |= input_activity::Bits::Key;
+    out.held = out.held || input_injector::detail::synthetic_keys[k];
+  }
+  if (!input_injector::detail::key_press_queue.empty())
+    out.bits |= input_activity::Bits::Key;
+  for (const auto &pad : input_injector::detail::gamepads) {
+    for (int b = 0; b < input_injector::GAMEPAD_BUTTON_COUNT; b++) {
+      if (pad.press_count[b] > 0)
+        out.bits |= input_activity::Bits::Key;
+      out.held = out.held || pad.down[b];
+    }
+  }
+  if (!detail::key_queue.empty())
+    out.bits |= input_activity::Bits::Text;
+  if (input_injector::detail::wheel.x != 0.f ||
+      input_injector::detail::wheel.y != 0.f)
+    out.bits |= input_activity::Bits::Wheel;
+  return out;
+}
+
 // Set mouse position
 inline void set_mouse_position(float x, float y) {
   input_injector::set_mouse_position(x, y);
@@ -103,6 +143,7 @@ inline void simulate_mouse_press() {
   m.press_frames = 1;
   m.auto_release = true;
   m.active = true;
+  input_activity::note(input_activity::Bits::Pointer);
 }
 
 // Simulate mouse release
@@ -113,6 +154,7 @@ inline void simulate_mouse_release() {
   m.press_frames = 0;
   m.auto_release = false;
   m.active = true;
+  input_activity::note(input_activity::Bits::Pointer);
 }
 
 // Click at position (press + release on next frame)
@@ -132,6 +174,7 @@ inline void simulate_right_click(float x, float y) {
   m.right_press_read = false;
   m.press_frames = 1;
   m.auto_release = true;
+  input_activity::note(input_activity::Bits::Pointer);
 }
 
 inline void set_right_button_down(bool down) {
@@ -147,6 +190,7 @@ inline void simulate_right_press(float x, float y) {
   m.press_frames = 1;
   m.auto_release = false;
   m.active = true;
+  input_activity::note(input_activity::Bits::Pointer);
 }
 
 inline void simulate_right_release() {
@@ -156,6 +200,7 @@ inline void simulate_right_release() {
   m.press_frames = 0;
   m.auto_release = false;
   m.active = true;
+  input_activity::note(input_activity::Bits::Pointer);
 }
 
 // Middle click. Same one-frame hold and auto-release as the other two.
@@ -168,6 +213,7 @@ inline void simulate_middle_click(float x, float y) {
   m.middle_press_read = false;
   m.press_frames = 1;
   m.auto_release = true;
+  input_activity::note(input_activity::Bits::Pointer);
 }
 
 // Reset per-frame state

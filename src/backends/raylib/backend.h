@@ -11,6 +11,7 @@
 
 #include "../../file_drop.h"
 #include "../../graphics_common.h"
+#include "../../input_activity.h"
 #include "../../window_events.h"
 #include "font_helper.h"
 #include "headless.h"
@@ -111,6 +112,14 @@ struct HostInputState {
   bool have_mouse = false;
   raylib::Vector2 last_mouse{};
   bool button_down[7]{};
+  // The edges themselves, not only that there were some. A host that samples
+  // the activity, decides the cap has not come due and polls again would
+  // otherwise be told a key was pressed and then be unable to find out which.
+  bool key_pressed[512]{};
+  bool key_released[512]{};
+  bool key_repeat[512]{};
+  bool button_pressed[7]{};
+  bool button_released[7]{};
   uint64_t drawing_boundaries = 0;
 };
 
@@ -126,10 +135,19 @@ inline void capture_input_queues() {
   if (!raylib::IsWindowReady())
     return;
   auto &s = host_input_state();
-  for (int c = raylib::GetCharPressed(); c > 0; c = raylib::GetCharPressed())
+  bool text = false, key = false;
+  for (int c = raylib::GetCharPressed(); c > 0; c = raylib::GetCharPressed()) {
     s.chars.push_back(c);
-  for (int k = raylib::GetKeyPressed(); k > 0; k = raylib::GetKeyPressed())
+    text = true;
+  }
+  for (int k = raylib::GetKeyPressed(); k > 0; k = raylib::GetKeyPressed()) {
     s.keys.push_back(k);
+    key = true;
+  }
+  if (text)
+    input_activity::note(input_activity::Bits::Text);
+  if (key)
+    input_activity::note(input_activity::Bits::Key);
 }
 
 inline raylib::Vector2 pending_wheel() {
@@ -139,6 +157,8 @@ inline raylib::Vector2 pending_wheel() {
     s.wheel_x += wheel.x;
     s.wheel_y += wheel.y;
     s.wheel_counted = true;
+    if (wheel.x != 0.f || wheel.y != 0.f)
+      input_activity::note(input_activity::Bits::Wheel);
   }
   return {s.wheel_x, s.wheel_y};
 }
@@ -162,6 +182,12 @@ inline void clear_frame_input() {
   s.wheel_x = s.wheel_y = 0.f;
   s.key_edge = s.button_edge = s.window_resized = s.files_dropped =
         s.pointer_moved = false;
+  std::fill(std::begin(s.key_pressed), std::end(s.key_pressed), false);
+  std::fill(std::begin(s.key_released), std::end(s.key_released), false);
+  std::fill(std::begin(s.key_repeat), std::end(s.key_repeat), false);
+  std::fill(std::begin(s.button_pressed), std::end(s.button_pressed), false);
+  std::fill(std::begin(s.button_released), std::end(s.button_released),
+            false);
 }
 
 struct HostInputActivity {
@@ -169,53 +195,110 @@ struct HostInputActivity {
   bool continuous = false;
 };
 
+// Take what the last poll produced, once. Raylib's state does not move
+// between polls, so a second look would only latch the same edges again --
+// and after a frame boundary cleared them, it would resurrect them.
+inline void capture_host_input() {
+  auto &s = host_input_state();
+  if (!raylib::IsWindowReady())
+    return;
+  capture_input_queues();
+  (void)pending_wheel();
+  if (s.scanned)
+    return;
+  s.scanned = true;
+  input_activity::Bits found = input_activity::Bits::None;
+  const raylib::Vector2 mouse = raylib::GetMousePosition();
+  if (s.have_mouse &&
+      (mouse.x != s.last_mouse.x || mouse.y != s.last_mouse.y)) {
+    s.pointer_moved = true;
+    found |= input_activity::Bits::Pointer;
+  }
+  s.have_mouse = true;
+  s.last_mouse = mouse;
+  if (raylib::IsWindowResized()) {
+    s.window_resized = true;
+    found |= input_activity::Bits::Window;
+  }
+  if (file_drop::enabled() && raylib::IsFileDropped()) {
+    s.files_dropped = true;
+    found |= input_activity::Bits::Window;
+  }
+  // Button edges from levels, not IsMouseButtonPressed: that query loses
+  // presses on macOS, which is why mouse_edges.h exists.
+  for (int b = 0; b < 7; b++) {
+    const bool down = raylib::IsMouseButtonDown(b);
+    if (down != s.button_down[b]) {
+      s.button_edge = true;
+      (down ? s.button_pressed[b] : s.button_released[b]) = true;
+      found |= input_activity::Bits::Pointer;
+    }
+    s.button_down[b] = down;
+  }
+  // The queues catch a tap that began and ended inside one poll, where the
+  // pressed array sees no change at all; the arrays catch the keys that
+  // queue nothing. Every key, because the latch is what a deferred frame
+  // reads and stopping at the first edge would keep the rest for nobody.
+  for (int k = 32; k < 512; k++) {
+    s.key_pressed[k] = s.key_pressed[k] || raylib::IsKeyPressed(k);
+    s.key_released[k] = s.key_released[k] || raylib::IsKeyReleased(k);
+    s.key_repeat[k] = s.key_repeat[k] || raylib::IsKeyPressedRepeat(k);
+    if (s.key_pressed[k] || s.key_released[k] || s.key_repeat[k]) {
+      s.key_edge = true;
+      found |= input_activity::Bits::Key;
+    }
+  }
+  input_activity::note(found);
+}
+
+inline bool host_input_held() {
+  const auto &s = host_input_state();
+  if (!raylib::IsWindowReady() || !raylib::IsWindowFocused())
+    return false;
+  for (int b = 0; b < 7; b++)
+    if (s.button_down[b])
+      return true;
+  for (int k = 32; k < 512; k++)
+    if (raylib::IsKeyDown(k))
+      return true;
+  return false;
+}
+
+// The pending input, reduced without consuming any of it.
+inline input_activity::Snapshot pending_input_activity() {
+  capture_host_input();
+  const auto &s = host_input_state();
+  input_activity::Snapshot out;
+  out.generation = input_activity::generation();
+  out.held = host_input_held();
+  if (s.pointer_moved || s.button_edge)
+    out.bits |= input_activity::Bits::Pointer;
+  if (s.key_edge || !s.keys.empty())
+    out.bits |= input_activity::Bits::Key;
+  if (!s.chars.empty())
+    out.bits |= input_activity::Bits::Text;
+  if (s.wheel_x != 0.f || s.wheel_y != 0.f)
+    out.bits |= input_activity::Bits::Wheel;
+  if (s.window_resized || s.files_dropped ||
+      window_events::pending_count() > 0)
+    out.bits |= input_activity::Bits::Window;
+  return out;
+}
+
 // What is pending, in the scheduler's two classes. Edges are immediate; a
 // pointer still moving, a wheel still turning and a key still held are
 // continuous, so a gesture runs at the cap rather than past it and an edge
 // drag keeps autoscrolling while nothing is arriving. Sokol says the same
 // thing from its own state, which is what makes the two backends agree.
 inline HostInputActivity host_input_activity() {
-  auto &s = host_input_state();
+  capture_host_input();
+  const auto &s = host_input_state();
   if (!raylib::IsWindowReady())
     return {};
-  capture_input_queues();
-  const raylib::Vector2 wheel = pending_wheel();
-  if (!s.scanned) {
-    s.scanned = true;
-    const raylib::Vector2 mouse = raylib::GetMousePosition();
-    if (s.have_mouse &&
-        (mouse.x != s.last_mouse.x || mouse.y != s.last_mouse.y))
-      s.pointer_moved = true;
-    s.have_mouse = true;
-    s.last_mouse = mouse;
-    s.window_resized = s.window_resized || raylib::IsWindowResized();
-    s.files_dropped = s.files_dropped ||
-                      (file_drop::enabled() && raylib::IsFileDropped());
-    // Button edges from levels, not IsMouseButtonPressed: that query loses
-    // presses on macOS, which is why mouse_edges.h exists.
-    for (int b = 0; b < 7; b++) {
-      const bool down = raylib::IsMouseButtonDown(b);
-      if (down != s.button_down[b])
-        s.button_edge = true;
-      s.button_down[b] = down;
-    }
-    // The queues catch a tap that began and ended inside one poll, where the
-    // pressed array sees no change at all; the arrays catch the keys that
-    // queue nothing.
-    for (int k = 32; k < 512 && !s.key_edge; k++)
-      s.key_edge = raylib::IsKeyPressed(k) || raylib::IsKeyReleased(k) ||
-                   raylib::IsKeyPressedRepeat(k);
-  }
-  bool held = false;
-  if (raylib::IsWindowFocused()) {
-    for (int b = 0; b < 7 && !held; b++)
-      held = s.button_down[b];
-    for (int k = 32; k < 512 && !held; k++)
-      held = raylib::IsKeyDown(k);
-  }
   return {s.key_edge || s.button_edge || s.window_resized || s.files_dropped ||
               !s.chars.empty() || !s.keys.empty(),
-          s.pointer_moved || wheel.x != 0.f || wheel.y != 0.f || held};
+          s.pointer_moved || s.wheel_x != 0.f || s.wheel_y != 0.f ||
+              host_input_held()};
 }
 
 // The run loop's own timing, live so set_target_fps can change it mid-run.
@@ -823,11 +906,23 @@ struct RaylibPlatformAPI {
   static void end_shader_mode() { raylib::EndShaderMode(); }
 
   // ── Input: keyboard ──
-  static bool is_key_pressed(int key) { return raylib::IsKeyPressed(key); }
+  // Latched or live: the latch holds an edge a later poll cleared, and the
+  // live query covers a host that never asked the backend to look.
+  static bool is_key_pressed(int key) {
+    return (key >= 0 && key < 512 &&
+            raylib_backend::host_input_state().key_pressed[key]) ||
+           raylib::IsKeyPressed(key);
+  }
   static bool is_key_down(int key) { return raylib::IsKeyDown(key); }
-  static bool is_key_released(int key) { return raylib::IsKeyReleased(key); }
+  static bool is_key_released(int key) {
+    return (key >= 0 && key < 512 &&
+            raylib_backend::host_input_state().key_released[key]) ||
+           raylib::IsKeyReleased(key);
+  }
   static bool is_key_pressed_repeat(int key) {
-    return raylib::IsKeyPressedRepeat(key);
+    return (key >= 0 && key < 512 &&
+            raylib_backend::host_input_state().key_repeat[key]) ||
+           raylib::IsKeyPressedRepeat(key);
   }
   static int get_char_pressed() {
     raylib_backend::capture_input_queues();
@@ -850,13 +945,17 @@ struct RaylibPlatformAPI {
 
   // ── Input: mouse ──
   static bool is_mouse_button_pressed(int btn) {
-    return raylib::IsMouseButtonPressed(btn);
+    return (btn >= 0 && btn < 7 &&
+            raylib_backend::host_input_state().button_pressed[btn]) ||
+           raylib::IsMouseButtonPressed(btn);
   }
   static bool is_mouse_button_down(int btn) {
     return raylib::IsMouseButtonDown(btn);
   }
   static bool is_mouse_button_released(int btn) {
-    return raylib::IsMouseButtonReleased(btn);
+    return (btn >= 0 && btn < 7 &&
+            raylib_backend::host_input_state().button_released[btn]) ||
+           raylib::IsMouseButtonReleased(btn);
   }
   static bool is_mouse_button_up(int btn) {
     return raylib::IsMouseButtonUp(btn);

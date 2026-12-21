@@ -18,6 +18,8 @@
 #include "../developer.h"
 #include "../drawing_helpers.h"
 #include "../gestures_macos.h"
+#include "../input_activity.h"
+#include "../window_events.h"
 #include "window_manager.h"
 
 #ifdef AFTER_HOURS_SOKOL
@@ -197,9 +199,11 @@ struct input : developer::Plugin {
     static bool is_mouse_button_released(const MouseButton button) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::is_mouse_button_released(
-            button, [](int b) { return raylib::IsMouseButtonReleased(b); });
+            button, [](int b) {
+                return graphics::RaylibPlatformAPI::is_mouse_button_released(b);
+            });
 #else
-        return raylib::IsMouseButtonReleased(button);
+        return graphics::RaylibPlatformAPI::is_mouse_button_released(button);
 #endif
     }
     static bool is_gamepad_available(const GamepadID id) {
@@ -222,18 +226,22 @@ struct input : developer::Plugin {
     }
     static bool is_key_pressed(const KeyCode keycode) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_key_pressed(keycode,
-                                                   raylib::IsKeyPressed);
+        return testing::test_input::is_key_pressed(
+            keycode, [](int k) {
+                return graphics::RaylibPlatformAPI::is_key_pressed(k);
+            });
 #else
-        return raylib::IsKeyPressed(keycode);
+        return graphics::RaylibPlatformAPI::is_key_pressed(keycode);
 #endif
     }
     static bool is_key_pressed_repeat(const KeyCode keycode) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_key_pressed(keycode,
-                                                   raylib::IsKeyPressedRepeat);
+        return testing::test_input::is_key_pressed(
+            keycode, [](int k) {
+                return graphics::RaylibPlatformAPI::is_key_pressed_repeat(k);
+            });
 #else
-        return raylib::IsKeyPressedRepeat(keycode);
+        return graphics::RaylibPlatformAPI::is_key_pressed_repeat(keycode);
 #endif
     }
     static bool is_key_down(const KeyCode keycode) {
@@ -1542,10 +1550,48 @@ struct input : developer::Plugin {
         return *ic;
     }
 
+    // The last frame the collector collected, mapped actions only. For
+    // deciding whether to run a frame at all, pending_activity below.
     static InputActivity input_activity() {
         auto collector = get_input_collector();
         if (!collector.has_value()) return {};
         return collector.input_activity();
+    }
+
+    // What the backend has pending right now, sampled without consuming it:
+    // pointer, key, text, wheel and window bits, whether anything is held,
+    // and a generation that moves with every event. This is the question a
+    // host loop asks before a frame, and the one that used to require reading
+    // a backend's private input state because the character queue could not
+    // be looked at without draining it.
+    //
+    // In e2e test mode the injector is the only source, as it is for every
+    // other query here; outside it, injected input merges with the backend's
+    // because the injector is also read first there.
+    static ::afterhours::input_activity::Snapshot pending_activity() {
+        using Snapshot = ::afterhours::input_activity::Snapshot;
+        Snapshot out;
+        out.generation = ::afterhours::input_activity::generation();
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+        if (testing::test_input::detail::test_mode) {
+            out = testing::test_input::pending_activity();
+            if (window_events::pending_count() > 0)
+                out.bits |= ::afterhours::input_activity::Bits::Window;
+            return out;
+        }
+#endif
+#if defined(AFTER_HOURS_USE_RAYLIB)
+        out = graphics::raylib_backend::pending_input_activity();
+#elif defined(AFTER_HOURS_SOKOL)
+        out = graphics::metal_detail::pending_input_activity();
+#else
+        if (window_events::pending_count() > 0)
+            out.bits |= ::afterhours::input_activity::Bits::Window;
+#endif
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+        out.merge(testing::test_input::pending_activity());
+#endif
+        return out;
     }
 
     template <typename Action>

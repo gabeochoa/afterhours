@@ -1,5 +1,8 @@
 #pragma once
 
+#include "input_activity.h"
+
+#include <cstddef>
 #include <mutex>
 #include <vector>
 
@@ -44,6 +47,18 @@ inline void push(Event e) {
   if (e.scale > 0.f)
     s.scale = e.scale;
   s.pending.push_back(e);
+  // Outside the lock would be tidier and is not available: the queue and the
+  // generation have to move together, or a host sampling between them sees a
+  // window event with the generation it already had.
+  input_activity::note(input_activity::Bits::Window);
+}
+
+// Whether anything is waiting, without taking it. A host deciding whether to
+// run a frame must not drain the queue the frame is going to read.
+inline std::size_t pending_count() {
+  auto &s = detail::state();
+  std::lock_guard lock(s.mutex);
+  return s.pending.size();
 }
 
 inline std::vector<Event> take() {

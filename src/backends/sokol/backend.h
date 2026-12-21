@@ -14,6 +14,7 @@
 #include "../../blend.h"
 #include "../../file_drop.h"
 #include "../../graphics_common.h"
+#include "../../input_activity.h"
 #include "../../logging.h"
 #include "../../warn_once.h"
 #include "../../window_events.h"
@@ -390,6 +391,13 @@ struct InputState {
   int char_queue_head = 0;
   int char_queue_tail = 0;
 
+  // A lifecycle event arrived since the last frame. The window queue says
+  // the same thing for the events it carries, but an app may take that queue
+  // before deciding whether to draw, and focus is not in it yet.
+  bool window_changed = false;
+  // Enter, leave and touch, which no other field here records.
+  bool pointer_changed = false;
+
   static constexpr int KEY_QUEUE_SIZE = 16;
   int key_queue[KEY_QUEUE_SIZE]{};
   int key_queue_len = 0;
@@ -420,6 +428,39 @@ inline void input_begin_frame() {
   s.scroll_precise = false;
   s.key_queue_len = 0;
   s.key_queue_read = 0;
+  s.window_changed = false;
+  s.pointer_changed = false;
+}
+
+// The pending input, reduced without consuming any of it. Edges and queues
+// are the bits; levels are `held`. Characters stay queued for the field that
+// reads them, which is the whole reason this cannot be built from the public
+// getters.
+inline input_activity::Snapshot pending_input_activity() {
+  const auto &s = input_state();
+  input_activity::Snapshot out;
+  out.generation = input_activity::generation();
+  if (s.pointer_changed || s.mouse_dx != 0.f || s.mouse_dy != 0.f)
+    out.bits |= input_activity::Bits::Pointer;
+  if (s.scroll_x != 0.f || s.scroll_y != 0.f)
+    out.bits |= input_activity::Bits::Wheel;
+  for (int i = 0; i < MAX_MOUSE_BUTTONS; i++) {
+    if (s.mouse_pressed[i] || s.mouse_released[i])
+      out.bits |= input_activity::Bits::Pointer;
+    out.held = out.held || s.mouse_down[i];
+  }
+  for (int i = 0; i < MAX_KEYS; i++) {
+    if (s.key_pressed[i] || s.key_released[i] || s.key_repeat[i])
+      out.bits |= input_activity::Bits::Key;
+    out.held = out.held || s.key_down[i];
+  }
+  if (s.key_queue_read < s.key_queue_len)
+    out.bits |= input_activity::Bits::Key;
+  if (s.char_queue_head != s.char_queue_tail)
+    out.bits |= input_activity::Bits::Text;
+  if (s.window_changed || window_events::pending_count() > 0)
+    out.bits |= input_activity::Bits::Window;
+  return out;
 }
 
 // C0, DEL, and C1 -- control codes, not text. Kept here rather than shared with
@@ -627,6 +668,54 @@ inline void sokol_event_cb(const sapp_event *ev) {
     break;
   default:
     break;
+  }
+
+  {
+    // The generation a host samples. Bits are read back from the state below,
+    // so a control character that queues nothing and a move to where the
+    // pointer already was do not count as events.
+    using input_activity::Bits;
+    switch (ev->type) {
+    case SAPP_EVENTTYPE_KEY_DOWN:
+    case SAPP_EVENTTYPE_KEY_UP:
+      input_activity::note(Bits::Key);
+      break;
+    case SAPP_EVENTTYPE_CHAR:
+      if (ev->char_code > 0 && !is_control_char_code(ev->char_code))
+        input_activity::note(Bits::Text);
+      break;
+    case SAPP_EVENTTYPE_MOUSE_DOWN:
+    case SAPP_EVENTTYPE_MOUSE_UP:
+    case SAPP_EVENTTYPE_MOUSE_ENTER:
+    case SAPP_EVENTTYPE_MOUSE_LEAVE:
+    case SAPP_EVENTTYPE_TOUCHES_BEGAN:
+    case SAPP_EVENTTYPE_TOUCHES_ENDED:
+    case SAPP_EVENTTYPE_TOUCHES_CANCELLED:
+      s.pointer_changed = true;
+      input_activity::note(Bits::Pointer);
+      break;
+    case SAPP_EVENTTYPE_MOUSE_MOVE:
+    case SAPP_EVENTTYPE_TOUCHES_MOVED:
+      if (ev->mouse_dx != 0.f || ev->mouse_dy != 0.f)
+        input_activity::note(Bits::Pointer);
+      break;
+    case SAPP_EVENTTYPE_MOUSE_SCROLL:
+      if (ev->scroll_x != 0.f || ev->scroll_y != 0.f)
+        input_activity::note(Bits::Wheel);
+      break;
+    case SAPP_EVENTTYPE_RESIZED:
+    case SAPP_EVENTTYPE_ICONIFIED:
+    case SAPP_EVENTTYPE_FOCUSED:
+    case SAPP_EVENTTYPE_UNFOCUSED:
+    case SAPP_EVENTTYPE_RESTORED:
+    case SAPP_EVENTTYPE_SUSPENDED:
+    case SAPP_EVENTTYPE_RESUMED:
+      s.window_changed = true;
+      input_activity::note(Bits::Window);
+      break;
+    default:
+      break;
+    }
   }
 
   {
