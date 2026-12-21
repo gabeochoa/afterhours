@@ -3,18 +3,57 @@
 Build every translation unit with `AFTERHOURS_ENABLE_PROFILING=1`, default 0.
 Include `src/plugins/profiling.h`, own a `profiling::Collector`, check `start()` and
 call `end_frame()` once after the complete application frame. `end_frame(ms)` accepts
-wall-clock milliseconds, not simulation dt. Multiple managers can contribute.
+milliseconds in the collector's clock, not simulation dt. Multiple managers can contribute.
+
+## Which clock
+
+`Options::clock` is `ClockKind::Wall` by default: what a person waits through, present
+and GPU included. `ClockKind::ThreadCpu` is the CPU this thread was actually given, so
+being descheduled costs nothing and a neighbour's build cannot move the reading — the
+clock to put a threshold on, because the same fixture can read 4.5ms in its best wall
+bucket and 10.6ms at its median on a contended laptop. Systems, zones, and `end_frame()`
+all follow the choice, two collectors in different clocks can record the same frame, and
+only the clocks somebody subscribed for are read. `start()` returns false for thread CPU
+where the platform has no such clock (it is `CLOCK_THREAD_CPUTIME_ID`, so macOS and Linux
+today) rather than handing back wall numbers under a CPU name. `Snapshot::clock` and
+`dump_profile --json`'s `"clock"` say which one a snapshot is in; a thread-CPU frame time
+is CPU granted, so its fps is arithmetic on that and not a present rate, and GPU time is
+not in it at all. `profiling::thread_cpu_seconds()` is the clock itself.
 
 ## Scoped zones
 
 Any code can open a nested zone with
 `AFTERHOURS_PROFILE_ZONE("name")` (or `profiling::ScopedZone zone{name};`),
-optionally with a `SystemPhase`. At destruction the zone's wall-clock
-milliseconds are delivered to every subscribed `Collector` exactly like a
-system sample, so zones nest: a child zone's duration never exceeds its
-parent's. With profiling compiled out the macro and class are inert no-ops,
-so zone calls need no `#if` at their call sites. `AFTERHOURS_PROFILE_COUNTER`
-already covers spot values; zones are for whole blocks of work.
+optionally with a `SystemPhase`. The macro inherits the phase of whoever is
+open, because text wrapping is update work when layout calls it and render
+work when the renderer does; `ScopedZone` keeps the phase it was given. At
+destruction the zone's milliseconds are delivered to every subscribed
+`Collector` in that collector's clock, exactly like a system sample. Scopes
+nest the way C++ scopes do and are expected to: a row carries `parent` and
+`depth`, an inclusive `total_ms`, and `self_total_ms` with every scope opened
+inside it taken back out, so self sums to the scoped work and total does not.
+The same zone under two parents is two rows. With no collector recording a
+zone is one thread-local test, and with profiling compiled out the macro and
+class are inert no-ops, so zone calls need no `#if` at their call sites.
+`AFTERHOURS_PROFILE_COUNTER` already covers spot values; zones are for whole
+blocks of work.
+
+The library places its own, because a consumer who wants to know whether a
+frame went on layout or on text has nowhere to put one: `ui.layout` with
+`prepare`, `standalone`, `parents`, `children`, `violations`, `relative`,
+and `bounds` inside it (`ui.layout.subtree` for a scoped re-layout),
+`ui.text_measure`, `ui.text_wrap`, `ui.hit_resolution`, and
+`ui.render_command_build` and `ui.render_draw` in both renderers.
+`ui.text_measure` is a cache miss only — a zone around a hash lookup would
+cost more than the lookup and call the collector's own map text measurement —
+so its calls are misses and the cache's hit rate stays the other number.
+`ui.text_wrap` is the one wrapping primitive, so memo hits never reach it.
+The immediate renderer's command build is its sort and the paints prepared
+against it, since its commands were queued one widget at a time while the app
+built its UI; the batched renderer builds a real buffer and its row says so.
+Recording is not free where a zone is small and frequent: a text-heavy frame
+opens a scope per wrap and per measure miss, each a clock read and a map
+lookup, so compare a recording run with a recording run.
 
 ## Collection contract
 
@@ -27,8 +66,8 @@ already covers spot values; zones are for whole blocks of work.
   reuses storage; system histories allocate on first appearance.
 - Recent/overall averages include zero for skipped systems and combine repeated calls
   per frame. Recent uses retained history, overall uses completed frames since reset.
-  Snapshots exclude unfinished work. Inclusive nested timings can overlap; do not sum
-  them as exclusive frame cost. FPS/percentiles use recent history.
+  Snapshots exclude unfinished work. Inclusive totals overlap by construction; sum
+  `self_total_ms`, never `total_ms`. FPS/percentiles use recent history.
 - macOS process CPU/RAM sample at most twice a second. 100% CPU means one core.
   Unsupported/initial samples are empty optionals; `sample_process=false` disables probes.
 - `AFTERHOURS_PROFILE_COUNTER(collector, "Queue", "jobs", expression)` avoids evaluating
@@ -68,9 +107,12 @@ only the window after it. Missing metrics must stay unavailable.
 `tools/sample_to_collapsed.py` converts macOS sample output.
 
 `profiling::snapshot_to_collapsed(snapshot)` serializes a snapshot to
-folded-stack lines (`frame;<phase>;<system> <total_ms>`, aggregated and sorted
-by stack) for flamegraph.pl. Snapshots hold per-system totals only, so stacks
-are one level deep; zero totals are omitted.
+folded-stack lines (`frame;<phase>;[<parent>;]<system> <self_ms>`, aggregated
+and sorted by stack) for flamegraph.pl. Self time, or a flamegraph counts a
+zone once as itself and again inside its system; a hand-built snapshot with
+totals and no self times keeps the old reading. A sample names who opened it,
+not the whole chain, so a zone inside a zone inside a system folds under its
+zone. Zero weights are omitted.
 
 ```sh
 nice -n 10 make -C tests -j2 profiling-benchmark

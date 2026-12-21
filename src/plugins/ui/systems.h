@@ -879,6 +879,7 @@ struct ResolveHitTarget : SystemWithUIContext<> {
   // Separate from once() so it can be driven with a context assigned directly,
   // without a registered singleton -- which is how the tests reach it.
   void resolve() {
+    AFTERHOURS_PROFILE_ZONE("ui.hit_resolution");
     if (!context)
       return;
     if (context->pointer_is_owned_externally()) {

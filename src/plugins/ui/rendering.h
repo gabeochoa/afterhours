@@ -2520,6 +2520,13 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                                      UIContext<InputAction> &context,
                                      FontManager &font_manager,
                                      float) override {
+    // Command build here is the sort and the paints prepared against
+    // it: the commands themselves were queued one widget at a time
+    // while the app built its UI, where no zone can bracket them
+    // without charging every widget a scope. The batched renderer
+    // below builds a real buffer, and its row says so.
+    profiling::ZoneScope build_zone("ui.render_command_build",
+                                    SystemPhase::Render);
     text_effect::begin_frame();
     // Stable-sort by layer only. render_cmds are queued in document pre-order
     // (parent before child), which is the correct paint order within a layer.
@@ -2547,6 +2554,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
+    build_zone.finish();
+    profiling::ZoneScope draw_zone("ui.render_draw", SystemPhase::Render);
     const auto scrollbar = [](const RenderInfo &cmd, RectangleType rect,
                               ColorType color, bool has_clip, RectangleType clip) {
       capture::Scope attribute(cmd.id, cmd.layer);
@@ -3463,6 +3472,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
   virtual void for_each_with_derived(Entity &, UIContext<InputAction> &context,
                                      FontManager &font_manager,
                                      float) override {
+    profiling::ZoneScope build_zone("ui.render_command_build",
+                                    SystemPhase::Render);
     // Reset arena for new frame
     Arena &arena = get_render_arena();
     arena.reset();
@@ -3536,8 +3547,10 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     if (imm::UIStylingDefaults::get().sort_draws_by_layer)
       buffer.sort();
+    build_zone.finish();
 
     // Execute all commands with batching
+    profiling::ZoneScope draw_zone("ui.render_draw", SystemPhase::Render);
     BatchedRenderer renderer;
     renderer.render(buffer, font_manager);
   }
