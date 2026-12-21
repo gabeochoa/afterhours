@@ -38,6 +38,11 @@ struct E2EArgs {
   int capture_interval = 0;
   std::string results_json;
   int capture_scale = 1;
+  // Write <name>.json beside every screenshot this run takes, as though each
+  // command had spelled --geometry. A parity run wants the geometry for the
+  // scripts it already has, and editing every capture line to get it is the
+  // kind of toll that stops people asking.
+  bool screenshot_geometry = false;
 
   // For RunConfig::display, so a consumer need not map the bool themselves.
   graphics::DisplayMode display_mode() const {
@@ -115,6 +120,8 @@ inline E2EArgs parse_e2e_args(int argc, char *argv[]) {
       args.time_scale = std::stof(value());
     } else if (key == "--capture-interval") {
       args.capture_interval = std::stoi(value());
+    } else if (key == "--screenshot-geometry") {
+      args.screenshot_geometry = true;
     } else if (key == "--capture-scale") {
       const int scale = std::stoi(value());
       args.capture_scale = scale > 1 ? scale : 1;
@@ -132,6 +139,16 @@ inline std::string screenshot_path(const E2EArgs &args, const std::string &name,
   if (dir.empty())
     return name + ".png";
   return (std::filesystem::path(dir) / (name + ".png")).string();
+}
+
+// Where a screenshot's geometry goes: beside the PNG, under the same name.
+// replace_extension rather than trimming a suffix by hand, so a name with a
+// dot in it (menu.v2) keeps it.
+inline std::string screenshot_geometry_path(const E2EArgs &args,
+                                            const std::string &name,
+                                            const std::string &fallback_dir) {
+  std::filesystem::path path = screenshot_path(args, name, fallback_dir);
+  return path.replace_extension(".json").string();
 }
 
 inline int count_e2e_scripts(const std::string &dir) {

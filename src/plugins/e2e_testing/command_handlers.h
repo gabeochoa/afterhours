@@ -850,8 +850,20 @@ inline void register_command(SystemManager &sm, std::string name, Fn fn) {
     });
 }
 
-// Handle 'screenshot name' command - takes screenshot
+// Handle 'screenshot name [--geometry]' - takes screenshot, and optionally
+// writes the geometry of the frame it captured beside it as <name>.json.
 using ScreenshotFn = std::function<bool(const std::string &)>;
+
+// What a script actually asked for. A host that can capture geometry takes
+// this; one that only ever wanted the name keeps taking a string, and a
+// --geometry request reaching it fails instead of quietly producing a PNG
+// with no sidecar, which looks exactly like a capture whose geometry went
+// missing somewhere downstream.
+struct ScreenshotRequest {
+    std::string name;
+    bool geometry = false;
+};
+using ScreenshotRequestFn = std::function<bool(const ScreenshotRequest &)>;
 
 template <typename F> ScreenshotFn as_screenshot_fn(F fn) {
     if constexpr (requires { static_cast<bool>(fn); }) {
@@ -866,22 +878,98 @@ template <typename F> ScreenshotFn as_screenshot_fn(F fn) {
         return ScreenshotFn(std::move(fn));
 }
 
-inline void take_screenshot(const ScreenshotFn &fn, PendingE2ECommand &cmd) {
-    if (fn && !cmd.args.empty() && !fn(cmd.args[0])) {
-        cmd.fail(std::format("screenshot '{}' failed to capture", cmd.args[0]));
+struct ScreenshotCallback {
+    ScreenshotRequestFn fn;
+    // Whether the host asked for the whole request, and can therefore honour
+    // --geometry. A string callback can't: it never sees the flag.
+    bool supports_geometry = false;
+    explicit operator bool() const { return static_cast<bool>(fn); }
+};
+
+template <typename F> ScreenshotCallback as_screenshot_callback(F fn) {
+    if constexpr (requires { static_cast<bool>(fn); }) {
+        if (!static_cast<bool>(fn)) return {};
+    }
+    if constexpr (std::invocable<F &, const ScreenshotRequest &>) {
+        if constexpr (std::is_void_v<
+                          std::invoke_result_t<F &, const ScreenshotRequest &>>)
+            return {[fn = std::move(fn)](const ScreenshotRequest &request) mutable {
+                        fn(request);
+                        return true;
+                    },
+                    true};
+        else
+            return {ScreenshotRequestFn(std::move(fn)), true};
+    } else {
+        auto by_name = as_screenshot_fn(std::move(fn));
+        if (!by_name) return {};
+        return {[by_name = std::move(by_name)](const ScreenshotRequest &request) {
+                    return by_name(request.name);
+                },
+                false};
+    }
+}
+
+// The request a command spells, or the reason it doesn't spell one. Unknown
+// trailing tokens fail here the way they do for dump_profile --json: the
+// parser used to drop everything after the name, so a typo'd flag produced a
+// plain screenshot and a missing file nobody could account for.
+inline std::optional<ScreenshotRequest>
+screenshot_request(const PendingE2ECommand &cmd, std::string &error) {
+    if (cmd.args.empty()) return std::nullopt;
+    ScreenshotRequest request{cmd.args[0], false};
+    for (std::size_t i = 1; i < cmd.args.size(); ++i) {
+        if (cmd.args[i] == "--geometry") {
+            request.geometry = true;
+        } else {
+            error = std::format("{}: unknown option '{}' (only --geometry)",
+                                cmd.name, cmd.args[i]);
+            return std::nullopt;
+        }
+    }
+    return request;
+}
+
+inline void take_screenshot(const ScreenshotCallback &callback,
+                            PendingE2ECommand &cmd) {
+    std::string error;
+    const auto request = screenshot_request(cmd, error);
+    if (!error.empty()) {
+        cmd.fail(error);
+        return;
+    }
+    if (!request) {
+        cmd.consume();
+        return;
+    }
+    if (request->geometry && !callback.supports_geometry) {
+        cmd.fail(std::format(
+            "screenshot '{}' --geometry needs a host that can write geometry; "
+            "use E2EApp with geometry_source set, or register a callback "
+            "taking ScreenshotRequest",
+            request->name));
+        return;
+    }
+    if (callback && !callback.fn(*request)) {
+        cmd.fail(std::format("screenshot '{}' failed to capture", request->name));
         return;
     }
     cmd.consume();
 }
 
+inline void take_screenshot(const ScreenshotFn &fn, PendingE2ECommand &cmd) {
+    take_screenshot(as_screenshot_callback(fn), cmd);
+}
+
 struct HandleScreenshotCommand : System<PendingE2ECommand> {
     template <typename F>
     explicit HandleScreenshotCommand(F fn)
-        : screenshot_fn_(as_screenshot_fn(std::move(fn))) {}
+        : screenshot_fn_(as_screenshot_callback(std::move(fn))) {}
     template <typename F, typename G>
     HandleScreenshotCommand(F fn, G presented_fn)
-        : screenshot_fn_(as_screenshot_fn(std::move(fn))),
-          presented_screenshot_fn_(as_screenshot_fn(std::move(presented_fn))) {}
+        : screenshot_fn_(as_screenshot_callback(std::move(fn))),
+          presented_screenshot_fn_(
+              as_screenshot_callback(std::move(presented_fn))) {}
 
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
@@ -893,7 +981,7 @@ struct HandleScreenshotCommand : System<PendingE2ECommand> {
                 cmd.fail("screenshot_fresh requires a name");
                 return;
             }
-            const ScreenshotFn &fn = presented_screenshot_fn_
+            const ScreenshotCallback &fn = presented_screenshot_fn_
                                          ? presented_screenshot_fn_
                                          : screenshot_fn_;
             if (!fn) {
@@ -922,8 +1010,8 @@ struct HandleScreenshotCommand : System<PendingE2ECommand> {
     }
 
    private:
-    ScreenshotFn screenshot_fn_;
-    ScreenshotFn presented_screenshot_fn_;
+    ScreenshotCallback screenshot_fn_;
+    ScreenshotCallback presented_screenshot_fn_;
 };
 
 // Handle 'reset_test_state' command - resets test state between tests
