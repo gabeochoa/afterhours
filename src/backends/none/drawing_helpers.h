@@ -17,6 +17,7 @@
 #include "../../low_level_state.h"
 #include "../../developer.h"
 #include "../../graphics_common.h"
+#include "../../image_resample.h"
 #include "../../plugins/color.h"
 #include "../../plugins/texture_manager.h"
 #include "font_helper.h"
@@ -449,7 +450,9 @@ inline constexpr int TEXTURE_WRAP_REPEAT = 0;
 inline constexpr int TEXTURE_WRAP_CLAMP = 1;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT = 2;
 
-inline TextureType load_texture(const char *) {
+// The cap is accepted and ignored with the rest of the load: this backend
+// holds no GPU pixels to shrink.
+inline TextureType load_texture(const char *, int = 0) {
   log_error("@notimplemented load_texture");
   return TextureType{};
 }

@@ -29,6 +29,7 @@ namespace raylib {
 #include "../../render_capture.h"
 #include "../../developer.h"
 #include "../../graphics.h"
+#include "../../image_resample.h"
 #include "../../render_counters.h"
 #include "../../plugins/color.h"
 #include "../../plugins/texture_manager.h"
@@ -1009,7 +1010,40 @@ inline constexpr int TEXTURE_WRAP_CLAMP = raylib::TEXTURE_WRAP_CLAMP;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT =
     raylib::TEXTURE_WRAP_MIRROR_REPEAT;
 
-inline TextureType load_texture(const char *path) {
+// max_dimension caps the long side of what stays resident: an image over the
+// cap is area-resampled to fit before upload (image_resample.h), so a screen
+// grab drawn in a 420px box costs the 420px texture instead of the file's
+// pixels. Zero or less is no cap. An image already inside the cap takes
+// raylib's own loader untouched, which is what keeps a compressed DDS
+// compressed; one over the cap decodes to RGBA8, because there is no way to
+// resample pixels that are still in a block format. The texture's width and
+// height are the resident size, so a caller that lays out from the file's
+// natural size should ask image_size(path) for that. Peak CPU memory is still
+// the full decode; GPU residency is the win.
+inline TextureType load_texture(const char *path, int max_dimension = 0) {
+  if (max_dimension > 0) {
+    raylib::Image image = raylib::LoadImage(path);
+    if (image.data == nullptr)
+      return TextureType{};
+    const image_resample::Size fitted =
+        image_resample::fit(image.width, image.height, max_dimension);
+    if (fitted.width != image.width || fitted.height != image.height) {
+      raylib::ImageFormat(&image, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+      const std::vector<std::uint8_t> shrunk = image_resample::downscale_rgba(
+          static_cast<const std::uint8_t *>(image.data), image.width,
+          image.height, fitted);
+      raylib::UnloadImage(image);
+      if (shrunk.empty())
+        return TextureType{};
+      raylib::Image small{const_cast<std::uint8_t *>(shrunk.data()),
+                          fitted.width, fitted.height, 1,
+                          raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+      auto texture = raylib::LoadTextureFromImage(small);
+      if (texture.id != 0) render_counters::note_create();
+      return texture;
+    }
+    raylib::UnloadImage(image);
+  }
   auto texture = raylib::LoadTexture(path);
   if (texture.id != 0) render_counters::note_create();
   return texture;
