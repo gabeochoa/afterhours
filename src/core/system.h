@@ -162,6 +162,14 @@ class SystemBase {
         }
         return running;
     }
+    // Turned off from outside, rather than by should_run. A disabled group
+    // short-circuited before advance_lifecycle, so its systems never heard
+    // they had stopped and whatever on_deactivate released stayed held.
+    void deactivate(const float dt) {
+        if (!active) return;
+        active = false;
+        on_deactivate(dt);
+    }
     virtual void once(const float) {}
     virtual void once(const float) const {}
     virtual void on_iteration_begin(const float) {}
@@ -592,8 +600,14 @@ enum class Stage {
 // Separates a render cost from an update cost with the same name.
 enum struct SystemPhase { Update, FixedUpdate, Render };
 
-// Brackets every system the manager runs, including the library's own. Without
-// it a consumer can only time systems it wrote.
+// Brackets every system that runs, including the library's own and the UI
+// bridges' children, nested under the bridge that ran them. Without it a
+// consumer can only time systems it wrote, and the whole UI is one aggregate
+// remainder -- which is what this comment claimed not to be while
+// run_systems_on_ui_entities ran layout, hit resolution, clicks and render
+// with no scope at all. A flat collector therefore sees a bridge and its
+// children overlap; summing its rows double-counts the UI, and the frame
+// total is the one that was measured.
 struct SystemProfileHook {
     std::function<void(std::string_view, SystemPhase)> begin;
     std::function<void(std::string_view, SystemPhase, int)> end;
@@ -664,12 +678,58 @@ inline void publish_frame_schedule(const SystemBase &system) {
         frame_loop::declare_continuous(key, system.frame_reason());
 }
 
+namespace detail {
+inline SystemProfileHook &profile_hook() {
+    static SystemProfileHook hook;
+    return hook;
+}
+}  // namespace detail
+
+// One system's bracket, for whoever runs systems. Public because the UI
+// bridges are not the manager and a plugin with a system list of its own
+// should not have to choose between nesting and being profiled.
+struct SystemProfileScope {
+    const SystemBase *sys = nullptr;
+    SystemPhase phase{};
+    int entity_count = 0;
+    const char *previous_running = nullptr;
+#if AFTERHOURS_ENABLE_PROFILING
+    profiling::detail::TimingScope timing;
+#endif
+    SystemProfileScope(const SystemBase *s, SystemPhase p)
+#if AFTERHOURS_ENABLE_PROFILING
+        : timing(s->name(), p)
+#endif
+    {
+        // Unconditional, unlike the hook: a crash report wants the system
+        // name whether or not anyone is profiling, and it is a pointer
+        // store. Saved rather than cleared on the way out, because a bridge
+        // child finishing does not mean nothing is running.
+        previous_running = crash::running_system();
+        crash::set_running_system(s->name().data());
+        if (detail::profile_hook()) {
+            sys = s;
+            phase = p;
+            detail::profile_hook().begin(s->name(), p);
+        }
+    }
+    // Re-checked: a system may clear the hook while it runs, and calling
+    // a cleared std::function here would throw out of a destructor.
+    ~SystemProfileScope() {
+#if AFTERHOURS_ENABLE_PROFILING
+        timing.entity_count = entity_count;
+#endif
+        if (sys && detail::profile_hook().end)
+            detail::profile_hook().end(sys->name(), phase, entity_count);
+        crash::set_running_system(previous_running);
+    }
+    SystemProfileScope(const SystemProfileScope &) = delete;
+    SystemProfileScope &operator=(const SystemProfileScope &) = delete;
+};
+
 struct SystemManager {
     // Static: set once, not per manager. Apps often have several.
-    static SystemProfileHook &profile_hook() {
-        static SystemProfileHook hook;
-        return hook;
-    }
+    static SystemProfileHook &profile_hook() { return detail::profile_hook(); }
     static void set_profile_hook(SystemProfileHook hook) {
         profile_hook() = std::move(hook);
     }
@@ -682,42 +742,6 @@ struct SystemManager {
     static std::uint64_t frame_count() { return mouse_edges::frame(); }
 
    private:
-
-    struct ProfileScope {
-        const SystemBase *sys = nullptr;
-        SystemPhase phase{};
-        int entity_count = 0;
-#if AFTERHOURS_ENABLE_PROFILING
-        profiling::detail::TimingScope timing;
-#endif
-        ProfileScope(const SystemBase *s, SystemPhase p)
-#if AFTERHOURS_ENABLE_PROFILING
-            : timing(s->name(), p)
-#endif
-        {
-            // Unconditional, unlike the hook: a crash report wants the system
-            // name whether or not anyone is profiling, and it is a pointer
-            // store.
-            crash::set_running_system(s->name().data());
-            if (profile_hook()) {
-                sys = s;
-                phase = p;
-                profile_hook().begin(s->name(), p);
-            }
-        }
-        // Re-checked: a system may clear the hook while it runs, and calling
-        // a cleared std::function here would throw out of a destructor.
-        ~ProfileScope() {
-#if AFTERHOURS_ENABLE_PROFILING
-            timing.entity_count = entity_count;
-#endif
-            if (sys && profile_hook().end)
-                profile_hook().end(sys->name(), phase, entity_count);
-            crash::set_running_system(nullptr);
-        }
-        ProfileScope(const ProfileScope &) = delete;
-        ProfileScope &operator=(const ProfileScope &) = delete;
-    };
 
    public:
     constexpr static float FIXED_TICK_RATE = 1.f / 120.f;
@@ -752,10 +776,12 @@ struct SystemManager {
                          Entities &entities, const float dt,
                          SystemPhase phase, bool merge_after) {
         for (auto &system : list) {
-            if (!system_group_enabled(system.get()) ||
-                !system->advance_lifecycle(dt))
+            if (!system_group_enabled(system.get())) {
+                system->deactivate(dt);
                 continue;
-            ProfileScope profile_scope(system.get(), phase);
+            }
+            if (!system->advance_lifecycle(dt)) continue;
+            SystemProfileScope profile_scope(system.get(), phase);
             system->once(dt);
             profile_scope.entity_count = run_system_over(
                 *system, entities, dt, EntityHelper::get_default_collection(),
@@ -769,10 +795,12 @@ struct SystemManager {
     void run_render_list(std::vector<std::unique_ptr<SystemBase>> &list,
                          Entities &entities, const float dt) {
         for (auto &system : list) {
-            if (!system_group_enabled(system.get()) ||
-                !system->advance_lifecycle(dt))
+            if (!system_group_enabled(system.get())) {
+                system->deactivate(dt);
                 continue;
-            ProfileScope profile_scope(system.get(), SystemPhase::Render);
+            }
+            if (!system->advance_lifecycle(dt)) continue;
+            SystemProfileScope profile_scope(system.get(), SystemPhase::Render);
             system->once(dt);
             profile_scope.entity_count = run_system_over(
                 *system, entities, dt, EntityHelper::get_default_collection(),

@@ -202,6 +202,12 @@ inline void run_systems_on_ui_entities(
 
         auto &entities = ui_coll.get_entities_for_mod();
 
+        // Nested under the bridge the manager is already timing. Layout, hit
+        // resolution, clicks and render were one aggregate remainder with a
+        // bridge's name on it, so a per-draw regression inside the UI could
+        // only be found by bisect -- the exact cost the hook was added for.
+        SystemProfileScope profile_scope(
+            system.get(), is_render ? SystemPhase::Render : SystemPhase::Update);
         system->once(dt);
         // should_iterate() was ignored here, unlike SystemManager's own loops.
         // A system that only wants singletons -- which the bridges are -- still
@@ -210,7 +216,8 @@ inline void run_systems_on_ui_entities(
         //
         // Cleanup entities are skipped: a widget retired this frame but not yet
         // collected costs the same as a live one and cannot match anything.
-        run_system_over(*system, entities, dt, ui_coll, true);
+        profile_scope.entity_count =
+            run_system_over(*system, entities, dt, ui_coll, true);
         system->after(dt);
 
         if (is_render) {
