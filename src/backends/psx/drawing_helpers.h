@@ -484,6 +484,19 @@ inline void set_texture_wrap(TextureType &, int) {}
 
 inline void draw_fps(int, int) {}
 
+inline TextureType load_texture(const char *path, TextureOptions) {
+  return load_texture(path);
+}
+inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
+                                          int h, TextureOptions options) {
+  return load_texture_from_rgba(rgba, w, h, static_cast<int>(options.filter));
+}
+inline TextureOptions texture_options(const TextureType &) {
+  return TextureOptions{false, TextureFilter::Bilinear, TextureWrap::Clamp};
+}
+inline int texture_mip_levels(const TextureType &) { return 1; }
+inline std::uint64_t texture_mip_texels_built() { return 0; }
+
 inline TextureType load_texture_with_color_key(const char *path, const Color,
                                                const Color, int) {
   return load_texture(path);
