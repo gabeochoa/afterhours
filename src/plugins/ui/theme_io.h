@@ -57,6 +57,8 @@ inline constexpr FloatField float_fields[] = {
     {"disabled_opacity", &Theme::disabled_opacity, 0.f, 1.f},
     {"ui_scale", &Theme::ui_scale, 0.5f, 3.f},
     {"text_scale", &Theme::text_scale, 0.5f, 3.f},
+    {"scrollbar_hold_seconds", &Theme::scrollbar_hold_seconds, 0.f, 10.f},
+    {"scrollbar_fade_seconds", &Theme::scrollbar_fade_seconds, 0.f, 10.f},
 };
 
 // ---------------------------------------------------------------------------

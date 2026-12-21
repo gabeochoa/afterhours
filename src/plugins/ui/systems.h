@@ -820,12 +820,21 @@ inline void scroll_to_entity(const Entity &entity) {
     if (entity.has<HasUIModifiers>())
       target = entity.get<HasUIModifiers>().apply_modifier(target);
     const auto viewport = detail::apply_ancestor_transform(parent.asE(), parent_cmp.rect());
+    const Vector2Type before = scroll.scroll_offset;
     if (scroll.horizontal_enabled)
       scroll.scroll_offset.x += focus_scroll_delta(target.x, target.width, viewport.x, viewport.width);
     if (scroll.vertical_enabled)
       scroll.scroll_offset.y += focus_scroll_delta(target.y, target.height, viewport.y, viewport.height);
     scroll.scroll_target = scroll.scroll_offset;
     scroll.clamp_scroll();
+    // Keyboard focus moving a list is scrolling, and it's the case a hover
+    // test can't see at all. Said here rather than left to the ease, because
+    // the clamp resyncs the fields the ease compares, so it would never
+    // notice. Only when something actually moved: revealing a row that's
+    // already in view shouldn't flash a bar.
+    if (scroll.scroll_offset.x != before.x ||
+        scroll.scroll_offset.y != before.y)
+      scroll.note_scroll_activity();
   }
 }
 
@@ -2117,6 +2126,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
               (1.f - std::max(0.f, near_edge + extent - pos) / margin);
     if (delta == 0.f)
       return;
+    const Vector2Type before = scroll.scroll_offset;
     if (horizontal) {
       scroll.scroll_offset.x += delta;
       scroll.scroll_target.x += delta;
@@ -2125,6 +2135,9 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
       scroll.scroll_target.y += delta;
     }
     scroll.clamp_scroll();
+    if (scroll.scroll_offset.x != before.x ||
+        scroll.scroll_offset.y != before.y)
+      scroll.note_scroll_activity();
   }
 
   /// Remove all drag tags and clean up ephemeral entities.
@@ -2412,8 +2425,13 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
     if (scroll.dragging_scrollbar) {
       if (!context->mouse.left_down) {
         scroll.dragging_scrollbar = false;
+        // The hold starts at the release, not at the last pixel of movement,
+        // so holding a thumb still for a while doesn't make it vanish the
+        // instant you let go.
+        scroll.note_scroll_activity();
         return;
       }
+      scroll.note_scroll_activity();
       apply(scroll.drag_is_vertical,
             (scroll.drag_is_vertical ? my : mx) - scroll.drag_grab_offset);
       // Keep swallowing while held, or the release lands on the content.
@@ -2425,6 +2443,16 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
     if (!context->mouse.just_pressed)
       return;
 
+    // A WhileActive bar's track grabs whether or not the bar happens to be
+    // painted this frame, and that's not a hole. Hover shows the bar, so by
+    // the time anyone can press near the edge they've had a frame of seeing
+    // it there; what the press can hit and what was on screen agree. The
+    // exceptions are a pointer that teleports -- a test injector, a warp, the
+    // first frame after a modal closes -- and taking the press is what native
+    // overlay scrollers do there too, because the alternative is a press that
+    // falls through to the row underneath and selects it. Never is different:
+    // scrollbar_geometry reports no track, so nothing grabs and the content
+    // gets the press, which is what a view that supplies its own bar needs.
     const auto try_grab = [&](bool vertical) -> bool {
       const ScrollbarGeometry g =
           scrollbar_geometry(scroll, view, vertical, m.thickness, m.min_thumb);
@@ -2443,6 +2471,7 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
       }
       scroll.dragging_scrollbar = true;
       scroll.drag_is_vertical = vertical;
+      scroll.note_scroll_activity();
       apply(vertical, (vertical ? my : mx) - scroll.drag_grab_offset);
       context->set_hot(context->ROOT);
       context->set_active(context->ROOT);
@@ -2500,6 +2529,7 @@ struct SyncScrollViews : System<HasScrollView> {
       if (it == drivers.end())
         continue;
 
+      const Vector2Type before = sv.scroll_offset;
       if (sv.vertical_enabled) {
         sv.scroll_target.y = it->second.target.y;
         sv.scroll_offset.y = it->second.offset.y;
@@ -2509,6 +2539,10 @@ struct SyncScrollViews : System<HasScrollView> {
         sv.scroll_offset.x = it->second.offset.x;
       }
       sv.clamp_scroll();
+      // A follower that moved was scrolled, whoever drove it. Without this a
+      // synced pane would travel with no bar on it.
+      if (sv.scroll_offset.x != before.x || sv.scroll_offset.y != before.y)
+        sv.note_scroll_activity();
       // Post-clamp, or a clamped view reads as a driver.
       sv.last_synced = sv.scroll_target;
     }
@@ -2540,7 +2574,14 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
     // Ease the rendered offset toward the target EVERY frame (before any early
     // return), so an in-progress smooth-scroll glide keeps animating even when
     // the cursor leaves the view. No-op (snaps) when scroll_smoothing >= 1.
+    // This is also the activity clock's tick, which is why it has to stay
+    // above the early returns: a bar fading out in a view the cursor has left
+    // is the ordinary case, not an exception.
     scroll_state.ease_scroll(dt);
+    // Cleared before the returns below, so a view that stops being pointed at
+    // -- or stops being allowed input because a modal opened over it -- lets
+    // its bar leave instead of holding it open forever.
+    scroll_state.activity.pointer_over = false;
 
     // In auto mode, skip scroll input when content fits in viewport
     if (scroll_state.auto_overflow) {
@@ -2566,6 +2607,10 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
 
     if (!detail::point_in_hit_rect(entity, cmp, context->mouse.pos))
       return;
+    // The same hit test the wheel uses, clip rect and rotation included, so
+    // a bar never appears for a view that's scrolled out of sight inside
+    // another one. Only a WhileActive bar reads it.
+    scroll_state.activity.pointer_over = true;
 
     Vector2Type wheel_v = input::get_mouse_wheel_move_v();
     const float wheel_speed =
@@ -2594,6 +2639,14 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
     }
 
     scroll_state.clamp_scroll();
+    // The ease above already ran, so it won't see this notch until next
+    // frame. Say it now, or the bar arrives a frame late every time. A target
+    // the clamp left somewhere other than the offset is the test, because a
+    // notch at the end of a list didn't scroll anything and a bar appearing
+    // to report it would be lying.
+    if (scroll_state.scroll_target.x != scroll_state.scroll_offset.x ||
+        scroll_state.scroll_target.y != scroll_state.scroll_offset.y)
+      scroll_state.note_scroll_activity();
   }
 };
 

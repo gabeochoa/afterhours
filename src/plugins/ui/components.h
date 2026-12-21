@@ -629,6 +629,42 @@ struct HasCircularProgressState : BaseComponent {
 //             When content fits, behaves like Visible (no clipping, no scroll).
 enum class Overflow { Visible, Hidden, Scroll, Auto };
 
+// When a scroll view's bar is on screen.
+//   Always      — whenever the content overflows. The long-standing
+//                 behaviour, and still the default.
+//   Never       — the view supplies its own, or one would be noise.
+//   WhileActive — macOS overlay scrollers. Nothing at rest, a bar while the
+//                 view is being scrolled or the pointer is over it, then gone
+//                 again after the theme's hold and fade.
+//
+// A bool couldn't say the third one, so apps drove the bool from their own
+// hover test every frame. That gets the resting state right and the activity
+// half wrong: a flick whose momentum carries on after the pointer leaves
+// scrolls a list with no bar on it, and a keyboard Page Down never shows one.
+enum class ScrollbarVisibility { Always, Never, WhileActive };
+
+// How long ago a view was last scrolled, and therefore whether its bar shows.
+//
+// `seconds_since_activity` counts up by the frame's dt rather than reading a
+// clock, for two reasons. A test can advance it exactly, which a wall clock
+// doesn't allow, and a paused or hitched app doesn't come back to find every
+// bar already gone. It starts past any hold a theme would ask for, so a view
+// nobody has touched is at rest rather than briefly active on its first
+// frame.
+struct ScrollActivity {
+  static constexpr float kNever = 1.0e6f;
+  float seconds_since_activity = kNever;
+  // The pointer is over the view this frame. Written by the scroll input
+  // system, which is the one place that already knows, and read by the
+  // renderer in the same frame.
+  bool pointer_over = false;
+
+  void note_activity() { seconds_since_activity = 0.f; }
+  [[nodiscard]] bool ever_active() const {
+    return seconds_since_activity < kNever;
+  }
+};
+
 // Scroll view state - enables scrolling content within a clipped viewport
 struct HasScrollView : BaseComponent {
   Vector2Type scroll_offset = {0, 0}; // Current (rendered) scroll position
@@ -690,29 +726,33 @@ struct HasScrollView : BaseComponent {
 
   // Jump to an end in one call. Offset, target and last_eased move together:
   // writing only the offset reads as a caller edit the next ease undoes by
-  // gliding back toward the stale target (hanabi #476). One function per
-  // direction, so no axis is ever selected at run time.
-  void scroll_to_top() {
-    scroll_offset.y = scroll_target.y = last_eased_offset.y = 0.f;
-  }
-  void scroll_to_bottom() {
-    scroll_offset.y = scroll_target.y = last_eased_offset.y = bottom_offset();
-  }
-  void scroll_to_left() {
-    scroll_offset.x = scroll_target.x = last_eased_offset.x = 0.f;
-  }
+  // gliding back toward the stale target (hanabi #476).
+  //
+  // Each of these notes its own activity, and it has to: moving last_eased
+  // along is precisely what stops ease_scroll from noticing, so a jump that
+  // didn't say so would be the one kind of scrolling a WhileActive bar
+  // never reported. A jump to where the view already is says nothing, which
+  // keeps a screen that calls scroll_to_top on entry from flashing a bar.
+  void scroll_to_top() { jump_to({scroll_offset.x, 0.f}); }
+  void scroll_to_bottom() { jump_to({scroll_offset.x, bottom_offset()}); }
+  void scroll_to_left() { jump_to({0.f, scroll_offset.y}); }
+  void scroll_to_right() { jump_to({right_offset(), scroll_offset.y}); }
 
   // Jump to a content offset in one call, on both axes at once. Clamped to
   // the measured extents; an unmeasured view takes the raw value and clamps
   // on its first measure (same sentinel rule as the ends).
-  void scroll_to(Vector2Type offset) {
+  void scroll_to(Vector2Type offset) { jump_to(offset); }
+
+private:
+  void jump_to(Vector2Type offset) {
+    const Vector2Type before = scroll_offset;
     scroll_offset = scroll_target = last_eased_offset = offset;
     clamp_scroll();
-  }
-  void scroll_to_right() {
-    scroll_offset.x = scroll_target.x = last_eased_offset.x = right_offset();
+    if (scroll_offset.x != before.x || scroll_offset.y != before.y)
+      note_scroll_activity();
   }
 
+public:
   // Furthest valid offset per axis. Unmeasured: a sentinel the first clamp
   // brings to the real max.
   [[nodiscard]] float bottom_offset() const {
@@ -745,15 +785,38 @@ struct HasScrollView : BaseComponent {
   }
 
   // Ease the rendered offset toward the target, once per frame.
+  //
+  // This is also where a view learns it was scrolled, because it's the one
+  // place every kind of scrolling passes through. The wheel writes the
+  // target, a thumb drag and scroll_to write both, and a caller that does
+  // `scroll_offset.y = top` -- which is how the command picker and the
+  // terminal still reveal a row -- writes neither of the fields a system
+  // owns. Noting activity at each of those sites would miss the last group
+  // entirely and need a new line every time someone adds another. Movement
+  // is the honest signal, and it covers all of them.
+  //
+  // Two things deliberately aren't activity. Clamping moves the offset when
+  // the content shrinks under a view nobody touched, and it resyncs
+  // last_eased_offset, so it doesn't read as a caller edit here. Anchoring
+  // does the same when rows arrive above the fold: the reader's place hasn't
+  // changed, so a bar appearing to announce it would be noise. And a wheel
+  // notch at the end of a list moves nothing, because the clamp ate it --
+  // the view really didn't scroll.
   void ease_scroll(float dt) {
+    activity.seconds_since_activity += std::max(dt, 0.f);
     // A caller that assigns scroll_offset directly (scroll-to-top, scrollbar
     // drag) is authoritative: bring the target along instead of reverting it.
     if (scroll_offset.x != last_eased_offset.x ||
-        scroll_offset.y != last_eased_offset.y)
+        scroll_offset.y != last_eased_offset.y) {
       scroll_target = scroll_offset;
+      activity.note_activity();
+    }
 
     if (motion::is_instant() || scroll_smoothing >= 1.0f ||
         scroll_smoothing <= 0.0f) {
+      if (scroll_offset.x != scroll_target.x ||
+          scroll_offset.y != scroll_target.y)
+        activity.note_activity();
       scroll_offset = scroll_target;
       last_eased_offset = scroll_offset;
       return;
@@ -769,19 +832,50 @@ struct HasScrollView : BaseComponent {
         return tgt; // settle exactly, no perpetual sub-pixel redraw
       return cur + d * alpha;
     };
+    const Vector2Type before = scroll_offset;
     scroll_offset.y = step(scroll_offset.y, scroll_target.y);
     scroll_offset.x = step(scroll_offset.x, scroll_target.x);
+    // Momentum counts for as long as it lasts. Without this a flick would
+    // start fading while the list was still moving under it, which is the
+    // exact case the hover workaround got wrong.
+    if (scroll_offset.x != before.x || scroll_offset.y != before.y)
+      activity.note_activity();
     last_eased_offset = scroll_offset;
-
   }
+
+  // Say the view was scrolled by something that didn't move it yet, or that
+  // this frame's ease won't see. The scroll systems use it for a held thumb
+  // and for a wheel notch, both of which should show the bar on the frame
+  // they happen rather than the one after; a caller with its own keyboard
+  // paging can use it too.
+  void note_scroll_activity() { activity.note_activity(); }
 
   // Check if content exceeds viewport (scrolling needed)
   bool needs_scroll_y() const { return content_size.y > viewport_or_zero().y; }
   bool needs_scroll_x() const { return content_size.x > viewport_or_zero().x; }
 
-  // Off for a view that supplies its own bar, or where one would be noise.
+  // Whether this view has a bar at all, and when it shows.
+  //
+  // `show_scrollbar` keeps its old meaning exactly, and it's checked first,
+  // so a view that switches the bar off doesn't need to know the enum exists
+  // and one that set the bool from a hover test keeps working. The enum only
+  // decides timing for a view whose bar is on. Read the answer through
+  // scrollbar_visibility() rather than either field, or the two spellings
+  // will eventually disagree somewhere.
   bool show_scrollbar = true;
+  ScrollbarVisibility scrollbar_timing = ScrollbarVisibility::Always;
+  ScrollActivity activity;
   bool scrollbar_gutter = false;
+
+  [[nodiscard]] ScrollbarVisibility scrollbar_visibility() const {
+    return show_scrollbar ? scrollbar_timing : ScrollbarVisibility::Never;
+  }
+  void set_scrollbar_visibility(ScrollbarVisibility visibility) {
+    show_scrollbar = visibility != ScrollbarVisibility::Never;
+    scrollbar_timing = visibility == ScrollbarVisibility::Never
+                           ? ScrollbarVisibility::Always
+                           : visibility;
+  }
   // Set while the thumb is held. The drag owns scroll_offset until released.
   bool dragging_scrollbar = false;
   bool drag_is_vertical = true;
@@ -827,6 +921,48 @@ struct HasVirtualListIndex : BaseComponent {
   }
 };
 
+// How strongly a view's bar paints this frame, from 0 to 1. Pure, like the
+// geometry below, so both renderers read one answer and a test can walk the
+// whole timeline without a window.
+//
+// Appearing is immediate and leaving is gradual, which is the asymmetry that
+// makes overlay scrollers feel right: a bar that faded in would lag the
+// scroll it's reporting, and one that vanished the instant you stopped would
+// blink between wheel notches. Instant motion keeps the hold and drops the
+// fade. The hold isn't motion -- it's how long the indicator stays useful,
+// and someone who asked for less animation still needs time to read where
+// they landed -- while the fade is exactly the part they asked to be rid of.
+// That's the same reading Reveal and the toast use: snap to the final state,
+// don't skip the state.
+inline float scrollbar_alpha(const HasScrollView &scroll, const Theme &theme) {
+  switch (scroll.scrollbar_visibility()) {
+  case ScrollbarVisibility::Never:
+    return 0.f;
+  case ScrollbarVisibility::Always:
+    return 1.f;
+  case ScrollbarVisibility::WhileActive:
+    break;
+  }
+  // Held, or pointed at: full strength, and no clock to consult. Hover is
+  // part of the bargain rather than a bonus, because a bar you can't see
+  // until you've already scrolled can't be grabbed, and the reference
+  // behaviour shows it while the pointer is over the list.
+  if (scroll.dragging_scrollbar || scroll.activity.pointer_over)
+    return 1.f;
+  const float since = scroll.activity.seconds_since_activity;
+  const float hold = std::max(0.f, theme.scrollbar_hold_seconds);
+  if (!(since >= 0.f))
+    return 0.f; // NaN from a caller's dt shouldn't pin a bar on screen
+  if (since < hold)
+    return 1.f;
+  const float fade = motion::is_instant()
+                         ? 0.f
+                         : std::max(0.f, theme.scrollbar_fade_seconds);
+  if (fade <= 0.f)
+    return 0.f;
+  return std::clamp(1.f - (since - hold) / fade, 0.f, 1.f);
+}
+
 // Where a scroll view's bar goes; empty when it needs none. Pure, so it is
 // testable without a renderer and both render paths read the same answer.
 struct ScrollbarGeometry {
@@ -858,7 +994,11 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
                                             float min_thumb_px) {
   ScrollbarGeometry g;
   const bool needed = vertical ? scroll.needs_scroll_y() : scroll.needs_scroll_x();
-  if (!scroll.show_scrollbar || !needed)
+  // Timing isn't geometry. A WhileActive bar at rest still has a track and a
+  // thumb, because the drag has to know where they'd be the moment the
+  // pointer arrives, and because the gutter reserved that space either way.
+  // scrollbar_alpha decides whether anyone paints it.
+  if (scroll.scrollbar_visibility() == ScrollbarVisibility::Never || !needed)
     return g;
 
   const float thickness = std::max(1.f, thickness_px);
