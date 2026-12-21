@@ -91,6 +91,12 @@ extern "C" void metal_reset_first_frame_early_draw(void);
 #endif
 extern "C" bool metal_capture_render_texture(uint32_t color_img_id, int width,
                                              int height, const char *path);
+// The live-resize transaction sequence (window_macos.h). SOKOL_METAL rather
+// than AFTER_HOURS_USE_METAL: the impl TU compiles it whenever the API is
+// Metal, so a consumer defining only AFTER_HOURS_USE_SOKOL gets it too.
+extern "C" void metal_live_resize_frame_begin(void);
+extern "C" void metal_live_resize_frame_capture(void);
+extern "C" void metal_live_resize_frame_end(void);
 #endif
 
 // Implemented in vulkan_device.h (the SOKOL_IMPL TU), headless device only.
@@ -899,6 +905,12 @@ struct MetalPlatformAPI {
       return;
     }
 
+#if defined(SOKOL_METAL)
+    // Before the swapchain hands out a drawable: in a live resize this
+    // puts the layer on transaction presentation and opens the
+    // transaction the frame will present in.
+    ::metal_live_resize_frame_begin();
+#endif
     sg_pass pass{};
     pass.action = metal_detail::g_pass_action;
     pass.swapchain = sglue_swapchain();
@@ -957,7 +969,17 @@ struct MetalPlatformAPI {
     sgl_draw();
     sg_end_pass();
     metal_detail::g_pass_active = false;
+#if defined(SOKOL_METAL)
+    // Capture while sokol still holds the command buffer, then close the
+    // sequence after it has presented and committed: wait until the
+    // buffer is scheduled, commit the transaction. Leaving either out is
+    // what wedges a drag on sokol's in-flight semaphore.
+    ::metal_live_resize_frame_capture();
+#endif
     sg_commit();
+#if defined(SOKOL_METAL)
+    ::metal_live_resize_frame_end();
+#endif
     metal_detail::g_frame_dirty = false;
   }
 
