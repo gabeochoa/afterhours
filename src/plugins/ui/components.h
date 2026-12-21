@@ -14,6 +14,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -75,12 +76,18 @@ struct UIComponentDebug : BaseComponent {
     name_value = name_;
   }
 
-  std::string name() const {
+  // A view, not a copy. The stored name is right here and the enum spellings
+  // are static storage, so returning std::string copied a heap string per
+  // candidate anything identifying a widget by name examined -- and invited
+  // the bug a name that reads like a stored field invites, binding a view
+  // into the return value and hashing freed heap. The view lasts as long as
+  // this component keeps this name; renaming or destroying it ends it.
+  std::string_view name() const {
     if (type == UIComponentDebug::Type::custom ||
         type == UIComponentDebug::Type::auto_label) {
       return name_value;
     }
-    return std::string(magic_enum::enum_name<UIComponentDebug::Type>(type));
+    return magic_enum::enum_name<UIComponentDebug::Type>(type);
   }
 };
 

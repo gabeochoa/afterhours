@@ -333,7 +333,7 @@ struct ValidateMinFontSize : System<UIComponent, HasLabel> {
       if (!label.label.empty()) {
         label_hint = " \"" + label.label.substr(0, 40) + "\"";
       } else if (entity.has<UIComponentDebug>()) {
-        label_hint = " [" + entity.get<UIComponentDebug>().name() + "]";
+        label_hint = fmt::format(" [{}]", entity.get<UIComponentDebug>().name());
       }
 
       std::string msg =
@@ -442,7 +442,7 @@ struct ValidateResolutionIndependence : System<AutoLayoutRoot, UIComponent> {
       if (opt_ent.valid()) {
         Entity &ent = opt_ent.asE();
         if (ent.has<UIComponentDebug>()) {
-          name_hint = " [" + ent.get<UIComponentDebug>().name() + "]";
+          name_hint = fmt::format(" [{}]", ent.get<UIComponentDebug>().name());
         }
       }
 
@@ -507,7 +507,7 @@ struct ValidateZeroSize : System<AutoLayoutRoot, UIComponent> {
       if (opt_ent.valid()) {
         Entity &ent = opt_ent.asE();
         if (ent.has<UIComponentDebug>()) {
-          name_hint = " [" + ent.get<UIComponentDebug>().name() + "]";
+          name_hint = fmt::format(" [{}]", ent.get<UIComponentDebug>().name());
         }
       }
 
@@ -566,7 +566,7 @@ struct ValidateAbsoluteMarginConflict : System<AutoLayoutRoot, UIComponent> {
       if (opt_ent.valid()) {
         Entity &ent = opt_ent.asE();
         if (ent.has<UIComponentDebug>()) {
-          name_hint = " [" + ent.get<UIComponentDebug>().name() + "]";
+          name_hint = fmt::format(" [{}]", ent.get<UIComponentDebug>().name());
         }
       }
 
@@ -657,7 +657,7 @@ struct ValidateCornerRadiusScale : System<AutoLayoutRoot, UIComponent> {
 
     std::string name_hint;
     if (ent.has<UIComponentDebug>())
-      name_hint = " [" + ent.get<UIComponentDebug>().name() + "]";
+      name_hint = fmt::format(" [{}]", ent.get<UIComponentDebug>().name());
 
     std::string msg = fmt::format(
         "Corner radius resolved to {:.0f}px on a {:.0f}x{:.0f} "
@@ -736,7 +736,7 @@ struct ValidateSpacingRhythm : System<AutoLayoutRoot, UIComponent> {
       std::string name_hint;
       OptEntity opt_ent = UICollectionHolder::getEntityForID(cmp.id);
       if (opt_ent.valid() && opt_ent.asE().has<UIComponentDebug>()) {
-        name_hint = " [" + opt_ent.asE().get<UIComponentDebug>().name() + "]";
+        name_hint = fmt::format(" [{}]", opt_ent.asE().get<UIComponentDebug>().name());
       }
 
       std::string msg = "Spacing not on 4px rhythm" + name_hint + ": " +
@@ -783,7 +783,7 @@ struct ValidatePixelAlignment : System<AutoLayoutRoot, UIComponent> {
       std::string name_hint;
       OptEntity opt_ent = UICollectionHolder::getEntityForID(cmp.id);
       if (opt_ent.valid() && opt_ent.asE().has<UIComponentDebug>()) {
-        name_hint = " [" + opt_ent.asE().get<UIComponentDebug>().name() + "]";
+        name_hint = fmt::format(" [{}]", opt_ent.asE().get<UIComponentDebug>().name());
       }
 
       std::string msg = "Element not pixel-aligned" + name_hint + " at (" +

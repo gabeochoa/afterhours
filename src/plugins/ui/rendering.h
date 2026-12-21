@@ -693,9 +693,9 @@ inline void warn_ignored_label_padding(const Entity &entity,
     return;
   }
   warned = true;
-  const std::string name = entity.has<UIComponentDebug>()
-                               ? entity.get<UIComponentDebug>().name()
-                               : std::string();
+  const std::string_view name = entity.has<UIComponentDebug>()
+                                    ? entity.get<UIComponentDebug>().name()
+                                    : std::string_view();
   log_warn("'{}' sets padding on a label with no children. That does nothing "
            "Use text_inset for text spacing, margin for external spacing, or "
            "padding on a wrapper. Further cases are not repeated.",

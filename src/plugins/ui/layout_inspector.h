@@ -71,7 +71,7 @@ struct LayoutInspector : SystemWithUIContext<> {
       return fmt::format("entity_{}", id);
     Entity &ent = opt.asE();
     if (ent.has<UIComponentDebug>()) {
-      return ent.get<UIComponentDebug>().name();
+      return std::string(ent.get<UIComponentDebug>().name());
     }
     return fmt::format("entity_{}", id);
   }
