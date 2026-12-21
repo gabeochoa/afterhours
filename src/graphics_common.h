@@ -3,6 +3,7 @@
 #include "config.h"
 #include "frame_loop.h"
 #include "mouse_edges.h"
+#include "shader_source.h"
 #include <cmath>
 #include <concepts>
 #include <cstdint>
@@ -273,6 +274,8 @@ concept PlatformBackend = requires {
     T::set_shader_value_texture(std::declval<ShaderType &>(), int{},
                                 std::declval<TextureType>())
   } -> std::same_as<void>;
+  { T::load_shader_source(std::declval<const ShaderSourceDesc &>()) } -> std::same_as<ShaderType>;
+  { T::last_shader_compile_error() } -> std::same_as<std::string>;
   { T::begin_shader_mode(std::declval<ShaderType &>()) } -> std::same_as<void>;
   { T::end_shader_mode() } -> std::same_as<void>;
 

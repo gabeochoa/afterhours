@@ -395,6 +395,18 @@ inline void clear_background(Color c) {
 }
 } // namespace graphics
 
+// No GPU to compile a program for, so no quad either. Said out loud rather
+// than recorded as a draw that happened.
+inline bool draw_shader_rect(graphics::ShaderType &, RectangleType, Color) {
+  log_error("@notimplemented draw_shader_rect");
+  return false;
+}
+inline bool draw_shader_texture(graphics::ShaderType &, TextureType,
+                                RectangleType, RectangleType, Color) {
+  log_error("@notimplemented draw_shader_texture");
+  return false;
+}
+
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &, RectangleType) {
   log_error("@notimplemented copy_screen_to_render_texture");
 }
