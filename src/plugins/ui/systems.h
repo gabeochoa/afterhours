@@ -716,12 +716,14 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
       }
       context.set_focus(target, FocusSource::Grab);
     }
-    const auto it = std::find(context.focus_order.begin(),
-                              context.focus_order.end(), context.focus_id);
-    context.prev_focus_index =
-        context.focus_id == context.ROOT || it == context.focus_order.end()
-            ? -1
-            : static_cast<int>(it - context.focus_order.begin());
+    if (context.focus_id != context.ROOT) {
+      const auto it = std::find(context.focus_order.begin(),
+                                context.focus_order.end(), context.focus_id);
+      context.prev_focus_index =
+          it == context.focus_order.end()
+              ? -1
+              : static_cast<int>(it - context.focus_order.begin());
+    }
     context.focused_ids.clear();
 
     if (auto *text_cache =
