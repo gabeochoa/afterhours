@@ -288,6 +288,20 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
     context.theme = theme_defaults.get_theme();
 
     context.mouse.update(dt, context.hot_id);
+    // Edges a retained input pass already resolved. Levels cannot produce
+    // them again -- the button is simply down now -- and a widget that reads
+    // just_pressed or a right click during emit is not the system that
+    // resolved them.
+    {
+      auto &edges = context.retained_mouse_edges;
+      context.mouse.just_pressed |= edges.just_pressed;
+      context.mouse.just_released |= edges.just_released;
+      context.mouse.right_just_pressed |= edges.right_just_pressed;
+      context.mouse.right_just_released |= edges.right_just_released;
+      context.mouse.middle_just_pressed |= edges.middle_just_pressed;
+      context.mouse.middle_just_released |= edges.middle_just_released;
+      edges = {};
+    }
     // Nothing has claimed focus yet this frame.
     context.focus_source = FocusSource::Grab;
     // A click on the already-focused widget does not move focus, so
@@ -983,6 +997,11 @@ struct HandleClicks : SystemWithUIContext<ui::HasClickListener> {
   virtual void for_each_with(Entity &entity, UIComponent &component,
                              HasClickListener &hasClickListener, float) {
     hasClickListener.down = false;
+    // Resolved against the retained tree, and the emit above already read
+    // the flag. The backend still has the press pending and the edges were
+    // handed back for widgets, so firing here would be the second click.
+    if (context->retained_input_resolved)
+      return;
 
     if (!component.was_rendered_to_screen)
       return;
@@ -1341,6 +1360,8 @@ struct HandleDrags : SystemWithUIContext<ui::HasDragListener> {
     // next frame -- asks "is this being dragged". It was never written, so
     // anyone polling it got false forever.
     hasDragListener.down = false;
+    if (context->retained_input_resolved)
+      return;
 
     // No WidgetPress branch: drag callbacks read the mouse. Arrows own keys.
     if (context->is_active(entity.id)) {
@@ -2359,7 +2380,7 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
 
   virtual void for_each_with(Entity &entity, UIComponent &cmp,
                              HasScrollView &scroll, float) override {
-    if (!context)
+    if (!context || context->retained_input_resolved)
       return;
     if (!cmp.was_rendered_to_screen || cmp.should_hide ||
         entity.has<ShouldHide>() ||
@@ -2536,6 +2557,10 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
 
     // Update viewport size from computed layout
     scroll_state.viewport_size = {cmp.computed[Axis::X], cmp.computed[Axis::Y]};
+    // The retained pass eased and applied this callback's wheel delta, which
+    // the backend still has pending.
+    if (context && context->retained_input_resolved)
+      return;
 
     // Ease the rendered offset toward the target EVERY frame (before any early
     // return), so an in-progress smooth-scroll glide keeps animating even when
