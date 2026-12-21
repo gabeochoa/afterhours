@@ -92,3 +92,29 @@ jobs:
           output/json_test.exe
           output/settings_comment_test.exe
           output/mcp_server_test.exe
+
+  # #602: core/system.h carried in-class explicit specializations that clang
+  # accepts as an extension and GCC rejects outright, so every TU reaching
+  # the ECS headers was Mac-only by toolchain and nothing here noticed. This
+  # job is small on purpose -- one std-only TU through <afterhours/ah.h>,
+  # no raylib, no Sokol, no fmt, no window -- because what it guards is
+  # that the core headers are standard C++20, not that the whole library
+  # builds on Linux. `make -C tests gcc-syntax` runs the same compile.
+  gcc-conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile the ECS core with real g++
+        shell: bash
+        run: |
+          g++ --version | head -1
+          mkdir -p /tmp/afh-include
+          ln -sfn "$GITHUB_WORKSPACE" /tmp/afh-include/afterhours
+          # -I, not -isystem, for afterhours: -isystem suppresses pedantic
+          # diagnostics in the headers this job exists to check.
+          g++ -std=c++20 -Wall -Wextra -pedantic-errors \
+            -DAFTER_HOURS_USE_NONE \
+            -I /tmp/afh-include \
+            -isystem "$GITHUB_WORKSPACE/vendor" \
+            -fsyntax-only tests/gcc_conformance_test.cpp
