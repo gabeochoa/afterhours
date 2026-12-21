@@ -4,6 +4,7 @@
 #include "ui/accessibility.h"
 #include "ui/components.h"
 #include "ui/context.h"
+#include "ui/frame_counters.h"
 #include "ui/immediate.h"
 #include "ui/grid.h"
 #include "ui/menu.h"
