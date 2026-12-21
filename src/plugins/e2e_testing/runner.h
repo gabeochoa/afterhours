@@ -566,6 +566,14 @@ class E2ERunner {
     /// Call each frame with delta time (preferred)
     void tick(float dt) {
         if (finished_ || commands_.empty()) return;
+        // A wait_until whose budget ran out ends the script, and this comes
+        // first on purpose: the settle wait, the script timeout and the
+        // draining boundary below would each let a dependent line dispatch
+        // or charge a second error for a failure cleanup already reported.
+        if (budget_expired_pending()) {
+            skip_current_script();
+            return;
+        }
         resolve_fresh_screenshots();
 
         // Handle wait between commands - don't count explicit wait time
@@ -982,6 +990,16 @@ class E2ERunner {
                 pending_cmds_.end())
                 pending_cmds_.push_back(sp);
         }
+    }
+
+    // Cleanup marks the command and counts its error, then sweeps the
+    // entity, so pending_cmds_ -- which holds shared pointers -- is still
+    // holding it here even though the collection isn't.
+    bool budget_expired_pending() {
+        adopt_external_pending();
+        for (const auto &e : pending_cmds_)
+            if (e && e->get<PendingE2ECommand>().budget_expired) return true;
+        return false;
     }
 
     bool has_pending_commands() const {

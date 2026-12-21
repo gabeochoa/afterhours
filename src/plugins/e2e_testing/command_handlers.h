@@ -1424,8 +1424,12 @@ struct E2ECommandCleanupSystem : System<PendingE2ECommand> {
             // Track failures before cleanup
             if (!cmd.succeeded()) {
                 detail::command_error_count()++;
-                log_warn("[E2E ERROR] {} (line {}): {}", cmd.name,
-                         cmd.line_number, cmd.error_message);
+                log_warn("[E2E ERROR] {} (line {}): {}{}", cmd.name,
+                         cmd.line_number, cmd.error_message,
+                         cmd.budget_expired
+                             ? "; the script stops here, so the lines below "
+                               "it didn't run"
+                             : "");
             }
             e.cleanup = true;
             return;
@@ -1501,6 +1505,10 @@ struct E2ECommandCleanupSystem : System<PendingE2ECommand> {
                     cmd.recognised ? ""
                                    : "; nothing consumed or retried it, is its "
                                      "handler registered on this SystemManager?");
+            // Terminal, not just failed. See budget_expired: the runner
+            // reads it before dispatching anything else. Set it before the
+            // failure is logged, so the line can say the script stopped.
+            cmd.budget_expired = true;
             cmd.fail(std::format("{} {}s: {}",
                                  cmd.wall_deadline ? "wait_until_wall"
                                                    : "wait_until",
