@@ -270,16 +270,112 @@ inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
 }
 
 inline bool g_sgl_ready = false;
+inline int g_draw_buffer_vertices = 1 << 18;
+inline int g_draw_buffer_commands = 1 << 16;
+
+inline void set_draw_buffer_sizes(int vertices, int commands) {
+  if (g_sgl_ready) {
+    log_warn("draw buffer sizes arrived after sokol-gl was set up; keeping "
+             "{} vertices and {} commands",
+             g_draw_buffer_vertices, g_draw_buffer_commands);
+    return;
+  }
+  if (vertices > 0)
+    g_draw_buffer_vertices = vertices;
+  if (commands > 0)
+    g_draw_buffer_commands = commands;
+}
+
+// Draw what this context has recorded and free its buffers, counting it.
+//
+// Every sokol-gl draw in the backend goes through here, including the ones
+// that used to call sgl_draw() mid-pass -- switching to a render texture, a
+// textured quad -- because sgl_draw() rewinds nothing: recording more after
+// it redraws the old commands from a vertex buffer that was uploaded once
+// and never updated. A flush is what those sites meant.
+//
+// Fontstash first, always: glyph quads recorded this segment point into an
+// atlas whose new glyphs are still on the CPU, and end_drawing used to be
+// the only place that uploaded them.
+inline bool draw_queued(bool flushed) {
+  if (!g_sgl_ready)
+    return false;
+  auto &stats = graphics::detail::frame_draw_stats_current();
+  const sgl_error_t error = sgl_error();
+  stats.vertices_full |= error.vertices_full;
+  stats.uniforms_full |= error.uniforms_full;
+  stats.commands_full |= error.commands_full;
+  stats.stack_overflow |= error.stack_overflow;
+  stats.stack_underflow |= error.stack_underflow;
+  stats.no_context |= error.no_context;
+  const auto vertices = static_cast<std::uint64_t>(sgl_num_vertices());
+  const auto commands = static_cast<std::uint64_t>(sgl_num_commands());
+  const auto uniforms = static_cast<std::uint64_t>(sgl_num_uniforms());
+  const int max_vertices = sgl_max_vertices();
+  const int max_commands = sgl_max_commands();
+  if (g_fons_ctx)
+    sfons_flush(g_fons_ctx);
+  if (!sgl_flush())
+    return false;
+  stats.vertices += vertices;
+  stats.commands += commands;
+  stats.uniforms += uniforms;
+  stats.segments++;
+  stats.flushes += flushed ? 1 : 0;
+  stats.max_vertices = max_vertices;
+  stats.max_commands = max_commands;
+  return true;
+}
+
+// Asked before every primitive, by sokol-gl itself, which is the one place
+// that sees every draw -- the helpers here, fontstash glyphs, a consumer
+// calling sokol-gl directly -- in time to do something about it. The room
+// left is for the primitive about to be recorded, whose size nobody has said
+// yet: a long text line is a few thousand vertices and a rounded rectangle a
+// few hundred, so a whole primitive bigger than the room can still overrun,
+// and one bigger than the buffer still does not fit at all. Both are in the
+// stats rather than silent.
+inline void make_draw_room() {
+  if (!g_pass_active || !g_sgl_ready || sgl_num_vertices() == 0)
+    return;
+  const int vertices = sgl_max_vertices();
+  const int commands = sgl_max_commands();
+  const int vertex_room = std::min(8192, std::max(64, vertices / 4));
+  const int command_room = std::min(1024, std::max(16, commands / 4));
+  if (sgl_num_vertices() > vertices - vertex_room ||
+      sgl_num_commands() > commands - command_room ||
+      sgl_num_uniforms() > commands - command_room)
+    draw_queued(true);
+}
+
+inline void finish_frame_draw_stats() {
+  auto &current = graphics::detail::frame_draw_stats_current();
+  current.max_vertices = g_draw_buffer_vertices;
+  current.max_commands = g_draw_buffer_commands;
+  graphics::detail::frame_draw_stats_last() = current;
+  current = {};
+  const FrameDrawStats &stats = graphics::detail::frame_draw_stats_last();
+  if (stats.overran())
+    warn_once(0,
+              "a frame overran sokol's immediate-mode buffer and lost draws "
+              "({} vertices and {} commands recorded, {} and {} a segment, "
+              "vertices_full={} commands_full={} uniforms_full={}); "
+              "graphics::frame_draw_stats() has every frame",
+              stats.vertices, stats.commands, stats.max_vertices,
+              stats.max_commands, stats.vertices_full, stats.commands_full,
+              stats.uniforms_full);
+}
 
 inline void ensure_sokol_gl_and_fonts() {
   if (g_sgl_ready)
     return;
   g_sgl_ready = true;
   sgl_desc_t sgl_desc{};
-  sgl_desc.max_vertices = 1 << 18; // 262144 vertices
-  sgl_desc.max_commands = 1 << 16; // 65536 commands
+  sgl_desc.max_vertices = g_draw_buffer_vertices;
+  sgl_desc.max_commands = g_draw_buffer_commands;
   sgl_desc.logger.func = slog_func;
   sgl_setup(&sgl_desc);
+  sgl_set_begin_callback(make_draw_room);
 
   sg_pipeline_desc blend_desc{};
   blend_desc.colors[0].blend.enabled = true;
@@ -935,6 +1031,7 @@ struct MetalPlatformAPI {
     if (metal_detail::g_headless) {
       ::afterhours::end_texture_mode();
       sg_commit();
+      metal_detail::finish_frame_draw_stats();
     metal_detail::g_frame_dirty = false;
       metal_detail::g_simulated_time +=
           static_cast<double>(get_frame_time());
@@ -949,15 +1046,11 @@ struct MetalPlatformAPI {
       }
       log_warn("Unbalanced begin_mode_2d/end_mode_2d; camera stack reset at frame end");
     }
-    // Flush fontstash texture updates
-    if (metal_detail::g_fons_ctx) {
-      sfons_flush(metal_detail::g_fons_ctx);
-    }
-    // Render all sokol_gl draw calls
-    sgl_draw();
+    metal_detail::draw_queued(false);
     sg_end_pass();
     metal_detail::g_pass_active = false;
     sg_commit();
+    metal_detail::finish_frame_draw_stats();
     metal_detail::g_frame_dirty = false;
   }
 
@@ -1351,6 +1444,8 @@ struct MetalPlatformAPI {
       log_warn("RunConfig window position is ignored: sapp_desc has no "
                "position field, so the sokol backend cannot place the "
                "window before creation");
+    metal_detail::set_draw_buffer_sizes(cfg.draw_buffer_vertices,
+                                        cfg.draw_buffer_commands);
     metal_detail::g_init_fn = cfg.init;
     metal_detail::g_frame_fn = cfg.frame;
     metal_detail::g_cleanup_fn = cfg.cleanup;
@@ -1415,6 +1510,8 @@ struct MetalPlatformAPI {
     headless.height = cfg.height;
     headless.hidpi = cfg.capture_scale > 1;
     headless.hidpi_scale = cfg.capture_scale;
+    headless.draw_buffer_vertices = cfg.draw_buffer_vertices;
+    headless.draw_buffer_commands = cfg.draw_buffer_commands;
     if (!metal_backend::metal_init(headless)) {
       log_error("sokol run: headless initialisation failed");
       return;
@@ -1441,6 +1538,8 @@ static_assert(PlatformBackend<MetalPlatformAPI>,
 namespace metal_backend {
 
 inline bool metal_init(const Config &cfg) {
+  metal_detail::set_draw_buffer_sizes(cfg.draw_buffer_vertices,
+                                      cfg.draw_buffer_commands);
   if (cfg.audio)
     log_warn("Config::audio is ignored: the sokol backend has no audio device");
   if (cfg.display == DisplayMode::Headless) {

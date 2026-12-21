@@ -1257,6 +1257,11 @@ inline sgl_context sgl_context_for(sg_pixel_format color_fmt,
       return {id};
 
   sgl_context_desc_t ctx_desc{};
+  // The configured sizes, not sokol-gl's defaults: an offscreen context was
+  // a quarter of the window's buffer, so a headless frame overran where the
+  // same frame in a window did not.
+  ctx_desc.max_vertices = graphics::metal_detail::g_draw_buffer_vertices;
+  ctx_desc.max_commands = graphics::metal_detail::g_draw_buffer_commands;
   ctx_desc.color_format = color_fmt;
   ctx_desc.depth_format = depth_fmt;
   ctx_desc.sample_count = sample_count;
@@ -1507,9 +1512,7 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   // Flush and end the current pass (swapchain or another offscreen)
   if (graphics::metal_detail::g_pass_active) {
     unwind_camera_stack();
-    if (graphics::metal_detail::g_fons_ctx)
-      sfons_flush(graphics::metal_detail::g_fons_ctx);
-    sgl_context_draw(sgl_get_context());
+    graphics::metal_detail::draw_queued(false);
     sg_end_pass();
     graphics::metal_detail::g_pass_active = false;
   }
@@ -1586,9 +1589,7 @@ inline void end_texture_mode() {
 
   if (graphics::metal_detail::g_pass_active) {
     unwind_camera_stack();
-    if (graphics::metal_detail::g_fons_ctx)
-      sfons_flush(graphics::metal_detail::g_fons_ctx);
-    sgl_context_draw(sgl_get_context());
+    graphics::metal_detail::draw_queued(false);
     sg_end_pass();
     graphics::metal_detail::g_pass_active = false;
     graphics::metal_detail::g_active_rt_color_view_id = 0;
@@ -1703,7 +1704,9 @@ fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
     }
     state.ready = true;
   }
-  sgl_context_draw(sgl_get_context());
+  // A flush, not a draw: what is recorded has to land before this quad, and
+  // what is recorded after it must not redraw it.
+  graphics::metal_detail::draw_queued(true);
   sg_apply_pipeline(state.pip);
   sg_bindings bind{};
   bind.views[0] = {src.tex_view_id};
@@ -2592,16 +2595,25 @@ inline void backend_normal3f(float, float, float) {}
 inline void backend_set_draw_texture(TextureType texture) {
   sgl_texture({texture.view_id}, {texture.sampler_id});
 }
+// A flush that frees the buffer. This used to end the primitive and reopen
+// it, which frees nothing, and only inside a primitive at that.
 inline void backend_flush_draw_batch() {
-  if (!backend_in_begin())
+  if (!backend_in_begin()) {
+    graphics::metal_detail::draw_queued(true);
     return;
+  }
   const DrawMode mode = state().active_mode;
   sgl_end();
+  backend_in_begin() = false;
+  graphics::metal_detail::draw_queued(true);
   backend_begin_draw(mode);
 }
 inline bool backend_check_draw_batch_limit(int vertices) {
-  // sokol-gl vertex buffer holds 262144 vertices (sgl_desc in backend).
-  if (state().batch_vertices + vertices <= 262144)
+  // What sokol-gl actually holds, not only what came through vertex2f: the
+  // UI's fills and fontstash glyphs write to it directly, so a counter here
+  // was answering about a fraction of the frame.
+  if (!graphics::metal_detail::g_sgl_ready ||
+      vertices <= sgl_max_vertices() - sgl_num_vertices())
     return false;
   backend_flush_draw_batch();
   state().batch_vertices = 0;

@@ -2204,6 +2204,17 @@ typedef struct _sfons_t {
     sg_sampler smp;
     int cur_width, cur_height;
     bool img_dirty;
+    /* AFTERHOURS LOCAL PATCH (hanabi #652): one atlas image per flushed
+       segment of a frame. sg_update_image() is once per image per
+       sokol-gfx frame, so uploading the glyphs a segment recorded and then
+       recording glyphs the atlas has never held needs another image, not
+       another upload. Retained, and reused from the first after a commit. */
+    sg_image* imgs;
+    sg_view* tex_views;
+    int img_count;
+    int img_cap;
+    int img_index;
+    bool img_updated;
 } _sfons_t;
 
 static void _sfons_clear(void* ptr, size_t size) {
@@ -2236,6 +2247,54 @@ static void _sfons_free(const sfons_allocator_t* allocator, void* ptr) {
     } else {
         free(ptr);
     }
+}
+
+/* AFTERHOURS LOCAL PATCH */
+static void _sfons_make_atlas(_sfons_t* sfons, int index) {
+    sg_image_desc img_desc;
+    _sfons_clear(&img_desc, sizeof(img_desc));
+    img_desc.width = sfons->cur_width;
+    img_desc.height = sfons->cur_height;
+    img_desc.usage.dynamic_update = true;
+    img_desc.pixel_format = SG_PIXELFORMAT_R8;
+    img_desc.label = "fontstash-image";
+    sfons->imgs[index] = sg_make_image(&img_desc);
+    sg_view_desc view_desc;
+    _sfons_clear(&view_desc, sizeof(view_desc));
+    view_desc.texture.image = sfons->imgs[index];
+    view_desc.label = "fontstash-texview";
+    sfons->tex_views[index] = sg_make_view(&view_desc);
+}
+
+static void _sfons_use_atlas(_sfons_t* sfons, int index) {
+    sfons->img_index = index;
+    sfons->img = sfons->imgs[index];
+    sfons->tex_view = sfons->tex_views[index];
+}
+
+static void _sfons_destroy_atlases(_sfons_t* sfons) {
+    for (int i = 0; i < sfons->img_count; i++) {
+        sg_destroy_view(sfons->tex_views[i]);
+        sg_destroy_image(sfons->imgs[i]);
+    }
+    sfons->img_count = 0;
+    sfons->img_index = 0;
+    sfons->img.id = SG_INVALID_ID;
+    sfons->tex_view.id = SG_INVALID_ID;
+}
+
+/* A commit is what makes the first atlas writable again. */
+static void _sfons_commit_listener(void* userdata) {
+    _sfons_t* sfons = (_sfons_t*) userdata;
+    sfons->img_updated = false;
+    if (sfons->img_count > 0) {
+        _sfons_use_atlas(sfons, 0);
+    }
+}
+
+static sg_commit_listener _sfons_make_commit_listener(_sfons_t* sfons) {
+    sg_commit_listener listener = { _sfons_commit_listener, (void*) sfons };
+    return listener;
 }
 
 static int _sfons_render_create(void* user_ptr, int width, int height) {
@@ -2354,31 +2413,20 @@ static int _sfons_render_create(void* user_ptr, int width, int height) {
     }
 
     // create or re-create font atlas image and texture view
-    if (sfons->img.id != SG_INVALID_ID) {
-        sg_destroy_image(sfons->img);
-        sfons->img.id = SG_INVALID_ID;
-    }
-    if (sfons->tex_view.id != SG_INVALID_ID) {
-        sg_destroy_view(sfons->tex_view);
-        sfons->tex_view.id = SG_INVALID_ID;
-    }
-    SOKOL_ASSERT(sfons->img.id == SG_INVALID_ID);
-    SOKOL_ASSERT(sfons->tex_view.id == SG_INVALID_ID);
+    /* AFTERHOURS LOCAL PATCH: every segment's atlas, since a resize makes
+       them all the wrong size. */
+    _sfons_destroy_atlases(sfons);
+    sfons->img_updated = false;
     sfons->cur_width = width;
     sfons->cur_height = height;
-    sg_image_desc img_desc;
-    _sfons_clear(&img_desc, sizeof(img_desc));
-    img_desc.width = sfons->cur_width;
-    img_desc.height = sfons->cur_height;
-    img_desc.usage.dynamic_update = true;
-    img_desc.pixel_format = SG_PIXELFORMAT_R8;
-    img_desc.label = "fontstash-image";
-    sfons->img = sg_make_image(&img_desc);
-    sg_view_desc view_desc;
-    _sfons_clear(&view_desc, sizeof(view_desc));
-    view_desc.texture.image = sfons->img;
-    view_desc.label = "fontstash-texview";
-    sfons->tex_view = sg_make_view(&view_desc);
+    if (!sfons->imgs) {
+        sfons->img_cap = 4;
+        sfons->imgs = (sg_image*) _sfons_malloc_clear(&sfons->desc.allocator, (size_t)sfons->img_cap * sizeof(sg_image));
+        sfons->tex_views = (sg_view*) _sfons_malloc_clear(&sfons->desc.allocator, (size_t)sfons->img_cap * sizeof(sg_view));
+    }
+    _sfons_make_atlas(sfons, 0);
+    sfons->img_count = 1;
+    _sfons_use_atlas(sfons, 0);
     return 1;
 }
 
@@ -2394,9 +2442,38 @@ static void _sfons_render_update(void* user_ptr, int* rect, const unsigned char*
     sfons->img_dirty = true;
 }
 
+/* AFTERHOURS LOCAL PATCH: the atlas a segment will bind, made when a
+   segment actually records text rather than at the end of every frame that
+   uploaded glyphs. */
+static void _sfons_ensure_atlas(_sfons_t* sfons) {
+    if (!sfons->img_updated) {
+        return;
+    }
+    sfons->img_updated = false;
+    const int next = sfons->img_index + 1;
+    if (next == sfons->img_count) {
+        if (sfons->img_count == sfons->img_cap) {
+            const int cap = sfons->img_cap * 2;
+            sg_image* imgs = (sg_image*) _sfons_malloc_clear(&sfons->desc.allocator, (size_t)cap * sizeof(sg_image));
+            sg_view* views = (sg_view*) _sfons_malloc_clear(&sfons->desc.allocator, (size_t)cap * sizeof(sg_view));
+            memcpy(imgs, sfons->imgs, (size_t)sfons->img_count * sizeof(sg_image));
+            memcpy(views, sfons->tex_views, (size_t)sfons->img_count * sizeof(sg_view));
+            _sfons_free(&sfons->desc.allocator, sfons->imgs);
+            _sfons_free(&sfons->desc.allocator, sfons->tex_views);
+            sfons->imgs = imgs;
+            sfons->tex_views = views;
+            sfons->img_cap = cap;
+        }
+        _sfons_make_atlas(sfons, next);
+        sfons->img_count++;
+    }
+    _sfons_use_atlas(sfons, next);
+}
+
 static void _sfons_render_draw(void* user_ptr, const float* verts, const float* tcoords, const unsigned int* colors, int nverts) {
     SOKOL_ASSERT(user_ptr && verts && tcoords && colors && (nverts > 0));
     _sfons_t* sfons = (_sfons_t*) user_ptr;
+    _sfons_ensure_atlas(sfons);
     sgl_enable_texture();
     sgl_texture(sfons->tex_view, sfons->smp);
     sgl_push_pipeline();
@@ -2413,14 +2490,12 @@ static void _sfons_render_draw(void* user_ptr, const float* verts, const float* 
 static void _sfons_render_delete(void* user_ptr) {
     SOKOL_ASSERT(user_ptr);
     _sfons_t* sfons = (_sfons_t*) user_ptr;
-    if (sfons->img.id != SG_INVALID_ID) {
-        sg_destroy_image(sfons->img);
-        sfons->img.id = SG_INVALID_ID;
-    }
-    if (sfons->tex_view.id != SG_INVALID_ID) {
-        sg_destroy_view(sfons->tex_view);
-        sfons->tex_view.id = SG_INVALID_ID;
-    }
+    sg_remove_commit_listener(_sfons_make_commit_listener(sfons));
+    _sfons_destroy_atlases(sfons);
+    _sfons_free(&sfons->desc.allocator, sfons->imgs);
+    _sfons_free(&sfons->desc.allocator, sfons->tex_views);
+    sfons->imgs = 0;
+    sfons->tex_views = 0;
     if (sfons->smp.id != SG_INVALID_ID) {
         sg_destroy_sampler(sfons->smp);
         sfons->smp.id = SG_INVALID_ID;
@@ -2461,6 +2536,7 @@ SOKOL_API_IMPL FONScontext* sfons_create(const sfons_desc_t* desc) {
     params.renderDraw = _sfons_render_draw;
     params.renderDelete = _sfons_render_delete;
     params.userPtr = sfons;
+    sg_add_commit_listener(_sfons_make_commit_listener(sfons));
     return fonsCreateInternal(&params);
 }
 
@@ -2482,6 +2558,11 @@ SOKOL_API_IMPL void sfons_flush(FONScontext* ctx) {
         data.mip_levels[0].ptr = ctx->texData;
         data.mip_levels[0].size = (size_t) (sfons->cur_width * sfons->cur_height);
         sg_update_image(sfons->img, &data);
+        /* AFTERHOURS LOCAL PATCH: that image has had its one update this
+           frame, and the commands recorded against it keep it. Whatever is
+           recorded next binds the next atlas, so glyphs rasterised later in
+           the frame have somewhere to be uploaded to. */
+        sfons->img_updated = true;
     }
 }
 

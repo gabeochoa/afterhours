@@ -847,6 +847,33 @@ SOKOL_GL_API_DECL sgl_context sgl_default_context(void);
 SOKOL_GL_API_DECL int sgl_num_vertices(void);
 SOKOL_GL_API_DECL int sgl_num_commands(void);
 
+/* AFTERHOURS LOCAL PATCH (hanabi #652): a flush that frees the buffers, and
+   the counts and capacities a caller needs to ask for one in time.
+
+   sgl_draw() does not rewind anything, whatever the prose above says: the
+   rewind is a sokol-gfx commit listener, and the vertex buffer is uploaded
+   once per frame_id, so drawing mid-pass and recording more redraws the old
+   commands from a buffer that was never updated. sg_update_buffer() is also
+   once per buffer per sokol-gfx frame, which is why a flush needs another
+   vertex buffer rather than another upload into this one.
+
+   sgl_flush() renders what is recorded, rewinds the CPU buffers and moves
+   to the next vertex buffer, keeping matrices, pipeline, texture and colour
+   state. The pass keeps the scissor and viewport the drawn commands applied.
+   It refuses inside sgl_begin, with nothing recorded, and where commands
+   belong to a layer other than 0, since drawing those here would reorder
+   them. Errors are cleared with the buffers, so read sgl_error() first.
+
+   sgl_set_begin_callback() is called at the top of every sgl_begin_*, before
+   the primitive starts, which is the one place that sees every draw a
+   caller makes -- its own helpers, fontstash, direct sokol-gl -- in time to
+   flush. The callback must not begin a primitive. */
+SOKOL_GL_API_DECL int sgl_num_uniforms(void);
+SOKOL_GL_API_DECL int sgl_max_vertices(void);
+SOKOL_GL_API_DECL int sgl_max_commands(void);
+SOKOL_GL_API_DECL bool sgl_flush(void);
+SOKOL_GL_API_DECL void sgl_set_begin_callback(void (*callback)(void));
+
 /* draw recorded commands (call inside a sokol-gfx render pass) */
 SOKOL_GL_API_DECL void sgl_draw(void);
 SOKOL_GL_API_DECL void sgl_context_draw(sgl_context ctx);
@@ -3029,6 +3056,12 @@ typedef struct {
 
     /* sokol-gfx resources */
     sg_buffer vbuf;
+    /* AFTERHOURS LOCAL PATCH: one vertex buffer per flushed segment of a
+       frame, retained and reused from the first again after a commit. */
+    sg_buffer* vbufs;
+    int vbuf_count;
+    int vbuf_cap;
+    int vbuf_index;
     sgl_pipeline def_pip;
     sg_bindings bind;
 
@@ -3059,6 +3092,7 @@ typedef struct {
     _sgl_context_t* cur_ctx;   // may be 0!
     _sgl_pipeline_pool_t pip_pool;
     _sgl_context_pool_t context_pool;
+    void (*begin_cb)(void); /* AFTERHOURS LOCAL PATCH */
 } _sgl_t;
 static _sgl_t _sgl;
 
@@ -3484,6 +3518,20 @@ static sgl_context_desc_t _sgl_context_desc_defaults(const sgl_context_desc_t* d
 
 static void _sgl_identity(_sgl_matrix_t*);
 static sg_commit_listener _sgl_make_commit_listener(_sgl_context_t* ctx);
+
+/* AFTERHOURS LOCAL PATCH: the vertex buffer creation the first segment and
+   every flushed one after it share. */
+static sg_buffer _sgl_make_vertex_buffer(_sgl_context_t* ctx) {
+    sg_buffer_desc vbuf_desc;
+    _sgl_clear(&vbuf_desc, sizeof(vbuf_desc));
+    vbuf_desc.size = (size_t)ctx->vertices.cap * sizeof(_sgl_vertex_t);
+    vbuf_desc.usage.vertex_buffer = true;
+    vbuf_desc.usage.stream_update = true;
+    vbuf_desc.label = "sgl-vertex-buffer";
+    sg_buffer vbuf = sg_make_buffer(&vbuf_desc);
+    SOKOL_ASSERT(SG_INVALID_ID != vbuf.id);
+    return vbuf;
+}
 static void _sgl_init_context(sgl_context ctx_id, const sgl_context_desc_t* in_desc) {
     SOKOL_ASSERT((ctx_id.id != SG_INVALID_ID) && in_desc);
     _sgl_context_t* ctx = _sgl_lookup_context(ctx_id.id);
@@ -3504,14 +3552,12 @@ static void _sgl_init_context(sgl_context ctx_id, const sgl_context_desc_t* in_d
     // create sokol-gfx resource objects
     sg_push_debug_group("sokol-gl");
 
-    sg_buffer_desc vbuf_desc;
-    _sgl_clear(&vbuf_desc, sizeof(vbuf_desc));
-    vbuf_desc.size = (size_t)ctx->vertices.cap * sizeof(_sgl_vertex_t);
-    vbuf_desc.usage.vertex_buffer = true;
-    vbuf_desc.usage.stream_update = true;
-    vbuf_desc.label = "sgl-vertex-buffer";
-    ctx->vbuf = sg_make_buffer(&vbuf_desc);
-    SOKOL_ASSERT(SG_INVALID_ID != ctx->vbuf.id);
+    ctx->vbuf_cap = 4;
+    ctx->vbufs = (sg_buffer*) _sgl_malloc_clear((size_t)ctx->vbuf_cap * sizeof(sg_buffer));
+    ctx->vbufs[0] = _sgl_make_vertex_buffer(ctx);
+    ctx->vbuf_count = 1;
+    ctx->vbuf_index = 0;
+    ctx->vbuf = ctx->vbufs[0];
     ctx->bind.vertex_buffers[0] = ctx->vbuf;
 
     sg_pipeline_desc def_pip_desc;
@@ -3559,7 +3605,12 @@ static void _sgl_destroy_context(sgl_context ctx_id) {
         ctx->commands.ptr = 0;
 
         sg_push_debug_group("sokol-gl");
-        sg_destroy_buffer(ctx->vbuf);
+        for (int i = 0; i < ctx->vbuf_count; i++) {
+            sg_destroy_buffer(ctx->vbufs[i]);
+        }
+        _sgl_free(ctx->vbufs);
+        ctx->vbufs = 0;
+        ctx->vbuf_count = ctx->vbuf_cap = ctx->vbuf_index = 0;
         _sgl_destroy_pipeline(ctx->def_pip);
         sg_remove_commit_listener(_sgl_make_commit_listener(ctx));
         sg_pop_debug_group();
@@ -3591,7 +3642,34 @@ static int _sgl_num_commands(_sgl_context_t* ctx) {
     return ctx->commands.next;
 }
 
+/* AFTERHOURS LOCAL PATCH: a flushed segment's successor is made when
+   something is actually recorded into it, so an ordinary frame that ends
+   with a flush does not allocate a second vertex buffer to look at. */
+static void _sgl_ensure_vertex_buffer(_sgl_context_t* ctx) {
+    if (ctx->vbuf_index < ctx->vbuf_count) {
+        return;
+    }
+    if (ctx->vbuf_count == ctx->vbuf_cap) {
+        const int cap = ctx->vbuf_cap * 2;
+        sg_buffer* vbufs = (sg_buffer*) _sgl_malloc_clear((size_t)cap * sizeof(sg_buffer));
+        memcpy(vbufs, ctx->vbufs, (size_t)ctx->vbuf_count * sizeof(sg_buffer));
+        _sgl_free(ctx->vbufs);
+        ctx->vbufs = vbufs;
+        ctx->vbuf_cap = cap;
+    }
+    ctx->vbufs[ctx->vbuf_index] = _sgl_make_vertex_buffer(ctx);
+    ctx->vbuf_count++;
+    ctx->vbuf = ctx->vbufs[ctx->vbuf_index];
+    ctx->bind.vertex_buffers[0] = ctx->vbuf;
+}
+
 static void _sgl_begin(_sgl_context_t* ctx, _sgl_primitive_type_t mode) {
+    /* AFTERHOURS LOCAL PATCH: before the primitive, so a flush here is
+       between draws and never inside one. */
+    if (_sgl.begin_cb) {
+        _sgl.begin_cb();
+    }
+    _sgl_ensure_vertex_buffer(ctx);
     ctx->in_begin = true;
     ctx->base_vertex = ctx->vertices.next;
     ctx->quad_vtx_count = 0;
@@ -3607,6 +3685,13 @@ static void _sgl_rewind(_sgl_context_t* ctx) {
     ctx->error = _sgl_error_defaults();
     ctx->layer_id = 0;
     ctx->matrix_dirty = true;
+    /* AFTERHOURS LOCAL PATCH: a commit is what makes the first vertex buffer
+       writable again, so the segments start over from it. */
+    if (ctx->vbuf_count > 0) {
+        ctx->vbuf_index = 0;
+        ctx->vbuf = ctx->vbufs[0];
+        ctx->bind.vertex_buffers[0] = ctx->vbuf;
+    }
 }
 
 // called from inside sokol-gfx sg_commit()
@@ -4131,6 +4216,41 @@ static void _sgl_draw(_sgl_context_t* ctx, int layer_id) {
     }
 }
 
+/* AFTERHOURS LOCAL PATCH: see sgl_flush() in the declarations. */
+static bool _sgl_flush(_sgl_context_t* ctx) {
+    SOKOL_ASSERT(ctx);
+    /* Vertices with no command is an overrun: sgl_end records nothing once
+       the error is set. That segment still has to be freed, or the rest of
+       the frame records into a full buffer. */
+    if (ctx->in_begin || (ctx->vertices.next == 0)) {
+        return false;
+    }
+    for (int i = 0; i < ctx->commands.next; i++) {
+        if (ctx->commands.ptr[i].layer_id != 0) {
+            return false;
+        }
+    }
+    _sgl_draw(ctx, 0);
+    ctx->frame_id++;
+    ctx->vertices.next = 0;
+    ctx->uniforms.next = 0;
+    ctx->commands.next = 0;
+    ctx->base_vertex = 0;
+    ctx->error = _sgl_error_defaults();
+    /* The matrices themselves are kept; the uniform that carried them is
+       not, so the next draw records a fresh one. */
+    ctx->matrix_dirty = true;
+    ctx->vbuf_index++;
+    if (ctx->vbuf_index < ctx->vbuf_count) {
+        ctx->vbuf = ctx->vbufs[ctx->vbuf_index];
+        ctx->bind.vertex_buffers[0] = ctx->vbuf;
+    } else {
+        ctx->vbuf.id = SG_INVALID_ID;
+        ctx->bind.vertex_buffers[0] = ctx->vbuf;
+    }
+    return true;
+}
+
 static sgl_context_desc_t _sgl_as_context_desc(const sgl_desc_t* desc) {
     sgl_context_desc_t ctx_desc;
     _sgl_clear(&ctx_desc, sizeof(ctx_desc));
@@ -4267,6 +4387,32 @@ SOKOL_API_IMPL int sgl_num_commands(void) {
     } else {
         return 0;
     }
+}
+
+/* AFTERHOURS LOCAL PATCH */
+SOKOL_API_IMPL int sgl_num_uniforms(void) {
+    _sgl_context_t* ctx = _sgl.cur_ctx;
+    return ctx ? ctx->uniforms.next : 0;
+}
+
+SOKOL_API_IMPL int sgl_max_vertices(void) {
+    _sgl_context_t* ctx = _sgl.cur_ctx;
+    return ctx ? ctx->vertices.cap : 0;
+}
+
+SOKOL_API_IMPL int sgl_max_commands(void) {
+    _sgl_context_t* ctx = _sgl.cur_ctx;
+    return ctx ? ctx->commands.cap : 0;
+}
+
+SOKOL_API_IMPL bool sgl_flush(void) {
+    SOKOL_ASSERT(_SGL_INIT_COOKIE == _sgl.init_cookie);
+    _sgl_context_t* ctx = _sgl.cur_ctx;
+    return ctx && _sgl_flush(ctx);
+}
+
+SOKOL_API_IMPL void sgl_set_begin_callback(void (*callback)(void)) {
+    _sgl.begin_cb = callback;
 }
 
 SOKOL_API_IMPL sgl_pipeline sgl_make_pipeline(const sg_pipeline_desc* desc) {
