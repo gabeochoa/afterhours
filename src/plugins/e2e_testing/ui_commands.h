@@ -29,6 +29,7 @@
 #include <functional>
 #include <map>
 #include <string_view>
+#include <unordered_map>
 #include <magic_enum/magic_enum.hpp>
 
 namespace afterhours {
@@ -70,7 +71,55 @@ enum struct UIVisibility {
   Rendered,
   RenderedPartiallyVisible,
   Clickable,
+  // Produced by the most recent UI build, on screen or not. A widget
+  // whose imm call stopped keeps its entity, rect and debug name for
+  // `ui_retire_grace_frames` (90) frames, so Any counts that ghost
+  // beside the live copy that replaced it and the lookup reads
+  // ambiguous; Rendered goes the other way and loses a field built
+  // below the fold. This is the build ledger's own answer.
+  BuiltLastFrame,
 };
+
+// Who the most recent build produced, read off `existing_ui_elements`
+// once per lookup rather than scanned per candidate. The latest stamp
+// any live record carries is that build, whichever side of it a
+// handler runs on: before the build the retirement sweep has already
+// bumped `ui_build_frame`, after it the live widgets carry the new
+// number and the ghosts do not, and the maximum is right both times.
+// An entity with no record was made by hand, outside mk(), and has no
+// stamp to read; it answers with the rendered flag, which is what
+// every other command already asked it.
+struct BuiltLedger {
+  std::unordered_map<EntityID, bool> recorded;
+};
+inline BuiltLedger built_ledger() {
+  std::unordered_map<EntityID, size_t> stamps;
+  size_t latest = 0;
+  bool any = false;
+  for (const auto &[hash, record] : ui::imm::existing_ui_elements) {
+    (void)hash;
+    if (!ui::imm::live_ui_entity(record.entity, record.id)) continue;
+    size_t &stamp = stamps[record.id];
+    stamp = std::max(stamp, record.last_built_frame);
+    latest = std::max(latest, record.last_built_frame);
+    any = true;
+  }
+  BuiltLedger ledger;
+  if (any)
+    for (const auto &[id, stamp] : stamps)
+      ledger.recorded[id] = stamp == latest;
+  return ledger;
+}
+inline bool built_last_frame(const Entity &entity, const BuiltLedger &ledger) {
+  if (const auto it = ledger.recorded.find(entity.id);
+      it != ledger.recorded.end())
+    return it->second;
+  return entity.has<ui::UIComponent>() &&
+         entity.get<ui::UIComponent>().was_rendered_to_screen;
+}
+inline bool built_last_frame(const Entity &entity) {
+  return built_last_frame(entity, built_ledger());
+}
 inline bool is_within_scope(const Entity &entity, EntityID scope);
 inline bool is_partially_visible(const Entity &entity);
 inline std::string describe_candidate(Entity &entity) {
@@ -102,6 +151,8 @@ inline RefEntities resolve_ui_candidates(
     UIVisibility vis,
     const std::function<bool(Entity &)> &extra = nullptr) {
   RefEntities out;
+  const BuiltLedger ledger =
+      vis == UIVisibility::BuiltLastFrame ? built_ledger() : BuiltLedger{};
   // TODO: make kind/visibility first-class query modifiers (whereRendered/whereClickable?) instead of hand-rolled predicates here.
   for (Entity &e : ui_query()
            .whereHasComponent<ui::UIComponent>()
@@ -144,10 +195,68 @@ inline RefEntities resolve_ui_candidates(
                                    visible_center(const_cast<Entity &>(cand))
                                        .has_value();
                           })
+           .whereLambdaIf(vis == UIVisibility::BuiltLastFrame,
+                          [&](const Entity &cand) {
+                            return built_last_frame(cand, ledger);
+                          })
            .gen()) {
     if (extra && !extra(e)) continue;
     out.push_back(e);
   }
+  return out;
+}
+
+inline std::string describe_candidates(RefEntities &candidates) {
+  std::string list;
+  for (Entity &e : candidates) {
+    if (!list.empty()) list += "; ";
+    list += describe_candidate(e);
+  }
+  return list;
+}
+
+// Screen order: leftmost first, then topmost, then id so two widgets
+// painted on the same spot still have one answer. Entity-array order
+// is creation order, which drifts as imm entities are reused, so an
+// index into it would name a different pane after a screen change.
+// Left before top because the repeated thing is usually a pane, and
+// panes sit side by side; rows in one column share an x and fall
+// through to y.
+inline void sort_ui_candidates(RefEntities &candidates) {
+  std::sort(candidates.begin(), candidates.end(),
+            [](const RefEntity &a, const RefEntity &b) {
+              const RectangleType ra = get_screen_rect(a.get());
+              const RectangleType rb = get_screen_rect(b.get());
+              if (ra.x != rb.x) return ra.x < rb.x;
+              if (ra.y != rb.y) return ra.y < rb.y;
+              return a.get().id < b.get().id;
+            });
+}
+
+// `row#2`: the second rendered `row` in screen order. Only a trailing
+// # and digits is an index, so a debug name may carry a # anywhere
+// else; a name that genuinely ends in #2 is the price, and it was
+// already unaddressable the moment a second one rendered.
+struct IndexedName {
+  std::string name;
+  std::optional<size_t> nth;
+  std::string error;
+};
+inline IndexedName parse_indexed_name(const std::string &spec) {
+  const size_t hash = spec.rfind('#');
+  if (hash == std::string::npos || hash == 0 || hash + 1 >= spec.size() ||
+      spec.find_first_not_of("0123456789", hash + 1) != std::string::npos)
+    return {spec, std::nullopt, ""};
+  IndexedName out{spec.substr(0, hash), std::nullopt, ""};
+  try {
+    out.nth = std::stoull(spec.substr(hash + 1));
+  } catch (...) {
+    out.error = std::format("'{}' is not an index a widget can have", spec);
+    return out;
+  }
+  if (*out.nth == 0)
+    out.error = std::format(
+        "'{}': indexes are 1-based, so the first one is {}#1", spec, out.name);
   return out;
 }
 
@@ -187,10 +296,12 @@ struct ScopeOutcome {
 };
 inline ScopeOutcome resolve_scope_entity(const std::string &scope_name) {
   ScopeOutcome out;
+  const BuiltLedger ledger = built_ledger();
   for (Entity &e : ui_query()
            .whereHasComponent<ui::UIComponentDebug>()
            .whereLambda([&](const Entity &cand) {
-             return cand.get<ui::UIComponentDebug>().name_value == scope_name;
+             return cand.get<ui::UIComponentDebug>().name_value == scope_name &&
+                    built_last_frame(cand, ledger);
            })
            .gen()) {
     out.id = e.id;
@@ -1900,6 +2011,413 @@ struct HandleExpectNoUICommand : System<PendingE2ECommand> {
   }
 };
 
+// Geometry across time.
+//
+//   mark_ui <label> <name[#n]>... [under=<scope>]
+//   expect_ui_mark <label> same [tol=<px>]
+//   expect_ui_mark <label> <name[#n]> <x|y|w|h> <min-delta> <max-delta>
+//   trace_ui_gap <frames> <a[#n]> <b[#n]> [axis=x|y] [tol=<px>] [under=...]
+//   trace_scroll <frames> <name[#n]> <min-moving-frames> [min-total]
+//                [axis=x|y] [under=...]
+//
+// assert_ui retries until a rect matches or the budget runs out, which
+// is right for "did it get there" and useless for "how did it get
+// there": a composer that grows a frame before the transcript
+// follows, a glide that collapses into one step, a fold that sits
+// still and then jumps halfway all pass every assertion written
+// after a wait, because both destinations are defensible and only
+// the trip was wrong. Those are the defects people call jank.
+//
+// So marks read the most recent build once, immediately, with no
+// retry and no render checkpoint, and fail with the rects they saw.
+// A retry here would be the bug wearing the test's clothes: it would
+// wait out exactly the frame the script was written about. Traces are
+// running commands that sample every frame of their window -- a gap
+// that must not change is "these two move in the same frame" stated
+// as a thing a frame can break, and a scroll counted by moving
+// frames is a glide that cannot collapse into a jump and still pass.
+//
+// Names resolve among the widgets the most recent build produced,
+// scoped and indexed like the other commands, and an unindexed name
+// with several copies fails rather than picking the first: a mark of
+// whichever pane happened to be first in the entity array is a mark
+// of nothing. Marks live in the handler and are dropped at a script
+// boundary and on reset_test_state, so a label cannot leak from one
+// script into the next and pass on a rect nobody marked.
+struct HandleUiMarkCommands : System<PendingE2ECommand> {
+  struct Marked {
+    std::string spec;
+    RectangleType rect;
+  };
+  struct Mark {
+    std::string scope_name;
+    std::vector<Marked> widgets;
+  };
+  std::map<std::string, Mark> marks_;
+  // One trace at a time: the runner dispatches one command at a time,
+  // and the running command's release clears this however it ends.
+  int trace_left_ = 0;
+  int trace_frames_ = 0;
+  std::optional<float> trace_gap_;
+  std::vector<float> trace_offsets_;
+
+  static std::string show(const RectangleType &r) {
+    return std::format("[{:.1f},{:.1f} {:.1f}x{:.1f}]", r.x, r.y, r.width,
+                       r.height);
+  }
+
+  struct Found {
+    Entity *entity = nullptr;
+    std::string error;
+  };
+  static Found find(const std::string &spec_text, const std::string &scope_name,
+                    const std::function<bool(Entity &)> &extra = nullptr) {
+    const IndexedName spec = parse_indexed_name(spec_text);
+    if (!spec.error.empty()) return {nullptr, spec.error};
+    EntityID scope = -1;
+    if (!scope_name.empty()) {
+      const ScopeOutcome outcome = resolve_scope_entity(scope_name);
+      if (outcome.status == ScopeStatus::NotFound)
+        return {nullptr, std::format("scope '{}' was not built", scope_name)};
+      if (outcome.status == ScopeStatus::Ambiguous)
+        return {nullptr, std::format("scope '{}' matches {} built elements",
+                                     scope_name, outcome.count)};
+      scope = outcome.id;
+    }
+    auto candidates = resolve_ui_candidates(spec.name, scope,
+                                            UIMatchKind::DebugName,
+                                            UIVisibility::BuiltLastFrame, extra);
+    sort_ui_candidates(candidates);
+    if (candidates.empty())
+      return {nullptr, std::format("no built widget '{}'", spec_text)};
+    if (spec.nth) {
+      if (*spec.nth > candidates.size())
+        return {nullptr, std::format("'{}': only {} built", spec_text,
+                                     candidates.size())};
+      return {&candidates[*spec.nth - 1].get(), ""};
+    }
+    if (candidates.size() > 1)
+      return {nullptr,
+              std::format("{} built elements match '{}'; scope it with "
+                          "under=<scope> or pick one with {}#n — candidates: {}",
+                          candidates.size(), spec.name, spec.name,
+                          describe_candidates(candidates))};
+    return {&candidates[0].get(), ""};
+  }
+
+  // tol= / axis= / under= anywhere after the command, in any order.
+  // False when the command has been failed with the reason.
+  static bool options(PendingE2ECommand &cmd, std::vector<std::string> &args,
+                      float &tol, char &axis, std::string &scope_name) {
+    std::vector<std::string> kept;
+    for (const std::string &arg : args) {
+      if (arg.starts_with("under=") || arg.starts_with("in=")) {
+        const std::string value = arg.substr(arg.find('=') + 1);
+        if (!scope_name.empty() && scope_name != value) {
+          cmd.fail(std::format("{}: duplicate scope '{}' and '{}'", cmd.name,
+                               scope_name, value));
+          return false;
+        }
+        scope_name = value;
+      } else if (arg.starts_with("tol=")) {
+        try {
+          tol = std::stof(arg.substr(4));
+        } catch (const std::exception &) {
+          cmd.fail(std::format("{}: '{}' is not a tolerance", cmd.name, arg));
+          return false;
+        }
+        if (!(tol >= 0.f)) {
+          cmd.fail(std::format("{}: '{}' is not a tolerance", cmd.name, arg));
+          return false;
+        }
+      } else if (arg.starts_with("axis=")) {
+        if (arg != "axis=x" && arg != "axis=y") {
+          cmd.fail(std::format("{}: '{}' is not axis=x or axis=y", cmd.name,
+                               arg));
+          return false;
+        }
+        axis = arg.back();
+      } else {
+        kept.push_back(arg);
+      }
+    }
+    args = std::move(kept);
+    return true;
+  }
+
+  static bool whole(PendingE2ECommand &cmd, const std::string &text,
+                    const char *what, int &out) {
+    try {
+      size_t used = 0;
+      out = std::stoi(text, &used);
+      if (used != text.size()) throw std::invalid_argument(text);
+    } catch (const std::exception &) {
+      cmd.fail(std::format("{}: {} '{}' is not a whole number", cmd.name, what,
+                           text));
+      return false;
+    }
+    return true;
+  }
+  static bool number(PendingE2ECommand &cmd, const std::string &text,
+                     const char *what, float &out) {
+    try {
+      size_t used = 0;
+      out = std::stof(text, &used);
+      if (used != text.size()) throw std::invalid_argument(text);
+    } catch (const std::exception &) {
+      cmd.fail(std::format("{}: {} '{}' is not a number", cmd.name, what, text));
+      return false;
+    }
+    return true;
+  }
+
+  virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
+    // Before the consumed check: the runner consumes the boundary
+    // itself, and the reset handler runs before this one.
+    if (cmd.is("__end_of_script") || cmd.is("reset_test_state")) {
+      marks_.clear();
+      return;
+    }
+    if (cmd.is_consumed()) return;
+    if (cmd.is("mark_ui")) return mark(cmd);
+    if (cmd.is("expect_ui_mark")) return expect(cmd);
+    if (cmd.is("trace_ui_gap") || cmd.is("trace_scroll")) return trace(cmd);
+  }
+
+private:
+  void mark(PendingE2ECommand &cmd) {
+    std::vector<std::string> args = cmd.args;
+    float tol = 0.5f;
+    char axis = 'y';
+    std::string scope_name;
+    for (const std::string &arg : args)
+      if (arg.starts_with("tol=") || arg.starts_with("axis=")) {
+        cmd.fail(std::format("mark_ui: '{}' belongs to the expectation, not "
+                             "the mark", arg));
+        return;
+      }
+    if (!options(cmd, args, tol, axis, scope_name)) return;
+    if (args.size() < 2) {
+      cmd.fail("mark_ui requires <label> <name[#n]>... [under=<scope>]");
+      return;
+    }
+    Mark entry;
+    entry.scope_name = scope_name;
+    for (size_t i = 1; i < args.size(); ++i) {
+      const Found found = find(args[i], scope_name);
+      if (!found.entity) {
+        cmd.fail(std::format("mark_ui '{}': {}", args[0], found.error));
+        return;
+      }
+      entry.widgets.push_back({args[i], get_screen_rect(*found.entity)});
+    }
+    marks_[args[0]] = std::move(entry);
+    cmd.consume();
+  }
+
+  void expect(PendingE2ECommand &cmd) {
+    std::vector<std::string> args = cmd.args;
+    float tol = 0.5f;
+    char axis = 'y';
+    std::string scope_name;
+    for (const std::string &arg : args)
+      if (arg.starts_with("axis=")) {
+        cmd.fail("expect_ui_mark: name the field, x, y, w or h, not an axis");
+        return;
+      }
+    if (!options(cmd, args, tol, axis, scope_name)) return;
+    if (!scope_name.empty()) {
+      cmd.fail("expect_ui_mark: the mark carries its scope; name it on "
+               "mark_ui, not here");
+      return;
+    }
+    if (args.size() < 2) {
+      cmd.fail("expect_ui_mark requires <label> same [tol=<px>] | <label> "
+               "<name[#n]> <x|y|w|h> <min-delta> <max-delta>");
+      return;
+    }
+    const auto it = marks_.find(args[0]);
+    if (it == marks_.end()) {
+      cmd.fail(std::format("expect_ui_mark: no mark '{}'", args[0]));
+      return;
+    }
+    if (args[1] == "same") {
+      if (args.size() != 2) {
+        cmd.fail("expect_ui_mark <label> same takes only tol=<px> after it");
+        return;
+      }
+      for (const Marked &marked : it->second.widgets) {
+        const Found found = find(marked.spec, it->second.scope_name);
+        if (!found.entity) {
+          cmd.fail(std::format("expect_ui_mark {}: {}", args[0], found.error));
+          return;
+        }
+        const RectangleType now = get_screen_rect(*found.entity);
+        if (std::fabs(now.x - marked.rect.x) > tol ||
+            std::fabs(now.y - marked.rect.y) > tol ||
+            std::fabs(now.width - marked.rect.width) > tol ||
+            std::fabs(now.height - marked.rect.height) > tol) {
+          cmd.fail(std::format(
+              "expect_ui_mark {}: '{}' moved {} -> {} (tol {:.2f})", args[0],
+              marked.spec, show(marked.rect), show(now), tol));
+          return;
+        }
+      }
+      cmd.consume();
+      return;
+    }
+    if (args.size() != 5) {
+      cmd.fail("expect_ui_mark requires <label> <name[#n]> <x|y|w|h> "
+               "<min-delta> <max-delta>");
+      return;
+    }
+    if (args[2] != "x" && args[2] != "y" && args[2] != "w" && args[2] != "h") {
+      cmd.fail(std::format("expect_ui_mark: '{}' is not x, y, w or h", args[2]));
+      return;
+    }
+    float lo = 0.f, hi = 0.f;
+    if (!number(cmd, args[3], "min-delta", lo) ||
+        !number(cmd, args[4], "max-delta", hi))
+      return;
+    for (const Marked &marked : it->second.widgets) {
+      if (marked.spec != args[1]) continue;
+      const Found found = find(marked.spec, it->second.scope_name);
+      if (!found.entity) {
+        cmd.fail(std::format("expect_ui_mark {}: {}", args[0], found.error));
+        return;
+      }
+      const RectangleType now = get_screen_rect(*found.entity);
+      const auto field = [&](const RectangleType &r) {
+        return args[2] == "x"   ? r.x
+               : args[2] == "y" ? r.y
+               : args[2] == "w" ? r.width
+                                : r.height;
+      };
+      const float delta = field(now) - field(marked.rect);
+      if (delta < lo || delta > hi) {
+        cmd.fail(std::format(
+            "expect_ui_mark {}: '{}' {} changed {:+.1f} ({} -> {}), wanted "
+            "[{:g}, {:g}]",
+            args[0], marked.spec, args[2], delta, show(marked.rect), show(now),
+            lo, hi));
+        return;
+      }
+      cmd.consume();
+      return;
+    }
+    cmd.fail(std::format("expect_ui_mark {}: '{}' was not in the mark",
+                         args[0], args[1]));
+  }
+
+  void trace(PendingE2ECommand &cmd) {
+    std::vector<std::string> args = cmd.args;
+    float tol = 0.5f;
+    char axis = 'y';
+    std::string scope_name;
+    if (!options(cmd, args, tol, axis, scope_name)) return;
+    const bool gap = cmd.is("trace_ui_gap");
+    if (args.size() < 3 || args.size() > (gap ? 3u : 4u)) {
+      cmd.fail(gap ? "trace_ui_gap requires <frames> <a[#n]> <b[#n]> "
+                     "[axis=x|y] [tol=<px>] [under=<scope>]"
+                   : "trace_scroll requires <frames> <name[#n]> "
+                     "<min-moving-frames> [min-total] [axis=x|y] "
+                     "[under=<scope>]");
+      return;
+    }
+    int frames = 0;
+    if (!whole(cmd, args[0], "frames", frames)) return;
+    if (frames < 2) {
+      cmd.fail(std::format(
+          "{}: {} frame(s) is not a window; a trace needs at least 2 samples",
+          cmd.name, frames));
+      return;
+    }
+    int min_moving = 0;
+    float min_total = 10.f;
+    if (!gap) {
+      if (!whole(cmd, args[2], "min-moving-frames", min_moving)) return;
+      if (args.size() == 4 && !number(cmd, args[3], "min-total", min_total))
+        return;
+      if (min_moving < 1 || min_moving >= frames) {
+        cmd.fail(std::format(
+            "trace_scroll: {} moving frames cannot happen in {} samples",
+            min_moving, frames));
+        return;
+      }
+    }
+    if (cmd.start_running(0.f, [this] {
+          trace_left_ = trace_frames_ = 0;
+          trace_gap_.reset();
+          trace_offsets_.clear();
+        })) {
+      trace_left_ = trace_frames_ = frames;
+      trace_gap_.reset();
+      trace_offsets_.clear();
+    }
+    const int sample = trace_frames_ - trace_left_ + 1;
+    cmd.report_progress(std::format("sample {} of {}", sample, trace_frames_));
+
+    if (gap) {
+      const Found a = find(args[1], scope_name);
+      const Found b = find(args[2], scope_name);
+      if (!a.entity || !b.entity) {
+        cmd.fail(std::format("trace_ui_gap, sample {} of {}: {}", sample,
+                             trace_frames_, a.entity ? b.error : a.error));
+        return;
+      }
+      const RectangleType ra = get_screen_rect(*a.entity);
+      const RectangleType rb = get_screen_rect(*b.entity);
+      const float now = axis == 'y' ? rb.y - (ra.y + ra.height)
+                                    : rb.x - (ra.x + ra.width);
+      if (!trace_gap_) trace_gap_ = now;
+      if (std::fabs(now - *trace_gap_) > tol) {
+        cmd.fail(std::format(
+            "trace_ui_gap, sample {} of {}: '{}' {} and '{}' {} left a "
+            "{:.1f} {} gap, the trace began at {:.1f} (tol {:.2f}) -- they "
+            "did not move in the same frame",
+            sample, trace_frames_, args[1], show(ra), args[2], show(rb), now,
+            axis, *trace_gap_, tol));
+        return;
+      }
+    } else {
+      const Found found = find(args[1], scope_name, [](Entity &e) {
+        return e.has<ui::HasScrollView>();
+      });
+      if (!found.entity) {
+        cmd.fail(std::format("trace_scroll, sample {} of {}: {} (a scroll "
+                             "view is what it samples)",
+                             sample, trace_frames_, found.error));
+        return;
+      }
+      const auto &offset = found.entity->get<ui::HasScrollView>().scroll_offset;
+      trace_offsets_.push_back(axis == 'y' ? offset.y : offset.x);
+    }
+
+    if (--trace_left_ > 0) return; // running: sampled again next frame
+    if (!gap) {
+      int moving = 0;
+      float worst = 0.f;
+      for (size_t i = 1; i < trace_offsets_.size(); ++i) {
+        const float step = std::fabs(trace_offsets_[i] - trace_offsets_[i - 1]);
+        if (step > tol) ++moving;
+        worst = std::max(worst, step);
+      }
+      const float total =
+          std::fabs(trace_offsets_.back() - trace_offsets_.front());
+      if (moving < min_moving || total < min_total) {
+        cmd.fail(std::format(
+            "trace_scroll '{}': {} moving frames of {} samples over {:.1f} "
+            "(worst single step {:.1f}), wanted at least {} moving frames "
+            "over {:g}",
+            args[1], moving, trace_offsets_.size(), total, worst, min_moving,
+            min_total));
+        return;
+      }
+    }
+    cmd.consume();
+  }
+};
+
 // What holds focus and what set it. dump_ui says WHICH widget is focused; it
 // could not say WHY, so a screen whose Tab order broke had nothing to read.
 template <typename InputAction>
@@ -2064,6 +2582,7 @@ void register_ui_commands(SystemManager &sm,
   sm.register_update_system(std::make_unique<HandleAssertUITextCommand>());
   sm.register_update_system(std::make_unique<HandleExpectPointInCommand>());
   sm.register_update_system(std::make_unique<HandleExpectNoUICommand>());
+  sm.register_update_system(std::make_unique<HandleUiMarkCommands>());
 
   // Diagnostics
   sm.register_update_system(
