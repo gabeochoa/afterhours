@@ -284,6 +284,10 @@ struct HasRoundedCorners : BaseComponent {
   // fraction of the widget's short side, so one theme value is 8px on a row
   // and 180px on a full-height panel; say px when you mean px.
   std::optional<float> radius_px;
+  // Four radii, when one number is not the shape. Wins over both spellings
+  // above; the mask still gates, and a zero radius is also sharp.
+  std::optional<CornerRadii> corner_radii;
+  CornerCurve corner_curve = CornerCurve::Circular;
   int segments = 8; // Number of segments per corner
 
   auto &set(std::bitset<4> input) {
@@ -296,6 +300,14 @@ struct HasRoundedCorners : BaseComponent {
   }
   auto &set_radius_px(std::optional<float> px) {
     radius_px = px;
+    return *this;
+  }
+  auto &set_corner_radii(std::optional<CornerRadii> radii) {
+    corner_radii = radii;
+    return *this;
+  }
+  auto &set_corner_curve(CornerCurve curve) {
+    corner_curve = curve;
     return *this;
   }
   auto &set_segments(int s) {
@@ -316,6 +328,26 @@ inline float resolve_roundness(const std::optional<float> &radius_px,
   if (shorter <= 0.f)
     return 0.f;
   return std::clamp(2.f * radius_px.value() / shorter, 0.f, 1.f);
+}
+
+// The shape a widget paints, or nothing when it named no radii and no curve.
+// That nullopt is the legacy invariant, kept in one place: every existing
+// widget keeps its exact backend calls, raylib's own rounded rectangle
+// included, and only a widget that asked for a shape takes the shared
+// outline. Resolved against the rect being painted, so a background inset
+// gets the same pixels rather than a rescaled fraction.
+inline std::optional<CornerShape>
+resolve_corner_shape(const HasRoundedCorners &corners,
+                     const RectangleType &rect) {
+  if (!corners.corner_radii.has_value() &&
+      corners.corner_curve == CornerCurve::Circular)
+    return std::nullopt;
+  const CornerRadii radii = corners.corner_radii.value_or(CornerRadii::all(
+      std::clamp(resolve_roundness(corners.radius_px, corners.roundness, rect),
+                 0.f, 1.f) *
+      std::min(rect.width, rect.height) * .5f));
+  return CornerShape{radii.masked(corners.rounded_corners),
+                     corners.corner_curve};
 }
 
 struct HasImage : BaseComponent {

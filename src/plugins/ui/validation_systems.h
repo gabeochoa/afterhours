@@ -641,7 +641,8 @@ struct ValidateCornerRadiusScale : System<AutoLayoutRoot, UIComponent> {
     Entity &ent = opt_ent.asE();
     if (!ent.has<HasRoundedCorners>()) return;
     const auto &corners = ent.get<HasRoundedCorners>();
-    if (corners.radius_px.has_value() || !corners.get().any()) return;
+    if (corners.radius_px.has_value() || corners.corner_radii.has_value() ||
+        !corners.get().any()) return;
 
     // A roundness at the top of the range says "circle" or "pill", which
     // is intent, not an accident of size. The ambiguous values are the
