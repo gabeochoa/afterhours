@@ -43,3 +43,4 @@ ui src/lib/ui_menu.cpp
 ui src/lib/ui_profiler.cpp
 ui src/lib/ui_prompt_bar.cpp
 ui src/lib/ui_setting_row.cpp
+ui src/lib/ui_modal.cpp
