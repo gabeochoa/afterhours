@@ -1881,18 +1881,24 @@ inline bool capture_render_texture(const graphics::RenderTextureType &rt,
 #endif
 }
 
+namespace graphics::metal_detail {
+// Sokol pass work reaches the GPU at sg_commit, and sg_commit with no
+// pass behind it asserts on a command buffer that does not exist. One
+// place knows whether there is anything pending, so a readback, a
+// capture and a panel present cannot each decide differently.
+inline void commit_pending_frame() {
+  if (!g_pass_active && g_frame_dirty) {
+    sg_commit();
+    g_frame_dirty = false;
+  }
+}
+} // namespace graphics::metal_detail
+
 inline std::optional<RGBACapture>
 capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
   if (rt.color_img_id == 0)
     return {};
-  // The blit below waits for GPU completion; sokol pass work only
-  // reaches the GPU at sg_commit (frame end), so commit first or the
-  // wait deadlocks against the uncommitted pass.
-  if (!graphics::metal_detail::g_pass_active &&
-      graphics::metal_detail::g_frame_dirty) {
-    sg_commit();
-    graphics::metal_detail::g_frame_dirty = false;
-  }
+  graphics::metal_detail::commit_pending_frame();
 #ifdef AFTER_HOURS_USE_VULKAN
   uint8_t *data = nullptr;
   int size = 0;
