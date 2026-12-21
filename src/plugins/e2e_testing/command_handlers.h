@@ -768,7 +768,10 @@ struct HandleExpectNoTextCommand : System<PendingE2ECommand> {
             cmd.retry();
             return;
         }
-        if (cmd.seen_render == gen || registry.get_all().empty()) {
+        // painted_count, not the readable text: a modal covering the
+        // lot is a render that arrived and nothing to read, and this
+        // command would wait out its budget on the case it exists for.
+        if (cmd.seen_render == gen || registry.painted_count() == 0) {
             cmd.retry();
             return;
         }
