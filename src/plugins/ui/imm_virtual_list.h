@@ -1,9 +1,9 @@
 #pragma once
 
-// The row, height and key callbacks are the caller's, so these stay
-// templates in the header with the action enum taken out: one body per
-// callback rather than one per callback and host enum. Erasing the
-// callbacks behind function references is its own move, with text.
+// The row, height and key callbacks are borrowed behind function
+// references and the context is the core, so the windowing body is one
+// body: lite/40 took the action enum out and lite/46 erased the
+// callbacks, and this is where the two meet.
 
 #include <algorithm>
 #include <array>
@@ -104,11 +104,23 @@ struct RowMetrics {
   }
 };
 
+// Borrowed rows. A list in a real app is a lambda over that screen's items,
+// so every screen used to get its own copy of the windowing below.
+using RowRef = FunctionRef<void(size_t, Entity &)>;
+using HeightRef = FunctionRef<float(size_t)>;
+using KeyRef = FunctionRef<size_t(size_t)>;
+
+inline std::vector<size_t> virtual_keys(size_t count, KeyRef key_of) {
+  std::vector<size_t> keys(count);
+  for (size_t i = 0; i < count; i++)
+    keys[i] = key_of(i);
+  return keys;
+}
+
 // Bring the retained index to `count` rows: height_of is asked only for the
 // dirty range, then the prefix is re-summed from the first stale entry.
-template <typename HeightFn>
-void refresh_virtual_index(HasVirtualListIndex &idx, size_t count,
-                           HeightFn &&height_of) {
+inline void refresh_virtual_index(HasVirtualListIndex &idx, size_t count,
+                                  HeightRef height_of) {
   const size_t old = idx.heights.size();
   if (count != old) {
     idx.heights.resize(count);
@@ -148,9 +160,9 @@ void refresh_virtual_index(HasVirtualListIndex &idx, size_t count,
 ///     div(ctx, mk(row, 0), ComponentConfig{}.with_label(items[i]));
 ///   });
 /// ```
-template <typename RenderRow>
 ElementResult virtual_list_impl(UIContextCore &ctx, EntityParent ep_pair,
-                                detail::RowMetrics rows, RenderRow &&render_row,
+                                detail::RowMetrics rows,
+                                detail::RowRef render_row,
                                 ComponentConfig config = ComponentConfig(),
                                 const std::vector<size_t> *keys = nullptr) {
   auto [entity, parent] = deref(ep_pair);
@@ -395,7 +407,7 @@ ElementResult virtual_list(UIContextCore &ctx, EntityParent ep_pair,
   auto rows = detail::RowMetrics::uniform_rows(count, row_height);
   rows.index = &index;
   return virtual_list_impl(ctx, ep_pair, rows,
-                           std::forward<RenderRow>(render_row), config);
+                           render_row, config);
 }
 
 template <typename RenderRow>
@@ -429,14 +441,13 @@ ElementResult virtual_list(UIContextCore &ctx, EntityParent ep_pair,
     index.invalidate(0, count);
   index.uniform_height = 0.f;
   index.row_count = count;
-  detail::refresh_virtual_index(index, count,
-                                std::forward<HeightFn>(height_of));
+  detail::refresh_virtual_index(index, count, height_of);
   detail::RowMetrics rows;
   rows.count = count;
   rows.borrowed = &index.prefix;
   rows.index = &index;
   return virtual_list_impl(ctx, ep_pair, rows,
-                           std::forward<RenderRow>(render_row), config);
+                           render_row, config);
 }
 
 template <typename HeightFn, typename RenderRow>
@@ -505,11 +516,13 @@ ElementResult virtual_list_keyed(UIContextCore &ctx, EntityParent ep_pair,
                                  size_t count, float row_height, KeyFn &&key_of,
                                  RenderRow &&render_row,
                                  ComponentConfig config = ComponentConfig())
-  requires std::invocable<KeyFn, size_t> {
-  std::vector<size_t> keys(count);
-  for (size_t i = 0; i < count; i++) keys[i] = static_cast<size_t>(key_of(i));
+  requires std::invocable<KeyFn, size_t>
+{
+  // The cast stays in the adapter, so a key may still be an enum or an int.
+  const std::vector<size_t> keys = detail::virtual_keys(
+      count, [&](size_t i) { return static_cast<size_t>(key_of(i)); });
   return virtual_list_impl(ctx, ep_pair, detail::RowMetrics::uniform_rows(count, row_height),
-                           std::forward<RenderRow>(render_row), config, &keys);
+                           render_row, config, &keys);
 }
 
 template <typename KeyFn, typename RenderRow>
@@ -533,14 +546,14 @@ ElementResult virtual_list_keyed(UIContextCore &ctx, EntityParent ep_pair,
   auto [entity, parent] = deref(ep_pair);
   (void)parent;
   auto &index = entity.template addComponentIfMissing<HasVirtualListIndex>();
-  detail::refresh_virtual_index(index, count, std::forward<HeightFn>(height_of));
+  detail::refresh_virtual_index(index, count, height_of);
   detail::RowMetrics rows;
   rows.count = count;
   rows.borrowed = &index.prefix;
   rows.index = &index;
-  std::vector<size_t> keys(count);
-  for (size_t i = 0; i < count; i++) keys[i] = static_cast<size_t>(key_of(i));
-  return virtual_list_impl(ctx, ep_pair, rows, std::forward<RenderRow>(render_row), config, &keys);
+  const std::vector<size_t> keys = detail::virtual_keys(
+      count, [&](size_t i) { return static_cast<size_t>(key_of(i)); });
+  return virtual_list_impl(ctx, ep_pair, rows, render_row, config, &keys);
 }
 
 template <typename KeyFn, typename HeightFn, typename RenderRow>
