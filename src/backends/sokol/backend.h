@@ -80,6 +80,14 @@ extern "C" void metal_install_live_resize_draw(void);
 // only compiled under SOKOL_METAL. Declare under the same condition so web
 // (SOKOL_GLES3) builds never reference Metal symbols.
 #if defined(SOKOL_METAL)
+// SOKOL_METAL, not the legacy AFTER_HOURS_USE_METAL alias above: an app that
+// defines AFTER_HOURS_USE_SOKOL on a Mac is on Metal too, and its display
+// link is the same one. Guarding the scheduler on the alias left it running
+// at panel rate for exactly those apps.
+extern "C" void metal_frame_wake(void);
+extern "C" void metal_frame_wake_if_paused(void);
+extern "C" void metal_frame_schedule(double seconds_until_next,
+                                     bool pause_link);
 extern "C" const void *metal_create_system_device(void);
 #ifdef SOKOL_METAL
 extern "C" void metal_install_first_frame_early_draw(void);
@@ -493,21 +501,67 @@ inline void sokol_init_cb() {
     g_init_fn();
 }
 
-inline void sokol_frame_cb() {
-  const bool requested =
-      g_on_demand ? frame_loop::consume_frame_request() : false;
-  const auto decision = g_cadence.on_callback(
-      sapp_frame_duration(), requested,
-      g_on_demand ? frame_loop::Mode::OnDemand : frame_loop::Mode::Continuous,
-      g_target_fps);
-  frame_loop::note_frame(decision.admitted);
-  if (!decision.admitted)
+// What the backend knows that the global scheduler does not. A held key or
+// button and a pointer still moving are continuous demands for this callback
+// rather than immediate ones: an edge drag has to keep autoscrolling while
+// the button is down and nothing is arriving, and a mouse crossing the window
+// must not take a 60 fps cap to the panel rate one move event at a time. Idle
+// time is already past the cap, so the first move of a gesture still draws on
+// the callback it arrives in.
+inline void add_local_input_demand(frame_loop::AdmissionInput &input) {
+  const auto &s = input_state();
+  bool moving = s.mouse_dx != 0.f || s.mouse_dy != 0.f || s.scroll_x != 0.f ||
+                s.scroll_y != 0.f;
+  for (int i = 0; i < MAX_MOUSE_BUTTONS && !moving; i++)
+    moving = s.mouse_down[i];
+  for (int i = 0; i < MAX_KEYS && !moving; i++)
+    moving = s.key_down[i];
+  if (moving)
+    input.add_continuous(frame_loop::FrameReason::Input);
+}
+
+// Leave the platform where the next frame needs it. A frame due inside a
+// vsync or two keeps the display link, because only the link lands on a
+// refresh; anything further out, or nothing at all, pauses it and books one
+// timer. Before this the link fired at panel rate through every idle hour and
+// the callback returned, which is the cost on-demand mode was supposed to
+// remove and only half did.
+inline void update_frame_schedule() {
+#if defined(SOKOL_METAL)
+  if (g_headless || !g_initialized)
     return;
-  const double lap = stm_sec(stm_laptime(&g_last_frame_tick));
-  g_frame_dt = lap > 0.0 ? lap : sapp_frame_duration();
-  if (g_frame_fn)
-    g_frame_fn();
-  input_begin_frame();
+  g_cadence.retarget(frame_loop::mode(), g_target_fps);
+  frame_loop::AdmissionInput input = frame_loop::admission_input();
+  add_local_input_demand(input);
+  const auto next = g_cadence.seconds_until_next_frame(input);
+  constexpr double kDisplayLinkHorizon = 0.05;
+  if (next && *next <= kDisplayLinkHorizon)
+    ::metal_frame_schedule(-1.0, false);
+  else
+    ::metal_frame_schedule(next ? *next : -1.0, true);
+#endif
+}
+
+inline void sokol_frame_cb() {
+  frame_loop::AdmissionInput input = frame_loop::take_admission_input();
+  add_local_input_demand(input);
+  // The global mode, not the copy run() took: set_mode() mid-run has to mean
+  // something, and it already did on raylib.
+  g_on_demand = frame_loop::mode() == frame_loop::Mode::OnDemand;
+  const auto decision = g_cadence.on_callback_at(frame_loop::now_seconds(),
+                                                 input, frame_loop::mode(),
+                                                 g_target_fps);
+  frame_loop::note_decision(decision);
+  if (decision.admitted) {
+    const double lap = stm_sec(stm_laptime(&g_last_frame_tick));
+    g_frame_dt = lap > 0.0 ? lap : sapp_frame_duration();
+    if (g_frame_fn)
+      g_frame_fn();
+    input_begin_frame();
+  }
+  // After the frame, not before it: a system that started an animation or
+  // withdrew the last timer during the frame is the schedule now.
+  update_frame_schedule();
 }
 
 inline void sokol_cleanup_cb() {
@@ -529,26 +583,50 @@ inline void sokol_event_cb(const sapp_event *ev) {
   auto &s = input_state();
   const int kc = static_cast<int>(ev->key_code);
 
-  if (g_on_demand) {
-    switch (ev->type) {
-    case SAPP_EVENTTYPE_KEY_DOWN:
-    case SAPP_EVENTTYPE_CHAR:
-    case SAPP_EVENTTYPE_MOUSE_DOWN:
-    case SAPP_EVENTTYPE_MOUSE_UP:
-    case SAPP_EVENTTYPE_MOUSE_MOVE:
-    case SAPP_EVENTTYPE_MOUSE_SCROLL:
-    case SAPP_EVENTTYPE_RESIZED:
-    case SAPP_EVENTTYPE_FILES_DROPPED:
-    case SAPP_EVENTTYPE_ICONIFIED:
-    case SAPP_EVENTTYPE_FOCUSED:
-    case SAPP_EVENTTYPE_RESTORED:
-    case SAPP_EVENTTYPE_SUSPENDED:
-    case SAPP_EVENTTYPE_RESUMED:
-      frame_loop::request_frame();
-      break;
-    default:
-      break;
-    }
+  // Every mode, not only on-demand. A capped host used to discard the wake
+  // and make a click wait out the cap, which is why a low idle rate felt like
+  // input latency rather than like saving power. Pointer moves and wheel
+  // deltas are not here: they are the continuous demand in
+  // add_local_input_demand, so a gesture runs at the cap instead of past it,
+  // and they still need a callback to be seen in -- hence the wake below.
+  switch (ev->type) {
+  case SAPP_EVENTTYPE_KEY_DOWN:
+  case SAPP_EVENTTYPE_KEY_UP:
+  case SAPP_EVENTTYPE_CHAR:
+  case SAPP_EVENTTYPE_MOUSE_DOWN:
+  case SAPP_EVENTTYPE_MOUSE_UP:
+  case SAPP_EVENTTYPE_MOUSE_ENTER:
+  case SAPP_EVENTTYPE_MOUSE_LEAVE:
+  case SAPP_EVENTTYPE_TOUCHES_BEGAN:
+  case SAPP_EVENTTYPE_TOUCHES_ENDED:
+  case SAPP_EVENTTYPE_TOUCHES_CANCELLED:
+    frame_loop::request_frame(frame_loop::FrameReason::Input);
+    break;
+  case SAPP_EVENTTYPE_RESIZED:
+  case SAPP_EVENTTYPE_ICONIFIED:
+  case SAPP_EVENTTYPE_FOCUSED:
+  case SAPP_EVENTTYPE_UNFOCUSED:
+  case SAPP_EVENTTYPE_RESTORED:
+  case SAPP_EVENTTYPE_SUSPENDED:
+  case SAPP_EVENTTYPE_RESUMED:
+    frame_loop::request_frame(frame_loop::FrameReason::Window);
+    break;
+  case SAPP_EVENTTYPE_FILES_DROPPED:
+    frame_loop::request_frame(frame_loop::FrameReason::Async);
+    break;
+  case SAPP_EVENTTYPE_MOUSE_MOVE:
+  case SAPP_EVENTTYPE_MOUSE_SCROLL:
+  case SAPP_EVENTTYPE_TOUCHES_MOVED:
+    // No request: the delta recorded below is the demand. But a paused
+    // display link will not produce the callback that reads it, so ask the
+    // platform for one and let admission decide.
+#if defined(SOKOL_METAL)
+    if (!g_headless && g_initialized)
+      ::metal_frame_wake_if_paused();
+#endif
+    break;
+  default:
+    break;
   }
 
   {
@@ -878,7 +956,15 @@ struct MetalPlatformAPI {
   // ── Config (legacy API -- prefer RunConfig fields) ──
   static void set_config_flags(unsigned int) { /* handled via RunConfig.flags */
   }
-  static void set_target_fps(int fps) { metal_detail::g_target_fps = fps; }
+  static void set_target_fps(int fps) {
+    metal_detail::g_target_fps = fps;
+#if defined(SOKOL_METAL)
+    // A cap raised while the link is paused with nothing booked would
+    // otherwise wait for an unrelated event to be noticed.
+    if (!metal_detail::g_headless && metal_detail::g_initialized)
+      ::metal_frame_wake_if_paused();
+#endif
+  }
   static void set_exit_key(int) { /* no-op: Metal/Sokol handles quit via sapp */
   }
   static void set_trace_log_level(int) { /* no-op: uses afterhours logging */ }
@@ -1326,10 +1412,14 @@ struct MetalPlatformAPI {
 
   // ── Application control ──
   static void request_quit() {
-    if (metal_detail::g_headless)
+    if (metal_detail::g_headless) {
       metal_detail::g_headless_quit = true;
-    else
-      sapp_request_quit();
+      return;
+    }
+    sapp_request_quit();
+    // Sokol acts on the quit at the end of a frame callback, and a paused
+    // display link with nothing scheduled will not produce one.
+    frame_loop::request_frame(frame_loop::FrameReason::State);
   }
 
   // ── Unified run loop ──
@@ -1370,6 +1460,12 @@ struct MetalPlatformAPI {
 
 #ifdef AFTER_HOURS_USE_METAL
     ::metal_install_live_resize_draw();
+#endif
+#if defined(SOKOL_METAL)
+    // A request from a worker thread or a native callback has to produce a
+    // callback, not merely be noticed by one. Other sokol platforms keep
+    // calling frame_cb themselves, so admission is the whole job there.
+    frame_loop::set_wake_handler([] { ::metal_frame_wake(); });
 #endif
 
     sapp_desc desc{};

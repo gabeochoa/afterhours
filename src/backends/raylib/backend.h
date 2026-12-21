@@ -16,7 +16,9 @@
 #include "headless.h"
 #include "windowed.h"
 
+#include <algorithm>
 #include <cmath>
+#include <deque>
 #include <cstdarg>
 #include <cstdio>
 #include <functional>
@@ -84,17 +86,149 @@ inline void raylib_shutdown() {
   bump_context_epoch();
 }
 
-inline bool host_input_activity() {
-  static raylib::Vector2 last_mouse{-1.f, -1.f};
-  const raylib::Vector2 mouse = raylib::GetMousePosition();
-  bool active = mouse.x != last_mouse.x || mouse.y != last_mouse.y ||
-                raylib::GetMouseWheelMove() != 0.f ||
-                raylib::IsWindowResized();
-  last_mouse = mouse;
-  for (int b = 0; b < 7 && !active; b++)
-    active = raylib::IsMouseButtonDown(b);
-  for (int k = 32; k < 512 && !active; k++)
-    active = raylib::IsKeyDown(k);
+// Input raylib has reported and no frame has taken yet.
+//
+// Raylib has no event callback and no wait: PollInputEvents() is how a host
+// learns anything happened, and it clears the key and character queues, the
+// wheel delta and the pressed edges on its way in. A loop that polls to decide
+// whether a frame is due therefore destroys the evidence for any frame it
+// decides to defer -- a wheel notch seen 4ms before the cap was gone by the
+// cap. So the backend owns what a poll produces: queues are drained into ours,
+// the wheel accumulates, edges latch, and a frame boundary is what clears
+// them, exactly as the next poll used to.
+struct HostInputState {
+  std::deque<int> chars;
+  std::deque<int> keys;
+  float wheel_x = 0.f;
+  float wheel_y = 0.f;
+  bool wheel_counted = false; // this poll's delta is already in the total
+  bool scanned = false;       // this poll's edges are already latched
+  bool key_edge = false;
+  bool button_edge = false;
+  bool window_resized = false;
+  bool files_dropped = false;
+  bool pointer_moved = false;
+  bool have_mouse = false;
+  raylib::Vector2 last_mouse{};
+  bool button_down[7]{};
+  uint64_t drawing_boundaries = 0;
+};
+
+inline HostInputState &host_input_state() {
+  static HostInputState s;
+  return s;
+}
+
+// Draining is idempotent, so a reader can call this without knowing whether
+// the loop got there first. Order is the point: what an earlier poll produced
+// stays in front of what this one did.
+inline void capture_input_queues() {
+  if (!raylib::IsWindowReady())
+    return;
+  auto &s = host_input_state();
+  for (int c = raylib::GetCharPressed(); c > 0; c = raylib::GetCharPressed())
+    s.chars.push_back(c);
+  for (int k = raylib::GetKeyPressed(); k > 0; k = raylib::GetKeyPressed())
+    s.keys.push_back(k);
+}
+
+inline raylib::Vector2 pending_wheel() {
+  auto &s = host_input_state();
+  if (raylib::IsWindowReady() && !s.wheel_counted) {
+    const raylib::Vector2 wheel = raylib::GetMouseWheelMoveV();
+    s.wheel_x += wheel.x;
+    s.wheel_y += wheel.y;
+    s.wheel_counted = true;
+  }
+  return {s.wheel_x, s.wheel_y};
+}
+
+// A poll, and the bookkeeping that says its results have not been taken yet.
+// EndDrawing polls too, and says the same thing in end_drawing below.
+inline void poll_input_events() {
+  raylib::PollInputEvents();
+  auto &s = host_input_state();
+  s.wheel_counted = false;
+  s.scanned = false;
+}
+
+// Everything a frame was given, withdrawn. Unread characters and keys go too:
+// raylib's next poll would have cleared them, and a field that was disabled
+// for a frame must not type that frame's text when it comes back.
+inline void clear_frame_input() {
+  auto &s = host_input_state();
+  s.chars.clear();
+  s.keys.clear();
+  s.wheel_x = s.wheel_y = 0.f;
+  s.key_edge = s.button_edge = s.window_resized = s.files_dropped =
+        s.pointer_moved = false;
+}
+
+struct HostInputActivity {
+  bool immediate = false;
+  bool continuous = false;
+};
+
+// What is pending, in the scheduler's two classes. Edges are immediate; a
+// pointer still moving, a wheel still turning and a key still held are
+// continuous, so a gesture runs at the cap rather than past it and an edge
+// drag keeps autoscrolling while nothing is arriving. Sokol says the same
+// thing from its own state, which is what makes the two backends agree.
+inline HostInputActivity host_input_activity() {
+  auto &s = host_input_state();
+  if (!raylib::IsWindowReady())
+    return {};
+  capture_input_queues();
+  const raylib::Vector2 wheel = pending_wheel();
+  if (!s.scanned) {
+    s.scanned = true;
+    const raylib::Vector2 mouse = raylib::GetMousePosition();
+    if (s.have_mouse &&
+        (mouse.x != s.last_mouse.x || mouse.y != s.last_mouse.y))
+      s.pointer_moved = true;
+    s.have_mouse = true;
+    s.last_mouse = mouse;
+    s.window_resized = s.window_resized || raylib::IsWindowResized();
+    s.files_dropped = s.files_dropped ||
+                      (file_drop::enabled() && raylib::IsFileDropped());
+    // Button edges from levels, not IsMouseButtonPressed: that query loses
+    // presses on macOS, which is why mouse_edges.h exists.
+    for (int b = 0; b < 7; b++) {
+      const bool down = raylib::IsMouseButtonDown(b);
+      if (down != s.button_down[b])
+        s.button_edge = true;
+      s.button_down[b] = down;
+    }
+    // The queues catch a tap that began and ended inside one poll, where the
+    // pressed array sees no change at all; the arrays catch the keys that
+    // queue nothing.
+    for (int k = 32; k < 512 && !s.key_edge; k++)
+      s.key_edge = raylib::IsKeyPressed(k) || raylib::IsKeyReleased(k) ||
+                   raylib::IsKeyPressedRepeat(k);
+  }
+  bool held = false;
+  if (raylib::IsWindowFocused()) {
+    for (int b = 0; b < 7 && !held; b++)
+      held = s.button_down[b];
+    for (int k = 32; k < 512 && !held; k++)
+      held = raylib::IsKeyDown(k);
+  }
+  return {s.key_edge || s.button_edge || s.window_resized || s.files_dropped ||
+              !s.chars.empty() || !s.keys.empty(),
+          s.pointer_moved || wheel.x != 0.f || wheel.y != 0.f || held};
+}
+
+// The run loop's own timing, live so set_target_fps can change it mid-run.
+inline frame_loop::CadenceDriver &cadence() {
+  static frame_loop::CadenceDriver driver;
+  return driver;
+}
+inline int &target_fps() {
+  static int fps = 0;
+  return fps;
+}
+inline bool &run_loop_active() {
+  static bool active = false;
   return active;
 }
 
@@ -540,7 +674,14 @@ struct RaylibPlatformAPI {
   static void set_config_flags(unsigned int flags) {
     raylib::SetConfigFlags(flags);
   }
-  static void set_target_fps(int fps) { raylib::SetTargetFPS(fps); }
+  static void set_target_fps(int fps) {
+    raylib_backend::target_fps() = fps;
+    // Inside run() the scheduler owns the wait, because a sleep inside
+    // EndDrawing cannot be woken by a worker finishing. A host with its own
+    // loop keeps raylib's cap exactly as before.
+    if (!raylib_backend::run_loop_active())
+      raylib::SetTargetFPS(fps);
+  }
   static void set_exit_key(int key) { raylib::SetExitKey(key); }
   static void set_trace_log_level(int level) {
     backend_log_detail::note_raylib_level(level);
@@ -553,7 +694,16 @@ struct RaylibPlatformAPI {
 
   // ── Frame ──
   static void begin_drawing() { raylib::BeginDrawing(); }
-  static void end_drawing() { raylib::EndDrawing(); }
+  static void end_drawing() {
+    // Before, not after: EndDrawing polls, and what it polls belongs to the
+    // next frame rather than to the one that just drew.
+    raylib_backend::clear_frame_input();
+    raylib::EndDrawing();
+    auto &input = raylib_backend::host_input_state();
+    input.wheel_counted = false;
+    input.scanned = false;
+    input.drawing_boundaries++;
+  }
   static void clear_background(afterhours::ColorLike auto c) {
     raylib::ClearBackground(raylib::Color{c.r, c.g, c.b, c.a});
   }
@@ -578,7 +728,14 @@ struct RaylibPlatformAPI {
     }
     return raylib::GetScreenHeight();
   }
-  static float get_frame_time() { return raylib::GetFrameTime(); }
+  static float get_frame_time() {
+    // Time since the last frame the app ran. Raylib's timer holds the
+    // duration of the frame before an idle stretch, so a toast that should
+    // have expired during the stretch would start again from it.
+    if (raylib_backend::run_loop_active())
+      return static_cast<float>(frame_loop::last_frame_decision().dt);
+    return raylib::GetFrameTime();
+  }
   static float get_fps() { return static_cast<float>(raylib::GetFPS()); }
   static double get_time() {
     if (raylib_backend::raylib_is_headless())
@@ -672,8 +829,24 @@ struct RaylibPlatformAPI {
   static bool is_key_pressed_repeat(int key) {
     return raylib::IsKeyPressedRepeat(key);
   }
-  static int get_char_pressed() { return raylib::GetCharPressed(); }
-  static int get_key_pressed() { return raylib::GetKeyPressed(); }
+  static int get_char_pressed() {
+    raylib_backend::capture_input_queues();
+    auto &chars = raylib_backend::host_input_state().chars;
+    if (chars.empty())
+      return 0;
+    const int c = chars.front();
+    chars.pop_front();
+    return c;
+  }
+  static int get_key_pressed() {
+    raylib_backend::capture_input_queues();
+    auto &keys = raylib_backend::host_input_state().keys;
+    if (keys.empty())
+      return 0;
+    const int k = keys.front();
+    keys.pop_front();
+    return k;
+  }
 
   // ── Input: mouse ──
   static bool is_mouse_button_pressed(int btn) {
@@ -688,7 +861,12 @@ struct RaylibPlatformAPI {
   static bool is_mouse_button_up(int btn) {
     return raylib::IsMouseButtonUp(btn);
   }
-  static float get_mouse_wheel_move() { return raylib::GetMouseWheelMove(); }
+  static float get_mouse_wheel_move() {
+    return raylib_backend::pending_wheel().y;
+  }
+  static raylib::Vector2 get_mouse_wheel_move_v() {
+    return raylib_backend::pending_wheel();
+  }
 
   using Vec2 = raylib::Vector2;
   using Camera2D = raylib::Camera2D;
@@ -739,12 +917,13 @@ struct RaylibPlatformAPI {
     if (cfg.audio)
       raylib_backend::open_audio();
     frame_loop::set_mode(cfg.frame_mode);
+    raylib_backend::target_fps() = cfg.target_fps;
+    raylib_backend::cadence().configure(cfg.frame_mode, cfg.target_fps);
+    raylib_backend::cadence().prime();
     frame_loop::request_frame();
     if (cfg.init)
       cfg.init();
     auto run_frame = [&cfg] {
-      frame_loop::consume_frame_request();
-      frame_loop::note_frame(true);
       if (file_drop::enabled() && raylib::IsWindowReady() &&
           raylib::IsFileDropped()) {
         raylib::FilePathList dropped = raylib::LoadDroppedFiles();
@@ -757,23 +936,57 @@ struct RaylibPlatformAPI {
       if (cfg.frame)
         cfg.frame();
     };
-    if (!headless && cfg.frame_mode == frame_loop::Mode::OnDemand) {
+    if (!headless) {
+      // The scheduler owns the wait from here. Raylib's own cap sleeps inside
+      // EndDrawing, where nothing can wake it, so a worker finishing or a
+      // click arriving during the sleep waited out the whole cap; and its
+      // on-demand loop polled every 100ms, which was the input latency of an
+      // idle app. Now the loop sleeps until the next frame is due or the
+      // schedule changes, polling in short slices because raylib exposes no
+      // event wait -- and a poll that finds something the cap defers keeps it,
+      // in HostInputState, rather than clearing it.
+      raylib_backend::run_loop_active() = true;
+      raylib::SetTargetFPS(0);
+      auto &driver = raylib_backend::cadence();
       while (!window_should_close() && !quit_flag()) {
-        while (!frame_loop::wait_for_frame_request(100)) {
-          if (window_should_close() || quit_flag())
-            break;
-          raylib::PollInputEvents();
-          if (raylib_backend::host_input_activity())
-            frame_loop::request_frame();
+        frame_loop::AdmissionInput input = frame_loop::take_admission_input();
+        const auto local = raylib_backend::host_input_activity();
+        if (local.immediate)
+          input.add_immediate(frame_loop::FrameReason::Input);
+        if (local.continuous)
+          input.add_continuous(frame_loop::FrameReason::Input);
+        const auto decision = driver.on_callback_at(
+            frame_loop::now_seconds(), input, frame_loop::mode(),
+            raylib_backend::target_fps());
+        frame_loop::note_decision(decision);
+        if (decision.admitted) {
+          const uint64_t boundaries =
+              raylib_backend::host_input_state().drawing_boundaries;
+          run_frame();
+          // A frame that never drew still took the input it was admitted for.
+          if (raylib_backend::host_input_state().drawing_boundaries ==
+              boundaries)
+            raylib_backend::clear_frame_input();
+          continue;
         }
-        if (window_should_close() || quit_flag())
-          break;
-        run_frame();
+        driver.retarget(frame_loop::mode(), raylib_backend::target_fps());
+        const auto next = driver.seconds_until_next_frame(input);
+        constexpr double kPollSlice = 0.005;
+        const double sleep =
+            next ? std::min(kPollSlice, std::max(*next, 0.001)) : kPollSlice;
+        frame_loop::wait_for_change(
+            static_cast<int>(std::ceil(sleep * 1000.0)),
+            frame_loop::generation());
+        raylib_backend::poll_input_events();
       }
+      raylib_backend::run_loop_active() = false;
     } else {
       // No window to ask whether it should close, so run until the app quits.
-      while ((headless || !window_should_close()) && !quit_flag())
+      while (!quit_flag()) {
+        frame_loop::consume_frame_request();
+        frame_loop::note_frame(true);
         run_frame();
+      }
     }
     if (cfg.cleanup)
       cfg.cleanup();
