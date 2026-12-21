@@ -134,8 +134,9 @@ TEST(timeout_clears_pending_chords) {
   auto &pending = f.entity.addComponent<PendingE2ECommand>();
   pending.name = "key";
   pending.args = {"SUPER+A"};
-  runner.set_timeout(0.001f);
+  runner.set_timeout_ticks(1);
   runner.tick(1.f);
+  runner.tick(1.f); // the charged tick past the budget
   CHECK(runner.has_timed_out());
   CHECK(runner.is_finished());
   CHECK(pending.is_consumed());
