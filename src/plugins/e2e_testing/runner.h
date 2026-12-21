@@ -9,6 +9,8 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <map>
+#include <set>
 #include <sstream>
 #include <string_view>
 
@@ -252,7 +254,9 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
         } else if (cmd.name == "wait_frames") {
             int frames = 1;
             std::istringstream(args.next()) >> frames;
-            if (frames <= 0) frames = 1;
+            // 0 is a script saying "no frame", and dispatch treats it as
+            // the no-op it is. It used to cost a frame anyway.
+            if (frames < 0) frames = 1;
             // Frames, not the seconds those frames would take at 60Hz. The
             // host decides its own tick rate, and --time-scale changes dt, so
             // a duration here made the count depend on both.
@@ -546,6 +550,58 @@ class E2ERunner {
         slow_mode_ = enabled;
         slow_delay_ = delay_seconds;
     }
+    // -- Several commands in one frame ----------------------------------
+    //
+    // Dispatch used to be one command per tick whatever the command was, so
+    // a script's floor was its command count in full update passes plus a
+    // settle frame apiece. Three kinds, and only the first two ever share a
+    // tick, each only with its own kind:
+    //
+    //   Check    a retrying read of state a previous frame built. Adjacent
+    //            checks dispatch together and settle once. They may all
+    //            pend: each retries on its own budget, dispatch holds
+    //            while any does, and cleanup times each out by name. The
+    //            library's own list is in dispatch_kind() and is positive
+    //            reads only -- expect_no_text / expect_no_ui / absent are
+    //            barriers, because absence at an earlier frame is a weaker
+    //            claim than absence after the check before it settled.
+    //   Instant  a host knob run synchronously by the runner, in script
+    //            order, so a later knob reads what an earlier one wrote.
+    //            This is the ordered half, and it is synchronous on
+    //            purpose: handlers are systems, a system runs over every
+    //            pending entity, and two system commands dispatched
+    //            together run in registration order, not script order.
+    //            Nothing that needs layout, a render, or a retry belongs
+    //            here; asking to retry is a failure naming the command.
+    //   Barrier  everything else: input, clicks, waits, screenshots,
+    //            dumps, wait_until, running commands, unknown names, and
+    //            the script boundary.
+    //
+    // A check run and an instant run never share a tick either: a knob that
+    // just changed host state is exactly what a check must not read around.
+    // Slow mode turns all of it off, since its point is watching one
+    // command at a time.
+    using InstantHandler = std::function<void(PendingE2ECommand &)>;
+    void register_instant_command(std::string name, InstantHandler fn) {
+        instant_handlers_[std::move(name)] = std::move(fn);
+    }
+    // A host check implemented as a handler system. The promise being made:
+    // it reads state a previous frame built, mutates nothing a neighbouring
+    // check can see, and retries (retry/retry_with/expect) rather than
+    // failing on a state that has not landed yet.
+    void declare_check_command(std::string name) {
+        declared_checks_.insert(std::move(name));
+    }
+    void set_batch_dispatch(bool enabled, std::size_t max_per_tick = 64) {
+        batch_dispatch_ = enabled;
+        max_batch_ = max_per_tick == 0 ? 1 : max_per_tick;
+    }
+    // How many ticks dispatched more than one command, and the most any
+    // tick dispatched. A host measuring its suite should not have to infer
+    // whether this did anything from wall clock.
+    std::size_t batched_ticks() const { return batched_ticks_; }
+    std::size_t largest_batch() const { return largest_batch_; }
+
     template <typename F> void set_screenshot_callback(F fn) {
         screenshot_fn_ = as_screenshot_fn(std::move(fn));
     }
@@ -664,14 +720,35 @@ class E2ERunner {
         EntityHelper::get_default_collection().merge_entity_arrays();
         if (has_pending_commands()) return;
 
-        dispatch_command(cmd);
+        // One barrier, or one run of same-kind checks or instants. The
+        // settle is the run's longest, paid once: a check that owed a frame
+        // still gets it before whatever follows, it just does not owe one
+        // per neighbour.
+        const DispatchKind kind = dispatch_kind(cmd);
+        std::size_t dispatched = 0;
+        wait_time_ = 0.0f;
+        wait_ticks_ = 0;
+        while (index_ < commands_.size()) {
+            const ParsedCommand &next = commands_[index_];
+            if (dispatched > 0 &&
+                (kind == DispatchKind::Barrier ||
+                 dispatched >= max_batch_ || dispatch_kind(next) != kind))
+                break;
+            if (kind == DispatchKind::Instant)
+                run_instant(next);
+            else
+                dispatch_command(next);
+            wait_time_ = std::max(wait_time_, next.wait_seconds);
+            wait_ticks_ = std::max(wait_ticks_, next.wait_ticks);
+            index_++;
+            dispatched++;
+        }
         EntityHelper::get_default_collection().merge_entity_arrays();
-        wait_time_ = cmd.wait_seconds;
-        wait_ticks_ = cmd.wait_ticks;
         if (slow_mode_) {
             wait_time_ += slow_delay_;
         }
-        index_++;
+        if (dispatched > 1) batched_ticks_++;
+        largest_batch_ = std::max(largest_batch_, dispatched);
         // Deliberately no finalize here even at the end of the stream: the
         // command just dispatched has not run yet. The index_ >= size branch
         // above drains it first, which is what makes a single-script run
@@ -863,6 +940,73 @@ class E2ERunner {
     void printResults() const { print_results(); }
 
    private:
+    enum class DispatchKind { Barrier, Check, Instant };
+
+    DispatchKind dispatch_kind(const ParsedCommand &cmd) const {
+        if (!batch_dispatch_ || slow_mode_ || !cmd.parse_error.empty() ||
+            cmd.wait_until_seconds > 0.f || cmd.wall_seconds > 0.f ||
+            cmd.name == kScriptBoundary)
+            return DispatchKind::Barrier;
+        if (instant_handlers_.contains(cmd.name) ||
+            (cmd.name == "wait_frames" && cmd.wait_ticks == 0) ||
+            (cmd.name == "validate" && property_getter_ &&
+             cmd.args.size() >= 2))
+            return DispatchKind::Instant;
+        // The library's positive retrying reads. Every one either waits for
+        // a render checkpoint or retries with its mismatch, and none writes
+        // state a neighbour reads. Not here, deliberately: expect_no_text,
+        // expect_no_ui, expect_no_focus and assert_ui_text absent (absence
+        // earlier is weaker), assert_no_overflow / assert_within_parents (they fail on the first\n        // fresh render rather than retrying), expect_screenshot and the dumps (pixels and
+        // output order), expect_unread_key, and every audio/terminal/3D
+        // check, whose handlers live in packs this header cannot see run.
+        static constexpr std::array<std::string_view, 16> checks = {
+            "expect_text", "expect_text_i", "expect_text_fully_visible",
+            "assert_ui", "assert_ui_text", "expect_point_in",
+            "expect_focused",
+            "expect_hovered", "expect_checkbox", "expect_slider",
+            "expect_accessible", "expect_input_text",
+            "expect_input_selection", "expect_selected_text",
+            "expect_clipboard", "expect_window_size"};
+        const bool absent =
+            cmd.name == "assert_ui_text" &&
+            std::find(cmd.args.begin(), cmd.args.end(), "absent") !=
+                cmd.args.end();
+        if (!absent && (detail::contains(checks, cmd.name) ||
+                        declared_checks_.contains(cmd.name)))
+            return DispatchKind::Check;
+        return DispatchKind::Barrier;
+    }
+
+    void run_instant(const ParsedCommand &cmd) {
+        last_dispatched_line = cmd.line_number;
+        if (cmd.name == "wait_frames") return;  // wait_frames 0
+        if (cmd.name == "validate" && !instant_handlers_.contains(cmd.name)) {
+            dispatch_command(cmd);  // already synchronous, and consumed
+            return;
+        }
+        PendingE2ECommand pending;
+        pending.name = cmd.name;
+        pending.args = cmd.args;
+        pending.line_number = cmd.line_number;
+        instant_handlers_.at(cmd.name)(pending);
+        if (pending.is_running() || pending.is_retry()) {
+            // The trait was the whole contract. Say so in the script's
+            // terms rather than dropping the retry on the floor.
+            pending.fail(std::format(
+                "'{}' is registered instant and asked for another frame; "
+                "instant commands finish in the tick they dispatch in, so "
+                "this one wants a handler system",
+                cmd.name));
+        }
+        if (!pending.is_consumed()) pending.consume();
+        if (!pending.succeeded()) {
+            failed_ = true;
+            current_script_errors_++;
+            log_warn("[E2E ERROR] {} (line {}): {}", cmd.name, cmd.line_number,
+                     pending.error_message);
+        }
+    }
+
     void dispatch_command(const ParsedCommand &cmd) {
         last_dispatched_line = cmd.line_number;
         wall_deadline.reset();
@@ -1133,6 +1277,12 @@ class E2ERunner {
     std::function<void()> clear_fn_;
     std::function<void(const ScriptInfo &)> clear_with_info_fn;
     std::function<std::string(const std::string &)> property_getter_;
+    std::map<std::string, InstantHandler> instant_handlers_;
+    std::set<std::string> declared_checks_;
+    bool batch_dispatch_ = true;
+    std::size_t max_batch_ = 64;
+    std::size_t batched_ticks_ = 0;
+    std::size_t largest_batch_ = 0;
 };
 
 }  // namespace testing
