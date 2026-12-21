@@ -278,6 +278,7 @@ struct ComponentConfig {
   std::vector<std::any> extensions;
   std::optional<TextUnitMotion> unit_motion;
   float blur = 0.f;
+  std::optional<BackdropBlur> backdrop_blur;
   graphics::ShaderType *shader = nullptr;
   std::optional<blend::Mode> blend_mode;
   float origin_x = 0.5f;
@@ -856,6 +857,22 @@ struct ComponentConfig {
   }
   ComponentConfig &with_blur(float radius) {
     blur = radius;
+    return *this;
+  }
+  // Glass. The renderer resolves everything already painted under this
+  // widget's rounded rect, blurs it and lays the tint over it, before the
+  // widget's own fill -- so a translucent background works as the tint
+  // too, and the tint here can stay transparent. Radius is logical
+  // pixels. On sokol this asks for the readable window frame; setting
+  // Config::readable_frame avoids spending the first frame sharp.
+  ComponentConfig &with_backdrop_blur(BackdropBlur material) {
+    backdrop_blur = material;
+    return *this;
+  }
+  ComponentConfig &with_backdrop_blur(float radius,
+                                      Color tint = Color{255, 255, 255, 0},
+                                      float saturation = 1.f) {
+    backdrop_blur = BackdropBlur{radius, tint, saturation};
     return *this;
   }
   ComponentConfig &with_unit_motion(TextUnitMotion m) {
@@ -1608,6 +1625,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.unit_motion = overrides.unit_motion;
     if (overrides.blur != 0.f)
       merged.blur = overrides.blur;
+    if (overrides.backdrop_blur.has_value())
+      merged.backdrop_blur = overrides.backdrop_blur;
     if (overrides.shader)
       merged.shader = overrides.shader;
     if (overrides.blend_mode.has_value())

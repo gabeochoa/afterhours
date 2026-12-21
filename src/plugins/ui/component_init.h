@@ -732,6 +732,9 @@ Entity &parent, const ComponentConfig &config,
     hb->mode = *config.blend_mode;
   if (config.blur > 0.f)
     entity.addComponentIfMissing<HasBlur>().radius = config.blur;
+  if (auto *glass =
+          entity.toggleComponent<HasBackdropBlur>(config.backdrop_blur.has_value()))
+    glass->material = *config.backdrop_blur;
   if (config.origin_x != 0.5f || config.origin_y != 0.5f) {
     auto &mods = entity.addComponentIfMissing<HasUIModifiers>();
     mods.origin_x = config.origin_x;

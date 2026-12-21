@@ -17,6 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../../backdrop_blur_types.h"
 #include "../../drawing_helpers.h"
 #include "../../ecs.h"
 #include "../../logging.h"
@@ -344,6 +345,13 @@ struct HasButtonAnimState : BaseComponent {
 
 struct HasBlur : BaseComponent {
   float radius = 0.f;
+};
+
+// Glass: what is already behind the widget, blurred where the widget is.
+// Distinct from HasBlur above, which queues the widget's own rect for an
+// app post pass and is resolved by nobody in the renderer.
+struct HasBackdropBlur : BaseComponent {
+  BackdropBlur material;
 };
 
 struct HasShader : BaseComponent {

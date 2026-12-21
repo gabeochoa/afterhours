@@ -1018,6 +1018,93 @@ inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
       tint, segments);
 }
 
+// One separable pass, or an exact copy when the direction is zero, from a
+// physical top-left region of src into dst, which must be the active
+// target. The kernel is resources/shaders/blur.fs, carried here so glass
+// does not depend on an app having shipped the resources directory.
+inline bool blur_render_texture_region(const graphics::RenderTextureType &src,
+                                       const graphics::RenderTextureType &dst,
+                                       RectangleType src_rect,
+                                       RectangleType dest_rect,
+                                       Vector2Type direction,
+                                       float saturation = 1.f) {
+  if (src.texture.width <= 0 || src.texture.height <= 0 ||
+      dst.texture.width <= 0 || dst.texture.height <= 0)
+    return false;
+  struct BlurShader {
+    raylib::Shader shader{};
+    int direction = -1;
+    int saturation = -1;
+    std::uint64_t epoch = 0;
+    bool tried = false;
+  };
+  static BlurShader blur;
+  if (blur.epoch != graphics::context_epoch()) {
+    blur = {};
+    blur.epoch = graphics::context_epoch();
+  }
+  if (!blur.tried) {
+    blur.tried = true;
+    blur.shader = raylib::LoadShaderFromMemory(nullptr, R"GLSL(
+#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+uniform vec2 direction;
+uniform float saturation;
+out vec4 finalColor;
+vec4 tap(float offset) {
+    return texture(texture0, clamp(fragTexCoord + direction * offset, 0.0, 1.0));
+}
+void main() {
+    vec4 sum = tap(0.0) * 0.2270270270;
+    sum += tap(1.3846153846) * 0.3162162162;
+    sum += tap(-1.3846153846) * 0.3162162162;
+    sum += tap(3.2307692308) * 0.0702702703;
+    sum += tap(-3.2307692308) * 0.0702702703;
+    float grey = dot(sum.rgb, vec3(0.2126, 0.7152, 0.0722));
+    sum.rgb = grey + (sum.rgb - grey) * saturation;
+    finalColor = sum * colDiffuse * fragColor;
+}
+)GLSL");
+    if (blur.shader.id != 0) {
+      blur.direction = raylib::GetShaderLocation(blur.shader, "direction");
+      blur.saturation = raylib::GetShaderLocation(blur.shader, "saturation");
+    }
+  }
+  if (blur.shader.id == 0)
+    return false;
+  raylib::SetTextureFilter(src.texture, raylib::TEXTURE_FILTER_BILINEAR);
+  raylib::SetTextureWrap(src.texture, raylib::TEXTURE_WRAP_CLAMP);
+  const float dir[2] = {direction.x, direction.y};
+  raylib::SetShaderValue(blur.shader, blur.direction, dir,
+                         raylib::SHADER_UNIFORM_VEC2);
+  raylib::SetShaderValue(blur.shader, blur.saturation, &saturation,
+                         raylib::SHADER_UNIFORM_FLOAT);
+  blend::Separate replace;
+  replace.src_rgb = blend::Factor::One;
+  replace.dst_rgb = blend::Factor::Zero;
+  replace.src_alpha = blend::Factor::One;
+  replace.dst_alpha = blend::Factor::Zero;
+  blend_separate_scope writing(replace);
+  raylib::BeginShaderMode(blur.shader);
+  // Bottom-up, as every raylib render texture is.
+  raylib::DrawTexturePro(
+      src.texture,
+      RectangleType{src_rect.x,
+                    src.texture.height - src_rect.y - src_rect.height,
+                    src_rect.width, -src_rect.height},
+      dest_rect, Vector2Type{0, 0}, 0.f, Color{255, 255, 255, 255});
+  raylib::EndShaderMode();
+  return true;
+}
+
+inline graphics::RenderTextureType *active_render_texture() {
+  const auto &stack = texture_mode_stack();
+  return stack.empty() ? nullptr : stack.back().rt;
+}
+
 inline bool capture_render_texture(const graphics::RenderTextureType &rt,
                                    const std::filesystem::path &path) {
   raylib::Image img = raylib::LoadImageFromTexture(rt.texture);

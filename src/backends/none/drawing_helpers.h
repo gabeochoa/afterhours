@@ -409,6 +409,15 @@ inline bool draw_render_texture_rounded(const graphics::RenderTextureType &,
   return false;
 }
 
+inline bool blur_render_texture_region(const graphics::RenderTextureType &,
+                                       const graphics::RenderTextureType &,
+                                       RectangleType, RectangleType,
+                                       Vector2Type, float = 1.f) {
+  log_error("@notimplemented blur_render_texture_region");
+  return false;
+}
+inline graphics::RenderTextureType *active_render_texture() { return nullptr; }
+
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &, RectangleType) {
   log_error("@notimplemented copy_screen_to_render_texture");
 }
