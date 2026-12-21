@@ -357,6 +357,15 @@ inline ShaderType load_shader_source(const char *vs_text, const char *fs_text,
   desc.dialect = dialect;
   return load_shader_source(desc);
 }
+// The whole declared block as bytes (shader_source.h), and the layout it
+// was given, offsets included.
+inline bool set_shader_uniforms(ShaderType &shader, const void *data,
+                                std::size_t size) {
+  return PlatformAPI::set_shader_uniforms(shader, data, size);
+}
+inline std::vector<ShaderUniformField> shader_uniforms(const ShaderType &shader) {
+  return PlatformAPI::shader_uniforms(shader);
+}
 inline std::string last_shader_compile_error() {
   return PlatformAPI::last_shader_compile_error();
 }

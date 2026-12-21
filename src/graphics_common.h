@@ -276,6 +276,8 @@ concept PlatformBackend = requires {
   } -> std::same_as<void>;
   { T::load_shader_source(std::declval<const ShaderSourceDesc &>()) } -> std::same_as<ShaderType>;
   { T::last_shader_compile_error() } -> std::same_as<std::string>;
+  { T::set_shader_uniforms(std::declval<ShaderType &>(), std::declval<const void *>(), std::size_t{}) } -> std::same_as<bool>;
+  { T::shader_uniforms(std::declval<const ShaderType &>()) } -> std::same_as<std::vector<ShaderUniformField>>;
   { T::begin_shader_mode(std::declval<ShaderType &>()) } -> std::same_as<void>;
   { T::end_shader_mode() } -> std::same_as<void>;
 

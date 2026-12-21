@@ -1811,6 +1811,10 @@ inline bool draw_quad(graphics::ShaderType &shader, RectangleType rect,
   }
   if (!(rect.width > 0.f) || !(rect.height > 0.f))
     return false;
+  if (!view && it->second.bound_view) {
+    view = it->second.bound_view;
+    sampler = it->second.bound_sampler;
+  }
   if (it->second.sampled_texture != (view != 0)) {
     log_error("draw_shader_rect: '{}' {}",
               it->second.label,
@@ -1842,9 +1846,12 @@ inline bool draw_quad(graphics::ShaderType &shader, RectangleType rect,
   params.uv_size[1] = uv_h;
   const auto scissor = graphics::metal_detail::g_pass_scissor;
   const std::uint32_t id = shader.id;
+  // Snapshot, not a reference: the quad draws at pass flush, and a uniform
+  // set after it belongs to the next quad.
+  const std::vector<std::uint8_t> uniforms = it->second.uniform_bytes;
   capture::record("shader_rect", rect, tint);
   graphics::metal_detail::queue_direct_draw(
-      [id, pip, pass, scissor, params, view, sampler] {
+      [id, pip, pass, scissor, params, view, sampler, uniforms] {
         // Unloaded between the draw and the pass flush: its pipeline is
         // gone with it, so the quad is too.
         if (!graphics::metal_detail::g_shaders.contains(id))
@@ -1858,6 +1865,10 @@ inline bool draw_quad(graphics::ShaderType &shader, RectangleType rect,
           sg_apply_bindings(&bind);
         }
         sg_apply_uniforms(0, SG_RANGE(params));
+        if (!uniforms.empty()) {
+          const sg_range block{uniforms.data(), uniforms.size()};
+          sg_apply_uniforms(1, &block);
+        }
         sg_draw(0, 4, 1);
       });
   return true;
