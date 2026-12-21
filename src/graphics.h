@@ -350,7 +350,11 @@ inline void end_mode_2d() { PlatformAPI::end_mode_2d(); }
 
 inline void request_quit() { PlatformAPI::request_quit(); }
 
-inline void run(const RunConfig &cfg) { PlatformAPI::run(cfg); }
+inline void run(const RunConfig &cfg) {
+  if (cfg.readable_frame)
+    set_readable_frame(true);
+  PlatformAPI::run(cfg);
+}
 
 } // namespace afterhours::graphics
 

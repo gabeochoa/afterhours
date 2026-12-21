@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../graphics_common.h"
+#include "../../rounded_clip.h"
 
 #include "../../capture.h"
 #include "../../blend.h"
@@ -43,6 +44,8 @@ enum class RenderPrimitiveType {
   Image,
   ScissorStart,
   ScissorEnd,
+  RoundedClipStart,
+  RoundedClipEnd,
   ShaderStart,
   ShaderEnd,
   BlendStart,
@@ -220,6 +223,13 @@ struct RenderPrimitive {
       float scale;
     } custom;
 
+    struct {
+      RectangleType rect;
+      float radius;
+      std::bitset<4> corners;
+      int segments;
+    } rounded_clip;
+
     // Default constructor for union
     PrimitiveData() { std::memset(this, 0, sizeof(PrimitiveData)); }
   } data;
@@ -349,6 +359,20 @@ public:
 
   static RenderPrimitive scissor_end(int layer, EntityID entity_id = -1) {
     return RenderPrimitive(RenderPrimitiveType::ScissorEnd, layer, entity_id);
+  }
+
+  static RenderPrimitive rounded_clip_start(RoundedClipShape shape, int layer,
+                                            EntityID entity_id = -1) {
+    RenderPrimitive cmd(RenderPrimitiveType::RoundedClipStart, layer, entity_id);
+    cmd.data.rounded_clip.rect = shape.rect;
+    cmd.data.rounded_clip.radius = shape.radius;
+    cmd.data.rounded_clip.corners = shape.corners;
+    cmd.data.rounded_clip.segments = shape.segments;
+    return cmd;
+  }
+
+  static RenderPrimitive rounded_clip_end(int layer, EntityID entity_id = -1) {
+    return RenderPrimitive(RenderPrimitiveType::RoundedClipEnd, layer, entity_id);
   }
 
   static RenderPrimitive shader_start(graphics::ShaderType *shader, int layer,
@@ -676,6 +700,15 @@ public:
     commands_.push_back(RenderPrimitive::scissor_end(layer, entity_id));
   }
 
+  void add_rounded_clip_start(RoundedClipShape shape, int layer,
+                              EntityID entity_id = -1) {
+    commands_.push_back(
+        RenderPrimitive::rounded_clip_start(shape, layer, entity_id));
+  }
+  void add_rounded_clip_end(int layer, EntityID entity_id = -1) {
+    commands_.push_back(RenderPrimitive::rounded_clip_end(layer, entity_id));
+  }
+
   void add_shader_start(graphics::ShaderType *shader, int layer, EntityID entity_id = -1) {
     commands_.push_back(RenderPrimitive::shader_start(shader, layer, entity_id));
   }
@@ -770,6 +803,13 @@ public:
     std::optional<std::array<int, 4>> active_clip;
     blend::Mode active_blend = blend::current();
     std::optional<graphics::ShaderType> active_shader;
+    // Open rounded clips, with the scissor each suspended. A fresh target
+    // starts unclipped, and the outer scissor is still the outer pass's.
+    struct OpenClip {
+      std::unique_ptr<RoundedClipScope> scope;
+      std::optional<std::array<int, 4>> scissor;
+    };
+    std::vector<OpenClip> clips;
     size_t i = 0;
     while (i < commands.size()) {
       const auto &cmd = commands[i];
@@ -872,6 +912,41 @@ public:
         i++;
         break;
 
+      case RenderPrimitiveType::RoundedClipStart: {
+        const auto &clip = cmd.data.rounded_clip;
+        auto scope = std::make_unique<RoundedClipScope>(RoundedClipShape{
+            clip.rect, clip.radius, clip.corners, clip.segments});
+        if (scope->active()) {
+          clips.push_back(OpenClip{std::move(scope), active_clip});
+          active_clip.reset();
+          active_blend = blend::current();
+        } else {
+          // No target: content draws square, and the matching end finds
+          // no clip of its own to close.
+          clips.push_back(OpenClip{nullptr, active_clip});
+        }
+        i++;
+        break;
+      }
+
+      case RenderPrimitiveType::RoundedClipEnd: {
+        if (!clips.empty()) {
+          OpenClip clip = std::move(clips.back());
+          clips.pop_back();
+          if (clip.scope) {
+            clip.scope->end();
+            active_clip = clip.scissor;
+            if (active_clip)
+              begin_scissor_mode((*active_clip)[0], (*active_clip)[1],
+                                 (*active_clip)[2], (*active_clip)[3]);
+            active_blend = blend::current();
+            note_draw(true);
+          }
+        }
+        i++;
+        break;
+      }
+
       case RenderPrimitiveType::ShaderStart: {
         auto *shader = cmd.data.shader.shader;
         if (!shader || shader->id == 0 ||
@@ -921,7 +996,13 @@ public:
           i += 2; // adjacent End/Start of the active mode draws nothing apart
           break;
         }
-        if (active_blend != blend::Mode::Alpha) {
+        if (std::any_of(clips.begin(), clips.end(),
+                        [](const OpenClip &c) { return c.scope != nullptr; })) {
+          // Back to the layer's separate factors, not alpha: the rest of
+          // the card would square its translucent alpha.
+          set_blend_mode_separate(blend::Separate{});
+          active_blend = blend::Mode::CustomSeparate;
+        } else if (active_blend != blend::Mode::Alpha) {
           set_blend_mode(blend::Mode::Alpha);
           active_blend = blend::Mode::Alpha;
           statistics.blend_operations++;

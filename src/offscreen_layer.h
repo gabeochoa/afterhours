@@ -52,6 +52,18 @@ inline void clear_layer_background(Color clear) {
 #endif
 }
 
+inline std::pair<int, int>
+render_texture_size(const graphics::RenderTextureType &rt) {
+#if defined(AFTER_HOURS_USE_RAYLIB)
+  return {rt.texture.width, rt.texture.height};
+#elif defined(AFTER_HOURS_SOKOL)
+  return {rt.width, rt.height};
+#else
+  (void)rt;
+  return {0, 0};
+#endif
+}
+
 } // namespace detail
 
 // RAII texture-mode scope; the non-owning half of OffscreenLayer, for
@@ -139,6 +151,23 @@ struct OffscreenLayer {
       return;
     active_ = true;
     detail::clear_layer_background(clear);
+    // And actually clear it. Sokol's clear_background is a blended quad
+    // the size of the screen: a transparent one changes no pixel, and a
+    // target larger than the screen keeps its edges. A reused layer --
+    // which a per-frame clip target is -- would composite last frame's
+    // card under this frame's.
+    {
+      blend::Separate replace;
+      replace.src_rgb = blend::Factor::One;
+      replace.dst_rgb = blend::Factor::Zero;
+      replace.src_alpha = blend::Factor::One;
+      replace.dst_alpha = blend::Factor::Zero;
+      blend_separate_scope writing(replace);
+      const auto [w, h] = detail::render_texture_size(rt);
+      draw_rectangle(
+          RectangleType{0, 0, static_cast<float>(w), static_cast<float>(h)},
+          clear);
+    }
     layer_blend_.emplace(blend::Separate{});
   }
 
