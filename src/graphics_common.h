@@ -145,6 +145,30 @@ concept ColorLike = requires(C c) {
 
 namespace afterhours::graphics {
 
+// Draws a backend refused because a frame or a pass was already running.
+// A refusal is a real nested draw -- a synchronous window operation pumping
+// a run loop back into the frame callback, say -- so it is counted rather
+// than only logged, and a gate can fail on one. Sokol is the backend with a
+// callback to re-enter; the others report zero.
+struct FrameRefusals {
+  std::uint64_t frame_callback = 0;
+  std::uint64_t begin_drawing = 0;
+  [[nodiscard]] std::uint64_t total() const {
+    return frame_callback + begin_drawing;
+  }
+};
+
+namespace detail {
+inline FrameRefusals &frame_refusals_state() {
+  static FrameRefusals refusals;
+  return refusals;
+}
+} // namespace detail
+
+inline FrameRefusals frame_refusals() {
+  return detail::frame_refusals_state();
+}
+
 struct Config {
   DisplayMode display = DisplayMode::Windowed;
   int width = 1280;
