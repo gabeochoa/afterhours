@@ -355,10 +355,10 @@ inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
                         enable_color, debug_name);
 }
 
-template <typename Component, typename... CArgs>
-Component &init_state(Entity &entity,
-                      const std::function<void(Component &)> &cb,
-                      CArgs &&...args) {
+// The callback runs here and is not kept, so it stays the lambda the
+// widget wrote rather than a std::function built per component per frame.
+template <typename Component, typename Cb, typename... CArgs>
+Component &init_state(Entity &entity, Cb &&cb, CArgs &&...args) {
   auto &cmp =
       entity.addComponentIfMissing<Component>(std::forward<CArgs>(args)...);
   cb(cmp);
