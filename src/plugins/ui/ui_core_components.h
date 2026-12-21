@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <set>
@@ -135,6 +136,18 @@ struct UIComponent : BaseComponent {
 
   EntityID parent = -1;
   std::vector<EntityID> children;
+
+  // The edges the last clear pass took apart, for resolved_children() /
+  // resolved_parent() in resolved_tree.h. Handles rather than ids, so a
+  // retired child can't come back as whatever reused its id, and an epoch
+  // per direction, so a dormant widget doesn't keep an older tree's parent.
+  struct ResolvedTreeSnapshot {
+    std::vector<EntityHandle> children;
+    std::uint64_t children_epoch = 0;
+    EntityHandle parent = EntityHandle::invalid();
+    std::uint64_t parent_epoch = 0;
+  };
+  ResolvedTreeSnapshot resolved_tree_;
 
   std::string font_name = UNSET_FONT;
   Size font_size = pixels(50.f);

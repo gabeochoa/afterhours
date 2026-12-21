@@ -9,6 +9,7 @@
 #include "ui/menu.h"
 #include "ui/overlay.h"
 #include "ui/rendering.h"
+#include "ui/resolved_tree.h"
 #include "ui/systems.h"
 #include "ui/curved_text.h"
 #include "ui/text_measure.h"
