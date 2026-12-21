@@ -14,6 +14,7 @@
 #include "../core/entity_query.h"
 #include "key_codes.h"
 #include "wheel_delta.h"
+#include "../wheel_frame.h"
 #include "../core/system.h"
 #include "../developer.h"
 #include "../drawing_helpers.h"
@@ -986,6 +987,84 @@ struct input : developer::Plugin {
         return "unknown";
     }
 #endif
+
+    // ── Whose wheel is it ──────────────────────────────────────────────────
+    // Nobody owned a wheel event. The accumulated delta answered every
+    // reader in the frame with the same value, so each scroll view under
+    // the pointer moved, a text area read it again for its own field, and
+    // no system could say it took some or all of it. Nested views scrolled
+    // together, and when the inner one reached its end there was no handoff
+    // to describe because the outer one was never waiting. Hand-rolled
+    // rails checked the pointer themselves before they dared look, each one
+    // a guess about what the library's systems would do later in the frame.
+    //
+    // So a frame's wheel is a remainder. Whoever can use some of it claims
+    // that much, in wheel units, and what is left is what the next view
+    // outward is offered. The UI routes its scroll views innermost first
+    // after layout; a text area and a hand-rolled rail claim during the
+    // build, before that, which is the priority they had by being the thing
+    // under the pointer the app drew itself.
+    //
+    // Lazily started, and only once the delta is non-zero: an e2e command
+    // can inject a wheel after a reader has already asked, and latching a
+    // zero would lose it for the frame. The frame is the mouse-edge clock,
+    // so a second SystemManager in one frame shares the remainder rather
+    // than being handed the wheel again.
+    //
+    // No momentum identity. Sokol's scroll event carries a delta and
+    // whether it is precise, with no phase and no gesture, so "the view
+    // that started this flick keeps it" cannot be said honestly from here;
+    // synthesising a gesture out of time gaps would make a notched wheel
+    // stop chaining for as long as somebody kept turning it.
+
+    static wheel::Frame &ensure_wheel_frame() {
+        auto &w = wheel::frame();
+        const std::uint64_t now = mouse_edges::frame();
+        if (w.started && w.frame != now)
+            w = {};
+        if (!w.started) {
+            const auto delta = get_mouse_wheel_move_v();
+            if (delta.x != 0.f || delta.y != 0.f) {
+                w.frame = now;
+                w.started = true;
+                w.remaining = {delta.x, delta.y};
+                w.kind = get_mouse_wheel_kind();
+            }
+        }
+        return w;
+    }
+
+    /// What nobody has taken yet this frame.
+    static MousePosition wheel_remaining() {
+        const auto remaining = ensure_wheel_frame().remaining;
+        return {remaining.x, remaining.y};
+    }
+    static WheelDeltaKind wheel_kind() { return ensure_wheel_frame().kind; }
+
+    /// Take up to `delta` of this frame's wheel, per axis, and answer what
+    /// was actually taken. A claim against the direction the wheel is going,
+    /// or for more than is left, is trimmed rather than refused: a view at
+    /// its limit asks for what it can use and the arithmetic should not have
+    /// to be exact at every call site.
+    static MousePosition claim_wheel(MousePosition delta) {
+        auto &w = ensure_wheel_frame();
+        const auto take = [](float &remaining, float wanted) {
+            if (remaining == 0.f || wanted == 0.f ||
+                (remaining < 0.f) != (wanted < 0.f))
+                return 0.f;
+            const float taken =
+                std::copysign(std::min(std::abs(remaining), std::abs(wanted)),
+                              remaining);
+            remaining -= taken;
+            return taken;
+        };
+        return {take(w.remaining.x, delta.x), take(w.remaining.y, delta.y)};
+    }
+
+    /// For a test driving systems by hand, and an app with its own frame
+    /// clock. A frame that runs through SystemManager or end_drawing needs
+    /// neither.
+    static void reset_wheel_routing() { wheel::reset(); }
 
     // ── Trackpad pinch ─────────────────────────────────────────────────────
     // Outside the backend arms on purpose: the gesture is read from a local

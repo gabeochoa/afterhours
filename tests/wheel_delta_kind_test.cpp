@@ -8,11 +8,14 @@ namespace {
 void wheel_over(ui_test::ImmTestHarness &h, Entity &view, float dx, float dy,
                 WheelDeltaKind kind) {
   HandleScrollInput<ui_test::TestInputAction> wheel;
+  wheel.once(0.f);
   wheel.context = &h.context();
+  input::reset_wheel_routing();
   h.context().mouse.pos = {50, 50};
   testing::input_injector::set_mouse_wheel(dx, dy, kind);
   wheel.for_each_with(view, view.get<UIComponent>(),
                       view.get<HasScrollView>(), 1.f / 60.f);
+  wheel.after(1.f / 60.f);
 }
 
 Entity &make_view(ui_test::ImmTestHarness &h) {
