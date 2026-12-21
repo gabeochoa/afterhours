@@ -272,6 +272,7 @@ ALL_TESTS := \
 	point_in_element_test \
 	e2e_ui_gestures_test \
 	e2e_name_lookup_test \
+	e2e_live_input_test \
 	mouse_axis_action_test \
 	card_and_type_scale_test \
 	fixed_timestep_test \

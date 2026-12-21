@@ -95,6 +95,39 @@ struct ScriptArguments {
         if (!empty() && error.empty()) error = "Unexpected argument after quoted text";
         return result;
     }
+
+    // The one thing that may follow a complete argument list: the scope
+    // that says which subtree a name means. Anything else is a parse
+    // error rather than a token quietly dropped on the floor, because a
+    // dropped scope and a dropped typo look exactly alike in the failure
+    // that follows.
+    std::vector<std::string> trailing_scopes() {
+        std::vector<std::string> scopes;
+        while (error.empty() && !empty()) {
+            std::string token = next();
+            const bool scope = token.starts_with("under=") ||
+                               token.starts_with("in=");
+            if (!scope || token.substr(token.find('=') + 1).empty()) {
+                error = "Unexpected argument '" + token +
+                        "' (only under=<scope> may follow)";
+                break;
+            }
+            scopes.push_back(std::move(token));
+        }
+        return scopes;
+    }
+
+    // Quoted text, then an optional scope. Quoting is what says where the
+    // text ends, so `expect_input_text field "left pane keeps this"
+    // under=split_left` can finally be written; the unquoted rest of the
+    // line stays literal, a trailing `under=` in it included, because
+    // that text is somebody's draft until quotes say otherwise.
+    std::string rest_with_scopes(std::vector<std::string> &scopes) {
+        if (empty() || input.peek() != '"') return rest();
+        auto result = next();
+        if (error.empty()) scopes = trailing_scopes();
+        return result;
+    }
 };
 
 // constexpr helper to check if a value is in an array
@@ -282,7 +315,9 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
         } else if (cmd.name == "expect_selected_text") {
             std::string name = args.next();
             cmd.args.push_back(name);
-            cmd.args.push_back(args.rest());
+            std::vector<std::string> scopes;
+            cmd.args.push_back(args.rest_with_scopes(scopes));
+            for (auto &scope : scopes) cmd.args.push_back(std::move(scope));
             cmd.wait_seconds = 1 * frame;
         } else if (cmd.name == "double_click_ui" ||
                    cmd.name == "triple_click_ui" ||
@@ -300,7 +335,9 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
         } else if (cmd.name == "expect_input_text") {
             std::string name = args.next();
             cmd.args.push_back(name);
-            cmd.args.push_back(args.rest());
+            std::vector<std::string> scopes;
+            cmd.args.push_back(args.rest_with_scopes(scopes));
+            for (auto &scope : scopes) cmd.args.push_back(std::move(scope));
             cmd.wait_seconds = 1 * frame;
         } else if (cmd.name == "screenshot" ||
                    cmd.name == "screenshot_fresh") {
@@ -369,6 +406,17 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             const size_t count = detail::contains(detail::two_arg_commands, cmd.name) ? 2 : 3;
             while (cmd.args.size() < count && !args.empty())
                 cmd.args.push_back(args.next());
+            // The scope the handlers already strip. It used to be read by
+            // nobody: the fixed count above filled, and whatever followed
+            // it -- `expect_input_selection field 0 5 under=left` -- was
+            // dropped without a word.
+            for (auto &scope : args.trailing_scopes()) {
+                if (cmd.name == "expect_window_size")
+                    args.error = "Unexpected argument '" + scope +
+                                 "' (a window is not under a widget)";
+                else
+                    cmd.args.push_back(std::move(scope));
+            }
             cmd.wait_seconds = 2 * frame;
         } else {
             while (!args.empty()) cmd.args.push_back(args.next());
