@@ -58,6 +58,30 @@ struct SliderStyle {
   Size handle_size = pixels(16.f);
   Size track_thickness = pixels(8.f);
 };
+enum struct SegmentedSizing { Equal, Hug };
+
+// A segmented_control's track and segments. No disabled colours: a disabled
+// segment already dims through the theme, and a stated colour would be
+// dimmed a second time (gap #663 is where that gets settled).
+struct SegmentedStyle {
+  std::optional<Color> track;           // theme.secondary
+  std::optional<Color> selection;       // theme.surface
+  std::optional<Color> selected_text;   // theme.font
+  std::optional<Color> unselected_text; // theme.font_muted
+  SegmentedSizing sizing = SegmentedSizing::Equal;
+  // Space each side of a label, unscaled pixels. Unset keeps the theme text
+  // inset for Equal and means 10 for Hug, where it is the whole point.
+  std::optional<float> segment_padding;
+  // Pack lines that fit, with a track following each one. Wrapping needs a
+  // width: a pixels() or screen-percent size (or max width) packs on the
+  // first frame, percent()/expand() packs from the second, against the
+  // width layout resolved, and children() without a max width does not wrap
+  // at all. The size's height means one line's track.
+  bool wrap = false;
+  Size line_gap = pixels(4.f);
+  Size segment_gap = pixels(0.f);
+  std::vector<size_t> disabled_segments;
+};
 enum struct IconPosition { Left, Right };
 
 struct ComponentConfig {
@@ -254,6 +278,7 @@ struct ComponentConfig {
   std::optional<std::string> checkbox_unchecked_indicator;
 
   std::optional<SliderStyle> slider_style;
+  std::optional<SegmentedStyle> segmented_style;
 
   // Glyphs on a toggle_switch track. Unset draws nothing.
   std::optional<std::string> toggle_on_indicator;
@@ -524,6 +549,11 @@ struct ComponentConfig {
   }
   ComponentConfig &with_slider_style(const SliderStyle &style) {
     slider_style = style;
+    return *this;
+  }
+
+  ComponentConfig &with_segmented_style(const SegmentedStyle &style) {
+    segmented_style = style;
     return *this;
   }
 
@@ -1689,6 +1719,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
         merged.checkbox_unchecked_indicator = overrides.checkbox_unchecked_indicator;
     if (overrides.slider_style.has_value())
       merged.slider_style = overrides.slider_style;
+    if (overrides.segmented_style.has_value())
+      merged.segmented_style = overrides.segmented_style;
     if (overrides.toggle_on_indicator.has_value())
       if (merged.toggle_on_indicator != overrides.toggle_on_indicator) merged.toggle_on_indicator = overrides.toggle_on_indicator;
     if (overrides.toggle_off_indicator.has_value())
