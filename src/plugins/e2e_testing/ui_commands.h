@@ -151,6 +151,60 @@ inline RefEntities resolve_ui_candidates(
   return out;
 }
 
+inline std::string describe_candidates(RefEntities &candidates) {
+  std::string list;
+  for (Entity &e : candidates) {
+    if (!list.empty()) list += "; ";
+    list += describe_candidate(e);
+  }
+  return list;
+}
+
+// Screen order: leftmost first, then topmost, then id so two widgets
+// painted on the same spot still have one answer. Entity-array order
+// is creation order, which drifts as imm entities are reused, so an
+// index into it would name a different pane after a screen change.
+// Left before top because the repeated thing is usually a pane, and
+// panes sit side by side; rows in one column share an x and fall
+// through to y.
+inline void sort_ui_candidates(RefEntities &candidates) {
+  std::sort(candidates.begin(), candidates.end(),
+            [](const RefEntity &a, const RefEntity &b) {
+              const RectangleType ra = get_screen_rect(a.get());
+              const RectangleType rb = get_screen_rect(b.get());
+              if (ra.x != rb.x) return ra.x < rb.x;
+              if (ra.y != rb.y) return ra.y < rb.y;
+              return a.get().id < b.get().id;
+            });
+}
+
+// `row#2`: the second rendered `row` in screen order. Only a trailing
+// # and digits is an index, so a debug name may carry a # anywhere
+// else; a name that genuinely ends in #2 is the price, and it was
+// already unaddressable the moment a second one rendered.
+struct IndexedName {
+  std::string name;
+  std::optional<size_t> nth;
+  std::string error;
+};
+inline IndexedName parse_indexed_name(const std::string &spec) {
+  const size_t hash = spec.rfind('#');
+  if (hash == std::string::npos || hash == 0 || hash + 1 >= spec.size() ||
+      spec.find_first_not_of("0123456789", hash + 1) != std::string::npos)
+    return {spec, std::nullopt, ""};
+  IndexedName out{spec.substr(0, hash), std::nullopt, ""};
+  try {
+    out.nth = std::stoull(spec.substr(hash + 1));
+  } catch (...) {
+    out.error = std::format("'{}' is not an index a widget can have", spec);
+    return out;
+  }
+  if (*out.nth == 0)
+    out.error = std::format(
+        "'{}': indexes are 1-based, so the first one is {}#1", spec, out.name);
+  return out;
+}
+
 struct UIResolution {
   OptEntity entity;
   std::string ambiguous;
@@ -167,15 +221,10 @@ inline UIResolution resolve_ui_single(
     return out;
   }
   if (candidates.empty()) return out;
-  std::string list;
-  for (Entity &e : candidates) {
-    if (!list.empty()) list += "; ";
-    list += describe_candidate(e);
-  }
   out.ambiguous =
       std::format("{} elements match '{}'; scope it with under=<scope> "
                   "(in=<scope> accepted as alias) — candidates: {}",
-                  candidates.size(), needle, list);
+                  candidates.size(), needle, describe_candidates(candidates));
   return out;
 }
 
@@ -1708,42 +1757,244 @@ inline std::string check_ui_property(const Entity &entity,
   return "";
 }
 
+// Every prop against one widget. An empty error satisfies the lot; a
+// malformed one can never pass, which is a different answer from a
+// widget that has not settled yet -- `w=wide` used to reach std::stol
+// and throw out of a handler, and an unknown property retried for
+// thirty frames before saying so.
+struct PropOutcome {
+  std::string error;
+  bool malformed = false;
+};
+inline PropOutcome check_ui_properties(
+    const Entity &entity,
+    const std::vector<std::pair<std::string, std::string>> &props) {
+  for (const auto &[prop, expected] : props) {
+    std::string error;
+    try {
+      error = check_ui_property(entity, prop, expected);
+    } catch (const std::exception &) {
+      return {std::format("{}={} is not a value {} can take", prop, expected,
+                          prop),
+              true};
+    }
+    if (error.starts_with("unknown property")) return {error, true};
+    if (!error.empty()) return {error, false};
+  }
+  return {};
+}
+
+// The props after a name, `count=` lifted out where the caller allows
+// it. False when the command has been failed with the reason.
+inline bool parse_ui_props(
+    PendingE2ECommand &cmd, const std::vector<std::string> &tokens,
+    bool allow_count,
+    std::vector<std::pair<std::string, std::string>> &props,
+    std::optional<size_t> &count) {
+  for (const std::string &token : tokens) {
+    std::string prop, expected;
+    if (!parse_prop_assertion(token, prop, expected)) {
+      cmd.fail(std::format("{}: malformed assertion '{}'", cmd.name, token));
+      return false;
+    }
+    if (prop != "count") {
+      props.emplace_back(prop, expected);
+      continue;
+    }
+    if (!allow_count) {
+      cmd.fail(std::format(
+          "{}: count= belongs to assert_all_ui / assert_any_ui, which are "
+          "the commands that see every one",
+          cmd.name));
+      return false;
+    }
+    if (count || expected.empty() ||
+        expected.find_first_not_of("0123456789") != std::string::npos) {
+      cmd.fail(std::format("{}: count={} is not one whole count", cmd.name,
+                           expected));
+      return false;
+    }
+    try {
+      count = std::stoull(expected);
+    } catch (const std::exception &) {
+      cmd.fail(std::format("{}: count={} is not one whole count", cmd.name,
+                           expected));
+      return false;
+    }
+  }
+  return true;
+}
+
 struct HandleAssertUICommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("assert_ui")) return;
     if (!cmd.has_args(2)) {
-      cmd.fail("assert_ui requires: <name> <prop>=<value> [...]");
+      cmd.fail("assert_ui requires: <name>[#n] <prop>=<value> [...]");
       return;
     }
     if (render_checkpoint_pending(cmd)) return;
 
-    std::string name = cmd.args[0];
+    const IndexedName spec = parse_indexed_name(cmd.args[0]);
+    if (!spec.error.empty()) { cmd.fail("assert_ui: " + spec.error); return; }
     std::string scope_name, scope_err;
-    auto props = split_scope_props(cmd, 1, scope_name, scope_err);
+    auto tokens = split_scope_props(cmd, 1, scope_name, scope_err);
     if (!scope_err.empty()) { cmd.fail(scope_err); return; }
+    std::vector<std::pair<std::string, std::string>> props;
+    std::optional<size_t> count;
+    if (!parse_ui_props(cmd, tokens, false, props, count)) return;
     EntityID scope = -1;
     if (!scope_or_done(cmd, "assert_ui", scope_name, true, scope)) return;
-    auto res = resolve_ui_single(name, scope, UIMatchKind::DebugName,
-                                 UIVisibility::Rendered);
-    if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
-    if (!res.entity) {
-      cmd.retry();  // Element may not be rendered yet
+    auto candidates = resolve_ui_candidates(spec.name, scope,
+                                            UIMatchKind::DebugName,
+                                            UIVisibility::Rendered);
+    sort_ui_candidates(candidates);
+    if (candidates.empty()) {
+      cmd.retry(); // Element may not be rendered yet
       return;
     }
-    Entity &entity = res.entity.asE();
-    for (const std::string &p : props) {
-      std::string prop, expected;
-      if (!parse_prop_assertion(p, prop, expected)) {
-        cmd.fail(std::format("assert_ui: malformed assertion '{}'", p));
+    if (spec.nth) {
+      if (*spec.nth > candidates.size()) {
+        cmd.retry_with(std::format("assert_ui '{}': only {} rendered",
+                                   cmd.args[0], candidates.size()));
         return;
       }
-      std::string err = check_ui_property(entity, prop, expected);
-      if (!err.empty()) {
-        cmd.retry_with(std::format("assert_ui '{}': {}", name, err));
+      const PropOutcome outcome =
+          check_ui_properties(candidates[*spec.nth - 1].get(), props);
+      if (outcome.malformed) {
+        cmd.fail(std::format("assert_ui '{}': {}", cmd.args[0], outcome.error));
+      } else if (outcome.error.empty()) {
+        cmd.consume();
+      } else {
+        cmd.retry_with(
+            std::format("assert_ui '{}': {}", cmd.args[0], outcome.error));
+      }
+      return;
+    }
+    // The props are part of the lookup, not a test applied to whoever
+    // survived it. `assert_ui md_table_cell text="Check"` used to fail
+    // on ambiguity before reading text=, even with exactly one such
+    // cell on screen, so a name that names a kind could not be
+    // asserted about at all. One satisfying widget is the widget;
+    // several is still ambiguous, and now says so with the count that
+    // satisfied it and the index form that would pick one.
+    RefEntities satisfying;
+    std::string first_error;
+    for (Entity &entity : candidates) {
+      const PropOutcome outcome = check_ui_properties(entity, props);
+      if (outcome.malformed) {
+        cmd.fail(std::format("assert_ui '{}': {}", spec.name, outcome.error));
         return;
+      }
+      if (outcome.error.empty())
+        satisfying.push_back(entity);
+      else if (first_error.empty())
+        first_error = outcome.error;
+    }
+    if (satisfying.size() == 1) {
+      cmd.consume();
+    } else if (satisfying.size() > 1) {
+      cmd.fail(std::format(
+          "{} elements match '{}' and {} satisfy it; scope it with "
+          "under=<scope> (in=<scope> accepted as alias), pick one with "
+          "{}#n, or say assert_all_ui / assert_any_ui — candidates: {}",
+          candidates.size(), spec.name, satisfying.size(), spec.name,
+          describe_candidates(satisfying)));
+    } else if (candidates.size() == 1) {
+      cmd.retry_with(std::format("assert_ui '{}': {}", spec.name, first_error));
+    } else {
+      cmd.retry_with(std::format("assert_ui '{}': none of {} satisfy it ({})",
+                                 spec.name, candidates.size(), first_error));
+    }
+  }
+};
+
+// assert_all_ui <name> [count=n] <prop>=<value> [...]
+// assert_any_ui <name> [count=n] <prop>=<value> [...]
+//
+// A debug name that names a kind -- every digest card, every row
+// title -- because a bounds baseline counts widgets by it and the
+// rows do not get per-session names. under= only helps when a unique
+// ancestor exists, and repeated rows share their ancestors' names
+// too. Same candidates and same property code as assert_ui, so the
+// three cannot drift; count= is how many rendered, before the props,
+// so a card that stopped rendering fails instead of leaving the
+// survivors to pass between them.
+struct HandleAssertUIQuantifierCommand : System<PendingE2ECommand> {
+  virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
+    if (cmd.is_consumed() ||
+        (!cmd.is("assert_all_ui") && !cmd.is("assert_any_ui")))
+      return;
+    if (!cmd.has_args(1)) {
+      cmd.fail(std::format(
+          "{} requires: <name> [count=n] [<prop>=<value> ...]", cmd.name));
+      return;
+    }
+    if (render_checkpoint_pending(cmd)) return;
+    const IndexedName spec = parse_indexed_name(cmd.args[0]);
+    if (!spec.error.empty()) { cmd.fail(cmd.name + ": " + spec.error); return; }
+    if (spec.nth) {
+      cmd.fail(std::format(
+          "{} '{}': an index picks one widget, which is assert_ui's job",
+          cmd.name, cmd.args[0]));
+      return;
+    }
+    std::string scope_name, scope_err;
+    auto tokens = split_scope_props(cmd, 1, scope_name, scope_err);
+    if (!scope_err.empty()) { cmd.fail(scope_err); return; }
+    std::vector<std::pair<std::string, std::string>> props;
+    std::optional<size_t> count;
+    if (!parse_ui_props(cmd, tokens, true, props, count)) return;
+    EntityID scope = -1;
+    if (!scope_or_done(cmd, cmd.name, scope_name, true, scope)) return;
+    auto candidates = resolve_ui_candidates(spec.name, scope,
+                                            UIMatchKind::DebugName,
+                                            UIVisibility::Rendered);
+    sort_ui_candidates(candidates);
+    if (candidates.empty()) {
+      // count=0 is the one empty answer a script can mean, and it
+      // still waited for a render checkpoint above, so the frame it
+      // judges is one that painted.
+      if (count && *count == 0 && cmd.is("assert_all_ui")) {
+        cmd.consume();
+        return;
+      }
+      cmd.retry_with(
+          std::format("{} '{}': none rendered", cmd.name, spec.name));
+      return;
+    }
+    size_t satisfying = 0;
+    std::string first_error;
+    Entity *first_bad = nullptr;
+    for (Entity &entity : candidates) {
+      const PropOutcome outcome = check_ui_properties(entity, props);
+      if (outcome.malformed) {
+        cmd.fail(std::format("{} '{}': {}", cmd.name, spec.name, outcome.error));
+        return;
+      }
+      if (outcome.error.empty()) {
+        ++satisfying;
+      } else if (first_error.empty()) {
+        first_error = outcome.error;
+        first_bad = &entity;
       }
     }
-    cmd.consume();
+    const bool enough = cmd.is("assert_all_ui")
+                            ? satisfying == candidates.size()
+                            : satisfying > 0;
+    if (enough && (!count || *count == candidates.size())) {
+      cmd.consume();
+      return;
+    }
+    std::string why;
+    if (count && *count != candidates.size())
+      why = std::format("count={} but {} rendered", *count, candidates.size());
+    if (!enough)
+      why += std::format("{}{} of {} satisfy it ({} at {})",
+                         why.empty() ? "" : "; ", satisfying,
+                         candidates.size(), first_error,
+                         first_bad ? describe_candidate(*first_bad)
+                                   : std::string("nowhere"));
+    cmd.retry_with(std::format("{} '{}': {}", cmd.name, spec.name, why));
   }
 };
 
@@ -2061,6 +2312,8 @@ void register_ui_commands(SystemManager &sm,
 
   // UI property assertions
   sm.register_update_system(std::make_unique<HandleAssertUICommand>());
+  sm.register_update_system(
+      std::make_unique<HandleAssertUIQuantifierCommand>());
   sm.register_update_system(std::make_unique<HandleAssertUITextCommand>());
   sm.register_update_system(std::make_unique<HandleExpectPointInCommand>());
   sm.register_update_system(std::make_unique<HandleExpectNoUICommand>());

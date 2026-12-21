@@ -162,6 +162,10 @@ Quote arguments containing spaces: `assert_ui header "text=My Project" hidden=fa
 
 Text commands such as `type`, `expect_text` and the value in `expect_input_text` still accept the unquoted rest of the line verbatim. To use escapes there, quote the entire text. Custom handlers receive decoded arguments and should not tokenize them again.
 
+## E2E kind names, quantifiers, and indexes
+
+A debug name may name a kind rather than a widget. `assert_ui md_table_cell "text=Check box"` treats the properties as part of the lookup: one satisfying widget passes, several fail as ambiguous, and none retries with the first mismatch. `assert_all_ui digest_card count=3 h=52 x=23 under=digest` requires every rendered copy, `assert_any_ui digest_card y=220` at least one, and `count=` on either is how many rendered before the properties, so a card that stopped rendering fails instead of leaving the survivors to agree. `assert_all_ui gone count=0` judges an empty frame after a render checkpoint. `digest_card#2` picks one copy in screen order, leftmost then topmost then id, 1-based, inside `under=` when given; an index on a quantifier, `count=` on `assert_ui`, an unknown property, and a value a property cannot take all fail immediately. `assert_ui_text` is unchanged: text is not a kind name, and two labels saying the same thing still need a scope.
+
 ## E2E wall-clock waits
 
 `wait SECONDS` and `wait_until SECONDS cmd ...` count the host's `dt`, so `--time-scale 4` makes them four times faster in real time and a slow headless tick makes them slower. That is right for anything the frame loop drives. A thread, subprocess or socket keeps real time instead, so use `wait_wall SECONDS` to pause the script for that long on `steady_clock`, or `wait_until_wall SECONDS cmd ...` to retry a check until a real-time deadline. Frames keep running during both. The per-script timeout pauses until the deadline, and `is_idle_waiting()` stays false, so the host renders every frame. An expired `wait_until_wall` fails the script with the last mismatch, e.g. `wait_until_wall 2s: worker still busy`. A custom handler that calls `retry()` inside one is not timed out after 30 frames.

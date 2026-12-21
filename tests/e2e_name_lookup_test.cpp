@@ -156,7 +156,13 @@ TEST(assert_ui_with_under_scope) {
   auto wrong = pending_for("assert_ui", {"row", "w=220", "under=left_panel"});
   ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), wrong, 0.f);
   CHECK(wrong.is_retry());
-  auto amb = pending_for("assert_ui", {"row", "w=100"});
+  // The props are part of the lookup: one row is 100 wide, so that
+  // row is the one the script meant (hanabi #625). Both are 40 tall,
+  // and that is still ambiguous.
+  auto picked = pending_for("assert_ui", {"row", "w=100"});
+  ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), picked, 0.f);
+  CHECK(picked.is_consumed() && picked.succeeded());
+  auto amb = pending_for("assert_ui", {"row", "h=40"});
   ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), amb, 0.f);
   CHECK(amb.is_consumed() && !amb.succeeded());
   CHECK(amb.error_message.find("2 elements match") != std::string::npos);
