@@ -91,6 +91,7 @@ extern "C" void metal_reset_first_frame_early_draw(void);
 #endif
 extern "C" bool metal_capture_render_texture(uint32_t color_img_id, int width,
                                              int height, const char *path);
+extern "C" void metal_set_accepts_first_mouse(bool accepts);
 #endif
 
 // Implemented in vulkan_device.h (the SOKOL_IMPL TU), headless device only.
@@ -1370,6 +1371,12 @@ struct MetalPlatformAPI {
 
 #ifdef AFTER_HOURS_USE_METAL
     ::metal_install_live_resize_draw();
+#endif
+#if defined(SOKOL_METAL)
+    // Before the window exists: the method goes on the view class, and a
+    // press that arrives while the app is still starting is exactly the
+    // first press this is about.
+    ::metal_set_accepts_first_mouse(cfg.accepts_first_mouse);
 #endif
 
     sapp_desc desc{};
