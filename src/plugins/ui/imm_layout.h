@@ -164,7 +164,8 @@ ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
   Entity &entity = elem.ent();
   const Size across = moves_in_x ? config.size.x_axis : config.size.y_axis;
   const float min_hit = ctx.theme.divider_min_hit_thickness;
-  if (across.dim == Dim::Pixels && across.value < min_hit) {
+  if (!config.hit_expand.has_value() && across.dim == Dim::Pixels &&
+      across.value < min_hit) {
     const float pad = (min_hit - across.value) / 2.f;
     HasHitExpand &expand = entity.addComponentIfMissing<HasHitExpand>();
     expand.pad_x = moves_in_x ? pad : 0.f;
