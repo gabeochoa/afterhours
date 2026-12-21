@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
+#include <source_location>
 #include <string>
 #include <vector>
 
@@ -79,6 +81,17 @@ bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
   auto panel = UICollectionHolder::getEntityForID(state.panel);
   if (panel.valid()) panel.asE().template addComponentIfMissing<ShouldHide>();
   return true;
+}
+
+// Where a parent's children start, in screen space, as of the last layout:
+// exactly the offset compute_rect_bounds adds to a child. An absolute child
+// at (0, 0) lands here, so this is all a screen placement needs to become
+// parent-relative -- no holder has to have been laid out last frame.
+inline Vector2Type content_origin(const UIComponent &parent) {
+  return {parent.computed_rel[Axis::X] + parent.computed_margin[Axis::left] +
+              parent.computed_padd[Axis::left],
+          parent.computed_rel[Axis::Y] + parent.computed_margin[Axis::top] +
+              parent.computed_padd[Axis::top]};
 }
 
 // Focus anywhere in a subtree. A menu can use exact-id focus because focusing
@@ -427,22 +440,32 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
         ComponentConfig config = ComponentConfig()) {
   auto [entity, parent] = deref(ep_pair);
 
-  // Built even while closed, like menu_root: the panel's screen
-  // placement is converted through this holder's rect, so the holder
-  // needs a laid out rect before the first open.
+  const bool was_open =
+      entity.template has<HasMenuState>() &&
+      entity.template get<HasMenuState>().was_open_last_frame;
+  // Steady closed builds nothing. The holder used to be built here so it
+  // would have a laid-out rect by the first open, which made every closed
+  // popover on the screen pay a component init per frame for a placement
+  // the parent's own rect already answers (below). What this spelling
+  // cannot undo is the caller's mk(), which resolved and stamped the entity
+  // before open was ever looked at; the PopoverHistory spelling below is
+  // the one that mints nothing.
+  if (!open && !was_open) return ElementResult{false, entity};
+  auto &state = entity.template addComponentIfMissing<HasMenuState>();
+
+  // A zero-size holder pinned to the parent's content origin, absolute so
+  // the flow around it -- siblings, gaps, justification -- cannot move it.
+  // That is what makes its position knowable on the frame it first exists.
   ComponentConfig root_config =
       ComponentConfig::inherit_from(config, "popover_root")
           .with_size(ComponentSize{pixels(0.f), pixels(0.f)})
+          .with_padding(Padding::all(pixels(0.f)))
+          .with_margin(Margin::all(pixels(0.f)))
+          .with_absolute_position(0.f, 0.f)
           .without_border()
           .with_skip_tabbing(true);
   init_component(ctx, ep_pair, root_config, ComponentType::Div, false,
                  "popover_root");
-
-  const bool was_open =
-      entity.template has<HasMenuState>() &&
-      entity.template get<HasMenuState>().was_open_last_frame;
-  if (!open && !was_open) return ElementResult{false, entity};
-  auto &state = entity.template addComponentIfMissing<HasMenuState>();
 
   const bool dismissed = detail::dismiss_menu(ctx, state, open);
   const bool final_frame = dismissed && open && was_open;
@@ -461,9 +484,12 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   const auto placed = overlay::place(anchor, width, height, ctx.screen_width,
                                      ctx.screen_height, preferred);
 
-  // Parent-relative, against popover_root itself -- see the same conversion in
-  // menu_list for why its parent is the wrong thing to subtract.
-  const RectangleType root_rect = entity.template get<UIComponent>().rect();
+  // Parent-relative, against where the holder sits. The holder is absolute
+  // at the parent's content origin, and the parent is built every frame, so
+  // its last layout answers this on the first open too. Same staleness the
+  // holder rect had: a parent that moves this frame is read where it was.
+  const Vector2Type root_at =
+      detail::content_origin(parent.template get<UIComponent>());
 
   auto panel =
       tray(ctx, mk(entity),
@@ -473,8 +499,8 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
                .with_background(Theme::Usage::Surface)
                .with_size(ComponentSize{pixels(width), pixels(height)})
                .with_flex_direction(FlexDirection::Column)
-               .with_absolute_position(placed.x - root_rect.x,
-                                       placed.y - root_rect.y)
+               .with_absolute_position(placed.x - root_at.x,
+                                       placed.y - root_at.y)
                .with_render_layer(config.render_layer +
                                   overlay::OVERLAY_BASE));
   if (panel.ent().template has<HasColor>())
@@ -488,6 +514,53 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   state.was_open_last_frame = open;
 
   return ElementResult{true, panel.ent()};
+}
+
+
+// What a popover remembers between frames when the caller owns it: whether
+// it was open, which is the only thing the closed path ever needed the
+// entity for. One per popover, not shared.
+struct PopoverHistory {
+  bool was_open = false;
+};
+
+// A popover that mints nothing while closed.
+//
+// The spelling above takes an EntityParent, so mk() has already resolved,
+// created and stamped an entity by the time `open` is read -- a screen with
+// five closed pickers retains five entities and retirement can never take
+// them, because they are built every frame. Hanabi worked around it by
+// guarding the call with its own was-open bool and returning before mk,
+// which is this, in the library: parent and slot instead of a resolved
+// pair, and the history that says whether a closed call is a transition.
+//
+//   PopoverHistory history;  // in the app state, beside `open`
+//   if (auto pop = popover(ctx, parent, 3200, history, anchor, open))
+//     button(ctx, mk(pop->ent(), 0), ...);
+//
+// Nullopt whenever the body should not run: steady closed (nothing minted,
+// nothing looked up), and the caller's own close, which does run once to
+// restore focus and reset the menu state. A dismissal still returns the
+// panel for its final frame, so a click recorded inside it is delivered
+// before it closes, exactly as above.
+inline std::optional<ElementResult> popover(
+    HasUIContext auto &ctx, Entity &parent, EntityID slot,
+    PopoverHistory &history, const RectangleType &anchor, bool &open,
+    overlay::Placement preferred = overlay::Placement::Below,
+    ComponentConfig config = ComponentConfig(),
+    const std::source_location location = std::source_location::current()) {
+  if (!open && !history.was_open)
+    return std::nullopt;
+  ElementResult panel = popover(ctx, mk(parent, slot, location), anchor, open,
+                                preferred, config);
+  // `open` as the call left it, not as it arrived: a dismissal's final
+  // frame closes it and resets the state, so there is no transition left
+  // to run next frame. A body that sets open = false after this returns
+  // leaves the history true, which is what makes its transition run.
+  history.was_open = open;
+  if (!panel)
+    return std::nullopt;
+  return panel;
 }
 
 } // namespace imm
