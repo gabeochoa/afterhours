@@ -89,14 +89,17 @@ static void check(bool cond, const char *what) {
 
 // Sokol's window as sokol builds it: its own subclass, which registers
 // ITSELF for file URLs in init, and its own MTKView. Off every screen, so a
-// suite run never flashes a window at whoever is using the machine.
+// suite run never flashes a window at whoever is using the machine, and
+// small enough for a CI display: AppKit constrains a taller window to the
+// screen it has, which moves every point below for reasons that have
+// nothing to do with the destination.
 static NSWindow *make_sokol_window() {
   Class window_class = NSClassFromString(@"_sapp_macos_window");
   Class view_class = NSClassFromString(@"_sapp_macos_view");
   if (window_class == Nil || view_class == Nil)
     return nil;
   NSWindow *window = [[window_class alloc]
-      initWithContentRect:NSMakeRect(-4000, -4000, 1100, 760)
+      initWithContentRect:NSMakeRect(-4000, -4000, 800, 500)
                 styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                            NSWindowStyleMaskResizable)
                   backing:NSBackingStoreBuffered
@@ -401,10 +404,14 @@ int main(int argc, char **argv) {
               containsObject:@"public.png"],
           "pixels are registered for, not only files");
 
-    // The sequence, the point and the order. The window is 760 tall and the
-    // drag sits 110 from its bottom, so content space is y=650: get the flip
-    // wrong and every drop routes to a tab strip.
+    // The sequence, the point and the order. The drag sits 110 from the
+    // bottom, so content space is the bounds height less 110: get the flip
+    // wrong and every drop routes to a tab strip. Read off the bounds AppKit
+    // actually gave, not the size asked for.
     {
+      const NSRect bounds = [[window contentView] bounds];
+      std::printf("  content bounds %.0fx%.0f\n", bounds.size.width,
+                  bounds.size.height);
       const std::vector<std::string> files = {"/tmp/a.png", "/tmp/b.zip",
                                               "/tmp/c.md"};
       Drag drag = begin_drag(window, board_with_files(files));
@@ -414,7 +421,8 @@ int main(int argc, char **argv) {
             "a mixed drop is accepted whole");
       check(fd::hover().has_value() && fd::hover()->count == 3,
             "the hover knows how many and where");
-      check(fd::hover()->x == 700.f && fd::hover()->y == 650.f,
+      check(fd::hover()->x == 700.f &&
+                fd::hover()->y == static_cast<float>(bounds.size.height) - 110.f,
             "in content space, top-left");
       check(afterhours::frame_loop::frame_requested(),
             "and a frame was asked for, so an idle loop can light it");
@@ -430,7 +438,8 @@ int main(int argc, char **argv) {
       const auto *done = first_of(events, fd::EventType::Performed);
       check(done != nullptr && done->paths == files,
             "every file, in order, the zip included for the app to explain");
-      check(done != nullptr && done->x == 740.f && done->y == 610.f,
+      check(done != nullptr && done->x == 740.f &&
+                done->y == static_cast<float>(bounds.size.height) - 150.f,
             "at the point it was let go");
       check(done != nullptr && !done->types.empty(),
             "with what the source declared");
