@@ -48,6 +48,74 @@ struct Degrees {
 // Helper function for cleaner syntax: degrees(-90.0f)
 constexpr Degrees degrees(float v) { return Degrees(v); }
 
+struct UIComponentDebug;
+
+namespace detail {
+// Debug name -> the entities carrying it, in the order they took it.
+//
+// Names are not unique -- the same code rendered in two panes names two
+// widgets alike, which is why e2e has scopes and ambiguity -- so this is a
+// multimap of buckets, not a name-to-entity map. Maintained by
+// UIComponentDebug itself on attach, rename and destruction, which are the
+// only ways a name changes through the API; writing name_value directly
+// bypasses it, and a lookup verifies the current name rather than returning
+// an entity that no longer answers to it.
+//
+// An entry names the component as well as the entity. cleanup() pools an
+// entity with its components still on it and frees its id at once, so an id
+// can belong to a live widget while a pooled shell still claims its name:
+// by id alone that is the same widget twice, and recycling the shell would
+// unindex the live one.
+//
+// Leaked on purpose: permanent entities outlive any destruction order this
+// could be given, and their components unindex themselves on the way out.
+struct DebugNameEntry {
+  EntityID id;
+  const UIComponentDebug *component;
+};
+struct DebugNameHash {
+  using is_transparent = void;
+  std::size_t operator()(std::string_view name) const {
+    return std::hash<std::string_view>{}(name);
+  }
+};
+inline std::unordered_map<std::string, std::vector<DebugNameEntry>, DebugNameHash,
+                          std::equal_to<>> &
+debug_name_index() {
+  static auto *index = new std::unordered_map<
+      std::string, std::vector<DebugNameEntry>, DebugNameHash, std::equal_to<>>;
+  return *index;
+}
+inline void index_debug_name(const std::string &name, EntityID id,
+                             const UIComponentDebug *component) {
+  debug_name_index()[name].push_back({id, component});
+}
+inline void unindex_debug_name(const std::string &name,
+                               const UIComponentDebug *component) {
+  auto &index = debug_name_index();
+  auto it = index.find(name);
+  if (it == index.end())
+    return;
+  auto &bucket = it->second;
+  bucket.erase(std::remove_if(bucket.begin(), bucket.end(),
+                              [&](const DebugNameEntry &entry) {
+                                return entry.component == component;
+                              }),
+               bucket.end());
+  // Auto-derived names carry label text, so an empty bucket kept is a string
+  // kept for every label the app has ever shown.
+  if (bucket.empty())
+    index.erase(it);
+}
+// A copy: a caller filtering candidates may build UI, and building UI
+// renames things.
+inline std::vector<DebugNameEntry> debug_name_entries(std::string_view name) {
+  const auto &index = debug_name_index();
+  auto it = index.find(name);
+  return it == index.end() ? std::vector<DebugNameEntry>{} : it->second;
+}
+} // namespace detail
+
 struct UIComponentDebug : BaseComponent {
   enum struct Type {
     unknown,
@@ -56,23 +124,52 @@ struct UIComponentDebug : BaseComponent {
   } type;
 
   std::string name_value;
+  // Whose name this is, stamped on attach. -1 until then, and for a
+  // component somebody made outside an entity.
+  EntityID owner = -1;
 
   UIComponentDebug(Type type_) : type(type_) {}
   UIComponentDebug(const std::string &name_)
       : type(Type::custom), name_value(name_) {}
+  // Indexed by identity, so a copy would be a second claim on one entity.
+  UIComponentDebug(const UIComponentDebug &) = delete;
+  UIComponentDebug &operator=(const UIComponentDebug &) = delete;
+  UIComponentDebug(UIComponentDebug &&) = delete;
+  UIComponentDebug &operator=(UIComponentDebug &&) = delete;
+  ~UIComponentDebug() override {
+    if (owner >= 0)
+      detail::unindex_debug_name(name(), this);
+  }
+
+  void on_attached(EntityID id) {
+    owner = id;
+    detail::index_debug_name(name(), owner, this);
+  }
 
   void set(const std::string &name_) {
     if (name_ == "") {
-      type = Type::unknown;
+      if (type == Type::unknown)
+        return;
+      rename([&] { type = Type::unknown; });
       return;
     }
-    type = Type::custom;
-    name_value = name_;
+    // init_component re-asserts the name every frame, so the common case
+    // has to cost a compare and nothing else.
+    if (type == Type::custom && name_value == name_)
+      return;
+    rename([&] {
+      type = Type::custom;
+      name_value = name_;
+    });
   }
 
   void set_from_label(const std::string &name_) {
-    type = Type::auto_label;
-    name_value = name_;
+    if (type == Type::auto_label && name_value == name_)
+      return;
+    rename([&] {
+      type = Type::auto_label;
+      name_value = name_;
+    });
   }
 
   std::string name() const {
@@ -81,6 +178,15 @@ struct UIComponentDebug : BaseComponent {
       return name_value;
     }
     return std::string(magic_enum::enum_name<UIComponentDebug::Type>(type));
+  }
+
+private:
+  template <typename Change> void rename(Change &&change) {
+    if (owner >= 0)
+      detail::unindex_debug_name(name(), this);
+    change();
+    if (owner >= 0)
+      detail::index_debug_name(name(), owner, this);
   }
 };
 
