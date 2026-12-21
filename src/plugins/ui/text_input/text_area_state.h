@@ -17,6 +17,25 @@ struct TextAreaConfig {
   bool single_line = false; // Enter submits; pasted breaks become spaces
 };
 
+// What the widget built, published for whoever paints around it: a hint, a
+// ghost completion, the box a composer sits in. Refreshed every build, in
+// resolved pixels from the field's own rect, so an app does not mirror the
+// padding arithmetic or read private-by-convention state a frame late.
+// glyph_origin is byte 0 as drawn this frame, scroll included; height is
+// the height the field will take for the text it just wrapped, which for an
+// auto-growing field leads its box by the frame auto-grow itself lags.
+struct TextAreaGeometry {
+  float glyph_origin_x = 0.f;
+  float glyph_origin_y = 0.f;
+  float line_height = 0.f;
+  size_t visual_rows = 1;
+  size_t capped_rows = 1;
+  float content_height = 0.f;
+  float height = 0.f;
+  float viewport_width = 0.f;
+  bool laid_out = false;
+};
+
 /// State component for multiline text input (text area).
 /// Extends HasTextInputState with line navigation and layout caching.
 template <TextStorage Storage = StringStorage>
@@ -38,6 +57,10 @@ struct HasTextAreaStateT : HasTextInputStateT<Storage> {
   // installed them -- so the measurement inputs live here, not in a capture.
   std::string render_font_name;
   float render_font_size = 0.f;
+  TextAreaGeometry built_geometry;
+  [[nodiscard]] const TextAreaGeometry &geometry() const {
+    return built_geometry;
+  }
 
   HasTextAreaStateT() = default;
   explicit HasTextAreaStateT(const std::string &initial_text,
