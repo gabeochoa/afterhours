@@ -493,6 +493,13 @@ struct Theme {
   //  4. Focus can still move to disabled elements (for accessibility)
   //     but they won't activate
   float disabled_opacity = 0.3f;
+  // How far disabled TEXT darkens. A second number on purpose, now that both
+  // are named: disabled_opacity mixes a fill toward the background and drops
+  // its alpha to a third, which on text is not a muted label but an
+  // unreadable one, and the 0.5 this replaces was a literal in the renderer
+  // that no theme could reach. A widget with filed tokens states its own
+  // colours instead (with_disabled_background / with_disabled_text_color).
+  float disabled_text_darken = 0.5f;
 
   // ===== UI Scale =====
   // Controls the size of pixel-based UI elements in Adaptive scaling mode.
@@ -575,6 +582,10 @@ struct Theme {
     muted.g = static_cast<unsigned char>(muted.g * 0.5f + lum * 0.5f);
     muted.b = static_cast<unsigned char>(muted.b * 0.5f + lum * 0.5f);
     return muted;
+  }
+
+  Color disabled_text_variant(Color color) const {
+    return colors::darken(color, std::clamp(disabled_text_darken, 0.0f, 1.0f));
   }
 
   // Automatically pick the best font color for a given background usage
@@ -764,6 +775,10 @@ public:
   // Set disabled element opacity (0.0 = invisible, 1.0 = fully opaque)
   Builder &with_disabled_opacity(float opacity) {
     theme_.disabled_opacity = std::clamp(opacity, 0.0f, 1.0f);
+    return *this;
+  }
+  Builder &with_disabled_text_darken(float factor) {
+    theme_.disabled_text_darken = std::clamp(factor, 0.0f, 1.0f);
     return *this;
   }
 
