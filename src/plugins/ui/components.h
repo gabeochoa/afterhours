@@ -893,6 +893,10 @@ struct HasClipChildren : BaseComponent {};
 
 // Tag IDs for UI overlay input exclusivity.
 enum class UITag : TagId {
+  // Created by the UI library for its own use, outside mk(): the root, a
+  // dropdown's options, the drag spacer and overlay, toast entities, the
+  // dedicated UI singleton hosts. See library_owned_entities().
+  LibraryOwned = 42,
   DrawOnly = 41,
   InputExclusivity =
       40, // Entity's tree receives exclusive input, blocking all

@@ -108,6 +108,7 @@ struct toast : developer::Plugin {
 
         static void init_singleton(Entity &singleton) {
             Entity &root_entity = EntityHelper::createEntity();
+            root_entity.enableTag(ui::UITag::LibraryOwned);
             root_entity.addComponent<ui::UIComponent>(root_entity.id);
             root_entity.get<ui::UIComponent>().make_absolute();
 
@@ -205,6 +206,7 @@ struct toast : developer::Plugin {
 
         // Create independent entity (not through IMM mk())
         Entity &entity = EntityHelper::createEntity();
+        entity.enableTag(ui::UITag::LibraryOwned);
 
         // Determine background color
         Color bg_color = [&]() {
@@ -414,6 +416,7 @@ struct toast : developer::Plugin {
         // Create singleton immediately if it doesn't exist
         if (EntityHelper::has_singleton<ToastRoot>()) return;
         Entity &singleton = EntityHelper::createEntity();
+        singleton.enableTag(ui::UITag::LibraryOwned);
         detail::init_singleton(singleton);
     }
 
@@ -433,6 +436,7 @@ template <typename InputAction> struct ToastPlugin {
         auto &root = ctx.ensure_singleton<toast::ToastRoot>();
         if (root.entity_id < 0) {
             Entity &root_entity = ctx.collection.createEntity();
+            root_entity.enableTag(ui::UITag::LibraryOwned);
             root_entity.addComponent<ui::UIComponent>(root_entity.id);
             root_entity.get<ui::UIComponent>().make_absolute();
             root.entity_id = root_entity.id;
