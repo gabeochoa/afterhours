@@ -620,8 +620,14 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
       color.hover_color = config.hover_color;
     if (config.skip_hover_override.has_value() || !overlay)
       color.skip_hover_override = config.skip_hover_override.value_or(false);
-    if (config.bg_inset.has_value() || !overlay)
+    if (config.bg_inset.has_value() || !overlay) {
+      // Mirrored on a copy, like padding and margin: in the RTL
+      // pseudo-locale the roomy trailing edge is the left one, and the
+      // caller's config has to survive being reused next frame.
       color.bg_inset = config.bg_inset;
+      if (color.bg_inset && rtl_mirroring(config))
+        std::swap(color.bg_inset->left, color.bg_inset->right);
+    }
   }
   if (config.image_tint.has_value()) {
     entity.toggleComponent<HasImageTint>(true, *config.image_tint)->color =

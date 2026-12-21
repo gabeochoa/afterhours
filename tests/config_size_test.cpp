@@ -16,7 +16,9 @@
 using namespace afterhours::ui::imm;
 
 // Measured in this suite's build config; see the note above about ABI.
-static constexpr size_t EXPECTED_SIZE = 2072;
+// 2160 since bg_inset widened from a Vector2 to a four-side Padding --
+// the same field, already merged in apply_overrides, carrying more.
+static constexpr size_t EXPECTED_SIZE = 2160;
 
 TEST(component_config_has_not_grown_unnoticed) {
   CHECK(sizeof(ComponentConfig) == EXPECTED_SIZE);

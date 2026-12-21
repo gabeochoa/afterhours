@@ -104,7 +104,9 @@ struct ComponentConfig {
   std::optional<Color> custom_color;
   std::optional<Color> hover_color; // Per-component hover background override
   std::optional<bool> skip_hover_override;
-  std::optional<Vector2Type> bg_inset;
+  // How far the background fill sits inside the widget rect, one Size a
+  // side. Unset means the fill is the widget rect.
+  std::optional<Padding> bg_inset;
   // Text color settings (explicit override)
   Theme::Usage text_color_usage = Theme::Usage::Default;
   std::optional<Color> custom_text_color;
@@ -468,9 +470,35 @@ struct ComponentConfig {
     skip_hover_override = skip;
     return *this;
   }
-  ComponentConfig &with_background_inset(float h, float v) {
-    bg_inset = Vector2Type{h, v};
+  // Insets the background fill alone, so a selected row can carry a
+  // 27.7px chip inside a 32px pitch while its label, icon and badge stay
+  // where layout put them. The four sides are independent because a real
+  // row is not symmetric: its trailing edge usually keeps more room than
+  // its leading one.
+  //
+  // percent() is a share of the widget's own box on that axis, unlike
+  // layout padding, which reads the parent; pixels() zooms with an
+  // Adaptive widget the way its padding and border do, and screen_pct()
+  // reads the axis it insets. An unset side is zero. Opposing insets
+  // wider than the box collapse the fill on that axis rather than
+  // inverting it, and a negative inset still grows the fill past the box.
+  //
+  // Hover, a flat custom or selected fill and a gradient all paint this
+  // one rect, and a pixel corner radius resolves against it, so the
+  // radius describes the chip rather than the layout box. Border, shadow,
+  // glow, content, custom draws and hit testing stay on the widget rect.
+  ComponentConfig &with_background_inset(Padding inset) {
+    bg_inset = inset;
     return *this;
+  }
+  // The symmetric spelling stays: h a side horizontally, v a side
+  // vertically. Both are logical pixels now, so an Adaptive row zooms
+  // its inset with its padding instead of holding device pixels.
+  ComponentConfig &with_background_inset(float h, float v) {
+    return with_background_inset(Padding{.top = pixels(v),
+                                         .left = pixels(h),
+                                         .bottom = pixels(v),
+                                         .right = pixels(h)});
   }
   ComponentConfig &with_background_inset(float both) {
     return with_background_inset(both, both);
