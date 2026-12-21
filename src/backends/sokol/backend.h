@@ -135,10 +135,80 @@ struct ShaderRecord {
   bool sampled_texture = false;
   std::unordered_map<std::string, sg_pipeline> pipelines;
   std::string label;
+  // The declared uniform block and its bytes, zero until written. A draw
+  // snapshots the bytes, so setting a uniform between two quads in one
+  // pass gives each quad its own.
+  std::vector<ShaderUniformField> uniforms;
+  std::vector<std::uint8_t> uniform_bytes;
+  std::uint32_t bound_view = 0;
+  std::uint32_t bound_sampler = 0;
   float resolution[2] = {0.0f, 0.0f};
   float direction[2] = {0.0f, 0.0f};
   [[nodiscard]] bool user() const { return user_shader.id != 0; }
 };
+// MetalPlatformAPI's SHADER_UNIFORM_* numbering, which is raylib's.
+inline std::optional<ShaderUniformKind> kind_for_uniform_type(int type) {
+  switch (type) {
+  case 0: return ShaderUniformKind::Float;
+  case 1: return ShaderUniformKind::Vec2;
+  case 2: return ShaderUniformKind::Vec3;
+  case 3: return ShaderUniformKind::Vec4;
+  case 4: return ShaderUniformKind::Int;
+  case 5: return ShaderUniformKind::IVec2;
+  case 6: return ShaderUniformKind::IVec3;
+  case 7: return ShaderUniformKind::IVec4;
+  case 8: return ShaderUniformKind::Sampler2D;
+  default: return {};
+  }
+}
+
+inline ShaderUniformField *uniform_at(ShaderRecord &rec, int location) {
+  const int index = location - 1;
+  if (index < 0 || index >= static_cast<int>(rec.uniforms.size()))
+    return nullptr;
+  return &rec.uniforms[static_cast<std::size_t>(index)];
+}
+
+inline void write_uniform(ShaderRecord &rec, int location, const void *value,
+                          int uniform_type, int count) {
+  ShaderUniformField *field = uniform_at(rec, location);
+  if (!field) {
+    log_error("set_shader_value: '{}' has no uniform at location {}",
+              rec.label, location);
+    return;
+  }
+  const auto kind = kind_for_uniform_type(uniform_type);
+  if (!kind || *kind != field->kind) {
+    log_error("set_shader_value: '{}.{}' was declared as another kind than "
+              "uniform type {}",
+              rec.label, field->name, uniform_type);
+    return;
+  }
+  if (field->kind == ShaderUniformKind::Sampler2D) {
+    log_error("set_shader_value: '{}.{}' is a texture; "
+              "set_shader_value_texture binds it",
+              rec.label, field->name);
+    return;
+  }
+  if (count <= 0 || count > field->count) {
+    log_error("set_shader_value: '{}.{}' holds {}, handed {}", rec.label,
+              field->name, field->count, count);
+    return;
+  }
+  const std::size_t packed = shader_uniform_detail::packed_size(field->kind);
+  const std::size_t stride = shader_uniform_detail::stride(field->kind);
+  const auto *src = static_cast<const std::uint8_t *>(value);
+  for (int i = 0; i < count; ++i) {
+    std::uint8_t *dst =
+        rec.uniform_bytes.data() + field->offset + stride * i;
+    // Zeroed first: a vec3's fourth word is padding the program may still
+    // read as part of a float3 load, and stale bytes there are a colour
+    // nobody chose.
+    std::memset(dst, 0, stride);
+    std::memcpy(dst, src + packed * i, packed);
+  }
+}
+
 inline std::unordered_map<uint32_t, ShaderRecord> g_shaders;
 inline uint32_t g_active_shader_id = 0;
 
@@ -1301,6 +1371,10 @@ struct MetalPlatformAPI {
                   "target it is drawing into");
     if (!desc.fragment || !*desc.fragment)
       return fail("no fragment source");
+    const auto uniforms = shader_uniform_detail::resolve(
+        desc.uniforms, desc.uniform_block_size, desc.sampled_texture);
+    if (!uniforms.error.empty())
+      return fail(uniforms.error);
 
     const std::string vertex = metal_detail::shader_quad_vertex_source();
     const std::string fragment =
@@ -1320,7 +1394,12 @@ struct MetalPlatformAPI {
     sd.uniform_blocks[0].stage = SG_SHADERSTAGE_VERTEX;
     sd.uniform_blocks[0].size = sizeof(metal_detail::ShaderQuadParams);
     sd.uniform_blocks[0].msl_buffer_n = 0;
-    if (desc.sampled_texture) {
+    if (uniforms.block_size) {
+      sd.uniform_blocks[1].stage = SG_SHADERSTAGE_FRAGMENT;
+      sd.uniform_blocks[1].size = uniforms.block_size;
+      sd.uniform_blocks[1].msl_buffer_n = 0;
+    }
+    if (uniforms.sampled_texture) {
       sd.views[0].texture.stage = SG_SHADERSTAGE_FRAGMENT;
       sd.views[0].texture.image_type = SG_IMAGETYPE_2D;
       sd.views[0].texture.sample_type = SG_IMAGESAMPLETYPE_FLOAT;
@@ -1347,8 +1426,10 @@ struct MetalPlatformAPI {
     }
     metal_detail::ShaderRecord rec{};
     rec.user_shader = compiled;
-    rec.sampled_texture = desc.sampled_texture;
+    rec.sampled_texture = uniforms.sampled_texture;
     rec.label = label;
+    rec.uniforms = uniforms.fields;
+    rec.uniform_bytes.assign(uniforms.block_size, 0);
     const uint32_t id = metal_detail::g_next_shader_id++;
     metal_detail::g_shaders[id] = std::move(rec);
     return ShaderType{id};
@@ -1383,8 +1464,14 @@ struct MetalPlatformAPI {
     if (shader.id == 0 || uniformName == nullptr)
       return -1;
     auto it = metal_detail::g_shaders.find(shader.id);
-    if (it == metal_detail::g_shaders.end() || it->second.user())
+    if (it == metal_detail::g_shaders.end())
       return -1;
+    if (it->second.user()) {
+      for (std::size_t i = 0; i < it->second.uniforms.size(); ++i)
+        if (it->second.uniforms[i].name == uniformName)
+          return static_cast<int>(i) + 1;
+      return -1;
+    }
     if (std::strcmp(uniformName, "resolution") == 0)
       return 1;
     if (it->second.is_blur && std::strcmp(uniformName, "direction") == 0)
@@ -1399,9 +1486,7 @@ struct MetalPlatformAPI {
     if (it == metal_detail::g_shaders.end())
       return;
     if (it->second.user()) {
-      log_error("set_shader_value: '{}' declared no uniform layout, so "
-                "there is nothing to write a value into",
-                it->second.label);
+      metal_detail::write_uniform(it->second, locIndex, value, uniformType, 1);
       return;
     }
     if (uniformType == SHADER_UNIFORM_VEC2) {
@@ -1437,19 +1522,82 @@ struct MetalPlatformAPI {
   }
   static void set_shader_value_v(ShaderType &shader, int locIndex,
                                  const void *value, int uniformType,
-                                 int) {
+                                 int count) {
+    auto it = metal_detail::g_shaders.find(shader.id);
+    if (it != metal_detail::g_shaders.end() && it->second.user() && value) {
+      metal_detail::write_uniform(it->second, locIndex, value, uniformType,
+                                  count);
+      return;
+    }
     set_shader_value(shader, locIndex, value, uniformType);
   }
-  static void set_shader_value_matrix(ShaderType &shader, int, MatrixType) {
-    if (shader.id != 0)
-      log_error("set_shader_value_matrix: unsupported for sokol builtin "
-                "shaders");
+  static void set_shader_value_matrix(ShaderType &shader, int locIndex,
+                                      MatrixType m) {
+    auto it = metal_detail::g_shaders.find(shader.id);
+    if (it == metal_detail::g_shaders.end() || !it->second.user()) {
+      if (shader.id != 0)
+        log_error("set_shader_value_matrix: unsupported for sokol builtin "
+                  "shaders");
+      return;
+    }
+    ShaderUniformField *field = metal_detail::uniform_at(it->second, locIndex);
+    if (!field || field->kind != ShaderUniformKind::Mat4) {
+      log_error("set_shader_value_matrix: '{}' has no mat4 at location {}",
+                it->second.label, locIndex);
+      return;
+    }
+    // MatrixType is stored by rows, translation in m12..m14; a Metal
+    // float4x4 is four columns. Same matrix, read the other way round.
+    const float columns[16] = {m.m0, m.m1, m.m2,  m.m3,  m.m4,  m.m5,
+                               m.m6, m.m7, m.m8,  m.m9,  m.m10, m.m11,
+                               m.m12, m.m13, m.m14, m.m15};
+    std::memcpy(it->second.uniform_bytes.data() + field->offset, columns,
+                sizeof(columns));
   }
-  static void set_shader_value_texture(ShaderType &shader, int,
-                                       TextureType) {
-    if (shader.id != 0)
-      log_error("set_shader_value_texture: unsupported for sokol builtin "
-                "shaders");
+  static void set_shader_value_texture(ShaderType &shader, int locIndex,
+                                       TextureType texture) {
+    auto it = metal_detail::g_shaders.find(shader.id);
+    if (it == metal_detail::g_shaders.end() || !it->second.user()) {
+      if (shader.id != 0)
+        log_error("set_shader_value_texture: unsupported for sokol builtin "
+                  "shaders");
+      return;
+    }
+    ShaderUniformField *field = metal_detail::uniform_at(it->second, locIndex);
+    if (!field || field->kind != ShaderUniformKind::Sampler2D) {
+      log_error("set_shader_value_texture: '{}' has no sampler at location "
+                "{}",
+                it->second.label, locIndex);
+      return;
+    }
+    it->second.bound_view = texture.view_id;
+    it->second.bound_sampler = texture.sampler_id;
+  }
+  // The whole block as bytes, for an app that owns the struct. Shorter than
+  // the block is fine -- a struct need not carry the tail padding -- and
+  // the rest is zeroed rather than left as last frame's.
+  static bool set_shader_uniforms(ShaderType &shader, const void *data,
+                                  std::size_t size) {
+    auto it = metal_detail::g_shaders.find(shader.id);
+    if (it == metal_detail::g_shaders.end() || !it->second.user() || !data)
+      return false;
+    if (it->second.uniform_bytes.empty() ||
+        size > it->second.uniform_bytes.size()) {
+      log_error("set_shader_uniforms: '{}' declared {} bytes, handed {}",
+                it->second.label, it->second.uniform_bytes.size(), size);
+      return false;
+    }
+    std::fill(it->second.uniform_bytes.begin(),
+              it->second.uniform_bytes.end(), 0);
+    std::memcpy(it->second.uniform_bytes.data(), data, size);
+    return true;
+  }
+  static std::vector<ShaderUniformField>
+  shader_uniforms(const ShaderType &shader) {
+    const auto it = metal_detail::g_shaders.find(shader.id);
+    return it == metal_detail::g_shaders.end()
+               ? std::vector<ShaderUniformField>{}
+               : it->second.uniforms;
   }
   static void begin_shader_mode(ShaderType &shader) {
     if (shader.id == 0)

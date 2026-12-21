@@ -20,7 +20,9 @@
 #include <cstdarg>
 #include <cstdio>
 #include <functional>
+#include <cstring>
 #include <mutex>
+#include <unordered_map>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -313,6 +315,17 @@ inline RouteState &route_state() {
 inline std::string *&log_capture() {
   static std::string *capture = nullptr;
   return capture;
+}
+// Declared uniform layouts by program id, so a block of bytes can be
+// unpacked into the GLSL uniforms it names. Erased on unload: raylib
+// reuses program ids, and a stale layout would describe somebody else's
+// shader.
+inline std::unordered_map<unsigned int, shader_uniform_detail::ResolvedUniforms> &
+shader_layouts() {
+  static std::unordered_map<unsigned int,
+                            shader_uniform_detail::ResolvedUniforms>
+      layouts;
+  return layouts;
 }
 inline std::string &last_shader_error() {
   static std::string error;
@@ -642,6 +655,7 @@ struct RaylibPlatformAPI {
            shader.id != raylib::rlGetShaderIdDefault();
   }
   static void unload_shader(ShaderType &shader) {
+    backend_log_detail::shader_layouts().erase(shader.id);
     raylib::UnloadShader(shader);
     // UnloadShader takes the shader by value and frees its location table,
     // so the caller's copy would keep a live-looking id and a dangling
@@ -671,6 +685,10 @@ struct RaylibPlatformAPI {
                   "and hand it GLSL");
     if (!desc.fragment || !*desc.fragment)
       return fail("no fragment source");
+    const auto uniforms = shader_uniform_detail::resolve(
+        desc.uniforms, desc.uniform_block_size, desc.sampled_texture);
+    if (!uniforms.error.empty())
+      return fail(uniforms.error);
     std::string compiler;
     backend_log_detail::log_capture() = &compiler;
     ShaderType shader = raylib::LoadShaderFromMemory(
@@ -687,6 +705,8 @@ struct RaylibPlatformAPI {
                         "route_backend_logs() to read it here)"
                       : compiler);
     }
+    if (!uniforms.fields.empty() || uniforms.block_size)
+      backend_log_detail::shader_layouts()[shader.id] = uniforms;
     return shader;
   }
   static std::string last_shader_compile_error() {
@@ -708,6 +728,72 @@ struct RaylibPlatformAPI {
   static void set_shader_value_texture(ShaderType &shader, int locIndex,
                                        TextureType texture) {
     raylib::SetShaderValueTexture(shader, locIndex, texture);
+  }
+  // The same block sokol binds, unpacked into named GLSL uniforms. A
+  // field the compiler optimised out has no location and is skipped, the
+  // way writing it by name would be.
+  static bool set_shader_uniforms(ShaderType &shader, const void *data,
+                                  std::size_t size) {
+    const auto it = backend_log_detail::shader_layouts().find(shader.id);
+    if (it == backend_log_detail::shader_layouts().end() || !data)
+      return false;
+    if (it->second.fields.empty()) {
+      log_error("set_shader_uniforms: a typeless block has no GLSL "
+                "uniforms to unpack into; declare the fields");
+      return false;
+    }
+    if (size > it->second.block_size) {
+      log_error("set_shader_uniforms: declared {} bytes, handed {}",
+                it->second.block_size, size);
+      return false;
+    }
+    std::vector<std::uint8_t> block(it->second.block_size, 0);
+    std::memcpy(block.data(), data, size);
+    for (const auto &field : it->second.fields) {
+      if (field.kind == ShaderUniformKind::Sampler2D)
+        continue;
+      const int location =
+          raylib::GetShaderLocation(shader, field.name.c_str());
+      if (location < 0)
+        continue;
+      const std::uint8_t *at = block.data() + field.offset;
+      if (field.kind == ShaderUniformKind::Mat4) {
+        // Columns in the block, rows in MatrixType.
+        float c[16];
+        std::memcpy(c, at, sizeof(c));
+        MatrixType m{};
+        m.m0 = c[0]; m.m1 = c[1]; m.m2 = c[2]; m.m3 = c[3];
+        m.m4 = c[4]; m.m5 = c[5]; m.m6 = c[6]; m.m7 = c[7];
+        m.m8 = c[8]; m.m9 = c[9]; m.m10 = c[10]; m.m11 = c[11];
+        m.m12 = c[12]; m.m13 = c[13]; m.m14 = c[14]; m.m15 = c[15];
+        raylib::SetShaderValueMatrix(shader, location, m);
+        continue;
+      }
+      const std::size_t packed =
+          shader_uniform_detail::packed_size(field.kind);
+      const std::size_t stride = shader_uniform_detail::stride(field.kind);
+      std::vector<std::uint8_t> values(packed * field.count);
+      for (int i = 0; i < field.count; ++i)
+        std::memcpy(values.data() + packed * i, at + stride * i, packed);
+      const int type = field.kind == ShaderUniformKind::Float ? SHADER_UNIFORM_FLOAT
+                       : field.kind == ShaderUniformKind::Vec2 ? SHADER_UNIFORM_VEC2
+                       : field.kind == ShaderUniformKind::Vec3 ? SHADER_UNIFORM_VEC3
+                       : field.kind == ShaderUniformKind::Vec4 ? SHADER_UNIFORM_VEC4
+                       : field.kind == ShaderUniformKind::Int ? SHADER_UNIFORM_INT
+                       : field.kind == ShaderUniformKind::IVec2 ? SHADER_UNIFORM_IVEC2
+                       : field.kind == ShaderUniformKind::IVec3 ? SHADER_UNIFORM_IVEC3
+                                                                : SHADER_UNIFORM_IVEC4;
+      raylib::SetShaderValueV(shader, location, values.data(), type,
+                              field.count);
+    }
+    return true;
+  }
+  static std::vector<ShaderUniformField>
+  shader_uniforms(const ShaderType &shader) {
+    const auto it = backend_log_detail::shader_layouts().find(shader.id);
+    return it == backend_log_detail::shader_layouts().end()
+               ? std::vector<ShaderUniformField>{}
+               : it->second.fields;
   }
   static void begin_shader_mode(ShaderType &shader) {
     raylib::BeginShaderMode(shader);
