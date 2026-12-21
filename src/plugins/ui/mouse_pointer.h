@@ -92,6 +92,16 @@ struct MousePointerState {
     return dx * dx + dy * dy > move_dead_zone_px * move_dead_zone_px;
   }
 
+  // Has this press travelled past `px`? press_moved is this at the
+  // library-wide threshold, latched and cleared on release; a widget with
+  // its own threshold asks directly, which also answers on the release
+  // frame press_moved has already forgotten.
+  [[nodiscard]] bool moved_past_press(float px) const {
+    const float dx = pos.x - press_pos.x;
+    const float dy = pos.y - press_pos.y;
+    return dx * dx + dy * dy > px * px;
+  }
+
   void update(float dt, EntityID hot_id) {
     const auto prev_pos = pos;
     pos = input::get_mouse_position();
@@ -143,12 +153,7 @@ struct MousePointerState {
     if (!left_down) {
       press_moved = false;
     } else if (!press_moved) {
-      const float dx = pos.x - press_pos.x;
-      const float dy = pos.y - press_pos.y;
-      const float dist_sq = (dx * dx) + (dy * dy);
-      if (dist_sq > (press_drag_threshold_px * press_drag_threshold_px)) {
-        press_moved = true;
-      }
+      press_moved = moved_past_press(press_drag_threshold_px);
     }
   }
 };

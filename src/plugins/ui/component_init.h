@@ -261,6 +261,26 @@ inline void apply_flags(Entity &entity, const ComponentConfig &config) {
   }
   entity.toggleComponent<IsDisabled>(config.disabled);
   entity.toggleComponent<ShouldHide>(config.hidden);
+  // The config owns only the listener it put there. A slider track or a
+  // text area adds its own after init, and a later config that does not
+  // mention dragging must not take that away; one that does mention it
+  // sets the threshold on the widget's listener without stealing the
+  // callback that makes the widget work.
+  if (config.drag_listener) {
+    const bool fresh = entity.is_missing<HasDragListener>();
+    auto &drag = entity.addComponentIfMissing<HasDragListener>(
+        [](Entity &) {});
+    if (fresh || drag.config_owned) {
+      drag.config_owned = true;
+      drag.cb = config.on_drag ? config.on_drag
+                               : std::function<void(Entity &)>(
+                                     [](Entity &) {});
+    }
+    drag.threshold_px = config.drag_threshold_px;
+  } else if (entity.has<HasDragListener>() &&
+             entity.get<HasDragListener>().config_owned) {
+    entity.removeComponentIfExists<HasDragListener>();
+  }
 }
 
 inline void apply_layout(Entity &entity, const ComponentConfig &config) {

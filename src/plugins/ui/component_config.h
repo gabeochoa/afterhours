@@ -1,6 +1,7 @@
 #pragma once
 
 #include <any>
+#include <cmath>
 #include <bitset>
 #include <functional>
 #include <initializer_list>
@@ -88,6 +89,11 @@ struct ComponentConfig {
   bool clip_children = false;   // Enable scissor clipping for children
   bool draggable_children =
       false; // Enable drag-and-drop reordering of children
+  // A press-drag-release on this element itself (HasDragListener), not
+  // reordering: see with_draggable().
+  bool drag_listener = false;
+  std::function<void(Entity &)> on_drag;
+  std::optional<float> drag_threshold_px;
 
   // Per-component scaling mode override.
   // If set, overrides the screen/app-level scaling mode for this component.
@@ -1025,6 +1031,55 @@ struct ComponentConfig {
     return *this;
   }
 
+  /// A press-drag-release on this element: the HasDragListener divider and
+  /// slider already used, reachable from a config at last (hanabi #287).
+  ///
+  /// The element becomes hit-testable, the press keeps belonging to it
+  /// once the cursor leaves, hot stays locked to it so with_cursor() holds
+  /// for the whole sweep, and ElementResult::drag_down() answers on the
+  /// next build pass -- immediately, with no dead zone, so a scrubber can
+  /// anchor on ctx.mouse.press_pos and read ctx.mouse.pos rather than
+  /// accumulating deltas that detach at a clamp. dragging() is the same
+  /// press past with_drag_threshold().
+  ///
+  /// A press that starts on a child belongs to the child until it crosses
+  /// this element's threshold, then this element claims it and the child
+  /// never clicks; released before that, it was a tap on the child. A drag
+  /// listener that can claim a press wins over with_draggable_children for
+  /// that press: one press gets one drag, so do not wrap a reorder group
+  /// in one and expect both.
+  ///
+  /// Like a divider this is a focus and Tab stop; with_takes_focus(false)
+  /// and with_skip_tabbing(true) are the opt-outs for a purely pointer
+  /// rail. On a button the click still activates as the theme says (press,
+  /// by default) -- a scrubber that must not click is a div. A widget that
+  /// owns its own drag (slider track, text area, colour editor) keeps its
+  /// callback; the threshold still applies to it.
+  ComponentConfig &with_draggable(bool enabled = true) {
+    drag_listener = enabled;
+    return *this;
+  }
+
+  /// with_draggable(), plus a callback for every frame the press is this
+  /// element's, the release frame included so the final position lands.
+  /// Most callers want the polled drag_down() instead, in normal control
+  /// flow on the next build.
+  ComponentConfig &
+  with_drag_listener(std::function<void(Entity &)> callback) {
+    drag_listener = true;
+    on_drag = std::move(callback);
+    return *this;
+  }
+
+  /// How far a press travels before it is a drag, in rect() pixels,
+  /// instead of the library-wide 6. Implies with_draggable(). 0 means any
+  /// movement at all.
+  ComponentConfig &with_drag_threshold(float px) {
+    drag_listener = true;
+    drag_threshold_px = std::isfinite(px) ? std::max(0.f, px) : 0.f;
+    return *this;
+  }
+
   /// Override the scaling mode for this specific component.
   /// Proportional: pixels() = fixed hardware pixels (ignores ui_scale).
   /// Adaptive: pixels() = logical pixels * ui_scale (web-like zoom).
@@ -1592,6 +1647,13 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.clip_children = true;
     if (overrides.draggable_children)
       merged.draggable_children = true;
+    if (overrides.drag_listener) {
+      merged.drag_listener = true;
+      if (overrides.on_drag)
+        merged.on_drag = overrides.on_drag;
+      if (overrides.drag_threshold_px.has_value())
+        merged.drag_threshold_px = overrides.drag_threshold_px;
+    }
     if (overrides.scaling_mode.has_value())
       merged.scaling_mode = overrides.scaling_mode;
     if (overrides.overflow_x != Overflow::Visible)

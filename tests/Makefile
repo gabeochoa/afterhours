@@ -68,6 +68,7 @@ ALL_TESTS := \
 	scroll_logical_anchor_test \
 	flex_shrink_test \
 	reorder_drag_test \
+	drag_listener_config_test \
 	draw_context_scale_test \
 	focus_return_test \
 	border_width_test \
