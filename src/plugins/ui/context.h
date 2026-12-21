@@ -160,6 +160,17 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   FocusedIdSet focused_ids;
   std::vector<EntityID> focus_order;
 
+  // build_tab_order's visited mark: the UI ids sorted, and a byte each.
+  // Kept here so the capacity survives the frame, the way FocusedIdSet above
+  // does, and mutable because building the order is a question about the
+  // context rather than a change to it. The flag is what makes that safe to
+  // re-enter: an input gate is the app's own function and may ask for the
+  // tab order while one is being built, and that inner build takes scratch
+  // of its own instead of marking this one's.
+  mutable std::vector<EntityID> tab_visited_ids;
+  mutable std::vector<unsigned char> tab_visited_marks;
+  mutable bool tab_order_running = false;
+
   EntityID text_selection_entity = ROOT;
   text_selection::Selection label_text_selection;
   int prev_focus_index = -1;
@@ -702,11 +713,72 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return is_input_allowed(e.id);
   }
 
+  // Every frame, from HandleTabbing, so the visited mark does not allocate
+  // per entity: this held a std::set of the whole tree, a node each, to
+  // answer a question a sorted flat buffer and a byte each answer. The
+  // vector returned still allocates, once, because it is the caller's.
   [[nodiscard]] std::vector<EntityID> build_tab_order() const {
+    // Re-entered through an input gate, the scratch on the context belongs
+    // to the build already running.
+    const bool reuse = !tab_order_running;
+    std::vector<EntityID> own_ids;
+    std::vector<unsigned char> own_marks;
+    std::vector<EntityID> &ids = reuse ? tab_visited_ids : own_ids;
+    std::vector<unsigned char> &marks = reuse ? tab_visited_marks : own_marks;
+    tab_order_running = true;
+    struct Running {
+      const UIContext &context;
+      bool reuse;
+      ~Running() {
+        if (reuse)
+          context.tab_order_running = false;
+      }
+    } running{*this, reuse};
+
+    const auto &entities = UICollectionHolder::get().collection.get_entities();
+    ids.clear();
+    ids.reserve(entities.size());
+    for (const auto &e : entities)
+      if (e && e->template has<UIComponent>())
+        ids.push_back(e->id);
+    std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+    marks.assign(ids.size(), 0);
+    // A widget built by a gate while this walks is not in the snapshot. It
+    // is still visited once, and there is never more than a handful.
+    std::vector<EntityID> arrived;
+
+    const auto slot = [&](EntityID id) -> std::size_t {
+      const auto it = std::lower_bound(ids.begin(), ids.end(), id);
+      return it != ids.end() && *it == id
+                 ? static_cast<std::size_t>(it - ids.begin())
+                 : ids.size();
+    };
+    const auto visited = [&](EntityID id) {
+      const std::size_t at = slot(id);
+      return at < ids.size()
+                 ? marks[at] != 0
+                 : std::find(arrived.begin(), arrived.end(), id) !=
+                       arrived.end();
+    };
+    const auto mark = [&](EntityID id) {
+      const std::size_t at = slot(id);
+      if (at < ids.size()) {
+        if (marks[at])
+          return false;
+        marks[at] = 1;
+        return true;
+      }
+      if (std::find(arrived.begin(), arrived.end(), id) != arrived.end())
+        return false;
+      arrived.push_back(id);
+      return true;
+    };
+
     std::vector<EntityID> order;
-    std::set<EntityID> visited;
+    order.reserve(ids.size());
     const auto visit = [&](auto &&self, Entity &entity) -> void {
-      if (!visited.insert(entity.id).second)
+      if (!mark(entity.id))
         return;
       if (is_tab_focusable(entity))
         order.push_back(entity.id);
@@ -718,13 +790,13 @@ template <typename InputAction> struct UIContext final : BaseComponent {
           self(self, child.asE());
       }
     };
-    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
+    for (const auto &e : entities) {
       if (e && e->template has<UIComponent>() &&
           e->get<UIComponent>().parent == -1)
         visit(visit, *e);
     }
-    for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
-      if (e && !visited.contains(e->id) && is_tab_focusable(*e))
+    for (const auto &e : entities) {
+      if (e && !visited(e->id) && is_tab_focusable(*e))
         order.push_back(e->id);
     }
     return order;
