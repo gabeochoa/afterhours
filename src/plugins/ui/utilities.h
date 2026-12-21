@@ -368,7 +368,7 @@ struct UIPluginRenderBridge : System<> {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         // Clear the visible text registry before each render pass so
         // expect_text only matches text drawn in the current frame.
-        if (testing::test_input::detail::test_mode) {
+        if (testing::test_input::detail::harness_active()) {
             testing::VisibleTextRegistry::instance().clear();
         }
 #endif

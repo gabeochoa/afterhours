@@ -188,6 +188,31 @@ Timeouts quote the latest `report_progress()`, for example `Command 'walk_to' ('
 
 Two things stay with the handler. It has to supply the release callback, since only it knows which keys and steering state it took, and the budget counts `dt`, not wall time.
 
+## E2E native input (macOS)
+
+Injected input never meets AppKit: a script can drag a tab all day while a person cannot, because the harness lends it full cadence, a posted mouse-down does not move the window server's cursor, and a synthetic drop cannot see AppKit resolve a destination. `native_mode on` hands input to the real window instead, and the commands after it post CGEvents at the HID tap over real milliseconds:
+
+```
+native_mode on
+native_press 120 40
+native_drag_to 400 40 18
+native_release
+native_file_drag 80 300 400 200 /tmp/a.txt /tmp/b.txt
+native_restore_cursor
+native_mode off
+```
+
+Coordinates are content space. Press, drag and release are separate so a script can assert the preview between them. The file drag's source is this executable re-run as another process, so AppKit builds the dragging info and resolves the destination itself; `main` has to say so first:
+
+```cpp
+if (auto source = testing::native_input::maybe_run_drag_source(argc, argv))
+  return *source;
+```
+
+What a gate needs, stated rather than discovered. The sokol/Metal backend and a real window, with `AFTER_HOURS_ENABLE_E2E_TESTING` defined in the implementation unit too. The Accessibility grant, asked before anything moves, because without it `CGEventPost` is silently dropped. And the machine's one cursor: `native_mode` takes a machine-wide lock and refuses by name if another gate holds it, then puts the pointer back where it found it. None of this can run in CI, which has no grant and no one to drag for; the local gate is a windowed script on a machine somebody has granted, run beside nothing else that moves the pointer.
+
+`AFTERHOURS_E2E_REAL_CADENCE=1` leaves the frame policy alone. A host asks `runner.wants_full_cadence()` instead of deciding itself, so the switch means one thing in every app: a drag that only works while something else keeps the frames coming is a drag the reader watches snap back.
+
 ## E2E --time-scale on a fixed-step sim
 
 `--time-scale N` runs N fixed ticks of `fixed_dt` per frame. It never scales dt.

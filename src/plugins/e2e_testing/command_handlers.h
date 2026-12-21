@@ -3,7 +3,9 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <concepts>
+#include <filesystem>
 #include <atomic>
 #include <format>
 #include <functional>
@@ -21,6 +23,7 @@
 #include "../ui/ui_collection.h"
 #include "../ui/ui_core_components.h"
 #include "../window_manager.h"
+#include "native_input.h"
 #include "pending_command.h"
 #include "test_input.h"
 #include "visible_text.h"
@@ -601,6 +604,229 @@ struct HandleScrollWheelCommand : System<PendingE2ECommand> {
         float dy = cmd.arg_as<float>(1);
         input_injector::set_mouse_wheel(dx, dy);
         cmd.consume();
+    }
+};
+
+
+// Real input, over wall time (gap #667, native_input.h for the bargain).
+//
+//   native_mode on|off
+//   native_press x y
+//   native_drag_to x y [steps]
+//   native_release
+//   native_restore_cursor
+//   native_file_drag <from x> <from y> <to x> <to y> <path...>
+//
+// A person does not move the pointer in one frame and neither does a script
+// here: the press, every step of the drag and the release are separated by
+// real milliseconds, because the defects worth catching live in that spacing
+// -- a drag manager that has not caught up, a frame loop that skips the
+// intermediate positions, a candidate the first system to see the press
+// already spent. Commands hold themselves open with start_running, so the app
+// keeps rendering between events exactly as it would under a hand, and a
+// cancelled one lets go of the button and puts the cursor back.
+//
+// Press, drag and release are separate commands because a script asserts the
+// preview between them. The file drag is one, because its source is another
+// process with its own timing and a script should not be able to forget to
+// wait for it. Its source window is placed where the script says, overlapping
+// the app the way a file manager window overlaps whatever it is dragged onto.
+struct HandleNativeInputCommands : System<PendingE2ECommand> {
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point stage_at_{};
+    int stage_ = 0;
+    int step_ = 0;
+    float from_x_ = 0.f, from_y_ = 0.f, to_x_ = 0.f, to_y_ = 0.f;
+    // The running release callback fires on completion too, and a press
+    // that completed is a button somebody is still holding on purpose.
+    bool finished_ = false;
+    void finish(PendingE2ECommand &cmd) {
+        finished_ = true;
+        cmd.consume();
+    }
+
+    double stage_ms() const {
+        return std::chrono::duration<double, std::milli>(Clock::now() - stage_at_)
+            .count();
+    }
+    void next_stage(int stage) {
+        stage_ = stage;
+        step_ = 0;
+        stage_at_ = Clock::now();
+    }
+    // One interpolated step every 50ms. True once the last step has had 150ms
+    // to land, so the caller never releases into a stale frame.
+    bool drag_steps(int steps) {
+        while (step_ < steps && stage_ms() >= step_ * 50.0) {
+            ++step_;
+            const float f = static_cast<float>(step_) / static_cast<float>(steps);
+            native_input::cg_mouse(2, from_x_ + (to_x_ - from_x_) * f,
+                                   from_y_ + (to_y_ - from_y_) * f);
+        }
+        return step_ >= steps && stage_ms() >= steps * 50.0 + 150.0;
+    }
+
+    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
+                               float) override {
+        if (cmd.is_consumed())
+            return;
+        if (cmd.is("native_mode")) {
+            if (!cmd.has_args(1) || (cmd.arg(0) != "on" && cmd.arg(0) != "off")) {
+                cmd.fail("native_mode requires on|off");
+                return;
+            }
+            if (auto why = native_input::set_mode(cmd.arg(0) == "on")) {
+                cmd.fail(*why);
+                return;
+            }
+            cmd.consume();
+            return;
+        }
+        const bool press = cmd.is("native_press");
+        const bool drag = cmd.is("native_drag_to");
+        const bool release = cmd.is("native_release");
+        const bool restore = cmd.is("native_restore_cursor");
+        const bool file = cmd.is("native_file_drag");
+        if (!press && !drag && !release && !restore && !file)
+            return;
+        if (!native_input::mode_on()) {
+            cmd.fail("a real drag needs `native_mode on` in a windowed run: "
+                     "the injected pointer never reaches the window server");
+            return;
+        }
+        if (restore) {
+            native_input::restore_cursor_position();
+            cmd.consume();
+            return;
+        }
+        auto [sw, sh] = e2e_screen_size();
+        if (cmd.frames_alive == 0) {
+            finished_ = false;
+            cmd.start_running(20.0f, [this] {
+                if (!finished_)
+                    native_input::abort_gesture();
+            });
+            next_stage(0);
+            if (press) {
+                if (native_input::cursor_down() || !cmd.has_args(2)) {
+                    cmd.fail("native_press requires x y, button up");
+                    return;
+                }
+                to_x_ = cmd.coord_arg(0, sw);
+                to_y_ = cmd.coord_arg(1, sh);
+                native_input::cg_mouse(0, to_x_, to_y_);
+            } else if (drag) {
+                if (!native_input::cursor_down() || !cmd.has_args(2)) {
+                    cmd.fail("native_drag_to requires x y [steps], after a press");
+                    return;
+                }
+                from_x_ = native_input::cursor().first;
+                from_y_ = native_input::cursor().second;
+                to_x_ = cmd.coord_arg(0, sw);
+                to_y_ = cmd.coord_arg(1, sh);
+            } else if (release) {
+                if (!native_input::cursor_down()) {
+                    cmd.fail("native_release with no button down");
+                    return;
+                }
+                native_input::cg_mouse(3, native_input::cursor().first,
+                                       native_input::cursor().second);
+            } else if (file) {
+                if (native_input::cursor_down() || !cmd.has_args(5)) {
+                    cmd.fail("native_file_drag requires <from x> <from y> "
+                             "<to x> <to y> <path...>, button up");
+                    return;
+                }
+                from_x_ = cmd.coord_arg(0, sw);
+                from_y_ = cmd.coord_arg(1, sh);
+                to_x_ = cmd.coord_arg(2, sw);
+                to_y_ = cmd.coord_arg(3, sh);
+                std::string paths;
+                for (std::size_t i = 4; i < cmd.args.size(); ++i) {
+                    std::error_code ec;
+                    const std::filesystem::path path =
+                        std::filesystem::absolute(cmd.args[i], ec);
+                    if (!std::filesystem::is_regular_file(path)) {
+                        cmd.fail(std::format("native_file_drag: no file at {}",
+                                             path.string()));
+                        return;
+                    }
+                    paths += (paths.empty() ? "" : "\n") + path.string();
+                }
+                if (!native_input::file_source_start(paths, from_x_, from_y_)) {
+                    cmd.fail("native_file_drag: could not start the drag "
+                             "source process -- main has to call "
+                             "testing::native_input::maybe_run_drag_source "
+                             "first");
+                    return;
+                }
+            }
+        }
+        cmd.report_progress(
+            std::format("{} stage {} step {}", cmd.name, stage_, step_));
+        if (press) {
+            if (stage_ == 0 && stage_ms() >= 90.0) {
+                native_input::cg_mouse(1, to_x_, to_y_);
+                next_stage(1);
+            } else if (stage_ == 1 && stage_ms() >= 120.0) {
+                finish(cmd);
+            }
+            return;
+        }
+        if (drag) {
+            const int steps =
+                cmd.has_args(3) ? std::max(1, std::atoi(cmd.arg(2).c_str())) : 18;
+            if (drag_steps(steps))
+                finish(cmd);
+            return;
+        }
+        if (release) {
+            if (stage_ms() >= 150.0)
+                finish(cmd);
+            return;
+        }
+        // The file drag: source up, press it, drag across, hover where the
+        // drop would land, let go, then read what AppKit told the source.
+        if (stage_ == 0) {
+            if (native_input::file_source_ready()) {
+                native_input::cg_mouse(0, from_x_, from_y_);
+                next_stage(1);
+            } else if (stage_ms() > 6000.0) {
+                native_input::file_source_stop();
+                cmd.fail("native_file_drag: the drag source never came up");
+            }
+        } else if (stage_ == 1 && stage_ms() >= 120.0) {
+            native_input::cg_mouse(1, from_x_, from_y_);
+            next_stage(2);
+        } else if (stage_ == 2) {
+            if (stage_ms() >= 120.0)
+                next_stage(3);
+        } else if (stage_ == 3) {
+            if (drag_steps(24))
+                next_stage(4);
+        } else if (stage_ == 4 && stage_ms() >= 700.0) {
+            native_input::cg_mouse(3, to_x_, to_y_);
+            next_stage(5);
+        } else if (stage_ == 5) {
+            if (auto result = native_input::file_source_finished()) {
+                native_input::file_source_stop();
+                // The other process stays in front, as it does for a person.
+                // Reactivating here would hide the first press that follows,
+                // which is exactly the press an inactive canvas used to eat.
+                if (!result->starts_with("operation=1 ")) {
+                    cmd.fail(std::format(
+                        "native_file_drag: AppKit ended the session with "
+                        "'{}' -- the destination never took the drop "
+                        "(operation=1 is copy)",
+                        *result));
+                    return;
+                }
+                finish(cmd);
+            } else if (stage_ms() > 6000.0) {
+                native_input::file_source_stop();
+                cmd.fail("native_file_drag: the source session never ended");
+            }
+        }
     }
 };
 
