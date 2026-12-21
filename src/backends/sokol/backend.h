@@ -86,6 +86,7 @@ extern "C" void metal_install_live_resize_draw(void);
 // link is the same one. Guarding the scheduler on the alias left it running
 // at panel rate for exactly those apps.
 extern "C" void metal_frame_wake(void);
+extern "C" void metal_install_window_observer(void);
 extern "C" void metal_frame_wake_if_paused(void);
 extern "C" void metal_frame_schedule(double seconds_until_next,
                                      bool pause_link);
@@ -643,15 +644,8 @@ inline void sokol_event_cb(const sapp_event *ev) {
   case SAPP_EVENTTYPE_TOUCHES_CANCELLED:
     frame_loop::request_frame(frame_loop::FrameReason::Input);
     break;
-  case SAPP_EVENTTYPE_RESIZED:
-  case SAPP_EVENTTYPE_ICONIFIED:
-  case SAPP_EVENTTYPE_FOCUSED:
-  case SAPP_EVENTTYPE_UNFOCUSED:
-  case SAPP_EVENTTYPE_RESTORED:
-  case SAPP_EVENTTYPE_SUSPENDED:
-  case SAPP_EVENTTYPE_RESUMED:
-    frame_loop::request_frame(frame_loop::FrameReason::Window);
-    break;
+  // Window lifecycle is not here: window_events::push requests the frame,
+  // so every producer of one wakes the host, AppKit's observer included.
   case SAPP_EVENTTYPE_FILES_DROPPED:
     frame_loop::request_frame(frame_loop::FrameReason::Async);
     break;
@@ -710,8 +704,8 @@ inline void sokol_event_cb(const sapp_event *ev) {
     case SAPP_EVENTTYPE_RESTORED:
     case SAPP_EVENTTYPE_SUSPENDED:
     case SAPP_EVENTTYPE_RESUMED:
+      // The push below notes the generation and requests the frame.
       s.window_changed = true;
-      input_activity::note(Bits::Window);
       break;
     default:
       break;
@@ -743,6 +737,12 @@ inline void sokol_event_cb(const sapp_event *ev) {
       break;
     case SAPP_EVENTTYPE_RESUMED:
       push({Type::Resumed, ev->window_width, ev->window_height, scale});
+      break;
+    case SAPP_EVENTTYPE_FOCUSED:
+      push({Type::Focused, ev->window_width, ev->window_height, scale});
+      break;
+    case SAPP_EVENTTYPE_UNFOCUSED:
+      push({Type::Unfocused, ev->window_width, ev->window_height, scale});
       break;
     default:
       break;
@@ -812,6 +812,14 @@ inline void sokol_event_cb(const sapp_event *ev) {
     break;
   case SAPP_EVENTTYPE_UNFOCUSED:
     g_window_focused = false;
+    // Releases that happen in another app never arrive here, so a key held
+    // through a Command-Tab stayed down for the rest of the process -- and
+    // now that held input is a continuous demand, it would hold the frame
+    // loop open at the cap as well as walking the character into a wall.
+    for (int i = 0; i < MAX_KEYS; i++)
+      s.key_down[i] = false;
+    for (int i = 0; i < MAX_MOUSE_BUTTONS; i++)
+      s.mouse_down[i] = false;
     break;
   case SAPP_EVENTTYPE_SUSPENDED:
     g_window_hidden = true;
@@ -1555,6 +1563,7 @@ struct MetalPlatformAPI {
     // callback, not merely be noticed by one. Other sokol platforms keep
     // calling frame_cb themselves, so admission is the whole job there.
     frame_loop::set_wake_handler([] { ::metal_frame_wake(); });
+    ::metal_install_window_observer();
 #endif
 
     sapp_desc desc{};

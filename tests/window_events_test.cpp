@@ -48,8 +48,41 @@ int main() {
   check(!occluded(), "resume clears occlusion");
   check(take().size() == 2, "suspend/resume both queued in order");
 
+  // Focus, activation and exposure, and the wake that comes with them.
   clear();
-  check(take().empty() && !occluded() && last_scale() == 0.f, "clear resets");
+  afterhours::frame_loop::reset_stats();
+  afterhours::frame_loop::set_mode(afterhours::frame_loop::Mode::Continuous);
+  push({Type::Focused, 800, 600, 2.f});
+  check(focused() && afterhours::frame_loop::frame_requested(),
+        "focus is pollable and requests a frame in continuous mode");
+  check(afterhours::frame_loop::contains(
+            afterhours::frame_loop::pending_reasons(),
+            afterhours::frame_loop::FrameReason::Window),
+        "with the window reason on it");
+  afterhours::frame_loop::consume_frame_request();
+  push({Type::Focused, 800, 600, 2.f});
+  check(pending_count() == 1, "a repeated transition is not a second event");
+  push({Type::Unfocused, 800, 600, 2.f});
+  check(!focused(), "unfocus clears it");
+  push({Type::Deactivated, 800, 600, 2.f});
+  check(!app_active(), "the app can be inactive with the window unfocused");
+  push({Type::Activated, 800, 600, 2.f});
+  check(app_active() && !focused(),
+        "and active again without the window taking key status");
+  push({Type::Occluded, 800, 600, 2.f});
+  push({Type::Exposed, 800, 600, 2.f});
+  check(!occluded(), "exposure says the retained frame is showing again");
+  evs = take();
+  check(evs.size() == 6 && evs[0].type == Type::Focused &&
+            evs[5].type == Type::Exposed,
+        "every lifecycle event queued in order");
+  check(pending_count() == 0, "and taking them empties the queue");
+  afterhours::frame_loop::reset_stats();
+
+  clear();
+  check(take().empty() && !occluded() && !focused() && app_active() &&
+            last_scale() == 0.f,
+        "clear resets");
 
   printf("window_events: %d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run ? 0 : 1;
