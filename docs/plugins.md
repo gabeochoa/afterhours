@@ -92,13 +92,7 @@ Calls serialize within a process, but there's no cross-process lock, so one proc
 
 ## Compression
 
-`compress_data` in `src/compression.h` writes raw DEFLATE, the same bytes raylib's `CompressData` writes and reads, so either implementation can read the other's output. It doesn't link zlib or stb, which keeps the header usable on its own in every backend, including the Windows cross build where system zlib isn't there.
-
-```cpp
-const auto packed = afterhours::compress_data(save_bytes);
-const auto save = afterhours::decompress_data(packed, 64u << 20);
-if (!save) { /* corrupt, truncated, or past the cap */ }
-```
+`compress_data(data)` / `decompress_data(data, max_output_bytes)` in `src/compression.h` write and read raw DEFLATE, the same bytes raylib's `CompressData` writes and reads, so either implementation can read the other's output. It doesn't link zlib or stb, which keeps the header usable on its own in every backend, including the Windows cross build where system zlib isn't there.
 
 Repetitive save data shrinks a lot, and data that won't compress falls back to stored blocks, so the output never grows past the input plus five bytes per 65535. The fixed Huffman tables give up some ratio against zlib at level 6, roughly a fifth on source text and much less on binary records that are mostly matches. Pass a real cap for anything a save file or a peer supplied, because the default only stops a decompression bomb from eating the machine. Old stored-block data still reads back, and so does zlib-wrapped input.
 

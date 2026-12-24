@@ -54,9 +54,6 @@ static bool round_trips(const Bytes &data) {
 int main() {
   std::printf("Running compression tests...\n\n");
 
-  // Repetitive data has to shrink by a lot, not by a little. Measured
-  // 114x, 5x and 10x when this landed; the bars keep room for a matcher
-  // tweak while still catching stored blocks coming back.
   std::string repetitive;
   for (int i = 0; i < 2000; i++)
     repetitive += "afterhours world snapshot entity component position ";
@@ -77,7 +74,6 @@ int main() {
   }
   CHECK(compress_data(world).size() < world.size() / 5);
 
-  // Incompressible data falls back to stored blocks, whose cost is exact.
   for (size_t n : {size_t{1}, size_t{100}, size_t{65535}, size_t{65536},
                    size_t{200000}}) {
     const Bytes data = random_bytes(n);
@@ -109,8 +105,7 @@ int main() {
       all_values.push_back(static_cast<std::uint8_t>(i));
   CHECK(round_trips(all_values));
 
-  // A match at exactly the 32 KiB window edge is legal and taken; one
-  // byte further is not, and the data still comes back.
+  // 32 KiB is the legal window edge; one byte further must still round-trip.
   for (size_t gap : {size_t{32768}, size_t{32769}}) {
     Bytes data = random_bytes(200, 7);
     data.resize(gap, 0);
@@ -121,8 +116,7 @@ int main() {
       CHECK(compress_data(data).size() < 600);
   }
 
-  // Bytes the old stored-only compressor wrote. These are literals on
-  // purpose: generating them here would test the new code against itself.
+  // Literals on purpose: generating these would test the new code against itself.
   const Bytes old_single = {1,   20,  0,   235, 255, 104, 101, 108, 108,
                             111, 44,  32,  115, 116, 111, 114, 101, 100,
                             32,  98,  108, 111, 99,  107, 115};
@@ -135,7 +129,7 @@ int main() {
   auto old_empty = decompress_data(Bytes{1, 0, 0, 255, 255});
   CHECK(old_empty && old_empty->empty());
 
-  // zlib's own output at level 6, dynamic Huffman and wrapper included.
+  // zlib level 6, dynamic Huffman and wrapper included.
   const Bytes zlib_fixture = {120, 156, 203, 72,  205, 201, 201, 87,  40, 74,
                               172, 204, 201, 76,  82,  72,  204, 75,  81, 168,
                               2,   50,  116, 20,  50,  192, 194, 25,  163, 146,
@@ -146,7 +140,6 @@ int main() {
   auto from_zlib = decompress_data(zlib_fixture);
   CHECK(from_zlib && *from_zlib == to_bytes(expected));
 
-  // Corruption is refused, never crashed on and never half-accepted.
   CHECK(!decompress_data(Bytes{}));
   CHECK(!decompress_data(Bytes{0x07})); // reserved block type 3
   Bytes bad_nlen = old_single;
@@ -164,7 +157,6 @@ int main() {
   preset_dict[1] = 0x20;
   CHECK(!decompress_data(preset_dict));
 
-  // Every prefix of a real stream, and every single-byte corruption.
   const Bytes small = to_bytes(text_like(3000));
   const Bytes stream = compress_data(small);
   int prefixes_accepted = 0;
@@ -182,7 +174,6 @@ int main() {
   }
   CHECK(corrupt_same == 0);
 
-  // The cap is exact, and it stops stored blocks as well as matches.
   const Bytes bomb = compress_data(Bytes(1000000, 0));
   CHECK(bomb.size() < 10000);
   CHECK(!decompress_data(bomb, 1024));

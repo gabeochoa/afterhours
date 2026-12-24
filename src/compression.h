@@ -1,15 +1,8 @@
 #pragma once
 
-// Raw DEFLATE (RFC 1951) compression, byte-compatible with raylib's
-// CompressData/DecompressData (which emit raw DEFLATE, not the zlib
-// wrapper): data written by either implementation reads back through
-// the other. The compressor emits one fixed-Huffman LZ77 block, or stored
-// blocks when those are smaller. It links no zlib or stb: system zlib is
-// absent from the Windows cross target, stb's compressor lives inside an
-// implementation translation unit, and this header has to stay usable on
-// its own in every backend. The inflater handles stored, fixed-Huffman
-// and dynamic-Huffman blocks, with an output cap. Zlib-wrapped input is
-// also accepted (header + Adler-32 verified) for interop with zlib writers.
+// Raw DEFLATE (RFC 1951), byte-compatible with raylib CompressData.
+// Zlib-wrapped input also reads, Adler-32 verified.
+// No zlib/stb: absent on Windows cross target / not header-only.
 
 #include <algorithm>
 #include <cstdint>
@@ -284,12 +277,7 @@ struct BitWriter {
   }
 };
 
-// One fixed-Huffman block. Hash chains over three bytes, longest match in
-// the 32 KiB window, with one byte of lazy matching: a literal now often
-// buys a longer match at the next byte. Fixed tables give up some ratio
-// against dynamic Huffman, and in exchange there is no code-length header
-// to build or get wrong. Repetitive save data, which is the consumer here,
-// is mostly matches either way.
+// Fixed Huffman trades some ratio for no code-length header to get wrong.
 inline std::optional<std::vector<std::uint8_t>>
 deflate_fixed(std::span<const std::uint8_t> data) {
   const size_t n = data.size();
@@ -401,11 +389,9 @@ deflate_stored(std::span<const std::uint8_t> data) {
   return out;
 }
 
-} // namespace detail_deflate
+}
 
-// Raw DEFLATE, the format raylib CompressData emits. Stored blocks win
-// when the data won't compress, so the output never grows past the input
-// plus five bytes per 65535.
+// Stored blocks win when smaller: output stays within input + 5 bytes/65535.
 inline std::vector<std::uint8_t>
 compress_data(std::span<const std::uint8_t> data) {
   const size_t stored_size =
@@ -418,13 +404,8 @@ compress_data(std::span<const std::uint8_t> data) {
 
 inline constexpr std::size_t DECOMPRESS_MAX_BYTES = std::size_t{256} << 20;
 
-// Inflates a raw DEFLATE stream (stored/fixed/dynamic blocks), as
-// raylib CompressData emits. Zlib-wrapped input (CMF/FLG header +
-// Adler-32 trailer) is also accepted and its checksum verified.
-// Returns nullopt on corruption, trailing bytes, or output past
-// max_output_bytes. Pass a real cap for data a save file or a peer
-// supplied; the default only stops a decompression bomb from eating
-// the machine.
+// Nullopt on corruption, trailing bytes, or output past the cap.
+// Pass a real cap for untrusted data; the default is only a bomb stop.
 inline std::optional<std::vector<std::uint8_t>>
 decompress_data(std::span<const std::uint8_t> data,
                 std::size_t max_output_bytes = DECOMPRESS_MAX_BYTES) {
