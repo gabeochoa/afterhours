@@ -817,10 +817,7 @@ public:
     }
   }
 
-  // A string-shaped fallback owns its result: value(key, "fallback") must
-  // not deduce const char* and hand back a pointer into the yyjson
-  // document, which is exactly what a caller stores past the parse.
-  // Explicit get<const char*>() / get<std::string_view>() still borrow.
+  // String-shaped fallbacks own: const char* would point into the document.
   template <typename T>
   auto value(std::string_view key, T &&default_value) const {
     using Decayed = std::decay_t<T>;

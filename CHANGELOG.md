@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **`Json::value(key, "fallback")` returns a `std::string`.** A literal, `char*`, or `string_view` fallback used to deduce a borrowing type and hand back a pointer into the yyjson document, so a stored result dangled when the parse died. Explicit `get<const char*>()` and `get<std::string_view>()` still borrow; code that wrote `const char *s = json.value(k, "")` now wants `std::string` or `.c_str()` on a string it keeps.
+- **`Json::value(key, "fallback")` returns a `std::string`,** not a pointer into the document that dangles when the parse dies. Explicit `get<const char*>()`/`get<std::string_view>()` still borrow; `const char *s = json.value(k, "")` now wants `std::string`.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

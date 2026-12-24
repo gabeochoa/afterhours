@@ -39,9 +39,6 @@ int main() {
   check(parsed.value("volume", 0) == 42, "value int");
   check(parsed.value("missing", 7) == 7, "value default");
 
-  // value(key, "fallback") owns its string. It used to deduce const char*
-  // and return a pointer into the yyjson document, so the shape a caller
-  // naturally stores dangled as soon as the parse went out of scope.
   static_assert(
       std::is_same_v<decltype(parsed.value("name", "fallback")), std::string>);
   static_assert(std::is_same_v<decltype(parsed.value(
@@ -60,7 +57,6 @@ int main() {
       stored_default = scoped.value("missing", "fallback");
       stored_view = scoped.value("name", std::string_view("fallback"));
     }
-    // Churn the allocator so a borrowed pointer would not survive by luck.
     std::vector<std::string> churn;
     for (int i = 0; i < 256; ++i)
       churn.emplace_back(96, static_cast<char>('a' + i % 26));
