@@ -7,8 +7,6 @@ uniform float fogFar;      // ...and is solid here; fogFar <= fogNear is off
 vec3 lighting(vec3 albedo, vec3 world_pos, vec3 world_normal) {
   float diffuse = max(dot(world_normal, -normalize(lightDir)), 0.0);
 #ifdef AH_SHADOW_MAP
-  // Only the direct light is shadowed. Ambient and fog stay, which is
-  // why the factor is applied here rather than to the finished colour.
   diffuse *= afterhours_shadow_factor(world_pos, world_normal);
 #endif
   vec3 lit = albedo * (ambientColor + lightColor * diffuse);

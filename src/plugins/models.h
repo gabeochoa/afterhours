@@ -81,11 +81,6 @@ struct Lighting {
 
 struct LitShaderOptions {
   const char *lighting = DEFAULT_LIGHTING;
-  // Splice shaders/shadow_map.glsl in above the lighting function and
-  // define AH_SHADOW_MAP, so DEFAULT_LIGHTING shadows its direct light and
-  // a game's own function can call afterhours_shadow_factor(). The shader
-  // then needs apply_shadow_map() and a material carrying the map before
-  // it draws.
   bool shadow_map = false;
 };
 
@@ -182,8 +177,6 @@ inline ShaderType load_instancing_shader() {
 inline ShaderType load_lit_shader(LitShaderOptions options) {
   const char *vs = shaders::MODELS_LIT_VS;
   // Head, the game's lighting function, body: the two halves are files
-  // because the middle isn't ours. The shadow snippet goes above the
-  // lighting, with the define that tells DEFAULT_LIGHTING to call it.
   std::string fs = std::string(shaders::MODELS_LIT_FS_HEAD) +
                    (options.shadow_map
                         ? std::string("#define AH_SHADOW_MAP\n") +
@@ -204,9 +197,6 @@ inline ShaderType load_lit_shader(const char *lighting = DEFAULT_LIGHTING) {
   return load_lit_shader(LitShaderOptions{lighting, false});
 }
 
-// A depth-only shader for real models in a shadow pass. No alpha test, so
-// a foliage quad casts as its quad; house_of_cards has its own caster,
-// which knows where the baked surface was.
 inline ShaderType load_depth_shader() {
   ShaderType shader = graphics::load_shader_from_memory_named(
       "afterhours.depth_shader", shaders::MODELS_DEPTH_VS,
@@ -251,33 +241,12 @@ inline void apply_lighting(ShaderType shader, const Lighting &l) {
   apply_lighting(shader, l, eye_position::get());
 }
 
-// ---------------------------------------------------------------- shadow map
-// One directional shadow map: enough for lit models and house_of_cards
-// impostors to cast on a ground and on each other, and deliberately not a
-// shadow system. There are no cascades, no point or spot lights, and no
-// filtering beyond a 3x3 PCF, because a game that needs those already has
-// opinions about its scene that a library default would fight.
-//
-//   ShadowMap shadows = load_shadow_map(1024);
-//   ShaderType ground = load_lit_shader({.shadow_map = true});
-//   // each frame the light or the scene moves:
-//   begin_shadow_map(shadows, shadow_view(centre, light.direction, radius));
-//     house_of_cards::draw_shadow_casters(cards, caster, transforms, n, shadows);
-//     draw_model(...)  // with load_depth_shader() on its materials
-//   end_shadow_map(shadows);
-//   apply_shadow_map(ground, shadows); set_model_shadow_map(ground_model, shadows);
-//
-// The map rides raylib's occlusion material slot, which nothing here uses,
-// because raylib binds a material's maps by slot index and a sampler we
-// bound by hand would be overwritten by the next draw.
+// One directional map (3x3 PCF); it rides raylib's unused occlusion slot.
 struct ShadowMap {
   raylib::RenderTexture2D target{};
   MatrixType light_vp{}; // from the last begin_shadow_map
   raylib::Camera3D camera{};
   int size = 0;
-  // In depth-buffer units over the view's tight near..far, before the
-  // slope term in shadow_map.glsl grows it. Cards need more than models
-  // do: their surface is a bake, not the mesh.
   float bias = 0.002f;
   double saved_near = 0.0, saved_far = 0.0;
   [[nodiscard]] bool valid() const { return target.id != 0 && size > 0; }
@@ -289,24 +258,14 @@ struct ShadowView {
   float far_plane = 100.f;
 };
 
-// An orthographic box around a sphere, looking along `light_direction`
-// (where the light travels, matching Lighting::direction). The clip planes
-// are tight on purpose: raylib's defaults span 0.01..1000, over which a
-// bias that looks small in depth units is half a world unit.
+// Tight clip planes: over raylib's 0.01..1000 a small bias is half a unit.
 inline ShadowView shadow_view(Vector3Type centre, Vector3Type light_direction,
                               float radius) {
-  const float len = std::sqrt(light_direction.x * light_direction.x +
-                              light_direction.y * light_direction.y +
-                              light_direction.z * light_direction.z);
-  const Vector3Type d = len > 0.f ? Vector3Type{light_direction.x / len,
-                                                 light_direction.y / len,
-                                                 light_direction.z / len}
-                                  : Vector3Type{0.f, -1.f, 0.f};
+  Vector3Type d = vector3_normalize(light_direction);
+  if (vector3_length_sqr(d) == 0.f) d = {0.f, -1.f, 0.f};
   const float distance = radius * 2.5f + 1.f;
   ShadowView view;
-  view.camera.position = {centre.x - d.x * distance,
-                          centre.y - d.y * distance,
-                          centre.z - d.z * distance};
+  view.camera.position = vector3_subtract(centre, vector3_scale(d, distance));
   view.camera.target = centre;
   view.camera.up = std::fabs(d.y) > 0.999f ? Vector3Type{0, 0, 1}
                                             : Vector3Type{0, 1, 0};
@@ -317,8 +276,6 @@ inline ShadowView shadow_view(Vector3Type centre, Vector3Type light_direction,
   return view;
 }
 
-// A framebuffer whose depth is a texture. raylib's LoadRenderTexture
-// makes its depth a renderbuffer, which nothing can sample.
 inline ShadowMap load_shadow_map(int size = 1024, float bias = 0.002f) {
   ShadowMap map;
   map.size = size > 0 ? size : 1024;
@@ -350,8 +307,6 @@ inline ShadowMap load_shadow_map(int size = 1024, float bias = 0.002f) {
     raylib::rlUnloadTexture(map.target.depth.id);
     return {};
   }
-  // Point sampling: the PCF in the shader is the filter, and filtering
-  // depth values first would average a roof with the sky behind it.
   raylib::SetTextureFilter(map.target.depth, raylib::TEXTURE_FILTER_POINT);
   raylib::SetTextureWrap(map.target.depth, raylib::TEXTURE_WRAP_CLAMP);
   return map;
@@ -364,9 +319,6 @@ inline void unload_shadow_map(ShadowMap &map) {
   map = {};
 }
 
-// Opens the depth pass and records the light's view-projection from the
-// matrices raylib actually set up, rather than rebuilding them and hoping
-// the two agree. Draw casters between this and end_shadow_map.
 inline void begin_shadow_map(ShadowMap &map, const ShadowView &view) {
   if (!map.valid()) return;
   map.camera = view.camera;
@@ -387,8 +339,6 @@ inline void end_shadow_map(ShadowMap &map) {
   raylib::rlSetClipPlanes(map.saved_near, map.saved_far);
 }
 
-// The uniforms a receiving shader needs. The map itself goes on the
-// material (set_model_shadow_map, house_of_cards::apply_shadow_map).
 inline void apply_shadow_map(ShaderType shader, const ShadowMap &map) {
   if (!map.valid()) return;
   const int vp = raylib::GetShaderLocation(shader, "ahLightVP");

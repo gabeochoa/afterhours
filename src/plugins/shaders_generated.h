@@ -20,8 +20,6 @@ uniform float fogFar;      // ...and is solid here; fogFar <= fogNear is off
 vec3 lighting(vec3 albedo, vec3 world_pos, vec3 world_normal) {
   float diffuse = max(dot(world_normal, -normalize(lightDir)), 0.0);
 #ifdef AH_SHADOW_MAP
-  // Only the direct light is shadowed. Ambient and fog stay, which is
-  // why the factor is applied here rather than to the finished colour.
   diffuse *= afterhours_shadow_factor(world_pos, world_normal);
 #endif
   vec3 lit = albedo * (ambientColor + lightColor * diffuse);
@@ -87,7 +85,6 @@ vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
   hit = center + X;
 #endif
 #ifdef LIT
-  // A view that contributes nothing doesn't get its normal fetched.
   if (c.a > 0.0) n = texture(normalTex, a).rgb * 2.0 - 1.0;
 #endif
   return vec4(c.rgb * c.a, c.a);
@@ -96,9 +93,6 @@ vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
 void main() {
   vec3 O = fragCam;
   vec3 D = normalize(fragPos - fragCam);
-  // The quad is the bounding sphere's square, so its corners -- a fifth of
-  // its pixels, before overlap -- hold nothing the three views could find.
-  // One ray-sphere test drops them ahead of nine or more texture fetches.
   vec3 oc = O - center;
   float b = dot(oc, D);
   if (b * b - (dot(oc, oc) - radius * radius) < 0.0) discard;
@@ -124,10 +118,6 @@ void main() {
   vec4 c2 = sample_view(k2, O, D, h2, n2);
   vec4 c = w.x * c0 + w.y * c1 + w.z * c2;
 #ifdef AH_CARD_ALPHA_TO_COVERAGE
-  // The baked alpha is coverage already: an edge texel is antialiased by
-  // the bilinear fetch and again by the view blend. Handing it to the
-  // multisample mask keeps the depth binary per sample, which is what an
-  // alpha test was buying, without the hard stair it charged for it.
   if (c.a < 0.02) discard;
   float out_alpha = c.a * colDiffuse.a;
 #else
@@ -141,10 +131,7 @@ void main() {
   vec3 world_pos = (fragModel * vec4(hit, 1.0)).xyz;
 #endif
 #ifdef AH_CARD_DEPTH_ONLY
-  // The quad faces the light, so its own depth is a plane through the
-  // centre: a tree would shadow the ground as if it were flat and at the
-  // wrong distance. The baked depth says where the surface was, so that
-  // is what goes in the map.
+  // Baked surface depth, not the light-facing quad plane.
   vec4 clip = ahLightVP * vec4(world_pos, 1.0);
   gl_FragDepth = clip.z / clip.w * 0.5 + 0.5;
   finalColor = vec4(1.0);
@@ -342,11 +329,7 @@ void main() {
 )AFTERHOURS_GLSL";
 
 inline constexpr const char *SHADOW_MAP =
-    R"AFTERHOURS_GLSL(// One directional shadow map, for whatever lighting function follows.
-// afterhours_shadow_factor() is how much of the direct light reaches a
-// point: 1 in the open, 0 in shadow, between the two along an edge.
-// DEFAULT_LIGHTING calls it when AH_SHADOW_MAP is defined; a game's own
-// lighting function can call it too, since this is spliced in above it.
+    R"AFTERHOURS_GLSL(// Spliced above the lighting fn; factor is 1 open, 0 shadow, between at edges.
 uniform sampler2D ahShadowTex;
 uniform mat4 ahLightVP;
 uniform float ahShadowBias;
@@ -355,16 +338,10 @@ uniform float ahShadowTexel; // 1 / shadow map size
 float afterhours_shadow_factor(vec3 world_pos, vec3 world_normal) {
   vec4 clip = ahLightVP * vec4(world_pos, 1.0);
   vec3 p = clip.xyz / clip.w * 0.5 + 0.5;
-  // Outside the light's box there is no information, so no shadow. The
-  // far plane is the one edge that gets the opposite answer: behind it
-  // everything the map saw is in front of you.
+  // Outside the light box: no information, no shadow.
   if (p.z > 1.0) return 1.0;
   if (any(lessThan(p.xy, vec2(0.0))) || any(greaterThan(p.xy, vec2(1.0))))
     return 1.0;
-  // Slopes facing away from the light sample their own texel at a grazing
-  // angle, so the bias grows as the surface turns. world_normal is only
-  // here for that; the direction itself is the map's, not a uniform the
-  // caller could disagree with.
   vec3 light_axis = normalize(vec3(ahLightVP[0][2], ahLightVP[1][2],
                                  ahLightVP[2][2]));
   float slope = 1.0 - abs(dot(normalize(world_normal), light_axis));

@@ -1,16 +1,5 @@
-// Cards casting, cards receiving, and card edges under MSAA.
-//
-// Everything here is a comparison against the same scene without the
-// feature, because a shadow test that samples one pixel it hopes is in
-// shadow passes for the wrong reasons as soon as the scene moves. A
-// shadow darkens a lot of pixels and brightens none; a coverage edge has
-// pixels that are part background where an alpha test has almost none.
-//
-// AH_SHOT_DIR=<dir> writes the picture the PR shows.
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
-#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -30,9 +19,6 @@ static void check(bool ok, const std::string &what) {
   }
 }
 
-// A multisampled framebuffer, because raylib's render textures aren't one
-// (load_msaa_render_texture ignores its sample count) and a window isn't
-// available headless. This is the test's own scaffolding, not library API.
 extern "C" {
 void glGenFramebuffers(int, unsigned int *);
 void glGenRenderbuffers(int, unsigned int *);
@@ -67,8 +53,6 @@ struct Scene {
     ground = raylib::LoadModelFromMesh(raylib::GenMeshPlane(34.f, 34.f, 1, 1));
     ground.materials[0].maps[raylib::MATERIAL_MAP_DIFFUSE].color =
         raylib::Color{126, 150, 96, 255};
-    // One tall tree and a row down-light of it, so cards have something of
-    // their own kind to be shadowed by.
     trees.push_back(model_transform({-2.5f, 0, -1.f}, 20.f, {2.4f, 2.4f, 2.4f}));
     for (int i = 0; i < 7; i++)
       trees.push_back(model_transform(
@@ -99,8 +83,6 @@ struct Scene {
     end_shadow_map(shadows);
   }
 
-  // shadowed=false draws the identical scene with shaders that have no
-  // map in them, which is what main did.
   raylib::Image render(int w, int h, bool shadowed, bool with_ground = true,
                        raylib::Color bg = {150, 190, 224, 255}) {
     cast();
@@ -137,7 +119,6 @@ struct Scene {
 
 struct Diff { long darker = 0, brighter = 0, same = 0; double mean_dark = 0; };
 static Diff compare(const raylib::Image &a, const raylib::Image &b) {
-  // How b differs from a, by luma.
   auto *pa = static_cast<const raylib::Color *>(a.data);
   auto *pb = static_cast<const raylib::Color *>(b.data);
   Diff d; double total = 0;
@@ -165,7 +146,6 @@ int main() {
   check(graphics::is_shader_valid(s.card_shadow), "the receiving card shader compiles");
   check(graphics::is_shader_valid(s.ground_shadow), "the receiving model shader compiles");
 
-  // Cards cast on the ground.
   auto plain = s.render(640, 640, false);
   auto shadowed = s.render(640, 640, true);
   Diff d = compare(plain, shadowed);
@@ -175,7 +155,6 @@ int main() {
   check(d.brighter < d.darker / 20, "a shadow doesn't brighten the scene");
   check(d.same > 640L * 640 / 2, "most of the scene is untouched");
 
-  // Cards receive, with no ground to take the credit.
   auto cards_plain = s.render(640, 640, false, false);
   auto cards_shadowed = s.render(640, 640, true, false);
   Diff c = compare(cards_plain, cards_shadowed);
@@ -184,7 +163,6 @@ int main() {
   check(c.darker > 300, "cards are shadowed by cards");
   check(c.brighter < 200, "receiving doesn't brighten cards either");
 
-  // The map is a function of the casters: an empty pass shadows nothing.
   begin_shadow_map(s.shadows, shadow_view({0, 1.f, 0}, s.light.direction, 11.f));
   end_shadow_map(s.shadows);
   auto rt = raylib::LoadRenderTexture(640, 640);
@@ -199,9 +177,6 @@ int main() {
   check(e.darker < 200, "an empty shadow map shadows nothing");
 
 #if !defined(_WIN32)
-  // Alpha to coverage, in a 4x multisampled target. A blue background the
-  // tree has almost none of, so a partly-covered edge pixel is one with
-  // real blue and real tree in it at once.
   const int W = 512, H = 512;
   unsigned int fbo = 0, rb[2] = {0, 0};
   glGenFramebuffers(1, &fbo);
@@ -246,11 +221,6 @@ int main() {
     };
     auto a_img = shoot(atc, true);
     auto t_img = shoot(tested, false);
-    // The alpha test's pixels are background or tree, nothing between:
-    // the shader runs once per pixel and its discard takes every sample
-    // with it. So a partly-covered pixel is one the coverage draw changed
-    // into something that is neither -- counted against the alpha test of
-    // the identical scene, rather than against a colour I guessed.
     auto *pa = static_cast<const raylib::Color *>(a_img.data);
     auto *pt = static_cast<const raylib::Color *>(t_img.data);
     long partial = 0, a_cov = 0, t_cov = 0, changed_interior = 0;
@@ -262,8 +232,6 @@ int main() {
       const int diff = std::abs(pa[i].r - pt[i].r) + std::abs(pa[i].g - pt[i].g) +
                        std::abs(pa[i].b - pt[i].b);
       if (diff > 30 && !a_bg) partial++;
-      // Away from the edge the two draws must agree, or coverage is
-      // shading the tree differently rather than edging it.
       if (diff > 30 && pa[i].b < 120 && pt[i].b < 120) changed_interior++;
     }
     std::printf("  MSAA edges: %ld partly-covered px, silhouette %ld vs %ld, "
@@ -274,11 +242,6 @@ int main() {
           "coverage gives the edge partly-covered pixels the alpha test can't");
     check(std::abs(a_cov - t_cov) < t_cov / 8, "the silhouette doesn't move");
     check(changed_interior < partial / 4, "the interior is the same tree");
-    if (const char *dir = std::getenv("AH_SHOT_DIR")) {
-      std::filesystem::create_directories(dir);
-      raylib::ExportImage(a_img, (std::string(dir) + "/atc.png").c_str());
-      raylib::ExportImage(t_img, (std::string(dir) + "/alpha-test.png").c_str());
-    }
     raylib::UnloadImage(a_img);
     raylib::UnloadImage(t_img);
   }
@@ -286,15 +249,6 @@ int main() {
   glDeleteRenderbuffers(2, rb);
 #endif
 
-  if (const char *dir = std::getenv("AH_SHOT_DIR")) {
-    std::filesystem::create_directories(dir);
-    auto shot = s.render(960, 640, true);
-    raylib::ExportImage(shot, (std::string(dir) + "/card-shadows.png").c_str());
-    auto before = s.render(960, 640, false);
-    raylib::ExportImage(before, (std::string(dir) + "/card-no-shadows.png").c_str());
-    raylib::UnloadImage(shot);
-    raylib::UnloadImage(before);
-  }
   std::printf("card_shadow_alpha_test: %d/%d checks passed\n", checks - failures,
               checks);
   graphics::shutdown();

@@ -26,9 +26,6 @@
 //   ShaderType shader = house_of_cards::load_shader();
 //   house_of_cards::draw_instanced(cards, shader, transforms, n, camera);
 //
-// Normals are baked too, so a lit shader lights cards with the same
-// function as real models, and cards can cast into a ShadowMap (models.h)
-// and receive from one. raylib only, desktop GL (GLSL 330).
 
 // TODO(backend-agnostic): the whole plugin is raylib calls and GLSL 330.
 // Route baking and drawing through backend APIs so sokol/Metal get cards too.
@@ -47,9 +44,6 @@
 #include "eye_position.h"
 #include "models.h"
 
-// Two GL enables rlgl doesn't expose. Declared rather than included: the
-// platform GL header is a different file on every system this builds on,
-// and these two symbols are in whatever GL library raylib linked.
 extern "C" {
 void glEnable(unsigned int);
 void glDisable(unsigned int);
@@ -399,14 +393,7 @@ inline void unload(Cards &cards) {
 // Without it they are unlit, like raylib's default shader.
 struct ShaderOptions {
   const char *lighting = nullptr;
-  // Receive a ShadowMap. Needs lighting: there is no direct light to
-  // shadow without one, so asking for this alone gets you an unlit shader
-  // and a log line rather than a silently darkened albedo.
   bool shadow_map = false;
-  // Edges through the multisample mask instead of an alpha test. It only
-  // does anything when the target is actually multisampled and the draw
-  // asks for it too (DrawOptions::alpha_to_coverage); into a single-sample
-  // target the coverage is one bit wide and the edge is the alpha test's.
   bool alpha_to_coverage = false;
   bool depth_only = false; // load_shadow_caster_shader's, not a caller's
 };
@@ -453,13 +440,10 @@ inline ShaderType load_shader(const char *lighting = nullptr) {
   return load_shader(ShaderOptions{.lighting = lighting});
 }
 
-// The caster half: the card shader's own reconstruction, writing the baked
-// surface's depth instead of its colour. Draw it inside begin_shadow_map.
 inline ShaderType load_shadow_caster_shader() {
   return load_shader(ShaderOptions{.depth_only = true});
 }
 
-// A receiving card shader's uniforms, and the map on the cards' material.
 inline void apply_shadow_map(Cards &cards, ShaderType shader,
                              const ShadowMap &map) {
   afterhours::apply_shadow_map(shader, map);
@@ -467,13 +451,9 @@ inline void apply_shadow_map(Cards &cards, ShaderType shader,
       map.target.depth;
 }
 
+// alpha_to_coverage needs the shader option too, and an MSAA target.
 struct DrawOptions {
   int parallax_steps = 2;
-  // GL_SAMPLE_ALPHA_TO_COVERAGE for this draw, with blending off: the mask
-  // is already the edge, and blending it again would square it. Previous
-  // state goes back afterwards. Pair it with a shader compiled with
-  // ShaderOptions::alpha_to_coverage, or the alpha it reads is the alpha
-  // test's 1.0 and nothing changes.
   bool alpha_to_coverage = false;
 };
 
@@ -517,10 +497,6 @@ inline void draw_instanced(Cards &cards, ShaderType shader,
                  DrawOptions{.parallax_steps = parallax_steps});
 }
 
-// Cards into an open shadow pass. The camera is the map's, which is the
-// whole point: the quad turns to face the light and the baked views nearest
-// the light are the ones that answer. Fewer parallax steps is a fair trade
-// here if the map is small, since nobody sees this surface directly.
 inline void draw_shadow_casters(Cards &cards, ShaderType caster,
                                 const MatrixType *transforms, int count,
                                 const ShadowMap &map,

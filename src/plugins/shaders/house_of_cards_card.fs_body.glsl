@@ -52,7 +52,6 @@ vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
   hit = center + X;
 #endif
 #ifdef LIT
-  // A view that contributes nothing doesn't get its normal fetched.
   if (c.a > 0.0) n = texture(normalTex, a).rgb * 2.0 - 1.0;
 #endif
   return vec4(c.rgb * c.a, c.a);
@@ -61,9 +60,6 @@ vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
 void main() {
   vec3 O = fragCam;
   vec3 D = normalize(fragPos - fragCam);
-  // The quad is the bounding sphere's square, so its corners -- a fifth of
-  // its pixels, before overlap -- hold nothing the three views could find.
-  // One ray-sphere test drops them ahead of nine or more texture fetches.
   vec3 oc = O - center;
   float b = dot(oc, D);
   if (b * b - (dot(oc, oc) - radius * radius) < 0.0) discard;
@@ -89,10 +85,6 @@ void main() {
   vec4 c2 = sample_view(k2, O, D, h2, n2);
   vec4 c = w.x * c0 + w.y * c1 + w.z * c2;
 #ifdef AH_CARD_ALPHA_TO_COVERAGE
-  // The baked alpha is coverage already: an edge texel is antialiased by
-  // the bilinear fetch and again by the view blend. Handing it to the
-  // multisample mask keeps the depth binary per sample, which is what an
-  // alpha test was buying, without the hard stair it charged for it.
   if (c.a < 0.02) discard;
   float out_alpha = c.a * colDiffuse.a;
 #else
@@ -106,10 +98,7 @@ void main() {
   vec3 world_pos = (fragModel * vec4(hit, 1.0)).xyz;
 #endif
 #ifdef AH_CARD_DEPTH_ONLY
-  // The quad faces the light, so its own depth is a plane through the
-  // centre: a tree would shadow the ground as if it were flat and at the
-  // wrong distance. The baked depth says where the surface was, so that
-  // is what goes in the map.
+  // Baked surface depth, not the light-facing quad plane.
   vec4 clip = ahLightVP * vec4(world_pos, 1.0);
   gl_FragDepth = clip.z / clip.w * 0.5 + 0.5;
   finalColor = vec4(1.0);

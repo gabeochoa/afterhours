@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Cards cast shadows, receive them, and got cheaper.** `models.h` gains one directional `ShadowMap` (`load_shadow_map`, `shadow_view`, `begin_shadow_map`/`end_shadow_map`, `apply_shadow_map`), `house_of_cards::draw_shadow_casters` writes the baked surface's depth rather than the quad's plane, and `{.shadow_map = true}` on the lit model or card shader shadows only the direct light. `ShaderOptions::alpha_to_coverage` plus the matching `DrawOptions` edge cards through the multisample mask where the target really is multisampled, and the card shader now discards the bounding sphere's corners before it fetches three views for them, which measured about 13% off a fragment-bound scene. Covered by `card_shadow_alpha_test`; raylib only, like the rest of house_of_cards.
+- **Cards cast shadows, receive them, and got cheaper.** One directional `ShadowMap` in `models.h`, `draw_shadow_casters` writing baked surface depth, `{.shadow_map = true}` shadowing only direct light, opt-in alpha-to-coverage edges, and an early bounding-sphere discard.
 
 - **The GLSL in `models.h` and `house_of_cards.h` is files now.** Thirteen sources live in `src/plugins/shaders/*.glsl`, and `tools/generate_shaders.py` embeds them in a committed `shaders_generated.h`, so a game still ships nothing extra at runtime and no build step appeared. `shader_files_test` reads the directory and fails if the header and the files disagree, including a file nobody regenerated for. The lit model and card fragment shaders are a head and a body each, because the game's own lighting function goes in the middle. No shader text changed, and the sokol MSL isn't part of this.
 
