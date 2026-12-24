@@ -1,19 +1,7 @@
 #pragma once
 
-// Load-time placement against whatever the level already knows: terrain,
-// water, and canopy points come in as callbacks, so this doesn't care
-// whether heights live in a heightfield, an image, or a formula.
-//
-//   world_anchor::Surfaces surfaces;
-//   surfaces.terrain_height = [&](float x, float z) { return terrain.sample_height(x, z); };
-//   auto house = world_anchor::anchor(
-//       surfaces, Anchor::TerrainMinFootprint, {12.f, 0.f, -4.f},
-//       {.half_extents = {2.f, 1.5f}, .point_at = village_square});
-//   auto steps = world_anchor::auto_steps(surfaces, door);
-//
-// A missing surface answers nullopt rather than y=0. Level data that names
-// a water anchor away from water is a bug worth hearing about at load, not
-// a boat quietly parked inside a hill.
+// Load-time placement over terrain/water/canopy callbacks.
+// A missing surface returns nullopt, not y=0.
 
 #include <algorithm>
 #include <cmath>
@@ -36,21 +24,13 @@ enum class Anchor {
   NearestCanopy,
 };
 
-// The spellings level JSON uses. Unknown text is nullopt, so a loader can
-// name the typo instead of anchoring something to nothing.
 inline std::optional<Anchor> anchor_from_string(std::string_view text) {
-  if (text == "none")
-    return Anchor::None;
-  if (text == "terrain")
-    return Anchor::Terrain;
-  if (text == "terrain_min_footprint")
-    return Anchor::TerrainMinFootprint;
-  if (text == "water_surface")
-    return Anchor::WaterSurface;
-  if (text == "water_bed")
-    return Anchor::WaterBed;
-  if (text == "nearest_canopy")
-    return Anchor::NearestCanopy;
+  if (text == "none") return Anchor::None;
+  if (text == "terrain") return Anchor::Terrain;
+  if (text == "terrain_min_footprint") return Anchor::TerrainMinFootprint;
+  if (text == "water_surface") return Anchor::WaterSurface;
+  if (text == "water_bed") return Anchor::WaterBed;
+  if (text == "nearest_canopy") return Anchor::NearestCanopy;
   return std::nullopt;
 }
 
@@ -58,7 +38,7 @@ struct Surfaces {
   // nullopt means "not here": outside the level, or no water at that point.
   std::function<std::optional<float>(float x, float z)> terrain_height;
   std::function<std::optional<float>(float x, float z)> water_height;
-  // Optional. Without it the normal comes from terrain_height differences.
+  // Optional; otherwise derived from terrain_height.
   std::function<std::optional<Vec3>(float x, float z)> terrain_normal;
   std::function<std::vector<Vec3>(Vec3 around, float radius)> canopy_points;
 };
@@ -81,8 +61,7 @@ struct Placement {
   Quat rotation{0.f, 0.f, 0.f, 1.f};
 };
 
-// Yaw 0 faces -z and positive yaw turns the way a raylib Y rotation does,
-// so this composes with draw_model's yaw_deg without a sign flip somewhere.
+// Yaw 0 faces -z, matching raylib Y rotation / draw_model.
 inline float yaw_towards(Vec3 from, Vec3 target) {
   const float dx = target.x - from.x;
   const float dz = target.z - from.z;
@@ -139,14 +118,17 @@ inline std::optional<Placement> anchor(const Surfaces &surfaces, Anchor kind,
                                      : options.yaw_deg;
   Placement out;
   out.yaw_deg = yaw;
+  const auto sampled = [&](const auto &fn) -> std::optional<float> {
+    return fn ? fn(position.x, position.z) : std::nullopt;
+  };
 
   switch (kind) {
   case Anchor::None:
     break;
-  case Anchor::Terrain: {
-    if (!surfaces.terrain_height)
-      return std::nullopt;
-    const auto y = surfaces.terrain_height(position.x, position.z);
+  case Anchor::Terrain:
+  case Anchor::WaterSurface: {
+    const auto y = sampled(kind == Anchor::Terrain ? surfaces.terrain_height
+                                                    : surfaces.water_height);
     if (!y)
       return std::nullopt;
     position.y = *y;
@@ -155,9 +137,7 @@ inline std::optional<Placement> anchor(const Surfaces &surfaces, Anchor kind,
   case Anchor::TerrainMinFootprint: {
     if (!surfaces.terrain_height)
       return std::nullopt;
-    // Corners, edge midpoints and the centre of the turned footprint. The
-    // minimum buries the foundation instead of leaving a corner in the air,
-    // which is the failure a player actually sees.
+    // 3x3 turned footprint; the minimum buries the foundation.
     const Vec3 forward = forward_of(yaw);
     const Vec3 right{-forward.z, 0.f, forward.x};
     std::optional<float> lowest;
@@ -174,20 +154,10 @@ inline std::optional<Placement> anchor(const Surfaces &surfaces, Anchor kind,
     position.y = *lowest;
     break;
   }
-  case Anchor::WaterSurface: {
-    if (!surfaces.water_height)
-      return std::nullopt;
-    const auto y = surfaces.water_height(position.x, position.z);
-    if (!y)
-      return std::nullopt;
-    position.y = *y;
-    break;
-  }
   case Anchor::WaterBed: {
-    if (!surfaces.water_height || !surfaces.terrain_height ||
-        !surfaces.water_height(position.x, position.z))
+    if (!sampled(surfaces.water_height))
       return std::nullopt;
-    const auto y = surfaces.terrain_height(position.x, position.z);
+    const auto y = sampled(surfaces.terrain_height);
     if (!y)
       return std::nullopt;
     position.y = *y;
@@ -249,9 +219,7 @@ struct Steps {
   Vec3 ground{}; // where a player stands before the first step
 };
 
-// Even rises from the ground to the sill. The ground gets resampled where
-// the steps actually land, because on a slope the first guess at the door
-// is rarely the height at the foot of a run of steps.
+// Even rises; ground is resampled where the steps land (slopes).
 inline std::optional<Steps> auto_steps(const Surfaces &surfaces, Door door,
                                        StepOptions options = {}) {
   if (!surfaces.terrain_height || options.max_rise <= 0.f || options.run <= 0.f)

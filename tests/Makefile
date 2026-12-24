@@ -676,7 +676,6 @@ RAYLIB_TESTS := \
 	vao_test
 
 ALL_TESTS += world_anchor_test
-RAYLIB_TESTS += world_anchor_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test

@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Load-time world anchoring (`src/plugins/world_anchor.h`).** Terrain, lowest-footprint, water surface, water bed and nearest-canopy placements over height callbacks, with `point_at`, snap, offset and slope alignment, plus even door steps sized from the sill to the ground they land on. Pure and opt-in: no level format or game policy rides along.
+- **World anchoring (`world_anchor.h`).** Terrain, water and canopy placement over callbacks, plus even door steps.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

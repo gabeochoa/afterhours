@@ -269,6 +269,4 @@ Cleanup merges pending entities, releases resources while the level still exists
 
 ## World anchors
 
-Include `src/plugins/world_anchor.h`. A game hands in what its level already knows — `terrain_height`, `water_height`, optionally `terrain_normal` and `canopy_points` — and `anchor(surfaces, kind, position, options)` turns authored x/z into a placement. Kinds are the level-data spellings (`anchor_from_string` parses them): `terrain`, `terrain_min_footprint`, `water_surface`, `water_bed` and `nearest_canopy`. The minimum-footprint anchor buries a foundation to its lowest corner rather than leaving one in the air, and a surface that isn't there answers nullopt, so a boat anchored away from water complains at load instead of parking inside a hill.
-
-Options cover a turned footprint, `point_at` targeting (it turns the footprint too), an x/z snap applied before sampling, a world offset applied after, and normal alignment from upright to flush. `auto_steps(surfaces, door)` sizes even rises from the ground to a door sill, resampling the ground where the steps actually land; a low sill gets no geometry and a buried sill is an error. JSON parsing and what a door means in your game stay yours.
+`world_anchor.h` turns authored x/z into a placement over terrain/water/canopy callbacks (`terrain`, `terrain_min_footprint`, `water_surface`, `water_bed`, `nearest_canopy`); a missing surface returns nullopt. Options cover footprint, `point_at`, snap, offset and slope alignment, and `auto_steps` sizes even door steps. JSON parsing stays in the game.
