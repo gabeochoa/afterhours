@@ -1,27 +1,5 @@
 #pragma once
 
-// Wave Function Collapse over a caller's tile type.
-//
-// #420 ships the grid, ASCII stamping and reachability, and deferred this
-// until games agreed on an adjacency model. The model here is the smallest
-// one that is not a toy: weighted tiles, allowed neighbours per direction,
-// pins for the placements a level requires, and a caller-supplied seeded
-// stream so the same seed is the same map on every platform (RNGStream is
-// bit-stable; nothing here iterates a hash table).
-//
-//   wfc::Tileset<Tile> set;
-//   set.add(Tile::Water, 2).add(Tile::Sand, 1.5).add(Tile::Grass, 5);
-//   set.allow(Tile::Water, Tile::Water).allow(Tile::Water, Tile::Sand);
-//   set.allow(Tile::Sand, Tile::Sand).allow(Tile::Sand, Tile::Grass);
-//   set.allow(Tile::Grass, Tile::Grass);
-//   auto map = wfc::solve(set, 24, 16, RNGStream("layout"),
-//                         {.pins = {{{0, 8}, Tile::Grass}}});
-//
-// A contradiction is a normal outcome of a tight tileset, not an exception:
-// solve retries from the same stream (so retries are deterministic too) and
-// answers with attempts and a reason. Validation is separate, because
-// "legal adjacencies" and "playable" are different questions.
-
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -48,9 +26,7 @@ inline Dir opposite(Dir d) {
 template <typename Tile> struct Tileset {
   std::vector<Tile> tiles;
   std::vector<double> weights;
-  // allowed[tile][dir] as a bitmask of tile indices. 64 tiles is a tileset,
-  // not a limitation anyone has hit; add() says so rather than truncating.
-  std::vector<std::uint64_t> allowed[4];
+  std::vector<std::uint64_t> allowed[4]; // bitmasks: at most 64 tiles
 
   Tileset &add(Tile tile, double weight = 1.0) {
     if (index_of(tile) >= 0 || tiles.size() >= 64)
@@ -65,7 +41,6 @@ template <typename Tile> struct Tileset {
       if (tiles[i] == tile) return static_cast<int>(i);
     return -1;
   }
-  // b may sit in direction d from a, and therefore a opposite b.
   Tileset &allow_directed(Tile a, Dir d, Tile b) {
     const int ia = index_of(a), ib = index_of(b);
     if (ia < 0 || ib < 0) return *this;
@@ -165,8 +140,6 @@ Result<Tile> solve(const Tileset<Tile> &set, int width, int height,
     }
     bool alive = detail::propagate(set, width, height, possible, queue);
     while (alive) {
-      // Lowest Shannon entropy, ties from the stream. Fixed scan order and
-      // a bit-stable rng are the whole determinism story.
       double best = 1e100;
       std::vector<int> candidates;
       for (size_t cell = 0; cell < possible.size(); ++cell) {
@@ -221,23 +194,19 @@ Result<Tile> solve(const Tileset<Tile> &set, int width, int height,
   return out;
 }
 
-// Playable, as opposed to legal: required tiles present in number, and
-// reachable from the entrance over walkable tiles. Flood fill in fixed
-// order, the same discipline as #420's reachability.
-template <typename Tile> struct Validation {
+struct Validation {
   bool ok = true;
   std::vector<std::string> problems;
   std::vector<bool> reachable;
 };
 
 template <typename Tile>
-Validation<Tile>
-validate(const Result<Tile> &map,
+Validation validate(const Result<Tile> &map,
          const std::vector<std::pair<Tile, int>> &required,
          std::optional<std::pair<int, int>> entrance,
          const std::function<bool(Tile)> &walkable,
          const std::function<std::string(Tile)> &name_of = {}) {
-  Validation<Tile> out;
+  Validation out;
   if (!map.ok) {
     out.ok = false;
     out.problems.push_back("no map to validate");
@@ -275,8 +244,6 @@ validate(const Result<Tile> &map,
     for (size_t i = 0; i < map.cells.size(); ++i)
       if (map.cells[i] == tile) {
         present++;
-        // A required thing you interact with from beside it counts when a
-        // neighbour is reachable, not only when you can stand on it.
         bool near = out.reachable[i];
         const int x = static_cast<int>(i % map.width);
         const int y = static_cast<int>(i / map.width);
