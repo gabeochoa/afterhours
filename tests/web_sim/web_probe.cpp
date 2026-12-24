@@ -22,3 +22,10 @@ bool web_probe_headless_device() {
   cfg.height = 64;
   return afterhours::graphics::metal_backend::metal_init(cfg);
 }
+
+// take_screenshot used to call metal_take_screenshot on every sokol API, and
+// no TU defined it. Naming it here puts that reference in the web object,
+// where the nm audit below can see it if it ever comes back.
+void web_probe_screenshot() {
+  afterhours::graphics::take_screenshot("o.png");
+}

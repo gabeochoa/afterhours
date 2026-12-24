@@ -20,7 +20,7 @@ libvulkan-1.a: $(VULKAN_DEF)
 	zig dlltool -d $(VULKAN_DEF) -l $@ -m i386:x86-64
 
 demo.exe: ../web/main.cpp ../web/sokol_impl.cc libvulkan-1.a
-	zig c++ -target x86_64-windows-gnu $(CXXFLAGS) -DAFTER_HOURS_USE_VULKAN $(INCLUDES) -isystem $(VULKAN_INCLUDE) ../web/main.cpp ../web/sokol_impl.cc -L. -lvulkan-1 -lkernel32 -luser32 -lshell32 -lgdi32 -o demo.exe
+	zig c++ -target x86_64-windows-gnu $(CXXFLAGS) -DAFTER_HOURS_USE_VULKAN $(INCLUDES) -isystem $(VULKAN_INCLUDE) ../web/main.cpp ../web/sokol_impl.cc -L. -lvulkan-1 -lkernel32 -luser32 -lshell32 -lgdi32 -lole32 -o demo.exe
 
 all: demo.exe
 
