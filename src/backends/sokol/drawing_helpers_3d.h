@@ -505,9 +505,6 @@ inline void quad(Camera3D &cam, TextureType texture, RectangleType source,
   const float u1 = (source.x + source.width) / tw;
   const float v1 = (source.y + source.height) / th;
   const float uv[4][2] = {{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}};
-  // Binding alone samples nothing: sokol-gl keeps texturing as a separate
-  // enable, the way the 2D texture draws already treat it. Without this
-  // the billboard rendered in its bare tint.
   sgl_enable_texture();
   sgl_texture({texture.view_id}, {texture.sampler_id});
   detail_3d::set_color(tint);
@@ -567,10 +564,6 @@ inline void emit_triangles(const CpuMesh &cpu, MatrixType transform,
   sgl_end();
 }
 
-// Sokol-gl was never the obstacle here: the 2D texture draws already
-// enable texturing and bind a view and sampler, and the mesh path already
-// emitted texcoords nobody sampled. Putting the two together is the whole
-// feature, so this backend draws real textured pixels too.
 inline bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
                                    MatrixType transform, Color tint) {
   if (texture.view_id == 0 || texture.sampler_id == 0 ||
@@ -593,9 +586,6 @@ inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
   detail_3d::emit_triangles(*it->second, transform, tint);
 }
 
-// The caller's texture, bound only for this draw and unbound after it.
-// Nothing here owns or releases it, and an empty texture or an unloaded
-// mesh draws nothing.
 inline void draw_mesh_textured(MeshType &mesh, TextureType texture,
                                MatrixType transform, Color tint) {
   auto it = detail_mesh::registry().find(mesh.id);

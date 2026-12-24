@@ -122,9 +122,6 @@ inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
 }
 
 namespace detail_3d {
-// No GPU to sample anything with, so the honest answer is an accounted
-// draw the capture list can see, never invented pixels. Zero-sized
-// textures and empty geometry still read as not drawable.
 inline bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
                                    MatrixType, Color) {
   if (texture.width <= 0.f || texture.height <= 0.f ||

@@ -1,12 +1,3 @@
-// Textured meshes without a caller-built material: draw_mesh_textured,
-// atlas-region UVs, and the tiled cube/quad. The same file runs on raylib
-// and sokol, and both sides assert real pixels, because the interesting
-// failures here (a region that leaks the rest of the atlas, tiling that
-// clamps, a material that eats the caller's texture) are all invisible in
-// a draw list.
-
-// No stb_image_write implementation here: raylib and sokol both link one.
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -71,9 +62,6 @@ static void centroid(const RGBACapture &c, Color want, double &x, double &y) {
   y = n ? sy / n : -1;
 }
 
-// One headless frame. Sokol's headless frame already renders into its own
-// target; raylib needs a texture pass of ours, since its windowless
-// begin_drawing has no framebuffer to read back.
 static RGBACapture render(const std::function<void()> &draw) {
 #ifdef AFTER_HOURS_SOKOL
   g::begin_drawing();
@@ -152,7 +140,6 @@ int main() {
     return 0;
   }
 
-  // --- remap maths, exactly ---
   CpuMesh uv;
   uv.texcoords = {{0, 0}, {1, 0}, {1, 1}, {0.25f, 0.5f}};
   check(remap_texcoords(uv, RectangleType{32, 16, 32, 48}, {128, 64}),
@@ -179,8 +166,6 @@ int main() {
   check(!remap_texcoords(bare, RectangleType{0, 0, 8, 8}, {64, 64}),
         "a mesh with no texcoords is refused");
 
-  // An atlas whose left half is a colour that must never appear on the
-  // cube, and whose right half is a red/blue checker.
   TextureType atlas = make_texture(64, 64, [](int x, int y) {
     if (x < 32)
       return kMagenta;
@@ -194,7 +179,6 @@ int main() {
   set_texture_wrap(stripes, TEXTURE_WRAP_REPEAT);
   set_texture_wrap(quads, TEXTURE_WRAP_REPEAT);
 
-  // --- orientation: the four quadrants land in the four corners ---
   auto shot = quad_scene(quads, {1, 1});
   check(shot.width == W && shot.height == H, "capture has the frame's size");
   double x = 0, y = 0;
@@ -212,9 +196,6 @@ int main() {
   centroid(shot, kGreen, x, y);
   check(x > W / 2 && y < H / 2, "texture top-right is screen top-right");
 
-  // The neighbouring billboard shares the binding, so it shares the proof:
-  // sokol's version bound a texture without enabling texturing and drew
-  // its bare tint.
   {
     Camera3D cam = straight_on();
     shot = render([&] {
@@ -227,7 +208,6 @@ int main() {
           "the billboard samples its texture too");
   }
 
-  // --- tiling: two repeats of a red/blue pair make four runs ---
   shot = quad_scene(stripes, {2, 1});
   std::vector<char> runs;
   for (int px = 0; px < W; px++) {
@@ -247,7 +227,6 @@ int main() {
   check(count_color(single, kRed) > 8000 && count_color(single, kBlue) > 8000,
         "repeats=1 still draws one red half and one blue half");
 
-  // --- tint multiplies, and a missing texture draws nothing ---
   shot = quad_scene(quads, {1, 1}, Color{255, 0, 0, 255});
   check(count_color(shot, kGreen) == 0 && count_color(shot, kBlue) == 0,
         "a red tint removes the green and blue quadrants");
@@ -260,7 +239,6 @@ int main() {
   check(count_color(shot, kBg) == long(W) * H,
         "zero repeats draws nothing at all");
 
-  // --- the uploaded, region-mapped cube ---
   CpuMesh cpu = mesh_cube(2.6f, 2.6f, 2.6f);
   check(remap_texcoords(cpu, RectangleType{32, 0, 32, 64}, {64, 64}),
         "the checker region maps onto the cube");
@@ -285,10 +263,6 @@ int main() {
   check(count_color(cube_shot, kMagenta) == 0,
         "no pixel comes from outside the region");
 
-  // --- lifetime: the material must not eat the caller's texture ---
-  // Draw it again, read the texture back, then unload the mesh and draw
-  // the same atlas as a quad. Any of those fail if the borrowed material
-  // unloaded, or kept, what it only pointed at.
   auto again = render([&] {
     begin_3d(angled);
     draw_mesh_textured(mesh, atlas, matrix_identity(), kWhite);
@@ -300,7 +274,6 @@ int main() {
   check(back && back->width == 64 && back->height == 64 &&
             count_color(*back, kMagenta) > 1500,
         "the atlas is still alive and intact after mesh draws");
-  // A plain draw_mesh straight after must not inherit the texture either.
   auto plain = render([&] {
     begin_3d(angled);
     draw_mesh(mesh, matrix_identity(), Color{150, 155, 165, 255});
@@ -311,7 +284,6 @@ int main() {
   check(count_color(plain, Color{150, 155, 165, 255}) > 5000,
         "the plain mesh still renders in its tint");
 
-  // --- before/after of one scene ---
   const MatrixType left = matrix_multiply(matrix_rotate_y(0.5f),
                                           matrix_translate(-2.2f, 0, 0));
   auto before = render([&] {

@@ -165,11 +165,7 @@ inline MeshType upload_mesh(const CpuMesh &cpu) {
 }
 
 namespace detail_mesh {
-// The one default material both mesh draws borrow. It is never unloaded,
-// on purpose: raylib's UnloadMaterial unloads every map's texture along
-// with the material, so unloading a material that merely pointed at a
-// caller's atlas would free the atlas out from under the game. That trap
-// is why games shouldn't build this material themselves.
+// Never unload: UnloadMaterial would free the caller's texture.
 inline raylib::Material &default_material() {
   static raylib::Material material = raylib::LoadMaterialDefault();
   return material;
@@ -184,13 +180,6 @@ inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
   raylib::DrawMesh(mesh, material, transform);
 }
 
-// Draw an uploaded mesh with the caller's texture and no caller-built
-// material. The texture stays the caller's: the borrowed default material
-// points at it only for the length of the draw and puts its own white
-// texture back afterwards, so nothing here can unload it, and unloading
-// the mesh later
-// can't either. An empty texture or mesh draws nothing rather than a
-// white mesh that looks like a texture that failed to decode.
 inline void draw_mesh_textured(MeshType &mesh, TextureType texture,
                                MatrixType transform, Color tint) {
   if (mesh.vertexCount <= 0 || texture.id == 0)
@@ -200,9 +189,6 @@ inline void draw_mesh_textured(MeshType &mesh, TextureType texture,
                   "");
   raylib::Material &material = detail_mesh::default_material();
   auto &diffuse = material.maps[raylib::MATERIAL_MAP_DIFFUSE];
-  // The default material's diffuse texture is raylib's white texel, and
-  // clearing it turns every later plain mesh black. Put back exactly what
-  // was there rather than guessing.
   const TextureType previous = diffuse.texture;
   diffuse.texture = texture;
   diffuse.color = tint;
@@ -218,9 +204,7 @@ inline bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
     return false;
   raylib::rlCheckRenderBatchLimit(static_cast<int>(mesh.indices.size()));
   raylib::rlBegin(RL_TRIANGLES);
-  // After rlBegin, not before: rlgl resets the batch to its default white
-  // texture whenever the draw mode changes, so a texture set first would
-  // be silently dropped and the shape would render in its bare tint.
+  // After rlBegin, which resets the texture.
   raylib::rlSetTexture(texture.id);
   raylib::rlColor4ub(tint.r, tint.g, tint.b, tint.a);
   for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
@@ -240,10 +224,7 @@ inline bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
     }
   raylib::rlEnd();
   raylib::rlSetTexture(0);
-  // Flush while the caller's 3D matrices and depth state are still the
-  // live ones. Left in the batch, these triangles otherwise draw whenever
-  // raylib next decides to flush, which is how a cube loses its hidden
-  // faces to whichever face happened to be emitted last.
+  // Flush under the live 3D matrices/depth state.
   raylib::rlDrawRenderBatchActive();
   return true;
 }
