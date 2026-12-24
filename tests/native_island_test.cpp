@@ -1,9 +1,3 @@
-// native_island_test.cpp
-// The library's half of a native island, with no platform in it: the
-// rect layout resolved, the clip around it, what painted after it and
-// covers part of it, its name in capture and accessibility, and focus.
-// The views themselves are native_island_macos_test.
-
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/ui/native_island.h>
 
@@ -50,15 +44,12 @@ TEST(an_island_is_a_node_with_a_rect_a_name_and_a_tab_stop) {
   CHECK(web->visible && !web->covered());
   CHECK(web->view == &fake_web);
   CHECK(web->entity == pane.ent().id);
-  // Named where a harness and a screen reader already look.
   CHECK(h.find("web_pane") != nullptr);
   CHECK(pane.ent().has<HasAccessibility>());
   CHECK(pane.ent().get<HasAccessibility>().name == "web_pane");
   CHECK(!pane.ent().has<DoesNotTakeFocus>());
   CHECK(!pane.ent().get<UIComponent>().skip_when_tabbing);
 
-  // And in the capture, attributed to the widget that owns it, so a test
-  // reading draw calls sees the pane the GPU never drew.
   capture::enable();
   capture::clear();
   native_islands::publish(h.context());
@@ -86,16 +77,12 @@ TEST(clip_and_the_window_decide_what_is_on_screen) {
   if (!island)
     return;
   CHECK(island->clip.has_value());
-  // The node is where layout put it; what is on screen is the part the
-  // scroller shows. An adapter needs both: one to place the view, one to
-  // clip it to.
   CHECK(island->visible_rect.width < island->rect.width);
   CHECK(island->visible_rect.height < island->rect.height);
   CHECK(island->visible_rect.x >= 100 && island->visible_rect.y >= 100);
   CHECK(island->visible_rect.x + island->visible_rect.width <= 401);
   CHECK(island->visible_rect.y + island->visible_rect.height <= 301);
 
-  // Off the window entirely is not visible, however well laid out.
   ImmTestHarness off;
   native_view(off.context(), mk(off.root(), 0), positioned(900, 40, 300, 200),
               {.view = &fake_web, .name = "offscreen"});
@@ -107,8 +94,6 @@ TEST(clip_and_the_window_decide_what_is_on_screen) {
 
 TEST(what_painted_after_it_covers_it) {
   ImmTestHarness h;
-  // Ground the island sits on, an island, a transparent sibling over it,
-  // a label over it, and a popover over one corner.
   auto ground = div(h.context(), mk(h.root(), 0),
                     positioned(0, 0, 800, 600)
                         .with_custom_background(Color{20, 20, 30, 255})
@@ -129,8 +114,6 @@ TEST(what_painted_after_it_covers_it) {
   CHECK(web != nullptr);
   if (!web)
     return;
-  // Not the ancestor it sits on, not the transparent box, and exactly
-  // the popover's overlap rather than the popover.
   CHECK(web->occluders.size() == 1);
   if (web->occluders.size() == 1) {
     CHECK(web->occluders[0].name == "popover");
@@ -139,8 +122,6 @@ TEST(what_painted_after_it_covers_it) {
   }
   CHECK(web->covered() && web->visible);
 
-  // A sibling later in the same layer covers it too. Layers alone would
-  // have said nothing was in front.
   ImmTestHarness same;
   native_view(same.context(), mk(same.root(), 0), positioned(100, 100, 300, 200),
               {.view = &fake_web, .name = "web"});
@@ -155,7 +136,6 @@ TEST(what_painted_after_it_covers_it) {
   if (covered && covered->occluders.size() == 1)
     CHECK(covered->occluders[0].name == "card");
 
-  // And one painted before it does not, translucent or not.
   ImmTestHarness before;
   div(before.context(), mk(before.root(), 0),
       positioned(300, 200, 200, 200)
@@ -184,8 +164,6 @@ TEST(focus_and_hiding_and_two_islands) {
   CHECK(native_islands::find("web")->focused);
   CHECK(!native_islands::find("video")->focused);
 
-  // Focus moves in the tree and the snapshot says so, which is what an
-  // adapter gives the first responder back on.
   h.context().focus_id = h.context().ROOT;
   native_islands::publish(h.context());
   CHECK(!native_islands::find("web")->focused);
@@ -195,8 +173,6 @@ TEST(focus_and_hiding_and_two_islands) {
   CHECK(!native_islands::find("web")->visible);
   CHECK(native_islands::find("video")->visible);
 
-  // A frame that built no islands publishes none, so an adapter detaches
-  // what went away rather than leaving a page floating over a new screen.
   ImmTestHarness empty;
   div(empty.context(), mk(empty.root(), 0), positioned(0, 0, 100, 100));
   empty.layout_only();

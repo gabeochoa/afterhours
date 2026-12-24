@@ -1,31 +1,5 @@
 #pragma once
 
-// A native view as a node in the tree: a web page, a video, a PDF, a
-// terminal, a map -- anything the platform already renders well and an
-// immediate-mode library should not reimplement.
-//
-// The split is the one the gap asked for. The platform half stays the
-// app's: it makes the view, loads the page, owns its lifetime. The
-// rectangle, the order and the focus are the library's to know, and
-// they are what an app adding a subview by hand gets wrong -- a rect a
-// frame stale on resize, a view above the whole canvas that no popover
-// can get over, focus taken and not given back, and a pane invisible to
-// capture, the harness and accessibility.
-//
-// So an island is a widget like any other, laid out, clipped, named and
-// tabbed to, and after layout the library publishes what it resolved:
-// the rect, the ancestor clip, what of it is actually on screen, what
-// painted after it and covers part of it, its layer and whether it
-// holds focus. A platform adapter places the views from that. On macOS
-// a container view clips to the visible rect and a mask cuts the
-// occluders out, so a popover over a web pane is a popover over a web
-// pane rather than a web pane with a popover behind it.
-//
-// Opt in, because most games have no native views and should not scan
-// for them every frame: include this, build islands, and either
-// register PublishNativeIslands after layout or call
-// native_islands::publish(ctx) and apply() where the frame is yours.
-
 #include <algorithm>
 #include <optional>
 #include <string>
@@ -45,11 +19,7 @@ namespace afterhours::ui {
 
 namespace native_islands {
 
-// What the app hands over. The view is borrowed: an NSView* on macOS,
-// whatever another adapter says elsewhere. The library never creates,
-// retains or destroys it, and an app that frees a view it is still
-// building an island for has the same bug as one that frees a texture
-// it is still drawing.
+// The app makes and owns Host::view; the library only borrows it.
 struct Host {
   void *view = nullptr;
   std::string name;
@@ -61,9 +31,6 @@ struct Occluder {
   int layer = 0;
 };
 
-// One island, after layout. This is also the harness's answer: a test
-// that cannot photograph a WKWebView can still assert where it is, what
-// clips it and what covers it.
 struct Resolved {
   std::string name;
   EntityID entity = -1;
@@ -102,42 +69,37 @@ struct HasNativeIsland : BaseComponent {
 
 namespace native_islands::detail {
 
+inline const Entity *lookup(EntityID id) {
+  if (id < 0)
+    return nullptr;
+  const OptEntity found = UICollectionHolder::getEntityForID(id);
+  return found.valid() ? &found.asE() : nullptr;
+}
+
 inline bool hidden_chain(const Entity &entity) {
-  const Entity *at = &entity;
-  while (at) {
-    if (!at->has<UIComponent>())
-      return false;
-    const UIComponent &cmp = at->get<UIComponent>();
-    if (cmp.should_hide || at->has<ShouldHide>())
+  for (const Entity *at = &entity; at && at->has<UIComponent>();
+       at = lookup(at->get<UIComponent>().parent))
+    if (at->get<UIComponent>().should_hide || at->has<ShouldHide>())
       return true;
-    if (cmp.parent < 0)
-      return false;
-    const OptEntity parent = UICollectionHolder::getEntityForID(cmp.parent);
-    if (!parent.valid())
-      return false;
-    at = &parent.asE();
-  }
   return false;
 }
 
 inline bool is_ancestor(EntityID maybe, const Entity &of) {
   if (!of.has<UIComponent>())
     return false;
-  EntityID at = of.get<UIComponent>().parent;
-  while (at >= 0) {
+  for (EntityID at = of.get<UIComponent>().parent; at >= 0;) {
     if (at == maybe)
       return true;
-    const OptEntity parent = UICollectionHolder::getEntityForID(at);
-    if (!parent.valid() || !parent.asE().has<UIComponent>())
+    const Entity *parent = lookup(at);
+    if (!parent || !parent->has<UIComponent>())
       return false;
-    at = parent.asE().get<UIComponent>().parent;
+    at = parent->get<UIComponent>().parent;
   }
   return false;
 }
 
 inline bool empty(RectangleType r) { return r.width <= 0.f || r.height <= 0.f; }
 
-// A rect as it reaches the screen: its own clip, then the window.
 inline RectangleType on_screen(const Entity &entity, RectangleType window) {
   RectangleType r = entity.get<UIComponent>().rect();
   const auto [has_clip, clip] =
@@ -147,11 +109,7 @@ inline RectangleType on_screen(const Entity &entity, RectangleType window) {
   return empty(window) ? r : rect::intersection(r, window);
 }
 
-// Whether this paints anything a native view would hide. A background
-// with alpha, however translucent, and an image. A transparent container
-// and a label's box are not occluders: the words in a popover arrive
-// with the popover's background, and treating every label rect as solid
-// would cut holes in a pane for text that is mostly air.
+// Transparent containers and label boxes are not occluders.
 inline bool paints(const Entity &entity) {
   if (entity.has<HasImage>())
     return true;
@@ -168,13 +126,7 @@ inline std::string name_of(const Entity &entity) {
 
 namespace native_islands {
 
-// Resolves every island built this frame against the layout that just
-// ran, and remembers the answer for the harness, a capture and the
-// adapter. Paint order is the renderer's own -- render_cmds stable
-// sorted by layer, document order inside one -- so "what covers it" is
-// what would have painted over it, not a guess from layers alone. A
-// sibling later in the same layer covers an island exactly as a popover
-// three layers up does.
+// Call after layout; occlusion follows the renderer's stable paint order.
 template <typename InputAction>
 inline const std::vector<Resolved> &publish(UIContext<InputAction> &ctx) {
   std::vector<Resolved> out;
@@ -184,10 +136,10 @@ inline const std::vector<Resolved> &publish(UIContext<InputAction> &ctx) {
   const RectangleType window{0.f, 0.f, ctx.screen_width, ctx.screen_height};
 
   for (std::size_t i = 0; i < order.size(); i++) {
-    const OptEntity found = UICollectionHolder::getEntityForID(order[i].id);
-    if (!found.valid())
+    const Entity *found = detail::lookup(order[i].id);
+    if (!found)
       continue;
-    const Entity &entity = found.asE();
+    const Entity &entity = *found;
     if (!entity.has<HasNativeIsland>() || !entity.has<UIComponent>())
       continue;
     if (std::any_of(out.begin(), out.end(), [&](const Resolved &r) {
@@ -212,16 +164,13 @@ inline const std::vector<Resolved> &publish(UIContext<InputAction> &ctx) {
 
     if (r.visible) {
       for (std::size_t j = i + 1; j < order.size(); j++) {
-        const OptEntity other =
-            UICollectionHolder::getEntityForID(order[j].id);
-        if (!other.valid())
+        const Entity *other = detail::lookup(order[j].id);
+        if (!other)
           continue;
-        const Entity &candidate = other.asE();
+        const Entity &candidate = *other;
         if (!candidate.has<UIComponent>() || candidate.id == entity.id ||
             detail::hidden_chain(candidate) || !detail::paints(candidate))
           continue;
-        // An ancestor painted the ground the island sits on and a
-        // descendant is the island's own; neither is in front of it.
         if (detail::is_ancestor(candidate.id, entity) ||
             detail::is_ancestor(entity.id, candidate))
           continue;
@@ -233,8 +182,6 @@ inline const std::vector<Resolved> &publish(UIContext<InputAction> &ctx) {
       }
     }
     {
-      // In the capture, named and attributed, so a test reading draw
-      // calls sees the pane the GPU never drew.
       const capture::Scope scope(static_cast<int>(r.entity), r.layer);
       capture::record("native_island", r.visible_rect, colors::transparent(),
                       r.name.c_str());
@@ -245,10 +192,7 @@ inline const std::vector<Resolved> &publish(UIContext<InputAction> &ctx) {
   return snapshot();
 }
 
-// Places the published islands with the platform. A null window is the
-// backend's own; a test, or an app with a panel, names its own. False
-// where there is no adapter or no window, and the snapshot is still the
-// answer for an app placing views itself.
+// A null window is the backend's own; false where there's no adapter.
 inline bool apply(void *native_window = nullptr) {
 #if defined(AFTER_HOURS_SOKOL) && defined(__APPLE__)
   std::vector<AhIslandPlacement> placements;
@@ -285,28 +229,18 @@ inline void detach() {
 
 } // namespace native_islands
 
-// After layout, before render. Register it where the post-layout systems
-// go, or call publish() and apply() by hand in a frame that is already
-// yours; this is those two calls with a system's name on them.
 template <typename InputAction>
 struct PublishNativeIslands : System<UIContext<InputAction>> {
   void *native_window = nullptr;
-  bool place_views = true;
 
   void for_each_with(Entity &, UIContext<InputAction> &ctx, float) override {
     native_islands::publish(ctx);
-    if (place_views)
-      native_islands::apply(native_window);
+    native_islands::apply(native_window);
   }
 };
 
 namespace imm {
 
-// A native view in the tree. The config is the node's: size, layer,
-// padding, whether it takes focus. The background is transparent unless
-// the caller names one, because the canvas under a web pane is only
-// seen while the page loads -- which is, in fairness, exactly when a
-// caller may want a colour there.
 inline ElementResult native_view(HasUIContext auto &ctx, EntityParent ep_pair,
                                  ComponentConfig config,
                                  native_islands::Host host) {

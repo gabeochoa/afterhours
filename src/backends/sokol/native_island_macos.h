@@ -1,14 +1,5 @@
 #pragma once
 
-// The macOS adapter for native islands: a container view per island,
-// clipped to what layout says is on screen, masked where the canvas
-// painted after it, ordered by layer, and handed the first responder
-// when the tree says it holds focus.
-//
-// Included by capture_impl.h, the sokol implementation unit. It knows
-// frames and views and nothing about entities; native_island.h decided
-// everything it is told here.
-
 #if defined(__APPLE__) && defined(AFTER_HOURS_USE_METAL)
 
 #import <AppKit/AppKit.h>
@@ -20,9 +11,6 @@
 
 #include "../../plugins/ui/native_island_bridge.h"
 
-// Flipped, so inside an island y runs the way layout published it, and
-// clipped, so a page scrolled half out of its pane is half a page rather
-// than a page over the sidebar.
 @interface AhIslandContainer : NSView
 @end
 
@@ -39,9 +27,13 @@ inline std::map<void *, NSView *> &containers() {
   return placed;
 }
 
-// A rect layout published, in the parent's own coordinates. Sokol's
-// content view is not flipped and a test's may be, so this asks rather
-// than assumes.
+inline void remove_container(NSView *container) {
+  [container removeFromSuperview];
+#if !__has_feature(objc_arc)
+  [container release];
+#endif
+}
+
 inline NSRect in_parent(NSView *parent, AhIslandRect r) {
   if ([parent isFlipped])
     return NSMakeRect(r.x, r.y, r.width, r.height);
@@ -58,13 +50,7 @@ inline bool is_or_inside(NSResponder *responder, NSView *view) {
   return false;
 }
 
-// The canvas painted a popover over one corner of a web pane, and a
-// subview is above the whole canvas, so without this the popover is
-// behind the page. A mask is the honest version of hiding the pane:
-// even-odd over the container, occluders cut out, everything else still
-// live and still taking its own clicks. Rounded corners on an occluder
-// are squared here, which shows a few pixels of page in a corner the
-// canvas left empty anyway.
+// A subview sits above the whole canvas, so occluders are cut out even-odd; rounded corners square off.
 inline void mask_occluders(NSView *container,
                            const AhIslandPlacement &placement) {
   if (placement.occluder_count <= 0) {
@@ -104,8 +90,6 @@ bool ah_islands_place(void *native_window,
   NSView *parent = [window contentView];
   auto &containers = ah_islands_macos::containers();
 
-  // What went away comes out first, so a screen change does not leave a
-  // page floating over the new one for a frame.
   for (auto it = containers.begin(); it != containers.end();) {
     bool still = false;
     for (int i = 0; i < count; i++)
@@ -114,16 +98,10 @@ bool ah_islands_place(void *native_window,
       ++it;
       continue;
     }
-    [it->second removeFromSuperview];
-#if !__has_feature(objc_arc)
-    [it->second release];
-#endif
+    ah_islands_macos::remove_container(it->second);
     it = containers.erase(it);
   }
 
-  // Layer order, document order inside one: adding a subview that is
-  // already there moves it to the top, so one pass in paint order is the
-  // order they end up in.
   std::vector<const AhIslandPlacement *> order;
   for (int i = 0; i < count; i++)
     if (placements[i].view)
@@ -147,9 +125,7 @@ bool ah_islands_place(void *native_window,
     [container setHidden:!placement->visible];
     if ([host superview] != container)
       [container addSubview:host];
-    // The view keeps the size layout gave the node and sits at the offset
-    // the clip implies, so a scrolled page does not reflow to the part
-    // of it that shows.
+    // Keep the node size and clip offset so a scrolled page doesn't reflow.
     [host setFrame:NSMakeRect(placement->rect.x - placement->visible_rect.x,
                               placement->rect.y - placement->visible_rect.y,
                               placement->rect.width, placement->rect.height)];
@@ -164,8 +140,6 @@ bool ah_islands_place(void *native_window,
       if (!ah_islands_macos::is_or_inside([window firstResponder], host))
         [window makeFirstResponder:host];
     } else if (ah_islands_macos::is_or_inside([window firstResponder], host)) {
-      // Focus moved back into the tree, so the keyboard does too. Left
-      // alone, a web pane keeps taking keys for a field nobody is in.
       [window makeFirstResponder:parent];
     }
   }
@@ -176,10 +150,7 @@ void ah_islands_detach_all() {
   auto &containers = ah_islands_macos::containers();
   for (auto &[view, container] : containers) {
     (void)view;
-    [container removeFromSuperview];
-#if !__has_feature(objc_arc)
-    [container release];
-#endif
+    ah_islands_macos::remove_container(container);
   }
   containers.clear();
 }

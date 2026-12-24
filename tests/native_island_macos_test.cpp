@@ -1,18 +1,4 @@
-// native_island_macos_test.cpp
-// A real WKWebView in a real NSWindow, placed by layout: clipped by its
-// container, masked where a popover painted over it, handed the first
-// responder when the tree says it holds focus and giving it back when
-// focus moves on. Sokol is headless and the window is the test's own,
-// because apply() takes a window exactly so a panel or a test can name
-// one; in an app it is sokol's.
-//
-// With --png it writes the UI frame with the web view's own snapshot at
-// the rect the adapter placed it in. A photograph of the window needs a
-// screen-recording grant this test does not ask for, so the picture is
-// the two halves at the geometry the checks asserted, and says so.
-//
-// It skips where there is no GPU, no window server or no WebKit page.
-
+// Default run orders a real NSWindow front; --png composites snapshots because a window photograph needs screen-recording permission.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) &&    \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -170,7 +156,6 @@ int main(int argc, char **argv) {
           "the page is in the window, in a container of its own");
     if (container) {
       const NSRect frame = [container frame];
-      // AppKit y up, layout y down: 560 - 90 - 420 = 50.
       check(near(frame.origin.x, 240) && near(frame.origin.y, 50) &&
                 near(frame.size.width, 600) && near(frame.size.height, 420),
             "at the rect layout resolved, converted once");
@@ -191,7 +176,6 @@ int main(int argc, char **argv) {
     std::printf("  first responder after focus: %s\n",
                 [NSStringFromClass([[window firstResponder] class]) UTF8String]);
 
-    // Focus moves back into the tree and the keyboard follows it.
     h.context().focus_id = h.context().ROOT;
     native_islands::publish(h.context());
     native_islands::apply((__bridge void *)window);
@@ -199,7 +183,6 @@ int main(int argc, char **argv) {
           "and given back when focus moves on");
   }
 
-  // A clean frame for the picture, and the page's own snapshot.
   __block NSImage *snapshot = nil;
   __block bool done = false;
   [web takeSnapshotWithConfiguration:nil
@@ -296,7 +279,6 @@ int main(int argc, char **argv) {
     }
   }
 
-  // What went away is detached.
   native_islands::detach();
   check([web superview] == nil || [[web superview] superview] == nil,
         "detaching takes it out of the window");
