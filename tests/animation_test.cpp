@@ -704,6 +704,134 @@ int main() {
           "named springs map onto the tuned presets");
   }
 
+  {
+    // Track control (WM todo 523-532, 534-538).
+    motion::Track<float> thrown;
+    thrown.from(0.f, 600.f).to(100.f, Spring::smooth());
+    check(near(thrown.velocity(), 600.f), "from(v, vel) starts already moving");
+    thrown.advance(0.05f);
+    motion::Track<float> rest;
+    rest.from(0.f).to(100.f, Spring::smooth());
+    rest.advance(0.05f);
+    check(thrown.value() > rest.value() + 10.f,
+          "a thrown spring carries its velocity");
+    motion::Track<float> handed;
+    handed.from(0.f).to(100.f, Spring::smooth(), 600.f);
+    handed.advance(0.05f);
+    check(std::fabs(handed.value() - thrown.value()) < 0.01f,
+          "to(..., vel) is the same handoff from the other end");
+
+    // Timeline retarget keeps the derivative, not just the value.
+    motion::Track<float> tl;
+    tl.from(0.f).to(100.f, motion::ease(1.f, motion::linear()));
+    tl.advance(0.5f);
+    check(std::fabs(tl.velocity() - 100.f) < 1.f, "a timeline reports velocity");
+    tl.to(0.f, motion::ease(1.f, motion::ease_out_strong()));
+    const float at_redirect = tl.value();
+    tl.advance(0.01f);
+    check(tl.value() > at_redirect,
+          "mid-flight timeline retarget keeps moving the old way first");
+    tl.advance(1.f);
+    check(!tl.active() && near(tl.value(), 0.f),
+          "and still lands on the new target at the new time");
+
+    // Reversal was already proportional; pin it so it stays.
+    motion::Track<float> rev;
+    rev.from(0.f).to(100.f, motion::ease(1.f, motion::linear()));
+    rev.advance(0.3f);
+    rev.reverse();
+    rev.advance(0.29f);
+    check(rev.active(), "reversed at 30% is still moving after 0.29s");
+    rev.advance(0.02f);
+    check(!rev.active() && near(rev.value(), 0.f),
+          "reversed duration scales with elapsed, not the whole move");
+
+    motion::Track<float> p;
+    p.from(0.f).to(100.f, motion::ease(1.f, motion::linear()));
+    p.advance(0.2f);
+    p.pause();
+    p.advance(0.5f);
+    check(near(p.value(), 20.f) && p.paused(), "track pause freezes one track");
+    p.resume();
+    p.seek(0.5f);
+    check(near(p.value(), 50.f), "seek still works after resume");
+
+    int fired = 0;
+    motion::Track<float> c;
+    c.from(0.f).to(1.f, motion::ease(0.1f, motion::linear()));
+    auto handle = c.on_complete_handle([&] { fired++; });
+    c.to(2.f, motion::ease(0.1f, motion::linear())); // redirect drops it
+    c.advance(0.2f);
+    check(fired == 0 && handle.cancelled(),
+          "a completion handle is dropped on redirect");
+    c.from(0.f).to(1.f, motion::ease(0.1f, motion::linear()));
+    auto h2 = c.on_complete_handle([&] { fired++; });
+    h2.cancel();
+    c.advance(0.2f);
+    check(fired == 0, "and can be cancelled outright");
+
+    motion::Track<float> head;
+    head.from(0.f).after(0.2f).to(100.f, motion::ease(0.1f, motion::linear()));
+    head.advance(0.15f);
+    check(near(head.value(), 0.f), "after() before to() is a head delay");
+    head.advance(0.2f);
+    check(near(head.value(), 100.f) && head.total_elapsed() > 0.3f,
+          "total_elapsed includes the delay");
+
+    int done = 0;
+    motion::Track<float> rep;
+    rep.from(0.f).to(10.f, motion::ease(0.1f, motion::linear())).repeat(3)
+        .on_complete([&] { done++; });
+    for (int i = 0; i < 40; ++i) rep.advance(0.01f);
+    check(!rep.active() && rep.iterations() == 3 && done == 1 &&
+              near(rep.value(), 10.f),
+          "repeat(3) plays three times and stops");
+    motion::Track<float> alt;
+    alt.from(0.f).to(10.f, motion::ease(0.1f, motion::linear()))
+        .repeat(2).repeat_alternate();
+    alt.advance(0.15f);
+    check(std::fabs(alt.value() - 5.f) < 0.01f,
+          "repeat_alternate plays the second pass backwards");
+    alt.advance(0.1f);
+    check(!alt.active() && near(alt.value(), 0.f),
+          "an even alternate count ends where it started");
+
+    motion::Track<float> a, b2, c2;
+    for (auto *t : {&a, &b2, &c2})
+      t->from(0.f).to(100.f, motion::ease(0.1f, motion::linear()));
+    std::vector<motion::Track<float> *> all{&a, &b2, &c2};
+    motion::stagger<float>(all, 0.1f, motion::StaggerOrder::Reverse);
+    for (auto *t : all) t->advance(0.15f);
+    check(near(c2.value(), 100.f) && b2.value() > 0.f && near(a.value(), 0.f),
+          "stagger delays arbitrary tracks in the asked order");
+  }
+
+  {
+    afterhours::SystemManager sm;
+    motion::register_update_systems(sm);
+    Entity &e = EntityHelper::createEntity();
+    EntityHelper::merge_entity_arrays();
+    motion::anim(Prop::Slide, e.id).from(0.f).to(100.f, Spring{});
+    check(motion::any_active(e), "any_active(Entity) sees the running track");
+    int timer = 0;
+    motion::after(0.05f, [&] { timer++; });
+    afterhours::frame_loop::consume_frame_request();
+    sm.run(1.f / 60.f);
+    check(afterhours::frame_loop::frame_requested() &&
+              motion::active_track_count() > 0,
+          "AdvanceTracks requests the next frame while motion runs");
+    check(motion::scaled_dt(5.f) == motion::max_dt(),
+          "a hitch is clamped, not teleported through");
+    motion::set_max_dt(0.f);
+    for (int i = 0; i < 10; ++i) sm.run(0.5f);
+    motion::set_max_dt(0.1f);
+    check(timer == 1, "motion::after fires once on motion time");
+    check(!motion::any_active(e) && motion::active_track_count() == 0,
+          "settled motion reports nothing active");
+    e.get<motion::HasTracks>().prune();
+    check(e.get<motion::HasTracks>().size() == 0, "prune erases finished tracks");
+  }
+
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) {
     printf("FAILURES: %d\n", checks_run - checks_passed);

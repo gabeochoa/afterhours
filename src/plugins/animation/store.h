@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include "../../core/system.h"
+#include "../../frame_loop.h"
 #include "../profiling.h"
 #include "track.h"
 
@@ -26,15 +27,40 @@ inline void set_time_scale(float scale) {
   time_scale_ref() = std::max(scale, 0.f);
 }
 inline float time_scale() { return time_scale_ref(); }
-inline float scaled_dt(float dt) {
-  return is_paused() ? 0.f : dt * time_scale();
+inline float &max_dt_ref() {
+  static float v = 0.1f;
+  return v;
 }
+// A hitch, a debugger stop or a window drag should not teleport every
+// animation to its end. 0 turns the ceiling off (a test stepping whole
+// seconds through AdvanceTracks wants that).
+inline void set_max_dt(float seconds) { max_dt_ref() = std::max(seconds, 0.f); }
+inline float max_dt() { return max_dt_ref(); }
+inline float scaled_dt(float dt) {
+  if (is_paused())
+    return 0.f;
+  dt *= time_scale();
+  return max_dt() > 0.f ? std::min(dt, max_dt()) : dt;
+}
+// Active tracks at the end of the last AdvanceTracks run. One number for
+// OnDemand framing and e2e's wait_for_motion; with several SystemManagers
+// the last one to run wins, which is the frame that just happened.
+inline size_t &active_count_ref() {
+  static size_t v = 0;
+  return v;
+}
+inline size_t active_track_count() { return active_count_ref(); }
 
 struct HasTracks : BaseComponent {
   std::unordered_map<size_t, Track<float>> floats;
   std::unordered_map<size_t, Track<Vector2Type>> vec2s;
   std::unordered_map<size_t, Track<RectangleType>> rects;
   std::unordered_map<size_t, Track<ColorType>> colors;
+  struct Timer {
+    float left = 0.f;
+    std::function<void()> fn;
+  };
+  std::vector<Timer> timers;
 
   template <typename T> Track<T> &track(size_t key) {
     if constexpr (std::is_same_v<T, float>)
@@ -56,6 +82,46 @@ struct HasTracks : BaseComponent {
       t.advance(dt);
     for (auto &[k, t] : colors)
       t.advance(dt);
+    if (!timers.empty()) {
+      std::vector<Timer> due;
+      for (auto &t : timers) {
+        t.left -= instant_flag() ? 1e9f : dt;
+        if (t.left <= 0.f)
+          due.push_back(std::move(t));
+      }
+      std::erase_if(timers, [](const Timer &t) { return t.left <= 0.f; });
+      for (auto &t : due)
+        if (t.fn)
+          t.fn(); // after erase: a callback may schedule the next timer
+    }
+  }
+
+  bool any_active() const {
+    auto any = [](const auto &m) {
+      for (const auto &[k, t] : m)
+        if (t.active())
+          return true;
+      return false;
+    };
+    return !timers.empty() || any(floats) || any(vec2s) || any(rects) ||
+           any(colors);
+  }
+  size_t active_size() const {
+    size_t n = timers.size();
+    auto add = [&n](const auto &m) {
+      for (const auto &[k, t] : m)
+        n += t.active() ? 1 : 0;
+    };
+    add(floats); add(vec2s); add(rects); add(colors);
+    return n;
+  }
+  // Finished tracks keep their value, which is why nothing prunes them for
+  // you: a screen that knows its keys are dead can say so here.
+  void prune() {
+    auto drop = [](auto &m) {
+      std::erase_if(m, [](const auto &kv) { return !kv.second.active(); });
+    };
+    drop(floats); drop(vec2s); drop(rects); drop(colors);
   }
 
   size_t size() const {
@@ -89,14 +155,34 @@ template <typename T = float, typename E> Track<T> &anim(E key, EntityID id) {
       .track<T>(track_key(key));
 }
 
+inline bool any_active(Entity &entity) {
+  return entity.has<HasTracks>() && entity.get<HasTracks>().any_active();
+}
+
+// Run `fn` after motion time, not wall time: pause and time_scale apply,
+// instant fires it on the next advance. Lives on the motion root, so it
+// needs AdvanceTracks registered like every other track.
+inline void after(float seconds, std::function<void()> fn) {
+  root_entity().addComponentIfMissing<HasTracks>().timers.push_back(
+      {std::max(seconds, 0.f), std::move(fn)});
+  frame_loop::request_frame();
+}
+
 struct AdvanceTracks : System<HasTracks> {
   size_t total = 0;
-  void once(const float) override { total = 0; }
+  size_t active = 0;
+  void once(const float) override { total = 0; active = 0; }
   void for_each_with(Entity &, HasTracks &tracks, const float dt) override {
     tracks.advance(scaled_dt(dt));
     total += tracks.size();
+    active += tracks.active_size();
   }
   void after(const float) override {
+    active_count_ref() = active;
+    // OnDemand: a running animation is a reason for the next frame, or the
+    // window sleeps mid-slide until the mouse moves.
+    if (active > 0 && !is_paused())
+      frame_loop::request_frame();
     AFTERHOURS_PROFILE_COUNTER(profiling::default_collector(), "motion.tracks",
                                "count", static_cast<double>(total));
   }
