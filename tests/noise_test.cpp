@@ -1,6 +1,3 @@
-// Seeded scalar noise (plant G7): the maths first, then the fields
-// themselves rendered through raylib, because a noise function can pass
-// every range check and still look like a checkerboard.
 #include <afterhours/src/noise.h>
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/drawing_helpers.h>
@@ -24,9 +21,6 @@ static bool near(float a, float b, float tol = 1e-5f) { return std::abs(a - b) <
 int main() {
   const noise::Noise world{7};
 
-  // Golden values. A seed has to keep meaning the same world, so a
-  // refactor that quietly rehashes the lattice should fail here rather
-  // than in somebody's saved game.
   std::printf("golden: value=%.7f perlin=%.7f simplex=%.7f fbm=%.7f\n",
               world.value(1.25f, -2.5f), world.perlin(1.25f, -2.5f),
               world.simplex(1.25f, -2.5f), world.fbm(1.25f, -2.5f));
@@ -41,8 +35,6 @@ int main() {
             noise::Noise{8}.perlin(2.25f, 3.5f) != world.perlin(2.25f, 3.5f),
         "the seed decides the world, and only the seed");
 
-  // Range and continuity over a wide sweep that crosses the origin,
-  // since negative coordinates are where lattice noise usually breaks.
   for (const auto kind : {noise::Kind::Value, noise::Kind::Perlin,
                           noise::Kind::Simplex}) {
     float lo = 9, hi = -9, step = 0;
@@ -50,8 +42,6 @@ int main() {
       for (int x = -300; x < 300; x++) {
         const float v = noise::sample(kind, x / 29.f, y / 29.f, 11);
         lo = std::min(lo, v); hi = std::max(hi, v);
-        // A tiny step, so this measures a jump rather than a slope:
-        // simplex is steep, and steep is fine.
         step = std::max(step, std::abs(noise::sample(kind, x / 29.f + 0.001f,
                                                      y / 29.f, 11) - v));
       }
@@ -65,14 +55,10 @@ int main() {
   check(near(world.perlin(3.f, -5.f), 0.f, 1e-6f),
         "perlin is zero on lattice points");
 
-  // Octaves add detail, not brightness.
   check(world.fbm(1.f, 2.f, 0) == 0.f && world.fbm(1.f, 2.f, -3) == 0.f,
         "zero octaves is zero");
   check(near(world.fbm(1.25f, -2.5f, 1), world.perlin(1.25f, -2.5f), 1e-6f),
         "one octave is the base field");
-  // Detail as the part a local average can't explain, at a fine scale.
-  // Total variation is the wrong measure here: normalising by amplitude
-  // means octaves trade base height for texture, which is the point.
   const auto detail = [&](int octaves) {
     double energy = 0;
     int n = 0;
@@ -105,7 +91,6 @@ int main() {
             world.fbm(0, std::numeric_limits<float>::infinity()) == 0.f,
         "absurd coordinates answer zero instead of casting them");
 
-  // ---- pixels ----
   g::Config cfg;
   cfg.display = g::DisplayMode::Headless;
   cfg.width = 664; cfg.height = 190;
@@ -131,8 +116,6 @@ int main() {
       draw_rectangle(RectangleType{ox - 2, top - 2, panel + 4, panel + 4},
                      Color{70, 76, 92, 255});
       if (!after && p > 0) {
-        // What you could ask for before: nothing. An empty panel is the
-        // honest before, and it's rendered rather than mocked.
         draw_rectangle(RectangleType{ox, top, panel, panel}, Color{30, 33, 45, 255});
         continue;
       }
