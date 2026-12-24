@@ -77,7 +77,7 @@ inline auto overlay(ui::imm::HasUIContext auto &ctx, ui::imm::EntityParent paren
     if (!completing && ctx.pressed(Action::MenuBack)) controls.close();
   }
   if (was_open != controls.is_open()) {
-    ctx.last_action = Action::None;
+    ctx.clear_pressed_actions();
     ctx.all_actions.reset();
     ctx.all_actions_repeat.reset();
   }

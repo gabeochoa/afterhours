@@ -926,9 +926,12 @@ struct modal : developer::Plugin {
 
             // Check for escape key (via InputAction if available)
             if constexpr (magic_enum::enum_contains<InputAction>("MenuBack")) {
-                if (context->last_action == InputAction::MenuBack &&
-                    !detail::focus_in_temporary_layer(*context)) {
-                    context->pressed(InputAction::MenuBack);
+                // pressed() rather than the scalar: Escape bound to a game
+                // action as well left MenuBack nowhere in last_action, so
+                // the modal simply never closed. The layer check stays
+                // first, so a temporary layer keeps the press.
+                if (!detail::focus_in_temporary_layer(*context) &&
+                    context->pressed(InputAction::MenuBack)) {
                     if (top_modal.closed_by == ClosedBy::CloseRequest ||
                         top_modal.closed_by == ClosedBy::Any) {
                         modal::close(top_id, DialogResult::Cancelled);

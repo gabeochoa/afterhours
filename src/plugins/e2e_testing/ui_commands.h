@@ -468,9 +468,11 @@ struct HandleTabCommand : System<PendingE2ECommand> {
 //
 // Uses set_key_held (not set_key_down) for LEFT_SHIFT so that the modifier
 // appears as "held" in the InputCollector's down-list (all_actions) but NOT
-// as "pressed" in inputs_pressed. This prevents WidgetMod from overwriting
-// WidgetNext in UIContext::last_action, which would break process_tabbing's
-// pressed(WidgetNext) check.
+// as "pressed" in inputs_pressed. pressed_actions keeps every action on the
+// frame now, so a WidgetMod press wouldn't hide WidgetNext from
+// process_tabbing the way it did when last_action held one scalar -- but a
+// script asking for shift_tab still hasn't asked to press the modifier, and
+// a shortcut bound to it shouldn't fire.
 struct HandleShiftTabCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("shift_tab"))
@@ -1073,7 +1075,7 @@ struct HandleActionCommand : System<PendingE2ECommand> {
       return;
     }
 
-    ctx->defer([ctx, action = *action] { ctx->last_action = action; });
+    ctx->defer([ctx, action = *action] { ctx->note_pressed(action); });
     cmd.consume();
   }
 };
