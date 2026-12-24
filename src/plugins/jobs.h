@@ -2,11 +2,11 @@
 
 #include <chrono>
 #include <condition_variable>
-#include <future>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
+#include <future>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -24,13 +24,8 @@ namespace afterhours::jobs {
 
 enum class Priority { Foreground, Background };
 
-// Standard web hosts often serve no COOP/COEP headers, so SharedArrayBuffer
-// is absent, -pthread is off, and std::thread aborts at the first spawn.
-// A game guarded six sites with ifdefs before this existed. The pool keeps
-// its contract there and loses only the parallelism: submit queues, drain
-// runs the work on the calling thread, and drain(budget_ms) spreads it over
-// frames. AFTERHOURS_JOBS_SINGLE_THREAD forces the arm so a native test can
-// cover what only a browser would otherwise reach.
+// No COOP/COEP means no pthreads and std::thread aborts; drain() then
+// runs work inline. AFTERHOURS_JOBS_SINGLE_THREAD forces that arm.
 inline constexpr bool threads_available =
 #if defined(AFTERHOURS_JOBS_SINGLE_THREAD) && AFTERHOURS_JOBS_SINGLE_THREAD
     false;
@@ -40,10 +35,7 @@ inline constexpr bool threads_available =
     true;
 #endif
 
-// std::async with the launch policy this build can honour. Deferred means
-// get() runs the work on the calling thread, so nothing deadlocks waiting
-// for a pump nobody called; work that should be spread over frames belongs
-// in a Pool, which has a budget.
+// Deferred get() runs on the caller, so nothing deadlocks.
 template <class Fn> auto async(Fn &&fn) {
   return std::async(threads_available ? std::launch::async
                                       : std::launch::deferred,
@@ -84,7 +76,6 @@ class Pool {
   size_t background_active = 0;
   JobId next_id = 1;
   bool stopping = false;
-  bool deferred_ = !threads_available;
 
   void work(size_t slot) {
     std::unique_lock lock(mutex);
@@ -130,7 +121,7 @@ public:
                 threads, queue_capacity);
       std::abort();
     }
-    if (deferred_) return; // the thread count is a wish this build cannot grant
+    if (!threads_available) return;
     for (size_t slot = 0; slot < threads; slot++)
       workers.emplace_back([this, slot] { work(slot); });
   }
@@ -172,20 +163,16 @@ public:
     std::erase_if(mailbox, [id](const Done &done) { return done.id == id; });
   }
 
-  bool deferred() const { return deferred_; }
+  bool deferred() const { return !threads_available; }
   size_t queued() const {
     std::lock_guard lock(mutex);
     return foreground.size() + background.size();
   }
 
-  // Single-thread arm only: run queued jobs here, foreground first, until
-  // the budget is spent. One job always runs, because a job longer than
-  // the budget would otherwise never run at all. A negative budget means
-  // everything. With workers this does nothing and says so by returning 0:
-  // the jobs are already running somewhere better.
-  size_t pump(double budget_ms = -1) {
+private:
+  // One job always runs, or a job longer than the budget never would.
+  void pump(double budget_ms) {
     require_owner("pump");
-    if (!deferred_) return 0;
     const auto started = std::chrono::steady_clock::now();
     size_t ran = 0;
     for (;;) {
@@ -212,14 +199,12 @@ public:
       }
       ++ran;
     }
-    return ran;
   }
 
-  // With a budget, a single-thread pool runs that much work before
-  // delivering. Without one it runs everything, so an existing loop that
-  // only knows drain() still gets its results, just inline.
+public:
+  // Budgeted drain spreads inline work; plain drain() runs everything.
   size_t drain(double budget_ms) {
-    if (deferred_) pump(budget_ms);
+    if (!threads_available) pump(budget_ms);
     return drain_ready();
   }
   size_t drain() { return drain(-1); }

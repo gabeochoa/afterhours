@@ -1,4 +1,3 @@
-// The arm only a COOP/COEP-free browser would otherwise reach.
 #define AFTERHOURS_JOBS_SINGLE_THREAD 1
 #include <afterhours/src/plugins/jobs.h>
 
@@ -45,7 +44,6 @@ int main() {
   check(order == std::vector<std::string>{"foreground", "background"},
         "foreground first, on this thread");
 
-  // Budget: one slow job always runs, the rest wait for another frame.
   int ran = 0;
   for (int i = 0; i < 3; ++i)
     pool.submit(
@@ -54,9 +52,9 @@ int main() {
           return ++ran;
         },
         [](int) {});
-  check(pool.pump(1.0) == 1, "a 1ms budget runs one 5ms job, not three");
+  check(pool.drain(1.0) == 1, "a 1ms budget runs one 5ms job, not three");
   check(pool.queued() == 2, "the rest stay queued");
-  check(pool.drain() == 3, "and an unbudgeted drain finishes them");
+  check(pool.drain() == 2, "and an unbudgeted drain finishes them");
 
   auto cancelled = submit("never", jobs::Priority::Foreground);
   pool.cancel(*cancelled);
