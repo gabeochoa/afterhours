@@ -855,6 +855,43 @@ inline graphics::RenderTextureType load_msaa_render_texture(int w, int h, int) {
   return raylib::LoadRenderTexture(w, h);
 }
 
+// A target with no depth attachment at all. raylib's LoadRenderTexture
+// always allocates a 32-bit depth renderbuffer beside the colour
+// texture, and a UI or 2D layer that never depth-tests still pays to
+// clear, store and reload it on every pass -- the cost mailboy measured
+// at 6.6x p95 on a tile-based GPU. This is LoadRenderTexture minus the
+// depth half, so rt.depth.id stays 0 and there's nothing for the driver
+// to keep. Drawing 3D into it still works, but nothing occludes
+// anything else: draw order decides, exactly as it would with the depth
+// test off.
+inline graphics::RenderTextureType load_color_only_render_texture(int w,
+                                                                   int h) {
+  graphics::RenderTextureType rt{};
+  if (w <= 0 || h <= 0)
+    return rt;
+  rt.id = raylib::rlLoadFramebuffer();
+  if (rt.id == 0)
+    return rt;
+  rt.texture.id = raylib::rlLoadTexture(
+      nullptr, w, h, raylib::RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+  rt.texture.width = w;
+  rt.texture.height = h;
+  rt.texture.mipmaps = 1;
+  rt.texture.format = raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+  raylib::rlFramebufferAttach(rt.id, rt.texture.id,
+                              raylib::RL_ATTACHMENT_COLOR_CHANNEL0,
+                              raylib::RL_ATTACHMENT_TEXTURE2D, 0);
+  if (rt.texture.id == 0 || !raylib::rlFramebufferComplete(rt.id)) {
+    log_error("load_color_only_render_texture: framebuffer incomplete ({}x{})",
+              w, h);
+    raylib::rlUnloadTexture(rt.texture.id);
+    raylib::rlUnloadFramebuffer(rt.id);
+    return {};
+  }
+  render_counters::note_create();
+  return rt;
+}
+
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
   raylib::UnloadRenderTexture(rt);
 }
@@ -866,6 +903,16 @@ std::uint32_t &active_framebuffer_id();
 inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   detail_lowlevel::active_framebuffer_id() = rt.id;
   raylib::BeginTextureMode(rt);
+}
+
+// Begin and clear in one call. GL has no separate pass load action, so
+// this is BeginTextureMode plus ClearBackground; the depth bit in that
+// clear has no attachment to touch on a colour-only target. Sokol gets
+// the real win here, where the clear folds into the pass itself instead
+// of loading the old contents and painting over them.
+inline void begin_texture_mode(graphics::RenderTextureType &rt, Color clear) {
+  begin_texture_mode(rt);
+  raylib::ClearBackground(clear);
 }
 
 inline void end_texture_mode() {

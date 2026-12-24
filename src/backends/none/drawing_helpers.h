@@ -374,12 +374,19 @@ inline graphics::RenderTextureType load_msaa_render_texture(int, int, int) {
   log_error("@notimplemented load_msaa_render_texture");
   return {};
 }
+inline graphics::RenderTextureType load_color_only_render_texture(int, int) {
+  log_error("@notimplemented load_color_only_render_texture");
+  return {};
+}
 
 inline void unload_render_texture(graphics::RenderTextureType &) {
   log_error("@notimplemented unload_render_texture");
 }
 
 inline void begin_texture_mode(graphics::RenderTextureType &) {
+  log_error("@notimplemented begin_texture_mode");
+}
+inline void begin_texture_mode(graphics::RenderTextureType &, Color) {
   log_error("@notimplemented begin_texture_mode");
 }
 

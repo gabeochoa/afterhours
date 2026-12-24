@@ -60,9 +60,11 @@ inline void begin_3d(Camera3D &cam) {
   sgl_load_identity();
   sgl_lookat(cam.position.x, cam.position.y, cam.position.z, cam.target.x,
              cam.target.y, cam.target.z, cam.up.x, cam.up.y, cam.up.z);
+  enable_depth_test();
 }
 
 inline void end_3d() {
+  disable_depth_test();
   sgl_matrix_mode_modelview();
   sgl_pop_matrix();
   sgl_matrix_mode_projection();

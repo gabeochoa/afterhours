@@ -1271,9 +1271,9 @@ inline uint32_t render_texture_capture_image_id(
   return rt.resolve_img_id ? rt.resolve_img_id : rt.color_img_id;
 }
 
-inline graphics::RenderTextureType load_render_texture_with_samples(int w,
-                                                                      int h,
-                                                                      int samples) {
+namespace detail_rt {
+inline graphics::RenderTextureType load(int w, int h, int samples,
+                                        bool with_depth) {
   graphics::RenderTextureType rt;
   rt.width = w;
   rt.height = h;
@@ -1306,20 +1306,25 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
     return rt; // empty (only width/height set) — caller sees invalid ids
   }
 
-  sg_image_desc dd{};
-  dd.usage.depth_stencil_attachment = true;
-  dd.usage.immutable = true;
-  dd.width = w;
-  dd.height = h;
-  dd.pixel_format = depth_fmt;
-  dd.sample_count = sc;
-  dd.label = "rt-depth";
-  sg_image depth = sg_make_image(&dd);
-  if (sg_query_image_state(depth) != SG_RESOURCESTATE_VALID) {
-    log_error("load_render_texture: depth image creation failed ({}x{})", w, h);
-    sg_destroy_image(depth);
-    sg_destroy_image(color);
-    return rt;
+  // A colour-only target stops here: no depth image, no depth view, and
+  // below, a pass with nothing to clear or store but colour.
+  sg_image depth{};
+  if (with_depth) {
+    sg_image_desc dd{};
+    dd.usage.depth_stencil_attachment = true;
+    dd.usage.immutable = true;
+    dd.width = w;
+    dd.height = h;
+    dd.pixel_format = depth_fmt;
+    dd.sample_count = sc;
+    dd.label = "rt-depth";
+    depth = sg_make_image(&dd);
+    if (sg_query_image_state(depth) != SG_RESOURCESTATE_VALID) {
+      log_error("load_render_texture: depth image creation failed ({}x{})", w, h);
+      if (depth.id) sg_destroy_image(depth);
+      sg_destroy_image(color);
+      return rt;
+    }
   }
 
   sg_view_desc cvd{};
@@ -1329,22 +1334,25 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
   if (sg_query_view_state(color_view) != SG_RESOURCESTATE_VALID) {
     log_error("load_render_texture: color view creation failed");
     sg_destroy_view(color_view);
-    sg_destroy_image(depth);
+    if (depth.id) sg_destroy_image(depth);
     sg_destroy_image(color);
     return rt;
   }
 
-  sg_view_desc dvd{};
-  dvd.depth_stencil_attachment.image = depth;
-  dvd.label = "rt-depth-view";
-  sg_view depth_view = sg_make_view(&dvd);
-  if (sg_query_view_state(depth_view) != SG_RESOURCESTATE_VALID) {
-    log_error("load_render_texture: depth view creation failed");
-    sg_destroy_view(depth_view);
-    sg_destroy_view(color_view);
-    sg_destroy_image(depth);
-    sg_destroy_image(color);
-    return rt;
+  sg_view depth_view{};
+  if (with_depth) {
+    sg_view_desc dvd{};
+    dvd.depth_stencil_attachment.image = depth;
+    dvd.label = "rt-depth-view";
+    depth_view = sg_make_view(&dvd);
+    if (sg_query_view_state(depth_view) != SG_RESOURCESTATE_VALID) {
+      log_error("load_render_texture: depth view creation failed");
+      if (depth_view.id) sg_destroy_view(depth_view);
+      sg_destroy_view(color_view);
+      if (depth.id) sg_destroy_image(depth);
+      sg_destroy_image(color);
+      return rt;
+    }
   }
 
   // sokol validates that pairing: tex/capture read the 1x resolve image.
@@ -1363,9 +1371,9 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
     if (sg_query_image_state(resolve) != SG_RESOURCESTATE_VALID) {
       log_error("load_render_texture: resolve image creation failed");
       sg_destroy_image(resolve);
-      sg_destroy_view(depth_view);
+      if (depth_view.id) sg_destroy_view(depth_view);
       sg_destroy_view(color_view);
-      sg_destroy_image(depth);
+      if (depth.id) sg_destroy_image(depth);
       sg_destroy_image(color);
       return rt;
     }
@@ -1377,9 +1385,9 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
       log_error("load_render_texture: resolve view creation failed");
       sg_destroy_view(resolve_view);
       sg_destroy_image(resolve);
-      sg_destroy_view(depth_view);
+      if (depth_view.id) sg_destroy_view(depth_view);
       sg_destroy_view(color_view);
-      sg_destroy_image(depth);
+      if (depth.id) sg_destroy_image(depth);
       sg_destroy_image(color);
       return rt;
     }
@@ -1394,9 +1402,9 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
     sg_destroy_view(tex_view);
     if (resolve_view.id) sg_destroy_view(resolve_view);
     if (resolve.id) sg_destroy_image(resolve);
-    sg_destroy_view(depth_view);
+    if (depth_view.id) sg_destroy_view(depth_view);
     sg_destroy_view(color_view);
-    sg_destroy_image(depth);
+    if (depth.id) sg_destroy_image(depth);
     sg_destroy_image(color);
     return rt;
   }
@@ -1414,9 +1422,9 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
     sg_destroy_view(tex_view);
     if (resolve_view.id) sg_destroy_view(resolve_view);
     if (resolve.id) sg_destroy_image(resolve);
-    sg_destroy_view(depth_view);
+    if (depth_view.id) sg_destroy_view(depth_view);
     sg_destroy_view(color_view);
-    sg_destroy_image(depth);
+    if (depth.id) sg_destroy_image(depth);
     sg_destroy_image(color);
     return rt;
   }
@@ -1437,8 +1445,27 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
   return rt;
 }
 
+} // namespace detail_rt
+
+inline graphics::RenderTextureType load_render_texture_with_samples(int w,
+                                                                      int h,
+                                                                      int samples) {
+  return detail_rt::load(w, h, samples, true);
+}
+
 inline graphics::RenderTextureType load_render_texture(int w, int h) {
   return load_render_texture_with_samples(w, h, 1);
+}
+
+// No depth image or view, and begin_texture_mode runs the pass without a
+// depth attachment. The normal loader always allocates DEPTH_STENCIL
+// beside the colour image, the pass clears it, and a tile GPU stores it
+// back -- all of it waste for a 2D layer that never depth-tests, which
+// is the 6.6x p95 mailboy measured. 3D drawn here gets no occlusion:
+// draw order decides, as it would with the depth test off.
+inline graphics::RenderTextureType load_color_only_render_texture(int w,
+                                                                   int h) {
+  return detail_rt::load(w, h, 1, false);
 }
 
 inline graphics::RenderTextureType load_msaa_render_texture(int w, int h,
@@ -1473,13 +1500,41 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
   rt = {};
 }
 
-inline void begin_texture_mode(graphics::RenderTextureType &rt) {
+namespace detail_rt {
+// An offscreen pass has to commit when it ends. sokol_gl keeps its
+// commands until sg_commit and uploads a context's vertices only on
+// its first draw of the frame, so a second pass in the same context
+// replayed the first pass's commands over stale vertices -- the new
+// target came back holding the old scene, or nothing. Committing here
+// rewinds every context. It costs a command-buffer submit per
+// offscreen pass, which is what a pass that other work samples was
+// going to pay somewhere anyway.
+inline void end_pass_and_commit() {
+  sg_end_pass();
+  graphics::metal_detail::g_pass_active = false;
+  sg_commit();
+  graphics::metal_detail::g_frame_dirty = false;
+}
+inline void commit_if_dirty() {
+  if (!graphics::metal_detail::g_pass_active &&
+      graphics::metal_detail::g_frame_dirty) {
+    sg_commit();
+    graphics::metal_detail::g_frame_dirty = false;
+  }
+}
+
+inline void begin(graphics::RenderTextureType &rt,
+                  const Color *clear_color) {
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
   if (rt.sgl_ctx_id == 0) {
     const auto cdesc = sg_query_image_desc({rt.color_img_id});
-    const auto ddesc = sg_query_image_desc({rt.depth_img_id});
+    // SG_PIXELFORMAT_NONE is what tells sokol_gl the pass has no depth,
+    // so the pipelines it builds for this context don't ask for one.
+    const sg_pixel_format depth_fmt =
+        rt.depth_img_id ? sg_query_image_desc({rt.depth_img_id}).pixel_format
+                        : SG_PIXELFORMAT_NONE;
     const sgl_context ctx =
-        sgl_context_for(cdesc.pixel_format, ddesc.pixel_format, cdesc.sample_count);
+        sgl_context_for(cdesc.pixel_format, depth_fmt, cdesc.sample_count);
     if (ctx.id == SG_INVALID_ID) {
       log_error("begin_texture_mode: sgl context creation failed");
       return;
@@ -1499,10 +1554,13 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
 
   // If this render texture's pass is already active, continue drawing
   // into the existing pass (matches Raylib's begin_texture_mode behavior).
-  if (graphics::metal_detail::g_pass_active &&
+  if (!clear_color && graphics::metal_detail::g_pass_active &&
       graphics::metal_detail::g_active_rt_color_view_id == rt.color_view_id) {
     return;
   }
+  // A requested clear on the already-open pass falls through instead:
+  // the pass below ends it and reopens with the clear as its load
+  // action, since a pass that's running can't be load-cleared.
 
   // Flush and end the current pass (swapchain or another offscreen)
   if (graphics::metal_detail::g_pass_active) {
@@ -1510,31 +1568,49 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
     if (graphics::metal_detail::g_fons_ctx)
       sfons_flush(graphics::metal_detail::g_fons_ctx);
     sgl_context_draw(sgl_get_context());
-    sg_end_pass();
-    graphics::metal_detail::g_pass_active = false;
+    end_pass_and_commit();
   }
 
   // Switch to the render texture's sgl context (matching pixel format)
   sgl_set_context({rt.sgl_ctx_id});
 
   sg_pass pass{};
-  pass.action.colors[0].load_action = SG_LOADACTION_LOAD;
-  pass.action.depth.load_action = SG_LOADACTION_CLEAR;
-  pass.action.depth.clear_value = 1.0f;
+  if (clear_color) {
+    // The clear is the load action, so a tile GPU never reads the old
+    // contents back just to paint over every pixel of them.
+    pass.action.colors[0].load_action = SG_LOADACTION_CLEAR;
+    pass.action.colors[0].clear_value = {clear_color->r / 255.f,
+                                         clear_color->g / 255.f,
+                                         clear_color->b / 255.f,
+                                         clear_color->a / 255.f};
+  } else {
+    pass.action.colors[0].load_action = SG_LOADACTION_LOAD;
+  }
   pass.attachments.colors[0] = {rt.color_view_id};
   if (rt.resolve_view_id) {
     pass.attachments.resolves[0] = {rt.resolve_view_id};
     pass.action.colors[0].store_action = SG_STOREACTION_DONTCARE;
   }
-  pass.attachments.depth_stencil = {rt.depth_view_id};
+  if (rt.depth_view_id) {
+    pass.action.depth.load_action = SG_LOADACTION_CLEAR;
+    pass.action.depth.clear_value = 1.0f;
+    pass.attachments.depth_stencil = {rt.depth_view_id};
+  } else {
+    pass.action.depth.load_action = SG_LOADACTION_DONTCARE;
+    pass.action.depth.store_action = SG_STOREACTION_DONTCARE;
+    pass.action.stencil.load_action = SG_LOADACTION_DONTCARE;
+    pass.action.stencil.store_action = SG_STOREACTION_DONTCARE;
+  }
   sg_begin_pass(&pass);
   graphics::metal_detail::g_pass_active = true;
   graphics::metal_detail::g_frame_dirty = true;
   graphics::metal_detail::g_active_rt_color_view_id = rt.color_view_id;
 
   sgl_defaults();
-  if (rt.sample_count > 1) {
-    // sokol checks sample counts: blend here, not g_blend_pip.
+  if (rt.sample_count > 1 || rt.depth_view_id == 0) {
+    // sokol checks sample counts and depth formats against the pass, and
+    // g_blend_pip was built for the default depth-bearing context, so
+    // these targets get a blend pipeline from their own context.
     static std::unordered_map<uint32_t, uint32_t> msaa_blend_pips;
     auto it = msaa_blend_pips.find(rt.sgl_ctx_id);
     if (it == msaa_blend_pips.end()) {
@@ -1567,6 +1643,19 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
 
   graphics::metal_detail::g_in_texture_mode = true;
 }
+} // namespace detail_rt
+
+inline void begin_texture_mode(graphics::RenderTextureType &rt) {
+  detail_rt::begin(rt, nullptr);
+}
+
+// Begin with the clear folded into the pass load action. Prefer this to
+// begin_texture_mode() plus clear_background() on a target you repaint
+// whole: the plain begin loads the previous frame, and the clear after
+// it is a full-screen quad over the top.
+inline void begin_texture_mode(graphics::RenderTextureType &rt, Color clear) {
+  detail_rt::begin(rt, &clear);
+}
 
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &, RectangleType) {
   log_error("@notimplemented copy_screen_to_render_texture");
@@ -1589,8 +1678,7 @@ inline void end_texture_mode() {
     if (graphics::metal_detail::g_fons_ctx)
       sfons_flush(graphics::metal_detail::g_fons_ctx);
     sgl_context_draw(sgl_get_context());
-    sg_end_pass();
-    graphics::metal_detail::g_pass_active = false;
+    detail_rt::end_pass_and_commit();
     graphics::metal_detail::g_active_rt_color_view_id = 0;
   }
 
@@ -1870,6 +1958,9 @@ inline bool capture_render_texture(const graphics::RenderTextureType &rt,
                                    const std::filesystem::path &path) {
   if (rt.color_img_id == 0)
     return false;
+  // Same deadlock the RGBA readback guards against: uncommitted pass
+  // work hasn't reached the GPU, and the capture waits for it forever.
+  detail_rt::commit_if_dirty();
 #ifdef AFTER_HOURS_USE_VULKAN
   return vulkan_capture_render_texture(render_texture_capture_image_id(rt), rt.width, rt.height,
                                        path.string().c_str());
@@ -1885,14 +1976,7 @@ inline std::optional<RGBACapture>
 capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
   if (rt.color_img_id == 0)
     return {};
-  // The blit below waits for GPU completion; sokol pass work only
-  // reaches the GPU at sg_commit (frame end), so commit first or the
-  // wait deadlocks against the uncommitted pass.
-  if (!graphics::metal_detail::g_pass_active &&
-      graphics::metal_detail::g_frame_dirty) {
-    sg_commit();
-    graphics::metal_detail::g_frame_dirty = false;
-  }
+  detail_rt::commit_if_dirty();
 #ifdef AFTER_HOURS_USE_VULKAN
   uint8_t *data = nullptr;
   int size = 0;
@@ -1931,6 +2015,7 @@ capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
 inline std::optional<PNGCapture>
 capture_render_texture_png(const graphics::RenderTextureType &rt) {
   if (rt.color_img_id == 0) return std::nullopt;
+  detail_rt::commit_if_dirty();
 #ifdef AFTER_HOURS_USE_VULKAN
   uint8_t *data = nullptr;
   int size = 0;
@@ -2446,7 +2531,10 @@ void apply_state_pipeline();
 // Depth/cull state rides the blend pipeline cache: every combination of
 // (blend, depth test, depth write, culling) is its own sgl pipeline.
 struct GlState {
-  bool depth_test = true;
+  // Off until begin_3d, as on raylib. With it on, the first blend-mode
+  // change in a 2D pass loaded a depth-testing pipeline and overlapping
+  // shapes at the same z culled each other.
+  bool depth_test = false;
   bool depth_write = true;
   bool culling = false;
 };
@@ -2459,7 +2547,11 @@ inline sgl_pipeline state_pipeline() {
   const GlState &st = gl_state();
   const blend::Mode mode = blend::current();
   const blend::Separate sep = blend::current_separate();
+  // The context is part of the identity: sokol_gl patches the depth
+  // format and sample count in from it, so a pipeline built for a
+  // depth-bearing pass isn't valid in a colour-only or MSAA one.
   const std::string key =
+      std::to_string(sgl_get_context().id) + "|" +
       graphics::metal_detail::separate_key(sep) + "|" +
       std::to_string(static_cast<int>(mode)) + "|" +
       (st.depth_test ? "1" : "0") + (st.depth_write ? "1" : "0") +
