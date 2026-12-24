@@ -1,7 +1,9 @@
 #pragma once
 #ifdef __APPLE__
 
+#ifndef GL_SILENCE_DEPRECATION
 #define GL_SILENCE_DEPRECATION
+#endif
 #include <OpenGL/OpenGL.h>
 #include <OpenGL/gl3.h>
 #include <cstdio>

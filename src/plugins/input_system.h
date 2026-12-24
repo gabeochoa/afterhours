@@ -1194,7 +1194,7 @@ struct input : developer::Plugin {
             keyboard_ |= activity.keyboard;
             gamepad_button_ |= activity.gamepad_button;
             if (id < 0 || static_cast<std::size_t>(id) >= axes_.size()) return;
-            axes_[id] |= activity.gamepad_axes;
+            axes_[static_cast<std::size_t>(id)] |= activity.gamepad_axes;
         }
         void end_frame(bool pointer_down = false) {
             const bool pointer_pressed = pointer_down && !pointer_was_down_;

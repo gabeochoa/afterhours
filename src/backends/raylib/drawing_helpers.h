@@ -315,7 +315,7 @@ inline void draw_rectangle_rounded_lines(
   };
   auto arc_to = [&](float cx, float cy, float radius, float start) {
     for (int i = 0; i <= segs; i++) {
-      const float a = start + PI_HALF * static_cast<float>(i) / segs;
+      const float a = start + PI_HALF * static_cast<float>(i) / static_cast<float>(segs);
       line_to(Vector2Type{cx + radius * cosf(a), cy + radius * sinf(a)});
     }
   };
@@ -669,7 +669,16 @@ inline void draw_line_strip(Vector2Type *points, int point_count, Color color) {
 
 inline bool check_collision_point_line(Vector2Type point, Vector2Type p1,
                                        Vector2Type p2, float threshold) {
-  return raylib::CheckCollisionPointLine(point, p1, p2, threshold);
+  // Not raylib's: it truncates the threshold to int.
+  const float dx = p2.x - p1.x, dy = p2.y - p1.y;
+  const float len_sq = dx * dx + dy * dy;
+  float t = len_sq > 0.f
+                ? ((point.x - p1.x) * dx + (point.y - p1.y) * dy) / len_sq
+                : 0.f;
+  t = std::clamp(t, 0.f, 1.f);
+  const float nx = p1.x + t * dx - point.x;
+  const float ny = p1.y + t * dy - point.y;
+  return nx * nx + ny * ny < threshold * threshold;
 }
 
 inline bool check_collision_recs(RectangleType a, RectangleType b) {
@@ -736,8 +745,8 @@ inline void draw_quad(const Vector2Type (&p)[4], Color color) {
   capture::record("quad", RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, color, "");
   const raylib::Texture2D shapes = raylib::GetShapesTexture();
   const raylib::Rectangle shapes_rec = raylib::GetShapesTextureRectangle();
-  const float u = (shapes_rec.x + shapes_rec.width * 0.5f) / shapes.width;
-  const float v = (shapes_rec.y + shapes_rec.height * 0.5f) / shapes.height;
+  const float u = (shapes_rec.x + shapes_rec.width * 0.5f) / static_cast<float>(shapes.width);
+  const float v = (shapes_rec.y + shapes_rec.height * 0.5f) / static_cast<float>(shapes.height);
   raylib::rlSetTexture(shapes.id);
   raylib::rlBegin(RL_QUADS);
   raylib::rlColor4ub(color.r, color.g, color.b, color.a);
@@ -794,8 +803,8 @@ inline void draw_vertex_colored_triangles(const Vector2Type *points,
     return;
   const raylib::Texture2D shapes = raylib::GetShapesTexture();
   const raylib::Rectangle shapes_rec = raylib::GetShapesTextureRectangle();
-  const float u = (shapes_rec.x + shapes_rec.width * 0.5f) / shapes.width;
-  const float v = (shapes_rec.y + shapes_rec.height * 0.5f) / shapes.height;
+  const float u = (shapes_rec.x + shapes_rec.width * 0.5f) / static_cast<float>(shapes.width);
+  const float v = (shapes_rec.y + shapes_rec.height * 0.5f) / static_cast<float>(shapes.height);
   raylib::rlSetTexture(shapes.id);
   raylib::rlBegin(RL_TRIANGLES);
   for (size_t i = 0; i + 2 < count; i += 3) {
@@ -1048,8 +1057,8 @@ inline bool update_texture_rgba(TextureType texture,
   int height = texture.height;
   if (rect) {
     if (rect->x < 0 || rect->y < 0 || rect->width <= 0 || rect->height <= 0 ||
-        rect->x + rect->width > texture.width ||
-        rect->y + rect->height > texture.height) {
+        rect->x + rect->width > static_cast<float>(texture.width) ||
+        rect->y + rect->height > static_cast<float>(texture.height)) {
       return false;
     }
     width = static_cast<int>(rect->width);
@@ -1080,8 +1089,8 @@ read_texture_rgba(TextureType texture,
   }
   if (rect) {
     if (rect->x < 0 || rect->y < 0 || rect->width <= 0 || rect->height <= 0 ||
-        rect->x + rect->width > img.width ||
-        rect->y + rect->height > img.height) {
+        rect->x + rect->width > static_cast<float>(img.width) ||
+        rect->y + rect->height > static_cast<float>(img.height)) {
       raylib::UnloadImage(img);
       return std::nullopt;
     }

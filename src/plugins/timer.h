@@ -116,7 +116,7 @@ struct timer : developer::Plugin {
   struct TriggerUpdateSystem : System<TriggerOnDt> {
     virtual void for_each_with(Entity &, TriggerOnDt &trigger,
                                float delta) override {
-      trigger.test(delta);
+      (void)trigger.test(delta);
     }
   };
 

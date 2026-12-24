@@ -84,8 +84,8 @@ inline std::uint64_t hash(std::string_view text, float size, float spacing,
     h ^= v;
     h *= 1099511628211ull;
   };
-  for (unsigned char c : text)
-    mix(c);
+  for (const char c : text)
+    mix(static_cast<unsigned char>(c));
   // Quantised so a float that differs in its last bit is not a separate entry.
   mix(quantised_bits(size));
   mix(quantised_bits(spacing));
