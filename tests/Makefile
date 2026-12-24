@@ -750,12 +750,7 @@ $(OUT)/entity_mapping_test: ../examples/entity_mapping_test_helper.cpp
 $(OUT)/entity_mapping_test: INCLUDES_T += -I../examples
 $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
-# The presets a non-UI game takes must stay that way, and an include added
-# later would take the property away without breaking anything that runs.
-# Read the dependency file: it has to name the preset header and the
-# timeline, and nothing else from afterhours at all. An allowlist, because
-# dependency paths keep their ../ segments and a denylist of src/core/
-# walks straight past plugins/animation/../../core/.
+# Dependency allowlist keeps presets UI-free.
 $(OUT)/timeline_presets_test: timeline_presets_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
 	@grep -q 'afterhours/src/plugins/animation/presets.h' $@.d && grep -q 'afterhours/src/plugins/animation/timeline.h' $@.d || { echo "timeline_presets: dependency file is missing the headers it should have"; exit 1; }

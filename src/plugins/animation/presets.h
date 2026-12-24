@@ -2,18 +2,6 @@
 
 #include "timeline.h"
 
-// The presets that are only a Timeline, with no UI anywhere near them.
-//
-// tetr has no UI at all and wanted shake for its camera, but shake lived in
-// animation_presets/basic_presets.h beside the MotionRule presets, and that
-// header includes ui_motion.h, which brings the UI context with it. Copying
-// five keyframes by hand was cheaper than that include, so tetr copied them.
-// This header includes timeline.h and nothing else, so a camera, a particle
-// or a sprite can take a preset without taking a widget tree. The old path
-// still forwards here, and tests/timeline_presets_test.cpp has the Makefile
-// check the dependency file, because "UI-free" is a property an include
-// added later would quietly take away.
-
 namespace afterhours {
 namespace presets {
 

@@ -40,9 +40,5 @@ inline ui_motion::MotionRule slide_in(float from_x, float seconds = 0.25f, float
           motion::Timeline{.keys = {{0.f, 0.f}, {seconds, 1.f}}, .curve = motion::curves::ease_out_quad}, delay};
 }
 
-// shake, spin and pulse live in ../animation/presets.h now, because they are
-// only Timelines and a game without UI shouldn't include this header to get
-// them. The include above keeps this path working for everyone already here.
-
 } // namespace presets
 } // namespace afterhours

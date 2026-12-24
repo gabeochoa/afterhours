@@ -1,7 +1,3 @@
-// tetr's shape: a game with no UI shakes its camera. This file includes the
-// preset header and no other afterhours header, and the Makefile rule reads
-// the dependency file afterwards, so "UI-free" is checked rather than
-// asserted in a comment.
 #include <afterhours/src/plugins/animation/presets.h>
 
 #include <cmath>
@@ -35,16 +31,12 @@ int main() {
   check(sh.repeat == motion::Timeline::Repeat::Once &&
             sh.curve == motion::curves::ease_out_quad,
         "shake runs once on ease_out_quad");
-  // Halfway through the first segment the curve has covered three quarters
-  // of it, which is what makes the hit feel like a hit.
   check(near(sh.at(0.039998f), 0.75f), "shake is at 0.75 halfway to the peak");
   check(near(sh.at(0.f), 0.f) && near(sh.at(0.28f), 0.f) &&
             near(sh.at(10.f), 0.f),
         "shake starts, ends and stays at rest");
   check(!sh.finished(0.27f) && sh.finished(0.28f), "shake finishes on time");
 
-  // The camera tetr hand-wrote this for: eight pixels of offset, both ways,
-  // back to exactly nothing so the view doesn't drift.
   const float amplitude = 8.f;
   check(near(sh.at(0.079996f) * amplitude, 8.f) &&
             near(sh.at(0.159992f) * amplitude, -8.f) &&
