@@ -100,10 +100,7 @@ struct input : developer::Plugin {
 
    public:
 
-    // The backend values are the one part that still differs by backend
-    // in the header, because mappings and collectors hold them by value.
-    // The API below is declared once; the raylib, sokol and stub arms
-    // that answer it are in input_system_impl.h.
+    // Backend values differ here (held by value); API declared once.
 #ifdef AFTER_HOURS_USE_RAYLIB
     using MousePosition = raylib::Vector2;
     using KeyCode = int;
@@ -128,8 +125,7 @@ struct input : developer::Plugin {
 #endif
 
 #ifdef AFTER_HOURS_SOKOL
-    // The backend hands back window space; the letterbox is applied in
-    // the sokol arm because backend.h cannot see window_manager.
+    // Letterbox applied in sokol arm: backend.h can't see window_manager.
     static MousePosition letterboxed_mouse_position();
 #endif
 

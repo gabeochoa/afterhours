@@ -107,10 +107,7 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-The proof modules that established the mode, and the input backend.
-Autolayout, drawing, graphics, files and theme I/O, JSON and settings,
-audio and capture, the ECS non-template half, `ComponentConfig` and
-rendering still move separately.
+Proof modules plus input; the rest move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -120,20 +117,8 @@ rendering still move separately.
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
 | `input_system` | the raylib, sokol and stub arms of the backend API, their E2E branches, the name and icon switches, the trackpad pinch, and the drawing helpers, window manager, sokol backend and magic_enum they name | the backend value types, the per-frame mouse edges, and the collector and mapping templates |
 
-The first four are `core`. Colour lives under `plugins/` and is core
-anyway, because the drawing helpers call it and a backend-only game
-should not have to build the UI to get a colour. Input is `input`: a
-game polls keys whether or not it draws a widget, and an ECS-only game
-that asks for `core` never builds a backend. A game that names no groups
-now builds it, which compiled hello does. One C++ unit covers every
-backend, because the sokol arm reads the backend through declarations
-and only the sokol implementation unit a game already owns needs
-Objective-C++ on Apple. The E2E branches are in the bodies, so a
-compiled unit does not parse the injector to ask whether a key is down;
-the injector state is inline variables, so a game unit that injects and
-the archive unit that reads still share one copy. Logging is not here:
-moving it out of the core template path is its own change, with its own
-sink design.
+First four `core`, input `input`. One C++ unit all backends; E2E branches
+in bodies, injector state inline so game and archive share one copy.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a

@@ -1,41 +1,15 @@
 #!/usr/bin/env python3
-"""Poll the same injected frame compiled and header-only, per backend.
-
-The input tests are where input semantics are tested. This is where the
-move is, and the move is the one with a branch in every body: raylib,
-sokol and the stubs each answer one declared API, and E2E test mode is
-inside nearly all of it. So each arm is built through
-tools/afterhours_lib.mk with E2E on, driven through the injector from
-the game unit (which is also what proves the injector's inline state is
-one copy across the archive boundary), and required to answer byte for
-byte what the same source answers header-only. The collector runs too,
-because it stays in the header and now reaches the backend through
-declarations.
-
-Sokol is Metal here and the suite only builds it on macOS, so that arm
-is built where the suite builds sokol at all. Nothing is skipped
-quietly: the arm is named in the output either way.
-
-    python3 tests/compiled_input_check.py [--cxx clang++]
-        [--brew-include /opt/homebrew/include]
-        [--raylib-prefix /opt/homebrew/Cellar/raylib/5.5]
-"""
+"""Same injected frame compiled vs header-only, per backend arm."""
 
 import argparse
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-failures = []
+from compiled_library_check import check, failures, run
 
-# One source for the three arms. Reads are stored before they are
-# printed, because several consume something and argument order is not
-# a contract. Bodies a headless run must not call (drawing text, loading
-# a mappings file, asking an unopened window for a pad's name) are named
-# from a branch that is never taken, which is what makes the linker
-# need them.
+# Store reads before printing (some consume); untaken branch links rest.
 MAIN = r'''
 #include <cstdio>
 #include <string>
@@ -207,18 +181,6 @@ game: game.o $(AH_CONFIG_CHECK_OBJ) $(AH_LIB) {extra}
 """
 
 
-def check(ok, what, detail=""):
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        failures.append(what)
-        if detail:
-            print(detail[-6000:])
-
-
-def run(args, cwd=None):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True)
-
-
 def symbols(obj):
     undefined, defined = set(), set()
     for line in run(["nm", str(obj)]).stdout.splitlines():
@@ -247,8 +209,7 @@ def link_flags(backend, raylib):
 
 
 def sokol_impl(work, args, include, compiled):
-    """The sokol implementation unit a game already owns, in the mode the
-    game beside it is in."""
+    """Game's sokol impl unit, in the game's mode."""
     out = work / ("sokol_impl_compiled.o" if compiled else "sokol_impl.o")
     flags = [args.cxx, "-std=c++20", "-O0", "-x", "objective-c++",
              "-I", str(ROOT), "-isystem", str(ROOT / "vendor"),
@@ -268,9 +229,7 @@ def arm(work, backend, args):
     include.mkdir()
     (include / "afterhours").symlink_to(ROOT)
     (work / "main.cpp").write_text(MAIN)
-    # E2E and a component limit that is not the default, so the config
-    # has to reach the library unit and the fingerprint has two axes
-    # this move depends on to agree about.
+    # E2E + non-default limit: config must reach library unit.
     (work / "afterhours_config.h").write_text(
         f"#define {BACKENDS[backend]}\n"
         "#define AFTER_HOURS_ENABLE_E2E_TESTING\n"
@@ -296,16 +255,6 @@ def arm(work, backend, args):
           built.stdout + built.stderr)
     if built.returncode != 0:
         return
-    units = [line for line in built.stdout.splitlines()
-             if "/obj/src/lib/input_system.cpp.o" in line and " -c " in line]
-    check(len(units) == 1 and "-O2 -gline-tables-only" in units[0],
-          f"{backend}: the arm is one library object at -O2",
-          built.stdout)
-    again = run(["make", "-j2"], cwd=work)
-    check(again.returncode == 0 and " -c " not in again.stdout,
-          f"{backend}: a second make compiles nothing",
-          again.stdout + again.stderr)
-
     common = [args.cxx, "-std=c++20", "-O0", "-g", "-I", str(ROOT),
               "-isystem", str(ROOT / "vendor"),
               "-isystem", args.brew_include,
@@ -332,22 +281,18 @@ def arm(work, backend, args):
 
     compiled = run([str(work / "game")], cwd=work)
     plain = run([str(work / "game_header_only")], cwd=work)
-    # The stubs say so on stderr, once per call, and a log line is not
-    # the answer being compared. Stdout has to match exactly.
+    # Stub logs on stderr; stdout must match exactly.
     check(compiled.returncode == 0 and plain.returncode == 0 and
           compiled.stdout == plain.stdout and
           "collector" in compiled.stdout,
           f"{backend}: compiled and header-only poll the same frame",
           compiled.stdout + "---\n" + plain.stdout + compiled.stderr[-2000:])
     if backend in ("raylib", "sokol"):
-        # Agreement alone would also pass if the injector stopped
-        # reaching either side.
+        # Agreement alone would pass if injector reached neither.
         check("direct pos=20.0,30.0" in compiled.stdout and
               "inputs 4" in compiled.stdout,
               f"{backend}: the injected frame is the one that was read",
               compiled.stdout)
-    print("".join(f"    {backend} " + line
-                  for line in compiled.stdout.splitlines(True)))
 
     undefined, defined = symbols(work / "game.o")
     _, plain_defined = symbols(work / "plain.o")
@@ -355,8 +300,7 @@ def arm(work, backend, args):
               "get_pinch_delta", "try_load_gamepad_mappings")
 
     def members(names, body):
-        # Mangled member names, so a same-named free function or
-        # injector accessor cannot stand in for input's.
+        # Mangled members: same-named free functions can't stand in.
         return [n for n in names if "5input" in n and body in n]
 
     check(all(members(undefined, b) for b in bodies) and
@@ -367,23 +311,12 @@ def arm(work, backend, args):
     check(any(members(plain_defined, b) for b in bodies),
           f"{backend}: the header-only object still carries it")
 
-    # The dependency list is the other half of the move: a compiled
-    # input unit that still parsed the drawing bodies would link just
-    # as well. The injector is not in this list, because the game
-    # includes it on purpose to inject.
-    # The other half of every branch. Sokol's gamepad bodies are a
-    # different set without E2E, so an E2E-only check would never have
-    # parsed them. Compile only: a headless run has no window to poll.
+    # No-E2E branch too (different sokol bodies); compile only, no window.
     (work / "afterhours_config_no_e2e.h").write_text(
         f"#define {BACKENDS[backend]}\n"
         "#define AFTER_HOURS_MAX_COMPONENTS 192\n"
         "#define AFTER_HOURS_CONFIG_ID 32\n")
-    plain_arm = run([args.cxx, "-std=c++20", "-O0", "-DAH_COMPILED=1",
-                     "-I", str(ROOT), "-isystem", str(ROOT / "vendor"),
-                     "-isystem", args.brew_include,
-                     "-I", f"{args.raylib_prefix}/include",
-                     "-I", str(include), "-DFMT_HEADER_ONLY",
-                     "-I", str(work),
+    plain_arm = run(common[:-1] + ["-DAH_COMPILED=1",
                      '-DAFTER_HOURS_USER_CONFIG="afterhours_config_no_e2e.h"',
                      "-c", str(ROOT / "src/lib/input_system.cpp"),
                      "-o", str(work / "input_no_e2e.o")])

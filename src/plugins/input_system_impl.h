@@ -1,24 +1,10 @@
 #pragma once
 
-// The input backend arms: raylib, sokol, and the stubs every other
-// backend (none, PSX) answers with, plus the trackpad pinch that sits
-// outside them. Included by input_system.h in header-only mode, and by
-// src/lib/input_system.cpp in compiled mode. The API is declared once in
-// the header; exactly one arm below is parsed, under the same conditions
-// it was under when the arms lived in the class.
-//
-// The E2E branches are in the bodies, not the declarations, on purpose:
-// a compiled game unit should not have to parse the injector to ask
-// whether a key is down. The injector state itself is inline variables,
-// so the game unit that injects and this unit that reads still share one
-// copy. Drawing helpers, the window manager, the sokol backend and
-// magic_enum are included here because only these bodies name them.
+// Backend arms; E2E in bodies, injector state inline (one copy).
 
 #include "input_system.h"
 
-// Unconditional, as they were in the header, so a header-only unit that
-// was handed drawing or the window manager through input_system.h still
-// is. Only a compiled unit stops paying for them.
+// Unconditional as before: only compiled units stop paying.
 #include "../../vendor/magic_enum/magic_enum.hpp"
 #include "../drawing_helpers.h"
 #include "../warn_once.h"
@@ -137,10 +123,7 @@ AH_DEF bool input::is_gamepad_available(const GamepadID id) {
     return raylib::IsGamepadAvailable(id);
 #endif
 }
-// False when there's no window and in E2E test mode, where the script
-// is the only source of input and a real window losing focus mustn't
-// blank it. The layered system only acts on having seen focus and then
-// losing it, so a run that never reports focus polls normally.
+// False headless/E2E; layered system acts only on focus-then-loss.
 AH_DEF bool input::is_window_focused() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     if (testing::test_input::detail::test_mode) return false;

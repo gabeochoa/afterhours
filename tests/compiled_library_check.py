@@ -25,12 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 failures = []
 
-# Every core body the library holds today, called for real. A subsystem
-# that moves should add its own line here or in its own test: compiling is
-# not the failure a move invites, an unlinked body is. Subsystems with a
-# group of their own have their own check, because this game is core only
-# and a core game that does not say so gets the rest at the next manifest
-# line.
+# Core bodies only; grouped subsystems have own checks.
 MAIN = r'''
 #include <chrono>
 #include <cstdint>
