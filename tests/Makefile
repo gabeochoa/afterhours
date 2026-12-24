@@ -7,9 +7,7 @@
 #   make clean  - Remove test binaries
 
 CXX := clang++
-# Full locally, none in CI, AH_DEBUG=modules|line to say otherwise.
-# AH_FULL_DEBUG_TESTS="slider_test" gives one test standalone debug info
-# and no PCH, for the day the debugger needs a type the PCH is holding.
+# AH_FULL_DEBUG_TESTS="x" gives one test standalone debug, no PCH.
 include ../tools/debug.mk
 CXXFLAGS := -std=c++20 -Wall -Wextra $(AH_DEBUG_FLAGS)
 # Backend and E2E defines are empty, not 1: everything tests defined(), a
@@ -788,20 +786,14 @@ $(OUT)/e2e_script_info_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_T
 # lets the matrix below stay stated once, on the binary. Shared objects are
 # the exception and spell their own flags out.
 # Objects are the point, not intermediates make may delete after linking.
-# .PRECIOUS, not .SECONDARY: a secondary file that is missing stays
-# missing while its binary is current, so switching debug profile would
-# link whatever was built last.
+# .PRECIOUS, not .SECONDARY, or profile switches link stale objects.
 .PRECIOUS: $(OBJ)/%.o $(WIN_VULKAN_OUT)/obj-$(AH_DEBUG)/%.o
 
 $(OBJ)/%.o: %.cpp
 	$(AH_TEST_COMPILE)
 
 # Filter to objects: depfiles and the explicit header prerequisites below
-# list headers, and a bare $^ would hand them all to the linker. A static
-# pattern, not a pattern rule: an object reached only through a pattern
-# chain is an intermediate, and make will not remake a missing intermediate
-# while the binary is newer than the source, so switching debug profile
-# linked whatever was built last.
+# list headers; static pattern so missing objects remake on profile switch.
 $(TEST_BINS) $(OUT)/profiling_benchmark_on $(OUT)/profiling_benchmark_off \
     $(OUT)/profiling_render_benchmark_on $(OUT)/profiling_render_benchmark_off: \
     $(OUT)/%: $(OBJ)/%.o

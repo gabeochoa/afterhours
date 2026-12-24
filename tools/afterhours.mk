@@ -95,9 +95,7 @@ else
 $(error AH_BACKEND is "$(AH_BACKEND)"; use raylib, sokol, none or psx)
 endif
 
-# One debug profile for the repo and every game, in tools/debug.mk, with
-# the trade each level makes stated there, including why modules is
-# available and not the default.
+# One debug profile, in tools/debug.mk.
 include $(AH_TOOLS)/debug.mk
 
 # ccache will not cache a translation unit that includes a PCH at all unless

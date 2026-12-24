@@ -63,8 +63,7 @@ pub const Options = struct {
     /// No PCH: implementation files, replaced logging, anything
     /// ah_pch.py check refuses.
     plain_sources: []const []const u8 = &.{},
-    /// Standalone debug info and no PCH. -g after -gmodules against a
-    /// modules PCH still references the module, so full means both.
+    /// Standalone debug, no PCH: -g against a modules PCH still references it.
     full_debug_sources: []const []const u8 = &.{},
     impl: Impl = .{},
     debug: Debug = .full,
@@ -165,25 +164,13 @@ const Glue = struct {
         return argv.items;
     }
 
-    fn fullDebugSources(self: Glue, files: []const []const u8) void {
-        var flags: Strings = .empty;
-        append(self.b, &flags, self.flags);
-        append(self.b, &flags, &.{"-g"});
-        for (files) |file| {
-            self.exe.root_module.addCSourceFile(.{
-                .file = self.b.path(file),
-                .flags = flags.items,
-                .language = self.language,
-            });
-        }
-    }
-
-    fn sources(self: Glue, profile: ?[]const u8, files: []const []const u8) void {
+    fn sources(self: Glue, profile: ?[]const u8, files: []const []const u8, extra: []const []const u8) void {
         if (files.len == 0) return;
         const b = self.b;
         const module = self.exe.root_module;
         var flags: Strings = .empty;
         append(b, &flags, self.flags);
+        append(b, &flags, extra);
 
         if (self.options.pch) {
             if (profile) |name| {
@@ -288,11 +275,11 @@ pub fn add(b: *std.Build, exe: *std.Build.Step.Compile, options: Options) void {
         .language = if (objective) .objective_cpp else .cpp,
         .language_name = if (objective) "objective-c++" else "c++",
     };
-    glue.sources("ui", options.ui_sources);
-    glue.sources("graphics", options.graphics_sources);
-    glue.sources("ecs", options.ecs_sources);
-    glue.sources(null, options.plain_sources);
-    glue.fullDebugSources(options.full_debug_sources);
+    glue.sources("ui", options.ui_sources, &.{});
+    glue.sources("graphics", options.graphics_sources, &.{});
+    glue.sources("ecs", options.ecs_sources, &.{});
+    glue.sources(null, options.plain_sources, &.{});
+    glue.sources(null, options.full_debug_sources, &.{"-g"});
 
     if (options.impl.files) glue.implSource("src/plugins/files.cpp");
     if (options.impl.settings) glue.implSource("src/plugins/settings.cpp");
