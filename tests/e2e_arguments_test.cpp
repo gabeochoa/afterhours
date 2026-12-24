@@ -483,8 +483,6 @@ TEST(parse_hex_color_accepts_six_and_eight_digits) {
   CHECK(!ui_commands::parse_hex_color("0x1020", c));
 }
 
-// hanabi #308 remainder: bg/fg landed, border was still "unknown property",
-// so a field drawing no accent edge passed every scripted test.
 TEST(assert_ui_border_properties) {
   ui_test::ImmTestHarness h;
   h.begin_frame();
@@ -533,16 +531,12 @@ TEST(assert_ui_border_properties) {
   CHECK(prop(bare, "border_thickness", "2").find("has no border") !=
         std::string::npos);
 
-  // Per-side is refused, never guessed: a bottom rule does not answer to a
-  // uniform border, and the error says what is actually there.
   const std::string refused = prop(rule, "border", "#007acc");
   CHECK(refused.find("per-side") != std::string::npos);
   CHECK(refused.find("top none") != std::string::npos);
   CHECK(refused.find("bottom #007accff@1px") != std::string::npos);
   CHECK(prop(rule, "border_thickness", "1").find("per-side") !=
         std::string::npos);
-  // Uniform is per property: same width in two colours still has a
-  // thickness, same colour at two widths still has a colour.
   CHECK(prop(two_colours, "border", "#007acc").find("per-side") !=
         std::string::npos);
   CHECK(prop(two_colours, "border_thickness", "2").empty());
@@ -550,7 +544,6 @@ TEST(assert_ui_border_properties) {
   CHECK(prop(two_widths, "border_thickness", "2").find("per-side") !=
         std::string::npos);
 
-  // And through the command a script actually writes.
   auto good = pending_for("assert_ui",
                           {"uniform", "border=#007acc", "border_thickness=2"});
   ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), good, 0.f);

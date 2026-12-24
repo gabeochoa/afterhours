@@ -324,11 +324,7 @@ TEST(auto_grow_stops_at_max_lines) {
   CHECK_APPROX(capped, three);
 }
 
-
-// hanabi #308: the focus ring is a HasBorder, so assert_ui's border
-// properties can see a focused field lose its accent edge -- the colour
-// regression no scripted test could see. Here rather than e2e_arguments_test
-// because text_area.h does not compile on the none backend.
+// Here, not e2e_arguments_test: text_area.h doesn't compile on none.
 TEST(assert_ui_border_sees_the_focus_ring) {
   ImmTestHarness h;
   std::string text = "draft";

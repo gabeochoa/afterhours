@@ -1560,10 +1560,8 @@ inline std::string format_hex_color(const Color &c) {
   return std::format("#{:02x}{:02x}{:02x}{:02x}", c.r, c.g, c.b, c.a);
 }
 
-// A border side's thickness in the pixels the renderer draws it at: the same
-// resolve_to_pixels call both renderers make, with the resolution singleton
-// standing in for the context this check cannot see. Asserting the raw Size
-// value would call h720(2) two pixels at every height.
+// Drawn pixels, via the renderers' resolve_to_pixels; the raw Size
+// would call h720(2) two pixels at every height.
 inline float border_side_px(const Entity &entity, const ui::BorderSide &side) {
   auto *pcr = EntityHelper::get_singleton_cmp<
       window_manager::ProvidesCurrentResolution>();
@@ -1574,8 +1572,6 @@ inline float border_side_px(const Entity &entity, const ui::BorderSide &side) {
       ui::imm::ThemeDefaults::get().get_theme().ui_scale);
 }
 
-// "top #007accff@2px, right none, ..." for the refusal below, so a script
-// author sees the border that is actually there.
 inline std::string describe_border(const Entity &entity,
                                    const ui::Border &border) {
   const std::array<std::pair<const char *, const ui::BorderSide *>, 4> sides{{
@@ -1728,12 +1724,8 @@ inline std::string check_ui_property(const Entity &entity,
     return "";
   }
   else if (prop == "border" || prop == "border_thickness") {
-    // Uniform only, per property, and every side must be drawn: a bottom
-    // rule answering to border=#007acc would let a script pass over the
-    // three sides that are not there. A per-side border is refused with
-    // what it is, never guessed at. Style (solid/dotted) is not asserted.
-    // The focus ring lands in HasBorder, so a focused field's accent edge
-    // is exactly what this reads.
+    // Uniform per property, all sides drawn; per-side is refused, not
+    // guessed. Style is not asserted.
     if (!entity.has<ui::HasBorder>() ||
         !entity.get<ui::HasBorder>().border.has_border())
       return std::format("{}={} but element has no border", prop, expected);
