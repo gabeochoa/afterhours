@@ -1,14 +1,3 @@
-// HasHitExpand existed, hit_rect and point_in_hit_rect both honoured it, and
-// no config could ask for it. That matters because design controls are
-// presets that return a ComponentConfig -- that is the whole point of them,
-// and how hover, press and disabled states stay in one place. A small action
-// button draws 20pt tall and needs a 24pt target, and the preset could not
-// say so, so every caller had to build the button, keep the result, add the
-// component, and remember again at the next call site. A caller who forgets
-// gets a button that looks right and is hard to hit, which no capture shows.
-//
-// So these read the hit box, not the pixels.
-
 #include "ui_test_harness.h"
 
 using namespace afterhours;
@@ -17,7 +6,6 @@ using namespace afterhours::ui::imm;
 using ui_test::ImmTestHarness;
 
 namespace {
-// The preset from the gap: 20pt drawn, 24pt of target.
 ComponentConfig small_action() {
   return ComponentConfig{}
       .with_size({pixels(48), pixels(20)})
@@ -65,11 +53,8 @@ TEST(no_expansion_asked_for_is_no_component) {
   CHECK(!hits(box.ent(), 124, 99));
 }
 
-// Entities are reused every frame. One that stops asking has to stop being
-// bigger, or last frame's target outlives the preset that wanted it.
 TEST(a_reused_entity_loses_the_expansion_it_stops_asking_for) {
   ImmTestHarness h;
-  // One call site, because that is what mk keys reuse on.
   const auto build = [&](bool expand) {
     ComponentConfig config = ComponentConfig{}
                                  .with_size({pixels(48), pixels(20)})
@@ -99,12 +84,10 @@ TEST(overrides_and_inheritance_carry_it_and_zero_wins_back) {
   CHECK(merged.hit_expand.has_value());
   CHECK_APPROX(merged.hit_expand->y, 2.f);
 
-  // An override that says nothing about the target does not clear it.
   ComponentConfig kept = preset;
   kept.apply_overrides_from(ComponentConfig{}.with_label("Save"));
   CHECK(kept.hit_expand.has_value() && kept.hit_expand->y == 2.f);
 
-  // One that says zero does, which is why unset and zero are different.
   ComponentConfig flattened = preset;
   flattened.apply_overrides_from(ComponentConfig{}.with_hit_expand(0.f, 0.f));
   CHECK(flattened.hit_expand.has_value());
@@ -117,9 +100,6 @@ TEST(overrides_and_inheritance_carry_it_and_zero_wins_back) {
   CHECK(!ComponentConfig::inherit_from(ComponentConfig{}).hit_expand);
 }
 
-// divider was the library's only caller, adding the component by hand after
-// building its div. It still derives a target from the theme, and a caller
-// who said what the target is now outranks that.
 TEST(divider_keeps_a_callers_expansion) {
   ImmTestHarness h;
   const ComponentConfig bar =

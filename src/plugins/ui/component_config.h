@@ -142,9 +142,7 @@ struct ComponentConfig {
   // Unset means the theme's value; 0 opts this component out of the ring.
   std::optional<float> focus_ring_thickness;
   bool ignore_pointer_events = false; // invisible to hit-testing
-  // Per-side padding on the hit box only, drawn size untouched. Unset is no
-  // expansion, which is not the same as an expansion of nothing a preset
-  // asked for and a caller then has to be able to override back.
+  // Hit box only; unset differs from explicit zero.
   std::optional<Vector2Type> hit_expand;
   bool inert = false;
   bool draw_only = false;
@@ -837,10 +835,7 @@ struct ComponentConfig {
     focus_ring_thickness = thickness;
     return *this;
   }
-  /// Pad the hit box by this much on each side without drawing any bigger,
-  /// so a preset can give a 20pt button a 24pt target instead of leaving
-  /// every caller to add HasHitExpand by hand and remember to do it again at
-  /// the next call site. A later call replaces it, zero included.
+  /// Pad hit box each side, drawn size untouched; later call replaces.
   ComponentConfig &with_hit_expand(float pad_x, float pad_y) {
     hit_expand = Vector2Type{pad_x, pad_y};
     return *this;
@@ -1797,8 +1792,6 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       corner_radius = parent.corner_radius;
     if (parent.border_config.has_value())
       border_config = parent.border_config;
-    // Same rule again: a composite built from a preset dropped the target
-    // the preset existed to give it.
     if (parent.hit_expand.has_value())
       hit_expand = parent.hit_expand;
     render_layer = std::max(render_layer, parent.render_layer);
