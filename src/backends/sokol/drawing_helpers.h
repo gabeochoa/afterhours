@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "../../blend.h"
@@ -1306,8 +1305,6 @@ inline graphics::RenderTextureType load(int w, int h, int samples,
     return rt; // empty (only width/height set) — caller sees invalid ids
   }
 
-  // A colour-only target stops here: no depth image, no depth view, and
-  // below, a pass with nothing to clear or store but colour.
   sg_image depth{};
   if (with_depth) {
     sg_image_desc dd{};
@@ -1445,7 +1442,7 @@ inline graphics::RenderTextureType load(int w, int h, int samples,
   return rt;
 }
 
-} // namespace detail_rt
+}
 
 inline graphics::RenderTextureType load_render_texture_with_samples(int w,
                                                                       int h,
@@ -1457,12 +1454,7 @@ inline graphics::RenderTextureType load_render_texture(int w, int h) {
   return load_render_texture_with_samples(w, h, 1);
 }
 
-// No depth image or view, and begin_texture_mode runs the pass without a
-// depth attachment. The normal loader always allocates DEPTH_STENCIL
-// beside the colour image, the pass clears it, and a tile GPU stores it
-// back -- all of it waste for a 2D layer that never depth-tests, which
-// is the 6.6x p95 mailboy measured. 3D drawn here gets no occlusion:
-// draw order decides, as it would with the depth test off.
+// No depth image or view; 3D gets draw order, not occlusion.
 inline graphics::RenderTextureType load_color_only_render_texture(int w,
                                                                    int h) {
   return detail_rt::load(w, h, 1, false);
@@ -1501,14 +1493,7 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
 }
 
 namespace detail_rt {
-// An offscreen pass has to commit when it ends. sokol_gl keeps its
-// commands until sg_commit and uploads a context's vertices only on
-// its first draw of the frame, so a second pass in the same context
-// replayed the first pass's commands over stale vertices -- the new
-// target came back holding the old scene, or nothing. Committing here
-// rewinds every context. It costs a command-buffer submit per
-// offscreen pass, which is what a pass that other work samples was
-// going to pay somewhere anyway.
+// Commit on end: sokol_gl uploads a context once per frame, so a second pass would replay stale vertices.
 inline void end_pass_and_commit() {
   sg_end_pass();
   graphics::metal_detail::g_pass_active = false;
@@ -1528,8 +1513,7 @@ inline void begin(graphics::RenderTextureType &rt,
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
   if (rt.sgl_ctx_id == 0) {
     const auto cdesc = sg_query_image_desc({rt.color_img_id});
-    // SG_PIXELFORMAT_NONE is what tells sokol_gl the pass has no depth,
-    // so the pipelines it builds for this context don't ask for one.
+    // NONE tells sokol_gl pipelines not to ask for depth.
     const sg_pixel_format depth_fmt =
         rt.depth_img_id ? sg_query_image_desc({rt.depth_img_id}).pixel_format
                         : SG_PIXELFORMAT_NONE;
@@ -1558,9 +1542,7 @@ inline void begin(graphics::RenderTextureType &rt,
       graphics::metal_detail::g_active_rt_color_view_id == rt.color_view_id) {
     return;
   }
-  // A requested clear on the already-open pass falls through instead:
-  // the pass below ends it and reopens with the clear as its load
-  // action, since a pass that's running can't be load-cleared.
+  // Running passes cannot load-clear; reopen below.
 
   // Flush and end the current pass (swapchain or another offscreen)
   if (graphics::metal_detail::g_pass_active) {
@@ -1576,8 +1558,7 @@ inline void begin(graphics::RenderTextureType &rt,
 
   sg_pass pass{};
   if (clear_color) {
-    // The clear is the load action, so a tile GPU never reads the old
-    // contents back just to paint over every pixel of them.
+    // Load action, so tiles never read old contents.
     pass.action.colors[0].load_action = SG_LOADACTION_CLEAR;
     pass.action.colors[0].clear_value = {clear_color->r / 255.f,
                                          clear_color->g / 255.f,
@@ -1608,9 +1589,7 @@ inline void begin(graphics::RenderTextureType &rt,
 
   sgl_defaults();
   if (rt.sample_count > 1 || rt.depth_view_id == 0) {
-    // sokol checks sample counts and depth formats against the pass, and
-    // g_blend_pip was built for the default depth-bearing context, so
-    // these targets get a blend pipeline from their own context.
+    // Depth format and samples must match this context, not default blend pipeline.
     static std::unordered_map<uint32_t, uint32_t> msaa_blend_pips;
     auto it = msaa_blend_pips.find(rt.sgl_ctx_id);
     if (it == msaa_blend_pips.end()) {
@@ -1643,16 +1622,13 @@ inline void begin(graphics::RenderTextureType &rt,
 
   graphics::metal_detail::g_in_texture_mode = true;
 }
-} // namespace detail_rt
+}
 
 inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   detail_rt::begin(rt, nullptr);
 }
 
-// Begin with the clear folded into the pass load action. Prefer this to
-// begin_texture_mode() plus clear_background() on a target you repaint
-// whole: the plain begin loads the previous frame, and the clear after
-// it is a full-screen quad over the top.
+// Prefer for whole-target repaints: plain begin loads, then clear paints over.
 inline void begin_texture_mode(graphics::RenderTextureType &rt, Color clear) {
   detail_rt::begin(rt, &clear);
 }
@@ -1958,8 +1934,7 @@ inline bool capture_render_texture(const graphics::RenderTextureType &rt,
                                    const std::filesystem::path &path) {
   if (rt.color_img_id == 0)
     return false;
-  // Same deadlock the RGBA readback guards against: uncommitted pass
-  // work hasn't reached the GPU, and the capture waits for it forever.
+  // Uncommitted work would deadlock capture wait.
   detail_rt::commit_if_dirty();
 #ifdef AFTER_HOURS_USE_VULKAN
   return vulkan_capture_render_texture(render_texture_capture_image_id(rt), rt.width, rt.height,
@@ -2531,9 +2506,7 @@ void apply_state_pipeline();
 // Depth/cull state rides the blend pipeline cache: every combination of
 // (blend, depth test, depth write, culling) is its own sgl pipeline.
 struct GlState {
-  // Off until begin_3d, as on raylib. With it on, the first blend-mode
-  // change in a 2D pass loaded a depth-testing pipeline and overlapping
-  // shapes at the same z culled each other.
+  // Off until begin_3d, or 2D same-z shapes cull each other.
   bool depth_test = false;
   bool depth_write = true;
   bool culling = false;
@@ -2547,9 +2520,7 @@ inline sgl_pipeline state_pipeline() {
   const GlState &st = gl_state();
   const blend::Mode mode = blend::current();
   const blend::Separate sep = blend::current_separate();
-  // The context is part of the identity: sokol_gl patches the depth
-  // format and sample count in from it, so a pipeline built for a
-  // depth-bearing pass isn't valid in a colour-only or MSAA one.
+  // Context patches depth format and samples into pipeline identity.
   const std::string key =
       std::to_string(sgl_get_context().id) + "|" +
       graphics::metal_detail::separate_key(sep) + "|" +

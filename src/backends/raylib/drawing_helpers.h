@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "../../blend.h"
@@ -855,15 +854,7 @@ inline graphics::RenderTextureType load_msaa_render_texture(int w, int h, int) {
   return raylib::LoadRenderTexture(w, h);
 }
 
-// A target with no depth attachment at all. raylib's LoadRenderTexture
-// always allocates a 32-bit depth renderbuffer beside the colour
-// texture, and a UI or 2D layer that never depth-tests still pays to
-// clear, store and reload it on every pass -- the cost mailboy measured
-// at 6.6x p95 on a tile-based GPU. This is LoadRenderTexture minus the
-// depth half, so rt.depth.id stays 0 and there's nothing for the driver
-// to keep. Drawing 3D into it still works, but nothing occludes
-// anything else: draw order decides, exactly as it would with the depth
-// test off.
+// No depth attachment: 3D gets draw order, not occlusion.
 inline graphics::RenderTextureType load_color_only_render_texture(int w,
                                                                    int h) {
   graphics::RenderTextureType rt{};
@@ -905,11 +896,7 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   raylib::BeginTextureMode(rt);
 }
 
-// Begin and clear in one call. GL has no separate pass load action, so
-// this is BeginTextureMode plus ClearBackground; the depth bit in that
-// clear has no attachment to touch on a colour-only target. Sokol gets
-// the real win here, where the clear folds into the pass itself instead
-// of loading the old contents and painting over them.
+// GL has no pass load action; sokol folds this clear in.
 inline void begin_texture_mode(graphics::RenderTextureType &rt, Color clear) {
   begin_texture_mode(rt);
   raylib::ClearBackground(clear);

@@ -1,4 +1,3 @@
-
 #pragma once
 #include "../../render_capture.h"
 
@@ -353,8 +352,6 @@ inline graphics::RenderTextureType load_render_texture(int w, int h) {
   return rt;
 }
 
-// The budget only ever charged the colour surface, so a colour-only
-// target costs exactly what a normal one does here.
 inline graphics::RenderTextureType load_color_only_render_texture(int w,
                                                                    int h) {
   return load_render_texture(w, h);

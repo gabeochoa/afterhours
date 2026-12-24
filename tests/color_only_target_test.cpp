@@ -1,9 +1,4 @@
-// Colour-only render targets: no depth attachment, the same 2D pixels
-// as a normal target, and no occlusion when 3D goes into one. The
-// benchmark at the end prints what this machine actually does with
-// many begin/clear/draw/end cycles; it asserts no speedup, because the
-// 6.6x mailboy saw was their tile GPU and a CI box owes nobody that
-// number. Same file on raylib and sokol.
+// Benchmark asserts no speedup: tile-GPU numbers are not CI's to owe.
 
 #include <algorithm>
 #include <chrono>
@@ -51,7 +46,6 @@ int main() {
     return 0;
   }
 
-  // A small texture so the equality scene samples as well as fills.
   std::vector<std::uint8_t> pixels(32 * 32 * 4);
   for (int y = 0; y < 32; y++)
     for (int x = 0; x < 32; x++) {
@@ -106,8 +100,7 @@ int main() {
         "colour-only framebuffer is complete");
 #endif
 
-  // Poison both targets first, so a clear that doesn't run can't pass
-  // by leaving fresh zeros behind.
+  // Poison first, so a missing clear cannot pass on zeros.
   for (auto *rt : {&normal, &color_only}) {
     begin_texture_mode(*rt, Color{255, 0, 255, 255});
     end_texture_mode();
@@ -147,7 +140,6 @@ int main() {
     capture_render_texture(normal, std::filesystem::path(dir) / "normal.png");
     capture_render_texture(color_only, std::filesystem::path(dir) / "color_only.png");
   }
-  // Asking for a clear while the pass is already open has to mean it.
   begin_texture_mode(color_only);
   draw_rectangle(RectangleType{0, 0, W, H}, Color{255, 0, 255, 255});
   begin_texture_mode(color_only, Color{12, 90, 40, 255});
@@ -160,10 +152,7 @@ int main() {
   check(reopened && at(*reopened, 200, 120) == std::array<int, 3>{12, 90, 40},
         "clear on an open pass still clears");
 
-  // The boundary, in pixels. A near green cube goes down first and a
-  // far red one second, with the depth test on: the normal target
-  // keeps green in front, the colour-only one has nothing to test
-  // against, so red paints over it.
+  // Near first, far second, depth on.
   auto cubes = [&](g::RenderTextureType &rt) {
     begin_texture_mode(rt, CLEAR);
     Camera3D cam{};
@@ -196,8 +185,6 @@ int main() {
     check(false, "cube targets read back");
   }
 
-  // The shot: the equality scene again, both targets side by side in a
-  // target of their own, normal on the left.
   begin_texture_mode(normal, CLEAR);
   scene();
   end_texture_mode();
@@ -226,12 +213,7 @@ int main() {
   unload_render_texture(normal);
   unload_render_texture(color_only);
 
-  // ---- Benchmark ----------------------------------------------------
-  // A layer repainted whole, over and over: begin, clear, a UI's worth
-  // of shapes, end. Each repetition finishes with a readback, which is
-  // the sync that stops the GPU queue from hiding the work; that
-  // readback is in every number and identical across arms, so it makes
-  // the ratios here smaller than the pass cost alone would.
+  // Readback sync in every arm, shrinking ratios.
   constexpr int BW = 1024, BH = 1024;
   const int cycles = [] {
     const char *e = std::getenv("COLOR_ONLY_BENCH_CYCLES");
@@ -284,9 +266,6 @@ int main() {
     check(img.has_value() && img->width == BW, "benchmark target read back");
     return std::chrono::duration<double, std::micro>(t1 - t0).count() / n;
   };
-  // Two scenes, because they answer different questions: eight
-  // rectangles is mostly pass cost, 24 cards is what repaints look like
-  // once tessellation has had its say.
   const std::pair<const char *, std::function<void()>> scenes[] = {
       {"8 rectangles", draw_few}, {"24 cards", draw_layer}};
   for (const auto &[label, draw] : scenes) {
