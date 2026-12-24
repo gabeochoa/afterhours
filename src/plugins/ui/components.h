@@ -906,7 +906,27 @@ enum class UITag : TagId {
 // entities can be discovered via queries instead of storing EntityIDs.
 struct HasDragPreview : BaseComponent {
   EntityID source;
+  // Applied to the source subtree for the length of the draw and put back
+  // afterwards, so a lifted card tilts with its children and the card in
+  // the list never learns about it. source_opacity is what the item's own
+  // opacity was before a settling drop hid it; -1 leaves it alone.
+  float scale = 1.f;
+  float rotation = 0.f;
+  bool shadow = false;
+  float source_opacity = -1.f;
   explicit HasDragPreview(EntityID source_) : source(source_) {}
+};
+
+// The drag composite, opt-in per group with with_drag_motion(). The preview
+// lifts and leans into the throw, the gap grows when it opens in a new
+// group, siblings glide to their new places instead of jumping, and the
+// dropped item flies into the gap carrying the pointer's release velocity.
+// Timings are the library's own springs, so there is nothing to tune here
+// except how far the lift and the lean go.
+struct DragMotion {
+  float lift_scale = 1.05f; // what hover_lift already uses
+  float max_tilt_degrees = 4.f;
+  bool shadow = true;
 };
 
 enum class DragTag : TagId {
@@ -923,21 +943,56 @@ enum class DragTag : TagId {
   HoverGroup,  // The drag_group currently under the cursor
 };
 
+// A named drag group and who it takes drops from. No accept list means every
+// group, which is what an unnamed group always did; a list is exact, so a
+// group that should still reorder its own children names itself:
+// with_drag_group_id("shop") + with_drag_accept_from({"shop", "loot"}).
+// An empty list takes nothing, itself included.
+struct HasDragGroup : BaseComponent {
+  std::string id;
+  std::optional<std::vector<std::string>> accept_from;
+  std::optional<DragMotion> motion;
+};
+
+// Whether `target` will take an item picked up in `source`. Entities without
+// a HasDragGroup (a group tagged by hand) keep the old take-everything rule.
+inline bool drag_group_accepts(const Entity &source, const Entity &target) {
+  if (!target.has<HasDragGroup>())
+    return true;
+  const auto &accept = target.get<HasDragGroup>().accept_from;
+  if (!accept)
+    return true;
+  const std::string from =
+      source.has<HasDragGroup>() ? source.get<HasDragGroup>().id : "";
+  return !from.empty() &&
+         std::find(accept->begin(), accept->end(), from) != accept->end();
+}
+inline std::string drag_group_id_of(const Entity &e) {
+  return e.has<HasDragGroup>() ? e.get<HasDragGroup>().id : "";
+}
+
 // Singleton component tracking drag-and-drop state across drag_group instances.
-// TODO: Consider adding named drag groups and accept-list filtering so the
-// engine can prevent drops visually (no spacer in disallowed targets).
-// Options:
-//   - Event could carry a user-defined type/tag so screens can switch on it
-//     instead of comparing EntityIDs.
-//   - with_drag_group_id("shop") + with_drag_accept_from({"shop","loot"})
-//     would let the pre-layout system skip spacer insertion for disallowed
-//     targets, giving proper visual feedback without screen-side workarounds.
 struct DragGroupState : BaseComponent {
   struct Event {
     EntityID source_group;
     int source_index;
     EntityID target_group;
     int target_index;
+    // The names from with_drag_group_id, so a screen can switch on "shop"
+    // instead of holding entity ids across a rebuild. Empty when unnamed.
+    std::string source_group_id;
+    std::string target_group_id;
+    // Where the item sat when it was pressed, where the floating preview was
+    // when the pointer let go, and the gap it is landing in. Screen rects,
+    // scroll and ancestor transforms included: enough to fly the item home
+    // or into place without re-measuring a tree that has already moved.
+    RectangleType source_rect{};
+    RectangleType release_rect{};
+    RectangleType target_rect{};
+    // Pointer velocity at release, px/s, from the last 100ms of samples.
+    // The settle spring starts with it; a screen that floats or throws the
+    // item itself can do the same.
+    Vector2Type release_velocity{};
   };
 
   bool dragging = false;
@@ -959,9 +1014,54 @@ struct DragGroupState : BaseComponent {
   // Press point relative to the item's top-left; overlay follows it.
   float grab_offset_x = 0;
   float grab_offset_y = 0;
+  RectangleType drag_source_rect{};
+
+  // The pointer is over a group that will not take this item, or over no
+  // group at all. Blocked shows no spacer and cancels on release; outside
+  // keeps the home gap open, as it always did, and releases as a drag-out.
+  bool drop_blocked = false;
+  bool pointer_outside = false;
 
   // Completed events for the screen to consume
   std::vector<Event> events;
+  // Releases outside every group, kept apart from events because existing
+  // consumers apply those as reorders. target_group is -1 and target_index
+  // -1; a tab strip floats the panel, a list usually just drops the item.
+  std::vector<Event> drag_outs;
+
+  // --- the composite, all of it empty unless the source group opted in ---
+  // Captured at press, so a group rebuilt without motion mid-drag cannot
+  // strand a preview that is already flying.
+  std::optional<DragMotion> active_motion;
+  float drag_clock = 0.f;
+  struct PointerSample { Vector2Type pos; float t; };
+  std::vector<PointerSample> pointer_samples;
+  float lift = 1.f, lift_velocity = 0.f;
+  float tilt = 0.f, tilt_velocity = 0.f;
+  float spacer_progress = 1.f, spacer_velocity = 0.f;
+  EntityID spacer_group = -1;
+
+  // One sibling on its way to where layout put it. Visual position and
+  // velocity are the state; the applied/expected pair lets the system take
+  // its own offset back off a frame that was not rebuilt, without touching
+  // a transform the caller wrote.
+  struct Glide {
+    Vector2Type visual{};
+    Vector2Type velocity{};
+    Vector2Type applied{};
+    Vector2Type expected{};
+    bool has_applied = false;
+  };
+  std::unordered_map<EntityID, Glide> glides;
+
+  // The preview is still up after release, flying to the item. The item
+  // itself is in layout (the gap is real) but painted at zero opacity
+  // until the preview arrives.
+  bool settling = false;
+  bool settle_fresh = false;
+  EntityID settle_item = -1;
+  Vector2Type settle_pos{}, settle_velocity{}, settle_target{};
+  float settle_item_opacity = 1.f;
 
   void reset_drag() {
     dragging = false;
@@ -974,6 +1074,9 @@ struct DragGroupState : BaseComponent {
     dragged_height = 0;
     grab_offset_x = 0;
     grab_offset_y = 0;
+    drag_source_rect = {};
+    drop_blocked = false;
+    pointer_outside = false;
   }
 };
 

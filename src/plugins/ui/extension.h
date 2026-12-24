@@ -26,9 +26,43 @@ inline void register_init_hook(InitHook hook) {
   init_hooks().push_back(std::move(hook));
 }
 
+// What a hook usually wants from the context, without knowing its
+// InputAction type. This is what lets a plugin header register its own
+// bridge instead of every consumer calling a templated register function
+// and frozen tracks being the price of forgetting.
+struct InitHookInputs {
+  bool hot = false;
+  bool active = false;
+  bool focus = false;
+};
+inline InitHookInputs &current_init_inputs() {
+  static thread_local InitHookInputs inputs;
+  return inputs;
+}
+
 template <typename Ctx>
 inline void run_init_hooks(Ctx &ctx, Entity &entity, const ComponentConfig &config) {
+  current_init_inputs() = {ctx.was_hot(entity.id), ctx.was_active(entity.id),
+                           ctx.has_focus(entity.id)};
   for (const InitHook &hook : init_hooks())
+    hook(static_cast<void *>(&ctx), entity, config);
+}
+
+// After label, border and the rest of init: a hook that paints text or a
+// border is overwritten if it runs with the early hooks.
+inline std::vector<InitHook> &post_init_hooks() {
+  static std::vector<InitHook> hooks;
+  return hooks;
+}
+inline void register_post_init_hook(InitHook hook) {
+  post_init_hooks().push_back(std::move(hook));
+}
+template <typename Ctx>
+inline void run_post_init_hooks(Ctx &ctx, Entity &entity,
+                                const ComponentConfig &config) {
+  current_init_inputs() = {ctx.was_hot(entity.id), ctx.was_active(entity.id),
+                           ctx.has_focus(entity.id)};
+  for (const InitHook &hook : post_init_hooks())
     hook(static_cast<void *>(&ctx), entity, config);
 }
 

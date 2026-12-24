@@ -574,6 +574,15 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
 
   if (config.draggable_children) {
     entity.enableTag(DragTag::Group);
+    auto &group = entity.addComponentIfMissing<HasDragGroup>();
+    group.id = config.drag_group_id;
+    group.accept_from = config.drag_accept_from;
+    group.motion = config.drag_motion;
+  } else if (!overlay) {
+    // A reused entity that stopped being a drag group used to keep the tag,
+    // so its children stayed draggable after the caller turned it off.
+    entity.disableTag(DragTag::Group);
+    entity.removeComponentIfExists<HasDragGroup>();
   }
 
   // An explicit size counts even with no font name: enable_font is the only
@@ -784,6 +793,10 @@ Entity &parent, const ComponentConfig &config,
                            : fmt::format("{} {}", config.label, debug_name));
   }
 
+  // The build is the tree. A reused entity kept the parent it was created
+  // under, so a card mk_item() moved to another list laid out there and then
+  // painted through the old list's transform, on top of whatever was below.
+  entity.get<UIComponent>().set_parent(parent.id);
   UIComponent &parent_cmp = parent.get<UIComponent>();
   parent_cmp.add_child(entity.id);
 
@@ -817,6 +830,7 @@ Entity &parent, const ComponentConfig &config,
   apply_on_draw(entity, config);
   apply_gradient_line(entity, config);
   apply_render_layer(ctx, entity, parent, config);
+  run_post_init_hooks(ctx, entity, config);
   return created;
 }
 

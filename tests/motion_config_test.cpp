@@ -301,6 +301,188 @@ int main() {
     EntityHelper::cleanup();
   }
 
+  {
+    // Rules: per-property, release, delay, focus, essential (WMT 541-549,562)
+    check(bridge_registered(),
+          "including ui_motion registers the bridge; tracks do not freeze");
+    auto pop = on_appear({.scale = {0.3f, 1.f}, .opacity = {0.f, 1.f}},
+                         motion::Spring::bouncy());
+    HasMotionState st;
+    auto t = resolve_motion({pop.rule}, {}, st);
+    check(std::get<motion::Spring>(t[kScale].mode).bounce > 0.f &&
+              std::get<motion::Spring>(t[kOpacity].mode).bounce == 0.f &&
+              std::get<motion::Spring>(t[kScale].mode).rest_delta == 0.001f,
+          "pop_in springs scale, opacity does not overshoot, rest deltas wired");
+    auto split = on_hover({.scale = 1.1f, .opacity = 0.5f}, motion::Spring::snappy());
+    split.with_mode(MotionProperty::Opacity, motion::ease(0.2f, motion::linear()));
+    HasMotionState st2;
+    t = resolve_motion({split.rule}, {.hot = true}, st2);
+    check(std::holds_alternative<motion::Spring>(t[kScale].mode) &&
+              std::holds_alternative<motion::Timeline>(t[kOpacity].mode),
+          "one property can carry its own mode");
+    auto press = on_press({.scale = 0.9f}, motion::Spring{.response = 0.1f});
+    press.with_release(motion::Spring{.response = 0.4f});
+    HasMotionState st3;
+    resolve_motion({press.rule}, {.active = true}, st3);
+    t = resolve_motion({press.rule}, {}, st3);
+    check(t[kScale].value == 1.f && is_spring(t[kScale].mode, 0.4f),
+          "release goes back along its own spring, not the press one");
+    auto delayed = on_hover({.scale = 1.1f}, motion::Spring::snappy(), 0.25f);
+    HasMotionState st4;
+    check(resolve_motion({delayed.rule}, {.hot = true}, st4)[kScale].delay == 0.25f,
+          "delay is on every trigger builder, not just appear");
+    auto state = on_state(false, {.scale = 1.2f}, motion::Spring{.response = 0.1f},
+                          motion::Spring{.response = 0.5f});
+    HasMotionState st5;
+    check(is_spring(resolve_motion({state.rule}, {}, st5)[kScale].mode, 0.5f),
+          "on_state(state, props, enter, exit) uses exit when off");
+    auto focus = on_focus({.scale = 1.2f, .opacity = 0.8f});
+    check(!focus.rule.props.scale.set && focus.rule.props.opacity.set,
+          "on_focus drops transforms and keeps opacity/background");
+    HasMotionState st6;
+    std::vector<MotionRule> colour{{MotionTrigger::Hover,
+        {.background = ColorType{255,0,0,255}}, motion::Spring::bouncy()}};
+    t = resolve_motion(colour, {.hot = true}, st6);
+    check(std::get<motion::Spring>(t.background.mode).bounce == 0.f,
+          "colour tracks reject bouncy springs");
+  }
+
+  {
+    struct FakeCtx {
+      bool was_hot(afterhours::EntityID) { return false; }
+      bool was_active(afterhours::EntityID) { return false; }
+      bool has_focus(afterhours::EntityID) { return false; }
+    } ctx;
+    Entity &e = EntityHelper::createEntity();
+    EntityHelper::merge_entity_arrays();
+    std::vector<MotionRule> rules{on_appear(
+        {.translate_y = {40.f, 0.f}, .opacity = {0.f, 1.f}},
+        motion::ease(0.5f, motion::linear())).rule};
+    motion::set_reduced(true);
+    auto v = apply_motion(ctx, e, rules);
+    check(v.translate_y == 0.f && v.opacity < 0.1f,
+          "reduced: transform lands, opacity still fades");
+    e.get<motion::HasTracks>().advance(0.075f);
+    v = apply_motion(ctx, e, rules);
+    check(v.opacity > 0.5f && v.opacity < 1.f,
+          "reduced fade is about 150ms, not the authored 500ms");
+    e.get<motion::HasTracks>().advance(0.1f);
+    check(apply_motion(ctx, e, rules).opacity == 1.f, "reduced fade finishes");
+    motion::set_reduced(false);
+
+    // Essential runs under reduced; replay and appear keys re-enter.
+    replay(e);
+    rules[0].essential = true;
+    motion::set_reduced(true);
+    v = apply_motion(ctx, e, rules);
+    check(v.translate_y > 30.f, "essential motion runs under reduced");
+    motion::set_reduced(false);
+    e.get<motion::HasTracks>().advance(1.f);
+    check(apply_motion(ctx, e, rules).translate_y == 0.f, "essential landed");
+    replay(e);
+    check(apply_motion(ctx, e, rules).translate_y > 30.f,
+          "replay() plays the entrance again");
+    e.get<motion::HasTracks>().advance(1.f);
+    rules[0] = on_appear_keyed(7, {.translate_y = {40.f, 0.f}},
+                               motion::ease(0.5f, motion::linear())).rule;
+    check(apply_motion(ctx, e, rules).translate_y > 30.f,
+          "a new appear key is a new appearance");
+    e.get<motion::HasTracks>().advance(1.f);
+    e.addComponentIfMissing<ui::ShouldHide>();
+    apply_motion(ctx, e, rules);
+    e.removeComponentIfExists<ui::ShouldHide>();
+    check(apply_motion(ctx, e, rules).translate_y > 30.f,
+          "hiding resets appearance");
+    e.cleanup = true;
+    EntityHelper::cleanup();
+  }
+
+  {
+    // Child stagger through the real hook: parent config, child indices.
+    Entity &parent = EntityHelper::createEntity();
+    EntityHelper::merge_entity_arrays();
+    parent.addComponent<ui::UIComponent>(parent.id);
+    ui::imm::ComponentConfig pcfg;
+    pcfg.with(with_child_stagger(0.1f));
+    apply_motion_hook_inputs({}, parent, pcfg);
+    check(parent.has<HasChildStagger>(), "container carries the stagger");
+    std::vector<Entity *> kids;
+    for (int i = 0; i < 3; ++i) {
+      Entity &k = EntityHelper::createEntity();
+      EntityHelper::merge_entity_arrays();
+      k.addComponent<ui::UIComponent>(k.id).set_parent(parent.id);
+      parent.get<ui::UIComponent>().add_child(k.id);
+      ui::imm::ComponentConfig cfg;
+      cfg.with(on_appear({.opacity = {0.f, 1.f}},
+                         motion::ease(0.1f, motion::linear())));
+      apply_motion_hook_inputs({}, k, cfg);
+      kids.push_back(&k);
+    }
+    for (auto *k : kids) k->get<motion::HasTracks>().advance(0.15f);
+    auto op = [](Entity *k) {
+      return k->get<motion::HasTracks>().track<float>(kOpacity).value();
+    };
+    check(op(kids[0]) == 1.f && op(kids[1]) > 0.f && op(kids[1]) < 1.f &&
+              op(kids[2]) == 0.f,
+          "with_child_stagger delays children by index");
+    for (auto *k : kids) k->cleanup = true;
+    parent.cleanup = true;
+    EntityHelper::cleanup();
+  }
+
+  {
+    struct FakeCtx {
+      bool was_hot(afterhours::EntityID) { return false; }
+      bool was_active(afterhours::EntityID) { return false; }
+      bool has_focus(afterhours::EntityID) { return false; }
+    } ctx;
+    Entity &e = EntityHelper::createEntity();
+    EntityHelper::merge_entity_arrays();
+    // initial pose, then a state rule moves it; text/border colours fade.
+    std::vector<MotionRule> rules{
+        initial({.opacity = 0.f}).rule,
+        on_state(true, {.opacity = 1.f,
+                        .text = ColorType{255, 255, 255, 255},
+                        .border = ColorType{0, 0, 255, 255}},
+                 motion::ease(0.2f, motion::linear())).rule};
+    MotionRests rests;
+    rests.text = {0, 0, 0, 255};
+    rests.border = {255, 0, 0, 255};
+    auto v = apply_motion(ctx, e, rules, rests);
+    check(v.opacity == 0.f, "initial() is the pose before anything drives it");
+    e.get<motion::HasTracks>().advance(0.1f);
+    v = apply_motion(ctx, e, rules, rests);
+    check(v.opacity > 0.4f && v.text.has_value() && v.text->r > 60 &&
+              v.border.has_value() && v.border->b > 40,
+          "text and border colours are motion properties, not just background");
+    e.cleanup = true;
+    EntityHelper::cleanup();
+
+    Entity &l = EntityHelper::createEntity();
+    EntityHelper::merge_entity_arrays();
+    std::vector<MotionRule> spin{afterhours::presets::spin_rule(1.f)};
+    apply_motion(ctx, l, spin);
+    l.get<motion::HasTracks>().advance(0.25f);
+    check(std::fabs(apply_motion(ctx, l, spin).rotation - 90.f) < 1.f,
+          "loop() cycles");
+    l.get<motion::HasTracks>().advance(1.f);
+    check(std::fabs(apply_motion(ctx, l, spin).rotation - 90.f) < 1.f &&
+              l.get<motion::HasTracks>().any_active(),
+          "and keeps cycling");
+    l.cleanup = true;
+    EntityHelper::cleanup();
+
+    check(origin_for(ui::overlay::Placement::Below).y == 0.f &&
+              origin_for(ui::overlay::Placement::Above).y == 1.f &&
+              origin_for(ui::overlay::Placed{0, 0, ui::overlay::Placement::Right, true}).x == 0.f,
+          "origin_for grows an overlay from the edge touching its anchor");
+    auto down = afterhours::presets::slide_in(afterhours::presets::Direction::Down,
+                                              ui::h720(24.f));
+    check(down.props.translate_y.from_size.has_value() &&
+              !down.props.translate_x.set,
+          "slide_in takes a direction and design units");
+  }
+
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) {
     printf("FAILURES: %d\n", checks_run - checks_passed);

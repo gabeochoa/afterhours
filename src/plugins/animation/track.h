@@ -6,7 +6,9 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
+#include <span>
 #include <type_traits>
 #include <variant>
 #include <vector>
@@ -91,6 +93,60 @@ template <> struct Components<ColorType> {
 
 using Mode = std::variant<Spring, Timeline>;
 
+enum struct StaggerOrder { Forward, Reverse, CenterOut, Random };
+
+inline float stagger_delay(size_t index, size_t count, float step,
+                           StaggerOrder order, size_t seed = 0) {
+  if (count == 0)
+    return 0.f;
+  size_t rank = index;
+  switch (order) {
+  case StaggerOrder::Forward:
+    break;
+  case StaggerOrder::Reverse:
+    rank = count - 1 - index;
+    break;
+  case StaggerOrder::CenterOut: {
+    const float centre = (static_cast<float>(count) - 1.f) / 2.f;
+    rank = static_cast<size_t>(
+        std::lround(std::fabs(static_cast<float>(index) - centre)));
+    break;
+  }
+  case StaggerOrder::Random: {
+    size_t state = seed * 0x9e3779b97f4a7c15ULL + count * 131u +
+                   0x2545F4914F6CDD1DULL;
+    const auto next = [&state] {
+      state += 0x9e3779b97f4a7c15ULL;
+      size_t h = state;
+      h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9ULL;
+      h = (h ^ (h >> 27)) * 0x94d049bb133111ebULL;
+      return h ^ (h >> 31);
+    };
+    std::vector<size_t> perm(count);
+    for (size_t i = 0; i < count; ++i)
+      perm[i] = i;
+    for (size_t i = count - 1; i > 0; --i)
+      std::swap(perm[i], perm[next() % (i + 1)]);
+    for (size_t i = 0; i < count; ++i)
+      if (perm[i] == index)
+        rank = i;
+    break;
+  }
+  }
+  return step * static_cast<float>(rank);
+}
+
+// Handle for a completion callback: cancel it, or redirect the track and
+// the callback that belonged to the old move is dropped with it.
+struct Completion {
+  std::shared_ptr<bool> live;
+  void cancel() const {
+    if (live)
+      *live = false;
+  }
+  bool cancelled() const { return !live || !*live; }
+};
+
 template <typename T> struct Track {
   using C = Components<T>;
   static constexpr size_t N = C::N;
@@ -100,6 +156,7 @@ template <typename T> struct Track {
     Vec target{};
     Mode mode{Spring{}};
     float delay = 0.f;
+    bool carry_velocity = false;
   };
 
   T value() const { return C::from(pos); }
@@ -113,27 +170,55 @@ template <typename T> struct Track {
   }
   bool active() const { return is_active; }
   bool reversed() const { return dir < 0.f; }
+  // Units per second, in the track's own components. For a colour this is
+  // the OKLab velocity pushed back through the colour conversion, so it is
+  // only really meaningful for float/Vector2/Rectangle tracks.
+  T velocity() const { return C::from(vel); }
+  // Wall time this move has been advanced, delays and repeats included.
+  // elapsed() is the current step's clock and resets per step.
+  float total_elapsed() const { return total_time; }
+  int iterations() const { return iterations_done; }
+  bool paused() const { return track_paused; }
 
-  Track &from(T v) {
+  Track &from(T v) { return from(v, T{}); }
+  // Start already moving: a thrown card, a flicked list, a drag let go.
+  Track &from(T v, T velocity) {
     has_started = true;
     has_step = false;
     pos = C::to(v);
-    vel.fill(0.f);
+    vel = C::to(velocity);
+    if constexpr (N == 4) { /* colour/rect: caller passes component units */ }
     queue.clear();
     chain.clear();
     is_active = false;
     repeating = false;
+    repeat_count = 1;
+    iterations_done = 0;
+    alternate = false;
+    forward_cycle = true;
+    total_time = 0.f;
+    track_paused = false;
+    drop_completion();
     dir = 1.f;
     return *this;
   }
 
   Track &to(T v, Mode mode = Spring{}) {
+    // Redirecting mid-flight carries the velocity into the new move, for a
+    // timeline as well as a spring; starting from rest does not invent one.
+    const bool carry = is_active || any_velocity();
     has_started = true;
     queue.clear();
     chain.clear();
     repeating = false;
+    repeat_count = 1;
+    iterations_done = 0;
+    alternate = false;
+    forward_cycle = true;
     is_active = false;
-    Step s{C::to(v), std::move(mode), 0.f};
+    drop_completion();
+    Step s{C::to(v), std::move(mode), head_delay, carry};
+    head_delay = 0.f;
     chain.push_back(s);
     begin(s);
     if (instant_flag() && !is_essential) {
@@ -142,6 +227,25 @@ template <typename T> struct Track {
     }
     return *this;
   }
+  Track &to(T v, Mode mode, T velocity) {
+    vel = C::to(velocity);
+    is_active = true; // so to() treats this as a handoff, not a start
+    return to(v, std::move(mode));
+  }
+  // Head delay, said before the move: track.after(0.1f).to(...). After a
+  // to() it adds to the running step's delay instead.
+  Track &after(float seconds) {
+    if (is_active)
+      delay_left += std::max(seconds, 0.f);
+    else
+      head_delay = std::max(seconds, 0.f);
+    return *this;
+  }
+  Track &pause(bool on = true) {
+    track_paused = on;
+    return *this;
+  }
+  Track &resume() { return pause(false); }
 
   Track &then(T v, Mode mode = Spring{}) {
     Step s{C::to(v), std::move(mode), 0.f};
@@ -168,6 +272,24 @@ template <typename T> struct Track {
 
   Track &repeat(bool on = true) {
     repeating = on;
+    repeat_count = on ? -1 : 1;
+    return *this;
+  }
+  // Play the chain `count` times in total, then finish (CSS iteration
+  // count). repeat(1) is the ordinary single play.
+  Track &repeat(int count) {
+    repeat_count = std::max(count, 1);
+    repeating = repeat_count > 1;
+    return *this;
+  }
+  // Each repeat plays the chain back the way it came instead of jumping
+  // to the start. Combine with repeat(n) or repeat(true).
+  Track &repeat_alternate(bool on = true) {
+    alternate = on;
+    if (on && repeat_count == 1) {
+      repeating = true;
+      repeat_count = -1;
+    }
     return *this;
   }
 
@@ -175,10 +297,31 @@ template <typename T> struct Track {
     is_essential = on;
     return *this;
   }
+  bool essential() const { return is_essential; }
+  // This track keeps moving under reduced motion (opacity/colour fades).
+  Track &reduced_fade(bool on = true) {
+    fades_when_reduced = on;
+    return *this;
+  }
+  Track &cancel() {
+    is_active = false;
+    queue.clear();
+    return *this;
+  }
 
   Track &on_complete(std::function<void()> fn) {
     complete_cb = std::move(fn);
+    complete_live.reset();
     return *this;
+  }
+  Completion on_complete_handle(std::function<void()> fn) {
+    auto live = std::make_shared<bool>(true);
+    complete_live = live;
+    complete_cb = [live, fn = std::move(fn)] {
+      if (*live && fn)
+        fn();
+    };
+    return {live};
   }
 
   Track &reverse() {
@@ -225,9 +368,11 @@ template <typename T> struct Track {
   }
 
   void advance(float dt) {
-    if (!is_active)
+    if (!is_active || track_paused)
       return;
-    if (instant_flag() && !is_essential) {
+    total_time += std::max(dt, 0.f);
+    if ((instant_flag() || (reduced_flag() && !fades_when_reduced)) &&
+        !is_essential) {
       while (!queue.empty()) {
         start_pos = step.target;
         step = queue.front();
@@ -273,16 +418,33 @@ template <typename T> struct Track {
         Step next = queue.front();
         queue.pop_front();
         begin(next);
-      } else if (repeating && !chain.empty()) {
+      } else if (repeating && !chain.empty() &&
+                 (repeat_count < 0 || iterations_done + 1 < repeat_count)) {
         if (cycle_budget && carry >= *cycle_budget)
           return;
         cycle_budget = carry;
-        pos = chain_start;
+        iterations_done++;
         vel.fill(0.f);
-        for (size_t i = 1; i < chain.size(); ++i)
-          queue.push_back(chain[i]);
-        begin(chain.front());
+        std::vector<Step> steps = chain;
+        if (alternate) {
+          forward_cycle = !forward_cycle;
+          if (!forward_cycle) {
+            std::vector<Vec> points{chain_start};
+            for (const auto &c : chain)
+              points.push_back(c.target);
+            steps.clear();
+            for (size_t i = chain.size(); i-- > 0;)
+              steps.push_back(
+                  Step{points[i], chain[i].mode, chain[i].delay, false});
+          }
+        } else {
+          pos = chain_start;
+        }
+        for (size_t i = 1; i < steps.size(); ++i)
+          queue.push_back(steps[i]);
+        begin(steps.front());
       } else {
+        iterations_done++;
         finish();
         return;
       }
@@ -329,7 +491,18 @@ private:
                              m, SpringState{start_pos[i], start_vel[i], step.target[i]}));
             return worst;
           } else {
-            vel.fill(0.f);
+            vel_correction.fill(0.f);
+            if (s.carry_velocity && m.repeat == Timeline::Repeat::Once &&
+                m.length() > 0.f) {
+              const float h = std::min(1e-3f, m.length());
+              const float slope0 = (m.at(h) - m.at(0.f)) / h;
+              for (size_t i = 0; i < N; ++i)
+                vel_correction[i] =
+                    start_vel[i] - slope0 * (step.target[i] - start_pos[i]);
+            } else if (!s.carry_velocity) {
+              vel.fill(0.f);
+              start_vel.fill(0.f);
+            }
             return m.repeat == Timeline::Repeat::Once
                        ? m.length()
                        : std::numeric_limits<float>::infinity();
@@ -351,8 +524,24 @@ private:
             }
           } else {
             const float p = m.at(time);
-            for (size_t i = 0; i < N; ++i)
-              pos[i] = std::lerp(start_pos[i], step.target[i], p);
+            const float len = m.length();
+            const float h = 1e-3f;
+            const float slope =
+                len > 0.f ? (m.at(time + h) - m.at(std::max(time - h, 0.f))) /
+                                (time + h - std::max(time - h, 0.f))
+                          : 0.f;
+            const float u = len > 0.f ? std::clamp(time / len, 0.f, 1.f) : 1.f;
+            // Velocity handoff correction: starts at the inherited
+            // derivative, is gone by the end, so the move still lands on
+            // the timeline's own target at the timeline's own time.
+            const float blend = time * (1.f - u) * (1.f - u);
+            const float blend_d = (1.f - u) * (1.f - 3.f * u);
+            for (size_t i = 0; i < N; ++i) {
+              pos[i] = std::lerp(start_pos[i], step.target[i], p) +
+                       vel_correction[i] * blend;
+              vel[i] = slope * (step.target[i] - start_pos[i]) +
+                       vel_correction[i] * blend_d;
+            }
           }
         },
         step.mode);
@@ -371,6 +560,19 @@ private:
     }
   }
 
+  bool any_velocity() const {
+    for (float v : vel)
+      if (v != 0.f)
+        return true;
+    return false;
+  }
+  void drop_completion() {
+    if (complete_live) {
+      *complete_live = false;
+      complete_live.reset();
+      complete_cb = nullptr;
+    }
+  }
   void finish() {
     is_active = false;
     notify();
@@ -378,7 +580,7 @@ private:
       complete_cb();
   }
 
-  Vec pos{}, vel{}, start_pos{}, start_vel{}, chain_start{};
+  Vec pos{}, vel{}, start_pos{}, start_vel{}, chain_start{}, vel_correction{};
   Step step{};
   std::deque<Step> queue;
   std::vector<Step> chain;
@@ -391,9 +593,29 @@ private:
   bool has_started = false;
   bool has_step = false;
   bool is_essential = false;
+  bool fades_when_reduced = false;
+  bool track_paused = false;
+  bool alternate = false;
+  bool forward_cycle = true;
+  int repeat_count = 1;
+  int iterations_done = 0;
+  float total_time = 0.f;
+  float head_delay = 0.f;
   std::function<void()> complete_cb;
+  std::shared_ptr<bool> complete_live;
   std::vector<Watcher> watchers;
 };
+
+// Delay arbitrary already-built tracks by rank: cards, rows, chips -- the
+// helper text units had and everything else re-derived.
+template <typename T>
+inline void stagger(std::span<Track<T> *> tracks, float step,
+                    StaggerOrder order = StaggerOrder::Forward,
+                    size_t seed = 0) {
+  for (size_t i = 0; i < tracks.size(); ++i)
+    if (tracks[i])
+      tracks[i]->after(stagger_delay(i, tracks.size(), step, order, seed));
+}
 
 } // namespace motion
 } // namespace afterhours

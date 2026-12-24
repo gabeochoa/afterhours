@@ -111,6 +111,8 @@ ALL_TESTS := \
 	ui_update_lifecycle_test \
 	ui_update_lifecycle_single_test \
 	drag_preview_test \
+	drag_groups_test \
+	drag_motion_test \
 	drag_scroll_hit_test \
 	parent_gesture_test \
 	label_clip_test \
@@ -471,6 +473,7 @@ lighting_zones_test \
 	edit_keys_test \
 	raw_text_edit_test \
 	tab_container_test \
+	tab_strip_test \
 	segmented_control_test \
 	tab_toggle_geometry_test \
 	small_components_test \
@@ -631,6 +634,7 @@ RAYLIB_TESTS := \
 	stepper_test \
 	styling_test \
 	tab_container_test \
+	tab_strip_test \
 	segmented_control_test \
 	small_components_test \
 	text_area_test \
