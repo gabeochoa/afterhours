@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <concepts>
 #include <atomic>
+#include <cmath>
 #include <format>
 #include <functional>
 #include <optional>
@@ -425,6 +426,32 @@ struct HandleMouseMoveCommand : System<PendingE2ECommand> {
         auto [sw, sh] = e2e_screen_size();
         test_input::set_mouse_position(cmd.coord_arg(0, sw),
                                        cmd.coord_arg(1, sh));
+        cmd.consume();
+    }
+};
+
+struct HandleMouseDeltaCommand : System<PendingE2ECommand> {
+    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
+                               float) override {
+        if (cmd.is_consumed() || !cmd.is("mouse_delta")) return;
+        const auto pixels = [](const std::string &text) -> std::optional<float> {
+            try {
+                size_t read = 0;
+                const float value = std::stof(text, &read);
+                if (read != text.size() || !std::isfinite(value))
+                    return std::nullopt;
+                return value;
+            } catch (...) {
+                return std::nullopt;
+            }
+        };
+        const auto x = cmd.args.size() == 2 ? pixels(cmd.args[0]) : std::nullopt;
+        const auto y = cmd.args.size() == 2 ? pixels(cmd.args[1]) : std::nullopt;
+        if (!x || !y) {
+            cmd.fail("mouse_delta requires two pixel arguments: mouse_delta x y");
+            return;
+        }
+        input_injector::add_mouse_delta(*x, *y);
         cmd.consume();
     }
 };

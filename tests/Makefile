@@ -244,6 +244,7 @@ ALL_TESTS := \
 	press_delay_test \
 	graphics_key_injection_test \
 	e2e_gamepad_test \
+	e2e_mouse_delta_test \
 	e2e_key_command_test \
 	e2e_type_command_test \
 	overlay_layer_test \
@@ -582,6 +583,7 @@ RAYLIB_TESTS := \
 	input_activity_snapshot_test \
 	input_enum_actions_test \
 	mouse_injection_parity_test \
+	e2e_mouse_delta_test \
 	mouse_press_edge_test \
 	input_axis_edge_test \
 	input_overlay_test \

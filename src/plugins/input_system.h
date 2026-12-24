@@ -894,6 +894,12 @@ struct input : developer::Plugin {
         return {0, 0};
     }
     static MousePosition get_mouse_delta() {
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+        if (testing::test_input::detail::test_mode) {
+            auto d = testing::input_injector::get_mouse_delta();
+            return {d.x, d.y};
+        }
+#endif
         log_error("@notimplemented get_mouse_delta");
         return {0, 0};
     }

@@ -126,6 +126,13 @@ inline Vector2Type get_mouse_position() {
   });
 }
 
+inline Vector2Type get_mouse_delta() {
+  return afterhours::testing::test_input::get_mouse_delta<Vector2Type>([]() {
+    auto d = afterhours::graphics::get_mouse_delta();
+    return Vector2Type{d.x, d.y};
+  });
+}
+
 inline float get_mouse_wheel_move() {
   // In test mode the scripted wheel is the input; returning 0 here made
   // scroll_wheel invisible to anything polling directly.
