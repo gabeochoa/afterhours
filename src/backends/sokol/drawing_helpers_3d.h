@@ -30,7 +30,7 @@ inline float screen_h() {
 }
 } // namespace detail_3d
 
-inline void begin_3d(Camera3D &cam) {
+inline void begin_3d(const Camera3D &cam) {
   detail_lowlevel::sync_begin_3d(cam, detail_3d::screen_w() / detail_3d::screen_h());
   sgl_matrix_mode_projection();
   sgl_push_matrix();
@@ -467,7 +467,7 @@ inline void draw_triangle_3d(Vector3Type v1, Vector3Type v2, Vector3Type v3,
 }
 
 namespace detail_billboard {
-inline void quad(Camera3D &cam, TextureType texture, RectangleType source,
+inline void quad(const Camera3D &cam, TextureType texture, RectangleType source,
                  Vector3Type position, Vector3Type up, Vector2Type size,
                  Vector2Type origin, float rotation, Color tint) {
   capture::record("billboard",
@@ -515,7 +515,7 @@ inline void quad(Camera3D &cam, TextureType texture, RectangleType source,
 }
 } // namespace detail_billboard
 
-inline void draw_billboard(Camera3D &cam, TextureType texture,
+inline void draw_billboard(const Camera3D &cam, TextureType texture,
                            Vector3Type position, float size, Color tint) {
   detail_billboard::quad(cam, texture,
                          RectangleType{0, 0, texture.width, texture.height},
@@ -524,14 +524,14 @@ inline void draw_billboard(Camera3D &cam, TextureType texture,
                          Vector2Type{size / 2, size / 2}, 0.f, tint);
 }
 
-inline void draw_billboard_rec(Camera3D &cam, TextureType texture,
+inline void draw_billboard_rec(const Camera3D &cam, TextureType texture,
                                RectangleType source, Vector3Type position,
                                Vector2Type size, Color tint) {
   detail_billboard::quad(cam, texture, source, position, Vector3Type{0, 1, 0},
                          size, Vector2Type{size.x / 2, size.y / 2}, 0.f, tint);
 }
 
-inline void draw_billboard_pro(Camera3D &cam, TextureType texture,
+inline void draw_billboard_pro(const Camera3D &cam, TextureType texture,
                                RectangleType source, Vector3Type position,
                                Vector3Type up, Vector2Type size,
                                Vector2Type origin, float rotation, Color tint) {

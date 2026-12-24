@@ -27,7 +27,7 @@ inline void record_at(const char *op, Vector3Type pos, Color c) {
 }
 } // namespace detail_mesh
 
-inline void begin_3d(Camera3D &) {}
+inline void begin_3d(const Camera3D &) {}
 inline void end_3d() {}
 
 inline void draw_cube(Vector3Type pos, float w, float h, float d, Color c) {
@@ -67,15 +67,15 @@ inline void draw_triangle_3d(Vector3Type v1, Vector3Type, Vector3Type,
                              Color c) {
   detail_mesh::record_at("triangle_3d", v1, c);
 }
-inline void draw_billboard(Camera3D &, TextureType, Vector3Type position,
+inline void draw_billboard(const Camera3D &, TextureType, Vector3Type position,
                            float, Color tint) {
   detail_mesh::record_at("billboard", position, tint);
 }
-inline void draw_billboard_rec(Camera3D &, TextureType, RectangleType,
+inline void draw_billboard_rec(const Camera3D &, TextureType, RectangleType,
                                Vector3Type position, Vector2Type, Color tint) {
   detail_mesh::record_at("billboard", position, tint);
 }
-inline void draw_billboard_pro(Camera3D &, TextureType, RectangleType,
+inline void draw_billboard_pro(const Camera3D &, TextureType, RectangleType,
                                Vector3Type position, Vector3Type, Vector2Type,
                                Vector2Type, float, Color tint) {
   detail_mesh::record_at("billboard", position, tint);

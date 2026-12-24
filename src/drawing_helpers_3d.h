@@ -680,8 +680,14 @@ inline void draw_circle_3d(Vector3Type center, float radius,
   }
 }
 
+// Begin and the billboards take the camera by const reference on every
+// backend, because none of them modifies it: raylib's BeginMode3D takes it
+// by value, sokol reads its fields into sokol-gl, and the headless pair
+// ignore it. A game can therefore draw through a camera it only holds a
+// const view of, or a temporary. update_camera above really does modify
+// its camera, so it keeps the mutable reference.
 struct ScopedMode3D {
-  explicit ScopedMode3D(Camera3D &cam) { begin_3d(cam); }
+  explicit ScopedMode3D(const Camera3D &cam) { begin_3d(cam); }
   ~ScopedMode3D() { end_3d(); }
   ScopedMode3D(const ScopedMode3D &) = delete;
   ScopedMode3D &operator=(const ScopedMode3D &) = delete;
