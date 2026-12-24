@@ -110,12 +110,16 @@ struct UIComponent : BaseComponent {
   bool should_hide = false;
   bool was_rendered_to_screen = false;
   bool absolute = false;
-  // Absolute children of a control anchor to its box, not its content area.
-  // A button's padding insets flow content and sizes the label; it was never
-  // a coordinate origin, and treating it as one put an arrow declared at
-  // (12, 10) one default padding below the label. Plain containers keep the
-  // content box that trailing_anchor_test pins.
+  // Buttons: absolute children anchor to the box; containers keep content box.
   bool absolute_children_use_box = false;
+  float absolute_extent(Axis a) const {
+    return absolute_children_use_box
+               ? computed[a]
+               : fmaxf(0.f, computed[a] - computed_padd[a]);
+  }
+  float absolute_padding(Axis a) const {
+    return absolute_children_use_box ? 0.f : computed_padd[a];
+  }
   bool skip_grid_snap = false;
   bool skip_when_tabbing = false;
   std::optional<float> focus_ring_offset;

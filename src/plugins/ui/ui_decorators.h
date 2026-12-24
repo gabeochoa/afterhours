@@ -53,13 +53,11 @@ inline auto with_brackets(HasUIContext auto &ctx, Color color,
     if (w <= 0 || h <= 0)
       return;
 
-    // Account for padding so brackets sit at the visual outer edge. A
-    // control's absolute children already start at its box.
-    const bool box = cmp.absolute_children_use_box;
-    float pl = box ? 0.f : cmp.computed_padd[Axis::left];
-    float pr = box ? 0.f : cmp.computed_padd[Axis::right];
-    float pt = box ? 0.f : cmp.computed_padd[Axis::top];
-    float pb = box ? 0.f : cmp.computed_padd[Axis::bottom];
+    // Account for padding so brackets sit at the visual outer edge
+    float pl = cmp.absolute_padding(Axis::left);
+    float pr = cmp.absolute_padding(Axis::right);
+    float pt = cmp.absolute_padding(Axis::top);
+    float pb = cmp.absolute_padding(Axis::bottom);
 
     // Account for border so brackets sit outside it
     float bw = 0.0f;
@@ -125,11 +123,10 @@ inline auto with_grid_bg(HasUIContext auto &ctx, float cell_size,
       return;
 
     // Account for padding so grid fills the full visual area
-    const bool box = cmp.absolute_children_use_box;
-    float pl = box ? 0.f : cmp.computed_padd[Axis::left];
-    float pr = box ? 0.f : cmp.computed_padd[Axis::right];
-    float pt = box ? 0.f : cmp.computed_padd[Axis::top];
-    float pb = box ? 0.f : cmp.computed_padd[Axis::bottom];
+    float pl = cmp.absolute_padding(Axis::left);
+    float pr = cmp.absolute_padding(Axis::right);
+    float pt = cmp.absolute_padding(Axis::top);
+    float pb = cmp.absolute_padding(Axis::bottom);
     float full_w = w + pl + pr;
     float full_h = h + pt + pb;
 

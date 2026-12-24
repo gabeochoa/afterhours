@@ -1879,12 +1879,8 @@ struct AutoLayout {
 
       // Dont worry about any children that are absolutely positioned
       if (child.absolute) {
-        resolve_absolute_rel(
-            child,
-            widget.absolute_children_use_box ? widget.computed[Axis::X]
-                                             : container_w,
-            widget.absolute_children_use_box ? widget.computed[Axis::Y]
-                                             : container_h);
+        resolve_absolute_rel(child, widget.absolute_extent(Axis::X),
+                             widget.absolute_extent(Axis::Y));
         compute_relative_positions(child);
         continue;
       }
@@ -2152,13 +2148,15 @@ struct AutoLayout {
       UIComponent &parent = cmp(widget.parent);
       // Include parent's position, margin, AND padding to position child
       // within parent's content area (after padding)
-      const bool from_box =
-          widget.absolute && parent.absolute_children_use_box;
+      const auto pad = [&](Axis a) {
+        return widget.absolute ? parent.absolute_padding(a)
+                               : parent.computed_padd[a];
+      };
       offset = Vector2Type{
           parent.computed_rel[Axis::X] + parent.computed_margin[Axis::left] +
-              (from_box ? 0.f : parent.computed_padd[Axis::left]),
+              pad(Axis::left),
           parent.computed_rel[Axis::Y] + parent.computed_margin[Axis::top] +
-              (from_box ? 0.f : parent.computed_padd[Axis::top]),
+              pad(Axis::top),
       };
       widget.computed_rel[Axis::X] += offset.x;
       widget.computed_rel[Axis::Y] += offset.y;
@@ -2242,16 +2240,8 @@ struct AutoLayout {
     al.solve_violations(widget);
     if (widget.absolute && widget.parent != -1) {
       UIComponent &parent = al.cmp(widget.parent);
-      al.resolve_absolute_rel(
-          widget,
-          parent.absolute_children_use_box
-              ? parent.computed[Axis::X]
-              : fmaxf(0.f,
-                      parent.computed[Axis::X] - parent.computed_padd[Axis::X]),
-          parent.absolute_children_use_box
-              ? parent.computed[Axis::Y]
-              : fmaxf(0.f, parent.computed[Axis::Y] -
-                               parent.computed_padd[Axis::Y]));
+      al.resolve_absolute_rel(widget, parent.absolute_extent(Axis::X),
+                              parent.absolute_extent(Axis::Y));
     } else if (widget.absolute) {
       widget.computed_rel[Axis::X] = widget.absolute_pos_x;
       widget.computed_rel[Axis::Y] = widget.absolute_pos_y;

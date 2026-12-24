@@ -2,20 +2,13 @@
 #include <afterhours/src/graphics.h>
 
 #include <cmath>
-#include <cstring>
-#include <string>
 
 using namespace afterhours;
 using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
 
-// Cartographer C-039: an arrow declared at (12, 10) inside a labelled Back
-// button landed one default button padding further down and right, below the
-// label, so the game moved the text to a sibling over a transparent button.
-
 namespace {
 
-std::string SHOT_PATH;
 constexpr Color ARROW_BG{178, 62, 48, 255};
 constexpr Color BUTTON_BG{238, 228, 199, 255};
 
@@ -46,22 +39,8 @@ Scene build_back_button(ui_test::ImmTestHarness &h) {
                        .with_custom_text_color(Color{255, 255, 255, 255})
                        .with_alignment(TextAlignment::Center)
                        .with_font_size(pixels(26))
-                       .with_corner_radius(6.f)
                        .with_skip_tabbing(true)
                        .with_debug_name("back_arrow"));
-  div(h.context(), mk(back.ent(), 1),
-      ComponentConfig{}
-          .with_label("8, 6")
-          .with_size(ComponentSize{pixels(58), pixels(28)})
-          .with_absolute_position(AbsoluteAnchor::TrailingBottom, pixels(8),
-                                  pixels(6))
-          .with_custom_background(Color{52, 66, 58, 255})
-          .with_custom_text_color(Color{255, 255, 255, 255})
-          .with_alignment(TextAlignment::Center)
-          .with_font_size(pixels(18))
-          .with_corner_radius(6.f)
-          .with_skip_tabbing(true)
-          .with_debug_name("trailing_badge"));
   h.layout_only();
   return {back.ent().id, arrow.ent().id};
 }
@@ -82,16 +61,6 @@ bool near_color(Color a, Color b, int tol = 14) {
          std::abs(a.b - b.b) <= tol;
 }
 
-void export_shot(const RGBACapture &capture) {
-  if (SHOT_PATH.empty())
-    return;
-  raylib::Image img{const_cast<uint8_t *>(capture.pixels.data()),
-                    capture.width, capture.height, 1,
-                    raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-  CHECK(raylib::ExportImage(img, SHOT_PATH.c_str()));
-  img.data = nullptr;
-}
-
 } // namespace
 
 TEST(arrow_lands_at_declared_spot_in_labelled_button) {
@@ -99,7 +68,7 @@ TEST(arrow_lands_at_declared_spot_in_labelled_button) {
   const Scene s = build_back_button(h);
   const RectangleType btn = rect_of(s.button_id);
   const RectangleType arrow = rect_of(s.arrow_id);
-  // The button really does carry default padding, or this proves nothing.
+  // Default padding must be present, or this proves nothing.
   const auto &cmp =
       UICollectionHolder::getEntityForID(s.button_id).asE().get<UIComponent>();
   CHECK(cmp.computed_padd[Axis::left] > 8.f);
@@ -171,8 +140,6 @@ TEST(flow_children_and_plain_containers_keep_the_content_box) {
                      .with_absolute_position(0, 0)
                      .with_debug_name("panel_abs"));
   h.layout_only();
-  // Padding still means something for flow, and the generic container
-  // semantics trailing_anchor_test pins did not move under this fix.
   CHECK_APPROX(rect_of(flow.ent().id).x, 124.f);
   CHECK_APPROX(rect_of(flow.ent().id).y, 84.f);
   CHECK_APPROX(rect_of(abs.ent().id).x, 120.f);
@@ -189,36 +156,19 @@ TEST(rendered_arrow_and_its_label_sit_inside_the_declared_box) {
   const RectangleType arrow = rect_of(s.arrow_id);
   graphics::begin_frame();
   graphics::clear_background(Color{52, 66, 58, 255});
-  draw_text("Back button: arrow declared at button + (12, 10)", 180, 140, 24,
-            Color{240, 236, 220, 255});
   RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
       h.root(), h.context(), fonts, 0.f);
-  // Markers the app draws after the UI: the declared origin, and the button
-  // box the coordinates are relative to.
-  draw_rectangle_outline(btn, Color{255, 214, 120, 255});
-  draw_line_ex({btn.x + 12.f, btn.y - 26.f}, {btn.x + 12.f, btn.y + 10.f},
-               2.f, Color{255, 214, 120, 255});
-  draw_line_ex({btn.x - 26.f, btn.y + 10.f}, {btn.x + 12.f, btn.y + 10.f},
-               2.f, Color{255, 214, 120, 255});
-  draw_text("12", btn.x + 16.f, btn.y - 30.f, 20, Color{255, 214, 120, 255});
-  draw_text("10", btn.x - 52.f, btn.y + 2.f, 20, Color{255, 214, 120, 255});
-  draw_text("yellow = button box and declared arrow origin", 180, 350, 20,
-            Color{220, 224, 210, 255});
-  draw_text("red arrow at (12, 10); dark badge trailing by (8, 6)", 180, 382, 20,
-            Color{220, 224, 210, 255});
   graphics::end_frame();
   auto capture = capture_render_texture_rgba(graphics::get_render_texture());
   CHECK(capture.has_value());
   if (!capture)
     return;
-  // Arrow fill just inside the declared box, button fill just outside it.
   CHECK(near_color(pixel_at(*capture, static_cast<int>(arrow.x) + 5,
                             static_cast<int>(arrow.y) + 5),
                    ARROW_BG));
   CHECK(near_color(pixel_at(*capture, static_cast<int>(btn.x) + 6,
                             static_cast<int>(btn.y) + 5),
                    BUTTON_BG));
-  // The "<" label rendered inside its own box, not below the Back label.
   int label_pixels = 0;
   for (int y = static_cast<int>(arrow.y);
        y < static_cast<int>(arrow.y + arrow.height); ++y)
@@ -227,13 +177,9 @@ TEST(rendered_arrow_and_its_label_sit_inside_the_declared_box) {
       if (pixel_at(*capture, x, y).r > 200 && pixel_at(*capture, x, y).g > 200)
         ++label_pixels;
   CHECK(label_pixels > 10);
-  export_shot(*capture);
 }
 
-int main(int argc, char **argv) {
-  for (int i = 1; i + 1 < argc; ++i)
-    if (std::strcmp(argv[i], "--shot") == 0)
-      SHOT_PATH = argv[i + 1];
+int main() {
   graphics::Config config;
   config.display = graphics::DisplayMode::Headless;
   config.width = 800;
