@@ -96,11 +96,7 @@ struct ScriptArguments {
         return result;
     }
 
-    // The one thing that may follow a complete argument list: the scope
-    // that says which subtree a name means. Anything else is a parse
-    // error rather than a token quietly dropped on the floor, because a
-    // dropped scope and a dropped typo look exactly alike in the failure
-    // that follows.
+    // Only a scope may follow; anything else is a parse error, not a drop.
     std::vector<std::string> trailing_scopes() {
         std::vector<std::string> scopes;
         while (error.empty() && !empty()) {
@@ -117,11 +113,8 @@ struct ScriptArguments {
         return scopes;
     }
 
-    // Quoted text, then an optional scope. Quoting is what says where the
-    // text ends, so `expect_input_text field "left pane keeps this"
-    // under=split_left` can finally be written; the unquoted rest of the
-    // line stays literal, a trailing `under=` in it included, because
-    // that text is somebody's draft until quotes say otherwise.
+    // Quoted text, then optional scope. Unquoted rest stays literal,
+    // a trailing under= included.
     std::string rest_with_scopes(std::vector<std::string> &scopes) {
         if (empty() || input.peek() != '"') return rest();
         auto result = next();
@@ -312,7 +305,8 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
                    cmd.name == "expect_terminal_output_contains") {
             cmd.args.push_back(args.rest());
             cmd.wait_seconds = 1 * frame;
-        } else if (cmd.name == "expect_selected_text") {
+        } else if (cmd.name == "expect_selected_text" ||
+                   cmd.name == "expect_input_text") {
             std::string name = args.next();
             cmd.args.push_back(name);
             std::vector<std::string> scopes;
@@ -332,13 +326,6 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
                                 : cmd.name == "double_click_ui" ? 8
                                                                 : 2) *
                                frame;
-        } else if (cmd.name == "expect_input_text") {
-            std::string name = args.next();
-            cmd.args.push_back(name);
-            std::vector<std::string> scopes;
-            cmd.args.push_back(args.rest_with_scopes(scopes));
-            for (auto &scope : scopes) cmd.args.push_back(std::move(scope));
-            cmd.wait_seconds = 1 * frame;
         } else if (cmd.name == "screenshot" ||
                    cmd.name == "screenshot_fresh") {
             std::string name = args.next();
@@ -406,10 +393,6 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             const size_t count = detail::contains(detail::two_arg_commands, cmd.name) ? 2 : 3;
             while (cmd.args.size() < count && !args.empty())
                 cmd.args.push_back(args.next());
-            // The scope the handlers already strip. It used to be read by
-            // nobody: the fixed count above filled, and whatever followed
-            // it -- `expect_input_selection field 0 5 under=left` -- was
-            // dropped without a word.
             for (auto &scope : args.trailing_scopes()) {
                 if (cmd.name == "expect_window_size")
                     args.error = "Unexpected argument '" + scope +

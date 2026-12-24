@@ -71,54 +71,33 @@ enum struct UIVisibility {
   Rendered,
   RenderedPartiallyVisible,
   Clickable,
-  // Produced by the most recent UI build, on screen or not. A widget
-  // whose imm call stopped keeps its entity, rect and debug name for
-  // `ui_retire_grace_frames` (90) frames, so Any counts that ghost
-  // beside the live copy that replaced it and the lookup reads
-  // ambiguous; Rendered goes the other way and loses a field built
-  // below the fold. This is the build ledger's own answer.
+  // Built by the most recent build, on screen or not: Any counts retired
+  // ghosts, Rendered loses fields below the fold.
   BuiltLastFrame,
 };
 
-// Who the most recent build produced, read off `existing_ui_elements`
-// once per lookup rather than scanned per candidate. The latest stamp
-// any live record carries is that build, whichever side of it a
-// handler runs on: before the build the retirement sweep has already
-// bumped `ui_build_frame`, after it the live widgets carry the new
-// number and the ghosts do not, and the maximum is right both times.
-// An entity with no record was made by hand, outside mk(), and has no
-// stamp to read; it answers with the rendered flag, which is what
-// every other command already asked it.
-struct BuiltLedger {
-  std::unordered_map<EntityID, bool> recorded;
-};
+// Latest live stamp is the most recent build, either side of the sweep.
+// No record (hand-made entity): fall back to the rendered flag.
+using BuiltLedger = std::unordered_map<EntityID, bool>;
 inline BuiltLedger built_ledger() {
   std::unordered_map<EntityID, size_t> stamps;
   size_t latest = 0;
-  bool any = false;
   for (const auto &[hash, record] : ui::imm::existing_ui_elements) {
     (void)hash;
     if (!ui::imm::live_ui_entity(record.entity, record.id)) continue;
     size_t &stamp = stamps[record.id];
     stamp = std::max(stamp, record.last_built_frame);
     latest = std::max(latest, record.last_built_frame);
-    any = true;
   }
   BuiltLedger ledger;
-  if (any)
-    for (const auto &[id, stamp] : stamps)
-      ledger.recorded[id] = stamp == latest;
+  for (const auto &[id, stamp] : stamps) ledger[id] = stamp == latest;
   return ledger;
 }
 inline bool built_last_frame(const Entity &entity, const BuiltLedger &ledger) {
-  if (const auto it = ledger.recorded.find(entity.id);
-      it != ledger.recorded.end())
+  if (const auto it = ledger.find(entity.id); it != ledger.end())
     return it->second;
   return entity.has<ui::UIComponent>() &&
          entity.get<ui::UIComponent>().was_rendered_to_screen;
-}
-inline bool built_last_frame(const Entity &entity) {
-  return built_last_frame(entity, built_ledger());
 }
 inline bool is_within_scope(const Entity &entity, EntityID scope);
 inline bool is_partially_visible(const Entity &entity);
@@ -242,9 +221,6 @@ struct ScopeOutcome {
 };
 inline ScopeOutcome resolve_scope_entity(const std::string &scope_name) {
   ScopeOutcome out;
-  // The scope gets the same ledger the target does, or the documented
-  // remedy for an ambiguous name is defeated by a retired pane still
-  // answering to the live pane's name.
   const BuiltLedger ledger = built_ledger();
   for (Entity &e : ui_query()
            .whereHasComponent<ui::UIComponentDebug>()

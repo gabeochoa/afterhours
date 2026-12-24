@@ -1,12 +1,5 @@
-// A quoted draft can be scoped, and an input lookup reads the copy the
-// most recent build produced rather than the one retirement is holding.
-//
-// Every assertion here is a real .e2e script run through the runner and
-// the registered handler pack, because the two halves of the bug lived
-// in different places: the parser refused anything after quoted text,
-// and the handlers resolved at Any visibility, so a pending-command
-// test of either one alone would have passed while scripts still could
-// not say the thing.
+// Real .e2e scripts through the runner: the parser and the handlers
+// each held half the bug.
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/e2e_testing/runner.h>
 
@@ -32,8 +25,6 @@ std::filesystem::path script_path(std::string_view text) {
   return path;
 }
 
-// One host loop: dispatch, run the handlers, then a render boundary so
-// a command waiting on a render checkpoint gets one.
 bool run_script(std::string_view text, int max_frames = 300) {
   const auto path = script_path(text);
   reset_command_error_count();
@@ -107,23 +98,16 @@ expect_selected_text composer "pane" under=split_left
 expect_input_selection composer 5 9 under=split_left
 expect_input_text composer "right pane" in=split_right
 )e2e"));
-  // Both copies are live, so the unscoped name is still ambiguous and
-  // still fails rather than picking one.
   CHECK(!run_script(
       R"e2e(expect_input_text composer "left pane keeps this")e2e"));
-  // A scope naming the wrong pane reads that pane's draft, not the
-  // other one's.
   CHECK(!run_script(
       R"e2e(expect_input_text composer "left pane keeps this" under=split_right)e2e"));
 }
 
 TEST(a_retired_composer_does_not_answer_to_its_old_name) {
   ImmTestHarness h;
-  // Frame one: the pane as it was. Frame two: the pane became a
-  // surface somewhere else, built from another call site under the
-  // same two names. The old entities keep their rects and names for
-  // the 90-frame grace, and the harness marks everything rendered, so
-  // only the build ledger can tell them apart.
+  // Same names rebuilt elsewhere; the old entities keep rects for the
+  // 90-frame grace and the harness marks everything rendered.
   h.begin_frame();
   auto old_pane = ui::imm::div(h.context(), ui::imm::mk(h.root(), 0),
                                ui::imm::ComponentConfig{}
@@ -141,8 +125,9 @@ TEST(a_retired_composer_does_not_answer_to_its_old_name) {
                                     .with_debug_name("pane"));
   Entity &live = field_in(h, live_pane.ent(), 0, "composer", "the live draft");
   h.layout_only();
-  CHECK(ui_commands::built_last_frame(live));
-  CHECK(!ui_commands::built_last_frame(old_pane.ent()));
+  const auto ledger = ui_commands::built_ledger();
+  CHECK(ui_commands::built_last_frame(live, ledger));
+  CHECK(!ui_commands::built_last_frame(old_pane.ent(), ledger));
 
   CHECK(run_script(R"e2e(
 expect_input_text composer "the live draft"
@@ -159,8 +144,6 @@ TEST(a_hand_made_field_answers_with_the_rendered_flag) {
                    .with_size({ui::pixels(100), ui::pixels(40)})
                    .with_debug_name("built"));
   h.layout_only();
-  // Outside mk(), so no ledger record: a dropdown's options and their
-  // kin. Rendered is the only thing anyone knows about it.
   Entity &raw = h.coll.createEntity();
   raw.addComponent<ui::UIComponent>(raw.id);
   raw.addComponent<ui::UIComponentDebug>("raw_field");
@@ -183,13 +166,9 @@ TEST(the_parser_admits_a_scope_and_nothing_else) {
   CHECK(scoped.size() == 1 && scoped[0].parse_error.empty());
   CHECK(scoped[0].args ==
         std::vector<std::string>({"composer", "a draft", "under=my panel"}));
-  // Unquoted text is the rest of the line, a scope-shaped word in it
-  // included: somebody can type that draft.
   auto literal = parse("expect_input_text composer see under=split_left");
   CHECK(literal[0].args ==
         std::vector<std::string>({"composer", "see under=split_left"}));
-  // Commands with no subtree to name keep refusing a trailing token,
-  // and a fixed-arity command no longer drops one silently.
   for (const auto line :
        {R"e2e(expect_input_text composer "a draft" bogus)e2e",
         R"e2e(expect_input_text composer "a draft" under=)e2e",
