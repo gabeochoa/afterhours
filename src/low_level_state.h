@@ -57,6 +57,7 @@ MatrixType backend_get_matrix_transform();
 void backend_set_clip_planes(float near_plane, float far_plane);
 void backend_set_clear_color(Color color);
 void backend_clear_screen_buffers(Color color);
+bool backend_clear_depth();
 void backend_begin_draw(DrawMode mode);
 void backend_end_draw();
 void backend_vertex3f(float x, float y, float z);

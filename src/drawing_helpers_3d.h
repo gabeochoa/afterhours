@@ -775,4 +775,40 @@ struct ScopedMode3D {
   ScopedMode3D &operator=(const ScopedMode3D &) = delete;
 };
 
+// A first-person view model: the hand and the held stone drawn after the
+// world, with depth of their own.
+//
+// The order is the whole feature. Pending immediate vertices flush first,
+// then depth clears while the colour stays, then the view model's own
+// camera begins. Within the pass depth behaves normally, so fingers still
+// occlude the stone and leather drawn before cloth doesn't win by accident;
+// what the model can't do is lose to a wall, however close that wall is.
+// Draw material groups in any order you like inside, but a group that goes
+// through its own shader still needs its batch flushed before the next, the
+// same as anywhere else -- this pass flushes once, at the boundary.
+//
+// Returns false where the backend can't clear depth mid-pass, which today
+// is sokol. The camera still begins, so the call stays balanced and the
+// model draws, but it shares the world's depth and the caller gets to know
+// that rather than finding out from a screenshot. Clear depth yourself
+// with clear_depth() when you don't want a second camera.
+inline bool begin_view_model(Camera3D &cam) {
+  const bool independent = detail_lowlevel::backend_clear_depth();
+  begin_3d(cam);
+  capture::record("view_model", RectangleType{cam.position.x, cam.position.z, 0, 0},
+                  Color{255, 255, 255, 255}, independent ? "depth" : "shared");
+  return independent;
+}
+
+inline void end_view_model() { end_3d(); }
+
+struct ScopedViewModel {
+  bool independent_depth;
+  explicit ScopedViewModel(Camera3D &cam)
+      : independent_depth(begin_view_model(cam)) {}
+  ~ScopedViewModel() { end_view_model(); }
+  ScopedViewModel(const ScopedViewModel &) = delete;
+  ScopedViewModel &operator=(const ScopedViewModel &) = delete;
+};
+
 } // namespace afterhours

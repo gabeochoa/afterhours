@@ -17,6 +17,7 @@
 #include "../../developer.h"
 #include "../../capture.h"
 #include "../../low_level_state.h"
+#include "../../warn_once.h"
 #include "../../render_capture.h"
 #include "../../graphics.h"
 #include "../../render_counters.h"
@@ -2557,6 +2558,18 @@ inline void backend_clear_screen_buffers(Color color) {
   const float w = static_cast<float>(graphics::get_screen_width());
   const float h = static_cast<float>(graphics::get_screen_height());
   draw_rectangle(RectangleType{0, 0, w, h}, color);
+}
+inline bool backend_clear_depth() {
+  // sokol_gfx clears depth only in a pass action, and this backend draws a
+  // frame as one pass whose attachments it doesn't keep around to reopen.
+  // Splitting the pass is the real fix and it's a bigger change than a
+  // view model should smuggle in, so this refuses out loud rather than
+  // letting a hand clip into a wall it was promised it wouldn't. A render
+  // texture pass does clear depth when it begins, which is the workaround
+  // meanwhile: draw the view model in its own target and composite it.
+  warn_once(0, "clear_depth: sokol can't clear depth mid-pass, so a view "
+               "model here shares the world's depth");
+  return false;
 }
 inline bool &backend_in_begin() {
   static bool in_begin = false;
