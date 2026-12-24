@@ -1,11 +1,3 @@
-// Lite item 46: text, virtual-list and animation cores behind borrowed
-// callbacks. These pin the spellings the adapters have to keep working
-// (a free function, a stateful functor, a container the widget did not
-// accept before, a custom storage, a six-component track) and the
-// behaviour that would change first if a core stopped being the same
-// algorithm: line breaks, paste breaks, a dropdown's copied options, a
-// measured list asking only for the rows it invalidated.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/animation.h>
@@ -38,14 +30,6 @@ float ten_px_view(std::string_view s) {
 }
 
 struct CountingMeasure {
-  int calls = 0;
-  float operator()(const std::string &s) {
-    calls++;
-    return static_cast<float>(s.size()) * 10.f;
-  }
-};
-
-struct CountingViewMeasure {
   int calls = 0;
   float operator()(std::string_view s) {
     calls++;
@@ -134,8 +118,6 @@ TEST(every_measure_spelling_breaks_the_same_lines) {
   CHECK(uid::wrap_text_to_width(text, 70.f, std::function<float(
                                                  const std::string &)>(ten_px)) ==
         want);
-  // A generic lambda, which is what the renderers build so one measure
-  // answers both a string and a view.
   CHECK(uid::wrap_text_to_width(
             text, 70.f,
             [](const auto &s) { return static_cast<float>(s.size()) * 10.f; }) ==
@@ -201,10 +183,8 @@ TEST(weighted_runs_and_selection_go_through_the_core) {
 
 TEST(layout_cache_and_selectable_text_keep_their_mapping) {
   ti::TextLayoutCache cache;
-  CountingViewMeasure counting;
+  CountingMeasure counting;
   cache.rebuild("aaa bbb ccc", 70.f, 20.f, counting);
-  // rebuild takes its measure by value, as it always has, so the copy is
-  // the one that was asked.
   CHECK(counting.calls == 0);
   CHECK(cache.line_count() == 2);
   CHECK(cache.line(1).source_offset == 8);
@@ -277,8 +257,6 @@ TEST(default_editing_is_one_core_for_a_field_and_an_area) {
   CHECK(area.text() == field.text());
   CHECK(area.cursor_position == field.cursor_position);
 
-  // A paste is where they part: a break becomes a space in a field and
-  // stays a break in an area, with CRLF counting once either way.
   ti::HasTextInputState pasted;
   ti::insert_pasted_text(pasted, "a\r\nb\tc");
   CHECK(pasted.text() == "a b c");
@@ -293,8 +271,6 @@ TEST(default_editing_is_one_core_for_a_field_and_an_area) {
   ti::insert_pasted_text(single, "a\nb");
   CHECK(single.text() == "a b");
 
-  // Replacing the text under an area rebuilds its line index; under a
-  // field there is nothing to rebuild and the caret is only clamped.
   ti::replace_text_externally(multiline, "x\ny\nz");
   CHECK(multiline.line_count() == 3);
   pasted.cursor_position = 99;
@@ -390,7 +366,6 @@ TEST(four_track_types_and_two_custom_ones_share_the_engine) {
   CHECK(!steps.empty() && steps.back() == 4);
   CHECK(!scalar.active());
 
-  // Reversing a finished timeline starts it again at the far end.
   scalar.reverse();
   CHECK(scalar.reversed() && scalar.active());
   run(scalar, 0.6f);
@@ -424,8 +399,6 @@ TEST(four_track_types_and_two_custom_ones_share_the_engine) {
   run(point, 2.f);
   CHECK(near(point.value().y, -5.f) && completions == 1);
 
-  // A copy carries its component count with it, rather than restarting as
-  // a four-wide track that happens to hold a vec2.
   motion::Track<Vector2Type> copied = point;
   copied.to({1.f, 2.f}, motion::Spring{});
   run(copied, 2.f);
@@ -476,8 +449,6 @@ TEST(virtual_list_callbacks_are_borrowed_not_the_body) {
   CHECK(!built.empty() && built.size() < 100);
   CHECK(heights.asked == 2000);
 
-  // The retained index is the point of a measured list: a second build
-  // asks nothing, and invalidating three rows asks three.
   h.begin_frame();
   build();
   CHECK(heights.asked == 2000);
@@ -487,7 +458,6 @@ TEST(virtual_list_callbacks_are_borrowed_not_the_body) {
   CHECK(heights.asked == 2003);
   CHECK(virtual_row_offset(list.ent(), 2) == 50.f);
 
-  // A key may be an enum, and rows keep their identity by it.
   enum struct RowKey : size_t {};
   ImmTestHarness keyed;
   std::vector<size_t> keyed_rows;
@@ -514,37 +484,18 @@ TEST(virtual_list_callbacks_are_borrowed_not_the_body) {
 TEST(the_same_labels_in_any_container_build_the_same_widget) {
   const std::vector<std::string> want{"One", "Two", "Three"};
 
-  ImmTestHarness strings;
-  size_t active = 0;
-  auto tabs = tab_container(
-      strings.context(), mk(strings.root(), 0),
-      std::vector<std::string>{"One", "Two", "Three"}, active,
-      ComponentConfig{}.with_size(ComponentSize{pixels(600), pixels(44)}));
-  CHECK(child_labels(tabs.ent()) == want);
-
-  ImmTestHarness views;
-  active = 0;
-  auto view_tabs = tab_container(
-      views.context(), mk(views.root(), 0),
-      std::array<std::string_view, 3>{"One", "Two", "Three"}, active,
-      ComponentConfig{}.with_size(ComponentSize{pixels(600), pixels(44)}));
-  CHECK(child_labels(view_tabs.ent()) == want);
-
-  ImmTestHarness pointers;
-  active = 0;
-  auto pointer_tabs = tab_container(
-      pointers.context(), mk(pointers.root(), 0),
-      std::vector<const char *>{"One", "Two", "Three"}, active,
-      ComponentConfig{}.with_size(ComponentSize{pixels(600), pixels(44)}));
-  CHECK(child_labels(pointer_tabs.ent()) == want);
-
-  ImmTestHarness queued;
-  active = 0;
-  auto deque_tabs = tab_container(
-      queued.context(), mk(queued.root(), 0),
-      std::deque<std::string_view>{"One", "Two", "Three"}, active,
-      ComponentConfig{}.with_size(ComponentSize{pixels(600), pixels(44)}));
-  CHECK(child_labels(deque_tabs.ent()) == want);
+  const auto check_tabs = [&](auto labels) {
+    ImmTestHarness h;
+    size_t active = 0;
+    auto tabs = tab_container(
+        h.context(), mk(h.root(), 0), labels, active,
+        ComponentConfig{}.with_size(ComponentSize{pixels(600), pixels(44)}));
+    CHECK(child_labels(tabs.ent()) == want);
+  };
+  check_tabs(std::vector<std::string>{"One", "Two", "Three"});
+  check_tabs(std::array<std::string_view, 3>{"One", "Two", "Three"});
+  check_tabs(std::vector<const char *>{"One", "Two", "Three"});
+  check_tabs(std::deque<std::string_view>{"One", "Two", "Three"});
 
   ImmTestHarness segmented;
   size_t selected = 9; // stale, so the core clamps it rather than reading past
@@ -572,14 +523,11 @@ TEST(dropdown_state_copies_its_options_once) {
   CHECK(holder.ent().get<HasDropdownState>().options == options);
   CHECK(child_labels(holder.ent())[0].rfind("First", 0) == 0);
 
-  // The widget reads the caller's options every build, as it always did;
-  // the state keeps the ones it was made with.
   options[0] = "Changed";
   auto rebuilt = build();
   CHECK(rebuilt.ent().get<HasDropdownState>().options[0] == "First");
   CHECK(child_labels(rebuilt.ent())[0].rfind("Changed", 0) == 0);
 
-  // A container the state constructor never accepted.
   ImmTestHarness other;
   size_t index = 1;
   auto second = dropdown(

@@ -13,8 +13,6 @@ namespace afterhours {
 namespace text_input {
 
 namespace detail {
-// An editor measures views rather than the renderers' strings, so its port
-// is spelled that way instead of making the cache allocate to match.
 using ViewMeasureRef = FunctionRef<float(std::string_view)>;
 } // namespace detail
 
@@ -92,8 +90,7 @@ struct TextLayoutCache {
   template <typename MeasureFn>
   void rebuild(std::string_view text, float wrap_width, float line_height,
                MeasureFn measure_fn, uint64_t measure_key = 0) {
-    // By value, as it always was: the copy is what gets borrowed, so a
-    // stateful measure still cannot write back through a rebuild.
+    // measure_fn arrived by value, so a stateful measure can't write back.
     rebuild_core(text, wrap_width, line_height, measure_fn, measure_key);
   }
 
@@ -163,9 +160,7 @@ struct TextLayoutCache {
 // block, wrong for an editor whose cursor is a source offset. These take the
 // same offsets the caret and the storage use.
 
-/// Byte offset nearest a point local to the text block's top left.
 namespace detail {
-
 inline size_t offset_at_point_core(const TextLayoutCache &cache,
                                    std::string_view source, Vector2Type local,
                                    float line_height,
@@ -180,21 +175,6 @@ inline size_t offset_at_point_core(const TextLayoutCache &cache,
                                                              measure);
   return cache.line(row).source_offset + within;
 }
-
-} // namespace detail
-
-template <typename MeasureFn>
-inline size_t offset_at_point(const TextLayoutCache &cache,
-                              std::string_view source, Vector2Type local,
-                              float line_height, MeasureFn &&measure) {
-  return detail::offset_at_point_core(cache, source, local, line_height,
-                                      measure);
-}
-
-/// One rect per visual row the range covers: a range inside one row yields one
-/// rect, a range spanning three yields three with the first and last partial.
-/// `origin` is the block's top left.
-namespace detail {
 
 inline std::vector<RectangleType>
 selection_rects_core(const TextLayoutCache &cache, std::string_view source,
@@ -230,6 +210,18 @@ selection_rects_core(const TextLayoutCache &cache, std::string_view source,
 
 } // namespace detail
 
+/// Byte offset nearest a point local to the text block's top left.
+template <typename MeasureFn>
+inline size_t offset_at_point(const TextLayoutCache &cache,
+                              std::string_view source, Vector2Type local,
+                              float line_height, MeasureFn &&measure) {
+  return detail::offset_at_point_core(cache, source, local, line_height,
+                                      measure);
+}
+
+/// One rect per visual row the range covers: a range inside one row yields one
+/// rect, a range spanning three yields three with the first and last partial.
+/// `origin` is the block's top left.
 template <typename MeasureFn>
 inline std::vector<RectangleType>
 selection_rects(const TextLayoutCache &cache, std::string_view source,

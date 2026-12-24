@@ -1,13 +1,4 @@
-// compiled_residual_test.cpp
-// The bodies lite/40 and lite/46 left between them, exercised the same
-// way in both modes by tests/compiled_ui_check.py: the modal panel and
-// its presets (the prompt's field arriving as a function pointer),
-// toast creation and layout, the windowed list, and wrap and selection
-// geometry. The harness context is its own action enum, not the
-// library's, which is the consumer shape that matters: none of these
-// bodies may be instantiated for it in compiled mode, and the check
-// script reads the object to prove they were not.
-
+// compiled_ui_check.py runs this in both modes and reads the consumer object.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/modal.h>

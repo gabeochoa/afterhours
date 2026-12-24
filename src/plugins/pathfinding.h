@@ -219,8 +219,6 @@ struct pathfinding : developer::Plugin {
                   FunctionRef<std::vector<Vec2>(Vec2)> get_neighbors,
                   FunctionRef<float(Vec2, Vec2)> distance,
                   FunctionRef<float(Vec2, Vec2)> step_cost = {}) {
-    // Borrowed for the search. A provider's stored functions stay
-    // std::function, because those are called frames later.
     const auto step = step_cost ? step_cost : distance;
     struct ScoreValue {
       float value;

@@ -1,20 +1,10 @@
 #pragma once
 
-// The modal panel and the dialog presets built on it. Included by modal.h
-// in header-only mode, and by src/lib/ui_modal.cpp in compiled mode. See
-// docs/compiled_mode.md.
-//
-// Everything here takes UIContextCore: a modal reads focus, theme,
-// scaling and the input gate, and none of those is the host's action
-// enum. Escape and the backdrop are the systems' business and stay typed
-// in the header, as does the prompt's text field, which arrives as one
-// function pointer the way the colour editor's hex field does.
-
+// Modal panel and presets: modal.h header-only, src/lib/ui_modal.cpp compiled.
 #include "modal.h"
 
 namespace afterhours {
 
-// Internal implementation for creating a modal
 AH_DEF ui::imm::ElementResult modal::detail::modal_impl(
     ui::UIContextCore &ctx, ui::imm::EntityParent ep_pair,
     bool &open, ModalConfig config) {
@@ -23,18 +13,15 @@ AH_DEF ui::imm::ElementResult modal::detail::modal_impl(
 
     auto [entity, parent] = deref(ep_pair);
 
-    // Initialize Modal component if needed
     Modal &m = entity.template addComponentIfMissing<Modal>();
 
-    // Check if a system requested this modal to close
     if (m.pending_close) {
         if (!m.exiting()) m.result = m.pending_close_result;
         m.pending_close = false;
         m.pending_close_result = DialogResult::Pending;
-        open = false;  // This modifies the user's bool reference
+        open = false;
     }
 
-    // Handle state transitions
     bool was_open = m.was_open_last_frame;
     bool is_open = open;
     const Modal::Phase phase_before = m.phase;
@@ -83,8 +70,6 @@ AH_DEF ui::imm::ElementResult modal::detail::modal_impl(
     m.was_open_last_frame = is_open;
     if (is_open != was_open || m.phase != phase_before) sync_input(ctx);
 
-    // Always get/create the backdrop entity so we can manage its
-    // visibility
     EntityID backdrop_id = entity.id + 1000000;
     auto &overlay_root = layout_root(parent);
     auto backdrop_ep = mk(overlay_root, backdrop_id);
@@ -100,17 +85,11 @@ AH_DEF ui::imm::ElementResult modal::detail::modal_impl(
     entity.template toggleComponent<ShouldHide>(false);
     backdrop_entity.template toggleComponent<ShouldHide>(false);
 
-    // Layer this modal by its depth in the stack so nested modals (and
-    // their backdrops) render above the modal beneath them instead of
-    // colliding at the same layer. Children inherit max(child, parent)
-    // layer, so bumping the modal/backdrop lifts their content too.
-    // Content helpers read m.render_layer (set here) for the exact
-    // layer to sit just above this modal's panel.
+    // Depth layers nested modals above their parents; helpers read m.render_layer.
     config.render_layer =
         render_layer_for_depth(entity.id, config.render_layer);
     m.render_layer = config.render_layer;
 
-    // Get screen dimensions for centering
     auto *res = EntityHelper::get_singleton_cmp<
         window_manager::ProvidesCurrentResolution>();
     int screen_w = res ? res->current_resolution.width : 1280;
@@ -124,9 +103,6 @@ AH_DEF ui::imm::ElementResult modal::detail::modal_impl(
     float width_px = resolve_size(config.width, screen_w, screen_h);
     float height_px = resolve_size(config.height, screen_w, screen_h);
 
-    // Anchor the modal: pin the main axis to the chosen edge, center
-    // the cross axis. Sizing to the full cross axis yields drawers
-    // (Left/Right) and bottom/top sheets & banners.
     float sw = static_cast<float>(screen_w);
     float sh = static_cast<float>(screen_h);
     const bool adaptive =
@@ -145,10 +121,6 @@ AH_DEF ui::imm::ElementResult modal::detail::modal_impl(
     case ModalAnchor::Right: x_pos = sw / pos_scale - width_px; break;
     }
 
-    // Create the full-screen backdrop at the layout root. Its layer
-    // ensures it renders before the modal and blocks input. We use a div (not button) to avoid hover state
-    // color changes. Visual backdrop (div) - this provides the dimmed
-    // background appearance
     auto backdrop_visual =
         div(ctx, backdrop_ep,
             ComponentConfig{}
@@ -164,15 +136,7 @@ AH_DEF ui::imm::ElementResult modal::detail::modal_impl(
     backdrop_visual.cmp().computed_rel[Axis::Y] = 0;
     backdrop_entity.template addComponentIfMissing<HasOpacity>().value *= presence_value;
 
-    // Note: Backdrop clicks for light dismiss are handled by
-    // ModalCloseWatcherSystem which checks if clicks are outside the
-    // modal and sets pending_close. We check pending_close at the start
-    // of this function.
-
-    // Create modal container. Use with_absolute_position(x, y) so the
-    // centered position is stored as absolute_pos_x/y and survives the
-    // autolayout pass (poking computed_rel directly would be overwritten
-    // by compute_relative_positions).
+    // Absolute position survives autolayout; computed_rel would be overwritten.
     auto panel_config = config.panel.value_or(
         ComponentConfig{}
             .with_size(ComponentSize{pixels(width_px), pixels(height_px)})
@@ -189,7 +153,6 @@ AH_DEF ui::imm::ElementResult modal::detail::modal_impl(
                    panel_config, ComponentType::Div);
     entity.template addComponentIfMissing<HasOpacity>().value *= presence_value;
 
-    // Add title if specified
     if (!config.title.empty()) {
         auto header = div(
             ctx, mk(entity, 0),
@@ -198,8 +161,6 @@ AH_DEF ui::imm::ElementResult modal::detail::modal_impl(
                 .with_flex_direction(FlexDirection::Row)
                 .with_justify_content(JustifyContent::SpaceBetween)
                 .with_align_items(AlignItems::Center)
-                // Title belongs with its message, not floating between
-                // it and the panel edge.
                 .with_margin(Margin{.bottom = chrome_size(8)})
                 .with_render_layer(config.render_layer)
                 .with_debug_name("modal_header"));
@@ -208,8 +169,6 @@ AH_DEF ui::imm::ElementResult modal::detail::modal_impl(
             ComponentConfig{}
                 .with_label(config.title)
                 .with_size(ComponentSize{expand(), percent(1.0f)})
-                // Was the body's own 18px, so the title did not read
-                // as one. One step up the scale from the body.
                 .with_font_size(chrome_size(TypographyScale::BASE_SIZE_720P * TypographyScale::RATIO))
                 .with_font_weight(colors::FontWeight::Bold)
                 .with_auto_text_color(true)
@@ -234,24 +193,11 @@ AH_DEF ui::imm::ElementResult modal::detail::modal_impl(
         }
     }
 
-    // Note: the modal is already queued for render by init_component
-    // (via apply_render_layer) in correct document order — before its
-    // children — so header/content at the same layer render above the
-    // panel. No explicit re-queue (which would draw the panel over its
-    // own children) and no per-child layer offset are needed.
-
+    // No re-queue: init_component already queued the panel before its children.
     return {true, entity};
 }
 
-
-// Wrapping, comfortably-padded message body. Uses a fixed height (not
-// expand()) so it never eats the button row's space (expand is greedy
-// and would overlap a fixed-height sibling). Explicit font size is
-// required for wrapping.
-//
-// Font uses h720 like every box in this file. Mixing an h720 box with a
-// fixed-pixel font means the box shrinks below 720p while the text does
-// not, and the content overflows the dialog.
+// Fixed h720 height and font: expand() would eat the button row.
 AH_DEF void modal::detail::dialog_message(ui::UIContextCore &ctx,
                            ui::imm::EntityParent ep_pair,
                            const std::string &message,
@@ -269,7 +215,6 @@ AH_DEF void modal::detail::dialog_message(ui::UIContextCore &ctx,
             .with_debug_name("dialog_message"));
 }
 
-// Right-aligned action row (STYLE_GUIDE §3: actions trail, right-aligned).
 AH_DEF ui::imm::ElementResult modal::detail::dialog_button_row(
     ui::UIContextCore &ctx, ui::imm::EntityParent ep_pair,
     int content_layer) {
@@ -287,10 +232,7 @@ AH_DEF ui::imm::ElementResult modal::detail::dialog_button_row(
                    .with_debug_name("dialog_buttons"));
 }
 
-// One dialog action button: fixed width (children()+padding renders
-// wider than its allocated box and escapes the row), 44px tall hit
-// target, centered label, leading gap so buttons never touch, colored by
-// emphasis. Returns true on click.
+// Fixed width, because children()+padding escapes the row.
 AH_DEF bool modal::detail::dialog_button(ui::UIContextCore &ctx,
                           ui::imm::EntityParent ep_pair,
                           const std::string &label, DialogButton kind,
@@ -310,7 +252,6 @@ AH_DEF bool modal::detail::dialog_button(ui::UIContextCore &ctx,
     else if (kind == DialogButton::Danger)
         cfg.with_background(Theme::Usage::Error);
     else if (kind == DialogButton::Tertiary)
-        // Ghost, so it reads as the quieter third option.
         cfg.with_custom_background(colors::transparent());
     else
         cfg.with_custom_background(ctx.theme.raised_surface())
@@ -318,15 +259,12 @@ AH_DEF bool modal::detail::dialog_button(ui::UIContextCore &ctx,
     return button(ctx, ep_pair, cfg);
 }
 
-// Content-layer readback: children must draw above the (depth-adjusted)
-// modal panel or they render behind it.
 AH_DEF int modal::detail::content_layer_of(ui::imm::ElementResult &result) {
     if (result.ent().template has<Modal>())
         return result.ent().template get<Modal>().render_layer;
     return static_cast<int>(RenderLayer::Modal);
 }
 
-// Helper to create info dialog content
 AH_DEF ui::imm::ElementResult modal::detail::create_info_content(
     ui::UIContextCore &ctx, ui::imm::EntityParent ep_pair,
     bool &open, const std::string &title, const std::string &message,
@@ -354,9 +292,6 @@ AH_DEF ui::imm::ElementResult modal::detail::create_info_content(
     return result;
 }
 
-// Helper to create confirm dialog content.
-// danger=true styles the confirm action as destructive (Error color);
-// the safe action (Cancel) sits leftmost so it's the calm default.
 AH_DEF modal::ModalResult modal::detail::create_confirm_content(
     ui::UIContextCore &ctx, ui::imm::EntityParent ep_pair,
     bool &open, const std::string &title, const std::string &message,
@@ -379,8 +314,6 @@ AH_DEF modal::ModalResult modal::detail::create_confirm_content(
         auto row =
             dialog_button_row(ctx, mk(result.ent(), 1), content_layer);
 
-        // Cancel first (leftmost of the right-aligned cluster) = calm
-        // default; confirm/destructive action trails on the right.
         if (dialog_button(ctx, mk(row.ent(), 0), cancel_label,
                           DialogButton::Neutral, content_layer)) {
             dialog_result = DialogResult::Cancelled;
@@ -395,7 +328,6 @@ AH_DEF modal::ModalResult modal::detail::create_confirm_content(
         }
     }
 
-    // Check if modal was closed by escape/backdrop
     if (!open && result.ent().template has<Modal>()) {
         Modal &m = result.ent().template get<Modal>();
         if (m.result != DialogResult::Pending) {
@@ -406,7 +338,6 @@ AH_DEF modal::ModalResult modal::detail::create_confirm_content(
     return {result, dialog_result};
 }
 
-// Helper to create fyi dialog content
 AH_DEF modal::ModalResult modal::detail::create_fyi_content(
     ui::UIContextCore &ctx, ui::imm::EntityParent ep_pair,
     bool &open, const std::string &title, const std::string &message,
@@ -429,8 +360,6 @@ AH_DEF modal::ModalResult modal::detail::create_fyi_content(
         auto row =
             dialog_button_row(ctx, mk(result.ent(), 1), content_layer);
 
-        // Left-to-right: tertiary (if any), dismiss, primary (emphasis,
-        // rightmost).
         if (!tertiary_label.empty()) {
             if (dialog_button(ctx, mk(row.ent(), 0), tertiary_label,
                               DialogButton::Tertiary, content_layer)) {
@@ -450,7 +379,6 @@ AH_DEF modal::ModalResult modal::detail::create_fyi_content(
         }
     }
 
-    // Check if modal was closed by escape/backdrop
     if (!open && result.ent().template has<Modal>()) {
         Modal &m = result.ent().template get<Modal>();
         if (m.result != DialogResult::Pending) {
@@ -461,8 +389,6 @@ AH_DEF modal::ModalResult modal::detail::create_fyi_content(
     return {result, dialog_result};
 }
 
-// Helper to create prompt (text input) dialog content.
-// On OK, `value` holds the entered text and result is Confirmed.
 AH_DEF modal::ModalResult modal::detail::create_prompt_content(
     ui::UIContextCore &ctx, ui::imm::EntityParent ep_pair,
     bool &open, std::string &value, const std::string &title,
@@ -482,7 +408,6 @@ AH_DEF modal::ModalResult modal::detail::create_prompt_content(
     if (result) {
         int content_layer = content_layer_of(result);
 
-        // Prompt message: fixed height so the field + buttons fit.
         div(ctx, mk(result.ent(), 0),
             ComponentConfig{}
                 .with_label(message)
@@ -495,8 +420,7 @@ AH_DEF modal::ModalResult modal::detail::create_prompt_content(
         field.build(
             mk(result.ent(), 1), value,
             ComponentConfig{}
-                // expand(), not percent: percent ignores the margins
-                // and the field ran past the dialog's right edge.
+                // expand(), not percent, which ignores the margins.
                 .with_size(ComponentSize{expand(), h720(40)})
                 .with_margin(
                     Margin{.left = DefaultSpacing::medium(),

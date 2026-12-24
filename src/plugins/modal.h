@@ -322,11 +322,7 @@ struct modal : developer::Plugin {
             return base_layer + depth * MODAL_LAYER_STRIDE;
         }
 
-        // The prompt's field is a text_input, and text editing still
-        // resolves its own action names in the typed path. So the compiled
-        // dialog takes it as one function pointer the shell fills in for
-        // the call, rather than a second copy of every preset per host
-        // enum. Synchronous and borrowed: never stored.
+        // Borrowed for the call: the prompt's text_input still needs the typed context.
         struct PromptField {
             void *context = nullptr;
             void (*build_fn)(void *, ui::imm::EntityParent, std::string &,
@@ -349,11 +345,8 @@ struct modal : developer::Plugin {
                     }};
         }
 
-        // Button emphasis for dialog action buttons. Tertiary has its own
-        // look; as Neutral it matched the dismiss beside it.
         enum class DialogButton { Neutral, Primary, Danger, Tertiary };
 
-        // The bodies are in modal_impl.h, compiled once for any host enum.
         static ui::imm::ElementResult modal_impl(ui::UIContextCore &ctx,
                                                  ui::imm::EntityParent ep_pair,
                                                  bool &open, ModalConfig config);

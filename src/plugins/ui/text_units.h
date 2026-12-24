@@ -55,6 +55,11 @@ inline bool is_space(uint32_t cp) {
 
 // Unit length at s[i]; sets valid (RFC 3629; invalid takes max subpart).
 size_t utf8_unit_length(std::string_view s, size_t i, bool &valid);
+using WidthRef = FunctionRef<float(const std::string &)>;
+size_t fit_text_prefix_core(std::string_view text, float max_width,
+                           WidthRef width);
+std::string ellipsize_text_core(std::string_view text, float max_width,
+                               WidthRef width, std::string_view ellipsis);
 
 } // namespace text_units_detail
 
@@ -68,23 +73,6 @@ size_t next_grapheme_end(std::string_view text, size_t i);
 size_t prev_grapheme_start(std::string_view text, size_t pos);
 
 void split_graphemes(std::string_view text, std::vector<UnitSpan> &out);
-
-namespace text_units_detail {
-
-// The one copy of each algorithm. A measure lambda is a different type at
-// every call site (layout, each renderer, a tooltip), so a template body
-// here was code-generated again for each of them; the adapters below keep
-// the spellings and hand the callable over borrowed.
-using WidthRef = FunctionRef<float(const std::string &)>;
-
-size_t fit_text_prefix_core(std::string_view text, float max_width,
-                                   WidthRef width);
-
-std::string ellipsize_text_core(std::string_view text, float max_width,
-                                       WidthRef width,
-                                       std::string_view ellipsis);
-
-} // namespace text_units_detail
 
 template <typename Width>
 size_t fit_text_prefix(std::string_view text, float max_width, Width &&width) {

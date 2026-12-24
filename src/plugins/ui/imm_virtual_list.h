@@ -1,9 +1,5 @@
 #pragma once
 
-// The row, height and key callbacks are borrowed behind function
-// references and the context is the core, so the windowing body is one
-// body: lite/40 took the action enum out and lite/46 erased the
-// callbacks, and this is where the two meet.
 
 #include <algorithm>
 #include <array>
@@ -104,8 +100,6 @@ struct RowMetrics {
   }
 };
 
-// Borrowed rows. A list in a real app is a lambda over that screen's items,
-// so every screen used to get its own copy of the windowing below.
 using RowRef = FunctionRef<void(size_t, Entity &)>;
 using HeightRef = FunctionRef<float(size_t)>;
 using KeyRef = FunctionRef<size_t(size_t)>;
@@ -273,7 +267,6 @@ ElementResult virtual_list_keyed(UIContextCore &ctx, EntityParent ep_pair,
                                  ComponentConfig config = ComponentConfig())
   requires std::invocable<KeyFn, size_t>
 {
-  // The cast stays in the adapter, so a key may still be an enum or an int.
   const std::vector<size_t> keys = detail::virtual_keys(
       count, [&](size_t i) { return static_cast<size_t>(key_of(i)); });
   return virtual_list_impl(ctx, ep_pair, detail::RowMetrics::uniform_rows(count, row_height),

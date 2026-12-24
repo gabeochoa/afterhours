@@ -1,10 +1,3 @@
-// Lite item 47: unused template parameters erased, and the bodies behind
-// them written once. These pin what an erasure can quietly get wrong: an
-// action command reaching the wrong context, a transition vector copied
-// at registration and then mutated, a settings log line or a throwing
-// serializer, a hook that observes the state it is leaving, and the
-// spellings that used to be refused, like an int transition action.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/bitset_utils.h>
@@ -139,8 +132,6 @@ TEST(action_commands_reach_the_context_they_were_registered_for) {
                                                             0.f);
   CHECK(!bad_hold.error_message.empty());
 
-  // A command with no port reports the missing context it always did,
-  // rather than finding whichever singleton happens to be registered.
   auto no_port = pending_for("expect_no_focus", {});
   ui_commands::HandleExpectNoFocusCommand{}.for_each_with(h.root(), no_port,
                                                            0.f);
@@ -156,7 +147,6 @@ TEST(two_action_enums_register_the_same_commands) {
   CHECK(first.update_systems_.size() == second.update_systems_.size());
   CHECK(first.update_systems_.size() > 30);
 
-  // And the second enum's own action is the one its port parses.
   ImmTestHarness h;
   Entity &entity = h.coll.createEntity();
   auto &ctx = entity.addComponent<ui::UIContext<SecondAction>>();
@@ -239,11 +229,8 @@ TEST(one_action_check_for_every_backend_spelling) {
       input::check_single_action_impl(0, chord, held, no_buttons, no_axes);
   CHECK(hit.value == 1.f && hit.matched_key == 'B');
   CHECK(hit.matched_explicit);
-  // By value in the shell, as it always was, so the copy was asked.
   CHECK(held.calls == 0);
 
-  // A button and an axis in the same binding, strongest wins, and the
-  // activity records both.
   const input::ValidInputs pad = {
       input::AnyInput{input::GamepadButton{7}},
       input::AnyInput{input::GamepadAxisWithDir{2, 1}}};
@@ -284,14 +271,12 @@ TEST(layered_mappings_do_not_need_their_enums_to_merge) {
       Layer::Walking);
   CHECK(layers.get_bindings(2).size() == 1);
   CHECK(layers.open_overlay(Layer::Drawing));
-  // The overlay borrowed E, so walking keeps W and loses its E action.
   CHECK(layers.effective_bindings(1).size() == 1);
   CHECK(layers.effective_bindings(2).empty());
   CHECK(layers.effective_bindings(3).size() == 1);
   layers.close_overlay();
   CHECK(layers.effective_bindings(2).size() == 1);
 
-  // Two layer enums, two shells, one collector body.
   SystemManager first;
   SystemManager second;
   layered_input<Layer>::register_update_systems(first);
@@ -320,7 +305,6 @@ TEST(app_state_hooks_observe_the_state_they_are_leaving) {
   app_states::State<int> counted{2};
   CHECK(counted.set(-7) && counted.current() == -7);
 
-  // Not an enum and not an integer, so it keeps the template.
   app_states::State<std::string> named{std::string("menu")};
   int entered = 0;
   named.on_enter([&](const std::string &) { entered++; });
@@ -349,14 +333,11 @@ TEST(transitions_read_the_vector_a_caller_can_still_mutate) {
   system.once(0.f);
   CHECK(has_state->state.is(App::Game));
 
-  // Added after construction, so an erased copy taken at registration
-  // would never see it.
   system.transitions.push_back({App::Game, Act::Toggle, App::Pause});
   press_action(8);
   system.once(0.f);
   CHECK(has_state->state.is(App::Pause));
 
-  // An int action, which is what AppStatesPlugin defaults to.
   app_states::TransitionSystem<App, int> by_int({{App::Pause, 4, App::Menu}});
   press_action(4);
   by_int.once(0.f);
@@ -424,8 +405,6 @@ TEST(settings_io_is_one_body_for_every_type_and_format) {
   CHECK(settings::load_from_raw_string(&b_back, dir / "b.txt"));
   CHECK(b_back.data.volume == 80);
 
-  // A throwing serializer and a missing file are failures, not escapes,
-  // and the last good file survives the first.
   a.data = {"new", true};
   CHECK(!settings::save_to_json(&a, dir / "a.json"));
   CHECK(!settings::save_to_raw_string(&a, dir / "a.txt"));
@@ -434,7 +413,6 @@ TEST(settings_io_is_one_body_for_every_type_and_format) {
                     std::istreambuf_iterator<char>()) == "loud");
   CHECK(!settings::load_from_raw_string(&a_back, dir / "missing.txt"));
 
-  // Through the plugin spellings, with the directory made for it.
   settings::set_path_override(dir / "nested");
   settings::init<SettingsB>("erased_cores", "b.txt");
   settings::get_data<SettingsB>().volume = 12;
@@ -512,21 +490,13 @@ TEST(init_state_and_hooks_keep_their_lambda) {
     explicit Local(int v = 0) : value(v) {}
   };
   int calls = 0;
-  auto &first = ui::imm::init_state<Local>(
-      h.root(),
-      [&](auto &local) {
-        calls++;
-        local.value += 1;
-      },
-      10);
+  const auto bump = [&](auto &local) {
+    calls++;
+    local.value += 1;
+  };
+  auto &first = ui::imm::init_state<Local>(h.root(), bump, 10);
   CHECK(first.value == 11 && calls == 1);
-  auto &again = ui::imm::init_state<Local>(
-      h.root(),
-      [&](auto &local) {
-        calls++;
-        local.value += 1;
-      },
-      99);
+  auto &again = ui::imm::init_state<Local>(h.root(), bump, 99);
   CHECK(&again == &first);
   CHECK(again.value == 12 && calls == 2);
 

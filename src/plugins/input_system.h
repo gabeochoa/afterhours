@@ -1255,9 +1255,6 @@ struct input : developer::Plugin {
         BindingActivity activity;
     };
 
-    // One check, however the caller spells its backend reads. Down, pressed
-    // and pressed-repeat used to be three copies of this, and a test handing
-    // in its own key state was a fourth.
     static ActionCheckResult check_single_action_core(
         const GamepadID id, const ValidInputs &valid_inputs,
         FunctionRef<bool(KeyCode)> key_check,
@@ -1560,8 +1557,6 @@ struct input : developer::Plugin {
         return collector.input_activity();
     }
 
-    // Actions are ints by the time they are collected, so the enum only
-    // has to survive the cast in the shells below.
     static bool action_done_in(int action,
                                const std::vector<ActionDone> &done) {
         return std::ranges::any_of(done, [action](const ActionDone &entry) {
@@ -1606,8 +1601,6 @@ struct input : developer::Plugin {
         return is_cancelled_id(static_cast<int>(action));
     }
 
-    // Pads are contiguous, so the first missing id ends the run. Every pad
-    // present is the case the old loop reported as none.
     static int fetch_max_gamepad_id() {
         for (int i = 0; i < MAX_GAMEPAD_ID; i++)
             if (!is_gamepad_available(i)) return i - 1;
@@ -1992,20 +1985,13 @@ inline void cancel_affected(
     }
 }
 
-// The collector, over mappings rather than over a layer enum. Bindings
-// were already map<int, ValidInputs>; only which layer is active, which
-// is borrowed, and whether that changed ever needed the enum, and those
-// arrive as two pointers, every bound control, and a bool. The shell
-// records the collected overlay afterwards, which nothing in here reads.
 inline void collect_layered_input(
     input::InputCollector &collector, input::ProvidesMaxGamepadID &maxGamepad,
     CollectState &state, const LayerMapping *active,
     const LayerMapping *overlay, const std::vector<Control> &all_controls,
     bool overlay_layer_changed, float dt) {
     input::update_mouse_button_edges();
-    // The raw maximum says which pads exist; the clamped one keeps the
-    // keyboard polling on pad 0 when none do, as it always has. Pads
-    // are contiguous here, because fetch stops at the first missing id.
+    // Raw maximum for which pads exist; clamped below so the keyboard still polls pad 0.
     const int max_available = input::fetch_max_gamepad_id();
     maxGamepad.max_gamepad_available = std::max(0, max_available);
     collector.inputs.clear();
@@ -2029,8 +2015,7 @@ inline void collect_layered_input(
         state.pads_available[i] = available;
     }
 
-    // Only a window that has reported focus can lose it. Headless and
-    // E2E runs never do, so they keep polling exactly as before.
+    // Only a window that reported focus can lose it, so headless runs keep polling.
     bool focus_lost = false, refocused = false;
     if (input::is_window_focused()) {
         refocused = state.unfocused;
@@ -2051,9 +2036,7 @@ inline void collect_layered_input(
             if (!held.controls.empty())
                 collector.inputs_cancelled.push_back(held.done);
     } else if (!state.unfocused) {
-        // Suppress first and prune what the player has already let go
-        // of, so a natural release between frames isn't reported as a
-        // cancellation and doesn't leave a control latched.
+        // Suppress first, then prune released controls, or a natural release cancels.
         if (overlay_changed)
             for (const auto &instance : state.held_controls)
                 if (contains(involved, instance.control))
@@ -2063,8 +2046,7 @@ inline void collect_layered_input(
                 contains(disconnected, instance.gamepad_id))
                 add_unique(state.suppressed, instance);
         if (refocused)
-            // Anything still held may be a key the backend never saw
-            // released, so it needs a fresh press either way.
+            // Still-held keys may have been released unseen, so they need a fresh press.
             for (const auto &instance :
                  sample_held_controls(all_controls, max_available))
                 add_unique(state.suppressed, instance);
@@ -2135,9 +2117,7 @@ inline void collect_layered_input(
     input::suppress_permissive_duplicates(collector.inputs_pressed);
     input::suppress_permissive_duplicates(collector.inputs_pressed_repeat);
 
-    // Remember what this collection actually delivered, plus every
-    // bound control that's physically held. The second part covers a
-    // trigger only the overlay binds, held before the overlay opened.
+    // Delivered actions plus every held bound control, including overlay-only triggers.
     state.held_actions.clear();
     for (const auto &done : collector.inputs) {
         const auto controls = held_by_action.find({done.action, done.id});

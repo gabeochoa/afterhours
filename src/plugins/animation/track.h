@@ -93,18 +93,7 @@ using Mode = std::variant<Spring, Timeline>;
 
 namespace detail {
 
-// The track engine, over components rather than over a type. Float, vec2,
-// rectangle and colour are one, two, four and four floats, and the four
-// copies this used to be were in every translation unit that mentioned
-// HasTracks, animating or not. They share the four-wide core now, so a
-// float track carries three floats it never reads in each of its vectors;
-// that is the trade, and it is small beside the queue, the chain and the
-// callbacks a track already holds.
-//
-// Capacity is still a parameter because Components<T> is an escape hatch a
-// game can specialise, and a six-component track should keep working
-// rather than fail a static_assert about a library compile-time item. It
-// gets its own core; everything the library ships shares TrackCore<4>.
+// Shipped types share TrackCore<4>; a wider custom Components gets its own core.
 template <size_t Capacity> struct TrackCore {
   using Vec = std::array<float, Capacity>;
 
@@ -387,9 +376,6 @@ private:
 
 } // namespace detail
 
-// The typed shell: conversion in and out, and the fluent spellings. Colour
-// still travels through Oklab in Components<ColorType>, which is the only
-// part of a colour track that was ever about colour.
 template <typename T> struct Track {
   using C = Components<T>;
   static constexpr size_t N = C::N;
@@ -472,19 +458,13 @@ template <typename T> struct Track {
 private:
   using Core = detail::TrackCore<(N <= 4 ? 4 : N)>;
 
-  static typename Core::Vec pad(Vec v) {
-    typename Core::Vec out{};
-    for (size_t i = 0; i < N; ++i)
-      out[i] = v[i];
+  template <typename To, typename From> static To first_n(const From &v) {
+    To out{};
+    std::copy_n(v.begin(), N, out.begin());
     return out;
   }
-
-  static Vec unpad(const typename Core::Vec &v) {
-    Vec out{};
-    for (size_t i = 0; i < N; ++i)
-      out[i] = v[i];
-    return out;
-  }
+  static typename Core::Vec pad(Vec v) { return first_n<typename Core::Vec>(v); }
+  static Vec unpad(const typename Core::Vec &v) { return first_n<Vec>(v); }
 
   Core core{N};
 };

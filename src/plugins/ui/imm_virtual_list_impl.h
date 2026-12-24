@@ -1,14 +1,6 @@
 #pragma once
 
-// The windowed list. Included by imm_virtual_list.h in header-only mode,
-// and by src/lib/ui_virtual_list.cpp in compiled mode.
-//
-// This body could not move in either change that made it movable:
-// lite/40 took the action enum out while the callbacks were still
-// templates, and lite/46 borrowed the callbacks while the context was
-// still typed. Together it is one non-template body, which is also why
-// it must not stay defined in the header.
-
+// Windowed list: imm_virtual_list.h header-only, src/lib/ui_virtual_list.cpp compiled.
 #include "imm_virtual_list.h"
 
 namespace afterhours {
@@ -32,9 +24,7 @@ AH_DEF void refresh_virtual_index(HasVirtualListIndex &idx, size_t count,
     if (count > old)
       idx.invalidate(old, count);
   }
-  // The clamps at use are what bound the range: dirty_from may sit at the
-  // union identity, far past count, and clamping it in storage would
-  // destroy the identity the next invalidate relies on.
+  // Clamp at use only: dirty_from may hold the union identity past count.
   const size_t from = std::min(idx.dirty_from, count);
   const size_t to = std::min(idx.dirty_to, count);
   for (size_t i = from; i < to; i++) {
@@ -84,9 +74,7 @@ AH_DEF ElementResult virtual_list_impl(UIContextCore &ctx, EntityParent ep_pair,
   if (rows.index) {
     rows.index->last_scale = rows.scale;
     rows.index->last_gap = rows.gap;
-    // Rows inserted above the fold since the last build are measured by
-    // now, so their height can move the scroll position in this same
-    // build: the row under the reader stays under the reader.
+    // Prepended rows move the scroll now, so the row under the reader stays put.
     if (rows.index->pending_prepend > 0) {
       const float delta =
           rows.offset_of(std::min(rows.index->pending_prepend, count));
@@ -129,26 +117,17 @@ AH_DEF ElementResult virtual_list_impl(UIContextCore &ctx, EntityParent ep_pair,
     } else if (config.size.y_axis.dim == Dim::Percent && parent_h > 0.f) {
       view_h = config.size.y_axis.value * std::max(0.f, parent_h - parent_padding);
     } else {
-      // Nothing has measured this view yet. Ask what it was configured to be
-      // rather than guessing a row count: a wrong guess on frame one used to
-      // be permanent, and is still a frame of wasted work.
       view_h = measure_config(config, 0.f, std::max(0.f, parent_h - parent_padding)).size.y;
     }
 
-    // Cover where the view is AND where it is easing to. Windowing on the
-    // settled offset alone shows a strip of nothing for a frame on every
-    // fling, which is never seen in development and gets reported as
-    // "flickers when I scroll fast".
+    // Cover the easing target too, or a fling shows a blank strip for a frame.
     const float max_offset = std::max(0.f, rows.total() + top_padding + bottom_padding - view_h);
     sv.scroll_offset.y = std::clamp(sv.scroll_offset.y, 0.f, max_offset);
     sv.scroll_target.y = std::clamp(sv.scroll_target.y, 0.f, max_offset);
     lo = std::min(sv.scroll_offset.y, sv.scroll_target.y) - top_padding;
     hi = std::max(sv.scroll_offset.y, sv.scroll_target.y) + view_h - top_padding;
-    // Bounded, because dragging the scroll bar throws the target the length of
-    // the list, and building every row in between is the whole list, which is
-    // the cost this exists to avoid. Rows travelled past that fast cannot be
-    // read anyway, so favour the end being moved toward.
     view_h_out = view_h;
+    // Bounded, or a scrollbar drag would build every row in between.
     const float max_span = std::max(view_h * 3.f, 1.f);
     if (hi - lo > max_span) {
       const float cur_lo = sv.scroll_offset.y - top_padding;
@@ -190,35 +169,23 @@ AH_DEF ElementResult virtual_list_impl(UIContextCore &ctx, EntityParent ep_pair,
     }
   }
 
-  // How many row entities get recycled. Derived from the viewport rather than
-  // from this frame's window, and rounded up to a block, because a modulus
-  // that changes moves every recycled row onto a different item at once: a
-  // press is stranded and the list cannot settle. Rounding keeps it still
-  // while the window breathes by a row.
+  // Block-rounded capacity: a changing modulus would move every recycled row.
   size_t capacity = window + 4 * static_cast<size_t>(overscan);
   if (entity.template has<HasScrollView>()) {
     auto &sv = entity.template get<HasScrollView>();
     if (sv.viewport_size.has_value()) {
-      // Has to cover the widest window the span bound above can ask for, or
-      // two items would land on the same row entity.
+      // Must cover the widest span above, or two items share a row entity.
       const float widest = (3.f * sv.viewport_size->y) / rows.shortest();
       capacity = std::max(capacity, static_cast<size_t>(widest) + 4 * static_cast<size_t>(overscan));
     }
     constexpr size_t BLOCK = 32;
     capacity = ((capacity + BLOCK - 1) / BLOCK) * BLOCK;
-    // Rows above and below that were not built still have to count, or the bar
-    // would size itself to the window instead of to the list.
-    // Only the rows BELOW: the leading spacer is a real child, so the rows
-    // above are already in the measured total. Counting them here too made
-    // content_size grow as the list scrolled, and a scrollbar drag chased it.
+    // Only rows below: the leading spacer already counts the rows above.
     sv.unbuilt_content_size.y = last < count
         ? rows.total() - rows.offset_of(last) + rows.gap : 0.f;
   }
 
-  // The rows that were skipped above still have to occupy their space, because
-  // the scroll offset is applied when drawing rather than when laying out: with
-  // nothing in front of it the first built row lands at the top of the content
-  // and is then drawn off screen.
+  // Spacer, because scroll applies at draw time, not layout time.
   if (first > 0) {
     div(ctx, mk(entity, 0),
         ComponentConfig{}
@@ -256,10 +223,7 @@ AH_DEF ElementResult virtual_list_impl(UIContextCore &ctx, EntityParent ep_pair,
                        .with_skip_grid_snap()
                        .with_transparent_bg()
                        .with_debug_name("vlist_row"));
-    // This entity was showing another item a moment ago, and everything the
-    // library hangs off an entity id belongs to the position rather than to
-    // the item. Left alone, a press that began on the row that used to be here
-    // finishes on the one that is here now.
+    // Entity-id state belongs to the old item, so a press can't finish on this one.
     if (now_a_different_item) {
       Entity &re = row.ent();
       if (re.template has<HasClickListener>())

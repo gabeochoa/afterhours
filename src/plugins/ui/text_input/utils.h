@@ -28,13 +28,7 @@ using afterhours::ui::sanitize_utf8;
 
 namespace detail {
 
-// Editing exists once for the storage the library ships. A single-line
-// field and a text area were two instantiations of every operation below,
-// because the area is a different type from the state it derives from, and
-// a screen with both paid for both. The default state now goes through a
-// non-template core per operation, which is also the body a compiled core
-// would move; the template it calls stays, because a gap buffer or a rope
-// is a real thing to want and TextStorage is how a game asks for one.
+// Default states use the non-template cores below; custom storage keeps the templates.
 template <typename State>
 constexpr bool default_input_state =
     std::is_base_of_v<HasTextInputState, std::remove_reference_t<State>>;
@@ -43,7 +37,6 @@ constexpr bool default_area_state =
     std::is_base_of_v<HasTextAreaState, std::remove_reference_t<State>>;
 
 } // namespace detail
-
 
 // Get number of bytes in a UTF-8 character starting at pos
 // Find start of previous UTF-8 character
@@ -232,8 +225,6 @@ void replace_text_externally_impl(State &s, const std::string &text) {
     s.rebuild_line_index();
 }
 
-// Two cores where the area genuinely does more, here rebuilding its line
-// index. Everywhere the area does the same thing as a field, there is one.
 inline void replace_text_externally_core(HasTextInputState &s,
                                          const std::string &text) {
   replace_text_externally_impl(s, text);
@@ -248,8 +239,7 @@ inline void replace_text_externally_core(HasTextAreaState &s,
 
 template <typename State>
 inline void replace_text_externally(State &s, const std::string &text) {
-  if constexpr (detail::default_area_state<State> ||
-                detail::default_input_state<State>)
+  if constexpr (detail::default_input_state<State>)
     detail::replace_text_externally_core(s, text);
   else
     detail::replace_text_externally_impl(s, text);
@@ -1047,8 +1037,7 @@ inline void insert_pasted_text_core(HasTextAreaState &s,
 
 template <typename State>
 inline void insert_pasted_text(State &s, const std::string &clip) {
-  if constexpr (detail::default_area_state<State> ||
-                detail::default_input_state<State>)
+  if constexpr (detail::default_input_state<State>)
     detail::insert_pasted_text_core(s, clip);
   else
     detail::insert_pasted_text_impl(s, clip);
@@ -1188,9 +1177,6 @@ bool handle_clipboard_and_undo_impl(Ctx &ctx, State &s, bool editable) {
   return changed;
 }
 
-// Still templated on the context, whose action enum is item 39's to erase,
-// and still two cores, because a paste breaks lines in one and not the
-// other.
 template <typename Ctx>
 bool handle_clipboard_and_undo_core(Ctx &ctx, HasTextInputState &s,
                                     bool editable) {
@@ -1207,8 +1193,7 @@ bool handle_clipboard_and_undo_core(Ctx &ctx, HasTextAreaState &s,
 
 template <typename Ctx, typename State>
 inline bool handle_clipboard_and_undo(Ctx &ctx, State &s, bool editable) {
-  if constexpr (detail::default_area_state<State> ||
-                detail::default_input_state<State>)
+  if constexpr (detail::default_input_state<State>)
     return detail::handle_clipboard_and_undo_core(ctx, s, editable);
   else
     return detail::handle_clipboard_and_undo_impl(ctx, s, editable);
@@ -1329,8 +1314,7 @@ inline bool apply_edit_command_core(HasTextAreaState &s, EditCommand cmd) {
 } // namespace detail
 
 inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
-  if constexpr (detail::default_area_state<decltype(s)> ||
-                detail::default_input_state<decltype(s)>)
+  if constexpr (detail::default_input_state<decltype(s)>)
     return detail::apply_edit_command_core(s, cmd);
   else
     return detail::apply_edit_command_impl(s, cmd);

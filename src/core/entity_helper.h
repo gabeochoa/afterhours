@@ -250,8 +250,6 @@ struct EntityHelper {
     return get_default_collection().session_generation();
   }
 
-  // Borrowed for the walk, so a lambda at the call site is not first
-  // turned into an owning std::function nobody keeps.
   static void forEachEntity(FunctionRef<ForEachFlow(Entity &)> cb) {
     for (const auto &e : get_entities()) {
       if (!e)

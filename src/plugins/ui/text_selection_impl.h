@@ -1,13 +1,6 @@
 #pragma once
 
-// Wrap, ellipsis and selection geometry. Included by text_selection.h in
-// header-only mode, and by src/lib/ui_text.cpp in compiled mode.
-//
-// Lite/46 erased the measure lambdas behind borrowed function references
-// so these bodies exist once; this is the archive registration that
-// change named as its follow-up, so a screen file parses declarations
-// and links the algorithms.
-
+// Wrap and selection: text_selection.h header-only, src/lib/ui_text.cpp compiled.
 #include "text_selection.h"
 
 namespace afterhours {
@@ -259,8 +252,6 @@ AH_DEF WrappedTextMetrics measure_wrapped_core(const std::string &text,
       text, max_width, [&](const std::string &s) { return measure2d(s).x; });
   WrappedTextMetrics m;
   m.line_count = static_cast<int>(lines.size());
-  // Line height from a representative non-empty line (blank lines still occupy
-  // one line of height); fall back to the whole-text measure.
   float line_h = 0.f;
   for (const auto &l : lines) {
     Vector2Type ls = measure2d(l);
@@ -427,8 +418,6 @@ selection_rects_core(const std::vector<detail::TextRunLine> &lines, Range range,
     const size_t line_start = starts[row];
     const size_t line_end = line_start + text.size();
 
-    // Skip lines entirely before or after the range. The '\n' itself is not
-    // drawn, so a range covering it contributes nothing on its own.
     if (line_end <= range.start || line_start >= range.end)
       continue;
 
@@ -446,6 +435,11 @@ selection_rects_core(const std::vector<detail::TextRunLine> &lines, Range range,
                                   x1 - x0, line_height});
   }
   return rects;
+}
+
+AH_DEF bool is_word_separator(char c) {
+  return std::isspace(static_cast<unsigned char>(c)) ||
+         std::ispunct(static_cast<unsigned char>(c));
 }
 
 } // namespace detail_sel
@@ -474,13 +468,6 @@ AH_DEF int register_click(ClickStreak &streak, float now, size_t pos) {
   return streak.count;
 }
 
-namespace detail_sel {
-
-AH_DEF bool is_word_separator(char c) {
-  return std::isspace(static_cast<unsigned char>(c)) ||
-         std::ispunct(static_cast<unsigned char>(c));
-}
-
 AH_DEF Range word_range_at(const std::string &text, size_t pos) {
   if (text.empty())
     return Range{0, 0};
@@ -507,7 +494,6 @@ AH_DEF Range line_range_at(const std::string &text, size_t pos) {
   return Range{start, end};
 }
 
-} // namespace detail_sel
 } // namespace text_selection
 } // namespace ui
 } // namespace afterhours

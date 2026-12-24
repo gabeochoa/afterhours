@@ -1,11 +1,6 @@
 #pragma once
 
-// Graphemes, UTF-8 validity, prefix fitting and words. Included by
-// text_units.h in header-only mode, and by src/lib/ui_text.cpp in
-// compiled mode. The decode and classification helpers stayed inline:
-// they are a few lines, a hot loop calls them, and translation borrows
-// one.
-
+// Graphemes and UTF-8: text_units.h header-only, src/lib/ui_text.cpp compiled.
 #include "text_units.h"
 
 namespace afterhours {

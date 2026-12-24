@@ -415,9 +415,6 @@ struct PublishContextTheme : System<UIContext<InputAction>> {
 
 namespace detail {
 
-// Plain recursion. These were std::function locals capturing themselves,
-// which is an owning type for a walk that finishes before the function
-// that started it does.
 inline void collect_dirty_components(UIComponent &w,
                                      std::vector<UIComponent *> &dirty) {
   if (w.size_dirty)

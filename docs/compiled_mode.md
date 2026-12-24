@@ -172,29 +172,18 @@ none and PSX, because text input includes `graphics.h` for its clock and
 those backends have no graphics API; a game there could not include the
 header before the unit existed either.
 
-The residual followed, and it is where two parallel moves had to meet.
-Lite/46 borrowed the measure and row callbacks while the context was
-still typed, and lite/40 took the action enum out while the callbacks
-were still templates, so the windowed list was movable in neither change
-alone and is one non-template body together. Their container work
-overlapped outright, and the borrowed `StringList` stayed: one spelling,
-and it does not allocate a list of views per frame where a span adapter
-does. Text, the list, modal, toast and e2e registration are archive units
-now, and `compiled_ui_check.py` reads the consumer object to prove the
-bodies are not in it, because linking alone would pass with every one of
-them still inline. It also compiles those units under sokol with e2e on,
-which is the configuration that pays for them and the one that found text
-reaching the sokol font helper without `graphics.h`.
+Text, the windowed list, modal, toast and e2e registration are archive
+units too. The list needed both parallel moves — borrowed callbacks and
+an enum-free context — and the borrowed `StringList` stayed, since a span
+adapter allocates views per frame. `compiled_ui_check.py` reads the
+consumer object to prove these bodies aren't in it, and compiles the units
+under sokol with e2e on.
 
-What is still typed or inline is named rather than rounded off: the text
-input and text area widgets, whose editing resolves action names with a
-default-chord fallback (their non-template editing cores are lite/46's and
-still in headers), form's text field because it is one of those, terminal
-and the command picker, the modal systems that ask `MenuBack`, and the e2e
-command headers a consumer parses even though the systems link. A
-consumer-enum `extern template` seam is not on the list: an archive cannot
-pre-instantiate an enum it has never seen, and a game already pays its own
-systems exactly once.
+Still typed or inline: the text widgets and their editing cores, form's
+text field, terminal, the command picker, the modal systems that ask
+`MenuBack`, and the e2e command headers. There's no consumer-enum
+`extern template` seam, because an archive can't pre-instantiate an enum
+it has never seen.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a

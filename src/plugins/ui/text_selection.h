@@ -124,11 +124,6 @@ struct WrappedLine {
   float width = 0.f;
 };
 
-// Borrowed measures, so the algorithms below exist once. Layout and the two
-// renderers each build their own lambda out of a different font, cache and
-// squeeze, and a template body was a fresh copy of the wrap for every one.
-// Measuring a candidate line is a font lookup, so the indirect call this
-// adds is not the expensive part of it.
 using MeasureRef = FunctionRef<float(const std::string &)>;
 using WeightedMeasureRef =
     FunctionRef<float(const std::string &, colors::FontWeight)>;
@@ -399,19 +394,19 @@ inline size_t offset_nearest_x(const std::string &text, float x,
                                MeasureFn &&measure) {
   return offset_nearest_x_core(text, x, measure);
 }
+size_t byte_offset_at_core(const std::vector<detail::TextRunLine> &lines,
+                           Vector2Type local, float line_height,
+                           detail::MeasureRef measure);
+std::vector<RectangleType>
+selection_rects_core(const std::vector<detail::TextRunLine> &lines, Range range,
+                     Vector2Type origin, float line_height,
+                     detail::MeasureRef measure);
+bool is_word_separator(char c);
 } // namespace detail_sel
 
 // Which byte a point lands on. `local` is relative to the text block's top
 // left. Above the first line clamps to 0; below the last clamps to the end,
 // which is what a drag that runs off the bottom should do.
-namespace detail_sel {
-
-size_t byte_offset_at_core(const std::vector<detail::TextRunLine> &lines,
-                                  Vector2Type local, float line_height,
-                                  detail::MeasureRef measure);
-
-} // namespace detail_sel
-
 template <typename MeasureFn>
 inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
                              Vector2Type local, float line_height,
@@ -422,15 +417,6 @@ inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
 // One rect per line the range covers. A range inside a single line yields one
 // rect; a range spanning three yields three, with the first and last partial.
 // `origin` is the block's top left.
-namespace detail_sel {
-
-std::vector<RectangleType>
-selection_rects_core(const std::vector<detail::TextRunLine> &lines, Range range,
-                     Vector2Type origin, float line_height,
-                     detail::MeasureRef measure);
-
-} // namespace detail_sel
-
 template <typename MeasureFn>
 inline std::vector<RectangleType>
 selection_rects(const std::vector<detail::TextRunLine> &lines, Range range,
@@ -453,10 +439,6 @@ struct ClickStreak {
 };
 
 int register_click(ClickStreak &streak, float now, size_t pos);
-
-namespace detail_sel {
-bool is_word_separator(char c);
-}
 
 Range word_range_at(const std::string &text, size_t pos);
 

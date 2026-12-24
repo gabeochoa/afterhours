@@ -41,7 +41,6 @@ inline float line_shift(TextAlignment alignment, float avail_width,
 }
 
 namespace detail_sel_text {
-
 inline bool refresh_layout_core(HasSelectableText &sel, const std::string &text,
                                 float wrap_width, float font_size,
                                 float line_height, float horizontal_scale,
@@ -60,20 +59,6 @@ inline bool refresh_layout_core(HasSelectableText &sel, const std::string &text,
   return true;
 }
 
-} // namespace detail_sel_text
-
-template <typename MeasureFn>
-inline bool refresh_layout(HasSelectableText &sel, const std::string &text,
-                           float wrap_width, float font_size,
-                           float line_height, float horizontal_scale,
-                           MeasureFn &&measure) {
-  return detail_sel_text::refresh_layout_core(sel, text, wrap_width, font_size,
-                                              line_height, horizontal_scale,
-                                              measure);
-}
-
-namespace detail_sel_text {
-
 inline size_t offset_at_core(const text_input::TextLayoutCache &cache,
                              std::string_view source, Vector2Type local,
                              float line_height, TextAlignment alignment,
@@ -88,19 +73,6 @@ inline size_t offset_at_core(const text_input::TextLayoutCache &cache,
       text, local.x - shift, measure);
   return line.source_offset + within;
 }
-
-} // namespace detail_sel_text
-
-template <typename MeasureFn>
-inline size_t offset_at(const text_input::TextLayoutCache &cache,
-                        std::string_view source, Vector2Type local,
-                        float line_height, TextAlignment alignment,
-                        float avail_width, MeasureFn &&measure) {
-  return detail_sel_text::offset_at_core(cache, source, local, line_height,
-                                         alignment, avail_width, measure);
-}
-
-namespace detail_sel_text {
 
 inline std::vector<RectangleType>
 selection_rects_core(const text_input::TextLayoutCache &cache,
@@ -134,6 +106,25 @@ selection_rects_core(const text_input::TextLayoutCache &cache,
 }
 
 } // namespace detail_sel_text
+
+template <typename MeasureFn>
+inline bool refresh_layout(HasSelectableText &sel, const std::string &text,
+                           float wrap_width, float font_size,
+                           float line_height, float horizontal_scale,
+                           MeasureFn &&measure) {
+  return detail_sel_text::refresh_layout_core(sel, text, wrap_width, font_size,
+                                              line_height, horizontal_scale,
+                                              measure);
+}
+
+template <typename MeasureFn>
+inline size_t offset_at(const text_input::TextLayoutCache &cache,
+                        std::string_view source, Vector2Type local,
+                        float line_height, TextAlignment alignment,
+                        float avail_width, MeasureFn &&measure) {
+  return detail_sel_text::offset_at_core(cache, source, local, line_height,
+                                         alignment, avail_width, measure);
+}
 
 template <typename MeasureFn>
 inline std::vector<RectangleType>

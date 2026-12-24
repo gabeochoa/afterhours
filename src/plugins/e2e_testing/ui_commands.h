@@ -300,48 +300,34 @@ inline ElementPointResult element_point(
 }
 namespace detail {
 
-// What the commands below actually need from a UIContext, which is much
-// less than a UIContext. Item 39 has no branch yet, so there is no
-// UIContextCore to take; a table of function pointers built once per
-// action enum is what stops every command body being a template on that
-// enum in the meantime, and it is the shape item 39's action port wants
-// anyway. The context is looked up when a command runs, not when it is
-// registered, because a session reset replaces the singleton.
+// Only what UIContextCore cannot answer: the typed singleton, hit
+// resolution, and the action enum itself.
 struct UIContextOps {
-  void *(*find)();
-  EntityID (*focus_id)(void *);
-  EntityID (*visual_focus_id)(void *);
-  EntityID (*root_id)(void *);
-  bool (*has_focus)(void *, EntityID);
-  bool (*is_hot)(void *, EntityID);
-  void (*set_focus)(void *, EntityID, std::source_location);
-  std::string (*focus_origin)(void *);
-  EntityID (*resolve_hit)(void *, Vector2Type);
-  bool (*defer_action)(void *, const std::string &);
-  bool (*set_action_held)(void *, const std::string &, bool);
+  ui::UIContextCore *(*find)();
+  EntityID (*resolve_hit)(ui::UIContextCore *, Vector2Type);
+  bool (*defer_action)(ui::UIContextCore *, const std::string &);
+  bool (*set_action_held)(ui::UIContextCore *, const std::string &, bool);
   std::string_view (*first_action_name)();
 };
 
 } // namespace detail
 
-// One looked-up context, for the length of one command.
+// Looked up per command, because a session reset replaces the singleton.
 struct UIContextAccess {
-  void *context = nullptr;
+  ui::UIContextCore *context = nullptr;
   const detail::UIContextOps *ops = nullptr;
 
   explicit operator bool() const { return context != nullptr; }
-  EntityID focus_id() const { return ops->focus_id(context); }
-  EntityID visual_focus_id() const { return ops->visual_focus_id(context); }
-  EntityID root_id() const { return ops->root_id(context); }
-  bool has_focus(EntityID id) const { return ops->has_focus(context, id); }
-  bool is_hot(EntityID id) const { return ops->is_hot(context, id); }
-  // The location travels too, so dump_focus names the command that set
-  // focus rather than the thunk that forwarded it.
+  EntityID focus_id() const { return context->focus_id; }
+  EntityID visual_focus_id() const { return context->visual_focus_id; }
+  EntityID root_id() const { return context->ROOT; }
+  bool has_focus(EntityID id) const { return context->has_focus(id); }
+  bool is_hot(EntityID id) const { return context->is_hot(id); }
   void set_focus(EntityID id, std::source_location loc =
                                   std::source_location::current()) const {
-    ops->set_focus(context, id, loc);
+    context->set_focus(id, ui::FocusSource::Explicit, loc);
   }
-  std::string focus_origin() const { return ops->focus_origin(context); }
+  std::string focus_origin() const { return context->focus_origin(); }
   EntityID resolve_hit(Vector2Type point) const {
     return ops->resolve_hit(context, point);
   }
@@ -353,9 +339,6 @@ struct UIContextAccess {
   }
 };
 
-// How a command finds the context it was registered for. A default port
-// finds nothing, which the commands report exactly as they report a
-// missing UIContext.
 struct UIContextPort {
   const detail::UIContextOps *ops = nullptr;
 
@@ -371,22 +354,10 @@ struct UIContextPort {
 template <typename InputAction> UIContextPort ui_context_port() {
   using Context = ui::UIContext<InputAction>;
   static const detail::UIContextOps ops{
-      []() -> void * {
+      []() -> ui::UIContextCore * {
         return EntityHelper::get_singleton_cmp<Context>();
       },
-      [](void *p) { return static_cast<Context *>(p)->focus_id; },
-      [](void *p) { return static_cast<Context *>(p)->visual_focus_id; },
-      [](void *p) { return static_cast<Context *>(p)->ROOT; },
-      [](void *p, EntityID id) {
-        return static_cast<Context *>(p)->has_focus(id);
-      },
-      [](void *p, EntityID id) { return static_cast<Context *>(p)->is_hot(id); },
-      [](void *p, EntityID id, std::source_location loc) {
-        static_cast<Context *>(p)->set_focus(
-            id, ui::FocusSource::Explicit, loc);
-      },
-      [](void *p) { return static_cast<Context *>(p)->focus_origin(); },
-      [](void *p, Vector2Type point) {
+      [](ui::UIContextCore *p, Vector2Type point) {
         Context *ctx = static_cast<Context *>(p);
         const auto saved_pos = ctx->mouse.pos;
         const EntityID saved_hot = ctx->hot_id;
@@ -399,7 +370,7 @@ template <typename InputAction> UIContextPort ui_context_port() {
         ctx->hot_id = saved_hot;
         return winner;
       },
-      [](void *p, const std::string &name) {
+      [](ui::UIContextCore *p, const std::string &name) {
         Context *ctx = static_cast<Context *>(p);
         const auto action = magic_enum::enum_cast<InputAction>(name);
         if (!action)
@@ -407,7 +378,7 @@ template <typename InputAction> UIContextPort ui_context_port() {
         ctx->defer([ctx, action = *action] { ctx->last_action = action; });
         return true;
       },
-      [](void *p, const std::string &name, bool held) {
+      [](ui::UIContextCore *p, const std::string &name, bool held) {
         Context *ctx = static_cast<Context *>(p);
         const auto action = magic_enum::enum_cast<InputAction>(name);
         if (!action)

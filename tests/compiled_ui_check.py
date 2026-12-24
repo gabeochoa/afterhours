@@ -77,10 +77,14 @@ def ui_units():
     return units
 
 
-def phase(work, args, name, suites, config, include, ldflags, define):
+def link_root(work):
     work.mkdir()
     (work / "include").mkdir()
     (work / "include/afterhours").symlink_to(ROOT)
+
+
+def phase(work, args, name, suites, config, include, ldflags, define):
+    link_root(work)
     (work / "afterhours_config.h").write_text(config)
 
     rules = []
@@ -113,10 +117,7 @@ def phase(work, args, name, suites, config, include, ldflags, define):
           f"{name}: the archive holds every ui unit ({len(ui_units())})",
           f"missing {missing}\n{members}")
 
-    # The residual bodies are in the archive and not in the consumer.
-    # Linking proves the first half only: a body left inline in a header
-    # links perfectly well, once per screen file, which is the whole
-    # cost this mode exists to remove.
+    # Linking isn't enough: an inline body links fine, once per screen file.
     if "compiled_residual_test.cpp" in suites:
         bodies = ["modal::detail::modal_impl",
                   "modal::detail::create_prompt_content",
@@ -161,19 +162,10 @@ def phase(work, args, name, suites, config, include, ldflags, define):
 
 
 def sokol_units(work, args, include):
-    """The residual units in Hanabi's configuration, compile only.
-
-    Sokol with e2e on is where these bodies will actually be paid for
-    once, and it is also the configuration that found a real include
-    bug: text reaches the sokol font helper without graphics.h. No link,
-    because a sokol game brings its own implementation unit and this
-    check is about the archive units, not a second app.
-    """
+    """Residual units under sokol+e2e, compile only (a game links its own app)."""
     if platform.system() != "Darwin":
         return
-    work.mkdir()
-    (work / "include").mkdir()
-    (work / "include/afterhours").symlink_to(ROOT)
+    link_root(work)
     for unit in ["ui_text", "ui_virtual_list", "ui_toast", "ui_modal",
                  "e2e_ui_commands"]:
         built = run([

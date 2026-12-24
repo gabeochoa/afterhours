@@ -1,5 +1,3 @@
-// E2E UI command registration, and the command systems it constructs.
-
 #include "../config.h"
 
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
