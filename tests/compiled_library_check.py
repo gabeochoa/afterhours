@@ -123,8 +123,7 @@ MAKEFILE = """
 AH_ROOT := {root}
 AH_CONFIG := afterhours_config.h
 AH_BUILD_DIR := build/afterhours
-# Core only, said out loud: this game calls no UI, and no groups means
-# every group in the list, so it would otherwise build one.
+# Core only, or no-groups builds every group.
 AH_LIB_GROUPS := core
 AH_COMMON_FLAGS := -I$(AH_ROOT) -isystem $(AH_ROOT)/vendor
 CXX := {cxx}

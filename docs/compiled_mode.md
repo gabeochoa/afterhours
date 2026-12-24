@@ -107,12 +107,7 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-The core modules that proved the mode end to end, and the DefaultAction
-UI systems as a bridge while their bodies still carry the action enum.
-Autolayout, drawing, graphics, input, files and theme I/O, JSON and
-settings, audio and capture, the ECS non-template half,
-`ComponentConfig`, the UI context and the immediate-mode widgets move
-separately.
+Proof modules plus DefaultAction instantiation bridge.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -123,54 +118,9 @@ separately.
 | `ui_default_systems`, `ui_default_setup`, `ui_default_keymap` | every `InputAction` update system for `DefaultAction`, the root and its singletons, the keymap, and the update bridges, with the non-template systems they construct | `UIContext`, the widgets, and anything whose type carries the caller's system pack |
 | `ui_default_render`, `ui_default_render_bridge`, `ui_default_render_imm`, `ui_default_render_batched` | the debug roots and tooltip, the render bridge and its registrations, and one renderer per unit | callback helpers such as `draw_layer_scrollbars`, which are not a closed set |
 
-The first four are `core`. Colour lives under `plugins/` and is core
-anyway, because the drawing helpers call it and a backend-only game
-should not have to build the UI to get a colour. Logging is not here:
-moving it out of the core template path is its own change, with its own
-sink design.
-
-The UI units are explicit instantiation, not a compiled UI, and they are
-in `ui`. In compiled mode the headers that define the systems declare
-the `DefaultAction` set `extern template`, so an app unit that sets the
-UI up and registers a renderer calls those bodies in the archive instead
-of instantiating them again at `-O0`. There is no flag of their own:
-compiled mode is the opt-in, a compiled UI app builds the `ui` group, and
-header-only is unchanged. A game with its own action enum keeps the
-header path for every system, exactly as before, and pays for these
-units in a clean library build and not at link time: the one part it
-does call, the DefaultAction keymap text editing reads its chords
-through, is a unit of its own and reaches no system. The clean build is
-the honest cost of having no flag, and it is bounded by the library
-being built once per config.
-
-Three things are deliberately not in the set. `setup`,
-`setup_with_resolution`, `run` and the after-ui registrations take the
-caller's system pack, and there is no closed set of packs; they stay a
-shell in the calling unit until the pack is erased before the real work,
-when the body under them becomes an ordinary compiled function.
-`UIContext` and the immediate-mode widgets are not instantiated here,
-because they move behind a context core and an action port and a shell
-instantiated now would only have to be undone there. Optional systems in
-headers `ui.h` does not include are not either, or every compiled game
-would build the layout inspector and validation whether it asked or not.
-
-The units are split by what an app should link, because an archive is
-pulled in by the object. Setting the UI up without rendering links no
-renderer, and constructing one renderer directly links only that one.
-Registering through the bridge still references both, because the bridge
-picks its renderer with a runtime bool, as it did header-only. A bridge
-that takes the renderer as a template argument replaces the bridge unit
-with two and leaves the rest alone. `tests/compiled_default_action_check.py`
-holds all of that, and the list itself: a system added to a header and
-not to the instantiation fails there rather than silently returning to
-every game unit.
-
-Delete this bridge a system at a time, as each body moves behind the
-context core and an action port, and delete the units when no
-`InputAction` system or renderer is left. The context and the widgets
-moving is not that moment: they do not touch the systems, so the set is
-still closed and still worth instantiating after them. What ends it is
-compiled systems, and keeping both would mean two bodies for one frame.
+Compiled mode is the opt-in; custom enums keep header path, paying only
+clean-build cost. Units split by what an app links; bridge still references
+both renderers. Delete bridge when systems are compiled, not when context moves.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a
@@ -320,17 +270,9 @@ Details that come up every time:
   your header is included after `developer.h`. Changing a compiled
   declaration or layout in a way no axis can see means bumping
   `AFTER_HOURS_COMPILED_ABI_VERSION`.
-* **Explicit instantiation** is not `AH_DEF`. A closed set of template
-  instantiations is its own units, split by what an app should link, with
-  the `extern template` declarations at the bottom of the headers that
-  define the templates, so a unit that includes one header rather than
-  the umbrella is still told. The custom case keeps the header path. A
-  function in the set cannot be `static`, because internal linkage
-  cannot be instantiated in one unit and called from another, and the
-  list needs a test that reads the headers: an instantiation list nobody
-  checks drifts back into the game one system at a time. Say when it gets
-  deleted, in the unit and here. A bridge with no end is a second
-  implementation.
+* **Explicit instantiation** is not `AH_DEF`: own units split by link need,
+  `extern template` in defining headers, no `static`, a drift test reading
+  headers, and a stated deletion condition.
 
 ## By hand
 

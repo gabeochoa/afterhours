@@ -2598,14 +2598,7 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
   }
 };
 
-// The closed DefaultAction set, instantiated once in compiled mode
-// (src/lib/ui_default_systems.cpp). A custom action enum still
-// instantiates these from the header, and header-only always does. This
-// is a bridge, not the compiled UI: delete a line when its system moves
-// behind the UI context core and an action port, and the block when none
-// is left. See docs/compiled_mode.md. A system added above and not added
-// here fails tests/compiled_default_action_check.py rather than silently
-// going back to every game unit.
+// Bridge: delete lines as systems move; check catches omissions.
 #ifdef AH_COMPILED
 extern template struct BeginUIContextManager<DefaultAction>;
 extern template struct PublishContextTheme<DefaultAction>;

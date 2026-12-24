@@ -215,9 +215,7 @@ struct RenderTooltip : System<UIContext<InputAction>> {
   }
 };
 
-// Compiled mode, on the terms systems.h gives for its block. Updating is
-// an update system and lives with them; drawing is what a render
-// registration needs whichever renderer it asked for.
+// Drawing with render registration; updating with systems.
 #ifdef AH_COMPILED
 extern template struct UpdateTooltips<DefaultAction>;
 extern template struct RenderTooltip<DefaultAction>;

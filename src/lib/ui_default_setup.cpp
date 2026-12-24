@@ -1,14 +1,4 @@
-// DefaultAction setup: the root and its singletons, and the
-// update bridges a frame is registered through. The non-template systems
-// the bridges construct (autolayout, the entity mapping, scroll sync)
-// come with them, because the unit that constructs a system is the unit
-// that emits it.
-//
-// component_init.h, rendering.h and tooltip.h are here for the names
-// the templates in utilities.h mention, in the order ui.h gives them.
-// No renderer is instantiated here, so a headless program that only sets
-// the UI up links none. setup and run themselves are not here: the
-// caller's system pack is part of their type. See utilities.h.
+// No renderer here; setup/run carry caller's pack.
 
 #include "../plugins/ui/component_init.h"
 #include "../plugins/ui/rendering.h"

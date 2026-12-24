@@ -663,22 +663,7 @@ static int run(const graphics::Config &cfg, UserSystems &&...user_systems) {
 }
 #endif
 
-// The closed DefaultAction bridges and the setup around them in compiled
-// mode, on the terms systems.h gives for its block. The functions named
-// here are not static, because internal linkage cannot be instantiated
-// in one unit and called from another; a function template is already
-// allowed in every unit that includes it, so header-only loses nothing
-// and stops keeping a private copy per unit.
-//
-// What is deliberately absent: setup, setup_with_resolution, run and the
-// after-ui registrations, because the caller's system pack is part of
-// their type and there is no closed set of packs to instantiate. They
-// stay a shell in the calling unit until the pack is erased before the
-// real work, at which point the erased body is an ordinary compiled
-// function and needs none of this. UIContext and the immediate-mode
-// widgets are absent too: those move behind a context core and an action
-// port, and instantiating the shell here would only have to be undone
-// there. The systems above are what that work does not touch.
+// Not static (cross-unit); pack-typed setup/run deliberately absent.
 #ifdef AH_COMPILED
 extern template Entity &init_ui_plugin<DefaultAction>();
 extern template std::vector<std::unique_ptr<SystemBase>>

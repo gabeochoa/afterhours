@@ -3544,15 +3544,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
   }
 };
 
-// The closed DefaultAction renderers in compiled mode, on the terms
-// systems.h gives for its block. Immediate and batched are separate
-// library units on purpose: an archive is pulled in by the object, so one
-// unit holding both would link both into an app that asked for one, and
-// the bridge is a unit of its own again, because it references both.
-// The debug roots are what a registration needs either way. Callback
-// helpers above (draw_layer_scrollbars and friends) are not a closed
-// set and stay in the header; the ones a renderer calls instantiate
-// inside its unit.
+// Separate units; callback helpers aren't closed, stay header.
 #ifdef AH_COMPILED
 extern template struct RenderDebugAutoLayoutRoots<DefaultAction>;
 extern template struct RenderImm<DefaultAction>;

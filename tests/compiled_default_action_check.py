@@ -1,56 +1,17 @@
 #!/usr/bin/env python3
-"""Hold the DefaultAction instantiation to the header path it replaces.
-
-Compiled mode instantiates the closed DefaultAction systems, renderers
-and setup functions in the static library and tells game units not to
-(extern template, in the headers that define them). That is a bridge
-while those bodies still carry the action enum, so this checks the four
-things a bridge can quietly get wrong. compiled_default_action_test.cpp
-runs it in the suite.
-
-  * Drift. Every InputAction system in the four headers is declared
-    extern and instantiated in a library unit, and every extern
-    function is instantiated. A system added to a header and not to the
-    lists fails here instead of silently returning to every game unit.
-  * Answers. One DefaultAction app and the same app with a game's own
-    enum, built through tools/afterhours_lib.mk on the none backend and
-    again header-only, print the same layout, draws, keymap and system
-    order, and refuse a frame that drew nothing.
-  * Suppression. The compiled DefaultAction unit defines none of those
-    bodies, the header-only one does, and the custom unit defines its
-    own enum's in both modes. Without that, a build that compiled and
-    ran could still have paid for everything twice.
-  * Granularity. An archive is pulled in by the object, so constructing
-    one renderer directly links only that renderer, and setting the UI
-    up without rendering links neither. Registering through the bridge
-    still references both, because the bridge picks with a runtime bool;
-    that is the bridge's own change to make, and the units are split so
-    it can.
-
-The raylib half is examples/catalog/utility/compiled_hello, which the
-example runner builds and runs headless in both modes: hello is a
-DefaultAction app, so its library is this one.
-
-    python3 tests/compiled_default_action_check.py [--cxx clang++]
-                                                   [--include DIR]
-"""
+"""DefaultAction bridge: drift, answers, suppression, granularity."""
 
 import argparse
 import os
 import re
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-failures = []
+from compiled_library_check import check, failures, run
 
-# The headers that define an InputAction system, and the units that
-# instantiate them. Optional systems in headers ui.h does not include
-# (the layout inspector, the debug overlay, validation) are not in the
-# closed set: instantiating them would mean the library, and then every
-# compiled game, including headers the game may never ask for.
+# Optional headers excluded: library mustn't force them on games.
 HEADERS = ["systems", "rendering", "tooltip", "utilities"]
 UNITS = ["ui_default_systems", "ui_default_setup", "ui_default_keymap",
          "ui_default_render",
@@ -319,8 +280,7 @@ int main() {
              : 1;
 }'''
 
-# One renderer constructed directly, with no registration and no setup.
-# The other renderer has no business in the executable.
+# Other renderer has no business in executable.
 RENDERER_SOURCE = r'''
 #include <cstdio>
 #include <afterhours/ah.h>
@@ -360,10 +320,7 @@ SOURCES = {
     "setup_only": SETUP_SOURCE,
 }
 
-# The backend is only here, never on a command line, so a unit that did
-# not read the config would pick raylib and fail to find it. The
-# component limit is not the default for the same reason: Entity has to
-# be the same size on both sides of the archive.
+# Backend only in config; non-default limit pins Entity size.
 CONFIG = """
 #define AFTER_HOURS_USE_NONE 1
 #define AFTER_HOURS_MAX_COMPONENTS 192
@@ -387,18 +344,6 @@ $(PROGRAMS): %: %.o $(AH_CONFIG_CHECK_OBJ) $(AH_LIB)
 \t$(CXX) $^ -o $@
 -include $(addsuffix .o.d,$(PROGRAMS))
 """
-
-
-def check(ok, what, detail=""):
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        failures.append(what)
-        if detail:
-            print(detail[-6000:])
-
-
-def run(args, cwd=None):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True)
 
 
 def lists():
@@ -440,9 +385,7 @@ def check_lists():
     check(len(functions) >= 11 and functions == built,
           f"every setup function is instantiated ({len(functions)})",
           f"declared {sorted(functions)}, built {sorted(built)}")
-    # The caller's system pack is part of these types, so there is no
-    # closed set of them. Erasing the pack is what compiles the body
-    # under them, and it needs none of this list.
+    # Pack is part of type: no closed set.
     check(not functions & {"setup", "setup_with_resolution", "run",
                            "register_render_systems_after_ui",
                            "register_batched_render_systems_after_ui"},
@@ -465,13 +408,7 @@ def symbols(path):
 
 
 def bodies(rows, name, action=DEFAULT):
-    """Defined members of one instantiation, constructor aside.
-
-    Explicit instantiation does not stop a unit emitting the implicit
-    constructor and destructor of a system it constructs, and nothing is
-    saved by pretending otherwise. The vtable is checked separately,
-    because that is what drags the virtual bodies in.
-    """
+    """Defined members minus implicit ctor/dtor; vtable separate."""
     member = re.compile(
         rf"afterhours::ui::{name}<{re.escape(action)}[^>]*>::")
     return [symbol for kind, symbol in rows
@@ -535,28 +472,20 @@ def header_only(work, args, name):
 
 
 def same_answers(work):
-    for mode in ["imm", "batched", "split", "systems"]:
-        compiled = run([str(work / "default"), mode])
-        plain = run([str(work / "default-header"), mode])
+    cases = [(f"DefaultAction {m}", ["default", m], ["default-header", m])
+              for m in ["imm", "batched", "split", "systems"]]
+    cases.append(("a custom action enum", ["custom"], ["custom-header"]))
+    for label, compiled_argv, plain_argv in cases:
+        compiled = run([str(work / compiled_argv[0])] + compiled_argv[1:])
+        plain = run([str(work / plain_argv[0])] + plain_argv[1:])
         check(compiled.returncode == 0 and plain.returncode == 0 and
               compiled.stdout == plain.stdout,
-              f"DefaultAction {mode}: compiled and header-only agree",
+              f"{label}: compiled and header-only agree",
               compiled.stdout + compiled.stderr + "---\n" + plain.stdout)
-        print("    " + compiled.stdout.strip().splitlines()[-1]
-              if compiled.stdout.strip() else "    (no output)")
-    compiled = run([str(work / "custom")])
-    plain = run([str(work / "custom-header")])
-    check(compiled.returncode == 0 and plain.returncode == 0 and
-          compiled.stdout == plain.stdout,
-          "a custom action enum: compiled and header-only agree",
-          compiled.stdout + compiled.stderr + "---\n" + plain.stdout)
-    print("    " + compiled.stdout.strip().splitlines()[-1]
-          if compiled.stdout.strip() else "    (no output)")
     for name in ["imm_only", "batched_only", "setup_only"]:
         done = run([str(work / name)])
         check(done.returncode == 0, f"{name} runs",
               done.stdout + done.stderr)
-
 
 def check_symbols(work, systems, functions):
     archive = symbols(work / "build/afterhours/libafterhours.a")
@@ -579,10 +508,7 @@ def check_symbols(work, systems, functions):
     called = [name for name in sorted(functions)
               if any(kind == "U" and f"::{name}<{DEFAULT}>(" in symbol
                      for kind, symbol in unit)]
-    # All of them, not some: the split and monolithic registrations
-    # between them call every function in the set, which is what makes
-    # the check above mean something rather than describe an app that
-    # asked for nothing.
+    # All functions called, or check describes empty app.
     check(called == sorted(functions),
           "and calls every one of them in the archive",
           f"called {called}")
@@ -602,18 +528,15 @@ def check_symbols(work, systems, functions):
         check(not any(bodies(custom, name) for name in systems),
               f"and no DefaultAction system comes with it, {label}")
 
-    imm = symbols(work / "imm_only")
-    batched = symbols(work / "batched_only")
     setup = symbols(work / "setup_only")
-    check(bodies(imm, "RenderImm") and not bodies(imm, "RenderBatched") and
-          not bodies(imm, "UIPluginRenderBridge"),
-          "constructing the immediate renderer links only that one")
-    check(bodies(batched, "RenderBatched") and
-          not bodies(batched, "RenderImm") and
-          not bodies(batched, "UIPluginRenderBridge"),
-          "constructing the batched renderer links only that one")
-    # Text editing asks for the DefaultAction chords whatever enum an
-    # app uses, so the keymap unit must not reach a system either way.
+    for binary, wanted, unwanted, label in [
+            ("imm_only", "RenderImm", "RenderBatched", "immediate"),
+            ("batched_only", "RenderBatched", "RenderImm", "batched")]:
+        found = symbols(work / binary)
+        check(bodies(found, wanted) and not bodies(found, unwanted) and
+              not bodies(found, "UIPluginRenderBridge"),
+              f"constructing the {label} renderer links only that one")
+    # Keymap unit must not reach a system.
     keymap = symbols(work / "build/afterhours/obj/src/lib/"
                      "ui_default_keymap.cpp.o")
     check(any(kind != "U" and f"::default_keymap<{DEFAULT}>(" in symbol
@@ -639,8 +562,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="afterhours-default-") as tmp:
         work = Path(tmp)
         if build(work, args):
-            # Both header-only builds even if the first fails, so one run
-            # says everything that is wrong.
+            # Both builds even if first fails.
             built = [header_only(work, args, name)
                      for name in ["default", "custom"]]
             if all(built):
