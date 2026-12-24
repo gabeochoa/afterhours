@@ -824,6 +824,20 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   }
 
   text = state.text();
+  // init_component saw a config whose label had already been taken out,
+  // so it stamped a text field with no name and no value. The value is
+  // what's on screen rather than what's in the field: a masked field
+  // says its bullets, and an empty one doesn't pass its placeholder off
+  // as text somebody typed.
+  std::string accessible_value = state.text();
+  if (config.mask_char)
+    accessible_value = std::string(
+        codepoint_index_for_byte_offset(accessible_value,
+                                        accessible_value.size()),
+        *config.mask_char);
+  imm::detail::apply_accessibility(entity, config,
+                                   AccessibleRole::TextInput, label,
+                                   accessible_value);
   entity.template addComponentIfMissing<FocusClusterRoot>();
   ElementResult result{state.changed_since, entity};
   return result;
