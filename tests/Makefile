@@ -540,6 +540,8 @@ ALL_TESTS += sokol_startup_order_test
 ALL_TESTS += staging_texture_leak_test
 endif
 
+ALL_TESTS += window_units_test
+
 RAYLIB_TESTS := \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
