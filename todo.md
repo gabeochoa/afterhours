@@ -170,6 +170,8 @@ These came from the same review, but they aren't bug-sweep work:
   WebGL2 depth and canvas-blending defects, cursor hiding, deferred jobs
   without COOP/COEP, download/upload helpers, and HTTPS telemetry instead of
   the clone Cartographer and Mailboy share.
+  `docs/web-decision.md` takes a position and sequences the pieces: one gate
+  slice now, the program when a game names a release.
 - [ ] Remeasure Mailboy before optimizing. Its compound-widget entity cost,
   unconditional UI passes, colour-only render targets, and unbatched render
   default are still the best-measured performance asks, but December 19's
