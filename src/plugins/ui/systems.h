@@ -2427,9 +2427,7 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
       return;
     }
 
-    // One arrow step, clamped, written to offset and target together for
-    // the reason apply() gives: a press is authoritative and the easing
-    // must not glide back to where it started.
+    // Offset and target together, so easing can't glide back.
     const auto step_arrow = [&](bool vertical, int direction) {
       const float amount = (m.arrow_step > 0.f ? m.arrow_step
                                                 : scroll.scroll_speed) *
@@ -2453,14 +2451,11 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
       const RectangleType button = scroll.scrollbar_arrow_held < 0
                                        ? g.begin_button
                                        : g.end_button;
-      // Dragging off pauses the repeat without surrendering the press;
-      // coming back resumes it, and the release never reaches the content.
       if (g.has_arrow_buttons() && inside(button, mx, my)) {
         const float before = scroll.scrollbar_arrow_hold_seconds;
         scroll.scrollbar_arrow_hold_seconds += std::max(dt, 0.f);
         if (scroll.scrollbar_arrow_hold_seconds >= 0.35f) {
-          // Only the time past the delay repeats, so one long frame does
-          // not spend the delay itself as steps.
+          // Only time past the delay repeats.
           scroll.scrollbar_arrow_repeat_seconds +=
               scroll.scrollbar_arrow_hold_seconds - std::max(before, 0.35f);
           while (scroll.scrollbar_arrow_repeat_seconds >= 0.05f) {
@@ -2486,8 +2481,7 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
       for (const int end : {-1, 1}) {
         const RectangleType button =
             end < 0 ? g.begin_button : g.end_button;
-        // Half-open: the button's far edge is the track's first pixel, and
-        // the inclusive test the track uses would let the arrow swallow it.
+        // Half-open, or the arrow swallows the track's first pixel.
         if (mx < button.x || mx >= button.x + button.width || my < button.y ||
             my >= button.y + button.height)
           continue;

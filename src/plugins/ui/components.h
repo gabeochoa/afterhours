@@ -804,21 +804,14 @@ struct HasScrollView : BaseComponent {
   Size scrollbar_track_inset_end = pixels(0.f);
   Size scrollbar_track_inset_edge = pixels(0.f);
   Size scrollbar_thumb_inset = pixels(0.f);
-  // Classic chrome, opt-in field by field. The bevel dresses the parts you
-  // grab (thumb and arrow buttons); the track gets its own because a sunken
-  // slot under a raised thumb is the whole point, and one field could not
-  // say both. Unset keeps the flat capsule.
+  // Classic chrome, opt-in; track bevel is separate so raised can sit on sunken.
   std::optional<BevelBorder> scrollbar_bevel;
   std::optional<BevelBorder> scrollbar_track_bevel;
   bool scrollbar_arrow_buttons = false;
-  // One arrow press in content pixels. Unset means scroll_speed, so an
-  // arrow and a wheel notch move the same distance unless told otherwise.
+  // Unset means scroll_speed.
   std::optional<Size> scrollbar_arrow_step;
   std::optional<ColorType> scrollbar_arrow_color;
-  // Which button is held (-1 begin, +1 end, 0 neither), on which axis, and
-  // for how long. The render reads it to sink the button; the drag system
-  // owns it. Seconds accumulate from dt, never a clock, so a test can hold
-  // a button for exactly long enough.
+  // Held button (-1/+1/0) and timing; seconds accumulate from dt, not a clock.
   int scrollbar_arrow_held = 0;
   bool scrollbar_arrow_vertical = true;
   float scrollbar_arrow_hold_seconds = 0.f;
@@ -900,10 +893,7 @@ struct ScrollbarGeometry {
   bool visible = false;
   RectangleType track{};
   RectangleType thumb{};
-  // Square buttons at the ends of the full bar, empty when they were not
-  // asked for or the bar is too short to hold both and a track worth
-  // dragging. The track above is already shortened by them, so every
-  // consumer of the track -- drag, marks, paint -- agrees for free.
+  // Square end buttons; the track above is already shortened by them.
   RectangleType begin_button{};
   RectangleType end_button{};
   [[nodiscard]] bool has_arrow_buttons() const {
@@ -962,9 +952,7 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
   float track_len = extent - begin - end;
   if (track_len <= 0.f)
     return g; // insets that leave no track leave no bar
-  // Arrow buttons are square, so their length along the bar is its
-  // thickness. A bar too short for both buttons and a usable track drops
-  // the buttons rather than shrinking them into targets nobody can hit.
+  // Too short for buttons plus a usable track: the buttons go, the bar stays.
   const float arrow_len =
       m.arrow_buttons && track_len >= thickness * 2.f + 8.f ? thickness : 0.f;
   track_len -= arrow_len * 2.f;

@@ -1647,11 +1647,7 @@ draw_texture_in_rect(texture_manager::Texture texture, RectangleType rect,
 
 namespace detail {
 
-// One bevel, three painters. The immediate renderer, the batched one and
-// the scrollbar used to each need these edges, and two copies had already
-// drifted into separate functions with identical bodies; `emit(rect, color)`
-// is the only part that actually differs. base_fill arrives with opacity
-// already applied, because the mid tones derive from it.
+// base_fill arrives with opacity applied, because the mid tones derive from it.
 template <typename Emit>
 void emit_bevel(RectangleType rect, const BevelBorder &bevel,
                 Color base_fill, float opacity, Emit emit) {
@@ -1687,10 +1683,19 @@ void emit_bevel(RectangleType rect, const BevelBorder &bevel,
   }
 }
 
-// A scrollbar arrow as stacked 1px strips. Drawn, not a font glyph, so it
-// cannot go missing from an atlas, and strips rather than a triangle
-// primitive because the scrollbar pass speaks rectangles to both renderers
-// -- and a stepped arrow is what classic chrome looked like anyway.
+template <typename Emit>
+void emit_entity_bevel(const Entity &entity, RectangleType rect,
+                       float opacity, Emit emit) {
+  if (!entity.has<HasBevelBorder>())
+    return;
+  Color base_fill = entity.has<HasColor>() ? entity.get<HasColor>().color()
+                                           : colors::UI_WHITE;
+  if (opacity < 1.0f)
+    base_fill = colors::opacity_pct(base_fill, opacity);
+  emit_bevel(rect, entity.get<HasBevelBorder>().bevel, base_fill, opacity,
+             emit);
+}
+
 template <typename Emit>
 void emit_scrollbar_arrow(RectangleType button, bool vertical,
                           bool toward_begin, bool pressed, Color color,
@@ -1702,8 +1707,6 @@ void emit_scrollbar_arrow(RectangleType button, bool vertical,
   const float cy = button.y + button.height * 0.5f + shift;
   for (int i = 0; i < rows; ++i) {
     const float width = 1.f + 2.f * static_cast<float>(i);
-    // i counts back from the tip, so the strip nearest the button's edge
-    // is the single pixel and the base is the widest.
     const float along =
         (static_cast<float>(i) - (rows - 1) * 0.5f) *
         (toward_begin ? 1.f : -1.f);
@@ -1741,9 +1744,7 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
           theme.from_usage(scroll.scrollbar_track_usage)), opacity);
       const auto thumb = colors::opacity_pct(scroll.scrollbar_thumb_color.value_or(
           theme.from_usage(scroll.scrollbar_thumb_usage)), opacity);
-      // Every colour below carries the same opacity, so a bar that fades
-      // (#682's WhileActive multiplies it in here) fades as one assembly
-      // instead of leaving its bevels behind at full strength.
+      // Every colour carries the same opacity, so a fading bar fades whole.
       const bool classic = scroll.scrollbar_bevel.has_value() ||
                            scroll.scrollbar_track_bevel.has_value() ||
                            geometry.has_arrow_buttons();
@@ -1784,16 +1785,11 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
       for (const int end : {-1, 1}) {
         const RectangleType button =
             end < 0 ? geometry.begin_button : geometry.end_button;
-        // Sunk only while the pointer is still on it: dragging off a held
-        // button stops the repeat (the drag system checks the same rect),
-        // and a button that stayed sunk would be claiming otherwise.
+        // Sunk only while the pointer is on it; dragging off pauses the repeat.
         const bool pressed =
             scroll.scrollbar_arrow_held == end &&
             scroll.scrollbar_arrow_vertical == vertical &&
-            context.mouse.pos.x >= button.x &&
-            context.mouse.pos.x <= button.x + button.width &&
-            context.mouse.pos.y >= button.y &&
-            context.mouse.pos.y <= button.y + button.height;
+            rect::contains(button, context.mouse.pos);
         dressed(button, thumb, scroll.scrollbar_bevel, pressed);
         const bool at_limit =
             end < 0 ? offset <= 0.f : offset >= std::max(0.f, content - extent);
@@ -2182,16 +2178,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
   void render_bevel(const Entity &entity, RectangleType draw_rect,
                     float effective_opacity) {
-    if (!entity.has<HasBevelBorder>())
-      return;
-    Color base_fill = entity.has<HasColor>()
-                          ? entity.get<HasColor>().color()
-                          : colors::UI_WHITE;
-    if (effective_opacity < 1.0f)
-      base_fill = colors::opacity_pct(base_fill, effective_opacity);
-    detail::emit_bevel(
-        draw_rect, entity.get<HasBevelBorder>().bevel, base_fill,
-        effective_opacity,
+    detail::emit_entity_bevel(
+        entity, draw_rect, effective_opacity,
         [](RectangleType r, Color c) { draw_rectangle(r, c); });
   }
 
@@ -2824,15 +2812,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                      RectangleType draw_rect, float effective_opacity,
                      int layer, float rotation = 0.f,
                      Vector2Type rot_center = {}) {
-    if (!entity.has<HasBevelBorder>())
-      return;
-    Color base_fill = entity.has<HasColor>()
-                          ? entity.get<HasColor>().color()
-                          : colors::UI_WHITE;
-    if (effective_opacity < 1.0f)
-      base_fill = colors::opacity_pct(base_fill, effective_opacity);
-    detail::emit_bevel(draw_rect, entity.get<HasBevelBorder>().bevel,
-                       base_fill, effective_opacity,
+    detail::emit_entity_bevel(entity, draw_rect, effective_opacity,
                        [&](RectangleType r, Color c) {
                          buffer.add_rectangle(r, c, layer, entity.id,
                                               rotation, rot_center.x,
