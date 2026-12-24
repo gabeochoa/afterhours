@@ -17,12 +17,8 @@ static int callstack_maxbytes = 0;
 extern "C" int emscripten_get_callstack(int flags, char *out, int maxbytes) {
   callstack_flags = flags;
   callstack_maxbytes = maxbytes;
-  if (out == nullptr || maxbytes <= 0)
-    return 0;
-  const char *stack = "wasm callstack (simulated)";
-  const int written =
-      std::snprintf(out, static_cast<std::size_t>(maxbytes), "%s", stack);
-  return written < maxbytes ? written : maxbytes - 1;
+  return std::snprintf(out, static_cast<std::size_t>(maxbytes),
+                        "wasm callstack (simulated)");
 }
 
 namespace {

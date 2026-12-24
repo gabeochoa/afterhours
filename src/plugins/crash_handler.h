@@ -53,9 +53,7 @@ inline volatile std::sig_atomic_t &reporting() {
 }
 
 #ifdef AFTER_HOURS_HAS_EMSCRIPTEN_STACK
-// Real Emscripten: int emscripten_get_callstack(int, char*, int), bytes
-// written. There is no no-argument form; the web-sim mock used to declare
-// one, which is why this only ever compiled in the test.
+// Emscripten has no no-argument emscripten_get_callstack().
 inline bool emscripten_callstack(char *buffer, std::size_t size) {
   buffer[0] = '\0';
   const int written = emscripten_get_callstack(
