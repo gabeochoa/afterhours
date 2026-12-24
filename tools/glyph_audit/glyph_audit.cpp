@@ -1,8 +1,3 @@
-// glyph_audit --font a.ttf [--font b.ttf] <text file or dir>...
-//
-// Exits 1 when something's missing, so a locale check can fail a build
-// instead of shipping boxes. Fonts come from the cmap through
-// font_coverage.h, the same parser the renderer records coverage with.
 #include <afterhours/src/glyph_audit.h>
 
 #include <cstdio>

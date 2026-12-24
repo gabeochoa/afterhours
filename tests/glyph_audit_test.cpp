@@ -1,6 +1,3 @@
-// The audit over a game's own text, driven with the font this repo ships.
-// Roboto covers the accented Latin a locale needs and none of the Japanese,
-// which is exactly the answer a locale check has to give before release.
 #include <afterhours/src/glyph_audit.h>
 
 #include <cstdio>
@@ -52,13 +49,10 @@ int main() {
   check(!saw_accent, "covered accents aren't reported");
   check(!saw_newline, "control characters aren't a font's job");
 
-  // A second face that covers the kana clears the report: any shipped face
-  // will do, because the renderer falls back between them.
   const auto both = glyph_audit::merge({roboto, {{0x3000, 0x30FF}}});
   check(glyph_audit::audit_paths({dir}, both).clean(),
         "a fallback face covering the kana makes it clean");
 
-  // Invisible modifiers and truncated UTF-8 don't become findings.
   std::ofstream(dir / "locales/ja.txt", std::ios::trunc)
       << "a\xe2\x80\x8d" "b \xe3\x81"; // ZWJ, then a cut-off sequence
   check(glyph_audit::audit_paths({dir}, roboto).clean(),

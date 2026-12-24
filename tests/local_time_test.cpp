@@ -47,8 +47,6 @@ int main() {
 
   CHECK(local_time_now().has_value());
 
-  // ISO 8601: offsets all name one instant, and the same instant written
-  // four ways has to come back equal.
   const auto zulu = parse_iso8601("2026-12-24T13:45:09Z");
   CHECK(zulu.has_value());
   CHECK(parse_iso8601("2026-12-24T15:45:09+02:00") == zulu);
@@ -78,9 +76,7 @@ int main() {
       CHECK(format_iso8601_utc(*with_ms) == "2026-12-24T13:45:09.250Z");
       CHECK(*with_ms - *zulu == std::chrono::milliseconds{250});
     }
-    // Extra fraction digits truncate rather than failing the whole parse.
     CHECK(parse_iso8601("2026-12-24T13:45:09.2509Z") == with_ms);
-    // An instant before the epoch still formats and round-trips.
     const auto old = parse_iso8601("1969-07-20T20:17:00Z");
     CHECK(old.has_value() && format_iso8601_utc(*old) == "1969-07-20T20:17:00Z");
 

@@ -61,8 +61,6 @@ int main(int argc, char **argv) {
     const fs::path got = fs::weakly_canonical(p.resource_folder_path, ec);
     bool ok = got.filename() == "test_resources_c" &&
               got.parent_path().filename() == "FilesPathProject";
-    // chdir_to_resource_root has to agree, or cwd-relative loads still fail
-    // in the layout the resolver just handled.
     afterhours::files::chdir_to_resource_root("test_resources_c");
     ok = ok && fs::is_directory(fs::current_path(ec) / "test_resources_c", ec);
     if (!ok)
@@ -120,9 +118,6 @@ int main(int argc, char **argv) {
     fs::remove_all(app, ec);
   }
 
-  // 3. Build-tree layout: output/ beside the root folder, which is where
-  //    this repo's own unit tests land. Same trick as the bundle: only a
-  //    binary really sitting in output/ can prove it.
   {
     const fs::path project = here / "FilesPathProject";
     const fs::path res = project / "test_resources_c";
@@ -140,7 +135,6 @@ int main(int argc, char **argv) {
     fs::remove_all(project, ec);
   }
 
-  // 4. Nothing to find: fall back to CWD, preserving the old behaviour so a
   //    dev build run from a source tree keeps working.
   {
     ProvidesResourcePaths p("testgame", "definitely_not_here");

@@ -333,13 +333,6 @@ struct input : developer::Plugin {
         raylib::SetGamepadMappings(data.c_str());
     }
 
-    // Load an SDL gamecontrollerdb.txt the game ships itself, and say how
-    // many mappings raylib took (-1 when the file isn't there or won't
-    // read). This repo doesn't bundle a database: the one in circulation
-    // carries no pinned revision or licence file beside it, and a library
-    // copy wouldn't be found anyway, because the path is the game's own
-    // resources. Pass a resolved path -- files::get_resource_path, an asset
-    // pack extraction, wherever the game actually put it.
     static int try_load_gamepad_mappings(
         const std::string &path = "resources/gamecontrollerdb.txt") {
         if (!raylib::FileExists(path.c_str())) return -1;

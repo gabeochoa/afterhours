@@ -119,10 +119,6 @@ inline LogSeverity get_log_level() {
   return min_log_level_storage().load(std::memory_order_relaxed);
 }
 
-// Send every level to stderr. A process whose stdout carries a protocol --
-// the MCP server is the one in this repo -- can't have an [INFO] line land
-// in the middle of a JSON-RPC frame, and games were each keeping their own
-// switch for a server the library owns.
 inline std::atomic<bool> &log_to_stderr_storage() {
   static std::atomic<bool> on{false};
   return on;

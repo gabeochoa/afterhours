@@ -1,15 +1,10 @@
 #!/usr/bin/env python3
-"""Capture grids and marketing clip cuts, without a game's own copy.
+"""Capture grids and clip cuts via ffmpeg.
 
     capture_media.py grid --out sheet.png [--cols 3] [--cell 480x270] shot*.png
     capture_media.py clip --out clip.mp4 --start 12.5 --seconds 8 [--vertical] in.mov
 
-Both shell out to ffmpeg and refuse to guess when it isn't installed, since
-a silently empty output file is worse than a clear error at release time.
-Steam upload deliberately isn't here. Cartographer's packaging, the donor
-the gaps file names, ad-hoc signs a .app and carries no app or depot ids
-at all, so there's nothing tested to extract; writing SteamPipe manifests
-that no steamcmd has ever read would be inventing a release step.
+No Steam upload: the donor carries no app/depot ids, so nothing tested exists.
 """
 
 import argparse
@@ -47,9 +42,6 @@ def grid(args):
         raise SystemExit("capture_media: --cell and --cols have to be positive")
     cols = min(args.cols, len(shots))
     rows = math.ceil(len(shots) / cols)
-    # Each capture fits its cell without cropping: a grid is for comparing
-    # captures, so cutting the edges off one to fill a cell hides the thing
-    # somebody opened the sheet to look at.
     parts = []
     for i in range(len(shots)):
         parts.append(
@@ -81,15 +73,10 @@ def clip(args):
         raise SystemExit(f"capture_media: no such video: {source}")
     if args.seconds <= 0 or args.start < 0:
         raise SystemExit("capture_media: --seconds has to be positive")
-    # Seek before the input for speed, then cut exactly: -ss alone lands on
-    # a keyframe, which is how a clip ends up starting a beat early.
     cmd = [ffmpeg(), "-y", "-loglevel", "error", "-ss", str(args.start),
            "-i", str(source), "-t", str(args.seconds)]
     filters = []
     if args.vertical:
-        # Centre crop to 9:16, the shape every short-form feed wants. Width
-        # comes from the height so an already-vertical source passes through
-        # uncropped rather than getting narrower.
         filters.append("crop='min(iw,ih*9/16)':ih")
     if args.width:
         filters.append(f"scale={args.width}:-2")
@@ -97,8 +84,6 @@ def clip(args):
         cmd += ["-vf", ",".join(filters)]
     if args.mute:
         cmd.append("-an")
-    # H.264 in mp4 plays everywhere a marketing clip gets posted; the
-    # default encoder for the container doesn't always.
     cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
     if not args.mute:
         cmd += ["-c:a", "aac"]

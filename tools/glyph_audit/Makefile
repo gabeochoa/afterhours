@@ -1,4 +1,3 @@
-# glyph_audit: which characters a game's text uses that its fonts can't draw.
 CXX := clang++
 ROOT := $(realpath ../..)
 OUT  := $(ROOT)/output

@@ -92,12 +92,6 @@ std::filesystem::path resolve_resource_root(const std::string &root_folder) {
     if (fs::is_directory(exe / root_folder, ec)) // binary next to resources/
       return fs::weakly_canonical(exe / root_folder, ec);
 
-    // A build tree puts binaries in output/ beside resources/, and this
-    // repo's own unit tests land in exactly that layout. Without this a
-    // test binary resolved against whatever directory it was launched
-    // from, so the same test passed or failed on the shell's cwd. Only
-    // output/, for the same reason the bundle case below checks its layout:
-    // walking up from anywhere would happily claim an unrelated resources/.
     if (exe.filename() == "output" &&
         fs::is_directory(exe.parent_path() / root_folder, ec))
       return fs::weakly_canonical(exe.parent_path() / root_folder, ec);
@@ -343,8 +337,6 @@ void files::chdir_to_resource_root(const std::string &root_folder) {
   const fs::path exe = executable_dir();
   if (exe.empty())
     return;
-  // Same two layouts resolve_resource_root understands: beside the binary,
-  // and output/ beside the root folder.
   fs::path target = exe;
   if (!fs::is_directory(exe / root_folder, ec)) {
     if (exe.filename() != "output" ||

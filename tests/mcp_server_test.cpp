@@ -41,9 +41,6 @@ int main() {
         "initialize returns server info");
 
 #ifndef _WIN32
-  // stdout carries JSON-RPC once the server is up, so init() has to move
-  // library logs to stderr itself. Captured for real, because a flag that
-  // says stderr while the bytes go to stdout is the bug this replaces.
   {
     namespace fs = std::filesystem;
     const fs::path dir = fs::temp_directory_path() / "afterhours-mcp-stderr";

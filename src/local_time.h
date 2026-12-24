@@ -52,10 +52,6 @@ to_local_time(std::chrono::system_clock::time_point when) {
   return to_local_time(std::chrono::system_clock::now());
 }
 
-// ISO 8601 in and out, plus the relative phrasing a save list or a "last
-// played" line wants. Games kept writing these beside their save screens,
-// and the copies disagreed about offsets, so a timestamp one game wrote
-// with a +02:00 suffix came back two hours off in another.
 
 namespace local_time_detail {
 inline bool digits(std::string_view s, size_t at, size_t n, int &out) {
@@ -71,13 +67,8 @@ inline bool digits(std::string_view s, size_t at, size_t n, int &out) {
 }
 } // namespace local_time_detail
 
-// Accepts "2026-12-24", "2026-12-24T13:45", "2026-12-24 13:45:09.25" and any
-// of those with Z, +02, +0200 or +02:00 on the end. A missing offset means
-// UTC, stated here rather than guessed from the machine, because a save
-// written on one machine and read on another has to mean one instant.
-// Anything else, including a real-looking February 30th, is nullopt.
 [[nodiscard]] inline std::optional<std::chrono::system_clock::time_point>
-parse_iso8601(std::string_view s) {
+parse_iso8601(std::string_view s) { // missing offset = UTC; invalid dates nullopt
   using local_time_detail::digits;
   int year = 0, month = 0, day = 0;
   if (!digits(s, 0, 4, year) || s.size() < 10 || s[4] != '-' ||
@@ -125,8 +116,6 @@ parse_iso8601(std::string_view s) {
   }
   if (hour > 23 || minute > 59 || second > 60)
     return std::nullopt;
-  // A leap second lands on the first second of the next minute, which is
-  // where every other parser that doesn't carry a leap table puts it.
   when += std::chrono::hours{hour} + std::chrono::minutes{minute} +
           std::chrono::seconds{second} + std::chrono::milliseconds{millis};
   if (at == s.size())
@@ -153,8 +142,6 @@ parse_iso8601(std::string_view s) {
                         std::chrono::minutes{off_minute});
 }
 
-// "2026-12-24T13:45:09Z", always UTC, with milliseconds only when the
-// instant carries them. Round-trips through parse_iso8601.
 [[nodiscard]] inline std::string
 format_iso8601_utc(std::chrono::system_clock::time_point when) {
   const auto days = std::chrono::floor<std::chrono::days>(when);
@@ -164,28 +151,21 @@ format_iso8601_utc(std::chrono::system_clock::time_point when) {
   const long long ms = static_cast<long long>(
       std::chrono::duration_cast<std::chrono::milliseconds>(time.subseconds())
           .count());
-  if (ms)
-    std::snprintf(buf, sizeof buf, "%04d-%02u-%02uT%02d:%02d:%02d.%03lldZ",
-                  static_cast<int>(date.year()),
-                  static_cast<unsigned>(date.month()),
-                  static_cast<unsigned>(date.day()),
-                  static_cast<int>(time.hours().count()),
-                  static_cast<int>(time.minutes().count()),
-                  static_cast<int>(time.seconds().count()), ms);
-  else
-    std::snprintf(buf, sizeof buf, "%04d-%02u-%02uT%02d:%02d:%02dZ",
-                  static_cast<int>(date.year()),
-                  static_cast<unsigned>(date.month()),
-                  static_cast<unsigned>(date.day()),
-                  static_cast<int>(time.hours().count()),
-                  static_cast<int>(time.minutes().count()),
-                  static_cast<int>(time.seconds().count()));
-  return buf;
+  std::snprintf(buf, sizeof buf, "%04d-%02u-%02uT%02d:%02d:%02d",
+                static_cast<int>(date.year()),
+                static_cast<unsigned>(date.month()),
+                static_cast<unsigned>(date.day()),
+                static_cast<int>(time.hours().count()),
+                static_cast<int>(time.minutes().count()),
+                static_cast<int>(time.seconds().count()));
+  std::string out = buf;
+  if (ms) {
+    std::snprintf(buf, sizeof buf, ".%03lld", ms);
+    out += buf;
+  }
+  return out + "Z";
 }
 
-// English only, and deliberately coarse: a month is 30 days here, because
-// "3 months ago" is a save list, not a calendar. A game that localises
-// should take the duration and phrase it itself.
 [[nodiscard]] inline std::string
 relative_time(std::chrono::system_clock::time_point when,
               std::chrono::system_clock::time_point now) {

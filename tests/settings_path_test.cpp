@@ -61,8 +61,6 @@ int main() {
     check(settings::get_data<Data>().value == "moved",
           "load reads back the override dir's file");
 
-    // The file it loaded from is the file it saves to, even after the root
-    // moves back. A portable install shouldn't fork its settings.
     auto *provider = settings::get_provider<Data>();
     check(provider && provider->loaded_from == dir / file_name,
           "loaded_from names the file that was read");
@@ -83,8 +81,6 @@ int main() {
     check(fs::exists(cwd_file), "forgetting restores root resolution");
     fs::remove(cwd_file);
 
-    // Staged edits: a draft the screen can throw away, and a commit that
-    // says which keys need a restart.
     int callbacks = 0;
     settings::register_on_change<Data>([&](const Data &) { ++callbacks; });
     settings::get_data<Data>().value = "live";

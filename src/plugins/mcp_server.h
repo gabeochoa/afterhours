@@ -37,10 +37,7 @@ struct MCPConfig {
   std::function<void(int keycode)> key_up = nullptr;
   std::function<std::vector<uint8_t>()> capture_screenshot = nullptr;
   std::function<std::string()> dump_ui_tree = nullptr;
-  // stdout carries JSON-RPC while the server runs, so library logs go to
-  // stderr from init() on. Turn this off only when the protocol really is
-  // on another fd and stdout is free for people to read.
-  bool log_to_stderr = true;
+  bool log_to_stderr = true; // stdout carries JSON-RPC
 };
 
 namespace detail {

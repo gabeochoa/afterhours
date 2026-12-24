@@ -1,12 +1,5 @@
 #pragma once
 
-// Which characters a game's own text uses that its fonts can't draw.
-//
-// font_coverage.h already parses a cmap, so nobody needs another Python
-// cmap parser to answer this. The audit takes the fonts a game ships and
-// the text it actually contains -- locale files, dialogue, credits -- and
-// reports the codepoints no face covers, with how often and where each one
-// first turned up. tools/glyph_audit.cpp is the command line over it.
 
 #include <cstdint>
 #include <filesystem>
@@ -35,9 +28,6 @@ struct Report {
   [[nodiscard]] bool clean() const { return missing.empty(); }
 };
 
-// Control characters and the invisible modifiers visible_text already drops
-// aren't a font's job, so they never show up as missing. Reporting a zero
-// width joiner would train people to ignore the whole report.
 inline bool needs_glyph(uint32_t cp) {
   return cp >= 0x20 && cp != 0x7F && !font_coverage::is_invisible_modifier(cp);
 }
@@ -53,8 +43,6 @@ inline void audit_text(std::string_view text, const font_coverage::Ranges &cover
       ++i;
       continue;
     }
-    // decode_utf8 reads ahead without a length, so give it a padded tail
-    // rather than letting a truncated sequence at the end read past.
     unsigned char buf[5] = {};
     for (size_t k = 0; k < 4 && i + k < text.size(); ++k)
       buf[k] = static_cast<unsigned char>(text[i + k]);
@@ -80,8 +68,6 @@ inline void audit_text(std::string_view text, const font_coverage::Ranges &cover
   }
 }
 
-// One face's ranges, or several merged: a character any shipped face can
-// draw isn't missing, since the renderer falls back between them.
 inline font_coverage::Ranges merge(std::vector<font_coverage::Ranges> faces) {
   font_coverage::Ranges all;
   for (auto &face : faces)
@@ -97,10 +83,6 @@ inline font_coverage::Ranges merge(std::vector<font_coverage::Ranges> faces) {
   return out;
 }
 
-// Scan files, recursing into directories. A file with a NUL in its first
-// few kilobytes is binary and gets skipped rather than audited as text, so
-// pointing this at a whole resources/ folder doesn't report the inside of
-// a PNG.
 inline Report audit_paths(const std::vector<std::filesystem::path> &paths,
                           const font_coverage::Ranges &covered) {
   namespace fs = std::filesystem;
