@@ -642,13 +642,7 @@ struct ComponentConfig {
     rounded_corners = corners.get();
     return *this;
   }
-  /// Corner rounding as a fraction of the widget's SHORT SIDE, 0..1, where
-  /// 1 is a capsule and 0.5 is a corner a quarter of the short side -- not
-  /// "half way to round", which is how the old spelling was read in every
-  /// chip one consumer shipped. The same value is a few px on a row and a
-  /// hundred on a panel; with_corner_radius is the fixed size and with_pill
-  /// is the capsule, so reach for this only when scaling with the widget is
-  /// the point.
+  /// Fraction of the short side, 0..1; 1 is a capsule, 0.5 quarter-round.
   ComponentConfig &with_roundness_fraction(float r) {
     if (r > 1.f) {
       // Almost certainly pixels: both backends clamp the radius to half the
@@ -664,9 +658,6 @@ struct ComponentConfig {
     corner_radius.reset();
     return *this;
   }
-  /// A capsule: corners at half the short side, whatever size the widget
-  /// lands at. Spelled as a word because the number for it is 1, and 0.5 --
-  /// the number people write believing it means stadium -- is half of that.
   ComponentConfig &with_pill() {
     if (!rounded_corners.has_value())
       rounded_corners = std::bitset<4>(0b1111);

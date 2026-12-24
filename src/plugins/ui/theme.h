@@ -741,8 +741,6 @@ public:
     theme_.roundness = 0.f;
     return *this;
   }
-  // Corner rounding as a fraction of each widget's short side, where 1 is
-  // a capsule. Clears any pixel radius for the same reason.
   Builder &with_roundness_fraction(float r) {
     theme_.roundness = r;
     theme_.corner_radius.reset();
