@@ -1,6 +1,4 @@
-// A second translation unit that includes telemetry.h on the web path.
-// C-213 was exactly this file's absence in a game: non-inline
-// EMSCRIPTEN_KEEPALIVE hooks in a header gave wasm-ld one copy per TU.
+// Second web TU (C-213: non-inline hooks gave wasm-ld a copy per TU).
 #define AFTER_HOURS_USE_NONE 1
 #include <afterhours/src/plugins/telemetry.h>
 

@@ -1,28 +1,9 @@
 #pragma once
 
-// afterhours telemetry: consent, batching, an on-disk spool and retry, with
-// the network itself behind TelemetryTransport (telemetry_transport.h).
-//
-// Nothing is sent unless a game configures its own endpoint AND consent is
-// Allowed. There's no default endpoint, no account or application identity,
-// and no event schema here: the library owns an envelope and the plumbing,
-// the game owns what its events mean. Unset refuses events and mints no
-// identifiers, so nothing collected before a consent prompt can go out after
-// it. Denied refuses events too, and also erases whatever was queued or
-// spooled under an earlier Allowed.
-//
-//   telemetry::Config config;
-//   config.endpoint = my_endpoint;              // the game's, in game code
-//   config.storage_dir = save_dir;              // install id + spool live here
-//   config.consent = saved_choice;              // the game's settings own it
-//   telemetry::init(config, make_native_telemetry_transport());
-//   telemetry::register_update_systems(sm);
-//   telemetry::set_consent(TelemetryConsent::Allowed);   // at the prompt
-//   telemetry::track_event("level_finished", {{"seconds", 83}});
-//
-// make_native_telemetry_transport() comes from an opt-in compile unit, so
-// including this header never pulls in a network stack. A game can equally
-// pass its own transport, which is what the tests do.
+// Consent, batching, an on-disk spool and retry; the network is a
+// TelemetryTransport. No default endpoint: nothing collects or sends
+// until the game configures its own and consent is Allowed. Denied
+// also erases the queue and spool. See docs/plugins.md.
 
 #include <algorithm>
 #include <charconv>
@@ -77,17 +58,15 @@ extern "C" __declspec(dllimport) int __stdcall MoveFileExW(const wchar_t *,
 namespace afterhours {
 
 using TelemetryFields = std::unordered_map<std::string, std::string>;
-// Typed properties, in sorted keys so a batch body is stable byte for byte.
-// The game picks names and meaning; the client only refuses values it can't
-// put in JSON honestly (nonfinite numbers, invalid UTF-8, empty keys).
+// Sorted keys, so a batch body is stable byte for byte.
 using TelemetryValue = std::variant<std::string, std::int64_t, double, bool>;
 using TelemetryProps = std::map<std::string, TelemetryValue>;
 using TelemetryClock = std::function<std::int64_t()>;
 
 enum class TelemetryConsent {
-  Unset,    // Nobody has been asked, or the answer was forgotten.
-  Allowed,  // The only state that collects or sends anything.
-  Denied,   // Collects nothing, and erases what an earlier Allowed left.
+  Unset,
+  Allowed,  // The only state that collects or sends
+  Denied,   // Also erases what an earlier Allowed left
 };
 
 inline std::string_view telemetry_consent_name(TelemetryConsent consent) {
@@ -110,9 +89,7 @@ telemetry_consent_from_name(std::string_view name) {
 template <typename T>
 struct telemetry_traits;
 
-// The old synchronous GET provider. It still works, one event per request,
-// under the same consent gate and spool as batched POST; new games should
-// prefer a TelemetryTransport.
+// The old GET provider: one event per request, same consent gate.
 struct TelemetryProvider {
   virtual ~TelemetryProvider() = default;
   virtual void init() {}
@@ -130,28 +107,21 @@ struct telemetry : developer::Plugin {
     std::string game_version;
     std::string platform;  // empty means detect it
     std::string schema_version = "1";
-    // Where the anonymous install id and the spool live, normally the
-    // game's save directory. Empty keeps both in memory only, which suits
-    // tests and builds that don't want to write anything.
+    // Install id and spool live here; empty keeps both in memory.
     std::filesystem::path storage_dir;
     std::size_t max_queue = 256;          // events, oldest dropped first
     std::size_t max_batch = 50;           // events per POST
     std::size_t max_event_bytes = 8192;   // one serialized event
     std::size_t max_spool_bytes = 262144; // serialized events on disk
-    // 0 keeps retrying a spooled batch across launches, which is what an
-    // offline player needs. A positive value drops the head batch after
-    // that many retries, as the GET provider always did.
+    // 0 retries across launches; positive drops the head batch after N retries.
     int max_retries = 0;
     std::int64_t flush_interval_ms = 30000;
     std::int64_t retry_base_ms = 1000;    // doubles per failure...
     std::int64_t retry_max_ms = 300000;   // ...up to here (Retry-After wins)
     int request_timeout_ms = 4000;
-    // A worker thread owns the network so a slow endpoint can't stall a
-    // frame. Tests turn it off and drive flush()/pump() with a fake clock;
-    // the web has no thread here and flushes on the calling thread.
+    // Worker thread owns the network; the web flushes on the calling thread.
     bool background_flush = true;
-    // Both run under the queue lock, so keep them cheap and don't call
-    // back into the client from either.
+    // Both run under the queue lock: cheap, and no calling back in.
     TelemetryClock clock;                  // empty means system time
     telemetry_uuid::EntropySource entropy; // empty means the OS source
   };
@@ -186,9 +156,7 @@ struct telemetry : developer::Plugin {
     std::uint64_t sent_batches = 0;
   };
 
-  // Web lifecycle hooks. The library doesn't invent game events, so a game
-  // that wants a quit event tracks it from on_exit; the flush after it is
-  // the library's job. Callbacks run on the thread that delivered the hook.
+  // The game names its quit event in on_exit; the flush after it is ours.
   struct WebLifecycle {
     std::function<void()> on_exit;    // pagehide, before the flush
     std::function<void()> on_resume;  // pageshow, including bfcache returns
@@ -237,10 +205,7 @@ struct telemetry : developer::Plugin {
                         telemetry_traits<T>::to_fields(event));
   }
 
-  // Ask for an attempt now instead of at the interval. A retry deadline
-  // still stands, because the server (or the backoff) already answered
-  // when it wants to hear from us again. With a worker thread this returns
-  // at once; without one it does the work here.
+  // Attempt now, but a retry deadline still stands.
   static void flush();
   static void clear();
   static Status status();
@@ -248,8 +213,6 @@ struct telemetry : developer::Plugin {
   static std::string session_id();
   static std::vector<std::string> queued_event_names();
 
-  // The three web hook bodies, callable anywhere so a game (or a test) can
-  // drive them without a browser event.
   static void web_pagehide();
   static void web_visibility_hidden();
   static void web_pageshow();
@@ -380,11 +343,8 @@ inline bool valid_event(std::string_view name, const TelemetryProps &props) {
   return true;
 }
 
-// The spool is one event per line, tab separated, with percent escapes for
-// the bytes that would break that shape. It isn't JSON because the client
-// has to read it back after a crash, and pulling a JSON parser (and its
-// compile unit) into every game that wants telemetry is a poor trade for a
-// format nobody else ever sees.
+// Spool: one event per line, tab-separated, percent-escaped. Not JSON,
+// so reading it back needs no parser compile unit.
 inline std::string spool_escape(std::string_view text) {
   static constexpr char hex[] = "0123456789ABCDEF";
   std::string out;
@@ -426,9 +386,7 @@ inline std::optional<std::string> spool_unescape(std::string_view text) {
 struct QueuedEvent {
   std::string name;
   std::int64_t ts_ms = 0;
-  // The context the event was tracked under. A spool that outlives a
-  // launch (or an update) mustn't come back wearing the new session's
-  // id or the new build's version.
+  // Tracked-under context: a spooled event keeps its session and version.
   std::string session_id;
   std::string schema_version;
   std::string game_version;
@@ -533,8 +491,7 @@ inline bool replace_file(const std::filesystem::path &from,
 #endif
 }
 
-// Whole contents to a neighbour, then one rename, so a crash leaves the old
-// spool or the new one and never half of either.
+// Neighbour plus one rename: a crash leaves old or new, never half.
 inline bool write_atomic(const std::filesystem::path &path,
                          const std::string &contents) {
   std::error_code error;
@@ -575,7 +532,6 @@ inline std::string url_encode(std::string_view input) {
 }
 
 inline std::string build_query_string(const TelemetryFields &query) {
-  // Sorted, unlike the map it came from, so a request is reproducible.
   std::vector<std::string> keys;
   keys.reserve(query.size());
   for (const auto &[key, _] : query) keys.push_back(key);
@@ -623,8 +579,6 @@ inline bool parse_http_endpoint(const std::string &endpoint,
 
 }  // namespace telemetry_detail
 
-// The client itself, usable without the ECS. The plugin below is a singleton
-// and a system around one of these, and the tests mostly drive it directly.
 class TelemetryClient {
  public:
   TelemetryClient(telemetry::Config config,
@@ -674,8 +628,7 @@ class TelemetryClient {
       const bool trimmed = make_room_locked(bytes);
       if (queue_.size() >= config_.max_queue ||
           spool_bytes_locked() + bytes > config_.max_spool_bytes) {
-        // Everything still held is in flight, so the new event is the only
-        // one that can give way.
+        // The rest is in flight; only the new event can give way.
         ++dropped_events_;
         return false;
       }
@@ -696,17 +649,10 @@ class TelemetryClient {
         return;
       config_.consent = consent;
       if (consent == TelemetryConsent::Denied) {
-        // A batch already on the wire can't be called back, but its result
-        // mustn't resurrect anything: the generation moves and the worker
-        // throws that answer away.
-        ++generation_;
-        queue_.clear();
-        failures_ = 0;
-        next_attempt_ms_ = 0;
-        flush_requested_ = false;
+        // Generation moves, so a batch on the wire can't resurrect anything.
         install_id_.clear();
         session_id_.clear();
-        erase_spool_locked();
+        reset_queue_locked();
       } else if (consent == TelemetryConsent::Allowed && config_.enabled) {
         (void)ensure_ids_locked();
         if (spool_dirty_) rewrite_spool_locked();
@@ -762,8 +708,6 @@ class TelemetryClient {
     run_attempts();
   }
 
-  // The per-frame nudge. With a worker it's nearly free; without one it
-  // sends whatever the interval or a full batch has made due.
   void pump() {
     {
       std::lock_guard lock(mutex_);
@@ -774,17 +718,10 @@ class TelemetryClient {
 
   void clear() {
     std::lock_guard lock(mutex_);
-    ++generation_;
-    queue_.clear();
-    failures_ = 0;
-    next_attempt_ms_ = 0;
-    flush_requested_ = false;
-    erase_spool_locked();
+    reset_queue_locked();
   }
 
-  // Stops the worker once any request in flight finishes (the request
-  // timeout bounds that wait). The spool stays where it is: undelivered
-  // events are the next launch's first batch, not this one's casualty.
+  // Waits out any request in flight; the spool stays for next launch.
   void shutdown() {
     {
       std::lock_guard lock(mutex_);
@@ -832,8 +769,7 @@ class TelemetryClient {
     std::lock_guard lock(mutex_);
     return session_id_;
   }
-  // Names only, never properties: this exists for tests and E2E checks,
-  // and a status dump shouldn't become a second copy of the data.
+  // Names only: a status dump must not copy the data.
   std::vector<std::string> queued_event_names() const {
     std::lock_guard lock(mutex_);
     std::vector<std::string> names;
@@ -894,9 +830,7 @@ class TelemetryClient {
     return config_.storage_dir / "telemetry_spool.txt";
   }
 
-  // Identifiers appear at the first Allowed and not a moment sooner. The
-  // install id is random bytes and nothing else: no hostname, no account,
-  // no hardware, so it says "same install" without saying whose.
+  // First Allowed only. Random bytes, nothing about the person or device.
   bool ensure_ids_locked() {
     if (install_id_.empty()) {
       if (!config_.storage_dir.empty()) {
@@ -940,7 +874,6 @@ class TelemetryClient {
     while (queue_.size() > in_flight_ &&
            (queue_.size() >= config_.max_queue ||
             spool_bytes_locked() + incoming > config_.max_spool_bytes)) {
-      // Oldest first, past whatever is on the wire right now.
       queue_.erase(queue_.begin() + static_cast<long>(in_flight_));
       ++dropped_events_;
       trimmed = true;
@@ -1045,6 +978,15 @@ class TelemetryClient {
     }
   }
 
+  void reset_queue_locked() {
+    ++generation_;
+    queue_.clear();
+    failures_ = 0;
+    next_attempt_ms_ = 0;
+    flush_requested_ = false;
+    erase_spool_locked();
+  }
+
   void erase_spool_locked() {
     spool_dirty_ = false;
     if (config_.storage_dir.empty()) return;
@@ -1055,16 +997,18 @@ class TelemetryClient {
     std::filesystem::remove(temporary, error);
   }
 
+  bool sendable_locked() const {
+    return !closed_ && config_.enabled &&
+           config_.consent == TelemetryConsent::Allowed &&
+           !queue_.empty() && !install_id_.empty() &&
+           telemetry_endpoint_usable(config_.endpoint) &&
+           (transport_ || provider_);
+  }
+
   bool due_locked(std::int64_t now) const {
-    if (closed_ || !config_.enabled ||
-        config_.consent != TelemetryConsent::Allowed || queue_.empty() ||
-        in_flight_ > 0 || install_id_.empty() ||
-        !telemetry_endpoint_usable(config_.endpoint) ||
-        (!transport_ && !provider_))
-      return false;
+    if (!sendable_locked() || in_flight_ > 0) return false;
     if (now < next_attempt_ms_) return false;
-    // A scheduled retry is due on its own deadline; making it also wait
-    // out a fresh flush interval would stretch every backoff.
+    // A retry is due on its deadline, not after a fresh interval too.
     return failures_ > 0 || flush_requested_ ||
            queue_.size() >= config_.max_batch ||
            now - queue_.front().ts_ms >= config_.flush_interval_ms;
@@ -1162,8 +1106,7 @@ class TelemetryClient {
         in_flight_ = count;
       }
 
-      // The queue lock isn't held here, which is the whole point: tracking
-      // an event can't wait on a socket.
+      // No queue lock here: tracking must not wait on a socket.
       TelemetryPostResult result;
       if (transport) {
         result = transport->post(endpoint, body, "application/json",
@@ -1183,23 +1126,19 @@ class TelemetryClient {
                      queue_.begin() + static_cast<long>(count));
         return count;
       };
-      if (result.outcome == TelemetryPostOutcome::Success) {
-        sent_events_ += drop_head();
-        ++sent_batches_;
+      if (result.outcome != TelemetryPostOutcome::Retryable) {
+        if (result.outcome == TelemetryPostOutcome::Success) {
+          sent_events_ += drop_head();
+          ++sent_batches_;
+        } else {
+          dropped_events_ += drop_head();
+          log_warn("telemetry: endpoint refused a batch for good (status {})",
+                   result.status);
+        }
         failures_ = 0;
         next_attempt_ms_ = 0;
         if (queue_.empty()) flush_requested_ = false;
         rewrite_spool_locked();
-        continue;
-      }
-      if (result.outcome == TelemetryPostOutcome::Permanent) {
-        dropped_events_ += drop_head();
-        failures_ = 0;
-        next_attempt_ms_ = 0;
-        if (queue_.empty()) flush_requested_ = false;
-        rewrite_spool_locked();
-        log_warn("telemetry: endpoint refused a batch for good (status {})",
-                 result.status);
         continue;
       }
       ++failures_;
@@ -1219,8 +1158,7 @@ class TelemetryClient {
 
   void start_worker_locked() {
 #if defined(__EMSCRIPTEN__)
-    // No thread to own here, and pretending otherwise would just move the
-    // hang. update systems and the web hooks flush on the calling thread.
+    // No thread on the web; hooks flush on the calling thread.
     return;
 #else
     if (closed_ || worker_.joinable()) return;
@@ -1245,15 +1183,9 @@ class TelemetryClient {
       run_attempts();
       std::unique_lock lock(mutex_);
       if (worker_stop_) return;
-      // Sleep until something is due, but wake to re-read the clock at
-      // least once a second: a laptop that slept shouldn't overshoot its
-      // retry by the length of the nap.
+      // Re-read the clock at least 1/s, so laptop sleep can't overshoot.
       std::optional<std::int64_t> wait_ms;
-      if (!queue_.empty() && config_.enabled &&
-          config_.consent == TelemetryConsent::Allowed &&
-          !install_id_.empty() &&
-          telemetry_endpoint_usable(config_.endpoint) &&
-          (transport_ || provider_)) {
+      if (sendable_locked()) {
         const std::int64_t now = now_ms();
         std::int64_t due = queue_.front().ts_ms + config_.flush_interval_ms;
         if (failures_ > 0 || flush_requested_ ||
@@ -1301,8 +1233,7 @@ struct HttpGetTelemetryProvider : TelemetryProvider {
                 const TelemetryFields &query) override {
     telemetry_detail::EndpointParts parsed;
     if (!telemetry_detail::parse_http_endpoint(endpoint, parsed)) {
-      // The endpoint itself stays out of the log; a game may have put a
-      // token in its query string.
+      // Endpoint stays out of logs; its query may hold a token.
       log_warn("telemetry(HttpGet): endpoint isn't plain http");
       return false;
     }
@@ -1414,22 +1345,25 @@ inline bool ensure_singleton_entity() {
 }
 }  // namespace telemetry_detail
 
+namespace telemetry_detail {
+template <typename T>
+inline void install_client(const telemetry::Config &cfg,
+                           std::unique_ptr<T> sender) {
+  if (!ensure_singleton_entity()) return;
+  client() = std::make_unique<TelemetryClient>(cfg, std::move(sender));
+  install_web_hooks();
+  sync_singleton(true);
+}
+}  // namespace telemetry_detail
+
 inline void telemetry::init(const Config &cfg,
                             std::unique_ptr<TelemetryTransport> transport) {
-  if (!telemetry_detail::ensure_singleton_entity()) return;
-  telemetry_detail::client() =
-      std::make_unique<TelemetryClient>(cfg, std::move(transport));
-  telemetry_detail::install_web_hooks();
-  telemetry_detail::sync_singleton(true);
+  telemetry_detail::install_client(cfg, std::move(transport));
 }
 
 inline void telemetry::init(
-    const Config &cfg, std::unique_ptr<TelemetryProvider> injected_provider) {
-  if (!telemetry_detail::ensure_singleton_entity()) return;
-  telemetry_detail::client() =
-      std::make_unique<TelemetryClient>(cfg, std::move(injected_provider));
-  telemetry_detail::install_web_hooks();
-  telemetry_detail::sync_singleton(true);
+    const Config &cfg, std::unique_ptr<TelemetryProvider> provider) {
+  telemetry_detail::install_client(cfg, std::move(provider));
 }
 
 inline void telemetry::shutdown() {
@@ -1562,10 +1496,7 @@ static_assert(InstallablePlugin<TelemetryPlugin>);
 }  // namespace afterhours
 
 #if defined(__EMSCRIPTEN__)
-// C-213: these live in a header, so every translation unit that includes it
-// would otherwise offer wasm-ld the same three symbols. inline plus weak
-// linkage lets the linker keep one copy, and KEEPALIVE stops it dropping
-// that copy as unreferenced.
+// C-213: inline+weak, or every TU offers wasm-ld the same symbols.
 extern "C" {
 inline __attribute__((weak)) EMSCRIPTEN_KEEPALIVE void
 afterhours_telemetry_pagehide_hook() {

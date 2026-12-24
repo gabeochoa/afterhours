@@ -1,32 +1,25 @@
 #pragma once
 
-// The one seam between the telemetry client and a network. The client owns
-// consent, batching, the spool and retry; a transport only POSTs the bytes
-// it is handed and reports what came back. Keeping this header free of the
-// ECS lets the macOS and Windows units compile on their own, and lets tests
-// hand the client a fake instead of a socket.
+// The network seam, ECS-free so native units compile alone and tests
+// hand the client a fake. A transport only POSTs bytes and reports back.
 
 #include <cctype>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 
 namespace afterhours {
 
 enum class TelemetryPostOutcome {
-  Success,    // The server took the batch; the client may drop it.
-  Retryable,  // Offline, timeout, 408, 429 or 5xx. Keep the spool.
-  Permanent,  // The server refuses this batch as sent (other 4xx, a
-              // redirect we won't follow). Retrying only wedges the queue
-              // behind it, so the client drops that batch and counts it.
+  Success,
+  Retryable,  // Offline, timeout, 408, 429, 5xx
+  Permanent,  // Other 4xx, unfollowed redirect: drop, don't wedge the queue
 };
 
 struct TelemetryPostResult {
   TelemetryPostOutcome outcome = TelemetryPostOutcome::Retryable;
   int status = 0;  // HTTP status, or 0 when no response arrived.
-  // Server-asked delay from Retry-After, when it sent one we understand.
   std::int64_t retry_after_ms = 0;
 
   static TelemetryPostResult success(int status = 200) {
@@ -51,9 +44,7 @@ telemetry_result_for_status(int status, std::int64_t retry_after_ms = 0) {
   return TelemetryPostResult::permanent(status);
 }
 
-// Retry-After in its delay-seconds form. The HTTP-date form answers no
-// value and the client's own backoff stands; guessing at a date the local
-// clock may disagree with is worse than waiting the normal interval.
+// Delay-seconds only; an HTTP-date falls back to the client's backoff.
 inline std::int64_t telemetry_retry_after_ms(std::string_view header) {
   while (!header.empty() &&
          std::isspace(static_cast<unsigned char>(header.front())))
@@ -71,11 +62,8 @@ inline std::int64_t telemetry_retry_after_ms(std::string_view header) {
   return seconds * 1000;
 }
 
-// A POST the client is willing to make: http or https, a host, and no
-// whitespace or control bytes. A malformed endpoint keeps the queue intact
-// instead of reaching a transport that would call it permanent and drop
-// batches over a typo. There is deliberately no default endpoint anywhere
-// in this plugin; a game supplies its own or nothing is sent.
+// http(s), a host, no control bytes. Malformed keeps the queue intact
+// rather than letting a transport drop batches over a typo.
 inline bool telemetry_endpoint_usable(std::string_view endpoint) {
   std::string_view rest;
   if (endpoint.starts_with("https://"))
@@ -95,10 +83,8 @@ inline bool telemetry_endpoint_usable(std::string_view endpoint) {
 
 struct TelemetryTransport {
   virtual ~TelemetryTransport() = default;
-  // Called on the client's worker thread when background flushing is on,
-  // and never with the queue lock held. Implementations block until the
-  // request finishes or times out, and shouldn't call back into the
-  // client.
+  // Worker thread, never under the queue lock. Block until done or
+  // timeout; don't call back into the client.
   virtual TelemetryPostResult post(const std::string &endpoint,
                                    const std::string &body,
                                    const std::string &content_type,
@@ -106,11 +92,7 @@ struct TelemetryTransport {
   virtual std::string_view name() const { return "custom"; }
 };
 
-// Defined by whichever opt-in native unit a game compiles:
-// telemetry_native_macos.mm (NSURLSession, link Foundation),
-// telemetry_native_windows.cpp (WinHTTP, link winhttp), or
-// telemetry_native_unsupported.cpp where the answer is plainly none.
-// Linking telemetry.h alone never pulls a network stack in.
+// From the opt-in native unit a game compiles (macOS/Windows/unsupported).
 std::unique_ptr<TelemetryTransport> make_native_telemetry_transport();
 
 }  // namespace afterhours

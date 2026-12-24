@@ -1,6 +1,4 @@
-// The web hooks link when two translation units include telemetry.h, and
-// they drive the same client a browser event would. This is a simulation:
-// it proves symbol shape and hook bodies, not a real browser.
+// Two TUs include telemetry.h on the web path; hooks drive the client.
 #define AFTER_HOURS_USE_NONE 1
 #include <afterhours/src/plugins/telemetry.h>
 

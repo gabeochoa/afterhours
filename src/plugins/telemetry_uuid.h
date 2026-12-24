@@ -1,10 +1,7 @@
 #pragma once
 
-// Anonymous UUID v4s for telemetry, from the operating system's
-// cryptographic random source. This header stays free of the ECS so the
-// native transport units and cross-compiles can reach it cheaply, and it
-// names the platform calls itself rather than dragging windows.h (and its
-// macros) into every game that includes telemetry.h.
+// UUID v4s from the OS cryptographic source, ECS-free. Platform calls
+// are named here rather than dragging windows.h into telemetry.h.
 
 #include <array>
 #include <cstddef>
@@ -33,8 +30,7 @@ extern "C" __declspec(dllimport) long __stdcall BCryptGenRandom(
 
 namespace afterhours::telemetry_uuid {
 
-// Fills `size` bytes and answers whether it managed. Games normally leave
-// this empty; tests inject one so a UUID is an assertion, not a dice roll.
+// Empty means the OS source; tests inject one.
 using EntropySource = std::function<bool(std::uint8_t *, std::size_t)>;
 
 inline bool system_entropy(std::uint8_t *bytes, std::size_t size) {
@@ -43,7 +39,6 @@ inline bool system_entropy(std::uint8_t *bytes, std::size_t size) {
   arc4random_buf(bytes, size);  // kernel-seeded, and it cannot fail
   return true;
 #elif defined(__EMSCRIPTEN__)
-  // getentropy sits on crypto.getRandomValues in the Emscripten runtime.
   return size <= 256 && ::getentropy(bytes, size) == 0;
 #elif defined(_WIN32)
   constexpr unsigned long use_system_preferred_rng = 0x00000002ul;
@@ -84,9 +79,7 @@ inline std::string format_v4(std::array<std::uint8_t, 16> bytes) {
   return out;
 }
 
-// No value when entropy fails. Telemetry then refuses events rather than
-// falling back to a clock, a device name, or anything else that could
-// identify a person or repeat across installs.
+// No value on entropy failure: never fall back to clock or device.
 inline std::optional<std::string>
 generate_v4(const EntropySource &entropy = {}) {
   std::array<std::uint8_t, 16> bytes{};

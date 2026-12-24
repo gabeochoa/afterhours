@@ -1,24 +1,7 @@
-// Opt-in telemetry commands for E2E scripts, built so a script can't reach
-// a real endpoint by accident.
-//
-// telemetry_capture comes first: it stops the worker thread and swaps the
-// transport for an in-memory one, and every command that changes anything
-// refuses to run until a script has done that. Inspection works either way,
-// and it reports counts and names only, never the endpoint, an identifier
-// or a property value.
-//
-//   telemetry_capture success
-//   expect_telemetry_consent unset
-//   telemetry_set_consent allowed
-//   telemetry_track level_finished level=3
-//   expect_telemetry_queued 1
-//   telemetry_flush
-//   expect_telemetry_batches 1
-//   expect_telemetry_sent_event level_finished
-//
-// Capture is one-way for the process. The command pack doesn't know what
-// transport a game had, so it can't honestly put it back; events tracked
-// after capture go to memory and the spool rules still apply to them.
+// E2E telemetry commands. telemetry_capture first: it swaps in an
+// in-memory transport, and mutating commands refuse until then, so a
+// script can't reach a real endpoint. Capture is one-way; inspection
+// reports counts and names only.
 #pragma once
 
 #include <algorithm>
@@ -26,6 +9,7 @@
 #include <format>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../../logging.h"
@@ -167,8 +151,7 @@ struct HandleTelemetryCommands : System<PendingE2ECommand> {
         return;
       }
       if (!capture().active) {
-        // Stop the worker before the swap, so no attempt can still be
-        // holding the real transport when the script starts driving.
+        // Stop the worker first, so nothing still holds the real transport.
         telemetry::set_background_flush(false);
         telemetry::set_transport(
             std::make_unique<detail::CaptureTransport>());
@@ -209,8 +192,7 @@ struct HandleTelemetryCommands : System<PendingE2ECommand> {
         }
         props[cmd.arg(i).substr(0, equal)] = cmd.arg(i).substr(equal + 1);
       }
-      // A refused event is usually the thing under test (consent), so the
-      // command succeeds and expect_telemetry_queued makes the claim.
+      // Refusal is usually the thing under test; queued count makes the claim.
       (void)telemetry::track_event(cmd.arg(0), props);
       cmd.consume();
       return;
@@ -280,19 +262,16 @@ struct HandleTelemetryCommands : System<PendingE2ECommand> {
       std::int64_t want = 0;
       if (!detail::count_arg(cmd, 1, want)) return;
       const auto status = telemetry::status();
+      const std::pair<const char *, std::int64_t> counters[] = {
+          {"queued", static_cast<std::int64_t>(status.queued)},
+          {"sent_batches", static_cast<std::int64_t>(status.sent_batches)},
+          {"sent_events", static_cast<std::int64_t>(status.sent_events)},
+          {"dropped", static_cast<std::int64_t>(status.dropped_events)},
+          {"refused", static_cast<std::int64_t>(status.refused_events)},
+          {"failures", status.consecutive_failures}};
       std::int64_t got = -1;
-      if (cmd.arg(0) == "queued")
-        got = static_cast<std::int64_t>(status.queued);
-      else if (cmd.arg(0) == "sent_batches")
-        got = static_cast<std::int64_t>(status.sent_batches);
-      else if (cmd.arg(0) == "sent_events")
-        got = static_cast<std::int64_t>(status.sent_events);
-      else if (cmd.arg(0) == "dropped")
-        got = static_cast<std::int64_t>(status.dropped_events);
-      else if (cmd.arg(0) == "refused")
-        got = static_cast<std::int64_t>(status.refused_events);
-      else if (cmd.arg(0) == "failures")
-        got = status.consecutive_failures;
+      for (const auto &[counter, value] : counters)
+        if (cmd.arg(0) == counter) got = value;
       if (got < 0) {
         cmd.fail(std::format("expect_telemetry_counter: unknown counter '{}'",
                              cmd.arg(0)));

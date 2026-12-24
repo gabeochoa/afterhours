@@ -1,6 +1,3 @@
-// Telemetry against a fake transport and a fake clock. No socket, no
-// sleep that matters, and no endpoint that exists: the client is the thing
-// under test, and the network is a script of answers.
 #define AFTER_HOURS_USE_NONE 1
 
 #include <afterhours/src/plugins/e2e_testing/telemetry_commands.h>
@@ -211,7 +208,6 @@ static void test_consent() {
     check(!client->status().first_start, "a relaunch isn't a first start");
   }
 
-  // Denied erases, then refuses.
   {
     auto client = h.client();
     client->track("one");
@@ -234,8 +230,6 @@ static void test_consent() {
     check(client->status().queued == 0, "erased events don't come back");
   }
 
-  // A spool left by an Allowed launch waits, unsent, under Unset, and a
-  // Denied launch deletes it on the way in.
   {
     auto client = h.client();
     client->track("left_over");
@@ -287,7 +281,6 @@ static void test_no_endpoint() {
     check(client.status().queued == 1 && !client.status().transport_ready,
           "no transport means events wait");
   }
-  // Entropy failure fails closed.
   h.config.entropy = [](std::uint8_t *, std::size_t) { return false; };
   {
     auto client = h.client();
@@ -336,7 +329,6 @@ static void test_batching_and_json() {
             client->status().queued == 0,
         "counters describe what went out");
 
-  // Due by interval, and due by a full batch.
   client->track("waiting");
   client->pump();
   check(h.fake->count() == 3, "pump before the interval sends nothing");
@@ -388,7 +380,6 @@ static void test_retry_and_restart() {
     check(client->status().next_attempt_ms == 1003000 + 2500,
           "the delay stops at the cap");
   }
-  // The spool, the failure count and the deadline all cross the relaunch.
   h.fake->fallback = TelemetryPostResult::success();
   h.config.game_version = "9.9.9";  // the player updated meanwhile
   {
@@ -418,7 +409,6 @@ static void test_retry_and_restart() {
           "a delivered queue leaves no spool behind");
   }
 
-  // Retry-After outranks the client's own cap.
   Harness asked;
   asked.fake->script = {TelemetryPostResult::retryable(429, 60000)};
   auto client = asked.client();
@@ -488,7 +478,6 @@ static void test_bounds_and_bad_values() {
   check(small_client->status().refused_events >= 4,
         "refusals are counted, not silent");
 
-  // Corrupt spool lines cost those lines and nothing else.
   TempDir dir("corrupt");
   Harness stored;
   stored.config.storage_dir = dir.path;
@@ -510,7 +499,6 @@ static void test_bounds_and_bad_values() {
               contains(stored.fake->requests[0].body, "survivor"),
           "the valid event still goes out");
   }
-  // A corrupt install id mints a fresh anonymous one.
   {
     std::ofstream out(dir.path / "telemetry_install_id.txt");
     out << "my-real-name\n";
@@ -537,8 +525,7 @@ static void test_background_and_flight() {
           "shutdown waits for the attempt in flight");
   }
 
-  // Consent withdrawn mid-request: the batch on the wire can't be called
-  // back, but its success mustn't count, clear or resurrect anything.
+  // Mid-request denial: the late success must change nothing.
   TempDir dir("flight");
   Harness blocked;
   blocked.config.storage_dir = dir.path;
@@ -674,7 +661,6 @@ static void test_plugin_and_e2e() {
             !run_command("telemetry_track", {"x", "no-equals"}).succeeded(),
         "malformed commands fail at once");
 
-  // Denied through the script, including the spool the capture left alone.
   run_command("telemetry_track", {"doomed"});
   run_command("telemetry_set_consent", {"denied"});
   check(run_command("expect_telemetry_queued", {"0"}).succeeded() &&
@@ -682,7 +668,6 @@ static void test_plugin_and_e2e() {
                 .succeeded(),
         "scripted denied drops the queue");
 
-  // Registration through a SystemManager, the way a game does it.
   commands::register_telemetry_commands(sm);
   Entity &entity = coll.createEntity();
   auto &cmd = entity.addComponent<testing::PendingE2ECommand>();
@@ -699,31 +684,6 @@ static void test_plugin_and_e2e() {
   commands::reset_capture_for_testing();
 }
 
-static void test_web_hooks_without_a_browser() {
-  Harness h;
-  EntityCollection coll;
-  EntityHelper::ScopedCollection scope(coll);
-  telemetry::init(h.config, std::make_unique<FakeTransport>(h.fake));
-  int exits = 0;
-  int resumes = 0;
-  telemetry::set_web_lifecycle(
-      {.on_exit =
-           [&] {
-             ++exits;
-             telemetry::track_event("game_chose_this_name");
-           },
-       .on_resume = [&] { ++resumes; }});
-  telemetry::track_event("pending");
-  telemetry::web_visibility_hidden();
-  check(h.fake->count() == 1, "visibility hidden flushes");
-  telemetry::web_pagehide();
-  check(exits == 1 && h.fake->count() == 2 &&
-            contains(h.fake->requests.back().body, "game_chose_this_name"),
-        "pagehide lets the game name its exit event, then flushes");
-  telemetry::web_pageshow();
-  check(resumes == 1, "pageshow reaches the game");
-  telemetry::shutdown();
-}
 
 int main() {
   test_uuid();
@@ -736,7 +696,6 @@ int main() {
   test_background_and_flight();
   test_legacy_get();
   test_plugin_and_e2e();
-  test_web_hooks_without_a_browser();
   if (failures == 0) std::printf("All %d checks passed\n", checks);
   return failures == 0 ? 0 : 1;
 }

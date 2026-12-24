@@ -1,7 +1,4 @@
-// The honest answer on platforms without a native unit here (Linux, the
-// web, consoles): there isn't one, so a game passes its own
-// TelemetryTransport or events stay spooled. Compile this instead of the
-// macOS or Windows unit, never alongside either.
+// No native unit here: pass a TelemetryTransport or events stay spooled.
 
 #include "telemetry_transport.h"
 

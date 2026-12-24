@@ -1,7 +1,4 @@
-// Opt-in macOS telemetry transport: compile this unit and link Foundation
-// when a game wants native HTTPS. NSURLSession brings the system trust
-// store and proxy settings with it, which is the whole reason not to carry
-// OpenSSL in a desktop build for a few JSON posts.
+// Opt-in macOS transport: compile this unit, link Foundation.
 
 #include "telemetry_transport.h"
 
@@ -17,8 +14,7 @@
 @end
 
 @implementation AfterhoursTelemetrySessionDelegate
-// A redirect could walk an https endpoint down to http, or off to a host the
-// game never named. Refuse it and let the client see the 3xx.
+// No redirects: one could walk https down to http or another host.
 - (void)URLSession:(NSURLSession *)session
                    task:(NSURLSessionTask *)task
     willPerformHTTPRedirection:(NSHTTPURLResponse *)response
@@ -60,8 +56,7 @@ struct NSURLSessionTelemetryTransport : TelemetryTransport {
           timeout_ms > 0 ? timeout_ms / 1000.0 : 4.0;
       [request setTimeoutInterval:seconds];
 
-      // Ephemeral, with cookies and the cache off: telemetry has no business
-      // reading or leaving browser-like state.
+      // Ephemeral: no cookies, no cache.
       NSURLSessionConfiguration *config =
           [NSURLSessionConfiguration ephemeralSessionConfiguration];
       [config setHTTPCookieAcceptPolicy:NSHTTPCookieAcceptPolicyNever];
@@ -78,8 +73,7 @@ struct NSURLSessionTelemetryTransport : TelemetryTransport {
                                                        delegateQueue:nil];
       [delegate release];
 
-      // Shared, because a completion that arrives after the deadline
-      // below still writes its answer somewhere.
+      // Shared: a late completion still writes somewhere.
       struct Completion {
         TelemetryPostResult result = TelemetryPostResult::retryable();
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
@@ -103,8 +97,7 @@ struct NSURLSessionTelemetryTransport : TelemetryTransport {
               dispatch_semaphore_signal(completion->done);
             }];
       [task resume];
-      // The deadline sits just past the request timeout, so a wedged
-      // session still can't hold the worker thread forever.
+      // Just past the request timeout, so a wedged session can't hang us.
       const dispatch_time_t deadline = dispatch_time(
           DISPATCH_TIME_NOW,
           static_cast<int64_t>((seconds + 1.0) * NSEC_PER_SEC));

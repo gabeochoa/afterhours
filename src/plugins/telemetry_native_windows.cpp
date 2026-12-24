@@ -1,7 +1,5 @@
-// Opt-in Windows telemetry transport: compile this unit and link winhttp
-// (MSVC gets that from the pragma below; MinGW wants -lwinhttp). WinHTTP
-// brings the system trust store and proxy configuration with it, so a
-// desktop build doesn't carry OpenSSL for a few JSON posts.
+// Opt-in Windows transport: compile this unit, link winhttp
+// (MSVC via the pragma below; MinGW wants -lwinhttp).
 
 #include "telemetry_transport.h"
 
@@ -108,8 +106,7 @@ struct WinHttpTelemetryTransport : TelemetryTransport {
         parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0));
     if (!request) return TelemetryPostResult::retryable();
 
-    // A redirect could walk an https endpoint down to http, or off to a
-    // host the game never named. Refuse it and let the client see the 3xx.
+    // No redirects: one could walk https down to http or another host.
     DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     WinHttpSetOption(request.value, WINHTTP_OPTION_REDIRECT_POLICY,
                      &redirects, sizeof(redirects));

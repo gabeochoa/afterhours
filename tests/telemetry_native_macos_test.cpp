@@ -1,6 +1,4 @@
-// The NSURLSession unit compiles, links and refuses junk before any
-// socket exists. CI has no business opening a connection, so the real
-// localhost round trip stays local evidence in the PR.
+// Links, and refuses junk before any socket. No connection in CI.
 #include <afterhours/src/plugins/telemetry_transport.h>
 
 #include <cstdio>

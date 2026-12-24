@@ -134,7 +134,7 @@ For tests, include `src/plugins/e2e_testing/native_dialog_responses.h`, create `
 
 ## Telemetry
 
-Include `src/plugins/telemetry.h`. The header holds consent, batching, a bounded on-disk spool and retry, and it never pulls in a network stack on its own. Compile one opt-in unit when you want native HTTPS: `telemetry_native_macos.mm` with Foundation, `telemetry_native_windows.cpp` with winhttp (`-lwinhttp` under MinGW), or `telemetry_native_unsupported.cpp`, which plainly returns no transport. A game can also pass its own `TelemetryTransport`, which is what you'd do on Linux or the web.
+Include `src/plugins/telemetry.h`; it pulls in no network stack. For native HTTPS compile one opt-in unit (`telemetry_native_macos.mm` + Foundation, `telemetry_native_windows.cpp` + winhttp, or `telemetry_native_unsupported.cpp`), or pass your own `TelemetryTransport` (Linux, web).
 
 ```cpp
 telemetry::Config config;
@@ -147,15 +147,11 @@ telemetry::register_update_systems(sm);
 telemetry::track_event("level_finished", {{"level", std::int64_t{3}}});
 ```
 
-Nothing collects or sends until consent is `Allowed` and an endpoint is configured. `Unset` refuses events and mints no identifiers, so nothing from before a consent prompt can go out after it. `Denied` refuses events too, and it erases whatever an earlier `Allowed` had queued or spooled. Call `telemetry::set_consent` at the prompt and save the choice in your own settings; the plugin doesn't keep a second copy.
+Nothing collects or sends until consent is `Allowed` and an endpoint is set. `Unset` refuses events and mints no identifiers; `Denied` also erases the queue and spool. Call `set_consent` at the prompt and save the choice yourself. At the first `Allowed` a random UUID v4 install id is stored in `storage_dir` (empty = memory only). The library owns the envelope (`schema_version`, `game_version`, `platform`, `install_id`, `session_id`, `events`); your game owns event names and properties — keep personal data out of both.
 
-At the first `Allowed`, the client mints a random UUID v4 from the operating system's cryptographic source and stores it in `storage_dir`. It holds random bytes and nothing else, so it says "same install" without saying whose. Leave `storage_dir` empty and both the id and the queue stay in memory. The library owns the envelope (`schema_version`, `game_version`, `platform`, `install_id`, `session_id`, and `events` with `event`, `ts_ms` and `props`); your game owns every event name and property, and it should keep personal data out of both.
+Accepted events spool before any send. A worker posts batches when one fills, `flush_interval_ms` passes, or `flush()` is called; offline/5xx retry with doubling backoff stored in the spool (`Retry-After` wins), other 4xx drop that batch, redirects are not followed. Prefer https. `shutdown()` waits for the request in flight and leaves the rest spooled. On the web, `pagehide`/visibility/`pageshow` hooks flush and call `set_web_lifecycle` callbacks; your transport keeps a final request alive.
 
-Accepted events go to the spool before any send is attempted. A worker thread posts batches when one fills, when `flush_interval_ms` passes, or when you call `flush()`, and the queue lock isn't held during a request. Offline and 5xx answers retry with doubling backoff, a server's `Retry-After` outranks the local cap, and the deadline is stored in the spool so a relaunch doesn't hammer an endpoint that's still down. Other 4xx answers drop that one batch rather than wedging everything behind it. Redirects aren't followed, since one could walk an https endpoint down to http. Prefer https anyway; plain http exists for localhost development and the older GET provider, which still works under the same gate.
-
-`shutdown()` waits for the request in flight and leaves undelivered events spooled for the next launch. On the web there's no worker thread: `pagehide`, visibility-hidden and `pageshow` hooks flush and call the lifecycle callbacks you set with `set_web_lifecycle`, and your transport is responsible for keeping a final request alive.
-
-For scripts, include `e2e_testing/telemetry_commands.h` and run `telemetry_capture` first. It stops the worker and swaps in an in-memory transport, and commands that change anything refuse to run until a script has done that, so a test can't reach a real endpoint. `expect_telemetry_consent`, `expect_telemetry_queued`, `expect_telemetry_batches` and friends report counts and names only.
+Scripts include `e2e_testing/telemetry_commands.h` and run `telemetry_capture` first — mutating commands refuse until then, so a test can't reach a real endpoint.
 
 ## Render capture formats
 
