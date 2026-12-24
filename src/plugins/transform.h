@@ -1,25 +1,8 @@
 #pragma once
 
-// The standard place an entity is, and how fast it's going.
-//
-// Kart carries its own Transform (RFC 8 wants it here), pong needs one
-// with a previous position for swept collision, and toss's collision work
-// is the second consumer pong's gap file was waiting for. Meanwhile the
-// library already templates around whatever a game invents:
-// collision::UpdateCollidingEntities<TransformType> and
-// trigger_volume::UpdateTriggerVolumes<TransformType> both take the
-// game's type, so every game writes the same fields to satisfy them.
-//
-// 2D and 3D are separate components rather than one with optional z. A 2D
-// game shouldn't carry a quaternion, and the rotation each wants isn't
-// the same thing: degrees about the screen normal, matching Pose2D and
-// kart, against a quaternion matching TRS. Velocity is separate from
-// both, because plenty of things have a place and no speed, and a system
-// that only moves movers shouldn't iterate the scenery.
-//
-// This isn't a physics engine and doesn't try to be. One explicit Euler
-// step, a previous position, and interpolation for whoever renders
-// between fixed steps.
+// 2D and 3D are separate: degrees about the screen normal (Pose2D) against a
+// quaternion (TRS). Velocity is separate so movers do not iterate scenery.
+// One Euler step, a previous position, and interpolation; not a physics engine.
 
 #include <algorithm>
 #include <cmath>
@@ -35,8 +18,7 @@ namespace afterhours {
 
 struct Transform : BaseComponent {
   Vector2Type position{0.f, 0.f};
-  // Where it was before the last step. Swept collision needs the segment,
-  // and a renderer running between fixed steps needs both ends.
+  // Before the last step: swept collision and interpolation need both ends.
   Vector2Type prev{0.f, 0.f};
   Vector2Type size{0.f, 0.f};
   Vector2Type scale{1.f, 1.f};
@@ -51,7 +33,6 @@ struct Transform : BaseComponent {
         prev{rect.x, rect.y},
         size{rect.width, rect.height} {}
 
-  [[nodiscard]] Vector2Type pos() const { return position; }
   [[nodiscard]] RectangleType rect() const {
     return {position.x, position.y, size.x, size.y};
   }
@@ -62,9 +43,7 @@ struct Transform : BaseComponent {
     return {position.x, position.y, angle_deg};
   }
 
-  // Move without leaving a trail: a spawn, a wrap, a level change. Plain
-  // assignment to position instead leaves prev behind, and swept
-  // collision then tests a segment across the whole map.
+  // Plain assignment would leave prev behind and sweep across the map.
   void teleport(Vector2Type to) {
     position = to;
     prev = to;
@@ -75,10 +54,7 @@ struct Transform : BaseComponent {
     angle_prev = to.angle_deg;
   }
 
-  // alpha 0 is prev, 1 is position, clamped. The angle takes the short
-  // way round, so 350 to 10 passes through 0 rather than spinning back
-  // through 180; the result isn't normalised, since 360 and 0 are the
-  // same angle and a game may be keeping its own range.
+  // Alpha clamps; the angle takes the short way and is not normalised.
   [[nodiscard]] Vector2Type interpolated_position(float alpha) const {
     const float a = std::clamp(alpha, 0.f, 1.f);
     return {prev.x + (position.x - prev.x) * a,
@@ -120,8 +96,6 @@ struct Transform3D : BaseComponent {
   Transform3D(Vector3Type pos, Vector3Type size_ = {0.f, 0.f, 0.f})
       : position(pos), prev(pos), size(size_) {}
 
-  // TRS is what the skeletal and model code already speaks, so hand that
-  // over rather than asking it to learn this component.
   [[nodiscard]] TRS trs() const { return {position, rotation, scale}; }
   [[nodiscard]] TRS interpolated_trs(float alpha) const {
     const float a = std::clamp(alpha, 0.f, 1.f);
@@ -145,8 +119,7 @@ struct Transform3D : BaseComponent {
 
 struct HasVelocity3D : BaseComponent {
   Vector3Type velocity{0.f, 0.f, 0.f};
-  // Radians a second about world axes, the usual convention for a
-  // quaternion. 2D is degrees instead because Pose2D and kart are.
+  // Radians a second about world axes; 2D is degrees, as Pose2D is.
   Vector3Type angular_velocity{0.f, 0.f, 0.f};
 
   HasVelocity3D() = default;
@@ -159,9 +132,7 @@ struct HasVelocity3D : BaseComponent {
 
 namespace transform {
 
-// One step: remember where it was, then move. A dt of zero or less does
-// nothing at all, including not collapsing prev onto position, because a
-// paused frame shouldn't erase the segment collision is about to test.
+// dt <= 0 does nothing, so a paused frame keeps the collision segment.
 inline void step(Transform &t, const HasVelocity &v, float dt) {
   if (dt <= 0.f) return;
   t.prev = t.position;
@@ -203,10 +174,9 @@ struct Integrate3D : System<Transform3D, HasVelocity3D> {
   }
 };
 
-} // namespace transform
+}
 
-// Optional, and nothing installs it for you: a game that moves its own
-// entities can take the components and leave the systems.
+// Nothing installs it for you; the components work without the systems.
 struct TransformPlugin {
   bool integrate_2d = true;
   bool integrate_3d = false;
@@ -220,4 +190,4 @@ struct TransformPlugin {
 };
 static_assert(InstallablePlugin<TransformPlugin>);
 
-} // namespace afterhours
+}

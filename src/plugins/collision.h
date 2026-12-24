@@ -10,9 +10,6 @@
 #include "../ecs.h"
 #include "transform.h"
 
-// The backend's own vector. This used to forward-declare raylib's and
-// invent a lookalike elsewhere, which meant a Transform holding
-// Vector2Type couldn't be handed to this plugin at all off raylib.
 using vec2 = afterhours::Vector2Type;
 
 namespace afterhours {
@@ -24,9 +21,7 @@ struct collision : developer::Plugin {
     float restitution{.5f};
   };
 
-  // The component form, for entities using the standard Transform and
-  // HasVelocity. A game type that embeds velocity and collision_config
-  // (kart's does) keeps working without this.
+  // Component form; a game type embedding both fields still works.
   struct HasCollisionConfig : BaseComponent {
     CollisionConfig config{};
     HasCollisionConfig() = default;
@@ -64,9 +59,7 @@ struct collision : developer::Plugin {
       std::function<bool(const Transform &, const Transform &)> check_overlap;
     } callbacks;
 
-    // What the maths below actually needs, gathered from wherever the
-    // game keeps it. References, so resolving a collision writes through
-    // to the components.
+    // References, so resolving writes through to the components.
     struct Body {
       Transform &transform;
       vec2 &position;
@@ -79,9 +72,7 @@ struct collision : developer::Plugin {
       return {t, t.position, t.size, t.velocity, t.collision_config};
     }
 
-    // Nothing for an entity that has a place but no speed or mass: static
-    // scenery in the standard components simply isn't a collidable, and
-    // inventing a default mass for it would be worse than skipping it.
+    // No velocity or mass: scenery is not a collidable.
     static std::optional<Body> body_of(Entity &e, Transform &t) {
       if constexpr (requires {
                       t.velocity;
@@ -98,8 +89,7 @@ struct collision : developer::Plugin {
     }
 
     float speed_of(Body a) {
-      // get_speed only sees the transform, so it can't answer for the
-      // standard components. A game that supplies one still gets its way.
+      // get_speed sees only the transform, so it cannot answer for components.
       if (callbacks.get_speed)
         return callbacks.get_speed(a.transform);
       return std::sqrt(a.velocity.x * a.velocity.x +

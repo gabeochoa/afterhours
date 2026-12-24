@@ -1,6 +1,3 @@
-// The standard Transform/HasVelocity: the step, what prev is for, and
-// proof the collision and attachment code that already exists can use
-// them, which is the whole reason to have one type instead of a fifth.
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
 #include <afterhours/ah.h>
@@ -123,7 +120,6 @@ static void test_systems_and_attachment() {
         "and a transform without velocity stays put");
   check(near(ship.get<Transform3D>().position.y, 15), "3D system too");
 
-  // Attachment keeps its own HasPose2D; pose() is the one line between them.
   Entity &parent = ec.createEntity();
   parent.addComponent<Transform>(Vector2Type{100, 50});
   parent.get<Transform>().angle_deg = 90;
@@ -137,8 +133,26 @@ static void test_systems_and_attachment() {
   EntityHelper::set_default_collection(nullptr);
 }
 
-// The point of the exercise: the collision plugin, which used to need a
-// game type with velocity and collision_config embedded in it.
+template <typename T> static void configure(collision::UpdateCollidingEntities<T> &sys) {
+  sys.config.get_collision_scalar = [] { return 100.f; };
+  sys.config.get_max_speed = [] { return 500.f; };
+  sys.callbacks.normalize_vec = [](const vec2 &v) {
+    const float l = std::sqrt(v.x * v.x + v.y * v.y);
+    return l < 0.0001f ? vec2{0, 0} : vec2{v.x / l, v.y / l};
+  };
+  sys.callbacks.dot_product = [](const vec2 &x, const vec2 &y) {
+    return x.x * y.x + x.y * y.y;
+  };
+  sys.callbacks.vector_length = [](const vec2 &v) {
+    return std::sqrt(v.x * v.x + v.y * v.y);
+  };
+  sys.callbacks.check_overlap = [](const T &x, const T &y) {
+    return x.position.x < y.position.x + y.size.x &&
+           x.position.x + x.size.x > y.position.x &&
+           x.position.y < y.position.y + y.size.y &&
+           x.position.y + x.size.y > y.position.y;
+  };
+}
 static void test_collision_uses_the_standard_components() {
   EntityCollection ec;
   EntityHelper::set_default_collection(&ec);
@@ -158,25 +172,7 @@ static void test_collision_uses_the_standard_components() {
   ec.merge_entity_arrays();
 
   auto sys = std::make_unique<collision::UpdateCollidingEntities<Transform>>();
-  sys->config.get_collision_scalar = [] { return 100.f; };
-  sys->config.get_max_speed = [] { return 500.f; };
-  sys->callbacks.normalize_vec = [](const vec2 &v) {
-    const float l = std::sqrt(v.x * v.x + v.y * v.y);
-    return l < 0.0001f ? vec2{0, 0} : vec2{v.x / l, v.y / l};
-  };
-  sys->callbacks.dot_product = [](const vec2 &x, const vec2 &y) {
-    return x.x * y.x + x.y * y.y;
-  };
-  sys->callbacks.vector_length = [](const vec2 &v) {
-    return std::sqrt(v.x * v.x + v.y * v.y);
-  };
-  // No get_speed: it only ever saw the transform, so it can't answer here.
-  sys->callbacks.check_overlap = [](const Transform &x, const Transform &y) {
-    return x.position.x < y.position.x + y.size.x &&
-           x.position.x + x.size.x > y.position.x &&
-           x.position.y < y.position.y + y.size.y &&
-           x.position.y + x.size.y > y.position.y;
-  };
+  configure(*sys); // no get_speed: it cannot see HasVelocity
   SystemManager sm;
   sm.register_update_system(std::move(sys));
   const float before_a = a.get<HasVelocity>().velocity.x;
@@ -191,7 +187,6 @@ static void test_collision_uses_the_standard_components() {
   check(wall.get<Transform>().position.x == 100,
         "scenery without velocity or mass isn't a collidable");
 
-  // Trigger volumes template on the transform too, and only need a place.
   Entity &zone = ec.createEntity();
   zone.addComponent<trigger_volume::HasTriggerVolume>(
       trigger_volume::AABB{-50, -50, 100, 100, 0, 0});
@@ -207,7 +202,6 @@ static void test_collision_uses_the_standard_components() {
   EntityHelper::set_default_collection(nullptr);
 }
 
-// Kart's shape still works: velocity and collision_config embedded.
 struct KartTransform : BaseComponent {
   vec2 position{0.f, 0.f};
   vec2 size{10.f, 10.f};
@@ -227,24 +221,9 @@ static void test_embedded_game_type_still_works() {
   ec.merge_entity_arrays();
   auto sys =
       std::make_unique<collision::UpdateCollidingEntities<KartTransform>>();
-  sys->config.get_collision_scalar = [] { return 100.f; };
-  sys->config.get_max_speed = [] { return 500.f; };
-  sys->callbacks.normalize_vec = [](const vec2 &v) {
-    const float l = std::sqrt(v.x * v.x + v.y * v.y);
-    return l < 0.0001f ? vec2{0, 0} : vec2{v.x / l, v.y / l};
-  };
-  sys->callbacks.dot_product = [](const vec2 &x, const vec2 &y) {
-    return x.x * y.x + x.y * y.y;
-  };
-  sys->callbacks.vector_length = [](const vec2 &v) {
-    return std::sqrt(v.x * v.x + v.y * v.y);
-  };
+  configure(*sys);
   sys->callbacks.get_speed = [](const KartTransform &t) {
     return std::sqrt(t.velocity.x * t.velocity.x + t.velocity.y * t.velocity.y);
-  };
-  sys->callbacks.check_overlap = [](const KartTransform &x, const KartTransform &y) {
-    return x.position.x < y.position.x + y.size.x &&
-           x.position.x + x.size.x > y.position.x;
   };
   check(sys->calculate_penetration_depth(a.get<KartTransform>(),
                                          b.get<KartTransform>()) > 0,
