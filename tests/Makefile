@@ -752,8 +752,7 @@ $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
 $(OUT)/graphics_concepts_pedantic_test: CXXFLAGS_T += -Wpedantic -Werror
 $(OUT)/graphics_concepts_pedantic_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
-# A consumer compile, not a library one: -I so header warnings are heard,
-# two translation units so static-in-a-header and ODR mistakes both show.
+# Consumer compile: library on -I, two units, so header warnings and ODR show.
 $(OUT)/consumer_warnings_test: consumer_warnings_other.cpp
 $(OUT)/consumer_warnings_test: CXXFLAGS_T += -Wshadow -Wunused-function -Werror
 $(OUT)/consumer_warnings_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
