@@ -902,9 +902,7 @@ struct RenderTarget {
   };
 };
 
-// A clip region a scissor cannot say: a rectangle turned about its centre,
-// with the same rounded corners a fill gets. Coordinates are frame-logical,
-// because that is the space the offscreen target and the composite share.
+// Frame-logical coordinates; an active camera isn't included.
 struct RotatedClipShape {
   RectangleType rect{};
   float rotation = 0.f;
@@ -957,10 +955,7 @@ inline bool rotated_clip_supported() {
 }
 
 namespace detail {
-// Targets keyed by physical size and capped: steady state creates none, and
-// a resize drag does not keep every size it passed through. The pool itself
-// is leaked on purpose, since a static destructor would run after the GPU
-// context it would try to free into.
+// Leaked on purpose: a static destructor would outlive the GPU context.
 struct ClipTargetPool {
   std::uint64_t epoch = 0;
   std::vector<std::unique_ptr<RenderTarget>> targets;
@@ -1014,8 +1009,7 @@ inline void erase_clip_complement(const RotatedClipShape &shape,
     const Vector2Type a = points[i], b = points[(i + 1) % flat.count];
     area += a.x * b.y - b.x * a.y;
   }
-  // The union of the outward half-plane of every edge is exactly the
-  // complement of a convex shape, which a rounded rectangle always is.
+  // Convex shape: edge half-planes cover exactly its complement.
   const float reach = bounds.width + bounds.height + 8.f;
   const float sign = area >= 0.f ? 1.f : -1.f;
   for (size_t i = 0; i < flat.count; ++i) {
@@ -1036,18 +1030,10 @@ inline void erase_clip_complement(const RotatedClipShape &shape,
 }
 
 inline blend::Separate erase_blend() {
-  blend::Separate s;
-  s.src_rgb = blend::Factor::Zero;
-  s.dst_rgb = blend::Factor::Zero;
-  s.src_alpha = blend::Factor::Zero;
-  s.dst_alpha = blend::Factor::Zero;
-  return s;
+  using F = blend::Factor;
+  return {F::Zero, F::Zero, F::Zero, F::Zero};
 }
 
-// One offscreen pass over the shapes' intersected bounds. Content draws in
-// ordinary frame coordinates, then everything outside every shape is erased
-// and what is left composites back where it was painted, so paint order
-// against the rest of the frame does not move.
 struct RotatedClipDetour {
   std::vector<RotatedClipShape> shapes;
   RectangleType bounds{};
@@ -1057,9 +1043,7 @@ struct RotatedClipDetour {
   blend::Mode previous_blend = blend::Mode::Alpha;
   blend::Separate previous_separate;
 
-  // Raylib's own alpha mode blends the alpha channel by src alpha too, so
-  // half-transparent content would record quarter alpha and composite
-  // wrong. Separate src-over is what sokol's pipeline already does.
+  // Raylib alpha would record quarter alpha for half-transparent content.
   void apply_content_blend() { set_blend_mode_separate(blend::Separate{}); }
 
   bool begin(std::span<const RotatedClipShape> wanted) {
@@ -1069,14 +1053,8 @@ struct RotatedClipDetour {
     if (empty)
       return true;
     bounds = shapes.front().bounds();
-    for (size_t i = 1; i < shapes.size(); ++i) {
-      const RectangleType b = shapes[i].bounds();
-      const float x0 = std::max(bounds.x, b.x);
-      const float y0 = std::max(bounds.y, b.y);
-      const float x1 = std::min(bounds.x + bounds.width, b.x + b.width);
-      const float y1 = std::min(bounds.y + bounds.height, b.y + b.height);
-      bounds = {x0, y0, x1 - x0, y1 - y0};
-    }
+    for (size_t i = 1; i < shapes.size(); ++i)
+      bounds = rect::intersection(bounds, shapes[i].bounds());
     if (!(bounds.width > 0.f) || !(bounds.height > 0.f)) {
       empty = true;
       return true;
@@ -1121,9 +1099,7 @@ struct RotatedClipDetour {
     end_offscreen_detour();
     const float w = static_cast<float>(target->width());
     const float h = static_cast<float>(target->height());
-    // The target holds premultiplied colour, having been drawn over
-    // transparency with ordinary alpha blending; src-over would darken
-    // every translucent pixel a second time.
+    // Target is premultiplied; src-over would darken it again.
     blend_scope composite(blend::Mode::AlphaPremultiply);
 #ifdef AFTER_HOURS_USE_RAYLIB
     const RectangleType src{0.f, 0.f, w, -h};
@@ -1137,12 +1113,7 @@ struct RotatedClipDetour {
 };
 } // namespace detail
 
-// Draw `fn` clipped to every shape at once. This is an offscreen pass over
-// the shapes' bounds, not a state change, which is why it takes a callback
-// and why the UI only reaches for it when a container asks. Returns false
-// without drawing where the backend cannot resume the frame (windowed
-// sokol, none, PSX, or a caller already in their own target), so the caller
-// decides what its fallback is.
+// False without drawing where the frame can't resume; caller picks fallback.
 template <typename Fn>
 inline bool with_rotated_clip(std::span<const RotatedClipShape> shapes,
                               Fn &&fn) {

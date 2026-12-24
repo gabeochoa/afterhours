@@ -764,20 +764,12 @@ inline void end_shader_mode() { graphics::end_shader_mode(); }
 
 inline void begin_scissor_mode(int x, int y, int w, int h) {
   // Scissor operates in framebuffer pixels; scale logical coords by DPI.
-  // A headless supersampled target reports dpi 1, so render_scale has to
-  // carry that factor or a 2x capture scissors to the top-left quarter.
+  // Headless reports dpi 1 even when supersampled.
   const float dpi = graphics::metal_detail::g_headless
                         ? static_cast<float>(graphics::render_scale())
                         : graphics::metal_detail::dpi_scale();
-  const auto t = graphics::detail::scissor_transform();
-  const float x0 = (x * t.scale + t.translate_x) * dpi;
-  const float y0 = (y * t.scale + t.translate_y) * dpi;
-  const float x1 = ((x + w) * t.scale + t.translate_x) * dpi;
-  const float y1 = ((y + h) * t.scale + t.translate_y) * dpi;
-  sgl_scissor_rect(static_cast<int>(std::floor(std::min(x0, x1))),
-                   static_cast<int>(std::floor(std::min(y0, y1))),
-                   static_cast<int>(std::ceil(std::abs(x1 - x0))),
-                   static_cast<int>(std::ceil(std::abs(y1 - y0))), true);
+  const auto r = graphics::detail::scissor_transform().apply(x, y, w, h, dpi);
+  sgl_scissor_rect(r.x, r.y, r.w, r.h, true);
 }
 
 inline void end_scissor_mode() {
@@ -1613,9 +1605,7 @@ inline void end_texture_mode() {
 }
 
 namespace detail {
-// Only the headless frame is resumable: a windowed swapchain pass presents
-// when it ends, so a detour there would show half a frame and have no pass
-// to return to. Windowed sokol needs a readable frame target first.
+// A windowed swapchain can't resume a pass.
 inline bool offscreen_detour_supported() {
   return graphics::metal_detail::g_headless &&
          graphics::metal_detail::g_headless_rt.color_img_id != 0;
@@ -1631,10 +1621,7 @@ inline bool begin_offscreen_detour(graphics::RenderTextureType &rt,
           frame.color_view_id)
     return false;
   rt.scale = graphics::render_scale();
-  // Sokol-gl uploads a context's vertices once per commit and then replays
-  // its command list, so a second pass in the same commit draws the first
-  // pass's vertices again. A detour is therefore its own commit on each
-  // side, which the headless frame can afford and a swapchain could not.
+  // Sokol-gl replays vertices per commit, so commit on each side.
   if (graphics::metal_detail::g_pass_active) {
     end_texture_mode();
     sg_commit();
@@ -2498,8 +2485,7 @@ void apply_state_pipeline();
 // Depth/cull state rides the blend pipeline cache: every combination of
 // (blend, depth test, depth write, culling) is its own sgl pipeline.
 struct GlState {
-  // Off until a low-level caller asks: an ordinary 2D blend change must
-  // not load a depth-testing pipeline whose first quad occludes the rest.
+  // A 2D blend change must not enable depth testing.
   bool depth_test = false;
   bool depth_write = false;
   bool culling = false;

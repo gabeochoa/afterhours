@@ -1,7 +1,3 @@
-// A turned card clips its content to the rectangle it paints, in both
-// renderers and on both GPU backends. Samples are chosen where the old
-// axis-aligned scissor and the real shape disagree, so a square clip cannot
-// pass by looking close.
 #pragma once
 
 #include "ui_test_harness.h"
@@ -9,7 +5,6 @@
 #include <afterhours/src/graphics.h>
 
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
@@ -45,7 +40,6 @@ struct Frame {
     return Color{capture->pixels[i], capture->pixels[i + 1],
                  capture->pixels[i + 2], capture->pixels[i + 3]};
   }
-  // A point named in the card's own unturned coordinates.
   Vector2Type at(float x, float y) const {
     const Vector2Type c{card.x + card.width * .5f,
                         card.y + card.height * .5f};
@@ -89,7 +83,6 @@ inline Frame render_scene(bool batched, Scene scene = {}) {
   if (scene.opt_in)
     cfg.with_rotated_clip();
   auto card = div(h.context(), mk(h.root(), 0), cfg);
-  // Bigger than the card on every side, which is the whole point.
   auto feed_cfg = ComponentConfig{}
                       .with_size({pixels(560), pixels(360)})
                       .with_absolute_position(-100, -70)
@@ -106,8 +99,7 @@ inline Frame render_scene(bool batched, Scene scene = {}) {
       draw_circle_v({r.x + 390.f, r.y + 150.f}, 62.f, Color{42, 110, 128, 255});
       draw_circle_v({r.x + 390.f, r.y + 150.f}, 34.f, Color{232, 222, 190, 255});
     });
-  auto feed = div(h.context(), mk(card.ent(), 0), feed_cfg);
-  (void)feed;
+  div(h.context(), mk(card.ent(), 0), feed_cfg);
   if (scene.nested) {
     auto inner = div(h.context(), mk(card.ent(), 1),
                      ComponentConfig{}
@@ -186,24 +178,16 @@ inline void check_card(bool batched) {
   CHECK(f.capture.has_value());
   if (!f.capture)
     return;
-  std::printf("    card %.0f,%.0f %.0fx%.0f centre %d,%d,%d\n", f.card.x,
-              f.card.y, f.card.width, f.card.height, f.pixel(f.at(180, 110)).r,
-              f.pixel(f.at(180, 110)).g, f.pixel(f.at(180, 110)).b);
   CHECK(near(f.pixel(f.at(180, 110)), FEED));
-  // Just inside the long edge, and just past it.
   CHECK(near(f.pixel(f.at(180, 8)), FEED));
   CHECK(near(f.pixel(f.at(180, -10)), BACKDROP));
   CHECK(near(f.pixel(f.at(180, 212)), FEED));
   CHECK(near(f.pixel(f.at(180, 230)), BACKDROP));
-  // Near the right end the turned card reaches well below where its
-  // unturned rectangle stopped; the old scissor cut the feed off there.
   const Vector2Type reach = f.at(330, 200);
   CHECK(reach.y > f.card.y + f.card.height + 20.f);
   CHECK(near(f.pixel(reach), FEED));
-  // And the unturned rectangle's own top-right corner is empty now.
   CHECK(near(f.pixel({f.card.x + f.card.width - 12.f, f.card.y + 12.f}),
              BACKDROP));
-  // Inside the sharp corner, outside the rounded one.
   CHECK(near(f.pixel(f.at(7, 7)), BACKDROP));
   CHECK(near(f.pixel(f.at(352, 212)), BACKDROP));
 }
@@ -220,13 +204,6 @@ TEST(without_the_opt_in_the_rectangle_stays) {
   CHECK(f.capture.has_value());
   if (!f.capture)
     return;
-  // The pre-existing picture, measured: the feed fills the axis-aligned
-  // box's corner and never reaches the turned card's lower right.
-  const Color corner =
-      f.pixel({f.card.x + f.card.width - 12.f, f.card.y + 12.f});
-  std::printf("    square corner %d,%d,%d reach %d,%d,%d\n", corner.r,
-              corner.g, corner.b, f.pixel(f.at(330, 200)).r,
-              f.pixel(f.at(330, 200)).g, f.pixel(f.at(330, 200)).b);
   CHECK(!near(f.pixel(f.at(330, 200)), FEED));
 }
 
@@ -235,8 +212,6 @@ TEST(unturned_opt_in_changes_nothing) {
   CHECK(f.capture.has_value());
   if (!f.capture)
     return;
-  // Unrotated rounded clip belongs to another change, so the corner here
-  // is still the scissor's square one.
   CHECK(near(f.pixel(f.at(7, 7)), FEED));
   CHECK(near(f.pixel(f.at(-10, 110)), BACKDROP));
   CHECK(near(f.pixel(f.at(370, 110)), BACKDROP));
@@ -248,12 +223,8 @@ TEST(nested_card_clips_inside_the_outer_one) {
     CHECK(f.capture.has_value());
     if (!f.capture)
       continue;
-    // Inner content in the middle of the inner card...
     CHECK(near(f.pixel(f.at(300, 130)), Color{70, 200, 170, 255}));
-    // ...gone where only the outer feed should be...
     CHECK(near(f.pixel(f.at(230, 130)), FEED));
-    // ...and the inner card hangs past the outer edge, where the outer
-    // clip still has the last word.
     CHECK(near(f.pixel(f.at(375, 140)), BACKDROP));
   }
 }
@@ -264,9 +235,6 @@ TEST(translucent_content_is_not_darkened_twice) {
   if (!f.capture)
     return;
   const Color got = f.pixel(f.at(180, 110));
-  std::printf("    translucent %d,%d,%d\n", got.r, got.g, got.b);
-  // Half the feed over the card colour. Compositing a premultiplied target
-  // as if it were straight alpha would land near 75 red instead.
   CHECK(near(got, Color{139, 112, 71, 255}, 8));
 }
 
@@ -277,7 +245,6 @@ TEST(paint_order_around_the_card_does_not_move) {
     return;
   CHECK(near(f.pixel({590.f, 475.f}), SIBLING));
   CHECK(near(f.pixel(f.at(180, 110)), FEED));
-  // Drawing after the detour lands in logical coordinates again.
   Frame again = render_scene(false, {.sibling = true});
   CHECK(again.capture && near(again.pixel({590.f, 475.f}), SIBLING));
 }
@@ -342,7 +309,6 @@ TEST(shape_contains_and_bounds) {
 }
 
 TEST(drawing_level_clip_and_showcase) {
-  // The raw-draw form a CRT feed uses when it is not a widget at all.
   graphics::begin_frame();
   graphics::clear_background(BACKDROP);
   const bool ok = with_rotated_clip(

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -37,13 +38,7 @@ static inline RectangleType intersect_rects(const RectangleType &a,
   return rect::intersection(a, b);
 }
 
-// Every container that clips this entity: itself when it declares hidden
-// overflow, then each scroll or clip ancestor, auto-overflow views that do
-// not need scrolling excluded. An element that declares Overflow::Hidden
-// clips its own drawing too, not just its children's, because its label is
-// drawn as part of the element; scroll views are excluded from that half
-// since their rect IS the viewport. include_self=false is for the focus
-// ring, which is painted around the element and must not be eaten by it.
+// Clip containers; include_self=false keeps a focus ring outside its own clip.
 template <typename Fn>
 static inline void for_each_clip_container(const Entity &entity,
                                            bool include_self, Fn &&fn) {
@@ -82,10 +77,7 @@ static inline RectangleType clip_container_rect(const Entity &container) {
   return rect;
 }
 
-// Intersect ALL clip rects, which handles arbitrary nesting. The one source
-// of truth used by both render (rendering.h scissor) and hit-testing below,
-// so a row scissored out of a scroll viewport is also not clickable. Returns
-// {true, rect} if any clip container was found, {false, {}} otherwise.
+// Shared by render and hit testing, so clipped rows aren't clickable.
 static inline std::pair<bool, RectangleType>
 compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
   bool found = false;
@@ -99,23 +91,16 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
   return {found, result};
 }
 
-// The same containers as shapes. A container that asked for a rotated clip
-// contributes the rectangle it actually paints, corners included; every
-// other one contributes the axis-aligned rect its scissor always used, so
-// opting one card in does not quietly change what its ancestors clip to.
+// Non-opted ancestors keep their old scissor rectangle.
 struct ClipChain {
   std::vector<RotatedClipShape> shapes;
   [[nodiscard]] bool exact() const {
-    for (const auto &shape : shapes)
-      if (shape.rotation != 0.f)
-        return true;
-    return false;
+    return std::any_of(shapes.begin(), shapes.end(),
+                       [](const auto &s) { return s.rotation != 0.f; });
   }
   [[nodiscard]] bool contains(Vector2Type point) const {
-    for (const auto &shape : shapes)
-      if (!shape.contains(point))
-        return false;
-    return true;
+    return std::all_of(shapes.begin(), shapes.end(),
+                       [&](const auto &s) { return s.contains(point); });
   }
   bool operator==(const ClipChain &) const = default;
 };

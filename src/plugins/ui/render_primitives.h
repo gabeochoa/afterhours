@@ -1256,8 +1256,7 @@ public:
       }
 
       case RenderPrimitiveType::RotatedClipEnd: {
-        // Adjacent content under the same chain is one offscreen pass, the
-        // way adjacent scissors are already one scissor.
+        // Same chain, same pass.
         if (detour.active && i + 1 < commands.size() &&
             commands[i + 1].type == RenderPrimitiveType::RotatedClipStart) {
           const auto &next = commands[i + 1].data.rotated_clip;

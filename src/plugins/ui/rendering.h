@@ -245,9 +245,6 @@ static inline float compute_effective_opacity(const Entity &entity) {
   return std::clamp(result, 0.0f, 1.0f);
 }
 
-// What clips one entity, in both spellings: the shapes when a turned
-// container asked for its real rectangle, and the axis-aligned rect that
-// remains the answer everywhere else.
 struct EntityClip {
   ClipChain chain;
   bool has = false;
@@ -259,8 +256,7 @@ struct EntityClip {
 static inline EntityClip entity_clip(const Entity &entity,
                                      bool include_self = true) {
   EntityClip clip;
-  // Ancestors only: a container's own paint, shadow and glow included,
-  // stays outside its clip the way a CSS overflow layer's does.
+  // Ancestors only, so shadows/glow stay outside.
   clip.chain = clip_chain(entity, false);
   const auto [has, rect] = compute_intersected_clip_rect(entity, include_self);
   clip.has = has;
@@ -271,9 +267,7 @@ static inline EntityClip entity_clip(const Entity &entity,
   return clip;
 }
 
-// Consecutive content under the same chain shares one offscreen pass. The
-// session is closed before anything that paints outside that run, which is
-// what keeps the composite in the run's own place in paint order.
+// Close before outside paint to keep the composite in paint order.
 struct ClipSession {
   ::afterhours::detail::RotatedClipDetour detour;
   ClipChain chain;
@@ -2408,8 +2402,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       std::optional<RectangleType> ancestor_clip;
       auto [has_clip, clip_rect] =
           detail::compute_intersected_clip_rect(entity);
-      // Inside a rotated clip the ancestor rectangle is not a clip any
-      // more, and restoring it would square off the rest of the run.
+      // Restoring the rectangle would square off the run.
       if (has_clip && rotation == 0.f &&
           detail::entity_clip(entity).rotated())
         has_clip = false;
@@ -3160,8 +3153,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       std::optional<RectangleType> ancestor_clip;
       auto [has_clip, clip_rect] =
           detail::compute_intersected_clip_rect(entity);
-      // Inside a rotated clip the ancestor rectangle is not a clip any
-      // more, and restoring it would square off the rest of the run.
+      // Restoring the rectangle would square off the run.
       if (has_clip && rotation == 0.f &&
           detail::entity_clip(entity).rotated())
         has_clip = false;

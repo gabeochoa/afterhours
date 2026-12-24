@@ -358,7 +358,6 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
   rt = {};
 }
 
-
 namespace detail {
 inline bool offscreen_detour_supported() { return false; }
 inline void flush_before_offscreen() {}

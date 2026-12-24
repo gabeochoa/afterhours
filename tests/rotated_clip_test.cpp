@@ -1,4 +1,3 @@
-// Raylib half of the rotated clip cases.
 #include "rotated_clip_cases.h"
 
 #include <cstdlib>

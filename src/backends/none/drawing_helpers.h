@@ -379,7 +379,6 @@ inline void unload_render_texture(graphics::RenderTextureType &) {
   log_error("@notimplemented unload_render_texture");
 }
 
-
 namespace detail {
 inline bool offscreen_detour_supported() { return false; }
 inline void flush_before_offscreen() {}

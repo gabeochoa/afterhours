@@ -633,15 +633,9 @@ inline void end_shader_mode() { graphics::end_shader_mode(); }
 
 inline void begin_scissor_mode(int x, int y, int width, int height) {
   const int s = graphics::render_scale();
-  const auto t = graphics::detail::scissor_transform();
-  const float x0 = (x * t.scale + t.translate_x) * s;
-  const float y0 = (y * t.scale + t.translate_y) * s;
-  const float x1 = ((x + width) * t.scale + t.translate_x) * s;
-  const float y1 = ((y + height) * t.scale + t.translate_y) * s;
-  raylib::BeginScissorMode(static_cast<int>(std::floor(std::min(x0, x1))),
-                           static_cast<int>(std::floor(std::min(y0, y1))),
-                           static_cast<int>(std::ceil(std::abs(x1 - x0))),
-                           static_cast<int>(std::ceil(std::abs(y1 - y0))));
+  const auto r = graphics::detail::scissor_transform().apply(
+      x, y, width, height, static_cast<float>(s));
+  raylib::BeginScissorMode(r.x, r.y, r.w, r.h);
 }
 
 // End scissor mode (stop clipping)
@@ -881,11 +875,8 @@ inline void end_texture_mode() {
   raylib::EndTextureMode();
 }
 
-
 namespace detail {
-// The frame always lives in a render texture here, windowed or headless, so
-// a mid-frame detour has somewhere exact to return to. A caller already in
-// their own target is refused rather than composited into the wrong surface.
+// Frame is a render texture; refuse a caller's own target.
 inline bool offscreen_detour_supported() {
   return graphics::get_render_texture().id != 0;
 }

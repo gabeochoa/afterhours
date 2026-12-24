@@ -1014,11 +1014,7 @@ struct ComponentConfig {
     return *this;
   }
 
-  // Clip this container to the rectangle it actually paints once it is
-  // turned, corners included, instead of to an axis-aligned scissor. Opt-in
-  // because a scissor is free and this is not: each run of clipped content
-  // costs an offscreen pass over the container's bounds, pooled by size.
-  // Unturned, this changes nothing.
+  // Opt-in offscreen pass; unturned containers are unchanged.
   ComponentConfig &with_rotated_clip(bool enabled = true) {
     rotated_clip = enabled;
     return *this;
