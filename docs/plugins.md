@@ -160,16 +160,8 @@ history.undo(layer);
 
 ## Raster canvas
 
-`src/plugins/raster_canvas.h` builds the drawing surface on the pixel history above, still without a backend: layers of CPU pixels with visibility and a dirty rectangle each, one stroke session, and lasso selections that share the same undo stack. A stroke spaces round stamps from the distance the pointer covered, so a fast flick paints a line instead of dots, and coverage blends once per segment so a translucent brush doesn't bead. Mouse and gamepad both feed points into that session; the session smooths them (0.3 by default, as cartographer does) and hands the raw points back when the stroke ends. `draw_normalized_strokes` replays saved 0..1 strokes through the same code, which is the signature-pad shape.
+`src/plugins/raster_canvas.h` builds the drawing surface on the pixel history above, still without a backend: layers of CPU pixels with visibility and a dirty rectangle each, one stroke session (`begin_stroke`/`extend_stroke`/`end_stroke`, `undo()`), and lasso selections that share the same undo stack. A stroke spaces round stamps from the distance the pointer covered, so a fast flick paints a line instead of dots, and coverage blends once per segment so a translucent brush doesn't bead. Mouse and gamepad both feed points into that session; the session smooths them (0.3 by default, as cartographer does) and hands the raw points back when the stroke ends. `draw_normalized_strokes` replays saved 0..1 strokes through the same code, which is the signature-pad shape.
 
-```cpp
-RasterCanvas canvas(1024, 512, 2);
-canvas.set_active_layer(1);
-canvas.begin_stroke(Brush{{30, 30, 70, 255}, 5.f}, {x, y});
-canvas.extend_stroke({x2, y2});   // once per pointer sample
-canvas.end_stroke();
-canvas.undo();
-```
 
 `src/plugins/canvas_texture.h` is the optional GPU half. `CanvasTextures::sync` uploads a layer whole the first time and after that only its dirty rectangle, through the rectangle form of `update_texture_rgba`, and it reports what it uploaded. Raylib writes that rectangle on the GPU, sokol merges it into a full update internally, and the none backend refuses and leaves the layer dirty. `export_canvas_png` and `canvas_png_bytes` flatten the visible layers over a background and encode through `image.h`, so a signature pad and a map share one export path.
 

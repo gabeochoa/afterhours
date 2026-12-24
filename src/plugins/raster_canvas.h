@@ -37,10 +37,7 @@ inline Pixel blend_over(Pixel source, Pixel dest) {
           static_cast<std::uint8_t>(std::lround(out_a * 255.f))};
 }
 
-// Round stamps spaced from the distance the pointer covered, the way
-// cartographer's graphite does it, so a fast stroke is a line rather than
-// a row of dots. Coverage blends once per segment, or overlapping stamps
-// would bead a translucent brush.
+// Coverage blends once per segment, or overlapping stamps bead a translucent brush.
 inline PixelRect dab_segment(PixelBuffer &buffer, CanvasPoint from,
                              CanvasPoint to, Brush brush) {
   if (!buffer.valid() || !std::isfinite(from.x) || !std::isfinite(from.y) ||
@@ -106,9 +103,6 @@ struct CanvasLayer {
   std::optional<PixelRect> dirty;
 };
 
-// One stroke, whoever is holding the pen. Cartographer runs this sequence
-// twice, once for the mouse and once for the gamepad cursor; here both
-// feed points into the same session, which also captures the raw points.
 struct StrokeSession {
   Brush brush;
   int layer = 0;
@@ -233,26 +227,8 @@ struct RasterCanvas {
     history.finish_edit(layers[selection_layer].pixels);
   }
 
-  std::optional<AppliedPixelEdit> undo() {
-    settle();
-    const PixelPatch *patch = history.next_undo();
-    if (!patch)
-      return std::nullopt;
-    auto applied = history.undo(layers[patch->layer].pixels);
-    if (applied)
-      mark_dirty(applied->layer, applied->rect);
-    return applied;
-  }
-  std::optional<AppliedPixelEdit> redo() {
-    settle();
-    const PixelPatch *patch = history.next_redo();
-    if (!patch)
-      return std::nullopt;
-    auto applied = history.redo(layers[patch->layer].pixels);
-    if (applied)
-      mark_dirty(applied->layer, applied->rect);
-    return applied;
-  }
+  std::optional<AppliedPixelEdit> undo() { return apply_history(false); }
+  std::optional<AppliedPixelEdit> redo() { return apply_history(true); }
 
   PixelBuffer flattened(Pixel background = {}) const {
     PixelBuffer out(width(), height(), background);
@@ -268,6 +244,17 @@ struct RasterCanvas {
   }
 
 private:
+  std::optional<AppliedPixelEdit> apply_history(bool redo_) {
+    settle();
+    const PixelPatch *patch = redo_ ? history.next_redo() : history.next_undo();
+    if (!patch)
+      return std::nullopt;
+    auto &pixels = layers[patch->layer].pixels;
+    auto applied = redo_ ? history.redo(pixels) : history.undo(pixels);
+    if (applied)
+      mark_dirty(applied->layer, applied->rect);
+    return applied;
+  }
   static bool finite(CanvasPoint p) {
     return std::isfinite(p.x) && std::isfinite(p.y);
   }
@@ -279,9 +266,7 @@ private:
   }
 };
 
-// Saved strokes in 0..1 coordinates, the signature-pad shape, replayed
-// through the same session a live pointer uses. Non-finite points drop
-// and the rest clamp, so a corrupt save can't paint off the pad.
+// Non-finite points drop and the rest clamp, so a corrupt save stays on the pad.
 inline int draw_normalized_strokes(
     RasterCanvas &canvas,
     std::span<const std::vector<std::pair<float, float>>> strokes,
@@ -305,4 +290,4 @@ inline int draw_normalized_strokes(
   return drawn;
 }
 
-} // namespace afterhours::canvas
+}

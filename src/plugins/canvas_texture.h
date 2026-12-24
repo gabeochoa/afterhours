@@ -18,11 +18,7 @@ struct CanvasSync {
   bool ok = true;
 };
 
-// One texture per layer. A layer uploads whole the first time and after
-// that only its dirty rectangle, through the rect form of
-// update_texture_rgba the backends already ship. Raylib writes that
-// rectangle on the GPU; sokol merges it into a full update internally,
-// and the none backend refuses, leaving the layer dirty.
+// Sokol merges a rect update into a full one; none refuses, leaving it dirty.
 struct CanvasTextures {
   std::vector<OwnedTexture> layers;
 
@@ -89,4 +85,4 @@ inline bool export_canvas_png(const RasterCanvas &canvas,
   return export_image(flattened_image(canvas, background), path);
 }
 
-} // namespace afterhours::canvas
+}

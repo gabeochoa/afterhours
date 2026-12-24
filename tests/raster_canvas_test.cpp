@@ -1,8 +1,4 @@
-// Raster canvas: fast strokes without gaps, dirty rectangles, texture
-// sync that uploads only what changed, signature PNG export, and a real
-// headless render of stroke/lasso/undo states. Pass a path to keep the
-// render as a PNG.
-
+// Pass a path to keep the headless render as a PNG.
 
 #include <cmath>
 #include <cstdio>
@@ -46,7 +42,8 @@ static RasterCanvas scene() {
   canvas.begin_stroke(Brush{{130, 94, 60, 255}, 4.f}, {20, 240}, 1.f);
   canvas.extend_stroke({236, 130});
   canvas.end_stroke();
-  for (Brush brush : {Brush{{40, 36, 30, 255}, 5.f}}) {
+  {
+    const Brush brush{{40, 36, 30, 255}, 5.f};
     canvas.begin_stroke(brush, {206, 22}, 1.f);
     canvas.extend_stroke({238, 54});
     canvas.end_stroke();
