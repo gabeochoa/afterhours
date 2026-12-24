@@ -53,12 +53,6 @@ struct MouseState {
   bool middle_down = false;   // Middle button (button index 2)
   bool just_pressed = false;  // Matches UI convention
   bool just_released = false; // Matches UI convention
-  // Per-button press state, indexed 0 left, 1 right, 2 middle. These
-  // used to be one shared counter and flag, and a left click on the frame
-  // after a right click renewed the count that was keeping the right
-  // button's grace window open -- so reset_frame resurrected a right
-  // press nobody clicked, and any test mixing buttons needed a settle
-  // frame. Buttons don't share anything now.
   std::array<int, 3> press_frames{};   // Grace frames left for each press
   std::array<bool, 3> auto_release{};  // Release each once its grace ends
   // Set by is_mouse_button_pressed(). The press survives one reset so a reader
@@ -359,17 +353,7 @@ inline Position consume_mouse_delta() { return detail::mouse.delta; }
 
 inline Position get_mouse_delta() { return detail::mouse.delta; }
 
-/// Press a mouse button (0 left, 1 right, 2 middle).
-///
-/// The press edge answers every reader in the injecting frame. If nobody
-/// read it, it survives one reset_frame -- the reader may run before the
-/// command that injected it -- and then it's spent, read or not. With
-/// auto_release the button also lets go once that grace ends, which is a
-/// click; without it the button stays down until someone releases it, so
-/// a two-second hold is just a hold. Pressing a button that's already
-/// down starts a fresh grace but doesn't make a new edge: a second click
-/// scripted before the first released shouldn't invent a release between
-/// them, and real hardware can't press a down button either.
+/// Unread press survives one reset; down button gets no new edge.
 inline void press_mouse_button(int button, bool auto_release) {
   if (button < 0 || button > 2)
     return;
@@ -385,10 +369,6 @@ inline void press_mouse_button(int button, bool auto_release) {
   m.auto_release[button] = auto_release;
 }
 
-/// Hold or release a button across frames. One press edge, held for as
-/// many resets as the test likes, one release edge in the frame of the
-/// release call. Releasing a button that's up is no edge at all, and a
-/// hold that nobody read gets the same one-reset grace a click does.
 inline void set_mouse_button_down(int button, bool down) {
   if (button < 0 || button > 2)
     return;
@@ -406,8 +386,6 @@ inline void set_mouse_button_down(int button, bool down) {
   m.auto_release[button] = false;
 }
 
-/// Hold or release the right button across frames. Unlike simulate_right_click
-/// this does not auto-release, so scripts can drag with it.
 inline void set_right_button_down(bool down) {
   set_mouse_button_down(1, down);
 }
@@ -476,15 +454,7 @@ inline bool is_mouse_middle_button_released() {
   return detail::mouse.active && detail::mouse.middle_just_released;
 }
 
-/// Set scroll wheel delta for the current frame.
-///
-/// One injected turn is delivered on at most one reading frame. Every
-/// reader in that frame sees the same value, and the reset after anyone
-/// read it clears it. A turn nobody read survives exactly one reset,
-/// because the scroll system can run before the command that set it, and
-/// dies at the reset after that rather than applying over whatever
-/// screen comes next. Setting a new turn replaces an unread one, and
-/// setting zero clears it.
+/// Unread turn survives one reset; a new turn replaces it.
 inline void set_mouse_wheel(float dx, float dy,
                             WheelDeltaKind kind = WheelDeltaKind::Notched) {
   detail::wheel.x = dx;
@@ -510,10 +480,7 @@ inline Position consume_wheel() {
   return Position{detail::wheel.x, detail::wheel.y};
 }
 
-// What the injector currently holds, for a driver that doesn't want to
-// track every position and button it set. Reading this is a peek: it
-// doesn't mark a press or the wheel read, so checking the state can't
-// change which frame an edge ends on.
+// Peek only: reading marks nothing read.
 struct MouseSnapshot {
   Position position{};
   Position delta{};
@@ -527,13 +494,8 @@ struct MouseSnapshot {
 
 inline MouseSnapshot peek_mouse_state() {
   const auto &m = detail::mouse;
-  return {m.pos,
-          m.delta,
-          {detail::wheel.x, detail::wheel.y},
-          detail::wheel.kind,
-          m.active,
-          m.left_down,
-          m.right_down,
+  return {m.pos, m.delta, {detail::wheel.x, detail::wheel.y},
+          detail::wheel.kind, m.active, m.left_down, m.right_down,
           m.middle_down};
 }
 

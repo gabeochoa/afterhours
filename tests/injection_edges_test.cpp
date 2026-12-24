@@ -1,10 +1,3 @@
-// injection_edges_test.cpp
-// Which frame each mouse edge is visible in, to which readers. The
-// resurrection case is the exact sequence that fails on main: a right
-// click, a reset, a left click, a reset, and the right press is back
-// without anyone clicking it, because one press counter served every
-// button.
-
 #include <afterhours/src/plugins/e2e_testing/test_input.h>
 
 #include <cstdio>
@@ -23,7 +16,6 @@ static void check(bool cond, const std::string &what) {
     std::fprintf(stderr, "  FAIL: %s\n", what.c_str());
 }
 
-// A peek, so printing a frame can't spend the grace it's describing.
 static void show(const char *label) {
   const auto &m = inj::detail::mouse;
   std::printf("  %-24s L(down,press,rel)=(%d,%d,%d) R=(%d,%d,%d) "
@@ -45,7 +37,6 @@ static void fresh() {
 int main() {
   std::printf("=== injection edges ===\n\n");
 
-  // The bug, with only the clicked button read each frame.
   fresh();
   test_input::simulate_right_click(10, 10);
   check(pressed(1), "right click: press in its own frame");
@@ -66,8 +57,6 @@ int main() {
   check(released(0) && !down(0) && !released(1),
         "the left release lands a frame later, alone");
 
-  // Two seconds of held left button at 60Hz, read every frame, then an
-  // ordinary click to prove nothing latched.
   fresh();
   int press_edges = 0, release_edges = 0, held_frames = 0;
   auto sample = [&] {
@@ -96,7 +85,6 @@ int main() {
   test_input::reset_frame();
   check(released(0), "and it releases by itself");
 
-  // Buttons in flight together don't settle each other.
   fresh();
   test_input::set_left_button_down(true);
   check(pressed(0), "left held");
@@ -116,7 +104,6 @@ int main() {
         "the clicks let go and the hold doesn't");
   test_input::set_left_button_down(false);
 
-  // The grace: a reader can run before the command that injects.
   fresh();
   test_input::set_left_button_down(true);
   test_input::reset_frame(); // nobody read it
@@ -133,7 +120,6 @@ int main() {
   check(unread.size() == 1 && unread[0] == "left mouse button",
         "and the injector still complains that nobody read it");
 
-  // Edges need a transition.
   fresh();
   test_input::set_left_button_down(false);
   check(!released(0), "releasing an up button is no edge");
@@ -145,7 +131,6 @@ int main() {
   test_input::reset_frame();
   check(!pressed(0), "or resurrect one at the reset");
 
-  // Wheel: stable for every reader, one unread reset, then gone.
   fresh();
   test_input::simulate_mouse_wheel(1.5f, -2.f);
   check(inj::consume_wheel().y == -2.f && inj::consume_wheel().y == -2.f,
@@ -163,8 +148,6 @@ int main() {
   test_input::simulate_mouse_wheel(0.f, 0.f);
   check(inj::consume_wheel().y == 0.f, "setting zero clears an unread turn");
 
-  // Readback: a driver doesn't track what it set, and looking doesn't
-  // spend an edge.
   fresh();
   test_input::set_mouse_position(10, 20);
   test_input::set_mouse_position(17, 32);

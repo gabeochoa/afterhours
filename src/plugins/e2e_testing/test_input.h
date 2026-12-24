@@ -94,12 +94,10 @@ template <HasPosition T> inline void set_mouse_position(const T &pos) {
   set_mouse_position(static_cast<float>(pos.x), static_cast<float>(pos.y));
 }
 
-// Simulate mouse press (auto-releases once the press grace expires)
 inline void simulate_mouse_press() {
   input_injector::press_mouse_button(0, true);
 }
 
-// Simulate mouse release, at once and whatever the grace had left
 inline void simulate_mouse_release() {
   input_injector::set_mouse_button_down(0, false);
 }
@@ -110,12 +108,6 @@ inline void simulate_click(float x, float y) {
   simulate_mouse_press();
 }
 
-// Hold or release a button across as many frames as the test needs: one
-// press edge, a level that survives every reset, one release edge. The
-// left button didn't have this, so rockbottom's control tests cleared
-// the injector's internal auto-release flag by hand to hold the mouse
-// down for two seconds. A press nobody read survives one reset, the same
-// grace a click gets, and releasing a button that's up is no edge.
 inline void set_left_button_down(bool down) {
   input_injector::set_mouse_button_down(0, down);
 }
@@ -126,16 +118,11 @@ inline void set_middle_button_down(bool down) {
   input_injector::set_mouse_button_down(2, down);
 }
 
-// Inject a wheel turn at this layer rather than reaching through to the
-// injector. Every reader in the frame that reads it sees the same value;
-// a turn nobody read survives one reset and dies at the next.
 inline void simulate_mouse_wheel(
     float dx, float dy, WheelDeltaKind kind = WheelDeltaKind::Notched) {
   input_injector::set_mouse_wheel(dx, dy, kind);
 }
 
-// The injected mouse as it stands. A peek, so reading it doesn't spend a
-// press grace or consume the wheel.
 inline input_injector::MouseSnapshot injected_mouse_state() {
   return input_injector::peek_mouse_state();
 }
@@ -185,16 +172,8 @@ inline void reset_frame() {
     m.press_read_flag(button) = false;
   }
 
-  // Clears every just_pressed/just_released unconditionally
   input_injector::reset_frame();
 
-  // Each button settles its own grace. A press survives one reset only if
-  // nothing read it -- the window exists for readers that run before the
-  // injecting command, and holding it open past an actual read made one
-  // `click` fire a cycling handler twice. Once the grace ends, a button
-  // that asked to auto-release lets go with its own release edge, while
-  // a held button simply stays down. Sharing any of this across buttons
-  // is how a left click used to resurrect the previous right press.
   for (int button = 0; button < 3; ++button) {
     if (frames[button].press_frames > 0 && m.down_flag(button)) {
       m.press_frames[button] = frames[button].press_frames - 1;

@@ -419,8 +419,6 @@ struct HandleMouseMoveCommand : System<PendingE2ECommand> {
 
 inline void press_mouse_at(float x, float y) {
     test_input::set_mouse_position(x, y);
-    // mouse_down means HELD until mouse_up, with the same one-frame
-    // grace a click gets for a system that runs before this handler.
     test_input::set_left_button_down(true);
 }
 
