@@ -344,6 +344,7 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
     tip->font_size = config.tooltip_font_size;
     tip->padding = config.tooltip_padding;
     tip->gap = config.tooltip_gap;
+    tip->style = config.tooltip_style.value_or(TooltipStyle{});
   }
 
   if (config.label.empty() && !entity.has<ui::HasLabel>())
