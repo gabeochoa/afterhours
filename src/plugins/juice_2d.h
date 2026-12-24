@@ -1,14 +1,5 @@
 #pragma once
 
-// The 2D juice a ball game hand-rolls: impact squash, an altitude
-// shadow, and a marker for the thing that just left the screen.
-//
-// Pumpkin gap Y, deferred by the physics2d PR. blob_shadow.h already
-// covers the 3D ground blob; this is the side-view half, over raw draw
-// with no ECS, no textures, and no opinion about what a slime looks
-// like. Every helper splits compute from draw, the way blob_shadow
-// does, so geometry is testable on the recording backend and a game
-// with its own art can take the numbers and ignore the triangles.
 
 #include <algorithm>
 #include <cmath>
@@ -19,18 +10,10 @@
 
 namespace afterhours {
 
-// Squash on impact, stretch on the way back, rest at exactly 1.
-//
-// Volume is preserved (scale_x = 1 / scale_y), because a squash that
-// also shrinks reads as damage, not weight. The envelope is quadratic
-// to zero at the end of the duration rather than an exponential that
-// is still technically moving a minute later, and one full cosine
-// period gives squash, stretch, and a smaller squash.
+// Volume preserved; quadratic envelope ends exactly at 1.
 class ImpactSquash {
 public:
-  // strength is the fraction of height lost at impact (0.35 is a lot).
-  // Retriggering mid-squash restarts: a second landing is a new impact,
-  // and taking the max of two envelopes looks like neither.
+  // Strength is height fraction lost; retrigger restarts.
   void trigger(float strength = 0.3f, float duration_seconds = 0.35f) {
     strength_ = std::clamp(strength, 0.f, 0.8f);
     duration_ = std::max(0.001f, duration_seconds);
@@ -53,17 +36,13 @@ public:
     if (!active_)
       return {1.f, 1.f};
     const float t = std::clamp(elapsed_ / duration_, 0.f, 1.f);
-    constexpr float tau = 6.283185307179586f;
     const float offset =
-        strength_ * (1.f - t) * (1.f - t) * std::cos(tau * t);
+        strength_ * (1.f - t) * (1.f - t) * std::cos(2.f * PI * t);
     const float scale_y = std::clamp(1.f - offset, 0.2f, 1.8f);
     return {1.f / scale_y, scale_y};
   }
 
-  // The rect to draw in, anchored at its bottom centre: feet stay on
-  // the ground while the body deforms. A centre anchor sinks a
-  // squashing character through the floor, which is the bug every
-  // first version of this helper ships.
+  // Bottom-centre anchor.
   [[nodiscard]] RectangleType apply(RectangleType rect) const {
     const Vector2Type s = scale();
     const float width = rect.width * s.x;
@@ -99,10 +78,6 @@ struct AltitudeShadow {
   }
 };
 
-// Side view: y grows down, so altitude is ground_y - object_y. The
-// shadow stays under the object's x and on the ground, spreads and
-// fades as it rises, and is gone at max_altitude rather than lingering
-// as a one-pixel smudge that still draws.
 [[nodiscard]] inline AltitudeShadow
 compute_altitude_shadow_2d(Vector2Type object, float ground_y,
                            float footprint_radius,
@@ -121,18 +96,15 @@ compute_altitude_shadow_2d(Vector2Type object, float ground_y,
 }
 
 namespace juice_2d_detail {
-// Triangles, not draw_ellipse: that takes an int centre and is a loud
-// not-implemented stub on the recording backend, so a shadow built on
-// it could be neither sub-pixel nor tested.
+// draw_ellipse has an int centre and a recording-backend stub.
 inline void draw_ellipse_triangles(Vector2Type center, float radius_x,
                                    float radius_y, Color color,
                                    int segments = 24) {
-  constexpr float tau = 6.283185307179586f;
   const int count = std::max(6, segments);
   for (int i = 0; i < count; ++i) {
-    const float a = tau * static_cast<float>(i) / static_cast<float>(count);
+    const float a = 2.f * PI * static_cast<float>(i) / static_cast<float>(count);
     const float b =
-        tau * static_cast<float>(i + 1) / static_cast<float>(count);
+        2.f * PI * static_cast<float>(i + 1) / static_cast<float>(count);
     draw_triangle(
         center,
         {center.x + std::cos(a) * radius_x,
@@ -142,7 +114,7 @@ inline void draw_ellipse_triangles(Vector2Type center, float radius_x,
         color);
   }
 }
-} // namespace juice_2d_detail
+}
 
 inline void draw_altitude_shadow_2d(const AltitudeShadow &shadow,
                                     const AltitudeShadowConfig &cfg = {}) {
@@ -175,15 +147,10 @@ struct OffscreenMarker {
   Vector2Type tip{};
   Vector2Type left{};
   Vector2Type right{};
-  float distance = 0.f; // how far outside, for scaling or a label
+  float distance = 0.f; // marker to target
 };
 
-// Where to draw "it's over there", or nullopt when the target is on
-// screen. The marker sits on the viewport inset by margin, clamped per
-// axis so a ball above and slightly right gets a marker at the top
-// above where it will come down, not one slid to a corner by a ray
-// from the screen centre. The triangle points along the real direction
-// to the target, so a corner marker points diagonally.
+// Per-axis clamp, not a centre ray; triangle follows the real direction.
 [[nodiscard]] inline std::optional<OffscreenMarker>
 compute_offscreen_edge_marker(Vector2Type target, RectangleType viewport,
                               float margin = 24.f, float size = 14.f) {
@@ -224,8 +191,6 @@ inline void draw_offscreen_edge_marker(const OffscreenMarker &marker,
   draw_triangle(marker.tip, marker.left, marker.right, color);
 }
 
-// True when a marker was drawn, so a caller can add its own label only
-// then.
 inline bool draw_offscreen_edge_marker(Vector2Type target,
                                        RectangleType viewport, Color color,
                                        float margin = 24.f,
@@ -238,4 +203,4 @@ inline bool draw_offscreen_edge_marker(Vector2Type target,
   return true;
 }
 
-} // namespace afterhours
+}

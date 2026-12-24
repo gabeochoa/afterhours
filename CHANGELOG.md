@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **2D juice helpers (`src/plugins/juice_2d.h`).** `ImpactSquash` is volume-preserving, bottom-anchored so feet stay on the ground, and ends at exactly 1; `compute_altitude_shadow_2d`/`draw_altitude_shadow_2d` is the side-view half of `blob_shadow.h`, spreading and fading with height and gone at its ceiling; `compute_offscreen_edge_marker` clamps per axis so a ball above gets a marker above where it will land, points along the real direction, and says how far outside it is. Compute and draw are split throughout, and the shadow is triangles rather than `draw_ellipse`, whose int centre and recording-backend stub could be neither sub-pixel nor tested.
+- **2D juice helpers (`src/plugins/juice_2d.h`).** Volume-preserving bottom-anchored `ImpactSquash`; `compute_altitude_shadow_2d`/`draw_altitude_shadow_2d`; per-axis `compute_offscreen_edge_marker` with real direction and marker distance. Compute/draw split; shadow triangles avoid `draw_ellipse`'s int centre and recording stub.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

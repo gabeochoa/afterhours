@@ -1,8 +1,4 @@
-// The same beachball frame with and without juice_2d.h, rendered
-// headless through the real backend. This is the PR screenshot's
-// source, so it can be regenerated instead of believed:
-//
-//   juice_2d.exe [output.png]
+// PR screenshot source: juice_2d.exe [output.png]
 #include <cstdio>
 #include <filesystem>
 
@@ -26,7 +22,6 @@ void panel(RectangleType view, const char *label, bool juice) {
                  Color{238, 214, 160, 255});
   draw_rectangle(RectangleType{view.x, ground, view.width, 5.f},
                  Color{206, 176, 120, 255});
-  // Net
   const float net_x = view.x + view.width * 0.52f;
   draw_rectangle(RectangleType{net_x, ground - 118.f, 6.f, 118.f},
                  Color{70, 80, 96, 255});
@@ -39,7 +34,6 @@ void panel(RectangleType view, const char *label, bool juice) {
   if (juice)
     draw_altitude_shadow_2d(ball, ground + 8.f, 25.f);
 
-  // The slime who just landed.
   RectangleType body{view.x + 72.f, ground - 78.f, 92.f, 78.f};
   if (juice) {
     draw_altitude_shadow_2d({body.x + body.width * 0.5f, ground},
@@ -56,12 +50,10 @@ void panel(RectangleType view, const char *label, bool juice) {
   draw_circle_v({body.x + body.width * 0.71f, eye_y - 2.f}, 5.f,
                 Color{24, 34, 42, 255});
 
-  // Airborne ball: without a shadow its height is a guess.
   draw_circle_v(ball, 23.f, Color{250, 128, 54, 255});
   draw_circle_v({ball.x - 7.f, ball.y - 7.f}, 7.f,
                 Color{255, 196, 130, 255});
 
-  // And the one that left. Before: nothing at all tells you where.
   if (juice)
     draw_offscreen_edge_marker({view.x + 348.f, view.y - 150.f}, view,
                                Color{224, 58, 48, 255}, 26.f, 20.f);
@@ -71,7 +63,7 @@ void panel(RectangleType view, const char *label, bool juice) {
   draw_rectangle_outline(view, Color{40, 58, 74, 255}, 3.f);
 }
 
-} // namespace
+}
 
 int main(int argc, char *argv[]) {
   Graphics gfx(Graphics::headless(960, 420));

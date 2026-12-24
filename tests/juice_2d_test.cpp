@@ -23,7 +23,6 @@ static bool near(float a, float b, float eps = 1e-4f) {
 }
 
 int main() {
-  // Squash
   ImpactSquash squash;
   const RectangleType body{100.f, 200.f, 40.f, 60.f};
   check(squash.scale().x == 1.f && squash.scale().y == 1.f,
@@ -39,7 +38,7 @@ int main() {
         "feet stay on the ground");
   check(near(squashed.x + squashed.width * 0.5f, 120.f),
         "and the body stays centred");
-  squash.tick(0.2f); // half way: cosine is -1, so it stretches
+  squash.tick(0.2f);
   check(squash.scale().y > 1.f && squash.scale().x < 1.f,
         "the rebound stretches");
   squash.tick(0.2f);
@@ -54,7 +53,6 @@ int main() {
   squash.clear();
   check(squash.scale().y == 1.f, "clear rests it");
 
-  // Altitude shadow
   const auto grounded = compute_altitude_shadow_2d({200.f, 400.f}, 400.f, 30.f);
   check(grounded.visible() && near(grounded.radius_x, 30.f) &&
             near(grounded.alpha, 0.35f),
@@ -81,7 +79,6 @@ int main() {
   draw_altitude_shadow_2d(compute_altitude_shadow_2d({0.f, 0.f}, 400.f, 30.f));
   check(draw_calls().empty(), "an invisible shadow draws nothing");
 
-  // Offscreen marker
   const RectangleType view{0.f, 0.f, 800.f, 450.f};
   check(!compute_offscreen_edge_marker({400.f, 200.f}, view),
         "on screen needs no marker");
