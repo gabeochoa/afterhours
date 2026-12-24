@@ -231,4 +231,160 @@ TEST(invalidate_font_does_not_count_evicted_or_pruned_entries) {
   CHECK(cache.invalidate_font("ui") == 0);
 }
 
+// WP-S26. Auto-fit binary-searches the font size and every step measures --
+// a wrapping label wraps its words again at each candidate -- and it did
+// that per label per frame. The counting backend measure is the perf test:
+// the second frame must measure nothing, and it must answer with exactly
+// the floats the search produced, because pixels are not allowed to move.
+#ifdef AFTER_HOURS_BACKEND_NONE
+namespace {
+int fit_measures = 0;
+float fit_scale = 1.f;
+void count_measures() {
+  fit_measures = 0;
+  fit_scale = 1.f;
+  set_measure_text_fn([](const char *text, float size, float) {
+    fit_measures++;
+    return Vector2Type{static_cast<float>(std::string_view(text ? text : "")
+                                              .size()) *
+                           size * 0.5f * fit_scale,
+                       size};
+  });
+}
+FontManager fit_fonts() {
+  FontManager fm;
+  fm.load_font("face", Font{});
+  fm.load_font("other", Font{});
+  fm.set_active("face");
+  return fm;
+}
+} // namespace
+
+TEST(auto_fit_measures_once_and_then_remembers) {
+  ui_test::ImmTestHarness h;
+  count_measures();
+  FontManager fm = fit_fonts();
+  const RectangleType box{40.f, 50.f, 220.f, 48.f};
+  const auto first = position_text_ex(fm, "chapter one", box,
+                                      TextAlignment::Left, {5.f, 5.f});
+  const int searched = fit_measures;
+  CHECK(searched > 5); // the binary search really ran
+  for (int frame = 0; frame < 10; frame++) {
+    const auto again = position_text_ex(fm, "chapter one", box,
+                                        TextAlignment::Left, {5.f, 5.f});
+    CHECK(again.rect.x == first.rect.x && again.rect.y == first.rect.y &&
+          again.rect.width == first.rect.width &&
+          again.rect.height == first.rect.height &&
+          again.text_fits == first.text_fits);
+  }
+  CHECK(fit_measures == searched); // ten frames, no measures
+  CHECK(fm.fit_cache.hits() == 10);
+
+  // Moving the box is not a new question; placement comes from the answer.
+  const auto moved = position_text_ex(
+      fm, "chapter one", {140.f, 150.f, 220.f, 48.f}, TextAlignment::Right,
+      {5.f, 5.f});
+  CHECK(fit_measures == searched);
+  CHECK(moved.rect.height == first.rect.height);
+  CHECK(moved.rect.x > 140.f);
+
+  // A box 0.01px wider is a new question. Quantising the key is how the
+  // wrap memo served one box's lines for another.
+  (void)position_text_ex(fm, "chapter one", {40.f, 50.f, 220.01f, 48.f},
+                         TextAlignment::Left, {5.f, 5.f});
+  CHECK(fit_measures > searched);
+
+  // Recomputing after a clear gives the identical answer, so the cache is
+  // remembering the search rather than approximating it.
+  fm.fit_cache.clear();
+  const auto redone = position_text_ex(fm, "chapter one", box,
+                                       TextAlignment::Left, {5.f, 5.f});
+  CHECK(redone.rect.height == first.rect.height &&
+        redone.rect.y == first.rect.y && redone.text_fits == first.text_fits);
+}
+
+TEST(wrapping_auto_fit_stops_rewrapping_every_frame) {
+  ui_test::ImmTestHarness h;
+  count_measures();
+  FontManager fm = fit_fonts();
+  const std::string text = "the quick brown fox jumps over the lazy dog again";
+  const RectangleType box{0.f, 0.f, 300.f, 100.f};
+  const auto first = position_text_ex(fm, text, box, TextAlignment::Left,
+                                      {5.f, 5.f}, 0.f, 0.f, TextOverflow::Wrap);
+  const int searched = fit_measures;
+  CHECK(searched > 20); // words measured at every candidate size
+  const auto again = position_text_ex(fm, text, box, TextAlignment::Left,
+                                      {5.f, 5.f}, 0.f, 0.f, TextOverflow::Wrap);
+  CHECK(fit_measures == searched);
+  CHECK(again.rect.height == first.rect.height);
+
+  // Overflow mode and letter spacing change the search, so they miss.
+  (void)position_text_ex(fm, text, box, TextAlignment::Left, {5.f, 5.f}, 0.f,
+                         0.f, TextOverflow::Clip);
+  CHECK(fit_measures > searched);
+  const int clipped = fit_measures;
+  (void)position_text_ex(fm, text, box, TextAlignment::Left, {5.f, 5.f}, 0.f,
+                         2.f, TextOverflow::Wrap);
+  CHECK(fit_measures > clipped);
+}
+
+TEST(auto_fit_cache_dies_with_its_font) {
+  ui_test::ImmTestHarness h;
+  count_measures();
+  FontManager fm = fit_fonts();
+  const RectangleType box{0.f, 0.f, 220.f, 48.f};
+  const auto ask = [&] {
+    return position_text_ex(fm, "chapter one", box, TextAlignment::Left,
+                            {5.f, 5.f});
+  };
+  const auto first = ask();
+  fm.set_active("other");
+  (void)ask();
+  fm.set_active("face");
+  CHECK(fm.fit_cache.size() == 2);
+
+  // Dropping one face keeps the other's fit.
+  CHECK(fm.fit_cache.invalidate_font("face") == 1);
+  fm.set_active("other");
+  const int before = fit_measures;
+  (void)ask();
+  CHECK(fit_measures == before);
+  fm.set_active("face");
+  (void)ask();
+  CHECK(fit_measures > before);
+
+  // A reload under the same name must see the new face's numbers: twice the
+  // advance fits at about half the size, not the size the old face earned.
+  fit_scale = 2.f;
+  fm.load_font("face", Font{});
+  const auto reloaded = ask();
+  CHECK(reloaded.rect.height < first.rect.height * 0.75f);
+
+  // And an explicit size was never in the cache to begin with.
+  const int explicit_before = fit_measures;
+  (void)position_text_ex(fm, "chapter one", box, TextAlignment::Left,
+                         {5.f, 5.f}, 20.f);
+  (void)position_text_ex(fm, "chapter one", box, TextAlignment::Left,
+                         {5.f, 5.f}, 20.f);
+  CHECK(fit_measures > explicit_before);
+}
+#endif
+
+TEST(text_fit_cache_stays_bounded_and_verifies_its_question) {
+  TextFitCache cache;
+  std::vector<std::string> texts;
+  for (size_t i = 0; i < TextFitCache::kMaxEntries + 40; i++)
+    texts.push_back("label " + std::to_string(i));
+  for (const auto &text : texts)
+    cache.store({text, "face", 100.f, 40.f, 0.f, 1.f, 1.f, 0, 0},
+                {12.f, true, {50.f, 12.f}});
+  CHECK(cache.size() == TextFitCache::kMaxEntries);
+  CHECK(!cache.lookup({texts.front(), "face", 100.f, 40.f, 0.f, 1.f, 1.f, 0, 0}));
+  CHECK(cache.lookup({texts.back(), "face", 100.f, 40.f, 0.f, 1.f, 1.f, 0, 0})
+            .has_value());
+  // The generation is part of the question, so a reload can't be served.
+  CHECK(!cache.lookup({texts.back(), "face", 100.f, 40.f, 0.f, 1.f, 1.f, 0, 1}));
+  CHECK(cache.invalidate_font("nobody") == 0);
+}
+
 int main() { return ui_test::run_registered_tests("text memo"); }
