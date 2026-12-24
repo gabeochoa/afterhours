@@ -445,6 +445,7 @@ lighting_zones_test \
 	instance_batcher_persist_test \
 	lod_test \
 	blob_shadow_test \
+	juice_2d_test \
 	world_label_test \
 	impostor_atlas_test \
 	render_view_test \
