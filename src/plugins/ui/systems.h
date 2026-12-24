@@ -993,10 +993,7 @@ struct HandleClicks : SystemWithUIContext<ui::HasClickListener> {
     if (is_disabled(entity))
       return;
 
-    // Inert blocks activation, not just hit resolution: a widget that was
-    // focused before its subtree went inert (a menu fading out, a retained
-    // exit animation) must not fire on WidgetPress in the frame before
-    // EndUIContextManager moves focus away.
+    // Inert blocks focused WidgetPress too.
     if (detail::in_inert_subtree(entity))
       return;
 
