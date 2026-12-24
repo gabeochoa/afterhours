@@ -974,7 +974,7 @@ static inline WorldTransform resolve_world_transform(const Entity &entity,
 inline bool modifiers_need_matrix(const HasUIModifiers &mods) {
   return mods.has_scale() || mods.skew_x != 0.f || mods.skew_y != 0.f ||
          mods.rotate_x != 0.f || mods.rotate_y != 0.f ||
-         mods.clip_inset.has_value();
+         mods.clip_inset.has_value() || mods.layout_transform.has_value();
 }
 
 // Every clip inset in the chain, nearest first, as rectangles in the
