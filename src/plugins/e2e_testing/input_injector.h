@@ -2,6 +2,7 @@
 // Synthetic key/mouse state for testing
 #pragma once
 
+#include "../../input_activity.h"
 #include "../key_codes.h"
 #include "../../logging.h"
 #include "../wheel_delta.h"
@@ -146,6 +147,7 @@ inline void set_key_down(int key) {
     detail::synthetic_press_delay[key] = 1;
     detail::key_press_queue.push({key, 1});
     detail::synthetic_press_read[key] = false;
+    input_activity::note(input_activity::Bits::Key);
   }
 }
 
@@ -155,6 +157,7 @@ inline void set_key_down(int key) {
 inline void set_key_held(int key) {
   if (key >= 0 && key < 512) {
     detail::synthetic_keys[key] = true;
+    input_activity::note(input_activity::Bits::Key);
   }
 }
 
@@ -167,6 +170,7 @@ inline void set_key_up(int key) {
           detail::synthetic_press_delay[key] + 1;
     }
     detail::synthetic_keys[key] = false;
+    input_activity::note(input_activity::Bits::Key);
   }
 }
 
@@ -264,6 +268,7 @@ inline void set_gamepad_button_down(int id, int button) {
     pad.press_count[button]++;
   pad.press_delay[button] = 1;
   pad.release_in[button] = 0;
+  input_activity::note(input_activity::Bits::Key);
 }
 
 inline void tap_gamepad_button(int id, int button) {
@@ -313,6 +318,7 @@ inline void set_mouse_position(float x, float y) {
   detail::mouse.pos.x = x;
   detail::mouse.pos.y = y;
   detail::mouse.active = true;
+  input_activity::note(input_activity::Bits::Pointer);
 }
 
 /// Set mouse position from any HasPosition type
@@ -340,6 +346,7 @@ inline Position get_mouse_delta() { return detail::mouse.delta; }
 /// Schedule a click at center of rectangle
 inline void schedule_click_at(float x, float y, float w, float h) {
   detail::pending_click = {true, x + w / 2, y + h / 2};
+  input_activity::note(input_activity::Bits::Pointer);
 }
 
 /// Execute scheduled click
@@ -358,6 +365,7 @@ inline void release_scheduled_click() {
     detail::mouse.just_pressed = false;
     detail::mouse.just_released = true;
     detail::pending_click.pending = false;
+    input_activity::note(input_activity::Bits::Pointer);
   }
 }
 
@@ -376,6 +384,7 @@ inline void set_right_button_down(bool down) {
   } else {
     m.right_just_released = true;
   }
+  input_activity::note(input_activity::Bits::Pointer);
 }
 
 /// Check mouse button state
@@ -429,6 +438,7 @@ inline void set_mouse_wheel(float dx, float dy,
   detail::wheel_read = false;
   // Wheel injection should be observable even if no prior mouse move occurred.
   detail::mouse.active = true;
+  input_activity::note(input_activity::Bits::Wheel);
 }
 
 /// Read the synthetic wheel delta. Stable within a frame, like raylib's, so
@@ -450,6 +460,7 @@ inline void set_pinch(float delta) {
   detail::pinch = delta;
   detail::pinching = delta != 0.f;
   detail::pinch_fresh = true;
+  input_activity::note(input_activity::Bits::Pointer);
 }
 
 /// Read the synthetic pinch delta, then zero it. Delivered exactly once,
