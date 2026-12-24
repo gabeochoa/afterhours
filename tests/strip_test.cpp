@@ -1,7 +1,3 @@
-// Hanabi #327: a strip of marks as one entity. The rig runs real hit
-// resolution and HandleStrips after layout, so hover and click are answered
-// where the strip is drawn -- scrolled and rotated included -- and the
-// render cases go through both renderers against the recording backend.
 #include "ui_test_harness.h"
 
 using namespace afterhours;
@@ -126,7 +122,6 @@ TEST(hover_press_held_click_gaps_and_overlaps) {
   CHECK(clicked && clicked->payload == 10);
   CHECK(!held);
 
-  // Released on another mark, and released off the strip: neither clicks.
   r.frame(build, 112, 75, true);
   r.frame(build, 112, 200, true);
   r.frame(build, 112, 200, false);
@@ -153,8 +148,7 @@ TEST(total_scales_content_units_onto_the_final_rect) {
                    },
                    StripOptions{.total = 12000.f}, rail());
     hovered = s.hovered;
-    // What the renderer will hand the callback, at the laid-out size.
-    s.ent().get<HasStrip>().draw_items(RectangleType{100, 50, 24, 300}, 1.f);
+    s.ent().get<HasOnDraw>().fg(RectangleType{100, 50, 24, 300});
   };
   r.frame(build, 112, 205); // 6000/12000 of the way down a 300px rail at 50
   r.frame(build, 112, 205);
@@ -246,8 +240,6 @@ TEST(scrolled_and_rotated_strips_hit_where_they_are_drawn) {
                          .with_rotation(90.f));
       hovered = s.hovered;
     };
-    // Centre (160,112); a quarter turn puts the first mark above it and
-    // the last below.
     r.frame(build, 160, 72);
     r.frame(build, 160, 72);
     CHECK(hovered && hovered->payload == 0);
@@ -275,7 +267,7 @@ TEST(overlay_wins_invalid_items_are_skipped_and_no_focus_is_taken) {
                    {}, rail());
     strip_id = s.id();
     hovered = s.hovered;
-    s.ent().get<HasStrip>().draw_items(RectangleType{100, 50, 24, 300}, 1.f);
+    s.ent().get<HasOnDraw>().fg(RectangleType{100, 50, 24, 300});
     if (overlay)
       div(r.ctx(), mk(r.h.root(), 1),
           ComponentConfig{}
@@ -330,16 +322,12 @@ TEST(hover_is_painted_in_the_frame_it_was_resolved) {
                    draw_rectangle(d.rect, colors::red);
                  },
                  {}, rail());
-  // What HandleStrips writes after layout, before the render pass.
   s.ent().get<HasStrip>().hovered = 1;
   h.render();
   CHECK(painted_hover == std::vector<bool>({false, true}));
 }
 
 TEST(a_second_strip_can_be_pressed_after_the_first) {
-  // The capture found this: EndUIContextManager returned early with no
-  // focus, so a released strip stayed active and no later press could be
-  // claimed by anything.
   Rig r;
   std::vector<StripItem<int>> marks{{0, 300, 1}};
   int presses = 0;

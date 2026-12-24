@@ -692,11 +692,8 @@ template <typename InputAction>
 struct EndUIContextManager : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &, UIContext<InputAction> &context,
                              float) override {
-    // Not gated on focus: a hoverable that takes none -- a strip -- could
-    // be pressed, released, and stay active for the rest of the session,
-    // because the early return here was the only thing that ever cleared
-    // it and ResolveHitTarget only claims a press from ROOT. The frame's
-    // focused ids and text cache are the same kind of housekeeping.
+    // Housekeeping isn't gated on focus: a pressed hoverable that takes
+    // none stayed active, and no later press could be claimed from ROOT.
     if (context.mouse.left_down) {
       if (context.is_active(context.ROOT)) {
         context.set_active(context.FAKE);
@@ -1368,8 +1365,7 @@ struct HandleStrips : SystemWithUIContext<ui::HasStrip> {
 
   virtual void for_each_with(Entity &entity, UIComponent &component,
                              HasStrip &strip, float) override {
-    // One-pass edges, whatever happens below: a press nobody built a strip
-    // for on the next frame must not still be waiting a second later.
+    // One-pass edges, even if nobody rebuilds the strip next frame.
     strip.pressed.reset();
     strip.clicked.reset();
     if (!context || !component.was_rendered_to_screen ||
@@ -1383,11 +1379,6 @@ struct HandleStrips : SystemWithUIContext<ui::HasStrip> {
       return;
     }
 
-    // The rect the draw callback is about to be handed, and the pointer
-    // brought back into its unrotated frame, so the item under the cursor
-    // is the item drawn there -- inside a scroll view, under a scaled or
-    // rotated ancestor, wherever. Hand-rolling this against rect() is the
-    // coordinate trap hanabi #286 records.
     RectangleType rect = component.rect();
     if (entity.has<HasUIModifiers>())
       rect = entity.get<HasUIModifiers>().apply_modifier(rect);
@@ -1399,10 +1390,7 @@ struct HandleStrips : SystemWithUIContext<ui::HasStrip> {
         detail::compute_intersected_clip_rect(entity);
     const bool clipped = has_clip && !is_mouse_inside(context->mouse.pos, clip);
 
-    // Hot, not merely inside: an overlay painted over the strip took the
-    // pointer, and a strip that still reported a hover under it would be
-    // lying to its own draw callback. Hot is locked to the active element
-    // while held, so item_at's own bounds are what refuse a sweep off it.
+    // Hot, not merely inside, so an overlay over the strip wins.
     strip.hovered = context->is_hot(entity.id) && !clipped
                         ? strip.item_at(world.rect, point)
                         : std::nullopt;

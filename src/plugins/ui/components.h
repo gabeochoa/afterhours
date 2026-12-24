@@ -888,11 +888,8 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
   return g;
 }
 
-// One entity standing for a whole strip of marks (hanabi #327): the slots
-// the library hit-tests, the caller's items type-erased beside them, and
-// the interaction the last input pass resolved. imm::strip is the API;
-// this is here because HandleStrips and both renderers' custom-draw pass
-// have to agree on the geometry, and neither may include the imm headers.
+// Strip geometry lives here because the hit test and renderers may not
+// include the imm headers. imm::strip is the API.
 struct HasStrip : BaseComponent {
   struct Slot {
     float offset = 0.f;
@@ -900,20 +897,10 @@ struct HasStrip : BaseComponent {
   };
 
   Axis axis = Axis::Y;
-  // The caller's units for the whole strip, or 0 when offsets are already
-  // rect() pixels. A minimap's marks are in content pixels and the rail's
-  // height is not known until layout, so the scaling has to happen where
-  // the final rect is, not where the items were built.
   float total = 0.f;
   std::vector<Slot> slots;
-  // vector<imm::StripItem<Payload>>, retained so a strip rebuilt every
-  // frame keeps its capacity. Only imm::strip<Payload> reads it back.
-  std::any items;
-  std::function<void(RectangleType, float)> draw_items;
+  std::any items; // vector<StripItem<Payload>>, capacity retained
 
-  // Resolved by HandleStrips after layout, read by the draw callback in
-  // the same frame and by imm::strip on the next build. Indices into the
-  // items as they were when the pass ran.
   std::optional<size_t> hovered;
   std::optional<size_t> pressed; // the press edge, one pass only
   std::optional<size_t> held;    // where the held press started
@@ -927,9 +914,6 @@ struct HasStrip : BaseComponent {
            slot.extent > 0.f;
   }
 
-  // An item's rect: its slice of the strip along the axis, the whole strip
-  // across it. Insetting is the draw callback's, which is the only place
-  // that knows how thick a mark should look.
   [[nodiscard]] RectangleType item_rect(RectangleType strip,
                                         size_t index) const {
     const Slot &slot = slots[index];
@@ -943,10 +927,7 @@ struct HasStrip : BaseComponent {
             slot.extent * scale};
   }
 
-  // Which item a point in the strip's own (unrotated) frame is on. The
-  // last one drawn wins an overlap, a gap is nothing, and a point outside
-  // the strip is nothing however well it lines up along the axis. Linear,
-  // because items need not be sorted and the draw is linear anyway.
+  // Last drawn wins an overlap; a gap or a point outside is nothing.
   [[nodiscard]] std::optional<size_t> item_at(RectangleType strip,
                                               Vector2Type point) const {
     if (point.x < strip.x || point.y < strip.y ||
