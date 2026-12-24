@@ -114,6 +114,56 @@ enum struct FocusSource {
   Explicit
 };
 
+struct SemanticFocusIdentity {
+  std::string scope;
+  std::string region;
+  std::string item;
+  std::string control;
+  bool operator==(const SemanticFocusIdentity &) const = default;
+};
+
+struct HasSemanticFocusIdentity : BaseComponent {
+  SemanticFocusIdentity identity;
+  bool region_fallback = false;
+};
+
+inline void bind_semantic_focus(Entity &entity,
+                                SemanticFocusIdentity identity) {
+  auto &bound = entity.addComponentIfMissing<HasSemanticFocusIdentity>();
+  bound.identity = std::move(identity);
+  bound.region_fallback = false;
+}
+
+inline void bind_semantic_focus_region(Entity &entity,
+                                       SemanticFocusIdentity identity) {
+  identity.item.clear();
+  identity.control.clear();
+  bind_semantic_focus(entity, std::move(identity));
+  entity.get<HasSemanticFocusIdentity>().region_fallback = true;
+  entity.addComponentIfMissing<HasClickListener>([](Entity &) {});
+  if (entity.has<HasColor>())
+    entity.get<HasColor>().skip_hover_override = true;
+}
+
+enum struct SemanticFocusResult { None, Pending, Exact, RegionFallback };
+
+enum struct FocusReturnDismissal { Restore, OutsidePress };
+
+struct SemanticFocusRequest {
+  SemanticFocusIdentity identity;
+  std::function<bool()> still_valid;
+};
+
+struct FocusReturnToken {
+  EntityHandle handle = EntityHandle::invalid();
+  std::optional<SemanticFocusIdentity> identity;
+};
+
+struct FocusReturnPoint {
+  std::string overlay;
+  std::optional<SemanticFocusRequest> request;
+};
+
 // The focusable ids for one frame, in a flat buffer that keeps its
 // capacity. This was a std::set cleared and refilled every frame, which
 // cost a tree-node allocation per focusable widget.
@@ -184,6 +234,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   // an app opens with a ring around a row nobody touched.
   bool has_interacted = false;
   bool grab_initial_focus = true;
+  std::optional<SemanticFocusRequest> pending_semantic_focus;
+  std::vector<FocusReturnPoint> focus_return_stack;
   const char *focus_set_file = nullptr;
   int focus_set_line = 0;
 
@@ -364,6 +416,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
                  const std::source_location loc =
                      std::source_location::current()) {
     id = resolve_focus_target(id);
+    if (src != FocusSource::Grab)
+      pending_semantic_focus.reset();
     // Only a change is news. try_to_grab re-asserts focus every frame, so
     // recording every write would report the grab and bury whatever actually
     // moved focus, which is the question worth answering. A pointer or
@@ -400,6 +454,202 @@ template <typename InputAction> struct UIContext final : BaseComponent {
         target.template has_any<DoesNotTakeFocus, ShouldHide>())
       return false;
     set_focus(target.id, FocusSource::Explicit);
+    return true;
+  }
+
+  struct SemanticFocusMatch {
+    SemanticFocusIdentity identity;
+    EntityID bound_id = -1;
+    bool region_fallback = false;
+  };
+
+  [[nodiscard]] std::optional<SemanticFocusMatch>
+  semantic_focus_match(EntityID id) const {
+    std::string control;
+    bool proxy_control = false;
+    EntityID cur = id;
+    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
+      OptEntity opt = UICollectionHolder::getEntityForID(cur);
+      if (!opt.has_value())
+        return std::nullopt;
+      Entity &entity = opt.asE();
+      std::string debug_name;
+      if (entity.has<UIComponentDebug>() &&
+          entity.get<UIComponentDebug>().type !=
+              UIComponentDebug::Type::unknown)
+        debug_name = entity.get<UIComponentDebug>().name();
+      if (control.empty())
+        control = debug_name;
+      if (entity.has<FocusProxy>() && !proxy_control && !debug_name.empty()) {
+        control = debug_name;
+        proxy_control = true;
+      }
+      if (entity.has<HasSemanticFocusIdentity>()) {
+        const auto &bound = entity.get<HasSemanticFocusIdentity>();
+        SemanticFocusIdentity identity = bound.identity;
+        if (identity.control.empty())
+          identity.control = control;
+        return SemanticFocusMatch{std::move(identity), entity.id,
+                                  bound.region_fallback};
+      }
+      if (!entity.has<UIComponent>())
+        return std::nullopt;
+      const EntityID parent = entity.get<UIComponent>().parent;
+      if (parent == cur)
+        return std::nullopt;
+      cur = parent;
+    }
+    return std::nullopt;
+  }
+
+  [[nodiscard]] std::optional<SemanticFocusIdentity>
+  capture_semantic_focus() const {
+    const auto match =
+        focus_id == ROOT ? std::nullopt : semantic_focus_match(focus_id);
+    return match ? std::optional{match->identity} : std::nullopt;
+  }
+
+  void request_semantic_focus(SemanticFocusIdentity identity,
+                              std::function<bool()> still_valid = {}) {
+    pending_semantic_focus =
+        SemanticFocusRequest{std::move(identity), std::move(still_valid)};
+  }
+
+  void cancel_semantic_focus() { pending_semantic_focus.reset(); }
+
+  [[nodiscard]] bool has_pending_semantic_focus() const {
+    return pending_semantic_focus.has_value();
+  }
+
+  [[nodiscard]] bool is_semantic_focus_eligible(const Entity &entity) const {
+    if (entity.hasTag(UITag::DrawOnly) || is_disabled(entity) ||
+        entity.is_missing<UIComponent>())
+      return false;
+    const UIComponent &component = entity.get<UIComponent>();
+    if (component.should_hide || component.width() <= 0.f ||
+        component.height() <= 0.f)
+      return false;
+    EntityID cur = entity.id;
+    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
+      OptEntity opt = UICollectionHolder::getEntityForID(cur);
+      if (!opt.has_value())
+        return false;
+      Entity &ancestor = opt.asE();
+      if (ancestor.has_any<Inert, ShouldHide>() ||
+          (ancestor.has<UIComponent>() &&
+           ancestor.get<UIComponent>().should_hide))
+        return false;
+      if (!ancestor.has<UIComponent>())
+        break;
+      const EntityID parent = ancestor.get<UIComponent>().parent;
+      if (parent == cur)
+        break;
+      cur = parent;
+    }
+    return tab_focusable_without_gates(entity);
+  }
+
+  SemanticFocusResult resolve_semantic_focus() {
+    if (!pending_semantic_focus)
+      return SemanticFocusResult::None;
+    if (pending_semantic_focus->still_valid &&
+        !pending_semantic_focus->still_valid()) {
+      pending_semantic_focus.reset();
+      return SemanticFocusResult::None;
+    }
+
+    std::vector<EntityID> groups[3]; // exact bound, exact descendant, region
+    for (const auto &entity :
+         UICollectionHolder::get().collection.get_entities()) {
+      if (!entity || !entity->has<UIComponent>() ||
+          entity->hasTag(UITag::DrawOnly) || is_disabled(*entity))
+        continue;
+      const auto match = semantic_focus_match(entity->id);
+      if (!match)
+        continue;
+      const bool exact =
+          match->identity == pending_semantic_focus->identity;
+      const bool region =
+          match->region_fallback && match->bound_id == entity->id &&
+          match->identity.scope == pending_semantic_focus->identity.scope &&
+          match->identity.region == pending_semantic_focus->identity.region;
+      if (!exact && !region)
+        continue;
+      const EntityID concrete = resolve_focus_target(entity->id);
+      OptEntity target = UICollectionHolder::getEntityForID(concrete);
+      if (!target.has_value() || !is_semantic_focus_eligible(target.asE()))
+        continue;
+      if (exact)
+        groups[match->bound_id == entity->id ? 0 : 1].push_back(entity->id);
+      if (region)
+        groups[2].push_back(entity->id);
+    }
+
+    const bool has_exact = !groups[0].empty() || !groups[1].empty();
+    for (size_t group = 0; group < 3; ++group) {
+      if (group == 2 && has_exact)
+        break;
+      for (EntityID id : groups[group]) {
+        const EntityID concrete = resolve_focus_target(id);
+        if (!is_input_allowed(id) || !is_input_allowed(concrete))
+          continue;
+        pending_semantic_focus.reset();
+        focused_ids.insert(concrete);
+        set_focus(id, FocusSource::Explicit);
+        return group == 2 ? SemanticFocusResult::RegionFallback
+                          : SemanticFocusResult::Exact;
+      }
+    }
+    return SemanticFocusResult::Pending;
+  }
+
+  [[nodiscard]] FocusReturnToken capture_focus_return() const {
+    return {capture_focus(), capture_semantic_focus()};
+  }
+
+  bool restore_focus(const FocusReturnToken &token,
+                     std::function<bool()> still_valid = {}) {
+    if (token.identity) {
+      request_semantic_focus(*token.identity, std::move(still_valid));
+      return true;
+    }
+    return restore_focus(token.handle);
+  }
+
+  void push_focus_return(std::string overlay,
+                         std::function<bool()> still_valid = {}) {
+    if (std::any_of(focus_return_stack.begin(), focus_return_stack.end(),
+                    [&](const FocusReturnPoint &point) {
+                      return point.overlay == overlay;
+                    }))
+      return;
+    std::optional<SemanticFocusRequest> request;
+    if (pending_semantic_focus) {
+      request = std::move(pending_semantic_focus);
+      pending_semantic_focus.reset();
+    } else if (auto identity = capture_semantic_focus()) {
+      request = SemanticFocusRequest{std::move(*identity),
+                                     std::move(still_valid)};
+    }
+    focus_return_stack.push_back(
+        FocusReturnPoint{std::move(overlay), std::move(request)});
+  }
+
+  bool pop_focus_return(
+      std::string_view overlay,
+      FocusReturnDismissal dismissal = FocusReturnDismissal::Restore) {
+    const auto it = std::find_if(
+        focus_return_stack.begin(), focus_return_stack.end(),
+        [&](const FocusReturnPoint &point) {
+          return point.overlay == overlay;
+        });
+    if (it == focus_return_stack.end())
+      return false;
+    const bool top = std::next(it) == focus_return_stack.end();
+    FocusReturnPoint point = std::move(*it);
+    focus_return_stack.erase(it);
+    if (top && dismissal == FocusReturnDismissal::Restore && point.request)
+      pending_semantic_focus = std::move(point.request);
     return true;
   }
 
@@ -536,6 +786,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     prev_focus_index = -1;
     render_cmds.clear();
     input_gates.clear();
+    pending_semantic_focus.reset();
+    focus_return_stack.clear();
     last_action = InputAction::None;
     last_action_modifiers = 0;
     all_actions.reset();
@@ -678,7 +930,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
            opt.asE().template has<ConsumesDirectionalInput>();
   }
 
-  [[nodiscard]] bool is_tab_focusable(const Entity &e) const {
+  [[nodiscard]] bool tab_focusable_without_gates(const Entity &e) const {
     if (!e.template has_any<HasClickListener, HasDragListener,
                             HasLeftRightListener>())
       return false;
@@ -699,7 +951,11 @@ template <typename InputAction> struct UIContext final : BaseComponent {
         e.template get<UIComponent>().skip_when_tabbing ||
         !e.template get<UIComponent>().was_rendered_to_screen)
       return false;
-    return is_input_allowed(e.id);
+    return true;
+  }
+
+  [[nodiscard]] bool is_tab_focusable(const Entity &e) const {
+    return tab_focusable_without_gates(e) && is_input_allowed(e.id);
   }
 
   [[nodiscard]] std::vector<EntityID> build_tab_order() const {

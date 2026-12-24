@@ -728,6 +728,14 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
 };
 
 template <typename InputAction>
+struct ResolveSemanticFocus : System<UIContext<InputAction>> {
+  virtual void for_each_with(Entity &, UIContext<InputAction> &context,
+                             float) override {
+    context.resolve_semantic_focus();
+  }
+};
+
+template <typename InputAction>
 struct ComputeVisualFocusId : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &, UIContext<InputAction> &context,
                              float) override {
@@ -742,6 +750,7 @@ struct ComputeVisualFocusId : System<UIContext<InputAction>> {
     // is undone the same frame whenever the cursor happens to rest on a widget.
     if (ctx->theme.highlight_mode == HighlightMode::FollowsMostRecentInput &&
         ctx->focus_source != FocusSource::Explicit &&
+        !ctx->has_pending_semantic_focus() &&
         ctx->mouse.moved_this_frame && ctx->hot_id != ctx->ROOT) {
       const OptEntity hot = UICollectionHolder::getEntityForID(ctx->hot_id);
       if (hot.has_value() && can_be_focused(*ctx, hot.asE()) &&
