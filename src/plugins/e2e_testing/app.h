@@ -28,8 +28,6 @@ struct E2EApp {
   std::string pending_screenshot;
   std::function<const graphics::RenderTextureType *()> screenshot_source;
   int exit_code = 0;
-  // Mutable because finish() is the verdict call and it has to flush
-  // the recorder to know whether the recording made it.
   mutable std::unique_ptr<video::VideoRecorder> recorder;
   mutable std::string recording_error;
   std::uint64_t renders_seen = 0;
@@ -178,9 +176,6 @@ struct E2EApp {
     }
     if (!recording_error.empty())
       log_warn("e2e: {}", recording_error);
-    // A recording that didn't happen fails the run. Exiting 0 would let
-    // a trailer job go green with no trailer, which is the same lie a
-    // failed screenshot used to tell.
     return runner.is_finished() && !runner.has_failed() &&
                    recording_error.empty()
                ? 0
@@ -210,8 +205,6 @@ private:
           "video: this backend couldn't read back a rendered frame";
       return;
     }
-    // A dropped frame isn't an error here, and record() says so by
-    // leaving its error empty; the stats carry the count either way.
     recorder->record(std::move(*frame));
     recording_error = recorder->error();
   }

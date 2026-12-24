@@ -36,12 +36,7 @@ struct E2EArgs {
   // counts ticks; it changes `wait <seconds>`.
   float time_scale = 1.0f;
   int capture_interval = 0;
-  // --record-video pipes rendered frames to an encoder instead of
-  // writing a PNG per frame. capture_interval says every Nth rendered
-  // frame goes in (0 or 1 means all of them), and record_fps is what
-  // the encoder is told those frames are, so the two together are the
-  // whole timing story: a 60fps loop with --capture-interval 2 and
-  // --record-fps 30 records half its frames as a 30fps video.
+  // capture_interval picks every Nth render; record_fps labels them.
   std::string record_video;
   int record_fps = 30;
   std::string record_encoder = "ffmpeg";

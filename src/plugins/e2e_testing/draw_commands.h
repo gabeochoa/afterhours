@@ -325,10 +325,7 @@ struct HandleExpectDrawCallsBelowCommand : System<PendingE2ECommand> {
   }
 };
 
-// All five, in one call, the way the other packs register. Capture has
-// to be enabled for the calls to exist (capture::enable()), which the
-// host decides, since recording draws it never asserts on is a cost a
-// shipping build shouldn't pay by surprise.
+// Host must still capture::enable().
 inline void register_draw_commands(SystemManager &sm) {
   sm.register_update_system(std::make_unique<HandleExpectDrawnCommand>());
   sm.register_update_system(std::make_unique<HandleExpectNotDrawnCommand>());

@@ -919,10 +919,6 @@ class E2ERunner {
                 pending.fail("screenshot_fresh: no screenshot callback "
                              "registered");
             else {
-                // The callback alone is a complete registration. Without
-                // this, a host also needed HandleScreenshotCommand, purely
-                // to keep the unknown handler from eating the command
-                // before a render could let resolve_fresh_screenshots run.
                 pending.runner_owned = true;
                 pending.recognised = true;
             }

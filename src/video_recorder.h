@@ -27,31 +27,7 @@
 
 namespace afterhours::video {
 
-// Recording a playthrough without a thousand PNGs.
-//
-// Toss's 31-second capture at 30fps was 932 readbacks, each one a full
-// PNG encode of a noisy CRT image, and the frames weren't zero-padded so
-// its script sorted them numerically before ffmpeg would take them. The
-// readback itself is unavoidable, but nothing after it needs to touch a
-// PNG: this pipes the RGBA frames straight into an encoder as they're
-// rendered, from a writer thread the game never waits on.
-//
-// The queue is bounded on purpose, and by default a full one makes the
-// game wait. That sounded wrong until the first headless test submitted
-// twelve frames faster than `cat` could drain them and lost three: a
-// deterministic recording would rather run at the encoder's pace than
-// come back with holes in it. A live capture that can't stall sets
-// drop_when_full, and then a full queue drops the new frame and counts
-// it. Either way the stats account for every submitted frame, and
-// finish() drains what's queued, closes the pipe and waits for the
-// encoder, so shutdown doesn't truncate the tail.
-//
-// ffmpeg has to be installed. When it isn't, the first record() fails
-// with the path it looked for and no file is left behind, rather than a
-// recording that quietly becomes nothing. Windows and Emscripten refuse
-// the same way: there's no subprocess here for either yet, and pretending
-// would be worse than saying so.
-
+// Bounded queue: block by default, or drop_when_full; POSIX only.
 struct RecordConfig {
   std::string path;            // H.264 in whatever container this names
   int fps = 30;                // what the encoder is told the frames are
@@ -83,10 +59,7 @@ public:
   VideoRecorder(const VideoRecorder &) = delete;
   VideoRecorder &operator=(const VideoRecorder &) = delete;
 
-  // Queue one rendered frame. The first frame starts the encoder, since
-  // that's when the size is known, and every later frame has to match
-  // it: a resize mid-recording is a new recording, not a frame the
-  // encoder can be lied to about.
+  // First frame starts the encoder and fixes the size.
   bool record(RGBACapture frame) {
     std::unique_lock<std::mutex> lock(mutex_);
     if (finished_ || closing_) {
@@ -133,8 +106,6 @@ public:
     return true;
   }
 
-  // Drain the queue, close the pipe, wait for the encoder. Safe to call
-  // twice; the second call answers what the first one did.
   bool finish() {
 #ifdef AFTERHOURS_VIDEO_POSIX
     {
@@ -188,10 +159,8 @@ public:
     std::lock_guard<std::mutex> lock(mutex_);
     return error_;
   }
-  const RecordConfig &config() const { return config_; }
 
 private:
-  // Called with mutex_ held, on the first frame.
   bool start(int width, int height) {
     if (config_.path.empty() || config_.fps <= 0 || config_.fps > 240 ||
         config_.queue_frames == 0 || config_.encoder.empty()) {
@@ -208,8 +177,7 @@ private:
 #else
     stats_.width = width;
     stats_.height = height;
-    // A dead encoder has to become an error we can report, not a signal
-    // that takes the game down with it.
+    // Dead encoder must be an error, not a signal.
     std::signal(SIGPIPE, SIG_IGN);
 
     int fds[2];
@@ -217,32 +185,14 @@ private:
       error_ = std::string("video: pipe failed: ") + std::strerror(errno);
       return false;
     }
-    // yuv420p wants even sides; padding one black row or column keeps
-    // an odd-sized window recordable instead of failing in the encoder.
+    // pad: yuv420p needs even sides.
     std::vector<std::string> args = {
-        config_.encoder,
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-y",
-        "-f",
-        "rawvideo",
-        "-pix_fmt",
-        "rgba",
-        "-s",
+        config_.encoder, "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "rawvideo", "-pix_fmt", "rgba", "-s",
         std::to_string(width) + "x" + std::to_string(height),
-        "-r",
-        std::to_string(config_.fps),
-        "-i",
-        "-",
-        "-an",
-        "-vf",
-        "pad=ceil(iw/2)*2:ceil(ih/2)*2",
-        "-c:v",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
-        config_.path};
+        "-r", std::to_string(config_.fps), "-i", "-", "-an",
+        "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264",
+        "-pix_fmt", "yuv420p", config_.path};
     std::vector<char *> argv;
     for (auto &a : args)
       argv.push_back(a.data());

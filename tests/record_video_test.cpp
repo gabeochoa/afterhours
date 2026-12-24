@@ -1,8 +1,3 @@
-// Recording a playthrough, plus the two registration traps toss hit in
-// the same area. The encoder here is a fake script that records its
-// arguments and the exact bytes it was fed, so the pipe is tested for
-// real without CI needing ffmpeg; the frames themselves come from the
-// raylib headless backend.
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
@@ -73,8 +68,6 @@ static std::pair<int, int> ball_center(int render) {
   return {x, y};
 }
 
-// A small playthrough: a ball hopping across the lab while a progress
-// bar fills. Shapes only, so the pixels don't depend on a font.
 static void render_scene(graphics::RenderTextureType &target, int render) {
   begin_texture_mode(target);
   graphics::clear_background(Color{16, 22, 48, 255});
@@ -104,10 +97,6 @@ static bool is_ball(const std::vector<std::uint8_t> &raw, int frame, int x,
          raw[at + 2] < 90;
 }
 
-// Before is the old path's single screenshot. After is four of the frames
-// the recorder actually wrote to the pipe, read back from the encoder's
-// input and tiled here, so the image can't show a scene the recorder
-// never saw.
 static void write_shots(const PNGCapture &single,
                         const std::vector<std::uint8_t> &raw) {
   const char *dir = std::getenv("AFTERHOURS_SHOT_DIR");
@@ -132,7 +121,6 @@ static void write_shots(const PNGCapture &single,
   raylib::ExportImage(img, (std::filesystem::path(dir) / "after.png")
                                .string()
                                .c_str());
-  // sheet owns the pixels, so the image isn't unloaded here.
 }
 
 int main() {
@@ -140,9 +128,6 @@ int main() {
   EntityCollection collection;
   EntityHelper::set_default_collection(&collection);
 
-  // Trap: screenshot_fresh with only the runner callback. The unknown
-  // handler used to eat it on the first frame, before any render could
-  // let the runner resolve it.
   {
     const auto script = dir / "fresh.e2e";
     std::ofstream(script) << "screenshot_fresh menu\n";
@@ -171,8 +156,6 @@ int main() {
           "a runner-callback-only screenshot_fresh passes");
   }
 
-  // Trap: draw_commands.h had five handlers and no pack, so a host
-  // registered them by hand and could quietly miss one.
   {
     capture::enable();
     capture::clear();
@@ -217,9 +200,6 @@ int main() {
           "record flags parse, with ffmpeg as the encoder");
   }
 
-  // The pipe's failure paths. A fake encoder is a real test of framing
-  // and bytes; needing ffmpeg installed would make CI's answer depend
-  // on the runner image.
   {
     video::VideoRecorder missing(video::RecordConfig{
         (dir / "never.mp4").string(), 30, (dir / "no-ffmpeg-here").string(), 8});
@@ -256,8 +236,6 @@ int main() {
           "recording nothing is a failure");
   }
 
-  // A queue that fills drops and counts, rather than growing or blocking
-  // the game on an encoder that fell behind.
   {
     const auto raw = dir / "slow.raw";
     const auto slow = make_encoder(
@@ -286,8 +264,6 @@ int main() {
   }
 
   {
-    // An encoder that dies at once must not leave record() waiting for
-    // queue space nobody will make.
     const auto dead = make_encoder(dir, "dead", "exit 2\n");
     video::VideoRecorder recorder(video::RecordConfig{
         (dir / "dead.mp4").string(), 30, dead.string(), 1});
@@ -296,7 +272,6 @@ int main() {
     check(!recorder.finish(), "a dead encoder fails instead of hanging");
   }
 
-  // Real frames, through E2EApp the way a game records them.
   graphics::Config config;
   config.display = graphics::DisplayMode::Headless;
   config.width = W;
