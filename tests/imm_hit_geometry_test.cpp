@@ -18,8 +18,7 @@ using namespace afterhours::ui;
 
 static int checks = 0, failures = 0;
 #define CHECK(e) do { ++checks; if (!(e)) { ++failures; \
-  std::fprintf(stderr, "  FAIL: %s  (line %d)
-", #e, __LINE__); } } while (0)
+  std::fprintf(stderr, "  FAIL: %s  (line %d)\n", #e, __LINE__); } } while (0)
 
 static void place(Entity &entity, float x, float y, float w, float h) {
   UIComponent &cmp = entity.get<UIComponent>();
