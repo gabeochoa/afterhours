@@ -52,6 +52,8 @@ struct MotionColor {
 
 struct MotionProps {
   MotionProp scale;
+  MotionProp scale_x;
+  MotionProp scale_y;
   MotionProp translate_x;
   MotionProp translate_y;
   MotionProp rotation;
@@ -65,6 +67,8 @@ struct MotionProps {
 
 enum struct MotionProperty : size_t {
   Scale,
+  ScaleX,
+  ScaleY,
   TranslateX,
   TranslateY,
   Rotation,
@@ -123,7 +127,9 @@ inline motion::Mode sanitise_mode(motion::Mode mode, size_t i) {
       sp->bounce = std::min(sp->bounce, 0.f);
     if (sp->rest_delta == 0.f) {
       switch (prop) {
-      case MotionProperty::Scale: sp->rest_delta = 0.001f; break;
+      case MotionProperty::Scale:
+    case MotionProperty::ScaleX:
+    case MotionProperty::ScaleY: sp->rest_delta = 0.001f; break;
       case MotionProperty::Opacity: sp->rest_delta = 0.005f; break;
       case MotionProperty::Rotation: sp->rest_delta = 0.05f; break;
       case MotionProperty::Blur: sp->rest_delta = 0.1f; break;
@@ -147,6 +153,10 @@ inline const MotionProp &motion_prop(const MotionProps &p, size_t i) {
   switch (static_cast<MotionProperty>(i)) {
   case MotionProperty::Scale:
     return p.scale;
+  case MotionProperty::ScaleX:
+    return p.scale_x;
+  case MotionProperty::ScaleY:
+    return p.scale_y;
   case MotionProperty::TranslateX:
     return p.translate_x;
   case MotionProperty::TranslateY:
@@ -168,8 +178,10 @@ inline const MotionColor &motion_colour(const MotionProps &p, size_t i) {
 }
 inline float motion_default_rest(size_t i) {
   const auto p = static_cast<MotionProperty>(i);
-  return (p == MotionProperty::Scale || p == MotionProperty::Opacity) ? 1.f
-                                                                      : 0.f;
+  return (p == MotionProperty::Scale || p == MotionProperty::ScaleX ||
+          p == MotionProperty::ScaleY || p == MotionProperty::Opacity)
+             ? 1.f
+             : 0.f;
 }
 
 struct HasMotionState : BaseComponent {
@@ -416,6 +428,8 @@ struct MotionRests {
 
 struct MotionValues {
   float scale = 1.f;
+  float scale_x = 1.f;
+  float scale_y = 1.f;
   float translate_x = 0.f;
   float translate_y = 0.f;
   float rotation = 0.f;
@@ -531,6 +545,8 @@ inline MotionValues apply_motion_inputs(MotionInputs in, Entity &entity,
       into += it->second.value();
   };
   read(MotionProperty::Scale, out.scale, true);
+  read(MotionProperty::ScaleX, out.scale_x, true);
+  read(MotionProperty::ScaleY, out.scale_y, true);
   read(MotionProperty::TranslateX, out.translate_x, false);
   read(MotionProperty::TranslateY, out.translate_y, false);
   read(MotionProperty::Rotation, out.rotation, false);
@@ -614,11 +630,13 @@ inline MotionExt on_press(MotionProps props,
 inline MotionExt on_focus(MotionProps props,
                           motion::Mode mode = motion::Spring::snappy(),
                           float delay = 0.f) {
-  if (props.scale.set || props.translate_x.set || props.translate_y.set ||
-      props.rotation.set) {
+  if (props.scale.set || props.scale_x.set || props.scale_y.set ||
+      props.translate_x.set || props.translate_y.set || props.rotation.set) {
     warn_once(1, "ui_motion: on_focus transform dropped (focus takes "
                  "background/opacity; use a raw MotionRule to mean it)");
     props.scale = {};
+    props.scale_x = {};
+    props.scale_y = {};
     props.translate_x = {};
     props.translate_y = {};
     props.rotation = {};
@@ -778,6 +796,8 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
   const MotionValues mv = apply_motion_inputs(in, entity, rules, rests);
   auto &mods = entity.addComponentIfMissing<ui::HasUIModifiers>();
   mods.scale *= mv.scale;
+  mods.scale_x *= mv.scale_x;
+  mods.scale_y *= mv.scale_y;
   mods.translate_x += mv.translate_x;
   mods.translate_y += mv.translate_y;
   mods.rotation += mv.rotation;

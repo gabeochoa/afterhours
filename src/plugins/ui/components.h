@@ -373,6 +373,10 @@ inline std::vector<BlurRequest> &blur_requests() {
 
 struct HasUIModifiers : BaseComponent {
   float scale = 1.0f;
+  // Per-axis scale, multiplied by `scale`. A card that squashes on press
+  // and a drawer that grows from one edge both need the axes apart.
+  float scale_x = 1.0f;
+  float scale_y = 1.0f;
   float translate_x = 0.f;
   float translate_y = 0.f;
   float rotation = 0.f; // Rotation in degrees
@@ -396,14 +400,34 @@ struct HasUIModifiers : BaseComponent {
     return lx >= rect.x && lx <= rect.x + rect.width && ly >= rect.y &&
            ly <= rect.y + rect.height;
   }
+  [[nodiscard]] float total_scale_x() const { return scale * scale_x; }
+  [[nodiscard]] float total_scale_y() const { return scale * scale_y; }
+  [[nodiscard]] bool has_scale() const {
+    return total_scale_x() != 1.0f || total_scale_y() != 1.0f;
+  }
+
+  // This element's own transform of its layout space, in the order the
+  // rect path always used: scale about the origin, then rotation about
+  // the same origin, then translation. Keeping the order is what lets a
+  // scaled-and-rotated panel land where the old maths put its box while
+  // its contents finally follow.
+  [[nodiscard]] Transform2D local_transform(RectangleType rect) const {
+    const Vector2Type pivot{rect.x + rect.width * origin_x,
+                            rect.y + rect.height * origin_y};
+    Transform2D t = Transform2D::scaling(total_scale_x(), total_scale_y());
+    if (rotation != 0.f)
+      t = Transform2D::rotation_deg(rotation) * t;
+    return Transform2D::translation(translate_x, translate_y) *
+           Transform2D::about(pivot, t);
+  }
+
   RectangleType apply_modifier(RectangleType rect) const {
     // Apply scale first
-    float s = scale;
-    if (s != 1.0f) {
+    if (has_scale()) {
       float px = rect.x + rect.width * origin_x;
       float py = rect.y + rect.height * origin_y;
-      float new_w = rect.width * s;
-      float new_h = rect.height * s;
+      float new_w = rect.width * total_scale_x();
+      float new_h = rect.height * total_scale_y();
       rect.x = px - new_w * origin_x;
       rect.y = py - new_h * origin_y;
       rect.width = new_w;

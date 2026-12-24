@@ -652,6 +652,23 @@ inline void push_rotation(float centerX, float centerY, float rotation) {
 // Pop rotation transform
 inline void pop_rotation() { raylib::rlPopMatrix(); }
 
+// Push a whole 2D transform. rlgl applies its matrix on the CPU while it
+// batches, which is exact for anything affine and keeps a caller's own
+// shader working underneath it.
+inline void push_transform(const Transform2D &t) {
+  detail_transform::push(t);
+  raylib::rlPushMatrix();
+  const MatrixType m = t.to_matrix();
+  const float matf[16] = {m.m0, m.m1, m.m2,  m.m3,  m.m4,  m.m5,
+                          m.m6, m.m7, m.m8,  m.m9,  m.m10, m.m11,
+                          m.m12, m.m13, m.m14, m.m15};
+  raylib::rlMultMatrixf(matf);
+}
+inline void pop_transform() {
+  detail_transform::pop();
+  raylib::rlPopMatrix();
+}
+
 // Line drawing primitives
 inline void draw_line(int x1, int y1, int x2, int y2, Color color) {
   raylib::DrawLine(x1, y1, x2, y2, color);

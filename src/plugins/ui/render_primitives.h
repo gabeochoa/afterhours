@@ -124,7 +124,9 @@ enum class RenderPrimitiveType {
   Ring,
   RingSegment,
   NineSlice,
-  Custom
+  Custom,
+  TransformStart,
+  TransformEnd
 };
 
 // Render primitive struct with union for different primitive data
@@ -136,8 +138,22 @@ struct RenderPrimitive {
   using CustomDrawFn = std::function<void(RectangleType)>;
 
   struct DrawContext {
+    // The space to draw in. For a widget whose chain carries a matrix
+    // that's layout space, and the callback already runs under the
+    // transform, so a 10px square in a 2x panel paints 20px without the
+    // callback knowing anything about it.
     RectangleType rect;
     float scale = 1.f;
+    // Layout to screen, for the callback that does need to know: one
+    // placing something in screen space, or handing a point back to game
+    // code. Identity when nothing transformed the widget.
+    Transform2D transform{};
+    [[nodiscard]] Vector2Type to_screen(Vector2Type p) const {
+      return transform.map(p);
+    }
+    [[nodiscard]] RectangleType screen_rect() const {
+      return transform.bounds(rect);
+    }
   };
   using CustomDrawContextFn = std::function<void(const DrawContext &)>;
 
@@ -306,6 +322,12 @@ struct RenderPrimitive {
       float rot_center_x;
       float rot_center_y;
     } nine_slice;
+
+    struct {
+      // Inline rather than arena-held: nine floats fit in the union the
+      // text command already sets the size of.
+      float m[9];
+    } transform;
 
     struct {
       RectangleType rect;
@@ -493,6 +515,20 @@ public:
 
   static RenderPrimitive blend_end(int layer, EntityID entity_id = -1) {
     return RenderPrimitive(RenderPrimitiveType::BlendEnd, layer, entity_id);
+  }
+
+  // Everything until the matching end draws in layout coordinates under
+  // this matrix. The pair carries the entity's layer, so the stable
+  // layer sort can't move another widget's draws inside it.
+  static RenderPrimitive transform_start(const Transform2D &t, int layer,
+                                         EntityID entity_id = -1) {
+    RenderPrimitive cmd(RenderPrimitiveType::TransformStart, layer, entity_id);
+    for (int i = 0; i < 9; ++i)
+      cmd.data.transform.m[i] = t.m[i];
+    return cmd;
+  }
+  static RenderPrimitive transform_end(int layer, EntityID entity_id = -1) {
+    return RenderPrimitive(RenderPrimitiveType::TransformEnd, layer, entity_id);
   }
 
   static RenderPrimitive ring(float center_x, float center_y,
@@ -955,6 +991,13 @@ public:
   void add_blend_end(int layer, EntityID entity_id = -1) {
     commands_.push_back(RenderPrimitive::blend_end(layer, entity_id));
   }
+  void add_transform_start(const Transform2D &t, int layer,
+                           EntityID entity_id = -1) {
+    commands_.push_back(RenderPrimitive::transform_start(t, layer, entity_id));
+  }
+  void add_transform_end(int layer, EntityID entity_id = -1) {
+    commands_.push_back(RenderPrimitive::transform_end(layer, entity_id));
+  }
 
   // Add ring (for circular progress background)
   void add_ring(float center_x, float center_y, float inner_radius,
@@ -1246,6 +1289,19 @@ public:
         i++;
         break;
 
+      case RenderPrimitiveType::TransformStart: {
+        Transform2D t;
+        for (int k = 0; k < 9; ++k)
+          t.m[k] = cmd.data.transform.m[k];
+        push_transform(t);
+        i++;
+        break;
+      }
+      case RenderPrimitiveType::TransformEnd:
+        pop_transform();
+        i++;
+        break;
+
       case RenderPrimitiveType::Ring:
         render_ring(cmd);
         note_draw();
@@ -1270,7 +1326,8 @@ public:
             cmd.data.custom.rot_center_x, cmd.data.custom.rot_center_y, [&] {
               if (cmd.data.custom.fn_ctx && *cmd.data.custom.fn_ctx) {
                 (*cmd.data.custom.fn_ctx)(RenderPrimitive::DrawContext{
-                    cmd.data.custom.rect, cmd.data.custom.scale});
+                    cmd.data.custom.rect, cmd.data.custom.scale,
+                    active_transform()});
                 note_draw();
               } else if (cmd.data.custom.fn && *cmd.data.custom.fn) {
                 (*cmd.data.custom.fn)(cmd.data.custom.rect);
