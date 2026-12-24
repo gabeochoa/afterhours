@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for ah_compile.py's decision, which is the part that can be wrong
-silently. Compiling is clang's job and is exercised by the suites.
-Run: python3 -m unittest test_ah_compile (in tools/).
-"""
+"""ah_compile.py decision tests. Run: python3 -m unittest test_ah_compile"""
 
 from __future__ import annotations
 
@@ -61,23 +58,22 @@ class DecideTests(unittest.TestCase):
         path.write_text(text)
         return ah_compile.decide(path, FLAGS + (flags or []))
 
-    def test_harness_defaults_to_none_and_full_ui(self):
+    def write_harness(self):
         (self.root / "ui_test_harness.h").write_text(
             "#if !defined(AFTER_HOURS_USE_RAYLIB) && "
             "!defined(AFTER_HOURS_USE_NONE)\n"
             "#define AFTER_HOURS_USE_NONE 1\n#endif\n"
             "#define FMT_HEADER_ONLY\n")
+
+    def test_harness_defaults_to_none_and_full_ui(self):
+        self.write_harness()
         decision = self.decide('#include "ui_test_harness.h"\n')
         self.assertEqual((decision["backend"], decision["profile"]),
                          ("none", "ui"))
         self.assertTrue(decision["harness"])
 
     def test_flags_beat_the_harness_default(self):
-        (self.root / "ui_test_harness.h").write_text(
-            "#if !defined(AFTER_HOURS_USE_RAYLIB) && "
-            "!defined(AFTER_HOURS_USE_NONE)\n"
-            "#define AFTER_HOURS_USE_NONE 1\n#endif\n"
-            "#define FMT_HEADER_ONLY\n")
+        self.write_harness()
         decision = self.decide('#include "ui_test_harness.h"\n',
                                ["-DAFTER_HOURS_USE_RAYLIB"])
         self.assertEqual(decision["backend"], "raylib")

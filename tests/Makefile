@@ -8,9 +8,7 @@
 
 CXX := clang++
 CXXFLAGS := -std=c++20 -Wall -Wextra -g
-# Backend and E2E defines are empty, not 1: everything tests defined(), a
-# source that defines one empty then matches instead of warning, and one
-# configuration does not hash to two PCHs by spelling.
+# Empty, not 1: source defines match and PCH hashes don't split.
 CXXFLAGS_RAYLIB := $(CXXFLAGS) -DAFTER_HOURS_USE_RAYLIB=
 
 # Homebrew prefix differs per machine (/opt/homebrew on Apple-Silicon default,
@@ -64,29 +62,13 @@ endif
 OUT := $(realpath ..)/output
 $(shell mkdir -p $(OUT))
 
-# Objects, shared implementation objects and per-configuration PCHs.
-#
-# Every test used to compile and link in one command, so sokol_impl.cc was
-# compiled 38 times and files.cpp 34, there was no object for a cache to
-# hit, and a multi-TU rule's .d covered only the last file clang saw. Now a
-# test is one object, the implementation TUs are one object per
-# configuration, and tools/ah_compile.py reads the compile it was handed to
-# decide whether a PCH is honest for it. The flags stay here, in the
-# target-specific variables below, because a second copy of this matrix in a
-# script is a second place to be wrong: plain flags alone hide the none
-# backend (the harness), sokol (the source) and raylib (src/config.h).
-# AH_PCH=0 turns the PCH off and changes nothing else;
-# AH_PCH_VERBOSE=1 says what each file got and why.
+# AH_PCH=0 disables PCH; AH_PCH_VERBOSE=1 explains each decision.
 PYTHON3 ?= python3
 AH_COMPILE := $(PYTHON3) $(AFTERHOURS_ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
 OBJ := $(OUT)/obj/tests
 IMPL := $(OUT)/obj/tests-impl
 
-# One per configuration, with the flags its consumers actually used, minus
-# fixture paths. files.cpp is not one object: plain tests compile it with no
-# backend define, raylib tests with raylib, and sokol tests as
-# Objective-C++ with sokol, and quietly picking one of those for everybody
-# is the mixed-configuration ODR problem this is supposed to remove.
+# One impl object per configuration, never one mixed-config copy.
 SOKOL_IMPL_OBJ := $(IMPL)/sokol_impl.o
 FILES_PLAIN_OBJ := $(IMPL)/files-plain.o
 FILES_RAYLIB_OBJ := $(IMPL)/files-raylib.o
@@ -99,9 +81,7 @@ define AH_TEST_COMPILE
 	$(AH_COMPILE) -- $(CXX) $(CXXFLAGS_T) $(DEPFLAGS) -MF $@.d $(INCLUDES_T) -c $< -o $@
 endef
 
-# Implementation TUs never get a PCH: they define the sentinels that say they
-# were compiled, or SOKOL_IMPL. --shared locks and renames, so a parallel
-# make and a catalog leaf cannot read half an object.
+# Impl TUs define sentinels/SOKOL_IMPL, so no PCH; --shared locks+renames.
 define AH_IMPL_COMPILE
 	@mkdir -p $(dir $@)
 	$(AH_COMPILE) --no-pch --shared --depends Makefile -- $(1) -c $< -o $@
@@ -764,28 +744,21 @@ $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_ax
 # Linux too).
 $(OUT)/input_device_activity_test $(OUT)/input_enum_actions_test $(OUT)/input_axis_edge_test $(OUT)/input_overlay_test $(OUT)/mouse_press_edge_test: LDFLAGS_T = $(subst -lraylib,,$(subst $(RAYLIB_LIB)/libraylib.a,,$(LDFLAGS_RAYLIB)))
 
-$(OUT)/text_input_no_host_enum_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
-$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/middle_click_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
-$(OUT)/raw_text_edit_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
-$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
-$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test $(OUT)/input_activity_snapshot_test $(OUT)/e2e_gamepad_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
-$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/wheel_input_test $(OUT)/wheel_delta_kind_test $(OUT)/edit_keys_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
-$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
-$(OUT)/text_area_test $(OUT)/scroll_input_gate_test $(OUT)/edit_keys_test $(OUT)/graphics_key_injection_test $(OUT)/input_activity_snapshot_test $(OUT)/e2e_gamepad_test $(OUT)/form_binding_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
-$(OUT)/e2e_right_hold_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING=
-$(OUT)/e2e_script_info_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING=
+$(addprefix $(OUT)/,text_input_no_host_enum_test text_area_test \
+    scroll_input_gate_test middle_click_test edit_keys_test raw_text_edit_test \
+    wheel_input_test graphics_key_injection_test input_activity_snapshot_test \
+    e2e_gamepad_test wheel_delta_kind_test form_binding_test): \
+    CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING=
+$(OUT)/e2e_right_hold_test $(OUT)/e2e_script_info_test: \
+    CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_TESTING=
 
-# Target-specific flags propagate from a binary to its object, which is what
-# lets the matrix below stay stated once, on the binary. Shared objects are
-# the exception and spell their own flags out.
-# Objects are the point, not intermediates make may delete after linking.
+# Target flags propagate to objects; .SECONDARY keeps them.
 .SECONDARY:
 
 $(OBJ)/%.o: %.cpp
 	$(AH_TEST_COMPILE)
 
-# Filter to objects: depfiles and the explicit header prerequisites below
-# list headers, and a bare $^ would hand them all to the linker.
+# Objects only: bare $^ would hand headers to the linker.
 $(OUT)/%: $(OBJ)/%.o
 	$(CXX) $(filter %.o,$^) $(LDFLAGS_T) -o $@
 
@@ -813,8 +786,7 @@ $(IMPL)/native_dialogs.o: ../src/plugins/native_dialogs.cpp
 $(IMPL)/native_dialogs_macos.o: ../src/plugins/native_dialogs_macos.mm
 	$(call AH_IMPL_COMPILE,$(CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d $(INCLUDES))
 
-# The canonical sokol TU is the web example's rather than a second copy, and
-# it must be Objective-C++ for Metal.
+# Canonical sokol TU; must be Objective-C++ for Metal.
 $(SOKOL_IMPL_OBJ): ../examples/web/sokol_impl.cc
 	$(call AH_IMPL_COMPILE,$(CXX) $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL= -x objective-c++ $(DEPFLAGS) -MF $@.d $(INCLUDES))
 
@@ -822,10 +794,7 @@ $(IMPL)/entity_mapping_test_helper.o: ../examples/entity_mapping_test_helper.cpp
 	@mkdir -p $(dir $@)
 	$(AH_COMPILE) --shared --depends Makefile -- $(CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d $(INCLUDES) -I../examples -c $< -o $@
 
-# Exceptions. A rule with prerequisites and no recipe adds to the pattern
-# rules above instead of replacing them. The single-collection tests need
-# no exception any more: their in-source define is what makes ah_compile.py
-# compile them plain, in their own configuration.
+# Prereq-only rules add to pattern rules instead of replacing them.
 $(OUT)/entity_mapping_test: $(IMPL)/entity_mapping_test_helper.o
 $(OUT)/entity_mapping_test: INCLUDES_T += -I../examples
 $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
@@ -847,16 +816,10 @@ $(OUT)/mcp_server_test: $(YYJSON_OBJ)
 $(OUT)/settings_comment_test: $(YYJSON_OBJ)
 $(OUT)/settings_table_test: $(YYJSON_OBJ)
 $(OUT)/plugin_context_test: $(FILES_RAYLIB_OBJ) $(SETTINGS_OBJ) $(YYJSON_OBJ)
-$(OUT)/files_atomic_write_test: $(FILES_PLAIN_OBJ)
-$(OUT)/files_file_group_test: $(FILES_PLAIN_OBJ)
-$(OUT)/files_confined_path_test: $(FILES_PLAIN_OBJ)
-$(OUT)/files_resource_path_test: $(FILES_PLAIN_OBJ)
-$(OUT)/files_test_roots_test: $(FILES_PLAIN_OBJ)
-$(OUT)/files_e2e_temp_roots_test: $(FILES_PLAIN_OBJ)
-$(OUT)/files_e2e_tmpdir_env_test: $(FILES_PLAIN_OBJ)
-$(OUT)/files_cache_path_test: $(FILES_PLAIN_OBJ)
-$(OUT)/files_documents_test: $(FILES_PLAIN_OBJ)
-$(OUT)/bundle_test: $(FILES_PLAIN_OBJ)
+$(addprefix $(OUT)/,files_atomic_write_test files_file_group_test \
+    files_confined_path_test files_resource_path_test files_test_roots_test \
+    files_e2e_temp_roots_test files_e2e_tmpdir_env_test files_cache_path_test \
+    files_documents_test bundle_test): $(FILES_PLAIN_OBJ)
 $(OUT)/file_watcher_test: $(IMPL)/file_watcher.o
 
 $(OUT)/native_dialogs_async_test: $(IMPL)/native_dialogs.o
@@ -892,9 +855,7 @@ $(OUT)/sokol_capture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_geometry_test: $(SOKOL_IMPL_OBJ)
 $(OUT)/sokol_geometry_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/sokol_geometry_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-# Two probe objects and the audit they prove, rather than one recipe that
-# compiles three files and tracks none of them. The probes get no PCH: one
-# is a web simulation and the other is its native control.
+# Probes get no PCH: web simulation and its native control.
 $(OBJ)/web_probe_web.o: web_sim/web_probe.cpp web_sim/emscripten.h
 	@mkdir -p $(dir $@)
 	$(AH_COMPILE) --no-pch -- $(CXX) $(CXXFLAGS) $(DEPFLAGS) -MF $@.d -DAFTER_HOURS_USE_SOKOL= -DSOKOL_GLES3=1 -D__EMSCRIPTEN__ -isystem $(CURDIR)/web_sim $(INCLUDES) -c $< -o $@
@@ -909,9 +870,7 @@ $(OUT)/web_metal_symbols.audit: $(OBJ)/web_probe_web.o $(OBJ)/web_probe_native.o
 $(OUT)/web_metal_symbols_test: $(OUT)/web_metal_symbols.audit
 $(OUT)/web_metal_symbols_test: CXXFLAGS_T += -DWEB_METAL_AUDIT_PATH=\"$(OUT)/web_metal_symbols.audit\"
 
-# These explicit header prerequisites date from one-command compiles whose
-# .d covered only sokol_impl.cc. Per-object depfiles cover them now; the
-# lines stay because they also say what each test is about.
+# Per-object depfiles cover these; kept as test documentation.
 $(OUT)/sokol_blend_test: ../src/backends/sokol/drawing_helpers.h
 $(OUT)/sokol_capture_test: ../src/backends/sokol/drawing_helpers.h ../src/capture.h ../src/graphics_common.h
 $(OUT)/sokol_text_effects_pixel_test: $(SOKOL_IMPL_OBJ)
@@ -1041,29 +1000,15 @@ $(OUT)/image_metal_test: $(SOKOL_IMPL_OBJ)
 $(OUT)/image_metal_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL= -x objective-c++
 $(OUT)/image_metal_test: LDFLAGS_T = $(SOKOL_FRAMEWORKS)
 
-$(OUT)/blur_shader_test: $(FILES_RAYLIB_OBJ)
-$(OUT)/effect_uniforms_test: $(FILES_RAYLIB_OBJ)
-$(OUT)/shader_fallback_test: $(FILES_RAYLIB_OBJ)
-$(OUT)/sokol_shader_fallback_test: $(FILES_SOKOL_OBJ)
-$(OUT)/texture_raii_test: $(FILES_RAYLIB_OBJ)
-$(OUT)/texture_rgba_io_test: $(FILES_RAYLIB_OBJ)
-$(OUT)/drawing_helpers_3d_test: $(FILES_RAYLIB_OBJ)
-$(OUT)/low_level_draw_test: $(FILES_RAYLIB_OBJ)
-$(OUT)/vao_test: $(FILES_RAYLIB_OBJ)
-$(OUT)/sokol_vao_test: $(FILES_SOKOL_OBJ)
-$(OUT)/sokol_low_level_draw_test: $(FILES_SOKOL_OBJ)
-$(OUT)/cpu_image_test: $(FILES_RAYLIB_OBJ)
-$(OUT)/mesh3d_test: $(FILES_RAYLIB_OBJ)
-$(OUT)/audio_engine_test: $(FILES_RAYLIB_OBJ)
-$(OUT)/graphics_window_test: $(FILES_RAYLIB_OBJ)
-$(OUT)/files_misc_test: $(FILES_RAYLIB_OBJ)
-$(OUT)/sokol_files_misc_test: $(FILES_SOKOL_OBJ)
-$(OUT)/sokol_graphics_window_test: $(FILES_SOKOL_OBJ)
-$(OUT)/sokol_audio_engine_test: $(FILES_SOKOL_OBJ)
-$(OUT)/sokol_mesh3d_test: $(FILES_SOKOL_OBJ)
-$(OUT)/sokol_cpu_image_test: $(FILES_SOKOL_OBJ)
-$(OUT)/sokol_texture_raii_test: $(FILES_SOKOL_OBJ)
-$(OUT)/sokol_effect_uniforms_test: $(FILES_SOKOL_OBJ)
+
+$(addprefix $(OUT)/,blur_shader_test effect_uniforms_test shader_fallback_test \
+    texture_raii_test texture_rgba_io_test drawing_helpers_3d_test \
+    low_level_draw_test vao_test cpu_image_test mesh3d_test audio_engine_test \
+    graphics_window_test files_misc_test): $(FILES_RAYLIB_OBJ)
+$(addprefix $(OUT)/,sokol_shader_fallback_test sokol_vao_test \
+    sokol_low_level_draw_test sokol_files_misc_test sokol_graphics_window_test \
+    sokol_audio_engine_test sokol_mesh3d_test sokol_cpu_image_test \
+    sokol_texture_raii_test sokol_effect_uniforms_test): $(FILES_SOKOL_OBJ)
 
 $(OBJ)/image_raylib_test.o: image_test.cpp
 	$(AH_TEST_COMPILE)
@@ -1095,9 +1040,7 @@ $(OUT)/per_draw_filter_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 # and run on the Windows box. They render headless and read pixels back, so
 # they can't run until the headless device + capture land (Phases 3-4);
 # in this phase linking is the check. Not part of `all`.
-# Objects and one shared sokol implementation object, with depfiles, so a
-# header edit rebuilds what it should. No PCH: a cross PCH through zig c++
-# is not exercised, and sixteen files is not the edit loop.
+# No cross PCH: unexercised, and sixteen files isn't the edit loop.
 WIN_VULKAN_OUT := $(OUT)/win
 WIN_VULKAN_TESTS := sokol_blend_test sokol_geometry_test sokol_raw_draw_test sokol_effect_uniforms_test sokol_texture_raii_test sokol_cpu_image_test sokol_mesh3d_test sokol_audio_engine_test sokol_graphics_window_test sokol_files_misc_test sokol_math3d_test sokol_low_level_draw_test sokol_vao_test sokol_hidpi_test \
 	sokol_resize_test sokol_include_order_test
@@ -1152,10 +1095,7 @@ clean:
 	rm -rf $(INCLUDE_ROOT)
 	rm -rf $(WIN_VULKAN_OUT)
 
-# Per-object depfiles, plus the old per-binary ones a stale output directory
-# may still hold. PCH depfiles are not included: ah_compile.py checks the
-# PCH against its own depfile before every compile that uses it, and the
-# object depfile lists the headers either way.
+# PCH depfiles excluded: ah_compile.py checks the PCH before use.
 -include $(wildcard $(OBJ)/*.d) $(wildcard $(IMPL)/*.d) $(wildcard $(WIN_VULKAN_OUT)/obj/*.d) $(wildcard $(OUT)/*.d)
 
 $(OBJ)/profiling_benchmark_on.o: profiling_benchmark.cpp

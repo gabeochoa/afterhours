@@ -22,8 +22,7 @@ ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))../..)
 OUT  := $(ROOT)/output
 $(shell mkdir -p $(OUT))
 
-# Make's built-in CXX is c++ and ?= will not replace a default, so this file
-# said clang++ and compiled with whatever c++ was.
+# Make's default CXX is c++; ?= would not replace it.
 ifeq ($(origin CXX),default)
 CXX := clang++
 endif
@@ -58,31 +57,19 @@ $(shell mkdir -p $(AFH_INCLUDE) && ln -sfn $(ROOT) $(AFH_INCLUDE)/afterhours)
 # -MD, not -MMD: vendor headers arrive via -isystem, and -MMD omits system
 # headers by definition, so dependency tracking would silently cover nothing.
 # $(ROOT)/vendor is magic_enum/fmt.
-# -MF is not optional, and it is per object below. Left to itself, -MD names
-# the dep file after the output with its extension replaced, and one command
-# compiling main.cpp and files.cpp writes a .d for one of them. The result
-# compiles and looks healthy while tracking nothing: editing a header
-# rebuilds nothing and you test a stale binary.
+# -MF per object: -MD alone writes one .d for a multi-source command.
 AH_BASE_FLAGS = -std=c++23 -Wall -Wextra -Wpedantic -Wuninitialized -Wshadow \
         -Wconversion -g -isystem $(ROOT)/vendor -isystem $(BREW_PREFIX)/include \
         -isystem $(AFH_INCLUDE) -DFMT_HEADER_ONLY
 FLAGS = $(AH_BASE_FLAGS) -MD -MP $(EXTRA_FLAGS)
 
-# Objects, shared implementation objects and per-configuration PCHs, the
-# same arrangement as tests/Makefile. Leaves run in parallel processes
-# against one output directory (examples/run_all_as_tests.sh), so the PCH and
-# the shared objects are locked and renamed into place by
-# tools/ah_compile.py rather than trusted to a jobserver that is not there.
-# AH_PCH=0 turns the PCH off and changes nothing else.
+# AH_PCH=0 disables PCH; ah_compile.py locks shared objects/PCHs.
 PYTHON3 ?= python3
 AH_COMPILE := $(PYTHON3) $(ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
 AH_OBJDIR := $(OUT)/obj/catalog/$(NAME)
 AH_IMPLDIR := $(OUT)/obj/catalog-impl
 
-# A leaf still lists files.cpp or sokol_impl.cc in SRCS, because that is what
-# it needs; it just stops being a private copy of it. The backend comes from
-# the leaf's own EXTRA_FLAGS, and fixture and model paths do not: they are
-# the leaf's data, not the implementation's configuration.
+# Impl sources stay in SRCS but build shared; fixture paths aren't config.
 AH_MAIN_SRCS := $(filter-out %/files.cpp %/settings.cpp %/sokol_impl.cc %/yyjson.c,$(SRCS))
 AH_OBJECTS := $(addprefix $(AH_OBJDIR)/,$(addsuffix .o,$(basename $(notdir $(AH_MAIN_SRCS)))))
 ifneq ($(filter -DAFTER_HOURS_USE_SOKOL%,$(EXTRA_FLAGS)),)
@@ -98,19 +85,11 @@ else
 AH_IMPL_BACKEND := raylib
 AH_IMPL_FLAGS := -DAFTER_HOURS_USE_RAYLIB -isystem $(RAYLIB_PREFIX)/include
 endif
-AH_IMPL_OBJECTS :=
-ifneq ($(filter %/files.cpp,$(SRCS)),)
-AH_IMPL_OBJECTS += $(AH_IMPLDIR)/files-$(AH_IMPL_BACKEND).o
-endif
-ifneq ($(filter %/settings.cpp,$(SRCS)),)
-AH_IMPL_OBJECTS += $(AH_IMPLDIR)/settings-$(AH_IMPL_BACKEND).o
-endif
-ifneq ($(filter %/sokol_impl.cc,$(SRCS)),)
-AH_IMPL_OBJECTS += $(AH_IMPLDIR)/sokol_impl.o
-endif
-ifneq ($(filter %/yyjson.c,$(SRCS)),)
-AH_IMPL_OBJECTS += $(AH_IMPLDIR)/yyjson.o
-endif
+AH_IMPL_OBJECTS := \
+    $(if $(filter %/files.cpp,$(SRCS)),$(AH_IMPLDIR)/files-$(AH_IMPL_BACKEND).o) \
+    $(if $(filter %/settings.cpp,$(SRCS)),$(AH_IMPLDIR)/settings-$(AH_IMPL_BACKEND).o) \
+    $(if $(filter %/sokol_impl.cc,$(SRCS)),$(AH_IMPLDIR)/sokol_impl.o) \
+    $(if $(filter %/yyjson.c,$(SRCS)),$(AH_IMPLDIR)/yyjson.o)
 
 .PHONY: all build run clean test
 
@@ -134,8 +113,7 @@ define AH_CATALOG_IMPL
 	$(AH_COMPILE) --no-pch --shared --depends $(ROOT)/examples/catalog/common.mk -- $(CXX) $(AH_BASE_FLAGS) -MD -MP -MF $@.d $(AH_IMPL_FLAGS) -c $< -o $@
 endef
 
-# One rule per backend spelling would be four copies of one recipe; the
-# object name carries the backend and AH_IMPL_FLAGS is this leaf's.
+# Object name carries the backend; AH_IMPL_FLAGS is this leaf's.
 $(AH_IMPLDIR)/files-$(AH_IMPL_BACKEND).o: $(ROOT)/src/plugins/files.cpp
 	$(AH_CATALOG_IMPL)
 

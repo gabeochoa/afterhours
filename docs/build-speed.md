@@ -181,45 +181,20 @@ with Zig and iterate with Make where a game has both.
 
 ## This repo
 
-Tests, the catalog and the top-level examples build as objects now. A test
-is one object and a link; `sokol_impl.o`, `yyjson.o`, `settings`, the file
-watcher and the native dialogs are shared, and `files.cpp` is three objects
-rather than one, because plain tests compile it with no backend define,
-raylib tests with raylib and sokol tests as Objective-C++ with sokol.
-Picking one of those for everybody would be the mixed-configuration problem
-this is supposed to remove. Windows/Vulkan cross-builds get objects, a
-shared sokol implementation and depfiles, and no PCH: a cross PCH through
-`zig c++` is not exercised and sixteen files is not the edit loop.
+Tests, catalog and top-level examples build as objects. Implementation TUs
+are shared per configuration (`files.cpp` is three objects: plain, raylib,
+sokol Objective-C++). Windows/Vulkan gets objects and depfiles, no PCH.
 
-The flags stay in the makefiles. `tools/ah_compile.py` reads the compile it
-was handed and decides whether a PCH is honest for it, because a second copy
-of that matrix in a script is a second place to be wrong: plain test flags
-alone hide the none backend (the harness defaults it), sokol (the source
-says so) and raylib (`src/config.h` defaults it). `AH_PCH=0` turns the PCH
-off and changes nothing else, `AH_PCH_VERBOSE=1` says what each file got,
-and `--explain` prints the decision without compiling.
-
-Counted from `make -n` over the whole tree, not estimated:
+Flags stay in the makefiles; `tools/ah_compile.py` reads the actual compile
+and decides whether a PCH is honest (plain flags hide the harness, source
+and `config.h` backend defaults). `AH_PCH=0` disables it, `AH_PCH_VERBOSE=1`
+explains each file, `--explain` prints a decision without compiling.
 
 | | compiles | with a PCH | PCH configurations |
 |---|---:|---:|---:|
 | tests, 472 binaries | 484 | 312 | 16 |
 | catalog, 154 leaves | 164 | 118 | 13 |
 
-The big ones are the ones that matter: 107 none-harness tests share one UI
-PCH, 50 raylib-harness another, 40 raylib graphics, 29 sokol graphics. The
-rest of the sixteen are E2E, ECS and a few small groups, and three ECS
-singletons (`AFTER_HOURS_DEBUG`, `AFTER_HOURS_ENABLE_RANDOM` and an
-unguarded `#define AFTER_HOURS_USE_NONE 1`) that cost a 30 MB PCH each and
-are worth folding into the makefiles someday. What stays plain is mostly
-files that include no profile the wrapper can prove, plus the ones that must:
-replaced logging, STB and fontstash implementations, single-collection,
-profiling, the pedantic `-Werror` test, the web simulation and the optimised
-benchmarks.
-
-Two costs to expect. A clean build writes roughly a gigabyte of PCHs for
-the configurations it touches, and the first file of a configuration waits
-for its PCH while other files of that configuration wait on the lock.
-Parallelism across configurations is unaffected, and every build after that
-is the point. Editing a UI header still rebuilds the UI PCHs and everything
-downstream of them, which no arrangement of flags fixes.
+Plain stays plain where it must: replaced logging, implementations,
+single-collection, profiling, pedantic `-Werror`, web simulation, optimised
+benchmarks. A clean build writes roughly a gigabyte of PCHs.

@@ -1,36 +1,5 @@
 #!/usr/bin/env python3
-"""Compile one translation unit, with a PCH when one is honest.
-
-tools/afterhours.mk can ask a game which profile each source wants. This
-repo cannot: tests/Makefile has a few hundred targets whose configuration
-lives in target-specific flags, in the source file, in a harness header
-that defaults the backend, and in src/config.h defaulting it again. Plain
-test flags hide three backends. Writing that matrix out a second time in
-make would give two places to be wrong, so the makefiles keep owning the
-flags and this wrapper reads the compile it was actually handed:
-
-    python3 tools/ah_compile.py --pch-dir output/pch -- \\
-        clang++ -std=c++20 -g -MD -MP -MF x.o.d -c tests/x.cpp -o x.o
-
-It decides the backend from the flags, the source and the harness, in that
-order; the profile from what the file includes; and whether a PCH may be
-used at all from tools/ah_pch.py's check. Anything it cannot prove compiles
-plain, unchanged, which is the point: an optimised benchmark, a pedantic
--Werror test that exists to parse the headers, a web-simulation file, an
-STB implementation and replaced logging all keep their old compile exactly.
-
-Profiles are conservative on purpose. The UI profile goes to files that
-include the UI (the test harness, ui.h, or the example helper's UI
-section), graphics to files that include graphics.h, ECS to files that
-include ah.h. A file that includes autolayout and ah.h gets the ECS PCH and
-parses autolayout itself, rather than being handed menus, theme I/O and
-whatever symbols come with them.
-
---shared is for implementation objects several parallel makes may want at
-once, which is how the catalog runs: locked, freshness decided inside the
-lock from the depfile, and renamed into place so no link reads half an
-object. --explain prints the decision as JSON and compiles nothing.
-"""
+"""Compile one TU, with a PCH when honest (docs/build-speed.md)."""
 
 from __future__ import annotations
 
@@ -49,20 +18,14 @@ import ah_pch  # noqa: E402
 ROOT = ah_pch.ROOT
 SOURCE_SUFFIXES = {".cpp", ".cc", ".mm", ".c", ".m"}
 
-# Per-target data, not library configuration. Left in, each of these would
-# hash a private 110 MB PCH for one test that happens to know where its
-# fixtures are. A list rather than "any quoted define", because
-# AFTERHOURS_ROBOTO_FONT_PATH is a quoted define the library does read.
+# A list, not 'any quoted define': the library reads some quoted defines.
 DATA_DEFINES = {
     "AFTERHOURS_TEST_FIXTURES", "AFTERHOURS_MODEL_FIXTURE",
     "AFTERHOURS_MODELS_DIR", "SCRIPT_PATH", "MODEL_PATH", "MODELS_DIR",
     "FONT_DIR", "FONT_PATH", "IMAGE_PATH", "WEB_METAL_AUDIT_PATH",
 }
 
-# The one in-source toggle common enough to be worth a configuration of its
-# own: fourteen harness tests and the catalog's e2e examples. Profiling,
-# single-collection and debug-text-overflow are one or two files each, where
-# building a PCH costs about what it saves, so they compile plain.
+# Only E2E is common enough to earn its own PCH configuration.
 PROMOTED = {"AFTER_HOURS_ENABLE_E2E_TESTING"}
 
 # Compiles that must stay exactly as they were.
@@ -154,9 +117,7 @@ def local_files(path: Path, seen: set[Path] | None = None) -> list[Path]:
 def includes_of(files: list[Path]) -> list[str]:
     names = []
     for path in files:
-        # Their includes are conditional sections, decided by the defines
-        # in decide(): reading example_helper.h literally gives a pure ECS
-        # example the full UI.
+        # Conditional sections: literal includes would give ECS files the UI.
         if path.name in ("example_helper.h", "ui_test_harness.h"):
             continue
         for _number, line in ah_pch.logical_lines(
@@ -223,9 +184,7 @@ def decide(source: Path, flags: list[str]) -> dict:
                     backend = name
                     spelling = sorted(found)[0]
                     value = here[spelling]
-                    # A guarded `#define X 1` is a default, not a spelling
-                    # worth a private PCH: the command line says it empty
-                    # and the guard skips the rest.
+                    # A guarded default isn't worth a private PCH.
                     text = path.read_text(errors="replace")
                     if re.search(r"#\s*ifndef\s+" + spelling +
                                  r"|!\s*defined\s*\(?\s*" + spelling, text):
@@ -242,9 +201,7 @@ def decide(source: Path, flags: list[str]) -> dict:
         reason = reason or f"graphics.h on the {backend} backend"
 
     if "FMT_HEADER_ONLY" not in defines:
-        # Nothing in this repo links a fmt library, so header-only is the
-        # only linkage that can work, and the harness already defines it.
-        # Empty, so a source that defines it empty does not warn.
+        # Nothing links fmt; empty so source defines don't warn.
         added["FMT_HEADER_ONLY"] = ""
     for name in PROMOTED & set(mine):
         if name not in defines:
@@ -260,14 +217,7 @@ def decide(source: Path, flags: list[str]) -> dict:
 
 
 def pch_flags(flags: list[str], added: dict[str, str]) -> list[str]:
-    """Configuration only: no fixture paths, no duplicate include dirs.
-
-    Catalog leaves spell the brew include twice and the repo root four ways.
-    Resolving and de-duplicating is the difference between four PCHs and
-    eleven. Include dirs inside the repo are dropped apart from vendor and
-    the pinned afterhours symlink: the profile headers cannot need a test's
-    helper directory, and -I../examples should not hash a private PCH.
-    """
+    """Config only: dedupe includes, drop fixture paths and repo-local -Is."""
     def needed(path: str) -> bool:
         here = Path(path)
         return ROOT not in here.parents and here != ROOT or \
@@ -306,9 +256,7 @@ def pch_flags(flags: list[str], added: dict[str, str]) -> list[str]:
             continue
         out.append(flag)
         i += 1
-    # Defines sorted at the end, wherever the makefile or this wrapper put
-    # them: a promoted E2E and a target-specific E2E are one configuration,
-    # not two PCHs that differ by argument order.
+    # Sort defines: argument order must not split PCHs.
     defines = {}
     rest = []
     i = 0
@@ -331,8 +279,7 @@ def pch_flags(flags: list[str], added: dict[str, str]) -> list[str]:
 
 def build_pch(args: argparse.Namespace, compiler: list[str], parsed: dict,
               decision: dict) -> Path:
-    # ccache caches the files that include a PCH; the PCH itself is locked,
-    # depfile-checked and built by the compiler it is for.
+    # ccache caches PCH consumers, not the locked PCH itself.
     if Path(compiler[0]).name == "ccache" and len(compiler) > 1:
         compiler = compiler[1:]
     flags = pch_flags(parsed["flags"], decision["added"])
@@ -366,21 +313,6 @@ def build_pch(args: argparse.Namespace, compiler: list[str], parsed: dict,
     return path
 
 
-def is_fresh(output: Path, depends: list[str]) -> bool:
-    if not output.is_file() or output.stat().st_size == 0:
-        return False
-    dependencies = ah_pch.depfile_dependencies(Path(str(output) + ".d"))
-    if not dependencies:
-        return False
-    built = output.stat().st_mtime_ns
-    for dependency in dependencies + [Path(d) for d in depends] \
-            + [Path(__file__).resolve()]:
-        try:
-            if dependency.stat().st_mtime_ns > built:
-                return False
-        except OSError:
-            return False
-    return True
 
 
 def run_shared(command: list[str], parsed: dict, depends: list[str]) -> int:
@@ -388,7 +320,7 @@ def run_shared(command: list[str], parsed: dict, depends: list[str]) -> int:
     output.parent.mkdir(parents=True, exist_ok=True)
     with open(str(output) + ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if is_fresh(output, depends + [parsed["source"]]):
+        if ah_pch.is_fresh(output, depends + [parsed["source"], Path(__file__).resolve()]):
             return 0
         temporary = output.with_name(f"{output.name}.tmp.{os.getpid()}")
         rewritten = []

@@ -290,10 +290,7 @@ def depfile_dependencies(depfile: Path) -> list[Path] | None:
     if not depfile.is_file():
         return None
     text = depfile.read_text(errors="replace").replace("\\\n", " ")
-    # The first rule only. -MP follows it with a phony target per header,
-    # and reading those as dependencies makes every file look missing and
-    # every PCH look stale, which is how this was found. Escaped spaces and
-    # hashes are the only quoting make depfiles have.
+    # First rule only: -MP phony targets would make every PCH look stale.
     first = next((line for line in text.splitlines() if ":" in line), "")
     _, sep, rest = first.partition(":")
     if not sep:
@@ -303,14 +300,14 @@ def depfile_dependencies(depfile: Path) -> list[Path] | None:
             for name in names if name != "\\"]
 
 
-def is_fresh(pch: Path, header_path: Path) -> bool:
+def is_fresh(pch: Path, extra=()) -> bool:
     if not pch.is_file() or pch.stat().st_size == 0:
         return False
     dependencies = depfile_dependencies(Path(str(pch) + ".d"))
     if not dependencies:
         return False
     built = pch.stat().st_mtime_ns
-    for dependency in dependencies + [header_path, Path(__file__).resolve()]:
+    for dependency in dependencies + [Path(d) for d in extra] + [Path(__file__).resolve()]:
         try:
             if dependency.stat().st_mtime_ns > built:
                 return False
@@ -350,7 +347,7 @@ def build(args: argparse.Namespace, flags: list[str], header: str,
     with open(str(pch) + ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         write_if_changed(header_path, header)
-        if not args.force and is_fresh(pch, header_path):
+        if not args.force and is_fresh(pch, [header_path]):
             print(pch)
             return 0
         temporary = pch.with_name(f"{pch.name}.tmp.{os.getpid()}")

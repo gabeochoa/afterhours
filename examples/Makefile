@@ -65,10 +65,7 @@ endif
 OUT := $(AFTERHOURS_ROOT)/output
 $(shell mkdir -p $(OUT))
 
-# Objects and per-configuration PCHs, as in tests/Makefile. The flags stay
-# stated per binary below and propagate to its object; tools/ah_compile.py
-# decides from the compile it was handed whether a PCH is honest, so the
-# optimised profiling builds stay plain and the UI examples do not.
+# ah_compile.py decides from the actual compile whether a PCH is honest.
 PYTHON3 ?= python3
 AH_COMPILE := $(PYTHON3) $(AFTERHOURS_ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
 OBJ := $(OUT)/obj/examples
@@ -97,18 +94,11 @@ $(EXAMPLE_BINS): %: $(OUT)/%
 
 all: $(addprefix $(OUT)/,graphics_example drawing_3d_example headless_validation text_input_placeholder perf_stress_test calendar_stress_test profile_harness)
 
-$(OUT)/graphics_example: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
-$(OUT)/graphics_example: INCLUDES_T = $(INCLUDES_RAYLIB)
-$(OUT)/graphics_example: LDFLAGS_T = $(LDFLAGS_RAYLIB)
-
-$(OUT)/drawing_3d_example: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
-$(OUT)/drawing_3d_example: INCLUDES_T = $(INCLUDES_RAYLIB)
-$(OUT)/drawing_3d_example: LDFLAGS_T = $(LDFLAGS_RAYLIB)
-
-# Headless validation - compares headless vs windowed rendering output
-$(OUT)/headless_validation: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
-$(OUT)/headless_validation: INCLUDES_T = $(INCLUDES_RAYLIB)
-$(OUT)/headless_validation: LDFLAGS_T = $(LDFLAGS_RAYLIB)
+RAYLIB_EXAMPLES := $(addprefix $(OUT)/,graphics_example drawing_3d_example \
+    headless_validation imm_visual_check on_draw_example calendar_stress_test)
+$(RAYLIB_EXAMPLES): CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(RAYLIB_EXAMPLES) $(OUT)/calendar_stress_test_opt: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(RAYLIB_EXAMPLES) $(OUT)/calendar_stress_test_opt: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
 # Placeholder repro - clicking a hint and typing used to abort the process.
 # Backend-free: it drives insert_char directly, so it needs no window and no
@@ -116,23 +106,8 @@ $(OUT)/headless_validation: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 $(OUT)/text_input_placeholder: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_USE_NONE=
 $(OUT)/text_input_placeholder: INCLUDES_T = -isystem $(INCLUDE_ROOT) -isystem $(BREW_PREFIX)/include
 
-# imm visual regression - renders imm UI to a hidden window, captures a PNG
-$(OUT)/imm_visual_check: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
-$(OUT)/imm_visual_check: INCLUDES_T = $(INCLUDES_RAYLIB)
-$(OUT)/imm_visual_check: LDFLAGS_T = $(LDFLAGS_RAYLIB)
-
-# on_draw example - pedagogical demo of with_on_draw_bg / with_on_draw_fg
-$(OUT)/on_draw_example: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
-$(OUT)/on_draw_example: INCLUDES_T = $(INCLUDES_RAYLIB)
-$(OUT)/on_draw_example: LDFLAGS_T = $(LDFLAGS_RAYLIB)
-
 # Performance stress tests - no raylib dependency
 $(OUT)/perf_stress_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_USE_NONE=
-
-# Calendar layout stress test - full rendering pipeline
-$(OUT)/calendar_stress_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
-$(OUT)/calendar_stress_test: INCLUDES_T = $(INCLUDES_RAYLIB)
-$(OUT)/calendar_stress_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
 run: graphics_example
 	$(OUT)/graphics_example
@@ -151,8 +126,6 @@ $(OUT)/perf_stress_test_opt: CXXFLAGS_T = $(CXXFLAGS_OPT) -DAFTER_HOURS_USE_NONE
 $(OBJ)/calendar_stress_test_opt.o: calendar_stress_test.cpp
 	$(AH_EXAMPLE_COMPILE)
 $(OUT)/calendar_stress_test_opt: CXXFLAGS_T = $(CXXFLAGS_OPT_RAYLIB)
-$(OUT)/calendar_stress_test_opt: INCLUDES_T = $(INCLUDES_RAYLIB)
-$(OUT)/calendar_stress_test_opt: LDFLAGS_T = $(LDFLAGS_RAYLIB)
 
 $(OUT)/profile_harness: CXXFLAGS_T = $(CXXFLAGS_OPT) -DAFTER_HOURS_USE_NONE=
 
