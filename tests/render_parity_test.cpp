@@ -1,25 +1,4 @@
-// render_parity_test.cpp
-// The unbatched renderer is the default, and this is the evidence behind
-// leaving it that way.
-//
-// ui::register_render_systems() passes use_batched=false, and ui::run()
-// calls that, so a game that doesn't ask gets RenderImm. Mailboy asked
-// whether the default should flip. Flipping it moves pixels for every game
-// that never chose, so the question worth answering first is narrower: do
-// the two renderers even agree on a representative screen, and what does
-// the batched path buy there?
-//
-// The scene is a settings screen with the awkward parts left in — sliders,
-// a checkbox, a toggle, a closed dropdown, a clipped scroll list, a
-// texture, a gradient, a shadow, a glow, a thick border, wrapped and
-// ellipsized text, a translucent overlay, a custom on-draw and elements on
-// three render layers. It wasn't tuned to make the answer come out clean.
-// The test renders it both ways in one headless GL process, counts every
-// differing pixel, and prints where they are.
-//
-// Timing is printed, never asserted. Headless GL on a shared machine
-// doesn't owe anyone a stable number, and a timing assertion here would
-// flake for reasons that have nothing to do with parity.
+// Representative settings screen both ways. Timing printed, never asserted.
 
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
@@ -62,9 +41,7 @@ void write_shot(const RGBACapture &c, const char *name) {
   img.data = nullptr;
 }
 
-// One settings screen. Everything is placed absolutely at the root so the
-// two runs can't disagree about layout — layout isn't what's under test,
-// and both renderers read the same rects either way.
+// Absolute placement: layout is not under test.
 void build_scene(ui_test::ImmTestHarness &h, raylib::Texture tex) {
   h.begin_frame();
   auto &ctx = h.context();
@@ -135,8 +112,6 @@ void build_scene(ui_test::ImmTestHarness &h, raylib::Texture tex) {
              .with_absolute_position(264, 468)
              .with_disabled(true));
 
-  // The right column carries the painters most likely to diverge: a
-  // texture, a gradient, a glow, a custom draw and a clipped list.
   image(ctx, next(),
         ComponentConfig{}
             .with_size({pixels(160), pixels(120)})
@@ -204,9 +179,7 @@ void build_scene(ui_test::ImmTestHarness &h, raylib::Texture tex) {
             .with_font_size(pixels(19))
             .with_render_layer(10));
 
-  // Translucent, on a higher layer, overlapping the panel edge and the
-  // buttons. Blending order is where a command buffer can quietly differ
-  // from immediate draws.
+  // Blending order is where a command buffer can differ.
   div(ctx, next(),
       ComponentConfig{}
           .with_size({pixels(300), pixels(90)})
@@ -249,7 +222,6 @@ Run render_scene(bool batched) {
     graphics::end_frame();
   };
 
-  // Warm the font atlas and text caches before either side is timed.
   draw_once();
   auto capture = capture_render_texture_rgba(graphics::get_render_texture());
   CHECK(capture.has_value());
@@ -258,8 +230,7 @@ Run render_scene(bool batched) {
   const auto start = std::chrono::steady_clock::now();
   for (int i = 0; i < kFrames; i++)
     draw_once();
-  // Readback is what makes the GPU finish, so the clock has to include it
-  // or this measures how fast commands queue.
+  // Readback makes the GPU finish; otherwise this times queueing.
   auto synced = capture_render_texture_rgba(graphics::get_render_texture());
   const auto elapsed = std::chrono::steady_clock::now() - start;
   CHECK(synced.has_value());
@@ -288,8 +259,6 @@ TEST(batched_and_unbatched_agree_on_a_settings_screen) {
   int max_delta = 0;
   double total_delta = 0.0;
   int x0 = a.width, y0 = a.height, x1 = -1, y1 = -1;
-  // Which horizontal band each differing pixel falls in, so a failure
-  // names the widget row instead of only counting.
   std::map<int, size_t> by_band;
   for (int y = 0; y < a.height; y++)
     for (int x = 0; x < a.width; x++) {
@@ -329,7 +298,6 @@ TEST(batched_and_unbatched_agree_on_a_settings_screen) {
          "ms/frame, batched %.3f ms/frame\n",
          unbatched.ms_per_frame, batched.ms_per_frame);
 
-  // The scene has to have painted something, or agreement means nothing.
   size_t painted = 0;
   for (size_t i = 0; i + 3 < a.pixels.size(); i += 4)
     if (a.pixels[i] != kClear.r || a.pixels[i + 1] != kClear.g ||
@@ -339,10 +307,7 @@ TEST(batched_and_unbatched_agree_on_a_settings_screen) {
   CHECK(painted > pixels / 2);
   CHECK(unbatched.commands > 40);
 
-  // Measured at zero on Aspen (Apple M4 Max, headless GL), repeatedly and
-  // in an -O2 build as well. The bounds leave room for a driver rounding
-  // an edge differently; they don't leave room for a renderer that stops
-  // painting a widget, since the smallest one here is thousands of pixels.
+  // Zero on Aspen; bounds allow driver rounding, not a missing widget.
   CHECK(differing_over_8 == 0);
   CHECK(differing <= 512);
 }
