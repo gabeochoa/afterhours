@@ -327,23 +327,27 @@ struct AutoLayout {
                                         text_scale);
     float spacing = 1.f + label.letter_spacing;
 
-    const auto measure_one = [&](const std::string &s) -> Vector2Type {
+    const auto measure_at = [&](const std::string &s,
+                                float size) -> Vector2Type {
       Vector2Type measured;
       if (external_measure_text)
-        measured = external_measure_text(font_name, s, font_size, spacing);
+        measured = external_measure_text(font_name, s, size, spacing);
       else if (auto *text_cache =
                    EntityHelper::get_singleton_cmp<ui::TextMeasureCache>())
-        measured = text_cache->measure(s, font_name, font_size, spacing);
+        measured = text_cache->measure(s, font_name, size, spacing);
       else {
         auto font_manager = EntityHelper::get_singleton_cmp<FontManager>();
         auto font = font_manager->get_font(font_name);
-        measured = measure_text(font, s.c_str(), font_size, spacing);
+        measured = measure_text(font, s.c_str(), size, spacing);
       }
       // The squeeze is measurement, applied here so wrapping, the box and
       // every constraint built on them see the same advance the renderer
       // draws. The cache underneath stays unsqueezed and shared.
       measured.x *= label.text_effects.scale_x();
       return measured;
+    };
+    const auto measure_one = [&](const std::string &s) {
+      return measure_at(s, font_size);
     };
 
     // A multi-line label is not the size of its joined string: it is as wide
@@ -369,20 +373,42 @@ struct AutoLayout {
                     ? ent.get<UIComponentDebug>().name()
                     : fmt::format("entity_{}", widget.id));
     }
-    // Runs only when something in them isn't text. Plain and styled labels
-    // keep the string path they've always measured through.
-    const bool has_objects =
-        std::any_of(label.spans.begin(), label.spans.end(),
-                    [](const TextSpan &s) { return s.object.has_value(); });
+    // Runs only when something in them isn't ordinary text at the label's
+    // size. Plain and styled labels keep the string path they've always
+    // measured through, which also means this still measures a bold span
+    // in the component's face; a script at least gets its own size, since
+    // a box sized for H2O at full size is visibly too wide, and a run bigger
+    // than the label gets a line tall enough to hold it.
+    const bool has_objects = std::any_of(
+        label.spans.begin(), label.spans.end(), [](const TextSpan &s) {
+          return s.object.has_value() || !text_span_sits_on_line(s);
+        });
     const auto measure_runs = [&](float max_w) {
       if (!has_objects)
         return ui::detail::measure_wrapped(content, max_w, measure_one);
+      const float measured_h = measure_one("Ag").y;
+      const float line_h = measured_h > 0.f ? measured_h : font_size;
+      // The same ascent baseline_offset asks for, so a box and a row of
+      // baseline-aligned children can't disagree about the face.
+      const auto ascent_at = [&](float size) {
+        if (external_baseline)
+          return external_baseline(font_name, size);
+        if (auto *fm = EntityHelper::get_singleton_cmp<FontManager>())
+          return text_ascent(fm->get_font(font_name), size);
+        return 0.8f * size;
+      };
       return ui::detail::measure_wrapped_runs(
           label.spans, max_w,
-          [&](const std::string &t, colors::FontWeight) {
-            return measure_one(t).x;
+          [&](const std::string &t, const TextSpan &run) {
+            return measure_at(t, text_span_font_size(run, font_size)).x;
           },
-          font_size, measure_one("Ag").y);
+          font_size, line_h, [&](const TextSpan &run) {
+            const float run_size = text_span_font_size(run, font_size);
+            const float run_h = measure_at("Ag", run_size).y;
+            return ui::detail::text_run_geometry(
+                run, font_size, line_h, line_h, ascent_at(font_size),
+                run_h > 0.f ? run_h : run_size, ascent_at(run_size));
+          });
     };
     Vector2Type result;
     int line_count = 1;
