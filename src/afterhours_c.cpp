@@ -1611,8 +1611,6 @@ ah_result ah_files_write_atomic(const char *path, const void *bytes,
 
 } // extern "C"
 
-/* Graphics */
-
 struct ah_render_texture {
   graphics::RenderTextureType texture{};
   uint64_t epoch = 0;
@@ -1715,21 +1713,18 @@ ah_result capture_ready(void *out) {
 }
 
 unsigned int window_flags_of(uint32_t flags) {
+  static constexpr std::pair<uint32_t, unsigned int> table[] = {
+      {AH_WINDOW_RESIZABLE, graphics::FLAG_WINDOW_RESIZABLE},
+      {AH_WINDOW_VSYNC, graphics::FLAG_VSYNC_HINT},
+      {AH_WINDOW_BORDERLESS, graphics::FLAG_BORDERLESS_WINDOWED_MODE},
+      {AH_WINDOW_HIDDEN, raylib::FLAG_WINDOW_HIDDEN},
+      {AH_WINDOW_UNDECORATED, raylib::FLAG_WINDOW_UNDECORATED},
+      {AH_WINDOW_TOPMOST, raylib::FLAG_WINDOW_TOPMOST},
+      {AH_WINDOW_ALWAYS_RUN, raylib::FLAG_WINDOW_ALWAYS_RUN}};
   unsigned int out = 0;
-  if (flags & AH_WINDOW_RESIZABLE)
-    out |= graphics::FLAG_WINDOW_RESIZABLE;
-  if (flags & AH_WINDOW_VSYNC)
-    out |= graphics::FLAG_VSYNC_HINT;
-  if (flags & AH_WINDOW_BORDERLESS)
-    out |= graphics::FLAG_BORDERLESS_WINDOWED_MODE;
-  if (flags & AH_WINDOW_HIDDEN)
-    out |= raylib::FLAG_WINDOW_HIDDEN;
-  if (flags & AH_WINDOW_UNDECORATED)
-    out |= raylib::FLAG_WINDOW_UNDECORATED;
-  if (flags & AH_WINDOW_TOPMOST)
-    out |= raylib::FLAG_WINDOW_TOPMOST;
-  if (flags & AH_WINDOW_ALWAYS_RUN)
-    out |= raylib::FLAG_WINDOW_ALWAYS_RUN;
+  for (const auto [bit, value] : table)
+    if (flags & bit)
+      out |= value;
   return out;
 }
 
@@ -1818,8 +1813,6 @@ ah_result ah_graphics_init(const ah_config *config) {
     gfx.config.title = gfx.title.c_str();
     gfx.logical_width = config->width;
     gfx.logical_height = config->height;
-    // The windowed backend sets a target fps and never reads
-    // uncapped_fps, so the facade finishes that job here.
     if (config->uncapped_fps && !graphics::is_headless())
       graphics::set_target_fps(0);
     return AH_OK;

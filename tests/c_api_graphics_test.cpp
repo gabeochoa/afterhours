@@ -1,5 +1,3 @@
-// The scenario lives in c_api_graphics_consumer.c, so the pixels come
-// from a C program. This file only resolves the shot directory.
 #include "../src/afterhours_c.h"
 
 #include <cstdio>

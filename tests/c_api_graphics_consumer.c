@@ -1,4 +1,3 @@
-/* A scene drawn and captured entirely through the C boundary. */
 #include "../src/afterhours_c.h"
 
 #include <stdio.h>
@@ -37,8 +36,6 @@ static int near_pixel(const ah_image *image, int x, int y, int r, int g,
   return dr <= 3 && dg <= 3 && db <= 3 && p[3] == 255;
 }
 
-/* The same base scene in both shots. Before has no feedback inset,
- * because the boundary this PR adds is what the inset needs. */
 static void draw_base(void) {
   ah_draw_clear(rgb(24, 32, 58));
   ah_draw_rectangle_gradient_v((ah_rect){0, 0, 480, 180}, rgb(42, 78, 140),
@@ -106,7 +103,6 @@ int ah_c_graphics_scenario(const char *shot_dir, int *out_checks) {
   CHECK(ah_graphics_cursor_mode() == AH_CURSOR_HIDDEN);
   CHECK(ah_graphics_set_cursor_mode(AH_CURSOR_FREE) == AH_OK);
 
-  /* Before: the base scene, rendered and written through the facade. */
   CHECK(ah_graphics_begin_frame() == AH_OK);
   CHECK(ah_graphics_begin_frame() == AH_ERROR_INVALID_STATE);
   draw_base();
@@ -120,14 +116,12 @@ int ah_c_graphics_scenario(const char *shot_dir, int *out_checks) {
   CHECK(frame.width == 480 && frame.height == 270 && frame.stride == 1920);
   CHECK(frame.length == (size_t)480 * 270 * 4 &&
         frame.format == AH_PIXELS_RGBA8);
-  /* The sun sits near the top. Bottom-up rows would put it at 270-58. */
   CHECK(near_pixel(&frame, 392, 58, 246, 205, 92));
   CHECK(!near_pixel(&frame, 392, 212, 246, 205, 92));
   CHECK(near_pixel(&frame, 240, 250, 18, 48, 52));
   ah_image_free(&frame);
   CHECK(frame.pixels == NULL);
 
-  /* An asymmetric target settles the row order without argument. */
   ah_render_texture *inset = ah_render_texture_create(160, 90);
   CHECK(inset != NULL);
   int32_t w = 0, h = 0;
@@ -162,7 +156,6 @@ int ah_c_graphics_scenario(const char *shot_dir, int *out_checks) {
   CHECK(ah_render_texture_capture(NULL, &target) ==
         AH_ERROR_INVALID_ARGUMENT);
 
-  /* After: the same scene with the captured target drawn back in. */
   CHECK(ah_graphics_begin_frame() == AH_OK);
   draw_base();
   ah_draw_rectangle((ah_rect){24, 24, 172, 102}, rgb(245, 245, 245));
@@ -170,8 +163,6 @@ int ah_c_graphics_scenario(const char *shot_dir, int *out_checks) {
   CHECK(ah_graphics_end_frame() == AH_OK);
   shot(shot_dir, "after.png");
   CHECK(ah_graphics_capture_frame(&frame) == AH_OK);
-  /* Red still on top inside the inset, and the base scene unchanged
-   * where the inset doesn't cover it. */
   CHECK(near_pixel(&frame, 110, 34, 220, 38, 48));
   CHECK(near_pixel(&frame, 110, 112, 28, 70, 220));
   CHECK(near_pixel(&frame, 392, 58, 246, 205, 92));
@@ -185,7 +176,6 @@ int ah_c_graphics_scenario(const char *shot_dir, int *out_checks) {
   CHECK(ah_graphics_shutdown() == AH_ERROR_INVALID_STATE);
   CHECK(ah_graphics_context_epoch() == epoch + 1);
 
-  /* HiDPI, time scale, and a stale handle from the last session. */
   CHECK(ah_config_default(&config) == AH_OK);
   config.display = AH_DISPLAY_HEADLESS;
   config.width = 64;
