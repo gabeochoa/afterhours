@@ -1,6 +1,3 @@
-// Sokol's pending input from typed events, with no window: the snapshot a
-// host samples instead of reading metal_detail::InputState by hand.
-
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
 #endif

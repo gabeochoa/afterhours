@@ -1,6 +1,3 @@
-// Pending input, sampled without consuming it: the injector a script drives,
-// and the raylib latch a poll leaves behind.
-
 #define FMT_HEADER_ONLY
 #include <afterhours/src/plugins/input_system.h>
 
@@ -31,7 +28,6 @@ int main() {
   check(!idle.any() && !idle.held && !idle.wants_frame(),
         "nothing injected, nothing pending");
 
-  // Text first, because it is the queue that could not be looked at.
   testing::test_input::push_text("hi");
   auto text = input::pending_activity();
   check(text.contains(Bits::Text), "characters waiting say so");
@@ -76,9 +72,6 @@ int main() {
             !input::pending_activity().contains(Bits::Window),
         "taking it is what clears the bit");
 
-  // The raylib latch, as a poll leaves it. No window in this process, so the
-  // state is set the way capture_host_input sets it; what is under test is
-  // that the reduction reads it without taking anything.
   auto &state = graphics::raylib_backend::host_input_state();
   state = {};
   state.chars = {'x', 'y'};

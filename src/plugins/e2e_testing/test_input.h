@@ -85,10 +85,6 @@ inline void clear_queue() {
     detail::key_queue.pop();
 }
 
-// What the injector has pending, in the same bits a backend reports. A test
-// that drives a host loop by deciding whether a frame is due has to be able
-// to see its own script, or the only input it can inject is input the loop
-// ignores.
 inline input_activity::Snapshot pending_activity() {
   input_activity::Snapshot out;
   out.generation = input_activity::generation();

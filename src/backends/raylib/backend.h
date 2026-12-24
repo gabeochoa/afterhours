@@ -112,9 +112,6 @@ struct HostInputState {
   bool have_mouse = false;
   raylib::Vector2 last_mouse{};
   bool button_down[7]{};
-  // The edges themselves, not only that there were some. A host that samples
-  // the activity, decides the cap has not come due and polls again would
-  // otherwise be told a key was pressed and then be unable to find out which.
   bool key_pressed[512]{};
   bool key_released[512]{};
   bool key_repeat[512]{};
@@ -195,9 +192,7 @@ struct HostInputActivity {
   bool continuous = false;
 };
 
-// Take what the last poll produced, once. Raylib's state does not move
-// between polls, so a second look would only latch the same edges again --
-// and after a frame boundary cleared them, it would resurrect them.
+// Once per poll: second look would resurrect cleared edges.
 inline void capture_host_input() {
   auto &s = host_input_state();
   if (!raylib::IsWindowReady())
@@ -224,8 +219,6 @@ inline void capture_host_input() {
     s.files_dropped = true;
     found |= input_activity::Bits::Window;
   }
-  // Button edges from levels, not IsMouseButtonPressed: that query loses
-  // presses on macOS, which is why mouse_edges.h exists.
   for (int b = 0; b < 7; b++) {
     const bool down = raylib::IsMouseButtonDown(b);
     if (down != s.button_down[b]) {
@@ -235,10 +228,6 @@ inline void capture_host_input() {
     }
     s.button_down[b] = down;
   }
-  // The queues catch a tap that began and ended inside one poll, where the
-  // pressed array sees no change at all; the arrays catch the keys that
-  // queue nothing. Every key, because the latch is what a deferred frame
-  // reads and stopping at the first edge would keep the rest for nobody.
   for (int k = 32; k < 512; k++) {
     s.key_pressed[k] = s.key_pressed[k] || raylib::IsKeyPressed(k);
     s.key_released[k] = s.key_released[k] || raylib::IsKeyReleased(k);
@@ -264,7 +253,6 @@ inline bool host_input_held() {
   return false;
 }
 
-// The pending input, reduced without consuming any of it.
 inline input_activity::Snapshot pending_input_activity() {
   capture_host_input();
   const auto &s = host_input_state();
@@ -906,8 +894,7 @@ struct RaylibPlatformAPI {
   static void end_shader_mode() { raylib::EndShaderMode(); }
 
   // ── Input: keyboard ──
-  // Latched or live: the latch holds an edge a later poll cleared, and the
-  // live query covers a host that never asked the backend to look.
+  // Latched (deferred) or live (host never asked).
   static bool is_key_pressed(int key) {
     return (key >= 0 && key < 512 &&
             raylib_backend::host_input_state().key_pressed[key]) ||

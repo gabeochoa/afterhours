@@ -391,11 +391,7 @@ struct InputState {
   int char_queue_head = 0;
   int char_queue_tail = 0;
 
-  // A lifecycle event arrived since the last frame. The window queue says
-  // the same thing for the events it carries, but an app may take that queue
-  // before deciding whether to draw, and focus is not in it yet.
   bool window_changed = false;
-  // Enter, leave and touch, which no other field here records.
   bool pointer_changed = false;
 
   static constexpr int KEY_QUEUE_SIZE = 16;
@@ -432,10 +428,6 @@ inline void input_begin_frame() {
   s.pointer_changed = false;
 }
 
-// The pending input, reduced without consuming any of it. Edges and queues
-// are the bits; levels are `held`. Characters stay queued for the field that
-// reads them, which is the whole reason this cannot be built from the public
-// getters.
 inline input_activity::Snapshot pending_input_activity() {
   const auto &s = input_state();
   input_activity::Snapshot out;
@@ -671,9 +663,6 @@ inline void sokol_event_cb(const sapp_event *ev) {
   }
 
   {
-    // The generation a host samples. Bits are read back from the state below,
-    // so a control character that queues nothing and a move to where the
-    // pointer already was do not count as events.
     using input_activity::Bits;
     switch (ev->type) {
     case SAPP_EVENTTYPE_KEY_DOWN:

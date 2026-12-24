@@ -1550,24 +1550,14 @@ struct input : developer::Plugin {
         return *ic;
     }
 
-    // The last frame the collector collected, mapped actions only. For
-    // deciding whether to run a frame at all, pending_activity below.
     static InputActivity input_activity() {
         auto collector = get_input_collector();
         if (!collector.has_value()) return {};
         return collector.input_activity();
     }
 
-    // What the backend has pending right now, sampled without consuming it:
-    // pointer, key, text, wheel and window bits, whether anything is held,
-    // and a generation that moves with every event. This is the question a
-    // host loop asks before a frame, and the one that used to require reading
-    // a backend's private input state because the character queue could not
-    // be looked at without draining it.
-    //
-    // In e2e test mode the injector is the only source, as it is for every
-    // other query here; outside it, injected input merges with the backend's
-    // because the injector is also read first there.
+    // Non-consuming pending bits/held/generation. Test mode injector
+    // only; outside, injector merges.
     static ::afterhours::input_activity::Snapshot pending_activity() {
         using Snapshot = ::afterhours::input_activity::Snapshot;
         Snapshot out;
