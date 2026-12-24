@@ -170,19 +170,11 @@ inline void simulate_middle_click(float x, float y) {
   m.auto_release = true;
 }
 
-// Reset per-frame state. The app loop calls this at the top of its frame, and
-// commands inject after it, so anything still queued here is what the previous
-// frame declined to read.
 inline void reset_frame() {
   detail::key_consumed = false;
   detail::char_consumed = false;
 
-  // Characters nobody read die with the frame, exactly as they do in raylib
-  // and sokol (#609). Without this the injector is the one input source that
-  // keeps a run typed at a disabled field and hands it to the next live one,
-  // so a script would fail on text a real keyboard never produces -- or, just
-  // as badly, pass on it. Only characters go: a queued key entry still belongs
-  // to the key path, which has its own frame rules.
+  // Unread chars die with frame; queued keys keep own rules.
   {
     std::queue<KeyPress> kept;
     while (!detail::key_queue.empty()) {

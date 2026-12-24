@@ -554,20 +554,8 @@ struct RaylibPlatformAPI {
   // ── Frame ──
   static void begin_drawing() { raylib::BeginDrawing(); }
   static void end_drawing() {
-    // Characters nobody read die with the frame. A text field reads the queue
-    // only while it's focused and a disabled field is never focused, so
-    // typing at a sheet-covered card used to leave the run in raylib's queue
-    // until the next live field prepended it to whatever was typed there
-    // (#609).
-    //
-    // Draining has to happen here, and before EndDrawing rather than after.
-    // Raylib polls input inside EndDrawing, so at this moment the queue holds
-    // exactly what the frame that just ran declined to read, while a drain
-    // afterwards would eat the typing EndDrawing had just collected for the
-    // next one. graphics::end_frame() is no good either: it only unbinds the
-    // render texture, and plenty of loops read input after it or never call
-    // it at all. Any loop that receives raylib input calls end_drawing,
-    // because that's what polls.
+    // Unread chars die with frame. Before EndDrawing: it polls next
+    // frame input, so draining after would eat that.
     if (raylib::IsWindowReady())
       while (raylib::GetCharPressed() > 0) {
       }

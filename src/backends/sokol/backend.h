@@ -393,9 +393,7 @@ inline InputState &input_state() {
   return s;
 }
 
-// Clears edge-triggered state once a frame has run. Both loops call it after
-// the app's frame callback, so despite the name it's the end of the frame
-// that just read this input, not the start of the next one.
+// Clears edges after frame callback (despite name).
 inline void input_begin_frame() {
   auto &s = input_state();
   for (int i = 0; i < MAX_KEYS; i++) {
@@ -414,13 +412,7 @@ inline void input_begin_frame() {
   s.scroll_precise = false;
   s.key_queue_len = 0;
   s.key_queue_read = 0;
-  // Characters nobody read die with the frame, the way unread keys always
-  // have. A text field reads the queue only while it's focused and a disabled
-  // field is never focused, so typing at a sheet-covered card used to leave
-  // the run sitting here until the next live field prepended it to whatever
-  // was typed there (#609: "leaked", then "lands", read "leakedlands"). A
-  // character is an edge; keeping it past its frame only ever re-attributes
-  // it to a later screen.
+  // Unread chars die with frame.
   s.char_queue_head = s.char_queue_tail;
 }
 
