@@ -1,7 +1,3 @@
-// Binary atomic writes with a .bak and a read that falls back (plant G8),
-// against real files in a temp directory. The payload carries a magic and
-// a checksum of its own, because that's the shape a save has and it's
-// what lets corruption be a thing the test can actually cause.
 #include <afterhours/src/plugins/files.h>
 
 #include <cstdio>
@@ -17,7 +13,6 @@ static void check(bool ok, const char *what) {
   if (ok) passed++; else std::fprintf(stderr, "  FAIL: %s\n", what);
 }
 
-// "SV" + version + every byte value in turn + a checksum byte.
 static std::vector<std::uint8_t> save(std::uint8_t version, int repeats = 4) {
   std::vector<std::uint8_t> out{'S', 'V', version};
   for (int r = 0; r < repeats; r++)
@@ -61,7 +56,6 @@ int main() {
   check(files::read_bytes(files::backup_path(path)) == save(2),
         "rotation keeps exactly one generation back");
 
-  // Corrupt the primary the way a torn write or a bad sector would.
   scribble(path, "SV\x03 truncated");
   got = files::read_with_backup(path, valid_save);
   check(got && got->from_backup && got->bytes == save(2),
@@ -80,7 +74,6 @@ int main() {
   check(!files::read_with_backup(dir / "never.bin", valid_save),
         "neither file is nothing either");
 
-  // keep_backup is opt-in, and an empty payload is a real payload.
   check(files::write_bytes_atomic(path, save(4), true), "save again");
   scribble(files::backup_path(path), "sentinel");
   check(files::write_bytes_atomic(path, save(5)), "unbacked save");
