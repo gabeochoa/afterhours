@@ -1372,6 +1372,7 @@ struct HandleStrips : SystemWithUIContext<ui::HasStrip> {
     // for on the next frame must not still be waiting a second later.
     strip.pressed.reset();
     strip.clicked.reset();
+    strip.pointer_pressed = false;
     if (!context || !component.was_rendered_to_screen ||
         component.should_hide || entity.has<ShouldHide>() ||
         is_disabled(entity) || entity.has<IgnorePointerEvents>() ||
@@ -1380,6 +1381,8 @@ struct HandleStrips : SystemWithUIContext<ui::HasStrip> {
         context->pointer_is_owned_externally()) {
       strip.hovered.reset();
       strip.held.reset();
+      strip.pointer_fraction.reset();
+      strip.pointer_held = false;
       return;
     }
 
@@ -1407,16 +1410,40 @@ struct HandleStrips : SystemWithUIContext<ui::HasStrip> {
                         ? strip.item_at(world.rect, point)
                         : std::nullopt;
 
+    const float extent =
+        strip.axis == Axis::X ? world.rect.width : world.rect.height;
+    const bool inside = point.x >= world.rect.x && point.y >= world.rect.y &&
+                        point.x < world.rect.x + world.rect.width &&
+                        point.y < world.rect.y + world.rect.height;
+    // While held, hot is locked to this strip and the fraction clamps, so
+    // a scrub dragged past an end parks at that end instead of stopping.
+    // The clip check drops out for the same reason: the press already
+    // proved the pointer was on the strip when it started.
+    strip.pointer_fraction =
+        context->is_hot(entity.id) && (!clipped || strip.pointer_held) &&
+                extent > 0.f
+            ? std::optional<float>(std::clamp(
+                  ((strip.axis == Axis::X ? point.x - world.rect.x
+                                          : point.y - world.rect.y) /
+                   extent),
+                  0.f, 1.f))
+            : std::nullopt;
+
     if (context->mouse.just_pressed) {
       strip.held = context->is_active(entity.id) ? strip.hovered
                                                   : std::nullopt;
       strip.pressed = strip.held;
+      strip.pointer_held =
+          context->is_active(entity.id) && inside && !clipped;
+      strip.pointer_pressed = strip.pointer_held;
     } else if (context->mouse.just_released) {
       if (strip.held && strip.hovered == strip.held)
         strip.clicked = strip.held;
       strip.held.reset();
+      strip.pointer_held = false;
     } else if (!context->mouse.left_down) {
       strip.held.reset();
+      strip.pointer_held = false;
     }
   }
 };

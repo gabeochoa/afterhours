@@ -918,6 +918,14 @@ struct HasStrip : BaseComponent {
   std::optional<size_t> pressed; // the press edge, one pass only
   std::optional<size_t> held;    // where the held press started
   std::optional<size_t> clicked; // released on the item it started on
+  // The pointer itself, 0..1 along the axis and clamped to the strip, for
+  // a caller scrubbing continuously rather than item by item (a minimap).
+  // Present while the strip is hot, which includes a held press dragged
+  // off it -- hence the clamp, and hence held surviving a gap: the press
+  // belongs to the rect, not to whichever item happened to be under it.
+  std::optional<float> pointer_fraction;
+  bool pointer_pressed = false; // the press edge, one pass only
+  bool pointer_held = false;
 
   [[nodiscard]] bool slot_drawable(size_t index) const {
     if (index >= slots.size())
@@ -964,6 +972,14 @@ struct HasStrip : BaseComponent {
     }
     return found;
   }
+};
+
+// A minimap's scrub, retained across builds: how far into the viewport
+// the press grabbed, in content pixels, so dragging the viewport rect
+// doesn't first jump it under the cursor.
+struct HasMinimap : BaseComponent {
+  float grab_offset = 0.f;
+  bool scrubbing = false;
 };
 
 // Marker component that enables scissor clipping for children
