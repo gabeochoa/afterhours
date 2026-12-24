@@ -916,12 +916,8 @@ struct ComponentConfig {
     rotation = deg;
     return *this;
   }
-  /// Tilt this whole subtree in 3D. Positive rotate_y turns the right edge
-  /// away, positive rotate_x the top edge; distance is the viewer distance
-  /// in pixels and with_origin picks the hinge. The subtree paints
-  /// offscreen and composites over the flat UI (raylib; other backends log
-  /// @notimplemented and draw it flat), cropped to this box. Clicks are
-  /// inverse-projected, so children stay clickable where they look.
+  /// Tilt this subtree in 3D (raylib; elsewhere flat), cropped to this box,
+  /// with with_origin as the hinge. Clicks are inverse-projected.
   ComponentConfig &with_perspective(float rotate_x_deg, float rotate_y_deg,
                                     float distance = 900.f) {
     perspective = PerspectiveTransform{rotate_x_deg, rotate_y_deg, distance};

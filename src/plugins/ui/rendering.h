@@ -1921,9 +1921,7 @@ inline void draw_radial_glow(Vector2Type center, float radius_x,
 
 namespace detail {
 
-// One tilted subtree pulled out of the frame's render commands. Both
-// renderers extract before they sort or prepare focus paint, paint the
-// flat UI as they always did, and composite these over it at the end.
+// Extracted before sorting/focus paint, composited over the flat UI.
 struct PerspectiveSubtree {
   EntityID root = -1;
   std::vector<RenderInfo> cmds;
@@ -1963,8 +1961,7 @@ extract_perspective_subtrees(UIContext<InputAction> &context) {
 }
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-// Draws keep logical coordinates in a denser target, the same projection
-// override begin_frame applies for supersampling.
+// Keep logical coordinates in a denser target (supersampling).
 inline void bind_logical_target(graphics::RenderTextureType &rt, int width,
                                 int height) {
   begin_texture_mode(rt);
@@ -1982,10 +1979,7 @@ inline void bind_logical_target(graphics::RenderTextureType &rt, int width,
 inline void draw_projected_panel(TextureType texture, RectangleType rect,
                                  const PerspectiveTransform &t, int width,
                                  int height) {
-  // The batch interpolates texture coordinates linearly across a triangle,
-  // so one quad would crease down its diagonal. A modest grid keeps the
-  // error under a pixel at book-cover angles, which is what the game that
-  // asked for this did by hand with 24 slices.
+  // Linear texture interpolation would crease one quad; subdivide it.
   constexpr int STEPS = 16;
   std::array<std::array<std::optional<Vector2Type>, STEPS + 1>, STEPS + 1>
       points;
@@ -2017,8 +2011,7 @@ inline void draw_projected_panel(TextureType texture, RectangleType rect,
   begin_draw(DrawMode::Quads);
   for (int j = 0; j < STEPS; ++j)
     for (int i = 0; i < STEPS; ++i) {
-      // Screen-clockwise quads get culled, and a panel tilted past
-      // edge-on flips its winding, so normalize each cell.
+      // Past edge-on the winding flips and culling would eat the cell.
       int cell[4][2] = {{i, j}, {i, j + 1}, {i + 1, j + 1}, {i + 1, j}};
       const Vector2Type a = *points[j][i];
       const Vector2Type b = *points[j][i + 1];
@@ -2054,10 +2047,8 @@ inline void draw_perspective_subtrees(
       log_error("with_perspective: couldn't create the offscreen target");
       continue;
     }
-    // Screen-sized and in place, so ancestor scroll, scissors, 2D rotation
-    // and opacity all land in the capture exactly as the flat renderer
-    // would have painted them. Separate alpha factors keep translucent
-    // content from squaring its alpha against a cleared target.
+    // In place, so scroll/scissors/rotation land as flat; separate alpha
+    // factors keep translucent content from squaring its alpha.
     bind_logical_target(has.target->rt, width, height);
     graphics::clear_background(colors::transparent());
     {
@@ -2070,8 +2061,7 @@ inline void draw_perspective_subtrees(
         }
     }
     end_texture_mode();
-    // Render textures don't nest: ending one returns to the screen, so put
-    // the frame's own target back before compositing.
+    // Render textures don't nest; restore the frame target first.
     bind_logical_target(graphics::get_render_texture(), width, height);
     draw_projected_panel(has.target->texture(), perspective_flat_rect(root),
                          has.transform, width, height);
@@ -3716,8 +3706,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // Execute all commands with batching
     BatchedRenderer renderer;
     renderer.render(buffer, font_manager);
-    // A tilted subtree paints through the immediate renderer into its
-    // target; batching one panel on its own would buy nothing.
     RenderImm<InputAction> imm_renderer;
     detail::draw_perspective_subtrees(context, perspective, [&](Entity &ent) {
       imm_renderer.render(context, font_manager, ent);

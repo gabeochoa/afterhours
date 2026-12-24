@@ -183,9 +183,7 @@ static inline bool point_in_hit_rect(const Entity &entity,
   }
   const WorldTransform world = resolve_world_transform(entity, rect);
   rect = world.rect;
-  // A tilted subtree was captured flat and then projected, clips included,
-  // so send the pointer back through the same mapping and run the flat
-  // test unchanged. Edge-on panels hit nothing.
+  // Inverse-project the pointer, then run the flat test (clips included).
   input::MousePosition flat = pos;
   if (const Entity *root = perspective_root(entity)) {
     const auto unprojected = perspective_unproject(

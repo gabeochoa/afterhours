@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **`with_perspective(rotate_x, rotate_y, distance)` tilts a whole imm subtree in 3D.** The subtree paints into a cached offscreen target in place, so its text, images, scroll, scissors and 2D rotation all land as the flat renderer would have drawn them, and then composites over the flat UI as a subdivided projected quad. Clicks go back through the inverse mapping, so a button on a swinging book cover is clickable where it looks, and an edge-on panel hits nothing. Raylib for now; other backends log `@notimplemented` once and draw the subtree flat. Covered by `perspective_subtree_test`.
+- **`with_perspective(rotate_x, rotate_y, distance)` tilts a whole imm subtree in 3D.** It paints offscreen in place and composites as a projected quad, clicks inverse-projected; raylib for now, other backends draw it flat.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

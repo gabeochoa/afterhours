@@ -419,20 +419,14 @@ struct HasUIModifiers : BaseComponent {
   }
 };
 
-
-// A 3D tilt for one subtree, in the CSS sense: rotate_y turns the right
-// edge away, rotate_x turns the top edge away, and distance is how far the
-// viewer sits from the panel in pixels. The renderer paints the subtree
-// offscreen and composites it as a projected quad; these two functions are
-// the whole mapping, so rendering and hit testing can't disagree.
+// CSS-style tilt: positive rotate_y/x turn the right/top edge away; distance
+// is the viewer distance in pixels. Rendering and hits share this mapping.
 struct PerspectiveTransform {
   float rotate_x_deg = 0.f;
   float rotate_y_deg = 0.f;
   float distance = 900.f;
   float origin_x = 0.5f;
   float origin_y = 0.5f;
-
-  bool operator==(const PerspectiveTransform &) const = default;
 };
 
 namespace perspective_detail {
@@ -456,9 +450,7 @@ inline Vector2Type origin_of(RectangleType rect, const PerspectiveTransform &t) 
 }
 } // namespace perspective_detail
 
-// Where a flat point inside rect lands on screen. Nothing when the point
-// reaches the viewer plane, which the renderer treats as a bad distance
-// rather than drawing a flipped quad.
+// Nothing at the viewer plane, rather than drawing a flipped quad.
 inline std::optional<Vector2Type>
 perspective_project(RectangleType rect, const PerspectiveTransform &t,
                     Vector2Type point) {
@@ -475,8 +467,7 @@ perspective_project(RectangleType rect, const PerspectiveTransform &t,
                      o.y + (x * b.ay + y * b.by) * scale};
 }
 
-// The inverse, for the pointer. Nothing when the panel is edge-on, because
-// a line on screen doesn't name a point on the panel.
+// The pointer inverse; nothing when edge-on.
 inline std::optional<Vector2Type>
 perspective_unproject(RectangleType rect, const PerspectiveTransform &t,
                       Vector2Type screen) {
@@ -485,8 +476,7 @@ perspective_unproject(RectangleType rect, const PerspectiveTransform &t,
   const auto b = perspective_detail::basis(t);
   const Vector2Type o = perspective_detail::origin_of(rect, t);
   const float sx = screen.x - o.x, sy = screen.y - o.y;
-  // screen * (1 - z/distance) = rotated xy, and z is linear in x and y,
-  // so the whole inverse is one 2x2 solve.
+  // z is linear in x and y, so the inverse is one 2x2 solve.
   const float m00 = b.ax + sx * b.az / t.distance;
   const float m01 = b.bx + sx * b.bz / t.distance;
   const float m10 = b.ay + sy * b.az / t.distance;
@@ -503,8 +493,7 @@ perspective_unproject(RectangleType rect, const PerspectiveTransform &t,
 
 struct HasPerspective : BaseComponent {
   PerspectiveTransform transform;
-  // Screen-sized, cached on the entity: a swinging cover shouldn't
-  // allocate a framebuffer per frame.
+  // Cached screen-sized target, not a framebuffer per frame.
   std::shared_ptr<RenderTarget> target;
 };
 
