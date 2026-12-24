@@ -16,11 +16,9 @@ FAILING = PASSING.replace("assertTrue", "assertFalse")
 class RunnerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.tools = Path(self.tmp.name) / "tools"
         self.tools.mkdir()
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def run_runner(self):
         return subprocess.run([sys.executable, str(RUNNER), str(self.tools)],

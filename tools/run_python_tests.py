@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
-"""Run every tools/test_*.py, and refuse to pass on nothing.
-
-CI builds C++ binaries and runs them, so a Python test beside a tool ran
-nowhere unless somebody remembered it by hand. Discovery is the wiring:
-a new test file needs no workflow or Makefile edit to be covered.
-
-The two exceptions already run from a C++ gate in the macOS job, which is
-also where their toolchains would belong. This script checks that gate
-still exists rather than trusting the exclusion, because an exclusion
-whose gate is gone is the same orphaned check in a new costume.
-"""
-
-from __future__ import annotations
+"""Discover tools/test_*.py; fail on nothing or a missing exclusion gate."""
 
 import sys
 import unittest
