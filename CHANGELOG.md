@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Scrollbars can behave like macOS overlay scrollers.** `with_scrollbar_visibility(ScrollbarVisibility::WhileActive)` shows nothing at rest, a bar while the view is being scrolled or pointed at, and then a fade after `Theme::scrollbar_hold_seconds` and `scrollbar_fade_seconds`; instant motion keeps the hold and drops the fade. Wheel, thumb drags, momentum, keyboard focus, synced panes and programmatic jumps all count, so an app doesn't need to drive the bool from its own hover test any more. `show_scrollbar` keeps its old meaning and still wins, `Always` remains the default, and pairing `WhileActive` with `with_scrollbar_gutter()` keeps the content still as the bar comes and goes.
+- **Overlay scrollbars.** `ScrollbarVisibility::WhileActive` shows a bar while the view scrolls or is hovered, then fades it after the theme's hold; instant motion keeps the hold. `show_scrollbar` still wins and `Always` remains the default.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

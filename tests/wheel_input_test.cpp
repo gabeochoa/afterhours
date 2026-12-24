@@ -65,7 +65,6 @@ TEST(shift_wheel_scrolls_a_horizontal_view) {
   testing::test_input::detail::test_mode = false;
 }
 
-
 TEST(a_wheel_notch_shows_a_while_active_bar_on_that_frame) {
   ui_test::ImmTestHarness h;
   testing::test_input::detail::test_mode = true;
@@ -82,29 +81,21 @@ TEST(a_wheel_notch_shows_a_while_active_bar_on_that_frame) {
   Theme theme;
   CHECK(scrollbar_alpha(scroll, theme) == 0.f);
 
-  // The ease runs before the wheel is read, so without the system saying so
-  // the bar would arrive a frame after the notch that caused it.
   wheel_over(h, view.ent(), {50, 50}, 0, -1);
   CHECK(scroll.scroll_target.y > 0.f);
   CHECK(scroll.activity.pointer_over);
   CHECK(scroll.activity.seconds_since_activity == 0.f);
   CHECK(scrollbar_alpha(scroll, theme) == 1.f);
 
-  // A notch at the end of the list didn't scroll anything, so it shouldn't
-  // restart the hold. The pointer is still over the view, which shows the
-  // bar on its own; the clock is what says the notch wasn't activity.
   scroll.scroll_offset = scroll.scroll_target = scroll.last_eased_offset = {0, 500};
   scroll.activity.seconds_since_activity = 5.f;
   wheel_over(h, view.ent(), {50, 50}, 0, -1);
   CHECK_APPROX(scroll.scroll_target.y, 500);
   CHECK(scroll.activity.seconds_since_activity > 5.f);
 
-  // Scrolling back from the end counts again.
   wheel_over(h, view.ent(), {50, 50}, 0, 1);
   CHECK(scroll.activity.seconds_since_activity == 0.f);
 
-  // A view the pointer has left doesn't keep its bar. Settle it first, or the
-  // ease catches up with the notch above and that's real movement.
   scroll.scroll_offset = scroll.last_eased_offset = scroll.scroll_target;
   scroll.activity.seconds_since_activity = 5.f;
   wheel_over(h, view.ent(), {500, 500}, 0, 0);

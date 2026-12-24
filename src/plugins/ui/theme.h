@@ -521,13 +521,6 @@ struct Theme {
   // floor is separate and still clamps.
   float min_font_size_warn_720p = 0.f;
 
-  // ===== Overlay scrollbars =====
-  // How long a ScrollbarVisibility::WhileActive bar stays at full strength
-  // after the last scroll, and how long it then takes to leave. The hold is
-  // the one that matters: too short and the bar blinks between the notches of
-  // a slow wheel, which is worse than a bar that never leaves. A fade of zero
-  // makes it disappear the moment the hold ends, which is a legitimate thing
-  // to want and also what instant motion does on its own.
   float scrollbar_hold_seconds = 0.8f;
   float scrollbar_fade_seconds = 0.35f;
 

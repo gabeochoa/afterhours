@@ -98,10 +98,7 @@ struct ComponentConfig {
   Overflow overflow_x = Overflow::Visible;
   Overflow overflow_y = Overflow::Visible;
   bool scrollbar_gutter = false;
-  // Unset means the config has no opinion, which matters more here than it
-  // usually does: an app that reaches into HasScrollView and sets the timing
-  // itself shouldn't have next frame's rebuild quietly put it back.
-  std::optional<ScrollbarVisibility> scrollbar_visibility;
+  std::optional<ScrollbarVisibility> scrollbar_visibility; // unset won't reset app timing
 
   // Background color settings
   Theme::Usage color_usage = Theme::Usage::Default;
@@ -1022,12 +1019,6 @@ struct ComponentConfig {
     return *this;
   }
 
-  /// When this view's scrollbar shows. WhileActive is macOS overlay
-  /// scrollers: nothing at rest, a bar while the view is being scrolled or
-  /// pointed at, then gone again. Pair it with with_scrollbar_gutter() when
-  /// the bar shouldn't paint over chrome at the trailing edge; the gutter is
-  /// reserved either way, so the content doesn't move as the bar comes and
-  /// goes.
   ComponentConfig &with_scrollbar_visibility(ScrollbarVisibility v) {
     scrollbar_visibility = v;
     return *this;

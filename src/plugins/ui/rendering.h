@@ -1665,10 +1665,6 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
         scroll, cmp.resolved_scaling_mode, context.screen_height);
     const auto [has_clip, clip] = detail::compute_intersected_clip_rect(entity);
     const Theme &theme = theme_for(entity, context.theme);
-    // One alpha for both axes and both renderers, because this function is
-    // the only place either of them paints a bar. A bar that's gone paints
-    // nothing rather than a transparent rectangle, so a resting list costs
-    // no draws and a capture doesn't see a bar nobody can.
     const float bar_alpha = scrollbar_alpha(scroll, theme);
     if (bar_alpha <= 0.f) continue;
     const float opacity = detail::compute_effective_opacity(entity) * bar_alpha;
