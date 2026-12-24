@@ -74,9 +74,6 @@ namespace afterhours {
 namespace fs = std::filesystem;
 
 struct settings : developer::Plugin {
-  // What a settings file turned out to be. Foreign, corrupt and too-new are
-  // three different conversations with the person whose file it is, so they
-  // are three answers, not one false.
   enum struct FileStatus {
     NotChecked,
     Missing,
@@ -88,20 +85,10 @@ struct settings : developer::Plugin {
     TooNew,   // ours, written by a newer version than this build reads
   };
 
-  // Opt-in identity for a JSON settings file. Pointing an app at another
-  // app's settings.json used to parse it into defaults and then overwrite it
-  // on the next save (WM kept a local refusal policy for exactly this).
-  // With a guard, saves stamp `_afterhours_settings`, loads classify before
-  // from_json sees anything, and a save over a foreign, corrupt or too-new
-  // file is refused rather than completing the damage.
   struct SchemaGuard {
     std::string identity; // e.g. "wm_afterhours"; stable across renames
     int version = 1;
-    // Keys an unmarked file must all carry to be recognised as a legacy
-    // file of ours. Empty means unmarked files are not recognised by shape.
     std::vector<std::string> legacy_required_keys;
-    // Adopt any unmarked object as legacy. For an app whose old files have
-    // no stable keys; the first save stamps them.
     bool accept_unmarked = false;
   };
 
@@ -122,7 +109,6 @@ struct settings : developer::Plugin {
     std::string raw_settings_text;
     std::optional<SchemaGuard> schema_guard;
     FileStatus file_status = FileStatus::NotChecked;
-    // The stamp's version when the last load found one; 0 for legacy.
     int loaded_version = 0;
     std::vector<std::function<void(const SettingsData &)>> on_change_callbacks;
 
@@ -157,7 +143,6 @@ struct settings : developer::Plugin {
     return root_path() / fs::path(provider->settings_file);
   }
 
-  // A guard on a format with no stamp defined refuses rather than pretending.
   template <typename SettingsData>
   static bool guard_unsupported(ProvidesSettings<SettingsData> *provider,
                                 const char *format) {
@@ -245,8 +230,6 @@ struct settings : developer::Plugin {
                                               &found_version);
         provider->loaded_version = found_version;
         if (guard_refuses(provider->file_status)) {
-          // Data and raw text stay untouched, so nothing downstream can
-          // splice our settings into somebody else's file either.
           log_error("Refusing {} settings file {} (identity '{}')",
                     file_status_name(provider->file_status),
                     settings_path.string().c_str(),
@@ -256,11 +239,7 @@ struct settings : developer::Plugin {
       }
       provider->raw_settings_text = raw;
 #else
-      if (provider->schema_guard) {
-        log_error("settings schema guard needs the built-in JSON; a custom "
-                  "JSON_TYPE has no classify path here");
-        return false;
-      }
+      if (guard_unsupported(provider, "custom JSON_TYPE")) return false;
       ifs >> j;
       ifs.close();
 #endif
@@ -339,9 +318,6 @@ struct settings : developer::Plugin {
       json j = provider->data.to_json();
 #ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON
       if (provider->schema_guard) {
-        // Re-read what is actually there. A refused load is only half the
-        // guard: the save that follows it is the one that destroys the file,
-        // and the file may also have appeared since the load.
         std::ifstream existing(settings_path);
         if (existing.is_open()) {
           const std::string raw((std::istreambuf_iterator<char>(existing)),
@@ -374,11 +350,7 @@ struct settings : developer::Plugin {
                             {"version", provider->schema_guard->version}};
       }
 #else
-      if (provider->schema_guard) {
-        log_error("settings schema guard needs the built-in JSON; a custom "
-                  "JSON_TYPE has no classify path here");
-        return false;
-      }
+      if (guard_unsupported(provider, "custom JSON_TYPE")) return false;
 #endif
       std::string content = j.dump(2);
 #ifdef AFTERHOURS_SETTINGS_BUILTIN_JSON

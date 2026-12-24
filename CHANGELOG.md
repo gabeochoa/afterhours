@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Settings can refuse somebody else's file.** An opt-in `settings::SchemaGuard{identity, version, legacy_required_keys}` stamps JSON saves and classifies loads as ours, legacy, foreign, corrupt, too new or unmarked; a refused load leaves data untouched and the save after it will not overwrite the file. Legacy files are recognised by their keys and keep their comments when adopted, and unguarded providers behave exactly as before. Covered by `settings_schema_guard_test`.
+- **Settings can refuse somebody else's file.** An opt-in `SchemaGuard` stamps JSON saves and refuses foreign, corrupt, too-new, or unmarked files on load and save.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

@@ -1,5 +1,3 @@
-// The opt-in settings schema guard: another app's settings.json must survive
-// being pointed at, on load and on the save that follows it.
 #include <afterhours/src/plugins/settings.h>
 #include <cstdio>
 #include <filesystem>
@@ -53,7 +51,6 @@ int main() {
     return p;
   };
 
-  // A fresh save stamps, and the stamp round-trips.
   {
     auto p = guarded();
     p.data.volume = 80;
@@ -67,7 +64,6 @@ int main() {
     check(q.loaded_version == 2, "version reported");
   }
 
-  // Another app's stamped file: refused on load, byte-identical after save.
   {
     const std::string foreign =
         "{\n  \"volume\": 1,\n  \"name\": \"theirs\",\n"
@@ -83,7 +79,6 @@ int main() {
     check(read_all(path) == foreign, "foreign file byte-identical");
   }
 
-  // Corrupt and too-new are their own answers, and both keep their bytes.
   {
     write_all(path, "{ \"volume\": oops,, }\n");
     auto p = guarded();
@@ -114,7 +109,6 @@ int main() {
           "malformed stamp is corrupt");
   }
 
-  // An older stamped version loads, and saving restamps at ours.
   {
     write_all(path,
               "{\"volume\": 5, \"name\": \"x\", \"_afterhours_settings\": "
@@ -128,7 +122,6 @@ int main() {
           "restamped");
   }
 
-  // Legacy by shape, foreign by missing keys, comments surviving adoption.
   {
     const std::string legacy = "// keep me\n{\n  \"volume\": 33,\n"
                                "  \"name\": \"old\",\n}\n";
@@ -152,7 +145,6 @@ int main() {
           "unmarked without our keys is foreign");
   }
 
-  // No shape to recognise: unmarked is refused unless the app accepts it.
   {
     write_all(path, "{\"volume\": 12}\n");
     settings::ProvidesSettings<Data> p{Data{}, "settings.json"};
@@ -166,7 +158,6 @@ int main() {
           "accept_unmarked adopts");
   }
 
-  // Unguarded providers behave exactly as before, stamp included: none.
   {
     settings::ProvidesSettings<Data> p{Data{}, "settings.json"};
     write_all(path, "{\"brightness\": 3}\n");
