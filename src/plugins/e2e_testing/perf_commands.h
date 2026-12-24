@@ -1,5 +1,7 @@
-// Optional perf-oriented E2E commands.
-// This module is intentionally opt-in: projects must explicitly register it.
+// Perf-oriented E2E commands. register_builtin_handlers() registers these,
+// and fps needs no provider: it defaults to the stats graphics::end_frame()
+// feeds. A provider (set_provider, or builtin_profile::enable() for system
+// timings and p99) still wins when one is installed.
 #pragma once
 #include <utility>
 #include <map>
@@ -12,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "../../graphics_common.h"
 #include "../../logging.h"
 #include "../../warn_once.h"
 #include "../profiling.h"
@@ -40,6 +43,15 @@ struct PerfProvider {
 inline PerfProvider &provider() {
     static PerfProvider p;
     return p;
+}
+
+// The provider's fps when there is one, else the frame stats. Headless
+// that's the simulated cadence, so expect_fps_above there checks the
+// configured step rather than host speed -- a script that wants host cost
+// needs the builtin profile's p99, which is wall clock.
+inline std::optional<float> current_fps() {
+    if (provider().get_fps) return provider().get_fps();
+    return graphics::measured_fps();
 }
 
 inline void set_provider(PerfProvider p) {
@@ -182,7 +194,20 @@ struct HandleDumpProfileCommand : System<PendingE2ECommand> {
 
         PerfProvider &p = provider();
         if (!p.top_entries) {
-            cmd.fail("dump_profile unavailable: no perf provider configured");
+            // No system timings without a provider, but the frame stats
+            // are always there, and a fps-only profile beats an error
+            // that sends the reader off to wire up opt-in registration.
+            const std::optional<float> fps = current_fps();
+            if (!fps) {
+                cmd.fail("dump_profile unavailable: no frames recorded yet "
+                         "and no perf provider configured");
+                return;
+            }
+            log_info("=== PERFORMANCE PROFILE ===");
+            log_info("Avg FPS: {:.1f}", *fps);
+            log_info("--- no system timings (enable the builtin profile) ---");
+            log_info("=== END PROFILE ===");
+            cmd.consume();
             return;
         }
 
@@ -194,10 +219,8 @@ struct HandleDumpProfileCommand : System<PendingE2ECommand> {
         if (count > 0 && static_cast<int>(entries.size()) > count) entries.resize(count);
 
         log_info("=== PERFORMANCE PROFILE ===");
-        if (p.get_fps) {
-            std::optional<float> fps = p.get_fps();
-            if (fps) log_info("Avg FPS: {:.1f}", *fps);
-        }
+        if (std::optional<float> fps = current_fps())
+            log_info("Avg FPS: {:.1f}", *fps);
         if (p.get_p99_ms) {
             std::optional<float> p99 = p.get_p99_ms();
             if (p99) log_info("P99 frame time: {:.2f}ms", *p99);
@@ -230,14 +253,9 @@ struct HandleExpectFpsAboveCommand : System<PendingE2ECommand> {
             return;
         }
 
-        PerfProvider &p = provider();
-        if (!p.get_fps) {
-            cmd.fail("expect_fps_above unavailable: no fps provider configured");
-            return;
-        }
-        std::optional<float> fps = p.get_fps();
+        std::optional<float> fps = current_fps();
         if (!fps) {
-            cmd.fail("expect_fps_above unavailable: fps value not available");
+            cmd.fail("expect_fps_above unavailable: no frames recorded yet");
             return;
         }
 

@@ -2,12 +2,14 @@
 
 #include "config.h"
 #include "frame_loop.h"
+#include "frame_rate_stats.h"
 #include "mouse_edges.h"
 #include <cmath>
 #include <concepts>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -431,6 +433,11 @@ inline int &frame_count() {
   return count;
 }
 
+inline FrameRateStats &frame_rate_stats() {
+  static FrameRateStats stats;
+  return stats;
+}
+
 inline RenderTextureType &dummy_texture() {
   static RenderTextureType tex{};
   return tex;
@@ -440,6 +447,7 @@ inline RenderTextureType &dummy_texture() {
 
 inline bool init(const Config &cfg) {
   detail::frame_count() = 0;
+  detail::frame_rate_stats().reset();
   auto &backend = get_backend();
   if (backend.init) {
     return backend.init(cfg);
@@ -489,6 +497,16 @@ inline void end_frame() {
   if (backend.end_frame) {
     backend.end_frame();
   }
+  // Feed the shared stats the dt the backend reports for this frame, not
+  // a wall clock read here. That choice defines get_fps() headless: the
+  // simulated step is (1/target_fps)*time_scale, so fps is frames per
+  // simulated second -- 60 at scale 1, 30 at scale 2 -- and it says
+  // nothing about how fast the host ran the frames. Measuring host time
+  // here would report thousands of fps for a headless run that never
+  // waited, which isn't a number any script can assert on. Wall-clock
+  // cost is the profiling collector's job.
+  if (backend.get_delta_time)
+    detail::frame_rate_stats().add(backend.get_delta_time());
   detail::frame_count()++;
   auto &state = detail::auto_capture_state();
   if (state.enabled && state.interval > 0) {
@@ -538,6 +556,24 @@ inline bool is_headless() {
 }
 
 inline int get_frame_count() { return detail::frame_count(); }
+
+// Frames per second of reported dt, averaged by the stats end_frame()
+// feeds. Empty until a frame with a positive dt has ended, so "no frames
+// yet" doesn't look like 0 fps. Headless this is the simulated cadence
+// (see end_frame); windowed it's the real one, since the backend reports
+// real dt. A loop that never calls end_frame() -- graphics::run() with
+// begin/end_drawing() -- leaves this empty, and get_fps() falls back to
+// whatever the backend can tell it.
+inline std::optional<float> measured_fps() {
+  const auto &stats = detail::frame_rate_stats();
+  if (!stats.has_frames())
+    return std::nullopt;
+  return stats.fps();
+}
+
+inline const FrameRateStats &frame_rate_stats() {
+  return detail::frame_rate_stats();
+}
 
 inline std::uint64_t &context_epoch() {
   static std::uint64_t epoch = 0;

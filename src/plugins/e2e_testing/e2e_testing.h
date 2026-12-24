@@ -26,10 +26,11 @@
 // Semantic actions: Use 'action WidgetLeft' instead of 'key LEFT' (via
 // ui_commands.h)
 //
-// Optional perf commands are provided in perf_commands.h and are NOT
-// auto-registered. Projects must explicitly:
-//   1) configure perf_commands::set_provider(...)
-//   2) call perf_commands::register_perf_commands(sm)
+// Perf commands (expect_fps_above, dump_profile, expect_p99_below,
+// reset_profile) come with register_builtin_handlers(). Fps defaults to
+// the stats graphics::end_frame() feeds, so a script can just ask; system
+// timings and p99 still need perf_commands::builtin_profile::enable() or
+// a set_provider(...) of your own.
 #pragma once
 
 #include "../key_codes.h"
@@ -38,6 +39,7 @@
 
 #include "input_injector.h"
 #include "pending_command.h"
+#include "perf_commands.h"
 #include "runner.h"
 #include "shader_commands.h"
 #include "test_input.h"
@@ -97,6 +99,11 @@ inline void register_builtin_handlers(SystemManager &sm) {
   // expect_no_shader_failures / clear_shader_failures. The collector needs
   // no backend, so this costs a game nothing and a script can just ask.
   shader_commands::register_shader_commands(sm);
+  // expect_fps_above / dump_profile. Fps comes from the frame stats by
+  // default, so this costs a game nothing either; these used to need an
+  // opt-in registration plus a hand-written provider, and pong's scripts
+  // read that as "fps doesn't work headless".
+  perf_commands::register_perf_commands(sm);
   // Note: screenshot and reset_test_state need callbacks, registered separately
 }
 

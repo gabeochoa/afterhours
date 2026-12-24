@@ -2093,7 +2093,7 @@ void register_full_pack(SystemManager &sm,
                         HandleDumpUICommand::DumpFn dump_fn = nullptr) {
   register_builtin_handlers(sm);
   register_ui_commands<InputAction>(sm, std::move(dump_fn));
-  perf_commands::register_perf_commands(sm);
+  // Perf commands arrive with register_builtin_handlers() now.
   register_unknown_handler(sm);
   register_cleanup(sm);
 }
