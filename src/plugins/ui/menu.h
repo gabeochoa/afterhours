@@ -112,12 +112,12 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
   // before the first open or the list lands a parent offset away for
   // one frame and snaps back on the next.
   ComponentConfig root_config =
-      ComponentConfig::inherit_from(config, "menu_root")
+      ComponentConfig::inherit_from(config, config.part_name("menu_root"))
           .with_size(ComponentSize{pixels(0.f), pixels(0.f)})
           .without_border()
           .with_skip_tabbing(true);
   init_component(ctx, ep_pair, root_config, ComponentType::Div, false,
-                 "menu_root");
+                 config.part_name("menu_root"));
 
   if (!open || items.empty()) {
     detail::dismiss_menu(ctx, state, false);
@@ -185,7 +185,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                        : 0.f;
 
   auto list_config =
-      ComponentConfig::inherit_from(config, "menu_list")
+      ComponentConfig::inherit_from(config, config.part_name("menu_list"))
           .with_background(Theme::Usage::Surface)
           .disable_rounded_corners()
           .with_padding(Padding::all(pixels(bw)))
@@ -234,7 +234,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
       // divider. A drawn rule would need to fit a band this thin, and the
       // theme's separator thickness is sized for full rows.
       div(ctx, mk(list.ent(), index),
-          ComponentConfig::inherit_from(config, "menu_separator")
+          ComponentConfig::inherit_from(config, config.part_name("menu_separator"))
               .with_size(ComponentSize{percent(1.0f), pixels(item_h * 0.25f)})
               .disable_rounded_corners()
               .without_border()
@@ -247,7 +247,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
     // Square rows: rounding each one carves notches out of the edge it shares
     // with its neighbour, which reads as a gap between them.
     auto row = ComponentConfig::inherit_from(
-                   config, fmt::format("menu_item_{}", index))
+                   config, config.part_name(fmt::format("menu_item_{}", index)))
                    .with_size(ComponentSize{percent(1.0f), pixels(item_h)})
                    .disable_rounded_corners()
                    .without_border()
@@ -299,7 +299,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
           (ctx.mouse_was_in_subtree(item_el.ent().id) ||
            ctx.visual_focus_id == item_el.ent().id);
       div(ctx, mk(item_el.ent(), 1),
-          ComponentConfig::inherit_from(config, "menu_shortcut")
+          ComponentConfig::inherit_from(config, config.part_name("menu_shortcut"))
               .with_size(ComponentSize{pixels(gutter - shortcut_pad),
                                        pixels(item_h)})
               .without_border()
@@ -324,12 +324,18 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                                  overlay::OVERLAY_BASE + 1));
     }
     if (item.checked && item.mark != MenuMark::None) {
-      const Color mark_color = ctx.theme.from_usage(
-          item.disabled ? Theme::Usage::FontMuted : Theme::Usage::Font);
+      // The same drawn check the checkbox draws, so it takes the same
+      // style. A disabled row keeps its muted colour whatever was asked
+      // for, because that muting is the state.
+      const CheckboxMarkStyle mark_style =
+          config.checkbox_mark_style.value_or(CheckboxMarkStyle{});
+      const Color mark_color = item.disabled
+          ? ctx.theme.from_usage(Theme::Usage::FontMuted)
+          : mark_style.color.value_or(ctx.theme.from_usage(Theme::Usage::Font));
       const MenuMark mark = item.mark;
       div(ctx, mk(item_el.ent(), 2),
           ComponentConfig::inherit_from(config,
-                                        fmt::format("menu_mark_{}", index))
+                                        config.part_name(fmt::format("menu_mark_{}", index)))
               .with_size(ComponentSize{pixels(item_h), pixels(item_h)})
               .with_absolute_position(-row_pad, -row_pad_y)
               .without_border()
@@ -338,17 +344,20 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
               .with_skip_tabbing(true)
               .with_render_layer(config.render_layer +
                                  overlay::OVERLAY_BASE + 1)
-              .with_on_draw_fg([mark, mark_color](RectangleType r) {
-                const float size = std::min(r.width, r.height) * 0.5f;
+              .with_on_draw_fg([mark, mark_color, mark_style](RectangleType r) {
+                const float size = std::min(r.width, r.height) *
+                                   std::clamp(mark_style.size_fraction, 0.f, 1.f);
+                const float thickness =
+                    std::max(0.f, mark_style.thickness.value_or(size / 11.f));
                 const float x = r.x + (r.width - size) * 0.5f;
                 const float y = r.y + (r.height - size) * 0.5f;
                 if (mark == MenuMark::Check) {
                   afterhours::draw_line_ex({x + size * 0.20f, y + size * 0.50f},
                                              {x + size * 0.43f, y + size * 0.73f},
-                                             size / 11.f, mark_color);
+                                             thickness, mark_color);
                   afterhours::draw_line_ex({x + size * 0.43f, y + size * 0.73f},
                                              {x + size * 0.82f, y + size * 0.25f},
-                                             size / 11.f, mark_color);
+                                             thickness, mark_color);
                 } else {
                   afterhours::draw_circle_v(
                       {r.x + r.width * 0.5f, r.y + r.height * 0.5f},
@@ -389,7 +398,7 @@ int dropdown_menu(HasUIContext auto &ctx, EntityParent ep_pair,
   // Square too: an open menu butts straight up against the trigger, and a
   // rounded trigger notches that seam.
   if (button(ctx, mk(entity, 0),
-             ComponentConfig::inherit_from(config, "dropdown_menu_trigger")
+             ComponentConfig::inherit_from(config, config.part_name("dropdown_menu_trigger"))
                  .with_size(ComponentSize{percent(1.0f), config.size.y_axis})
                  .disable_rounded_corners()
                  .with_label(label)))
@@ -431,12 +440,12 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   // placement is converted through this holder's rect, so the holder
   // needs a laid out rect before the first open.
   ComponentConfig root_config =
-      ComponentConfig::inherit_from(config, "popover_root")
+      ComponentConfig::inherit_from(config, config.part_name("popover_root"))
           .with_size(ComponentSize{pixels(0.f), pixels(0.f)})
           .without_border()
           .with_skip_tabbing(true);
   init_component(ctx, ep_pair, root_config, ComponentType::Div, false,
-                 "popover_root");
+                 config.part_name("popover_root"));
 
   const bool was_open =
       entity.template has<HasMenuState>() &&

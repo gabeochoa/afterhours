@@ -1183,9 +1183,14 @@ resolved_text_origin(const Entity &entity,
 
 template <typename DrawLine>
 void render_checkbox_mark(RectangleType rect, const HasLabel &style,
-                          const Theme &theme, float opacity, DrawLine draw) {
+                          const HasCheckboxMark &mark, const Theme &theme,
+                          float opacity, DrawLine draw) {
   const auto inset = resolve_text_inset(theme, style.text_inset);
-  const float size = std::max(0.f, std::min({rect.width * .5f, rect.height * .5f,
+  // The inset still bounds the mark whatever fraction the caller asked for,
+  // so a heavy check can't run off the indicator it belongs to.
+  const float fraction = std::max(0.f, mark.size_fraction);
+  const float size = std::max(0.f, std::min({rect.width * fraction,
+                                          rect.height * fraction,
                                           rect.width - 2.f * inset.x,
                                           rect.height - 2.f * inset.y}));
   if (size <= 0.f) return;
@@ -1193,12 +1198,15 @@ void render_checkbox_mark(RectangleType rect, const HasLabel &style,
   if (style.alignment == TextAlignment::Left) x = rect.x + inset.x;
   if (style.alignment == TextAlignment::Right) x = rect.x + rect.width - inset.x - size;
   const float y = rect.y + (rect.height - size) * .5f;
-  const auto color = colors::opacity_pct(detail::resolve_label_color(style, theme), opacity);
+  const auto color = colors::opacity_pct(
+      mark.color.value_or(detail::resolve_label_color(style, theme)), opacity);
   const Vector2Type start{x + size * .20f, y + size * .50f};
   const Vector2Type joint{x + size * .43f, y + size * .73f};
   const Vector2Type end{x + size * .82f, y + size * .25f};
-  draw(start, joint, size / 11.f, color);
-  draw(joint, end, size / 11.f, color);
+  const float thickness = std::max(0.f, mark.thickness.value_or(size / 11.f));
+  if (thickness <= 0.f) return;
+  draw(start, joint, thickness, color);
+  draw(joint, end, thickness, color);
 }
 
 // For the free draw helpers, which are not handed a context. ThemeDefaults is
@@ -2278,7 +2286,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     }
 
     if (entity.has<HasCheckboxMark>()) {
-      render_checkbox_mark(draw_rect, entity.get<HasLabel>(), detail::theme_for(entity, context.theme),
+      render_checkbox_mark(draw_rect, entity.get<HasLabel>(), entity.get<HasCheckboxMark>(), detail::theme_for(entity, context.theme),
                            effective_opacity, draw_line_ex);
     } else if (entity.has<HasLabel>()) {
       const HasLabel &hasLabel = entity.get<HasLabel>();
@@ -2986,7 +2994,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
 
     // Label/text
     if (entity.has<HasCheckboxMark>()) {
-      render_checkbox_mark(draw_rect, entity.get<HasLabel>(), detail::theme_for(entity, context.theme),
+      render_checkbox_mark(draw_rect, entity.get<HasLabel>(), entity.get<HasCheckboxMark>(), detail::theme_for(entity, context.theme),
                            effective_opacity,
                            [&](Vector2Type start, Vector2Type end, float thickness, Color color) {
         const Vector2Type pivot{world_center_x, world_center_y};

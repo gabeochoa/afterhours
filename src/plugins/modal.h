@@ -85,6 +85,8 @@ struct ModalConfig {
     // Face for the title and close button. Sizes stay the chrome's, because a
     // font name is not a request to resize the header.
     std::optional<std::string> font_name;
+    // Two stacked modals otherwise both own "modal_title".
+    std::string debug_name_prefix;
     ClosedBy closed_by = ClosedBy::CloseRequest;
     bool show_close_button = true;
     Color backdrop_color = {0, 0, 0, 128};
@@ -127,6 +129,14 @@ struct ModalConfig {
     ModalConfig &with_font(const std::string &name) {
         font_name = name;
         return *this;
+    }
+
+    ModalConfig &with_debug_name_prefix(const std::string &prefix) {
+        debug_name_prefix = prefix;
+        return *this;
+    }
+    std::string part_name(std::string_view part) const {
+        return ui::imm::debug_part_name(debug_name_prefix, part);
     }
 
     ModalConfig &with_title(const std::string &t) {
@@ -208,6 +218,7 @@ struct DialogConfig {
     std::optional<bool> show_close_button;
     std::optional<Color> backdrop_color;
     std::optional<ModalAnchor> anchor;
+    std::string debug_name_prefix;
 
     // Named parts. `action_config` covers every button; the per-emphasis
     // configs merge over it, so a screen can size all its actions once and
@@ -282,6 +293,13 @@ struct DialogConfig {
     DialogConfig &with_anchor(ModalAnchor value) {
         anchor = value;
         return *this;
+    }
+    DialogConfig &with_debug_name_prefix(const std::string &prefix) {
+        debug_name_prefix = prefix;
+        return *this;
+    }
+    std::string part_name(std::string_view part) const {
+        return ui::imm::debug_part_name(debug_name_prefix, part);
     }
 
     DialogConfig &with_panel_config(ui::imm::ComponentConfig value) {
@@ -542,7 +560,7 @@ struct modal : developer::Plugin {
         // already passed to the dialog, and two sources for it would only
         // disagree.
         static void pin_part(ui::imm::ComponentConfig &cfg,
-                             const std::string &label, const char *debug_name,
+                             const std::string &label, std::string_view debug_name,
                              int render_layer) {
             cfg.styled_label.clear();
             cfg.with_label(label)
@@ -696,7 +714,7 @@ struct modal : developer::Plugin {
                         .with_corner_radius(0.f)
                         .with_custom_background(config.backdrop_color)
                         .with_render_layer(config.render_layer - 1)
-                        .with_debug_name("modal_backdrop"));
+                        .with_debug_name(config.part_name("modal_backdrop")));
             backdrop_visual.cmp().computed_rel[Axis::X] = 0;
             backdrop_visual.cmp().computed_rel[Axis::Y] = 0;
             backdrop_entity.template addComponentIfMissing<HasOpacity>().value *= presence_value;
@@ -720,7 +738,7 @@ struct modal : developer::Plugin {
                     .with_corner_radius(ctx.theme.panel_corner_radius)
                     .with_border(ctx.theme.subtle_border(), 1.f)
                     .with_padding(Padding::all(chrome_size(24)))
-                    .with_debug_name("modal"));
+                    .with_debug_name(config.part_name("modal")));
             if (config.panel_overrides) {
                 panel_config.apply_overrides_from(*config.panel_overrides);
                 // Overrides restyle the panel; they don't move it. A caller
@@ -736,7 +754,7 @@ struct modal : developer::Plugin {
                         .with_absolute_position(x_pos, y_pos)
                         .with_flex_direction(FlexDirection::Column)
                         .with_no_wrap();
-                    pin_part(panel_config, "", "modal", config.render_layer);
+                    pin_part(panel_config, "", config.part_name("modal"), config.render_layer);
                 }
             }
             panel_config.with_render_layer(config.render_layer);
@@ -757,12 +775,12 @@ struct modal : developer::Plugin {
                         // it and the panel edge.
                         .with_margin(Margin{.bottom = chrome_size(8)})
                         .with_render_layer(config.render_layer)
-                        .with_debug_name("modal_header"),
+                        .with_debug_name(config.part_name("modal_header")),
                     // The header holds no text of its own, so the dialog font
                     // belongs on the title and close button inside it.
                     std::nullopt, config.header_config);
                 header_cfg.with_flex_direction(FlexDirection::Row);
-                pin_part(header_cfg, "", "modal_header", config.render_layer);
+                pin_part(header_cfg, "", config.part_name("modal_header"), config.render_layer);
                 auto header = div(ctx, mk(entity, 0), header_cfg);
 
                 auto title_cfg = part_config(
@@ -775,9 +793,9 @@ struct modal : developer::Plugin {
                         .with_font_weight(colors::FontWeight::Bold)
                         .with_auto_text_color(true)
                         .with_render_layer(config.render_layer)
-                        .with_debug_name("modal_title"),
+                        .with_debug_name(config.part_name("modal_title")),
                     config.font_name, config.title_config);
-                pin_part(title_cfg, config.title, "modal_title",
+                pin_part(title_cfg, config.title, config.part_name("modal_title"),
                          config.render_layer);
                 div(ctx, mk(header.ent(), 0), title_cfg);
 
@@ -792,7 +810,7 @@ struct modal : developer::Plugin {
                                 ctx.theme.surface, ctx.theme.font, ctx.theme.darkfont))
                             .with_corner_radius(ctx.theme.corner_radius.value_or(8.f))
                             .with_render_layer(config.render_layer)
-                            .with_debug_name("modal_close"),
+                            .with_debug_name(config.part_name("modal_close")),
                         config.font_name, std::nullopt);
                     if (button(ctx, mk(header.ent(), 1), close_cfg)) {
                         m.result = DialogResult::Dismissed;
@@ -835,6 +853,7 @@ struct modal : developer::Plugin {
                 config.with_backdrop_color(*dialog.backdrop_color);
             if (dialog.anchor) config.with_anchor(*dialog.anchor);
             config.font_name = dialog.font_name;
+            config.debug_name_prefix = dialog.debug_name_prefix;
             config.header_config = dialog.header_config;
             config.title_config = dialog.title_config;
             if (dialog.panel_config || dialog.padding || dialog.border) {
@@ -863,7 +882,7 @@ struct modal : developer::Plugin {
                                    ui::imm::ComponentConfig base) {
             auto cfg = part_config(std::move(base), dialog.font_name,
                                    dialog.body_config);
-            pin_part(cfg, message, "dialog_message", content_layer);
+            pin_part(cfg, message, dialog.part_name("dialog_message"), content_layer);
             ui::imm::div(ctx, ep_pair, cfg);
         }
 
@@ -883,7 +902,7 @@ struct modal : developer::Plugin {
                     .with_font_size(TypographyScale::base())
                     .with_text_overflow(TextOverflow::Wrap)
                     .with_render_layer(content_layer)
-                    .with_debug_name("dialog_message"));
+                    .with_debug_name(dialog.part_name("dialog_message")));
         }
 
         // Right-aligned action row (STYLE_GUIDE §3: actions trail, right-aligned).
@@ -901,14 +920,14 @@ struct modal : developer::Plugin {
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_padding(Padding{.right = DefaultSpacing::medium()})
                     .with_render_layer(content_layer)
-                    .with_debug_name("dialog_buttons"),
+                    .with_debug_name(dialog.part_name("dialog_buttons")),
                 std::nullopt, dialog.actions_config);
             cfg.with_flex_direction(FlexDirection::Row);
             // After the part config, because FlexStart reads as unset there
             // and a left-aligned row has to be sayable somewhere.
             if (dialog.actions_justify)
                 cfg.with_justify_content(*dialog.actions_justify);
-            pin_part(cfg, "", "dialog_buttons", content_layer);
+            pin_part(cfg, "", dialog.part_name("dialog_buttons"), content_layer);
             return div(ctx, ep_pair, cfg);
         }
 
@@ -955,10 +974,11 @@ struct modal : developer::Plugin {
             // the left side moves; a part config's other margins stand.
             if (dialog.action_gap) cfg.margin.left = *dialog.action_gap;
             pin_part(cfg, label,
-                     kind == DialogButton::Primary    ? "dialog_action_primary"
-                     : kind == DialogButton::Danger   ? "dialog_action_danger"
-                     : kind == DialogButton::Tertiary ? "dialog_action_tertiary"
-                                                      : "dialog_action_neutral",
+                     dialog.part_name(
+                         kind == DialogButton::Primary    ? "dialog_action_primary"
+                         : kind == DialogButton::Danger   ? "dialog_action_danger"
+                         : kind == DialogButton::Tertiary ? "dialog_action_tertiary"
+                                                          : "dialog_action_neutral"),
                      content_layer);
             return button(ctx, ep_pair, cfg);
         }
@@ -1153,7 +1173,7 @@ struct modal : developer::Plugin {
                 // Escape belongs to the modal, not the field: a prompt that
                 // blurred first would need two Escapes to cancel.
                 input_cfg.with_escape_blurs(false);
-                pin_part(input_cfg, "", "dialog_input", content_layer);
+                pin_part(input_cfg, "", dialog.part_name("dialog_input"), content_layer);
                 imm::text_input(ctx, mk(result.ent(), 1), value, input_cfg);
 
                 auto row =

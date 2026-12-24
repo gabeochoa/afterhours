@@ -448,6 +448,26 @@ TEST(bare_modal_parts_work_outside_the_dialogs) {
   }
 }
 
+TEST(stacked_dialogs_take_a_debug_name_prefix) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool a = true, b = true;
+  modal::confirm(h.context(), mk(h.root(), 0), a, "First?", "One.",
+                 DialogConfig{}.with_debug_name_prefix("first"));
+  modal::confirm(h.context(), mk(h.root(), 1), b, "Second?", "Two.",
+                 DialogConfig{}.with_debug_name_prefix("second"));
+  h.layout_only();
+  for (const char *n : {"first/modal", "first/modal_backdrop",
+                        "first/modal_title", "first/dialog_message",
+                        "first/dialog_action_primary", "second/modal",
+                        "second/modal_title", "second/dialog_buttons"})
+    CHECK(h.find(n) != nullptr);
+  CHECK(h.find("modal_title") == nullptr);
+  // The stack still layers them, prefix or not.
+  CHECK(h.find("second/modal")->render_layer >
+        h.find("first/modal")->render_layer);
+}
+
 static void check_both_renderers(bool batched) {
   ImmTestHarness h;
   ensure_modal_singleton();
