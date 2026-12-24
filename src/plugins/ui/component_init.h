@@ -577,6 +577,7 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     auto &group = entity.addComponentIfMissing<HasDragGroup>();
     group.id = config.drag_group_id;
     group.accept_from = config.drag_accept_from;
+    group.motion = config.drag_motion;
   } else if (!overlay) {
     // A reused entity that stopped being a drag group used to keep the tag,
     // so its children stayed draggable after the caller turned it off.
@@ -792,6 +793,10 @@ Entity &parent, const ComponentConfig &config,
                            : fmt::format("{} {}", config.label, debug_name));
   }
 
+  // The build is the tree. A reused entity kept the parent it was created
+  // under, so a card mk_item() moved to another list laid out there and then
+  // painted through the old list's transform, on top of whatever was below.
+  entity.get<UIComponent>().set_parent(parent.id);
   UIComponent &parent_cmp = parent.get<UIComponent>();
   parent_cmp.add_child(entity.id);
 
