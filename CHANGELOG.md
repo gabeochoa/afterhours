@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Time of day (`src/plugins/time_of_day.h`).** `TimeOfDayPlugin` runs a clock with day length, timescale, pause, and sunrise/sunset, turns keyframed colours by hour into sun or moon direction, ambient, fog, and a clear colour for the existing `SceneLights`, and leaves point lights alone. Opt-in E2E commands add `set_time`, `expect_time`, and `set_timescale`.
+- **Time of day (`src/plugins/time_of_day.h`).** A clock with keyframed colours feeds `SceneLights`, with opt-in E2E time commands.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

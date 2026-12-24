@@ -1,14 +1,4 @@
-// Script control for the TimeOfDay singleton, under the names games
-// already use:
-//
-//   set_time 14:30        or set_time 14.5
-//   expect_time 14:30 [tolerance_hours]
-//   set_timescale 4
-//
-// Opt-in through register_time_of_day_commands(sm), because a game with
-// no clock shouldn't have these names taken. expect_time measures the
-// shortest way around the clock, so 23:54 is within half an hour of
-// midnight rather than a day away from it.
+// Opt-in set_time / expect_time / set_timescale for the TimeOfDay singleton.
 #pragma once
 
 #include <cmath>
@@ -47,67 +37,51 @@ inline bool parse_hour(std::string_view text, float &out) {
   }
 }
 
-inline TimeOfDay *clock_or_fail(PendingE2ECommand &cmd) {
-  TimeOfDay *clock = EntityHelper::get_singleton_cmp<TimeOfDay>();
-  if (!clock)
-    cmd.fail(std::format("{} needs the TimeOfDay plugin installed", cmd.name));
-  return clock;
-}
-
-struct HandleSetTimeCommand : System<PendingE2ECommand> {
+struct HandleTimeOfDayCommands : System<PendingE2ECommand> {
   void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
-    if (cmd.is_consumed() || !cmd.is("set_time")) return;
+    if (cmd.is_consumed() || (cmd.name != "set_time" &&
+                              cmd.name != "expect_time" &&
+                              cmd.name != "set_timescale"))
+      return;
     float hour = 0.f;
-    if (cmd.args.size() != 1 || !parse_hour(cmd.arg(0), hour)) {
+    const auto scale = cmd.maybe_arg_as<float>(0);
+    if (cmd.is("set_time") &&
+        (cmd.args.size() != 1 || !parse_hour(cmd.arg(0), hour))) {
       cmd.fail("set_time requires: HH:MM or decimal hours (e.g. 14:30 or 14.5)");
       return;
     }
-    if (TimeOfDay *clock = clock_or_fail(cmd)) {
-      clock->set_hour(hour);
-      cmd.consume();
-    }
-  }
-};
-
-struct HandleExpectTimeCommand : System<PendingE2ECommand> {
-  void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
-    if (cmd.is_consumed() || !cmd.is("expect_time")) return;
-    float expected = 0.f;
-    if (!cmd.has_args(1) || cmd.args.size() > 2 ||
-        !parse_hour(cmd.arg(0), expected)) {
+    if (cmd.is("expect_time") && (!cmd.has_args(1) || cmd.args.size() > 2 ||
+                                  !parse_hour(cmd.arg(0), hour))) {
       cmd.fail("expect_time requires: HH:MM or decimal hours [tolerance]");
       return;
     }
-    TimeOfDay *clock = clock_or_fail(cmd);
-    if (!clock) return;
-    const float tolerance = cmd.arg_as<float>(1, 0.5f);
-    const float apart =
-        std::abs(wrap(clock->hour - expected + 12.f, 0.f, 24.f) - 12.f);
-    cmd.expect(apart <= tolerance,
-               std::format("time is {:.2f}, expected {:.2f} (tolerance {:.2f})",
-                           clock->hour, wrap(expected, 0.f, 24.f), tolerance));
-  }
-};
-
-struct HandleSetTimescaleCommand : System<PendingE2ECommand> {
-  void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
-    if (cmd.is_consumed() || !cmd.is("set_timescale")) return;
-    const auto scale = cmd.maybe_arg_as<float>(0);
-    if (cmd.args.size() != 1 || !scale) {
+    if (cmd.is("set_timescale") && (cmd.args.size() != 1 || !scale)) {
       cmd.fail("set_timescale requires: multiplier");
       return;
     }
-    if (TimeOfDay *clock = clock_or_fail(cmd)) {
-      clock->timescale = *scale;
-      cmd.consume();
+    TimeOfDay *clock = EntityHelper::get_singleton_cmp<TimeOfDay>();
+    if (!clock) {
+      cmd.fail(std::format("{} needs the TimeOfDay plugin installed", cmd.name));
+      return;
     }
+    if (cmd.is("expect_time")) {
+      const float tolerance = cmd.arg_as<float>(1, 0.5f);
+      // Shortest way around midnight.
+      const float apart =
+          std::abs(wrap(clock->hour - hour + 12.f, 0.f, 24.f) - 12.f);
+      cmd.expect(apart <= tolerance,
+                 std::format("time is {:.2f}, expected {:.2f} (tolerance {:.2f})",
+                             clock->hour, wrap(hour, 0.f, 24.f), tolerance));
+      return;
+    }
+    if (cmd.is("set_time")) clock->set_hour(hour);
+    else clock->timescale = *scale;
+    cmd.consume();
   }
 };
 
 inline void register_time_of_day_commands(SystemManager &sm) {
-  sm.register_update_system(std::make_unique<HandleSetTimeCommand>());
-  sm.register_update_system(std::make_unique<HandleExpectTimeCommand>());
-  sm.register_update_system(std::make_unique<HandleSetTimescaleCommand>());
+  sm.register_update_system(std::make_unique<HandleTimeOfDayCommands>());
 }
 
 } // namespace time_of_day_commands

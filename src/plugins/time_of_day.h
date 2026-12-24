@@ -1,18 +1,7 @@
 #pragma once
 
-// A day and night clock that tells the existing SceneLights what colour
-// everything is. Colours come from keyframes by hour, interpolated with
-// wraparound past midnight, while the sun walks an arc between sunrise
-// and sunset and the moon walks the opposite one.
-//
-//   PluginContext(systems).use(TimeOfDayPlugin{.hour = 9.f});
-//   auto *clock = EntityHelper::get_singleton_cmp<TimeOfDay>();
-//   clock->apply_to(lights);          // sun or moon, ambient, fog
-//   graphics::clear_background(clock->clear_color());
-//
-// Directions are where the light travels, matching SceneLights and
-// ShadowMap, not where the body sits. Clouds, lens flare, and moon phases
-// aren't here; a game draws its sky from colors() and the two directions.
+// A day/night clock feeding keyframed colours into SceneLights.
+// Directions are where light travels, not where the body sits.
 
 #include <algorithm>
 #include <cmath>
@@ -68,7 +57,7 @@ inline std::vector<DayKeyframe> default_day_keyframes() {
 struct TimeOfDay : BaseComponent {
   float hour = 12.f;
   int day = 1;
-  float day_length_seconds = 600.f; // real seconds for a full day
+  float day_length_seconds = 600.f;
   float timescale = 1.f;
   bool paused = false;
   float sunrise = 6.f;
@@ -89,8 +78,7 @@ struct TimeOfDay : BaseComponent {
     return hour >= sunrise && hour < sunset;
   }
 
-  // 0 at sunrise, pi at sunset, and on through the night, so the sun
-  // never jumps and neither does anything reading it.
+  // 0 at sunrise, pi at sunset, continuous through the night.
   [[nodiscard]] float sun_angle() const {
     const float day_span = std::max(sunset - sunrise, 0.01f);
     if (is_day()) return PI * (hour - sunrise) / day_span;
@@ -122,8 +110,6 @@ struct TimeOfDay : BaseComponent {
                 return a.hour < b.hour;
               });
     if (keys.size() == 1) return keys[0].colors;
-    // The pair around this hour, where the last key of the day blends
-    // into the first key of the next one.
     size_t next = 0;
     while (next < keys.size() && keys[next].hour <= hour) next++;
     const DayKeyframe &b = keys[next % keys.size()];
@@ -142,9 +128,7 @@ struct TimeOfDay : BaseComponent {
   [[nodiscard]] Color clear_color() const { return colors().sky_bottom; }
 
 #if !defined(AFTER_HOURS_USE_NONE) && !defined(AFTER_HOURS_USE_PSX)
-  // SceneLights has one directional light, so the moon takes that slot
-  // at night instead of leaving a sun shining up from underground. Point
-  // lights, fog range, and the camera stay exactly as the game set them.
+  // Moon takes the directional slot at night; points/fog range/camera stay.
   void apply_to(effects::SceneLights &lights) const {
     const DayColors c = colors();
     const bool sun_up = sun_elevation() >= 0.f;
