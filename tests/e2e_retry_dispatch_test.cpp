@@ -1,8 +1,4 @@
-// Dispatch-level companion to e2e_retry_test.cpp (which covers the
-// retrying-assert helper state machine directly): these drive a real
-// SystemManager across frames, proving a retried command is re-evaluated
-// (not consumed early by later handlers) and that a never-matching command
-// times out with its latest mismatch.
+// Real SystemManager dispatch: retry re-evaluates; timeout keeps mismatch.
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/e2e_testing/e2e_testing.h>
@@ -12,8 +8,6 @@
 using namespace afterhours;
 using namespace afterhours::testing;
 
-// Asks for another frame twice, then succeeds: proves a retried command is
-// re-evaluated (not consumed early) and finishes cleanly.
 struct FlakyReady : System<PendingE2ECommand> {
   int evaluations = 0;
   void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
@@ -27,8 +21,6 @@ struct FlakyReady : System<PendingE2ECommand> {
   }
 };
 
-// Never succeeds: proves the timeout fires and reports the latest mismatch
-// from retry_with, not a generic message.
 struct NeverReady : System<PendingE2ECommand> {
   void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("become_ready")) return;
@@ -44,8 +36,7 @@ struct States {
     EntityHelper::set_default_collection(&collection);
     reset_command_error_count();
   }
-  // Custom handlers must be registered before the unknown handler and
-  // cleanup: the unknown handler fails anything still unconsumed.
+  // Unknown handler fails anything left, so custom handlers go first.
   void finish_setup() {
     register_unknown_handler(pack);
     register_cleanup(pack);
@@ -79,8 +70,7 @@ TEST(retry_forever_times_out_with_the_latest_mismatch) {
   const auto previous = log_sink_fn;
   log_sink_fn = [](const char *, const char *message) { captured += message; };
   States s;
-  auto worker = std::make_unique<NeverReady>();
-  s.pack.register_update_system(std::move(worker));
+  s.pack.register_update_system(std::make_unique<NeverReady>());
   s.finish_setup();
   s.send("become_ready");
   for (int i = 0; i <= PendingE2ECommand::MAX_FRAMES + 1; ++i)
