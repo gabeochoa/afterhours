@@ -91,6 +91,9 @@ extern "C" void metal_reset_first_frame_early_draw(void);
 #endif
 extern "C" bool metal_capture_render_texture(uint32_t color_img_id, int width,
                                              int height, const char *path);
+// The census and the drawable policy, which live in that same unit because
+// sokol-gfx's pools and AppKit are only visible there.
+#include "metal_census_bridge.h"
 #endif
 
 // Implemented in vulkan_device.h (the SOKOL_IMPL TU), headless device only.
@@ -252,7 +255,11 @@ inline std::string separate_key(const blend::Separate &separate) {
 
 inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
   auto &cache = separate_pipelines();
-  const std::string key = separate_key(separate);
+  // The context is part of the key: a pipeline carries its context's
+  // formats, so a blend cached for a window with no depth cannot draw into a
+  // framebuffer that has one.
+  const std::string key =
+      std::to_string(sgl_get_context().id) + "|" + separate_key(separate);
   const auto found = cache.find(key);
   if (found != cache.end())
     return found->second;
@@ -272,6 +279,14 @@ inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
 inline bool g_sgl_ready = false;
 inline int g_draw_buffer_vertices = 1 << 18;
 inline int g_draw_buffer_commands = 1 << 16;
+inline DepthFormat g_depth_format = DepthFormat::DepthStencil;
+inline int g_drawable_count = 0;
+inline bool g_third_drawable_during_live_resize = true;
+inline DrawBufferSizing g_draw_buffer_sizing = DrawBufferSizing::Fixed;
+inline bool g_grow_draw_buffers_on_overrun = false;
+// What the window's area last asked for, so a resize is noticed when it
+// crosses a size bucket and not on every point of a drag.
+inline DrawBufferSizes g_area_sizes{};
 
 inline void set_draw_buffer_sizes(int vertices, int commands) {
   if (g_sgl_ready) {
@@ -284,6 +299,83 @@ inline void set_draw_buffer_sizes(int vertices, int commands) {
     g_draw_buffer_vertices = vertices;
   if (commands > 0)
     g_draw_buffer_commands = commands;
+}
+
+inline sg_pixel_format depth_pixel_format() {
+  switch (g_depth_format) {
+  case DepthFormat::None:
+    return SG_PIXELFORMAT_NONE;
+  case DepthFormat::Depth:
+    return SG_PIXELFORMAT_DEPTH;
+  case DepthFormat::DepthStencil:
+    return SG_PIXELFORMAT_DEPTH_STENCIL;
+  }
+  return SG_PIXELFORMAT_DEPTH_STENCIL;
+}
+
+// Config and RunConfig carry the same fields under the same names, and a
+// headless run() builds one from the other, so one reader serves both and
+// the two cannot drift.
+template <typename Cfg> inline void configure_resources(const Cfg &cfg) {
+  if (g_initialized || g_sgl_ready) {
+    log_warn("depth, drawable and draw buffer settings arrived after the "
+             "backend was set up, and a pipeline built for one depth format "
+             "cannot draw into another; keeping what is already there");
+    return;
+  }
+  g_depth_format = cfg.depth_format;
+  g_drawable_count = cfg.drawable_count;
+  g_third_drawable_during_live_resize = cfg.third_drawable_during_live_resize;
+  g_draw_buffer_sizing = cfg.draw_buffer_sizing;
+  g_grow_draw_buffers_on_overrun = cfg.grow_draw_buffers_on_overrun;
+#if !defined(SOKOL_METAL)
+  if (g_depth_format != DepthFormat::DepthStencil || g_drawable_count != 0)
+    log_warn("depth_format and drawable_count are only honoured by sokol on "
+             "Metal, where the backend creates the view; this sokol API "
+             "keeps its own swapchain");
+  g_depth_format = DepthFormat::DepthStencil;
+  g_drawable_count = 0;
+#endif
+  if (g_drawable_count != 0 && g_drawable_count != 2 &&
+      g_drawable_count != 3) {
+    log_warn("drawable_count {} is not a count CAMetalLayer takes (2 or 3); "
+             "leaving the layer's default",
+             g_drawable_count);
+    g_drawable_count = 0;
+  }
+  if (g_draw_buffer_sizing == DrawBufferSizing::WindowArea) {
+    g_area_sizes = draw_buffer_sizes_for_window(cfg.width, cfg.height);
+    set_draw_buffer_sizes(g_area_sizes.vertices, g_area_sizes.commands);
+  } else {
+    g_area_sizes = {};
+    set_draw_buffer_sizes(cfg.draw_buffer_vertices, cfg.draw_buffer_commands);
+  }
+#if defined(SOKOL_METAL)
+  metal_set_drawable_policy(g_drawable_count,
+                            g_third_drawable_during_live_resize);
+#endif
+}
+
+// Src-over for the context that is current. A sokol-gl pipeline carries its
+// context's colour, depth and sample count, so the default context's blend
+// pipeline is only the right one in a render texture that happens to share
+// all three -- which stopped being true as soon as a window could decline
+// depth and an explicit framebuffer could still ask for it.
+inline sgl_pipeline blend_pipeline() {
+  const uint32_t context = sgl_get_context().id;
+  static std::unordered_map<uint32_t, sgl_pipeline> cache;
+  const auto found = cache.find(context);
+  if (found != cache.end())
+    return found->second;
+  sg_pipeline_desc d{};
+  d.colors[0].blend.enabled = true;
+  d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
+  d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+  d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
+  d.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+  const sgl_pipeline pip = sgl_make_pipeline(&d);
+  cache.emplace(context, pip);
+  return pip;
 }
 
 // Draw what this context has recorded and free its buffers, counting it.
@@ -348,6 +440,54 @@ inline void make_draw_room() {
     draw_queued(true);
 }
 
+
+// The one place buffers change size: after sg_commit(), with every context
+// rewound by its commit listener and nothing recorded anywhere.
+//
+// A resize that crossed an area bucket re-derives both sizes, which also
+// drops growth an overrun earned on the other display -- keeping it would be
+// the tall display's buffers on the laptop again, and an overrun that recurs
+// grows them back. Growth itself only answers a real overrun. Flushing often
+// is not one: a frame that flushes four times drew everything, and a segment
+// big enough to hold it whole would mostly hold memory.
+inline void resize_draw_buffers_for_next_frame(const FrameDrawStats &stats) {
+  if (!g_sgl_ready)
+    return;
+  DrawBufferSizes want{g_draw_buffer_vertices, g_draw_buffer_commands};
+  if (g_draw_buffer_sizing == DrawBufferSizing::WindowArea) {
+    const float dpi = std::max(1.0f, dpi_scale());
+    const DrawBufferSizes area = draw_buffer_sizes_for_window(
+        static_cast<int>(static_cast<float>(screen_w()) / dpi + 0.5f),
+        static_cast<int>(static_cast<float>(screen_h()) / dpi + 0.5f));
+    if (!(area == g_area_sizes)) {
+      g_area_sizes = area;
+      want = area;
+    }
+  }
+  if (g_grow_draw_buffers_on_overrun && stats.overran()) {
+    // Capped, because a primitive that wants more than a million vertices in
+    // one sgl_begin is a drawing bug and doubling toward it would trade the
+    // lost tail for a hundred megabytes.
+    if (stats.vertices_full)
+      want.vertices = std::min(1 << 20, std::max(want.vertices,
+                                                 g_draw_buffer_vertices * 2));
+    if (stats.commands_full || stats.uniforms_full)
+      want.commands = std::min(1 << 18, std::max(want.commands,
+                                                 g_draw_buffer_commands * 2));
+  }
+  if (want.vertices == g_draw_buffer_vertices &&
+      want.commands == g_draw_buffer_commands)
+    return;
+  if (!sgl_resize_buffers(want.vertices, want.commands)) {
+    warn_once(0, "could not resize sokol-gl's draw buffers at the frame "
+                 "boundary; keeping {} vertices and {} commands",
+              g_draw_buffer_vertices, g_draw_buffer_commands);
+    return;
+  }
+  g_draw_buffer_vertices = want.vertices;
+  g_draw_buffer_commands = want.commands;
+}
+
 inline void finish_frame_draw_stats() {
   auto &current = graphics::detail::frame_draw_stats_current();
   current.max_vertices = g_draw_buffer_vertices;
@@ -364,6 +504,7 @@ inline void finish_frame_draw_stats() {
               stats.vertices, stats.commands, stats.max_vertices,
               stats.max_commands, stats.vertices_full, stats.commands_full,
               stats.uniforms_full);
+  resize_draw_buffers_for_next_frame(stats);
 }
 
 inline void ensure_sokol_gl_and_fonts() {
@@ -373,6 +514,20 @@ inline void ensure_sokol_gl_and_fonts() {
   sgl_desc_t sgl_desc{};
   sgl_desc.max_vertices = g_draw_buffer_vertices;
   sgl_desc.max_commands = g_draw_buffer_commands;
+  // The default context takes the environment's formats explicitly. Leaving
+  // them zero let sokol-gfx fill a pipeline's depth format from those same
+  // defaults, which worked, but it meant nobody could read this setup and
+  // see that a window with no depth texture also builds its pipelines with
+  // no depth attachment -- and a pipeline built for one cannot draw into the
+  // other.
+  const auto &defaults = sg_query_desc().environment.defaults;
+  sgl_desc.color_format = defaults.color_format;
+  sgl_desc.depth_format = defaults.depth_format;
+  sgl_desc.sample_count = defaults.sample_count;
+  // Contexts are keyed on their formats, and a window that declines depth
+  // beside an explicit framebuffer that asks for it, an MSAA target and a
+  // plain one already outgrows sokol-gl's four.
+  sgl_desc.context_pool_size = 8;
   sgl_desc.logger.func = slog_func;
   sgl_setup(&sgl_desc);
   sgl_set_begin_callback(make_draw_room);
@@ -997,7 +1152,17 @@ struct MetalPlatformAPI {
 
     sg_pass pass{};
     pass.action = metal_detail::g_pass_action;
+    // sglue translates sapp_depth_format(), which now answers what the view
+    // was created with, and MTKView's depth texture is nil where the caller
+    // declined one. The environment defaults sg_setup took came from the same
+    // answer, so the swapchain, the default context and the texture agree
+    // without this site patching any of them.
     pass.swapchain = sglue_swapchain();
+#if defined(SOKOL_METAL)
+    metal_note_swapchain(pass.swapchain.metal.current_drawable,
+                         pass.swapchain.metal.depth_stencil_texture,
+                         pass.swapchain.metal.msaa_color_texture);
+#endif
     sg_begin_pass(&pass);
     metal_detail::g_pass_active = true;
 
@@ -1444,8 +1609,7 @@ struct MetalPlatformAPI {
       log_warn("RunConfig window position is ignored: sapp_desc has no "
                "position field, so the sokol backend cannot place the "
                "window before creation");
-    metal_detail::set_draw_buffer_sizes(cfg.draw_buffer_vertices,
-                                        cfg.draw_buffer_commands);
+    metal_detail::configure_resources(cfg);
     metal_detail::g_init_fn = cfg.init;
     metal_detail::g_frame_fn = cfg.frame;
     metal_detail::g_cleanup_fn = cfg.cleanup;
@@ -1482,6 +1646,18 @@ struct MetalPlatformAPI {
     // handle the DPI conversion transparently.
     desc.high_dpi = true;
     desc.sample_count = 1;
+#if defined(SOKOL_METAL)
+    // Where the view is created, which is the only place declining a depth
+    // texture or a third drawable means never taking one. Patching the view
+    // from the init callback would run inside the first drawRect.
+    desc.metal.depth_format =
+        metal_detail::g_depth_format == DepthFormat::None
+            ? SAPP_PIXELFORMAT_NONE
+            : metal_detail::g_depth_format == DepthFormat::Depth
+                  ? SAPP_PIXELFORMAT_DEPTH
+                  : SAPP_PIXELFORMAT_DEPTH_STENCIL;
+    desc.metal.drawable_count = metal_detail::g_drawable_count;
+#endif
     desc.enable_clipboard = true;
     desc.clipboard_size = 16 * 1024;  // 16 KB clipboard buffer
     file_drop::set_enabled(cfg.enable_file_drop);
@@ -1512,6 +1688,12 @@ struct MetalPlatformAPI {
     headless.hidpi_scale = cfg.capture_scale;
     headless.draw_buffer_vertices = cfg.draw_buffer_vertices;
     headless.draw_buffer_commands = cfg.draw_buffer_commands;
+    headless.draw_buffer_sizing = cfg.draw_buffer_sizing;
+    headless.grow_draw_buffers_on_overrun = cfg.grow_draw_buffers_on_overrun;
+    headless.depth_format = cfg.depth_format;
+    headless.drawable_count = cfg.drawable_count;
+    headless.third_drawable_during_live_resize =
+        cfg.third_drawable_during_live_resize;
     if (!metal_backend::metal_init(headless)) {
       log_error("sokol run: headless initialisation failed");
       return;
@@ -1538,8 +1720,7 @@ static_assert(PlatformBackend<MetalPlatformAPI>,
 namespace metal_backend {
 
 inline bool metal_init(const Config &cfg) {
-  metal_detail::set_draw_buffer_sizes(cfg.draw_buffer_vertices,
-                                      cfg.draw_buffer_commands);
+  metal_detail::configure_resources(cfg);
   if (cfg.audio)
     log_warn("Config::audio is ignored: the sokol backend has no audio device");
   if (cfg.display == DisplayMode::Headless) {
@@ -1589,9 +1770,13 @@ inline bool metal_init(const Config &cfg) {
     metal_detail::g_headless = false;
     return false;
 #endif
-    // No swapchain to query, so give load_render_texture sane defaults.
+    // No swapchain to query, so give load_render_texture sane defaults --
+    // including the depth format the caller asked for, since a headless
+    // capture that kept a depth texture a window declined would not be
+    // measuring the window.
     desc.environment.defaults.color_format = SG_PIXELFORMAT_BGRA8;
-    desc.environment.defaults.depth_format = SG_PIXELFORMAT_DEPTH_STENCIL;
+    desc.environment.defaults.depth_format =
+        metal_detail::depth_pixel_format();
     desc.environment.defaults.sample_count = 1;
     desc.logger.func = slog_func;
     metal_detail::apply_pool_sizes(desc);
@@ -1714,6 +1899,51 @@ inline bool metal_resize_render_target(int logical_w, int logical_h,
   return true;
 }
 
+inline GraphicsCensus metal_census() {
+  GraphicsCensus census;
+#if defined(SOKOL_METAL)
+  static_assert(static_cast<int>(GraphicsAllocationKind::Buffer) ==
+                        METAL_CENSUS_BUFFER &&
+                    static_cast<int>(GraphicsAllocationKind::WindowMsaaColor) ==
+                        METAL_CENSUS_WINDOW_MSAA_COLOR,
+                "the bridge and the public census disagree about kinds");
+  if (!metal_detail::g_initialized) {
+    census.unavailable_reason =
+        "the Metal backend is not initialised, so there is no device to ask";
+    return census;
+  }
+  const auto summary = metal_graphics_census(
+      [](const metal_census_entry *entry, void *user) {
+        auto *out = static_cast<GraphicsCensus *>(user);
+        GraphicsAllocation allocation;
+        allocation.kind =
+            static_cast<GraphicsAllocationKind>(entry->kind);
+        allocation.id = entry->id;
+        allocation.slot = entry->slot;
+        allocation.allocated_bytes = entry->allocated_bytes;
+        allocation.width = entry->width;
+        allocation.height = entry->height;
+        allocation.sample_count = entry->sample_count;
+        allocation.use = entry->use;
+        allocation.label = entry->label;
+        out->allocations.push_back(std::move(allocation));
+      },
+      &census);
+  census.available = summary.available;
+  census.device_allocated_bytes = summary.device_allocated_bytes;
+  census.drawable_count = summary.drawable_count;
+  if (!census.available)
+    census.unavailable_reason =
+        "sokol-gfx is not up, so there is no Metal device to ask";
+#else
+  census.unavailable_reason =
+      "this sokol API has no per-allocation size to report; the census reads "
+      "Metal's allocatedSize, and estimating the rest from descriptors would "
+      "not be a measurement";
+#endif
+  return census;
+}
+
 inline void ensure_registered() {
   static bool registered = false;
   if (!registered) {
@@ -1727,6 +1957,7 @@ inline void ensure_registered() {
     iface.is_headless = metal_is_headless;
     iface.get_render_texture = metal_get_render_texture;
     iface.resize_render_target = metal_resize_render_target;
+    iface.census = metal_census;
     register_backend(iface);
     registered = true;
   }

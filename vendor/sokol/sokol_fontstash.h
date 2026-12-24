@@ -2198,7 +2198,15 @@ static const char* _sfons_fs_source_dummy = "";
 typedef struct _sfons_t {
     sfons_desc_t desc;
     sg_shader shd;
-    sgl_pipeline pip;
+    /* AFTERHOURS LOCAL PATCH (hanabi #674): one pipeline per sgl context.
+       The single pipeline was made in whichever context was current when
+       the atlas was created -- the window's -- and then used in every
+       render texture, whose depth format and sample count it may not
+       share. Text was the one draw that could not follow a target. */
+    uint32_t* pip_contexts;
+    sgl_pipeline* pips;
+    int pip_count;
+    int pip_cap;
     sg_image img;
     sg_view tex_view;
     sg_sampler smp;
@@ -2390,18 +2398,6 @@ static int _sfons_render_create(void* user_ptr, int width, int height) {
         sfons->shd = sg_make_shader(&shd_desc);
     }
 
-    // sokol-gl pipeline object
-    if (sfons->pip.id == SG_INVALID_ID) {
-        sg_pipeline_desc pip_desc;
-        _sfons_clear(&pip_desc, sizeof(pip_desc));
-        pip_desc.shader = sfons->shd;
-        pip_desc.colors[0].blend.enabled = true;
-        pip_desc.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
-        pip_desc.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-        pip_desc.label = "fontstash-pipeline";
-        sfons->pip = sgl_make_pipeline(&pip_desc);
-    }
-
     // a sampler object
     if (sfons->smp.id == SG_INVALID_ID) {
         sg_sampler_desc smp_desc;
@@ -2470,6 +2466,40 @@ static void _sfons_ensure_atlas(_sfons_t* sfons) {
     _sfons_use_atlas(sfons, next);
 }
 
+/* AFTERHOURS LOCAL PATCH: see pip_contexts above. */
+static sgl_pipeline _sfons_pipeline(_sfons_t* sfons) {
+    const uint32_t context = sgl_get_context().id;
+    for (int i = 0; i < sfons->pip_count; i++) {
+        if (sfons->pip_contexts[i] == context) {
+            return sfons->pips[i];
+        }
+    }
+    if (sfons->pip_count == sfons->pip_cap) {
+        const int cap = sfons->pip_cap ? sfons->pip_cap * 2 : 4;
+        uint32_t* contexts = (uint32_t*) _sfons_malloc_clear(&sfons->desc.allocator, (size_t)cap * sizeof(uint32_t));
+        sgl_pipeline* pips = (sgl_pipeline*) _sfons_malloc_clear(&sfons->desc.allocator, (size_t)cap * sizeof(sgl_pipeline));
+        if (sfons->pip_count > 0) {
+            memcpy(contexts, sfons->pip_contexts, (size_t)sfons->pip_count * sizeof(uint32_t));
+            memcpy(pips, sfons->pips, (size_t)sfons->pip_count * sizeof(sgl_pipeline));
+            _sfons_free(&sfons->desc.allocator, sfons->pip_contexts);
+            _sfons_free(&sfons->desc.allocator, sfons->pips);
+        }
+        sfons->pip_contexts = contexts;
+        sfons->pips = pips;
+        sfons->pip_cap = cap;
+    }
+    sg_pipeline_desc pip_desc;
+    _sfons_clear(&pip_desc, sizeof(pip_desc));
+    pip_desc.shader = sfons->shd;
+    pip_desc.colors[0].blend.enabled = true;
+    pip_desc.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
+    pip_desc.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    pip_desc.label = "fontstash-pipeline";
+    sfons->pip_contexts[sfons->pip_count] = context;
+    sfons->pips[sfons->pip_count] = sgl_make_pipeline(&pip_desc);
+    return sfons->pips[sfons->pip_count++];
+}
+
 static void _sfons_render_draw(void* user_ptr, const float* verts, const float* tcoords, const unsigned int* colors, int nverts) {
     SOKOL_ASSERT(user_ptr && verts && tcoords && colors && (nverts > 0));
     _sfons_t* sfons = (_sfons_t*) user_ptr;
@@ -2477,7 +2507,7 @@ static void _sfons_render_draw(void* user_ptr, const float* verts, const float* 
     sgl_enable_texture();
     sgl_texture(sfons->tex_view, sfons->smp);
     sgl_push_pipeline();
-    sgl_load_pipeline(sfons->pip);
+    sgl_load_pipeline(_sfons_pipeline(sfons));
     sgl_begin_triangles();
     for (int i = 0; i < nverts; i++) {
         sgl_v2f_t2f_c1i(verts[2*i+0], verts[2*i+1], tcoords[2*i+0], tcoords[2*i+1], colors[i]);
@@ -2500,9 +2530,15 @@ static void _sfons_render_delete(void* user_ptr) {
         sg_destroy_sampler(sfons->smp);
         sfons->smp.id = SG_INVALID_ID;
     }
-    if (sfons->pip.id != SG_INVALID_ID) {
-        sgl_destroy_pipeline(sfons->pip);
-        sfons->pip.id = SG_INVALID_ID;
+    for (int i = 0; i < sfons->pip_count; i++) {
+        sgl_destroy_pipeline(sfons->pips[i]);
+    }
+    if (sfons->pips) {
+        _sfons_free(&sfons->desc.allocator, sfons->pip_contexts);
+        _sfons_free(&sfons->desc.allocator, sfons->pips);
+        sfons->pip_contexts = 0;
+        sfons->pips = 0;
+        sfons->pip_count = sfons->pip_cap = 0;
     }
     if (sfons->shd.id != SG_INVALID_ID) {
         sg_destroy_shader(sfons->shd);

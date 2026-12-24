@@ -5,6 +5,8 @@
 
 #import <AppKit/AppKit.h>
 #import <MetalKit/MetalKit.h>
+#import <QuartzCore/CAMetalLayer.h>
+#include "metal_census_bridge.h"
 #import <objc/runtime.h>
 
 #include <algorithm>
@@ -33,6 +35,46 @@ inline bool &drawing_for_resize() {
 inline int &live_resize_draw_count() {
   static int s = 0;
   return s;
+}
+
+inline int &configured_drawable_count() {
+  static int s = 0;
+  return s;
+}
+inline bool &third_drawable_during_live_resize() {
+  static bool s = true;
+  return s;
+}
+inline bool &drawable_observers_installed() {
+  static bool s = false;
+  return s;
+}
+
+// The layer's count right now, 0 where there is no window to ask. Asking the
+// layer is free; asking it for a drawable is not, which is why the census
+// takes this and the last frame's textures rather than looking for itself.
+inline int current_drawable_count() {
+  if (!_sapp.valid)
+    return 0;
+  NSWindow *window = (__bridge NSWindow *)sapp_macos_get_window();
+  CALayer *layer = window ? [window contentView].layer : nil;
+  if (![layer isKindOfClass:[CAMetalLayer class]])
+    return 0;
+  return static_cast<int>(((CAMetalLayer *)layer).maximumDrawableCount);
+}
+
+inline void apply_drawable_count(NSWindow *window, bool live_resize) {
+  if (!window)
+    return;
+  const int count = metal_drawable_count_policy(
+      configured_drawable_count(), live_resize,
+      third_drawable_during_live_resize());
+  if (count == 0)
+    return;
+  CALayer *layer = [window contentView].layer;
+  if ([layer isKindOfClass:[CAMetalLayer class]])
+    ((CAMetalLayer *)layer).maximumDrawableCount =
+        static_cast<NSUInteger>(count);
 }
 
 inline void apply_pending_window_size() {
@@ -119,6 +161,10 @@ inline void window_did_resize_and_draw(id delegate, SEL selector,
   MTKView *view = (MTKView *)window.contentView;
   if (!view)
     return;
+  // The will-start observer should already have done this. Doing it again
+  // here costs a property write and covers a drag whose notification this
+  // process installed its observers too late to hear.
+  apply_drawable_count(window, true);
   drawing_for_resize() = true;
   [view draw];
   drawing_for_resize() = false;
@@ -165,6 +211,49 @@ extern "C" void metal_install_live_resize_draw(void) {
       method_getImplementation(resize));
   method_setImplementation(
       resize, reinterpret_cast<IMP>(window_did_resize_and_draw));
+}
+
+extern "C" int metal_drawable_count_policy(int configured, bool live_resize,
+                                           bool third_during_live_resize) {
+  // metal_set_drawable_policy validates, so an unusable count here means a
+  // caller asking the policy directly. Answering 0 keeps it away from a
+  // property that throws outside [2, 3].
+  if (configured != 2 && configured != 3)
+    return 0;
+  return live_resize && third_during_live_resize ? 3 : configured;
+}
+
+extern "C" void metal_set_drawable_policy(int configured,
+                                          bool third_during_live_resize) {
+  using namespace afterhours::graphics::window_macos_detail;
+  configured_drawable_count() =
+      configured == 2 || configured == 3 ? configured : 0;
+  third_drawable_during_live_resize() = third_during_live_resize;
+  if (configured_drawable_count() == 0 || drawable_observers_installed())
+    return;
+  drawable_observers_installed() = true;
+  // The tokens are kept for the life of the process, as the early-draw
+  // observers in capture_impl.h are: dropping one unregisters it.
+  static id will_start = nil;
+  static id did_end = nil;
+  // AppKit sends will-start before the window's size first changes and
+  // did-end after it last did, which is exactly the span the third drawable
+  // is worth holding for: a drag applies sizes faster than two drawables
+  // come back from the compositor, so the window paints some of them late.
+  will_start = [[NSNotificationCenter defaultCenter]
+      addObserverForName:NSWindowWillStartLiveResizeNotification
+                  object:nil
+                   queue:nil
+              usingBlock:^(NSNotification *note) {
+                apply_drawable_count((NSWindow *)note.object, true);
+              }];
+  did_end = [[NSNotificationCenter defaultCenter]
+      addObserverForName:NSWindowDidEndLiveResizeNotification
+                  object:nil
+                   queue:nil
+              usingBlock:^(NSNotification *note) {
+                apply_drawable_count((NSWindow *)note.object, false);
+              }];
 }
 
 #endif

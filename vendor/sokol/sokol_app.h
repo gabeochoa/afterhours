@@ -2025,6 +2025,25 @@ typedef struct sapp_ios_desc {
     bool keyboard_resizes_canvas; // if true, showing the iOS keyboard shrinks the canvas
 } sapp_ios_desc;
 
+/* AFTERHOURS LOCAL PATCH (hanabi #674): what the Metal view is created
+    with. A two-dimensional window whose pipelines test depth with ALWAYS
+    still paid for a Depth32Float_Stencil8 texture the size of the drawable,
+    and for CAMetalLayer's default three drawables although sokol-gfx admits
+    two frames in flight. Neither can be declined from outside in time: the
+    init callback runs inside the first drawRect, after the view exists, and
+    sapp_depth_format() answered DEPTH_STENCIL whatever the view held, so the
+    environment, the swapchain and any pipeline built from them would have
+    disagreed with the texture.
+
+    depth_format is SAPP_PIXELFORMAT_NONE, _DEPTH or _DEPTH_STENCIL; the
+    zero default keeps Depth32Float_Stencil8. drawable_count is CAMetalLayer's
+    maximumDrawableCount, 2 or 3, and 0 leaves the layer's own default of 3.
+    Anything else is ignored rather than handed to a property that throws. */
+typedef struct sapp_metal_desc {
+    sapp_pixel_format depth_format;
+    int drawable_count;
+} sapp_metal_desc;
+
 typedef struct sapp_macos_desc {
     bool forward_cmd_chords;    // if true, Cmd+key chords reach the app as key events instead of only being offered as menu key equivalents (afterhours patch, default false)
 } sapp_macos_desc;
@@ -2064,6 +2083,7 @@ typedef struct sapp_desc {
     sapp_html5_desc html5;
     sapp_ios_desc ios;
     sapp_macos_desc macos;
+    sapp_metal_desc metal;   // AFTERHOURS LOCAL PATCH, see sapp_metal_desc
 } sapp_desc;
 
 /* HTML5 specific: request and response structs for
@@ -2416,6 +2436,7 @@ inline void sapp_run(const sapp_desc& desc) { return sapp_run(&desc); }
     #if defined(SOKOL_METAL)
         #import <Metal/Metal.h>
         #import <MetalKit/MetalKit.h>
+        #import <QuartzCore/CAMetalLayer.h> /* AFTERHOURS LOCAL PATCH */
     #endif
     #if defined(_SAPP_MACOS)
         #import <Cocoa/Cocoa.h>
@@ -3540,6 +3561,50 @@ _SOKOL_PRIVATE bool _sapp_strcpy_range(const char* src, size_t src_len, char* ds
 _SOKOL_PRIVATE bool _sapp_strcpy(const char* src, char* dst, size_t dst_buf_len) {
     return _sapp_strcpy_range(src, 0, dst, dst_buf_len);
 }
+
+/* AFTERHOURS LOCAL PATCH: the depth format the Metal view will really have,
+   which is also the only honest answer sapp_depth_format() can give. */
+_SOKOL_PRIVATE sapp_pixel_format _sapp_metal_depth_format(void) {
+    #if defined(SOKOL_METAL)
+        switch (_sapp.desc.metal.depth_format) {
+            case SAPP_PIXELFORMAT_NONE:
+            case SAPP_PIXELFORMAT_DEPTH:
+            case SAPP_PIXELFORMAT_DEPTH_STENCIL:
+                return _sapp.desc.metal.depth_format;
+            default:
+                return SAPP_PIXELFORMAT_DEPTH_STENCIL;
+        }
+    #else
+        return SAPP_PIXELFORMAT_DEPTH_STENCIL;
+    #endif
+}
+
+#if defined(SOKOL_METAL) && defined(_SAPP_APPLE)
+/* AFTERHOURS LOCAL PATCH: applied where the view is created, before the
+   window is shown and long before a drawable is acquired, so declining the
+   depth texture means MTKView never makes one (its depthStencilTexture is
+   nil for MTLPixelFormatInvalid) and the layer starts with the count the
+   caller asked for instead of shedding a drawable it already took. */
+_SOKOL_PRIVATE void _sapp_metal_configure_view(MTKView* view) {
+    switch (_sapp_metal_depth_format()) {
+        case SAPP_PIXELFORMAT_NONE:
+            view.depthStencilPixelFormat = MTLPixelFormatInvalid;
+            break;
+        case SAPP_PIXELFORMAT_DEPTH:
+            view.depthStencilPixelFormat = MTLPixelFormatDepth32Float;
+            break;
+        default:
+            view.depthStencilPixelFormat = MTLPixelFormatDepth32Float_Stencil8;
+            break;
+    }
+    const int count = _sapp.desc.metal.drawable_count;
+    if ((count == 2) || (count == 3)) {
+        if ([view.layer isKindOfClass:[CAMetalLayer class]]) {
+            ((CAMetalLayer*)view.layer).maximumDrawableCount = (NSUInteger)count;
+        }
+    }
+}
+#endif
 
 _SOKOL_PRIVATE sapp_desc _sapp_desc_defaults(const sapp_desc* desc) {
     SOKOL_ASSERT((desc->allocator.alloc_fn && desc->allocator.free_fn) || (!desc->allocator.alloc_fn && !desc->allocator.free_fn));
@@ -5069,7 +5134,7 @@ _SOKOL_PRIVATE void _sapp_macos_mtl_init(void) {
     _sapp.macos.view.preferredFramesPerSecond = max_fps / _sapp.swap_interval;
     _sapp.macos.view.device = _sapp.macos.mtl_device;
     _sapp.macos.view.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
-    _sapp.macos.view.depthStencilPixelFormat = MTLPixelFormatDepth32Float_Stencil8;
+    _sapp_metal_configure_view(_sapp.macos.view); /* AFTERHOURS LOCAL PATCH */
     _sapp.macos.view.sampleCount = (NSUInteger) _sapp.sample_count;
     _sapp.macos.view.autoResizeDrawable = false;
     _sapp.macos.view.layer.magnificationFilter = kCAFilterNearest;
@@ -6208,7 +6273,7 @@ _SOKOL_PRIVATE void _sapp_ios_mtl_init(void) {
     _sapp.ios.view.preferredFramesPerSecond = max_fps / _sapp.swap_interval;
     _sapp.ios.view.device = _sapp.ios.mtl_device;
     _sapp.ios.view.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
-    _sapp.ios.view.depthStencilPixelFormat = MTLPixelFormatDepth32Float_Stencil8;
+    _sapp_metal_configure_view(_sapp.ios.view); /* AFTERHOURS LOCAL PATCH */
     _sapp.ios.view.sampleCount = (NSUInteger)_sapp.sample_count;
     /* NOTE: iOS MTKView seems to ignore thew view's contentScaleFactor
         and automatically renders at Retina resolution. We'll disable
@@ -13647,7 +13712,11 @@ SOKOL_API_IMPL sapp_pixel_format sapp_color_format(void) {
 }
 
 SOKOL_API_IMPL sapp_pixel_format sapp_depth_format(void) {
-    return SAPP_PIXELFORMAT_DEPTH_STENCIL;
+    /* AFTERHOURS LOCAL PATCH: what the view was created with, so the
+       environment defaults, the swapchain and the texture cannot disagree.
+       Backends that do not honour the field keep answering DEPTH_STENCIL,
+       because that is what they made. */
+    return _sapp_metal_depth_format();
 }
 
 SOKOL_API_IMPL int sapp_sample_count(void) {

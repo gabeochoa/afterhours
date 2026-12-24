@@ -79,8 +79,9 @@ struct ShaderRuntimeState {
 };
 inline ShaderRuntimeState g_shader_runtime;
 
+// The shader only: a pipeline belongs to the formats it draws into, and
+// textured_quad_render_texture caches one per destination.
 struct BlurPipelineState {
-  sg_pipeline pip{};
   sg_shader shader{};
   bool ready = false;
   bool failed = false;

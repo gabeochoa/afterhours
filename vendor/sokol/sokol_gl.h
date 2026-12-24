@@ -874,6 +874,24 @@ SOKOL_GL_API_DECL int sgl_max_commands(void);
 SOKOL_GL_API_DECL bool sgl_flush(void);
 SOKOL_GL_API_DECL void sgl_set_begin_callback(void (*callback)(void));
 
+/* AFTERHOURS LOCAL PATCH (hanabi #674): resize every context's buffers at a
+   frame boundary. The sizes a context was created with were for the window
+   it was created on, and a window that moves to a tall display -- or one
+   primitive that never fit a segment -- had no way to say so short of
+   tearing sokol-gl down and losing every pipeline with it.
+
+   Pipelines, matrices and texture state survive, because none of them lives
+   in these buffers. Every retained vertex buffer goes, including the ones a
+   flush made, and one new buffer takes their place: sokol-gfx defers the
+   release past the frames in flight, so a frame still on the GPU keeps the
+   buffer it was submitted with. Uniforms are sized with commands, as they
+   are at creation.
+
+   It refuses while any context is inside sgl_begin or holds recorded work,
+   and it checks that for every context before it changes the first one, so a
+   refusal never leaves contexts at two sizes. Call it after sg_commit(). */
+SOKOL_GL_API_DECL bool sgl_resize_buffers(int max_vertices, int max_commands);
+
 /* draw recorded commands (call inside a sokol-gfx render pass) */
 SOKOL_GL_API_DECL void sgl_draw(void);
 SOKOL_GL_API_DECL void sgl_context_draw(sgl_context ctx);
@@ -4251,6 +4269,63 @@ static bool _sgl_flush(_sgl_context_t* ctx) {
     return true;
 }
 
+/* AFTERHOURS LOCAL PATCH: see sgl_resize_buffers() in the declarations. */
+static bool _sgl_resize_buffers(int max_vertices, int max_commands) {
+    if ((max_vertices <= 0) || (max_commands <= 0)) {
+        return false;
+    }
+    int contexts = 0;
+    for (int i = 0; i < _sgl.context_pool.pool.size; i++) {
+        const _sgl_context_t* ctx = &_sgl.context_pool.contexts[i];
+        if ((ctx->slot.id == SG_INVALID_ID) || (ctx->vertices.ptr == 0)) {
+            continue;
+        }
+        if (ctx->in_begin || (ctx->vertices.next != 0) ||
+            (ctx->commands.next != 0) || (ctx->uniforms.next != 0)) {
+            return false;
+        }
+        contexts++;
+    }
+    if (contexts == 0) {
+        return false;
+    }
+    for (int i = 0; i < _sgl.context_pool.pool.size; i++) {
+        _sgl_context_t* ctx = &_sgl.context_pool.contexts[i];
+        if ((ctx->slot.id == SG_INVALID_ID) || (ctx->vertices.ptr == 0)) {
+            continue;
+        }
+        _sgl_free(ctx->vertices.ptr);
+        _sgl_free(ctx->uniforms.ptr);
+        _sgl_free(ctx->commands.ptr);
+        ctx->desc.max_vertices = max_vertices;
+        ctx->desc.max_commands = max_commands;
+        ctx->vertices.cap = max_vertices;
+        ctx->commands.cap = ctx->uniforms.cap = max_commands;
+        ctx->vertices.ptr = (_sgl_vertex_t*) _sgl_malloc((size_t)max_vertices * sizeof(_sgl_vertex_t));
+        ctx->uniforms.ptr = (_sgl_uniform_t*) _sgl_malloc((size_t)max_commands * sizeof(_sgl_uniform_t));
+        ctx->commands.ptr = (_sgl_command_t*) _sgl_malloc((size_t)max_commands * sizeof(_sgl_command_t));
+        sg_push_debug_group("sokol-gl");
+        for (int v = 0; v < ctx->vbuf_count; v++) {
+            sg_destroy_buffer(ctx->vbufs[v]);
+            ctx->vbufs[v].id = SG_INVALID_ID;
+        }
+        ctx->vbufs[0] = _sgl_make_vertex_buffer(ctx);
+        sg_pop_debug_group();
+        ctx->vbuf_count = 1;
+        ctx->vbuf_index = 0;
+        ctx->vbuf = ctx->vbufs[0];
+        ctx->bind.vertex_buffers[0] = ctx->vbuf;
+        ctx->error = _sgl_error_defaults();
+        /* The new buffer has had no upload, and the uniform that carried the
+           matrices went with the old commands. */
+        ctx->frame_id++;
+        ctx->matrix_dirty = true;
+    }
+    _sgl.desc.max_vertices = max_vertices;
+    _sgl.desc.max_commands = max_commands;
+    return true;
+}
+
 static sgl_context_desc_t _sgl_as_context_desc(const sgl_desc_t* desc) {
     sgl_context_desc_t ctx_desc;
     _sgl_clear(&ctx_desc, sizeof(ctx_desc));
@@ -4413,6 +4488,11 @@ SOKOL_API_IMPL bool sgl_flush(void) {
 
 SOKOL_API_IMPL void sgl_set_begin_callback(void (*callback)(void)) {
     _sgl.begin_cb = callback;
+}
+
+SOKOL_API_IMPL bool sgl_resize_buffers(int max_vertices, int max_commands) {
+    SOKOL_ASSERT(_SGL_INIT_COOKIE == _sgl.init_cookie);
+    return _sgl_resize_buffers(max_vertices, max_commands);
 }
 
 SOKOL_API_IMPL sgl_pipeline sgl_make_pipeline(const sg_pipeline_desc* desc) {
