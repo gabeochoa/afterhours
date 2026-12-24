@@ -1,28 +1,5 @@
 #pragma once
 
-// A save file that can grow up: binary envelope, header-only preview,
-// ordered migrations, and corrupt told apart from too-new.
-//
-// storage_codec is the text version of the migration idea, and it is the
-// right tool for prefs. A world blob is binary, big, and listed in a slot
-// picker that must not decode ten worlds to draw ten rows -- so this format
-// puts a caller-owned header (slot name, day, playtime, thumbnail bytes,
-// whatever the picker shows) in front of the payload, each with its own
-// checksum, and preview() reads only that far.
-//
-//   save_envelope::Envelope saves(7);
-//   saves.migration(5, [](save_envelope::Contents c) -> std::optional<...> {
-//     ...; return c;
-//   });
-//   saves.save_file(path, header_bytes, world_blob);
-//   auto row = saves.preview_file(path);   // header only, payload unread
-//   auto loaded = saves.load_file(path);   // Ok | Migrated{from} | Corrupt | TooNew
-//
-// The payload is opaque: a world serializer (#571), zpp::bits, anything.
-// Migrations are the game's, one per version step, and the same envelope
-// serves a network snapshot that shares the blob. Checksums are FNV-1a:
-// they catch a torn write and a flipped bit, they are not a signature.
-
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -36,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "../core/hash.h"
 #include "files.h"
 
 namespace afterhours::save_envelope {
@@ -65,21 +43,13 @@ struct Preview {
   Bytes header;
   std::uint64_t payload_size = 0;
   std::string message;
-  // TooNew still previews: a slot picker should show the save it cannot load.
   [[nodiscard]] bool has_header() const {
     return status == Status::Ok || status == Status::Migrated ||
            status == Status::TooNew;
   }
 };
 
-inline std::uint64_t checksum(std::span<const std::uint8_t> bytes) {
-  std::uint64_t h = 1469598103934665603ull;
-  for (std::uint8_t b : bytes) {
-    h ^= b;
-    h *= 1099511628211ull;
-  }
-  return h;
-}
+// Checksums catch torn writes; they are not signatures.
 
 class Envelope {
  public:
@@ -87,11 +57,9 @@ class Envelope {
   static constexpr size_t kPrefix = 48;
   static constexpr std::uint32_t kMaxHeader = 1024 * 1024;
 
-  // game_id is hashed into the prefix: another game's save at the same
-  // version is refused by name, not decoded into this world.
   explicit Envelope(int current_version, std::string game_id = {})
       : version_(current_version),
-        game_(checksum(std::span<const std::uint8_t>(
+        game_(core_hash(std::span<const std::uint8_t>(
             reinterpret_cast<const std::uint8_t *>(game_id.data()),
             game_id.size()))) {
     if (version_ < 1)
@@ -107,18 +75,15 @@ class Envelope {
     return *this;
   }
   [[nodiscard]] int version() const { return version_; }
-  // Input boundary: a header claiming a terabyte world is corrupt, and
-  // load_file refuses it before reading the file into memory.
   std::uint64_t max_payload = 256ull * 1024 * 1024;
 
   [[nodiscard]] Bytes encode(const Bytes &header,
                              const Bytes &payload) const {
     return encode_at(version_, header, payload, game_);
   }
-  // For tests and tools that must write an old save on purpose.
   [[nodiscard]] static Bytes encode_at(int version, const Bytes &header,
                                        const Bytes &payload,
-                                       std::uint64_t game = 1469598103934665603ull) {
+                                       std::uint64_t game = CORE_HASH_OFFSET_BASIS) {
     Bytes out{'A', 'F', 'H', 'S', 'A', 'V', 'E', 1};
     auto put = [&](std::uint64_t v, int n) {
       for (int i = 0; i < n; ++i) out.push_back(std::uint8_t(v >> (8 * i)));
@@ -126,8 +91,8 @@ class Envelope {
     put(static_cast<std::uint32_t>(version), 4);
     put(header.size(), 4);
     put(payload.size(), 8);
-    put(checksum(header), 8);
-    put(checksum(payload), 8);
+    put(core_hash(header), 8);
+    put(core_hash(payload), 8);
     put(game, 8);
     out.insert(out.end(), header.begin(), header.end());
     out.insert(out.end(), payload.begin(), payload.end());
@@ -155,13 +120,11 @@ class Envelope {
     }
     out.header.assign(bytes.begin() + kPrefix,
                       bytes.begin() + kPrefix + prefix->header_size);
-    if (checksum(out.header) != prefix->header_checksum) {
+    if (core_hash(out.header) != prefix->header_checksum) {
       out.header.clear();
       out.message = "save header checksum does not match";
       return out;
     }
-    // Ok here means the header is readable; found_version says whether
-    // loading it will migrate. Migrated is decode's word, after the chain ran.
     out.status = prefix->version > version_ ? Status::TooNew : Status::Ok;
     return out;
   }
@@ -190,7 +153,7 @@ class Envelope {
     }
     Contents contents{head.header,
                       Bytes(bytes.begin() + payload_at, bytes.end())};
-    if (checksum(contents.payload) != prefix->payload_checksum) {
+    if (core_hash(contents.payload) != prefix->payload_checksum) {
       out.message = "save payload checksum does not match";
       return out;
     }
@@ -213,7 +176,6 @@ class Envelope {
     return out;
   }
 
-  // Reads the prefix and the header, never the world.
   [[nodiscard]] Preview
   preview_file(const std::filesystem::path &path) const {
     std::ifstream in(path, std::ios::binary);

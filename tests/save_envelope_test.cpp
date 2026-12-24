@@ -21,7 +21,6 @@ static std::string text_of(const Bytes &b) { return {b.begin(), b.end()}; }
 int main() {
   Envelope saves(7);
   saves.migration(5, [](Contents c) -> std::optional<Contents> {
-    // v5 worlds have no speed; the header gains nothing.
     auto payload = text_of(c.payload);
     if (!payload.starts_with("pos=")) return std::nullopt;
     c.payload = bytes_of(payload + ";speed=3");
@@ -35,7 +34,7 @@ int main() {
 
   const Bytes header = bytes_of("Salty Fox, day 3");
   Bytes world = bytes_of("pos=1,2");
-  world.push_back(0); // a blob is binary, nulls included
+  world.push_back(0);
   const Bytes old = Envelope::encode_at(5, header, world);
   auto loaded = saves.decode(old);
   CHECK(loaded.status == Status::Migrated && loaded.found_version == 5);
@@ -43,14 +42,11 @@ int main() {
   CHECK(text_of(loaded.contents.payload).ends_with(";speed=3;day=1"));
   CHECK(text_of(loaded.contents.header) == "Salty Fox, day 3 (migrated)");
 
-  // Current saves round-trip byte for byte.
   const Bytes now = saves.encode(header, world);
   auto round = saves.decode(now);
   CHECK(round.status == Status::Ok && round.contents.payload == world &&
         round.contents.header == header);
 
-  // The picker reads the header of a world it never decodes -- including a
-  // file whose payload was torn off, which load then calls corrupt.
   const auto dir = fs::temp_directory_path() / "ah-save-envelope-test";
   fs::create_directories(dir);
   const auto path = dir / "slot1.sav";
@@ -63,9 +59,7 @@ int main() {
   CHECK(saves.preview_file(path).has_header());
   auto torn = saves.load_file(path);
   CHECK(torn.status == Status::Corrupt);
-  printf("  torn: %s\n", torn.message.c_str());
 
-  // Corrupt and too-new are different answers, and too-new still previews.
   Bytes flipped = now;
   flipped.back() ^= 1;
   CHECK(saves.decode(flipped).status == Status::Corrupt);
@@ -82,27 +76,21 @@ int main() {
   trailing.push_back(1);
   CHECK(saves.decode(trailing).status == Status::Corrupt);
 
-  // A missing step and a rejected save are corrupt with a reason, and a
-  // missing file is neither.
   Envelope gapped(7);
   CHECK(gapped.decode(old).status == Status::Corrupt);
-  printf("  gapped: %s\n", gapped.decode(old).message.c_str());
   CHECK(saves.decode(Envelope::encode_at(5, header, bytes_of("junk")))
             .status == Status::Corrupt);
   CHECK(saves.load_file(dir / "absent.sav").status == Status::Missing);
   CHECK(saves.preview_file(dir / "absent.sav").status == Status::Missing);
 
-  // Another game's save, and a payload past the input boundary.
   Envelope mine(7, "pharmasea"), theirs(7, "kart");
   const Bytes kart_save = theirs.encode(header, world);
   CHECK(mine.decode(kart_save).status == Status::Corrupt);
-  printf("  wrong game: %s\n", mine.decode(kart_save).message.c_str());
   CHECK(theirs.decode(kart_save).ok());
   Envelope tiny(7);
   tiny.max_payload = 4;
   CHECK(tiny.preview(now).status == Status::Corrupt);
 
-  // Empty header and payload are a save too.
   CHECK(saves.decode(saves.encode({}, {})).ok());
 
   printf("%d/%d checks passed\n", passed, run);
