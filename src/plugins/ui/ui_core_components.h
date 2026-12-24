@@ -626,9 +626,6 @@ struct HasThemeSnapshot : BaseComponent {
   Theme theme;
 };
 
-// `progress` is how much of the mark's path is drawn, by arc length. It is
-// 1 unless a widget-motion track is drawing the mark in or out, which keeps
-// the renderer free of any animation types.
 struct HasCheckboxMark : BaseComponent {
   float progress = 1.f;
 };

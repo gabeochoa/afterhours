@@ -276,10 +276,6 @@ struct ComponentConfig {
   // reviewed change.
   bool widget_motion = false;
 
-  // A toggle_switch whose whole row is the target: at least 44px tall, the
-  // track sized in h720 units, and the track lightened while the row is
-  // hovered. Separate from widget_motion, because a bigger hit target is
-  // not an animation.
   bool toggle_row_target = false;
 
   // Text area (multiline) configuration

@@ -290,11 +290,6 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
   const auto &text = state.on ? config.checkbox_checked_indicator
                               : config.checkbox_unchecked_indicator;
   if (config.widget_motion) {
-    // The mark draws itself in over the ~150ms the catalog asks for, and
-    // the box crossfades in 120. There was no on/off colour to fade between
-    // before -- the box was primary either way -- so the opt-in also gives
-    // the unchecked box the surface colour, which is what makes the fade
-    // say anything.
     const float mark = detail::aim_widget_transform(
         detail::widget_track<float>(indicator, detail::WidgetTrack::CheckboxMark),
         state.on ? 1.f : 0.f, motion::ease(0.15f, motion::ease_out_strong()));
@@ -317,7 +312,6 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
               indicator, detail::WidgetTrack::CheckboxBackground),
           state.on ? on_colour : off_colour,
           motion::ease(0.12f, motion::ease_out_strong())));
-      // The hover variant would paint over the crossfade.
       colour.skip_hover_override = true;
     }
   } else {
@@ -490,10 +484,6 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
           .with_debug_name(fmt::format("radio_dash_{}", i));
     };
     if (config.widget_motion) {
-      // Both marks stay mounted, on their own entities: the dot pops in
-      // while the dash shrinks away, instead of one child being rebuilt as
-      // the other. Scale and fade are separate tracks for the usual reduced
-      // motion reason -- the sizes land, the crossfade keeps 150ms.
       const float goal = is_selected ? 1.f : 0.f;
       const float scale = detail::aim_widget_transform(
           detail::widget_track<float>(ring.ent(), detail::WidgetTrack::RadioScale),
@@ -564,9 +554,6 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
       init_state<HasToggleSwitchState>(entity, [&](auto &) {}, value);
   state.on = value;
 
-  // The label and the empty space beside the track are part of the switch,
-  // not decoration near it. The row is only a pointer target -- the track
-  // stays the tab stop, so focus order does not gain a second stop.
   bool row_clicked = false;
   if (row_target) {
     entity.template addComponentIfMissing<SkipWhenTabbing>();
@@ -591,10 +578,6 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
 
   const Theme &theme = ctx.theme;
 
-  // Dimensions, declared early so label width can reference track_w. The
-  // row-target form sizes the track in h720 units, resolved against the
-  // screen height here rather than handed to layout as a screen percent,
-  // which would read the x axis against the width and stretch the pill.
   const auto design = [&](float v) {
     return row_target ? resolve_to_pixels(h720(v), ctx.screen_height) : v;
   };
@@ -682,9 +665,6 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_alignment(TextAlignment::Center)
             .with_skip_tabbing(true));
 
-  // Knob, a white circle with a subtle dark border. Held down, an animated
-  // knob widens 20 to 24 towards the middle of the track: the outer edge
-  // stays where it was, so the knob reads as stretching rather than sliding.
   auto knob_pair = mk(track_btn.ent());
   float knob_w = knob_sz;
   if (config.widget_motion) {

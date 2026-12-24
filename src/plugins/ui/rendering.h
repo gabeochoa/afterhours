@@ -1182,9 +1182,6 @@ resolved_text_origin(const Entity &entity,
   };
 }
 
-// Draw the first `t` of a polyline, measured along its length rather than
-// per segment, so a check mark's long arm takes longer than its short one.
-// Both renderers pass their own line sink, exactly as they do for HasLine.
 template <typename DrawLine>
 void draw_partial(std::span<const Vector2Type> path, float t, float thickness,
                   Color color, DrawLine draw) {

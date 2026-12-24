@@ -1,7 +1,5 @@
 // widget_motion_test.cpp
 // Opt-in motion the imm widgets own themselves: dropdown tray presence and
-// chevron, the tab indicator's single Rect track, the index-slide helper,
-// and the checkbox, radio and toggle state changes.
 //
 // Every case builds the real widget for several frames and advances the
 // entity tracks the way AdvanceTracks does, then reads the tree the renderer
@@ -447,7 +445,6 @@ TEST(an_animated_checkbox_draws_its_mark_in_and_crossfades_the_box) {
   CHECK(progress > 0.1f && progress < 0.95f);
   const Color mid = box.get<HasColor>().color();
   CHECK(mid.b > off.b && mid.b < h.context().theme.primary.b);
-  // The renderer really drew a shorter mark than the finished one.
   float drawn_length = 0.f;
   for (const auto &line : h.drawn("line"))
     if (line.entity_id == box.id)
@@ -584,7 +581,6 @@ TEST(holding_a_toggle_widens_the_knob_towards_the_middle) {
                                .with_label("Wi-Fi")
                                .with_widget_motion());
     };
-    // The knob travel is the older dt exponential; let it settle first.
     for (int i = 0; i < 40; ++i) {
       h.begin_frame();
       emit();
@@ -612,7 +608,6 @@ TEST(holding_a_toggle_widens_the_knob_towards_the_middle) {
     h.layout_only();
     CHECK_APPROX(knob->rect().width, 24.f);
     CHECK_APPROX(knob->rect().height, 20.f);
-    // The outer edge never moved, whichever end the knob is at.
     if (on)
       CHECK_APPROX(knob->rect().x + knob->rect().width, rest.x + rest.width);
     else
@@ -648,7 +643,6 @@ TEST(a_toggle_row_target_is_tall_enough_and_the_whole_row_toggles) {
   CHECK(track != nullptr);
   if (!track)
     return;
-  // h720 units against this harness's 600px screen, and still a pill.
   CHECK_APPROX(track->rect().width, 52.f * 600.f / 720.f);
   CHECK_APPROX(track->rect().height, 28.f * 600.f / 720.f);
   const Color rest = ent(h, "toggle_track")->get<HasColor>().color();
@@ -661,7 +655,6 @@ TEST(a_toggle_row_target_is_tall_enough_and_the_whole_row_toggles) {
   CHECK(hovered.r > rest.r && hovered.g > rest.g);
   h.context().prev_hot_id = h.context().ROOT;
 
-  // A press on the label, nowhere near the track.
   const Rectangle r = row.cmp().rect();
   click_at(h, r.x + 30.f, r.y + r.height * 0.5f);
   h.begin_frame();
