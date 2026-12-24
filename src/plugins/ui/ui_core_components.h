@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "text_advance.h"
 #include "text_cache.h"
 #include "../../ecs.h"
 #include "../../font_helper.h"
@@ -633,6 +634,9 @@ struct HasLabel : BaseComponent {
   TextOverflow text_overflow = TextOverflow::Clip;
   bool truncated = false;
   float letter_spacing = 0.f; // Additional spacing between characters (pixels)
+  // Em tracking and tabular digits (text_advance.h). Unset/false keeps
+  // the historical advance exactly.
+  TextAdvance advance;
   // Per-side space between this label and its box; unset means Theme's value.
   std::optional<Vector2Type> text_inset;
   // Row height the lines stack at, from with_line_height. Unset means the
@@ -694,6 +698,11 @@ struct HasLabel : BaseComponent {
 
   auto &set_letter_spacing(float spacing) {
     letter_spacing = spacing;
+    return *this;
+  }
+
+  auto &set_advance(const TextAdvance &value) {
+    advance = value;
     return *this;
   }
 
