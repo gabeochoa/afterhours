@@ -1,12 +1,5 @@
-// One small consumer, linked and run per backend.
-//
-// CI used to compile ah.h with -c for none, raylib and sokol, which is how
-// sokol shipped a public take_screenshot referencing a symbol that did
-// not exist: a declaration compiles, a call links. This calls the public
-// doors a game calls in its first hour -- graphics, capture, input,
-// sound, files, crash reporting, a UI config -- and asserts only what is
-// true on every backend it runs on. Behaviour belongs to the shared
-// tests; this job is for missing symbols and backend-only breakage.
+// One small consumer, linked and run per backend: missing symbols and
+// backend-only breakage. Behaviour belongs to the shared tests.
 
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
@@ -41,20 +34,17 @@ int main() {
 
   crash::install((dir / "crash.txt").string().c_str());
 
-  // Files, including the .cpp a consumer has to compile beside the header.
   check(files::write_string_atomic(dir / "save.txt", "sweep"),
         "write_string_atomic");
   check(files::read_string(dir / "save.txt") == "sweep", "read_string");
   check(!files::get_executable_dir().empty(), "get_executable_dir");
 
-  // A UI config through the builders games chain.
   const auto config = ui::imm::ComponentConfig{}
                           .with_size({ui::pixels(200), ui::pixels(48)})
                           .with_label("sweep")
                           .with_corner_radius(8);
   check(config.label == "sweep", "ComponentConfig builders");
 
-  // Sound through the plugin, not only the wrappers under it.
   InitAudioDevice();
   std::vector<float> tone(4410, 0.25f);
   const auto wav = dir / "tone.wav";
@@ -90,9 +80,8 @@ int main() {
     (void)graphics::get_mouse_position();
     check(graphics::capture_frame(dir / "frame.png"), "capture_frame");
     check(std::filesystem::exists(dir / "frame.png"), "capture wrote a file");
-    // The call that did not link on sokol. Raylib's own TakeScreenshot
-    // reads a window headless never opened, so the file is only asserted
-    // where the backend promises one.
+    // Raylib's TakeScreenshot reads a window headless never opened, so
+    // only sokol's file is asserted.
     graphics::take_screenshot((dir / "shot.png").string().c_str());
 #if defined(AFTER_HOURS_SOKOL)
     check(std::filesystem::exists(dir / "shot.png"),
@@ -101,7 +90,6 @@ int main() {
     graphics::shutdown();
   }
 #else
-  // The recording backend still has to answer the draw doors.
   draw_rectangle(RectangleType{20, 20, 120, 60}, Color{70, 140, 255, 255});
 #endif
 
