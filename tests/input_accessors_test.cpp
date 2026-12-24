@@ -1,14 +1,3 @@
-// input_accessors_test.cpp
-// Frame-by-frame answers for amount/medium/per-player accessors, the raw
-// stick under a radial deadzone, and set_actions_enabled. Everything runs
-// through the e2e injector, because an injected pad that can't answer
-// these questions is a pad games can't test local multiplayer with.
-//
-// Timing note, true on main and pinned below: an injected key or pad
-// button press matures at the next reset_frame(), while an axis level and
-// its collector edge show in the first collection after it's set. Each
-// frame() here is reset-then-collect, the order E2EApp runs in.
-
 #define FMT_HEADER_ONLY
 #include <afterhours/src/plugins/input_system.h>
 
@@ -76,7 +65,6 @@ int main() {
   inj::set_gamepad_available(0, true);
   inj::set_gamepad_available(1, true);
 
-  // Frame table, part one: a stick on pad 1 alone.
   frame("idle");
   check(input::amount(Action::Move) == 0.f && !input::is_held(Action::Move, 1),
         "idle: no amount, nobody holds Move");
@@ -97,8 +85,6 @@ int main() {
   check(input::is_held(Action::Move, 1) && !input::is_pressed(Action::Move, 1),
         "the level stays and the edge doesn't");
 
-  // Keyboard on top of the held stick: full strength, keyboard edge, and
-  // pad 0 still isn't holding anything.
   inj::set_key_down(keys::D);
   frame("D over held stick");
   check(near(input::amount(Action::Move), 1.f),
@@ -113,8 +99,6 @@ int main() {
   frame("all released");
   check(input::amount(Action::Move) == 0.f, "released: amount back to 0");
 
-  // The tie the old collector lost: Space and pad 1's button in one frame
-  // are both full strength, and both answers have to survive.
   inj::set_key_down(keys::SPACE);
   inj::set_gamepad_button_down(1, gamepad_buttons::RIGHT_FACE_DOWN);
   frame("space + pad1 button");
@@ -133,8 +117,6 @@ int main() {
             !input::is_pressed(Action::Jump, Medium::Keyboard),
         "one edge each, then levels");
 
-  // set_actions_enabled while everything is held, with a fresh stick push
-  // arriving during the suspension.
   input::set_actions_enabled(false);
   check(!input::actions_enabled(), "the gate reports itself shut");
   inj::set_gamepad_axis(0, gamepad_axes::LEFT_X, 0.9f);
@@ -163,7 +145,6 @@ int main() {
   inj::set_gamepad_button_up(1, gamepad_buttons::RIGHT_FACE_DOWN);
   inj::set_gamepad_axis(0, gamepad_axes::LEFT_X, 0.f);
 
-  // The same gate on the layered system, over the same collector.
   {
     enum class Layer { Main };
     ProvidesLayeredInputMapping<Layer> layered;
@@ -191,8 +172,6 @@ int main() {
     inj::set_key_up(keys::D);
   }
 
-  // Stick maths through the injector. The config deadzone is the default
-  // 0.25 unless a line says otherwise.
   std::printf("\n");
   auto show = [](const char *label, Vector2Type v) {
     std::printf("  %-26s (% .4f, % .4f) magnitude %.4f\n", label, v.x, v.y,
@@ -237,7 +216,6 @@ int main() {
   check(magnitude(input::stick(2, input::StickSide::Left)) == 0.f,
         "a pad that isn't connected is centred");
 
-  // Boundaries on the pure function.
   check(magnitude(input::apply_radial_deadzone({0.25f, 0.f}, 0.25f)) == 0.f,
         "exactly on the deadzone is still centred");
   v = input::apply_radial_deadzone({0.26f, 0.f}, 0.25f);
@@ -254,7 +232,6 @@ int main() {
   check(near(input::apply_radial_deadzone({0.75f, 0.f}, 0.5f).x, 0.5f),
         "an explicit deadzone rescales its own travel");
 
-  // The configured deadzone is what the two-argument stick reads.
   inj::set_gamepad_axis(0, gamepad_axes::LEFT_X, 0.4f);
   inj::set_gamepad_axis(0, gamepad_axes::LEFT_Y, 0.f);
   check(input::stick(0, input::StickSide::Left).x > 0.f,

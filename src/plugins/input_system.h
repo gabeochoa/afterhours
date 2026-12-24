@@ -1341,14 +1341,7 @@ struct input : developer::Plugin {
             is_key_down);
     }
 
-    // Keys and mouse axes belong to the machine, gamepad bindings to a
-    // pad. The collecting systems poll the shared half once and the
-    // gamepad half per pad: polling everything per pad gave a keyboard
-    // entry one copy per pad, and whichever binding tied for strongest
-    // took the entry's medium, so a pad button pressed in the same frame
-    // as its action's key simply vanished from the collector. Per-player
-    // accessors can't recover information the collector already threw
-    // away, so the split lives here rather than in them.
+    // Poll shared bindings once, gamepad bindings per pad.
     struct SplitBindings {
         ValidInputs shared;
         ValidInputs gamepad;
@@ -1469,9 +1462,6 @@ struct input : developer::Plugin {
         // clears the list and leaves it empty.
         std::vector<input::ActionDone> inputs_cancelled;
         float since_last_input = 0.f;
-        // The blunt gate behind input::set_actions_enabled. It lives on
-        // the collector rather than in a global so two worlds collecting
-        // through their own collectors don't switch each other off.
         bool actions_enabled = true;
 
         void note_activity_frame() {
@@ -1604,13 +1594,6 @@ struct input : developer::Plugin {
                });
     }
 
-    // How far an action is held this frame: the strongest amount among
-    // the bindings that collected, or 0 when none did. This is the held
-    // list, not the pressed one, so a key tapped and released between
-    // collections reports 0 here while is_pressed still sees its edge,
-    // and an axis reports the collector's own per-axis amount (0 inside
-    // ProvidesInputConfig::gamepad_deadzone, the raw magnitude outside
-    // it). Games that need a vector below that deadzone want stick().
     template <typename Action>
         requires std::is_enum_v<Action>
     static float amount(Action action) {
@@ -1623,11 +1606,6 @@ struct input : developer::Plugin {
         return strongest;
     }
 
-    // Whether this frame's press edge came through one medium. A press
-    // collected from several bindings keeps one entry per gamepad id the
-    // system polled, with the strongest binding's medium on it, so this
-    // answers "did the keyboard do it" for the common one-keyboard case
-    // without the caller walking inputs_pressed() again.
     template <typename Action>
         requires std::is_enum_v<Action>
     static bool is_pressed(Action action, DeviceMedium medium) {
@@ -1640,13 +1618,6 @@ struct input : developer::Plugin {
     }
 
    private:
-    // Per-player means gamepad entries only. The collector polls the
-    // keyboard (and the mouse axes) once per gamepad id, so a keyboard
-    // entry's id says which poll found it, not which player pressed it.
-    // Counting those here would hand player two every key player one
-    // touched, which is exactly the local-multiplayer bug these
-    // accessors exist to prevent. Keyboard press edges belong to
-    // is_pressed(action, DeviceMedium::Keyboard).
     static bool action_done_by(const ActionDone &done, int action,
                                GamepadID id) {
         return done.action == action && done.id == id &&
@@ -1675,16 +1646,7 @@ struct input : developer::Plugin {
                });
     }
 
-    // Suspend action collection without adopting the UI plugin or a
-    // layered mapping: a debug console can take the keyboard while WASD
-    // stops moving the game. Both collecting systems still clear their
-    // lists and still sample axis and mouse-button edges while the gate
-    // is shut, so nothing held through the suspension arrives as a fresh
-    // press when it opens; held levels simply resume, because this is a
-    // gate rather than an overlay's suppress-until-release. Direct reads
-    // (is_key_pressed, get_char_pressed, stick) are not gated, which is
-    // what lets the console itself read typing. A call made before the
-    // collector exists has nowhere to land and does nothing.
+    // Gates collection only; direct reads and edge ageing continue.
     static void set_actions_enabled(bool enabled) {
         if (auto *collector = EntityHelper::get_singleton_cmp<InputCollector>())
             collector->actions_enabled = enabled;
@@ -1698,11 +1660,6 @@ struct input : developer::Plugin {
 
     enum struct StickSide { Left, Right };
 
-    // A stick exactly as the backend (or the e2e injector, which
-    // get_gamepad_axis_mvt already routes through) reports it: no
-    // deadzone, no rescaling, no clamping. Flick and release detection
-    // needs the travel below any gameplay deadzone, and a disconnected
-    // pad is the zero vector rather than whatever its axes last said.
     static Vector2Type stick_raw(GamepadID id, StickSide side) {
         if (!is_gamepad_available(id)) return {0.f, 0.f};
         const int x_axis = side == StickSide::Left ? gamepad_axes::LEFT_X
@@ -1713,13 +1670,7 @@ struct input : developer::Plugin {
                 get_gamepad_axis_mvt(id, static_cast<GamepadAxis>(y_axis))};
     }
 
-    // Radial deadzone: the vector's magnitude decides, never each axis
-    // alone, so a diagonal push isn't eaten corner-first the way the
-    // collector's per-axis check eats it. Outside the deadzone the
-    // remaining travel rescales onto [0, 1] with the direction kept, and
-    // a magnitude past 1 (a square-gated stick in a corner) clamps to 1
-    // first, so a corner is full tilt rather than 41% more than full.
-    // A deadzone at or past 1 leaves nothing usable and answers zero.
+    // Magnitude rescales to [0,1]; deadzone >=1 is zero.
     static Vector2Type apply_radial_deadzone(Vector2Type v, float deadzone) {
         const float zone = std::max(0.f, deadzone);
         if (zone >= 1.f) return {0.f, 0.f};
@@ -1736,8 +1687,6 @@ struct input : developer::Plugin {
         return apply_radial_deadzone(stick_raw(id, side), deadzone);
     }
 
-    // The stick under ProvidesInputConfig::gamepad_deadzone, read as a
-    // radius here where the collector reads it per axis.
     static Vector2Type stick(GamepadID id, StickSide side) {
         float deadzone = DEADZONE;
         if (const auto *cfg = EntityHelper::get_singleton_cmp<ProvidesInputConfig>())
