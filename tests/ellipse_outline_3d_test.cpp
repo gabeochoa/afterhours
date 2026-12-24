@@ -1,11 +1,3 @@
-// ellipse_outline_3d_test.cpp
-// Rings on water. Rock Bottom's splash needs a hollow ring on the XZ
-// plane and draw_ellipse_3d only fills, so the scenery built quads by
-// hand. The test renders the real thing headless and reads pixels back:
-// water at the centre, ring colour at the radius on both axes, and water
-// again just inside and outside the band. Points are located by projecting
-// them, so nothing here depends on a hand-computed pixel.
-
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -72,7 +64,6 @@ static Camera3D scene_camera() {
   return cam;
 }
 
-// The same water and the same stone either way; only the splash changes.
 static RGBACapture scene(bool outline, int segments = 48,
                          float thickness = 0.34f) {
   auto rt = load_render_texture(W, H);
@@ -117,7 +108,6 @@ int main() {
   const RGBACapture before = scene(false);
   check(after.width == W && after.height == H, "the capture is the scene");
 
-  // Centre is under the stone, so sample beside it inside the first ring.
   const Color centre = at(after, cam, {0.45f, 0.02f, 0});
   printf("  centre rgb(%d,%d,%d), foam pixels before %d after %d\n", centre.r,
          centre.g, centre.b, count_color(before, FOAM),
@@ -145,8 +135,6 @@ int main() {
   check(count_color(after, FOAM) * 2 < count_color(before, FOAM),
         "three rings still paint far less foam than one filled patch");
 
-  // Thickness and segments do what they say, and degenerate calls draw
-  // nothing rather than something strange.
   const RGBACapture thick = scene(true, 48, 1.2f);
   check(count_color(thick, FOAM) > count_color(after, FOAM) + 500,
         "a thicker band paints measurably more");
