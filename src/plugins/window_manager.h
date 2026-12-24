@@ -504,6 +504,7 @@ struct window_manager : developer::Plugin {
     EntityHelper::registerSingleton<ProvidesTargetFPS>(entity);
     EntityHelper::registerSingleton<ProvidesCurrentResolution>(entity);
     EntityHelper::registerSingleton<ProvidesAvailableWindowResolutions>(entity);
+    EntityHelper::merge_entity_arrays_for(entity);
   }
 
   static void add_singleton_components(Entity &entity, const Resolution &rez,
@@ -515,6 +516,7 @@ struct window_manager : developer::Plugin {
     EntityHelper::registerSingleton<ProvidesTargetFPS>(entity);
     EntityHelper::registerSingleton<ProvidesCurrentResolution>(entity);
     EntityHelper::registerSingleton<ProvidesAvailableWindowResolutions>(entity);
+    EntityHelper::merge_entity_arrays_for(entity);
   }
 
   static void add_singleton_components(
@@ -528,6 +530,7 @@ struct window_manager : developer::Plugin {
     EntityHelper::registerSingleton<ProvidesTargetFPS>(entity);
     EntityHelper::registerSingleton<ProvidesCurrentResolution>(entity);
     EntityHelper::registerSingleton<ProvidesAvailableWindowResolutions>(entity);
+    EntityHelper::merge_entity_arrays_for(entity);
   }
 
   static void enforce_singletons(SystemManager &sm) {

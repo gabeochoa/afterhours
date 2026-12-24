@@ -178,6 +178,26 @@ struct EntityHelper {
     get_default_collection().merge_entity_arrays();
   }
 
+  // Merge everywhere `entity` might be sitting in temp: the collection that
+  // made it, and the default one, which is a different collection when a
+  // plugin hosts its singletons on the UI root and registers them for the
+  // game to find. Setup code calls this last, so the first frame's queries
+  // see what setup made instead of logging that they'll miss it.
+  //
+  // Merging is the same promotion the system runner does between passes, so
+  // doing it during setup doesn't need pending entities to be special. An
+  // empty temp returns immediately, entities are heap objects behind
+  // shared_ptrs so references held across the merge stay valid, one already
+  // marked for cleanup is dropped exactly as a later merge would drop it,
+  // and run_system_over walks a snapshot count by index, so even a merge
+  // triggered from inside a for_each can't invalidate the pass it's in.
+  static void merge_entity_arrays_for(const Entity &entity) {
+    if (entity.ah_owner_collection)
+      entity.ah_owner_collection->merge_entity_arrays();
+    if (entity.ah_owner_collection != &get_default_collection())
+      merge_entity_arrays();
+  }
+
   template <typename Component> static void registerSingleton(Entity &ent) {
     get_default_collection().registerSingleton<Component>(ent);
   }
