@@ -78,7 +78,6 @@ static std::vector<Bridge *> find_bridges(Systems &registered) {
   return out;
 }
 
-// Only slot `idx` changed, to a system whose name contains `needle`.
 static bool only_slot_changed(const std::vector<std::string> &before,
                               const std::vector<std::string> &after,
                               size_t idx, const char *needle) {
@@ -92,7 +91,6 @@ static bool only_slot_changed(const std::vector<std::string> &before,
 int main() {
   printf("=== bridge system replace ===\n\n");
 
-  // --- Combined post-update bridge -------------------------------------
   {
     UIPluginPostUpdateBridge<DefaultAction> stock;
     const auto default_names = names_of(stock.systems);
@@ -100,7 +98,6 @@ int main() {
         index_of_exact<HandleScrollInput<DefaultAction>>(stock.systems);
     CHECK(scroll_idx < stock.systems.size());
 
-    // False path: no bridge registered at all.
     SystemManager sm_empty;
     CHECK((!replace_post_update_system<DefaultAction,
                                        HandleScrollInput<DefaultAction>>(
@@ -115,12 +112,10 @@ int main() {
     auto *bridge = bridges[0];
     CHECK(names_of(bridge->systems) == default_names);
 
-    // False path: bridge present, target absent.
     CHECK((!replace_post_update_system<DefaultAction, NeverRegistered>(
         sm, std::make_unique<ReplacementScroll>())));
     CHECK(names_of(bridge->systems) == default_names);
 
-    // False path: null replacement.
     CHECK((!replace_post_update_system<DefaultAction,
                                        HandleScrollInput<DefaultAction>>(
         sm, std::unique_ptr<ReplacementScroll>{})));
@@ -136,13 +131,11 @@ int main() {
     bridge->systems[scroll_idx]->once(0.f);
     CHECK(g_scroll_runs == 1);
 
-    // False path: target already replaced, so it is now absent.
     CHECK((!replace_post_update_system<DefaultAction,
                                        HandleScrollInput<DefaultAction>>(
         sm, std::make_unique<ReplacementScroll>())));
   }
 
-  // --- Pre-update bridge ------------------------------------------------
   {
     UIPluginPreUpdateBridge<DefaultAction> stock;
     const auto default_names = names_of(stock.systems);
@@ -158,7 +151,6 @@ int main() {
     if (bridges.size() != 1) return 1;
     auto *bridge = bridges[0];
 
-    // False path: bridge present, but target lives in another phase.
     CHECK((!replace_pre_update_system<DefaultAction,
                                       HandleScrollInput<DefaultAction>>(
         sm, std::make_unique<ReplacementPre>())));
@@ -173,7 +165,6 @@ int main() {
     CHECK(g_pre_runs == 1);
   }
 
-  // --- Render bridge ----------------------------------------------------
   {
     UIPluginRenderBridge<DefaultAction> stock(DefaultAction::None, false);
     const auto default_names = names_of(stock.systems);
@@ -201,7 +192,6 @@ int main() {
     CHECK(g_render_runs == 1);
   }
 
-  // --- Split layout / post-layout bridges -------------------------------
   {
     UIPluginLayoutBridge<DefaultAction> layout_stock;
     UIPluginPostLayoutBridge<DefaultAction> post_stock;
@@ -227,8 +217,6 @@ int main() {
     auto *layout = layouts[0];
     auto *post = posts[0];
 
-    // False paths: the combined-bridge function does not reach split
-    // bridges, and each split function stays in its own half.
     CHECK((!replace_post_update_system<DefaultAction, RunAutoLayout>(
         sm, std::make_unique<ReplacementLayout>())));
     CHECK((!replace_post_update_system<DefaultAction,
@@ -239,7 +227,6 @@ int main() {
         sm, std::make_unique<ReplacementScroll>())));
     CHECK((!replace_post_layout_system<DefaultAction, RunAutoLayout>(
         sm, std::make_unique<ReplacementLayout>())));
-    // Exact-typeid: naming a subclass does not match the stock base.
     CHECK((!replace_post_layout_system<DefaultAction, SubScroll>(
         sm, std::make_unique<ReplacementScroll>())));
     CHECK(names_of(layout->systems) == layout_names);
@@ -263,9 +250,7 @@ int main() {
     CHECK(g_scroll_runs == scroll_runs_before + 1);
   }
 
-  // --- Duplicates: exactly one match or nothing -------------------------
   {
-    // Duplicate bridges, target in both: false, neither half-applies.
     SystemManager sm;
     register_after_ui_updates<DefaultAction>(sm);
     register_after_ui_updates<DefaultAction>(sm);
@@ -284,7 +269,6 @@ int main() {
     CHECK(count_exact<ReplacementScroll>(bridges[1]->systems) == 0);
   }
   {
-    // Duplicate slot inside one bridge: false, both stock copies stay.
     SystemManager sm;
     register_after_ui_updates<DefaultAction>(sm);
     auto bridges = find_bridges<UIPluginPostUpdateBridge<DefaultAction>>(
@@ -303,8 +287,6 @@ int main() {
           2);
   }
   {
-    // Search continues past a bridge without the target: the unique match
-    // in the second bridge is the one replaced.
     SystemManager sm;
     register_before_ui_updates<DefaultAction>(sm);
     register_before_ui_updates<DefaultAction>(sm);
@@ -326,7 +308,6 @@ int main() {
                             "ReplacementPre"));
   }
 
-  // --- Exact-typeid: a registered subclass never matches its base -------
   {
     SystemManager sm;
     register_post_layout_systems<DefaultAction>(sm);
