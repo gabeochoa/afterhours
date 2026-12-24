@@ -35,36 +35,15 @@ runnable examples.
 
 ## Opt-in, and free when off
 
-A feature that is off should cost at most one predictable branch, and ideally
-not compile in at all. Consumers develop at `-Og`, where "the optimiser will
-erase it" is not true, and the disabled path is part of the feature: capture
-once built a `std::string` per draw call while disabled and nearly doubled a
-consumer's render system. New work is held to the shapes already here:
+Off should cost at most one predictable branch, ideally no code (consumers use `-Og`, so don't rely on the optimiser):
 
-- **A branch before any work.** `capture::record` takes `const char *`, not
-  `string_view` (which would strlen first), and returns on `!enabled()` before
-  building anything; gradient detail strings are built only while capture is
-  on. If an argument has to be constructed to make the call, the call is
-  spelled wrong.
-- **A define, when a branch is still too much.** `AFTERHOURS_PROFILE_ZONE` and
-  `AFTERHOURS_PROFILE_COUNTER` expand to nothing without
-  `AFTERHOURS_ENABLE_PROFILING`, and `ScopedZone` is empty, so a shipping
-  build carries no scope objects. `VALIDATE` is a macro for the same reason:
-  under `NDEBUG` its arguments sit inside `sizeof` and are never evaluated.
-- **An explicit install for process-global state.** `crash::install()` is a
-  call, never startup magic. Signal handlers belong to the app, or to a host
-  process embedding the library, until someone hands them over.
-- **A hard cap on anything that buffers before it is switched on.** The log
-  file sink is the honest exception to "free": including `log_file.h` buffers
-  from include so startup lines survive, even if `log_file::open()` is never
-  called. The cap (512 lines, oldest dropped) is what keeps that bounded, and
-  a consumer who wants none of it does not include the header.
-- **Pay per call otherwise.** `files::reveal`, dialogs, and the rest run only
-  when called, and a backend that cannot do the thing logs `@notimplemented`
-  rather than pretending.
+- Branch before building arguments (`capture::record` takes `const char *`).
+- Use a define when a branch is too much (`AFTERHOURS_PROFILE_*`, `VALIDATE` under `NDEBUG`).
+- Process-global state needs an explicit install (`crash::install()`).
+- Cap anything that buffers before enable (log file: 512 lines).
+- Otherwise pay per call; unsupported backends log `@notimplemented`.
 
-The checklist for a new plugin is those five, plus a test or measurement of
-the disabled path when the feature sits in a per-frame or per-draw path.
+Test or measure the disabled path for per-frame/per-draw features.
 
 ## Compiler options
 

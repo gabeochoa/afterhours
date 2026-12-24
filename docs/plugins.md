@@ -92,23 +92,15 @@ Calls serialize within a process, but there's no cross-process lock, so one proc
 
 ## Held, pressed, and repeat
 
-The input collector keeps three lists per frame, and they answer different questions. `inputs()` is held: an action is in it every frame its control is down, with the analogue amount. `inputs_pressed()` is the edge: the frame a key or button went down, or a stick crossed out of its deadzone — `input::is_pressed(action)` and `input::is_held(action)` are the one-action spellings of those two. `inputs_pressed_repeat()` is the third, for navigation and text editing, where holding a key should keep moving: the operating system's key repeat, at the player's own repeat rate, with no timer of yours to tune.
-
-Two things to know before reading the repeat list directly. Gamepad buttons and axes have no OS repeat, so for a pad the repeat list carries the same press edge as `inputs_pressed()`. And the backends disagree about the first press: raylib's repeat is repeat events only, while sokol's includes the initial press. Code that wants "act now, then keep acting" should therefore ask for pressed-or-repeat rather than repeat alone — `UIContext::pressed_or_repeat(action)` in the UI, or `is_key_pressed(k) || is_key_pressed_repeat(k)` for a raw key — and must not count both lists, or the first press acts twice on sokol. The UI spellings consume what they answer, so ask once per action per frame and keep the answer.
-
-All three lists are collected once per frame, cleared at the next collection, and pass through the same modifier suppression, so an exclusive chord claims its key in each of them. `inputs_cancelled()` is the fourth list, covered under input overlays below.
+`inputs()` is held, `inputs_pressed()` is the edge, and `inputs_pressed_repeat()` is OS key repeat (gamepads: press edge only). Raylib repeat excludes the first press, sokol includes it, so use `pressed_or_repeat` / `is_key_pressed || is_key_pressed_repeat` and never count both lists. UI spellings consume, so ask once per action per frame. All lists share modifier suppression; `inputs_cancelled()` is below.
 
 ## Horizontal scrolling and pan
 
-`input::get_mouse_wheel_move()` is the vertical axis only. `input::get_mouse_wheel_move_v()` returns both as `{x, y}` — a trackpad's sideways swipe and a tilt wheel arrive on `x`, which is the horizontal-scroll and canvas-pan answer; there is no separate pan event. The UI's own scroll handling reads the two-axis form, falls back to Shift-plus-vertical when `x` is zero, and that fallback is worth copying for mouse owners.
-
-`input::get_mouse_wheel_kind()` says whether the delta is `Notched` (wheel clicks) or `Precise` (trackpad), so the two can have different speeds; sokol reports it from the event, raylib always answers `Notched` outside E2E. In E2E test mode both wheel readers consume the injected delta, so a system that calls the one-axis form first leaves the two-axis form nothing — pick one reader per frame. Trackpad pinch is separate: `input::get_pinch_delta()`.
+`get_mouse_wheel_move_v()` returns `{x, y}` (sideways swipe/tilt on `x`); there is no pan event. Copy the UI's Shift+vertical fallback when `x` is zero. `get_mouse_wheel_kind()` distinguishes `Notched` from `Precise` (raylib: `Notched` outside E2E). In E2E both readers consume the injected delta, so pick one per frame. Pinch is `get_pinch_delta()`.
 
 ## Colour helpers
 
-`afterhours::colors` in `src/plugins/color.h` has the constructors (`rgb`, `rgba`, `hex`, `gray`, named and semantic colours) and the arithmetic: `darken(c, factor = 0.8f)` multiplies RGB, `lighten(c, amount = 0.2f)` moves RGB that fraction of the way to white, plus `lerp` and the contrast helpers the theme uses. Alpha is left alone by both. Note the asymmetry — `darken` takes a multiplier and `lighten` a fraction, so `darken(c, 0.2f)` is nearly black while `lighten(c, 0.2f)` is a nudge.
-
-If your project has its own `::colors` namespace, `using namespace afterhours;` makes the two collide and `colors::lighten` stops resolving. Qualify it as `afterhours::colors::lighten`, or alias once (`namespace ah_colors = afterhours::colors;`).
+`afterhours::colors` (`src/plugins/color.h`): `darken(c, 0.8f)` multiplies RGB, `lighten(c, 0.2f)` moves that fraction to white; alpha is unchanged. If your project also has `::colors`, qualify or alias this one.
 
 ## Input binding persistence
 
