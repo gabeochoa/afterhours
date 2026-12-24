@@ -1,6 +1,4 @@
-// process_relaunch_test.cpp
-// process::current_executable_path, build_argv, and a real forked
-// relaunch_self that must come back with the child exit code.
+// Real forked relaunch must return child exit code.
 
 #include <cstdio>
 #include <filesystem>

@@ -5,6 +5,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -24,13 +25,11 @@ namespace afterhours {
 namespace process {
 
 constexpr std::size_t EXEC_PATH_MAX_BYTES = 1048576;
-constexpr char LINUX_DELETED_SUFFIX[] = " (deleted)";
+constexpr std::string_view LINUX_DELETED_SUFFIX = " (deleted)";
 
 inline std::string without_deleted_suffix(std::string path) {
-  const std::string suffix(LINUX_DELETED_SUFFIX);
-  if (path.size() >= suffix.size() &&
-      path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0)
-    path.erase(path.size() - suffix.size());
+  if (path.ends_with(LINUX_DELETED_SUFFIX))
+    path.erase(path.size() - LINUX_DELETED_SUFFIX.size());
   return path;
 }
 
@@ -126,5 +125,5 @@ inline bool relaunch_self(std::span<const std::string> args = {}) {
   return exec_overlay(exe->c_str(), argv.data());
 }
 
-} // namespace process
-} // namespace afterhours
+}
+}
