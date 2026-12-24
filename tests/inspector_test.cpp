@@ -5,7 +5,6 @@
 #include <afterhours/src/plugins/ui/inspector_panel.h>
 
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 
 using namespace afterhours;
@@ -47,7 +46,6 @@ int main() {
                         inspector::field("count", &Order::count),
                         inspector::field("ready", &Order::ready));
 
-  // Picking: nearest along the ray, inside the radius, never behind.
   const auto picked = inspector::pick_nearest(
       {{customer.id, {-1.5f, 1, 0}}, {other.id, {2, 1, 0}}},
       {-1.4f, 1.2f, 6}, {0, 0, -1});
@@ -59,10 +57,9 @@ int main() {
 
   const auto tree = inspector.tree(world);
   CHECK(tree.rows.size() == 7);
-  CHECK(tree.unregistered_components == 1); // Secret, counted not hidden
+  CHECK(tree.unregistered_components == 1);
   CHECK(inspector.value_of(world, customer.id, "HasPatience", "pct") == "40%");
 
-  // Edits validate, land, and undo through the shared history.
   CHECK(!inspector.edit(world, "HasPatience", "seconds", "soon"));
   CHECK(customer.get<HasPatience>().seconds == 12.f);
   CHECK(!inspector.edit(world, "HasPatience", "pct", "99%"));
@@ -104,19 +101,16 @@ int main() {
     return landed;
   };
   scene({});
-  // Click the seconds row, type a zero, Enter: 12 becomes 120 in the game.
   scene({.click = Vector2Type{560, 178}});
   CHECK(panel.editing.has_value());
-  printf("  editing %s.%s buffer %s\n", panel.editing->first.c_str(),
-         panel.editing->second.c_str(), panel.buffer.c_str());
+
   CHECK(scene({.typed = "0", .enter = true}));
   CHECK(customer.get<HasPatience>().seconds == 120.f);
-  // Escape leaves the value alone; a bool row toggles on click.
   scene({.click = Vector2Type{560, 178}});
   scene({.typed = "9", .escape = true});
   CHECK(customer.get<HasPatience>().seconds == 120.f);
   customer.get<HasPatience>().seconds = 18.f;
-  scene({.click = Vector2Type{560, 178}}); // leave it open for the screenshot
+  scene({.click = Vector2Type{560, 178}});
 
   auto shot = capture_render_texture_rgba(graphics::get_render_texture());
   CHECK(shot.has_value());
@@ -124,14 +118,7 @@ int main() {
     int ink = 0;
     for (size_t i = 0; i + 3 < shot->pixels.size(); i += 4)
       if (shot->pixels[i] > 90 || shot->pixels[i + 2] > 110) ink++;
-    printf("  inspector ink pixels: %d\n", ink);
     CHECK(ink > 5000);
-    if (const char *path = std::getenv("AH_GAPS2_SHOT")) {
-      raylib::Image img{const_cast<unsigned char *>(shot->pixels.data()),
-                        shot->width, shot->height, 1,
-                        raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-      CHECK(raylib::ExportImage(img, path));
-    }
   }
   graphics::shutdown();
   printf("%d/%d checks passed\n", passed, run);

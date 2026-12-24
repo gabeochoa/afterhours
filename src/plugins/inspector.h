@@ -1,30 +1,9 @@
 #pragma once
 
-// Click an entity, see its components, edit a field.
-//
-// C++ has no reflection to enumerate, so a game registers the components it
-// wants inspectable once, with member pointers -- the same table shape as
-// settings and prefab catalogs, and usually the same fields. Unregistered
-// components are still counted in the tree, because "this entity has three
-// components nobody described" is itself the answer to a debug question.
-//
-//   inspector::Inspector inspector;
-//   inspector.registry.component<HasPatience>("HasPatience",
-//       inspector::field("seconds", &HasPatience::seconds),
-//       inspector::field_readonly("pct", &HasPatience::pct));
-//   inspector.select(picked);
-//   inspector.edit(world, "HasPatience", "seconds", "30");  // undoable
-//   inspector.watch(picked, "HasPatience", "seconds");
-//
-// Selection and undo are the shapes #434's EditorCore owns for an editor;
-// this is the live-debug half over the same CommandHistory, and the two
-// compose by sharing a selected id. ui/inspector_panel.h draws it.
-
 #include <charconv>
 #include <cmath>
 #include <format>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -108,7 +87,6 @@ Field field_readonly(std::string name, M T::*member) {
   f.set = nullptr;
   return f;
 }
-// A computed row: patience as a percent, a queue position, why it is stuck.
 template <typename T, typename Fn>
 Field field_computed(std::string name, Fn &&fn) {
   return {std::move(name), Kind::Text, true,
@@ -173,31 +151,22 @@ struct Watch {
   std::string field;
 };
 
-// Nearest candidate within radius of a ray: picking without owning anyone's
-// transform. The caller supplies positions; a game with real meshes can
-// raycast those and skip this entirely.
 inline std::optional<EntityID>
 pick_nearest(const std::vector<std::pair<EntityID, Vec3>> &candidates,
              Vec3 origin, Vec3 direction, float radius = 0.6f) {
-  const float length = std::sqrt(direction.x * direction.x +
-                                 direction.y * direction.y +
-                                 direction.z * direction.z);
-  if (length <= 0.f)
+  const Vec3 dir = vector3_normalize(direction);
+  if (vector3_length_sqr(dir) == 0.f)
     return std::nullopt;
-  const Vec3 dir{direction.x / length, direction.y / length,
-                 direction.z / length};
   std::optional<EntityID> best;
   float best_along = 1e30f;
   for (const auto &[id, at] : candidates) {
-    const Vec3 rel{at.x - origin.x, at.y - origin.y, at.z - origin.z};
-    const float along = rel.x * dir.x + rel.y * dir.y + rel.z * dir.z;
+    const float along =
+        vector3_dot_product(vector3_subtract(at, origin), dir);
     if (along < 0.f || along >= best_along)
       continue;
-    const Vec3 closest{origin.x + dir.x * along, origin.y + dir.y * along,
-                       origin.z + dir.z * along};
-    const Vec3 miss{at.x - closest.x, at.y - closest.y, at.z - closest.z};
-    if (std::sqrt(miss.x * miss.x + miss.y * miss.y + miss.z * miss.z) <=
-        radius) {
+    const Vec3 closest =
+        vector3_add(origin, vector3_scale(dir, along));
+    if (vector3_distance(at, closest) <= radius) {
       best = id;
       best_along = along;
     }
@@ -257,8 +226,6 @@ struct Inspector {
              : std::nullopt;
   }
 
-  // One edit, validated before anything moves and recorded for undo. A
-  // read-only or unparsable field is false with the entity untouched.
   bool edit(EntityCollection &world, const std::string &component,
             const std::string &field, const std::string &text) {
     if (!selected)

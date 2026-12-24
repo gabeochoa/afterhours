@@ -1,13 +1,5 @@
 #pragma once
 
-// The inspector, drawn over the game.
-//
-// Direct draw rather than imm widgets on purpose: a debug panel must work
-// in a game that never adopted the UI plugin, and it must not enter the
-// game's focus order. Input arrives as a small struct so the host decides
-// what toggles it and tests can drive it without a window; poll_input() is
-// the usual wiring.
-
 #include <optional>
 #include <string>
 #include <vector>
@@ -42,15 +34,12 @@ inline PanelInput poll_input() {
 
 struct Panel {
   RectangleType rect{500, 16, 284, 468};
-  // Assign the game's theme when it has one; the defaults are the dark
-  // debug panel a game with no UI plugin still gets.
   ui::Theme theme;
   float row_height = 26.f;
   std::optional<std::pair<std::string, std::string>> editing;
   std::string buffer;
   std::string error;
 
-  // Returns true when an edit landed this frame.
   bool draw(Inspector &inspector, EntityCollection &world, const Font font,
             const PanelInput &input = {}) {
     if (!inspector.enabled)
@@ -142,8 +131,6 @@ struct Panel {
       draw_text_ex(font, error.c_str(), {x, rect.y + rect.height - 78.f},
                    15.f, 1.f, problem);
 
-    // The watch list is pinned under the tree: the numbers you opened the
-    // inspector to see stay visible while you click other entities.
     float watch_y = rect.y + rect.height - 56.f;
     if (!inspector.watches.empty())
       draw_text_ex(font, "Watch", {x, watch_y - 22.f}, 15.f, 1.f, muted);
