@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Children can say where they sit with `with_order()`, instead of their source having to move.** `mk(parent, index)` only feeds an identity hash, so lifting a row above an input used to cost a 229-line code move and a hoisted variable. Autolayout now stable-sorts each child list once, before measuring, which means layout, paint, clicks and tab order all follow the screen; ties and the all-default case keep build order exactly, and render layer still decides overlaps first. Order is per parent and isn't inherited, and it doesn't belong inside a drag-reorder group. Covered by `child_order_test`.
+- **Children can say where they sit with `with_order()`.** Autolayout stable-sorts children once before measuring, so layout, paint, clicks and tab follow the screen; ties keep build order, render layer still wins overlaps. Per parent, not inherited, not for drag-reorder groups.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

@@ -91,10 +91,6 @@ struct UIComponent : BaseComponent {
   AxisArray<Size, 6> desired_margin;
 
   int render_layer = 0;
-  // Where this element sits among its siblings, from ComponentConfig's
-  // with_order(). Autolayout stable-sorts each child list by it before
-  // anything measures, so one number moves layout, paint, hit-testing and
-  // tab order together instead of letting them disagree.
   int order = 0;
 
   FlexDirection flex_direction = FlexDirection::Column;

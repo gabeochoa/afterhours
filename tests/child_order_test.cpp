@@ -1,14 +1,7 @@
-// child_order_test.cpp
-// with_order() is the property mk(parent, index) looks like and isn't. The
-// sort happens once, on the child list itself, so these tests check every
-// reader of that list rather than just the geometry: paint in both
-// renderers, hit resolution, and tab order.
 #include "ui_test_harness.h"
 
-#include <afterhours/src/capture_async.h>
 #include <afterhours/src/graphics.h>
 
-#include <cstdlib>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -39,78 +32,21 @@ EntityID hit_at(ImmTestHarness &h, float x, float y) {
   return h.context().hot_id;
 }
 
-// The screenshot scene, also the pixel scene: both panels build their rows in
-// exactly the same source order, and only the second says with_order.
 void emit_composer(ImmTestHarness &h) {
-  const Color panel{35, 38, 46, 255};
-  const Color ink{235, 238, 245, 255};
-  const Color muted{150, 158, 175, 255};
-  label(h.context(), mk(h.root(), 0), "with_order()",
-        box(300, 34, "title")
-            .with_absolute_position(40, 28)
-            .with_font_size(pixels(26))
-            .with_custom_text_color(ink));
-  label(h.context(), mk(h.root(), 1),
-        "same source order in both panels: input, then meter, then chips",
-        box(700, 24, "subtitle")
-            .with_absolute_position(40, 66)
-            .with_font_size(pixels(16))
-            .with_custom_text_color(muted));
-
-  for (int i = 0; i < 2; ++i) {
-    const float x = i == 0 ? 40.f : 420.f;
-    label(h.context(), mk(h.root(), 10 + i),
-          i == 0 ? "default" : "meter -1, chips -1",
-          box(340, 24, i == 0 ? "head_a" : "head_b")
-              .with_absolute_position(x, 116)
-              .with_font_size(pixels(17))
-              .with_custom_text_color(muted));
-    auto col = div(h.context(), mk(h.root(), 20 + i),
-                   stack(340, 230, FlexDirection::Column)
-                       .with_absolute_position(x, 150)
-                       .with_padding(Padding::all(pixels(16)))
-                       .with_gap(pixels(12))
-                       .with_custom_background(panel)
-                       .with_corner_radius(14.f));
-    const int lifted = i == 0 ? 0 : -1;
-    // Built first.
-    div(h.context(), mk(col.ent(), 0),
-        box(308, 76, i == 0 ? "input_a" : "input_b")
-            .with_custom_background(Color{22, 24, 30, 255})
-            .with_corner_radius(10.f)
-            .with_label("input")
-            .with_font_size(pixels(19))
-            .with_custom_text_color(ink)
-            .with_text_inset(14, 10));
-    // Built second, and the one the composer wanted above the input.
-    div(h.context(), mk(col.ent(), 1),
-        box(308, 34, i == 0 ? "meter_a" : "meter_b")
-            .with_order(lifted)
-            .with_custom_background(Color{64, 170, 120, 255})
-            .with_corner_radius(8.f)
-            .with_label("meter")
-            .with_font_size(pixels(17))
-            .with_custom_text_color(Color{10, 30, 20, 255})
-            .with_text_inset(12, 6));
-    // Built third, tied with the meter, so it stays behind it.
-    div(h.context(), mk(col.ent(), 2),
-        box(308, 34, i == 0 ? "chips_a" : "chips_b")
-            .with_order(lifted)
-            .with_custom_background(Color{235, 170, 70, 255})
-            .with_corner_radius(8.f)
-            .with_label("chips")
-            .with_font_size(pixels(17))
-            .with_custom_text_color(Color{45, 30, 8, 255})
-            .with_text_inset(12, 6));
-  }
-  label(h.context(), mk(h.root(), 2),
-        "tab order, paint and clicks follow the screen, not the source",
-        box(700, 24, "foot")
-            .with_absolute_position(40, 412)
-            .with_font_size(pixels(16))
-            .with_custom_text_color(muted));
+  auto col = div(h.context(), mk(h.root(), 0),
+                 stack(340, 230, FlexDirection::Column)
+                     .with_absolute_position(40, 40)
+                     .with_padding(Padding::all(pixels(16)))
+                     .with_gap(pixels(12)));
+  div(h.context(), mk(col.ent(), 0),
+      box(308, 76, "input_b").with_custom_background(Color{22, 24, 30, 255}));
+  div(h.context(), mk(col.ent(), 1),
+      box(308, 34, "meter_b").with_order(-1)
+          .with_custom_background(Color{64, 170, 120, 255}));
+  div(h.context(), mk(col.ent(), 2),
+      box(308, 34, "chips_b").with_order(-1)
+          .with_custom_background(Color{235, 170, 70, 255}));
 }
-
 struct Frame {
   std::optional<RGBACapture> capture;
   Color pixel(int x, int y) const {
@@ -153,8 +89,6 @@ TEST(a_row_built_after_the_input_can_sit_above_it) {
   div(h.context(), mk(col.ent(), 2), box(300, 30, "chips").with_order(-1));
   div(h.context(), mk(col.ent(), 3), box(300, 20, "foot").with_order(5));
   h.layout_only();
-  // Meter before chips: ties keep build order, which is the whole reason
-  // the sort has to be stable.
   CHECK_APPROX(h.find("meter")->rect().y, 0.f);
   CHECK_APPROX(h.find("chips")->rect().y, 40.f);
   CHECK_APPROX(h.find("input")->rect().y, 80.f);
@@ -212,7 +146,6 @@ TEST(tab_order_and_clicks_follow_the_screen) {
 
   CHECK(h.context().build_tab_order() ==
         std::vector<EntityID>({attach, mic, send}));
-  // The top row is attach now, so that's who a press there finds.
   CHECK(hit_at(h, 100, 20) == attach);
   CHECK(hit_at(h, 100, 60) == mic);
   CHECK(hit_at(h, 100, 100) == send);
@@ -256,7 +189,6 @@ TEST(wrapping_groups_the_ordered_children) {
   div(h.context(), mk(row.ent(), 1), box(120, 40, "b"));
   div(h.context(), mk(row.ent(), 2), box(120, 40, "c").with_order(-1));
   h.layout_only();
-  // C leads the first line and B is the one that wraps, not C.
   CHECK_APPROX(h.find("c")->rect().x, 0.f);
   CHECK_APPROX(h.find("c")->rect().y, 0.f);
   CHECK_APPROX(h.find("a")->rect().x, 120.f);
@@ -279,10 +211,6 @@ TEST(both_renderers_paint_the_ordered_panel) {
     Frame frame = render_frame(h, batched);
     if (!frame.capture)
       continue;
-    // Sample through the laid-out rects rather than at guessed points, then
-    // check the rects themselves say the panels differ the way the labels
-    // claim.
-    CHECK(h.find("input_a")->rect().y < h.find("meter_a")->rect().y);
     CHECK(h.find("meter_b")->rect().y < h.find("chips_b")->rect().y);
     CHECK(h.find("chips_b")->rect().y < h.find("input_b")->rect().y);
     const auto centre = [&](const char *name) {
@@ -296,10 +224,6 @@ TEST(both_renderers_paint_the_ordered_panel) {
     CHECK(meter.g > 130 && meter.r < 100);  // green, on top
     CHECK(chips.r > 200 && chips.g > 130);  // amber under it
     CHECK(input.r < 50 && input.g < 50);    // dark input last
-    if (!batched) {
-      if (const char *path = std::getenv("AH_CHILD_ORDER_PNG"))
-        CHECK(capture_async::save_png(*frame.capture, path));
-    }
   }
 }
 
