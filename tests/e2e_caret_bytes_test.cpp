@@ -1,12 +1,4 @@
-// The caret by byte, against real fields rendered for real.
-//
-// Raylib headless rather than the recording backend, because the
-// whole question is where a face put a glyph edge and the recording
-// backend's measure is arithmetic. The loop is an app's: reset the
-// injected frame, dispatch, handle commands, update the pointer,
-// build, lay out, resolve the hit, click and drag, render. A byte
-// verb that only worked when a test called the listener by hand
-// would not be a verb.
+// Raylib headless: the recording backend's measure is arithmetic, not a face.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/e2e_testing/runner.h>
@@ -167,8 +159,6 @@ struct Scene {
 
 TEST(a_click_on_a_narrow_glyph_edge_lands_on_that_byte) {
   Scene scene;
-  // Focused first, because a first click on an unfocused text_input
-  // selects the lot -- the widget's own choice, not the verb's.
   CHECK(scene.run(R"e2e(
 focus_ui search
 wait_frames 3
@@ -200,7 +190,6 @@ expect_input_caret composer 5 anchor=none
   }
   {
     Scene scene;
-    // Byte 23 is three bytes into the second visual row.
     CHECK(scene.run("click_text_byte composer 23\n"
                     "expect_input_caret composer 23 anchor=none\n"));
   }
@@ -224,8 +213,6 @@ expect_input_selection composer 5 11
 )e2e"));
   }
   {
-    // The same normalised range, the other caret. This is the
-    // assertion expect_input_selection cannot make.
     Scene scene;
     CHECK(scene.run(R"e2e(
 drag_text_bytes composer 11 5
@@ -238,8 +225,6 @@ expect_input_selection composer 5 11
 
 TEST(bytes_are_bytes_and_a_hint_sits_where_the_caret_does) {
   {
-    // café is five bytes; byte 5 is the space after it, byte 4 is
-    // inside the accent.
     Scene scene("café illuminated", "");
     CHECK(scene.run("click_text_byte composer 5\n"
                     "expect_input_caret composer 5\n"));
@@ -260,14 +245,14 @@ expect_caret_aligned search
 TEST(spellings_that_cannot_mean_anything_fail_as_themselves) {
   {
   Scene scene;
-  CHECK(!scene.run("expect_input_caret composer five\n"));
-  CHECK(!scene.run("expect_input_caret composer 5 sideways\n"));
-  CHECK(!scene.run("expect_input_caret no_such_field 0\n"));
-  CHECK(!scene.run("expect_caret_aligned composer with_fries\n"));
-  CHECK(!scene.run("drag_text_bytes composer 5\n"));
+  for (const char *bad : {"expect_input_caret composer five\n",
+                           "expect_input_caret composer 5 sideways\n",
+                           "expect_input_caret no_such_field 0\n",
+                           "expect_caret_aligned composer with_fries\n",
+                           "drag_text_bytes composer 5\n"})
+    CHECK(!scene.run(bad));
   }
   Scene masked("draft", "secret", true);
-  // The caret is still a byte; the glyphs are not.
   CHECK(masked.run("expect_input_caret search 6\n"));
   CHECK(!masked.run("click_text_byte search 2\n"));
   CHECK(!masked.run("expect_caret_aligned search\n"));

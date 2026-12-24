@@ -72,24 +72,10 @@ enum struct UIVisibility {
   Rendered,
   RenderedPartiallyVisible,
   Clickable,
-  // Produced by the most recent UI build, on screen or not. A widget
-  // whose imm call stopped keeps its entity, rect and debug name for
-  // `ui_retire_grace_frames` (90) frames, so Any counts that ghost
-  // beside the live copy that replaced it and the lookup reads
-  // ambiguous; Rendered goes the other way and loses a field built
-  // below the fold. This is the build ledger's own answer.
-  BuiltLastFrame,
+  BuiltLastFrame, // latest build ledger; ghosts keep entities for 90 frames
 };
 
-// Who the most recent build produced, read off `existing_ui_elements`
-// once per lookup rather than scanned per candidate. The latest stamp
-// any live record carries is that build, whichever side of it a
-// handler runs on: before the build the retirement sweep has already
-// bumped `ui_build_frame`, after it the live widgets carry the new
-// number and the ghosts do not, and the maximum is right both times.
-// An entity with no record was made by hand, outside mk(), and has no
-// stamp to read; it answers with the rendered flag, which is what
-// every other command already asked it.
+// Max live stamp is the latest build on either side of it; hand-made entities fall back to rendered.
 struct BuiltLedger {
   std::unordered_map<EntityID, bool> recorded;
 };
@@ -117,9 +103,6 @@ inline bool built_last_frame(const Entity &entity, const BuiltLedger &ledger) {
     return it->second;
   return entity.has<ui::UIComponent>() &&
          entity.get<ui::UIComponent>().was_rendered_to_screen;
-}
-inline bool built_last_frame(const Entity &entity) {
-  return built_last_frame(entity, built_ledger());
 }
 inline bool is_within_scope(const Entity &entity, EntityID scope);
 inline bool is_partially_visible(const Entity &entity);
@@ -232,15 +215,10 @@ inline UIResolution resolve_ui_single(
     return out;
   }
   if (candidates.empty()) return out;
-  std::string list;
-  for (Entity &e : candidates) {
-    if (!list.empty()) list += "; ";
-    list += describe_candidate(e);
-  }
   out.ambiguous =
       std::format("{} elements match '{}'; scope it with under=<scope> "
                   "(in=<scope> accepted as alias) — candidates: {}",
-                  candidates.size(), needle, list);
+                  candidates.size(), needle, describe_candidates(candidates));
   return out;
 }
 
@@ -1913,14 +1891,9 @@ struct HandleAssertUITextCommand : System<PendingE2ECommand> {
       return;
     }
     if (candidates.size() > 1) {
-      std::string list;
-      for (Entity &e : candidates) {
-        if (!list.empty()) list += "; ";
-        list += describe_candidate(e);
-      }
       cmd.fail(std::format("{} elements match '{}'; scope it with under=<scope> "
                            "(in=<scope> accepted as alias) — candidates: {}",
-                           candidates.size(), text, list));
+                           candidates.size(), text, describe_candidates(candidates)));
       return;
     }
     Entity &entity = candidates[0].get();
@@ -1967,60 +1940,13 @@ struct HandleExpectNoUICommand : System<PendingE2ECommand> {
   }
 };
 
-// Where the caret is, which end of a selection it is on, and pointer
-// work by byte.
-//
-//   expect_input_caret <field> <byte> [anchor <byte>|anchor=none]
-//   expect_caret_aligned <field> [with_selection]
-//                        [with_placeholder <name>]
-//   click_text_byte <field> <byte>
-//   drag_text_bytes <field> <from> <to>
-//   double_click_text_byte <field> <byte>
-//   ... each with [under=<scope>]
-//
-// expect_input_selection compares a normalised range, so a selection
-// extended leftwards and one extended rightwards read the same and
-// the commonest editing bug -- a movement collapsing a selection to
-// the wrong end -- cannot be caught, because both ends were in the
-// answer either way. The caret is the moving end and the anchor the
-// fixed one, and those differ after a shift-left.
-//
-// The probe and the pointer verbs do not re-derive the renderer's
-// arithmetic. A label's box is not where its glyphs start, because
-// the renderer adds the theme inset and the field's scroll inside
-// the draw, and a second derivation here would agree with the widget
-// exactly where the widget is wrong. Instead they turn on the draw
-// capture for a frame and read the calls that actually painted: the
-// text call for the line the byte is on, whose position is the glyph
-// origin and whose height is the drawn font size, and the rectangle
-// for the caret itself. The expected edge is that origin plus the
-// advance of the text before the byte, measured in the face the line
-// names at the size the draw used. So a click lands on the glyph
-// edge before a byte whatever the face, inset, padding, or scroll
-// did, and a misalignment arrives as a signed distance rather than a
-// verdict about a picture.
-//
-// That is also why these do not wait for one glyph origin in the
-// widgets themselves: they measure the drawn one, and they will
-// happily report the distance while the widgets disagree with it.
-//
-// A masked field is refused by the capture commands. Its drawn text
-// is one mask character per codepoint and the state does not carry
-// which character, so a byte edge read off it would be a guess;
-// expect_input_caret still works there. A drag is real pointer work,
-// so it does what the widget does with a drag -- text_area extends
-// its selection past the press threshold, and a field with no drag
-// listener will not select because a hand could not make it either.
+// Caret/byte verbs read the draw capture, not a second derivation of the
+// renderer: a re-derivation would agree with the widget exactly where it's
+// wrong. Masked fields are refused (glyph edges aren't byte edges).
 struct HandleCaretCommands : System<PendingE2ECommand> {
-  // Half a pixel of origin snapping either way is layout, not
-  // misalignment: the renderer rounds each widget's origin before it
-  // draws, and the line and the caret round separately.
-  static constexpr float kTolerance = 0.75f;
+  static constexpr float kTolerance = 0.75f; // origin snapping, not misalignment
   static constexpr int kSamples = 30;
 
-  // One capture at a time, like one trace: the runner dispatches one
-  // command at a time, and the running command's release restores
-  // the blink and the capture however it ends.
   int samples_ = 0;
   int phase_ = 0;
   float x1_ = 0.f, y1_ = 0.f, x2_ = 0.f, y2_ = 0.f;
@@ -2049,28 +1975,6 @@ struct HandleCaretCommands : System<PendingE2ECommand> {
     }
   }
 
-  struct Field {
-    Entity *entity = nullptr;
-    std::string error;
-    bool fatal = false;
-  };
-  static Field find_field(const std::string &name, EntityID scope) {
-    auto candidates = resolve_ui_candidates(
-        name, scope, UIMatchKind::DebugName, UIVisibility::BuiltLastFrame,
-        [](Entity &e) { return state_of(e) != nullptr; });
-    if (candidates.empty())
-      return {nullptr, std::format("no built text field named '{}'", name),
-              false};
-    if (candidates.size() > 1)
-      return {nullptr,
-              std::format("{} built text fields match '{}'; scope it with "
-                          "under=<scope> — candidates: {}",
-                          candidates.size(), name,
-                          describe_candidates(candidates)),
-              true};
-    return {&candidates[0].get(), "", false};
-  }
-
   static const capture::DrawnCall *drawn(const Entity &entity,
                                          const char *op_a,
                                          const char *op_b = nullptr) {
@@ -2082,8 +1986,6 @@ struct HandleCaretCommands : System<PendingE2ECommand> {
     return out;
   }
 
-  // The face the renderer drew a label in: its own font name with its
-  // weight resolved, the same two fields render() hands set_active.
   static std::string face_of(const Entity &entity, ui::FontManager &fonts) {
     const auto &cmp = entity.get<ui::UIComponent>();
     return fonts.resolve_weighted(cmp.resolved_font_name(), cmp.font_weight);
@@ -2105,10 +2007,6 @@ struct HandleCaretCommands : System<PendingE2ECommand> {
     size_t row = 0;
     std::string error;
   };
-  // The drawn line a byte is on, and the text before it there. Byte
-  // offsets throughout: the caret is one and the visual lines are
-  // byte ranges, so an accent before it measures as the bytes it
-  // occupies.
   static Line line_for_byte(Entity &root, size_t byte) {
     Line out;
     auto *state = state_of(root);
@@ -2169,42 +2067,22 @@ struct HandleCaretCommands : System<PendingE2ECommand> {
     return out;
   }
 
-  // under= off the arguments, wherever it sits. False when failed.
   static bool take_scope(PendingE2ECommand &cmd,
                          std::vector<std::string> &args,
                          std::string &scope_name) {
-    std::vector<std::string> kept;
-    for (const std::string &arg : args) {
-      if (arg.starts_with("under=") || arg.starts_with("in=")) {
-        const std::string value = arg.substr(arg.find('=') + 1);
-        if (!scope_name.empty() && scope_name != value) {
-          cmd.fail(std::format("{}: duplicate scope '{}' and '{}'", cmd.name,
-                               scope_name, value));
-          return false;
-        }
-        scope_name = value;
-      } else {
-        kept.push_back(arg);
-      }
-    }
-    args = std::move(kept);
-    return true;
+    std::string error;
+    args = split_scope_props(cmd, 0, scope_name, error);
+    if (error.empty()) return true;
+    cmd.fail(std::format("{}: {}", cmd.name, error));
+    return false;
   }
   static bool byte_arg(PendingE2ECommand &cmd, const std::string &text,
                        size_t &out) {
-    if (text.empty() ||
-        text.find_first_not_of("0123456789") != std::string::npos) {
-      cmd.fail(
-          std::format("{}: '{}' is not a byte offset", cmd.name, text));
-      return false;
-    }
-    try {
-      out = std::stoull(text);
-    } catch (const std::exception &) {
-      cmd.fail(std::format("{}: '{}' is not a byte offset", cmd.name, text));
-      return false;
-    }
-    return true;
+    const auto [ptr, ec] =
+        std::from_chars(text.data(), text.data() + text.size(), out);
+    if (ec == std::errc{} && ptr == text.data() + text.size()) return true;
+    cmd.fail(std::format("{}: '{}' is not a byte offset", cmd.name, text));
+    return false;
   }
 
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
@@ -2217,19 +2095,19 @@ struct HandleCaretCommands : System<PendingE2ECommand> {
   }
 
 private:
-  // The field a command names, or nothing with the command already
-  // retried or failed. A missing field retries like every other
-  // assertion; two of them is a script that has to say which.
   Entity *field_or_done(PendingE2ECommand &cmd, const std::string &name,
                         const std::string &scope_name) {
     EntityID scope = -1;
     if (!scope_or_done(cmd, cmd.name, scope_name, true, scope)) return nullptr;
-    const Field found = find_field(name, scope);
-    if (found.entity) return found.entity;
-    if (found.fatal)
-      cmd.fail(std::format("{}: {}", cmd.name, found.error));
+    auto found = resolve_ui_single(
+        name, scope, UIMatchKind::DebugName, UIVisibility::BuiltLastFrame,
+        [](Entity &e) { return state_of(e) != nullptr; });
+    if (found.entity.valid()) return &found.entity.asE();
+    if (!found.ambiguous.empty())
+      cmd.fail(std::format("{}: {}", cmd.name, found.ambiguous));
     else
-      cmd.retry_with(std::format("{}: {}", cmd.name, found.error));
+      cmd.retry_with(std::format("{}: no built text field named '{}'",
+                                 cmd.name, name));
     return nullptr;
   }
 
@@ -2288,17 +2166,13 @@ private:
                     : std::string()));
   }
 
-  // Arms one captured frame. True on the frame it armed, which is a
-  // frame with nothing to read yet.
   bool arm(PendingE2ECommand &cmd, Entity *root, bool hold_blink) {
     if (!cmd.start_running(0.f, [this] { release(); })) return false;
     samples_ = phase_ = 0;
     capture_was_enabled_ = capture::enabled();
     capture::enable();
     capture::clear();
-    if (hold_blink && root) {
-      // A hidden caret paints nothing, and which half of the cycle a
-      // script lands in is wall clock, not alignment.
+    if (hold_blink && root) { // blink phase is wall clock, not alignment
       auto *state = state_of(*root);
       blink_field_ = root->id;
       blink_rate_ = state->cursor_blink_rate;
@@ -2325,10 +2199,6 @@ private:
       capture::disable();
     samples_ = phase_ = 0;
   }
-  // Another frame of paint, or the budget is spent and the last
-  // reading is the failure. Field geometry converges over a frame or
-  // two -- the widget reads last frame's padding -- so a fresh
-  // capture gets the grace every other assertion gets.
   void again(PendingE2ECommand &cmd, const std::string &report) {
     if (++samples_ >= kSamples) {
       cmd.fail(report);
@@ -2336,6 +2206,29 @@ private:
     }
     cmd.report_progress(report);
     capture::clear();
+  }
+
+  // Field, fonts, and an armed capture; nullptr means this frame is done.
+  Entity *capture_field(PendingE2ECommand &cmd, const std::string &name,
+                        const std::string &scope_name, bool hold_blink,
+                        ui::FontManager *&fonts) {
+    Entity *root = field_or_done(cmd, name, scope_name);
+    if (!root) return nullptr;
+    if (state_of(*root)->masked) {
+      cmd.fail(std::format(
+          "{} '{}': a masked field draws one character per codepoint, so "
+          "its glyph edges are not its byte edges",
+          cmd.name, name));
+      return nullptr;
+    }
+    fonts = EntityHelper::get_singleton_cmp<ui::FontManager>();
+    if (!fonts) {
+      cmd.fail(std::format(
+          "{}: no FontManager singleton to measure the drawn face with",
+          cmd.name));
+      return nullptr;
+    }
+    return arm(cmd, root, hold_blink) ? nullptr : root;
   }
 
   void aligned(PendingE2ECommand &cmd) {
@@ -2359,23 +2252,10 @@ private:
         return;
       }
     }
-    Entity *root = field_or_done(cmd, args[0], scope_name);
+    ui::FontManager *fonts = nullptr;
+    Entity *root = capture_field(cmd, args[0], scope_name, true, fonts);
     if (!root) return;
     auto *state = state_of(*root);
-    if (state->masked) {
-      cmd.fail(std::format(
-          "expect_caret_aligned '{}': a masked field draws one character "
-          "per codepoint, so its glyph edges are not its byte edges",
-          args[0]));
-      return;
-    }
-    auto *fonts = EntityHelper::get_singleton_cmp<ui::FontManager>();
-    if (!fonts) {
-      cmd.fail("expect_caret_aligned: no FontManager singleton to measure "
-               "the drawn face with");
-      return;
-    }
-    if (arm(cmd, root, true)) return;
 
     const auto report_for = [&](const std::string &why) {
       return std::format("expect_caret_aligned '{}': {}", args[0], why);
@@ -2411,19 +2291,21 @@ private:
         advance(*line.entity, *fonts, face, line.text.substr(0, line.column),
                 size);
     const float want_x = line.call->rect.x + prefix;
+    const auto edge = [&](size_t column) {
+      return line.call->rect.x +
+             advance(*line.entity, *fonts, face, line.text.substr(0, column),
+                     size);
+    };
     const float dx = caret_call->rect.x - want_x;
-    // Vertically the two widgets promise different things, so each is
-    // held to its own. A text area centres an 80%-of-line caret in
-    // the line and the renderer centres the glyph block in that same
-    // line, so their centres belong together. A text input sizes its
-    // caret to the font and starts it where the glyphs start, so
-    // their tops belong together.
     const float glyph_h =
         measure_text(fonts->get_font(face), "Ag", size, 1.f).y;
-    const float dy =
-        area ? (caret_call->rect.y + caret_call->rect.height * 0.5f) -
-                   (line.call->rect.y + glyph_h * 0.5f)
-             : caret_call->rect.y - line.call->rect.y;
+    // Areas centre the caret in the line; inputs start it with the glyphs.
+    const auto vertical = [&](const RectangleType &rect) {
+      return area ? (rect.y + rect.height * 0.5f) -
+                        (line.call->rect.y + glyph_h * 0.5f)
+                  : rect.y - line.call->rect.y;
+    };
+    const float dy = vertical(caret_call->rect);
     bool ok = std::fabs(dx) <= kTolerance && std::fabs(dy) <= kTolerance;
     std::string report = std::format(
         "dx={:+.2f} dy={:+.2f} (tol {:.2f}) face={} size={:.2f} row={} "
@@ -2435,10 +2317,6 @@ private:
         caret_call->rect.height, line.text);
 
     if (want_selection) {
-      // The band comes from the same widget arithmetic as the caret,
-      // so a fix that moved only the caret would pass every caret
-      // script while the highlight still sat half a character off
-      // the words.
       if (bands.size() != 1 || !state->has_selection()) {
         again(cmd, report_for(report + std::format(
                                            " | wanted one selection band, "
@@ -2463,18 +2341,10 @@ private:
         from = from > start ? from - start : 0;
         to = to > start ? std::min(to - start, line.text.size()) : 0;
       }
-      const float want_l =
-          line.call->rect.x +
-          advance(*line.entity, *fonts, face, line.text.substr(0, from), size);
-      const float want_r =
-          line.call->rect.x +
-          advance(*line.entity, *fonts, face, line.text.substr(0, to), size);
+      const float want_l = edge(from), want_r = edge(to);
       const float band_dx = band->rect.x - want_l;
       const float band_dr = band->rect.x + band->rect.width - want_r;
-      const float band_dy =
-          area ? (band->rect.y + band->rect.height * 0.5f) -
-                     (line.call->rect.y + glyph_h * 0.5f)
-               : band->rect.y - line.call->rect.y;
+      const float band_dy = vertical(band->rect);
       ok = ok && std::fabs(band_dx) <= kTolerance &&
            std::fabs(band_dr) <= kTolerance && std::fabs(band_dy) <= kTolerance;
       report += std::format(
@@ -2484,8 +2354,6 @@ private:
           band->rect.width, band->rect.height);
     }
     if (!placeholder.empty()) {
-      // A hint placed by a constant can agree with the caret at one
-      // window size and sit inside its own first letter at another.
       auto hints = resolve_ui_candidates(placeholder, -1,
                                          UIMatchKind::DebugName,
                                          UIVisibility::BuiltLastFrame);
@@ -2535,9 +2403,6 @@ private:
     if (!byte_arg(cmd, args[1], from)) return;
     if (drag && !byte_arg(cmd, args[2], to)) return;
 
-    // Later phases: the points came off the captured frame, and the
-    // pointer now moves across real frames so the widget sees press,
-    // held move, and release the way it would from a hand.
     if (phase_ > 0) {
       ++phase_;
       if (drag && phase_ == 2) {
@@ -2552,23 +2417,9 @@ private:
       return;
     }
 
-    Entity *root = field_or_done(cmd, args[0], scope_name);
+    ui::FontManager *fonts = nullptr;
+    Entity *root = capture_field(cmd, args[0], scope_name, false, fonts);
     if (!root) return;
-    if (state_of(*root)->masked) {
-      cmd.fail(std::format(
-          "{} '{}': a masked field draws one character per codepoint, so "
-          "its glyph edges are not its byte edges",
-          cmd.name, args[0]));
-      return;
-    }
-    auto *fonts = EntityHelper::get_singleton_cmp<ui::FontManager>();
-    if (!fonts) {
-      cmd.fail(std::format(
-          "{}: no FontManager singleton to measure the drawn face with",
-          cmd.name));
-      return;
-    }
-    if (arm(cmd, root, false)) return;
 
     const auto point_for =
         [&](size_t byte) -> std::optional<std::pair<float, float>> {
