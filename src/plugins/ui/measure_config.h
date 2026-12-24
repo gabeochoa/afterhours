@@ -110,16 +110,7 @@ inline MeasuredConfig measure_config(const ComponentConfig &config,
       const bool wraps = config.text_overflow == TextOverflow::Wrap &&
                          config.font_size_explicitly_set &&
                          available_w > inset_x;
-      // Runs only where they change the answer, as the layout pass decides
-      // it. A config measured from its joined string came out too short for
-      // a big run and too wide for a script, which is the one thing this
-      // header promises not to do.
-      const bool run_layout =
-          std::any_of(config.styled_label.begin(), config.styled_label.end(),
-                      [](const TextSpan &span) {
-                        return span.object.has_value() ||
-                               !text_span_sits_on_line(span);
-                      });
+      const bool run_layout = text_spans_need_run_layout(config.styled_label);
       if (wraps || run_layout ||
           config.label.find('\n') != std::string::npos) {
         const float max_w = wraps ? available_w - inset_x : 1e9f;

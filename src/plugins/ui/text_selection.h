@@ -73,15 +73,20 @@ inline float measure_run(MeasureFn &measure, const std::string &text,
   else
     return measure(text, run.weight);
 }
-// What measurement can't tell apart. A rule, a highlight, a shift and
-// colour change paint or placement, not advance, so they stay inside one
-// stretch and keep the spacing the backend charges between characters. A
-// size boundary is where a stretch ends, whatever asked for the size: a
-// superscript the caller put back at the label's size measures with its
-// neighbours, and a big run doesn't.
+// Paint and shifts stay in one stretch; a size boundary ends it.
 inline bool same_face(const TextSpan &a, const TextSpan &b) {
   return a.weight == b.weight &&
          text_span_size_scale(a) == text_span_size_scale(b);
+}
+
+// End index and joined text of the same-face stretch starting at i.
+inline std::pair<size_t, std::string> same_face_stretch(const TextRunLine &line,
+                                                        size_t i) {
+  size_t j = i;
+  std::string joined;
+  while (j < line.size() && !line[j].object && same_face(line[j], line[i]))
+    joined += line[j++].text;
+  return {j, joined};
 }
 
 // Where one run's glyphs and rules land inside its line box.
@@ -91,10 +96,7 @@ inline bool same_face(const TextSpan &a, const TextSpan &b) {
 // the same rect: that centres it on the line rather than raising it. This
 // works backwards from where the label's own baseline lands, using the
 // backend's ascent for both sizes, and hands back the rect offset that puts
-// the run's baseline where it belongs. A script's default shifts keep
-// digits and capitals inside the nominal line; a run the caller sized or
-// shifted themselves may reach well past it, and text_line_metrics below
-// is what gives that line the room rather than letting the box clip it.
+// the run's baseline where it belongs; line metrics give big runs room.
 struct TextRunGeometry {
   float font_size = 0.f;
   float rect_y_offset = 0.f; // add to the line's top for the draw rect
@@ -116,22 +118,17 @@ inline TextRunGeometry text_run_geometry(const TextSpan &run, float font_size,
                                          float run_measured_h,
                                          float run_ascent) {
   TextRunGeometry g;
-  // An inline object is a box on the line, whatever its span says, and the
-  // resolvers already answer that way for one.
+  // Resolvers already treat an object as a box on the line.
   g.font_size = text_span_font_size(run, font_size);
   // The draw path centres normal text of the measured height in the line
-  // box; its baseline is that origin plus the ascent. Every run hangs off
-  // that one baseline, which is what keeps a big run sitting on the line
-  // instead of centred against it.
+  // box; every run hangs off that baseline, so a big run sits on the line.
   const float normal_baseline =
       (line_height - normal_measured_h) * 0.5f + normal_ascent;
   g.baseline_y =
       normal_baseline + text_span_baseline_shift_em(run) * font_size;
   g.rect_y_offset =
       g.baseline_y - run_ascent - (line_height - run_measured_h) * 0.5f;
-  // A run at the label's size on the label's baseline must not move by a
-  // rounding error: its rect is the line. That holds however it got there,
-  // including a caller who asked for a scale of 1 and a shift of 0.
+  // On the line, however it got there: no rounding error may move it.
   if (text_span_sits_on_line(run))
     g.rect_y_offset = 0.f;
   g.extent_y = g.baseline_y - run_ascent;
@@ -176,26 +173,13 @@ text_run_rules(const TextSpan &run, float x, float line_top, float advance,
   return rules;
 }
 
-// How tall one laid-out line is, and where its nominal line sits inside it.
-//
-// `height` is what the line stacks at. `content_y_offset` is how far below
-// the line's top the nominal line -- the one every run's geometry was
-// computed against -- begins. Keeping those apart is the whole design here:
-// a run that reaches above the nominal line pushes that line down by exactly
-// what it needs, so a normal run's offset is still exactly zero and a label
-// with nothing big in it doesn't move at all. Centring normal text in a
-// grown line instead would have put the baseline too high to hold the big
-// run that grew it.
+// A run above the nominal line pushes it down; centring would clip that run.
 struct TextLineMetrics {
   float height = 0.f;
   float content_y_offset = 0.f;
 };
 
-// `geometry(run)` answers where a run sits in the nominal line, which is
-// what lets the renderers use their backend's ascent and a test use numbers
-// nobody has to guess at. Rules count, because a line that holds the letters
-// and clips the underline hasn't held the run. Shadows and strokes don't:
-// the label's clip already grows for those.
+// Rules count toward height; shadows and strokes don't (the clip grows).
 template <typename GeometryFn>
 inline TextLineMetrics text_line_metrics(const TextRunLine &line,
                                          float base_line_height,
@@ -229,8 +213,6 @@ text_lines_metrics(const std::vector<TextRunLine> &lines,
   return out;
 }
 
-// Every line the same height, which is what a pinned row height means and
-// what callers with no geometry to offer still get.
 inline std::vector<TextLineMetrics>
 uniform_text_lines_metrics(size_t line_count, float line_height) {
   return std::vector<TextLineMetrics>(line_count,
@@ -310,11 +292,7 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
     // too: an underlined label must not be served the plain one's lines.
     mix(static_cast<std::uint64_t>(r.baseline));
     mix((r.underline ? 0x11ull : 0ull) | (r.strikethrough ? 0x22ull : 0ull));
-    // A size breaks lines and a shift rides in the cached spans even though
-    // it doesn't. The raw bits, because a shift is as often negative as
-    // positive and a scale can be smaller than any fixed multiplier would
-    // keep; presence is in there too, since a scale of 1 isn't no scale to
-    // a span that comes back out of the cache.
+    // Raw bits plus presence: shifts go negative, scale 1 isn't unset.
     if (r.size_scale)
       mix(0x5500000000ull | std::bit_cast<std::uint32_t>(*r.size_scale));
     if (r.baseline_shift_em)
@@ -617,13 +595,7 @@ text_run_offsets(const TextRunLine &line, MeasureFn &&measure,
       i++;
       continue;
     }
-    size_t j = i;
-    std::string joined;
-    while (j < line.size() && !line[j].object &&
-           same_face(line[j], line[i])) {
-      joined += line[j].text;
-      j++;
-    }
+    const auto [j, joined] = same_face_stretch(line, i);
     size_t prefix = 0;
     for (size_t k = i; k < j; k++) {
       offsets[k] = stretch_x + (prefix == 0 ? 0.f : measure_run(measure, joined.substr(0, prefix), line[i]));
@@ -698,11 +670,7 @@ measure_wrapped(const std::string &text, float max_width,
   return m;
 }
 
-// The same metrics for runs, so a box sized by its text grows for the
-// watermelon in it -- and for a run taller than the label, whose line is
-// as tall as that run needs rather than as tall as its neighbours. Lines
-// are measured one at a time, so one big line in a paragraph doesn't make
-// every other line big too.
+// Same for runs; each line is as tall as its tallest run needs.
 template <typename MeasureFn, typename GeometryFn>
 static inline WrappedTextMetrics
 measure_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
@@ -723,8 +691,7 @@ measure_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
   return m;
 }
 
-// Without geometry there's nothing to grow a line from, so every line is
-// the nominal one, exactly as this answered before runs had sizes.
+// No geometry, so every line stays nominal.
 template <typename MeasureFn>
 static inline WrappedTextMetrics
 measure_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
@@ -890,12 +857,7 @@ inline size_t offset_nearest_x(const std::string &text, float x,
 } // namespace detail_sel
 
 namespace detail_sel {
-// Width of a line's first `upto` bytes. A run-aware measure measures each
-// same-size stretch at its own size and as one string, the way the offsets
-// the renderer draws from were measured: summing runs instead loses the
-// spacing the backend charges at every colour boundary, so a selection band
-// used to end a little short of the glyphs it covered. A plain measure
-// keeps the old answer.
+// Same-size stretches measured as one string, or colour joins lose spacing.
 template <typename MeasureFn>
 inline float line_prefix_width(const detail::TextRunLine &line, size_t upto,
                                MeasureFn &measure) {
@@ -912,13 +874,7 @@ inline float line_prefix_width(const detail::TextRunLine &line, size_t upto,
         i++;
         continue;
       }
-      size_t j = i;
-      std::string joined;
-      while (j < line.size() && !line[j].object &&
-             detail::same_face(line[j], line[i])) {
-        joined += line[j].text;
-        j++;
-      }
+      const auto [j, joined] = detail::same_face_stretch(line, i);
       if (upto <= at + joined.size()) {
         total += measure(joined.substr(0, upto - at), line[i]);
         break;
@@ -934,13 +890,7 @@ inline float line_prefix_width(const detail::TextRunLine &line, size_t upto,
 }
 } // namespace detail_sel
 
-// Which byte a point lands on. `local` is relative to the text block's top
-// left, and `metrics` holds one entry per line, from
-// detail::text_lines_metrics -- one height for the whole block can't say
-// which line a point is in once a run has made one of them taller. Above the
-// first line clamps to it; below the last clamps to the last, which is what
-// a drag that runs off the bottom should do. Metrics that don't match the
-// lines answer 0 rather than guessing at a row.
+// Local to the block's top left; mismatched metrics answer 0.
 template <typename MeasureFn>
 inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
                              Vector2Type local,
@@ -982,11 +932,7 @@ inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
 
 // One rect per line the range covers. A range inside a single line yields one
 // rect; a range spanning three yields three, with the first and last partial.
-// `origin` is the block's top left and `metrics` holds one entry per line, so
-// a line a big run made taller gets a taller band and the lines under it
-// start where they actually start. The band covers the whole line box rather
-// than each run's own extent, which is what a selection band is. Metrics that
-// don't match the lines give no rects.
+// Metrics give each line its own band; mismatched metrics give none.
 template <typename MeasureFn>
 inline std::vector<RectangleType> selection_rects(
     const std::vector<detail::TextRunLine> &lines, Range range,

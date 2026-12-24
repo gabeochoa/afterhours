@@ -1146,9 +1146,7 @@ inline TextRunGeometry run_geometry_for(Font base, Font face,
                            text_ascent(face, run_size));
 }
 
-// How tall each laid-out line stacks. A pinned row height wins outright,
-// because fixed rows are the reason a caller pins one and a big run quietly
-// unpinning them would break the table it was pinned for.
+// A pinned row height wins outright, big run or not.
 template <typename GeometryFn>
 inline std::vector<TextLineMetrics>
 lines_metrics_for(const std::vector<TextRunLine> &lines, float line_height,
@@ -1553,10 +1551,7 @@ static inline bool draw_runs_in_rect(
         });
   };
   std::vector<detail::TextLineMetrics> metrics = metrics_for();
-  // Auto-fit above sized the font against the joined text, i.e. for a single
-  // line. Hard breaks still split it, so shrink to fit every line, at the
-  // height each line actually needs. A pinned row height is not shrunk:
-  // lines past the bottom are dropped below.
+  // Auto-fit sized one joined line; shrink hard-broken lines to their heights.
   if (line_height_px <= 0.f && explicit_font_size <= 0.f && lines.size() > 1 &&
       rect.height > 0.f) {
     const float want = detail::text_lines_height(metrics);
@@ -1575,16 +1570,11 @@ static inline bool draw_runs_in_rect(
     y += metrics[li].height;
     if (line.empty())
       continue; // blank line from a "\n\n"
-    // A line that does not fully fit is dropped, not drawn: the
-    // own-box clip would otherwise slice it mid-glyph. The height that has
-    // to fit is this line's own, so a big run is judged whole.
+    // A line that doesn't fully fit is dropped whole, not sliced.
     if (line_top + metrics[li].height > rect.y + rect.height + 0.5f) {
       truncated = true;
       continue;
     }
-    // Where the nominal line begins inside the grown one. Every run's
-    // geometry was computed against it, so nothing below has to know the
-    // line grew.
     const float content_y = line_top + metrics[li].content_y_offset;
     float line_w = 0.f;
     const std::vector<float> offsets =
@@ -3339,8 +3329,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                 if (line_top + metrics[li].height >
                     label_rect.y + label_rect.height + 0.5f)
                   continue;
-                // The nominal line inside the grown one, as the immediate
-                // path places it.
                 const float content_y =
                     line_top + metrics[li].content_y_offset;
                 if (line.size() == 1 && !line[0].object &&

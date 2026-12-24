@@ -80,10 +80,7 @@ measure_text_wrapped(const std::string &text, float max_width,
       });
 }
 
-/// The same answer for styled runs. Each run measures at the size it draws
-/// at and each line is as tall as its tallest run needs, so this is what a
-/// `Dim::Text` box around the same spans comes out as. Weights still measure
-/// in the named face, which is what the layout pass does too.
+/// Styled runs, matching a `Dim::Text` box; weights use the named face.
 inline detail::WrappedTextMetrics
 measure_text_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
                           const std::string &font_name, float font_size,

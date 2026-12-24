@@ -376,20 +376,14 @@ struct AutoLayout {
     // Runs only when something in them isn't ordinary text at the label's
     // size. Plain and styled labels keep the string path they've always
     // measured through, which also means this still measures a bold span
-    // in the component's face; a script at least gets its own size, since
-    // a box sized for H2O at full size is visibly too wide, and a run bigger
-    // than the label gets a line tall enough to hold it.
-    const bool has_objects = std::any_of(
-        label.spans.begin(), label.spans.end(), [](const TextSpan &s) {
-          return s.object.has_value() || !text_span_sits_on_line(s);
-        });
+    // in the component's face; sized runs get their own size and line.
+    const bool has_objects = text_spans_need_run_layout(label.spans);
     const auto measure_runs = [&](float max_w) {
       if (!has_objects)
         return ui::detail::measure_wrapped(content, max_w, measure_one);
       const float measured_h = measure_one("Ag").y;
       const float line_h = measured_h > 0.f ? measured_h : font_size;
-      // The same ascent baseline_offset asks for, so a box and a row of
-      // baseline-aligned children can't disagree about the face.
+      // Same ascent as baseline_offset, so box and row can't disagree.
       const auto ascent_at = [&](float size) {
         if (external_baseline)
           return external_baseline(font_name, size);
