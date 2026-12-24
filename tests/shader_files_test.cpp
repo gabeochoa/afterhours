@@ -39,3 +39,7 @@ int main() {
   }
   check(on_disk == embedded,
         "every .glsl is embedded and nothing embedded has lost its file");
+  std::printf("shader_files_test: %d/%d checks passed\n", checks - failures,
+              checks);
+  return failures ? 1 : 0;
+}
