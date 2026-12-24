@@ -2,6 +2,7 @@
 
 #include "config.h"
 #include "frame_loop.h"
+#include "logging.h"
 #include "mouse_edges.h"
 #include <cmath>
 #include <concepts>
@@ -465,6 +466,32 @@ inline void begin_frame() {
     backend.begin_frame();
   }
 }
+
+namespace detail {
+// Shared by every backend's take_screenshot, because the path handling is
+// the part that kept going wrong: raylib's own TakeScreenshot drops the
+// directory and writes the basename into the working directory (pharmasea
+// G-E4). Validate the name and make its parent directories, so the file
+// lands where the caller said or nowhere.
+inline bool screenshot_path_ready(const char *filename,
+                                  std::filesystem::path &out) {
+  if (filename == nullptr || filename[0] == '\0') {
+    log_warn("take_screenshot: no filename, nothing written");
+    return false;
+  }
+  out = filename;
+  if (out.has_parent_path()) {
+    std::error_code ec;
+    std::filesystem::create_directories(out.parent_path(), ec);
+    if (ec) {
+      log_error("take_screenshot: can't create '{}': {}",
+                out.parent_path().string(), ec.message());
+      return false;
+    }
+  }
+  return true;
+}
+} // namespace detail
 
 inline bool capture_frame(const std::filesystem::path &path) {
   auto &backend = get_backend();

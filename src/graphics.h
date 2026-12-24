@@ -217,6 +217,11 @@ inline int measure_text(const char *text, int fontSize) {
   return PlatformAPI::measure_text(text, fontSize);
 }
 
+// Write the current frame to a PNG at exactly this path, parent directories
+// included. Raylib reads the screen windowed and the canvas headless; sokol
+// reads its headless canvas and refuses windowed capture with a warning,
+// because the swapchain drawable isn't readable -- render into a render
+// texture and capture that if you need windowed sokol pixels.
 inline void take_screenshot(const char *fileName) {
   PlatformAPI::take_screenshot(fileName);
 }

@@ -1026,7 +1026,9 @@ struct MetalPlatformAPI {
   }
 
   // ── Screenshots ──
-  // Implemented in sokol_impl.mm via CoreGraphics window capture
+  // Defined at the bottom of this header, where the headless capture it
+  // rides on is visible. It used to promise a CoreGraphics window capture
+  // in sokol_impl.mm that nobody ever wrote (plant G2).
   static void take_screenshot(const char *filename);
   static void set_render_texture_filter(RenderTextureType &rt, int filter) {
     const bool point = (filter == TEXTURE_FILTER_POINT);
@@ -1644,10 +1646,29 @@ inline AutoRegister auto_register{};
 
 } // namespace afterhours::graphics
 
-extern "C" void metal_take_screenshot(const char *);
 inline void
 afterhours::graphics::MetalPlatformAPI::take_screenshot(const char *filename) {
-  metal_take_screenshot(filename);
+  using namespace afterhours::graphics;
+  std::filesystem::path path;
+  if (!detail::screenshot_path_ready(filename, path))
+    return;
+  if (metal_detail::g_headless) {
+    // The offscreen canvas, through the same Metal (or Vulkan) readback
+    // capture_frame uses, so the two can't disagree about flip or format.
+    if (!metal_backend::metal_capture_frame(path))
+      log_error("take_screenshot: headless readback failed for '{}'",
+                path.string());
+    return;
+  }
+  // A windowed swapchain drawable isn't ours to read: sokol owns the
+  // MTKView, its drawables are framebuffer-only by default, and by the time
+  // a game asks, the pass has usually been committed and presented. Say so
+  // instead of writing a black PNG and calling it a screenshot. Games that
+  // need windowed captures can render the frame into a render texture and
+  // capture that (capture_render_texture_rgba), which is supported.
+  warn_once(0, "take_screenshot: no windowed sokol capture; run headless, or "
+               "render into a render texture and capture that instead. "
+               "Nothing was written.");
 }
 
 #endif // AFTER_HOURS_SOKOL
