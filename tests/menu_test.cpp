@@ -657,7 +657,6 @@ TEST(popover_closed_builds_nothing) {
   ui_test::check(!pop, "a closed popover is falsy", __FILE__, __LINE__);
   ui_test::check(h.find("popover_panel") == nullptr, "and builds no panel",
                  __FILE__, __LINE__);
-  // Nor the holder the caller already minted with mk() (hanabi #525).
   CHECK(h.find("popover_root") == nullptr);
 }
 
@@ -853,10 +852,6 @@ TEST(popover_hosts_caller_drawn_content) {
   }
 }
 
-
-// hanabi #525: a closed popover resolved and retained a UI entity, so a
-// screen of closed pickers paid for panels nobody could see and retirement
-// could never take them. The history spelling never reaches mk().
 TEST(closed_popover_with_history_mints_nothing) {
   ImmTestHarness h;
   bool open = false;
@@ -869,7 +864,6 @@ TEST(closed_popover_with_history_mints_nothing) {
                           .with_padding(Padding::all(pixels(20.f)))
                           .with_flex_direction(FlexDirection::Column)
                           .with_debug_name("nested_parent"));
-    // A flow sibling ahead of it: a holder in the flow would sit under this.
     div(h.context(), mk(parent.ent(), 0),
         ComponentConfig{}
             .with_size(ComponentSize{pixels(60), pixels(60)})
@@ -893,8 +887,6 @@ TEST(closed_popover_with_history_mints_nothing) {
   CHECK(h.find("popover_root") == nullptr);
   CHECK(h.find("popover_panel") == nullptr);
 
-  // First open, with no holder having ever been laid out: the anchor is in
-  // screen space and the parent's content origin is the only conversion.
   open = true;
   h.begin_frame();
   auto pop = emit();
@@ -906,7 +898,6 @@ TEST(closed_popover_with_history_mints_nothing) {
     CHECK_APPROX(panel->rect().x, 150.f);
     CHECK_APPROX(panel->rect().y, 180.f);
   }
-  // And it does not snap somewhere else on the next frame.
   h.begin_frame(); emit(); h.layout_only();
   panel = h.find("popover_panel");
   CHECK(panel != nullptr);
@@ -916,9 +907,6 @@ TEST(closed_popover_with_history_mints_nothing) {
   }
 }
 
-// The dismissal frame still runs the body, and the reopen after it is not
-// dismissed by stale state -- the failure hanabi's guard had to allow one
-// transition call for.
 TEST(popover_history_keeps_the_final_frame_and_the_reopen) {
   ImmTestHarness h;
   bool open = true;
@@ -966,9 +954,6 @@ TEST(popover_history_keeps_the_final_frame_and_the_reopen) {
   CHECK(body_runs == runs_after_dismissal + 2);
 }
 
-// A caller's own close runs its one transition -- focus goes back where it
-// came from -- and after that nothing stamps the entities, so retirement
-// can take them.
 TEST(closed_popover_entities_can_retire) {
   ImmTestHarness h;
   const size_t grace = ui_retire_grace_frames;
