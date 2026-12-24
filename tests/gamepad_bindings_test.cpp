@@ -1,8 +1,3 @@
-// One source, three targets (none, raylib, sokol). That is the whole point
-// of the test, so nothing here is behind a backend macro except the raylib
-// enums themselves: a game should not need one spelling per backend, and
-// before this it cast every entry because raylib's button and axis were its
-// own enums while the others were a struct and an int.
 #define FMT_HEADER_ONLY
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_SOKOL) && \
     !defined(AFTER_HOURS_USE_SOKOL)
@@ -32,9 +27,6 @@ static void check(bool cond, const std::string &what) {
 
 enum struct Action { Drop, Left, Right, Pause };
 
-// tetr's get_mapping shape, with the casts taken out and nothing else
-// changed. The bare button is the case that used to fail quietly: as an int
-// it compiled on none and sokol by becoming a key chord.
 static std::map<Action, input::ValidInputs> get_mapping() {
   return {
       {Action::Drop,
@@ -89,8 +81,6 @@ int main() {
                     .axis.value == 5,
         "RIGHT_TRIGGER keeps raylib's 5");
 
-  // Every constant, because a typo in the table is invisible until a pad
-  // does the wrong thing.
   const std::array<int, 18> buttons = {
       gamepad_buttons::UNKNOWN,         gamepad_buttons::LEFT_FACE_UP,
       gamepad_buttons::LEFT_FACE_RIGHT, gamepad_buttons::LEFT_FACE_DOWN,
@@ -112,7 +102,6 @@ int main() {
     sequential = sequential && axes[i] == static_cast<int>(i);
   check(sequential, "18 buttons are 0..17 and 6 axes are 0..5, in order");
 
-  // Runtime codes, where there is no constant to drop in.
   check(input::button(7) == input::GamepadButton(gamepad_buttons::RIGHT_FACE_DOWN),
         "button(7) is the face-down button");
   check(input::button(gamepad_buttons::LEFT_THUMB).value == 16,
@@ -134,7 +123,6 @@ int main() {
   check(gamepad_button_from_name("NOPE") == -1,
         "an unknown name still answers -1");
 
-  // The int spellings games already have.
   constexpr int as_constexpr = gamepad_buttons::RIGHT_FACE_DOWN;
   static_assert(as_constexpr == 7);
   const int as_int = gamepad_axes::LEFT_X;
@@ -165,7 +153,6 @@ int main() {
         "GamepadButton{3} and an int axis keep working");
   check(!(input::button(7) == input::button(8)), "different buttons differ");
 
-  // Consumers that templated around the old duality.
   check(input_binding_codec::encode(drop[1]) == "v1:gamepad_button:RightFaceDown",
         "the codec still names the button");
   check(input_binding_codec::encode(mapping.at(Action::Right)[1]) ==
@@ -181,10 +168,6 @@ int main() {
         "the axis prompt label is unchanged");
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-  // Raylib's own enums still convert in, so code that named them directly
-  // does not have to change. Assigning back out to a raylib::GamepadButton
-  // variable is the one spelling that now wants a cast, since the type is
-  // no longer that enum.
   const input::GamepadButton from_enum = raylib::GAMEPAD_BUTTON_RIGHT_FACE_DOWN;
   const input::GamepadAxis axis_from_enum = raylib::GAMEPAD_AXIS_LEFT_X;
   check(from_enum.value == 7 && axis_from_enum.value == 0,

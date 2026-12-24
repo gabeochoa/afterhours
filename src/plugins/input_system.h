@@ -50,13 +50,7 @@ struct input : developer::Plugin {
 
     using MouseButton = int;
 
-    // One button type and one axis type on every backend. These used to be
-    // raylib's enums on raylib and a struct / a plain int elsewhere, so a
-    // game building one input map for all backends cast every entry, and
-    // the library templated around the difference in three places. A code
-    // from key_codes.h converts in, the value converts back out to the int
-    // the backends and the injector speak, and a bare int still cannot
-    // become a button by accident (in ValidInputs an int is a key).
+    // Bare int cannot become a button (in ValidInputs it is a key).
     struct GamepadButton {
         int value = 0;
         constexpr GamepadButton() = default;
@@ -75,9 +69,6 @@ struct input : developer::Plugin {
     struct GamepadAxis {
         int value = 0;
         constexpr GamepadAxis() = default;
-        // An int converted in on sokol and none, where this was an alias
-        // for int, so it still does. Raylib gains that spelling rather
-        // than the other backends losing it.
         // NOLINTNEXTLINE(google-explicit-constructor)
         constexpr GamepadAxis(int v) : value(v) {}
         // NOLINTNEXTLINE(google-explicit-constructor)
@@ -1099,11 +1090,6 @@ struct input : developer::Plugin {
         static constexpr uint8_t MOD_SUPER = 8;
 
         KeyChord() = default;
-        // Integral only, rather than plain int: an unscoped enum promotes
-        // to int, so raylib::GAMEPAD_BUTTON_* was as good a key chord as it
-        // was a button and the variant could not choose. In a braced list
-        // on its own that fell through to the vector's size constructor,
-        // which is the kind of break nobody sees until the pad is dead.
         template <typename Code>
             requires std::is_integral_v<Code>
         // NOLINTNEXTLINE(google-explicit-constructor)
@@ -1168,11 +1154,6 @@ struct input : developer::Plugin {
         std::variant<KeyChord, GamepadAxisWithDir, GamepadButton, MouseAxisWithDir>;
     using ValidInputs = std::vector<AnyInput>;
 
-    // Constructors for the codes a game only knows at runtime, where there is
-    // no constant to drop in: a name it read from a settings file, a
-    // control it captured. button()/axis() are the cast-free spelling of
-    // static_cast<GamepadButton>(n), and axis(code, dir) is the whole
-    // binding, since an axis on its own is not one.
     static constexpr GamepadButton button(int code) {
         return GamepadButton(code);
     }

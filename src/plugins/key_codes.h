@@ -135,13 +135,6 @@ constexpr int FORWARD = 5;
 constexpr int BACK = 6;
 } // namespace mouse_buttons
 
-// Gamepad codes carry which control they name, not just a number. As plain
-// ints they could not enter input::ValidInputs without a cast on raylib
-// (whose button and axis are enums), and on the other backends a bare button
-// silently became a key chord, because a key chord is the variant
-// alternative an int converts to. The int conversion stays, so indexing an
-// array, passing a code to an injector that takes an int, and switch cases
-// all keep working; input_system.h is where a code becomes a binding.
 struct GamepadButtonCode {
   int value = 0;
   constexpr operator int() const { return value; }
