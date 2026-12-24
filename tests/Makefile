@@ -449,6 +449,7 @@ lighting_zones_test \
 	lod_test \
 	blob_shadow_test \
 	world_label_test \
+	world_label_bubbles_test \
 	impostor_atlas_test \
 	render_view_test \
 	image_test \
@@ -606,6 +607,7 @@ RAYLIB_TESTS := \
 	models_test \
 	attachment_3d_test \
 	trigger_dwell_test \
+	world_label_bubbles_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
