@@ -1,6 +1,3 @@
-// The reported bug itself: RaylibHeadless get_fps() was raylib::GetFPS(),
-// and raylib's frame timer never ticks without a window, so it read 0 for
-// the whole run. get_frame_time() had the same hole.
 #include <afterhours/src/graphics.h>
 
 #include <chrono>

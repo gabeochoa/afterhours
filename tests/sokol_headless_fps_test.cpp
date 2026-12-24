@@ -1,7 +1,4 @@
-// The real-backend half of headless_fps_test: sokol headless used to
-// hardcode a 1/60 step, so a 30 fps time-scaled run simulated at 60 and
-// get_fps() agreed with it. One session per process (Metal can't
-// re-init), so this picks values that can't pass by accident.
+// One session per process: Metal cannot re-init.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
 #endif

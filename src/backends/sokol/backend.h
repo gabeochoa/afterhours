@@ -1003,11 +1003,7 @@ struct MetalPlatformAPI {
     return static_cast<float>(metal_detail::g_frame_dt);
   }
   static float get_fps() {
-    // Same contract as raylib: the stats end_frame() feeds first, so a
-    // headless run reports its simulated cadence and a windowed one an
-    // average instead of 1/dt of whichever frame happened to be last.
-    // The instantaneous fallback covers windowed loops that never call
-    // end_frame(); headless before the first frame is 0, not a guess.
+    // Stats first; instantaneous fallback only windowed, headless starts at 0.
     if (const auto fps = measured_fps())
       return *fps;
     if (metal_detail::g_headless)

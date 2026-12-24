@@ -1,7 +1,4 @@
-// Perf-oriented E2E commands. register_builtin_handlers() registers these,
-// and fps needs no provider: it defaults to the stats graphics::end_frame()
-// feeds. A provider (set_provider, or builtin_profile::enable() for system
-// timings and p99) still wins when one is installed.
+// Perf E2E commands; a provider wins, fps otherwise defaults to frame stats.
 #pragma once
 #include <utility>
 #include <map>
@@ -45,10 +42,7 @@ inline PerfProvider &provider() {
     return p;
 }
 
-// The provider's fps when there is one, else the frame stats. Headless
-// that's the simulated cadence, so expect_fps_above there checks the
-// configured step rather than host speed -- a script that wants host cost
-// needs the builtin profile's p99, which is wall clock.
+// Headless this is the configured step, not host speed; p99 is wall clock.
 inline std::optional<float> current_fps() {
     if (provider().get_fps) return provider().get_fps();
     return graphics::measured_fps();
@@ -194,9 +188,6 @@ struct HandleDumpProfileCommand : System<PendingE2ECommand> {
 
         PerfProvider &p = provider();
         if (!p.top_entries) {
-            // No system timings without a provider, but the frame stats
-            // are always there, and a fps-only profile beats an error
-            // that sends the reader off to wire up opt-in registration.
             const std::optional<float> fps = current_fps();
             if (!fps) {
                 cmd.fail("dump_profile unavailable: no frames recorded yet "

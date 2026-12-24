@@ -1,9 +1,4 @@
-// get_fps() under a simulated step, and the perf commands reading it with
-// nothing opted into. A fake BackendInterface reports the same dt the real
-// headless backends do, (1/target_fps)*time_scale, because the interesting
-// cases here -- a zero first frame, uneven windowed dt, a provider winning
-// -- aren't ones a real headless backend will produce on demand.
-// raylib_headless_fps_test and sokol_headless_fps_test cover the real ones.
+// Fake backend for cases real headless will not produce on demand.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_SOKOL)
 #define AFTER_HOURS_USE_NONE 1
 #endif
@@ -30,7 +25,6 @@ static void check(bool cond, const std::string &what) {
 }
 static bool near(float a, float b) { return std::fabs(a - b) < 0.01f; }
 
-// The simulated step the fake backend reports, set per section.
 static float step_dt = 1.f / 60.f;
 static double simulated = 0.0;
 
@@ -60,8 +54,6 @@ static void frames(int n) {
   }
 }
 
-// Dispatch one command through the builtin handlers only: no
-// register_perf_commands call and no provider anywhere in this file.
 static bool run_command(EntityCollection &ec, const std::string &name,
                         std::vector<std::string> args) {
   SystemManager sm;
@@ -92,8 +84,6 @@ int main() {
   check(!run_command(ec, "expect_fps_above", {"1"}),
         "expect_fps_above fails honestly before any frame");
 
-  // The host does these in microseconds. If fps came from a wall clock it
-  // would be in the thousands, and the sleep below would move it.
   frames(10);
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   check(graphics::measured_fps() && near(*graphics::measured_fps(), 60.f),
@@ -112,9 +102,6 @@ int main() {
         "dump_profile reports the frame stats without a provider");
   graphics::shutdown();
 
-  // Time scale is part of the definition: fps counts frames per simulated
-  // second, so doubling the step halves it. Someone reading 30 here is
-  // seeing the step they configured, not a slow host.
   cfg.time_scale = 2.f;
   check(graphics::init(cfg), "re-init at time scale 2");
   check(!graphics::measured_fps(), "init resets the stats");
@@ -131,8 +118,6 @@ int main() {
   check(near(*graphics::measured_fps(), 144.f), "target_fps carries through");
   graphics::shutdown();
 
-  // A windowed dt sequence: a zero first frame, then uneven real dt. The
-  // zero must not count as a frame that took no time.
   cfg.target_fps = 60;
   graphics::init(cfg);
   step_dt = 0.f;
@@ -146,7 +131,6 @@ int main() {
         "75 frames over 1.0s of reported dt average to 75");
   graphics::shutdown();
 
-  // An installed provider still wins over the default.
   graphics::init(cfg);
   frames(60);
   testing::perf_commands::PerfProvider p;

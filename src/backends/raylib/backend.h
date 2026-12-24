@@ -579,17 +579,13 @@ struct RaylibPlatformAPI {
     return raylib::GetScreenHeight();
   }
   static float get_frame_time() {
-    // Headless has no window, so raylib's own frame timer never ticks and
-    // GetFrameTime() stays 0. Report the simulated step, the same dt
-    // get_delta_time() and get_time() already agree on.
+    // No window: raylib's frame timer never ticks headless.
     if (raylib_backend::raylib_is_headless())
       return raylib_backend::raylib_get_delta_time();
     return raylib::GetFrameTime();
   }
   static float get_fps() {
-    // GetFPS() is 0 headless for the same reason. Prefer the stats
-    // end_frame() feeds -- simulated cadence headless, real dt windowed
-    // -- and keep GetFPS() for windowed loops that never call end_frame().
+    // GetFPS() only for windowed loops that never call end_frame().
     if (const auto fps = measured_fps())
       return *fps;
     if (raylib_backend::raylib_is_headless())
