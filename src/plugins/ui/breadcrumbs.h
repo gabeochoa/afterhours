@@ -1,16 +1,6 @@
 #pragma once
 
-// Breadcrumbs: a navigation trail that still fits when the path gets deep.
-//
-// This lives beside menu.h rather than in imm_containers.h because the
-// dropdowns are menu_list(), and menu.h is what includes the containers.
-// immediate.h pulls it in, so the usual include still reaches it.
-//
-// Give the trail a width -- its own size, BreadcrumbConfig::max_width, or
-// an expanding slot in a bar -- and the middle collapses behind a "..."
-// button that lists what it hid. Give a segment its siblings and it grows
-// a chevron that lists those instead. With neither, this draws exactly the
-// row it always drew.
+// Beside menu.h, not in imm_containers.h: the dropdowns are menu_list().
 
 #include <algorithm>
 #include <functional>
@@ -29,26 +19,17 @@ namespace imm {
 
 struct BreadcrumbItem {
   std::string label;
-  // The other things this segment could have been: sibling folders, say.
-  // Each name may or may not include the segment itself.
+  // May or may not include the segment itself.
   std::vector<std::string> siblings;
-  // Which sibling is current. Left unset, the widget looks for the label,
-  // which is right until two siblings share a name.
+  // Unset looks up the label, which fails when two siblings share a name.
   std::optional<size_t> sibling_index;
 };
 
 struct BreadcrumbConfig {
-  // Screen pixels the trail may use. Zero takes the width from the
-  // component config instead -- a pinned or screen-relative size, a
-  // percent of the parent, or the parent itself for expand(). A trail
-  // sized to its children has no width to respect and never collapses.
+  // Screen pixels; zero uses the component size (pinned, percent, expand).
   float max_width = 0.f;
   std::string overflow_label = "...";
-  // Called with (segment, sibling) when someone picks a different sibling.
-  // The app owns the path, so it rewrites the labels and drops whatever
-  // used to hang below that segment; the widget moves current_index onto
-  // the segment and reports a change. Chevrons only appear when this is
-  // set, because a dropdown that can't change anything is decoration.
+  // (segment, sibling). The app rewrites the path; no callback, no chevrons.
   std::function<void(size_t, size_t)> on_sibling;
   ComponentConfig menu;  // row height/width and surface, as in menu_list
 };
@@ -61,8 +42,6 @@ struct HasBreadcrumbState : BaseComponent {
 
 namespace detail {
 
-// One thing in the drawn trail: a crumb, or a "..." standing in for a run
-// of them.
 struct BreadcrumbEntry {
   bool overflow = false;
   size_t index = 0;
@@ -91,12 +70,7 @@ inline float breadcrumb_edge(const Size &size, float available,
 
 }  // namespace detail
 
-// The items form. `breadcrumbs(labels, ...)` below is the same widget with
-// no siblings, so a labels-only trail still collapses and still offers the
-// crumbs it hid.
-//
-// Returns a change when someone clicks a crumb, picks a hidden crumb, or
-// picks a different sibling. Opening a dropdown isn't a change.
+// Opening a dropdown isn't a change; picking a crumb or sibling is.
 inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
                                  const std::vector<BreadcrumbItem> &items,
                                  size_t &current_index,
@@ -130,33 +104,17 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
   const float screen_w = std::max(1.f, ctx.screen_width);
   const float screen_h = std::max(1.f, ctx.screen_height);
 
-  // ---- How much room there is -------------------------------------------
-  // Percent and expand() can only be answered by last frame's parent rect,
-  // so a trail in an expanding slot spends its first frame uncollapsed and
-  // settles on the second. A pinned width is right immediately.
+  // Percent and expand() read last frame's parent rect, so an expanding
+  // slot spends its first frame uncollapsed.
   float budget = options.max_width;
   if (budget <= 0.f) {
     const float parent_w = parent.template has<UIComponent>()
                                ? parent.template get<UIComponent>().rect().width
                                : 0.f;
-    switch (config.size.x_axis.dim) {
-    case Dim::Pixels:
-    case Dim::ScreenPercent:
-      budget = resolve_to_pixels(config.size.x_axis, screen_w, mode, ui_scale,
-                                 screen_h);
-      break;
-    case Dim::Percent:
-      budget = config.size.x_axis.value * parent_w;
-      break;
-    case Dim::Expand:
-      budget = parent_w;
-      break;
-    case Dim::Text:
-    case Dim::Children:
-    case Dim::None:
-      budget = 0.f;
-      break;
-    }
+    budget = config.size.x_axis.dim == Dim::Expand
+                 ? parent_w
+                 : detail::breadcrumb_edge(config.size.x_axis, parent_w,
+                                           screen_w, screen_h, mode, ui_scale);
   }
   if (budget > 0.f)
     budget -= detail::breadcrumb_edge(config.padding.left, budget, screen_w,
@@ -164,9 +122,7 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
               detail::breadcrumb_edge(config.padding.right, budget, screen_w,
                                       screen_h, mode, ui_scale);
 
-  // ---- What each piece costs --------------------------------------------
-  // measure_config() answers with the same text cache layout uses, and a
-  // crumb is that text plus the 4px of padding on each side.
+  // measure_config() shares layout's text cache; crumbs add 4px a side.
   const auto label_width = [&](std::string_view text) {
     ComponentConfig measured = config;
     measured.with_label(std::string(text))
@@ -192,22 +148,20 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
   const auto entries_for = [&](const std::vector<size_t> &visible) {
     std::vector<detail::BreadcrumbEntry> entries;
     size_t next = 0;
+    const auto hide_until = [&](size_t end) {
+      if (end <= next)
+        return;
+      detail::BreadcrumbEntry hidden{.overflow = true, .index = next};
+      for (size_t i = next; i < end; ++i)
+        hidden.hidden.push_back(i);
+      entries.push_back(std::move(hidden));
+    };
     for (size_t index : visible) {
-      if (index > next) {
-        detail::BreadcrumbEntry hidden{.overflow = true, .index = next};
-        for (size_t i = next; i < index; ++i)
-          hidden.hidden.push_back(i);
-        entries.push_back(std::move(hidden));
-      }
+      hide_until(index);
       entries.push_back({.index = index});
       next = index + 1;
     }
-    if (next < items.size()) {
-      detail::BreadcrumbEntry hidden{.overflow = true, .index = next};
-      for (size_t i = next; i < items.size(); ++i)
-        hidden.hidden.push_back(i);
-      entries.push_back(std::move(hidden));
-    }
+    hide_until(items.size());
     return entries;
   };
   const auto total_width = [&](const std::vector<detail::BreadcrumbEntry> &entries) {
@@ -227,17 +181,12 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
           total += chevron_w, ++elements;
       }
     }
-    // Elements, not elements-1: the zero-size menu holder at the end is a
-    // flex child too, and layout charges a gap in front of it.
+    // Not elements-1: layout charges a gap before the menu holder too.
     return total + gap * static_cast<float>(elements);
   };
 
-  // ---- Which crumbs survive ---------------------------------------------
-  // Home and wherever you are always do. The rest come back in order of
-  // how much they tell you -- the end of the path, then outward from the
-  // current crumb -- and each one only returns if the whole trail still
-  // fits with it. For the usual case, current at the end, that's the
-  // classic "Home > ... > Parent > Current".
+  // Home and current always survive. The rest return end-first, then
+  // outward from current, each only if the whole trail still fits.
   std::vector<size_t> all(items.size());
   for (size_t i = 0; i < items.size(); ++i)
     all[i] = i;
@@ -268,9 +217,7 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
     std::sort(visible.begin(), visible.end());
     entries = entries_for(visible);
 
-    // Even home and current can be too wide for a narrow bar. Ellipsize
-    // the labels rather than dropping one of them, since a truncated
-    // "Quarterly rep..." still says where you are.
+    // Still too wide: ellipsize labels rather than dropping a crumb.
     if (total_width(entries) > budget) {
       float labels = 0.f;
       for (const auto &entry : entries)
@@ -280,8 +227,7 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
       for (auto &entry : entries) {
         if (entry.overflow)
           continue;
-        // No floor: one here would put the trail straight back over its
-        // budget, which is the thing this is trying to prevent.
+        // No floor, or the trail goes straight back over budget.
         entry.cap = std::max(
             0.f, labels > 0.f ? crumb_w[entry.index] * room / labels : room);
       }
@@ -303,18 +249,29 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
   bool changed = false;
   bool just_opened = false;
   size_t child_index = 0;
+  const auto piece = [&](std::string name, std::string text) {
+    auto c = ComponentConfig::inherit_from(config, std::move(name));
+    c.with_size(ComponentSize{children(), config.size.y_axis})
+        .with_label(std::move(text))
+        .with_no_wrap()
+        .with_padding(Padding::horizontal(pixels(4.f)));
+    return c;
+  };
+  const auto toggle_menu = [&](int &mine, int &other, size_t index) {
+    const bool was = state.menu_open && mine == static_cast<int>(index);
+    other = -1;
+    mine = was ? -1 : static_cast<int>(index);
+    state.menu_open = !was;
+    just_opened = state.menu_open;
+  };
 
   for (size_t e = 0; e < entries.size(); ++e) {
     detail::BreadcrumbEntry &entry = entries[e];
     if (e) {
       div(ctx, mk(entity, child_index++),
-          ComponentConfig::inherit_from(
-              config, fmt::format("breadcrumb_separator_{}", e - 1))
-              .with_size(ComponentSize{children(), config.size.y_axis})
-              .with_label(std::string(separator))
+          piece(fmt::format("breadcrumb_separator_{}", e - 1),
+                std::string(separator))
               .with_custom_text_color(ctx.theme.font_muted)
-              .with_no_wrap()
-              .with_padding(Padding::horizontal(pixels(4.f)))
               .with_skip_tabbing(true)
               .with_ignore_pointer_events());
     }
@@ -322,33 +279,22 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
     if (entry.overflow) {
       auto more = button(
           ctx, mk(entity, child_index++),
-          ComponentConfig::inherit_from(
-              config, fmt::format("breadcrumb_overflow_{}", entry.index))
-              .with_size(ComponentSize{children(), config.size.y_axis})
-              .with_label(options.overflow_label)
+          piece(fmt::format("breadcrumb_overflow_{}", entry.index),
+                options.overflow_label)
               .with_custom_background(colors::transparent())
               .with_custom_text_color(ctx.theme.font_muted)
-              .with_no_wrap()
-              .with_padding(Padding::horizontal(pixels(4.f)))
               .with_accessible(
                   AccessibleRole::Button,
                   fmt::format("{} hidden breadcrumbs", entry.hidden.size())));
       entry.anchor = more.cmp().rect();
-      if (more && !config.disabled) {
-        const bool was = state.menu_open &&
-                         state.open_hidden == static_cast<int>(entry.index);
-        state.open_segment = -1;
-        state.open_hidden = was ? -1 : static_cast<int>(entry.index);
-        state.menu_open = !was;
-        just_opened = state.menu_open;
-      }
+      if (more && !config.disabled)
+        toggle_menu(state.open_hidden, state.open_segment, entry.index);
       continue;
     }
 
     const size_t i = entry.index;
     const std::string &text = items[i].label;
-    // A capped crumb gets an exact screen-pixel width. pixels() would get
-    // ui_scale applied again in Adaptive mode and undo the fitting.
+    // ScreenPercent, not pixels(): Adaptive would scale it again.
     const ComponentSize crumb_size =
         entry.cap > 0.f
             ? ComponentSize{Size{.dim = Dim::ScreenPercent,
@@ -360,14 +306,11 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
     if (i == current) {
       auto current_el = div(
           ctx, mk(entity, child_index++),
-          ComponentConfig::inherit_from(config, "breadcrumb_current")
+          piece("breadcrumb_current", text)
               .with_size(crumb_size)
-              .with_label(text)
               .with_custom_text_color(ctx.theme.font)
               .with_font_weight(colors::FontWeight::Bold)
-              .with_no_wrap()
               .with_text_overflow(TextOverflow::Ellipsis)
-              .with_padding(Padding::horizontal(pixels(4.f)))
               .with_skip_tabbing(true)
               .with_ignore_pointer_events()
               .with_accessible(AccessibleRole::Text, text));
@@ -375,15 +318,11 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
     } else {
       auto button_el = button(
           ctx, mk(entity, child_index++),
-          ComponentConfig::inherit_from(config,
-                                        fmt::format("breadcrumb_{}", i))
+          piece(fmt::format("breadcrumb_{}", i), text)
               .with_size(crumb_size)
-              .with_label(text)
               .with_custom_background(colors::transparent())
               .with_custom_text_color(ctx.theme.font_muted)
-              .with_no_wrap()
-              .with_text_overflow(TextOverflow::Ellipsis)
-              .with_padding(Padding::horizontal(pixels(4.f))));
+              .with_text_overflow(TextOverflow::Ellipsis));
       crumb = &button_el.ent();
       if (button_el && !config.disabled) {
         current_index = i;
@@ -420,21 +359,14 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
             }));
     if (entry.anchor.width <= 0.f)
       entry.anchor = chevron.cmp().rect();
-    if (chevron && !config.disabled) {
-      state.open_hidden = -1;
-      state.open_segment = showing ? -1 : static_cast<int>(i);
-      state.menu_open = !showing;
-      just_opened = state.menu_open;
-    }
+    if (chevron && !config.disabled)
+      toggle_menu(state.open_segment, state.open_hidden, i);
   }
 
   detail::apply_accessibility(entity, config, AccessibleRole::Group, label_str,
                               items[current].label);
 
-  // ---- The one dropdown --------------------------------------------------
-  // Resizing can hide the segment whose menu is open, and a new path can
-  // take its siblings away, so an open menu has to be re-found in this
-  // frame's trail or go away.
+  // An open menu must still exist in this frame's trail, or it closes.
   std::vector<MenuItem> menu_items;
   RectangleType anchor = entity.template get<UIComponent>().rect();
   std::vector<size_t> hidden;
@@ -483,15 +415,12 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
     float widest = 0.f;
     for (const auto &item : menu_items)
       widest = std::max(widest, label_width(item.label));
-    // The mark column is a row tall, and a menu wider than its longest
-    // folder just looks lost.
     const float width =
         std::clamp(widest + (state.open_segment >= 0 ? 32.f * px : 0.f) + 24.f * px,
                    150.f * px, std::max(150.f * px, std::min(320.f * px, screen_w)));
     menu_config.with_size(ComponentSize{pixels(width / px), pixels(32.f)});
   }
-  // Otherwise the rows take the button default and a folder list arrives
-  // in primary blue.
+  // Without this the rows take the button default, in primary blue.
   if (menu_config.color_usage == Theme::Usage::Default)
     menu_config.with_background(Theme::Usage::Surface);
   if (!menu_config.has_border())
@@ -500,11 +429,7 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
     menu_config.with_font(config.font_name, config.font_size);
   menu_config.with_render_layer(config.render_layer);
 
-  // Called even while closed: menu_list builds its holder either way, so
-  // the first open already knows where on screen the trail is. Its tray is
-  // also the whole keyboard story -- arrows and Enter come from
-  // HandleTrayNavigation, Escape restores the button that opened it, and a
-  // long sibling list scrolls inside the viewport.
+  // Called while closed too, so the holder exists before the first open.
   // menu_list closes itself on a choice, so remember what was showing.
   const int showing_segment = state.open_segment;
   const auto menu_pair = mk(entity, 10000);
@@ -512,9 +437,7 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
                                state.menu_open, overlay::Placement::Below,
                                menu_config);
   if (just_opened && state.menu_open) {
-    // Start on the sibling you're already in. The tray keeps its selection
-    // between menus, so without this a second dropdown opens on whatever
-    // row the first one left behind.
+    // The tray keeps its selection between menus; start on the current one.
     auto &holder = deref(menu_pair).first;
     if (holder.template has<HasMenuState>()) {
       auto panel = UICollectionHolder::getEntityForID(
@@ -528,29 +451,26 @@ inline ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
     state.open_segment = state.open_hidden = -1;
 
   if (chosen < 0)
-    return ElementResult{changed, entity, static_cast<int>(current_index)};
+    return {changed, entity, static_cast<int>(current_index)};
 
   if (!hidden.empty()) {
     if (static_cast<size_t>(chosen) < hidden.size()) {
       current_index = hidden[static_cast<size_t>(chosen)];
       changed = true;
     }
-    return ElementResult{changed, entity, static_cast<int>(current_index)};
+    return {changed, entity, static_cast<int>(current_index)};
   }
   if (showing_segment >= 0 &&
       current_sibling != static_cast<size_t>(chosen)) {
     current_index = static_cast<size_t>(showing_segment);
     changed = true;
-    // Last, and through a copy: the callback rewrites the path this call
-    // is still holding a reference to.
+    // Last, through a copy: the callback rewrites the path we're holding.
     if (auto callback = options.on_sibling)
       callback(current_index, static_cast<size_t>(chosen));
   }
-  return ElementResult{changed, entity, static_cast<int>(current_index)};
+  return {changed, entity, static_cast<int>(current_index)};
 }
 
-// Labels only. Same trail, same collapsing, no chevrons -- there are no
-// siblings to offer.
 template <typename Container>
 ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
                           const Container &labels, size_t &current_index,

@@ -300,8 +300,7 @@ TEST(breadcrumbs_separators_count_order_and_geometry) {
   if (!root_ent)
     return;
   UIComponent *root = &root_ent->get<UIComponent>();
-  // 5 crumbs + 4 separators + the zero-size menu holder menu_list needs
-  // in place before the first dropdown opens.
+  // 5 crumbs + 4 separators + the zero-size menu holder.
   CHECK(root->children.size() == 10);
 
   float prev_right = -1.f;
@@ -363,12 +362,6 @@ TEST(breadcrumbs_crumbs_shrink_to_content) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// WP-P08: middle collapse, the crumbs it hid, sibling dropdowns, keyboard.
-// The keyboard case runs HandleClicks and HandleTrayNavigation for real
-// rather than poking a row's click flag, since the tray is the claim.
-// ---------------------------------------------------------------------------
-
 namespace {
 
 using Action = ui_test::TestInputAction;
@@ -424,8 +417,7 @@ struct Trail {
   }
 
   void walk(Entity &e, std::vector<Entity *> &out) {
-    // A dismissed menu stays in the tree for that frame with ShouldHide,
-    // which is how the renderer knows not to paint it.
+    // A dismissed menu stays in the tree that frame, hidden.
     if (e.has<ShouldHide>() || (e.has<UIComponent>() && e.get<UIComponent>().should_hide))
       return;
     out.push_back(&e);
@@ -461,8 +453,7 @@ struct Trail {
     e->get<HasClickListener>().down = true;
     return frame();
   }
-  // Everything the trail drew, not counting the zero-size menu holder or
-  // a dropdown hanging below it.
+  // Everything drawn, minus the menu holder and its dropdown.
   float extent() {
     Entity *root = find("crumbs");
     if (!root)
@@ -554,7 +545,6 @@ TEST(the_current_crumb_survives_in_the_middle_and_at_absurd_widths) {
   CHECK(tiny.label("breadcrumb_current") == "Tuesday notes");
   CHECK(tiny.find("breadcrumb_overflow_1") != nullptr);
   CHECK(tiny.extent() <= 180.5f);
-  // Ellipsized, not merely clipped, so the truncation is visible.
   Entity *current = tiny.find("breadcrumb_current");
   CHECK(current && current->has<HasLabel>());
   if (current && current->has<HasLabel>())
@@ -623,7 +613,6 @@ TEST(sibling_dropdown_marks_where_you_are_and_rewrites_the_path) {
   CHECK(t.label("menu_item_1") == "Tuesday notes");
   CHECK(t.find("menu_mark_1") != nullptr);  // the radio dot
   CHECK(t.find("menu_mark_0") == nullptr);
-  // Under the segment, on screen.
   const auto menu = t.rect("menu_list");
   CHECK(menu.y >= t.rect("crumbs").y + 30.f);
   CHECK(menu.x + menu.width <= 800.5f);
@@ -635,7 +624,6 @@ TEST(sibling_dropdown_marks_where_you_are_and_rewrites_the_path) {
   t.frame();
   CHECK(t.label("breadcrumb_current") == "Wednesday notes");
 
-  // Picking the sibling you're already in changes nothing.
   Trail same;
   same.frame();
   same.click("breadcrumb_siblings_4");
@@ -643,7 +631,6 @@ TEST(sibling_dropdown_marks_where_you_are_and_rewrites_the_path) {
   CHECK(same.sibling_calls.empty());
   CHECK(same.current == 5);
 
-  // Picking an ancestor's sibling moves you onto that ancestor.
   Trail up;
   up.frame();
   up.click("breadcrumb_siblings_4");
@@ -697,7 +684,6 @@ TEST(keyboard_opens_walks_picks_and_escape_gives_focus_back) {
   const EntityID chevron_id = chevron->id;
   SingletonContext singleton(t.h);
 
-  // Enter on the focused chevron, through the real click system.
   t.h.context().set_focus(chevron_id);
   t.h.context().last_action = Action::WidgetPress;
   HandleClicks<Action> clicks;
@@ -709,7 +695,6 @@ TEST(keyboard_opens_walks_picks_and_escape_gives_focus_back) {
   CHECK(panel != nullptr);
   if (!panel) return;
   CHECK(t.h.context().focus_id == panel->id);
-  // Selection starts on the sibling you're in, not at the top.
   CHECK(panel->get<HasTray>().selection_index == 1);
 
   HandleTrayNavigation<Action> nav;
@@ -723,14 +708,12 @@ TEST(keyboard_opens_walks_picks_and_escape_gives_focus_back) {
                     0.f);
   CHECK(panel->get<HasTray>().selection_index == 1);
 
-  // Escape closes it and the chevron gets focus back.
   t.h.context().last_action = Action::MenuBack;
   t.frame();
   CHECK(t.find("menu_list") == nullptr);
   CHECK(t.h.context().focus_id == chevron_id);
   CHECK(t.sibling_calls.empty());
 
-  // Reopen, walk down one, and press Enter on the tray.
   chevron = t.find("breadcrumb_siblings_5");
   t.h.context().set_focus(chevron->id);
   t.h.context().last_action = Action::WidgetPress;
@@ -902,7 +885,6 @@ TEST(render_collapsed_trail_with_sibling_dropdown_to_png) {
   frame();
   capture("/tmp/wordproc-wp-p08-batched.png", true);
 }
-
 
 int main() {
   graphics::Config config;
