@@ -6,6 +6,8 @@
 // backend drawing_helpers.h files; matrix/clip/clear state is shadowed
 // here so getters answer identically on every backend.
 
+#include <cmath>
+#include <cstdio>
 #include <cstdint>
 
 #include "capture.h"
@@ -374,5 +376,127 @@ inline void enable_shader(graphics::ShaderType shader) {
   detail_lowlevel::backend_enable_shader(shader);
 }
 inline void disable_shader() { detail_lowlevel::backend_disable_shader(); }
+
+// --- Textured box / quad (mailboy's drawTexBox / drawPlaqueQuad) ---
+//
+// Shared over the immediate-draw calls above, so raylib and sokol
+// rasterize the same geometry and none records it. The current matrix
+// stack applies as-is: push_matrix()/translatef()/rotatef() around a
+// call moves it, and begin_3d() is the caller's job. Depth testing and
+// backface culling are also the caller's state; the faces are wound
+// counter-clockwise seen from outside, so either setting paints a
+// closed box rather than its far interior.
+//
+// Tiling past 1 needs a repeating sampler, which lives on the texture:
+// call set_texture_wrap(tex, TEXTURE_WRAP_REPEAT) once at load. With
+// the default clamp wrap the edge texels stretch, as they would for
+// mailboy's carpet at 18x14.
+
+namespace detail_lowlevel {
+
+// One quad into an active Quads batch that already has its texture and
+// colour. Corners run around the quad; a takes UV (0,0) -- the top-left
+// of the image -- b (0,tile_v), c (tile_u,tile_v), d (tile_u,0).
+// Kept as one emitter so a later textured-mesh draw can share the
+// bind/emit/restore shape instead of growing a second one; that draw
+// itself is a different job (indexed meshes, material ownership).
+inline void emit_textured_quad(Vector3Type a, Vector3Type b,
+                               Vector3Type c, Vector3Type d, float tile_u,
+                               float tile_v) {
+  const Vector3Type ab{b.x - a.x, b.y - a.y, b.z - a.z};
+  const Vector3Type ad{d.x - a.x, d.y - a.y, d.z - a.z};
+  Vector3Type n{ab.y * ad.z - ab.z * ad.y, ab.z * ad.x - ab.x * ad.z,
+                ab.x * ad.y - ab.y * ad.x};
+  const float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+  if (len > 1e-8f)
+    n = {n.x / len, n.y / len, n.z / len};
+  normal3f(n.x, n.y, n.z);
+  tex_coord2f(0.f, 0.f);
+  vertex3f(a.x, a.y, a.z);
+  tex_coord2f(0.f, tile_v);
+  vertex3f(b.x, b.y, b.z);
+  tex_coord2f(tile_u, tile_v);
+  vertex3f(c.x, c.y, c.z);
+  tex_coord2f(tile_u, 0.f);
+  vertex3f(d.x, d.y, d.z);
+}
+
+
+} // namespace detail_lowlevel
+
+// A single textured quad in 3D: a plaque, poster, or label. Corners
+// run around the quad, counter-clockwise seen from the side that
+// should show the image right-way round, with a at the image's
+// top-left. An empty texture draws nothing.
+inline void draw_textured_quad_3d(TextureType texture, Vector3Type a,
+                                  Vector3Type b, Vector3Type c,
+                                  Vector3Type d, Color tint,
+                                  float tile_u = 1.f, float tile_v = 1.f) {
+  if (texture.width <= 0 || texture.height <= 0)
+    return;
+  if (capture::enabled()) {
+    char tiling[64];
+    std::snprintf(tiling, sizeof tiling, "tile=%g,%g", tile_u, tile_v);
+    const float x0 = std::min(std::min(a.x, b.x), std::min(c.x, d.x));
+    const float x1 = std::max(std::max(a.x, b.x), std::max(c.x, d.x));
+    const float z0 = std::min(std::min(a.z, b.z), std::min(c.z, d.z));
+    const float z1 = std::max(std::max(a.z, b.z), std::max(c.z, d.z));
+    capture::record(
+        "textured_quad_3d", RectangleType{x0, z0, x1 - x0, z1 - z0}, tint,
+        tiling);
+  }
+  set_draw_texture(texture);
+  begin_draw(DrawMode::Quads);
+  color4ub(tint.r, tint.g, tint.b, tint.a);
+  detail_lowlevel::emit_textured_quad(a, b, c, d, tile_u, tile_v);
+  end_draw();
+  set_draw_texture(TextureType{});
+}
+
+// A textured box centred on pos, one texture on all six faces.
+// tile_x/y/z repeat the image along each world axis, so a carpet can
+// ask for {18, 1, 14} and a wall for {4, 1, 1} without the thin faces
+// smearing a differently scaled copy. An empty texture draws nothing;
+// callers that want mailboy's flat-colour fallback can draw_cube().
+inline void draw_textured_cube(TextureType texture, Vector3Type pos,
+                               Vector3Type size, Color tint,
+                               float tile_x = 1.f, float tile_y = 1.f,
+                               float tile_z = 1.f) {
+  if (texture.width <= 0 || texture.height <= 0)
+    return;
+  if (capture::enabled()) {
+    char tiling[80];
+    std::snprintf(tiling, sizeof tiling, "tile=%g,%g,%g", tile_x, tile_y,
+                  tile_z);
+    capture::record(
+        "textured_cube",
+        RectangleType{pos.x - size.x / 2.f, pos.z - size.z / 2.f, size.x,
+                      size.z},
+        tint, tiling);
+  }
+  const float hx = size.x / 2.f, hy = size.y / 2.f, hz = size.z / 2.f;
+  const auto v = [&](float x, float y, float z) {
+    return Vector3Type{pos.x + x, pos.y + y, pos.z + z};
+  };
+  set_draw_texture(texture);
+  begin_draw(DrawMode::Quads);
+  color4ub(tint.r, tint.g, tint.b, tint.a);
+  using detail_lowlevel::emit_textured_quad;
+  // Front and back, then top, bottom, right, left (mailboy's order).
+  emit_textured_quad(v(-hx, hy, hz), v(-hx, -hy, hz), v(hx, -hy, hz),
+                     v(hx, hy, hz), tile_x, tile_y);
+  emit_textured_quad(v(hx, hy, -hz), v(hx, -hy, -hz), v(-hx, -hy, -hz),
+                     v(-hx, hy, -hz), tile_x, tile_y);
+  emit_textured_quad(v(-hx, hy, -hz), v(-hx, hy, hz), v(hx, hy, hz),
+                     v(hx, hy, -hz), tile_x, tile_z);
+  emit_textured_quad(v(-hx, -hy, hz), v(-hx, -hy, -hz), v(hx, -hy, -hz),
+                     v(hx, -hy, hz), tile_x, tile_z);
+  emit_textured_quad(v(hx, hy, hz), v(hx, -hy, hz), v(hx, -hy, -hz),
+                     v(hx, hy, -hz), tile_z, tile_y);
+  emit_textured_quad(v(-hx, hy, -hz), v(-hx, -hy, -hz), v(-hx, -hy, hz),
+                     v(-hx, hy, hz), tile_z, tile_y);
+  end_draw();
+  set_draw_texture(TextureType{});
+}
 
 } // namespace afterhours

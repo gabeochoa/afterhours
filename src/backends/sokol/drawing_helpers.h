@@ -2502,7 +2502,11 @@ inline sgl_pipeline state_pipeline() {
   }
   d.depth.pixel_format = SG_PIXELFORMAT_DEPTH_STENCIL;
   d.depth.compare = st.depth_test ? SG_COMPAREFUNC_LESS : SG_COMPAREFUNC_ALWAYS;
-  d.depth.write_enabled = st.depth_write;
+  // GL doesn't update the depth buffer while the test is off, whatever
+  // the mask says. Without this a clear quad drawn after
+  // disable_depth_test() writes depth 0.5 across the target and the
+  // scene that re-enables the test fails against its own background.
+  d.depth.write_enabled = st.depth_test && st.depth_write;
   d.cull_mode = st.culling ? SG_CULLMODE_BACK : SG_CULLMODE_NONE;
   const sgl_pipeline pip = sgl_make_pipeline(&d);
   cache.emplace(key, pip);
@@ -2590,6 +2594,14 @@ inline void backend_color4ub(std::uint8_t r, std::uint8_t g, std::uint8_t b,
 }
 inline void backend_normal3f(float, float, float) {}
 inline void backend_set_draw_texture(TextureType texture) {
+  // sgl_texture alone binds a view sokol_gl then ignores: texturing is a
+  // separate flag, off by default. rlSetTexture does both jobs on
+  // raylib, so this does too, and an empty texture turns it back off.
+  if (texture.view_id == 0) {
+    sgl_disable_texture();
+    return;
+  }
+  sgl_enable_texture();
   sgl_texture({texture.view_id}, {texture.sampler_id});
 }
 inline void backend_flush_draw_batch() {
