@@ -27,11 +27,8 @@ struct E2EArgs {
   // Where `screenshot <name>` should write. Empty means the app decides, which
   // is what every app was hardcoding.
   std::string screenshot_dir;
-  // --timeout / --e2e-timeout, the spelling scripts already carry. The
-  // runner's deadline is ticks, so this is translated once, at
-  // E2ERunner::NOMINAL_TICKS_PER_SECOND, into a budget the host's dt can no
-  // longer move. --e2e-timeout-ticks says the budget directly; whichever
-  // spelling came last wins.
+  // Seconds spellings, translated once to ticks; --e2e-timeout-ticks
+  // says the budget. Last spelling wins.
   float timeout_seconds = 30.0f;
   std::optional<long long> timeout_ticks;
   bool slow_mode = false;

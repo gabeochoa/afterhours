@@ -157,32 +157,21 @@ int main() {
           "near-miss keys stay unknown, not prefix-matched");
   }
 
-
   {
-    // hanabi #223: the runner's deadline is ticks. Seconds spellings are
-    // translated once; the ticks spelling says the budget, and whichever
-    // came last wins.
-    using afterhours::testing::configure_runner;
-    using afterhours::testing::E2ERunner;
-    E2ERunner runner;
-    configure_runner(runner, parse({"--e2e-timeout=7.5"}));
-    check(runner.timeout_ticks() == 450,
-          "--e2e-timeout seconds translate at the nominal tick rate");
-    configure_runner(runner, parse({}));
-    check(runner.timeout_ticks() == 1800,
-          "the 30s harness default is 1800 ticks");
-    configure_runner(runner, parse({"--e2e-timeout-ticks=5000"}));
-    check(runner.timeout_ticks() == 5000, "--e2e-timeout-ticks=<n> parses");
-    configure_runner(runner, parse({"--timeout-ticks", "42"}));
-    check(runner.timeout_ticks() == 42, "--timeout-ticks <n> parses");
-    configure_runner(
-        runner, parse({"--e2e-timeout=1", "--e2e-timeout-ticks=5000"}));
-    check(runner.timeout_ticks() == 5000, "ticks last wins over seconds");
-    configure_runner(
-        runner, parse({"--e2e-timeout-ticks=5000", "--e2e-timeout=1"}));
-    check(runner.timeout_ticks() == 60, "seconds last wins over ticks");
-    configure_runner(runner, parse({"--e2e-timeout-ticks=0"}));
-    check(runner.timeout_ticks() == 0, "zero ticks is no deadline");
+    const auto ticks = [](std::vector<std::string> words) {
+      afterhours::testing::E2ERunner runner;
+      afterhours::testing::configure_runner(runner, parse(words));
+      return runner.timeout_ticks();
+    };
+    check(ticks({"--e2e-timeout=7.5"}) == 450, "seconds translate once");
+    check(ticks({}) == 1800, "the 30s harness default is 1800 ticks");
+    check(ticks({"--e2e-timeout-ticks=5000"}) == 5000, "--e2e-timeout-ticks=<n>");
+    check(ticks({"--timeout-ticks", "42"}) == 42, "--timeout-ticks <n>");
+    check(ticks({"--e2e-timeout=1", "--e2e-timeout-ticks=5000"}) == 5000,
+          "ticks last wins");
+    check(ticks({"--e2e-timeout-ticks=5000", "--e2e-timeout=1"}) == 60,
+          "seconds last wins");
+    check(ticks({"--e2e-timeout-ticks=0"}) == 0, "zero ticks is no deadline");
   }
 
   check(should_run({"--test-script=a.e2e"}),

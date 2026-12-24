@@ -25,11 +25,8 @@ struct WaitForLogSpec {
 };
 
 struct ScriptHeaders {
-    // `# timeout:` is WALL seconds for the process, enforced by the
-    // parallel runner that spawned it -- a different deadline from the
-    // runner's tick budget, which bounds script work and cannot see a hung
-    // process. A script needing more ticks says so in its flags header:
-    // `# flags: --e2e-timeout-ticks=5000`.
+    // WALL seconds for the process (parallel runner), not tick budget;
+    // more ticks via `# flags: --e2e-timeout-ticks=5000`.
     std::optional<float> timeout_seconds;
     std::vector<std::string> flags;
     std::vector<std::string> requirements;

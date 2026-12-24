@@ -386,26 +386,11 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
 
 class E2ERunner {
    public:
-    // The whole-script deadline, in TICKS. It used to be seconds fed by
-    // whatever dt the host passed, so a host ticking at its own rate -- or
-    // scaling dt, or running headless as fast as the CPU allows -- got a
-    // different script budget and nothing in the API said so. Ticks are what
-    // wait_frames and the per-command retry budget already count.
-    //
-    // A tick is charged for a tick() call that does script work: dispatching
-    // a command, or finding one still pending. Explicit and settle waits
-    // with nothing pending are free, as they were when this was seconds, and
-    // so is a wait_wall / wait_until_wall whose real deadline has not arrived
-    // -- a spinning host must not spend the budget waiting for a clock. Once
-    // that deadline passes ticks charge again, so a wall command nothing
-    // cleans up still ends the script, in ticks rather than in seconds of
-    // overrun mixed into a tick count.
+    // Whole-script deadline in ticks, not host dt. Charged only for ticks
+    // doing script work: waits with nothing pending and unexpired wall
+    // waits are free.
     static constexpr long long DEFAULT_TIMEOUT_TICKS = 600;
-    // Only for translating the seconds spellings that predate the tick
-    // budget (set_timeout, --e2e-timeout). The result is a fixed number of
-    // ticks whatever dt the host then passes, which is the part the deleted
-    // set_timeout_frames got wrong: it converted into seconds and let dt
-    // decide how many frames that was.
+    // Only for translating pre-tick seconds spellings.
     static constexpr float NOMINAL_TICKS_PER_SECOND = 60.0f;
     static long long ticks_for_nominal_seconds(float seconds) {
         if (seconds <= 0.f) return 0;
@@ -568,8 +553,7 @@ class E2ERunner {
         reset_command_error_count();
     }
 
-    // Charged ticks this script may spend; the next one times it out.
-    // 0 or less is no deadline, as 0 seconds was.
+    // Next charged tick past this times out; <=0 is no deadline.
     void set_timeout_ticks(long long ticks) { timeout_ticks_ = ticks; }
     long long timeout_ticks() const { return timeout_ticks_; }
     long long elapsed_ticks() const { return elapsed_ticks_; }
@@ -625,9 +609,6 @@ class E2ERunner {
 
         fail_unread_presses();
 
-        // An unexpired wall deadline is the one place real time is the
-        // point, so it charges nothing: how many ticks a host happens to
-        // spin through in 0.2 real seconds is a property of the host.
         const bool waiting_on_the_clock =
             wall_deadline &&
             std::chrono::steady_clock::now() < *wall_deadline;
@@ -776,8 +757,6 @@ class E2ERunner {
         }
         return std::nullopt;
     }
-    // Host dt summed over the charged ticks. A report, not a budget: two
-    // hosts running the same script to the same tick disagree here.
     float elapsed_time() const { return elapsed_time_; }
 
     std::vector<ScriptResult> results() const {

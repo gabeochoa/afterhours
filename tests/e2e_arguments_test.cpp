@@ -356,9 +356,6 @@ TEST(wait_until_wall_fails_the_script_when_its_deadline_passes) {
   reset_command_error_count();
 }
 
-
-// hanabi #223: the deadline was seconds fed by the host's dt, so the same
-// script got a different budget from every host that ticked it.
 TEST(script_deadline_counts_ticks_whatever_the_dt) {
   for (float dt : {1e-4f, 1.0f / 60.0f, 0.25f, 10.0f}) {
     ScriptFile file("custom_nothing_consumes_xyz\n");
@@ -372,7 +369,6 @@ TEST(script_deadline_counts_ticks_whatever_the_dt) {
       runner.tick(dt);
       ticks++;
     }
-    // Five charged ticks of work, the sixth ends it -- at every dt.
     CHECK(ticks == 6);
     CHECK(runner.elapsed_ticks() == 6);
     CHECK(runner.has_timed_out());
@@ -394,9 +390,6 @@ TEST(explicit_waits_do_not_spend_the_tick_budget) {
   CHECK(!runner.has_failed());
 }
 
-// A wall wait charges nothing while its real deadline is ahead, however
-// hard the host spins; once it passes, a command nothing cleans up spends
-// ticks again rather than seconds of overrun.
 TEST(wall_overrun_spends_ticks_not_seconds) {
   ScriptFile file("wait_wall 0.05\n");
   ui_test::ImmTestHarness h;
