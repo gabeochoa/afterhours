@@ -53,7 +53,6 @@ TEST(scroll_to_ends_and_offsets_by_geometry) {
   auto cmd = run(h, "scroll_to", {"list", "bottom"});
   CHECK(cmd.is_consumed() && cmd.succeeded());
   CHECK_APPROX(sv.scroll_offset.y, bottom);
-  // Offset, target and last_eased together, or the next glide undoes it.
   CHECK(sv.scroll_target.y == sv.scroll_offset.y);
   CHECK(sv.last_eased_offset.y == sv.scroll_offset.y);
 
@@ -61,7 +60,6 @@ TEST(scroll_to_ends_and_offsets_by_geometry) {
   CHECK(sv.scroll_offset.y == 0.f);
   CHECK(run(h, "scroll_to", {"list", "0", "137"}).succeeded());
   CHECK_APPROX(sv.scroll_offset.y, 137.f);
-  // Past the end clamps to the measured extent, not to a guess.
   CHECK(run(h, "scroll_to", {"list", "0", "99999"}).succeeded());
   CHECK_APPROX(sv.scroll_offset.y, bottom);
 }
@@ -76,7 +74,6 @@ TEST(scroll_into_view_shows_the_child) {
   CHECK(cmd.is_consumed() && cmd.succeeded());
   CHECK(sv.scroll_offset.y > 0.f);
 
-  // Rebuild at the new offset: the row is inside the viewport now.
   const float offset = sv.scroll_offset.y;
   view = build_view(h);
   CHECK_APPROX(view->get<HasScrollView>().scroll_offset.y, offset);
@@ -88,7 +85,6 @@ TEST(scroll_into_view_shows_the_child) {
         UICollectionHolder::getEntityForID(row->id).asE());
     CHECK(r.y + r.height > v.y && r.y < v.y + v.height);
   }
-  // Already visible: the smallest scroll is none.
   const float before = view->get<HasScrollView>().scroll_offset.y;
   CHECK(run(h, "scroll_into_view", {"row_15"}).succeeded());
   CHECK_APPROX(view->get<HasScrollView>().scroll_offset.y, before);
@@ -154,8 +150,6 @@ TEST(scroll_commands_fail_by_name) {
   CHECK(!run(h, "scroll_to", {"list", "sideways"}).succeeded());
   CHECK(!run(h, "scroll_to", {"list", "0", "nan"}).succeeded());
   CHECK(!run(h, "scroll_to", {"list"}).succeeded());
-  // A missing name retries (the screen may not be built yet), it does not
-  // pass and does not hard-fail on first sight.
   auto missing = run(h, "scroll_to", {"nope", "bottom"});
   CHECK(!missing.is_consumed());
 }

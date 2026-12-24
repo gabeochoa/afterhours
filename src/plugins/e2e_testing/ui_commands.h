@@ -1372,20 +1372,6 @@ struct HandlePointerUICommand : System<PendingE2ECommand> {
 };
 
 
-// Scroll by geometry instead of by guessed wheel notches at guessed
-// coordinates (WM WMT:380). scroll_wheel_ui stays for testing the wheel
-// itself; these are for getting somewhere:
-//
-//   scroll_to <view> top|bottom|left|right
-//   scroll_to <view> <x> <y>          content offset, clamped
-//   scroll_to_row <list> <index>     a virtual_list row, built or not
-//   scroll_into_view <child>         smallest scroll that shows it
-//
-// All of them resolve the widget that is actually there, move offset, target
-// and last_eased together (HasScrollView's own doors, so no glide undoes the
-// command next frame), and fail by name: a script scrolling a thing that
-// does not scroll, a row that does not exist, or a child with no scrollable
-// ancestor is a script bug, and passing it would assert nothing.
 struct HandleScrollToCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() ||
@@ -1440,8 +1426,6 @@ struct HandleScrollToCommand : System<PendingE2ECommand> {
     }
     auto &scroll = entity.get<ui::HasScrollView>();
     if (!scroll.viewport_size.has_value()) {
-      // Geometry is the whole point of the command; guessing at an
-      // unmeasured view would clamp against a sentinel.
       cmd.retry_with(
           std::format("{}: '{}' has not been measured yet", cmd.name, pos[0]));
       return;
