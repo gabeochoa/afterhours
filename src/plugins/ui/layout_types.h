@@ -266,7 +266,7 @@ inline float design_to_pixels(float value, float screen_height,
 } // namespace detail
 
 // Resolve a Size to pixels given a screen dimension (height for h720, width
-// for w1280). Does NOT apply ui_scale — use the overload with ScalingMode for
+// for w1280). Does NOT apply ui_scale; design needs both screen axes.
 inline float resolve_to_pixels(const Size &size, float screen_dimension,
                                float screen_height = -1.f,
                                float screen_width = -1.f) {
