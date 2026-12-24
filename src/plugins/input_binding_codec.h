@@ -98,11 +98,8 @@ inline std::string encode(const input::AnyInput &binding) {
     return std::visit([](const auto &value) -> std::string {
         using T = std::decay_t<decltype(value)>;
         if constexpr (std::is_same_v<T, input::KeyChord>) {
-            // An exact chord carries a sixth field and nothing else does,
-            // so a binding that isn't exact saves byte-for-byte the way it
-            // always has. An older build refuses the longer record rather
-            // than reading it back as a subset chord, which is the honest
-            // failure: refusing a remap beats quietly widening it.
+            // Sixth field only if exact: old records byte-identical, old
+            // builds refuse rather than widen.
             std::string record = "v1:key:" + std::to_string(value.key) + ":" +
                    std::to_string(value.required_modifiers) + ":" +
                    std::to_string(value.has_explicit_modifiers);
@@ -151,9 +148,6 @@ inline std::optional<input::AnyInput> decode(std::string_view text) {
         if (!modifiers || *modifiers < 0 || *modifiers > 15 ||
             !explicit_modifiers || (*explicit_modifiers != 0 && *explicit_modifiers != 1))
             return std::nullopt;
-        // "exact" is the only sixth field there is, and an exact chord
-        // always says something about modifiers, so a record claiming
-        // exact-and-not-explicit came from somewhere else.
         const bool exact = count == 6;
         if (exact && (fields[5] != "exact" || *explicit_modifiers != 1))
             return std::nullopt;

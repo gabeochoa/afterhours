@@ -1,15 +1,3 @@
-// input_exact_chord_test.cpp
-// Hanabi #608: a key binding couldn't say "these modifiers and no others".
-// A bare key matched under anything, so a focus ring on Tab also walked on
-// Ctrl+Tab, and an explicit chord matched any superset, so Cmd+Opt+Left
-// moved the caret twice. KeyChord::exactly() is the third form.
-//
-// The matcher cases drive check_single_action_impl with a key check of our
-// own, which lets the whole modifier truth table run rather than a few
-// examples of it. The layered cases use the same scripted raylib doubles
-// input_overlay_test does, because binding_held and the suppression pass
-// only mean anything inside a real collection.
-
 #define FMT_HEADER_ONLY
 #include <afterhours/src/plugins/input_binding_codec.h>
 #include "input_raylib_unused_stubs.h"
@@ -52,8 +40,6 @@ static void check(bool cond, const char *expr, const char *file, int line) {
 }
 #define CHECK(expr) check((expr), #expr, __FILE__, __LINE__)
 
-// Which physical key carries each modifier bit, so a mask can become a
-// keyboard state.
 static int key_for(uint8_t bit) {
   return bit == Chord::MOD_SHIFT  ? keys::LEFT_SHIFT
          : bit == Chord::MOD_CTRL ? keys::LEFT_CONTROL
@@ -80,9 +66,6 @@ static bool matches(const Chord &chord, uint8_t current) {
   return result.value > 0.f;
 }
 
-// Every chord form against all sixteen modifier states. The bare and subset
-// columns are the old behaviour spelled out, so "existing chords are
-// unchanged" is checked rather than asserted in the PR body.
 void test_the_whole_truth_table() {
   for (int current = 0; current < 16; current++) {
     const auto mods = static_cast<uint8_t>(current);
@@ -99,7 +82,6 @@ void test_the_whole_truth_table() {
                   mods) ==
           (mods == (Chord::MOD_SUPER | Chord::MOD_ALT)));
   }
-  // The key itself still has to be down.
   const auto down = down_for(0);
   const auto result = input::check_single_action_impl(
       0, input::ValidInputs{input::AnyInput{Chord::exactly(keys::TAB)}},
@@ -118,7 +100,6 @@ void test_exactly_reads_as_explicit() {
   CHECK((Chord{keys::TAB, Chord::MOD_CTRL}.modifier_match == input::ModifierMatch::Subset));
   CHECK(!(none == Chord{keys::TAB}));
   CHECK((!(none == Chord{keys::TAB, 0})));
-  // A chord assembled field by field the old way still means subset.
   Chord by_hand{keys::TAB};
   by_hand.required_modifiers = Chord::MOD_CTRL;
   by_hand.has_explicit_modifiers = true;
@@ -141,7 +122,6 @@ static bool fired(const std::vector<input::ActionDone> &actions,
   return false;
 }
 
-// Collect the way InputSystem does: match each action, then suppress.
 static std::vector<input::ActionDone> collect(
     const std::vector<std::pair<Action, Chord>> &bindings, uint8_t current,
     int key) {
@@ -153,8 +133,6 @@ static std::vector<input::ActionDone> collect(
   return actions;
 }
 
-// The gap's acceptance test, plus the two cases that decide what
-// suppression should do with an exact claim.
 void test_acceptance_and_suppression() {
   const std::vector<std::pair<Action, Chord>> tab = {
       {Focus, Chord{keys::TAB}},
@@ -163,31 +141,22 @@ void test_acceptance_and_suppression() {
   CHECK(fired(ctrl, NextTab) && !fired(ctrl, Focus));
   auto bare = collect(tab, 0, keys::TAB);
   CHECK(fired(bare, Focus) && !fired(bare, NextTab));
-  // Ctrl+Shift+Tab isn't the exact chord, so the bare binding has it --
-  // which is why an app that wants Tab alone says exactly(TAB).
   auto both = collect(tab, Chord::MOD_CTRL | Chord::MOD_SHIFT, keys::TAB);
   CHECK(fired(both, Focus) && !fired(both, NextTab));
 
   CHECK(!matches(Chord::exactly(keys::LEFT, Chord::MOD_SUPER),
                  Chord::MOD_SUPER | Chord::MOD_ALT));
 
-  // The focus ring the gap asked for: Tab or Shift+Tab, nothing else, and
-  // it doesn't need to know which other chords exist.
   const std::vector<std::pair<Action, Chord>> ring = {
       {Focus, Chord::exactly(keys::TAB)}};
   CHECK(fired(collect(ring, 0, keys::TAB), Focus));
   CHECK(!fired(collect(ring, Chord::MOD_CTRL, keys::TAB), Focus));
 
-  // Exactly-none beside a bare binding on the same key. The old subset
-  // test would have erased the exact one, since every mask is a superset
-  // of 0.
   const std::vector<std::pair<Action, Chord>> none = {
       {Focus, Chord::exactly(keys::TAB)}, {Type, Chord{keys::TAB}}};
   auto plain = collect(none, 0, keys::TAB);
   CHECK(fired(plain, Focus) && !fired(plain, Type));
 
-  // Exact beside the subset chord it refines: the exact one alone fires,
-  // and the subset one still has the superset states.
   const std::vector<std::pair<Action, Chord>> refined = {
       {Home, Chord{keys::LEFT, Chord::MOD_SUPER}},
       {Cycle, Chord::exactly(keys::LEFT, Chord::MOD_SUPER)}};
@@ -196,15 +165,12 @@ void test_acceptance_and_suppression() {
   auto cmd_opt = collect(refined, Chord::MOD_SUPER | Chord::MOD_ALT, keys::LEFT);
   CHECK(fired(cmd_opt, Home) && !fired(cmd_opt, Cycle));
 
-  // Two exact claims on one key can't both be wrong about the modifiers,
-  // so neither suppresses the other.
   const std::vector<std::pair<Action, Chord>> two_exact = {
       {Focus, Chord::exactly(keys::TAB, Chord::MOD_CTRL)},
       {NextTab, Chord::exactly(keys::TAB, Chord::MOD_CTRL)}};
   auto both_exact = collect(two_exact, Chord::MOD_CTRL, keys::TAB);
   CHECK(fired(both_exact, Focus) && fired(both_exact, NextTab));
 
-  // And the specificity that already worked still works.
   const std::vector<std::pair<Action, Chord>> specificity = {
       {Type, Chord{keys::Z}},
       {Undo, Chord{keys::Z, Chord::MOD_CTRL}},
@@ -214,7 +180,6 @@ void test_acceptance_and_suppression() {
   CHECK(fired(redo, Redo) && !fired(redo, Undo) && !fired(redo, Type));
   auto undo = collect(specificity, Chord::MOD_CTRL, keys::Z);
   CHECK(fired(undo, Undo) && !fired(undo, Type));
-  // An ActionDone built by hand with only the old bool still claims.
   std::vector<input::ActionDone> by_hand = {
       input::ActionDone(input::DeviceMedium::Keyboard, 0, Undo, 1.f, 0.f,
                         keys::Z, Chord::MOD_CTRL, true),
@@ -224,8 +189,6 @@ void test_acceptance_and_suppression() {
   CHECK(fired(by_hand, Undo) && !fired(by_hand, Type));
 }
 
-// binding_held mirrors the matcher for one binding, so it gets the same
-// table. It reads the backend, hence the scripted doubles.
 void test_binding_held() {
   for (int current = 0; current < 16; current++) {
     const auto mods = static_cast<uint8_t>(current);
@@ -267,9 +230,6 @@ struct Rig {
 
 static void press(int key) { key_down[key] = key_pressed[key] = true; }
 
-// Through a real layered collection: down, pressed and repeat all respect
-// it, and a modifier arriving mid-hold takes the action away rather than
-// leaving it latched.
 void test_layered_collection() {
   key_down.fill(false);
   key_pressed.fill(false);
@@ -283,8 +243,6 @@ void test_layered_collection() {
   rig.frame();
   CHECK(rig.held(Focus) && rig.pressed(Focus));
   CHECK(!rig.held(NextTab));
-  // Ctrl joins a Tab that's already down. The focus ring lets go, and the
-  // tab chord picks it up as held without inventing a fresh press.
   key_down[keys::LEFT_CONTROL] = true;
   rig.frame();
   CHECK(!rig.held(Focus));
@@ -293,7 +251,6 @@ void test_layered_collection() {
   rig.frame();
   CHECK(!rig.held(Focus) && !rig.held(NextTab));
 
-  // Shift+Tab walks the ring the other way, Ctrl+Shift+Tab doesn't.
   key_down[keys::LEFT_SHIFT] = true;
   press(keys::TAB);
   rig.frame();
@@ -307,7 +264,6 @@ void test_layered_collection() {
   key_down.fill(false);
   rig.frame();
 
-  // The subset chord in the same mapping is unchanged.
   key_down[keys::LEFT_SUPER] = key_down[keys::LEFT_ALT] = true;
   press(keys::LEFT);
   rig.frame();
@@ -315,9 +271,6 @@ void test_layered_collection() {
   key_down.fill(false);
 }
 
-// An overlay borrowing Tab borrows the key, whatever the modifiers say.
-// Control granularity is deliberate here, and this pins it so nobody reads
-// exactly() as a way around an overlay.
 void test_overlay_still_borrows_the_whole_key() {
   key_down.fill(false);
   key_pressed.fill(false);
@@ -342,8 +295,6 @@ void test_codec_round_trip() {
       Chord::exactly(keys::TAB, Chord::MOD_CTRL),
       Chord::exactly(keys::ENTER, 15)};
   const auto records = encode_bindings(originals);
-  // Nothing that isn't exact changes its record, which is what keeps old
-  // saves and old builds agreeing about everything they already shared.
   CHECK(records[0] == "v1:key:258:0:0");
   CHECK(records[1] == "v1:key:258:0:1");
   CHECK(records[2] == "v1:key:263:8:1");
@@ -354,11 +305,9 @@ void test_codec_round_trip() {
   if (decoded) {
     CHECK(*decoded == originals);
     CHECK(encode_bindings(*decoded) == records);
-    // And the decoded chord behaves, not just compares equal.
     const auto none = std::get<Chord>((*decoded)[3]);
     CHECK(matches(none, 0) && !matches(none, Chord::MOD_CTRL));
   }
-  // Records this build shouldn't guess at.
   for (const char *bad : {"v1:key:258:0:1:EXACT", "v1:key:258:0:0:exact",
                           "v1:key:258:0:1:exact:x", "v1:key:258:0:1:",
                           "v1:key:258:16:1:exact", "v1:mouse_axis:X:1:exact"})

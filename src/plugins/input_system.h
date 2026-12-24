@@ -1035,17 +1035,9 @@ struct input : developer::Plugin {
         MouseAxis,
     };
 
-    // How a chord's modifiers have to relate to the ones actually down.
-    // Three, because two wasn't enough to say what apps mean: a bare key
-    // used to match under anything, so a focus ring on Tab also walked on
-    // Ctrl+Tab, and there was no way to ask for Tab and nothing else.
     enum class ModifierMatch : uint8_t {
-        // The key alone; modifiers aren't consulted. KeyChord(key).
         Any = 0,
-        // At least these. Cmd+Left also matches Cmd+Opt+Left, which is what
-        // KeyChord(key, mods) has always meant and still does.
         Subset = 1,
-        // These and no others, including none at all.
         Exact = 2,
     };
 
@@ -1078,9 +1070,6 @@ struct input : developer::Plugin {
               matched_key(key),
               required_modifiers(mods),
               has_explicit_modifiers(explicit_mods),
-              // A caller that only knows the old bool (a test building an
-              // ActionDone by hand) still gets a claim that suppresses the
-              // way it used to.
               modifier_match(match == ModifierMatch::Any && explicit_mods
                                  ? ModifierMatch::Subset
                                  : match) {}
@@ -1091,9 +1080,7 @@ struct input : developer::Plugin {
     struct KeyChord {
         KeyCode key = 0;
         uint8_t required_modifiers = 0;
-        // Kept in step with modifier_match, and still the field older code
-        // and saved bindings read: it means "this chord says something
-        // about modifiers", which both Subset and Exact do.
+        // In step with match; older code/saves read this.
         bool has_explicit_modifiers = false;
         ModifierMatch modifier_match = ModifierMatch::Any;
 
@@ -1112,32 +1099,18 @@ struct input : developer::Plugin {
               has_explicit_modifiers(true),
               modifier_match(ModifierMatch::Subset) {}
 
-        // These modifiers and no others. exactly(keys::TAB) is Tab on its
-        // own, which the bare form can't say, and exactly(keys::LEFT,
-        // MOD_SUPER) won't fire under Cmd+Opt. An app that handles its own
-        // shortcuts outside the action table needs this rather than the
-        // suppression pass, since suppression can only see claims the
-        // table made.
         static KeyChord exactly(KeyCode k, uint8_t mods = 0) {
             KeyChord chord(k, mods);
             chord.modifier_match = ModifierMatch::Exact;
             return chord;
         }
 
-        // The one place the three modes are decided, so the matcher and
-        // binding_held can't drift apart. A chord assembled field by field
-        // with only the old bool set reads as Subset.
+        // One decision; old-bool-only chord reads Subset.
         bool modifiers_match(uint8_t current) const {
-            switch (modifier_match) {
-                case ModifierMatch::Exact:
-                    return current == required_modifiers;
-                case ModifierMatch::Subset:
-                    return (current & required_modifiers) == required_modifiers;
-                case ModifierMatch::Any:
-                    return !has_explicit_modifiers ||
-                           (current & required_modifiers) == required_modifiers;
-            }
-            return true;
+            if (modifier_match == ModifierMatch::Exact)
+                return current == required_modifiers;
+            return !has_explicit_modifiers ||
+                   (current & required_modifiers) == required_modifiers;
         }
         bool operator==(const KeyChord &) const = default;
     };
@@ -1396,19 +1369,8 @@ struct input : developer::Plugin {
             is_key_down);
     }
 
-    // When a chord that says something about modifiers matches a key,
-    // suppress the looser actions that matched the same physical key. E.g.
-    // if Shift+LEFT fires TextSelectLeft, don't also fire WidgetLeft
-    // (bare LEFT), and if Ctrl+Shift+Z fires Redo, don't also fire Undo.
-    //
-    // An exact chord is never suppressed and suppresses everything else on
-    // its key. Both halves matter. It only matches when the modifiers are
-    // precisely what it asked for, so no other claim is more specific --
-    // and the old subset test got that backwards, because every mask is a
-    // superset of exactly-none's 0, which would have erased the very
-    // binding this mode exists for. Suppressing the rest gives an exact
-    // chord the key outright: exactly(TAB, CTRL) beside a bare TAB and a
-    // Ctrl+Tab subset chord means the exact one alone fires.
+    // Looser same-key actions suppressed. Exact never suppressed and
+    // suppresses all else (subset test would erase exactly-none).
     static void suppress_permissive_duplicates(std::vector<ActionDone> &actions) {
         struct Claim {
             KeyCode key;
