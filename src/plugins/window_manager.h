@@ -106,9 +106,8 @@ struct window_manager : developer::Plugin {
     // Raw client size in LOGICAL (setting) units -- unlike
     // fetch_current_resolution this is not fitted to 16:9, so edge drags to
     // odd sizes round-trip instead of snapping back.
-    window_size_requested =
-        window_size_requested ||
-        graphics::raylib_backend::raylib_window_size_applied();
+    window_size_requested |=
+        graphics::raylib_backend::window_size_applied;
     const int raw_w = raylib::GetScreenWidth();
     const int raw_h = raylib::GetScreenHeight();
     if (raw_w <= 0 || raw_h <= 0) return headless_resolution;
@@ -150,9 +149,7 @@ struct window_manager : developer::Plugin {
   }
 
   static void set_window_size(const int width, const int height) {
-    // Logical units, queued by the backend and applied between passes, with
-    // the Windows DPI conversion beside the window. One path: this used to
-    // be a second implementation that crashed a settings screen mid-render.
+    // Logical units; the backend applies it at the next frame.
     graphics::set_window_size(width, height);
   }
 #elif defined(AFTER_HOURS_SOKOL)
