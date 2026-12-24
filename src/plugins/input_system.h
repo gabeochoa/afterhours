@@ -1,4 +1,3 @@
-
 #pragma once
 #include <algorithm>
 #include <array>
@@ -1044,14 +1043,7 @@ struct input : developer::Plugin {
         KeyCode matched_key = 0;
         uint8_t required_modifiers = 0;
         bool has_explicit_modifiers = false;
-        // How many distinct bound inputs satisfied the check that produced
-        // this entry. In inputs_pressed that's the per-frame press count a
-        // rhythm game needs -- J and K together read 2, where the entry
-        // itself stays one per action and pad -- while inputs reports how
-        // many are held and inputs_cancelled keeps the held count from the
-        // frame the action was cut. Distinct means physical: a key bound
-        // twice, or bare and chorded, counts once. An entry somebody built
-        // by hand reads 1, which is what every entry used to mean.
+        // Distinct physical inputs: pressed, held, or held-when-cancelled by list. Hand-built reads 1.
         int press_count = 1;
 
         ActionDone() = default;
@@ -1274,13 +1266,7 @@ struct input : developer::Plugin {
         ModCheckFn mod_check) {
         ActionCheckResult result;
         uint8_t current_mods = modifiers_from(mod_check);
-        // The physical inputs that have fired so far, so a second binding
-        // naming one of them doesn't count it again. Keys go in bare --
-        // Shift+J and J are the same key press -- while axes keep their
-        // direction, since that's what the binding asked about. The stack
-        // holds every mapping anybody actually writes; the vector only
-        // allocates for the ones that don't fit, and this runs three times
-        // per action per pad every frame.
+        // Keys bare, axes by direction. Stack first: this runs per action per pad.
         std::array<AnyInput, 8> fired{};
         std::size_t fired_count = 0;
         std::vector<AnyInput> fired_overflow;

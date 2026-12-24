@@ -1,15 +1,4 @@
-// input_press_count_test.cpp
-// How many distinct bound inputs fired an action this frame.
-//
-// Mailboy is a rhythm game: J and K on the same frame is two hits, and the
-// collector emitted one ActionDone either way, so the game couldn't tell a
-// roll from a single press. press_count carries the number the collector
-// already knew and threw away.
-//
-// The hardware is doubled the way input_enum_actions_test doubles it,
-// because these cases need press edges, held state and a pad under exact
-// control in the same frame. The collector itself is the real one, both
-// spellings of it.
+// Hardware doubled for exact press, held, and pad control; collector is real.
 
 #define FMT_HEADER_ONLY
 #include <afterhours/src/plugins/input_system.h>
@@ -88,7 +77,6 @@ int main() {
       static_cast<input::GamepadAxis>(0), 1};
   using Chord = input::KeyChord;
 
-  // An ActionDone somebody builds by hand still reads as one press.
   CHECK(input::ActionDone(input::DeviceMedium::Keyboard, 0, Hit, 1.f, 0.f)
             .press_count == 1);
 
@@ -110,8 +98,6 @@ int main() {
     clear_hardware();
   };
 
-  // The rhythm case. One entry, two hits, and the amount and medium are
-  // what they always were.
   bind({Chord{keys::J}, Chord{keys::K}});
   press(keys::J);
   press(keys::K);
@@ -123,8 +109,6 @@ int main() {
   CHECK(find(collector.inputs_pressed, Hit)->medium ==
         input::DeviceMedium::Keyboard);
 
-  // Held into the next frame: still two keys down, no press at all. The
-  // count belongs to the frame that produced the entry, so nothing carries.
   keys_pressed.clear();
   frame();
   CHECK(find(collector.inputs_pressed, Hit) == nullptr);
@@ -135,7 +119,6 @@ int main() {
   CHECK(count_of(collector.inputs_pressed, Hit) == 1);
   CHECK(count_of(collector.inputs, Hit) == 1);
 
-  // Repeat is its own check and counts its own way.
   clear_hardware();
   keys_down = {keys::J, keys::K};
   keys_repeat = {keys::J, keys::K};
@@ -143,20 +126,17 @@ int main() {
   CHECK(find(collector.inputs_pressed, Hit) == nullptr);
   CHECK(count_of(collector.inputs_pressed_repeat, Hit) == 2);
 
-  // Binding a key twice doesn't make one press into two hits.
   bind({Chord{keys::J}, Chord{keys::J}});
   press(keys::J);
   frame();
   CHECK(count_of(collector.inputs_pressed, Hit) == 1);
 
-  // Neither does binding it bare and chorded. Two bindings, one key.
   bind({Chord{keys::J}, Chord{keys::J, Chord::MOD_SHIFT}});
   keys_down.insert(keys::LEFT_SHIFT);
   press(keys::J);
   frame();
   CHECK(count_of(collector.inputs_pressed, Hit) == 1);
 
-  // A chord only counts while its modifiers are down.
   bind({Chord{keys::J, Chord::MOD_SHIFT}, Chord{keys::K}});
   press(keys::J);
   press(keys::K);
@@ -166,9 +146,7 @@ int main() {
   frame();
   CHECK(count_of(collector.inputs_pressed, Hit) == 2);
 
-  // Across actions the old rule still holds: an explicit chord claims its
-  // key, and the permissive action that matched the same key goes away
-  // rather than reporting a count for a press it didn't get.
+  // Explicit chord claims its key from the permissive action.
   mapper.mapping = {{Type, {Chord{keys::Z}}},
                     {Undo, {Chord{keys::Z, Chord::MOD_CTRL}}}};
   collector.axis_edges = input::AxisEdges{};
@@ -179,8 +157,6 @@ int main() {
   CHECK(find(collector.inputs_pressed, Type) == nullptr);
   CHECK(count_of(collector.inputs_pressed, Undo) == 1);
 
-  // A key and a pad button are two inputs, and a duplicated button binding
-  // isn't a third.
   bind({Chord{keys::J}, pad_button, pad_button});
   press(keys::J);
   pad_down.insert(gamepad_buttons::RIGHT_FACE_DOWN);
@@ -189,8 +165,6 @@ int main() {
   CHECK(count_of(collector.inputs_pressed, Hit) == 2);
   CHECK(count_of(collector.inputs, Hit) == 2);
 
-  // A stick crossing the deadzone is a press on that frame and only a held
-  // input after it, same as the key beside it.
   bind({Chord{keys::J}, stick_right, stick_right});
   press(keys::J);
   stick_x = 0.8f;
@@ -201,8 +175,6 @@ int main() {
   CHECK(find(collector.inputs_pressed, Hit) == nullptr);
   CHECK(count_of(collector.inputs, Hit) == 2);
 
-  // Mouse axes count per axis, since one diagonal flick really is two of
-  // the bound inputs firing.
   bind({input::MouseAxisWithDir{input::MouseAxis::X, 1},
         input::MouseAxisWithDir{input::MouseAxis::Y, 1}});
   mouse_dx = mouse_dy = 40.f;
@@ -212,8 +184,7 @@ int main() {
   frame();
   CHECK(count_of(collector.inputs_pressed, Hit) == 1);
 
-  // More bindings than the collector keeps on the stack, so the overflow
-  // path is exercised rather than assumed.
+  // Past the stack, so overflow is exercised.
   bind({Chord{keys::A}, Chord{keys::B}, Chord{keys::C}, Chord{keys::D},
         Chord{keys::E}, Chord{keys::F}, Chord{keys::G}, Chord{keys::H},
         Chord{keys::J}, Chord{keys::K}, Chord{keys::J}});
@@ -223,9 +194,6 @@ int main() {
   frame();
   CHECK(count_of(collector.inputs_pressed, Hit) == 10);
 
-  // The layered collector reports the same number; it's the other caller of
-  // the shared check, and a game using layers shouldn't get a different
-  // answer.
   clear_hardware();
   input::InputCollector layered;
   ProvidesLayeredInputMapping<Layer> layers{
