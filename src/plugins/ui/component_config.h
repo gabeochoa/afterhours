@@ -60,6 +60,16 @@ struct SliderStyle {
 };
 enum struct IconPosition { Left, Right };
 
+// Interaction feedback for one widget, turned into motion rules by the
+// ui_motion bridge. Extensions rather than fields, and plain data, because
+// config is a leaf and already large.
+struct PressScale {
+  float scale = 1.f;
+};
+struct HoverMotion {
+  float seconds = 0.15f;
+};
+
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;
   ComponentSize size = ComponentSize(pixels(default_component_size.x),
@@ -103,6 +113,7 @@ struct ComponentConfig {
   Theme::Usage color_usage = Theme::Usage::Default;
   std::optional<Color> custom_color;
   std::optional<Color> hover_color; // Per-component hover background override
+  std::optional<Color> pressed_color;
   std::optional<bool> skip_hover_override;
   std::optional<Vector2Type> bg_inset;
   // Text color settings (explicit override)
@@ -482,6 +493,24 @@ struct ComponentConfig {
   }
   ComponentConfig &with_custom_hover_bg(Color color) {
     hover_color = color;
+    return *this;
+  }
+  // Painted while the widget is both active and hot, so sliding off a pressed
+  // button clears it the way the click itself would not fire.
+  ComponentConfig &with_custom_pressed_bg(Color color) {
+    pressed_color = color;
+    return *this;
+  }
+  // Scale while pressed, overriding Theme::press_scale. 1 opts this widget
+  // out of a theme that turned it on. Needs ui_motion.h, which wires the
+  // on_press rule.
+  ComponentConfig &with_press_scale(float scale) {
+    extensions.push_back(PressScale{scale});
+    return *this;
+  }
+  // Crossfade the hover background instead of swapping it. Also ui_motion.
+  ComponentConfig &with_hover_motion(float seconds = 0.15f) {
+    extensions.push_back(HoverMotion{seconds});
     return *this;
   }
   ComponentConfig &with_skip_hover_override(bool skip = true) {
@@ -1649,6 +1678,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     // Colour and corner detail
     if (overrides.hover_color.has_value())
       merged.hover_color = overrides.hover_color;
+    if (overrides.pressed_color.has_value())
+      merged.pressed_color = overrides.pressed_color;
     if (overrides.skip_hover_override.has_value())
       merged.skip_hover_override = overrides.skip_hover_override;
     if (overrides.bg_inset.has_value())

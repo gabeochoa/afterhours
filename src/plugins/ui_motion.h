@@ -196,6 +196,7 @@ struct MotionInputs {
   bool hot = false;
   bool active = false;
   bool focus = false;
+  bool visual_focus = false;
 };
 
 struct MotionTarget {
@@ -711,14 +712,89 @@ inline std::vector<MotionRule> motion_rules(const ui::imm::ComponentConfig &conf
   return rules;
 }
 
+
+// One ring for the whole UI, so its track lives on the motion root and
+// AdvanceTracks drives it like every other track. The target is read during
+// the build from last frame's layout, which is a frame behind a resize and
+// exactly right for a focus change: the new widget was laid out before focus
+// moved to it.
+enum struct FocusRingTrack { Rect };
+inline void update_traveling_focus_ring(MotionInputs in, Entity &entity) {
+  if (!in.visual_focus || !entity.has<ui::UIComponent>() ||
+      !entity.has<ui::HasThemeSnapshot>())
+    return;
+  const ui::Theme &theme = entity.get<ui::HasThemeSnapshot>().theme;
+  if (!theme.focus_ring_motion) {
+    entity.removeComponentIfExists<ui::HasTravelingFocusRing>();
+    return;
+  }
+  const auto &cmp = entity.get<ui::UIComponent>();
+  if (cmp.rect().width <= 0.f || cmp.rect().height <= 0.f)
+    return; // never laid out yet
+  RectangleType target = cmp.focus_rect(
+      cmp.focus_ring_offset.value_or(theme.focus_ring_offset));
+  if (entity.has<ui::HasUIModifiers>())
+    target = entity.get<ui::HasUIModifiers>().apply_modifier(target);
+  target = ui::detail::apply_ancestor_transform(entity, target);
+
+  auto &track = motion::anim<RectangleType>(FocusRingTrack::Rect);
+  if (!track.started() || motion::is_reduced() || motion::is_instant()) {
+    track.from(target); // first ring, or motion the user turned down
+  } else if (motion::Components<RectangleType>::to(track.target()) !=
+             motion::Components<RectangleType>::to(target)) {
+    // move(), not a bouncy preset: a ring that overshoots points at the
+    // wrong widget on its way past it.
+    track.to(target, motion::Spring::move());
+  }
+  if (track.active())
+    entity.addComponentIfMissing<ui::HasTravelingFocusRing>().rect =
+        track.value();
+  else
+    entity.removeComponentIfExists<ui::HasTravelingFocusRing>();
+}
+
 inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
                                      const ui::imm::ComponentConfig &config) {
   if (const ChildStaggerExt *ext =
           ui::imm::extensions_of<ChildStaggerExt>(config))
     entity.addComponentIfMissing<HasChildStagger>().cfg = *ext;
   std::vector<MotionRule> rules = motion_rules(config);
-  if (rules.empty())
+  // Theme and widget interaction feedback become ordinary rules, in front of
+  // the caller's own so an explicit on_hover or on_press still wins. A widget
+  // only gets the theme's when it can actually be hot or active, which a
+  // plain div never is; asking per widget is itself the signal.
+  {
+    std::vector<MotionRule> feedback;
+    const ui::Theme *theme = entity.has<ui::HasThemeSnapshot>()
+                                 ? &entity.get<ui::HasThemeSnapshot>().theme
+                                 : nullptr;
+    const bool interactive = entity.has_any<ui::HasClickListener,
+                                            ui::HasDragListener, ui::Hoverable>();
+    const auto *press = ui::imm::extensions_of<ui::imm::PressScale>(config);
+    const float scale = press ? press->scale
+                              : (theme && interactive ? theme->press_scale : 1.f);
+    if (!config.disabled && std::isfinite(scale) && scale != 1.f)
+      feedback.push_back(on_press({.scale = scale}, motion::Spring::press()).rule);
+    const auto *hover = ui::imm::extensions_of<ui::imm::HoverMotion>(config);
+    const float seconds =
+        hover ? hover->seconds
+              : (theme && interactive ? theme->hover_motion_seconds : 0.f);
+    // A gradient keeps its own hover: a flat colour track under it would only
+    // turn the hover off, because the motion paint skips the hover override.
+    if (!config.disabled && seconds > 0.f && entity.has<HasColor>() &&
+        !entity.has<ui::HasGradient>() &&
+        !entity.get<HasColor>().skip_hover_override &&
+        (!theme || theme->highlight_mode == ui::HighlightMode::Split))
+      feedback.push_back(on_hover({.background = entity.get<HasColor>().hover_bg()},
+                                  motion::ease(seconds,
+                                               motion::ease_out_strong()))
+                             .rule);
+    rules.insert(rules.begin(), feedback.begin(), feedback.end());
+  }
+  if (rules.empty()) {
+    update_traveling_focus_ring(in, entity);
     return;
+  }
   if (entity.has<ui::UIComponent>()) {
     const EntityID pid = entity.get<ui::UIComponent>().parent;
     if (auto parent = ui::UICollectionHolder::getEntityForID(pid);
@@ -821,6 +897,8 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
   }
   else if (config.blur == 0.f)
     entity.toggleComponent<ui::HasBlur>(false);
+  // After the modifiers, so a pressed widget's ring aims at the scaled box.
+  update_traveling_focus_ring(in, entity);
 }
 
 template <typename Ctx>
@@ -828,7 +906,7 @@ inline void apply_motion_hook(Ctx &ctx, Entity &entity,
                               const ui::imm::ComponentConfig &config) {
   apply_motion_hook_inputs(
       {ctx.was_hot(entity.id), ctx.was_active(entity.id),
-       ctx.has_focus(entity.id)},
+       ctx.has_focus(entity.id), ctx.visual_focus_id == entity.id},
       entity, config);
 }
 
@@ -843,7 +921,7 @@ inline void ensure_bridge() {
   ui::imm::register_post_init_hook([](void *, Entity &entity,
                                  const ui::imm::ComponentConfig &config) {
     const auto in = ui::imm::current_init_inputs();
-    apply_motion_hook_inputs({in.hot, in.active, in.focus}, entity, config);
+    apply_motion_hook_inputs({in.hot, in.active, in.focus, in.visual_focus}, entity, config);
   });
   // The imm widgets may already have installed it; two copies would advance
   // every track twice a frame.

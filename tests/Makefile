@@ -404,6 +404,7 @@ lighting_zones_test \
 	tooltip_test \
 	delayed_busy_test \
 	progress_bar_test \
+	interaction_motion_test \
 	psx_budget_test \
 	psx_backend_test \
 	pagination_test \
