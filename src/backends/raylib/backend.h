@@ -194,8 +194,7 @@ inline double raylib_simulated_time() {
       storage());
 }
 
-// The app clock, and graphics::get_time(). Headless time is simulated, so
-// a replay and a test see the same double clicks a window would.
+// App clock; headless time is simulated.
 inline double raylib_get_time() {
   if (raylib_is_headless())
     return raylib_simulated_time();

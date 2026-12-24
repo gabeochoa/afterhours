@@ -3,9 +3,7 @@
 // to Theme::Usage::Secondary, so with_font_size and with_custom_background are
 // both silently dropped.
 //
-// Still built on raylib by the Makefile, though a field no longer needs a
-// window backend (text_input_clock_test runs the widget on none and PSX).
-// These assert on component state after layout, so no draw calls are needed.
+// Component state after layout; no draw calls needed.
 
 #include "ui_test_harness.h"
 

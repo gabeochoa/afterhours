@@ -117,8 +117,7 @@ namespace afterhours::graphics {
 
 namespace metal_detail {
 
-// The app clock, and graphics::get_time(). Headless time is simulated, so
-// a replay and a test see the same double clicks a window would.
+// App clock; headless time is simulated.
 inline double clock_now() {
   if (g_headless)
     return g_simulated_time;

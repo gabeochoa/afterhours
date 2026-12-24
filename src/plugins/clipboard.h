@@ -8,8 +8,7 @@
 #include <cstdint>
 #include <utility>
 
-// The backend calls below, declared where they are used. This header used
-// to work only when graphics.h had arrived first.
+// Backend calls declared here, not via graphics.h arriving first.
 #ifdef AFTER_HOURS_USE_RAYLIB
 #include "../host_types.h"
 #elif defined(AFTER_HOURS_SOKOL)

@@ -1,11 +1,6 @@
 #pragma once
 
-// Where a label sits inside its box, and whether it fits.
-//
-// Measuring and alignment, no drawing. Both renderers ask, autolayout
-// neighbours ask, and a text field asks to put its caret where the glyphs
-// will be. The field used to include the whole renderer for this one
-// answer.
+// Label measurement/alignment, no drawing.
 
 #include <algorithm>
 #include <cstdlib>

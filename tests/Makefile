@@ -754,8 +754,7 @@ $(OUT)/ui_update_lifecycle_single_test: ui_update_lifecycle_single_test.cpp
 $(OUT)/touch_target_single_test: touch_target_single_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
 
-# The PSX variant includes the clock test's .cpp, so the dependency file
-# lists it as a prerequisite and the pattern rule would compile it twice.
+# PSX includes the clock .cpp; pattern rule would compile it twice.
 $(OUT)/text_input_psx_test: text_input_psx_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
 

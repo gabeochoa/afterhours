@@ -58,8 +58,7 @@ int main() {
         "time is 10*dt at scale 1 regardless of wall sleep");
   check(near(graphics::get_time(), expected_time(10, 1.0f)),
         "time does not advance without frames");
-  // The seam text input reads is this same simulated clock, not a second
-  // one that happens to agree while a window is open.
+  // Text input reads this simulated clock, not a second one.
   check(near(clock::now(), graphics::get_time()),
         "app clock is the backend clock");
   check(near(static_cast<double>(graphics::get_delta_time()),

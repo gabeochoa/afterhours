@@ -1,8 +1,6 @@
 #pragma once
 
-// The conventional bindings, without app setup. A hand-drawn text field
-// reads the same chords the widgets do; it should not include the UI
-// umbrella, the renderer, and the frame loop to learn that Cmd+C is copy.
+// Conventional bindings without app setup or the UI umbrella.
 
 #include <cstdint>
 #include <functional>
@@ -114,8 +112,7 @@ static input::ProvidesInputMapping::GameMapping default_keymap() {
     return mapping;
 }
 
-// Init asks; a build with no imm text input has nothing to warn about,
-// and the field itself reports the names it misses when it is built.
+// Init asks; builds without imm text input have nothing to warn about.
 template<typename InputAction>
 static void warn_missing_text_actions() {}
 

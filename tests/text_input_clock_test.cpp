@@ -1,13 +1,4 @@
-// Text input reads the app clock, not graphics.h.
-//
-// That is what lets this TU build on the recording backend at all: a field
-// used to include the graphics bodies for one get_time() call in the
-// multi-click check, and graphics.h #errors without a window backend. The
-// PSX variant includes this file unchanged.
-//
-// The manual reading is the assertion, not a convenience. Two clicks ten
-// seconds apart are two clicks, and the next click a tenth of a second
-// later is a double click, whatever the machine was doing in between.
+// Text input on the app clock; manual time is the assertion.
 
 #include "ui_test_harness.h"
 
@@ -24,15 +15,6 @@ namespace ti = afterhours::text_input;
 
 namespace {
 constexpr float CHAR_W = 10.f; // 20px font, harness measure stub
-
-Entity *entity_named(const char *name) {
-  for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
-    if (e && e->has<UIComponentDebug>() &&
-        e->get<UIComponentDebug>().name() == name)
-      return e.get();
-  }
-  return nullptr;
-}
 } // namespace
 
 TEST(the_clock_can_be_held_still_and_handed_back) {
@@ -65,11 +47,11 @@ TEST(a_text_area_double_click_follows_the_app_clock) {
   }
 
   UIComponent *field = h.find("text_area_field");
-  Entity *field_ent = entity_named("text_area_field");
-  ui_test::check(field != nullptr && field_ent != nullptr && area != nullptr,
-                 "the field exists", __FILE__, __LINE__);
-  if (!field || !field_ent || !area)
+  ui_test::check(field != nullptr && area != nullptr, "the field exists",
+                 __FILE__, __LINE__);
+  if (!field || !area)
     return;
+  Entity &field_ent = UICollectionHolder::getEntityForIDEnforce(field->id);
   h.context().focus_id = field->id;
   const RectangleType rect = field->rect();
   // Byte 8 is inside "beta", which spans [6, 10).
@@ -81,9 +63,9 @@ TEST(a_text_area_double_click_follows_the_app_clock) {
 
   auto &state = area->get<ti::HasTextAreaState>();
   const auto click = [&] {
-    field_ent->get<HasClickListener>().cb(*field_ent);
-    if (field_ent->has<HasDragListener>())
-      field_ent->get<HasDragListener>().cb(*field_ent);
+    field_ent.get<HasClickListener>().cb(field_ent);
+    if (field_ent.has<HasDragListener>())
+      field_ent.get<HasDragListener>().cb(field_ent);
   };
 
   clock::set_manual_time(100.0);
