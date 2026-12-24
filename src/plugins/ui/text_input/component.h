@@ -139,6 +139,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   state.cut_disabled = config.text_cut_disabled;
   state.paste_disabled = config.text_paste_disabled;
   state.escape_blurs = config.text_escape_blurs;
+  state.max_length = config.max_length.value_or(256);
 
   // Disabled: skip focus entirely, render with reduced opacity
   if (state.disabled) {
