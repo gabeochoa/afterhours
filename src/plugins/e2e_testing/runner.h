@@ -564,9 +564,7 @@ class E2ERunner {
     }
 
     /// Call each frame with delta time (preferred)
-    // Drop the commands a sweep is about to take. E2EApp::tick() calls
-    // this before sweeping, because pending_cmds_ holds shared pointers
-    // and a pooled shell can come back as a game entity.
+    // Before a sweep: a pooled shell can come back as a game entity.
     void forget_finished_commands() { prune_pending_cmds(); }
 
     void tick(float dt) {
@@ -977,11 +975,7 @@ class E2ERunner {
         auto &list = pending_cmds_;
         list.erase(std::remove_if(list.begin(), list.end(),
                                  [](const EntityType &e) {
-                                     // cleanup, or no command left at all: a
-                                     // sweep can pool the shell and a later
-                                     // createEntity() recycles it into
-                                     // something else, so holding the shared
-                                     // pointer isn't holding the command.
+                                     // A recycled shell is not the command.
                                      return !e || e->cleanup ||
                                             !e->has<PendingE2ECommand>() ||
                                             e->get<PendingE2ECommand>().is_consumed();

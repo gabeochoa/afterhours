@@ -793,16 +793,8 @@ public:
     cleanup_if([](const Entity &) { return true; });
   }
 
-  // Sweep only the marked entities `should_sweep` accepts, and leave the
-  // rest marked for whoever owns them. E2EApp needs this: its handlers
-  // mark consumed commands, but a plain cleanup() there would also take
-  // game entities the game marked for its own end-of-frame sweep, a frame
-  // early and from a system the game doesn't control.
-  //
-  // The merge comes first and keeps its usual meaning, so a marked entity
-  // still in the temp list is dropped by the merge whatever the predicate
-  // says. In practice tick_all() merges after every system, so the temp
-  // list is empty by the time a frame ends.
+  // Sweep only accepted marked entities; the merge first still drops marked
+  // temp entities whatever the predicate says.
   template <typename Pred> void cleanup_if(Pred should_sweep) {
     merge_entity_arrays();
     Entities &entities = get_entities_for_mod();

@@ -117,16 +117,8 @@ struct E2EApp {
     runner.tick(dt);
     EntityHelper::merge_entity_arrays();
     handlers.tick_all(EntityHelper::get_entities_for_mod(), dt);
-    // The cleanup system only marks consumed commands. A host that ticks
-    // its own SystemManager with tick_all() never sweeps them -- run() is
-    // the only caller that cleans up -- so they piled up for the whole
-    // script and every later handler iterated them again.
-    //
-    // Only commands go. The game may have marked entities of its own, in
-    // this tick's custom handler or in its last frame, and when those die
-    // is the game's call; its own cleanup() afterwards is a no-op for
-    // what we took. UI entities aren't here at all -- they live in
-    // UICollectionHolder's collection and its bridges sweep that one.
+    // tick_all() hosts never sweep, so consumed commands piled up. Only
+    // commands go: marked game entities are the game's, UI has its own collection.
     runner.forget_finished_commands();
     EntityHelper::cleanup_if(
         [](const Entity &e) { return e.has<PendingE2ECommand>(); });
