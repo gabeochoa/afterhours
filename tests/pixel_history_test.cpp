@@ -1,6 +1,3 @@
-// Pixel history and lasso: exact dirty-rectangle restoration, coalescing,
-// pruning, and scanline selection on pure CPU buffers.
-
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -30,8 +27,6 @@ static PixelBuffer patterned(int w = 40, int h = 30) {
   return buffer;
 }
 
-// A fast stroke as far as history sees it: one gesture that touches a long
-// diagonal between two distant samples. The brush itself is canvas work.
 static void draw_diagonal(PixelBuffer &buffer) {
   for (int i = 0; i <= 24; i++) {
     int x = 4 + i;

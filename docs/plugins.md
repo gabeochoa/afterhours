@@ -146,15 +146,6 @@ Backend tests capture the same nonsquare target with a translucent red top and o
 
 Include `src/plugins/pixel_history.h` for raster undo and lasso selections on CPU pixels, with no backend or UI headers. `canvas::PixelBuffer` holds straight-alpha RGBA8 rows, and `canvas::PixelHistory` snapshots a layer when an edit begins, then keeps only the rectangle that actually changed, as a before/after pair. Beginning again while an edit is open does nothing, so a brush or slider can report every frame of a drag and still produce one undo step. History prunes its oldest entries past 64 edits or 32 MiB, but it always keeps the newest. `undo` and `redo` return the layer and rectangle they touched, which is what a texture sync needs to re-upload; pass the buffer for `next_undo()->layer`.
 
-```cpp
-using namespace afterhours::canvas;
-PixelBuffer layer(1024, 512);
-PixelHistory history;
-history.begin_edit(layer, 0);
-// paint into layer, for as many frames as the gesture lasts
-if (auto dirty = history.finish_edit(layer)) mark_dirty(*dirty);
-history.undo(layer);
-```
 
 `lift_lasso(buffer, loop)` takes loop points in buffer pixels, builds a scanline mask, and lifts only pixels with alpha. A loop around empty space selects nothing, and lifting alone doesn't change the buffer. `move_lasso` restamps from the cleared base on every move, so dragging back and forth never smears; `cancel_lasso` puts the ink back exactly, and `commit_lasso` places it at a final offset, clipping whatever falls off an edge.
 

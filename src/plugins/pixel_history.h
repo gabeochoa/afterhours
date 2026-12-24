@@ -141,10 +141,6 @@ struct AppliedPixelEdit {
   PixelRect rect;
 };
 
-// Undo for raster edits. command_history.h knows nothing about pixels, so
-// this stores only the changed rectangle of each edit, as a before/after
-// pair. Cartographer proved the shape (map_history.cpp) by reading GPU
-// layers back; here the buffer is already on the CPU.
 struct PixelHistory {
   static constexpr std::size_t MAX_BYTES = 32u * 1024 * 1024;
   static constexpr std::size_t MAX_ENTRIES = 64;
@@ -176,9 +172,7 @@ struct PixelHistory {
     return total;
   }
 
-  // Snapshots the layer. A call while an edit is open does nothing, which
-  // is what coalesces a drag: a slider or brush can report begin on every
-  // frame and the whole gesture still lands as one undo step.
+  // A call while an edit is open does nothing, which coalesces a drag.
   bool begin_edit(const PixelBuffer &buffer, int layer = 0) {
     if (open_gesture || !buffer.valid())
       return false;
@@ -207,8 +201,7 @@ struct PixelHistory {
     return rect;
   }
 
-  // The caller passes the buffer for next_undo()->layer; the returned
-  // rectangle is what a texture sync needs to re-upload.
+  // Pass the buffer for next_undo()->layer.
   std::optional<AppliedPixelEdit> undo(PixelBuffer &buffer) {
     finish_edit(buffer);
     return apply(undo_stack, redo_stack, buffer, false);
@@ -277,8 +270,7 @@ struct LassoPoint {
   float y = 0.f;
 };
 
-// Lifted ink plus the buffer it came from, with the ink cleared. Moves
-// restamp from that base, so dragging back and forth never smears.
+// Moves restamp from the cleared base, so dragging never smears.
 struct LassoSelection {
   PixelRect bounds;
   std::vector<std::uint8_t> inside;
@@ -351,10 +343,9 @@ inline PixelRect stamp_lasso(PixelBuffer &buffer, LassoSelection &sel,
   return dirty;
 }
 
-} // namespace detail
+}
 
-// Points are in buffer pixels. Only pixels with alpha lift, and a loop
-// around empty space selects nothing. The buffer is unchanged until a move.
+// Only alpha lifts; the buffer is unchanged until a move.
 inline std::optional<LassoSelection>
 lift_lasso(const PixelBuffer &buffer, std::span<const LassoPoint> loop) {
   if (!buffer.valid() || loop.size() < 3)
@@ -414,8 +405,7 @@ lift_lasso(const PixelBuffer &buffer, std::span<const LassoPoint> loop) {
   return sel;
 }
 
-// Offsets may carry the selection partly or wholly off the buffer; the
-// part outside clips, where cartographer clamped the whole selection in.
+// The part carried off the buffer clips.
 inline PixelRect move_lasso(PixelBuffer &buffer, LassoSelection &sel,
                             int offset_x, int offset_y) {
   return detail::stamp_lasso(buffer, sel, offset_x, offset_y);
@@ -434,4 +424,4 @@ inline PixelRect cancel_lasso(PixelBuffer &buffer, LassoSelection &sel) {
   return dirty;
 }
 
-} // namespace afterhours::canvas
+}
