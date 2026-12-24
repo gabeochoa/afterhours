@@ -212,8 +212,14 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
   config.justify_content = JustifyContent::SpaceBetween;
 
   // Initialize the row container
+  // row_config carries the label, not the config, so every row used to
+  // answer to "setting_row" however distinct the settings were. Naming
+  // the row is enough for a script: the slider and checkbox handlers look
+  // for their state under the entity they resolved.
   init_component(ctx, ep_pair, config, ComponentType::Div, false,
-                 "setting_row");
+                 config.label.empty() ? detail::labelled_debug_name(
+                                            row_config.label, "setting_row")
+                                      : std::string("setting_row"));
 
   bool changed = false;
 

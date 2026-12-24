@@ -756,6 +756,30 @@ inline void apply_restyle(HasUIContext auto &ctx, Entity &entity,
   }
 }
 
+// The debug name a composite widget falls back to: "<label> <kind>" when
+// it has a label, the old bare fallback when it doesn't.
+//
+// Composites clear config.label before init_component() because the label
+// becomes a child div, so the label branch in add_missing_components()
+// can't see it and every instance used to share one name — every slider
+// answered to "slider", every checkbox to "checkbox_row", and a dropdown
+// passed no fallback at all. E2E name lookup is exact, so a script
+// couldn't address any of them without with_debug_name on every instance.
+// Callers pass this as init_component's debug_name, which keeps an
+// explicit name winning and keeps the unlabelled names scripts already
+// know.
+inline std::string labelled_debug_name(std::string_view label,
+                                       std::string_view kind,
+                                       std::string_view fallback) {
+  if (label.empty())
+    return std::string(fallback);
+  return fmt::format("{} {}", label, kind);
+}
+inline std::string labelled_debug_name(std::string_view label,
+                                       std::string_view kind) {
+  return labelled_debug_name(label, kind, kind);
+}
+
 inline bool add_missing_components(HasUIContext auto &ctx, Entity &entity,
 Entity &parent, const ComponentConfig &config,
                                    const std::string &debug_name = "",
@@ -782,6 +806,12 @@ Entity &parent, const ComponentConfig &config,
     entity.get<UIComponentDebug>().set_from_label(
         debug_name.empty() ? config.label
                            : fmt::format("{} {}", config.label, debug_name));
+  } else if (!debug_name.empty()) {
+    // The caller's fallback, reapplied rather than only set at creation.
+    // A reused slot has to follow its label: naming it once would leave a
+    // slider relabelled for the next screen answering to the old name, and
+    // a widget that stopped asking for an explicit name would keep it.
+    entity.get<UIComponentDebug>().set(debug_name);
   }
 
   UIComponent &parent_cmp = parent.get<UIComponent>();
