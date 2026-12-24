@@ -33,8 +33,10 @@ struct MyCommand : System<PendingE2ECommand> {
   }
 };
 
-// One script, driven to completion. Capture is the caller's move: most
-// cases here are about what happens when it fails or never runs.
+static std::optional<PNGCapture>
+fake_png(const graphics::RenderTextureType &) {
+  return PNGCapture{{0x89, 'P', 'N', 'G'}};
+}
 static std::unique_ptr<E2EApp> scripted_app(const std::filesystem::path &script,
                                             const std::string &text,
                                             const std::string &shots) {
@@ -87,10 +89,7 @@ int main() {
     check(app && app->default_screenshot_dir.ends_with("e2e_app_shots"),
           "default screenshot dir is kept");
     if (app)
-      app->screenshot_capture =
-          [](const graphics::RenderTextureType &) -> std::optional<PNGCapture> {
-        return PNGCapture{{0x89, 'P', 'N', 'G'}};
-      };
+      app->screenshot_capture = fake_png;
     check(app && RandomEngine::get().get_seed() == before,
           "create() leaves RandomEngine random");
     if (app)
@@ -139,13 +138,12 @@ int main() {
     check(game_frames > 0 && app && app->finished() && app->exit_code == 0,
           "wrapped frames run the game and the script to a passing exit");
   }
-  // Pumpkin gap A: every way a deferred screenshot can not exist.
   {
     auto app = scripted_app(script, "screenshot gone\n", "shots");
     check(app != nullptr, "capture-failure script loads");
     if (app) {
       run_to_end(*app);
-      app->post_render(graphics::RenderTextureType{}); // no texture, no PNG
+      app->post_render(graphics::RenderTextureType{});
       check(app->screenshot_failures.size() == 1,
             "a failed capture is recorded, not just logged");
       check(app->runner.has_failed(), "and charged to the runner");
@@ -162,16 +160,12 @@ int main() {
     }
   }
   {
-    // Capture works, the directory is a regular file.
     const auto blocker =
         std::filesystem::temp_directory_path() / "e2e_app_blocker";
     std::ofstream(blocker) << "not a directory";
     auto app = scripted_app(script, "screenshot gone\n", blocker.string());
     if (app) {
-      app->screenshot_capture =
-          [](const graphics::RenderTextureType &) -> std::optional<PNGCapture> {
-        return PNGCapture{{0x89, 'P', 'N', 'G'}};
-      };
+      app->screenshot_capture = fake_png;
       run_to_end(*app);
       app->post_render(graphics::RenderTextureType{});
       check(app->screenshot_failures.size() == 1 && app->finish() == 1,
@@ -195,8 +189,6 @@ int main() {
     }
   }
   {
-    // Batch attribution: the capture fails after script A is finalized,
-    // so it must amend A rather than charge B or nothing.
     const auto dir = std::filesystem::temp_directory_path() / "e2e_app_batch";
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir);

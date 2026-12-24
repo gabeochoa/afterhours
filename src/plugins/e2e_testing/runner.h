@@ -848,31 +848,17 @@ class E2ERunner {
 
     bool is_batch_mode() const { return !script_results_.empty(); }
 
-    /// Which script a command dispatched now belongs to. A host that
-    /// finishes a command later (E2EApp captures a screenshot in
-    /// post_render, a frame after the command consumed) records this
-    /// with the request, so the failure lands on the script that asked.
+    /// Record with deferred requests so failures land on the asking script.
     std::size_t current_script_index() const { return current_script_idx_; }
 
-    /// Charge a failure that happened outside a pending command to a
-    /// script. Without this, deferred work could only log: the command
-    /// had already consumed successfully, so the run reported PASS over
-    /// a screenshot that never existed (pumpkin gap A).
-    ///
-    /// The script may already be finalized -- a screenshot can be the
-    /// last command, and its capture happens after the runner closes
-    /// the script -- so a finalized result is amended in place rather
-    /// than charging the next script, or nothing.
+    /// Deferred failure; finalized results are amended, not charged onward.
     void record_failure(const std::string &message,
                         std::optional<std::size_t> script = std::nullopt) {
         const std::size_t index = script.value_or(current_script_idx_);
         log_warn("[E2E ERROR] {}", message);
         failed_ = true;
-        if (script_results_.empty() || index >= script_results_.size()) {
-            current_script_errors_++;
-            return;
-        }
-        if (index == current_script_idx_ && !finished_) {
+        if (index >= script_results_.size() ||
+            (index == current_script_idx_ && !finished_)) {
             current_script_errors_++;
             return;
         }

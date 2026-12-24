@@ -26,20 +26,13 @@ struct E2EApp {
   SystemManager handlers;
   std::string default_screenshot_dir;
   std::string pending_screenshot;
-  // The request beside the name: whether the script wrote
-  // screenshot_optional, and which script asked. Capture happens a
-  // frame later in post_render, by which time the command is long
-  // consumed, so this is the only place the answer can live.
+  // Command is consumed before capture; keep optional and asking script here.
   bool pending_screenshot_optional = false;
   std::size_t pending_screenshot_script = 0;
-  // Every non-optional capture/write that failed, in order. The runner
-  // is charged too; this is the host's own record and the backstop that
-  // makes finish() non-zero even if a script was already closed.
+  // Host record and finish() backstop.
   std::vector<std::string> screenshot_failures;
   std::function<const graphics::RenderTextureType *()> screenshot_source;
-  // Capture seam. Empty means capture_render_texture_png; a host with
-  // its own canvas (or a test that needs a write failure, which a real
-  // GPU will not produce on request) can supply the bytes.
+  // Empty means capture_render_texture_png.
   std::function<std::optional<PNGCapture>(
       const graphics::RenderTextureType &)>
       screenshot_capture;
@@ -71,13 +64,7 @@ struct E2EApp {
     app->handlers.register_update_system(
         std::make_unique<HandleResetTestStateCommand>(
             [self] {
-              if (!self->pending_screenshot.empty()) {
-                self->fail_screenshot(self->pending_screenshot,
-                                      self->pending_screenshot_optional,
-                                      self->pending_screenshot_script,
-                                      "was dropped by reset_test_state");
-                self->clear_pending_screenshot();
-              }
+              self->fail_pending_screenshot("was dropped by reset_test_state");
             }));
     if (register_custom)
       register_custom(app->handlers);
@@ -150,14 +137,8 @@ struct E2EApp {
   }
 
   void queue_screenshot(const std::string &name, bool optional) {
-    // One pending capture is the design (post_render runs before the
-    // next tick), so a second request arriving first means the host
-    // ticked without rendering. Say which one was dropped instead of
-    // overwriting it silently.
-    if (!pending_screenshot.empty())
-      fail_screenshot(pending_screenshot, pending_screenshot_optional,
-                      pending_screenshot_script,
-                      "was never captured before the next screenshot");
+    // One pending capture: a second request means host ticked without rendering.
+    fail_pending_screenshot("was never captured before the next screenshot");
     pending_screenshot = name;
     pending_screenshot_optional = optional;
     pending_screenshot_script = runner.current_script_index();
@@ -210,15 +191,7 @@ struct E2EApp {
   bool finished() const { return runner.is_finished(); }
 
   int finish() {
-    // A screenshot still pending here was never rendered: no
-    // screenshot_source, or a host that stopped calling post_render.
-    // That used to exit 0 with no file, which is the whole gap.
-    if (!pending_screenshot.empty()) {
-      fail_screenshot(pending_screenshot, pending_screenshot_optional,
-                      pending_screenshot_script,
-                      "was never captured (post_render did not run)");
-      clear_pending_screenshot();
-    }
+    fail_pending_screenshot("was never captured (post_render did not run)");
     runner.print_results();
     return runner.is_finished() && !runner.has_failed() &&
                    screenshot_failures.empty()
@@ -238,6 +211,13 @@ private:
     runner.record_failure(message, script);
   }
 
+  void fail_pending_screenshot(const std::string &what) {
+    if (pending_screenshot.empty())
+      return;
+    fail_screenshot(pending_screenshot, pending_screenshot_optional,
+                    pending_screenshot_script, what);
+    clear_pending_screenshot();
+  }
 };
 
 } // namespace testing

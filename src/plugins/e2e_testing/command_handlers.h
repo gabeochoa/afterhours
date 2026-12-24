@@ -874,12 +874,7 @@ inline void take_screenshot(const ScreenshotFn &fn, PendingE2ECommand &cmd) {
     cmd.consume();
 }
 
-// `screenshot_optional name`: the explicit spelling for a stage that
-// cannot capture (a NONE logic run sharing scripts with the rendered
-// one). The capture is still attempted -- on a backend that can, the
-// file appears -- but a failure is a note, not a script error. Optional
-// is written in the script, never inferred from the backend, so nobody
-// has to guess whether a missing PNG was allowed.
+// Attempted, but failure is a note; optional is script-written, never inferred.
 inline void take_screenshot_optional(const ScreenshotFn &fn,
                                      PendingE2ECommand &cmd) {
     if (fn && !cmd.args.empty() && !fn(cmd.args[0]))
@@ -897,11 +892,7 @@ struct HandleScreenshotCommand : System<PendingE2ECommand> {
         : screenshot_fn_(as_screenshot_fn(std::move(fn))),
           presented_screenshot_fn_(as_screenshot_fn(std::move(presented_fn))) {}
 
-    // A host whose capture is deferred (E2EApp queues the name for
-    // post_render) needs to know the request was optional when the
-    // failure finally happens, which a bool callback cannot say. Such a
-    // host registers a second callback here; everyone else gets the
-    // plain callback with its failure swallowed.
+    // Deferred hosts need optional preserved until failure time.
     template <typename F> void on_optional(F fn) {
         optional_screenshot_fn_ = as_screenshot_fn(std::move(fn));
     }
