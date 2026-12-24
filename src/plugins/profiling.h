@@ -44,8 +44,27 @@ struct Spike {
     double frame_ms = 0;
     std::vector<SystemSample> systems;
 };
+// Where one frame went. systems_ms is outermost scopes only, minus
+// present: nested zones are in the systems list for reading, but their
+// milliseconds are already inside their parent's. outside_ms is what no
+// scope covered, which is where early frames hide their cost. It goes
+// negative only when end_frame(ms) is handed less wall time than the scopes
+// measured, and that is worth seeing rather than clamping away.
+struct FrameBreakdown {
+    double frame_ms = 0, systems_ms = 0, present_ms = 0, outside_ms = 0;
+};
+inline FrameBreakdown frame_breakdown(double frame_ms, double outermost_ms,
+                                       double present_ms) {
+    outermost_ms = std::max(0., outermost_ms);
+    present_ms = std::clamp(present_ms, 0., outermost_ms);
+    return {frame_ms, outermost_ms - present_ms, present_ms,
+            frame_ms - outermost_ms};
+}
 struct Snapshot {
     std::vector<double> frame_ms;
+    std::vector<FrameBreakdown> breakdown; // parallel to frame_ms
+    double average_systems_ms = 0, average_present_ms = 0,
+           average_outside_ms = 0;
     std::vector<Spike> spikes;
     std::vector<SystemSample> systems;
     std::vector<Counter> counters;
@@ -65,6 +84,18 @@ inline Snapshot select_frames(const Snapshot &source, std::size_t first, std::si
     const auto count = last - first + 1;
     result.frames = source.frames - source.frame_ms.size() + last + 1;
     result.frame_ms.assign(source.frame_ms.begin() + first, source.frame_ms.begin() + last + 1);
+    if (source.breakdown.size() == source.frame_ms.size()) {
+        result.breakdown.assign(source.breakdown.begin() + first,
+                                source.breakdown.begin() + last + 1);
+        for (const auto &b : result.breakdown) {
+            result.average_systems_ms += b.systems_ms;
+            result.average_present_ms += b.present_ms;
+            result.average_outside_ms += b.outside_ms;
+        }
+        result.average_systems_ms /= static_cast<double>(count);
+        result.average_present_ms /= static_cast<double>(count);
+        result.average_outside_ms /= static_cast<double>(count);
+    }
     double total = 0;
     for (const auto ms : result.frame_ms) total += ms;
     result.average_frame_ms = total / static_cast<double>(count);
@@ -121,7 +152,8 @@ class Collector {
  public:
     explicit Collector(Options options = {})
 #if AFTERHOURS_ENABLE_PROFILING
-        : options_(options), history_(std::max(std::size_t{1}, options.history))
+        : options_(options), history_(std::max(std::size_t{1}, options.history)),
+          breakdown_history_(std::max(std::size_t{1}, options.history))
 #endif
     {
 #if !AFTERHOURS_ENABLE_PROFILING
@@ -134,8 +166,8 @@ class Collector {
     bool start() {
 #if AFTERHOURS_ENABLE_PROFILING
         if (token_) return true;
-        token_ = detail::subscribe(this, [](void *context, std::string_view name, SystemPhase phase, double ms, int entity_count) {
-            static_cast<Collector *>(context)->record(name, phase, ms, entity_count);
+        token_ = detail::subscribe(this, [](void *context, std::string_view name, SystemPhase phase, double ms, int entity_count, detail::TimingKind kind, int depth) {
+            static_cast<Collector *>(context)->record(name, phase, ms, entity_count, kind, depth);
         });
         frame_start_ = detail::Clock::now();
         return token_ != 0;
@@ -152,6 +184,7 @@ class Collector {
             value.frame_ms = 0;
             value.frame_calls = 0;
         }
+        frame_outermost_ms_ = frame_present_ms_ = 0;
 #endif
     }
     bool recording() const {
@@ -203,6 +236,9 @@ class Collector {
         if (!recording() || !std::isfinite(elapsed_ms) || elapsed_ms < 0) return;
         const auto frame_index = frames_ % history_.size();
         history_[frame_index] = elapsed_ms;
+        breakdown_history_[frame_index] = frame_breakdown(
+            elapsed_ms, std::exchange(frame_outermost_ms_, 0.),
+            std::exchange(frame_present_ms_, 0.));
         ++frames_;
         sample_process();
         for (auto &[key, value] : systems_) {
@@ -275,7 +311,16 @@ class Collector {
         for (auto i = frames_ - count; i < frames_; ++i) {
             const double ms = history_[i % history_.size()];
             result.frame_ms.push_back(ms);
+            result.breakdown.push_back(breakdown_history_[i % history_.size()]);
+            result.average_systems_ms += result.breakdown.back().systems_ms;
+            result.average_present_ms += result.breakdown.back().present_ms;
+            result.average_outside_ms += result.breakdown.back().outside_ms;
             total += ms;
+        }
+        if (count) {
+            result.average_systems_ms /= static_cast<double>(count);
+            result.average_present_ms /= static_cast<double>(count);
+            result.average_outside_ms /= static_cast<double>(count);
         }
         if (count == 0) return result;
         result.average_frame_ms = total / static_cast<double>(count);
@@ -317,6 +362,8 @@ class Collector {
     };
     Options options_;
     std::vector<double> history_;
+    std::vector<FrameBreakdown> breakdown_history_;
+    double frame_outermost_ms_ = 0, frame_present_ms_ = 0;
     std::map<Key, Accum, Less> systems_;
     std::vector<Counter> counters_;
     std::vector<Spike> spikes_;
@@ -337,7 +384,12 @@ class Collector {
         last_process_ = current;
         process_time_ = now;
     }
-    void record(std::string_view name, SystemPhase phase, double ms, int entity_count) {
+    void record(std::string_view name, SystemPhase phase, double ms, int entity_count, detail::TimingKind kind, int depth) {
+        if (depth == 0) frame_outermost_ms_ += ms;
+        if (kind == detail::TimingKind::Present) {
+            frame_present_ms_ += ms;
+            return; // present is a breakdown line, not a system
+        }
         auto it = systems_.find(KeyView{name, phase});
         if (it == systems_.end()) {
             if (systems_.size() >= options_.max_systems) { ++dropped_; return; }
@@ -375,6 +427,25 @@ class ScopedZone {
     ScopedZone(ScopedZone &&) = delete;
     ScopedZone &operator=(ScopedZone &&) = delete;
     ~ScopedZone() = default;
+#endif
+};
+
+// For a host that presents outside graphics::end_drawing, which already
+// opens one of these. Anything else timed here is a claim that the wait
+// was the display's, so keep it to the swap.
+class PresentScope {
+ public:
+#if AFTERHOURS_ENABLE_PROFILING
+    PresentScope()
+        : timing_("present", SystemPhase::Render, detail::TimingKind::Present) {}
+    PresentScope(const PresentScope &) = delete;
+    PresentScope &operator=(const PresentScope &) = delete;
+ private:
+    detail::TimingScope timing_;
+#else
+    PresentScope() = default;
+    PresentScope(const PresentScope &) = delete;
+    PresentScope &operator=(const PresentScope &) = delete;
 #endif
 };
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config.h"
+#include "core/system_timing.h"
 #include "graphics_common.h"
 #include "shader_failures.h"
 #include "window_helpers.h"
@@ -200,7 +201,17 @@ inline void clear_backend_log_route() {}
 
 inline void begin_drawing() { PlatformAPI::begin_drawing(); }
 inline void end_drawing() {
-  PlatformAPI::end_drawing();
+  {
+#if AFTERHOURS_ENABLE_PROFILING
+    // The swap wait, timed as present so a profile can tell "the game is
+    // slow" from "the frame waited for the display". Compiled out with
+    // profiling, and inert when no collector is recording.
+    profiling::detail::TimingScope present(
+        "present", SystemPhase::Render,
+        profiling::detail::TimingKind::Present);
+#endif
+    PlatformAPI::end_drawing();
+  }
   mouse_edges::close_frame();
 }
 inline void clear_background(::afterhours::ColorLike auto c) {

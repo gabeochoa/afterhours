@@ -569,9 +569,6 @@ enum class Stage {
     OverlayRender
 };
 
-// Separates a render cost from an update cost with the same name.
-enum struct SystemPhase { Update, FixedUpdate, Render };
-
 // Brackets every system the manager runs, including the library's own. Without
 // it a consumer can only time systems it wrote.
 struct SystemProfileHook {
