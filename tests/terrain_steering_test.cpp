@@ -1,4 +1,3 @@
-
 #define FMT_HEADER_ONLY
 #define AFTER_HOURS_USE_NONE
 #include <fmt/format.h>
@@ -82,7 +81,6 @@ int main() {
   }
 
   {
-    // eps <= 0 falls back to the default step instead of breaking the normal.
     Vector3Type zero_eps = ground_normal(flat, 0.f, 0.f, 0.f);
     check(near(zero_eps.x, 0.f) && near(zero_eps.y, 1.f) &&
               near(zero_eps.z, 0.f),
@@ -106,7 +104,6 @@ int main() {
   }
 
   {
-    // Empty sampler never throws: up / unchanged / integrate-without-snap.
     HeightSampler empty;
     Vector3Type n = ground_normal(empty, 1.f, 2.f);
     check(near(n.x, 0.f) && near(n.y, 1.f) && near(n.z, 0.f),
@@ -124,7 +121,6 @@ int main() {
   }
 
   {
-    // Negative max_step behaves as 0: no vertical snap, no clamp UB.
     Vector3Type p{4.f, 1.5f, 0.f};
     Vector3Type snapped = snap_to_ground(p, slope, -1.f);
     check(near(snapped.x, p.x) && near(snapped.y, p.y) &&
@@ -140,7 +136,6 @@ int main() {
   }
 
   {
-    // Non-unit normals are normalized first; degenerate reads as flat.
     Vector3Type doubled{0.f, 2.f, 0.f};
     check(near(slope_degrees(doubled), 0.f),
           "scaled-up normal still reports slope 0");
@@ -169,7 +164,6 @@ int main() {
   }
 
   {
-    // Compatibility alias: the old terrain_steer namespace still resolves.
     Vector3Type via_alias =
         afterhours::terrain_steer::ground_normal(flat, 0.f, 0.f);
     check(near(via_alias.x, 0.f) && near(via_alias.y, 1.f) &&
