@@ -480,7 +480,43 @@ int main() {
     assert(received == options);
   }
 
+  {
+    Console reset(200, 3);
+    int runs = 0;
+    reset.add_command({"ping", "", [&](Arguments) { ++runs; return Result{"pong"}; }});
+    reset.execute("ping");
+    reset.input = "live draft";
+    reset.previous();
+    assert(reset.input == "ping");
+    reset.clear_history();
+    assert(reset.history().empty());
+    reset.previous();
+    assert(reset.input == "ping");
+    reset.next();
+    assert(reset.input == "ping");
+    assert(!reset.output().empty());
+
+    const size_t echoed = reset.output().size();
+    assert(reset.record_history("frobnicate --hard"));
+    assert(runs == 1 && reset.output().size() == echoed);
+    reset.input.clear();
+    reset.previous();
+    assert(reset.input == "frobnicate --hard");
+    assert(!reset.record_history("frobnicate --hard"));
+    assert(!reset.record_history(""));
+    assert(!reset.record_history("   "));
+    assert(reset.record_history("ping"));
+    assert(reset.record_history("frobnicate --hard"));
+    assert(reset.record_history("fourth"));
+    assert(reset.history().size() == 3 && reset.history().front() == "ping");
+    reset.clear_history();
+    reset.input = "still here";
+    reset.previous();
+    assert(reset.input == "still here");
+  }
+
   Console disabled(0, 0);
+  assert(!disabled.record_history("help"));
   disabled.execute("help");
   assert(disabled.output().empty() && disabled.history().empty());
 }
