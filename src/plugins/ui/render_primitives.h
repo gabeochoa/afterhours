@@ -1025,46 +1025,30 @@ inline void with_primitive_rotation(RectangleType rect, float rotation,
   pop_rotation();
 }
 
-// The matrix a batched text command needs, which only sokol does. Raylib
-// turns text through the draw itself, so a matrix here would turn it twice;
-// sokol's text ignores the rotation argument and takes the matrix, and a
-// command has no ambient one the way the immediate renderer gives its
-// entities. Without this a rotated label's fill, highlight and border all
-// turned on sokol while its glyphs stayed flat.
+// Only sokol needs the matrix; raylib text turns in the draw itself.
 template <typename Fn>
-inline void with_batched_text_rotation(RectangleType rect, float rotation,
-                                       float rot_center_x, float rot_center_y,
-                                       Fn &&fn) {
+inline void with_batched_text_rotation(
+    [[maybe_unused]] RectangleType rect, [[maybe_unused]] float rotation,
+    [[maybe_unused]] float rot_center_x, [[maybe_unused]] float rot_center_y,
+    Fn &&fn) {
 #ifdef AFTER_HOURS_SOKOL
   with_primitive_rotation(rect, rotation, rot_center_x, rot_center_y,
                           std::forward<Fn>(fn));
 #else
-  (void)rect;
-  (void)rotation;
-  (void)rot_center_x;
-  (void)rot_center_y;
   fn();
 #endif
 }
 
-// The other half of the same split, for a rectangle that has to land on
-// immediate text: a highlight band, an underline. Raylib text applied the
-// rotation argument itself, so the rectangle needs the matrix. Sokol text
-// took whatever matrix was ambient -- the entity's, in the renderer -- so
-// pushing one here turns the band twice and leaves it off its glyphs, which
-// is exactly what the first pixel case caught.
+// Raylib only: sokol text took the ambient matrix, so this turns twice.
 template <typename Fn>
-inline void with_text_paint_rotation(RectangleType rect, float rotation,
-                                     float rot_center_x, float rot_center_y,
-                                     Fn &&fn) {
+inline void with_text_paint_rotation(
+    [[maybe_unused]] RectangleType rect, [[maybe_unused]] float rotation,
+    [[maybe_unused]] float rot_center_x, [[maybe_unused]] float rot_center_y,
+    Fn &&fn) {
 #ifdef AFTER_HOURS_USE_RAYLIB
   with_primitive_rotation(rect, rotation, rot_center_x, rot_center_y,
                           std::forward<Fn>(fn));
 #else
-  (void)rect;
-  (void)rotation;
-  (void)rot_center_x;
-  (void)rot_center_y;
   fn();
 #endif
 }

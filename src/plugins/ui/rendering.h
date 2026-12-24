@@ -1152,9 +1152,6 @@ inline float run_advance(const std::vector<float> &offsets, size_t i,
   return (i + 1 < offsets.size() ? offsets[i + 1] : line_width) - offsets[i];
 }
 
-// One run colour at the widget's opacity. A styled label used to skip the
-// fade its plain neighbour got, which a highlight would only have made more
-// obvious: the band, the glyphs and the rules all have to go together.
 inline Color run_paint(Color color, float opacity) {
   return opacity < 1.f ? colors::opacity_pct(color, opacity) : color;
 }
@@ -1573,16 +1570,12 @@ static inline bool draw_runs_in_rect(
     else if (alignment == TextAlignment::Right)
       x = rect.x + rect.width - inset.x - line_w;
 
-    // A band or a rule turns with the text it belongs to, centre included,
-    // so neither can drift off a turned label.
     const auto paint_turned = [&](RectangleType r, Color c,
                                   RectangleType run_rect) {
       with_text_paint_rotation(run_rect, rotation, rot_center_x, rot_center_y,
                                [&] { draw_rectangle(r, c); });
     };
-    // Every highlight on the line first. Painting one just before its own
-    // glyphs would still let it cover a neighbour's overhang, and a strike
-    // has to stay on top of the band it crosses.
+    // All bands before glyphs, or one covers a neighbour's overhang.
     for (size_t ri = 0; ri < line.size(); ri++) {
       const auto &run = line[ri];
       if (!run.background_color || run.object)
@@ -1639,9 +1632,7 @@ static inline bool draw_runs_in_rect(
           truncated;
       if (swap)
         fm.set_active(base_font);
-      // Rules after the glyphs, so a strikethrough crosses them rather
-      // than disappearing behind them -- and over the highlight, which the
-      // line painted before any of its text.
+      // Rules after glyphs, so a strike crosses them and the highlight.
       const Color rule_color = detail::run_paint(
           run.decoration_color.value_or(run.color), opacity);
       for (const RectangleType &rule : detail::text_run_rules(
@@ -2443,13 +2434,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
             sel_fs, sel_lh,
             [](const RectangleType &r, Color c) { draw_rectangle(r, c); });
       }
-      // Without this branch with_styled_label is a no-op here, so the same
-      // UI renders differently depending on `use_batched`. Rotation is 0
-      // on purpose: this entity already sits under push_rotation, and
-      // raylib text also applies the argument itself, so handing it over
-      // again turned every immediate label twice as far as its own box.
-      // Sokol text ignored the argument and took the matrix, which is why
-      // only one backend looked wrong.
+      // Rotation 0: already under push_rotation; raylib would turn twice.
       if (!hasLabel.spans.empty()) {
         entity.get<HasLabel>().truncated = draw_runs_in_rect(
             font_manager, hasLabel.spans, label_rect, hasLabel.alignment,
@@ -3265,8 +3250,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                 has_spans ? hasLabel.spans
                           : std::vector<TextSpan>{
                                 TextSpan{display_text, font_col}};
-            // font_col already carries the fade, so the plain single run
-            // must not get it a second time below.
+            // font_col already carries the fade; don't fade the plain run twice.
             const float span_opacity = has_spans ? effective_opacity : 1.f;
             if (hasLabel.text_overflow == TextOverflow::Ellipsis && has_spans)
               runs = detail::ellipsize_runs(runs, label_rect.width,
@@ -3325,10 +3309,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                     x += std::max(0.f, (label_rect.width - line_w) / 2.f);
                   else if (hasLabel.alignment == TextAlignment::Right)
                     x += std::max(0.f, label_rect.width - line_w);
-                  // The line's highlights before any of its glyphs, as the
-                  // immediate path paints them. Commands at one layer keep
-                  // their order, so a strike queued with its run still
-                  // crosses the band rather than hiding under it.
+                  // Bands before glyphs; commands at one layer keep order.
                   for (size_t ri = 0; ri < line.size(); ri++) {
                     const auto &run = line[ri];
                     if (!run.background_color || run.object)

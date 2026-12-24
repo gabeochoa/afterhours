@@ -640,12 +640,7 @@ struct TextSpan {
   // Unset means the run's own colour. A separate colour is what lets a
   // link keep readable text over an accent rule.
   std::optional<Color> decoration_color = std::nullopt;
-  // A highlight behind this run, and only this run. The band covers the
-  // run's laid-out advance the way a rule does -- spaces inside the run
-  // included, but not the plain text beside it -- and its measured text
-  // extent vertically, so a script's highlight follows the script.
-  // Wrapping gives each line its own band, and the dots of a cut run stay
-  // highlighted because they joined that run. An inline object takes none.
+  // Highlight behind this run only; inline objects take none.
   std::optional<Color> background_color = std::nullopt;
   TextBaseline baseline = TextBaseline::Normal;
 

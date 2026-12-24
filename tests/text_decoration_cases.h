@@ -140,38 +140,29 @@ inline Ink letter_ink(const Frame &f) {
 inline Ink script_ink(const Frame &f) {
   return find(f, [](Color c) { return c.b > 180 && c.g > 150 && c.r < 130; });
 }
-// Runs of rows that contain a rule: one per laid-out line a rule crosses.
-inline int rule_bands(const Frame &f) {
+template <typename Pred>
+inline int row_bands(const Frame &f, Pred pred) {
   int bands = 0;
   bool inside = false;
   for (int y = 0; y < f.capture->height; y++) {
     bool any = false;
-    for (int x = 0; x < f.capture->width && !any; x++) {
-      const Color c = f.pixel(x, y);
-      any = c.r > 180 && c.g < 120 && c.b < 120;
-    }
+    for (int x = 0; x < f.capture->width && !any; x++)
+      any = pred(f.pixel(x, y));
     bands += any && !inside ? 1 : 0;
     inside = any;
   }
   return bands;
+}
+inline int rule_bands(const Frame &f) {
+  return row_bands(f, [](Color c) { return c.r > 180 && c.g < 120 && c.b < 120; });
 }
 
 inline bool is_highlight(Color c) {
   return c.r > 200 && c.g > 170 && c.g < 245 && c.b < 110;
 }
 inline Ink highlights(const Frame &f) { return find(f, is_highlight); }
-// Runs of rows that contain a highlight, as rule_bands counts rules.
 inline int highlight_bands(const Frame &f) {
-  int bands = 0;
-  bool inside = false;
-  for (int y = 0; y < f.capture->height; y++) {
-    bool any = false;
-    for (int x = 0; x < f.capture->width && !any; x++)
-      any = is_highlight(f.pixel(x, y));
-    bands += any && !inside ? 1 : 0;
-    inside = any;
-  }
-  return bands;
+  return row_bands(f, is_highlight);
 }
 
 inline void check_underline(bool batched) {
@@ -271,9 +262,6 @@ inline void check_wrapped_and_cut(bool batched) {
 }
 
 inline void check_highlight(bool batched) {
-  // One run marked, struck and underlined, beside plain text of the same
-  // letters. The three colours separate the three layers, so the order they
-  // painted in is visible rather than assumed.
   TextSpan run = marked("HHHH");
   run.underline = run.strikethrough = true;
   run.decoration_color = kRule;
@@ -286,17 +274,12 @@ inline void check_highlight(bool batched) {
           letters.right, letters.top, letters.bottom, rule.left, rule.right,
           rule.top, rule.bottom);
   CHECK(band.count > 1000);
-  // Only the second run, all the way to its end, and the rules end with it.
   CHECK(band.left > letters.left + letters.width() / 3);
   CHECK(band.right >= letters.right - 2);
   CHECK(std::abs(rule.left - band.left) <= 2);
   CHECK(std::abs(rule.right - band.right) <= 2);
-  // The band holds the capitals it marks.
   CHECK(band.top <= letters.top + 2);
   CHECK(band.bottom >= letters.bottom - 2);
-  // Behind the glyphs: white ink survives inside the band. Under the rules:
-  // the strike runs through the letters, where the band would have erased
-  // it had it painted afterwards.
   int ink_inside = 0;
   for (int y = band.top; y <= band.bottom; y++)
     for (int x = band.left; x <= band.right; x++) {
@@ -307,8 +290,6 @@ inline void check_highlight(bool batched) {
   CHECK(rule.top > letters.top + 6 && rule.top < letters.bottom);
   CHECK(rule_bands(f) == 2);
 
-  // Adjacent highlighted runs meet. Every column of the pair carries the
-  // band, so the spacing between characters isn't a stripe of page.
   Frame pair = render(batched, box({marked("HHHH"), marked("HHHH", kScript)}));
   const Ink joined_band = highlights(pair);
   int bare_columns = 0;
@@ -321,8 +302,6 @@ inline void check_highlight(bool batched) {
   CHECK(joined_band.count > 1000);
   CHECK(bare_columns == 0);
 
-  // A script's band follows the script: smaller than the line, and clear
-  // of the baseline its neighbours sit on.
   TextSpan raised = script("2222", TextBaseline::Superscript);
   raised.background_color = kHighlight;
   Frame sup = render(batched, box({TextSpan{"H", kInk}, raised}));
@@ -334,14 +313,12 @@ inline void check_highlight(bool batched) {
   CHECK(sup_band.bottom < sup_letters.bottom);
   CHECK(sup_band.height() < band.height());
 
-  // Nothing asked for, nothing painted.
   Frame plain = render(batched, box({TextSpan{"HHHH HHHH", kInk}}));
   CHECK(highlights(plain).count == 0);
 }
 
 inline void check_highlight_wrapped_and_cut(bool batched) {
-  // A pinned row taller than the face keeps the bands apart, so counting
-  // them counts lines. At the measured height they'd tile into one block.
+  // Pinned rows keep bands apart; at measured height they'd tile into one.
   ComponentConfig wrapped_cfg =
       box({TextSpan{"see the ", kInk},
            marked("long field guide to planting in poor soil")},
@@ -353,8 +330,6 @@ inline void check_highlight_wrapped_and_cut(bool batched) {
   CHECK(highlight_bands(wrapped) >= 2);
   CHECK(highlights(wrapped).right <= 60 + 340);
 
-  // The dots stay highlighted: the band reaches the end of the ink, rather
-  // than stopping where the kept letters did.
   Frame cut = render(batched,
                      box({marked("a very long highlighted destination")}, 60,
                          60, 300, 120, 40, TextOverflow::Ellipsis));
@@ -368,8 +343,6 @@ inline void check_highlight_wrapped_and_cut(bool batched) {
 }
 
 inline void check_highlight_transform(bool batched) {
-  // Turned with the text. A band left axis-aligned, or turned twice, would
-  // leave the glyphs outside the box of yellow.
   ComponentConfig turned = box({marked("HHHHHHHH")}, 280, 280, 400, 90, 56);
   turned.with_rotation(30.f);
   Frame f = render(batched, turned);
@@ -379,15 +352,11 @@ inline void check_highlight_transform(bool batched) {
           band.left, band.right, band.top, band.bottom, letters.left,
           letters.right, letters.top, letters.bottom);
   CHECK(band.count > 500 && letters.count > 200);
-  // A flat band is one line tall, and one turned twice is far taller
-  // than 30 degrees makes it. Both wrong answers shipped here once.
+  // Bounds rule out a flat band and one turned twice.
   CHECK(band.height() > 90 && band.height() < 215);
   CHECK(letters.left >= band.left - 3 && letters.right <= band.right + 3);
   CHECK(letters.top >= band.top - 3 && letters.bottom <= band.bottom + 3);
 
-  // The widget's fade takes the band with it. Full-strength yellow is gone
-  // and the blended colour is there instead; a styled label used to skip
-  // the fade altogether.
   ComponentConfig faded = box({marked("HHHH")});
   faded.with_opacity(0.5f);
   Frame dim = render(batched, faded);
@@ -598,8 +567,6 @@ inline void check_layout() {
 
 inline void check_highlight_layout() {
   using namespace afterhours::ui::detail;
-  // Merging can't swallow a highlight, and two runs marked alike still
-  // merge, because equality is what the slice compares.
   const auto line = wrap_runs_to_width(
       {TextSpan{"aa", kInk}, marked("bb"), marked("cc"),
        marked("dd", kInk, kScript)},
@@ -610,7 +577,6 @@ inline void check_highlight_layout() {
   CHECK(line[0][2].background_color &&
         line[0][2].background_color->b == kScript.b);
 
-  // Every wrapped line's slice carries the colour it was cut from.
   const auto wrapped = wrap_runs_to_width({marked("aaaa bbbb cccc")}, 55.f,
                                           mock);
   CHECK(wrapped.size() >= 2);
@@ -618,15 +584,12 @@ inline void check_highlight_layout() {
     CHECK(l.size() == 1 && l[0].background_color.has_value());
   }
 
-  // The dots join the marked run, and dots alone are still marked.
   const auto cut = ellipsize_runs({marked("abcdefgh")}, 55.f, mock);
   CHECK(joined(cut) == "ab...");
   CHECK(cut.back().background_color.has_value());
   const auto dots = ellipsize_runs({marked("abcdefgh")}, 10.f, mock);
   CHECK(joined(dots) == "..." && dots[0].background_color.has_value());
 
-  // The memo can't serve a plain label's lines to a marked one, tell two
-  // highlights apart, or confuse a transparent one with none at all.
   const auto key = [&](TextSpan s) {
     return wrap_memo::key_for({s}, 100.f, 20.f, 1.f, "f");
   };
@@ -638,9 +601,6 @@ inline void check_highlight_layout() {
   CHECK(key(base) != key(clear));
   CHECK(base != yellow && yellow != blue && yellow == yellow);
 
-  // The band is the run's advance by its measured extent. Normal text
-  // fills the measured part of the line; a script's band is its own size,
-  // sitting where its baseline put it.
   const auto geom = [&](TextSpan s) {
     const float size = text_span_font_size(s.baseline, 100.f);
     return text_run_geometry(s, 100.f, 120.f, 100.f, 80.f, size,
@@ -662,7 +622,6 @@ inline void check_highlight_layout() {
   thing.object = InlineObject{"icon:coin", 1.f, "coin"};
   CHECK(!text_run_background(thing, 0, 0, 50, geom(thing)));
 
-  // Adjacent advances meet exactly, which is what the pixel case relies on.
   float total = 0.f;
   const std::vector<TextSpan> pair{marked("aa"), marked("bbb", kScript)};
   const auto offsets = text_run_offsets(pair, mock, total);
