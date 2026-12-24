@@ -38,13 +38,7 @@ struct input : developer::Plugin {
     static_assert(testing::input_injector::GAMEPAD_COUNT == MAX_GAMEPAD_ID);
 #endif
 
-    // The two numbers collection needs, as a plain value. The component
-    // below just carries one, and a Polled table owns its own, so tuning a
-    // deadzone doesn't mean registering a singleton first (plant G3).
     struct Tuning {
-        // Literals, not DEADZONE/MOUSE_DELTA_SCALE: a nested struct's
-        // default member initializer can't reach the enclosing class's
-        // constants from a default argument inside input itself.
         float gamepad_deadzone = 0.25f;
         // Pixels of mouse movement that count as a full-strength action, so a
         // mouse axis reports roughly what a gamepad stick at full tilt does.
@@ -55,9 +49,6 @@ struct input : developer::Plugin {
 
     struct ProvidesInputConfig : BaseComponent, Tuning {};
 
-    // The plugin's tuning when it's installed, the defaults when it isn't.
-    // The layered system and the older free-standing checks read this; a
-    // Polled table passes its own Tuning instead and never lands here.
     static Tuning current_tuning() {
         if (const auto *cfg = EntityHelper::get_singleton_cmp<ProvidesInputConfig>())
             return static_cast<const Tuning &>(*cfg);
@@ -1344,10 +1335,6 @@ struct input : developer::Plugin {
                                         button_check, axis_check, key_check);
     }
 
-    // Every reader below is the backend one -- is_key_down, is_key_pressed,
-    // get_gamepad_axis_mvt and friends -- which is where injected test input
-    // already lands. Collection doesn't get an injector of its own, so a
-    // scripted key reaches a plain table and the plugin by the same door.
     static ActionCheckResult check_single_action_down(
         const GamepadID id, const ValidInputs &vis, const AxisEdges &,
         const Tuning tuning) {
@@ -1475,9 +1462,6 @@ struct input : developer::Plugin {
         std::uint64_t last_activity_frame = 0;
     };
 
-    // One frame of collected actions. A plain value, because the only
-    // reason it was ever a component is that the plugin needed somewhere to
-    // put it; InputCollector below is that somewhere.
     struct Collected {
         DeviceActivity device_activity;
         InputActivity activity;
@@ -1539,22 +1523,12 @@ struct input : developer::Plugin {
     };
 
 
-    // The last contiguous pad, or -1 when there aren't any. Pads are
-    // contiguous, so the first missing id ends the run, and every pad
-    // present is the case an older loop reported as none.
     static int fetch_max_gamepad_id() {
         for (int i = 0; i < MAX_GAMEPAD_ID; i++)
             if (!is_gamepad_available(i)) return i - 1;
         return MAX_GAMEPAD_ID - 1;
     }
 
-    // One frame of collection over a mapping, with no plugin around it.
-    // InputSystem is a caller of this and so is Polled below, which is the
-    // whole design: chord specificity, axis edges, device activity and the
-    // mouse-button sample can't mean one thing in the ECS and another in a
-    // callback app if there's only one of each. The layered system still
-    // does its own collecting, because borrowing controls and cancelling
-    // held actions are things a plain table has no opinion about.
     static void collect_actions(const std::map<int, ValidInputs> &mapping,
                                 Collected &collector, int max_gamepad,
                                 const float dt, const Tuning tuning) {
@@ -1578,9 +1552,7 @@ struct input : developer::Plugin {
         };
 
         for (const auto &[action, vis] : mapping) {
-            // Id 0 always runs, pad or no pad: the keyboard rides along in
-            // the same pass, so skipping it would lose every key binding on
-            // a machine with nothing plugged in.
+            // Id 0 always runs: keyboard rides in the same pass.
             for (int i = 0; i <= std::max(0, max_gamepad); ++i) {
                 collect([](GamepadID g, const ValidInputs &v,
                            const AxisEdges &e, Tuning t) {
@@ -1611,27 +1583,11 @@ struct input : developer::Plugin {
         }
     }
 
-    // Action bindings for an app with no SystemManager (plant G3). You own
-    // the table, you say when a frame happens, and then you ask it questions:
-    //
-    //   input::Polled<Action> actions{{{Action::Jump, {input::KeyChord{keys::SPACE}}}}};
-    //   actions.update(dt);
-    //   if (actions.pressed(Action::Jump)) ...
-    //
-    // There's no UI context here and no injector either. Collection reads
-    // the same backend functions the plugin reads, so injected test input
-    // and a real keyboard arrive by the one door that already exists.
-    //
-    // update() is a separate call rather than something each question does
-    // lazily, because axis edges need last frame to compare against and a
-    // question that quietly advanced the frame would make the second
-    // question in a frame answer about a different one.
+    // Explicit update(dt): questions never advance the frame.
     template <typename Action = int> struct Polled {
         using Table = std::map<Action, ValidInputs>;
 
         Tuning tuning{DEADZONE, MOUSE_DELTA_SCALE};
-        // -1 means "ask the backend each frame", which is what you want
-        // unless you're pinning a pad count in a test.
         int max_gamepad = -1;
 
         Polled() = default;
@@ -1678,11 +1634,6 @@ struct input : developer::Plugin {
         bool pressed_repeat(Action action) const {
             return best(collected_.inputs_pressed_repeat, action) > 0.f;
         }
-        // The strongest binding this frame, in the units collection already
-        // uses: 1 for a key or button, the stick's magnitude past the
-        // deadzone, a mouse delta over mouse_delta_scale. An unbound action
-        // reads 0 rather than throwing, since "is the player doing this"
-        // has an honest answer even when nothing is bound to it.
         float amount(Action action) const {
             return best(collected_.inputs, action);
         }
