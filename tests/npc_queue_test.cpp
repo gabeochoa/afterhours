@@ -19,7 +19,7 @@ static void check(bool c, const char *e, int l) {
 int main() {
   npc_queue::Line line;
   line.front = {2, 0, 0};
-  line.direction = {0, 0, 5}; // not normalized on purpose
+  line.direction = {0, 0, 5};
   line.spacing = 0.8f;
   line.capacity = 3;
 
@@ -29,7 +29,6 @@ int main() {
   CHECK(std::fabs(line.slot_position(2).z - 1.6f) < 0.001f);
   CHECK(line.at_front() == 10);
 
-  // The whole skeleton, simulated: walk to slots, serve the front, leave.
   std::map<EntityID, Vec3> pos{{10, {2, 0, 6}}, {11, {4, 0, 7}}, {12, {0, 0, 8}}};
   std::vector<EntityID> served;
   std::map<EntityID, int> announcements;
@@ -58,7 +57,6 @@ int main() {
         announcements[12] == 1);
   CHECK(line.empty());
 
-  // A middle leave shuffles targets up; a dead front cannot stall the line.
   line.capacity = 0;
   for (EntityID id : {1, 2, 3, 4}) line.join(id);
   CHECK(line.leave(2));
@@ -71,7 +69,6 @@ int main() {
   CHECK(!line.advance(3, {2, 0, 0}).just_reached_front);
   CHECK(line.advance(99, {}).phase == npc_queue::Phase::NotInLine);
 
-  // Arriving matters: front of an empty line, still across the room.
   npc_queue::Line far;
   far.join(7);
   const auto walking = far.advance(7, {0, 0, 9});
