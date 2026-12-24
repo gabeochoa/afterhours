@@ -53,8 +53,14 @@ struct MouseState {
   bool middle_down = false;   // Middle button (button index 2)
   bool just_pressed = false;  // Matches UI convention
   bool just_released = false; // Matches UI convention
-  int press_frames = 0;       // Frame counter for multi-frame clicks
-  bool auto_release = false;  // When true, release after press_frames expires
+  // Per-button press state, indexed 0 left, 1 right, 2 middle. These
+  // used to be one shared counter and flag, and a left click on the frame
+  // after a right click renewed the count that was keeping the right
+  // button's grace window open -- so reset_frame resurrected a right
+  // press nobody clicked, and any test mixing buttons needed a settle
+  // frame. Buttons don't share anything now.
+  std::array<int, 3> press_frames{};   // Grace frames left for each press
+  std::array<bool, 3> auto_release{};  // Release each once its grace ends
   // Set by is_mouse_button_pressed(). The press survives one reset so a reader
   // that runs before the injecting command still sees it; once someone has
   // actually read it that survival is over, or the edge fires twice.
@@ -70,6 +76,22 @@ struct MouseState {
   bool right_press_read = false;
   bool right_just_released = false;
   bool middle_just_released = false;
+
+  bool &down_flag(int button) {
+    return button == 1 ? right_down : button == 2 ? middle_down : left_down;
+  }
+  bool &pressed_flag(int button) {
+    return button == 1 ? right_just_pressed
+                       : button == 2 ? middle_just_pressed : just_pressed;
+  }
+  bool &released_flag(int button) {
+    return button == 1 ? right_just_released
+                       : button == 2 ? middle_just_released : just_released;
+  }
+  bool &press_read_flag(int button) {
+    return button == 1 ? right_press_read
+                       : button == 2 ? middle_press_read : press_read;
+  }
 };
 inline MouseState mouse;
 
@@ -337,6 +359,59 @@ inline Position consume_mouse_delta() { return detail::mouse.delta; }
 
 inline Position get_mouse_delta() { return detail::mouse.delta; }
 
+/// Press a mouse button (0 left, 1 right, 2 middle).
+///
+/// The press edge answers every reader in the injecting frame. If nobody
+/// read it, it survives one reset_frame -- the reader may run before the
+/// command that injected it -- and then it's spent, read or not. With
+/// auto_release the button also lets go once that grace ends, which is a
+/// click; without it the button stays down until someone releases it, so
+/// a two-second hold is just a hold. Pressing a button that's already
+/// down starts a fresh grace but doesn't make a new edge: a second click
+/// scripted before the first released shouldn't invent a release between
+/// them, and real hardware can't press a down button either.
+inline void press_mouse_button(int button, bool auto_release) {
+  if (button < 0 || button > 2)
+    return;
+  auto &m = detail::mouse;
+  m.active = true;
+  if (!m.down_flag(button)) {
+    m.pressed_flag(button) = true;
+    m.press_read_flag(button) = false;
+  }
+  m.down_flag(button) = true;
+  m.released_flag(button) = false;
+  m.press_frames[button] = 1;
+  m.auto_release[button] = auto_release;
+}
+
+/// Hold or release a button across frames. One press edge, held for as
+/// many resets as the test likes, one release edge in the frame of the
+/// release call. Releasing a button that's up is no edge at all, and a
+/// hold that nobody read gets the same one-reset grace a click does.
+inline void set_mouse_button_down(int button, bool down) {
+  if (button < 0 || button > 2)
+    return;
+  auto &m = detail::mouse;
+  if (m.down_flag(button) == down)
+    return;
+  if (down) {
+    press_mouse_button(button, false);
+    return;
+  }
+  m.active = true;
+  m.down_flag(button) = false;
+  m.released_flag(button) = true;
+  m.press_frames[button] = 0;
+  m.auto_release[button] = false;
+}
+
+/// Hold or release the right button across frames. Unlike simulate_right_click
+/// this does not auto-release, so scripts can drag with it.
+inline void set_right_button_down(bool down) {
+  set_mouse_button_down(1, down);
+}
+
 /// Schedule a click at center of rectangle
 inline void schedule_click_at(float x, float y, float w, float h) {
   detail::pending_click = {true, x + w / 2, y + h / 2};
@@ -346,37 +421,19 @@ inline void schedule_click_at(float x, float y, float w, float h) {
 inline void inject_scheduled_click() {
   if (detail::pending_click.pending) {
     set_mouse_position(detail::pending_click.x, detail::pending_click.y);
-    detail::mouse.left_down = true;
-    detail::mouse.just_pressed = true;
+    set_mouse_button_down(0, true);
   }
 }
 
 /// Release scheduled click
 inline void release_scheduled_click() {
   if (detail::pending_click.pending && detail::mouse.left_down) {
-    detail::mouse.left_down = false;
+    set_mouse_button_down(0, false);
     detail::mouse.just_pressed = false;
-    detail::mouse.just_released = true;
     detail::pending_click.pending = false;
   }
 }
 
-/// Hold or release the right button across frames. Unlike simulate_right_click
-/// this does not auto-release, so scripts can drag with it.
-inline void set_right_button_down(bool down) {
-  auto &m = detail::mouse;
-  if (m.right_down == down)
-    return;
-  m.active = true;
-  m.auto_release = false;
-  m.right_down = down;
-  if (down) {
-    m.right_just_pressed = true;
-    m.right_press_read = false;
-  } else {
-    m.right_just_released = true;
-  }
-}
 
 /// Check mouse button state
 inline bool is_mouse_button_pressed() {
@@ -419,7 +476,15 @@ inline bool is_mouse_middle_button_released() {
   return detail::mouse.active && detail::mouse.middle_just_released;
 }
 
-/// Set scroll wheel delta for the current frame
+/// Set scroll wheel delta for the current frame.
+///
+/// One injected turn is delivered on at most one reading frame. Every
+/// reader in that frame sees the same value, and the reset after anyone
+/// read it clears it. A turn nobody read survives exactly one reset,
+/// because the scroll system can run before the command that set it, and
+/// dies at the reset after that rather than applying over whatever
+/// screen comes next. Setting a new turn replaces an unread one, and
+/// setting zero clears it.
 inline void set_mouse_wheel(float dx, float dy,
                             WheelDeltaKind kind = WheelDeltaKind::Notched) {
   detail::wheel.x = dx;
@@ -443,6 +508,33 @@ inline Position consume_wheel() {
   if (detail::wheel.x != 0.f || detail::wheel.y != 0.f)
     detail::wheel_read = true;
   return Position{detail::wheel.x, detail::wheel.y};
+}
+
+// What the injector currently holds, for a driver that doesn't want to
+// track every position and button it set. Reading this is a peek: it
+// doesn't mark a press or the wheel read, so checking the state can't
+// change which frame an edge ends on.
+struct MouseSnapshot {
+  Position position{};
+  Position delta{};
+  Position wheel{};
+  WheelDeltaKind wheel_kind = WheelDeltaKind::Notched;
+  bool active = false;
+  bool left_down = false;
+  bool right_down = false;
+  bool middle_down = false;
+};
+
+inline MouseSnapshot peek_mouse_state() {
+  const auto &m = detail::mouse;
+  return {m.pos,
+          m.delta,
+          {detail::wheel.x, detail::wheel.y},
+          detail::wheel.kind,
+          m.active,
+          m.left_down,
+          m.right_down,
+          m.middle_down};
 }
 
 /// Set the pinch magnification delta for the current frame.

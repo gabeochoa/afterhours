@@ -380,6 +380,7 @@ lighting_zones_test \
 	query_filters_test \
 	typed_entity_handle_test \
 	input_injector_mouse_delta_test \
+	injection_edges_test \
 	keymap_test \
 	label_clear_test \
 	hit_priority_test \
