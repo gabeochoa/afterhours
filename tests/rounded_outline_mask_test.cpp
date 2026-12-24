@@ -6,6 +6,7 @@
 
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/drawing_helpers.h>
+#include <afterhours/src/plugins/ui/border_rendering.h>
 #include <afterhours/src/plugins/ui/rounded_corners.h>
 
 #include <bitset>
@@ -125,6 +126,66 @@ int main() {
     check(any_lit(39, 98, 41, 100), "outline: sharp BL corner stays square");
     check(any_lit(118, 98, 120, 100),
           "outline: sharp BR corner stays square");
+  }
+
+  // Every mask, every path that reads the bits, on whichever backend this
+  // binary is. The same source builds the raylib and sokol suites, so a
+  // backend that maps a bit to a different corner fails its own copy.
+  // TL-only coverage is how the mapping could be doubted for a month: three
+  // corners were never asked.
+  {
+    using namespace afterhours::ui::imm;
+    // A point just inside each corner: lit when sharp, cut when rounded.
+    const int probe_x[4] = {115, 44, 115, 44}; // by bit: BR BL TR TL
+    const int probe_y[4] = {95, 95, 44, 44};
+    const char *names[4] = {"BR", "BL", "TR", "TL"};
+    check(TOP_LEFT == 3 && TOP_RIGHT == 2 && BOTTOM_LEFT == 1 &&
+              BOTTOM_RIGHT == 0,
+          "the documented bit layout");
+    check(RoundedCorners().bottom_round().get() == std::bitset<4>(0b0011) &&
+              RoundedCorners().left_round().get() == std::bitset<4>(0b1010) &&
+              RoundedCorners().right_round().get() == std::bitset<4>(0b0101),
+          "helpers mean what they say");
+
+    for (int mask = 0; mask < 16; ++mask) {
+      const std::bitset<4> corners(static_cast<unsigned long>(mask));
+      const auto fill = render([&] {
+        afterhours::draw_rectangle_rounded(rect, 1.0f, 12, kFg, corners);
+      });
+      const auto gradient = render([&] {
+        afterhours::draw_rectangle_rounded_gradient(rect, 1.0f, 12, corners,
+                                                     kFg, kFg);
+      });
+      const auto outline = render([&] {
+        afterhours::draw_rectangle_rounded_lines(rect, 1.0f, 12, kFg, corners);
+      });
+      const auto border = render([&] {
+        afterhours::ui::draw_uniform_border(rect, 1.0f, 12, corners, 4.f, kFg);
+      });
+      const auto any_lit = [](const std::vector<uint8_t> &px, int x, int y) {
+        for (int yy = y - 2; yy <= y + 2; ++yy)
+          for (int xx = x - 2; xx <= x + 2; ++xx)
+            if (lit(px, xx, yy)) return true;
+        return false;
+      };
+      // The extreme corner pixel, where an outline or border either turns
+      // square or is not there at all.
+      const int edge_x[4] = {119, 40, 119, 40};
+      const int edge_y[4] = {99, 99, 40, 40};
+      for (int bit = 0; bit < 4; ++bit) {
+        const bool rounded = corners.test(static_cast<size_t>(bit));
+        const std::string where =
+            std::string(names[bit]) + " mask " + corners.to_string();
+        check(lit(fill, probe_x[bit], probe_y[bit]) == !rounded,
+              "fill " + where);
+        check(lit(gradient, probe_x[bit], probe_y[bit]) == !rounded,
+              "gradient " + where);
+        check(any_lit(outline, edge_x[bit], edge_y[bit]) == !rounded,
+              "outline " + where);
+        check(any_lit(border, edge_x[bit], edge_y[bit]) == !rounded,
+              "border " + where);
+      }
+    }
   }
 
   g::shutdown();
