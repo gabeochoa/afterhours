@@ -68,10 +68,7 @@ while IFS= read -r file; do
   fi
 done < <(find "$PLUGIN_DIR" -name "*.h" -type f)
 
-# The external plugin example has to obey the rules its README teaches.
-# It may include ecs.h, plugin.h, its own headers and the standard
-# library -- nothing else from afterhours, and no relative path back
-# into the library, since a copied folder wouldn't have one.
+# The example gets ecs.h, plugin.h, its own headers and std.
 echo ""
 echo "Checking the external plugin example..."
 EXTERNAL_DIR="examples/catalog/plugins/external_plugin/weather"

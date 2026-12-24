@@ -1,10 +1,5 @@
 #pragma once
 
-// The two systems, and the pure schedule math underneath them. The
-// math is a free function on purpose: a game can ask what the sky will
-// be doing in ten minutes without simulating ten minutes, and a test
-// can pin a transition without standing up a world.
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -22,11 +17,7 @@ struct Reading {
   float precipitation = 0.f;
 };
 
-// What the sky reads at `elapsed`. Fronts run back to back; the first
-// transition_seconds of a front blend in from the one before it, so
-// rain arrives instead of switching on. Numbers blend linearly and
-// the named condition flips halfway. With loop off, the last front
-// simply stays.
+// Pure schedule math; fronts blend in over transition_seconds.
 inline Reading sample(const Sky &sky, float elapsed) {
   if (sky.fronts.empty())
     return {.temperature = sky.base_temperature};
@@ -71,21 +62,22 @@ inline Reading sample(const Sky &sky, float elapsed) {
           blend(previous.precipitation, current.precipitation)};
 }
 
+inline void refresh(Sky &sky) {
+  const Reading now = sample(sky, sky.elapsed);
+  sky.condition = now.condition;
+  sky.wind = now.wind;
+  sky.temperature = now.temperature;
+  sky.precipitation = now.precipitation;
+}
+
 struct AdvanceSky : afterhours::System<Sky> {
   void for_each_with(afterhours::Entity &, Sky &sky, float dt) override {
     sky.elapsed += dt;
-    const Reading now = sample(sky, sky.elapsed);
-    sky.condition = now.condition;
-    sky.wind = now.wind;
-    sky.temperature = now.temperature;
-    sky.precipitation = now.precipitation;
+    refresh(sky);
   }
 };
 
-// Runs after AdvanceSky, so entities feel this frame's sky rather than
-// last frame's. It keeps the collection it was installed into instead
-// of asking the thread's default, which is what lets two worlds have
-// different weather.
+// Keeps its installed collection, so two worlds can differ.
 struct ApplyWeather : afterhours::System<Exposed> {
   afterhours::EntityCollection &world;
   const Sky *sky = nullptr;
@@ -93,7 +85,6 @@ struct ApplyWeather : afterhours::System<Exposed> {
   explicit ApplyWeather(afterhours::EntityCollection &world_)
       : world(world_) {}
 
-  // Look the singleton up once per pass, not once per entity.
   void once(float) override { sky = world.get_singleton_cmp<Sky>(); }
 
   void for_each_with(afterhours::Entity &, Exposed &e, float dt) override {
@@ -101,8 +92,6 @@ struct ApplyWeather : afterhours::System<Exposed> {
       return;
     const float cover = std::clamp(e.shelter, 0.f, 1.f);
     const float rain = sky->precipitation * (1.f - cover);
-    // Soaking is quicker than drying, and cover speeds the drying it
-    // can't do outdoors in a storm.
     e.wetness = std::clamp(e.wetness + rain * dt * 0.25f -
                                (rain > 0.f ? 0.f : dt * 0.01f * (1.f + cover)),
                            0.f, 1.f);

@@ -1,11 +1,4 @@
-// A host game for the weather plugin next door. This file is the
-// part you'd write yourself: install the plugin into a world, put
-// Exposed on the things weather reaches, and read the sky where the
-// game makes a decision.
-//
-// The plugin lives in weather/ and includes nothing from this
-// directory. Copying that folder into another game is the whole
-// installation.
+// A host game; weather/ is the copyable plugin.
 
 #include <cstdio>
 #include <string>
@@ -21,9 +14,6 @@ struct Staff : BaseComponent {
   float speed = 1.f;
 };
 
-// The game's own system, reading what the plugin produced. Wet staff
-// move slower, which is a game rule and belongs here rather than in
-// the plugin.
 struct WetShoes : System<Staff, weather::Exposed> {
   void for_each_with(Entity &, Staff &staff, weather::Exposed &e,
                      float) override {
@@ -68,7 +58,6 @@ int main() {
   cook.addComponent<weather::Exposed>().shelter = 1.f;
   world.merge_entity_arrays();
 
-  // A forecast doesn't cost a simulation: sample() is pure.
   const weather::Reading later = weather::sample(*weather::sky(world), 50.f);
   std::printf("forecast for t=50s: %.*s, %.1fC\n",
               static_cast<int>(weather::name(later.condition).size()),
@@ -95,7 +84,6 @@ int main() {
     std::printf("FAIL: the forecast missed the rain\n");
     return 1;
   }
-  // The courier got rained on and then had a dry spell to recover in.
   if (courier.get<Staff>().speed >= 1.f) {
     std::printf("FAIL: wet shoes should still be slowing the courier\n");
     return 1;

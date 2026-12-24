@@ -1,13 +1,3 @@
-// The weather plugin in examples/catalog/plugins/external_plugin,
-// tested the way an outside author would test their own. It's here
-// rather than only in the catalog sweep so a core change that bends a
-// plugin written against the public boundary fails in this suite,
-// instead of in somebody's game months after a submodule bump.
-//
-// Including the plugin's own header is also the compile check: this
-// translation unit asks for nothing else from afterhours, so the
-// plugin has to stand up on ecs.h and plugin.h alone.
-
 #include <cmath>
 #include <cstdio>
 
@@ -47,7 +37,6 @@ void transitions_blend() {
   PluginContext(systems, world).use(rainy());
   const weather::Sky &sky = *weather::sky(world);
 
-  // Halfway into the ten-second window at the start of the rain.
   const weather::Reading arriving = weather::sample(sky, 25.f);
   check(near(arriving.precipitation, 0.5f), "rain arrives gradually");
   check(near(arriving.temperature, 5.f), "temperature blends with it");
@@ -93,7 +82,6 @@ void shelter_and_drying() {
             covered.get<weather::Exposed>().feels_like,
         "wet and windy feels colder than dry and sheltered");
 
-  // The schedule ends on rain, so give this world a dry sky to dry in.
   weather::sky(world)->fronts = {{.condition = weather::Condition::Clear,
                                   .seconds = 100.f}};
   weather::sky(world)->restart();
