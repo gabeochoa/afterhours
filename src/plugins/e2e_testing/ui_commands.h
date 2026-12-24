@@ -1609,17 +1609,19 @@ inline bool parse_prop_assertion(const std::string &arg, std::string &prop,
   return true;
 }
 
-// The alpha every colour property compares at: own HasOpacity times
-// ancestors', which is what bg= and fg= have always used.
 inline Color with_effective_opacity(const Entity &entity, Color color) {
   const float opacity = ui::detail::compute_effective_opacity(entity);
   return opacity < 1.0f ? colors::opacity_pct(color, opacity) : color;
 }
+inline std::string color_mismatch(const std::string &prop, Color want,
+                                  Color actual) {
+  return format_hex_color(want) == format_hex_color(actual)
+             ? ""
+             : std::format("{}={} but got {}", prop, format_hex_color(want),
+                           format_hex_color(actual));
+}
 
-// "span12_color" -> {12, "color"}. Indices are zero-based, like the vector
-// a script author handed to with_styled_label; only color and text are
-// properties, so span0_weight stays an unknown property rather than a
-// half-understood one.
+// "span12_color" -> {12,"color"}, zero-based; only color/text.
 inline bool parse_span_property(const std::string &prop, size_t &index,
                                 std::string_view &field) {
   std::string_view rest = prop;
@@ -1711,18 +1713,10 @@ inline std::string check_ui_property(const Entity &entity,
     // is not applied: it needs the live pointer state and context theme,
     // which this check cannot see.
     actual = with_effective_opacity(entity, actual);
-    if (actual.r != want.r || actual.g != want.g || actual.b != want.b ||
-        actual.a != want.a)
-      return std::format("{}={} but got {}", prop, format_hex_color(want),
-                         format_hex_color(actual));
-    return "";
+    return color_mismatch(prop, want, actual);
   }
   else if (prop == "spans" || prop.starts_with("span")) {
-    // The runs HasLabel stores, which is where syntax colour actually
-    // lives: fg= reads the label's single resolved colour and text= the
-    // concatenated string, so neither could see a highlighted line change
-    // hue. These are the stored runs, before wrapping or ellipsis cuts
-    // them into painted fragments.
+    // Stored runs, before wrapping/ellipsis fragments.
     static const std::vector<ui::TextSpan> no_spans;
     const auto &spans =
         entity.has<ui::HasLabel>() ? entity.get<ui::HasLabel>().spans : no_spans;
@@ -1730,8 +1724,7 @@ inline std::string check_ui_property(const Entity &entity,
       long long want = 0;
       const char *end = expected.data() + expected.size();
       const auto parsed = std::from_chars(expected.data(), end, want);
-      // ec, not just ptr: an empty value leaves ptr at end and want at 0,
-      // so `spans=` would otherwise pass as spans=0.
+      // ec too: empty leaves ptr at end, would pass as 0.
       if (parsed.ec != std::errc() || parsed.ptr != end || want < 0)
         return std::format("spans={} is not a non-negative whole number",
                            expected);
@@ -1761,11 +1754,7 @@ inline std::string check_ui_property(const Entity &entity,
       return "";
     }
     const Color actual = with_effective_opacity(entity, span.color);
-    if (actual.r != want.r || actual.g != want.g || actual.b != want.b ||
-        actual.a != want.a)
-      return std::format("{}={} but got {}", prop, format_hex_color(want),
-                         format_hex_color(actual));
-    return "";
+    return color_mismatch(prop, want, actual);
   }
   else {
     return std::format("unknown property '{}'", prop);

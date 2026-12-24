@@ -483,9 +483,6 @@ TEST(parse_hex_color_accepts_six_and_eight_digits) {
   CHECK(!ui_commands::parse_hex_color("0x1020", c));
 }
 
-// hanabi #61 remainder: bg/fg and quoted values landed, but a syntax-
-// highlighted line keeps its colours in HasLabel::spans, where neither
-// property could see them.
 TEST(assert_ui_span_properties) {
   ui_test::ImmTestHarness h;
   h.begin_frame();
@@ -516,15 +513,12 @@ TEST(assert_ui_span_properties) {
   };
 
   CHECK(prop(code, "spans", "3").empty());
-  // Zero-based, like the vector with_styled_label took.
   CHECK(prop(code, "span0_color", "#c695ea").empty());
   CHECK(prop(code, "span0_color", "#c695eaff").empty());
   CHECK(prop(code, "span1_color", "#d4d4d480").empty());
   CHECK(prop(code, "span2_color", "#b5cea8").empty());
   CHECK(prop(code, "span0_text", "int ").empty());
   CHECK(prop(code, "span1_text", "x = ").empty());
-  // Effective opacity scales alpha exactly as it does for fg=, so the
-  // unfaded six-digit spelling stops passing under a faded ancestor.
   CHECK(prop(faded, "span0_color", "#c695ea7f").empty());
   CHECK(!prop(faded, "span0_color", "#c695ea").empty());
   CHECK(prop(plain, "spans", "0").empty());
@@ -557,7 +551,6 @@ TEST(assert_ui_span_properties) {
   CHECK(prop(code, "span_color", "#c695ea")
             .find("unknown property 'span_color'") != std::string::npos);
 
-  // Through the script a test actually writes, spaces and all.
   ScriptFile file(
       R"e2e(assert_ui code_block_line spans=3 span0_color=#c695ea span1_text="x = " text="int x = 1")e2e");
   auto parsed = parse_script(file.path.string()).front();
