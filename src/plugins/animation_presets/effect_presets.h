@@ -78,9 +78,6 @@ inline motion::Timeline effect_timeline(float seconds = 0.9f) {
   return {.keys = {{0.f, 0.f}, {seconds, 1.f}}, .curve = motion::curves::ease_out_quad};
 }
 
-// What the presets used to hard-code: blur radius 6, the x axis, the
-// centre, full strength. Defaults are those numbers, so existing callers
-// draw the same quad.
 struct EffectParams {
   float radius = 6.f;
   bool vertical = false; // flip/shear/stretch along y instead of x

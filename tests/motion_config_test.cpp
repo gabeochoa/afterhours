@@ -438,7 +438,6 @@ int main() {
     } ctx;
     Entity &e = EntityHelper::createEntity();
     EntityHelper::merge_entity_arrays();
-    // initial pose, then a state rule moves it; text/border colours fade.
     std::vector<MotionRule> rules{
         initial({.opacity = 0.f}).rule,
         on_state(true, {.opacity = 1.f,

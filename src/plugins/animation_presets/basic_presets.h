@@ -55,8 +55,6 @@ inline motion::Timeline pulse(float seconds = 0.5f) {
 
 enum struct Direction { Left, Right, Up, Down };
 
-// In from any side, in design units if the caller says so:
-// slide_in(Direction::Down, h720(24)) arrives from below at any resolution.
 inline ui_motion::MotionRule slide_in(Direction from, ui::Size distance,
                                       float seconds = 0.25f, float delay = 0.f) {
   ui_motion::MotionProps props;
@@ -79,8 +77,6 @@ inline ui_motion::MotionRule slide_in(Direction from, float pixels_ = 24.f,
   return slide_in(from, ui::pixels(pixels_), seconds, delay);
 }
 
-// The timeline presets as rules, so a widget can carry them in its config
-// instead of a hand-advanced track beside it.
 inline ui_motion::MotionRule shake_rule(size_t stamp, float amplitude_px = 6.f,
                                         float seconds = 0.28f) {
   ui_motion::MotionRule r{ui_motion::MotionTrigger::Change,

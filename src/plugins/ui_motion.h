@@ -29,9 +29,6 @@ struct MotionProp {
   MotionProp(float value) : set(true), to(value) {}
   MotionProp(float start, float end)
       : set(true), has_from(true), from(start), to(end) {}
-  // Translate in design units: .translate_y = {h720(24), h720(0)} resolves
-  // against the screen in the hook, instead of raw pixels that are wrong
-  // at every resolution but the one they were tuned on.
   std::optional<ui::Size> from_size;
   std::optional<ui::Size> to_size;
   MotionProp(ui::Size value) : set(true), to_size(value) {}
@@ -646,14 +643,9 @@ inline MotionExt on_change(size_t stamp, MotionProps props,
   return {r};
 }
 
-// The pose it is in before anything drives it. Snapped on the first
-// build only; other rules move it from there.
 inline MotionExt initial(MotionProps props) {
   return {{MotionTrigger::Initial, props}};
 }
-// A cycle: props are the from/to of each property, the timeline is the
-// shape of one pass (Loop or PingPong; Once is taken as Loop, because a
-// loop that plays once is an appear).
 inline MotionExt loop(MotionProps props, motion::Timeline cycle) {
   if (cycle.repeat == motion::Timeline::Repeat::Once)
     cycle.repeat = motion::Timeline::Repeat::Loop;
@@ -661,9 +653,6 @@ inline MotionExt loop(MotionProps props, motion::Timeline cycle) {
   return {r};
 }
 
-// Where a placed overlay should grow from: the edge touching its anchor.
-// Below the anchor it scales from its top, above from its bottom, and so
-// on -- Placed.used already knows which side won the flip.
 inline Vector2Type origin_for(ui::overlay::Placement used) {
   using P = ui::overlay::Placement;
   switch (used) {
@@ -738,8 +727,6 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
           r.delay += extra;
     }
   }
-  // Design-unit translation resolves here, against the same screen and
-  // scaling the config's own translate used.
   {
     float sw = 1280.f, sh = 720.f;
     if (EntityHelper::has_singleton<window_manager::ProvidesCurrentResolution>())
@@ -806,8 +793,6 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
         border.left.color = *mv.border;
   }
   if (mv.blur.has_value()) {
-    // 64 is the theme's own ceiling; reduced motion skips blur entirely,
-    // because a blurred panel is vestibular load with no information in it.
     const float radius = std::isfinite(*mv.blur)
                              ? std::clamp(*mv.blur, 0.f, 64.f)
                              : 0.f;

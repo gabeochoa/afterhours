@@ -48,8 +48,7 @@ inline void run_init_hooks(Ctx &ctx, Entity &entity, const ComponentConfig &conf
     hook(static_cast<void *>(&ctx), entity, config);
 }
 
-// After label, border and the rest of init: a hook that paints text or a
-// border is overwritten if it runs with the early hooks.
+// After label/border init, which would overwrite an early hook's paint.
 inline std::vector<InitHook> &post_init_hooks() {
   static std::vector<InitHook> hooks;
   return hooks;
