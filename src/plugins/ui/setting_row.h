@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <type_traits>
 #include <string>
 #include <variant>
 #include <vector>
@@ -24,7 +25,8 @@ enum struct SettingRowControlType {
   Slider,   // Inline slider for 0.0-1.0 values
   Integer,  // Stepper over a signed range, without an option list
   Display,  // Read-only value display (no interaction)
-  Dropdown, // Opens dropdown (future support)
+  Dropdown, // Opens dropdown
+  Custom,   // The caller builds the control (setting_row_custom)
 };
 
 /// Configuration for a setting row control value
@@ -135,6 +137,41 @@ struct SettingRowConfig {
     return *this;
   }
 };
+
+/// What the row hands a custom control. The row has already decided the
+/// height, the font and whether the row is disabled, and it enforces those
+/// after the callback returns; `config` carries them (with the caller's slot
+/// overrides merged in) so a control built from it simply agrees.
+struct SettingRowControl {
+  float row_height = 44.0f;
+  bool disabled = false;
+  ComponentConfig config;
+};
+
+namespace detail {
+// A custom control is ordinary widgets, so it would otherwise be the one
+// kind of row that stayed clickable and tabbable when its row said no.
+// Hit-testing already refuses an inert subtree; this covers the keyboard
+// and HandleClicks, which ask the entity itself.
+inline void enforce_row_state(Entity &slot, bool disabled, bool skip_tabbing) {
+  if (!slot.has<UIComponent>())
+    return;
+  for (EntityID child_id : slot.get<UIComponent>().children) {
+    OptEntity child = UICollectionHolder::getEntityForID(child_id);
+    if (!child.valid())
+      continue;
+    Entity &e = child.asE();
+    if (disabled) {
+      e.addComponentIfMissing<IsDisabled>();
+      if (e.has<HasLabel>())
+        e.get<HasLabel>().set_disabled(true);
+    }
+    if (skip_tabbing && e.has<UIComponent>())
+      e.get<UIComponent>().skip_when_tabbing = true;
+    enforce_row_state(e, disabled, skip_tabbing);
+  }
+}
+} // namespace detail
 
 /// Renders a labeled setting row with the pattern:
 /// [Icon] Label .............. [Control]
@@ -451,6 +488,47 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
     }
     break;
   }
+
+  case SettingRowControlType::Custom: {
+    if constexpr (std::is_invocable_v<ValueT &, decltype(ctx), Entity &,
+                                      const SettingRowControl &>) {
+      // Slot overrides restyle the control, as they do for the built-ins.
+      // Height, disabled and tabbing are re-pinned afterwards because they
+      // belong to the row: a slot config asking for a 90px control in a
+      // 44px row would otherwise just overflow its neighbours.
+      auto control_cfg =
+          ComponentConfig::inherit_from(config, "setting_row_custom");
+      control_cfg.with_size(ComponentSize{
+                        children(), pixels(std::max(1.f, row_h - 8.f))})
+          .with_alignment(TextAlignment::Center);
+      if (row_config.slot_control_config)
+        control_cfg =
+            control_cfg.apply_overrides(*row_config.slot_control_config);
+      control_cfg.size.y_axis = pixels(std::max(1.f, row_h - 8.f));
+      control_cfg.disabled = config.disabled;
+      control_cfg.skip_when_tabbing = config.skip_when_tabbing;
+
+      auto slot_cfg = ComponentConfig{}
+                          .with_size(ComponentSize{children(),
+                                                   pixels((int)row_h)})
+                          .with_background(Theme::Usage::None)
+                          .with_overflow(Overflow::Hidden, Axis::Y)
+                          .with_debug_name("setting_row_control");
+      slot_cfg.flex_direction = FlexDirection::Row;
+      slot_cfg.align_items = AlignItems::Center;
+      slot_cfg.justify_content = JustifyContent::FlexEnd;
+      slot_cfg.disabled = config.disabled;
+      slot_cfg.inert = config.disabled;
+      auto slot = div(ctx, mk(entity), slot_cfg);
+
+      const SettingRowControl control{row_h, config.disabled, control_cfg};
+      const bool reported = static_cast<bool>(value(ctx, slot.ent(), control));
+      detail::enforce_row_state(slot.ent(), config.disabled,
+                                config.skip_when_tabbing);
+      changed = reported && !config.disabled;
+    }
+    break;
+  }
   }
 
   return {changed, entity};
@@ -544,6 +622,42 @@ setting_row_display(HasUIContext auto &ctx, EntityParent ep_pair,
                    SettingRowConfig row_config = SettingRowConfig()) {
   row_config = detail::prepare_row(row_config, label, SettingRowControlType::Display, icon, icon_color);
   return setting_row(ctx, ep_pair, row_config, value, config);
+}
+
+/// A setting row whose control the caller builds: teal LCD readouts,
+/// segmented keycap chips, a fader with its own fill pass -- the screens that
+/// hand-built every row because a slot config could restyle a toggle but
+/// never replace it.
+///
+/// The callback receives the context, the slot entity to build under, and a
+/// SettingRowControl carrying the row's height, disabled state and a config
+/// to build from. It returns whether the value changed, as a bool or an
+/// ElementResult, and the row reports exactly that -- a click on the already
+/// selected chip stays false if the callback says so. Height, disabled and
+/// tabbing stay with the row either way.
+///
+/// ```cpp
+/// setting_row_custom(ctx, mk(parent), "Difficulty",
+///     [&](auto &ctx, Entity &slot, const SettingRowControl &ctl) {
+///       bool changed = false;
+///       for (int i = 0; i < 3; ++i)
+///         if (button(ctx, mk(slot, i), chip(ctl, i)) && difficulty != i)
+///           difficulty = i, changed = true;
+///       return changed;
+///     });
+/// ```
+template <typename Fn>
+ElementResult setting_row_custom(HasUIContext auto &ctx, EntityParent ep_pair,
+                                 const std::string &label, Fn &&callback,
+                                 const std::string &icon = "",
+                                 Color icon_color = colors::soft_blue,
+                                 ComponentConfig config = ComponentConfig(),
+                                 SettingRowConfig row_config = SettingRowConfig()) {
+  row_config = detail::prepare_row(row_config, label,
+                                   SettingRowControlType::Custom, icon,
+                                   icon_color);
+  return setting_row(ctx, ep_pair, row_config,
+                     std::forward<Fn>(callback), config);
 }
 
 } // namespace imm
