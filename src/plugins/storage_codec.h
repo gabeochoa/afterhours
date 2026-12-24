@@ -33,12 +33,7 @@ template <typename T> struct DecodeResult {
   std::optional<T> value;
   int found_version = 0;
   int current_version = 0;
-  // The envelope around the payload, which versions separately from it.
-  // Envelope 2 carries a checksum and is the only thing encode writes.
-  // Envelope 1 predates checksums and still reads, because refusing it
-  // would throw away saves that are probably fine, but nothing verified
-  // those bytes: checksum_verified stays false, and a caller who would
-  // rather not trust them decides that from the result.
+  // Envelope 1 still reads unverified; encode only writes checksummed 2.
   int envelope_version = 0;
   bool checksum_verified = false;
   std::string message;
@@ -54,22 +49,18 @@ inline constexpr std::string_view MAGIC_PREFIX = "afterhours-storage-codec/";
 inline constexpr std::string_view MAGIC = "afterhours-storage-codec/2";
 inline constexpr int ENVELOPE_VERSION = 2;
 
-inline std::optional<int> parse_version(std::string_view text) {
-  if (text.empty()) return std::nullopt;
-  int value = 0;
-  const auto r = std::from_chars(text.data(), text.data() + text.size(), value);
-  if (r.ec != std::errc{} || r.ptr != text.data() + text.size())
+template <typename T>
+std::optional<T> parse_number(std::string_view text, int base = 10) {
+  T value{};
+  const auto r =
+      std::from_chars(text.data(), text.data() + text.size(), value, base);
+  if (text.empty() || r.ec != std::errc{} ||
+      r.ptr != text.data() + text.size())
     return std::nullopt;
   return value;
 }
 
-// Corruption detection, not tamper evidence. FNV-1a 64 through core_hash,
-// the hash canonical snapshots already use, so the library doesn't grow a
-// third checksum for one more format. It covers the header and the version
-// line as well as the payload, because a damaged version shouldn't get to
-// report a save as too new or send it through the wrong migrations. Anyone
-// who wants to change a save on purpose can recompute it in three lines, so
-// don't sell it as protection against that.
+// Corruption only; header+version are covered so damage can't pick migrations.
 inline std::uint64_t envelope_checksum(std::string_view header,
                                        std::string_view payload) {
   const std::string bytes = std::string(header) + std::string(payload);
@@ -88,13 +79,8 @@ inline std::string checksum_text(std::uint64_t checksum) {
 }
 
 inline std::optional<std::uint64_t> parse_checksum(std::string_view text) {
-  if (text.size() != 16) return std::nullopt;
-  std::uint64_t value = 0;
-  const auto r =
-      std::from_chars(text.data(), text.data() + text.size(), value, 16);
-  if (r.ec != std::errc{} || r.ptr != text.data() + text.size())
-    return std::nullopt;
-  return value;
+  return text.size() == 16 ? parse_number<std::uint64_t>(text, 16)
+                           : std::nullopt;
 }
 
 struct Envelope {
@@ -106,10 +92,7 @@ struct Envelope {
   bool checksum_verified = false;
 };
 
-// Envelope 2 is the magic line, the payload version, sixteen hex digits of
-// checksum, then the payload verbatim. Envelope 1 simply lacks the checksum
-// line, which is why the version lives in the magic: telling them apart by
-// sniffing the third line would misread a v1 payload that starts with hex.
+// The magic names the version; line 3 would misread hex-starting v1 payloads.
 inline Envelope parse_envelope(std::string_view text) {
   Envelope env;
   const auto first = text.find('\n');
@@ -119,15 +102,13 @@ inline Envelope parse_envelope(std::string_view text) {
     env.error = "not a storage-codec envelope";
     return env;
   }
-  const auto envelope = parse_version(magic.substr(MAGIC_PREFIX.size()));
+  const auto envelope = parse_number<int>(magic.substr(MAGIC_PREFIX.size()));
   if (!envelope || *envelope < 1) {
     env.error = "not a storage-codec envelope";
     return env;
   }
   env.envelope_version = *envelope;
   if (*envelope > ENVELOPE_VERSION) {
-    // Written by a newer library. Calling it corrupt would be a lie about
-    // the player's save, and its header may not even have these fields.
     env.too_new = true;
     env.error = "envelope version is newer than this build";
     return env;
@@ -142,7 +123,7 @@ inline Envelope parse_envelope(std::string_view text) {
     env.error = "envelope has no payload separator";
     return env;
   }
-  const auto found = parse_version(rest.substr(0, second));
+  const auto found = parse_number<int>(rest.substr(0, second));
   if (!found || *found < 1) {
     env.error = "envelope has a malformed version";
     return env;
@@ -174,9 +155,7 @@ inline Envelope parse_envelope(std::string_view text) {
 }
 }
 
-// The payload version, or nothing when the envelope doesn't parse. A v2
-// envelope that fails its checksum doesn't parse, so a version read out of
-// damaged bytes never reaches a caller deciding what to do with a save.
+// Payload version; a failed checksum doesn't parse, so damage stays hidden.
 inline std::optional<int> peek_version(std::string_view text) {
   const auto env = detail::parse_envelope(text);
   return env.error.empty() ? std::optional<int>(env.version) : std::nullopt;

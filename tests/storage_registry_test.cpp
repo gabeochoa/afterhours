@@ -26,7 +26,6 @@ static void check(bool c, const char *e, int line) {
 
 namespace {
 
-// Component serializables in payload formats no JSON got near, on purpose.
 struct Health {
   int hp = 0, max_hp = 0;
   bool operator==(const Health &) const = default;
@@ -58,6 +57,32 @@ std::optional<int> number(std::string_view text) {
   return value;
 }
 
+// "<int><sep><rest>", the shape most of these codecs use.
+std::optional<std::pair<int, std::string_view>> head(std::string_view text,
+                                                     char sep) {
+  const auto at = text.find(sep);
+  if (at == std::string_view::npos)
+    return std::nullopt;
+  const auto n = number(text.substr(0, at));
+  return n ? std::optional(std::pair{*n, text.substr(at + 1)}) : std::nullopt;
+}
+
+std::optional<std::pair<int, int>> two(std::string_view text, char sep) {
+  const auto first = head(text, sep);
+  const auto second = first ? number(first->second) : std::nullopt;
+  return second ? std::optional(std::pair{first->first, *second})
+                : std::nullopt;
+}
+
+template <typename Fn> bool throws(Fn &&fn) {
+  try {
+    fn();
+  } catch (const std::invalid_argument &) {
+    return true;
+  }
+  return false;
+}
+
 Codec<Health> health_codec() {
   return Codec<Health>(
       2,
@@ -65,14 +90,9 @@ Codec<Health> health_codec() {
         return std::to_string(h.hp) + "/" + std::to_string(h.max_hp);
       },
       [](std::string_view text) -> std::optional<Health> {
-        const auto slash = text.find('/');
-        if (slash == std::string_view::npos)
-          return std::nullopt;
-        const auto hp = number(text.substr(0, slash));
-        const auto max = number(text.substr(slash + 1));
-        if (!hp || !max)
-          return std::nullopt;
-        return Health{*hp, *max};
+        const auto hp = two(text, '/');
+        return hp ? std::optional(Health{hp->first, hp->second})
+                  : std::nullopt;
       },
       {[](std::string_view v1) -> std::optional<std::string> {
         return number(v1) ? std::optional(std::string(v1) + "/100")
@@ -89,13 +109,10 @@ CodecRegistry game_codecs() {
                             return std::to_string(t.id) + ";" + t.name;
                           },
                           [](std::string_view text) -> std::optional<Team> {
-                            const auto at = text.find(';');
-                            const auto id = at == std::string_view::npos
-                                                ? std::nullopt
-                                                : number(text.substr(0, at));
-                            if (!id)
-                              return std::nullopt;
-                            return Team{*id, std::string(text.substr(at + 1))};
+                            const auto t = head(text, ';');
+                            return t ? std::optional(
+                                           Team{t->first, std::string(t->second)})
+                                     : std::nullopt;
                           }));
   (void)registry.add<Wallet>(
       "wallet",
@@ -111,13 +128,10 @@ CodecRegistry game_codecs() {
                     return std::to_string(s.rerolls) + "\n" + s.drinks;
                   },
                   [](std::string_view text) -> std::optional<Shop> {
-                    const auto at = text.find('\n');
-                    const auto rerolls = at == std::string_view::npos
-                                             ? std::nullopt
-                                             : number(text.substr(0, at));
-                    if (!rerolls)
-                      return std::nullopt;
-                    return Shop{*rerolls, std::string(text.substr(at + 1))};
+                    const auto sh = head(text, '\n');
+                    return sh ? std::optional(
+                                    Shop{sh->first, std::string(sh->second)})
+                              : std::nullopt;
                   }));
   (void)registry.add<Outcome>(
       "outcome",
@@ -127,14 +141,9 @@ CodecRegistry game_codecs() {
                               std::to_string(o.kos);
                      },
                      [](std::string_view text) -> std::optional<Outcome> {
-                       const auto at = text.find(',');
-                       if (at == std::string_view::npos)
-                           return std::nullopt;
-                       const auto damage = number(text.substr(0, at));
-                       const auto kos = number(text.substr(at + 1));
-                       if (!damage || !kos)
-                         return std::nullopt;
-                       return Outcome{*damage, *kos};
+                       const auto o = two(text, ',');
+                       return o ? std::optional(Outcome{o->first, o->second})
+                                : std::nullopt;
                      }));
   return registry;
 }
@@ -174,9 +183,6 @@ struct World {
   }
 };
 
-// The one function a game writes. Every profile goes through it, which is
-// the point: a component can't be described one way for battle and another
-// way for the report if there's only one place describing it.
 Status offer_all(ProfileWriter &writer, const World &world) {
   const auto identity_of = world.identity_of();
   if (auto s = writer.add<Health>("health", world.health, identity_of); !s)
@@ -232,7 +238,6 @@ int main() {
     CHECK(wrong.message.find("Wallet") != std::string::npos);
     const auto right = registry.get<Health>("health");
     CHECK(right.ok() && right->current_version() == 2);
-    // Registering more doesn't move a codec somebody's already holding.
     CodecRegistry growing = game_codecs();
     const auto *before = growing.get<Health>("health").codec;
     (void)growing.add<Wallet>("spare", *growing.get<Wallet>("wallet").codec);
@@ -262,13 +267,11 @@ int main() {
         Wallet{777001});
   CHECK(at(save.extract<Shop>(registry, "shop"), "alpha") ==
         Shop{2, std::string("secret-cola\0fizz\nrare", 21)});
-  // Charlie has no wallet, which isn't the same as a wallet of zero.
   CHECK(!at(save.extract<Wallet>(registry, "wallet"), "charlie"));
   CHECK(save.extract<Wallet>(registry, "wallet").value->size() == 2);
   CHECK(at(report.extract<Outcome>(registry, "outcome"), "alpha") ==
         Outcome{555001, 3});
 
-  // Outside the profile means outside the bytes, not just outside the API.
   CHECK(battle.extract<Wallet>(registry, "wallet").error ==
         Error::NotInProfile);
   CHECK(report.extract<Shop>(registry, "shop").error == Error::NotInProfile);
@@ -282,7 +285,6 @@ int main() {
   CHECK(battle.components == std::vector<std::string>({"health", "team"}));
 
   {
-    // Same world, same profile, same bytes.
     const ProfileSnapshot again =
         build(registry, world, {"battle", {"health", "team"}});
     CHECK(again.encode() == battle.encode());
@@ -299,8 +301,6 @@ int main() {
   }
 
   {
-    // A typo in the shared offer function fails under a profile that never
-    // wanted the component, because validation comes before the skip.
     ProfileWriter writer(
         registry, {"battle", {"health", "team"}},
         snapshot::canonicalize(world.entities, world.identity_of()));
@@ -311,28 +311,15 @@ int main() {
     CHECK(writer.add<Health>("health", world.health, world.identity_of()).ok());
     CHECK(writer.add<Health>("health", world.health, world.identity_of())
               .error == Error::AlreadyAdded);
-    // Skipped, so offering it twice still isn't an error.
     CHECK(writer.add<Wallet>("wallet", world.wallet, world.identity_of()).ok());
     CHECK(writer.add<Wallet>("wallet", world.wallet, world.identity_of()).ok());
 
-    bool threw = false;
-    try {
-      ProfileWriter leaking(registry, {"battle", {"health"}}, save.snap);
-    } catch (const std::invalid_argument &) {
-      threw = true;
-    }
-    CHECK(threw);
-    threw = false;
-    try {
-      const SnapshotProfile repeated("battle", {"health", "health"});
-    } catch (const std::invalid_argument &) {
-      threw = true;
-    }
-    CHECK(threw);
+    CHECK(throws(
+        [&] { ProfileWriter x(registry, {"battle", {"health"}}, save.snap); }));
+    CHECK(throws([] { const SnapshotProfile x("battle", {"health", "health"}); }));
   }
 
   {
-    // Documents refuse damage and shapes they didn't claim.
     std::string damaged = save.encode();
     damaged[damaged.size() - 3] =
         damaged[damaged.size() - 3] == 'a' ? 'b' : 'a';
@@ -358,8 +345,6 @@ int main() {
   }
 
   {
-    // A component migrates inside a profile, because the profile never
-    // learned its format in the first place.
     CodecRegistry old_build;
     (void)old_build.add<Health>(
         "health",
@@ -388,13 +373,12 @@ int main() {
         snapshot::canonicalize(world.entities, world.identity_of()));
     CHECK(ahead.add<Health>("health", world.health, world.identity_of()).ok());
     const auto newer = ProfileSnapshot::decode(ahead.finish().encode());
-    CHECK(newer.ok()); // the shape reads; the component is what's too new
+    CHECK(newer.ok());
     CHECK(newer.value->extract<Health>(registry, "health").error ==
           Error::TooNew);
   }
 
   {
-    // Live entities, through take_components, in a collection of their own.
     struct LiveHealth : BaseComponent {
       int hp = 0, max_hp = 0;
     };
