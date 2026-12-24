@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **`ToggleStyle` for `toggle_switch`** (`ComponentConfig::with_toggle_style`): track width and height, pad, track and knob colours on and off, and the knob border, with the knob, its travel and the indicator boxes derived. A named switch names its parts (`wifi_track`, `wifi_knob`) instead of every switch in the app answering to `toggle_track`, and `SettingRowConfig`'s toggle fields — 44x24, its own green and grey, stated and read nowhere — now reach the switch, so a setting row's toggle changes size and colour. The track is also a pill: roundness 0.5 was a quarter of the short side, a 7px corner on a 28px track. Covered by `toggle_style_test`.
+- **`ToggleStyle` for `toggle_switch`** (`with_toggle_style`): track size, pad, and on/off track, knob, and border colors, with named parts (`wifi_track`, `wifi_knob`). `SettingRowConfig`'s toggle fields now reach the switch, so setting-row toggles take their stated 44x24 size and colors, and the track radius is half its height.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

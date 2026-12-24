@@ -1,6 +1,3 @@
-// Hanabi gap #632: toggle_switch hard-coded a 52x28 track, its own grey and
-// a white knob, so the size a caller asked for was a box the track overflowed
-// and the colours cost a tree walk per frame to repaint.
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/ui/setting_row.h>
 
@@ -41,7 +38,6 @@ TEST(the_library_switch_is_unchanged_but_for_its_pill) {
   CHECK_APPROX(track->rect().width, 52.f);
   CHECK_APPROX(track->rect().height, 28.f);
   CHECK_APPROX(knob->rect().width, 20.f);
-  // Half the track's height, not roundness 0.5, which was a quarter of it.
   Entity *t = entity_named(h, "toggle_track");
   CHECK(t && t->has<HasRoundedCorners>());
   if (t && t->has<HasRoundedCorners>())
@@ -71,12 +67,11 @@ TEST(a_settings_switch_at_the_reference_size) {
     UIComponent *track = h.find("wifi_track");
     UIComponent *knob = h.find("wifi_knob");
     CHECK(track && knob && h.find("wifi_label"));
-    CHECK(h.find("toggle_track") == nullptr); // named from the caller
+    CHECK(h.find("toggle_track") == nullptr);
     if (!track || !knob) continue;
     CHECK_APPROX(track->rect().width, 38.f);
     CHECK_APPROX(track->rect().height, 22.f);
     CHECK_APPROX(knob->rect().width, 18.f);
-    // Inside its own box, flush with the row, knob pad from the right end.
     CHECK_APPROX(track->rect().x + track->rect().width,
                  row.cmp().rect().x + row.cmp().rect().width);
     CHECK_APPROX(knob->rect().x - track->rect().x, on ? 18.f : 2.f);
@@ -85,14 +80,11 @@ TEST(a_settings_switch_at_the_reference_size) {
     Entity *k = entity_named(h, "wifi_knob");
     CHECK(same(t->get<HasColor>().color(),
                on ? Color{40, 200, 90, 255} : Color{60, 64, 72, 255}));
-    // The dark theme's off knob is black, which is the recolour Hanabi walked
-    // the tree for.
     CHECK(same(k->get<HasColor>().color(),
                on ? Color{255, 255, 255, 255} : Color{12, 12, 14, 255}));
     CHECK(k->has<HasBorder>() &&
           k->get<HasBorder>().border.top.color.a == 90);
     CHECK_APPROX(t->get<HasRoundedCorners>().radius_px.value_or(-1), 11.f);
-    // Indicator boxes and type come off the same three numbers.
     UIComponent *ind = h.find("wifi_on_indicator");
     CHECK(ind != nullptr);
     if (ind) {
@@ -131,7 +123,6 @@ TEST(a_style_that_cannot_work_still_draws_a_switch) {
     CHECK(knob->rect().x + knob->rect().width <=
           track->rect().x + track->rect().width + 0.5f);
   }
-  // An override carries the style, which is how a slot config reaches it.
   ComponentConfig merged = ComponentConfig{}.apply_overrides(
       ComponentConfig{}.with_toggle_style(
           ToggleStyle{.track_w = 38, .track_h = 22}));
@@ -140,41 +131,32 @@ TEST(a_style_that_cannot_work_still_draws_a_switch) {
 
 TEST(the_setting_rows_own_toggle_fields_are_read) {
   Instant instant;
-  {
+  const SettingRowConfig base = SettingRowConfig{}
+                                    .with_label("Sound")
+                                    .with_control_type(
+                                        SettingRowControlType::Toggle);
+  auto run = [](const SettingRowConfig &cfg, auto &&verify) {
     ImmTestHarness h;
     bool value = true;
-    setting_row(h.context(), mk(h.root(), 0),
-                SettingRowConfig{}.with_label("Sound").with_control_type(
-                    SettingRowControlType::Toggle),
-                &value, ComponentConfig{}.with_debug_name("row"));
+    setting_row(h.context(), mk(h.root(), 0), cfg, &value,
+                ComponentConfig{}.with_debug_name("row"));
     h.layout_only();
-    UIComponent *track = h.find("setting_row_toggle_track");
+    verify(h, h.find("setting_row_toggle_track"));
+  };
+  run(base, [](ImmTestHarness &h, UIComponent *track) {
     CHECK(track != nullptr);
-    if (track) {
-      // 44x24 and the row's green, as SettingRowConfig has always stated.
-      CHECK_APPROX(track->rect().width, 44.f);
-      CHECK_APPROX(track->rect().height, 24.f);
-      CHECK(same(entity_named(h, "setting_row_toggle_track")
-                     ->get<HasColor>()
-                     .color(),
-                 Color{75, 195, 95, 255}));
-      CHECK_APPROX(h.find("setting_row_toggle_knob")->rect().width, 20.f);
-    }
-  }
-  {
-    ImmTestHarness h;
-    bool value = true;
-    setting_row(h.context(), mk(h.root(), 0),
-                SettingRowConfig{}
-                    .with_label("Sound")
-                    .with_control_type(SettingRowControlType::Toggle)
-                    .with_control_config(ComponentConfig{}.with_toggle_style(
-                        ToggleStyle{.track_w = 38, .track_h = 22, .pad = 2})),
-                &value, ComponentConfig{}.with_debug_name("row"));
-    h.layout_only();
-    UIComponent *track = h.find("setting_row_toggle_track");
+    if (!track) return;
+    CHECK_APPROX(track->rect().width, 44.f);
+    CHECK_APPROX(track->rect().height, 24.f);
+    CHECK(same(entity_named(h, "setting_row_toggle_track")->get<HasColor>().color(),
+               Color{75, 195, 95, 255}));
+    CHECK_APPROX(h.find("setting_row_toggle_knob")->rect().width, 20.f);
+  });
+  SettingRowConfig slot = base;
+  slot.with_control_config(ComponentConfig{}.with_toggle_style(
+      ToggleStyle{.track_w = 38, .track_h = 22, .pad = 2}));
+  run(slot, [](ImmTestHarness &, UIComponent *track) {
     CHECK(track && std::abs(track->rect().width - 38.f) < 1.5f);
-  }
+  });
 }
-
 int main() { return ui_test::run_registered_tests("toggle style"); }

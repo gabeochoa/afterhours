@@ -300,11 +300,6 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
       auto toggle_cfg = ComponentConfig{}
                             .with_size(ComponentSize{children(), children()})
                             .with_margin(Margin{.right = pixels(4)})
-                            // The row's own toggle fields, which were stated
-                            // here and read nowhere: every setting row drew
-                            // the library's 52x28 in the theme accent
-                            // whatever this config said. A slot override
-                            // below still wins.
                             .with_toggle_style(ToggleStyle{
                                 .track_w = row_config.toggle_track_width,
                                 .track_h = row_config.toggle_track_height,

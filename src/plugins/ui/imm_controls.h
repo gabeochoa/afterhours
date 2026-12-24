@@ -517,24 +517,17 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
 
   const Theme &theme = ctx.theme;
 
-  // The caller's switch, or the library's. config.size stays the ROW: an
-  // unlabelled switch in a wide row is a common shape, and reading the row
-  // as the track would turn every one of those into a 300px pill. The style
-  // is where a size means the track.
+  // config.size is the row, not the track; the style sizes the track.
   const ToggleStyle style = config.toggle_style.value_or(ToggleStyle{});
   const float track_h =
       std::isfinite(style.track_h) ? std::max(8.0f, style.track_h) : 28.0f;
   const float pad = std::isfinite(style.pad)
                         ? std::clamp(style.pad, 0.0f, track_h * 0.5f - 1.0f)
                         : 4.0f;
-  // A track narrower than it is tall has nowhere for the knob to go.
   const float track_w =
       std::isfinite(style.track_w) ? std::max(track_h, style.track_w) : 52.0f;
   const float knob_sz = track_h - pad * 2.0f;
   const float travel = track_w - knob_sz - pad * 2.0f;
-  // Named from the caller when they named the switch, so a script can tell
-  // one setting's track from another's without the app renaming it after
-  // the call. The row keeps the name itself.
   const std::string part =
       config.debug_name.empty() ? "toggle" : config.debug_name;
 
@@ -565,8 +558,6 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   const Color track_on = style.track_on.value_or(theme.accent);
   const Color track_color =
       colors::lerp(track_off, track_on, state.animation_progress);
-  // The knob rides the same progress, so a dark theme's black off knob
-  // arrives at white when the knob does rather than when the value flips.
   const Color knob_color = colors::lerp(
       style.knob_off.value_or(Color{255, 255, 255, 255}),
       style.knob_on.value_or(Color{255, 255, 255, 255}),
@@ -585,9 +576,6 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
                                 .right = pixels(0)})
           .with_custom_background(track_color)
           .with_rounded_corners(RoundedCorners().all_round())
-          // A pill is half the track's height. Roundness 0.5 was a quarter
-          // of it, so the "iOS-style pill" above drew a 7px corner on a 28px
-          // track and the knob's circle never coincided with anything.
           .with_corner_radius(track_h * 0.5f)
           .with_self_align(SelfAlign::Center),
       state.on);

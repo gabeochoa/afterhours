@@ -58,9 +58,7 @@ struct SliderStyle {
   Size handle_size = pixels(16.f);
   Size track_thickness = pixels(8.f);
 };
-// A toggle_switch's track and knob, in pixels. The knob, its travel and the
-// indicator boxes are derived, so the three numbers cannot disagree with the
-// size they came from. Unset colours keep the theme's.
+// Pixels; knob, travel, and indicators derive from these, unset colors keep the theme.
 struct ToggleStyle {
   float track_w = 52.f;
   float track_h = 28.f;
@@ -549,7 +547,6 @@ struct ComponentConfig {
     toggle_style = style;
     return *this;
   }
-
   ComponentConfig &with_toggle_indicators(const std::string &on,
                                           const std::string &off) {
     toggle_on_indicator = on;
