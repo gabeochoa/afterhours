@@ -1,6 +1,8 @@
 #pragma once
 
 #include <bitset>
+#include <cstdint>
+#include <cstdlib>
 #include <variant>
 
 #include "../../ecs.h"
@@ -14,28 +16,105 @@ namespace ui {
 
 namespace imm {
 
+/// What a widget call hands back: whether it did anything, whatever data it
+/// carries, and which element it was.
+///
+/// The element is a generation-checked handle in the collection that owns
+/// it, not a reference. A reference made this type neither default
+/// constructible nor assignable, so six chips in a loop had to be unrolled
+/// into six variables, and a result kept past its widget's retirement
+/// dangled without saying so. Now it lives in a vector, an array or a map
+/// entry, and `live()` answers honestly after the entity goes away:
+///
+/// ```cpp
+/// std::array<ElementResult, 6> chips;
+/// for (size_t i = 0; i < chips.size(); i++)
+///   chips[i] = button(ctx, mk(row.ent(), i), chip_config(names[i]));
+/// ```
+///
+/// `ent()` is still the ordinary door and every existing call site keeps
+/// working. Ask `live()` or `resolve()` first only for a result you stored
+/// somewhere a frame boundary, a screen change or a retirement sweep could
+/// have crossed.
 struct ElementResult {
+  // No element yet. What an array slot or a map entry starts as, and what a
+  // widget that built nothing could return if one ever needs to.
+  ElementResult() = default;
+
   // no explicit on purpose
-  ElementResult(bool val, Entity &ref) : result(val), element(ref) {}
+  ElementResult(bool val, Entity &ref) : result(val), identity(identify(ref)) {}
   ElementResult(bool val, Entity &ref, float data_)
-      : result(val), element(ref), data(data_) {}
+      : result(val), identity(identify(ref)), data(data_) {}
   ElementResult(bool val, Entity &ref, int data_)
-      : result(val), element(ref), data(data_) {}
+      : result(val), identity(identify(ref)), data(data_) {}
   ElementResult(bool val, Entity &ref, size_t data_)
-      : result(val), element(ref), data((int)data_) {}
+      : result(val), identity(identify(ref)), data((int)data_) {}
   ElementResult(bool val, Entity &ref, bool data_)
-      : result(val), element(ref), data((bool)data_) {}
+      : result(val), identity(identify(ref)), data((bool)data_) {}
 
   template <size_t Size>
   ElementResult(bool val, Entity &ref, std::bitset<Size> data_)
-      : result(val), element(ref), data(data_.to_ulong()) {}
+      : result(val), identity(identify(ref)), data(data_.to_ulong()) {}
 
-  ElementResult(Entity &ent) : result(true), element(ent) {}
+  ElementResult(Entity &ent) : result(true), identity(identify(ent)) {}
 
   operator bool() const { return result; }
-  EntityID id() const { return element.id; }
-  Entity &ent() const { return element; }
-  UIComponent &cmp() const { return element.get<UIComponent>(); }
+
+  /// The id the element had. Historical once `live()` goes false, since ids
+  /// are reused, so it names the widget this result came from rather than
+  /// whatever holds the id now.
+  [[nodiscard]] EntityID id() const { return identity.id; }
+  [[nodiscard]] EntityHandle handle() const { return identity.handle; }
+
+  /// The element if the collection still holds it, and nothing if it
+  /// doesn't. Empty for a default-constructed result, for one whose entity
+  /// was swept, and for one from before a session reset -- including the case
+  /// where a fresh entity has since taken both its id and its slot, which the
+  /// generation is what catches.
+  ///
+  /// An entity marked for cleanup still resolves until the sweep runs. A
+  /// toast fading out is read on exactly that frame, and it is a real entity
+  /// until something removes it; `live()` is the stricter question.
+  [[nodiscard]] OptEntity resolve() const {
+    if (!identity.collection || identity.handle.is_invalid())
+      return {};
+    if (identity.collection->session_generation() != identity.session)
+      return {};
+    OptEntity found = identity.collection->resolve(identity.handle);
+    // The id is a second opinion rather than the lookup. A bulk rebuild of
+    // the slot table doesn't preserve handle values, so a slot can come back
+    // holding somebody else at the same generation.
+    if (!found.valid() || found.asE().id != identity.id)
+      return {};
+    return found;
+  }
+
+  /// Whether the widget is still part of the screen: it resolves, and
+  /// nothing has marked it for cleanup.
+  [[nodiscard]] bool live() const {
+    OptEntity found = resolve();
+    return found.valid() && !found.asE().cleanup;
+  }
+
+  /// The element, for the ordinary case where you just built it.
+  ///
+  /// A stale result aborts here instead of handing back a recycled shell or
+  /// a reference into freed memory. That is loud on purpose: the reference
+  /// this replaced failed silently, and a screen that read a retired chip's
+  /// rect got a plausible number belonging to something else.
+  Entity &ent() const {
+    OptEntity found = resolve();
+    if (!found.valid()) {
+      log_error("ElementResult::ent() on a result with no live element "
+                "(id {}). It was default-constructed, or the widget has been "
+                "retired since you stored it; ask live() or resolve() for a "
+                "result you keep across frames.",
+                identity.id);
+      std::abort();
+    }
+    return found.asE();
+  }
+  UIComponent &cmp() const { return ent().get<UIComponent>(); }
 
   /// Apply a decorator to this element. The decorator is any callable
   /// that takes an Entity& and adds visual decorations as children.
@@ -54,7 +133,7 @@ struct ElementResult {
   ///     .decorate(with_grid_bg(ctx, 32.0f, gray));
   /// ```
   template <typename Fn> ElementResult &decorate(Fn &&fn) {
-    std::forward<Fn>(fn)(element);
+    std::forward<Fn>(fn)(ent());
     return *this;
   }
 
@@ -71,7 +150,7 @@ struct ElementResult {
   /// Call from the build pass only — never from state cached across frames.
   ElementResult &restyle(HasUIContext auto &ctx,
                          const ComponentConfig &config) {
-    detail::apply_restyle(ctx, element, config);
+    detail::apply_restyle(ctx, ent(), config);
     return *this;
   }
 
@@ -123,8 +202,40 @@ struct ElementResult {
   template <typename T> T as() const { return std::get<T>(data); }
 
 private:
+  struct Identity {
+    // The collection that owns the entity, because a handle on its own
+    // doesn't say. Slot 3 generation 1 exists in the UI collection and in
+    // the default one, and toasts live in the second while everything mk()
+    // builds lives in the first, so resolving by trying one and then the
+    // other can hand back a different widget that happens to be live.
+    // Collections are process singletons here, or an app-owned one that has
+    // to outlive its entities anyway.
+    EntityCollection *collection = nullptr;
+    EntityHandle handle = EntityHandle::invalid();
+    EntityID id = -1;
+    // A session reset clears the slot table outright, so slot and generation
+    // both come back looking new. This is what tells the two sessions apart.
+    std::uint64_t session = 0;
+  };
+
+  static Identity identify(Entity &ref) {
+    EntityCollection *owner = ref.ah_owner_collection;
+    if (!owner) {
+      // Nothing owns it, so nothing can promise it will still be there. Say
+      // that now rather than keeping a pointer that may outlive the entity;
+      // every widget mk() or a plugin builds is in a collection.
+      log_warn("ElementResult for entity {} which no collection owns, so it "
+               "cannot be resolved later. Create it through a collection "
+               "if you mean to keep the result.",
+               ref.id);
+      return {.id = ref.id};
+    }
+    return {owner, owner->handle_for(ref), ref.id,
+            owner->session_generation()};
+  }
+
   bool result = false;
-  Entity &element;
+  Identity identity;
   std::variant<float, int, bool, unsigned long> data = 0.f;
 };
 
