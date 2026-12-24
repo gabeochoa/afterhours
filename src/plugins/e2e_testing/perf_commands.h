@@ -298,8 +298,6 @@ struct HandleResetProfileCommand : System<PendingE2ECommand> {
     }
 };
 
-// The stable perf gate: average instructions per retained frame, which on
-// a loaded machine barely moves where milliseconds swing multiples.
 struct HandleExpectInstructionsBelowCommand : System<PendingE2ECommand> {
     void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
         if (cmd.is_consumed() || !cmd.is("expect_instructions_below")) return;

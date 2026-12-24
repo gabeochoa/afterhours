@@ -24,9 +24,6 @@ struct Options {
     bool sample_process = true;
     double spike_threshold_ms = 0;
     std::size_t spike_capacity = 4;
-    // One proc_pid_rusage per frame while recording. Off for a collector
-    // that only wants zones, or on a platform with no counter it costs a
-    // branch.
     bool sample_instructions = true;
 };
 struct SystemSample {
@@ -57,12 +54,20 @@ struct Snapshot {
     std::uint64_t dropped_system_samples = 0;
     double fps = 0, average_frame_ms = 0, p50_ms = 0, p95_ms = 0, p99_ms = 0;
     std::optional<double> cpu_percent, resident_mb;
-    // Parallel to frame_ms where the platform has a counter, empty where
-    // it does not. Whole process, all threads: see instructions_retired.
+    // Parallel to frame_ms; empty without a counter.
     std::vector<std::uint64_t> instructions_per_frame;
     std::optional<double> average_instructions_per_frame;
 };
 
+namespace detail {
+inline std::optional<double> average_instructions(
+    const std::vector<std::uint64_t> &counts) {
+    if (counts.empty()) return std::nullopt;
+    double sum = 0;
+    for (const auto n : counts) sum += static_cast<double>(n);
+    return sum / static_cast<double>(counts.size());
+}
+} // namespace detail
 
 inline Snapshot select_frames(const Snapshot &source, std::size_t first, std::size_t last) {
     Snapshot result;
@@ -77,9 +82,8 @@ inline Snapshot select_frames(const Snapshot &source, std::size_t first, std::si
         result.instructions_per_frame.assign(
             source.instructions_per_frame.begin() + first,
             source.instructions_per_frame.begin() + last + 1);
-        double sum = 0;
-        for (const auto n : result.instructions_per_frame) sum += static_cast<double>(n);
-        result.average_instructions_per_frame = sum / static_cast<double>(count);
+        result.average_instructions_per_frame =
+            detail::average_instructions(result.instructions_per_frame);
     }
     double total = 0;
     for (const auto ms : result.frame_ms) total += ms;
@@ -306,13 +310,8 @@ class Collector {
                     instructions_history_[i % history_.size()]);
             total += ms;
         }
-        if (!result.instructions_per_frame.empty()) {
-            double sum = 0;
-            for (const auto n : result.instructions_per_frame)
-                sum += static_cast<double>(n);
-            result.average_instructions_per_frame =
-                sum / static_cast<double>(result.instructions_per_frame.size());
-        }
+        result.average_instructions_per_frame =
+            detail::average_instructions(result.instructions_per_frame);
         if (count == 0) return result;
         result.average_frame_ms = total / static_cast<double>(count);
         result.fps = total > 0 ? 1000. * static_cast<double>(count) / total : 0;

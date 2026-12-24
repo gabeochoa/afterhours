@@ -26,11 +26,20 @@ static void work(std::uint64_t rounds) {
   sink = x;
 }
 
+static testing::PendingE2ECommand gate(const char *limit) {
+  Entity entity;
+  testing::PendingE2ECommand cmd;
+  cmd.name = "expect_instructions_below";
+  cmd.args = {limit};
+  testing::perf_commands::HandleExpectInstructionsBelowCommand{}.for_each_with(
+      entity, cmd, 0.f);
+  return cmd;
+}
+
 int main() {
   const auto first = profiling::instructions_retired();
   if (!first) {
-    // No counter on this platform, or a virtualised Mac whose PMU reads
-    // zero. Everything downstream must say unavailable, not zero.
+    // No counter: everything downstream must say unavailable, not zero.
     profiling::Collector collector({.sample_process = false});
     check(collector.start(), "collector starts without a counter");
     work(1000000);
@@ -48,14 +57,9 @@ int main() {
     def.reset();
     def.start();
     def.end_frame(16.0);
-    Entity entity;
-    testing::PendingE2ECommand gate;
-    gate.name = "expect_instructions_below";
-    gate.args = {"1000000000"};
-    testing::perf_commands::HandleExpectInstructionsBelowCommand{}.for_each_with(
-        entity, gate, 0.f);
-    check(gate.is_consumed() && !gate.succeeded() &&
-              gate.error_message.find("unavailable") != std::string::npos,
+    const auto cmd = gate("1000000000");
+    check(cmd.is_consumed() && !cmd.succeeded() &&
+              cmd.error_message.find("unavailable") != std::string::npos,
           "the e2e gate refuses to pass on a counter that is not there");
     def.stop();
     std::printf("profiling_instructions_test: %d/%d (unavailable)\n", passed,
@@ -106,24 +110,13 @@ int main() {
         "unavailable is null in JSON, not zero");
   quiet.stop();
 
-  // The e2e gate, against the default collector it reads.
   auto &def = profiling::default_collector();
   def.reset();
   check(def.start(), "default collector starts");
   work(1000000);
   def.end_frame(16.0);
-  Entity entity;
-  testing::PendingE2ECommand generous;
-  generous.name = "expect_instructions_below";
-  generous.args = {"1000000000"};
-  testing::perf_commands::HandleExpectInstructionsBelowCommand{}.for_each_with(
-      entity, generous, 0.f);
-  check(generous.succeeded(), "a generous budget passes");
-  testing::PendingE2ECommand tight;
-  tight.name = "expect_instructions_below";
-  tight.args = {"1000"};
-  testing::perf_commands::HandleExpectInstructionsBelowCommand{}.for_each_with(
-      entity, tight, 0.f);
+  check(gate("1000000000").succeeded(), "a generous budget passes");
+  const auto tight = gate("1000");
   check(tight.is_consumed() && !tight.succeeded() &&
             tight.error_message.find("above maximum") != std::string::npos,
         "a tight budget fails naming both numbers");
