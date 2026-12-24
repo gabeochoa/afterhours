@@ -764,19 +764,28 @@ inline void end_shader_mode() { graphics::end_shader_mode(); }
 
 inline void begin_scissor_mode(int x, int y, int w, int h) {
   // Scissor operates in framebuffer pixels; scale logical coords by DPI.
-  float dpi = graphics::metal_detail::dpi_scale();
-  sgl_scissor_rect(
-      static_cast<int>(static_cast<float>(x) * dpi),
-      static_cast<int>(static_cast<float>(y) * dpi),
-      static_cast<int>(static_cast<float>(w) * dpi),
-      static_cast<int>(static_cast<float>(h) * dpi),
-      true);
+  // A headless supersampled target reports dpi 1, so render_scale has to
+  // carry that factor or a 2x capture scissors to the top-left quarter.
+  const float dpi = graphics::metal_detail::g_headless
+                        ? static_cast<float>(graphics::render_scale())
+                        : graphics::metal_detail::dpi_scale();
+  const auto t = graphics::detail::scissor_transform();
+  const float x0 = (x * t.scale + t.translate_x) * dpi;
+  const float y0 = (y * t.scale + t.translate_y) * dpi;
+  const float x1 = ((x + w) * t.scale + t.translate_x) * dpi;
+  const float y1 = ((y + h) * t.scale + t.translate_y) * dpi;
+  sgl_scissor_rect(static_cast<int>(std::floor(std::min(x0, x1))),
+                   static_cast<int>(std::floor(std::min(y0, y1))),
+                   static_cast<int>(std::ceil(std::abs(x1 - x0))),
+                   static_cast<int>(std::ceil(std::abs(y1 - y0))), true);
 }
 
 inline void end_scissor_mode() {
-  // Reset scissor to full viewport (framebuffer pixels)
-  sgl_scissor_rect(0, 0, graphics::metal_detail::screen_w(),
-                   graphics::metal_detail::screen_h(), true);
+  const int s = graphics::metal_detail::g_headless
+                    ? graphics::render_scale()
+                    : 1;
+  sgl_scissor_rect(0, 0, graphics::metal_detail::screen_w() * s,
+                   graphics::metal_detail::screen_h() * s, true);
 }
 
 inline void push_rotation(float centerX, float centerY, float rotation) {
@@ -1539,6 +1548,7 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
     auto it = msaa_blend_pips.find(rt.sgl_ctx_id);
     if (it == msaa_blend_pips.end()) {
       sg_pipeline_desc bd{};
+      bd.colors[0].write_mask = SG_COLORMASK_RGBA;
       bd.colors[0].blend.enabled = true;
       bd.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
       bd.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
@@ -1601,6 +1611,48 @@ inline void end_texture_mode() {
     sgl_set_context(sgl_default_context());
   graphics::metal_detail::g_in_texture_mode = false;
 }
+
+namespace detail {
+// Only the headless frame is resumable: a windowed swapchain pass presents
+// when it ends, so a detour there would show half a frame and have no pass
+// to return to. Windowed sokol needs a readable frame target first.
+inline bool offscreen_detour_supported() {
+  return graphics::metal_detail::g_headless &&
+         graphics::metal_detail::g_headless_rt.color_img_id != 0;
+}
+inline void flush_before_offscreen() {}
+inline bool begin_offscreen_detour(graphics::RenderTextureType &rt,
+                                   RectangleType bounds) {
+  if (!offscreen_detour_supported() || rt.color_img_id == 0)
+    return false;
+  const auto &frame = graphics::metal_detail::g_headless_rt;
+  if (graphics::metal_detail::g_pass_active &&
+      graphics::metal_detail::g_active_rt_color_view_id !=
+          frame.color_view_id)
+    return false;
+  rt.scale = graphics::render_scale();
+  // Sokol-gl uploads a context's vertices once per commit and then replays
+  // its command list, so a second pass in the same commit draws the first
+  // pass's vertices again. A detour is therefore its own commit on each
+  // side, which the headless frame can afford and a swapchain could not.
+  if (graphics::metal_detail::g_pass_active) {
+    end_texture_mode();
+    sg_commit();
+  }
+  begin_texture_mode(rt);
+  sgl_matrix_mode_modelview();
+  sgl_load_identity();
+  sgl_translate(-bounds.x, -bounds.y, 0.0f);
+  graphics::detail::scissor_transform() = {1.f, -bounds.x, -bounds.y};
+  return true;
+}
+inline void end_offscreen_detour() {
+  graphics::detail::scissor_transform() = {};
+  end_texture_mode();
+  sg_commit();
+  begin_texture_mode(graphics::metal_detail::g_headless_rt);
+}
+} // namespace detail
 
 // Textured quad with the blur.fs weights; direction (0,0) copies exactly.
 struct TexturedQuadParams {
@@ -2446,8 +2498,10 @@ void apply_state_pipeline();
 // Depth/cull state rides the blend pipeline cache: every combination of
 // (blend, depth test, depth write, culling) is its own sgl pipeline.
 struct GlState {
-  bool depth_test = true;
-  bool depth_write = true;
+  // Off until a low-level caller asks: an ordinary 2D blend change must
+  // not load a depth-testing pipeline whose first quad occludes the rest.
+  bool depth_test = false;
+  bool depth_write = false;
   bool culling = false;
 };
 inline GlState &gl_state() {
@@ -2469,6 +2523,7 @@ inline sgl_pipeline state_pipeline() {
   if (found != cache.end())
     return found->second;
   sg_pipeline_desc d{};
+  d.colors[0].write_mask = SG_COLORMASK_RGBA;
   d.colors[0].blend.enabled = true;
   using graphics::metal_detail::to_sg_equation;
   using graphics::metal_detail::to_sg_factor;
