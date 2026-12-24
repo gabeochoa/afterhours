@@ -33,18 +33,6 @@ constexpr int FIRST_PERSON = 3;
 constexpr int THIRD_PERSON = 4;
 } // namespace camera
 
-struct RayType {
-  Vector3Type position;
-  Vector3Type direction;
-};
-
-struct RayCollisionType {
-  bool hit = false;
-  float distance = 0.f;
-  Vector3Type point{};
-  Vector3Type normal{};
-};
-
 // CPU mesh: the backend-free geometry builders produce. upload_mesh()
 // (per backend) turns one into a drawable MeshType.
 struct CpuMesh {
