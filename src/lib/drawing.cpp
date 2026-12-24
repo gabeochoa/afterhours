@@ -1,8 +1,4 @@
-// Backend drawing and the common gradient, strip and spline bodies over
-// it. Sokol on Apple is Objective-C++ and has its own unit below; every
-// other config, sokol on Windows and the web included, is this one. The
-// guard is the config's, not the build glue's, so the manifest needs no
-// condition column.
+// All configs except sokol-on-Apple; config guards, not glue.
 
 #include "../config.h"
 

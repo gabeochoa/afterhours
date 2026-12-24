@@ -1,13 +1,6 @@
 #pragma once
 
-// The sokol backend's drawing bodies: sokol_gl quads, the textured-quad
-// shader, texture uploads and the low-level replay. Declared in
-// draw_api.h; see docs/compiled_mode.md.
-//
-// graphics.h comes first among the private includes because the backend
-// header is what includes the sokol declarations in the order they need,
-// and because these bodies draw into its pass state. stb_image is here
-// too, for the two texture loaders that read a file.
+// graphics.h first: sokol declaration order and pass state.
 
 #include "drawing_helpers.h"
 

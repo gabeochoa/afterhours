@@ -1,38 +1,25 @@
-// Runs tests/compiled_backend_check.py, which is where the test is: one
-// drawing game built through the Make glue and again header-only, on
-// every backend this machine can run, with the same pixels required from
-// both.
+// Runs compiled_backend_check.py.
 
 #include <cstdlib>
-#include <string>
 
 #ifndef AFTERHOURS_REPO_ROOT
 #error "compiled_backend_test needs AFTERHOURS_REPO_ROOT (see tests/Makefile)"
 #endif
 
 int main() {
-  std::string command = "python3 '";
-  command += AFTERHOURS_REPO_ROOT;
-  command += "/tests/compiled_backend_check.py'";
+  return std::system("python3 '" AFTERHOURS_REPO_ROOT
+                     "/tests/compiled_backend_check.py'"
 #ifdef AFTERHOURS_TEST_CXX
-  command += " --cxx '";
-  command += AFTERHOURS_TEST_CXX;
-  command += "'";
+                     " --cxx '" AFTERHOURS_TEST_CXX "'"
 #endif
 #ifdef AFTERHOURS_RAYLIB_INCLUDE
-  command += " --raylib-include '";
-  command += AFTERHOURS_RAYLIB_INCLUDE;
-  command += "'";
+                     " --raylib-include '" AFTERHOURS_RAYLIB_INCLUDE "'"
 #endif
 #ifdef AFTERHOURS_RAYLIB_LIB
-  command += " --raylib-lib '";
-  command += AFTERHOURS_RAYLIB_LIB;
-  command += "'";
+                     " --raylib-lib '" AFTERHOURS_RAYLIB_LIB "'"
 #endif
 #ifdef AFTERHOURS_BREW_INCLUDE
-  command += " --brew-include '";
-  command += AFTERHOURS_BREW_INCLUDE;
-  command += "'";
+                     " --brew-include '" AFTERHOURS_BREW_INCLUDE "'"
 #endif
-  return std::system(command.c_str()) == 0 ? 0 : 1;
+                     ) == 0 ? 0 : 1;
 }

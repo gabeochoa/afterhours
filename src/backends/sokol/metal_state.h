@@ -12,11 +12,7 @@
 #include <set>
 #include <utility>
 #include <vector>
-// For sapp_dpi_scale/sapp_width/sapp_height used by the shim accessors below,
-// and the sg pipeline and shader handles the blur state holds. Declarations
-// only (no SOKOL_IMPL); the include guards make this safe to repeat, and
-// saying it here is what lets a drawing unit include the font type without
-// the whole backend behind it.
+// Declarations only; lets font type arrive without whole backend.
 #include <sokol/sokol_app.h>
 #include <sokol/sokol_gfx.h>
 

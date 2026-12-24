@@ -14,9 +14,7 @@ using Texture = raylib::Texture2D;
 using Color = raylib::Color;
 
 } // namespace texture_manager
-// Declared here so the wrapper below need not include the drawing API.
-// The filter default is draw_api.h's, and a default may only be given
-// once, so this spelling does not repeat it.
+// No filter default here: draw_api.h gives it once.
 void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
                       Vector2Type origin, float rotation, ColorType tint,
                       int filter);

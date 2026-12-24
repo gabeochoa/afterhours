@@ -1,16 +1,4 @@
-// One game, every backend, both modes.
-//
-// tests/compiled_backend_check.py builds this file against the static
-// library and again header-only, for each backend the machine can run,
-// and requires the same output from both. The output is pixels where
-// there is a GPU and the recorded draw calls where there is not, so a
-// body that moved and changed what it paints fails here rather than
-// merely failing to link.
-//
-// The reference table at the bottom is the other half. Taking the address
-// of every declaration is what makes a signature the impl spelled
-// differently a link error instead of a second, unused overload, which
-// is the failure a shared draw API invites and no scene would catch.
+// Same output both modes; address table makes bad signatures link errors.
 
 #include <array>
 #include <cstdint>
@@ -20,6 +8,7 @@
 #include <vector>
 
 #include "src/config.h"
+#include "src/core/hash.h"
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
 #include "src/graphics.h"
 #endif
@@ -66,10 +55,7 @@ TextureType checker() {
   return load_texture_from_rgba(pixels.data(), 4, 4, TEXTURE_FILTER_BILINEAR);
 }
 
-// The same scene on every backend, one loaded font included: the sokol
-// font loaders only create their context when the drawing headers say
-// the backend is behind them, which is an ordering a move can break
-// without changing a signature.
+// Loaded font included: ordering a move can silently break.
 void draw_scene(TextureType tex, Font font) {
   draw_rectangle(RectangleType{0, 0, W, H}, Color{12, 18, 40, 255});
   draw_rectangle(RectangleType{8, 8, 44, 30}, Color{220, 40, 30, 255});
@@ -111,8 +97,6 @@ void draw_scene(TextureType tex, Font font) {
                                    Vector2Type{48, 86}, Vector2Type{72, 72},
                                    3.f, Color{255, 180, 0, 255});
   {
-    // Translucent over the red rectangle, then additive over that: the
-    // blend state has to survive being in another object.
     blend_scope alpha(blend::Mode::Alpha);
     draw_rectangle(RectangleType{18, 14, 24, 18}, Color{0, 0, 255, 128});
     blend_scope additive(blend::Mode::Additive);
@@ -183,11 +167,7 @@ void print_answers() {
 
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
 void print_pixels(const char *what, const RGBACapture &shot) {
-  std::uint64_t hash = 1469598103934665603ull;
-  for (const std::uint8_t byte : shot.pixels) {
-    hash ^= byte;
-    hash *= 1099511628211ull;
-  }
+  const std::uint64_t hash = core_hash(shot.pixels);
   std::printf("%s %dx%d bytes=%zu fnv=%016llx\n", what, shot.width,
               shot.height, shot.pixels.size(),
               static_cast<unsigned long long>(hash));
@@ -229,9 +209,7 @@ int run() {
   if (shot) {
     check(shot->width == W && shot->height == H, "the frame is the size asked");
     print_pixels("frame", *shot);
-    // Not a hash comparison: the hash is printed for the other mode to
-    // match, and these say the scene is not a blank frame agreeing with
-    // itself.
+    // Scene must not be a blank frame agreeing with itself.
     const size_t corner = (static_cast<size_t>(2) * W + 2) * 4;
     const size_t red = (static_cast<size_t>(10) * W + 10) * 4;
     check(shot->pixels[corner + 2] > shot->pixels[corner],
@@ -241,8 +219,6 @@ int run() {
   }
   print_calls();
 
-  // A render texture of its own, drawn into and read back, plus the
-  // texture upload and readback path.
   auto rt = load_render_texture(32, 24);
   begin_texture_mode(rt);
   draw_rectangle(RectangleType{0, 0, 32, 24}, Color{0, 0, 0, 255});
@@ -252,8 +228,7 @@ int run() {
   check(target.has_value(), "a render texture reads back");
   if (target)
     print_pixels("target", *target);
-  // Whether, not how many bytes: a PNG encoder may stamp its output, and
-  // the pixels above are the part that has to agree.
+  // Whether, not bytes: PNG encoders may stamp output.
   std::printf("png=%d memory=%d\n", capture_render_texture_png(rt).has_value(),
               !capture_render_texture_to_memory(rt).empty());
   unload_render_texture(rt);
@@ -266,8 +241,7 @@ int run() {
                 back->pixels[3]);
   std::printf("\n");
   unload_texture(tex);
-  // In a frame of its own, because blend state on sokol is a pipeline and
-  // the scene above should be painted by the state it set itself.
+  // Own frame: sokol blend state is a pipeline.
   graphics::begin_frame();
   print_answers();
   graphics::end_frame();

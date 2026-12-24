@@ -1,11 +1,6 @@
 #pragma once
 
-// The backend drawing bodies and the common tessellation over them, in
-// that order, because the common half calls the primitives. One impl per
-// public header still holds: each backend's drawing_helpers_impl.h is its
-// own file, and this one only says which backend this config selected --
-// the same dispatch drawing_helpers.h makes for the declarations, and a
-// no-op header-only, where the backend header already included it.
+// Backend bodies then common tessellation (it calls primitives).
 
 #include "drawing_helpers.h"
 

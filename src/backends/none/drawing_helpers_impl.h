@@ -1,7 +1,5 @@
 #pragma once
 
-// The none backend's drawing bodies: recording, and the stubs that say so
-// out loud. Declared in draw_api.h; see docs/compiled_mode.md.
 
 #include "drawing_helpers.h"
 

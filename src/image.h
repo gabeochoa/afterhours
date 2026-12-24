@@ -15,9 +15,7 @@
 #include "drawing_helpers.h"
 #include "logging.h"
 
-// Clear and the presented frame are graphics calls, and stb is what
-// decodes. Both used to arrive through the drawing bodies, which a
-// compiled unit no longer sees.
+// Used to arrive through drawing bodies compiled units don't see.
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
 #include "graphics.h"
 #endif

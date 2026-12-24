@@ -1,7 +1,5 @@
 #pragma once
 
-// The raylib backend's drawing bodies, rlgl and all. Declared in
-// draw_api.h; see docs/compiled_mode.md.
 
 #include "drawing_helpers.h"
 

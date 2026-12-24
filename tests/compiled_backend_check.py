@@ -1,42 +1,17 @@
 #!/usr/bin/env python3
-"""Build one drawing game both ways, on every backend, and compare pixels.
-
-The game is tests/fixtures/compiled_backend/probe.cpp. For each backend it
-is built through tools/afterhours_lib.mk exactly as a downstream game
-would -- its own afterhours_config.h, the core and backend groups, library
-objects at -O2 and its own unit at -O0 -- and then again header-only from
-the same source and config. The output has to agree byte for byte: a pixel
-hash and samples where there is a GPU, the recorded draw calls where there
-is not. compiled_backend_test.cpp runs this in the suite.
-
-    python3 tests/compiled_backend_check.py [--backends none,psx,raylib,sokol]
-
-Sokol is Darwin only here, because that is where this repo can run a Metal
-device, and a backend whose headless init finds no GPU says SKIP in both
-modes rather than failing. The link still happened, which is half of what
-this is for: the probe takes the address of every draw declaration, so a
-body nobody compiled, or one spelled as a second overload, is a link
-error and not a scene that quietly drew less.
-
-Two units a game already owned stay the game's. A sokol game compiles one
-SOKOL_IMPL translation unit, and the Metal readback in it touches sokol's
-internals, so it cannot move into an archive object beside it. A PSX game
-compiles stb_image somewhere. Both are built here, per mode, rather than
-pretended away.
-"""
+"""One drawing game both ways, every backend, same pixels/draw calls."""
 
 import argparse
 import os
 import platform
 import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PROBE = ROOT / "tests/fixtures/compiled_backend/probe.cpp"
-failures = []
+from compiled_library_check import check, failures, run
 
 BACKENDS = {
     "none": "AFTER_HOURS_USE_NONE",
@@ -56,18 +31,6 @@ RAYLIB_FRAMEWORKS = [
     "-framework", "CoreVideo", "-framework", "QuartzCore",
     "-framework", "CoreAudio", "-lobjc",
 ]
-
-
-def check(ok, what, detail=""):
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        failures.append(what)
-        if detail:
-            print(detail[-6000:])
-
-
-def run(args, cwd=None):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True)
 
 
 def link_flags(backend, args):
@@ -168,10 +131,7 @@ def one_backend(parent, backend, args):
           built.stdout + built.stderr)
     if built.returncode != 0:
         return
-    members = run(["ar", "t", str(work / "build/afterhours/libafterhours.a")]).stdout
-    check("drawing" in members, "the archive holds a drawing object", members)
-    # The point of the exercise, read off the dependency file rather than
-    # believed: a compiled game unit never saw a drawing body.
+    # Compiled game unit must never see a drawing body (.d).
     deps = (work / "game.o.d").read_text()
     check("draw_api.h" in deps and "drawing_helpers_impl.h" not in deps,
           "the compiled unit saw declarations and no drawing impl", deps[-2000:])

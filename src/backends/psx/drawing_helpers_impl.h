@@ -1,8 +1,6 @@
 #pragma once
 
-// The PSX backend's drawing bodies: recording, charged to the console
-// budget. Declared in draw_api.h; see docs/compiled_mode.md. stb_image is
-// here and not in the API, because only load_texture reads a file header.
+// stb_image here only: load_texture reads a file header.
 
 #include "drawing_helpers.h"
 

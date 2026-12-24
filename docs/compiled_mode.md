@@ -107,10 +107,7 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-The proof modules that established the mode, and drawing, the first
-subsystem with a body per backend. Autolayout, graphics, input, files
-and theme I/O, JSON and settings, audio and capture, the ECS
-non-template half, `ComponentConfig` and rendering move separately.
+Proof modules plus drawing; the rest move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -120,30 +117,10 @@ non-template half, `ComponentConfig` and rendering move separately.
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
 | `drawing` | every backend's 2D drawing, textures, render textures, capture and low-level bodies, plus the common gradient, strip and spline tessellation | blend scopes, RAII texture and scissor types, collision arithmetic and wrappers thin enough that a call would be the whole body |
 
-The first four are `core` and drawing is `backend`. Colour lives under
-`plugins/` and is core anyway, because the drawing helpers call it and a
-backend-only game should not have to build the UI to get a colour.
-Logging is not here: moving it out of the core template path is its own
-change, with its own sink design.
-
-Drawing is declared once in `src/draw_api.h`, so raylib, sokol, none and
-PSX have to agree about what a draw call is, and each backend keeps its
-bodies in its own `drawing_helpers_impl.h`. A function a backend does not
-have is not declared for it: PSX has no MSAA render texture and no
-low-level bodies. Sokol on Apple is `src/lib/drawing_sokol.mm` and every
-other config is `src/lib/drawing.cpp`, which is the two-unit shape below.
-Font loading and measurement and the 3D drawing helpers are still
-headers. `Font` is a backend type, so the draw API includes the font
-helper for the type; the 3D surface has its own types and its own move.
-
-Two units a game already owned stay the game's. A sokol game still
-compiles one `SOKOL_IMPL` translation unit, because sokol, fontstash, stb
-and the Metal and Vulkan readback that touches sokol's internals live
-there and cannot sit in an archive object beside it. A PSX game still
-compiles stb_image somewhere. Header-only, defining
-`AFTERHOURS_STB_IMAGE_IMPLEMENTATION` before the drawing headers still
-does it in that unit; a compiled game unit never sees the impl, so it
-needs a unit of its own for it.
+First four `core`, drawing `backend`, declared once in `src/draw_api.h`
+(missing backend functions stay undeclared). Sokol-Apple is
+`drawing_sokol.mm`, else `drawing.cpp`. Font and 3D helpers stay headers.
+The game's `SOKOL_IMPL` unit and PSX stb_image unit stay the game's.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a

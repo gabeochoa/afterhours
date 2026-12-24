@@ -1,10 +1,6 @@
 #pragma once
 
-// Drawing that is the same on every backend, over the primitives in
-// draw_api.h. The tessellation and curve sampling are in
-// drawing_helpers_impl.h, with the backend bodies they call; what stayed
-// here is RAII, the collision arithmetic and wrappers thin enough that a
-// call would be the whole body. See docs/compiled_mode.md.
+// Common drawing; tessellation in impl, RAII/thin wrappers here.
 
 #include <algorithm>
 #include <bitset>
