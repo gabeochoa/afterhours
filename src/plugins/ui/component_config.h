@@ -266,9 +266,7 @@ struct ComponentConfig {
   static constexpr const char *DEFAULT_DROPDOWN_OPEN = " ^";
   std::optional<std::string> dropdown_open_indicator;
   std::optional<std::string> dropdown_closed_indicator;
-  // Rows an open dropdown tray shows before it scrolls. 0 is uncapped,
-  // which is what every dropdown did before this existed: twenty options
-  // took twenty rows of screen if the screen had them.
+  // 0 is uncapped.
   size_t dropdown_max_visible_rows = 0;
 
   // Text area (multiline) configuration
@@ -555,9 +553,7 @@ struct ComponentConfig {
     dropdown_open_indicator = open;
     return *this;
   }
-  // A ceiling, not a floor: a small window still wins, and a cap above
-  // the option count changes nothing. Every option stays reachable by
-  // scroll and by keyboard, because the tray already scrolls.
+  // A ceiling, not a floor: a small window still wins.
   ComponentConfig &with_dropdown_max_visible_rows(size_t rows) {
     dropdown_max_visible_rows = rows;
     return *this;

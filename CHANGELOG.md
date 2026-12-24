@@ -6,8 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **`with_dropdown_max_visible_rows(n)`** caps how tall an open dropdown gets before it scrolls. Zero, the default, is the uncapped tray every dropdown had; a small window still wins over the cap, and every option stays reachable by scroll and keyboard.
-
+- **`with_dropdown_max_visible_rows(n)`** caps an open dropdown's height before it scrolls; zero, the default, stays uncapped.
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 
 - **Batched rotation now covers borders, custom draws, decorations, and slider dragging.** The immediate renderer already rotated whole widgets, while the batched path shifted custom-draw rects and left borders, shadows, bevels, nine-slices, checkbox marks, and selection rectangles unturned; over-paint missed rotation in both renderers. A slider also unrotates the pointer into its track's frame, so a rotated settings panel no longer needs its own pointer maths. Covered by the new pixel and drag cases in `subtree_rotation_test`.

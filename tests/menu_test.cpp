@@ -1249,7 +1249,6 @@ TEST(dropdown_visible_row_cap) {
                   tray->rect().y >=
               800.f);
 
-    // Keyboard reaches the last option, and revealing it scrolls.
     EntityHelper::registerSingleton<UIContext<ui_test::TestInputAction>>(
         h.context_entity());
     h.context().focus_id = tray->id;
@@ -1269,13 +1268,11 @@ TEST(dropdown_visible_row_cap) {
         components::get_type_id<UIContext<ui_test::TestInputAction>>());
   }
   {
-    // Uncapped is what it always did, bounded only by the screen.
     ImmTestHarness h;
     UIComponent *tray = open_with(h, 0);
     CHECK(tray != nullptr && tray->rect().height > 200.f);
   }
   {
-    // A cap above the count, and a small window, both win over the cap.
     ImmTestHarness h;
     UIComponent *tray = open_with(h, 50);
     ImmTestHarness h2;
@@ -1290,7 +1287,6 @@ TEST(dropdown_visible_row_cap) {
       CHECK(tray->rect().y >= 0.f &&
             tray->rect().y + tray->rect().height <= 600.f);
   }
-  // The field survives apply_overrides, which is a hand-written list.
   CHECK(ComponentConfig{}
             .apply_overrides(
                 ComponentConfig{}.with_dropdown_max_visible_rows(5))
