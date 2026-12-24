@@ -220,6 +220,11 @@ inline void push_rotation(float, float, float) {
   log_error("@notimplemented push_rotation");
 }
 inline void pop_rotation() { log_error("@notimplemented pop_rotation"); }
+
+// No GPU to transform with, but capture still records where the draw
+// landed, so a test can assert on a scaled subtree's box.
+inline void push_transform(const Transform2D &t) { detail_transform::push(t); }
+inline void pop_transform() { detail_transform::pop(); }
 inline void draw_line(int, int, int, int, Color) {
   log_error("@notimplemented draw_line");
 }

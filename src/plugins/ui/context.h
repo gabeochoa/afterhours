@@ -887,14 +887,14 @@ static inline void apply_ancestor_steps(const Entity &entity, RectangleType &rec
       break;
     if (parent.has<HasUIModifiers>()) {
       const HasUIModifiers &mods = parent.get<HasUIModifiers>();
-      if (mods.scale != 1.f) {
+      if (mods.has_scale()) {
         const RectangleType pr = parent.get<UIComponent>().rect();
         const float px = pr.x + pr.width * mods.origin_x;
         const float py = pr.y + pr.height * mods.origin_y;
-        rect.x = px + (rect.x - px) * mods.scale;
-        rect.y = py + (rect.y - py) * mods.scale;
-        rect.width *= mods.scale;
-        rect.height *= mods.scale;
+        rect.x = px + (rect.x - px) * mods.total_scale_x();
+        rect.y = py + (rect.y - py) * mods.total_scale_y();
+        rect.width *= mods.total_scale_x();
+        rect.height *= mods.total_scale_y();
       }
       rect.x += mods.translate_x;
       rect.y += mods.translate_y;
@@ -958,7 +958,92 @@ static inline WorldTransform resolve_world_transform(const Entity &entity,
   return out;
 }
 
+// Does this element's chain need a matrix, rather than a moved rect?
+//
+// Translation, scroll and rotation already compose exactly into
+// (rect, rotation, pivot), and that path keeps every existing pixel: a
+// label still clips to its own box, origins still snap, and nothing pays
+// for a matrix. Scale is the one that never composed. The rect grew and
+// the glyphs, border thickness, shadows and custom draws inside it did
+// not, so a panel at 2x held 1x text in a 2x box.
+//
+// When a chain does scale, the element draws in layout coordinates under
+// this matrix instead. Layout space is shared by the whole tree, which is
+// what makes an ancestor's transform a plain composition rather than a
+// change of basis per level.
+inline bool modifiers_need_matrix(const HasUIModifiers &mods) {
+  return mods.has_scale();
+}
+
+static inline std::optional<Transform2D>
+resolve_matrix_transform(const Entity &entity) {
+  if (!entity.has<UIComponent>())
+    return std::nullopt;
+  Transform2D total;
+  bool needed = false;
+  if (entity.has<HasUIModifiers>()) {
+    const auto &mods = entity.get<HasUIModifiers>();
+    needed = modifiers_need_matrix(mods);
+    total = mods.local_transform(entity.get<UIComponent>().rect());
+  }
+  EntityID pid = entity.get<UIComponent>().parent;
+  for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
+    OptEntity opt_parent = UICollectionHolder::getEntityForID(pid);
+    if (!opt_parent.valid() || !opt_parent.asE().has<UIComponent>())
+      break;
+    Entity &parent = opt_parent.asE();
+    // A scroll view shifts its children before its own transform applies,
+    // the order apply_ancestor_steps uses for rects.
+    Transform2D step;
+    if (parent.has<HasScrollView>()) {
+      const HasScrollView &sv = parent.get<HasScrollView>();
+      if (!(sv.auto_overflow && !sv.needs_scroll_y() && !sv.needs_scroll_x()))
+        step = Transform2D::translation(-sv.scroll_offset.x,
+                                        -sv.scroll_offset.y);
+    }
+    if (parent.has<HasUIModifiers>()) {
+      const auto &mods = parent.get<HasUIModifiers>();
+      needed = needed || modifiers_need_matrix(mods);
+      step = mods.local_transform(parent.get<UIComponent>().rect()) * step;
+    }
+    total = step * total;
+    pid = parent.get<UIComponent>().parent;
+  }
+  if (!needed)
+    return std::nullopt;
+  return total;
+}
+
+// Where an element's layout rect actually is, as the axis-aligned box
+// round it. Exact for scale and translation; for rotation it's the box
+// round the turned corners, which is what a scissor or an overlap audit
+// wants and what the old rect (unturned, centre moved) wasn't.
+static inline RectangleType screen_bounds(const Entity &entity,
+                                          RectangleType rect) {
+  if (const auto matrix = resolve_matrix_transform(entity))
+    return matrix->bounds(rect);
+  RectangleType r = rect;
+  if (entity.has<HasUIModifiers>())
+    r = entity.get<HasUIModifiers>().apply_modifier(r);
+  const WorldTransform world = resolve_world_transform(entity, r);
+  if (world.rotation == 0.f)
+    return world.rect;
+  return Transform2D::about(world.rot_center,
+                            Transform2D::rotation_deg(world.rotation))
+      .bounds(world.rect);
+}
+
 } // namespace detail
+
+// The box an element occupies on screen, transforms and ancestors
+// included. Layout audits, overlap checks and anything placing something
+// beside a widget want this rather than cmp.rect(), which is where layout
+// put it before anyone scaled or turned its parent.
+inline RectangleType transformed_bounds(const Entity &entity) {
+  if (!entity.has<UIComponent>())
+    return {};
+  return detail::screen_bounds(entity, entity.get<UIComponent>().rect());
+}
 
 } // namespace ui
 

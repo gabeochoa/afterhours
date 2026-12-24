@@ -251,12 +251,18 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   slider_bg.addComponentIfMissing<ui::HasDragListener>(
       [apply_slider_value, &sliderState, &ctx, styled, knob_size](Entity &draggable) {
         UIComponent &cmp = draggable.get<UIComponent>();
+        // A scaled track is drawn in layout space, so the pointer comes
+        // back there and the track keeps its layout rect. Rotation alone
+        // keeps the older rect-plus-unrotate path below.
+        const auto matrix =
+            ::afterhours::ui::detail::resolve_matrix_transform(draggable);
         Rectangle rect = cmp.rect();
-        if (draggable.has<HasUIModifiers>())
+        if (!matrix && draggable.has<HasUIModifiers>())
           rect = draggable.get<HasUIModifiers>().apply_modifier(rect);
         const auto world =
             ::afterhours::ui::detail::resolve_world_transform(draggable, rect);
-        rect = world.rect;
+        if (!matrix)
+          rect = world.rect;
         const float handle_w =
             styled ? detail::slider_size_px(knob_size, rect.width,
                                             ctx.screen_width, ctx.screen_height)
@@ -266,9 +272,18 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
           return;
         // The track is drawn in world space, so bring the pointer back into
         // the track's unrotated frame before mapping it onto travel.
-        const Vector2Type mouse = ::afterhours::ui::detail::rotate_point_around(
+        Vector2Type mouse = ::afterhours::ui::detail::rotate_point_around(
             {ctx.mouse.pos.x, ctx.mouse.pos.y}, world.rot_center,
             -world.rotation);
+        if (matrix) {
+          const auto inv = matrix->inverse();
+          if (!inv)
+            return;
+          const auto local = inv->try_map({ctx.mouse.pos.x, ctx.mouse.pos.y});
+          if (!local)
+            return;
+          mouse = *local;
+        }
         const float mouse_x = mouse.x;
         if (ctx.mouse.just_pressed) {
           // On-handle grabs keep the grab point; track clicks centre it.

@@ -62,10 +62,7 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
   // (ancestor clips still apply).
   if (include_self && entity.has<HasClipChildren>() &&
       !entity.has<HasScrollView>()) {
-    result = entity.get<UIComponent>().rect();
-    if (entity.has<HasUIModifiers>())
-      result = entity.get<HasUIModifiers>().apply_modifier(result);
-    result = apply_ancestor_transform(entity, result);
+    result = screen_bounds(entity, entity.get<UIComponent>().rect());
     found = true;
   }
 
@@ -89,10 +86,12 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
         }
       }
 
-      RectangleType ancestor_rect = parent.get<UIComponent>().rect();
-      if (parent.has<HasUIModifiers>())
-        ancestor_rect = parent.get<HasUIModifiers>().apply_modifier(ancestor_rect);
-      ancestor_rect = apply_ancestor_transform(parent, ancestor_rect);
+      // A scissor is axis-aligned, so a turned or scaled clip container
+      // clips to the box round it. That's wider than the quad at the
+      // corners, and it's the same box hit-testing uses, so the two can't
+      // disagree about what's visible.
+      RectangleType ancestor_rect =
+          screen_bounds(parent, parent.get<UIComponent>().rect());
       if (!found) {
         result = ancestor_rect;
         found = true;
@@ -152,8 +151,24 @@ static inline EntityID nearest_drag_ancestor(EntityID id) {
   return -1;
 }
 
+static inline RectangleType expanded_hit_rect(const Entity &entity,
+                                              const UIComponent &component) {
+  RectangleType rect = component.rect();
+  if (entity.has<HasHitExpand>()) {
+    const HasHitExpand &pad = entity.get<HasHitExpand>();
+    rect.x -= pad.pad_x;
+    rect.y -= pad.pad_y;
+    rect.width += pad.pad_x * 2.f;
+    rect.height += pad.pad_y * 2.f;
+  }
+  return rect;
+}
+
 static inline RectangleType hit_rect(const Entity &entity,
                                      const UIComponent &component) {
+  if (resolve_matrix_transform(entity))
+    return clip_hit_rect(
+        entity, screen_bounds(entity, expanded_hit_rect(entity, component)));
   RectangleType rect = component.rect();
   if (entity.has<HasUIModifiers>())
     rect = entity.get<HasUIModifiers>().apply_modifier(rect);
@@ -171,6 +186,21 @@ static inline RectangleType hit_rect(const Entity &entity,
 static inline bool point_in_hit_rect(const Entity &entity,
                                      const UIComponent &component,
                                      const input::MousePosition &pos) {
+  auto [has_clip, clip] = compute_intersected_clip_rect(entity);
+  if (has_clip && !is_mouse_inside(pos, clip))
+    return false;
+  // A matrix chain answers by taking the pointer back into layout space,
+  // where the widget is still a rectangle. Testing the screen box instead
+  // would accept the corners a turned, scaled panel doesn't cover.
+  if (const auto matrix = resolve_matrix_transform(entity)) {
+    const auto inv = matrix->inverse();
+    if (!inv)
+      return false; // scaled to nothing: nothing to hit
+    const auto local = inv->try_map({pos.x, pos.y});
+    return local &&
+           is_mouse_inside({local->x, local->y},
+                           expanded_hit_rect(entity, component));
+  }
   RectangleType rect = component.rect();
   if (entity.has<HasUIModifiers>())
     rect = entity.get<HasUIModifiers>().apply_modifier(rect);
@@ -183,9 +213,6 @@ static inline bool point_in_hit_rect(const Entity &entity,
   }
   const WorldTransform world = resolve_world_transform(entity, rect);
   rect = world.rect;
-  auto [has_clip, clip] = compute_intersected_clip_rect(entity);
-  if (has_clip && !is_mouse_inside(pos, clip))
-    return false;
   if (world.rotation == 0.f)
     return is_mouse_inside(pos, rect);
   HasUIModifiers rotated;
@@ -193,6 +220,21 @@ static inline bool point_in_hit_rect(const Entity &entity,
   rotated.origin_x = 0.5f;
   rotated.origin_y = 0.5f;
   return rotated.contains_rotated(rect, pos.x, pos.y);
+}
+
+// The pointer in an entity's layout space, for anything that maps it onto
+// its own geometry (a slider track, a text selection). Unchanged when the
+// chain carries no matrix, because those callers already work in the
+// moved rect the legacy path hands them.
+static inline std::optional<Vector2Type>
+pointer_in_layout(const Entity &entity, Vector2Type screen) {
+  const auto matrix = resolve_matrix_transform(entity);
+  if (!matrix)
+    return std::nullopt;
+  const auto inv = matrix->inverse();
+  if (!inv)
+    return std::nullopt;
+  return inv->try_map(screen);
 }
 
 } // namespace detail
@@ -1401,10 +1443,18 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
     if (label.label.empty())
       return;
 
+    // Under a matrix the glyphs are laid out in layout space and the
+    // pointer comes back to them; mapping a screen pointer onto a scaled
+    // rect with unscaled font metrics selects the wrong character.
+    const std::optional<Vector2Type> layout_pointer =
+        detail::pointer_in_layout(
+            entity, {context->mouse.pos.x, context->mouse.pos.y});
     RectangleType rect = component.rect();
-    if (entity.has<HasUIModifiers>())
-      rect = entity.get<HasUIModifiers>().apply_modifier(rect);
-    rect = detail::apply_ancestor_transform(entity, rect);
+    if (!layout_pointer) {
+      if (entity.has<HasUIModifiers>())
+        rect = entity.get<HasUIModifiers>().apply_modifier(rect);
+      rect = detail::apply_ancestor_transform(entity, rect);
+    }
     const Vector2Type inset =
         resolve_text_inset(context->theme, label.text_inset);
     const std::string font_name = component.resolved_font_name();
@@ -1454,8 +1504,10 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
         shifted.y +
             std::max(0.f, (rect.height - selectable.layout.total_height()) *
                               0.5f)};
-    const Vector2Type local{context->mouse.pos.x - origin.x,
-                            context->mouse.pos.y - origin.y};
+    const Vector2Type pointer =
+        layout_pointer.value_or(Vector2Type{context->mouse.pos.x,
+                                            context->mouse.pos.y});
+    const Vector2Type local{pointer.x - origin.x, pointer.y - origin.y};
     const float avail = std::max(0.f, shifted.width - 2.f * inset.x);
     const size_t pos = selectable_text::offset_at(
         selectable.layout, label.label, local, line_height, label.alignment,

@@ -645,6 +645,8 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
   if (entity.has<HasUIModifiers>()) {
     auto &prior = entity.get<HasUIModifiers>();
     prior.scale = 1.0f;
+    prior.scale_x = 1.0f;
+    prior.scale_y = 1.0f;
     prior.translate_x = 0.f;
     prior.translate_y = 0.f;
     prior.rotation = 0.f;
@@ -652,13 +654,16 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     prior.origin_y = 0.5f;
   }
   // Apply UI modifiers (scale, translate) if any are non-default
-  bool needs_modifiers = config.scale != 1.0f || config.rotation != 0.0f ||
+  bool needs_modifiers = config.scale != 1.0f || config.scale_x != 1.0f ||
+                         config.scale_y != 1.0f || config.rotation != 0.0f ||
                          config.translate_x.value != 0.0f ||
                          config.translate_y.value != 0.0f;
   if (needs_modifiers) {
     auto &mods = entity.addComponentIfMissing<HasUIModifiers>();
     // Apply scale (visual scaling after layout - smooth for animations)
     mods.scale = config.scale;
+    mods.scale_x = config.scale_x;
+    mods.scale_y = config.scale_y;
     mods.rotation = config.rotation;
     // Resolve each axis against its own screen dimension (720p
     // baseline without a resolution singleton). Both axes used the
@@ -704,6 +709,8 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     if (entity.has<HasUIModifiers>()) {
       auto &mods = entity.get<HasUIModifiers>();
       mods.scale = 1.0f;
+      mods.scale_x = 1.0f;
+      mods.scale_y = 1.0f;
       mods.translate_x = 0.0f;
       mods.translate_y = 0.0f;
     }

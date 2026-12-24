@@ -159,6 +159,8 @@ struct ComponentConfig {
   // ui modifiers
   float opacity = 1.0f;
   float scale = 1.0f; // Visual scale applied after layout (smooth animations)
+  float scale_x = 1.0f; // Per-axis, multiplied by scale
+  float scale_y = 1.0f;
   float rotation = 0.0f;
   Size translate_x = pixels(0.0f);
   Size translate_y = pixels(0.0f);
@@ -911,6 +913,21 @@ struct ComponentConfig {
     scale = s;
     return *this;
   }
+  /// Scale the axes apart: a squash, or a panel that grows one way.
+  /// The whole subtree follows, glyphs and custom draws included.
+  ComponentConfig &with_scale_xy(float x, float y) {
+    scale_x = x;
+    scale_y = y;
+    return *this;
+  }
+  ComponentConfig &with_scale_x(float x) {
+    scale_x = x;
+    return *this;
+  }
+  ComponentConfig &with_scale_y(float y) {
+    scale_y = y;
+    return *this;
+  }
   ComponentConfig &with_rotation(float deg) {
     rotation = deg;
     return *this;
@@ -1544,6 +1561,10 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.opacity = overrides.opacity;
     if (overrides.scale != 1.0f)
       merged.scale = overrides.scale;
+    if (overrides.scale_x != 1.0f)
+      merged.scale_x = overrides.scale_x;
+    if (overrides.scale_y != 1.0f)
+      merged.scale_y = overrides.scale_y;
     if (overrides.rotation != 0.0f)
       merged.rotation = overrides.rotation;
     if (overrides.translate_x.value != 0.0f)
