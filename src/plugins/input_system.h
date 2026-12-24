@@ -38,14 +38,31 @@ struct input : developer::Plugin {
     static_assert(testing::input_injector::GAMEPAD_COUNT == MAX_GAMEPAD_ID);
 #endif
 
-    struct ProvidesInputConfig : BaseComponent {
-        float gamepad_deadzone = DEADZONE;
+    // The two numbers collection needs, as a plain value. The component
+    // below just carries one, and a Polled table owns its own, so tuning a
+    // deadzone doesn't mean registering a singleton first (plant G3).
+    struct Tuning {
+        // Literals, not DEADZONE/MOUSE_DELTA_SCALE: a nested struct's
+        // default member initializer can't reach the enclosing class's
+        // constants from a default argument inside input itself.
+        float gamepad_deadzone = 0.25f;
         // Pixels of mouse movement that count as a full-strength action, so a
         // mouse axis reports roughly what a gamepad stick at full tilt does.
         // Without it the two mediums report different units through the same
         // float and anything comparing them is wrong.
-        float mouse_delta_scale = MOUSE_DELTA_SCALE;
+        float mouse_delta_scale = 40.f;
     };
+
+    struct ProvidesInputConfig : BaseComponent, Tuning {};
+
+    // The plugin's tuning when it's installed, the defaults when it isn't.
+    // The layered system and the older free-standing checks read this; a
+    // Polled table passes its own Tuning instead and never lands here.
+    static Tuning current_tuning() {
+        if (const auto *cfg = EntityHelper::get_singleton_cmp<ProvidesInputConfig>())
+            return static_cast<const Tuning &>(*cfg);
+        return {DEADZONE, MOUSE_DELTA_SCALE};
+    }
 
     using MouseButton = int;
 
@@ -1138,32 +1155,38 @@ struct input : developer::Plugin {
     }
 
     static float visit_axis(const GamepadID id,
-                            const GamepadAxisWithDir axis_with_dir) {
+                            const GamepadAxisWithDir axis_with_dir,
+                            const Tuning tuning) {
         // Note: this one is a bit more complex because we have to check if you
         // are pushing in the right direction while also checking the magnitude
         const float mvt = get_gamepad_axis_mvt(id, axis_with_dir.axis);
-        float deadzone = DEADZONE;
-        if (const auto *cfg = EntityHelper::get_singleton_cmp<ProvidesInputConfig>())
-            deadzone = cfg->gamepad_deadzone;
-        if (util::sgn(mvt) == axis_with_dir.dir && abs(mvt) > deadzone) {
+        if (util::sgn(mvt) == axis_with_dir.dir &&
+            abs(mvt) > tuning.gamepad_deadzone) {
             return abs(mvt);
         }
         return 0.f;
     }
+    static float visit_axis(const GamepadID id,
+                            const GamepadAxisWithDir axis_with_dir) {
+        return visit_axis(id, axis_with_dir, current_tuning());
+    }
 
     // Normalised against mouse_delta_scale so a mouse axis and a stick report
     // the same units. Clamped, because a fast flick is not more than full.
-    static float visit_mouse_axis(const MouseAxisWithDir axis_with_dir) {
+    static float visit_mouse_axis(const MouseAxisWithDir axis_with_dir,
+                                  const Tuning tuning) {
         const auto d = get_mouse_delta();
         const float raw = axis_with_dir.axis == MouseAxis::X ? d.x : d.y;
         if (raw == 0.f || util::sgn(raw) != axis_with_dir.dir)
             return 0.f;
-        float scale = MOUSE_DELTA_SCALE;
-        if (const auto *cfg = EntityHelper::get_singleton_cmp<ProvidesInputConfig>())
-            scale = cfg->mouse_delta_scale;
+        const float scale = tuning.mouse_delta_scale;
         if (scale <= 0.f)
             return 0.f;
         return std::min(1.f, std::abs(raw) / scale);
+    }
+
+    static float visit_mouse_axis(const MouseAxisWithDir axis_with_dir) {
+        return visit_mouse_axis(axis_with_dir, current_tuning());
     }
 
     static float visit_button(const GamepadID id, const GamepadButton button) {
@@ -1214,7 +1237,7 @@ struct input : developer::Plugin {
 
     class AxisEdges {
      public:
-        void update(int max_gamepad) {
+        void update(int max_gamepad, Tuning tuning) {
             previous = held;
             held.fill(0);
             const int ids = max_gamepad < 0 ? 0 : std::min(max_gamepad, MAX_GAMEPAD_ID - 1) + 1;
@@ -1226,10 +1249,11 @@ struct input : developer::Plugin {
                 if (!available) continue;
                 const int axis = b / 2;
                 const int dir = (b % 2) ? 1 : -1;
-                if (visit_axis(id, {static_cast<GamepadAxis>(axis), dir}) > 0.f)
+                if (visit_axis(id, {static_cast<GamepadAxis>(axis), dir}, tuning) > 0.f)
                     held[static_cast<std::size_t>(id)] |= bit(axis, dir);
             }
         }
+        void update(int max_gamepad) { update(max_gamepad, current_tuning()); }
         bool pressed(GamepadID id, GamepadAxisWithDir a) const {
             const int axis = static_cast<int>(a.axis);
             // TODO: compile-time id bound if GamepadID gains a range type.
@@ -1260,7 +1284,7 @@ struct input : developer::Plugin {
     static ActionCheckResult check_single_action_impl(
         const GamepadID id, const ValidInputs &valid_inputs,
         KeyCheckFn key_check, ButtonCheckFn button_check, AxisCheckFn axis_check,
-        ModCheckFn mod_check) {
+        ModCheckFn mod_check, const Tuning tuning = Tuning{DEADZONE, MOUSE_DELTA_SCALE}) {
         ActionCheckResult result;
         uint8_t current_mods = modifiers_from(mod_check);
         for (const auto &inp : valid_inputs) {
@@ -1291,7 +1315,7 @@ struct input : developer::Plugin {
                 temp = button_check(id, std::get<2>(inp));
             } else if (inp.index() == 3) {
                 temp_medium = DeviceMedium::MouseAxis;
-                temp = visit_mouse_axis(std::get<3>(inp));
+                temp = visit_mouse_axis(std::get<3>(inp), tuning);
             }
             if (!std::isfinite(temp) || temp <= 0) continue;
             if (temp_medium == DeviceMedium::Keyboard) result.activity.keyboard = true;
@@ -1320,25 +1344,46 @@ struct input : developer::Plugin {
                                         button_check, axis_check, key_check);
     }
 
+    // Every reader below is the backend one -- is_key_down, is_key_pressed,
+    // get_gamepad_axis_mvt and friends -- which is where injected test input
+    // already lands. Collection doesn't get an injector of its own, so a
+    // scripted key reaches a plain table and the plugin by the same door.
     static ActionCheckResult check_single_action_down(
-        const GamepadID id, const ValidInputs &vis, const AxisEdges &) {
+        const GamepadID id, const ValidInputs &vis, const AxisEdges &,
+        const Tuning tuning) {
         return check_single_action_impl(id, vis, is_key_down,
             [](GamepadID gid, auto btn) { return visit_button_down(gid, btn); },
-            visit_axis, is_key_down);
+            [tuning](GamepadID gid, GamepadAxisWithDir a) { return visit_axis(gid, a, tuning); },
+            is_key_down, tuning);
+    }
+    static ActionCheckResult check_single_action_pressed(
+        const GamepadID id, const ValidInputs &vis, const AxisEdges &edges,
+        const Tuning tuning) {
+        return check_single_action_impl(id, vis, is_key_pressed,
+            [](GamepadID gid, auto btn) { return is_gamepad_button_pressed(gid, btn) ? 1.f : 0.f; },
+            [&](GamepadID gid, GamepadAxisWithDir a) { return edges.pressed(gid, a) ? visit_axis(gid, a, tuning) : 0.f; },
+            is_key_down, tuning);
+    }
+    static ActionCheckResult check_single_action_pressed_repeat(
+        const GamepadID id, const ValidInputs &vis, const AxisEdges &edges,
+        const Tuning tuning) {
+        return check_single_action_impl(id, vis, is_key_pressed_repeat,
+            [](GamepadID gid, auto btn) { return is_gamepad_button_pressed(gid, btn) ? 1.f : 0.f; },
+            [&](GamepadID gid, GamepadAxisWithDir a) { return edges.pressed(gid, a) ? visit_axis(gid, a, tuning) : 0.f; },
+            is_key_down, tuning);
+    }
+    static ActionCheckResult check_single_action_down(
+        const GamepadID id, const ValidInputs &vis, const AxisEdges &edges) {
+        return check_single_action_down(id, vis, edges, current_tuning());
     }
     static ActionCheckResult check_single_action_pressed(
         const GamepadID id, const ValidInputs &vis, const AxisEdges &edges) {
-        return check_single_action_impl(id, vis, is_key_pressed,
-            [](GamepadID gid, auto btn) { return is_gamepad_button_pressed(gid, btn) ? 1.f : 0.f; },
-            [&](GamepadID gid, GamepadAxisWithDir a) { return edges.pressed(gid, a) ? visit_axis(gid, a) : 0.f; },
-            is_key_down);
+        return check_single_action_pressed(id, vis, edges, current_tuning());
     }
     static ActionCheckResult check_single_action_pressed_repeat(
         const GamepadID id, const ValidInputs &vis, const AxisEdges &edges) {
-        return check_single_action_impl(id, vis, is_key_pressed_repeat,
-            [](GamepadID gid, auto btn) { return is_gamepad_button_pressed(gid, btn) ? 1.f : 0.f; },
-            [&](GamepadID gid, GamepadAxisWithDir a) { return edges.pressed(gid, a) ? visit_axis(gid, a) : 0.f; },
-            is_key_down);
+        return check_single_action_pressed_repeat(id, vis, edges,
+                                                  current_tuning());
     }
 
     // When an exclusive chord matches a key, suppress permissive (bare-key)
@@ -1430,7 +1475,10 @@ struct input : developer::Plugin {
         std::uint64_t last_activity_frame = 0;
     };
 
-    struct InputCollector : public BaseComponent {
+    // One frame of collected actions. A plain value, because the only
+    // reason it was ever a component is that the plugin needed somewhere to
+    // put it; InputCollector below is that somewhere.
+    struct Collected {
         DeviceActivity device_activity;
         InputActivity activity;
         AxisEdges axis_edges;
@@ -1458,6 +1506,7 @@ struct input : developer::Plugin {
         }
     };
 
+    struct InputCollector : public BaseComponent, Collected {};
     using InputCollectorInputAction = InputCollector;
 
     static std::vector<int> actions_using(
@@ -1487,6 +1536,177 @@ struct input : developer::Plugin {
         std::vector<int> actions_using(const input::AnyInput &binding) const {
             return input::actions_using(mapping, binding);
         }
+    };
+
+
+    // The last contiguous pad, or -1 when there aren't any. Pads are
+    // contiguous, so the first missing id ends the run, and every pad
+    // present is the case an older loop reported as none.
+    static int fetch_max_gamepad_id() {
+        for (int i = 0; i < MAX_GAMEPAD_ID; i++)
+            if (!is_gamepad_available(i)) return i - 1;
+        return MAX_GAMEPAD_ID - 1;
+    }
+
+    // One frame of collection over a mapping, with no plugin around it.
+    // InputSystem is a caller of this and so is Polled below, which is the
+    // whole design: chord specificity, axis edges, device activity and the
+    // mouse-button sample can't mean one thing in the ECS and another in a
+    // callback app if there's only one of each. The layered system still
+    // does its own collecting, because borrowing controls and cancelling
+    // held actions are things a plain table has no opinion about.
+    static void collect_actions(const std::map<int, ValidInputs> &mapping,
+                                Collected &collector, int max_gamepad,
+                                const float dt, const Tuning tuning) {
+        update_mouse_button_edges();
+        collector.inputs.clear();
+        collector.inputs_pressed.clear();
+        collector.inputs_pressed_repeat.clear();
+        collector.inputs_cancelled.clear();
+        collector.device_activity.begin_frame();
+        collector.axis_edges.update(max_gamepad, tuning);
+
+        auto collect = [&](auto check_fn, std::vector<ActionDone> &dest,
+                           int gid, int action, const ValidInputs &vis) {
+            const auto r = check_fn(gid, vis, collector.axis_edges, tuning);
+            if (&dest == &collector.inputs_pressed)
+                collector.device_activity.observe(gid, r.activity);
+            if (r.value > 0.f)
+                dest.push_back(ActionDone(r.medium, gid, action, r.value, dt,
+                                          r.matched_key, r.matched_modifiers,
+                                          r.matched_explicit));
+        };
+
+        for (const auto &[action, vis] : mapping) {
+            // Id 0 always runs, pad or no pad: the keyboard rides along in
+            // the same pass, so skipping it would lose every key binding on
+            // a machine with nothing plugged in.
+            for (int i = 0; i <= std::max(0, max_gamepad); ++i) {
+                collect([](GamepadID g, const ValidInputs &v,
+                           const AxisEdges &e, Tuning t) {
+                    return check_single_action_down(g, v, e, t);
+                }, collector.inputs, i, action, vis);
+                collect([](GamepadID g, const ValidInputs &v,
+                           const AxisEdges &e, Tuning t) {
+                    return check_single_action_pressed(g, v, e, t);
+                }, collector.inputs_pressed, i, action, vis);
+                collect([](GamepadID g, const ValidInputs &v,
+                           const AxisEdges &e, Tuning t) {
+                    return check_single_action_pressed_repeat(g, v, e, t);
+                }, collector.inputs_pressed_repeat, i, action, vis);
+            }
+        }
+
+        collector.device_activity.end_frame(is_mouse_button_down(0) ||
+                                            is_mouse_button_down(1));
+        suppress_permissive_duplicates(collector.inputs);
+        suppress_permissive_duplicates(collector.inputs_pressed);
+        suppress_permissive_duplicates(collector.inputs_pressed_repeat);
+
+        collector.note_activity_frame();
+        if (collector.inputs.empty()) {
+            collector.since_last_input += dt;
+        } else {
+            collector.since_last_input = 0;
+        }
+    }
+
+    // Action bindings for an app with no SystemManager (plant G3). You own
+    // the table, you say when a frame happens, and then you ask it questions:
+    //
+    //   input::Polled<Action> actions{{{Action::Jump, {input::KeyChord{keys::SPACE}}}}};
+    //   actions.update(dt);
+    //   if (actions.pressed(Action::Jump)) ...
+    //
+    // There's no UI context here and no injector either. Collection reads
+    // the same backend functions the plugin reads, so injected test input
+    // and a real keyboard arrive by the one door that already exists.
+    //
+    // update() is a separate call rather than something each question does
+    // lazily, because axis edges need last frame to compare against and a
+    // question that quietly advanced the frame would make the second
+    // question in a frame answer about a different one.
+    template <typename Action = int> struct Polled {
+        using Table = std::map<Action, ValidInputs>;
+
+        Tuning tuning{DEADZONE, MOUSE_DELTA_SCALE};
+        // -1 means "ask the backend each frame", which is what you want
+        // unless you're pinning a pad count in a test.
+        int max_gamepad = -1;
+
+        Polled() = default;
+        explicit Polled(Table table) { set_table(std::move(table)); }
+        Polled(Table table, Tuning t) : tuning(t) {
+            set_table(std::move(table));
+        }
+
+        void set_table(Table table) {
+            table_ = std::move(table);
+            by_int_.clear();
+            for (const auto &[action, inputs] : table_)
+                by_int_[static_cast<int>(action)] = inputs;
+        }
+        void set_binding(Action action, ValidInputs inputs) {
+            table_[action] = inputs;
+            by_int_[static_cast<int>(action)] = std::move(inputs);
+        }
+        void clear_binding(Action action) {
+            table_.erase(action);
+            by_int_.erase(static_cast<int>(action));
+        }
+        const Table &table() const { return table_; }
+        const ValidInputs &bindings(Action action) const {
+            static const ValidInputs empty{};
+            auto it = table_.find(action);
+            return it == table_.end() ? empty : it->second;
+        }
+
+        void update(float dt) {
+            collect_actions(by_int_, collected_,
+                            max_gamepad < 0 ? fetch_max_gamepad_id()
+                                            : max_gamepad,
+                            dt, tuning);
+        }
+
+        bool held(Action action) const {
+            return amount(action) > 0.f;
+        }
+        bool down(Action action) const { return held(action); }
+        bool pressed(Action action) const {
+            return pressed_amount(action) > 0.f;
+        }
+        bool pressed_repeat(Action action) const {
+            return best(collected_.inputs_pressed_repeat, action) > 0.f;
+        }
+        // The strongest binding this frame, in the units collection already
+        // uses: 1 for a key or button, the stick's magnitude past the
+        // deadzone, a mouse delta over mouse_delta_scale. An unbound action
+        // reads 0 rather than throwing, since "is the player doing this"
+        // has an honest answer even when nothing is bound to it.
+        float amount(Action action) const {
+            return best(collected_.inputs, action);
+        }
+        float pressed_amount(Action action) const {
+            return best(collected_.inputs_pressed, action);
+        }
+
+        const Collected &collected() const { return collected_; }
+        float since_last_input() const { return collected_.since_last_input; }
+        Device preferred_device() const {
+            return collected_.device_activity.preferred();
+        }
+
+       private:
+        static float best(const std::vector<ActionDone> &done, Action action) {
+            float value = 0.f;
+            for (const auto &d : done)
+                if (d.action == static_cast<int>(action))
+                    value = std::max(value, d.amount_pressed);
+            return value;
+        }
+        Table table_;
+        std::map<int, ValidInputs> by_int_;
+        Collected collected_;
     };
 
     struct RenderConnectedGamepads : System<input::ProvidesMaxGamepadID> {
@@ -1589,63 +1809,17 @@ struct input : developer::Plugin {
     // at some point
     struct InputSystem
         : System<InputCollector, ProvidesMaxGamepadID, ProvidesInputMapping> {
-        int fetch_max_gampad_id() {
-            // Pads are contiguous, so the first missing id ends the run.
-            // Every pad present is the case the old loop reported as none.
-            for (int i = 0; i < ::afterhours::input::MAX_GAMEPAD_ID; i++)
-                if (!is_gamepad_available(i)) return i - 1;
-            return ::afterhours::input::MAX_GAMEPAD_ID - 1;
-        }
+        int fetch_max_gampad_id() { return fetch_max_gamepad_id(); }
 
         virtual void for_each_with(Entity &, InputCollector &collector,
                                    ProvidesMaxGamepadID &mxGamepadID,
                                    ProvidesInputMapping &input_mapper,
                                    const float dt) override {
-            update_mouse_button_edges();
             mxGamepadID.max_gamepad_available =
                 std::max(0, fetch_max_gampad_id());
-            collector.inputs.clear();
-            collector.inputs_pressed.clear();
-            collector.inputs_pressed_repeat.clear();
-            collector.inputs_cancelled.clear();
-            collector.device_activity.begin_frame();
-            collector.axis_edges.update(mxGamepadID.max_gamepad_available);
-
-            auto collect = [&](auto check_fn, std::vector<ActionDone> &dest,
-                               int gid, int action, const ValidInputs &vis) {
-                const auto r = check_fn(gid, vis, collector.axis_edges);
-                if (&dest == &collector.inputs_pressed) collector.device_activity.observe(gid, r.activity);
-                if (r.value > 0.f)
-                    dest.push_back(ActionDone(r.medium, gid, action, r.value,
-                                             dt, r.matched_key,
-                                             r.matched_modifiers,
-                                             r.matched_explicit));
-            };
-
-            for (const auto &kv : input_mapper.mapping) {
-                const int action = kv.first;
-                const ValidInputs &vis = kv.second;
-
-                int i = 0;
-                do {
-                    collect(check_single_action_down, collector.inputs, i, action, vis);
-                    collect(check_single_action_pressed, collector.inputs_pressed, i, action, vis);
-                    collect(check_single_action_pressed_repeat, collector.inputs_pressed_repeat, i, action, vis);
-                    i++;
-                } while (i <= mxGamepadID.max_gamepad_available);
-            }
-
-            collector.device_activity.end_frame(is_mouse_button_down(0) || is_mouse_button_down(1));
-            suppress_permissive_duplicates(collector.inputs);
-            suppress_permissive_duplicates(collector.inputs_pressed);
-            suppress_permissive_duplicates(collector.inputs_pressed_repeat);
-
-            collector.note_activity_frame();
-            if (collector.inputs.empty()) {
-                collector.since_last_input += dt;
-            } else {
-                collector.since_last_input = 0;
-            }
+            collect_actions(input_mapper.mapping, collector,
+                            mxGamepadID.max_gamepad_available, dt,
+                            current_tuning());
         }
     };
 
@@ -2225,13 +2399,13 @@ struct LayeredInputSystem
                         if (filtered.empty()) continue;
                         vis = &filtered;
                     }
-                    if (collect(input::check_single_action_down, collector.inputs, gamepad_id, action, *vis))
+                    if (collect([](int g, const input::ValidInputs &v, const input::AxisEdges &e) { return input::check_single_action_down(g, v, e); }, collector.inputs, gamepad_id, action, *vis))
                         for (const auto &binding : *vis)
                             if (binding_held(binding, gamepad_id, modifiers))
                                 add_unique(held_by_action[{action, gamepad_id}],
                                            control_of(binding));
-                    collect(input::check_single_action_pressed, collector.inputs_pressed, gamepad_id, action, *vis);
-                    collect(input::check_single_action_pressed_repeat, collector.inputs_pressed_repeat, gamepad_id, action, *vis);
+                    collect([](int g, const input::ValidInputs &v, const input::AxisEdges &e) { return input::check_single_action_pressed(g, v, e); }, collector.inputs_pressed, gamepad_id, action, *vis);
+                    collect([](int g, const input::ValidInputs &v, const input::AxisEdges &e) { return input::check_single_action_pressed_repeat(g, v, e); }, collector.inputs_pressed_repeat, gamepad_id, action, *vis);
                 }
             }
         }
