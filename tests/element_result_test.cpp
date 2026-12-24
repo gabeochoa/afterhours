@@ -1,13 +1,3 @@
-// ElementResult in a container, and what it says after the widget goes away.
-//
-// push_back always limped along, because a reference is copy constructible.
-// What a screen actually wanted was an array of chips it could assign into,
-// a map entry, a member filled in later -- and none of those compiled. The
-// other half matters more: a stored result outlives the frame that made it,
-// so the type has to be able to say the widget is gone instead of pointing
-// at whatever recycled the shell.
-//
-// AH_ELEMENT_RESULT_SHOT=/path.png writes the looped chips this file builds.
 
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
@@ -36,7 +26,6 @@ const char *kNames[] = {"Design", "Music", "Games",
                         "Cooking", "Travel", "Code"};
 constexpr size_t kChips = 6;
 
-// The screen the census found unrolled into six variables.
 std::array<ElementResult, kChips> build_chips(ImmTestHarness &h,
                                               int selected) {
   auto panel = div(h.context(), mk(h.root(), 0),
@@ -121,20 +110,16 @@ TEST(chips_live_in_an_array_and_still_work) {
           std::string("chip_") + kNames[i]);
     ids.push_back(chips[i].id());
   }
-  // Six different widgets, not one result copied six times.
   std::sort(ids.begin(), ids.end());
   CHECK(std::unique(ids.begin(), ids.end()) == ids.end());
-  // A loop that wraps: the fifth chip starts a second row.
   CHECK(chips[4].cmp().rect().y > chips[0].cmp().rect().y + 40.f);
   CHECK(chips[4].cmp().rect().x == chips[0].cmp().rect().x);
 
-  // And they're real buttons. Clicking the third fires the third.
   const auto third = chips[2].cmp().rect();
   CHECK(press_fires(h, chips[2], third.x + third.width / 2,
                     third.y + third.height / 2));
   CHECK(!chips[1].ent().get<HasClickListener>().down);
 
-  // The containers a reference ruled out.
   std::vector<ElementResult> grown;
   grown.resize(kChips);
   CHECK(!grown[0].live());
@@ -174,8 +159,6 @@ TEST(a_retired_widget_stops_resolving_even_when_its_id_comes_back) {
   const EntityHandle gone_handle = chips[2].handle();
   CHECK(chips[2].live());
 
-  // Marked for cleanup isn't live any more, though it still resolves until
-  // the sweep runs -- a toast fading out gets read on exactly that frame.
   chips[2].ent().cleanup = true;
   CHECK(!chips[2].live());
   CHECK(chips[2].resolve().valid());
@@ -185,8 +168,6 @@ TEST(a_retired_widget_stops_resolving_even_when_its_id_comes_back) {
   CHECK(!chips[2].live());
   CHECK(chips[2].id() == gone_id); // historical, and named as such
 
-  // Something else takes the id and the slot. The generation is the only
-  // thing standing between the old result and this entity.
   Entity &fresh = UICollectionHolder::get().collection.createEntity();
   fresh.addComponent<UIComponent>(fresh.id);
   std::printf("    retired id %d slot %u gen %u, fresh id %d slot %u gen %u\n",
@@ -200,7 +181,6 @@ TEST(a_retired_widget_stops_resolving_even_when_its_id_comes_back) {
   ElementResult now{true, fresh};
   CHECK(now.live());
   CHECK(&now.ent() == &fresh);
-  // Its neighbours were never involved.
   CHECK(chips[0].live() && chips[5].live());
 }
 
@@ -211,9 +191,6 @@ TEST(the_retirement_sweep_is_what_stored_results_are_about) {
   h.layout_only();
   CHECK(chips[3].live());
 
-  // A screen goes away and nothing builds its widgets again. Past the grace
-  // window the sweep destroys them, children with the parent, and a result
-  // somebody kept in screen state has to notice.
   const size_t grace = ui_retire_grace_frames;
   for (size_t frame = 0; frame <= grace + 1; frame++)
     retire_unbuilt_ui_elements();
@@ -228,8 +205,6 @@ TEST(a_handle_knows_which_collection_it_came_from) {
   auto chips = build_chips(h, 2);
   h.layout_only();
 
-  // Toasts live in the default collection while everything mk() builds lives
-  // in the UI one, and slot numbers mean nothing across the two.
   Entity &outside = EntityHelper::createEntity();
   outside.addComponent<UIComponent>(outside.id);
   ElementResult result{true, outside};
@@ -261,7 +236,6 @@ TEST(data_bool_decorate_and_restyle_keep_working) {
   CHECK(!carried[1] && carried[1].as<int>() == 7);
   CHECK(carried[2].as<bool>());
   CHECK(carried[3].as<unsigned long>() == 0b1010ul);
-  // The data is a snapshot, so it outlives the widget on purpose.
   chips[0].ent().cleanup = true;
   CHECK(!carried[0].live());
   CHECK(carried[0].as<float>() == 0.5f);
@@ -276,43 +250,12 @@ TEST(data_bool_decorate_and_restyle_keep_working) {
                                     Color{200, 40, 40, 255}));
   CHECK(chips[4].ent().has<HasColor>());
 
-  // Structured bindings over a split, which is the call site that used to
-  // explain itself with a comment about references.
   h.begin_frame();
   auto [title, body] = vsplit(h.context(), mk(h.root(), 9),
                               {pixels(36), expand(1.f)});
   CHECK(title.live() && body.live());
   CHECK(title.id() != body.id());
 }
-
-namespace {
-
-void write_shot(const char *path) {
-  ImmTestHarness h;
-  h.begin_frame();
-  build_chips(h, 2);
-  h.layout_only();
-  FontManager fonts;
-  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
-  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
-  graphics::begin_frame();
-  graphics::clear_background(Color{14, 18, 26, 255});
-  RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
-      h.root(), h.context(), fonts, 0.f);
-  graphics::end_frame();
-  const auto capture =
-      capture_render_texture_rgba(graphics::get_render_texture());
-  if (!capture)
-    return;
-  raylib::Image img{const_cast<uint8_t *>(capture->pixels.data()),
-                    capture->width, capture->height, 1,
-                    raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-  if (!raylib::ExportImage(img, path))
-    std::fprintf(stderr, "shot export failed: %s\n", path);
-  img.data = nullptr;
-}
-
-} // namespace
 
 int main() {
   graphics::Config config;
@@ -322,8 +265,6 @@ int main() {
   if (!graphics::init(config))
     return 1;
   const int result = ui_test::run_registered_tests("element result");
-  if (const char *shot = std::getenv("AH_ELEMENT_RESULT_SHOT"))
-    write_shot(shot);
   graphics::shutdown();
   return result;
 }

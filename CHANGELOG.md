@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **`ElementResult` can live in a container.** It holds a generation-checked handle in the collection that owns the widget rather than a reference, so chips built in a loop go into an array, a resized vector or a map entry instead of six variables. Every existing call site compiles unchanged, and `live()`/`resolve()` are there for a result kept across frames: a retired widget stops resolving even when a fresh entity takes both its id and its slot, where the reference used to hand back whatever recycled the shell. `ent()` on a result with nothing behind it aborts with the id, and an entity marked for cleanup still resolves until the sweep runs, since a fading toast gets read on that frame.
+- **`ElementResult` can live in a container.** Generation-checked handle plus owning collection instead of a reference; `live()`/`resolve()` for results kept across frames, `ent()` aborts when nothing is behind it. Existing call sites unchanged.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 
