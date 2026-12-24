@@ -1,12 +1,5 @@
 #pragma once
 
-// A progress bar over a thing in the world, or on the HUD.
-//
-// The UI plugin's progress_bar is a widget in a layout; a work station, a
-// trigger pad and a fishing meter want a bar at a rectangle or over an
-// anchor, drawn this frame with no entity. One config, both doors, so the
-// HUD bar and the world bar cannot drift apart visually.
-
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -54,10 +47,6 @@ inline void bar_2d(RectangleType rect, float pct,
                                     config.border);
 }
 
-// Billboarded by projection, the same projection world labels use, so a bar
-// and its label agree about where the thing is. Returns the screen rect it
-// drew, or nothing when the anchor is behind the camera or off screen --
-// the caller can skip its icon pass on the same answer.
 inline std::optional<RectangleType>
 bar_3d(const Camera3D &cam, Vector3Type anchor, Vector2Type size_px,
        float pct, float viewport_w, float viewport_h,

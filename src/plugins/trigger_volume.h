@@ -86,18 +86,10 @@ struct trigger_volume : developer::Plugin {
   };
 
 
-  // -------------------------------------------------------------------------
-  // "Stand in the circle together": the interaction built on a Volume.
-  //
-  // Volume's presence is an exponential feel value; a trigger needs linear
-  // time a designer can say out loud ("two seconds"), a cooldown, and a
-  // latch so standing in the pad does not fire it again. The game keeps its
-  // trigger types, validation rules, and what firing does.
   enum class Entrants {
-    One,   // anybody
-    Count, // required_count of them
-    All,   // every candidate passed in -- the caller decides who is eligible
-           // (all players, all players in the building) by who it passes
+    One,
+    Count,
+    All, // every candidate passed in
   };
   enum class DwellPhase { Idle, Filling, Cooldown, Latched };
 
@@ -110,9 +102,6 @@ struct trigger_volume : developer::Plugin {
     bool require_empty_to_rearm = true;
   };
 
-  // Plain data: what a save or a network snapshot carries. The validation
-  // callback cannot serialize, so its last answer does -- a client draws
-  // the pad blocked without re-running the server's rule.
   struct DwellState {
     float dwell = 0.f;
     float cooldown = 0.f;
@@ -148,7 +137,6 @@ struct trigger_volume : developer::Plugin {
       return false;
     }
 
-    // True exactly once, on the update the dwell fills.
     bool update(const std::vector<Candidate> &candidates, float dt) {
       volume.update(candidates, dt);
       if (validate)
@@ -183,8 +171,6 @@ struct trigger_volume : developer::Plugin {
       volume.reset();
       state = {};
     }
-    [[nodiscard]] DwellState snapshot() const { return state; }
-    void restore(const DwellState &s) { state = s; }
   };
 
   struct HasDwellTrigger : BaseComponent {

@@ -6,7 +6,6 @@
 
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -32,16 +31,14 @@ static std::vector<trigger_volume::Candidate> inside(int n) {
 }
 
 int main() {
-  // Linear time a designer can say: half of two seconds is half a bar.
   {
     auto d = pad({.fill_seconds = 2.f});
     CHECK(!d.update(inside(1), 1.f));
     CHECK(d.progress() == 0.5f && d.phase() == Phase::Filling);
     CHECK(!d.update({}, 0.5f));
-    CHECK(d.progress() == 0.25f); // decayed, not reset
+    CHECK(d.progress() == 0.25f);
     CHECK(d.update(inside(1), 1.5f));
     CHECK(d.state.times_fired == 1);
-    // Standing in it does not fire it again.
     CHECK(!d.update(inside(1), 10.f));
     CHECK(d.phase() == Phase::Latched);
     CHECK(!d.update({}, 0.1f));
@@ -49,17 +46,15 @@ int main() {
     CHECK(d.update(inside(1), 2.f));
     CHECK(d.state.times_fired == 2);
   }
-  // Cooldown runs whether or not anyone is there, then the latch decides.
   {
     auto d = pad({.fill_seconds = 1.f, .cooldown_seconds = 3.f});
     CHECK(d.update(inside(1), 1.f));
     CHECK(d.phase() == Phase::Cooldown);
     CHECK(!d.update({}, 2.f));
     CHECK(d.phase() == Phase::Cooldown);
-    CHECK(!d.update(inside(1), 1.f)); // cooldown ends, pad was empty
+    CHECK(!d.update(inside(1), 1.f));
     CHECK(d.phase() == Phase::Idle);
   }
-  // Who has to be in it.
   {
     auto all = pad({.fill_seconds = 1.f,
                     .need = trigger_volume::Entrants::All});
@@ -75,23 +70,21 @@ int main() {
     CHECK(counted.update(inside(2), 1.f));
     CHECK(!pad({.need = trigger_volume::Entrants::All}).update({}, 5.f));
   }
-  // Validation blocks the fill and its last answer serializes.
   {
     bool open = false;
     auto d = pad({.fill_seconds = 1.f});
     d.validate = [&] { return open; };
     CHECK(!d.update(inside(1), 5.f));
     CHECK(!d.state.last_validation_result && d.progress() == 0.f);
-    const auto snap = d.snapshot();
+    const auto snap = d.state;
     Dwell restored = pad({.fill_seconds = 1.f});
-    restored.restore(snap); // no callback on the client
+    restored.state = snap;
     CHECK(!restored.state.last_validation_result);
     CHECK(!restored.update(inside(1), 5.f));
     open = true;
     CHECK(d.update(inside(1), 1.f));
   }
 
-  // Screenshot: three pads in the states the assertions above produced.
   graphics::Config config;
   config.display = graphics::DisplayMode::Headless;
   config.width = 800;
@@ -104,24 +97,13 @@ int main() {
   cooling.update(inside(1), 1.f);
   graphics::begin_frame();
   graphics::clear_background(Color{24, 28, 40, 255});
-  const Font font = get_default_font();
-  struct Scene { Dwell *d; const char *label; float x; Color fill; int people; };
-  for (Scene s : {Scene{&idle, "Start", 140, Color{90, 200, 120, 255}, 0},
-                  Scene{&filling, "Both players in", 400, Color{90, 200, 120, 255}, 2},
-                  Scene{&cooling, "Cooldown", 660, Color{240, 180, 80, 255}, 1}}) {
-    draw_circle_v({s.x, 190}, 82, Color{38, 46, 66, 255});
-    draw_circle_v({s.x, 190}, 76, Color{30, 37, 56, 255});
-    for (int i = 0; i < s.people; ++i)
-      draw_circle_v({s.x - 24 + i * 48.f, 190}, 17,
-                    i ? Color{240, 160, 90, 255} : Color{90, 150, 240, 255});
-    draw_text_centered(font, s.label, s.x, 62, 24, Color{235, 238, 245, 255});
-    progress::BarConfig bar;
-    bar.fill = s.fill;
-    const float pct = s.d->phase() == Phase::Cooldown
-                          ? s.d->state.cooldown / s.d->config.cooldown_seconds
-                          : s.d->progress();
-    progress::bar_2d({s.x - 85, 300, 170, 22}, pct, bar);
-  }
+  progress::bar_2d({55, 300, 170, 22}, idle.progress());
+  progress::bar_2d({315, 300, 170, 22}, filling.progress());
+  progress::BarConfig amber;
+  amber.fill = Color{240, 180, 80, 255};
+  progress::bar_2d({575, 300, 170, 22},
+                   cooling.state.cooldown / cooling.config.cooldown_seconds,
+                   amber);
   progress::BarConfig charges;
   charges.segments = 5;
   charges.fill = Color{150, 120, 240, 255};
@@ -136,14 +118,7 @@ int main() {
     CHECK(green(330, 311) > 150);  // filling bar is lit early
     CHECK(green(470, 311) < 80);   // and dark past 65%
     CHECK(green(70, 311) < 80);    // idle bar is empty
-    if (const char *path = std::getenv("AH_GAPS2_SHOT")) {
-      raylib::Image img{const_cast<unsigned char *>(shot->pixels.data()),
-                        shot->width, shot->height, 1,
-                        raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-      CHECK(raylib::ExportImage(img, path));
-    }
   }
-  // The world door projects, and refuses what is behind the camera.
   Camera3D cam{};
   cam.position = {0, 2, 6};
   cam.target = {0, 1, 0};
