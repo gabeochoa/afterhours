@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <algorithm>
 #include <map>
+#include <utility>
 #include <variant>
 #include "../../vendor/magic_enum/magic_enum.hpp"
 
@@ -130,22 +131,27 @@ struct input : developer::Plugin {
         // presented render texture and a hit test cannot drift apart. This
         // arithmetic used to live here and nowhere else, and consumers kept a
         // copy in step by comment.
-        // GetScreenWidth/Height return device (framebuffer) pixels on scaled
-        // Windows (GetRenderWidth magnitude) while GetMousePosition reports
-        // logical units, so mapping with the framebuffer size over-divides
-        // and floats the hit point toward the top-left. Use the logical
-        // render size divided by the DPI scale, matching the content
-        // resolution; a no-op at 1x, where the two agree.
-        const auto dpi = raylib::GetWindowScaleDPI();
-        const int win_w = static_cast<int>(static_cast<float>(
-                               raylib::GetRenderWidth()) /
-                           std::max(1.0f, dpi.x));
-        const int win_h = static_cast<int>(static_cast<float>(
-                               raylib::GetRenderHeight()) /
-                           std::max(1.0f, dpi.y));
+        const auto [win_w, win_h] = logical_window_size();
         const Vector2Type mapped = window_manager::window_to_content(
             Vector2Type{raw.x, raw.y}, win_w, win_h);
         return {mapped.x, mapped.y};
+    }
+
+    // GetScreenWidth/Height return device (framebuffer) pixels on scaled
+    // Windows (GetRenderWidth magnitude) while GetMousePosition reports
+    // logical units, so mapping with the framebuffer size over-divides and
+    // floats the hit point toward the top-left. Dividing the render size by
+    // the DPI scale gives the logical window; a no-op at 1x, where the two
+    // agree. Rounded, because 1920 at 1.5x is 1280 and 1366 at 1.25x
+    // shouldn't lose a pixel to truncation.
+    static std::pair<int, int> logical_window_size() {
+        const auto dpi = raylib::GetWindowScaleDPI();
+        return {static_cast<int>(std::round(
+                    static_cast<float>(raylib::GetRenderWidth()) /
+                    std::max(1.0f, dpi.x))),
+                static_cast<int>(std::round(
+                    static_cast<float>(raylib::GetRenderHeight()) /
+                    std::max(1.0f, dpi.y)))};
     }
     static MousePosition get_mouse_delta() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -154,8 +160,14 @@ struct input : developer::Plugin {
             return {d.x, d.y};
         }
 #endif
-        raylib::Vector2 v = raylib::GetMouseDelta();
-        return {v.x, v.y};
+        // Content pixels, like the position. Raylib reports the delta in
+        // logical window units, so without the letterbox scale a drag moves
+        // slower than the cursor in a window larger than the content.
+        const raylib::Vector2 v = raylib::GetMouseDelta();
+        const auto [win_w, win_h] = logical_window_size();
+        const Vector2Type mapped = window_manager::window_delta_to_content(
+            Vector2Type{v.x, v.y}, win_w, win_h);
+        return {mapped.x, mapped.y};
     }
 
     static bool is_mouse_button_up(const MouseButton button) {
@@ -687,8 +699,14 @@ struct input : developer::Plugin {
             return {d.x, d.y};
         }
 #endif
+        // The backend stops at the DPI divide, as it does for the position,
+        // so the letterbox scale belongs here too.
         auto d = graphics::MetalPlatformAPI::get_mouse_delta();
-        return {d.x, d.y};
+        const Vector2Type mapped = window_manager::window_delta_to_content(
+            Vector2Type{d.x, d.y},
+            graphics::MetalPlatformAPI::get_screen_width(),
+            graphics::MetalPlatformAPI::get_screen_height());
+        return {mapped.x, mapped.y};
     }
     static bool is_mouse_button_up(const MouseButton btn) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
