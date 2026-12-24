@@ -1,10 +1,3 @@
-// A name that names a kind can be asserted about: the props pick the
-// widget, the quantifiers speak for every one or some one, and #n
-// picks by screen order.
-//
-// Real .e2e scripts through the runner and the registered pack,
-// because that is where a kind name was unusable: the handler failed
-// on ambiguity before reading a single prop.
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/e2e_testing/runner.h>
 
@@ -29,8 +22,6 @@ std::filesystem::path script_path(std::string_view text) {
   return path;
 }
 
-// One host loop: dispatch, run the handlers, then a render boundary so
-// a command waiting on a render checkpoint gets one.
 bool run_script(std::string_view text, int max_frames = 300) {
   const auto path = script_path(text);
   reset_command_error_count();
@@ -116,18 +107,13 @@ assert_all_ui no_such_card count=0
 TEST(the_failures_are_the_ones_a_kind_name_needs) {
   ImmTestHarness h;
   build(h);
-  // A short card in the sidebar: every card is not 52 tall, and a
-  // count that drifted fails even where the survivors agree.
   CHECK(!run_script("assert_all_ui digest_card h=52\n"));
   CHECK(!run_script("assert_all_ui digest_card count=2 h=52 under=digest\n"));
   CHECK(!run_script("assert_any_ui digest_card y=999\n"));
   CHECK(!run_script("assert_any_ui no_such_card h=52\n"));
-  // Three satisfy it, so assert_ui still refuses to choose.
   CHECK(!run_script("assert_ui digest_card h=52\n"));
   CHECK(!run_script("assert_ui digest_card#9 h=52\n"));
   CHECK(!run_script("assert_ui digest_card#2 y=100 under=digest\n"));
-  // Spellings that can never pass fail as themselves, not as a
-  // thirty-frame timeout or a throw out of std::stol.
   for (const auto *script : {"assert_ui digest_card#0 h=52\n",
                              "assert_all_ui digest_card#1 h=52\n",
                              "assert_ui digest_card count=4\n",
@@ -141,8 +127,6 @@ TEST(the_failures_are_the_ones_a_kind_name_needs) {
 TEST(index_order_is_screen_order_not_creation_order) {
   ImmTestHarness h;
   h.begin_frame();
-  // Built right to left, and the second pane's row before the first
-  // pane's: #n must not care.
   box(h, h.root(), 0, "pane_row", 400, 100, 100, 20);
   box(h, h.root(), 1, "pane_row", 0, 160, 100, 20);
   box(h, h.root(), 2, "pane_row", 0, 100, 100, 20);
