@@ -92,8 +92,7 @@ struct MousePointerState {
     return dx * dx + dy * dy > move_dead_zone_px * move_dead_zone_px;
   }
 
-  // The sampling form is the frame system's; a test or a replay hands
-  // in the sample itself and needs no backend.
+  // Tests/replays hand in the sample, no backend needed.
   void update(float dt, EntityID hot_id) {
     update(dt, hot_id, input_types::sample_pointer());
   }

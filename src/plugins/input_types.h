@@ -1,14 +1,6 @@
 #pragma once
 
-// What input is, without asking a backend for it.
-//
-// input_system.h implements one static API three times, for raylib, sokol,
-// and no backend. Naming a mouse position, a chord, or a binding used to
-// parse the arm that was selected plus the window manager behind it, which
-// is how UI context paid for three backends to hold a vec2. The values live
-// here, input keeps every old spelling as an alias, and the only backend
-// name below is the declaration of the pointer sample input_system.h
-// defines.
+// Input values without a backend; input_system.h defines the sampler.
 
 #include <cstdint>
 #include <variant>
@@ -32,14 +24,11 @@ using MousePosition = raylib::Vector2;
 using GamepadAxis = raylib::GamepadAxis;
 using GamepadButton = raylib::GamepadButton;
 #else
-// Vector2Type, not MyVec2: a host that replaced the vector replaced this
-// too, where the old spelling simply did not compile.
+// Vector2Type, so host replacement applies here too.
 using MousePosition = Vector2Type;
 using GamepadAxis = int;
 
-// GamepadButton must be a distinct type (not int) so that
-// AnyInput = variant<KeyChord, GamepadAxisWithDir, GamepadButton, ...>
-// does not have duplicate int alternatives.
+// Distinct from int, or AnyInput gets duplicate alternatives.
 struct GamepadButton {
   int value = 0;
   GamepadButton() = default;
@@ -48,8 +37,6 @@ struct GamepadButton {
 };
 #endif
 
-// One frame of pointer, as the backend saw it. UI state can be handed a
-// sample, by a test or a replay, without a backend in the TU at all.
 struct PointerSample {
   MousePosition pos{-1.f, -1.f};
   bool left_down = false;
@@ -57,9 +44,7 @@ struct PointerSample {
   bool middle_down = false;
 };
 
-// Defined in input_system.h, where the backends are. A TU that samples
-// the real pointer includes that header, the same bargain
-// texture_manager.h makes for draw_texture_pro.
+// Defined in input_system.h; samplers include it.
 PointerSample sample_pointer();
 
 enum struct DeviceMedium {

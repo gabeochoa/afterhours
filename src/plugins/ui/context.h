@@ -200,10 +200,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   MousePointerState mouse;
   InputAction last_action = InputAction::None;
   uint8_t last_action_modifiers = 0;
-  // Modifiers actually held when that action arrived, sampled by the
-  // frame system. pressed_exact used to ask the backend again, which
-  // made a screen file parse every input backend for one comparison and
-  // could disagree with the frame the action belonged to.
+  // Sampled with the action; asking the backend later could disagree.
   uint8_t modifiers_at_last_action = 0;
   InputBitset all_actions;
   InputBitset all_actions_repeat;

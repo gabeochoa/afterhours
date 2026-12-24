@@ -12,11 +12,7 @@
 #include <set>
 #include <utility>
 #include <vector>
-// For sapp_dpi_scale/sapp_width/sapp_height below, and the sg handles the
-// blur pipeline holds. Declarations only (no SOKOL_IMPL); the include
-// guards make this safe to repeat. This header can now arrive before
-// backend.h, through a font helper, so it makes the same NO_ENTRY choice
-// backend.h would have: afterhours calls sapp_run() itself.
+// May arrive before backend.h, so make its NO_ENTRY choice here.
 #ifndef SOKOL_NO_ENTRY
 #define SOKOL_NO_ENTRY
 #endif

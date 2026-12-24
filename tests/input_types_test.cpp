@@ -1,7 +1,4 @@
-// Mouse position, chords, bindings, UI context, and a pointer sample,
-// with no input backend in the TU. The frame system samples the real
-// pointer and the modifiers that came with an action; a screen file only
-// reads the values.
+// Input values and UI context with no backend in the TU.
 
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
@@ -17,17 +14,9 @@
 
 using namespace afterhours;
 
-static int checks = 0;
-static int failures = 0;
-
-static void check(bool cond, const char *expr, int line) {
-  checks++;
-  if (!cond) {
-    failures++;
-    std::fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-  }
-}
-#define CHECK(expr) check((expr), #expr, __LINE__)
+static int checks = 0, failures = 0;
+#define CHECK(e) do { ++checks; if (!(e)) { ++failures; \
+  std::fprintf(stderr, "  FAIL: %s  (line %d)\n", #e, __LINE__); } } while (0)
 
 int main() {
   using namespace input_types;
@@ -63,8 +52,7 @@ int main() {
   CHECK(context.mouse.delta.x == 4.f);
   CHECK(context.mouse.click_count == 1);
 
-  // Exact means the modifiers held when the action arrived, not whatever
-  // a backend would say whenever a widget asks.
+  // Exact = modifiers when the action arrived.
   context.last_action = ui::DefaultAction::WidgetPress;
   context.last_action_modifiers = KeyChord::MOD_CTRL;
   context.modifiers_at_last_action = KeyChord::MOD_CTRL | KeyChord::MOD_SHIFT;

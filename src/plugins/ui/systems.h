@@ -141,8 +141,7 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
           context.last_action = static_cast<InputAction>(actions_done.action);
           context.last_action_modifiers = actions_done.required_modifiers;
         }
-        // Only when an action arrived: the none backend logs every key
-        // it is asked about, and no action needs no modifiers.
+        // Only on an action: none backend logs every key asked about.
         if (context.last_action != InputAction::None)
           context.modifiers_at_last_action = input::get_current_modifiers();
       }

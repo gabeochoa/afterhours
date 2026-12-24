@@ -57,8 +57,7 @@ struct input : developer::Plugin {
         float mouse_delta_scale = MOUSE_DELTA_SCALE;
     };
 
-    // The values live in input_types.h so context and bindings can name
-    // them without a backend. Every input:: spelling stays.
+    // Values live in input_types.h; input:: spellings stay.
     using MouseButton = input_types::MouseButton;
     using MousePosition = input_types::MousePosition;
     using KeyCode = input_types::KeyCode;
@@ -1018,16 +1017,7 @@ struct input : developer::Plugin {
     }
 
     static uint8_t get_current_modifiers() {
-        uint8_t mods = 0;
-        if (is_key_down(keys::LEFT_SHIFT) || is_key_down(keys::RIGHT_SHIFT))
-            mods |= KeyChord::MOD_SHIFT;
-        if (is_key_down(keys::LEFT_CONTROL) || is_key_down(keys::RIGHT_CONTROL))
-            mods |= KeyChord::MOD_CTRL;
-        if (is_key_down(keys::LEFT_ALT) || is_key_down(keys::RIGHT_ALT))
-            mods |= KeyChord::MOD_ALT;
-        if (is_key_down(keys::LEFT_SUPER) || is_key_down(keys::RIGHT_SUPER))
-            mods |= KeyChord::MOD_SUPER;
-        return mods;
+        return input_types::modifiers_from(is_key_down);
     }
 
     template <typename KeyCheckFn>
