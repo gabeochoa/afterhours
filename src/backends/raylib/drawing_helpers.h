@@ -36,7 +36,7 @@ namespace raylib {
 
 namespace raylib {
 #define SMOOTH_CIRCLE_ERROR_RATE 0.5f
-static Texture2D texShapes = {1, 1, 1, 1, 7};
+inline Texture2D texShapes = {1, 1, 1, 1, 7};
 
 // AI
 inline int CalculateSegments(const float radius) {

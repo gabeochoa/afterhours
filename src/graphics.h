@@ -1,5 +1,8 @@
 #pragma once
 
+// Multi-TU safe if config macros match; sokol still needs one SOKOL_IMPL unit.
+// Never add namespace-scope static state (one copy per file).
+
 #include "config.h"
 #include "graphics_common.h"
 #include "shader_failures.h"
