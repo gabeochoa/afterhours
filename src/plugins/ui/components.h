@@ -148,6 +148,14 @@ struct HasLeftRightListener : BaseComponent {
       : cb(callback) {}
 };
 
+// Focused value adjustment through the host's optional ValueUp/ValueDown
+// actions. The callback takes +1 or -1.
+struct HasValueListener : BaseComponent {
+  std::function<void(Entity &, int)> cb;
+  HasValueListener(const std::function<void(Entity &, int)> &callback)
+      : cb(callback) {}
+};
+
 struct HasCheckboxState : BaseComponent {
   bool changed_since = false;
   bool on;

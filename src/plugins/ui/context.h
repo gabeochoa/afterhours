@@ -93,11 +93,9 @@ struct RenderInfo {
 // arrows do whatever the widget means by them -- adjust a value (spinbox),
 // step a list (tray) -- instead of moving focus off it.
 //
-// NOTE: there is no ValueUp/ValueDown action pair. Navigation and value
-// adjustment are the SAME two keys, and this component is the only thing
-// telling them apart. If dedicated value actions are ever added, they collide
-// with this and the collision is silent, because process_tabbing resolves
-// actions with `if constexpr` on their names.
+// A host enum may also declare ValueUp and ValueDown. Those drive a
+// HasValueListener instead, so they never take these keys away from a tray,
+// a text field, or anything else that consumes directional input.
 struct ConsumesDirectionalInput : BaseComponent {};
 
 // Former name, from when a tray stepping its children had to pretend to be a
@@ -203,6 +201,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   uint8_t last_action_modifiers = 0;
   InputBitset all_actions;
   InputBitset all_actions_repeat;
+  std::vector<std::string> value_problems;
 
   // Screen dimensions in pixels, set each frame by the layout system.
   // Used by rendering to resolve ScreenPercent font sizes.
@@ -540,6 +539,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     last_action_modifiers = 0;
     all_actions.reset();
     all_actions_repeat.reset();
+    value_problems.clear();
   }
 
   void try_to_grab(EntityID id) {
@@ -668,6 +668,91 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return false;
   }
 
+  [[nodiscard]] static constexpr bool has_value_action_pair() {
+    return magic_enum::enum_contains<InputAction>("ValueUp") &&
+           magic_enum::enum_contains<InputAction>("ValueDown");
+  }
+
+  [[nodiscard]] static bool
+  value_bindings_collide(const input::AnyInput &a, const input::AnyInput &b) {
+    if (a.index() != b.index())
+      return false;
+    if (const auto *chord = std::get_if<input::KeyChord>(&a)) {
+      const auto &other = std::get<input::KeyChord>(b);
+      // The same key with the same modifiers. A more specific chord is fine:
+      // input collection suppresses the less specific match when it fires.
+      return chord->key == other.key &&
+             chord->required_modifiers == other.required_modifiers;
+    }
+    return a == b;
+  }
+
+  // Why ValueUp/ValueDown cannot run under this mapping, if they cannot.
+  // Layered apps can ask this about a layer; the frame loop asks it about
+  // the plain mapping when one is registered.
+  [[nodiscard]] static std::vector<std::string> value_action_problems(
+      const input::ProvidesInputMapping::GameMapping &mapping) {
+    const bool up = magic_enum::enum_contains<InputAction>("ValueUp");
+    const bool down = magic_enum::enum_contains<InputAction>("ValueDown");
+    if (!up && !down)
+      return {};
+    if (!up || !down)
+      return {std::format(
+          "ValueUp and ValueDown come as a pair; the input enum declares "
+          "only {}, so neither will adjust a value",
+          up ? "ValueUp" : "ValueDown")};
+    const auto bindings = [&mapping](std::string_view name) {
+      const auto action = magic_enum::enum_cast<InputAction>(name);
+      if (!action)
+        return input::ValidInputs{};
+      const auto found = mapping.find(static_cast<int>(*action));
+      return found == mapping.end() ? input::ValidInputs{} : found->second;
+    };
+    std::vector<std::string> problems;
+    const std::pair<std::string_view, std::string_view> pairs[] = {
+        {"ValueUp", "WidgetUp"},     {"ValueUp", "WidgetDown"},
+        {"ValueDown", "WidgetUp"},   {"ValueDown", "WidgetDown"},
+        {"ValueUp", "ValueDown"},
+    };
+    for (const auto &[left, right] : pairs) {
+      bool collides = false;
+      for (const auto &a : bindings(left))
+        for (const auto &b : bindings(right))
+          collides = collides || value_bindings_collide(a, b);
+      if (collides)
+        problems.push_back(std::format(
+            "{} and {} share an input binding; a single-slot action cannot "
+            "mean both, so the value actions are refused "
+            "until the bindings differ",
+            left, right));
+    }
+    return problems;
+  }
+
+  void refresh_value_actions(
+      const input::ProvidesInputMapping::GameMapping &mapping) {
+    std::vector<std::string> problems = value_action_problems(mapping);
+    if (problems == value_problems)
+      return;
+    value_problems = std::move(problems);
+    for (const std::string &problem : value_problems)
+      log_error("{}", problem);
+  }
+
+  [[nodiscard]] bool value_up_pressed() {
+    return value_pressed("ValueUp");
+  }
+  [[nodiscard]] bool value_down_pressed() {
+    return value_pressed("ValueDown");
+  }
+
+  [[nodiscard]] bool value_pressed(std::string_view name) {
+    if (!has_value_action_pair() || !value_problems.empty())
+      return false;
+    const auto action = magic_enum::enum_cast<InputAction>(name);
+    return action && pressed_or_repeat(*action);
+  }
+
   // Does the focused element own WidgetUp/WidgetDown? When true they belong to
   // it and must not move focus.
   [[nodiscard]] bool focused_consumes_directional_input() const {
@@ -680,7 +765,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   [[nodiscard]] bool is_tab_focusable(const Entity &e) const {
     if (!e.template has_any<HasClickListener, HasDragListener,
-                            HasLeftRightListener>())
+                            HasLeftRightListener, HasValueListener>())
       return false;
     if (e.template has_any<SkipWhenTabbing, DoesNotTakeFocus, ShouldHide>())
       return false;
