@@ -214,7 +214,8 @@ defined; no-ops are unnecessary because desktop never includes `web.h`):
   `web_exit_fullscreen` / `web_is_fullscreen`
 
 The sokol demo under `examples/web/` is separate (Metal/WebGL2 via sokol_app);
-use `tools/web.mk` for raylib games.
+use `tools/web.mk` for raylib games. Both backends use deprecated
+`ScriptProcessorNode`; see [that README](examples/web/README.md#web-audio-runs-on-a-deprecated-node).
 
 ## behaviour changes worth knowing
 
