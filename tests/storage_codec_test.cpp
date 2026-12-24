@@ -144,74 +144,46 @@ int main() {
 
   auto adopting = prefs_codec();
   adopting.legacy_decode([](std::string_view text) -> std::optional<Prefs> {
-    if (text.rfind("v=", 0) != 0) return std::nullopt;
-    int volume = 0;
-    const auto digits = text.substr(2);
-    const auto r =
-        std::from_chars(digits.data(), digits.data() + digits.size(), volume);
-    if (r.ec != std::errc{} || r.ptr != digits.data() + digits.size())
-      return std::nullopt;
-    return Prefs{volume, 100};
+    return text == "v=5" ? std::optional(Prefs{5, 100}) : std::nullopt;
   });
   const auto legacy = adopting.decode("v=5");
-  check(legacy.status == DecodeStatus::Legacy, "unversioned status Legacy");
-  check(legacy.ok() && legacy.migrated(),
-        "legacy is usable and flagged for rewrite");
-  check(legacy.value && *legacy.value == Prefs{5, 100}, "legacy value");
-  check(legacy.found_version == 0, "legacy has no found version");
+  check(legacy.status == DecodeStatus::Legacy && legacy.ok() &&
+            legacy.migrated() && legacy.found_version == 0 &&
+            legacy.value == Prefs{5, 100},
+        "unversioned input is usable Legacy, version 0, flagged for rewrite");
   check(legacy.value &&
             adopting.decode(adopting.encode(*legacy.value)).status ==
                 DecodeStatus::Ok,
-        "legacy re-encodes as the current envelope, no flag day");
-  check(adopting.decode("v=x").status == DecodeStatus::Corrupt,
-        "input the legacy decoder rejects is Corrupt");
-  check(adopting.decode("").status == DecodeStatus::Corrupt,
-        "empty input is not a legacy value");
-  check(adopting.decode("afterhours-storage-codec/1\nx\nv=5").status ==
-            DecodeStatus::Corrupt,
-        "a damaged envelope never falls through to the legacy decoder");
-  check(adopting.decode("afterhours-storage-codec/1").status ==
-            DecodeStatus::Corrupt,
-        "a truncated envelope never falls through either");
+        "legacy re-encodes as the current envelope");
+  // Damaged/truncated envelopes must not fall through to the legacy decoder.
+  for (const char *bad : {"v=x", "", "afterhours-storage-codec/1\nx\nv=5",
+                          "afterhours-storage-codec/1"})
+    check(adopting.decode(bad).status == DecodeStatus::Corrupt, bad);
   check(codec.decode("v=5").status == DecodeStatus::Corrupt,
         "without a hook, unversioned input stays Corrupt");
 
-  struct Review {
-    std::string repository;
-    int reviewed = 0;
-  };
-  Codec<Review> reviews(
-      1,
-      [](const Review &r) {
-        return r.repository + ";" + std::to_string(r.reviewed);
-      },
-      [](std::string_view text) -> std::optional<Review> {
-        const auto semi = text.find(';');
-        if (semi == std::string_view::npos) return std::nullopt;
-        return Review{std::string(text.substr(0, semi)), 3};
-      });
-  reviews.legacy_decode([](std::string_view text) -> std::optional<Review> {
-    return Review{std::string(text), 0};
+  auto reviews = afterhours::storage::make_string_codec(1);
+  reviews.legacy_decode([](std::string_view text) {
+    return std::optional(std::string(text));
   });
-  reviews.validate([](const Review &r) -> std::optional<std::string> {
-    if (r.repository == "expected") return std::nullopt;
-    return "review file belongs to " + r.repository;
+  reviews.validate([](const std::string &repo) -> std::optional<std::string> {
+    return repo == "expected" ? std::nullopt
+                              : std::optional("review file belongs to " + repo);
   });
-  check(reviews.decode(reviews.encode(Review{"expected", 3})).ok(),
+  check(reviews.decode(reviews.encode("expected")).ok(),
         "matching identity decodes");
-  const auto copied = reviews.decode(reviews.encode(Review{"other", 3}));
-  check(copied.status == DecodeStatus::Rejected && !copied.value,
-        "a copied file is Rejected, not Corrupt, and carries no value");
-  check(copied.message.find("other") != std::string::npos,
-        "rejection carries the validator's reason");
+  const auto copied = reviews.decode(reviews.encode("other"));
+  check(copied.status == DecodeStatus::Rejected && !copied.value &&
+            copied.message.find("other") != std::string::npos,
+        "a copied file is Rejected with the reason, not Corrupt");
   check(reviews.decode("other").status == DecodeStatus::Rejected,
         "identity is validated on the legacy path too");
   check(reviews.decode("expected").status == DecodeStatus::Legacy,
         "matching legacy identity decodes");
-  check(std::string(afterhours::storage::to_string(DecodeStatus::Legacy)) ==
-                "Legacy" &&
-            std::string(afterhours::storage::to_string(
-                DecodeStatus::Rejected)) == "Rejected",
+  check(afterhours::storage::to_string(DecodeStatus::Legacy) ==
+                std::string_view("Legacy") &&
+            afterhours::storage::to_string(DecodeStatus::Rejected) ==
+                std::string_view("Rejected"),
         "new statuses have names");
 
   if (failures == 0) std::printf("storage_codec_test: all passed\n");

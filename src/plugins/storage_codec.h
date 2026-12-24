@@ -206,12 +206,10 @@ public:
 private:
   [[nodiscard]] DecodeResult<T> finish(DecodeResult<T> result, T value,
                                        DecodeStatus status) const {
-    if (validate_fn) {
-      if (auto problem = validate_fn(value)) {
-        result.status = DecodeStatus::Rejected;
-        result.message = std::move(*problem);
-        return result;
-      }
+    if (auto p = validate_fn ? validate_fn(value) : std::nullopt) {
+      result.status = DecodeStatus::Rejected;
+      result.message = std::move(*p);
+      return result;
     }
     result.value = std::move(value);
     result.status = status;
