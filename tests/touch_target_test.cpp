@@ -158,11 +158,7 @@ TEST(overlay_and_cleanup_visit_a_shared_root_once) {
   config() = {};
 }
 
-// This message is the UI's one unspecced float output a person reads, and
-// unspecced is where fmt and std::format part: fmt writes 1000000 and
-// 0.0001, std::format writes 1e+06 and 1e-04. Ordinary sizes spell the
-// same either way. Both are pinned so the change is a decision on record
-// rather than something a later reader discovers.
+// Unspecced floats differ: std::format writes 1e+06/1e-04, fmt did not.
 TEST(touch_target_message_float_spelling) {
   ui_test::ImmTestHarness h;
   h.begin_frame();

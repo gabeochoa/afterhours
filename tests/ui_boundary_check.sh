@@ -17,9 +17,7 @@ if grep -rn -E '#include.*(animation|ui_motion)' src/plugins/ui/rendering.h; the
   echo "ui boundary violated: rendering includes animation" >&2
   exit 1
 fi
-# One format library in the UI path. Logging already requires std::format,
-# so fmt in a UI header is a second formatter parsed by every TU. Translation
-# keeps it: named dynamic arguments are fmt's, and its arg store is public.
+# Logging needs std::format; fmt stays only in translation (named args).
 fmt_users=$(grep -rln -E '#include.*fmt/|fmt::' src || true)
 case "$fmt_users" in
   *src/plugins/translation.h*) ;;

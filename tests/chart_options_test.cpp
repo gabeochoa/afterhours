@@ -38,11 +38,7 @@ TEST(chart_options_defaults_and_colors) {
   CHECK(label_colored);
 }
 
-// The axis and point labels are the UI's spec'd float output ({:.3g} and
-// {:.2f}). They moved from fmt to std::format, which spells every case here
-// the same way fmt did, exponent and rounding included. Pin the drawn text
-// rather than the formatter, so a toolchain that spells one differently
-// fails where a player would see it.
+// Pin drawn float text: std::format must spell these as fmt did.
 TEST(chart_float_labels_keep_their_spelling) {
   ImmTestHarness h;
   LineChartOptions opts;
