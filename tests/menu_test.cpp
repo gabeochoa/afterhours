@@ -1221,10 +1221,7 @@ int shadowed_entities() {
 }
 } // namespace
 
-// A shadow-configured menu used to show no shadow at all, because the panel
-// is built through inherit_from and a shadow is deliberately not inheritable.
-// It has to stay that way for everything under the panel, so these cases count
-// the whole tree rather than asking the panel alone.
+// Count the whole tree: the shadow must not become inheritable.
 TEST(menu_shadow_lands_on_the_panel_and_nowhere_else) {
   ImmTestHarness h;
   bool open = true;
@@ -1248,8 +1245,6 @@ TEST(menu_shadow_lands_on_the_panel_and_nowhere_else) {
     CHECK_APPROX(got.offset_y, 9.f);
     CHECK(got.color.a == 150);
   }
-  // Rows, the separator, marks and the zero-size root included: one shadow
-  // per menu, not one stripe under every row.
   CHECK(shadowed_entities() == 1);
 }
 
@@ -1323,9 +1318,6 @@ TEST(popover_shadow_lands_on_the_panel_not_its_content) {
   CHECK(shadowed_entities() == 1);
 }
 
-// Panels are reused across frames, so dropping the shadow from the config has
-// to take the component back off rather than leave last frame's shadow under a
-// menu that no longer asks for one.
 TEST(removing_the_menu_shadow_clears_the_reused_panel) {
   ImmTestHarness h;
   bool open = true;

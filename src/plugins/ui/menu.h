@@ -94,12 +94,7 @@ template <typename Ctx> bool focus_within(Ctx &ctx, EntityID id) {
   return ctx.focus_in_subtree(id);
 }
 
-// A shadow belongs to the floating panel, which is why this is an explicit
-// copy here rather than a new field in apply_inheritable_from: every row,
-// separator and accessory inherits through that path, and a shadow under
-// each one would stripe the panel instead of lifting it. Nothing is copied
-// when the caller set no shadow, so an unconfigured menu keeps today's
-// pixels and a reused panel drops a shadow its config no longer asks for.
+// Not inheritable on purpose: every row would take one and stripe the panel.
 inline void copy_panel_shadow(ComponentConfig &panel,
                               const ComponentConfig &config) {
   if (config.shadow_config.has_value())
@@ -395,9 +390,7 @@ int dropdown_menu(HasUIContext auto &ctx, EntityParent ep_pair,
   // inherit_from, which drops position -- the holder is what gets placed, and
   // the menu anchors to its rect.
   ComponentConfig holder = config;
-  // Except the shadow, which menu_list puts on the panel. Left here it
-  // painted behind the trigger even while the menu was closed, which was
-  // the one place a shadow-configured dropdown did show one.
+  // The panel gets the shadow; the closed trigger shouldn't keep it.
   holder.shadow_config.reset();
   holder.with_debug_name("dropdown_menu");
   init_component(ctx, ep_pair, holder, ComponentType::Div, false,

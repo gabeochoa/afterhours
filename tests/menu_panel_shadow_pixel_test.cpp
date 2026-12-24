@@ -1,8 +1,3 @@
-// A HasShadow component is not yet a shadow. menu_test pins which entity
-// carries one; this renders menus over a light page on headless raylib and
-// reads the band beside each panel back, in both renderers, then writes the
-// frame the PR shows so the picture cannot drift from the assertions.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/graphics.h>
@@ -62,8 +57,6 @@ void label(ImmTestHarness &h, int slot, const std::string &text, float x,
           .with_debug_name("page_text_" + std::to_string(slot)));
 }
 
-// The page the menu has to lift off, with enough document around the panel
-// that a missing shadow reads as a flat paste rather than a dark corner.
 void document(ImmTestHarness &h) {
   div(h.context(), mk(h.root(), 100),
       ComponentConfig{}
@@ -75,16 +68,15 @@ void document(ImmTestHarness &h) {
           .with_skip_tabbing(true)
           .with_debug_name("page"));
   label(h, 101, "Chapter four", 100.f, 74.f, 34.f, kInk);
-  label(h, 102, "The harbour had gone quiet by the time Mara", 100.f, 132.f,
-        22.f, Color{74, 82, 94, 255});
-  label(h, 103, "reached the end of the pier, and the only", 100.f, 168.f, 22.f,
-        Color{74, 82, 94, 255});
-  label(h, 104, "sound left was rope knocking against a mast.", 100.f, 204.f,
-        22.f, Color{74, 82, 94, 255});
-  label(h, 105, "She read the letter once more, slowly,", 100.f, 468.f, 22.f,
-        Color{74, 82, 94, 255});
-  label(h, 106, "looking for the sentence she had missed.", 100.f, 504.f, 22.f,
-        Color{74, 82, 94, 255});
+  const std::pair<const char *, float> lines[] = {
+      {"The harbour had gone quiet by the time Mara", 132.f},
+      {"reached the end of the pier, and the only", 168.f},
+      {"sound left was rope knocking against a mast.", 204.f},
+      {"She read the letter once more, slowly,", 468.f},
+      {"looking for the sentence she had missed.", 504.f}};
+  int slot = 102;
+  for (const auto &[text, y] : lines)
+    label(h, slot++, text, 100.f, y, 22.f, Color{74, 82, 94, 255});
 }
 
 std::optional<RGBACapture> render(ImmTestHarness &h, bool batched) {
@@ -125,25 +117,16 @@ std::vector<MenuItem> edit_items() {
           MenuItem{"Look up \"harbour\"", "", false, false}};
 }
 
-// The band a panel shadow has to darken, and the places it must not touch.
-// Text sits well away from these samples, so the page colour is the control.
+// Text stays away from these samples, so the page colour is the control.
 void check_shadow_band(const RGBACapture &cap, RectangleType panel) {
   const int page = brightness(cap, 70.f, 545.f);
   const float right = panel.x + panel.width + 4.f;
   const float below = panel.y + panel.height + 5.f;
-  fprintf(stderr,
-          "        panel %.0f,%.0f %.0fx%.0f page=%d right=%d below=%d\n",
-          panel.x, panel.y, panel.width, panel.height, page,
-          brightness(cap, right, panel.y + panel.height * 0.5f),
-          brightness(cap, panel.x + panel.width * 0.5f, below));
-  // One continuous band down the side, sampled at row boundaries too: a
-  // shadow carried by the rows would break at the separator.
+  // Row boundaries included: row shadows would break at the separator.
   for (float y = panel.y + 18.f; y < panel.y + panel.height - 4.f; y += 11.f)
     CHECK(brightness(cap, right, y) < page - 150);
   CHECK(brightness(cap, panel.x + panel.width * 0.5f, below) < page - 150);
   CHECK(brightness(cap, panel.x + panel.width + 4.f, below) < page - 150);
-  // The offset goes one way. Above and to the left the page is untouched,
-  // and so is the page a little beyond the band.
   CHECK(brightness(cap, panel.x - 4.f, panel.y + panel.height * 0.5f) == page);
   CHECK(brightness(cap, panel.x + panel.width + 24.f,
                    panel.y + panel.height * 0.5f) == page);
@@ -170,8 +153,6 @@ TEST(context_menu_shadow_lifts_the_panel_off_the_page) {
   if (!plain || !list)
     return;
   const RectangleType panel = list->rect();
-  // The control frame first: without the config the band is plain page, so
-  // the dark band below is the shadow and not the document behind it.
   const int page = brightness(*plain, 70.f, 545.f);
   CHECK(brightness(*plain, panel.x + panel.width + 4.f,
                    panel.y + panel.height * 0.5f) == page);
@@ -186,7 +167,6 @@ TEST(context_menu_shadow_lifts_the_panel_off_the_page) {
   if (!cap)
     return;
   check_shadow_band(*cap, panel);
-  // The panel face itself doesn't change: the shadow goes behind it.
   CHECK(pixel(*cap, panel.x + panel.width - 14.f, panel.y + 7.f) == interior);
 
   auto png = capture_render_texture_png(graphics::get_render_texture());
@@ -248,8 +228,6 @@ TEST(popover_shadow_paints_behind_its_panel) {
     check_shadow_band(*cap, panel->rect());
 }
 
-// A bounded menu becomes a scroll view, and a clip that ate the panel's own
-// shadow would leave the longest menus flat.
 TEST(scrolling_menu_keeps_its_shadow) {
   ImmTestHarness h;
   light_theme(h);
