@@ -1,6 +1,3 @@
-// notifications::Queue on its own, then the raw renderer. The queue half
-// includes no graphics header and runs before any init, which is the claim
-// being tested as much as the arithmetic is.
 #include <afterhours/src/plugins/notifications.h>
 
 #include <cmath>
@@ -23,7 +20,6 @@ static std::vector<std::string> senders(const Queue &q) {
 }
 
 static void queue_logic() {
-  // Priority, waiting, and the codec replacement.
   {
     Queue q(2);
     const Id comms = q.post({.sender = "COMMS",
@@ -57,15 +53,12 @@ static void queue_logic() {
     q.update(100.f);
     check(q.find_key("comms") && q.size() == 2,
           "permanent survives 100s; LAB expired and SYSTEM came back");
-    // SYSTEM had never been visible for a whole update, so its 4s are intact
-    // even though 101s of queue time passed.
     check(near(q.items()[1].elapsed, 0.f),
           "the returning item kept its unspent time");
     q.update(4.f);
     check(q.size() == 1 && q.current()->sender() == "COMMS",
           "expiry drops only the timed item");
   }
-  // Displacement keeps spent time, pause, dismissal, empty keys.
   {
     Queue q(1);
     const Id low = q.post("LOW", "first", 10.f);
@@ -143,8 +136,6 @@ int main() {
     return failures ? 1 : 0;
   }
 
-  // One queue, two moments. No UIContext, no entity and no theme anywhere in
-  // this file: that's the non-UI path.
   Queue q(3);
   q.post({.sender = "COMMS", .lines = {"Signal weak. Trying again."},
           .priority = 0, .key = "comms", .duration = 0.f});
@@ -159,7 +150,6 @@ int main() {
   check(same(px(before, 42, 86), style.accent),
         "the top panel carries the ordinary stripe");
   check(same(px(before, 300, 86), style.panel), "panels are really drawn");
-  // SYSTEM's bar: 4 of 8 seconds left, so it ends near the middle.
   const float h0 = item_height(*q.visible()[0], style);
   const int bar_y = static_cast<int>(76 + h0 - 2);
   check(same(px(before, 100, bar_y), style.accent) &&
