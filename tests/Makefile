@@ -218,6 +218,7 @@ ALL_TESTS := \
 	rounded_corners_test \
 	rounded_outline_mask_test \
 	viewport_test \
+	resolution_state_test \
 	coord_conversion_test \
 	grid_test \
 	pathfinding_provider_test \
@@ -588,6 +589,7 @@ RAYLIB_TESTS := \
 	render_capture_test \
 	texture_rgba_io_test \
 	presented_frame_test \
+	resolution_state_test \
 	resize_render_target_test \
 	triangle_winding_test \
 	bug_note_test \
