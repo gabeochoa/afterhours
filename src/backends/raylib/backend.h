@@ -61,9 +61,6 @@ inline bool raylib_init(const Config &cfg) {
   if (cfg.display == DisplayMode::Headless) {
     storage() = RaylibHeadless{};
     ok = std::get<RaylibHeadless>(storage()).init(cfg);
-    // A window would have built raylib's default font; headless, load the
-    // bundled face now so the first loading screen has text and a missing
-    // bundle is one clear log line at startup, not blank screens later.
     if (ok)
       (void)ensure_default_font();
   } else {

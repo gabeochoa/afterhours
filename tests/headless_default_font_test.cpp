@@ -1,8 +1,3 @@
-// A headless run has text before any game font loads. Font{} is exactly
-// what a dynamic raylib hands back for its default (the dlsym probe finds
-// no LoadFontDefault in a dylib), and a texture-id-0 face is what raw
-// LoadFontEx returns without a window; both must draw fallback text through
-// afterhours, never reach raylib's zero-font substitution.
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
 #include <afterhours/src/drawing_helpers.h>
@@ -10,7 +5,6 @@
 
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 
 using namespace afterhours;
 static int run = 0, passed = 0;
@@ -40,9 +34,9 @@ int main() {
         "headless default is the bundled face, loaded at init");
   check(font_is_usable(get_default_font()), "default has an atlas");
 
-  const raylib::Font zero{}; // the dynamic-link default
+  const raylib::Font zero{};
   raylib::Font textureless = get_default_font();
-  textureless.texture.id = 0; // the raw LoadFontEx result
+  textureless.texture.id = 0;
 
   const auto m_zero = measure_text(zero, "Loading the bar", 28.f, 1.f);
   const auto m_real = measure_text(get_default_font(), "Loading the bar", 28.f, 1.f);
@@ -51,7 +45,6 @@ int main() {
   check(measure_text(textureless, "Loading the bar", 28.f, 1.f).x == m_real.x,
         "an atlas-less font measures the same way");
 
-  // The named safe load rebuilds an atlas in this same context.
   const raylib::Font safe = load_font_headless_safe(
       detail::bundled_default_font_path().c_str(), 32);
   check(font_is_usable(safe), "load_font_headless_safe returns an atlas");
@@ -70,19 +63,11 @@ int main() {
   auto shot = capture_render_texture_rgba(graphics::get_render_texture());
   check(shot.has_value(), "frame captures");
   if (shot) {
-    printf("  ink rows: zero %d, textureless %d, safe %d, rotated %d\n",
-           ink(*shot, 30, 95), ink(*shot, 100, 160), ink(*shot, 170, 225),
-           ink(*shot, 225, 300));
+
     check(ink(*shot, 30, 95) > 300, "zero font drew fallback text");
     check(ink(*shot, 100, 160) > 200, "atlas-less font drew fallback text");
     check(ink(*shot, 170, 225) > 200, "headless-safe load drew");
     check(ink(*shot, 225, 300) > 100, "rotated fallback drew");
-    if (const char *path = std::getenv("AH_GAPS2_SHOT")) {
-      raylib::Image img{const_cast<unsigned char *>(shot->pixels.data()),
-                        shot->width, shot->height, 1,
-                        raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-      check(raylib::ExportImage(img, path), "screenshot written");
-    }
   }
   graphics::shutdown();
   printf("%d/%d checks passed\n", passed, run);

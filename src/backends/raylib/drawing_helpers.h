@@ -196,11 +196,6 @@ inline void draw_text_ex(const raylib::Font requested, const char *content,
   if (capture::enabled())
     capture::record("text", {position.x, position.y, 0.f, font_size}, color,
                     content);
-  // A not-yet-loaded or atlas-less font (raw LoadFontEx headless, an intro
-  // scene before preload) draws in the default face. Only when there is no
-  // usable default either does text draw nothing; raylib's own zero-font
-  // substitution, the one that segfaults under a dynamic raylib, is never
-  // reached.
   const raylib::Font font = usable_font_or_default(requested);
   if (!font.glyphs || !font.recs || font.glyphCount <= 0 ||
       font.texture.id == 0)

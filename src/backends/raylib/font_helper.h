@@ -408,12 +408,7 @@ inline raylib::Font load_font_at_display_size(const char *file, int nominal = 32
   return load_font_from_file(file, display_scaled_size(nominal));
 }
 
-// The headless-safe spelling. Raw raylib::LoadFontEx is the trap: with no
-// window it returns glyphs with texture.id == 0 and the glyph images already
-// consumed, so the atlas cannot be regenerated from that result. This (like
-// load_font_from_file, which it calls) redoes the load from the file bytes --
-// LoadFontData, GenImageFontAtlas, LoadTextureFromImage -- whenever a GL
-// context exists, headless included.
+// Raw LoadFontEx headless loses the atlas; this reloads from file bytes.
 inline raylib::Font load_font_headless_safe(const char *file, int size = 0) {
   return load_font_from_file(file, size);
 }
@@ -759,18 +754,7 @@ inline bool font_is_usable(const raylib::Font font) {
 
 enum class DefaultFontSource { Override, Bundled, RaylibBuiltin, None };
 
-// Load the default face now and say where it came from. Headless init calls
-// this, because the alternative is discovering at the first loading screen
-// that there is no font: raylib's own default is built by InitWindow, and
-// the dlsym probe for its internal LoadFontDefault finds nothing when raylib
-// is dynamically linked. The bundled Roboto needs neither. None means the
-// bundle is missing too (a headers-only copy) and text will estimate and
-// draw nothing -- logged once here rather than per draw.
-//
-// What this cannot do is install a face inside raylib: there is no public
-// setter for its static default font. Raw raylib::DrawTextEx with a
-// texture-id-0 font still substitutes raylib's zero font and can crash;
-// afterhours::draw_text_ex/measure_text substitute this default instead.
+// No raylib setter exists: raw DrawTextEx on a zero font stays unsafe.
 inline DefaultFontSource ensure_default_font() {
   if (const auto &chosen = detail::default_font_override();
       chosen && font_is_usable(*chosen))
@@ -786,9 +770,6 @@ inline DefaultFontSource ensure_default_font() {
   return DefaultFontSource::None;
 }
 
-// The face to actually draw/measure with: the caller's when it has an atlas,
-// otherwise the default. A not-yet-loaded font on a loading screen gets
-// fallback text, not a blank (and never raylib's zero font).
 inline raylib::Font usable_font_or_default(const raylib::Font font) {
   if (font_is_usable(font))
     return font;
@@ -946,8 +927,6 @@ inline raylib::Vector2 measure_text(const raylib::Font font,
   if (!std::isfinite(size) || size <= 0.f || !std::isfinite(spacing))
     return raylib::Vector2{0, 0};
   if (!font_is_usable(font)) {
-    // A context exists and the default has an atlas: draw_text_ex will
-    // substitute it, so measure the face that will actually draw.
     if (const raylib::Font fallback = usable_font_or_default(font);
         font_is_usable(fallback))
       return measure_text(fallback, content, size, spacing);

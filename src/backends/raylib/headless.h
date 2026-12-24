@@ -37,9 +37,6 @@ struct RaylibHeadless {
   int logical_h_ = 0;
   int render_scale_ = 1;
   double simulated_time = 0.0;
-  // Whether the dlsym probe found raylib's internal default font. False is
-  // the normal dynamic-link case, not a failure: the backend then installs
-  // the bundled face as the afterhours default (ensure_default_font).
   bool raylib_default_font_loaded = false;
 
   /// Initialize the headless backend with the given configuration.
