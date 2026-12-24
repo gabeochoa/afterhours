@@ -1,9 +1,3 @@
-/* A C program against libafterhours_c.a.
- *
- * It steps a world exactly and pulls a null audio block, because
- * those are the two things a build check can prove without a window,
- * a GPU, or a speaker. The graphics scenes live in the test suite,
- * where headless GL is available. */
 #include "../../src/afterhours_c.h"
 
 #include <stdio.h>

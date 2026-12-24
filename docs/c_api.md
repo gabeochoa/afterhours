@@ -35,13 +35,7 @@ Structs are mirrored by hand in a binding, so field types stay boring on purpose
 
 ## What's inside
 
-A world owns a real entity collection and system manager, with render-only and exact fixed-step doors and a tick count per world. Input reads and injection share the library's injector. Graphics covers the whole config, frames, render textures, and capture. Assets cover fonts, textures, meshes, a diffuse material, cameras, draw state, and immediate batches. Audio covers a real device, a null device that renders exact blocks on request, sounds, music, and streams whose callbacks carry userdata.
-
-Two costs deserve to be read rather than discovered.
-
-Registered components are blobs. C can't instantiate a component type per registration, so an entity holds one real component containing an aligned blob per registered component. A system walks the membership list for "has any C component" and checks blobs after that, blobs aren't laid out together, and typed C++ code in the same process shares the entities without sharing the vocabulary.
-
-Capture runs top row first. OpenGL hands a render texture back bottom-up and the library's screenshot helpers flip it, while the raw texture readback defaults to no flip; that's how rockbottom's movie writer reversed rows its screenshots didn't. This boundary offers only the top-down contract. The copy is synchronous, dimensions are physical pixels, and alpha is whatever was rendered.
+Worlds, input/injection, graphics/capture, assets/cameras/draw state, and real/null audio. Registered components are aligned blobs in one real component, so systems check blobs after the "any C component" membership list. Capture is top row first, synchronous, physical pixels, alpha as rendered.
 
 ## Errors and lifetimes
 
@@ -53,6 +47,3 @@ Strings and buffers the library hands back belong to the caller, who frees them 
 
 UI, settings, translation, typed components, shaders, model files, vertex colours, extra material maps, separate blend factors, nested render targets, async capture, window events, sound buses and fades, spatial voices, file groups and locks, and Sokol. Some of those have C++ rows of their own in flight, and the facade shouldn't fork them while they move.
 
-## The compiled library work
-
-PR #583 builds an optional static library inside a game that uses it, with a config fingerprint. That's substrate rather than an ABI: it answers how a C++ game stops recompiling headers, while this archive answers how a non-C++ game calls the library at all. When #583 lands, this recipe should adopt its flags rather than keep a second opinion about them.

@@ -777,8 +777,6 @@ $(AH_C_LIB): $(AH_C_OBJ)
 $(OUT)/c_api_build_consumer.o: c_api_build_consumer.c ../src/afterhours_c.h
 	$(CC) -std=c11 -Wall -Wextra -Wpedantic -Werror -g -c $< -o $@
 
-# The pattern rule filters to sources and objects, so the archive
-# needs its own recipe. Link order matches tools/c_api.
 $(OUT)/c_api_build_recipe_test: c_api_build_recipe_test.cpp $(AH_C_LIB) $(OUT)/c_api_build_consumer.o
 	$(CXX) $(CXXFLAGS_T) -DAH_C_ARCHIVE_PATH='"$(AH_C_LIB)"' $(DEPFLAGS) $(INCLUDES_T) c_api_build_recipe_test.cpp $(OUT)/c_api_build_consumer.o $(AH_C_LIB) $(LDFLAGS_T) -o $@
 

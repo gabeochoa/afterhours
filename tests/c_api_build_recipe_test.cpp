@@ -1,11 +1,3 @@
-// The archive, without rebuilding the world in CI.
-//
-// The shared object the other C tests already built goes into
-// libafterhours_c.a through the same ar step the recipe uses, and
-// this binary links the archive rather than the object. A fresh clone
-// running tools/c_api is the proof that belongs in the PR body,
-// because it costs a full facade compile; this is the part worth
-// paying for on every run.
 #include "../src/afterhours_c.h"
 
 #include <cstdio>
@@ -34,7 +26,6 @@ int main() {
               static_cast<size_t>(size));
   check(size > 100000, "the archive holds a real object");
 
-  // The recipe has to keep saying the things a consumer copies.
   std::filesystem::path root = ".";
   if (!std::filesystem::exists(root / "tools/c_api/Makefile"))
     root = "..";

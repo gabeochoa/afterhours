@@ -1,15 +1,4 @@
-# Build libafterhours_c.a, and a C program that links it.
-#
-#   make -C tools/c_api
-#   make -C tools/c_api RAYLIB_PREFIX=/path/to/raylib BUILD_DIR=/tmp/ah-c
-#
-# The archive holds one object, because the facade is one translation
-# unit on purpose. That's the unit that registers the graphics backend
-# and includes files.cpp, so a consumer shouldn't compile either of
-# those separately. Everything a game needs to know is the include
-# path for src/afterhours_c.h and the link line at the bottom of this
-# file, in that order.
-
+# make -C tools/c_api [RAYLIB_PREFIX=...] [BUILD_DIR=...]
 AH_ROOT := $(abspath ../..)
 BUILD_DIR ?= build
 CXX ?= clang++
@@ -28,8 +17,6 @@ endif
 
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
-    # The C program links with cc, so libc++ is named rather than
-    # arriving as a side effect of the C++ driver.
     PLATFORM_LIBS := -lc++ -framework OpenGL -framework CoreFoundation \
         -framework Cocoa -framework IOKit -framework CoreGraphics \
         -framework CoreVideo -framework QuartzCore -framework CoreAudio -lobjc
@@ -67,8 +54,6 @@ $(LIB): $(BUILD_DIR)/afterhours_c.o
 $(BUILD_DIR)/example.o: example.c $(AH_ROOT)/src/afterhours_c.h | $(BUILD_DIR)
 	$(CC) -std=c11 -Wall -Wextra -Wpedantic -Werror $(OPTFLAGS) -c $< -o $@
 
-# Link order matters for static archives: the program, then the
-# facade that answers it, then raylib, then the platform.
 $(EXAMPLE): $(BUILD_DIR)/example.o $(LIB)
 	$(CC) $(BUILD_DIR)/example.o $(LIB) $(RAYLIB_LIB) $(PLATFORM_LIBS) -o $@
 

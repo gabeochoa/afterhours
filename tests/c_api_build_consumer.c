@@ -1,5 +1,3 @@
-/* Calls across the facade, so the archive member has to be pulled in
- * and its references have to resolve in the documented link order. */
 #include "../src/afterhours_c.h"
 
 #include <stdio.h>
