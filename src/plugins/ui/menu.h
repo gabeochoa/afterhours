@@ -17,7 +17,10 @@ namespace afterhours {
 namespace ui {
 namespace imm {
 
-enum class MenuMark { None, Check, Radio };
+// Mixed is the selection that disagrees with itself: bold over a paragraph
+// half of which is bold, a folder some of whose files are included. It draws
+// a dash where the check would go, because the honest answer is neither.
+enum class MenuMark { None, Check, Radio, Mixed };
 
 struct MenuItem {
   std::string label;
@@ -48,6 +51,18 @@ struct MenuItem {
     m.shortcut = std::move(shortcut);
     m.mark = MenuMark::Radio;
     m.checked = checked;
+    return m;
+  }
+  // No bool: mixed is the state, not a kind of checked. checked is set so
+  // the one gate that decides whether a mark is built needs no second case,
+  // which also means a hand-built Mixed item with checked left false shows
+  // an empty column rather than a dash nobody asked for.
+  static MenuItem mixed(std::string label, std::string shortcut = "") {
+    MenuItem m;
+    m.label = std::move(label);
+    m.shortcut = std::move(shortcut);
+    m.mark = MenuMark::Mixed;
+    m.checked = true;
     return m;
   }
 };
@@ -349,6 +364,14 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                   afterhours::draw_line_ex({x + size * 0.43f, y + size * 0.73f},
                                              {x + size * 0.82f, y + size * 0.25f},
                                              size / 11.f, mark_color);
+                } else if (mark == MenuMark::Mixed) {
+                  // As wide as the check it stands in for and no taller than
+                  // its stroke, centred on the row: at a glance it has to
+                  // read as a third answer, not as a check seen edge on.
+                  afterhours::draw_line_ex(
+                      {x + size * 0.20f, r.y + r.height * 0.5f},
+                      {x + size * 0.82f, r.y + r.height * 0.5f}, size / 11.f,
+                      mark_color);
                 } else {
                   afterhours::draw_circle_v(
                       {r.x + r.width * 0.5f, r.y + r.height * 0.5f},
