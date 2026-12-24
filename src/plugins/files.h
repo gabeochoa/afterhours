@@ -224,6 +224,10 @@ struct files : developer::Plugin {
   // Available before init(); empty on Emscripten.
   static fs::path get_executable_dir();
 
+  // The running executable itself, or empty if unknown. The VFS overlay
+  // needs the file, not just its directory, to look for an embedded pack.
+  static fs::path get_executable_path();
+
   // The user's Documents folder (~/Documents etc.), or empty on Emscripten.
   // Available before init(); the caller adds its own subfolder.
   static fs::path get_documents_path();

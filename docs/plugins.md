@@ -90,6 +90,35 @@ Call `recover_file_group(journal)` before loading, and load only on `Clean` or `
 
 Calls serialize within a process, but there's no cross-process lock, so one process should own a journal at a time and groups shouldn't share members. The web promise is weaker. Nothing mounts persistent storage, the default save directories live in memory, and a host that mounts its own persistent filesystem still owns when it syncs. Groups recover within a session there; across reloads there's no atomicity to claim.
 
+## Asset packs and the VFS overlay
+
+Include `src/plugins/vfs.h` and compile `files.cpp`, then mount before the game loads anything. `vfs::mount()` tries an explicit pack, an overlay embedded in the executable, a macOS bundle's `Contents/Resources/assets.pak`, and a sidecar beside the executable, in that order. Missing candidates move the search along, while a pack that exists and can't be read stops it, because quietly serving the next candidate's different assets is worse than saying so. `NoPack` is the ordinary dev-checkout answer, and reads keep working loose.
+
+Paths are the ones the game already uses, relative to a loose root:
+
+```cpp
+afterhours::vfs::Options options;
+options.explicit_pack = pack_flag;        // empty means discover
+options.loose_roots = {install_dir};      // empty means the current directory
+const auto mounted = afterhours::vfs::mount(options);
+auto level = afterhours::vfs::read_text("resources/levels/a.json");
+auto levels = afterhours::vfs::list_files("resources/levels", ".json");
+```
+
+Mounting also installs the `files::` callbacks and raylib's file-data and file-text loaders, since textures, fonts, and sounds never pass through `vfs::` at all. Both chain to loaders the caller installed earlier and both go back on `unmount()`, though raylib can't report its current loader, so a caller with one hands it over in `Options`. Reads open their own streams and are safe from a job pool; mounting and unmounting belong to the app thread, before concurrent loads start.
+
+`vfs::` reads stay inside the pack and the loose roots. Traversal above a root, absolute paths outside every root, and loose symlinks that escape their root are refused, while an absolute path under a root names the same key as its relative form. The installed callbacks are wider on purpose, because they replace loaders the whole process shares and a save outside the roots should keep loading. A pack isn't a sandbox.
+
+`tools/pack_assets.py` writes the format `asset_pack.h` reads, byte for byte:
+
+```sh
+python3 tools/pack_assets.py pack --root . --output assets.pak resources
+python3 tools/pack_assets.py append --root . --target build/MyGame-copy resources
+python3 tools/pack_assets.py list assets.pak
+```
+
+Keys come from `--root`, so choose it to match your loads; nothing guesses a directory name. The format stays APAK v1, which means no compression, no checksums, and no timestamps, and empty directories don't survive. Plain packs are unchanged from before and carry no footer. An appended pack gets a 24-byte footer saying where it starts, since index offsets are relative to the pack rather than the file, and the reader scans the tail for that footer so bytes a signer appends afterwards don't hide it. Appending still changes the binary, so append to a copy and treat signing as its own step. On the web there's no executable to discover from, so pass the preloaded pack as `explicit_pack`.
+
 ## Input binding persistence
 
 Include `src/plugins/input_binding_codec.h`. `encode` and `decode` handle one binding; `encode_bindings` and `decode_bindings` handle an ordered binding list. Decoding returns `std::nullopt` for malformed data, unsupported versions/tags, unknown key/button/axis codes, invalid modifiers or invalid directions.
