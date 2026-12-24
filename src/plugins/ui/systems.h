@@ -1218,9 +1218,6 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
     if (!component.was_rendered_to_screen)
       return;
 
-    // Rebuild navigable children list each frame. A tray that asked for
-    // descendants walks depth-first in document order, stopping at a nested
-    // tray (its stops are its own) and at a clickable node itself.
     tray.navigable_children.clear();
     const std::function<void(const UIComponent &, int)> collect =
         [&](const UIComponent &parent, int depth) {

@@ -60,23 +60,14 @@ struct SliderStyle {
 };
 enum struct SegmentedSizing { Equal, Hug };
 
-// A segmented_control's track and segments. No disabled colours: a disabled
-// segment already dims through the theme, and a stated colour would be
-// dimmed a second time (gap #663 is where that gets settled).
 struct SegmentedStyle {
   std::optional<Color> track;           // theme.secondary
   std::optional<Color> selection;       // theme.surface
   std::optional<Color> selected_text;   // theme.font
   std::optional<Color> unselected_text; // theme.font_muted
   SegmentedSizing sizing = SegmentedSizing::Equal;
-  // Space each side of a label, unscaled pixels. Unset keeps the theme text
-  // inset for Equal and means 10 for Hug, where it is the whole point.
   std::optional<float> segment_padding;
-  // Pack lines that fit, with a track following each one. Wrapping needs a
-  // width: a pixels() or screen-percent size (or max width) packs on the
-  // first frame, percent()/expand() packs from the second, against the
-  // width layout resolved, and children() without a max width does not wrap
-  // at all. The size's height means one line's track.
+  // Wrap: height is one line; percent() packs from frame two.
   bool wrap = false;
   Size line_gap = pixels(4.f);
   Size segment_gap = pixels(0.f);

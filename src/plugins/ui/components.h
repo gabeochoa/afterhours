@@ -202,13 +202,8 @@ struct HasTray : BaseComponent {
   // too, so a widget whose value follows arrows needs to tell them apart.
   int navigation_delta = 0;
   std::vector<EntityID> navigable_children; // rebuilt each frame
-  // Opt-in: collect clickable descendants in document order rather than
-  // direct children, for a widget whose stops sit inside lines. The
-  // dropdown's options and rating should not change because one widget
-  // needed this.
   bool navigable_descendants = false;
-  // The axis arrows walk, when the layout direction is not it -- a wrapping
-  // segmented control is a column of lines that still reads left to right.
+  // Arrow axis when layout isn't it (a column of lines reads left-right).
   std::optional<FlexDirection> navigation_direction;
 
   // Key repeat timing
