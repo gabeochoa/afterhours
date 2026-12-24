@@ -156,6 +156,21 @@ With `AFTER_HOURS_ENABLE_E2E_TESTING` defined, `graphics::is_key_pressed`, `is_k
 
 `gamepad_button PAD BUTTON` taps a button: one delayed press, held for two frames. `gamepad_down PAD BUTTON` holds it until `gamepad_up PAD BUTTON`. `gamepad_axis PAD AXIS VALUE` holds an axis at VALUE (-1 to 1) until the next `gamepad_axis` for it; set 0 to centre it. Buttons and axes use the `gamepad_buttons` / `gamepad_axes` names, case-insensitive: `gamepad_button 0 RIGHT_FACE_DOWN`, `gamepad_axis 0 LEFT_X 0.8`. A disconnected pad, unknown name or out-of-range value fails the command. Reset, skip and timeout disconnect every virtual pad.
 
+## Numeric state assertions
+
+An operator makes `expect_state` numeric:
+
+```
+expect_state screen gameplay
+expect_state ball_vx gt 10
+expect_state day >= 3
+expect_state ball_vx near 12 0.5
+```
+
+Two arguments still compare strings. Operators: `gt lt gte lte eq ne near` or `> < >= <= == !=`; `near` includes explicit tolerance. Whole finite strings only. Non-numeric state retries and timeout quotes it; malformed operator/value/tolerance fails at once.
+
+`register_state_float` has getter and setter forms; setter refusal fails `set_state`, not the frame.
+
 ## E2E arguments
 
 Quote arguments containing spaces: `assert_ui header "text=My Project" hidden=false` or `assert_ui header text="My Project"`. Inside double quotes, `\"` means a literal quote and `\\` means a backslash. Other backslash sequences stay literal; `""` is an empty argument. Unclosed quotes fail the script with its line number.
