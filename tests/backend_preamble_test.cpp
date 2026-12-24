@@ -1,13 +1,3 @@
-// A game main.cpp in miniature, built twice from this one source: raylib,
-// where the preamble has real work to do, and none, where it must not
-// explode for want of a raylib that isn't there. The backend arrives from
-// the Makefile the way a game's does (-DAFTER_HOURS_USE_RAYLIB or
-// -DAFTER_HOURS_USE_NONE), because choosing it isn't the preamble's job.
-//
-// Both targets also carry -Wshadow -Wconversion -Werror on top of the usual
-// -Wall -Wextra. Afterhours reaches this file through -isystem, as it does
-// every other test, so what those flags are really grading is this file and
-// the C headers the preamble pulls in through -I.
 #define FMT_HEADER_ONLY
 #include <afterhours/src/backend_preamble.h>
 
@@ -51,9 +41,6 @@ int main() {
   const char *backend = "none";
 #endif
 
-  // The range fix, which is the part that silently did nothing when a game
-  // got the order wrong: magic_enum stops at 128 by default and answers an
-  // empty name past it, and every interesting key code is past it.
   check(MAGIC_ENUM_RANGE_MAX == 400, "the enum range was raised in time");
   check(magic_enum::enum_name(GameKey::Escape) == "Escape" &&
             magic_enum::enum_name(GameKey::Menu) == "Menu",
@@ -62,7 +49,6 @@ int main() {
             GameKey::Enter,
         "a code past 128 casts back to the enum");
 
-  // Ordinary game code below the preamble, unchanged.
   EntityCollection collection;
   Entity &piece = collection.createEntity();
   piece.addComponent<Piece>().y = 12.f;
@@ -77,8 +63,6 @@ int main() {
   check(keys::KB_MENU == 348, "key codes match the range the preamble set");
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-  // Raylib and rlgl both landed in the namespace, in the order the backend
-  // headers wanted, so their include guards found the work already done.
   const raylib::Vector2 at{3.f, 4.f};
   const raylib::Rectangle box{0.f, 0.f, 32.f, 32.f};
   check(std::fabs(at.x - 3.f) < 1e-5f && std::fabs(box.width - 32.f) < 1e-5f,
@@ -94,8 +78,6 @@ int main() {
                        static_cast<GLFWwindow *>(nullptr) == nullptr;
   const char *glfw = "present";
 #else
-  // CI brews raylib and fmt and nothing else, and a raylib build that never
-  // calls GLFW shouldn't have to install it to use this header.
   const bool glfw_ok = AFTERHOURS_PREAMBLE_HAS_GLFW == 0;
   const char *glfw = "absent, and that was fine";
 #endif

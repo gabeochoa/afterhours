@@ -976,9 +976,6 @@ $(OUT)/texture_usable_metal_test: texture_usable_test.cpp ../examples/web/sokol_
 $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 
-# The preamble a game includes first, under the strict flags that made games
-# wrap the C headers in pragmas of their own. Neither target installs GLFW:
-# it's taken when the include path has it and skipped when it doesn't.
 $(OUT)/backend_preamble_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -Wshadow -Wconversion -Werror
 $(OUT)/backend_preamble_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/backend_preamble_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
