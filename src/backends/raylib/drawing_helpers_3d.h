@@ -1,6 +1,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 
 #include "../../capture.h"
@@ -72,6 +73,45 @@ inline void draw_ellipse_3d(raylib::Vector3 center, float radius_x,
         {center.x + radius_x * std::cos(a0), center.y,
          center.z + radius_z * std::sin(a0)},
         c);
+  }
+}
+
+// A hollow ellipse on the XZ plane, for splashes, selection circles and
+// range rings. radius_x/radius_z name the middle of the band -- the same
+// radii draw_ellipse_3d would fill to -- and thickness is how wide the
+// band is in world units, because a one-pixel line disappears at game
+// distance. It's quads rather than lines for the same reason. The inner
+// radii come from shrinking each radius by half the thickness, which is
+// exactly uniform on the axes and drifts a little between them on a very
+// flat ellipse; a true offset curve isn't worth it for a ripple.
+// Segments defaults to the filled version's 24.
+inline void draw_ellipse_outline_3d(Vector3Type center, float radius_x,
+                                    float radius_z, float thickness, Color c,
+                                    int segments = 24) {
+  if (radius_x <= 0.f || radius_z <= 0.f || thickness <= 0.f)
+    return;
+  segments = std::max(segments, 3);
+  capture::record("ellipse_outline_3d",
+                  RectangleType{center.x - radius_x, center.z - radius_z,
+                                radius_x * 2, radius_z * 2},
+                  c, "");
+  const float half = thickness / 2.f;
+  const float ox = radius_x + half, oz = radius_z + half;
+  const float ix = std::max(radius_x - half, 0.f);
+  const float iz = std::max(radius_z - half, 0.f);
+  const auto point = [&](float rx, float rz, float a) {
+    return raylib::Vector3{center.x + rx * std::cos(a), center.y,
+                           center.z + rz * std::sin(a)};
+  };
+  for (int i = 0; i < segments; i++) {
+    const float a0 = 360.f * static_cast<float>(i) / segments * DEG2RAD;
+    const float a1 = 360.f * static_cast<float>(i + 1) / segments * DEG2RAD;
+    // Same winding as the filled fan above, so backface culling treats
+    // both as facing up.
+    const auto o0 = point(ox, oz, a0), o1 = point(ox, oz, a1);
+    const auto i0 = point(ix, iz, a0), i1 = point(ix, iz, a1);
+    raylib::DrawTriangle3D(o1, o0, i0, c);
+    raylib::DrawTriangle3D(o1, i0, i1, c);
   }
 }
 
