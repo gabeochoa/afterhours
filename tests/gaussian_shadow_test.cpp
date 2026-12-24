@@ -1,6 +1,3 @@
-// Hanabi gap #629: with_soft_shadow was three to eight flat rectangles whose
-// number meant total spread, so a shadow token could not be passed through
-// it and blur 70 arrived in bands several pixels wide.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 
@@ -46,7 +43,7 @@ Frame render(ui_test::ImmTestHarness &h, bool batched) {
 int ops(const Frame &f, const std::string &op) {
   int n = 0;
   for (const auto &c : f.calls)
-    n += c.op == op ? 1 : 0;
+    n += c.op == op;
   return n;
 }
 ComponentConfig card() {
@@ -67,7 +64,6 @@ TEST(the_number_is_the_token) {
   CHECK(Shadow::gaussian_sigma(0, 4, 11, Color{0, 0, 0, 82}, 2).sigma() ==
         11.f);
   CHECK(Shadow::soft(0, 4, 11).layered_spread == 11.f);
-  // A positional aggregate keeps its legacy meaning.
   const Shadow legacy{ShadowStyle::Soft, 4, 6, 12, Color{0, 0, 0, 60}};
   CHECK(legacy.layered_spread == 12.f && legacy.sigma() == 0.f);
 }
@@ -81,9 +77,6 @@ TEST(the_mask_is_a_gaussian) {
   const auto alpha = [&](int x) {
     return static_cast<int>(mask->alpha[static_cast<size_t>(mid) * mask->width + x]);
   };
-  // Against the error function, not a screenshot: distance outside the edge
-  // at the texel centre, allowing for three box blurs and one texel of
-  // coverage.
   for (double d : {-20.0, -10.0, 0.0, 10.0, 20.0}) {
     const int x = static_cast<int>(std::lround(mask->pad - d - 0.5));
     const double outside = -(x + 0.5 - mask->pad);
@@ -98,7 +91,6 @@ TEST(the_mask_is_a_gaussian) {
   }
   CHECK(alpha(0) == 0);
   CHECK(alpha(mask->width / 2) == 255);
-  // Spread moves the edge by the spread, and negative spread shrinks it.
   const auto spread = shadow_raster::rasterise_mask(shadow_raster::MaskSpec{
       200, 200, 0, 0, 10.f, 6.f, 1.f});
   const auto shrunk = shadow_raster::rasterise_mask(shadow_raster::MaskSpec{
@@ -111,7 +103,6 @@ TEST(the_mask_is_a_gaussian) {
   CHECK(!shadow_raster::rasterise_mask(
              shadow_raster::MaskSpec{40, 40, 0, 0, 5.f, -30.f, 1.f})
              .has_value());
-  // A sharp corner stays sharp, a rounded one does not.
   const auto rounded = shadow_raster::rasterise_mask(shadow_raster::MaskSpec{
       200, 200, 40, 0b1111, 0.5f, 0.f, 1.f});
   CHECK(rounded && rounded->alpha[static_cast<size_t>(rounded->pad + 2) *
@@ -123,7 +114,6 @@ TEST(the_cache_keys_on_the_shape) {
   shadow_raster::MaskSpec spec{180, 110, 13, 0b1111, 5.5f, 0.f, 1.f};
   const auto first = shadow_raster::raster_for(spec);
   CHECK(first && first->has_texture);
-  // Colour and offset are not in the spec at all, which is the point.
   CHECK(shadow_raster::raster_for(spec).has_value());
   CHECK(shadow_raster::cache_stats().hits == 1);
   CHECK(shadow_raster::cache_stats().misses == 1);
@@ -145,13 +135,12 @@ void shadow_pixels(bool batched) {
   Frame f = render(h, batched);
   if (!f.shot) return;
   CHECK(ops(f, "shadow_gaussian") == 1); // one quad, not eight rectangles
-  // Below the card the falloff is gradual and monotonic, where layers step.
   int previous = -1;
   int distinct = 0;
   for (int y = 194; y < 240; ++y) {
     const int v = f.pixel(190, y).r;
     CHECK(v >= previous);
-    distinct += v != previous ? 1 : 0;
+    distinct += v != previous;
     previous = v;
   }
   CHECK(distinct > 12);
@@ -180,7 +169,6 @@ TEST(a_card_that_clips_its_children_keeps_its_shadow) {
     CHECK(f.pixel(320, 200).r == 255); // the child, clipped
     CHECK(f.pixel(190, 130).r > 200 && f.pixel(190, 130).g < 60);
   }
-  // An ancestor clip still applies.
   ui_test::ImmTestHarness h;
   h.begin_frame();
   auto pane = div(h.context(), mk(h.root(), 0),

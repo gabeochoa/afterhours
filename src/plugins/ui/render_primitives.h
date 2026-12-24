@@ -265,8 +265,7 @@ struct RenderPrimitive {
     } image;
 
     struct {
-      // A true top-left destination, unlike Image, whose callers supply a
-      // bottom-right one because the origin travels with it.
+      // True top-left, unlike Image's bottom-right destination.
       RectangleType dest_rect;
       TextureType texture;
       bool has_texture;

@@ -430,16 +430,7 @@ enum struct ShadowStyle {
 };
 
 // Shadow configuration (plain struct like Margin/Padding)
-//
-// The two blurs are not spelled the same way, because they are not the same
-// number. `layered_spread` is what Soft always meant by blur_radius: the
-// total distance its rectangles grow, half of it a side. A Gaussian stores
-// sigma, and Shadow::gaussian takes a CSS box-shadow blur radius, which is
-// twice sigma -- the standardized case, and the number Figma exports. CSS
-// filter: blur() and SVG use sigma directly, and Apple specifies no relation
-// at all for CALayer's shadowRadius, so gaussian_sigma is there for a caller
-// whose token came from one of those. TextShadow::blur_radius is a sigma
-// despite its name; renaming that is a follow-up, not this change.
+// CSS blur radius = 2*sigma; layered_spread is Soft's total spread.
 struct Shadow {
   ShadowStyle style = ShadowStyle::Soft;
   float offset_x = 4.0f;
@@ -475,7 +466,6 @@ struct Shadow {
     out.spread = spread;
     return out;
   }
-  // A CSS/Figma blur radius: blur 11 is sigma 5.5, passed through as filed.
   static Shadow gaussian(float ox, float oy, float blur_radius, Color c,
                          float spread = 0.0f) {
     return gaussian_sigma(ox, oy, blur_radius * 0.5f, c, spread);

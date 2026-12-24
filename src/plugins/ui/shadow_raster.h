@@ -1,20 +1,6 @@
 #pragma once
 
-// A Gaussian box shadow, rasterised once and drawn as one quad.
-//
-// The layered shadow is three to eight flat rectangles whose number is a
-// total spread, so a design token cannot be passed through it: blur 11 asked
-// for five rectangles reaching 5.5px past the card, and blur 70 still got
-// eight layers, so the falloff arrived in bands. The library already had a
-// real Gaussian for text. This is that blur over a rounded-rect mask.
-//
-// Colour and offset are not in the cache key, so a hover colour and a moving
-// card are hits. The cache is render-thread only, like the text cache: a
-// mutex would not make a GPU upload safe on the wrong thread anyway.
-//
-// The recording backends have no GPU and do not pretend: they get one
-// recorded call with the destination the quad would have painted.
-
+// Render-thread cache; color and offset are not in the key.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -58,18 +44,11 @@ inline float device_scale() {
 #ifdef AFTER_HOURS_USE_RAYLIB
   scale = std::max(scale, font_display_scale());
 #elif defined(AFTER_HOURS_SOKOL)
-  // Sokol headless reports DPI 1 even when its target is supersampled, which
-  // is why render_scale is in the max rather than replaced by this.
   scale = std::max(scale, graphics::metal_detail::dpi_scale());
 #endif
   return std::max(1.f, scale);
 }
 
-// A blur has no detail above its own sigma, so it does not need the display's
-// resolution: a Retina card at sigma 5.5 lands near two-thirds logical size
-// and a blur-70 hover plate becomes very small, both of which bilinear
-// filtering handles. Full size rather than nine-sliced, until profiling says
-// resize rebuilds or memory hurt.
 inline float texture_scale(const MaskSpec &spec) {
   if (spec.scale > 0.f)
     return spec.scale;
@@ -95,8 +74,7 @@ inline std::optional<Geometry> geometry(const MaskSpec &spec) {
   g.scale = texture_scale(spec);
   g.source_w = std::max(1, static_cast<int>(std::ceil(g.shape_w * g.scale)));
   g.source_h = std::max(1, static_cast<int>(std::ceil(g.shape_h * g.scale)));
-  // Blur support only. Spread changes the shape and its corners, so folding
-  // it into the pad would blur the wrong rect.
+  // Blur support only; spread changes the shape itself.
   g.pad = static_cast<int>(std::ceil(3.f * spec.sigma * g.scale)) + 1;
   g.dest = {-spec.spread - g.pad / g.scale, -spec.spread - g.pad / g.scale,
             (g.source_w + 2 * g.pad) / g.scale,
@@ -105,8 +83,6 @@ inline std::optional<Geometry> geometry(const MaskSpec &spec) {
 }
 } // namespace detail
 
-// The mask alone, on every backend, so the profile can be judged against an
-// error function rather than a screenshot.
 inline std::optional<Mask> rasterise_mask(const MaskSpec &spec) {
   const auto g = detail::geometry(spec);
   if (!g)
@@ -115,7 +91,6 @@ inline std::optional<Mask> rasterise_mask(const MaskSpec &spec) {
       static_cast<size_t>(g->source_w) * g->source_h, 0);
   const float shorter = std::min(g->shape_w, g->shape_h);
   const auto radius = [&](int bit) {
-    // A sharp corner stays sharp, positive spread included.
     return (spec.corners & (1u << bit))
                ? std::clamp(std::max(0.f, spec.corner_radius + spec.spread),
                             0.f, shorter * .5f)
@@ -134,8 +109,6 @@ inline std::optional<Mask> rasterise_mask(const MaskSpec &spec) {
       const float distance =
           std::hypot(std::max(qx, 0.f), std::max(qy, 0.f)) +
           std::min(std::max(qx, qy), 0.f) - r;
-      // One texel of coverage, which the blur makes irrelevant at any sigma
-      // worth blurring and keeps a small one from aliasing.
       const float coverage =
           std::clamp(.5f - distance * g->scale, 0.f, 1.f);
       source[static_cast<size_t>(y) * g->source_w + x] =
@@ -220,14 +193,10 @@ inline CacheStats cache_stats() {
   return out;
 }
 
-// Trimming and releasing happen here and nowhere else. A shadow texture is
-// chosen during collection and queued in a command, so releasing one during
-// collection -- or at the start of execution, where the text cache does it --
-// could free a quad that is still queued.
+// Trim/release only here: queued commands may hold textures later.
 inline void begin_frame() {
   if (detail::epoch() != graphics::context_epoch()) {
-    // The old context is gone and the same numeric id may belong to
-    // something else in the new one, so these are dropped, not unloaded.
+    // Old ids may be reused, so drop entries without unloading.
     detail::epoch() = graphics::context_epoch();
     detail::cache().clear();
     detail::retired().clear();
@@ -258,10 +227,8 @@ inline void clear_cache() {
   detail::counters() = {};
 }
 
-// Nothing when there is no shadow to draw, or when a live GPU refused the
-// upload -- the caller falls back to layers rather than losing the card edge.
 inline std::optional<Raster> raster_for(MaskSpec spec) {
-  // Quantized so jitter in a layout does not rebuild a texture a frame.
+  // Quantized so layout jitter does not rebuild textures.
   const auto snap = [](float v, float step) {
     return std::round(v / step) * step;
   };
@@ -276,11 +243,12 @@ inline std::optional<Raster> raster_for(MaskSpec spec) {
   if (!detail::gpu())
     return Raster{{}, false, g->dest};
 
-  const detail::Key key{static_cast<int>(std::lround(spec.width * 16)),
-                        static_cast<int>(std::lround(spec.height * 16)),
-                        static_cast<int>(std::lround(spec.corner_radius * 16)),
-                        static_cast<int>(std::lround(spec.sigma * 16)),
-                        static_cast<int>(std::lround(spec.spread * 16)),
+  const auto key16 = [](float v) {
+    return static_cast<int>(std::lround(v * 16));
+  };
+  const detail::Key key{key16(spec.width), key16(spec.height),
+                        key16(spec.corner_radius), key16(spec.sigma),
+                        key16(spec.spread),
                         static_cast<int>(std::lround(g->scale * 1000)),
                         spec.corners};
   auto &entries = detail::cache();
@@ -298,8 +266,7 @@ inline std::optional<Raster> raster_for(MaskSpec spec) {
   const auto mask = rasterise_mask(spec);
   if (!mask)
     return std::nullopt;
-  // White with straight alpha: tinting works for any colour and there is no
-  // dark fringe from filtering or from sokol's box-filtered mips.
+  // White, straight alpha: tintable without a dark fringe.
   std::vector<unsigned char> rgba(mask->alpha.size() * 4, 255);
   for (size_t i = 0; i < mask->alpha.size(); ++i)
     rgba[i * 4 + 3] = mask->alpha[i];
@@ -308,8 +275,6 @@ inline std::optional<Raster> raster_for(MaskSpec spec) {
   entry->bytes = rgba.size();
   entry->raster.relative_dest = mask->relative_dest;
 #if defined(AFTER_HOURS_USE_RAYLIB)
-  // Registers the bilinear filter, so a later explicit bilinear draw does not
-  // look like a filter change and flush the batch.
   entry->raster.texture =
       load_texture_from_rgba(rgba.data(), mask->width, mask->height);
 #elif defined(AFTER_HOURS_SOKOL)
@@ -324,15 +289,11 @@ inline std::optional<Raster> raster_for(MaskSpec spec) {
   return entries.back()->raster;
 }
 
-inline void record(RectangleType dest, Color tint) {
+inline void draw(const Raster &raster, RectangleType dest, Color tint) {
   capture::record("shadow_gaussian", dest, tint);
 #ifdef AFTER_HOURS_USE_PSX
   psx::budget::add_primitives(1);
 #endif
-}
-
-inline void draw(const Raster &raster, RectangleType dest, Color tint) {
-  record(dest, tint);
   if (!raster.has_texture)
     return;
   const RectangleType src{0.f, 0.f,

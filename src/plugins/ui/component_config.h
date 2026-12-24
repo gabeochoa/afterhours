@@ -1222,8 +1222,6 @@ struct ComponentConfig {
   ComponentConfig &with_shadow(ShadowStyle style, float offset_x = 4.0f,
                                float offset_y = 4.0f, float blur = 8.0f,
                                Color color = Color{0, 0, 0, 80}) {
-    // Gaussian reads `blur` as a CSS blur radius; the layered styles keep
-    // the total spread they always took here.
     shadow_config = style == ShadowStyle::Gaussian
                         ? Shadow::gaussian(offset_x, offset_y, blur, color)
                         : Shadow{style, offset_x, offset_y, blur, color};
@@ -1245,9 +1243,6 @@ struct ComponentConfig {
     return *this;
   }
 
-  // One blurred mask at the token's own number: a CSS/Figma blur radius, so
-  // blur 11, spread 0 and blur 11, spread 2 are different shadows rather
-  // than two tunings of the same rectangles.
   ComponentConfig &with_gaussian_shadow(float offset_x = 4.0f,
                                         float offset_y = 6.0f,
                                         float blur_radius = 12.0f,

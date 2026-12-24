@@ -81,19 +81,14 @@ static inline Color resolve_image_tint(const Entity &entity, float opacity) {
   return colors::opacity_pct(tint, opacity);
 }
 
-// A card that clips its children must not clip away its own shadow, which is
-// the split the focus ring already makes. Ancestor and scroll clips still
-// apply to the shadow, because a shadow outside a viewport is outside it.
+// Own clip must not clip its shadow; ancestor/scroll clips still apply.
 struct ClipPlan {
   std::optional<RectangleType> ancestor;
   std::optional<RectangleType> full;
   bool differs() const {
-    if (!full.has_value())
-      return false;
-    if (!ancestor.has_value())
-      return true;
-    return ancestor->x != full->x || ancestor->y != full->y ||
-           ancestor->width != full->width || ancestor->height != full->height;
+    return full && (!ancestor || ancestor->x != full->x ||
+                    ancestor->y != full->y || ancestor->width != full->width ||
+                    ancestor->height != full->height);
   }
 };
 static inline ClipPlan clip_plan(const Entity &entity) {
@@ -108,8 +103,6 @@ static inline ClipPlan clip_plan(const Entity &entity) {
   return plan;
 }
 
-// Where a widget can paint, decorations included, for the off-screen cull: a
-// card just outside a viewport still has a shadow inside it.
 static inline RectangleType decoration_rect(const Entity &entity,
                                             RectangleType rect) {
   float left = 0.f, top = 0.f, right = 0.f, bottom = 0.f;
@@ -141,8 +134,6 @@ struct PreparedGaussian {
   RectangleType dest;
   Color color;
 };
-// The corner radius is resolved from the widget's own rect, once. Passing a
-// fraction to a grown rectangle is why the layered shadow's corners drift.
 static inline std::optional<PreparedGaussian>
 prepare_gaussian_shadow(const Shadow &shadow, RectangleType draw_rect,
                         std::bitset<4> corners, float roundness,
@@ -2026,10 +2017,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       }
       if (shadow.color.a == 0)
         return;
-      // A live GPU refused the upload, or spread ate the card. Layers will
-      // not match the token, and a visible shadow beats a disappearing edge.
-      warn_once(0, "gaussian shadow could not rasterise, so it draws as "
-                   "layers: the blur will not match the token");
+      warn_once(0, "gaussian shadow could not rasterise; drawing layers");
       shadow.style = ShadowStyle::Soft;
       shadow.layered_spread = 2.f * shadow.sigma();
     }
@@ -2970,8 +2958,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     collect_glow(buffer, entity, draw_rect, corner_settings,
                  effective_opacity, layer, roundness, segments, rotation,
                  world.rot_center);
-    // A new ScissorStart replaces the active clip at dispatch, so no end
-    // command is needed in the middle.
     if (const detail::ClipPlan clip = detail::clip_plan(entity);
         clip.differs())
       buffer.add_scissor_start(static_cast<int>(clip.full->x),
@@ -3591,8 +3577,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
   virtual void for_each_with_derived(Entity &, UIContext<InputAction> &context,
                                      FontManager &font_manager,
                                      float) override {
-    // Before collection, never at execution: a shadow texture chosen while
-    // collecting is queued in a command.
     shadow_raster::begin_frame();
     // Reset arena for new frame
     Arena &arena = get_render_arena();
