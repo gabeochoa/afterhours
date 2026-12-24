@@ -817,11 +817,34 @@ public:
     }
   }
 
+  // A string default owns its answer. decay_t turned a literal into
+  // const char*, so value("theme", "default") returned a pointer into the
+  // yyjson document and dangled the moment the Json died (pharmasea
+  // mig-M12). get<const char*>() and get<std::string_view>() stay borrowed
+  // for callers who ask for a borrow by name.
+  std::string value(std::string_view key, const char *default_value) const {
+    if (is_object() && contains(key))
+      return at(key).template get<std::string>();
+    return default_value ? std::string(default_value) : std::string{};
+  }
+
   template <typename T>
-  std::decay_t<T> value(std::string_view key, T &&default_value) const {
-    using U = std::decay_t<T>;
+  auto value(std::string_view key, T &&default_value) const {
+    using Decayed = std::decay_t<T>;
+    // The overload above cannot catch a literal: an array matches this
+    // template exactly and the pointer only by conversion.
+    using U = std::conditional_t<
+        std::is_same_v<Decayed, const char *> ||
+            std::is_same_v<Decayed, char *>,
+        std::string, Decayed>;
     if (is_object() && contains(key)) return at(key).template get<U>();
-    return U(std::forward<T>(default_value));
+    if constexpr (std::is_same_v<U, std::string> &&
+                  (std::is_same_v<Decayed, const char *> ||
+                   std::is_same_v<Decayed, char *>)) {
+      return default_value ? std::string(default_value) : std::string{};
+    } else {
+      return U(std::forward<T>(default_value));
+    }
   }
 
   operator std::string() const { return get<std::string>(); }
