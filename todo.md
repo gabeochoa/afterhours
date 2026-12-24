@@ -106,7 +106,7 @@ and the installed Emscripten header.
   opened and read zero, forcing consumers to keep a second clock for HUDs
   and E2E expectations. Derive both from the simulated step and extend
   `tests/headless_time_test.cpp`.
-- [ ] Let games observe timer and trigger fires. `TriggerUpdateSystem`
+- [x] Let games observe timer and trigger fires. `TriggerUpdateSystem`
   advances a due trigger and discards the result, while an auto-reset timer
   resets itself in the same system call and is never ready afterward. The
   timer example also advances its trigger manually, so its 1.5-second
