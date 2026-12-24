@@ -129,6 +129,10 @@ struct ComponentConfig {
   TextAlignment label_alignment = TextAlignment::None;
   TextOverflow text_overflow = TextOverflow::Clip;
   std::optional<float> letter_spacing;
+  // Tracking in ems, and digits on a shared cell (text_advance.h).
+  // Optional so an override can say 0em, or turn tabular back off.
+  std::optional<float> letter_spacing_em;
+  std::optional<bool> tabular_numbers;
   // Per-side space between this label and its own box, overriding
   // Theme::text_inset. Unset means the theme's value.
   std::optional<Vector2Type> text_inset;
@@ -632,7 +636,28 @@ struct ComponentConfig {
   }
   ComponentConfig &with_letter_spacing(float spacing) {
     letter_spacing = spacing;
+    letter_spacing_em.reset(); // last spelling wins, never both
     return *this;
+  }
+  // Tracking as a fraction of the font size: 0.05 is the same visual
+  // tracking at every size, where a pixel amount is loose on small text
+  // and invisible on display text. Opt-in, and it drops the historical
+  // +1px constant for this label -- 0 means the face's own advances.
+  ComponentConfig &with_letter_spacing_em(float em) {
+    letter_spacing_em = em;
+    letter_spacing.reset();
+    return *this;
+  }
+  // Every ASCII digit takes the widest digit's advance, centred in it,
+  // so columns of numbers line up and a changing value stops shifting
+  // what follows it. Measurement and both renderers agree; the face
+  // doesn't need tabular figures of its own.
+  ComponentConfig &with_tabular_numbers(bool enabled = true) {
+    tabular_numbers = enabled;
+    return *this;
+  }
+  TextAdvance text_advance() const {
+    return TextAdvance{letter_spacing_em, tabular_numbers.value_or(false)};
   }
   ComponentConfig &with_text_inset(float x, float y) {
     text_inset = Vector2Type{x, y};
@@ -1151,13 +1176,30 @@ struct ComponentConfig {
     return *this;
   }
 
-  /// Set the font size from a theme FontSizing tier (Small/Medium/Large/XL).
-  /// Resolves the pixel size from the theme's FontSizing at call time.
-  /// The font name is left to be resolved from the default font.
-  /// Example: .with_font_tier(FontSizing::Tier::Large)
-  [[deprecated("Use with_font_size(FontSize::Small) instead")]]
+  /// Take a whole tier of type: the theme's size for it plus its weight,
+  /// em tracking and leading, all from Theme::font_tiers. Resolved at
+  /// call time, the way with_font_size(FontSize) already resolves size,
+  /// so restyling the theme restyles configs built after it. A later
+  /// with_font_weight/with_letter_spacing/with_line_height still wins
+  /// for the one thing it names.
+  /// Example: .with_font_tier(FontSize::Large)
   ComponentConfig &with_font_tier(FontSizing::Tier tier) {
-    return with_font_size(tier);
+    with_font_size(tier);
+    const FontTier &style =
+        imm::ThemeDefaults::get().theme.font_tiers.get(tier);
+    font_weight = style.weight;
+    if (style.tracking_em.has_value())
+      with_letter_spacing_em(*style.tracking_em);
+    if (style.leading > 0.f && std::isfinite(style.leading)) {
+      // The line height is the font's own Size scaled, so it follows
+      // the same scaling mode and zoom the glyphs do.
+      Size line = font_size;
+      line.value *= style.leading;
+      if (line.adaptive_pixels.has_value())
+        *line.adaptive_pixels *= style.leading;
+      text_area_line_height = line;
+    }
+    return *this;
   }
 
   /// Absolute, and drawn above whatever contains it. The layer is relative
@@ -1639,8 +1681,16 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     // Text detail
     if (overrides.text_overflow != TextOverflow::Clip)
       merged.text_overflow = overrides.text_overflow;
-    if (overrides.letter_spacing.has_value())
+    if (overrides.letter_spacing.has_value()) {
       merged.letter_spacing = overrides.letter_spacing;
+      merged.letter_spacing_em.reset();
+    }
+    if (overrides.letter_spacing_em.has_value()) {
+      merged.letter_spacing_em = overrides.letter_spacing_em;
+      merged.letter_spacing.reset();
+    }
+    if (overrides.tabular_numbers.has_value())
+      merged.tabular_numbers = overrides.tabular_numbers;
     if (overrides.text_inset.has_value())
       merged.text_inset = overrides.text_inset;
     if (overrides.text_x_offset != 0.f || overrides.text_y_offset != 0.f) {

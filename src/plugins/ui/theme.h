@@ -335,6 +335,45 @@ struct FontSizing {
 
 using FontSize = FontSizing::Tier;
 
+// What a tier of type looks like beyond its size. Size alone left every
+// app restating "headings are semibold, a little tight, and stack
+// closer" at each call site, and the copies drifted.
+//
+// tracking_em unset keeps the historical pixel spacing; 0 is a real
+// answer (the face's own advances, no constant). leading is a multiple
+// of the font size, 0 for the face's own line height.
+struct FontTier {
+  colors::FontWeight weight = colors::FontWeight::Regular;
+  std::optional<float> tracking_em;
+  float leading = 0.f;
+};
+
+// The four tiers, sized by FontSizing and styled here. The defaults are
+// ordinary interface type: small text opens up a touch and stacks
+// looser, display sizes carry weight and tighten. Nothing reads them
+// until a config asks for a tier with with_font_tier(), so an app that
+// only ever sized text sees no change.
+struct FontTiers {
+  FontTier small{colors::FontWeight::Regular, 0.01f, 1.4f};
+  FontTier medium{colors::FontWeight::Regular, 0.f, 1.35f};
+  FontTier large{colors::FontWeight::SemiBold, -0.01f, 1.2f};
+  FontTier xl{colors::FontWeight::SemiBold, -0.02f, 1.1f};
+
+  const FontTier &get(FontSizing::Tier tier) const {
+    switch (tier) {
+    case FontSizing::Tier::Small:
+      return small;
+    case FontSizing::Tier::Medium:
+      return medium;
+    case FontSizing::Tier::Large:
+      return large;
+    case FontSizing::Tier::XL:
+      return xl;
+    }
+    return medium;
+  }
+};
+
 struct Theme {
   enum struct Usage {
     Font,
@@ -521,11 +560,22 @@ struct Theme {
   // floor is separate and still clamps.
   float min_font_size_warn_720p = 0.f;
 
+  // Auto-fit's floor, at runtime. 0 keeps the compile-time
+  // AFTERHOURS_MIN_FONT_SIZE. With min_font_scales_with_ui_scale the
+  // floor follows ui_scale and text_scale, so a zoomed interface doesn't
+  // keep clamping auto-fit text to an unzoomed minimum -- the floor was
+  // a device-pixel constant in a layout where everything around it
+  // scaled. Off by default: turning it on moves auto-fit text that was
+  // sitting on the floor, and that's an app's call to make.
+  float min_font_size = 0.f;
+  bool min_font_scales_with_ui_scale = false;
+
   // ===== Font configuration =====
   // Per-language font configuration
   std::map<translation::Language, FontConfig> language_fonts;
 
   FontSizing font_sizing;
+  FontTiers font_tiers;
 
   // Get font config for a language
   const FontConfig &get_font_config(translation::Language lang) const {
@@ -731,6 +781,19 @@ public:
   Builder &with_font_sizing(FontSizing sizing) {
     sizing.finalize();
     theme_.font_sizing = sizing;
+    return *this;
+  }
+
+  // Weight, tracking and leading per tier; see FontTiers.
+  Builder &with_font_tiers(FontTiers tiers) {
+    theme_.font_tiers = tiers;
+    return *this;
+  }
+
+  // Auto-fit's floor, optionally following the zoom. See Theme fields.
+  Builder &with_min_font_size(float px, bool scales_with_ui = false) {
+    theme_.min_font_size = std::max(0.f, px);
+    theme_.min_font_scales_with_ui_scale = scales_with_ui;
     return *this;
   }
 
