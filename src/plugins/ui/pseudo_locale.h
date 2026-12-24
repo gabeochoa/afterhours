@@ -35,6 +35,7 @@ enum class PseudoLocale {
   None,
   DoubleWords,
   RtlWords,
+  Accented,
 };
 
 namespace detail {
@@ -60,6 +61,32 @@ inline std::string pseudo_localize_line(std::string_view line,
     if (line.empty())
       return {};
     return std::string(line) + " " + std::string(line);
+  }
+  if (mode == PseudoLocale::Accented) {
+    // Every letter gains a diacritic and vowels stretch, bracketed so a
+    // clipped end is visible. Latin-1 only: S-caron is missing from the
+    // bundled face, and a pseudo-locale that renders tofu in the default
+    // font teaches nothing about layout. This is the mode that finds the missing
+    // glyph, the byte-counted truncation and the box sized for ASCII.
+    if (line.empty())
+      return {};
+    std::string out = "[";
+    for (char ch : line) {
+      switch (ch) {
+      case 'a': out += "áá"; break; case 'e': out += "éé"; break;
+      case 'i': out += "íí"; break; case 'o': out += "óó"; break;
+      case 'u': out += "úú"; break; case 'A': out += "ÁÁ"; break;
+      case 'E': out += "ÉÉ"; break; case 'I': out += "ÍÍ"; break;
+      case 'O': out += "ÓÓ"; break; case 'U': out += "ÚÚ"; break;
+      case 'c': out += "ç"; break; case 'n': out += "ñ"; break;
+      case 'y': out += "ÿ"; break;
+      case 'C': out += "Ç"; break; case 'N': out += "Ñ"; break;
+      case 'Y': out += "Ÿ"; break;
+      default: out += ch; break;
+      }
+    }
+    out += "]";
+    return out;
   }
   if (mode == PseudoLocale::RtlWords) {
     const auto words = split_words(line);
@@ -104,6 +131,19 @@ inline std::string pseudo_localize_line(std::string_view line,
 pseudo_localize_spans(const std::vector<TextSpan> &spans, PseudoLocale mode) {
   if (mode == PseudoLocale::None || spans.empty())
     return spans;
+  if (mode == PseudoLocale::Accented) {
+    std::vector<TextSpan> out = spans;
+    for (auto &span : out) {
+      std::string accented = pseudo_localize(span.text, mode);
+      // One pair of brackets for the label, not one per run.
+      if (accented.size() >= 2)
+        accented = accented.substr(1, accented.size() - 2);
+      span.text = accented;
+    }
+    out.front().text = "[" + out.front().text;
+    out.back().text += "]";
+    return out;
+  }
   if (mode == PseudoLocale::DoubleWords) {
     std::vector<TextSpan> out = spans;
     out.reserve(spans.size() * 2);
