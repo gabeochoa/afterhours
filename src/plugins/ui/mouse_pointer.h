@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <vector>
 
 #include "../../ecs.h"
 #include "../input_system.h"
@@ -35,6 +36,18 @@ struct MousePointerState {
   bool middle_down = false;
   bool middle_just_pressed = false;
   bool middle_just_released = false;
+
+  // Where the pointer has been for the last 100ms, and how fast it was
+  // moving when the left button came up. A drag that wants a throw needs
+  // the second one, and deriving it from this frame's delta alone reads a
+  // single jittery frame as the whole gesture.
+  struct PointerSample {
+    input::MousePosition pos;
+    float time_s = 0.f;
+  };
+  std::vector<PointerSample> pointer_history;
+  input::MousePosition release_velocity{};
+  static constexpr float pointer_history_window_s = 0.1f;
 
   int click_count = 0;
   float clock_s = 0.f;
@@ -127,6 +140,28 @@ struct MousePointerState {
     middle_just_released = prev_middle_down && !middle_down;
 
     clock_s += dt;
+    // A press starts a new gesture: movement before it is not a throw.
+    if (just_pressed) {
+      pointer_history.clear();
+      release_velocity = {};
+    }
+    if (pos.x != -1.f || pos.y != -1.f)
+      pointer_history.push_back({pos, clock_s});
+    while (!pointer_history.empty() &&
+           pointer_history.front().time_s <
+               clock_s - pointer_history_window_s)
+      pointer_history.erase(pointer_history.begin());
+    if (just_released) {
+      release_velocity = {};
+      if (pointer_history.size() >= 2) {
+        const auto &first = pointer_history.front();
+        const auto &last = pointer_history.back();
+        const float span = last.time_s - first.time_s;
+        if (span > 0.f)
+          release_velocity = {(last.pos.x - first.pos.x) / span,
+                              (last.pos.y - first.pos.y) / span};
+      }
+    }
     if (just_released) {
       if (press_moved) {
         reset_click_count();
