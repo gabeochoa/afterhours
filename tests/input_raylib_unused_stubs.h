@@ -29,11 +29,21 @@ inline bool &input_test_window_focused() {
   return focused;
 }
 
+// These tests double the hardware as if a window were open, so the window
+// has to read as ready: input queries guard on it now, and a false here
+// would make every doubled key and pad silently answer "nothing pressed".
+// The real no-window state is input_headless_guard_test's job, against the
+// real libraylib.
+inline bool &input_test_window_ready() {
+  static bool ready = true;
+  return ready;
+}
+
 namespace raylib {
 
 inline void InitWindow(int, int, const char *) {}
 inline void CloseWindow() {}
-inline bool IsWindowReady() { return false; }
+inline bool IsWindowReady() { return input_test_window_ready(); }
 inline bool IsWindowFocused() { return input_test_window_focused(); }
 inline bool IsWindowHidden() { return false; }
 inline bool IsWindowMinimized() { return false; }

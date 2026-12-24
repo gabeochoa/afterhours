@@ -118,6 +118,24 @@ struct input : developer::Plugin {
     using GamepadAxis = raylib::GamepadAxis;
     using GamepadButton = raylib::GamepadButton;
 
+   private:
+    // Whether GLFW has a window to answer input queries with. The headless
+    // backend makes a GL context and never calls InitWindow, so its window
+    // pointer stays null; mailboy segfaulted polling input there, and even
+    // where raylib survives the call it doesn't tell the truth --
+    // IsWindowFocused() answers true with no window, which latches the
+    // layered collector's "seen focus" for a run that never had any.
+    //
+    // Every hardware query below goes through this, and only the hardware
+    // call: the E2E injector answers first in each function, so injected
+    // keys, pads and mouse still work headless. That ordering is the whole
+    // point, since headless is where scripts run.
+    static bool raylib_window_ready() {
+        return !graphics::is_headless() && raylib::IsWindowReady();
+    }
+
+   public:
+
     static MousePosition get_mouse_position() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         if (testing::test_input::detail::test_mode) {
@@ -125,6 +143,7 @@ struct input : developer::Plugin {
             return {m.pos.x, m.pos.y};
         }
 #endif
+        if (!raylib_window_ready()) return {0.f, 0.f};
         const raylib::Vector2 raw = raylib::GetMousePosition();
         // Shared with content_to_window and with the sokol backend, so a
         // presented render texture and a hit test cannot drift apart. This
@@ -154,16 +173,20 @@ struct input : developer::Plugin {
             return {d.x, d.y};
         }
 #endif
+        if (!raylib_window_ready()) return {0.f, 0.f};
         raylib::Vector2 v = raylib::GetMouseDelta();
         return {v.x, v.y};
     }
 
     static bool is_mouse_button_up(const MouseButton button) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_mouse_button_up(
-            button, [](int b) { return raylib::IsMouseButtonUp(b); });
+        return testing::test_input::is_mouse_button_up(button, [](int b) {
+            return !raylib_window_ready() || raylib::IsMouseButtonUp(b);
+        });
 #else
-        return raylib::IsMouseButtonUp(button);
+        // Up, not stuck: a button that's neither down nor up leaves
+        // release-edge callers waiting on a state no frame can produce.
+        return !raylib_window_ready() || raylib::IsMouseButtonUp(button);
 #endif
     }
 
@@ -179,7 +202,7 @@ struct input : developer::Plugin {
             return false;
         }
 #endif
-        return raylib::IsMouseButtonDown(button);
+        return raylib_window_ready() && raylib::IsMouseButtonDown(button);
     }
     static bool is_mouse_button_pressed(const MouseButton button) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -197,17 +220,22 @@ struct input : developer::Plugin {
     static bool is_mouse_button_released(const MouseButton button) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::is_mouse_button_released(
-            button, [](int b) { return raylib::IsMouseButtonReleased(b); });
+            button, [](int b) {
+                return raylib_window_ready() &&
+                       raylib::IsMouseButtonReleased(b);
+            });
 #else
-        return raylib::IsMouseButtonReleased(button);
+        return raylib_window_ready() &&
+               raylib::IsMouseButtonReleased(button);
 #endif
     }
     static bool is_gamepad_available(const GamepadID id) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_gamepad_available(
-            id, raylib::IsGamepadAvailable);
+        return testing::test_input::is_gamepad_available(id, [](int i) {
+            return raylib_window_ready() && raylib::IsGamepadAvailable(i);
+        });
 #else
-        return raylib::IsGamepadAvailable(id);
+        return raylib_window_ready() && raylib::IsGamepadAvailable(id);
 #endif
     }
     // False when there's no window and in E2E test mode, where the script
@@ -218,43 +246,51 @@ struct input : developer::Plugin {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         if (testing::test_input::detail::test_mode) return false;
 #endif
-        return raylib::IsWindowFocused();
+        return raylib_window_ready() && raylib::IsWindowFocused();
     }
     static bool is_key_pressed(const KeyCode keycode) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_key_pressed(keycode,
-                                                   raylib::IsKeyPressed);
+        return testing::test_input::is_key_pressed(keycode, [](int k) {
+            return raylib_window_ready() && raylib::IsKeyPressed(k);
+        });
 #else
-        return raylib::IsKeyPressed(keycode);
+        return raylib_window_ready() && raylib::IsKeyPressed(keycode);
 #endif
     }
     static bool is_key_pressed_repeat(const KeyCode keycode) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_key_pressed(keycode,
-                                                   raylib::IsKeyPressedRepeat);
+        return testing::test_input::is_key_pressed(keycode, [](int k) {
+            return raylib_window_ready() && raylib::IsKeyPressedRepeat(k);
+        });
 #else
-        return raylib::IsKeyPressedRepeat(keycode);
+        return raylib_window_ready() && raylib::IsKeyPressedRepeat(keycode);
 #endif
     }
     static bool is_key_down(const KeyCode keycode) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::is_key_down(keycode, raylib::IsKeyDown);
+        return testing::test_input::is_key_down(keycode, [](int k) {
+            return raylib_window_ready() && raylib::IsKeyDown(k);
+        });
 #else
-        return raylib::IsKeyDown(keycode);
+        return raylib_window_ready() && raylib::IsKeyDown(keycode);
 #endif
     }
     static bool peek_key_down(const KeyCode keycode) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::peek_key_down(keycode, raylib::IsKeyDown);
+        return testing::test_input::peek_key_down(keycode, [](int k) {
+            return raylib_window_ready() && raylib::IsKeyDown(k);
+        });
 #else
-        return raylib::IsKeyDown(keycode);
+        return raylib_window_ready() && raylib::IsKeyDown(keycode);
 #endif
     }
     static int get_char_pressed() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        return testing::test_input::get_char_pressed(raylib::GetCharPressed);
+        return testing::test_input::get_char_pressed([] {
+            return raylib_window_ready() ? raylib::GetCharPressed() : 0;
+        });
 #else
-        return raylib::GetCharPressed();
+        return raylib_window_ready() ? raylib::GetCharPressed() : 0;
 #endif
     }
     static float get_mouse_wheel_move() {
@@ -264,7 +300,7 @@ struct input : developer::Plugin {
             return w.y;
         }
 #endif
-        return raylib::GetMouseWheelMove();
+        return raylib_window_ready() ? raylib::GetMouseWheelMove() : 0.f;
     }
     static MousePosition get_mouse_wheel_move_v() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -273,6 +309,7 @@ struct input : developer::Plugin {
             return {w.x, w.y};
         }
 #endif
+        if (!raylib_window_ready()) return {0.f, 0.f};
         raylib::Vector2 v = raylib::GetMouseWheelMoveV();
         return {v.x, v.y};
     }
@@ -287,39 +324,58 @@ struct input : developer::Plugin {
                                       const GamepadAxis axis) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::get_gamepad_axis(
-            gamepad_id, axis, raylib::GetGamepadAxisMovement);
+            gamepad_id, axis, [](int i, int a) {
+                return raylib_window_ready()
+                           ? raylib::GetGamepadAxisMovement(i, a)
+                           : 0.f;
+            });
 #else
-        return raylib::GetGamepadAxisMovement(gamepad_id, axis);
+        return raylib_window_ready()
+                   ? raylib::GetGamepadAxisMovement(gamepad_id, axis)
+                   : 0.f;
 #endif
     }
     static bool is_gamepad_button_pressed(const GamepadID gamepad_id,
                                           const GamepadButton button) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::is_gamepad_button_pressed(
-            gamepad_id, button, raylib::IsGamepadButtonPressed);
+            gamepad_id, button, [](int i, int b) {
+                return raylib_window_ready() &&
+                       raylib::IsGamepadButtonPressed(i, b);
+            });
 #else
-        return raylib::IsGamepadButtonPressed(gamepad_id, button);
+        return raylib_window_ready() &&
+               raylib::IsGamepadButtonPressed(gamepad_id, button);
 #endif
     }
     static bool is_gamepad_button_down(const GamepadID gamepad_id,
                                        const GamepadButton button) {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         return testing::test_input::is_gamepad_button_down(
-            gamepad_id, button, raylib::IsGamepadButtonDown);
+            gamepad_id, button, [](int i, int b) {
+                return raylib_window_ready() &&
+                       raylib::IsGamepadButtonDown(i, b);
+            });
 #else
-        return raylib::IsGamepadButtonDown(gamepad_id, button);
+        return raylib_window_ready() &&
+               raylib::IsGamepadButtonDown(gamepad_id, button);
 #endif
     }
 
+    // No injector half to these three, so with no window there's no pad
+    // identity to report and no button pressed -- including for an injected
+    // pad, whose buttons and axes still answer above.
     static std::string get_gamepad_name(const GamepadID gamepad_id) {
+        if (!raylib_window_ready()) return "";
         const char *name = raylib::GetGamepadName(gamepad_id);
         return name ? name : "";
     }
     static int get_gamepad_axis_count(const GamepadID gamepad_id) {
-        return raylib::GetGamepadAxisCount(gamepad_id);
+        return raylib_window_ready() ? raylib::GetGamepadAxisCount(gamepad_id)
+                                     : 0;
     }
     static int get_gamepad_button_pressed() {
-        return raylib::GetGamepadButtonPressed();
+        return raylib_window_ready() ? raylib::GetGamepadButtonPressed() : 0;
     }
 
     static void draw_text(const std::string &text, const int x, const int y,
@@ -330,10 +386,18 @@ struct input : developer::Plugin {
     }
 
     static void set_gamepad_mappings(const std::string &data) {
+        // Configuration rather than a query, but it ends in GLFW just the
+        // same, and raylib already drops the mappings when there's no
+        // window -- measured: SetGamepadMappings answers 0 entries. Saying
+        // so here keeps try_load from logging a load that didn't happen, and
+        // it doesn't make calling this before the window any more broken
+        // than it was.
+        if (!raylib_window_ready()) return;
         raylib::SetGamepadMappings(data.c_str());
     }
 
     static void try_load_gamepad_mappings() {
+        if (!raylib_window_ready()) return;
         if (!raylib::FileExists("resources/gamecontrollerdb.txt")) return;
         char *data = raylib::LoadFileText("resources/gamecontrollerdb.txt");
         if (!data) return;
