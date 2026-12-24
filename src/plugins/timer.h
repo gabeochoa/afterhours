@@ -19,10 +19,6 @@ struct timer : developer::Plugin {
     float current_time = 0.0f;
     bool auto_reset = false;
     bool paused = false;
-    // When true the update system removes this component once the timer
-    // reaches reset_time, for games whose gate is presence itself —
-    // has<...>() for a throw cooldown — rather than a flag they then clean
-    // up with a system of their own. auto_reset wins if both are set.
     bool remove_on_expiry = false;
 
     HasTimer() = default;
@@ -72,13 +68,8 @@ struct timer : developer::Plugin {
     }
   };
 
-  // What a timer does at its duration. Remove is the interesting one: a
-  // tagged timer takes its component with it and a named one drops its
-  // entry, so presence stays a truthful gate.
   enum class Expiry { Keep, Remove, Restart };
 
-  // One clock, shared by the tagged and named spellings below. Overshoot at a
-  // restart is discarded, which is what HasTimer's auto_reset has always done.
   struct Clock {
     float duration = 0.0f;
     float elapsed = 0.0f;
@@ -92,9 +83,7 @@ struct timer : developer::Plugin {
         : duration(duration_), expiry(expiry_) {}
 
     [[nodiscard]] bool expired() const { return elapsed >= duration; }
-    // Edge, not level: true only for the update that crossed the duration,
-    // and readable by every system that runs after the update until the next
-    // one clears it.
+    // Edge latch until next update; test(0) would clear a trigger latch.
     [[nodiscard]] bool fired() const { return fired_this_update; }
     [[nodiscard]] float progress() const {
       return duration > 0.0f ? std::min(1.0f, elapsed / duration) : 1.0f;
@@ -107,8 +96,6 @@ struct timer : developer::Plugin {
       fired_this_update = false;
       finished = false;
     }
-    // True when this update crossed the duration. A Keep clock that already
-    // expired doesn't fire again, unlike HasTimer::update.
     bool update(float dt) {
       fired_this_update = false;
       if (paused || dt < 0.0f || finished) return false;
@@ -120,14 +107,7 @@ struct timer : developer::Plugin {
     }
   };
 
-  // Several timers on one entity, told apart by a tag type. The tag needs no
-  // members, and the component's presence is the gate toss wanted:
-  //   struct ThrowCooldown {};
-  //   e.addComponent<timer::TaggedTimer<ThrowCooldown>>(0.6f,
-  //       timer::Expiry::Remove);
-  //   if (!e.has<timer::TaggedTimer<ThrowCooldown>>()) can_throw();
-  // Nothing can enumerate tags it doesn't know about, so the game registers
-  // one update system per tag (register_tagged below).
+  // Register one update system per tag (register_tagged).
   template <typename Tag> struct TaggedTimer : BaseComponent {
     using tag = Tag;
     Clock clock;
@@ -141,11 +121,6 @@ struct timer : developer::Plugin {
     [[nodiscard]] float elapsed() const { return clock.elapsed; }
   };
 
-  // The same several-timers idea for names a game only knows at runtime
-  // (boot's module/state/character/cursor). The plugin updates these itself,
-  // since there's one component type to find. An expiring Remove entry drops
-  // out of the map; the component stays, empty, so a held reference to it
-  // doesn't dangle.
   struct HasTimers : BaseComponent {
     std::map<std::string, Clock> timers;
 
@@ -180,12 +155,6 @@ struct timer : developer::Plugin {
     }
   };
 
-  // A repeating trigger whose firing is readable, rather than consumed by
-  // whoever advances it. TriggerUpdateSystem used to call test(dt) and throw
-  // the answer away, so game code running later in the same frame saw a
-  // trigger that had already reset itself and no sign it had fired. Now the
-  // system latches fired(), every system after it can read that latch, and
-  // the next advance clears it. The period still discards overshoot.
   struct TriggerOnDt : BaseComponent {
     float reset;
     float current;
@@ -197,7 +166,6 @@ struct timer : developer::Plugin {
     [[nodiscard]] bool fired() const { return fired_this_update; }
     void clear() { fired_this_update = false; }
 
-    // Advance and latch. This is what the update system calls.
     void advance(float dt) {
       fired_this_update = false;
       if (dt < 0.0f) return;
@@ -209,10 +177,6 @@ struct timer : developer::Plugin {
       }
     }
 
-    // Manual door, unchanged for callers who advance their own trigger and
-    // want the answer back. It starts a fresh frame for this trigger, so
-    // don't call it to *read* a firing the update system latched — that's
-    // fired(), and test(0) would clear the latch you're asking about.
     [[nodiscard]] bool test(float dt) {
       advance(dt);
       return fired_this_update;
@@ -230,7 +194,6 @@ struct timer : developer::Plugin {
   // Earliest pending deadline across registered timers, in seconds (the same
   // units update() advances). Paused and already-ready timers never become
   // due on their own, so they do not count; none pending -> nullopt.
-  // Tagged timers aren't in it, because this can't enumerate a game's tags.
   [[nodiscard]] static inline std::optional<float> next_deadline(
       EntityCollection &ec) {
     std::optional<float> best;
@@ -279,8 +242,6 @@ struct timer : developer::Plugin {
     }
   };
 
-  // Advances and latches; reading the latch is the game's job, in any system
-  // registered after this one.
   struct TriggerUpdateSystem : System<TriggerOnDt> {
     virtual void for_each_with(Entity &, TriggerOnDt &trigger,
                                float delta) override {

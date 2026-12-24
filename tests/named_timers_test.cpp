@@ -1,7 +1,3 @@
-// Several timers on one entity, expiry that removes the component, and a
-// trigger latch two systems can read in the same frame. Everything runs
-// through a real SystemManager, because the reported bug lived in the update
-// system rather than in the clock maths.
 #include <afterhours/src/plugins/timer.h>
 
 #include <cmath>
@@ -21,9 +17,6 @@ struct Module {};
 struct Character {};
 template <typename T> using Tagged = timer::TaggedTimer<T>;
 
-// Two independent readers, registered after the timer systems. Before the
-// latch, both saw nothing: TriggerUpdateSystem discarded test()'s answer
-// after it had already reset the trigger.
 struct ReaderA : System<timer::TriggerOnDt> {
   int *seen;
   explicit ReaderA(int &s) : seen(&s) {}
@@ -40,7 +33,6 @@ struct ReaderB : System<timer::TriggerOnDt> {
 };
 
 int main() {
-  // Tagged timers: three on one entity, different expiry policies.
   {
     EntityCollection ec;
     auto &e = ec.createEntity();
@@ -82,7 +74,6 @@ int main() {
     check(near(e.get<Tagged<Module>>().remaining(), 0.f), "remaining floors at 0");
   }
 
-  // Named timers for names only known at runtime, updated by the plugin.
   {
     EntityCollection ec;
     auto &e = ec.createEntity();
@@ -115,7 +106,6 @@ int main() {
           "starting a name again restarts it");
   }
 
-  // HasTimer keeps its old shape and gains the removal switch.
   {
     EntityCollection ec;
     auto &gone = ec.createEntity();
@@ -138,7 +128,6 @@ int main() {
           "auto_reset wins over remove_on_expiry");
   }
 
-  // The reported bug, through the real systems in registration order.
   {
     EntityCollection ec;
     auto &e = ec.createEntity();
@@ -166,7 +155,6 @@ int main() {
                 e.get<timer::TriggerOnDt>().fire_count);
   }
 
-  // Clock edges the systems don't reach.
   {
     timer::Clock instant(0.f, timer::Expiry::Keep);
     check(instant.update(0.f) && !instant.update(1.f),
