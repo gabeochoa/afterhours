@@ -225,8 +225,6 @@ int main() {
   }
 
   {
-    // A moved desired[i] refreshes its slot and fires on_move, not a
-    // release/acquire pair.
     EntityCollection col;
     Counters c;
     ProximityPool pool(col, 2);
@@ -262,8 +260,6 @@ int main() {
           "second move starts from the refreshed position");
   }
   {
-    // Without on_move, a moved desired[i] refires on_acquire at the new
-    // position so acquire-only consumers still reposition.
     EntityCollection col;
     Counters c;
     ProximityPool pool(col, 2);
@@ -286,8 +282,6 @@ int main() {
           "slot sits at the new position, not the stale one");
   }
   {
-    // Reordering desired onto identical positions keeps every slot: no
-    // callbacks, same entities, indices updated to the new order.
     EntityCollection col;
     Counters c;
     ProximityPool pool(col, 2);
@@ -325,8 +319,6 @@ int main() {
           "after reorder the slot follows its new index");
   }
   {
-    // Re-init releases active slots and marks the old entities cleanup
-    // instead of orphaning them.
     EntityCollection col;
     Counters c;
     ProximityPool pool(col, 2, [&](Entity &) { ++c.factory_calls; });
@@ -371,8 +363,6 @@ int main() {
           "pool works after re-init and sweep");
   }
   {
-    // shutdown() releases, cleans up, is idempotent, and the destructor
-    // does the same for a pool that was never shut down.
     EntityCollection col;
     Counters c;
     Entity *after_reinit = nullptr;
@@ -412,8 +402,6 @@ int main() {
           "destructor marks pool entities cleanup");
   }
   {
-    // Moving a pool transfers ownership: the moved-from pool releases and
-    // cleans nothing.
     EntityCollection col;
     Counters c;
     std::vector<Vector3Type> desired = {{1.f, 0.f, 0.f}, {2.f, 0.f, 0.f}};
