@@ -921,8 +921,6 @@ struct ComponentConfig {
     element_shader.reset(); // a plain program carries no element's values
     return *this;
   }
-  // The same scope, with this element's uniform block, progress and clip
-  // mask uploaded just before it draws (ElementShader in components.h).
   ComponentConfig &with_element_shader(ElementShader effect) {
     shader = effect.shader;
     element_shader =

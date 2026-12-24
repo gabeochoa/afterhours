@@ -271,8 +271,6 @@ struct RenderPrimitive {
 
     struct {
       graphics::ShaderType *shader;
-      // The element's uniforms/progress, or null for a plain with_shader.
-      // Owned by the widget's HasShader, which outlives the pass.
       const ElementShader *effect;
     } shader;
 
@@ -1204,10 +1202,7 @@ public:
           i++;
           break;
         }
-        // The same program with another element's values is a new start,
-        // not a redundant one. Uploads go before begin_shader_mode:
-        // raylib's SetShaderValue binds the program itself, and what it
-        // leaves bound afterwards is not ours to rely on.
+        // Upload before begin: raylib binds the program itself.
         if (active_shader) ::afterhours::end_shader_mode();
         if (uploads) effect->apply();
         active_shader = *shader;

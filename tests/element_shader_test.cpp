@@ -1,19 +1,6 @@
-// Element shader effects, in pixels, in both renderers.
-//
-// The case that matters is two neighbouring widgets sharing one program:
-// with_shader() alone left the uniforms to whoever set them last, and the
-// batched renderer treated an adjacent end/start of the same program as
-// nothing happening. Here the first widget is red, the second green, from
-// the same shader in the same frame -- a renderer that uploads once, or
-// dedupes the second start, paints both the same colour.
-//
-// AH_SHOT_DIR=<dir> also writes the picture the PR shows.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -24,9 +11,6 @@ namespace {
 
 #ifdef AFTER_HOURS_SOKOL
 constexpr g::ShaderDialect kDialect = g::ShaderDialect::Metal;
-// Sokol runs a user program on plain rectangles only (shader_source.h), so
-// these are flat divs with no corners and no label: exactly the surface
-// both backends agree on.
 const char *kFragment = R"(
 struct Uniforms { float3 base; float3 accent; float u_progress; };
 fragment float4 _main(AfterhoursFragmentIn in [[stage_in]],
@@ -39,11 +23,6 @@ fragment float4 _main(AfterhoursFragmentIn in [[stage_in]],
 )";
 #else
 constexpr g::ShaderDialect kDialect = g::ShaderDialect::Glsl;
-// Raylib's batch gives a plain rectangle the white texture, so there is no
-// per-element uv to shade with; the wave keys off gl_FragCoord instead, and
-// a program that needs the element's own frame has to be handed it as a
-// uniform. Texture alpha is kept, which is what stops the same shader from
-// turning a label into solid glyph boxes.
 const char *kFragment = R"(#version 330
 in vec2 fragTexCoord; in vec4 fragColor;
 uniform sampler2D texture0;
@@ -59,7 +38,6 @@ void main() {
 )";
 #endif
 
-// Declared layout: vec3, vec3, float. A vec3 takes sixteen bytes.
 struct Block {
   float base[3]{};
   float pad0 = 0.f;
@@ -138,26 +116,22 @@ void check_elements(bool batched) {
   CHECK(g::is_shader_valid(program()));
   ui_test::ImmTestHarness h;
   h.begin_frame();
-  // Adjacent, same program, different blocks and progress.
   div(h.context(), mk(h.root(), 0),
       box(20, 20).with_element_shader(
           ElementShader(program())
               .with_uniform_block(block(0.85f, 0.12f, 0.10f, 1, 1, 1))
               .with_progress(0.f)));
-  // The block says progress 0 (blue); with_progress wins, so green.
   div(h.context(), mk(h.root(), 1),
       box(160, 20).with_element_shader(
           ElementShader(program())
               .with_uniform_block(block(0.05f, 0.15f, 0.9f, 0.05f, 0.8f, 0.25f))
               .with_progress(1.f)));
-  // Halfway between red and blue, clipped to its left half.
   div(h.context(), mk(h.root(), 2),
       box(20, 120).with_element_shader(
           ElementShader(program())
               .with_uniform_block(block(0.9f, 0.05f, 0.05f, 0.05f, 0.1f, 0.95f))
               .with_progress(0.5f)
               .with_clip(ShaderClip::inset_fraction(0.f, 0.f, 0.5f, 0.f))));
-  // Insets that cross: nothing draws, and the widget after it still does.
   div(h.context(), mk(h.root(), 3),
       box(160, 120).with_element_shader(
           ElementShader(program())
@@ -186,8 +160,6 @@ void check_ancestor_clip(bool batched) {
                     box(20, 20, 100, 90)
                         .with_transparent_bg()
                         .with_overflow(Overflow::Hidden));
-  // Wider than the parent, and masked off its left quarter: only the
-  // intersection may paint.
   div(h.context(), mk(parent.ent(), 0),
       box(0, 10, 200, 60).with_element_shader(
           ElementShader(program())
@@ -216,11 +188,9 @@ TEST(shader_clip_math) {
   CHECK(b.x == 150 && b.width == 100 && b.height == 40);
   CHECK(ShaderClip::bounds().resolve(r).width == 200);
   CHECK(ShaderClip::inset_px(150, 0, 150, 0).resolve(r).width == 0);
-  // A name the program never declared uploads nothing and says so.
   ElementShader e(program());
   e.with_progress(0.5f, "no_such_uniform");
   CHECK(!e.apply());
-  // apply_overrides carries the effect, and a plain with_shader clears it.
   ComponentConfig base;
   base.with_element_shader(ElementShader(program()).with_progress(0.25f));
   const auto merged = ComponentConfig{}.apply_overrides(base);
@@ -236,51 +206,6 @@ int main() {
   config.height = 600;
   if (!graphics::init(config)) return 1;
   const int result = ui_test::run_registered_tests("element shaders");
-  if (const char *dir = std::getenv("AH_SHOT_DIR")) {
-    // The PR picture: one program, six elements, six answers. Labels sit
-    // under each panel as siblings, since a shaded element's own label
-    // would go through the program too.
-    ui_test::ImmTestHarness h;
-    h.begin_frame();
-    struct Panel { const char *label; ElementShader effect; };
-    auto fx = [](Block b, float p) {
-      return ElementShader(program()).with_uniform_block(b).with_progress(p);
-    };
-    std::vector<Panel> panels;
-    panels.push_back({"progress 0", fx(block(.12f,.16f,.55f,.95f,.45f,.15f), 0.f)});
-    panels.push_back({"progress .5", fx(block(.12f,.16f,.55f,.95f,.45f,.15f), .5f)});
-    panels.push_back({"progress 1", fx(block(.12f,.16f,.55f,.95f,.45f,.15f), 1.f)});
-    panels.push_back({"other block", fx(block(.05f,.45f,.30f,.75f,.90f,.35f), .35f)});
-    auto wiped = fx(block(.45f,.12f,.60f,.90f,.30f,.65f), .6f);
-    wiped.with_clip(ShaderClip::inset_fraction(0.f, 0.f, .38f, 0.f));
-    panels.push_back({"clip: right 38% gone", wiped});
-    auto inset = fx(block(.10f,.35f,.65f,.20f,.80f,.85f), .7f);
-    inset.with_clip(ShaderClip::inset_px(18, 14, 18, 14));
-    panels.push_back({"clip: inset px", inset});
-    int id = 0;
-    for (size_t i = 0; i < panels.size(); i++) {
-      const float x = 30.f + static_cast<float>(i % 3) * 250.f;
-      const float y = 45.f + static_cast<float>(i / 3) * 280.f;
-      div(h.context(), mk(h.root(), id++),
-          box(x, y, 215, 195).with_element_shader(panels[i].effect));
-      div(h.context(), mk(h.root(), id++),
-          ComponentConfig{}
-              .with_size(ComponentSize{pixels(215), pixels(26)})
-              .with_absolute_position(x, y + 208)
-              .with_transparent_bg()
-              .with_label(panels[i].label)
-              .with_font(UIComponent::DEFAULT_FONT, pixels(19))
-              .with_custom_text_color(Color{220, 226, 240, 255}));
-    }
-    Frame f = render_frame(h, true);
-    if (auto png = capture_render_texture_png(graphics::get_render_texture())) {
-      std::filesystem::create_directories(dir);
-      std::ofstream out(std::filesystem::path(dir) / "element-shaders.png",
-                        std::ios::binary);
-      out.write(reinterpret_cast<const char *>(png->bytes.data()),
-                static_cast<std::streamsize>(png->bytes.size()));
-    }
-  }
   graphics::shutdown();
   return result;
 }

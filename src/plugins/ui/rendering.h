@@ -578,10 +578,7 @@ inline WorldTransform on_draw_world(const Entity &entity) {
   return resolve_world_transform(entity, r);
 }
 
-// Fold an element shader's clip mask into the scissor the renderer was
-// going to open anyway. A second, nested scissor is not an option: the
-// batched renderer holds one active clip and an end clears it, so the
-// mask's end would drop the ancestor's clip for whatever drew next.
+// One active clip in the batched renderer, so fold instead of nesting.
 inline std::pair<bool, RectangleType>
 fold_shader_clip(const Entity &entity, bool has_clip, RectangleType clip) {
   if (!entity.has<HasShader>() || !entity.get<HasShader>().effect ||

@@ -1,8 +1,3 @@
-// An element shader on the none backend: no program to upload to, so the
-// uploads say false and the widget draws its ordinary colours. What this
-// guards is the failure mode -- a crash, a dropped widget, or a log line
-// per element per frame would all be worse than plain colours in a test
-// harness that never had a GPU.
 #include "ui_test_harness.h"
 
 using namespace afterhours;

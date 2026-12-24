@@ -358,14 +358,7 @@ struct HasBlur : BaseComponent {
   float radius = 0.f;
 };
 
-// A rectangular mask in the element's own frame, folded into the scissor
-// the renderers already open for ancestors. Insets, because "how much of
-// each edge is gone" is what a wipe or a reveal is driving; bounds() alone
-// is worth asking for, since a shadow, glow or on_draw would otherwise
-// paint outside the element while the shader runs. It is a scissor, so it
-// is axis-aligned -- a rotated element gets the mask of its unrotated
-// painted rect -- and corners stay square. Rounded content clipping is a
-// different feature (it needs a mask texture, not a rectangle).
+// Axis-aligned scissor: rotated elements use their unrotated rect; corners stay square.
 struct ShaderClip {
   float left = 0.f, top = 0.f, right = 0.f, bottom = 0.f;
   bool fractional = false; // insets are shares of width/height, not pixels
@@ -377,8 +370,6 @@ struct ShaderClip {
   static ShaderClip inset_fraction(float l, float t, float r, float b) {
     return {l, t, r, b, true};
   }
-  // The mask in screen coordinates. Insets that meet or cross give an
-  // empty rectangle, which draws nothing rather than wrapping round.
   [[nodiscard]] RectangleType resolve(RectangleType rect) const {
     const float l = fractional ? left * rect.width : left;
     const float r = fractional ? right * rect.width : right;
@@ -389,22 +380,7 @@ struct ShaderClip {
   }
 };
 
-// One element's shader, with the values that make it that element's.
-//
-// with_shader() alone scopes a widget's own draws in a program whose
-// uniforms the app set once for the frame, so two widgets sharing a
-// program could not differ, and a transition running on one of them had
-// nowhere to put its progress. This carries the declared uniform block
-// (graphics::ShaderSourceDesc::uniforms, laid out as shader_source.h
-// says) and a progress float beside the program; the renderer uploads
-// both immediately before that element draws, in both renderers, so the
-// next element starting the same program gets its own.
-//
-// Progress is uploaded after the block, by name, so it wins over whatever
-// the block held for that field and the common case -- a static block and
-// one moving number -- does not rebuild bytes every frame. It is not
-// clamped: a spring overshoots on purpose. A name the program does not
-// declare uploads nothing.
+// Progress uploads after the block and is unclamped (springs overshoot).
 struct ElementShader {
   graphics::ShaderType *shader = nullptr;
   std::vector<std::uint8_t> uniforms;
@@ -419,8 +395,6 @@ struct ElementShader {
     uniforms.assign(bytes.begin(), bytes.end());
     return *this;
   }
-  // The app's own struct, copied. It must match the declared layout,
-  // padding included; shader_uniforms() says where the fields landed.
   template <typename T>
     requires std::is_trivially_copyable_v<T>
   ElementShader &with_uniform_block(const T &block) {
@@ -441,8 +415,6 @@ struct ElementShader {
   [[nodiscard]] bool uploads_anything() const {
     return !uniforms.empty() || progress.has_value();
   }
-  // Block first, progress over it. False when there was nothing to upload
-  // or the backend has no shaders; the element still draws.
   bool apply() const {
     if (!shader || shader->id == 0) return false;
     bool any = false;
@@ -456,8 +428,6 @@ struct ElementShader {
 
 struct HasShader : BaseComponent {
   graphics::ShaderType *shader = nullptr;
-  // Shared because ComponentConfig is copied freely and the uniform bytes
-  // should not be; the command buffer points at this for one frame.
   std::shared_ptr<const ElementShader> effect;
 };
 

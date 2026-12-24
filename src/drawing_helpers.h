@@ -32,11 +32,6 @@
 
 namespace afterhours {
 
-// Upload a declared uniform block (shader_source.h) or one named float,
-// where the backend has shaders at all. The none and PSX backends have no
-// program to upload to, so these say false and do nothing -- a widget
-// carrying an element shader still draws its ordinary colours there,
-// rather than logging once per element per frame.
 inline bool apply_shader_uniforms(graphics::ShaderType &shader,
                                   const void *data, std::size_t size) {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
