@@ -36,10 +36,16 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
                        ComponentConfig config = ComponentConfig()) {
   auto [entity, parent] = deref(ep_pair);
 
-  if (options.empty())
-    return {false, entity};
-
-  detail::clamp_selection_index(option_index, options.size(), "dropdown");
+  const bool empty = options.empty();
+  if (empty) {
+    // A resolution list in headless mode, a device list before devices: the
+    // row still exists, so it renders disabled with a placeholder instead
+    // of leaving a blank gap whose size the rest of the screen absorbs.
+    option_index = 0;
+    config.with_disabled(true);
+  } else {
+    detail::clamp_selection_index(option_index, options.size(), "dropdown");
+  }
 
   HasDropdownState &dropdownState = init_state<HasDropdownState>(
       entity,
@@ -54,6 +60,15 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
           ds.last_option_clicked = opt;
         }
       });
+
+  dropdownState.options.clear();
+  for (const auto &option : options)
+    dropdownState.options.emplace_back(option);
+  if (empty) {
+    dropdownState.on = false;
+    dropdownState.was_open_last_frame = false;
+    dropdownState.changed_since = false;
+  }
 
   if (config.size.is_default) {
     auto &styling_defaults = UIStylingDefaults::get();
@@ -113,7 +128,10 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     ctx.set_focus(trigger.id);
   };
 
-  auto current_option = std::string(options[dropdownState.last_option_clicked]);
+  auto current_option =
+      empty ? (config.placeholder.empty() ? std::string("No options")
+                                          : config.placeholder)
+            : std::string(options[dropdownState.last_option_clicked]);
   auto drop_closed = config.dropdown_closed_indicator.value_or(
       ComponentConfig::DEFAULT_DROPDOWN_CLOSED);
   auto drop_open = config.dropdown_open_indicator.value_or(
@@ -147,7 +165,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
       trigger_config.with_border(ctx.theme.control_border(ctx.theme.secondary), 1.f);
   }
   auto main_btn = button(ctx, mk(entity), trigger_config);
-  if (main_btn) {
+  if (main_btn && !empty) {
     dropdownState.on = !dropdownState.on;
   }
 
@@ -220,12 +238,18 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
       ctx.set_focus(trigger_id);
     }
 
-    // Close on focus loss (handles Tab-to-close and click-outside-to-close)
+    // Close on focus loss: Tab or a click to another widget. Loss means
+    // outside the dropdown, not merely off the tray -- under
+    // FollowsMostRecentInput a mouse still moving over the trigger takes
+    // focus back there the frame after opening, and the tray-only check
+    // closed the list before an option could be reached. Focus dropped to
+    // nowhere by end-of-frame cleanup is not a user leaving either; the
+    // tray takes it back.
     if (dropdownState.was_open_last_frame && dropdownState.on) {
-      bool focus_in_dropdown = ctx.has_focus(options_tray.ent().id);
-      if (!focus_in_dropdown) {
+      if (ctx.focus_id == ctx.ROOT || ctx.focus_id == ctx.FAKE)
+        ctx.set_focus(options_tray.ent().id);
+      else if (!ctx.focus_in_subtree(entity.id))
         dropdownState.on = false;
-      }
     }
   }
 
