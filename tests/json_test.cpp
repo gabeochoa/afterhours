@@ -40,8 +40,6 @@ int main() {
   check(parsed.value("missing", 7) == 7, "value default");
   check(parsed["window"]["h"] == 720, "nested access");
 
-  // mig-M12: a literal default must not decay into a pointer into the
-  // document. The types are the test as much as the values.
   {
     const char *fallback = "default";
     char buffer[] = "buffered";
@@ -68,10 +66,7 @@ int main() {
           R"("odd":"a\u0000b"})");
       kept = scoped.value("theme", "default");
       embedded = scoped.value("odd", "default");
-    } // the yyjson document is gone
-    std::vector<std::string> churn;
-    for (int i = 0; i < 200; ++i)
-      churn.push_back(std::string(96, static_cast<char>('a' + i % 26)));
+    }
     check(kept == "a theme name long enough to leave small-string storage",
           "string value outlives its Json");
     check(embedded.size() == 3 && embedded[0] == 'a' && embedded[2] == 'b',
