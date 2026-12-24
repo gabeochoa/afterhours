@@ -44,8 +44,6 @@ TEST(controls_on_controls_and_controls_under_a_hud) {
          at(120, 52, 140, 44, "cancel").with_label("Cancel"));
   button(h.context(), mk(h.root(), 2),
          at(40, 160, 140, 44, "buried").with_label("Buried"));
-  // The launcher/HUD shape: opaque, higher layer, not interactive, not an
-  // ancestor. On screen and inside its parent, like the control under it.
   div(h.context(), mk(h.root(), 3),
       at(20, 140, 220, 90, "hud")
           .with_custom_background(Color{20, 24, 34, 255})
@@ -60,7 +58,6 @@ TEST(controls_on_controls_and_controls_under_a_hud) {
   CHECK(has_issue(report, qa::IssueKind::Occluded, "buried", "hud"));
   CHECK(!has_issue(report, qa::IssueKind::Overlap, "fine"));
   CHECK(!has_issue(report, qa::IssueKind::Occluded, "fine"));
-  // Labels inside buttons are composition, not overlap.
   for (const auto &i : report.of(qa::IssueKind::Overlap))
     CHECK(i.element.find('"') == std::string::npos);
 
@@ -72,7 +69,6 @@ TEST(controls_on_controls_and_controls_under_a_hud) {
   }
   CHECK(qa::summary(report).find("OCCLUDED") != std::string::npos);
 
-  // A caller who means it can say so, by name or by pair.
   qa::Options allowed{.viewport_width = 800, .viewport_height = 600};
   allowed.ignore = {"hud"};
   allowed.allow_pair = [](const qa::ElementBounds &a,
@@ -129,8 +125,6 @@ TEST(a_scroller_is_not_a_layout_bug) {
 
   const auto report = qa::audit({.viewport_width = 800, .viewport_height = 600});
   CHECK(report.scanned > 30);
-  // Rows below the fold are scrolled away, not off-screen, not focus traps
-  // (Tab reveal scrolls to them), and not overlapping each other.
   CHECK(report.of(qa::IssueKind::OffScreen).empty());
   CHECK(report.of(qa::IssueKind::FocusableNotVisible).empty());
   CHECK(report.of(qa::IssueKind::Overlap).empty());
@@ -152,7 +146,6 @@ TEST(assert_layout_qa_command) {
   CHECK(all.is_consumed() && !all.succeeded());
   CHECK(all.error_message.find("OVERLAP") != std::string::npos);
   CHECK(all.error_message.find("save") != std::string::npos);
-  // Asking a narrower question gets a narrower answer.
   CHECK(run(h, {"offscreen"}).succeeded());
   CHECK(!run(h, {"overlap"}).succeeded());
   auto bad = run(h, {"everything"});
@@ -165,7 +158,6 @@ TEST(an_empty_audit_is_not_a_clean_screen) {
   h.begin_frame();
   h.layout_only();
   const auto report = qa::audit({.viewport_width = 800, .viewport_height = 600});
-  // The root alone may or may not render; either way clean() needs a scan.
   qa::Report empty;
   CHECK(!empty.clean());
   CHECK(report.scanned == report.elements.size());

@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Layout QA queries.** `ui::layout_qa::audit()` reports named screen bounds plus overlap between controls, controls occluded under an opaque higher layer, off-screen and edge overflow, parent overflow, and Tab-focusable elements nobody can see -- clips applied, so a scrolled list is judged by what shows. `assert_layout_qa` exposes it to scripts, defaulting to the questions `assert_no_overflow` and `assert_within_parents` do not ask, and an audit that scanned nothing is not clean. Covered by `layout_qa_test`.
+- **Layout QA queries.** `ui::layout_qa::audit()` reports bounds, control overlap, occlusion, off-screen/edge/parent overflow and invisible Tab stops, clips applied; `assert_layout_qa` for scripts. Scanning nothing is not clean.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

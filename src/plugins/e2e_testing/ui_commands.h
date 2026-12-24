@@ -1992,14 +1992,6 @@ private:
 // Register all UI command handlers.
 // dump_fn receives (name, xml) for `dump_ui`; without one the dump is logged.
 
-// 'assert_layout_qa [overlap|occluded|offscreen|parent|edge|focus|all]...'
-// over ui::layout_qa. No arguments means the questions no other command
-// asks -- controls on controls, controls under a HUD, rendered things
-// nobody can see, Tab reaching the invisible -- because containment and
-// edges already have assert_within_parents and assert_no_overflow, and a
-// new command repeating their failures would just be noise in triage.
-// An audit that scanned nothing fails: a screen that was never built is
-// not a clean screen.
 struct HandleAssertLayoutQACommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
     if (cmd.is_consumed() || !cmd.is("assert_layout_qa"))

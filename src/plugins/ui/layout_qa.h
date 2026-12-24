@@ -1,19 +1,7 @@
 #pragma once
 
-// Layout QA as queries over the tree that was actually laid out.
-//
-// assert_no_overflow answers "is it on screen" and assert_within_parents
-// adds containment, but neither can see two controls on top of each other,
-// or a control under a HUD -- WM's overlap audit missed 45 controls under
-// the launcher/HUD because every one of them was on screen and inside its
-// parent. This is that audit in the library: named bounds, overlap,
-// occlusion, off-screen and parent overflow, over screen-space rects with
-// clips applied, so a scrolled list is judged by what shows rather than by
-// where its content would be.
-//
-// Rotation is the honest edge: rects here are the transform path's rects
-// (centre moved, size unrotated), so a 45-degree control is audited as the
-// box hit-testing starts from, not its true footprint.
+// Screen rects with clips; rotation audited as the unrotated transform box.
+
 
 #include <algorithm>
 #include <cmath>
@@ -38,8 +26,6 @@ struct ElementBounds {
   EntityID parent = -1;
   std::string name;
   RectangleType screen{}; // where layout and transforms put it
-  // What of it can show: clips and the viewport applied. Nothing when it is
-  // clipped or scrolled entirely away.
   std::optional<RectangleType> visible;
   int layer = 0;
   bool interactive = false;
@@ -68,17 +54,11 @@ struct Issue {
 };
 
 struct Options {
-  // Zero means ask ProvidesCurrentResolution, then 1280x720.
   float viewport_width = 0.f;
   float viewport_height = 0.f;
-  // Grid snapping moves edges by about a unit; overlap thinner than this on
-  // either axis is rounding, not two controls fighting.
   float tolerance = 2.f;
-  // A control this much covered by one opaque higher layer is occluded.
   float occlusion_fraction = 0.5f;
-  // Names that never appear in an issue (a deliberate scrim, a debug HUD).
   std::set<std::string> ignore;
-  // Pairs a caller means: return true to allow this overlap/occlusion.
   std::function<bool(const ElementBounds &, const ElementBounds &)>
       allow_pair;
 };
@@ -86,8 +66,6 @@ struct Options {
 struct Report {
   std::vector<ElementBounds> elements;
   std::vector<Issue> issues;
-  // Elements examined. Zero means the audit scanned nothing -- a screen that
-  // was never built -- and callers must not read that as clean.
   size_t scanned = 0;
 
   std::vector<Issue> of(IssueKind kind) const {
@@ -126,11 +104,7 @@ inline std::optional<RectangleType> intersection(RectangleType a,
     return std::nullopt;
   return r;
 }
-inline bool is_ancestor(EntityID maybe_ancestor, EntityID id,
-                        const std::vector<ElementBounds> &all) {
-  // Walk the live tree, not the report: an ancestor too small or hidden to
-  // be reported is still an ancestor.
-  (void)all;
+inline bool is_ancestor(EntityID maybe_ancestor, EntityID id) {
   EntityID current = id;
   for (int depth = 0; depth < 64 && current >= 0; ++depth) {
     auto opt = UICollectionHolder::getEntityForID(current);
@@ -233,8 +207,6 @@ inline Report audit(Options options = {}) {
   for (const ElementBounds &e : all) {
     if (ignored(e))
       continue;
-    // Inside a scroller or clip, off-screen is the design. Outside one, a
-    // rendered element nobody can see is a layout that went somewhere.
     if (!e.in_scroller) {
       if (!e.visible) {
         report.issues.push_back({IssueKind::OffScreen, e.name, "", e.screen,
@@ -253,14 +225,11 @@ inline Report audit(Options options = {}) {
                                  "Tab reaches it and nobody can see it"});
     }
 
-    // Parent containment, same legitimate exceptions as
-    // assert_within_parents: scrolling/clipping parents, absolutes, root.
     if (!e.absolute && e.parent >= 0) {
       auto opt = UICollectionHolder::getEntityForID(e.parent);
       if (opt.valid() && opt.asE().has<UIComponent>() &&
           !opt.asE().has_any<HasScrollView, HasClipChildren>()) {
         const auto &pc = opt.asE().get<UIComponent>();
-        // Content box in screen space, through the same transforms.
         const ElementBounds *parent_bounds = nullptr;
         for (const ElementBounds &cand : all)
           if (cand.id == e.parent)
@@ -286,8 +255,6 @@ inline Report audit(Options options = {}) {
     }
   }
 
-  // Pairs. Controls only for overlap: labels over panels and icons in
-  // buttons are composition, and flagging them would bury the real rows.
   for (size_t i = 0; i < all.size(); i++) {
     const ElementBounds &a = all[i];
     if (!a.interactive || !a.visible || ignored(a))
@@ -298,8 +265,8 @@ inline Report audit(Options options = {}) {
       const ElementBounds &b = all[j];
       if (!b.visible || ignored(b) || allowed(a, b))
         continue;
-      if (detail_qa::is_ancestor(a.id, b.id, all) ||
-          detail_qa::is_ancestor(b.id, a.id, all))
+      if (detail_qa::is_ancestor(a.id, b.id) ||
+          detail_qa::is_ancestor(b.id, a.id))
         continue;
       auto shared = detail_qa::intersection(*a.visible, *b.visible);
       if (!shared || shared->width <= options.tolerance ||
@@ -311,9 +278,6 @@ inline Report audit(Options options = {}) {
              std::format("share {:.0f}x{:.0f}px at ({:.0f},{:.0f})",
                          shared->width, shared->height, shared->x, shared->y)});
       }
-      // A HUD is not interactive and not an ancestor, so overlap alone
-      // never sees it. One opaque higher layer covering most of a control
-      // is the launcher-over-controls shape.
       if (b.opaque && b.layer > a.layer) {
         const float covered =
             (shared->width * shared->height) /
@@ -329,8 +293,6 @@ inline Report audit(Options options = {}) {
   return report;
 }
 
-// One line per element, then the issues: what a person reads when an audit
-// fails and the names alone are not enough.
 inline std::string summary(const Report &report) {
   std::string out =
       std::format("layout: {} elements, {} issue(s)\n", report.scanned,
