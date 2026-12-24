@@ -25,12 +25,7 @@ static void check(bool cond, const char *expr, int line) {
 #define CHECK(expr) check((expr), #expr, __LINE__)
 
 static std::string join(const std::vector<std::string> &events) {
-  std::string out;
-  for (const auto &e : events) {
-    if (!out.empty()) out += " ";
-    out += e;
-  }
-  return out;
+  return fmt::format("{}", fmt::join(events, " "));
 }
 
 struct Named : BaseComponent {
@@ -39,7 +34,6 @@ struct Named : BaseComponent {
   explicit Named(std::string n) : name(std::move(n)) {}
 };
 
-// Records its callbacks, and how many entities it could see while they ran.
 struct Recorder : System<> {
   std::string label;
   std::vector<std::string> *events;
@@ -56,8 +50,6 @@ struct Recorder : System<> {
   void once(float) override { ++runs; }
 };
 
-// The latch shape from the games: a system that loads once and then trusts a
-// bool forever. Reset is the only thing that clears it.
 struct Loader : System<> {
   bool loaded = false;
   int loads = 0;
@@ -69,7 +61,6 @@ struct Loader : System<> {
   void on_session_reset(std::uint64_t) override { loaded = false; }
 };
 
-// The same latch with no hooks, to pin that not opting in changes nothing.
 struct DeafLoader : System<> {
   bool loaded = false;
   int loads = 0;
@@ -82,8 +73,6 @@ struct DeafLoader : System<> {
   }
 };
 
-// A bounded cache keyed by entity id. Ids restart at zero for a new session,
-// so an uncleared cache hands the new session the old one's answers.
 struct NameCache : System<Named> {
   static constexpr std::size_t cap = 2;
   std::map<EntityID, std::string> cache;
@@ -100,8 +89,6 @@ struct NameCache : System<Named> {
 };
 
 int main() {
-  // The first tick adopts the session without firing: registered systems
-  // are fresh. Later ticks in the same session fire nothing either.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
@@ -117,10 +104,6 @@ int main() {
     CHECK(events.empty());
   }
 
-  // Registration order is the order the game registered in, not stage
-  // order: these go in render, update, fixed, and the callbacks say so.
-  // Dispose is reverse, reset is forward, and both finish before any
-  // system runs in the call that noticed the transition.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
@@ -141,9 +124,6 @@ int main() {
     CHECK(play_raw->runs == 1);
 
     world.reset_for_new_session();
-    // fixed_tick() on its own is a driver entry point, so it notices the
-    // transition without run() being involved. The automatic dispose sees
-    // zero entities: the collection already deleted the old world.
     sm.fixed_tick(world.get_entities_for_mod(), 0.016f);
     const std::string g = std::to_string(gen);
     const std::string g1 = std::to_string(gen + 1);
@@ -152,7 +132,6 @@ int main() {
                               " reset:play@" + g1 + " reset:phys@" + g1);
     CHECK(sm.session_generation() == gen + 1);
 
-    // A second reset with nothing in between still fires exactly one pair.
     events.clear();
     world.reset_for_new_session();
     world.reset_for_new_session();
@@ -162,8 +141,6 @@ int main() {
     CHECK(events.back() == "reset:phys@" + std::to_string(gen + 3));
   }
 
-  // Callbacks run before the systems in the call that noticed, which is
-  // what makes a cleared latch useful rather than one frame late.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
@@ -180,12 +157,9 @@ int main() {
     world.reset_for_new_session();
     sm.tick(world.get_entities_for_mod(), 0.016f);
     CHECK(loader_raw->loads == 2);
-    // Not opting in behaves exactly as it did before: still latched, and
-    // it ran on every tick.
     CHECK(deaf_raw->loads == 1 && deaf_raw->runs == 3);
   }
 
-  // A bounded cache keyed by recycled ids.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
@@ -202,7 +176,7 @@ int main() {
     CHECK(join(cache_raw->served) == "soup salad stew");
 
     world.reset_for_new_session();
-    world.createEntity().addComponent<Named>("toast"); // id 0 again
+    world.createEntity().addComponent<Named>("toast");
     world.merge_entity_arrays();
     cache_raw->served.clear();
     sm.tick(world.get_entities_for_mod(), 0.016f);
@@ -210,8 +184,6 @@ int main() {
     CHECK(cache_raw->cache.size() == 1);
   }
 
-  // Disabled groups still take part in a transition: the latch would
-  // otherwise be stale when the group comes back.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
@@ -228,14 +200,12 @@ int main() {
     world.reset_for_new_session();
     sm.tick(world.get_entities_for_mod(), 0.016f);
     CHECK(events.size() == 2);
-    CHECK(loader_raw->loads == 1); // disabled, so it did not run
+    CHECK(loader_raw->loads == 1);
     sm.set_group_enabled("audio", true);
     sm.tick(world.get_entities_for_mod(), 0.016f);
     CHECK(loader_raw->loads == 2);
   }
 
-  // Group scoping inside a live session, and an already-disposed group is
-  // not disposed again when the session does turn over.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
@@ -252,14 +222,12 @@ int main() {
     sm.dispose_session_group("audio");
     CHECK(join(events) == "dispose:a2@" + g + "/0 dispose:a1@" + g + "/0");
     events.clear();
-    sm.dispose_session_group("audio"); // idempotent
+    sm.dispose_session_group("audio");
     CHECK(events.empty());
     sm.reset_session_group("audio");
     CHECK(join(events) == "reset:a1@" + g + " reset:a2@" + g);
     events.clear();
 
-    // Disposed and not reset this time, so the transition resets it
-    // without a second dispose, while the ungrouped system gets both.
     sm.dispose_session_group("audio");
     events.clear();
     world.reset_for_new_session();
@@ -268,7 +236,6 @@ int main() {
     CHECK(join(events) == "dispose:free@" + g + "/0 reset:a1@" + g1 +
                               " reset:free@" + g1 + " reset:a2@" + g1);
 
-    // An empty group name means the ungrouped systems.
     events.clear();
     sm.dispose_session_group("");
     CHECK(join(events) == "dispose:free@" + g1 + "/0");
@@ -276,8 +243,6 @@ int main() {
     CHECK(events.size() == 1);
   }
 
-  // The explicit order: dispose while the old world is still live, reset
-  // the collection, sync before rebuilding. Sync fires reset only.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
@@ -306,9 +271,6 @@ int main() {
     CHECK(events.size() == 4);
   }
 
-  // A system that resets the session while it runs does not get callbacks
-  // between systems, or between update and render inside the same run().
-  // They land at the next top-level call.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
@@ -343,10 +305,9 @@ int main() {
     CHECK(join(events) == "reset-the-world");
     sm.run(0.016f);
     CHECK(join(events).find("resetter-reset") != std::string::npos);
-    CHECK(events.size() == 1 + 2 + 3); // two disposes, three resets
+    CHECK(events.size() == 1 + 2 + 3);
   }
 
-  // fixed_tick_all is one call however many fixed ticks it runs.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
@@ -384,8 +345,6 @@ int main() {
     CHECK(events.size() == 1);
   }
 
-  // Two collections can sit at the same generation. Rebinding the manager
-  // from one to the other is still a new session for its systems.
   {
     EntityCollection a, b;
     a.reset_for_new_session();
@@ -406,15 +365,11 @@ int main() {
       sm.tick(b.get_entities_for_mod(), 0.016f);
       CHECK(events.size() == 2);
     }
-    // The explicit spelling names the collection, for a driver that owns
-    // one and has not bound it.
     CHECK(sm.sync_session(a));
     CHECK(events.size() == 4);
     CHECK(!sm.sync_session(a));
   }
 
-  // Render on its own is an entry point too, and a render-only manager
-  // reading a stale cache is the same bug as an update one.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
@@ -427,8 +382,6 @@ int main() {
     CHECK(events.size() == 2);
   }
 
-  // A callback may register another system. The transition under way
-  // leaves the fresh system alone, and the next one includes it.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
@@ -457,8 +410,6 @@ int main() {
     CHECK(events.size() == 2);
   }
 
-  // An empty manager does not adopt anything, so systems registered later
-  // still start fresh rather than inheriting an old baseline.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
@@ -470,7 +421,6 @@ int main() {
     sm.register_update_system(std::make_unique<Recorder>("late", events));
     sm.tick(world.get_entities_for_mod(), 0.016f);
     CHECK(events.empty());
-    // Callback systems take part in the order and ignore the hooks.
     int calls = 0;
     sm.register_update_system([&](float) { ++calls; });
     world.reset_for_new_session();
@@ -478,10 +428,6 @@ int main() {
     CHECK(events.size() == 2 && calls == 1);
   }
 
-
-  // The stage vectors are public. Clearing one must not leave the manager
-  // calling into a deleted system, and a directly-pushed system still
-  // takes part once the manager notices it.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
