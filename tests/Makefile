@@ -474,6 +474,7 @@ lighting_zones_test \
 	tab_toggle_geometry_test \
 	small_components_test \
 	text_area_test \
+	text_area_h_scroll_test \
 	text_area_wrap_cache_test \
 	text_input_test \
 	text_input_on_submit_test \
@@ -632,6 +633,7 @@ RAYLIB_TESTS := \
 	segmented_control_test \
 	small_components_test \
 	text_area_test \
+	text_area_h_scroll_test \
 	text_input_test \
 	text_input_on_submit_test \
 	focus_select_on_focus_test \
