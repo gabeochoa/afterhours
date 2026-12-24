@@ -243,8 +243,7 @@ struct toast : developer::Plugin {
         static ui::imm::ElementResult create_simple_toast(
             ui::imm::HasUIContext auto &ctx, const std::string &msg,
             Level level, float duration,
-            Color custom_color = {100, 100, 100, 255},
-            Options opts = Options{}) {
+            Color custom_color, Options opts) {
             // Set the label with icon and message (no prefix for info/success).
             std::string icon = icon_for_level(level);
             const std::string label =
@@ -399,25 +398,25 @@ struct toast : developer::Plugin {
     static ui::imm::ElementResult send_info(ui::imm::HasUIContext auto &ctx,
                                             const std::string &msg,
                                             float duration = 3.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Info, duration);
+        return detail::create_simple_toast(ctx, msg, Level::Info, duration, {100, 100, 100, 255}, Options{});
     }
 
     static ui::imm::ElementResult send_success(ui::imm::HasUIContext auto &ctx,
                                                const std::string &msg,
                                                float duration = 3.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Success, duration);
+        return detail::create_simple_toast(ctx, msg, Level::Success, duration, {100, 100, 100, 255}, Options{});
     }
 
     static ui::imm::ElementResult send_warning(ui::imm::HasUIContext auto &ctx,
                                                const std::string &msg,
                                                float duration = 5.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Warning, duration);
+        return detail::create_simple_toast(ctx, msg, Level::Warning, duration, {100, 100, 100, 255}, Options{});
     }
 
     static ui::imm::ElementResult send_error(ui::imm::HasUIContext auto &ctx,
                                              const std::string &msg,
                                              float duration = 7.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Error, duration);
+        return detail::create_simple_toast(ctx, msg, Level::Error, duration, {100, 100, 100, 255}, Options{});
     }
 
     static ui::imm::ElementResult send_custom(ui::imm::HasUIContext auto &ctx,
@@ -425,7 +424,7 @@ struct toast : developer::Plugin {
                                               Color color,
                                               float duration = 3.0f) {
         return detail::create_simple_toast(ctx, msg, Level::Custom, duration,
-                                           color);
+                                           color, Options{});
     }
 
     static ui::imm::ElementResult send(ui::imm::HasUIContext auto &ctx,
