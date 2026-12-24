@@ -62,13 +62,11 @@ int main() {
   // Exact fit on the right does not flip
   p = ov::place_submenu({416,50,180,300}, 80, 200, 200, 800, 600, 4, 4);
   CHECK(!p.flipped);
-  // A level below a flip inherits the direction. Judged alone this panel
-  // has room on its right, but that's where the menu it came from already is.
+  // Below a flip: the right is where the menu it came from already is.
   p = ov::place_submenu({344,50,220,300}, 80, 220, 200, 800, 600, 4, 4,
                         ov::Placement::Left);
   CHECK(!p.flipped && p.used==ov::Placement::Left && p.x==128);
-  // Left can't fit and right can, so it flips back rather than clamping over
-  // its parent.
+  // Left can't fit, right can.
   p = ov::place_submenu({100,50,180,300}, 80, 176, 200, 800, 600, 4, 4,
                         ov::Placement::Left);
   CHECK(p.flipped && p.used==ov::Placement::Right && p.x==276);

@@ -1,7 +1,5 @@
 #pragma once
 
-// Shared by menu_test and the submenu pixel suite, so the screenshot is
-// driven by the same frames the behaviour assertions use.
 
 #include "ui_test_harness.h"
 
@@ -17,12 +15,8 @@ using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
 using ui_test::ImmTestHarness;
 
-// A menu frame in the order an app runs one. Submenus live on what the input
-// systems resolved after last frame's layout, so a test that only builds and
-// lays out can't tell a working submenu from a state field somebody set by
-// hand. This stages the pointer and keys the way BeginUIContextManager
-// samples them, builds the menu, then runs the real tabbing, hit resolution,
-// clicks, tray navigation, visual focus and end-of-frame focus check.
+// A frame in app order: submenus live on what input resolved after
+// last frame's layout, so building and laying out isn't enough.
 struct MenuDriver {
   ImmTestHarness h;
   std::vector<MenuItem> items;
@@ -103,9 +97,7 @@ struct MenuDriver {
       }
     }
     h.layout_only();
-    // ClearVisibility plus TrackIfComponentWillBeRendered: layout_only marks
-    // every entity rendered, including a submenu panel that closed and
-    // wasn't built, and that stale panel would rejoin the tab order.
+    // layout_only marks closed panels rendered; they'd rejoin the tab order.
     for (const auto &e : h.coll.get_entities())
       if (e && e->has<UIComponent>())
         e->get<UIComponent>().was_rendered_to_screen = false;
@@ -162,8 +154,7 @@ struct MenuDriver {
     return frame(); // the press resolves after layout, the menu reads it next
   }
 
-  // Move the pointer and let the frame that sees the new hot entity run, which
-  // is the one-frame lag every hover query in the library has.
+  // Includes the one-frame lag every hover query has.
   MenuSelection move_to(float x, float y) {
     ctx().mouse.pos = {x, y};
     ctx().mouse.moved_this_frame = true;
@@ -191,7 +182,6 @@ struct MenuDriver {
     press_at(r.x + r.width * 0.5f, r.y + r.height * 0.5f);
     return release();
   }
-  // Rest where the pointer already is, in frames of the driver's own dt.
   MenuSelection rest(float seconds) {
     MenuSelection out;
     for (float waited = 0.f; waited < seconds; waited += dt)
@@ -203,8 +193,7 @@ struct MenuDriver {
     UIComponent *cmp = h.find(name);
     return cmp && cmp->was_rendered_to_screen ? cmp : nullptr;
   }
-  // Where it sits on screen, scroll included, which is what the pointer
-  // and the placement both have to agree with.
+  // On screen, scroll included.
   RectangleType rect(const char *name) {
     UIComponent *cmp = built(name);
     if (!cmp)
@@ -235,5 +224,27 @@ struct MenuDriver {
     frame();
   }
 };
+
+inline std::vector<MenuItem> nested_sample() {
+  return {
+      MenuItem{"Open", "Cmd+O", false, false},
+      MenuItem::submenu(
+          "Export",
+          {MenuItem{"PDF", "", false, false},
+           MenuItem::check("Word document", true, "Cmd+E"),
+           MenuItem::submenu("More formats",
+                             {MenuItem{"Plain text", "", false, false},
+                              MenuItem{"HTML", "", false, false},
+                              MenuItem::submenu(
+                                  "Archive",
+                                  {MenuItem{"Zip", "", false, false},
+                                   MenuItem{"Tar", "", false, false}})}),
+           MenuItem{"Print", "Cmd+P", false, false}}),
+      MenuItem::submenu("Share", {MenuItem{"Copy link", "", false, false},
+                                  MenuItem{"Mail", "", false, false}}),
+      MenuItem::sep(),
+      MenuItem{"Quit", "Cmd+Q", false, false},
+  };
+}
 
 } // namespace menu_test_driver

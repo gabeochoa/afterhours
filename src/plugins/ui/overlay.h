@@ -126,11 +126,8 @@ inline Placed place(const RectangleType &anchor, float w, float h,
 // pixels so the pointer doesn't fall through a gap, it keeps an inset from
 // every screen edge, and it stays on its preferred side when neither side
 // fits rather than jumping to whichever side is roomier this frame.
-//
-// The preference exists for the level below a flip. Judged alone, a submenu
-// that flipped left at the right edge has room on its own right again --
-// that's where the top menu already is -- so each level has to inherit the
-// direction its parent used, or a deep chain zigzags back over itself.
+// Each level inherits its parent's direction, or a flipped chain zigzags
+// back over the top menu.
 inline Placed place_submenu(const RectangleType &parent, float row_y, float w,
                             float h, float screen_w, float screen_h,
                             float overlap = 4.f, float inset = 4.f,

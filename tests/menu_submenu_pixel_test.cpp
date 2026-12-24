@@ -1,7 +1,3 @@
-// The submenu chain has to be pixels, not a list of entity ids. menu_test
-// drives the behaviour; this takes the same driver to a menu at the right
-// edge, renders it on headless raylib in both renderers, and writes the frame
-// the PR shows so the picture can't drift from the assertions.
 
 #include "menu_driver.h"
 
@@ -55,12 +51,13 @@ void document(ImmTestHarness &h) {
           .with_ignore_pointer_events()
           .with_debug_name("page"));
   label(h, 101, "Chapter four", 76.f, 76.f, 32.f, kInk);
-  label(h, 102, "The harbour had gone quiet by the time Mara", 76.f, 462.f,
-        21.f, Color{74, 82, 94, 255});
-  label(h, 103, "reached the end of the pier, and the only sound", 76.f,
-        496.f, 21.f, Color{74, 82, 94, 255});
-  label(h, 104, "left was rope knocking against a mast.", 76.f, 530.f, 21.f,
-        Color{74, 82, 94, 255});
+  const std::pair<const char *, float> lines[] = {
+      {"The harbour had gone quiet by the time Mara", 462.f},
+      {"reached the end of the pier, and the only sound", 496.f},
+      {"left was rope knocking against a mast.", 530.f}};
+  int slot = 102;
+  for (const auto &[text, y] : lines)
+    label(h, slot++, text, 76.f, y, 21.f, Color{74, 82, 94, 255});
 }
 
 std::vector<MenuItem> export_tree() {
@@ -110,7 +107,7 @@ std::array<int, 3> pixel(const RGBACapture &cap, float x, float y) {
   return {cap.pixels[at], cap.pixels[at + 1], cap.pixels[at + 2]};
 }
 
-// Ink inside a box: pixels that aren't the row fill sampled just above it.
+// Pixels that aren't the row fill.
 int ink(const RGBACapture &cap, RectangleType box, std::array<int, 3> fill) {
   int out = 0;
   for (int y = static_cast<int>(box.y) + 2;
@@ -126,17 +123,11 @@ void check_chain(MenuDriver &d, const RGBACapture &cap) {
   const RectangleType top = d.rect("menu_list");
   const RectangleType first = d.rect("menu_submenu_1");
   const RectangleType second = d.rect("menu_submenu_2");
-  fprintf(stderr,
-          "        panels top %.0f,%.0f first %.0f,%.0f second %.0f,%.0f\n",
-          top.x, top.y, first.x, first.y, second.x, second.y);
-  // The chain keeps going left instead of zigzagging back over the top menu.
   CHECK(first.x < top.x);
   CHECK(second.x < first.x);
   CHECK(second.x >= 4.f);
   CHECK(top.x + top.width <= 800.f);
 
-  // Panel faces are really painted over the page, and the parents that
-  // opened them stay lit in the hover fill.
   const auto page = pixel(cap, 60.f, 430.f);
   const auto plain_row =
       pixel(cap, top.x + 8.f, d.rect("menu_item_0").y + 6.f);
@@ -148,14 +139,11 @@ void check_chain(MenuDriver &d, const RGBACapture &cap) {
   CHECK(deep_row == plain_row);
   CHECK(open_row != plain_row);
 
-  // Chevrons are drawn ink in their column, at the top and two levels down,
-  // while a leaf's column stays empty.
   const auto chevron = d.rect("menu_submenu_2_chevron_2");
   CHECK(ink(cap, chevron, plain_row) > 20);
   const RectangleType leaf_column{chevron.x, d.rect("menu_submenu_2_item_0").y,
                                   chevron.width, chevron.height};
   CHECK(ink(cap, leaf_column, plain_row) == 0);
-  // A check mark inside the first submenu, too.
   CHECK(ink(cap, d.rect("menu_submenu_1_mark_1"), plain_row) > 10);
 }
 
@@ -177,7 +165,6 @@ TEST(submenu_chain_flips_left_at_the_right_edge) {
   d.trigger = false; // a context menu, not a File dropdown at the far edge
   d.frame();
 
-  // Driven, not staged: the keyboard walks in two levels and lands on HTML.
   d.down();
   d.right();
   d.down();
@@ -206,8 +193,7 @@ TEST(submenu_chain_flips_left_at_the_right_edge) {
   file.close();
   CHECK(std::filesystem::file_size(out) > 100);
 
-  // The batched renderer paints the same chain. Accessories and panel layers
-  // are the part that could quietly differ, so they get the same checks.
+  // Same checks: layers are what could quietly differ.
   d.frame();
   auto batched = render(d, true);
   CHECK(batched.has_value());
