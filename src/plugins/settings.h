@@ -17,11 +17,7 @@
 // Compile-time check: ensure settings.cpp is compiled in your project
 // If you see a linker error, make sure to compile
 // vendor/afterhours/src/plugins/settings.cpp. The built-in JSON output also
-// requires vendor/afterhours/vendor/yyjson/yyjson.c (compile it as C), or
-// the files group of the optional library, which holds yyjson.c, the JSON
-// bodies and the comment-preserving splice together. settings.cpp itself
-// is a sentinel with no bodies in it, so it is not a library unit: the load
-// and save templates are written in a game's settings type and stay here.
+// requires yyjson.c or files group; settings.cpp is sentinel only.
 #ifndef AFTERHOURS_SETTINGS_CPP_COMPILED
 // This will cause a linker error if settings.cpp is not compiled
 // The error message will guide you to compile the .cpp file

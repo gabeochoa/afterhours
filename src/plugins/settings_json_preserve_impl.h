@@ -1,14 +1,18 @@
 #pragma once
 
-// Splicing new settings into the file a player edited, comments and all.
-// Included by settings_json_preserve.h in header-only mode, and by
-// src/lib/settings_json_preserve.cpp in compiled mode.
 
 #include "settings_json_preserve.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <utility>
+#include <vector>
 
 namespace afterhours::settings_preserve {
+
+struct Member { std::string key; size_t ks, vs, ve; };
+struct ObjInfo { std::vector<Member> members; size_t close = 0; bool ok = false; };
+struct Edit { size_t b, e; std::string text; };
 
 AH_DEF void skip_ws_comments(const std::string &s, size_t &i) {
   while (i < s.size()) {

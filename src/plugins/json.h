@@ -12,12 +12,7 @@
 // object keys; lookups and assignment use the first matching key, unlike
 // nlohmann's map-backed last-wins model. A moved-from Json becomes null.
 //
-// Targets that use this header must also compile vendor/yyjson/yyjson.c as C,
-// or name the files group of the optional library, which holds yyjson.c and
-// these bodies together. yyjson itself is not included here: a document and
-// a value are opaque pointers, and the iterator holds yyjson's cursor fields
-// as pointers and counts. raw_document() and raw_value() still hand those
-// pointers back, and a unit that dereferences them includes yyjson.h itself.
+// Compile yyjson.c or name files group; dereferencing raw pointers needs yyjson.h.
 
 #include <cstddef>
 #include <cstdint>
@@ -36,8 +31,7 @@
 
 #include "../config.h"
 
-// Forward declared here, with the C linkage yyjson.h gives them, and
-// defined there. Only the bodies include it.
+// C linkage as yyjson.h gives them; only bodies include it.
 extern "C" {
 struct yyjson_mut_doc;
 struct yyjson_mut_val;
@@ -86,8 +80,7 @@ class Json {
 
   void init_root(yyjson_mut_val *value);
 
-  // The template constructors' and get<T>'s non-template steps, so a
-  // unit building or reading a Json names no yyjson function.
+  // Non-template steps: consumers name no yyjson function.
   void init_int(int64_t value);
   void init_uint(uint64_t value);
   void init_real(double value);
@@ -337,9 +330,7 @@ public:
   class iterator {
     friend class Json;
 
-    // yyjson's iterator fields, opaque. Cursor and current are separate
-    // because yyjson's are: at the end its next() answers null while its
-    // cursor still names the last value.
+    // Cursor/current separate: end next() is null, cursor names last.
     DocPtr doc;
     yyjson_mut_val *container = nullptr;
     yyjson_mut_val *cursor = nullptr;

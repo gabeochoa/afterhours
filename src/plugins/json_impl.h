@@ -1,10 +1,6 @@
 #pragma once
 
-// The Json bodies, and yyjson with them. Included by json.h in
-// header-only mode, and by src/lib/json.cpp in compiled mode. yyjson.h
-// is about 207 KiB preprocessed and was in every settings and MCP unit
-// for two pointer members and an iterator struct; here it is in one
-// unit, beside the yyjson.c a consumer already compiled.
+// yyjson.h in one unit, beside yyjson.c.
 
 #include "json.h"
 
@@ -64,8 +60,6 @@ AH_DEF void Json::init_root(yyjson_mut_val *value) {
   yyjson_mut_doc_set_root(raw_doc(), val_);
 }
 
-// The template constructors' one non-template step each, so a unit
-// building a Json from an int or a vector names no yyjson function.
 AH_DEF void Json::init_int(int64_t value) {
   init_root(yyjson_mut_int(raw_doc(), value));
 }
@@ -491,13 +485,7 @@ AH_DEF std::vector<Json> Json::array_values() const {
   return result;
 }
 
-// yyjson's iterators are structs, and holding one by value is what put
-// yyjson.h in every consumer. The header holds their fields as opaque
-// pointers and counts instead, and each step rebuilds the struct,
-// calls yyjson, and writes the fields back. Cursor and current are
-// separate because yyjson's are: at the end, next() answers null while
-// its cursor still names the last value, and erase() is written
-// against exactly that.
+// Rebuild yyjson iterator per step; erase needs end-cursor behavior.
 AH_DEF void Json::iterator::advance() {
   if (object) {
     yyjson_mut_obj_iter iter{index, limit, cursor, previous, container};
