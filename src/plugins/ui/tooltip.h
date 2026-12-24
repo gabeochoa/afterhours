@@ -150,9 +150,6 @@ struct UpdateTooltips : System<UIContext<InputAction>> {
 
 namespace detail {
 
-// One tooltip's paint, with every question answered. Split out of the
-// renderer because the precedence is the part worth reading: the widget's
-// field, then the theme's, then what tooltips have always done.
 struct ResolvedTooltipStyle {
   Color background;
   Color foreground;
@@ -170,23 +167,19 @@ resolve_tooltip_style(const Theme &theme,
 
   const Color background = own.background.value_or(
       themed.background.value_or(theme.raised_surface()));
-  // Against the background that actually got picked. A pale-yellow tooltip
-  // under a dark theme needs dark text even when nobody named a foreground.
+  // Automatic text goes against the background that got picked.
   const Color foreground = own.foreground.value_or(themed.foreground.value_or(
       colors::auto_text_color(background, theme.font, theme.darkfont)));
   const Color border =
       own.border.value_or(themed.border.value_or(theme.subtle_border()));
 
   const std::optional<float> radius =
-      own.corner_radius.has_value() ? own.corner_radius : themed.corner_radius;
+      own.corner_radius ? own.corner_radius : themed.corner_radius;
   if (!radius.has_value()) {
-    // Nobody asked, so the theme's own radius, fraction and mask all stand.
     return {background, foreground, border,
             resolve_roundness(theme.corner_radius, theme.roundness, box),
             theme.rounded_corners};
   }
-  // A stray non-finite radius is square rather than geometry no backend
-  // can draw; resolve_roundness already clamps the rest to a pill.
   const float px = std::isfinite(*radius) ? std::max(0.f, *radius) : 0.f;
   return {background, foreground, border,
           resolve_roundness(px, 0.f, box), std::bitset<4>().set()};

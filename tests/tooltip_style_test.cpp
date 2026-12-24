@@ -1,9 +1,3 @@
-// tooltip_style_test.cpp
-// A theme, or one widget, can say how its tooltip is painted. These cases
-// go through ComponentConfig, UpdateTooltips and RenderTooltip and read the
-// frame back, because a style that only survives in a struct is not a style
-// anyone can see.
-
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/ui/tooltip.h>
@@ -77,8 +71,6 @@ int count_color(const RGBACapture &img, const RectangleType &r, Color want,
   return n;
 }
 
-// Hover an element the way the update system expects: the first pass notices
-// the new owner, the second lets its zero delay elapse.
 void show(ImmTestHarness &h, EntityID id) {
   h.context().hot_id = id;
   UpdateTooltips<ui_test::TestInputAction> update;
@@ -94,8 +86,6 @@ struct Painted {
   Color text{};
 };
 
-// Only the tooltip, over a backdrop no theme would pick, so the corner
-// pixels say whether anything was rounded away.
 std::optional<Painted> paint_tooltip(ImmTestHarness &h) {
   capture::enable();
   capture::clear();
@@ -138,8 +128,16 @@ ElementResult anchor(ImmTestHarness &h, int slot, float x, float y,
                  .with_tooltip_gap(0.f));
 }
 
-// The fill, specifically. A rounded corner still has the border arc passing
-// through that pixel, so "not the backdrop" would call every tooltip square.
+// Fill, not backdrop: a rounded border arc crosses that pixel too.
+std::optional<Painted> painted_anchor(ImmTestHarness &h,
+                                      ComponentConfig config = {}) {
+  h.begin_frame();
+  auto w = anchor(h, 0, 100, 100, "Save the document", std::move(config));
+  h.layout_only();
+  show(h, w.ent().id);
+  return paint_tooltip(h);
+}
+
 bool corner_is_fill(const Painted &p) {
   return same(pixel(p.img, static_cast<int>(p.box.x) + 1,
                     static_cast<int>(p.box.y) + 1),
@@ -156,11 +154,7 @@ TEST(no_style_anywhere_paints_the_tooltip_it_always_did) {
   ImmTestHarness h;
   ensure_state();
   CHECK(h.context().theme.tooltip_style.empty());
-  h.begin_frame();
-  auto w = anchor(h, 0, 100, 100, "Save the document");
-  h.layout_only();
-  show(h, w.ent().id);
-  auto p = paint_tooltip(h);
+  auto p = painted_anchor(h);
   CHECK(p.has_value());
   if (!p)
     return;
@@ -169,10 +163,8 @@ TEST(no_style_anywhere_paints_the_tooltip_it_always_did) {
   CHECK(same(p->border, theme.subtle_border()));
   CHECK(same(p->text, colors::auto_text_color(theme.raised_surface(),
                                               theme.font, theme.darkfont)));
-  // The theme's 8px corner is still cut, and the fill is really there.
   CHECK(!corner_is_fill(*p));
   CHECK(count_color(p->img, p->box, theme.raised_surface()) > 500);
-  // Glyph cores, not exact texels: the face is antialiased.
   CHECK(count_color(p->img, p->box, p->text, 32) > 20);
 }
 
@@ -180,17 +172,11 @@ TEST(a_theme_background_alone_keeps_readable_text_and_the_old_corners) {
   ImmTestHarness h;
   ensure_state();
   h.context().theme.tooltip_style.background = kYellow;
-  h.begin_frame();
-  auto w = anchor(h, 0, 100, 100, "Save the document");
-  h.layout_only();
-  show(h, w.ent().id);
-  auto p = paint_tooltip(h);
+  auto p = painted_anchor(h);
   CHECK(p.has_value());
   if (!p)
     return;
   CHECK(same(p->background, kYellow));
-  // Nobody named a foreground, so it is judged against the yellow that got
-  // picked rather than inheriting light text meant for a dark surface.
   CHECK(same(p->text, h.context().theme.darkfont));
   CHECK(same(p->border, h.context().theme.subtle_border()));
   CHECK(!corner_is_fill(*p));
@@ -208,27 +194,17 @@ TEST(a_widget_overrides_the_theme_field_by_field) {
       .foreground = themed_fg,
       .border = Color{200, 40, 40, 255},
       .corner_radius = 16.f};
-  h.begin_frame();
-  // Only the edge is this widget's business.
-  auto w = anchor(h, 0, 100, 100, "Save the document",
-                  ComponentConfig{}.with_tooltip_style(
+  auto p = painted_anchor(h, ComponentConfig{}.with_tooltip_style(
                       TooltipStyle{.border = kBlack, .corner_radius = 0.f}));
-  h.layout_only();
-  show(h, w.ent().id);
-  auto p = paint_tooltip(h);
   CHECK(p.has_value());
   if (!p)
     return;
   CHECK(same(p->background, themed_bg));
   CHECK(same(p->text, themed_fg));
   CHECK(same(p->border, kBlack));
-  // Square means the fill reaches the corner. The border line straddles
-  // the edge, so its pixels live just outside the box as well as in it.
   CHECK(corner_is_fill(*p));
   CHECK(count_color(p->img, grown(p->box, 3.f), kBlack) > 50);
 
-  // A style-only override restyles a config that already has its tooltip,
-  // and an empty override leaves the style where it was.
   const auto base = ComponentConfig{}.with_tooltip("hint");
   const auto styled = base.apply_overrides(
       ComponentConfig{}.with_tooltip_style(TooltipStyle{.background = kYellow}));
@@ -243,13 +219,8 @@ TEST(an_explicit_radius_beats_a_theme_that_turned_corners_off) {
   ImmTestHarness h;
   ensure_state();
   h.context().theme.rounded_corners.reset();
-  h.begin_frame();
-  auto w = anchor(h, 0, 100, 100, "Save the document",
-                  ComponentConfig{}.with_tooltip_style(TooltipStyle{
+  auto p = painted_anchor(h, ComponentConfig{}.with_tooltip_style(TooltipStyle{
                       .background = kYellow, .corner_radius = 18.f}));
-  h.layout_only();
-  show(h, w.ent().id);
-  auto p = paint_tooltip(h);
   CHECK(p.has_value());
   if (!p)
     return;
@@ -262,15 +233,10 @@ TEST(a_nonsense_radius_is_square_and_a_huge_one_stops_at_a_pill) {
        {std::numeric_limits<float>::quiet_NaN(), -20.f, 10000.f}) {
     ImmTestHarness h;
     ensure_state();
-    h.begin_frame();
-    auto w = anchor(h, 0, 100, 100, "Save the document",
-                    ComponentConfig{}.with_tooltip_style(TooltipStyle{
+    auto p = painted_anchor(h, ComponentConfig{}.with_tooltip_style(TooltipStyle{
                         .background = kYellow,
                         .border = kBlack,
                         .corner_radius = radius}));
-    h.layout_only();
-    show(h, w.ent().id);
-    auto p = paint_tooltip(h);
     CHECK(p.has_value());
     if (!p)
       continue;
@@ -318,24 +284,22 @@ TEST(render_the_default_beside_a_square_yellow_tooltip) {
           .with_size({pixels(800), pixels(600)})
           .with_absolute_position(0, 0)
           .with_custom_background(Color{16, 22, 31, 255}));
-  div(h.context(), mk(h.root(), 1),
-      ComponentConfig{}
-          .with_size({pixels(700), pixels(44)})
-          .with_absolute_position(50, 36)
-          .with_label("Tooltip style")
-          .with_custom_text_color(Color{235, 240, 247, 255})
-          .with_font_size(pixels(34))
-          .with_transparent_bg());
-  div(h.context(), mk(h.root(), 2),
-      ComponentConfig{}
-          .with_size({pixels(700), pixels(30)})
-          .with_absolute_position(52, 88)
-          .with_label("Nothing set on the left. One widget styled on the right.")
-          .with_custom_text_color(Color{179, 190, 205, 255})
-          .with_font_size(pixels(19))
-          .with_transparent_bg());
+  const auto text = [&](int slot, float x, float y, float w, float height,
+                        const char *label, Color color, float font) {
+    div(h.context(), mk(h.root(), slot),
+        ComponentConfig{}
+            .with_size({pixels(w), pixels(height)})
+            .with_absolute_position(x, y)
+            .with_label(label)
+            .with_custom_text_color(color)
+            .with_font_size(pixels(font))
+            .with_transparent_bg());
+  };
+  text(1, 50, 36, 700, 44, "Tooltip style", Color{235, 240, 247, 255}, 34);
+  text(2, 52, 88, 700, 30,
+       "Nothing set on the left. One widget styled on the right.",
+       Color{179, 190, 205, 255}, 19);
 
-  // Two columns, so the tooltips sit in the chrome they'd actually serve.
   div(h.context(), mk(h.root(), 3),
       ComponentConfig{}
           .with_size({pixels(336), pixels(392)})
@@ -350,22 +314,8 @@ TEST(render_the_default_beside_a_square_yellow_tooltip) {
           .with_custom_background(Color{192, 192, 192, 255})
           .with_border(Color{80, 80, 80, 255}, 1.f)
           .disable_rounded_corners());
-  div(h.context(), mk(h.root(), 5),
-      ComponentConfig{}
-          .with_size({pixels(280), pixels(32)})
-          .with_absolute_position(72, 182)
-          .with_label("Theme default")
-          .with_custom_text_color(Color{235, 240, 247, 255})
-          .with_font_size(pixels(22))
-          .with_transparent_bg());
-  div(h.context(), mk(h.root(), 6),
-      ComponentConfig{}
-          .with_size({pixels(280), pixels(32)})
-          .with_absolute_position(452, 182)
-          .with_label("Word processor")
-          .with_custom_text_color(kBlack)
-          .with_font_size(pixels(22))
-          .with_transparent_bg());
+  text(5, 72, 182, 280, 32, "Theme default", Color{235, 240, 247, 255}, 22);
+  text(6, 452, 182, 280, 32, "Word processor", kBlack, 22);
 
   auto plain = button(
       h.context(), mk(h.root(), 7),
@@ -406,9 +356,6 @@ TEST(render_the_default_beside_a_square_yellow_tooltip) {
   graphics::clear_background(Color{16, 22, 31, 255});
   RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
       h.root(), h.context(), fonts, 0.f);
-  // Only one tooltip is ever up, because the cursor is only in one place.
-  // The capture paints two successive real states into one frame so they
-  // can be judged side by side.
   RenderTooltip<ui_test::TestInputAction> renderer;
   show(h, plain.ent().id);
   renderer.for_each_with(h.context_entity(), h.context(), 0.f);
