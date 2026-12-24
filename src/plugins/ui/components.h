@@ -19,6 +19,7 @@
 
 #include "../../drawing_helpers.h"
 #include "../../ecs.h"
+#include "../../frame_loop.h"
 #include "../../logging.h"
 #include "layout_types.h"
 #include "theme.h"
@@ -664,6 +665,23 @@ struct HasScrollView : BaseComponent {
   // Fraction of the remaining distance covered per 60fps frame. 1.0 (default)
   // snaps, matching the behaviour before smoothing existed; ~0.25 glides.
   float scroll_smoothing = 1.0f;
+  // The same glide stated as seconds instead of a per-frame fraction: after
+  // one time constant the view has covered 63% of the distance, at any
+  // refresh rate. Set, it wins over scroll_smoothing.
+  std::optional<float> scroll_time_constant_s;
+  // Opt-in physics. Momentum gives the offset a real velocity (px/s) and a
+  // critically damped spring toward the target, so a notch carries and then
+  // decays instead of merely lerping; rubber banding lets a wheel push past
+  // an end with resistance before that spring brings it back. Both off by
+  // default, and a view that sets neither moves exactly as it did.
+  bool scroll_momentum = false;
+  bool rubber_band = false;
+  Vector2Type scroll_velocity = {0, 0};
+  bool scroll_gliding = false; // a glide_to is in flight
+  // A trackpad delta is already smoothed by the OS, including its own
+  // momentum tail. Opt in and precise deltas land directly, while notched
+  // wheels keep the smoothing or momentum the view asked for.
+  bool trackpad_bypasses_smoothing = false;
   // What ease_scroll last wrote, so a caller assigning scroll_offset directly
   // can be told apart from the easing's own output.
   Vector2Type last_eased_offset = {0, 0};
@@ -694,12 +712,15 @@ struct HasScrollView : BaseComponent {
   // direction, so no axis is ever selected at run time.
   void scroll_to_top() {
     scroll_offset.y = scroll_target.y = last_eased_offset.y = 0.f;
+    scroll_velocity.y = 0.f;
   }
   void scroll_to_bottom() {
     scroll_offset.y = scroll_target.y = last_eased_offset.y = bottom_offset();
+    scroll_velocity.y = 0.f;
   }
   void scroll_to_left() {
     scroll_offset.x = scroll_target.x = last_eased_offset.x = 0.f;
+    scroll_velocity.x = 0.f;
   }
 
   // Jump to a content offset in one call, on both axes at once. Clamped to
@@ -707,10 +728,13 @@ struct HasScrollView : BaseComponent {
   // on its first measure (same sentinel rule as the ends).
   void scroll_to(Vector2Type offset) {
     scroll_offset = scroll_target = last_eased_offset = offset;
-    clamp_scroll();
+    scroll_velocity = {0, 0};
+    scroll_gliding = false;
+    clamp_scroll(true);
   }
   void scroll_to_right() {
     scroll_offset.x = scroll_target.x = last_eased_offset.x = right_offset();
+    scroll_velocity.x = 0.f;
   }
 
   // Furthest valid offset per axis. Unmeasured: a sentinel the first clamp
@@ -726,22 +750,109 @@ struct HasScrollView : BaseComponent {
                : 1e9f;
   }
 
-  // Clamp scroll offset AND target to valid bounds (0 to max scrollable).
-  void clamp_scroll() {
-    // An unmeasured view has no bounds to clamp against; clamping to a zero
-    // viewport would pin the offset to the top before the first layout.
+  // Animate to a content offset. Unlike scroll_to this only moves the
+  // target, and unlike writing the target by hand it animates even on a
+  // view whose smoothing snaps. Velocity carries across a retarget, so
+  // changing your mind mid-glide bends the path instead of restarting it.
+  // Instant motion lands it on the next ease_scroll.
+  void glide_to(Vector2Type offset) {
+    scroll_target = offset;
+    if (viewport_size.has_value()) {
+      scroll_target.x = std::clamp(scroll_target.x, 0.f, right_offset());
+      scroll_target.y = std::clamp(scroll_target.y, 0.f, bottom_offset());
+    }
+    scroll_gliding = true;
+    frame_loop::request_frame();
+  }
+
+  // Clamp the target to valid bounds, and the offset too unless this view
+  // rubber-bands. That exception is the whole feature: the content measure
+  // clamps every frame, so a rubber view whose offset got clamped here
+  // would never paint a single stretched frame. `force_offset` is for the
+  // jumps, which mean the position they name.
+  void clamp_scroll(bool force_offset = false) {
+    // Unmeasured has no bounds, and clamping to a zero viewport would pin
+    // the offset to the top before the first layout.
     if (!viewport_size.has_value())
       return;
-    float max_scroll_y = std::max(0.0f, content_size.y - viewport_size->y);
-    scroll_offset.y = std::clamp(scroll_offset.y, 0.0f, max_scroll_y);
-    scroll_target.y = std::clamp(scroll_target.y, 0.0f, max_scroll_y);
-    // Horizontal scrolling (not enabled in MVP but structure is here)
-    float max_scroll_x = std::max(0.0f, content_size.x - viewport_size->x);
-    scroll_offset.x = std::clamp(scroll_offset.x, 0.0f, max_scroll_x);
-    scroll_target.x = std::clamp(scroll_target.x, 0.0f, max_scroll_x);
+    const float max_y = bottom_offset(), max_x = right_offset();
+    scroll_target.y = std::clamp(scroll_target.y, 0.0f, max_y);
+    scroll_target.x = std::clamp(scroll_target.x, 0.0f, max_x);
+    if (force_offset || !rubber_band) {
+      scroll_offset.y = std::clamp(scroll_offset.y, 0.0f, max_y);
+      scroll_offset.x = std::clamp(scroll_offset.x, 0.0f, max_x);
+    }
     // Clamping is our own edit, not a caller's, so do not let the next ease
     // mistake it for one and drag the target back out of bounds.
     last_eased_offset = scroll_offset;
+  }
+
+  // The spring/glide rate, in 1/s. A stated time constant wins; smoothing
+  // converts exactly (-60 ln(1-s) is the rate its per-frame fraction already
+  // described); a snapping view that asks for momentum or a glide gets the
+  // rate of the 0.25 the smoothing comment has always suggested.
+  [[nodiscard]] float scroll_rate() const {
+    if (scroll_time_constant_s && *scroll_time_constant_s > 0.f)
+      return 1.f / *scroll_time_constant_s;
+    const float s = scroll_smoothing > 0.f && scroll_smoothing < 1.f
+                        ? scroll_smoothing
+                        : 0.25f;
+    return -60.f * std::log(1.f - s);
+  }
+
+  // One wheel step on one axis, in pixels, returning what this view could
+  // not use. Routing owns the chaining; the view owns what taking a delta
+  // means, because momentum, rubber and the trackpad bypass all differ in
+  // exactly that and a second copy in the router would drift from this one.
+  float apply_scroll_delta(float &offset, float &target, float &velocity,
+                           float limit, float extent, float delta_px,
+                           bool precise) {
+    const float reached = std::clamp(target + delta_px, 0.f, limit);
+    const float used = reached - target;
+    float excess = delta_px - used;
+    target = reached;
+    if (precise && trackpad_bypasses_smoothing) {
+      // No second easing over the OS's own. Keep any stretch the view is
+      // already showing on this side; the excess below still applies.
+      if (excess == 0.f || (excess > 0.f) != (offset > reached))
+        offset = reached;
+      velocity = 0.f;
+    } else if (scroll_momentum) {
+      // Impulse, not assignment: notches in quick succession add up, and a
+      // notch against the motion brakes it. used*rate is the impulse whose
+      // critically damped spring arrives without overshoot from rest.
+      velocity += used * scroll_rate();
+    }
+    if (excess != 0.f && rubber_band && extent > 0.f) {
+      offset = rubber_push(offset, reached, excess, extent);
+      last_eased_offset = scroll_offset; // ours, not a caller edit
+      frame_loop::request_frame();
+      excess = 0.f; // a rubber view absorbs the edge instead of chaining
+    }
+    return excess;
+  }
+
+  // iOS's rubber-band curve, and its inverse so successive pushes
+  // accumulate on the unresisted distance: the second identical flick at
+  // an edge stretches visibly less than the first.
+  static float rubber_displacement(float raw, float extent) {
+    return (1.f - 1.f / (raw * 0.55f / extent + 1.f)) * extent;
+  }
+  static float rubber_push(float offset, float bound, float excess,
+                           float extent) {
+    const float sign = excess > 0.f ? 1.f : -1.f;
+    float push = std::abs(excess);
+    // A view still easing toward the end spends the excess getting there
+    // first. Stretching from the bound regardless would teleport it.
+    const float gap = std::max(0.f, sign * (bound - offset));
+    const float to_bound = std::min(push, gap);
+    offset += sign * to_bound;
+    push -= to_bound;
+    if (push <= 0.f)
+      return offset;
+    const float shown = std::clamp(sign * (offset - bound), 0.f, extent * 0.95f);
+    const float raw = extent / 0.55f * shown / (extent - shown) + push;
+    return bound + sign * rubber_displacement(raw, extent);
   }
 
   // Ease the rendered offset toward the target, once per frame.
@@ -749,30 +860,72 @@ struct HasScrollView : BaseComponent {
     // A caller that assigns scroll_offset directly (scroll-to-top, scrollbar
     // drag) is authoritative: bring the target along instead of reverting it.
     if (scroll_offset.x != last_eased_offset.x ||
-        scroll_offset.y != last_eased_offset.y)
+        scroll_offset.y != last_eased_offset.y) {
       scroll_target = scroll_offset;
-
-    if (motion::is_instant() || scroll_smoothing >= 1.0f ||
-        scroll_smoothing <= 0.0f) {
+      scroll_velocity = {0, 0};
+      scroll_gliding = false;
+      // A rubber view keeps the stretch and springs back to the bound.
+      if (rubber_band && viewport_size.has_value())
+        clamp_scroll();
+    }
+    if (motion::is_instant()) {
+      if (rubber_band && viewport_size.has_value())
+        clamp_scroll();
       scroll_offset = scroll_target;
+      scroll_velocity = {0, 0};
+      scroll_gliding = false;
       last_eased_offset = scroll_offset;
       return;
     }
-
-    // Convert the per-60fps-frame fraction to elapsed time, so the glide takes
-    // the same wall-clock time on a 120Hz display as on a 60Hz one.
-    const float alpha =
-        1.0f - std::pow(1.0f - scroll_smoothing, std::max(dt, 0.0f) * 60.0f);
-    auto step = [alpha](float cur, float tgt) {
-      const float d = tgt - cur;
-      if (d > -0.5f && d < 0.5f)
-        return tgt; // settle exactly, no perpetual sub-pixel redraw
-      return cur + d * alpha;
-    };
-    scroll_offset.y = step(scroll_offset.y, scroll_target.y);
-    scroll_offset.x = step(scroll_offset.x, scroll_target.x);
+    dt = std::max(dt, 0.f);
+    const float limit_x = viewport_size ? right_offset() : 1e9f;
+    const float limit_y = viewport_size ? bottom_offset() : 1e9f;
+    ease_axis(scroll_offset.x, scroll_target.x, scroll_velocity.x, limit_x, dt);
+    ease_axis(scroll_offset.y, scroll_target.y, scroll_velocity.y, limit_y, dt);
     last_eased_offset = scroll_offset;
+    if (scroll_offset.x == scroll_target.x &&
+        scroll_offset.y == scroll_target.y)
+      scroll_gliding = false;
+    else
+      frame_loop::request_frame(); // an on-demand loop must see it finish
+  }
 
+  void ease_axis(float &offset, float target, float &velocity, float limit,
+                 float dt) const {
+    const bool stretched = rubber_band && (offset < 0.f || offset > limit);
+    if (scroll_momentum || scroll_gliding || stretched) {
+      // Critically damped, solved rather than stepped, so a long frame
+      // cannot make it unstable and 60/120Hz land together. Same closed
+      // form as motion::spring_solve at zeta 1, kept here because the UI
+      // leaf does not include the animation plugin.
+      if (dt <= 0.f)
+        return;
+      const float w = scroll_rate();
+      const float d0 = offset - target;
+      const float c = velocity + w * d0;
+      const float decay = std::exp(-w * dt);
+      offset = target + decay * (d0 + c * dt);
+      velocity = decay * (velocity - w * c * dt);
+      if (std::abs(offset - target) < 0.5f && std::abs(velocity) < 10.f) {
+        offset = target;
+        velocity = 0.f;
+      }
+      return;
+    }
+    if (!scroll_time_constant_s &&
+        (scroll_smoothing >= 1.0f || scroll_smoothing <= 0.0f)) {
+      offset = target;
+      velocity = 0.f;
+      return;
+    }
+    // Elapsed time, not frames: the glide takes the same wall-clock time on
+    // a 120Hz display as on a 60Hz one. Velocity is what actually happened,
+    // so a smoothed view can still answer how fast it is moving.
+    const float before = offset;
+    const float alpha = 1.0f - std::exp(-scroll_rate() * dt);
+    const float d = target - offset;
+    offset = d > -0.5f && d < 0.5f ? target : offset + d * alpha;
+    velocity = dt > 0.f && offset != target ? (offset - before) / dt : 0.f;
   }
 
   // Check if content exceeds viewport (scrolling needed)
@@ -795,6 +948,37 @@ struct HasScrollView : BaseComponent {
   Theme::Usage scrollbar_thumb_usage = Theme::Usage::FontMuted;
   std::optional<ColorType> scrollbar_track_color;
   std::optional<ColorType> scrollbar_thumb_color;
+};
+
+// What a config can say about a scroll view. Every field is optional
+// because immediate mode rebuilds the config each frame: a view that states
+// only its rubber band must not reset the smoothing the app set on the
+// entity, and a plain default could not be told from an opinion.
+struct ScrollOptions {
+  std::optional<float> smoothing;
+  std::optional<float> time_constant_s;
+  std::optional<bool> momentum;
+  std::optional<bool> rubber_band;
+  std::optional<bool> trackpad_bypasses_smoothing;
+
+  void apply_to(HasScrollView &sv) const {
+    if (smoothing) sv.scroll_smoothing = *smoothing;
+    if (time_constant_s) sv.scroll_time_constant_s = time_constant_s;
+    if (momentum) sv.scroll_momentum = *momentum;
+    if (rubber_band) sv.rubber_band = *rubber_band;
+    if (trackpad_bypasses_smoothing)
+      sv.trackpad_bypasses_smoothing = *trackpad_bypasses_smoothing;
+  }
+  // Stated fields win one by one, so an override that names one thing does
+  // not drop the rest of the base config's scroll opinions.
+  void merge_from(const ScrollOptions &o) {
+    if (o.smoothing) smoothing = o.smoothing;
+    if (o.time_constant_s) time_constant_s = o.time_constant_s;
+    if (o.momentum) momentum = o.momentum;
+    if (o.rubber_band) rubber_band = o.rubber_band;
+    if (o.trackpad_bypasses_smoothing)
+      trackpad_bypasses_smoothing = o.trackpad_bypasses_smoothing;
+  }
 };
 
 // Retained row geometry for a measured virtual_list (hanabi #420). The
