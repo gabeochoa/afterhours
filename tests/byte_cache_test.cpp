@@ -181,16 +181,9 @@ int main() {
   {
     struct Counted {
       int id = 0;
-            Counted() = default;
       explicit Counted(int i) : id(i) {}
       Counted(const Counted &other) : id(other.id) { ++counted_copies; }
       Counted(Counted &&) = default;
-      Counted &operator=(const Counted &other) {
-        id = other.id;
-        ++counted_copies;
-        return *this;
-      }
-      Counted &operator=(Counted &&) = default;
       bool operator==(const Counted &) const = default;
     };
     struct CountedHash {
@@ -218,7 +211,6 @@ int main() {
     CHECK(c.accounted_bytes() == 10 && c.retained_bytes() == 0);
     c.erase(1);
     CHECK(c.retained_bytes() == 10);
-    held.reset();
   }
 
   std::printf("%d/%d checks passed\n", checks - failures, checks);

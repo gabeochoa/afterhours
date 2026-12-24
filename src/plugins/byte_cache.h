@@ -58,20 +58,14 @@ public:
   [[nodiscard]] std::size_t budget() const { return budget_bytes; }
 
   [[nodiscard]] const V *get(const K &key) {
-    Record *record = find_record(key);
+    const auto record = find_record(key);
     return record ? &record->value : nullptr;
   }
 
   [[nodiscard]] std::shared_ptr<const V> get_shared(const K &key) {
-    auto it = index.find(&key);
-    if (it == index.end()) {
-      miss_count++;
-      return nullptr;
-    }
-    lru_list.splice(lru_list.begin(), lru_list, it->second);
-    hit_count++;
-    const auto &record = *it->second;
-    return std::shared_ptr<const V>(record, &record->value);
+    const auto record = find_record(key);
+    return record ? std::shared_ptr<const V>(record, &record->value)
+                  : nullptr;
   }
 
   [[nodiscard]] bool contains(const K &key) const {
@@ -84,25 +78,15 @@ public:
 
   std::shared_ptr<const V> put_shared(K key, V value) {
     const std::size_t cost = charge(key, value);
-    if (cost > budget_bytes) {
-      reject_count++;
-      return nullptr;
-    }
+    // Reject before evicting anything if caller-held bytes leave no room.
     if (cost > budget_bytes - std::min(unavoidable_bytes(), budget_bytes)) {
       reject_count++;
       return nullptr;
     }
-    if (auto existing = index.find(&key); existing != index.end()) {
-      resident -= (*existing->second)->cost;
-      lru_list.erase(existing->second);
-      index.erase(existing);
-    }
-    while (!lru_list.empty() && cost > room())
+    erase(key);
+    while (!lru_list.empty() &&
+           cost > budget_bytes - std::min(*live, budget_bytes))
       evict_lru();
-    if (cost > room()) {
-      reject_count++;
-      return nullptr;
-    }
     auto record =
         std::make_shared<Record>(std::move(key), std::move(value), cost, live);
     lru_list.push_front(record);
@@ -136,17 +120,8 @@ public:
   [[nodiscard]] std::size_t retained_bytes() const { return *live - resident; }
 
   [[nodiscard]] Stats stats() const {
-    Stats out;
-    out.hits = hit_count;
-    out.misses = miss_count;
-    out.evictions = evict_count;
-    out.rejections = reject_count;
-    out.accounted_bytes = *live;
-    out.entries = index.size();
-    out.budget_bytes = budget_bytes;
-    out.resident_bytes = resident;
-    out.retained_bytes = retained_bytes();
-    return out;
+    return {hit_count, miss_count, evict_count, reject_count, *live,
+            index.size(), budget_bytes, resident, retained_bytes()};
   }
 
   void reset_stats() {
@@ -188,12 +163,7 @@ private:
     if constexpr (std::default_initializable<Cost> &&
                   (std::invocable<Cost &, const K &, const V &> ||
                    std::invocable<Cost &, const V &>)) {
-      Cost cost{};
-      if constexpr (requires { static_cast<bool>(cost); }) {
-        if (!cost)
-          return;
-      }
-      adopt_cost(std::move(cost));
+      adopt_cost(Cost{}); // an empty std::function leaves the sizeof default
     }
   }
 
@@ -227,11 +197,7 @@ private:
     return total;
   }
 
-  [[nodiscard]] std::size_t room() const {
-    return budget_bytes - std::min(*live, budget_bytes);
-  }
-
-  Record *find_record(const K &key) {
+  std::shared_ptr<Record> find_record(const K &key) {
     auto it = index.find(&key);
     if (it == index.end()) {
       miss_count++;
@@ -239,7 +205,7 @@ private:
     }
     lru_list.splice(lru_list.begin(), lru_list, it->second);
     hit_count++;
-    return it->second->get();
+    return *it->second;
   }
 
   void evict_lru() {
