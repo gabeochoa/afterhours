@@ -131,4 +131,4 @@ inline gallery::Gallery make_gallery() {
   return screens;
 }
 
-} // namespace gallery_fixture
+}

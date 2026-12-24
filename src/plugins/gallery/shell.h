@@ -14,8 +14,7 @@
 namespace afterhours {
 namespace gallery {
 
-// Owns the screen that's up. Only that system ever runs, so a screen needs
-// no "am I current" check of its own.
+// Only the current system runs, so screens don't check whether they're up.
 template <typename InputAction> struct Host {
   Gallery &screens;
   ui::UISessionReset reset;
@@ -61,8 +60,7 @@ template <typename InputAction> struct Host {
   bool previous() { return step(-1); }
 };
 
-// Register this where the screen belongs in the system order; swapping the
-// screen never touches the SystemManager.
+// Register where the screen belongs; swapping never touches SystemManager.
 template <typename InputAction> struct ScreenSystem : System<> {
   Host<InputAction> *host = nullptr;
   explicit ScreenSystem(Host<InputAction> *owner = nullptr) : host(owner) {}
@@ -103,8 +101,7 @@ inline window_manager::Resolution resolution() {
                  : window_manager::Resolution{1280, 720};
 }
 
-// Search and browse over the whole gallery. Grave opens it, arrows browse,
-// Enter opens, Esc closes; comma and period step screens while it's shut.
+// Grave opens, arrows browse, Enter opens, Esc closes; , and . step while shut.
 template <typename InputAction>
 struct Navigator : System<ui::UIContext<InputAction>> {
   Host<InputAction> *host = nullptr;
@@ -359,7 +356,6 @@ private:
   bool reveal_cursor = false;
 };
 
-// Which screen is up, how to move, and where it sits in the gallery.
 template <typename InputAction>
 struct HUD : System<ui::UIContext<InputAction>> {
   Host<InputAction> *host = nullptr;
@@ -375,12 +371,10 @@ struct HUD : System<ui::UIContext<InputAction>> {
       return;
     const auto size = resolution();
     const float height = static_cast<float>(size.height);
-    const std::string text =
-        screen->description.empty()
-            ? std::format("--screen={}    < , | . >    ` Browse screens",
-                          screen->name)
-            : std::format("--screen={}    < , | . >    ` Browse screens\n{}",
-                          screen->name, screen->description);
+    std::string text = std::format(
+        "--screen={}    < , | . >    ` Browse screens", screen->name);
+    if (!screen->description.empty())
+      text += "\n" + screen->description;
     const float bar = screen->description.empty() ? 28.f : 48.f;
     div(context, mk(entity, 900),
         ComponentConfig{}
@@ -411,5 +405,5 @@ struct HUD : System<ui::UIContext<InputAction>> {
   }
 };
 
-} // namespace gallery
-} // namespace afterhours
+}
+}

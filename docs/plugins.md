@@ -282,21 +282,6 @@ Every widget dies, along with focus, scroll, drag, modals, toasts, deferred work
 
 ## Gallery shell
 
-Include `src/plugins/gallery/shell.h` to browse a set of example screens without writing the apparatus again. The host owns its category order, its legacy category aliases, and whatever has to happen before a screen is created, such as loading that screen's fonts.
-
-```cpp
-gallery::Gallery screens;
-screens.category_order = {"Components", "Tools"};
-screens.category_aliases = {{"Widgets", "Components"}};
-screens.on_create = [](std::string_view name) { load_fonts_for(name); };
-screens.add<MyScreen>("buttons", "Widgets", "Buttons in their ordinary states");
-
-gallery::Host<MyAction> host(screens, {.styling = pristine});
-ui::setup_with_resolution<>(systems, {1280, 720},
-    std::make_unique<gallery::ScreenSystem<MyAction>>(&host),
-    std::make_unique<gallery::Navigator<MyAction>>(&host),
-    std::make_unique<gallery::HUD<MyAction>>(&host));
-host.show("buttons");
-```
+Include `src/plugins/gallery/shell.h` to browse a set of example screens without writing the apparatus again. The host owns its category order, its legacy category aliases, and whatever has to happen before a screen is created, such as loading that screen's fonts (`category_order`, `category_aliases`, `on_create`, `add<T>(...)`). Register `gallery::ScreenSystem`, `Navigator`, and `HUD` around a `gallery::Host`, then `host.show(name)`.
 
 Only the current screen's system runs, so a screen doesn't check whether it's current. Grave opens the searchable navigator, arrows browse its categories, Enter opens a screen through the deferred queue, and comma and period step while it's shut. Switching resets the UI session, so focus, scroll and styling from one screen can't colour the next. `AFTER_HOURS_GALLERY_SCREEN` registers into `default_gallery()` for apps that would rather self-register by header, and `listing()` prints the grouped `--list-screens` text.

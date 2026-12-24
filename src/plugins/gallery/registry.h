@@ -25,9 +25,7 @@ struct Screen {
   std::function<std::unique_ptr<SystemBase>()> create;
 };
 
-// Screens registered by name, plus the category policy a host owns: the
-// order its categories list in, and any legacy labels that fold into them.
-// Categories outside the order follow in the order they first appear.
+// Categories outside category_order follow in first-appearance order.
 struct Gallery {
   std::vector<std::string> category_order;
   std::map<std::string, std::string> category_aliases;
@@ -103,7 +101,6 @@ struct Gallery {
     return out;
   }
 
-  // Every screen, grouped under the host's category order.
   [[nodiscard]] std::vector<const Screen *> grouped() const {
     std::vector<std::string> categories = category_order;
     for (const auto &[name, screen] : screens) {
@@ -124,15 +121,13 @@ private:
   std::map<std::string, Screen> screens;
 };
 
-// The registry the registration macro writes to. Apps with several
-// galleries, and tests, use their own Gallery instead.
+// The macro's registry; several galleries or tests want their own Gallery.
 inline Gallery &default_gallery() {
   static Gallery instance;
   return instance;
 }
 
-// The pure model behind the navigator: categories that expand, a search
-// that overrides expansion, and a cursor that stays in range.
+// Search overrides expansion; the cursor stays in range.
 struct ScreenTree {
   struct Entry {
     std::string name;
@@ -231,7 +226,6 @@ struct ScreenTree {
     move(1);
   }
 
-  // Opens the screen's category and puts the cursor on the screen itself.
   void reveal(int screen_index) {
     query.clear();
     for (const Entry &entry : entries)
@@ -262,8 +256,8 @@ inline ScreenTree tree_for(const Gallery &gallery,
   return tree;
 }
 
-} // namespace gallery
-} // namespace afterhours
+}
+}
 
 #define AFTER_HOURS_GALLERY_SCREEN(flag_name, category, description,          \
                                    system_type)                                \
