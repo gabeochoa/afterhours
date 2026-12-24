@@ -1241,11 +1241,8 @@ TEST(destructive_named_and_custom_rows) {
   h.begin_frame(); emit(); h.layout_only();
 
   auto entity_named = [&](const std::string &name) -> Entity * {
-    for (const auto &e : UICollectionHolder::get().collection.get_entities())
-      if (e && e->has<UIComponentDebug>() &&
-          e->get<UIComponentDebug>().name() == name)
-        return e.get();
-    return nullptr;
+    UIComponent *cmp = h.find(name);
+    return cmp ? &UICollectionHolder::getEntityForIDEnforce(cmp->id) : nullptr;
   };
   Entity *danger = entity_named("menu_discard");
   Entity *recent = entity_named("menu_recent");

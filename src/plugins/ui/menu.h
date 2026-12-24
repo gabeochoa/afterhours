@@ -317,17 +317,12 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
     // Accessories are children of the row so they scroll with it. The scroll
     // measurement sums the list's own children, so anything hung on the list
     // at a row offset would double-count that row's height.
-    if (item.render_row) {
-      item.render_row(item_el.ent(),
-                      !item.disabled &&
-                          (ctx.mouse_was_in_subtree(item_el.ent().id) ||
-                           ctx.visual_focus_id == item_el.ent().id));
-    }
+    const bool highlighted =
+        !item.disabled && (ctx.mouse_was_in_subtree(item_el.ent().id) ||
+                           ctx.visual_focus_id == item_el.ent().id);
+    if (item.render_row)
+      item.render_row(item_el.ent(), highlighted);
     if (!item.render_row && !item.shortcut.empty()) {
-      const bool highlighted =
-          !item.disabled &&
-          (ctx.mouse_was_in_subtree(item_el.ent().id) ||
-           ctx.visual_focus_id == item_el.ent().id);
       div(ctx, mk(item_el.ent(), 1),
           ComponentConfig::inherit_from(config, "menu_shortcut")
               .with_size(ComponentSize{pixels(gutter - shortcut_pad),
