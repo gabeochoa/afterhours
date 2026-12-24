@@ -372,14 +372,17 @@ struct FontManager final : BaseComponent {
   std::map<std::string, Font> fonts;
 
   // Replacing a face under a name it already holds changes every measurement
-  // taken against it, so the caches in front of measurement are dropped.
-  // First loads keep them: startup registers many fonts in a row.
+  // taken against it. The named cache can drop just that font now, so the
+  // other faces keep theirs; the backend memo still goes whole, because it
+  // keys on a face handle rather than a name and its generation is what
+  // retires wrap entries. First loads keep everything: startup registers
+  // many fonts in a row.
   void invalidate_measurements_for(const std::string &font_name) {
     if (!fonts.contains(font_name))
       return;
     measure_memo::invalidate();
     if (auto *cache = EntityHelper::get_singleton_cmp<TextMeasureCache>())
-      cache->clear();
+      cache->invalidate_font(font_name);
   }
 
   auto &load_font(const std::string &font_name, Font font) {
