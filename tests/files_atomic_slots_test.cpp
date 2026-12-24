@@ -1,10 +1,3 @@
-// files_atomic_slots_test.cpp
-// The save-system pieces around the atomic writer: an exclusive slot lock, a
-// cleanup verb for one slot's temps, and a result that names the step that
-// failed. The fault seam drives every step into its real failure path, and
-// a forked child holds the lock, because a lock tested only inside one
-// process hasn't been tested against the thing it's for.
-
 #include <afterhours/src/plugins/files.h>
 
 #include <sys/wait.h>
@@ -49,7 +42,6 @@ int main() {
   fs::create_directories(root, ec);
   const fs::path slot = root / "save.json";
 
-  // --- every step can fail, and says which one it was -----------------------
   check(files::write_string_atomic(slot, "original"), "seed write");
   const files::AtomicWriteStep steps[] = {
       files::AtomicWriteStep::CreateTemp, files::AtomicWriteStep::CopyMode,
@@ -75,8 +67,6 @@ int main() {
            files::atomic_write_step_name(result.failed_step));
   }
 
-  // Directory sync is the one failure that can't leave the original alone,
-  // and pretending otherwise would be the old bug in a new costume.
   {
     files::set_atomic_write_fault_hook(
         [](files::AtomicWriteStep asked, const fs::path &) {
@@ -104,7 +94,6 @@ int main() {
           "clearing the hook gives a clean result");
   }
 
-  // A real failure, not an injected one, names its step as well.
   {
     const fs::path blocked = root / "blocked";
     fs::create_directories(blocked, ec);
@@ -114,7 +103,6 @@ int main() {
           "renaming over a directory reports Rename with the system's words");
   }
 
-  // --- one slot's temps, and only that slot's --------------------------------
   {
     const char *mine[] = {"save.json.4242.0.afh-tmp", "save.json.4242.7.afh-tmp",
                           "save.json.afh-tmp"};
@@ -140,7 +128,6 @@ int main() {
           "a missing directory is a no-op");
   }
 
-  // --- the lock, against another open file and another process --------------
   {
     files::SlotLock held = files::try_lock_slot(slot);
     check(held.locked(), "the first holder gets the slot");
@@ -154,8 +141,6 @@ int main() {
     check(other.locked(), "a different slot isn't contended");
     other.unlock();
 
-    // The writer replaces the save by rename while the lock is held. A lock
-    // on the save's own inode would stop protecting anything right here.
     check(files::write_string_atomic(slot, "rewritten"),
           "the holder can rewrite the slot");
     check(files::try_lock_slot(slot).status ==
@@ -171,8 +156,6 @@ int main() {
           "unlocking lets the next holder in");
   }
   {
-    // A child takes the slot and keeps it until it's told to go, so the
-    // contention below is between processes rather than between descriptors.
     int ready[2];
     int go[2];
     check(pipe(ready) == 0 && pipe(go) == 0, "pipes for the child");
@@ -199,8 +182,6 @@ int main() {
     close(ready[0]); close(ready[1]); close(go[0]); close(go[1]);
   }
   {
-    // The waiting spelling waits. 300ms in the child, and the parent has to
-    // come back with the lock rather than with HeldByAnother.
     int ready[2];
     check(pipe(ready) == 0, "pipe for the waiting child");
     const pid_t child = fork();
