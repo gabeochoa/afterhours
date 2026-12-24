@@ -1,12 +1,3 @@
-// imm::default_component_size was a namespace-scope static in a header: one
-// copy per translation unit, and the only mutable internal-linkage data
-// symbol in the UI headers. Nothing wrote it, which was the problem -- the
-// first consumer to set a house default at startup would have seen it work
-// in the unit that set it, be ignored everywhere else, and gone looking for
-// a layout bug.
-//
-// So the test is two units. One unit cannot tell static from inline.
-
 #include "ui_test_harness.h"
 
 using namespace afterhours;
@@ -31,8 +22,6 @@ TEST(a_write_in_one_unit_is_what_the_other_unit_sizes_from) {
   CHECK_APPROX(imm::default_component_size.x, 320.f);
   CHECK_APPROX(imm::default_component_size.y, 64.f);
 
-  // And through the reader that made the copy matter: a config nobody sized
-  // takes its size from this variable.
   const imm::ComponentConfig config;
   CHECK_APPROX(config.size.x_axis.value, 320.f);
   CHECK_APPROX(config.size.y_axis.value, 64.f);

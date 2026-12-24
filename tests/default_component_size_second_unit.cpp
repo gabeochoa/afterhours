@@ -1,7 +1,3 @@
-// The other translation unit for default_component_size_test. Nothing here
-// is interesting except that it is a separate unit including the same
-// header, which is the whole question.
-
 #define AFTER_HOURS_USE_NONE
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
