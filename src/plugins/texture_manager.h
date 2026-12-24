@@ -9,9 +9,9 @@ namespace afterhours {
 namespace texture_manager {
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-using Rectangle = raylib::Rectangle;
-using Texture = raylib::Texture2D;
-using Color = raylib::Color;
+using Rectangle = RectangleType;
+using Texture = TextureType;
+using Color = ColorType;
 
 } // namespace texture_manager
 void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
