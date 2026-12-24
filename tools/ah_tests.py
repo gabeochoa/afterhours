@@ -1,35 +1,5 @@
 #!/usr/bin/env python3
-"""Shards, affected-test selection and the test runner.
-
-tests/Makefile owns the test matrix. This reads ``make -n -B all`` and
-tools/ah_compile.py's decision for each real compile, so backend and
-profile are not copied into another list that can drift:
-
-    python3 tools/ah_tests.py shards
-    python3 tools/ah_tests.py deps --jobs 8
-    python3 tools/ah_tests.py affected --base HEAD
-    python3 tools/ah_tests.py run --shard none-ui-1 --build --jobs 8
-    python3 tools/ah_tests.py run --base origin/main --build
-
-A shard is a build and run group of one backend and configuration, split
-when it would dominate the others. It is deliberately not a linked-together
-test binary. The tests have 24 top-level type names in more than one file,
-17 copies of TestEntry, five tests that double raylib's input functions,
-backend variants of one source, crash tests and a Metal backend that
-cannot be re-initialised. Renaming 472 mains would solve the first symbol
-and none of the rest, and every global constructor would run before a fork
-could isolate anything. Here every test is its own process, sokol tests
-never overlap, and variants that share a local .cpp (and the fixed scratch
-paths in it) never overlap either.
-
-Affected selection is the per-object .d graph item 3 left behind, including
-shared implementation objects. Missing, empty or unreadable depfiles fall
-back to the whole suite. So do build files, runtime assets that no depfile
-mentions, and code under src/, tests/ or vendor/ that no depfile mentions:
-a new header is exactly the file a stale graph cannot place. ``deps``
-bootstraps the graph with the preprocessor when somebody asks for it; it is
-not run behind selection's back.
-"""
+"""Shards, affected-test selection and the test runner (docs/build-speed.md)."""
 
 from __future__ import annotations
 
@@ -54,10 +24,7 @@ import ah_pch  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Rough compile seconds by profile from the audit's stratified sample: a UI
-# harness file is about 5.7s before a PCH, graphics about half that, and a
-# plain or ECS file about 2s. Only the ratio matters, and only for splitting
-# a group that would otherwise wait for everybody else.
+# Rough compile seconds; only the ratio matters, for splitting.
 PROFILE_WEIGHT = {"ui": 6, "graphics": 3, "ecs": 2, "plain": 2}
 TARGET_SHARD_WEIGHT = 300
 
@@ -65,21 +32,15 @@ BUILD_FILES = {
     "tests/Makefile", "tools/ah_compile.py", "tools/ah_pch.py",
     "tools/ah_tests.py",
 }
-# Loaded at runtime, so no .d mentions them. The default font reaches most
-# pixel tests and the shipped shader reaches more tests than a hand list
-# would stay right about; both change rarely and run everything.
+# Runtime-loaded, so no .d mentions them: changes run everything.
 ASSET_PREFIXES = ("src/assets/", "resources/")
 CODE_SUFFIXES = {".h", ".hpp", ".hxx", ".inl", ".cpp", ".cc", ".mm", ".c",
                  ".m"}
-# A changed example that no test depfile mentions affects no test. Changed
-# library, test or vendor code the graph cannot place is a new file or a
-# stale graph, and the honest answer to both is everything.
+# Unplaced library/test/vendor code = new file or stale graph: run all.
 CODE_PREFIXES = ("src/", "tests/", "vendor/")
 ROOT_CODE = {"ah.h", "expected.hpp", "ui_test_harness.h"}
 
-# The only objects `all` builds and no link consumes: the web-metal audit's
-# two probes. A new unlinked object is refused below rather than silently
-# left out of selection, until somebody says which test it belongs to.
+# Only unlinked objects; new ones are refused until assigned a test.
 EXTRA_OBJECTS = {
     "web_metal_symbols_test": ("web_probe_web.o", "web_probe_native.o"),
 }
@@ -114,9 +75,7 @@ class Test:
     def keys(self) -> set[str]:
         keys = {f"source:{path}" for path in self.local_sources}
         if self.backend == "sokol":
-            # Own process each, like everything else, and never two Metal
-            # devices at once: the backend cannot be re-initialised in one
-            # process and headless capture is the GPU's, not the CPU's.
+            # Never two Metal devices at once.
             keys.add("sokol")
         return keys
 
@@ -127,7 +86,6 @@ class Suite:
     tests: dict[str, Test]
     compiles: dict[Path, Compile]
     make_args: list[str] = field(default_factory=list)
-    graph: tuple[dict[Path, set[str]], list[Path]] | None = None
 
     def shards(self) -> dict[str, list[Test]]:
         out: dict[str, list[Test]] = {}
@@ -139,8 +97,7 @@ class Suite:
 
 def make_env() -> dict[str, str]:
     env = dict(os.environ)
-    # This may be called from a recipe. A dry run has no business holding
-    # the outer jobserver, and a selected build takes --jobs explicitly.
+    # No outer jobserver: a dry run or --jobs build may be in a recipe.
     for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL"):
         env.pop(name, None)
     return env
@@ -170,8 +127,7 @@ def assign_shards(tests: dict[str, Test]) -> None:
         weight = sum(t.weight for t in members)
         parts = max(1, math.ceil(weight / TARGET_SHARD_WEIGHT))
         for at, test in enumerate(members):
-            # Round robin over sorted names, not contiguous chunks:
-            # capture_*, e2e_* and text_* should not all land in one job.
+            # Round robin, so capture_*/e2e_*/text_* don't land in one job.
             test.shard = group if parts == 1 else f"{group}-{at % parts + 1}"
 
 
@@ -266,15 +222,12 @@ def load_suite(root: Path = ROOT, make_args: list[str] | None = None) -> Suite:
 
 
 def repo_relative(root: Path, name: str) -> str | None:
-    # Most of a depfile is the SDK. 484 of them is about 600,000 paths, so
-    # an absolute path outside the root leaves before Path sees it.
+    # SDK paths leave before Path sees them (484 depfiles, ~600k paths).
     if name.startswith("/") and not name.startswith(str(root) + "/"):
         return None
     path = Path(name)
     if not path.is_absolute():
-        # Depfiles spell the source as the makefile saw it, from tests/.
-        # Changed paths arrive repo-relative and are normalised by the
-        # caller before they get here.
+        # Depfiles spell sources from tests/; caller normalises changed paths.
         path = root / "tests" / path
     text = os.path.normpath(str(path))
     include_root = str(root / "output" / ".afh-include" / "afterhours")
@@ -287,8 +240,6 @@ def repo_relative(root: Path, name: str) -> str | None:
 
 
 def object_deps(suite: Suite) -> tuple[dict[Path, set[str]], list[Path]]:
-    if suite.graph is not None:
-        return suite.graph
     deps: dict[Path, set[str]] = {}
     missing = []
     for output in suite.compiles:
@@ -302,8 +253,7 @@ def object_deps(suite: Suite) -> tuple[dict[Path, set[str]], list[Path]]:
             missing.append(output)
         else:
             deps[output] = found
-    suite.graph = (deps, missing)
-    return suite.graph
+    return deps, missing
 
 
 def normalise_changed(root: Path, names: list[str]) -> list[str]:
@@ -332,9 +282,7 @@ def changed_from_git(root: Path, base: str) -> list[str]:
     merge_base = git("merge-base", base, "HEAD")
     if not merge_base:
         raise ValueError(f"no merge base with {base}")
-    # The merge base against the working tree: committed on this branch,
-    # staged and unstaged. --no-renames lists both ends, because the graph
-    # knows the old name. Untracked files are the new header case.
+    # Merge base vs worktree; --no-renames lists both ends.
     changed = git("diff", "--name-only", "--no-renames", merge_base[0])
     changed += git("ls-files", "--others", "--exclude-standard")
     return sorted(set(changed))
@@ -342,10 +290,7 @@ def changed_from_git(root: Path, base: str) -> list[str]:
 
 def data_hit(test: Test, root: Path, changed: str) -> bool:
     path = root / changed
-    for data in test.data_paths:
-        if path == data or data in path.parents:
-            return True
-    return False
+    return any(path == d or d in path.parents for d in test.data_paths)
 
 
 @dataclass
@@ -473,9 +418,7 @@ class Result:
 def run_one(suite: Suite, test: Test, timeout: float) -> Result:
     scratch = tempfile.mkdtemp(prefix=f"afterhours-{test.name}-")
     env = dict(os.environ)
-    # filesystem::temp_directory_path() follows TMPDIR, so fixed names in
-    # a temp directory stop being shared names. Absolute /tmp spellings
-    # are why variants of one source still never overlap.
+    # TMPDIR per test; absolute /tmp is why variants never overlap.
     env["TMPDIR"] = scratch
     started = time.monotonic()
     try:
@@ -508,8 +451,7 @@ def run_tests(suite: Suite, tests: list[Test], jobs: int, timeout: float,
         print("not built (use --build): " + ", ".join(missing),
               file=sys.stderr)
         return 2
-    # Expensive and serial work first, so the sokol key starts at once
-    # rather than at the end with three workers idle.
+    # Expensive/serial first, so sokol starts at once.
     pending = sorted(tests, key=lambda t: (-t.weight, t.name))
     running: dict[concurrent.futures.Future, Test] = {}
     held: set[str] = set()
@@ -585,18 +527,8 @@ def select(suite: Suite, args: argparse.Namespace) -> tuple[list[Test],
     else:
         selection = None
         tests = [suite.tests[name] for name in sorted(suite.tests)]
-    seen: dict[str, Test] = {}
-    for test in tests:
-        seen[test.name] = test
+    seen = {t.name: t for t in tests}
     return [seen[name] for name in sorted(seen)], selection
-
-
-def test_json(test: Test) -> dict:
-    return {"name": test.name, "shard": test.shard, "group": test.group,
-            "backend": test.backend, "profile": test.profile,
-            "special": test.special, "weight": test.weight,
-            "source": str(test.source), "binary": str(test.binary),
-            "objects": [str(o) for o in test.objects]}
 
 
 def add_selection(parser: argparse.ArgumentParser,
@@ -614,7 +546,6 @@ def add_selection(parser: argparse.ArgumentParser,
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--make-arg", action="append", default=[],
                         metavar="VAR=VALUE",
                         help="passed to tests/Makefile; repeat")
@@ -622,10 +553,6 @@ def main(argv: list[str]) -> int:
 
     shards_parser = commands.add_parser("shards")
     shards_parser.add_argument("--json", action="store_true")
-
-    list_parser = commands.add_parser("list")
-    list_parser.add_argument("--json", action="store_true")
-    add_selection(list_parser)
 
     affected_parser = commands.add_parser("affected")
     affected_parser.add_argument("--json", action="store_true")
@@ -651,7 +578,7 @@ def main(argv: list[str]) -> int:
     if getattr(args, "jobs", 1) < 1:
         parser.error("--jobs is at least 1")
     try:
-        suite = load_suite(args.root.resolve(), args.make_arg)
+        suite = load_suite(ROOT, args.make_arg)
         if args.command == "shards":
             shards = suite.shards()
             if args.json:
@@ -693,13 +620,6 @@ def main(argv: list[str]) -> int:
         tests, selection = select(suite, args)
         if selection is not None and selection.fallback:
             print(f"all tests: {selection.fallback}", file=sys.stderr)
-        if args.command == "list":
-            if args.json:
-                print(json.dumps([test_json(t) for t in tests], indent=2))
-            else:
-                for test in tests:
-                    print(test.name)
-            return 0
         if args.command == "build" or getattr(args, "build", False):
             code = build(suite, tests, args.jobs)
             if code != 0 or args.command == "build":

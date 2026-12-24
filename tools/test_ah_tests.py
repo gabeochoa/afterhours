@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for ah_tests.py: the parts that can silently select too little.
-
-A fake make -n, fake depfiles and fake test processes. The real manifest,
-the real .d graph and real shards are exercised by running them.
-Run: python3 -m unittest test_ah_tests (in tools/).
-"""
+"""ah_tests.py selection tests. Run: python3 -m unittest test_ah_tests"""
 
 from __future__ import annotations
 

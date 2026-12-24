@@ -1133,9 +1133,7 @@ $(WIN_VULKAN_OUT)/%.exe: $(WIN_VULKAN_OBJ)/%.o $(WIN_VULKAN_OBJ)/sokol_impl.o $(
 win-vulkan: $(WIN_VULKAN_BINS)
 .PHONY: win-vulkan
 
-# The runner runs every selected test even when one fails, then reports. The
-# loop before it dropped each exit code, so only the last test's status
-# escaped and a red suite read green.
+# Run every selected test, then report: the old loop dropped exit codes.
 check-boundaries:
 	sh check_test_hygiene.sh
 	bash ../check_plugin_boundaries.sh
@@ -1143,13 +1141,7 @@ check-boundaries:
 	sh theme_bypass_check.sh
 .PHONY: check-boundaries
 
-# Shards, affected selection and the runner. The matrix above stays the only
-# list: tools/ah_tests.py reads make -n and ah_compile.py's decision for each
-# real compile, groups by backend and configuration, and selects from the
-# per-object .d graph, shared implementation objects included. Every test is
-# its own process, sokol tests never overlap, and backend variants of one
-# source never overlap either. Missing depfiles select everything;
-# test-deps bootstraps the graph with the preprocessor when asked.
+# ah_tests.py reads make -n + .d graph; missing depfiles select everything.
 JOBS ?= 4
 BASE ?= HEAD
 SHARD ?=
@@ -1170,16 +1162,14 @@ affected:
 build-shard:
 	$(AH_TESTS) build --shard "$(SHARD)" --jobs $(JOBS)
 
-# No check-boundaries here: a shard is one CI job of several, and the
-# boundaries are their own step rather than twelve copies of one.
+# Boundaries are their own CI step, not twelve copies.
 test-shard:
 	$(AH_TESTS) run --shard "$(SHARD)" --build --jobs $(JOBS)
 
 test-affected: check-boundaries
 	$(AH_TESTS) run --base $(BASE) --build --jobs $(JOBS)
 
-# `all` still builds in this make, so make -j owns the build and JOBS owns
-# how many test processes run at once.
+# make -j owns the build; JOBS owns test processes.
 test: check-boundaries all
 	$(AH_TESTS) run --jobs $(JOBS)
 
