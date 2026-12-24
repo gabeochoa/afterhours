@@ -65,10 +65,6 @@ int main() {
   const auto premultiplied = blit(blend::Mode::AlphaPremultiply);
   const auto a = px(alpha, 130, 130), b = px(additive, 130, 130);
   const auto m = px(multiplied, 130, 130), pre = px(premultiplied, 130, 130);
-  std::printf("  centre alpha %d,%d,%d additive %d,%d,%d multiplied %d,%d,%d "
-              "premultiply %d,%d,%d panel %d,%d,%d\n",
-              a[0], a[1], a[2], b[0], b[1], b[2], m[0], m[1], m[2], pre[0],
-              pre[1], pre[2], PANEL.r, PANEL.g, PANEL.b);
   check(b[0] + b[1] > a[0] + a[1], "additive adds light the alpha blit covers");
   check(m[0] + m[1] + m[2] < a[0] + a[1] + a[2], "multiplied darkens");
   check(pre != a, "premultiply is its own answer, not alpha renamed");

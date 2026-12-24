@@ -580,24 +580,15 @@ inline void draw_texture_ex(const TextureType tex,
                    Vector2Type{0.f, 0.f}, rotation, tint);
 }
 
-// One blit in a named blend mode, for the compositing loop that used to wrap
-// every textured draw in its own begin/end pair outside the library's sight.
-// The scope restores whatever was active, a mode already active costs no
-// state change (blend::transitions_this_frame proves it), and
-// Mode::CustomSeparate means the factors currently set -- pass a
-// blend::Separate to name them for this blit alone.
+// Mode::CustomSeparate means the factors already set; pass a blend::Separate
+// to name this blit's own.
 inline void draw_texture_pro(const TextureType tex, const RectangleType src,
                              const RectangleType dest,
                              const Vector2Type origin, const float rotation,
                              const Color tint, const int filter,
                              const blend::Mode mode) {
   const blend_scope scope(mode);
-#ifdef AFTER_HOURS_BACKEND_PSX
-  (void)filter;
-  draw_texture_pro(tex, src, dest, origin, rotation, tint);
-#else
   draw_texture_pro(tex, src, dest, origin, rotation, tint, filter);
-#endif
 }
 
 inline void draw_texture_pro(const TextureType tex, const RectangleType src,
@@ -612,11 +603,7 @@ inline void draw_texture_pro(const TextureType tex, const RectangleType src,
                              const Vector2Type origin, const float rotation,
                              const Color tint, const blend::Separate &separate) {
   const blend_separate_scope scope(separate);
-#ifdef AFTER_HOURS_BACKEND_PSX
-  draw_texture_pro(tex, src, dest, origin, rotation, tint);
-#else
   draw_texture_pro(tex, src, dest, origin, rotation, tint, -1);
-#endif
 }
 
 // Collision queries (pure math, one implementation for every backend).

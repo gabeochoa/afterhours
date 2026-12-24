@@ -391,7 +391,7 @@ inline void draw_texture_rec(TextureType, RectangleType source,
   psx::budget::add_primitives(1);
 }
 inline void draw_texture_pro(TextureType, RectangleType, RectangleType dest,
-                             Vector2Type, float, Color color) {
+                             Vector2Type, float, Color color, int = -1) {
   capture::record("texture", dest, color);
   psx::budget::add_primitives(1);
 }
