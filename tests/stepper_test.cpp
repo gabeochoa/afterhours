@@ -353,6 +353,11 @@ bool arrow_disabled(ImmTestHarness &h, const char *name) {
   auto *cmp = h.find(name);
   return cmp && ui::is_disabled(AutoLayout::to_ent_static(cmp->id));
 }
+ComponentConfig stepper_cfg(float width = 360) {
+  return ComponentConfig{}
+      .with_size({pixels(width), pixels(48)})
+      .with_font(UIComponent::DEFAULT_FONT, pixels(18));
+}
 } // namespace
 
 TEST(clamped_stepper_stops_at_both_ends) {
@@ -362,9 +367,7 @@ TEST(clamped_stepper_stops_at_both_ends) {
   const auto build = [&] {
     h.begin_frame();
     auto result = stepper(h.context(), mk(h.root(), 0), options, index,
-                          ComponentConfig{}
-                              .with_size({pixels(360), pixels(48)})
-                              .with_font(UIComponent::DEFAULT_FONT, pixels(18)),
+                          stepper_cfg(),
                           1, StepperEnds::Clamp);
     h.layout_only();
     return result;
@@ -394,8 +397,6 @@ TEST(clamped_stepper_stops_at_both_ends) {
   CHECK(!build());
   CHECK(index == 2);
 
-  // A stale index past the end lands on the end, where a wrapping stepper
-  // would fold 7 back to 1.
   index = 7;
   CHECK(!build());
   CHECK(index == 2);
@@ -407,17 +408,13 @@ TEST(wrapping_stepper_keeps_both_arrows_and_its_modulo) {
   size_t index = 7;
   h.begin_frame();
   stepper(h.context(), mk(h.root(), 0), options, index,
-          ComponentConfig{}
-              .with_size({pixels(360), pixels(48)})
-              .with_font(UIComponent::DEFAULT_FONT, pixels(18)));
+          stepper_cfg());
   h.layout_only();
   CHECK(index == 1);
   index = 0;
   h.begin_frame();
   stepper(h.context(), mk(h.root(), 0), options, index,
-          ComponentConfig{}
-              .with_size({pixels(360), pixels(48)})
-              .with_font(UIComponent::DEFAULT_FONT, pixels(18)));
+          stepper_cfg());
   h.layout_only();
   CHECK(!arrow_disabled(h, "stepper_left"));
   CHECK(!arrow_disabled(h, "stepper_right"));
@@ -440,9 +437,7 @@ TEST(clamped_stepper_shows_no_neighbour_past_the_end) {
   const auto build = [&] {
     h.begin_frame();
     stepper(h.context(), mk(h.root(), 0), options, index,
-            ComponentConfig{}
-                .with_size({pixels(420), pixels(48)})
-                .with_font(UIComponent::DEFAULT_FONT, pixels(18)),
+            stepper_cfg(420),
             3, StepperEnds::Clamp);
     h.layout_only();
   };
@@ -460,9 +455,7 @@ TEST(clamped_integer_stepper_stops_at_its_range) {
     h.begin_frame();
     auto result = integer_stepper(
         h.context(), mk(h.root(), 0), page, 1, 400,
-        ComponentConfig{}
-            .with_size({pixels(300), pixels(48)})
-            .with_font(UIComponent::DEFAULT_FONT, pixels(18)),
+        stepper_cfg(300),
         StepperEnds::Clamp);
     h.layout_only();
     return result;
@@ -486,9 +479,7 @@ TEST(single_clamped_option_disables_both_arrows) {
   size_t index = 0;
   h.begin_frame();
   stepper(h.context(), mk(h.root(), 0), options, index,
-          ComponentConfig{}
-              .with_size({pixels(300), pixels(48)})
-              .with_font(UIComponent::DEFAULT_FONT, pixels(18)),
+          stepper_cfg(300),
           1, StepperEnds::Clamp);
   h.layout_only();
   CHECK(arrow_disabled(h, "stepper_left"));

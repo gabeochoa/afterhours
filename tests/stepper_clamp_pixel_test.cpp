@@ -1,7 +1,3 @@
-// Both bounds in one frame, on headless raylib. stepper_test owns the
-// behaviour; this proves the disabled end is visible rather than merely
-// flagged, and writes the frame the PR shows.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/graphics.h>
@@ -89,8 +85,6 @@ TEST(clamped_stepper_bounds_render) {
   auto cap = capture_render_texture_rgba(graphics::get_render_texture());
   CHECK(cap.has_value());
   if (!cap) return;
-  // Something was drawn in each stepper's band, and the two clamped bands
-  // are not the same picture: the value and the dead arrow moved.
   const auto band_ink = [&](int y0, int y1) {
     int ink = 0;
     for (int y = y0; y < y1; y++)
@@ -104,11 +98,12 @@ TEST(clamped_stepper_bounds_render) {
   };
   const int first_ink = band_ink(118, 190);
   const int last_ink = band_ink(254, 326);
+  const int wrap_ink = band_ink(390, 462);
   fprintf(stderr, "        band ink first=%d last=%d wrap=%d\n", first_ink,
-          last_ink, band_ink(390, 462));
+          last_ink, wrap_ink);
   CHECK(first_ink > 100);
   CHECK(last_ink > 100);
-  CHECK(band_ink(390, 462) > 100);
+  CHECK(wrap_ink > 100);
 
   auto png = capture_render_texture_png(graphics::get_render_texture());
   CHECK(png.has_value());

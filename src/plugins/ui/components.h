@@ -166,8 +166,7 @@ struct HasSliderState : BaseComponent {
 // really just a dropdown variant where only the selected element is shown.
 struct HasStepperState : BaseComponent {
   bool changed_since = false;
-  // Rewritten every build, because the left/right listener is installed once
-  // and has to answer for the ends the caller asked for this frame.
+  // Rewritten every build; the listener is installed only once.
   bool wraps = true;
   size_t index;
   size_t num_options;

@@ -810,16 +810,11 @@ delayed_busy(HasUIContext auto &ctx, EntityParent ep_pair,
 /// // Show prev/current/next:
 /// if (stepper(ctx, mk(parent), opts, idx, {}, 3)) { /* changed */ }
 /// ```
-// What a stepper does at its ends. Wrap is a list of difficulties, where
-// High to Low in one press is the point. Clamp is a page number or a font
-// size, where wrapping from 1 to 400 is a bug with an arrow on it: the end
-// arrow is disabled, the keyboard stops, and a neighbour slot past the end
-// is empty rather than showing the other end.
+// Clamp stops at the ends; Wrap cycles. Wrap stays the default.
 enum class StepperEnds { Wrap, Clamp };
 
 namespace detail {
-// The index one step along, or where it already was. Callers compare, so a
-// clamped press at an end reports no change rather than a change to itself.
+// Returns the same index at a clamped end, so no change is reported.
 inline size_t stepped_index(size_t index, size_t count, int dir, bool wraps) {
   if (count == 0)
     return 0;
@@ -828,6 +823,17 @@ inline size_t stepped_index(size_t index, size_t count, int dir, bool wraps) {
   if (dir < 0)
     return index == 0 ? 0 : index - 1;
   return std::min(index + 1, count - 1);
+}
+
+inline void step_stepper(HasStepperState &state, int dir) {
+  if (state.num_options == 0)
+    return;
+  const size_t stepped =
+      stepped_index(state.index, state.num_options, dir, state.wraps);
+  if (stepped == state.index)
+    return;
+  state.index = stepped;
+  state.changed_since = true;
 }
 
 // One stepper over a count and a label function. Numbers can use it without
@@ -841,8 +847,7 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
                             StepperEnds ends = StepperEnds::Wrap) {
   auto [entity, parent] = deref(ep_pair);
   const bool wraps = ends == StepperEnds::Wrap;
-  // A stale index past a clamped range belongs at the end it fell off, not
-  // folded back into the middle by a modulo nobody asked for.
+  // A stale clamped index lands on its end, not in the middle.
   const auto settle = [&](size_t index) {
     return wraps ? index % count : std::min(index, count - 1);
   };
@@ -880,15 +885,7 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
 
   entity.addComponentIfMissing<ui::HasLeftRightListener>(
       [](Entity &ent, int dir) {
-        auto &state = ent.get<HasStepperState>();
-        if (state.num_options == 0)
-          return;
-        const size_t stepped = detail::stepped_index(
-            state.index, state.num_options, dir, state.wraps);
-        if (stepped == state.index)
-          return;
-        state.index = stepped;
-        state.changed_since = true;
+        detail::step_stepper(ent.get<HasStepperState>(), dir);
       });
 
   // Shared arrow button config
@@ -901,14 +898,6 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
                        .with_custom_text_color(ctx.theme.font_muted)
                        .with_alignment(TextAlignment::Center);
 
-  const auto step = [&](int dir) {
-    const size_t stepped = detail::stepped_index(
-        stepperState.index, stepperState.num_options, dir, wraps);
-    if (stepped == stepperState.index)
-      return;
-    stepperState.index = stepped;
-    stepperState.changed_since = true;
-  };
   const bool at_start = !wraps && stepperState.index == 0;
 
   // Left arrow <
@@ -917,7 +906,7 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
                  .with_label("<")
                  .with_disabled(config.disabled || at_start)
                  .with_debug_name("stepper_left")))
-    step(-1);
+    detail::step_stepper(stepperState, -1);
 
   // Value display — render num_visible labels centered on current selection
   // num_visible=1: just current
@@ -960,12 +949,9 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
     }
 
     bool is_center = (offset == 0);
-    // Past a clamped end there is no neighbour, and showing the other end
-    // would promise a press that does nothing. The slot is empty.
-    const bool past_end =
-        !wraps && (static_cast<std::int64_t>(stepperState.index) + offset < 0 ||
-                   static_cast<std::int64_t>(stepperState.index) + offset >=
-                       static_cast<std::int64_t>(count));
+    const auto slot =
+        static_cast<std::int64_t>(stepperState.index) + offset;
+    const bool past_end = !wraps && (slot < 0 || slot >= static_cast<std::int64_t>(count));
     div(ctx, mk(label_container.ent(), static_cast<int>(i)),
         ComponentConfig::inherit_from(config, "stepper_value")
             .without_border()
@@ -980,8 +966,7 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_debug_name(is_center ? "stepper_value" : "stepper_neighbor"));
   }
 
-  // Asked here, not beside at_start: a left press this frame may have
-  // just stepped off the end.
+  // Asked here: a left press may have just stepped off the end.
   const bool at_end = !wraps && stepperState.index + 1 >= count;
   // Right arrow >
   if (button(ctx, mk(entity),
@@ -989,7 +974,7 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
                  .with_label(">")
                  .with_disabled(config.disabled || at_end)
                  .with_debug_name("stepper_right")))
-    step(1);
+    detail::step_stepper(stepperState, 1);
 
   apply_accessibility(entity, config, AccessibleRole::Stepper, config.label,
                       label_for(stepperState.index % count));
