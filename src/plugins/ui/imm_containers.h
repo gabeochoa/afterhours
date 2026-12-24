@@ -20,6 +20,7 @@
 #include "rendering.h"
 #include "rounded_corners.h"
 
+#include "widget_motion.h"
 #include "imm_primitives.h"
 #include "imm_layout.h"
 #include "imm_controls.h"
@@ -79,15 +80,25 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   if (config_size.x_axis.dim != Dim::Children)
     config_size.x_axis = percent(1.f);
 
+  const bool animated = config.widget_motion;
   bool has_label_child = !label_str.empty();
+  ComponentSize label_size = config_size;
+  ComponentSize trigger_size = config_size;
   if (has_label_child) {
-    config_size = config_size.scale_x(0.5f);
+    if (config.dropdown_label_width.has_value()) {
+      // The label takes the width the caller asked for and the trigger
+      // takes the rest, instead of both being halved whatever they hold.
+      label_size.x_axis = *config.dropdown_label_width;
+      trigger_size.x_axis = expand();
+    } else {
+      label_size = trigger_size = config_size.scale_x(0.5f);
+    }
     button_corners = RoundedCorners(button_corners).left_sharp();
 
     auto label = div(
         ctx, mk(entity),
         ComponentConfig::inherit_from(config, "dropdown_label")
-            .with_size(config_size)
+            .with_size(label_size)
             .with_label(std::string(label_str))
             .with_color_usage(config.color_usage == Theme::Usage::Default
                 ? Theme::Usage::None : config.color_usage)
@@ -99,6 +110,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   // Index of the trigger button within the dropdown entity's children
   const size_t trigger_child_index = label_str.empty() ? 0 : 1;
 
+  EntityID trigger_label_id = -1;
   const auto on_option_click = [&](Entity &, size_t opt) {
     dropdownState.on = false;
     dropdownState.last_option_clicked = opt;
@@ -106,12 +118,37 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
     EntityID id = entity.get<UIComponent>().children[trigger_child_index];
     Entity &trigger = UICollectionHolder::getEntityForIDEnforce(id);
-    trigger.get<ui::HasLabel>().label =
-        fmt::format("{}{}", std::string(options[opt]),
-                    config.dropdown_closed_indicator.value_or(
-                        ComponentConfig::DEFAULT_DROPDOWN_CLOSED));
+    if (trigger_label_id >= 0) {
+      // Animated triggers keep their text in a child beside the chevron.
+      UICollectionHolder::getEntityForIDEnforce(trigger_label_id)
+          .get<ui::HasLabel>()
+          .label = std::string(options[opt]);
+    } else {
+      trigger.get<ui::HasLabel>().label =
+          fmt::format("{}{}", std::string(options[opt]),
+                      config.dropdown_closed_indicator.value_or(
+                          ComponentConfig::DEFAULT_DROPDOWN_CLOSED));
+    }
     ctx.set_focus(trigger.id);
   };
+
+  // Presence is two tracks, not one, because reduced motion treats the
+  // halves differently: the tray still fades, while its slide and the
+  // chevron's turn land where they are going.
+  float presence_fade = dropdownState.on ? 1.f : 0.f;
+  float presence_move = presence_fade;
+  bool presence_active = false;
+  const auto aim_presence = [&] {
+    if (!animated)
+      return;
+    const float goal = dropdownState.on ? 1.f : 0.f;
+    auto &fade = detail::widget_track<float>(entity, detail::WidgetTrack::DropdownFade);
+    auto &move = detail::widget_track<float>(entity, detail::WidgetTrack::DropdownMove);
+    presence_fade = detail::aim_widget_fade(fade, goal, motion::Spring::smooth());
+    presence_move = detail::aim_widget_transform(move, goal, motion::Spring::drawer());
+    presence_active = fade.active() || move.active();
+  };
+  aim_presence();
 
   auto current_option = std::string(options[dropdownState.last_option_clicked]);
   auto drop_closed = config.dropdown_closed_indicator.value_or(
@@ -137,18 +174,52 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   // Re-adding this would require restoring: ComponentConfig hot_siblings api,
   // ui::BringsHotSiblings component, and the rendering propagation logic.
   auto trigger_config = ComponentConfig::inherit_from(config, "option 1")
-      .with_size(config_size)
-      .with_label(main_button_label)
+      .with_size(trigger_size)
+      .with_label(animated ? std::string() : main_button_label)
       .with_rounded_corners(button_corners)
       .with_render_layer(config.render_layer);
+  if (animated)
+    trigger_config.with_flex_direction(FlexDirection::Row)
+        .with_align_items(AlignItems::Center)
+        .with_no_wrap()
+        .with_padding(Padding{.left = pixels(12), .right = pixels(12)})
+        .with_gap(pixels(8));
   if (config.color_usage == Theme::Usage::Default && !config.custom_color) {
     trigger_config.with_color_usage(Theme::Usage::Secondary);
     if (!trigger_config.has_border())
       trigger_config.with_border(ctx.theme.control_border(ctx.theme.secondary), 1.f);
   }
   auto main_btn = button(ctx, mk(entity), trigger_config);
+  if (animated) {
+    // Real children instead of a glyph glued to the label: the text can
+    // ellipsize on its own, and the chevron is a line-drawn entity the
+    // presence track can actually turn.
+    auto text = div(ctx, mk(main_btn.ent(), 0),
+                    ComponentConfig::inherit_from(config, "dropdown_value")
+                        .with_size(ComponentSize{expand(), percent(1.f)})
+                        .with_label(current_option)
+                        .with_transparent_bg()
+                        .without_border()
+                        .disable_rounded_corners()
+                        .with_ignore_pointer_events()
+                        .with_skip_tabbing(true));
+    trigger_label_id = text.ent().id;
+    const float chevron = resolve_to_pixels(h720(16.f), ctx.screen_height);
+    const Color chevron_colour = config.custom_text_color.value_or(ctx.theme.font);
+    div(ctx, mk(main_btn.ent(), 1),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(chevron), pixels(chevron)})
+            .with_transparent_bg()
+            .with_line({0.15f, 0.35f}, {0.5f, 0.7f}, chevron_colour, 2.f)
+            .with_line({0.5f, 0.7f}, {0.85f, 0.35f}, chevron_colour, 2.f)
+            .with_rotation(180.f * presence_move)
+            .with_ignore_pointer_events()
+            .with_skip_tabbing(true)
+            .with_debug_name("dropdown_chevron"));
+  }
   if (main_btn) {
     dropdownState.on = !dropdownState.on;
+    aim_presence();
   }
 
   // Mark the label + main dropdown button as a focus cluster, but do not
@@ -157,8 +228,12 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   // Mark the main dropdown button as part of the cluster
   main_btn.ent().template addComponentIfMissing<InFocusCluster>();
 
-  // When open, show options in a tray for arrow-key navigation
-  if (dropdownState.on) {
+  // When open, show options in a tray for arrow-key navigation. An animated
+  // tray also stays mounted through its exit, inert, so closing has
+  // something to fade instead of vanishing on the click.
+  const bool tray_exiting = animated && !dropdownState.on &&
+                            (presence_active || presence_fade > 0.001f);
+  if (dropdownState.on || tray_exiting) {
     // Flip above the trigger when the tray would run off the bottom. Options
     // are uniform, so the height is known before layout.
     const RectangleType anchor = entity.template get<UIComponent>().rect();
@@ -171,22 +246,30 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
         anchor, anchor.width, tray_h, ctx.screen_width, ctx.screen_height,
         overlay::Placement::Below);
 
-    auto options_tray =
-        tray(ctx, mk(entity),
-             ComponentConfig::inherit_from(config, "dropdown_options_tray")
-                 .with_size(ComponentSize{percent(1.0f),
-                                          pixels(tray_h)})
-                 .with_overflow(Overflow::Scroll, Axis::Y)
-                 .with_flex_direction(FlexDirection::Column)
-                 .with_no_wrap()
-                 .with_absolute_position()
-                 .with_translate(pixels(placed.x - anchor.x),
-                                 pixels(placed.y - anchor.y))
-                 .with_render_layer(config.render_layer +
-                                    overlay::OVERLAY_BASE));
+    // The tray comes from the trigger's edge: below it starts a little
+    // high, flipped above it starts a little low.
+    const float slide =
+        animated ? (1.f - presence_move) *
+                       resolve_to_pixels(h720(8.f), ctx.screen_height) *
+                       (placed.used == overlay::Placement::Above ? 1.f : -1.f)
+                 : 0.f;
+    auto tray_config =
+        ComponentConfig::inherit_from(config, "dropdown_options_tray")
+            .with_size(ComponentSize{percent(1.0f), pixels(tray_h)})
+            .with_overflow(Overflow::Scroll, Axis::Y)
+            .with_flex_direction(FlexDirection::Column)
+            .with_no_wrap()
+            .with_absolute_position()
+            .with_translate(pixels(placed.x - anchor.x),
+                            pixels(placed.y - anchor.y + slide))
+            .with_opacity(animated ? presence_fade : 1.f)
+            .with_render_layer(config.render_layer + overlay::OVERLAY_BASE);
+    if (tray_exiting)
+      tray_config.with_inert();
+    auto options_tray = tray(ctx, mk(entity), tray_config);
 
     // Set tray selection to current option only when first opened
-    if (!dropdownState.was_open_last_frame &&
+    if (dropdownState.on && !dropdownState.was_open_last_frame &&
         options_tray.ent().template has<HasTray>()) {
       options_tray.ent().template get<HasTray>().selection_index =
           static_cast<int>(dropdownState.last_option_clicked);
@@ -199,21 +282,25 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
                                             fmt::format("dropdown_opt_{}", i))
                   .with_size(ComponentSize{percent(1.0f), pixels(row_height)})
                   .with_label(std::string(options[i])))) {
-        on_option_click(entity, i);
+        // A stale click flag from the closing click is still set on the
+        // exiting tray; only an open tray takes a selection.
+        if (dropdownState.on)
+          on_option_click(entity, i);
       }
     }
 
     // Move focus to tray when first opened
-    if (!dropdownState.was_open_last_frame) {
+    if (dropdownState.on && !dropdownState.was_open_last_frame) {
       ctx.set_focus(options_tray.ent().id);
     }
 
     // Escape or an outside press closes without changing selection
     using IA = typename std::remove_reference_t<decltype(ctx)>::value_type;
-    const bool outside_press = dropdownState.was_open_last_frame &&
+    const bool outside_press = dropdownState.on &&
+        dropdownState.was_open_last_frame &&
         ctx.mouse.just_pressed &&
         !is_point_inside_entity_tree(entity.id, ctx.mouse.pos);
-    if (ctx.pressed(IA::MenuBack) || outside_press) {
+    if (dropdownState.on && (ctx.pressed(IA::MenuBack) || outside_press)) {
       dropdownState.on = false;
       EntityID trigger_id =
           entity.get<UIComponent>().children[trigger_child_index];
@@ -346,6 +433,14 @@ ElementResult navigation_bar(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 
+// The tab the selection came from, or nothing until it first changes. Pair
+// it with index_delta_slide(previous, active, distance) to bring the new
+// panel in from the side the user moved towards.
+inline std::optional<size_t> tab_previous_index(const Entity &tabs) {
+  return tabs.has<HasTabState>() ? tabs.get<HasTabState>().previous_index
+                                 : std::nullopt;
+}
+
 /// Tab container - horizontal row of tabs for organizing content into panels
 ///
 /// @param ctx The UI context
@@ -408,6 +503,25 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
                  "tab_container");
 
   bool changed = false;
+  HasTabState &tab_state = entity.addComponentIfMissing<HasTabState>();
+  if (!tab_state.primed) {
+    tab_state.active_index = active_tab;
+    tab_state.primed = true;
+  } else if (tab_state.active_index >= tab_labels.size()) {
+    // The tabs shrank past the selection. That is a new bar, not a move
+    // from a tab that no longer exists.
+    tab_state.active_index = active_tab;
+    tab_state.previous_index.reset();
+  }
+  const bool animated = config.widget_motion;
+  // Until a layout has given the tabs real rects there is nothing for the
+  // indicator to sit under, so the active tab keeps its own underline for
+  // that first frame instead of showing none.
+  const bool indicator_primed =
+      animated && entity.has<motion::HasTracks>() &&
+      detail::widget_track<RectangleType>(entity, detail::WidgetTrack::TabIndicator)
+          .started();
+  std::vector<RectangleType> tab_rects;
 
   size_t i = 0;
   for (const auto &label : tab_labels) {
@@ -420,12 +534,14 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
                   : afterhours::colors::darken(ctx.theme.background, 0.92f);
     Color tab_text = is_active ? ctx.theme.font : ctx.theme.font_muted;
 
-    // Active tab: bold accent underline (4px)
+    // Active tab: bold accent underline (4px), unless the sliding
+    // indicator is drawing it as one entity for the whole bar
     // Inactive tab: subtle muted line to separate from content
+    const bool own_underline = is_active && !indicator_primed;
     Color underline_color =
-        is_active ? ctx.theme.accent
-                  : afterhours::colors::darken(ctx.theme.background, 0.80f);
-    float underline_h = is_active ? 4.0f : 1.0f;
+        own_underline ? ctx.theme.accent
+                      : afterhours::colors::darken(ctx.theme.background, 0.80f);
+    float underline_h = own_underline ? 4.0f : 1.0f;
 
     // Tabs share the bar via expand() (even distribution), but each tab gets a
     // min-width equal to its own label so long labels never ellipsize when the
@@ -451,12 +567,52 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
     // Content-fit floor: never shrink a tab below its label width (+ padding).
     tab.ent().template get<UIComponent>().set_min_width(
         Size{Dim::Text, 0.f, 1.f});
+    // Last layout's rect: the tabs have just been rebuilt, and this frame's
+    // positions are not known until autolayout runs after the build.
+    tab_rects.push_back(tab.cmp().rect());
     if (tab) {
       active_tab = i;
       changed = true;
     }
 
     ++i;
+  }
+
+  const bool selection_moved = active_tab != tab_state.active_index;
+  if (selection_moved) {
+    tab_state.previous_index = tab_state.active_index;
+    tab_state.active_index = active_tab;
+  }
+  if (animated && active_tab < tab_rects.size()) {
+    const RectangleType bar = entity.template get<UIComponent>().rect();
+    const RectangleType tab = tab_rects[active_tab];
+    if (bar.width > 0.f && tab.width > 0.f) {
+      const RectangleType goal{tab.x - bar.x, tab.y - bar.y + tab.height - 4.f,
+                               tab.width, 4.f};
+      auto &track = detail::widget_track<RectangleType>(
+          entity, detail::WidgetTrack::TabIndicator);
+      // One Rect track, so a jump between uneven tabs glides and stretches
+      // in the same move. A resize is not a selection change, so an idle
+      // indicator snaps to its tab rather than chasing the window edge.
+      if (!track.started() || motion::is_instant() || motion::is_reduced() ||
+          (!selection_moved && !track.active()))
+        track.from(goal);
+      else if (track.target().x != goal.x || track.target().y != goal.y ||
+               track.target().width != goal.width)
+        track.to(goal, motion::Spring::smooth());
+      const RectangleType at = track.value();
+      div(ctx, mk(entity),
+          ComponentConfig{}
+              .with_size(ComponentSize{pixels(std::max(0.f, at.width)),
+                                       pixels(at.height)})
+              .with_absolute_position()
+              .with_translate(pixels(at.x), pixels(at.y))
+              .with_custom_background(ctx.theme.accent)
+              .with_ignore_pointer_events()
+              .with_skip_tabbing(true)
+              .with_render_layer(config.render_layer + 1)
+              .with_debug_name("tab_indicator"));
+    }
   }
 
   return ElementResult{changed, entity, static_cast<int>(active_tab)};
