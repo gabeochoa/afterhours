@@ -2,7 +2,6 @@
 
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/src/plugins/input_binding_codec.h>
 #include <afterhours/src/plugins/input_types.h>

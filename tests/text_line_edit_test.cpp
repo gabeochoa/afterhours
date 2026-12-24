@@ -8,7 +8,6 @@
 // which is wrong on macOS, where word ops are Option, Cmd+Left is line
 // start, and Cmd+Backspace is delete-to-line-start (hanabi #264).
 #define FMT_HEADER_ONLY
-#include <fmt/format.h>
 
 #include <afterhours/ah.h>
 #include <afterhours/src/plugins/ui.h>
