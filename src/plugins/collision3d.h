@@ -9,20 +9,9 @@
 
 #include "../developer.h"
 
-// collision3d: a static-shape world (AABB / sphere / Y-capsule / heightfield).
-//
-// Semantics, uniformly across raycast and overlap queries:
-// - A heightfield is SOLID BELOW its surface: (x, y, z) inside its XZ bounds
-//   is solid iff y <= sample(x, z). Overlaps and raycasts use that one rule.
-// - Heightfield answers are sampled, not exact: overlap grids and raycast
-//   marching sample the surface at an XZ spacing of at most
-//   kHeightfieldSampleStep (0.25), capped at 65 grid points per axis /
-//   8192 march steps, so the spacing grows past 0.25 on wider footprints.
-//   A peak narrower than the effective spacing can be missed. AABB, sphere
-//   and capsule queries are exact.
-// - Inside-origin raycast policy (every shape): an origin inside or on a
-//   shape reports that shape at t = 0, point = origin, normal = -dir.
-//   Outside origins report the nearest entry surface in front of the ray.
+// Heightfield solid iff y <= sample(x,z) inside XZ bounds.
+// Sampled at 0.25, capped 65 grid/8192 steps; narrower peaks can miss. Other shapes exact.
+// Inside/on ray origin: t=0, point=origin, normal=-dir.
 namespace afterhours::collision3d {
 
 inline constexpr float kHeightfieldSampleStep = 0.25f;
@@ -76,7 +65,7 @@ struct Hit {
 struct Overlap { Kind kind; int index; MaterialId material; };
 
 namespace detail {
-// d is unit length (raycast normalizes it). Inside policy: t = 0, n = -d.
+// d is unit length.
 inline bool ray_aabb(Vector3Type o, Vector3Type d, const AABB &b, float &t_out, Vector3Type &n_out) {
   if (o.x >= b.min.x && o.x <= b.max.x && o.y >= b.min.y && o.y <= b.max.y && o.z >= b.min.z && o.z <= b.max.z) {
     t_out = 0.f;
@@ -146,12 +135,7 @@ inline float point_aabb_dist_sq(Vector3Type p, Vector3Type qmin, Vector3Type qma
   return dx * dx + dy * dy + dz * dz;
 }
 
-// Exact squared distance between segment ab and an AABB. The squared
-// point-to-box distance along the segment is piecewise quadratic in t, with
-// breakpoints where the segment crosses a box slab plane; on each piece the
-// minimum is the clamped quadratic vertex. Checking every piece's vertex
-// and the breakpoints gives the exact minimum (no expanded-box shortcut,
-// which over-reports near box corners/edges).
+// Exact piecewise-quadratic segment/AABB distance; expanded box over-reports corners.
 inline float segment_aabb_dist_sq(Vector3Type a, Vector3Type b, Vector3Type qmin, Vector3Type qmax) {
   const float pa[3] = {a.x, a.y, a.z};
   const float da[3] = {b.x - a.x, b.y - a.y, b.z - a.z};
@@ -187,16 +171,13 @@ inline float segment_aabb_dist_sq(Vector3Type a, Vector3Type b, Vector3Type qmin
   return best;
 }
 
-// Grid points over [lo, hi] at kHeightfieldSampleStep spacing, endpoints
-// included, capped at kHeightfieldMaxGridPoints points (spacing then grows).
+// Endpoints included; cap grows spacing.
 inline int hf_grid_intervals(float lo, float hi) {
   if (hi - lo < 1e-12f) return 0;
   int intervals = (int)std::ceil((hi - lo) / kHeightfieldSampleStep);
   return std::clamp(intervals, 1, kHeightfieldMaxGridPoints - 1);
 }
 
-// Highest sampled surface over a footprint rectangle (already clipped to
-// the heightfield bounds by the caller).
 inline float hf_max_over_rect(const Heightfield &h, float x0, float x1, float z0, float z1) {
   int nx = hf_grid_intervals(x0, x1), nz = hf_grid_intervals(z0, z1);
   float best = -std::numeric_limits<float>::max();
@@ -274,8 +255,7 @@ inline std::optional<Hit> raycast(const World &w, Vector3Type origin, Vector3Typ
     if (!h.sample) continue;
     auto at = [&](float t) { return Vector3Type{origin.x + d.x * t, origin.y + d.y * t, origin.z + d.z * t}; };
     auto f_at = [&](float t) { Vector3Type p = at(t); return p.y - h.sample(p.x, p.z); };
-    // Clip the ray to the XZ bounds (2D slab), so the march below scales
-    // with the terrain footprint along the ray, not with max_dist.
+    // Clip XZ so march scales with terrain, not max_dist.
     float t_enter = 0.f, t_exit = max_dist;
     Vector3Type entry_normal{0, 0, 0};
     bool clipped = true;
@@ -308,8 +288,6 @@ inline std::optional<Hit> raycast(const World &w, Vector3Type origin, Vector3Typ
       consider(t0, entry_normal, h.material, Kind::Heightfield, i);
       continue;
     }
-    // March the clipped interval at kHeightfieldSampleStep XZ spacing
-    // (capped at kHeightfieldMaxRaySteps; spacing grows past the cap).
     float xz_len = std::sqrt(d.x * d.x + d.z * d.z) * (t1 - t0);
     int steps = std::clamp((int)std::ceil(xz_len / kHeightfieldSampleStep), 1, kHeightfieldMaxRaySteps);
     float prev_t = t0;
@@ -346,16 +324,12 @@ inline std::vector<Overlap> overlap_aabb(const World &w, Vector3Type qmin, Vecto
   }
   for (int i = 0; i < (int)w.capsules.size(); i++) {
     const Capsule &c = w.capsules[i];
-    // Exact: capsule overlaps iff its axis segment comes within radius of
-    // the box (segment-to-AABB distance, not a radius-expanded box test).
     float dist_sq = detail::segment_aabb_dist_sq(detail::capsule_a(c), detail::capsule_b(c), qmin, qmax);
     if (dist_sq <= c.radius * c.radius) out.push_back({Kind::Capsule, i, c.material});
   }
   for (int i = 0; i < (int)w.heightfields.size(); i++) {
     const Heightfield &h = w.heightfields[i];
     if (!h.sample || qmax.x < h.min_x || qmin.x > h.max_x || qmax.z < h.min_z || qmin.z > h.max_z) continue;
-    // Solid below the surface: the box overlaps iff the surface somewhere
-    // over the shared footprint reaches the box's bottom (sampled max).
     float x0 = std::max(qmin.x, h.min_x), x1 = std::min(qmax.x, h.max_x);
     float z0 = std::max(qmin.z, h.min_z), z1 = std::min(qmax.z, h.max_z);
     if (detail::hf_max_over_rect(h, x0, x1, z0, z1) >= qmin.y) out.push_back({Kind::Heightfield, i, h.material});
@@ -365,7 +339,6 @@ inline std::vector<Overlap> overlap_aabb(const World &w, Vector3Type qmin, Vecto
 
 inline std::vector<Overlap> overlap_sphere(const World &w, Vector3Type center, float radius) {
   std::vector<Overlap> out;
-  AABB q{{center.x - radius, center.y - radius, center.z - radius}, {center.x + radius, center.y + radius, center.z + radius}};
   for (int i = 0; i < (int)w.aabbs.size(); i++) {
     Vector3Type cp = detail::closest_point_aabb(center, w.aabbs[i]);
     float dx = center.x - cp.x, dy = center.y - cp.y, dz = center.z - cp.z;
@@ -386,10 +359,7 @@ inline std::vector<Overlap> overlap_sphere(const World &w, Vector3Type center, f
   for (int i = 0; i < (int)w.heightfields.size(); i++) {
     const Heightfield &h = w.heightfields[i];
     if (!h.sample) continue;
-    // Solid below the surface: overlap iff at some (x, z) in the sphere's
-    // XZ disc the sphere's underside reaches the surface. Sampled on the
-    // shared heightfield grid over disc ∩ bounds, plus the disc point
-    // closest to the centre, so a peak under the sphere's edge counts.
+    // Grid plus closest disc point, so edge peaks count.
     float x0 = std::max(center.x - radius, h.min_x), x1 = std::min(center.x + radius, h.max_x);
     float z0 = std::max(center.z - radius, h.min_z), z1 = std::min(center.z + radius, h.max_z);
     if (x0 > x1 || z0 > z1) continue;
@@ -411,7 +381,6 @@ inline std::vector<Overlap> overlap_sphere(const World &w, Vector3Type center, f
     }
     if (hit) out.push_back({Kind::Heightfield, i, h.material});
   }
-  (void)q;
   return out;
 }
 

@@ -94,7 +94,6 @@ int main() {
   }
 
   {
-    // Nearest of many: shapes added far-to-near, the closest surface wins.
     World w;
     w.add(AABB{{8, -1, -1}, {9, 1, 1}, 81});
     w.add(Sphere{{12, 0, 0}, 1.f, 84});
@@ -108,8 +107,7 @@ int main() {
           "raycast nearest skips shapes the ray misses");
   }
   {
-    // Capsule vs AABB corner: exact segment-to-box distance, not the
-    // radius-expanded box (which reports box-corner false positives).
+    // Expanded box would false-positive these corners.
     World w;
     w.add(Capsule{{1.4f, 0.5f, 1.4f}, 0.5f, 0.5f, 1});  // dist sqrt(0.32) > 0.5 past the corner
     w.add(Capsule{{1.35f, 1.85f, 1.35f}, 0.5f, 0.5f, 2}); // endpoint dist sqrt(3*0.35^2) > 0.5
@@ -123,7 +121,6 @@ int main() {
           "capsule within radius of aabb corner/face overlaps");
   }
   {
-    // Heightfields are solid below the surface, for both overlap queries.
     World w;
     w.add(Heightfield{[](float x, float z) { return (x > 0.3f && x < 0.7f && z > -0.2f && z < 0.2f) ? 5.f : 0.f; },
                       -10, 10, -10, 10, 6});
@@ -136,7 +133,6 @@ int main() {
     check(overlap_sphere(w, {-3, -0.5f, 0}, 0.4f).size() == 1, "overlap_sphere underground overlaps (solid below)");
   }
   {
-    // Inside-origin policy, every shape: t = 0, point = origin, normal = -dir.
     World wa;
     wa.add(AABB{{-1, -1, -1}, {1, 1, 1}, 1});
     auto ha = raycast(wa, {0, 0, 0}, {1, 0, 0});
@@ -170,8 +166,7 @@ int main() {
     check(side && near(side->t, 10.f) && near3(side->normal, {-1, 0, 0}), "ray enters heightfield solid through its side");
   }
   {
-    // Horizontal ray vs a peak, with a huge max_dist: marching must scale
-    // with the terrain, not tunnel in max_dist-sized steps.
+    // March scales with terrain, not max_dist.
     World w;
     w.add(Heightfield{[](float x, float) { float h = 2.f - 2.f * std::fabs(x - 5.f); return h > 0 ? h : 0.f; },
                       -10, 10, -10, 10, 7});
