@@ -388,6 +388,7 @@ struct FocusRing {
   int segments = 8;
   std::bitset<4> corners;
   bool contrast_edges = true;
+  bool dotted = false;
 
   // Outward expansion `t` of the main ring.
   // TODO: downstream apps keep re-implementing this (puzzle has
@@ -466,6 +467,8 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
       custom ? entity.get<HasRoundedCorners>().segments : context.theme.segments;
 
   ring.contrast_edges = context.theme.focus_ring_contrast;
+  ring.dotted =
+      cmp.focus_ring_dotted.value_or(context.theme.focus_ring_dotted);
   ring.color = context.theme.from_usage(Theme::Usage::Focus);
   const float lum = colors::luminance(ring.color);
   ring.contrast = lum > 0.5f ? Color{0, 0, 0, 180} : Color{255, 255, 255, 180};
@@ -541,6 +544,25 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
   return {};
 }
 
+// Border inks inward, solid ring outward: shift thickness-1 to share its band.
+template <typename Fn>
+void for_each_dotted_focus_stroke(const FocusRing &ring, Fn &&fn) {
+  const auto pattern = [](float thickness) {
+    return border_dash_lengths(
+        BorderSide{Color{}, pixels(thickness),
+                   BorderStyle::Dotted});
+  };
+  if (ring.contrast_edges)
+    fn(ring.outer_contrast(), ring.roundness_at(ring.thickness), 1.f,
+       ring.contrast, pattern(1.f));
+  if (ring.contrast_edges && ring.rect.width > 2.f && ring.rect.height > 2.f)
+    fn(ring.inner_contrast(), ring.roundness_at(-1.f), 1.f, ring.contrast,
+       pattern(1.f));
+  const float out = std::max(0.f, ring.thickness - 1.f);
+  fn(ring.expanded(out), ring.roundness_at(out), ring.thickness, ring.color,
+     pattern(ring.thickness));
+}
+
 inline void draw_focus_paint(const FocusPaint &paint) {
   const auto &ring = paint.ring;
   if (paint.clip) {
@@ -550,6 +572,17 @@ inline void draw_focus_paint(const FocusPaint &paint) {
   }
   capture::Scope attribute(paint.entity_id, paint.layer);
   push_rotation(paint.rotation_pivot.x, paint.rotation_pivot.y, paint.rotation);
+  if (ring.dotted) {
+    for_each_dotted_focus_stroke(
+        ring, [&](RectangleType rect, float roundness, float thickness,
+                  Color color, const std::vector<float> &pattern) {
+          draw_dashed_border(rect, roundness, ring.segments, ring.corners,
+                             thickness, color, pattern);
+        });
+    pop_rotation();
+    if (paint.clip) end_scissor_mode();
+    return;
+  }
   if (ring.contrast_edges)
     draw_rectangle_rounded_lines(ring.outer_contrast(), ring.roundness_at(ring.thickness),
                                  ring.segments, ring.contrast, ring.corners);
@@ -570,6 +603,19 @@ inline void collect_focus_paint(RenderCommandBuffer &buffer, const FocusPaint &p
     buffer.add_scissor_start(static_cast<int>(r.x), static_cast<int>(r.y),
                               static_cast<int>(r.width), static_cast<int>(r.height),
                               paint.layer, paint.entity_id);
+  }
+  if (ring.dotted) {
+    for_each_dotted_focus_stroke(
+        ring, [&](RectangleType rect, float roundness, float thickness,
+                  Color color, const std::vector<float> &pattern) {
+          buffer.add_border(rect, color, roundness, ring.segments, ring.corners,
+                            thickness, paint.layer, paint.entity_id,
+                            BorderEdge::All, paint.rotation,
+                            paint.rotation_pivot.x, paint.rotation_pivot.y,
+                            pattern);
+        });
+    if (paint.clip) buffer.add_scissor_end(paint.layer, paint.entity_id);
+    return;
   }
   if (ring.contrast_edges)
     buffer.add_rounded_rectangle_outline(ring.outer_contrast(), ring.contrast,
