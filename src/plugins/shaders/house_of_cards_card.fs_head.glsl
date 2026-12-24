@@ -13,3 +13,6 @@ uniform int grid;
 uniform int tile;
 uniform int steps;
 out vec4 finalColor;
+#ifdef AH_CARD_DEPTH_ONLY
+uniform mat4 ahLightVP;
+#endif

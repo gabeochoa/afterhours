@@ -19,6 +19,11 @@ uniform float fogNear;     // fog starts here...
 uniform float fogFar;      // ...and is solid here; fogFar <= fogNear is off
 vec3 lighting(vec3 albedo, vec3 world_pos, vec3 world_normal) {
   float diffuse = max(dot(world_normal, -normalize(lightDir)), 0.0);
+#ifdef AH_SHADOW_MAP
+  // Only the direct light is shadowed. Ambient and fog stay, which is
+  // why the factor is applied here rather than to the finished colour.
+  diffuse *= afterhours_shadow_factor(world_pos, world_normal);
+#endif
   vec3 lit = albedo * (ambientColor + lightColor * diffuse);
   if (fogFar <= fogNear) return lit;
   float fog = clamp((distance(world_pos, camPos) - fogNear) / (fogFar - fogNear),
@@ -78,9 +83,12 @@ vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
   if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
   vec2 a = (origin + clamp(uv, ht, 1.0 - ht)) / float(grid);
   vec4 c = texture(texture0, a);
-#ifdef LIT
+#if defined(LIT) || defined(AH_CARD_DEPTH_ONLY)
   hit = center + X;
-  n = texture(normalTex, a).rgb * 2.0 - 1.0;
+#endif
+#ifdef LIT
+  // A view that contributes nothing doesn't get its normal fetched.
+  if (c.a > 0.0) n = texture(normalTex, a).rgb * 2.0 - 1.0;
 #endif
   return vec4(c.rgb * c.a, c.a);
 }
@@ -88,6 +96,12 @@ vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
 void main() {
   vec3 O = fragCam;
   vec3 D = normalize(fragPos - fragCam);
+  // The quad is the bounding sphere's square, so its corners -- a fifth of
+  // its pixels, before overlap -- hold nothing the three views could find.
+  // One ray-sphere test drops them ahead of nine or more texture fetches.
+  vec3 oc = O - center;
+  float b = dot(oc, D);
+  if (b * b - (dot(oc, oc) - radius * radius) < 0.0) discard;
   vec3 v = normalize(fragCam - center);
   // The camera direction lands in one cell of the view grid; blend the
   // three corners of the triangle it falls in.
@@ -109,17 +123,37 @@ void main() {
   vec4 c1 = sample_view(k1, O, D, h1, n1);
   vec4 c2 = sample_view(k2, O, D, h2, n2);
   vec4 c = w.x * c0 + w.y * c1 + w.z * c2;
+#ifdef AH_CARD_ALPHA_TO_COVERAGE
+  // The baked alpha is coverage already: an edge texel is antialiased by
+  // the bilinear fetch and again by the view blend. Handing it to the
+  // multisample mask keeps the depth binary per sample, which is what an
+  // alpha test was buying, without the hard stair it charged for it.
+  if (c.a < 0.02) discard;
+  float out_alpha = c.a * colDiffuse.a;
+#else
   if (c.a < 0.5) discard;
+  float out_alpha = 1.0;
+#endif
   vec3 albedo = (c.rgb / c.a) * colDiffuse.rgb;
-#ifdef LIT
+#if defined(LIT) || defined(AH_CARD_DEPTH_ONLY)
   // Blend hit points and normals the way the colours were, then light.
   vec3 hit = (w.x * c0.a * h0 + w.y * c1.a * h1 + w.z * c2.a * h2) / c.a;
-  vec3 n = w.x * c0.a * n0 + w.y * c1.a * n1 + w.z * c2.a * n2;
   vec3 world_pos = (fragModel * vec4(hit, 1.0)).xyz;
+#endif
+#ifdef AH_CARD_DEPTH_ONLY
+  // The quad faces the light, so its own depth is a plane through the
+  // centre: a tree would shadow the ground as if it were flat and at the
+  // wrong distance. The baked depth says where the surface was, so that
+  // is what goes in the map.
+  vec4 clip = ahLightVP * vec4(world_pos, 1.0);
+  gl_FragDepth = clip.z / clip.w * 0.5 + 0.5;
+  finalColor = vec4(1.0);
+#elif defined(LIT)
+  vec3 n = w.x * c0.a * n0 + w.y * c1.a * n1 + w.z * c2.a * n2;
   vec3 world_normal = normalize(fragNormalMat * n);
-  finalColor = vec4(lighting(albedo, world_pos, world_normal), 1.0);
+  finalColor = vec4(lighting(albedo, world_pos, world_normal), out_alpha);
 #else
-  finalColor = vec4(albedo, 1.0);
+  finalColor = vec4(albedo, out_alpha);
 #endif
 }
 )AFTERHOURS_GLSL";
@@ -140,6 +174,9 @@ uniform int grid;
 uniform int tile;
 uniform int steps;
 out vec4 finalColor;
+#ifdef AH_CARD_DEPTH_ONLY
+uniform mat4 ahLightVP;
+#endif
 )AFTERHOURS_GLSL";
 
 inline constexpr const char *HOUSE_OF_CARDS_CARD_VS =
@@ -224,6 +261,19 @@ void main() {
 }
 )AFTERHOURS_GLSL";
 
+inline constexpr const char *MODELS_DEPTH_FS =
+    R"AFTERHOURS_GLSL(#version 330
+out vec4 finalColor;
+void main() { finalColor = vec4(1.0); }
+)AFTERHOURS_GLSL";
+
+inline constexpr const char *MODELS_DEPTH_VS =
+    R"AFTERHOURS_GLSL(#version 330
+in vec3 vertexPosition;
+uniform mat4 mvp;
+void main() { gl_Position = mvp * vec4(vertexPosition, 1.0); }
+)AFTERHOURS_GLSL";
+
 inline constexpr const char *MODELS_INSTANCING_FS =
     R"AFTERHOURS_GLSL(#version 330
 in vec2 fragTexCoord;
@@ -291,9 +341,48 @@ void main() {
 }
 )AFTERHOURS_GLSL";
 
+inline constexpr const char *SHADOW_MAP =
+    R"AFTERHOURS_GLSL(// One directional shadow map, for whatever lighting function follows.
+// afterhours_shadow_factor() is how much of the direct light reaches a
+// point: 1 in the open, 0 in shadow, between the two along an edge.
+// DEFAULT_LIGHTING calls it when AH_SHADOW_MAP is defined; a game's own
+// lighting function can call it too, since this is spliced in above it.
+uniform sampler2D ahShadowTex;
+uniform mat4 ahLightVP;
+uniform float ahShadowBias;
+uniform float ahShadowTexel; // 1 / shadow map size
+
+float afterhours_shadow_factor(vec3 world_pos, vec3 world_normal) {
+  vec4 clip = ahLightVP * vec4(world_pos, 1.0);
+  vec3 p = clip.xyz / clip.w * 0.5 + 0.5;
+  // Outside the light's box there is no information, so no shadow. The
+  // far plane is the one edge that gets the opposite answer: behind it
+  // everything the map saw is in front of you.
+  if (p.z > 1.0) return 1.0;
+  if (any(lessThan(p.xy, vec2(0.0))) || any(greaterThan(p.xy, vec2(1.0))))
+    return 1.0;
+  // Slopes facing away from the light sample their own texel at a grazing
+  // angle, so the bias grows as the surface turns. world_normal is only
+  // here for that; the direction itself is the map's, not a uniform the
+  // caller could disagree with.
+  vec3 light_axis = normalize(vec3(ahLightVP[0][2], ahLightVP[1][2],
+                                 ahLightVP[2][2]));
+  float slope = 1.0 - abs(dot(normalize(world_normal), light_axis));
+  float bias = ahShadowBias * (1.0 + 3.0 * slope);
+  float lit = 0.0;
+  for (int y = -1; y <= 1; y++)
+    for (int x = -1; x <= 1; x++) {
+      float stored =
+          texture(ahShadowTex, p.xy + vec2(x, y) * ahShadowTexel).r;
+      lit += p.z - bias <= stored ? 1.0 : 0.0;
+    }
+  return lit / 9.0;
+}
+)AFTERHOURS_GLSL";
+
 // Every source beside what got embedded, for the currency test.
 inline constexpr std::array<
-    std::pair<std::string_view, std::string_view>, 13>
+    std::pair<std::string_view, std::string_view>, 16>
     SOURCES = {{
         {"default_lighting.glsl", DEFAULT_LIGHTING},
         {"house_of_cards_card.fs_body.glsl", HOUSE_OF_CARDS_CARD_FS_BODY},
@@ -303,11 +392,14 @@ inline constexpr std::array<
         {"house_of_cards_depth.vs.glsl", HOUSE_OF_CARDS_DEPTH_VS},
         {"house_of_cards_normal.fs.glsl", HOUSE_OF_CARDS_NORMAL_FS},
         {"house_of_cards_normal.vs.glsl", HOUSE_OF_CARDS_NORMAL_VS},
+        {"models_depth.fs.glsl", MODELS_DEPTH_FS},
+        {"models_depth.vs.glsl", MODELS_DEPTH_VS},
         {"models_instancing.fs.glsl", MODELS_INSTANCING_FS},
         {"models_instancing.vs.glsl", MODELS_INSTANCING_VS},
         {"models_lit.fs_body.glsl", MODELS_LIT_FS_BODY},
         {"models_lit.fs_head.glsl", MODELS_LIT_FS_HEAD},
         {"models_lit.vs.glsl", MODELS_LIT_VS},
+        {"shadow_map.glsl", SHADOW_MAP},
     }};
 
 } // namespace afterhours::shaders
