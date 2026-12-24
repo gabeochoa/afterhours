@@ -440,6 +440,7 @@ lighting_zones_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
+	card_shadow_alpha_test \
 	frustum_test \
 	eye_position_test \
 	instance_batcher_test \
@@ -604,6 +605,7 @@ RAYLIB_TESTS := \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
+	card_shadow_alpha_test \
 	frustum_test \
 	eye_position_test \
 	instance_batcher_test \
@@ -1073,6 +1075,7 @@ $(OUT)/raylib_fallback_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR
 # Shares the examples' Kenney tree rather than checking in a second copy.
 $(OUT)/models_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_FIXTURE=\"$(realpath ../examples/catalog/3d/tree-large.glb)\"
 $(OUT)/house_of_cards_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/card_shadow_alpha_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/shader_files_test: CXXFLAGS_T += -DAFTERHOURS_SHADERS_DIR=\"$(realpath ../src/plugins/shaders)\"
 $(OUT)/instance_batcher_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/instance_batcher_persist_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"

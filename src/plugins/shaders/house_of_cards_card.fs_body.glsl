@@ -48,9 +48,12 @@ vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
   if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);
   vec2 a = (origin + clamp(uv, ht, 1.0 - ht)) / float(grid);
   vec4 c = texture(texture0, a);
-#ifdef LIT
+#if defined(LIT) || defined(AH_CARD_DEPTH_ONLY)
   hit = center + X;
-  n = texture(normalTex, a).rgb * 2.0 - 1.0;
+#endif
+#ifdef LIT
+  // A view that contributes nothing doesn't get its normal fetched.
+  if (c.a > 0.0) n = texture(normalTex, a).rgb * 2.0 - 1.0;
 #endif
   return vec4(c.rgb * c.a, c.a);
 }
@@ -58,6 +61,12 @@ vec4 sample_view(int k, vec3 O, vec3 D, out vec3 hit, out vec3 n) {
 void main() {
   vec3 O = fragCam;
   vec3 D = normalize(fragPos - fragCam);
+  // The quad is the bounding sphere's square, so its corners -- a fifth of
+  // its pixels, before overlap -- hold nothing the three views could find.
+  // One ray-sphere test drops them ahead of nine or more texture fetches.
+  vec3 oc = O - center;
+  float b = dot(oc, D);
+  if (b * b - (dot(oc, oc) - radius * radius) < 0.0) discard;
   vec3 v = normalize(fragCam - center);
   // The camera direction lands in one cell of the view grid; blend the
   // three corners of the triangle it falls in.
@@ -79,16 +88,36 @@ void main() {
   vec4 c1 = sample_view(k1, O, D, h1, n1);
   vec4 c2 = sample_view(k2, O, D, h2, n2);
   vec4 c = w.x * c0 + w.y * c1 + w.z * c2;
+#ifdef AH_CARD_ALPHA_TO_COVERAGE
+  // The baked alpha is coverage already: an edge texel is antialiased by
+  // the bilinear fetch and again by the view blend. Handing it to the
+  // multisample mask keeps the depth binary per sample, which is what an
+  // alpha test was buying, without the hard stair it charged for it.
+  if (c.a < 0.02) discard;
+  float out_alpha = c.a * colDiffuse.a;
+#else
   if (c.a < 0.5) discard;
+  float out_alpha = 1.0;
+#endif
   vec3 albedo = (c.rgb / c.a) * colDiffuse.rgb;
-#ifdef LIT
+#if defined(LIT) || defined(AH_CARD_DEPTH_ONLY)
   // Blend hit points and normals the way the colours were, then light.
   vec3 hit = (w.x * c0.a * h0 + w.y * c1.a * h1 + w.z * c2.a * h2) / c.a;
-  vec3 n = w.x * c0.a * n0 + w.y * c1.a * n1 + w.z * c2.a * n2;
   vec3 world_pos = (fragModel * vec4(hit, 1.0)).xyz;
+#endif
+#ifdef AH_CARD_DEPTH_ONLY
+  // The quad faces the light, so its own depth is a plane through the
+  // centre: a tree would shadow the ground as if it were flat and at the
+  // wrong distance. The baked depth says where the surface was, so that
+  // is what goes in the map.
+  vec4 clip = ahLightVP * vec4(world_pos, 1.0);
+  gl_FragDepth = clip.z / clip.w * 0.5 + 0.5;
+  finalColor = vec4(1.0);
+#elif defined(LIT)
+  vec3 n = w.x * c0.a * n0 + w.y * c1.a * n1 + w.z * c2.a * n2;
   vec3 world_normal = normalize(fragNormalMat * n);
-  finalColor = vec4(lighting(albedo, world_pos, world_normal), 1.0);
+  finalColor = vec4(lighting(albedo, world_pos, world_normal), out_alpha);
 #else
-  finalColor = vec4(albedo, 1.0);
+  finalColor = vec4(albedo, out_alpha);
 #endif
 }

@@ -26,8 +26,9 @@
 //   ShaderType shader = house_of_cards::load_shader();
 //   house_of_cards::draw_instanced(cards, shader, transforms, n, camera);
 //
-// Unlit, like raylib's default shader: nothing is baked for normals, so cards
-// do not respond to scene lighting. raylib only, desktop GL (GLSL 330).
+// Normals are baked too, so a lit shader lights cards with the same
+// function as real models, and cards can cast into a ShadowMap (models.h)
+// and receive from one. raylib only, desktop GL (GLSL 330).
 
 // TODO(backend-agnostic): the whole plugin is raylib calls and GLSL 330.
 // Route baking and drawing through backend APIs so sokol/Metal get cards too.
@@ -45,6 +46,15 @@
 #include "../logging.h"
 #include "eye_position.h"
 #include "models.h"
+
+// Two GL enables rlgl doesn't expose. Declared rather than included: the
+// platform GL header is a different file on every system this builds on,
+// and these two symbols are in whatever GL library raylib linked.
+extern "C" {
+void glEnable(unsigned int);
+void glDisable(unsigned int);
+unsigned char glIsEnabled(unsigned int);
+}
 
 namespace afterhours::house_of_cards {
 
@@ -387,10 +397,36 @@ inline void unload(Cards &cards) {
 // models.h) cards are lit like real models drawn with load_lit_shader; call
 // apply_lighting, or set the function's own uniforms, before drawing.
 // Without it they are unlit, like raylib's default shader.
-inline ShaderType load_shader(const char *lighting = nullptr) {
-  std::string fs = std::string("#version 330\n") +
-                   (lighting ? "#define LIT\n" : "") + detail::CARD_FS_HEAD +
-                   (lighting ? lighting : "") + detail::CARD_FS_BODY;
+struct ShaderOptions {
+  const char *lighting = nullptr;
+  // Receive a ShadowMap. Needs lighting: there is no direct light to
+  // shadow without one, so asking for this alone gets you an unlit shader
+  // and a log line rather than a silently darkened albedo.
+  bool shadow_map = false;
+  // Edges through the multisample mask instead of an alpha test. It only
+  // does anything when the target is actually multisampled and the draw
+  // asks for it too (DrawOptions::alpha_to_coverage); into a single-sample
+  // target the coverage is one bit wide and the edge is the alpha test's.
+  bool alpha_to_coverage = false;
+  bool depth_only = false; // load_shadow_caster_shader's, not a caller's
+};
+
+inline ShaderType load_shader(ShaderOptions options) {
+  const char *lighting = options.depth_only ? nullptr : options.lighting;
+  if (options.shadow_map && !lighting)
+    log_error("house_of_cards: shadow_map without lighting shades nothing; "
+              "pass DEFAULT_LIGHTING or your own");
+  std::string fs =
+      std::string("#version 330\n") + (lighting ? "#define LIT\n" : "") +
+      (options.depth_only ? "#define AH_CARD_DEPTH_ONLY\n" : "") +
+      (options.alpha_to_coverage && !options.depth_only
+           ? "#define AH_CARD_ALPHA_TO_COVERAGE\n"
+           : "") +
+      detail::CARD_FS_HEAD +
+      (options.shadow_map && lighting
+           ? std::string("#define AH_SHADOW_MAP\n") + shaders::SHADOW_MAP
+           : std::string()) +
+      (lighting ? lighting : "") + detail::CARD_FS_BODY;
   ShaderType shader = graphics::load_shader_from_memory_named(
       "afterhours.house_of_cards", detail::CARD_VS, fs.c_str());
   // raylib 5.5 looks the instance attribute up under MATRIX_MODEL; 5.6 moves
@@ -404,6 +440,8 @@ inline ShaderType load_shader(const char *lighting = nullptr) {
         raylib::GetShaderLocation(shader, "depthTex");
     shader.locs[raylib::SHADER_LOC_MAP_NORMAL] =
         raylib::GetShaderLocation(shader, "normalTex");
+    shader.locs[raylib::SHADER_LOC_MAP_OCCLUSION] =
+        raylib::GetShaderLocation(shader, "ahShadowTex");
   }
   // A failed link falls back to raylib's default shader, which has no
   // depthTex, and every card would draw as a flat square.
@@ -411,14 +449,41 @@ inline ShaderType load_shader(const char *lighting = nullptr) {
     log_error("house_of_cards: card shader failed to compile");
   return shader;
 }
+inline ShaderType load_shader(const char *lighting = nullptr) {
+  return load_shader(ShaderOptions{.lighting = lighting});
+}
+
+// The caster half: the card shader's own reconstruction, writing the baked
+// surface's depth instead of its colour. Draw it inside begin_shadow_map.
+inline ShaderType load_shadow_caster_shader() {
+  return load_shader(ShaderOptions{.depth_only = true});
+}
+
+// A receiving card shader's uniforms, and the map on the cards' material.
+inline void apply_shadow_map(Cards &cards, ShaderType shader,
+                             const ShadowMap &map) {
+  afterhours::apply_shadow_map(shader, map);
+  cards.material.maps[raylib::MATERIAL_MAP_OCCLUSION].texture =
+      map.target.depth;
+}
+
+struct DrawOptions {
+  int parallax_steps = 2;
+  // GL_SAMPLE_ALPHA_TO_COVERAGE for this draw, with blending off: the mask
+  // is already the edge, and blending it again would square it. Previous
+  // state goes back afterwards. Pair it with a shader compiled with
+  // ShaderOptions::alpha_to_coverage, or the alpha it reads is the alpha
+  // test's 1.0 and nothing changes.
+  bool alpha_to_coverage = false;
+};
 
 // One instanced draw for every copy. `transforms` place the model as they
 // would for draw_model_instanced. parallax_steps is how many times each view
 // refines the hit with its depth; 0 treats the views as flat cards.
 inline void draw_instanced(Cards &cards, ShaderType shader,
                            const MatrixType *transforms, int count,
-                           const Camera3D &camera,
-                           int parallax_steps = 2) {
+                           const Camera3D &camera, DrawOptions options) {
+  const int parallax_steps = options.parallax_steps;
   if (count <= 0) return;
   const Meta &m = cards.meta;
   auto set = [&](const char *name, const void *value, int type) {
@@ -432,7 +497,43 @@ inline void draw_instanced(Cards &cards, ShaderType shader,
   set("tile", &m.tile, raylib::SHADER_UNIFORM_INT);
   set("steps", &parallax_steps, raylib::SHADER_UNIFORM_INT);
   cards.material.shader = shader;
+  constexpr unsigned int kAlphaToCoverage = 0x809E, kBlend = 0x0BE2;
+  const bool had_coverage = glIsEnabled(kAlphaToCoverage) != 0;
+  const bool had_blend = glIsEnabled(kBlend) != 0;
+  if (options.alpha_to_coverage) {
+    glEnable(kAlphaToCoverage);
+    glDisable(kBlend);
+  }
   raylib::DrawMeshInstanced(cards.quad, cards.material, transforms, count);
+  if (options.alpha_to_coverage) {
+    if (!had_coverage) glDisable(kAlphaToCoverage);
+    if (had_blend) glEnable(kBlend);
+  }
+}
+inline void draw_instanced(Cards &cards, ShaderType shader,
+                           const MatrixType *transforms, int count,
+                           const Camera3D &camera, int parallax_steps = 2) {
+  draw_instanced(cards, shader, transforms, count, camera,
+                 DrawOptions{.parallax_steps = parallax_steps});
+}
+
+// Cards into an open shadow pass. The camera is the map's, which is the
+// whole point: the quad turns to face the light and the baked views nearest
+// the light are the ones that answer. Fewer parallax steps is a fair trade
+// here if the map is small, since nobody sees this surface directly.
+inline void draw_shadow_casters(Cards &cards, ShaderType caster,
+                                const MatrixType *transforms, int count,
+                                const ShadowMap &map,
+                                int parallax_steps = 2) {
+  if (!map.valid() || count <= 0) return;
+  const int vp = raylib::GetShaderLocation(caster, "ahLightVP");
+  if (vp == -1) {
+    log_error("house_of_cards: that shader isn't a shadow caster; use "
+              "load_shadow_caster_shader()");
+    return;
+  }
+  raylib::SetShaderValueMatrix(caster, vp, map.light_vp);
+  draw_instanced(cards, caster, transforms, count, map.camera, parallax_steps);
 }
 
 // Eye-position-only form: draw_instanced reads nothing else from the camera,
