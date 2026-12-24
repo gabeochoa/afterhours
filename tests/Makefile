@@ -808,10 +808,6 @@ $(OUT)/sokol_capture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_geometry_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_geometry_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_geometry_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-# Backend selection is mostly a claim about compiles that must fail, which
-# one unit cannot state about itself. Compile the probes here, require the
-# refusals to name the choices (a bare failure would also pass for a typo),
-# and hand the record to the test.
 $(OUT)/backend_selection_test: backend_selection_test.cpp $(wildcard backend_probes/*.cpp) ../src/config.h ../src/backend_required.h ../src/drawing_helpers.h ../src/font_helper.h ../src/drawing_helpers_3d.h ../src/graphics.h
 	@rm -f $(OUT)/backend_selection.audit
 	@for p in drawing_no_backend font_no_backend drawing3d_no_backend graphics_no_backend; do \

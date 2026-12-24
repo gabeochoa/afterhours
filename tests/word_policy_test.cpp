@@ -1,4 +1,3 @@
-// Links no graphics; say so rather than inheriting a backend guess.
 #define AFTER_HOURS_USE_NONE
 #include <afterhours/src/plugins/ui/text_selection.h>
 

@@ -1,15 +1,6 @@
 #pragma once
 
-// Included by the headers that must pick a backend implementation: drawing,
-// fonts and 3D drawing. Everything reachable through them -- the UI plugin
-// included -- therefore names its backend or stops here, once, with the
-// choices in the message. Backend-free headers do not include this, so a
-// pure ECS unit still needs no graphics macro at all.
-//
-// This is deliberately not in config.h. An error there would make ah.h
-// itself require a graphics choice, and the fix for a unit that links no
-// graphics would be to lie about one.
-
+// Implementation headers only; in config.h this would force ah.h to choose.
 #include "config.h"
 
 #if !AFTER_HOURS_HAS_BACKEND

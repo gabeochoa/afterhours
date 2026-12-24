@@ -1,7 +1,6 @@
 #include <cassert>
 #include <iostream>
 
-// Links no graphics; say so rather than inheriting a backend guess.
 #define AFTER_HOURS_USE_NONE
 #define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_SYSTEM

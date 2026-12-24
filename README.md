@@ -39,14 +39,10 @@ AFTER_HOURS_MAX_COMPONENTS
 - sets how big the bitset is for components, defaults to 256
 
 AFTER_HOURS_USE_RAYLIB / AFTER_HOURS_USE_SOKOL / AFTER_HOURS_USE_NONE / AFTER_HOURS_USE_PSX
-- the backend, and there is no default. The ECS core needs no choice; a
-  header that must pick an implementation (drawing, fonts, 3D, graphics,
-  and the UI through them) stops with an error naming these until one is
-  defined before any afterhours header. `NONE` records draw calls and is
-  the choice for tests and units that link no graphics.
-  `AFTER_HOURS_LEGACY_RAYLIB_DEFAULT` restores the old silent raylib guess
-  while a build that relied on it is migrated target by target; the
-  spelling to keep is `AFTER_HOURS_USE_RAYLIB`.
+- the backend; there's no default. The ECS core needs no choice, and headers
+  that pick an implementation error until one is defined before any afterhours
+  header. `NONE` records draws for units that link no graphics.
+  `AFTER_HOURS_LEGACY_RAYLIB_DEFAULT` is only for migrating old builds.
 
 AFTER_HOURS_USE_METAL
 - selects the sokol/Metal backend instead of raylib. Needs one Objective-C++

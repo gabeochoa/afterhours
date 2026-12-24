@@ -4,8 +4,6 @@
 // to throw out of UI string building.
 
 #define FMT_HEADER_ONLY
-// Links no graphics; translation reaches the font helper through the UI
-// core, so the choice still has to be written down.
 #define AFTER_HOURS_USE_NONE
 #include <afterhours/src/plugins/translation.h>
 
