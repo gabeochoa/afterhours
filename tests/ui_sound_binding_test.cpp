@@ -1,13 +1,4 @@
-// ui_sound_binding_test.cpp
-// The bridge in src/plugins/ui_sound.h, driven through the real UI pass
-// rather than by setting hot_id by hand: ResolveHitTarget picks the widget,
-// HandleClicks fires it, EndUIContextManager cleans up after it, and only
-// then does EmitUISounds run. That order is the point. A binding that read
-// the mouse itself would pass a hand-set test and still miss release-mode
-// clicks, because EndUIContextManager has already cleared active_id by the
-// time anything after the UI pass looks.
-//
-// Build (from tests/):  make ui_sound_binding_test
+// Real UI pass order: release clicks must survive active_id clearing.
 
 #include "ui_test_harness.h"
 
@@ -25,8 +16,6 @@ using ui_test::TestInputAction;
 
 namespace {
 
-// What the sound system would play this frame, and take it off the entities
-// the way SoundPlaybackSystem does.
 std::vector<std::string> take_requests() {
   EntityHelper::merge_entity_arrays();
   std::vector<std::string> names;
@@ -40,8 +29,6 @@ std::vector<std::string> take_requests() {
   return names;
 }
 
-// Two clickable boxes side by side, plus a hoverable strip that isn't
-// clickable. Absolute positions, so the test isn't at the mercy of layout.
 struct Scene {
   ImmTestHarness h;
   ui_sound::EmitUISounds<TestInputAction> sounds;
@@ -80,8 +67,6 @@ struct Scene {
   }
   ~Scene() { (void)take_requests(); }
 
-  // One frame in the order an app runs it. BeginUIContextManager's part is
-  // the two lines that matter here: remember hot, then clear it.
   std::vector<std::string> frame(float x, float y, bool down = false,
                                  bool just_pressed = false,
                                  bool just_released = false) {
@@ -143,30 +128,29 @@ bool is(const std::vector<std::string> &got, std::vector<std::string> want) {
   return got == want;
 }
 
-} // namespace
+}
 
 TEST(hover_ticks_once_per_widget) {
   Scene s;
-  CHECK(is(s.frame(600, 500), {}));      // empty space
-  CHECK(is(s.over(s.a), {"tick"}));      // arrive
-  CHECK(is(s.over(s.a), {}));            // parked
+  CHECK(is(s.frame(600, 500), {}));
+  CHECK(is(s.over(s.a), {"tick"}));
   CHECK(is(s.over(s.a), {}));
-  CHECK(is(s.over(s.b), {"tick"}));      // move across
+  CHECK(is(s.over(s.a), {}));
+  CHECK(is(s.over(s.b), {"tick"}));
   CHECK(is(s.over(s.b), {}));
-  CHECK(is(s.frame(600, 500), {}));      // leave: no sound for leaving
-  CHECK(is(s.over(s.b), {"tick"}));      // come back
+  CHECK(is(s.frame(600, 500), {}));
+  CHECK(is(s.over(s.b), {"tick"}));
 }
 
 TEST(click_sounds_once_and_holding_does_not_repeat_it) {
   Scene s;
   CHECK(is(s.over(s.a), {"tick"}));
-  CHECK(is(s.over(s.a, true, true), {"click"})); // press
+  CHECK(is(s.over(s.a, true, true), {"click"}));
   CHECK(s.clicks_a == 1);
   for (int i = 0; i < 5; i++)
-    CHECK(is(s.over(s.a, true), {})); // held
-  CHECK(is(s.over(s.a, false, false, true), {})); // release, press mode
+    CHECK(is(s.over(s.a, true), {}));
+  CHECK(is(s.over(s.a, false, false, true), {}));
   CHECK(s.clicks_a == 1);
-  // Pressing again clicks again, and the cursor hasn't moved, so no tick.
   CHECK(is(s.over(s.a, true, true), {"click"}));
 }
 
@@ -174,10 +158,8 @@ TEST(release_mode_clicks_survive_the_end_of_the_ui_pass) {
   Scene s;
   s.h.context().theme.click_activation_mode = ClickActivationMode::Release;
   CHECK(is(s.over(s.a), {"tick"}));
-  CHECK(is(s.over(s.a, true, true), {}));  // press does nothing yet
-  CHECK(is(s.over(s.a, true), {}));        // held
-  // EndUIContextManager clears active_id on this frame. The click still
-  // sounds because the binding reads the flag HandleClicks set.
+  CHECK(is(s.over(s.a, true, true), {}));
+  CHECK(is(s.over(s.a, true), {}));
   CHECK(is(s.over(s.a, false, false, true), {"click"}));
   CHECK(s.clicks_a == 1);
   CHECK(s.h.context().active_id == s.h.context().ROOT);
@@ -192,8 +174,6 @@ TEST(a_drag_that_leaves_the_widget_does_not_tick_on_the_way) {
   Scene s;
   CHECK(is(s.over(s.a), {"tick"}));
   CHECK(is(s.over(s.a, true, true), {"click"}));
-  // Hot is locked to the active widget while the button stays down, so
-  // dragging across B is silent.
   CHECK(is(s.over(s.b, true), {}));
   CHECK(is(s.frame(600, 500, true), {}));
   CHECK(is(s.frame(600, 500, false, false, true), {}));
@@ -208,7 +188,6 @@ TEST(keyboard_press_clicks_and_focus_movement_stays_silent) {
   ctx.last_action = TestInputAction::WidgetPress;
   CHECK(is(s.frame(600, 500), {"click"}));
   CHECK(s.clicks_a == 1);
-  // Held key: HandleClicks consumed the action, so there's nothing to repeat.
   CHECK(is(s.frame(600, 500), {}));
   ctx.set_focus(s.b->id, FocusSource::Explicit);
   CHECK(is(s.frame(600, 500), {}));
@@ -216,13 +195,11 @@ TEST(keyboard_press_clicks_and_focus_movement_stays_silent) {
 
 TEST(disabled_and_unclickable_widgets_are_silent) {
   Scene s;
-  // Hoverable but not clickable: a tooltip strip shouldn't tick.
   CHECK(is(s.over(s.strip), {}));
   s.b->addComponentIfMissing<IsDisabled>();
   CHECK(is(s.over(s.b), {}));
   CHECK(is(s.over(s.b, true, true), {}));
   CHECK(s.clicks_b == 0);
-  // The enabled neighbour still works.
   CHECK(is(s.over(s.a), {"tick"}));
 }
 
@@ -231,7 +208,7 @@ TEST(hover_can_cover_everything_hot) {
                            .click_sound = "click",
                            .hover_requires_click_listener = false});
   CHECK(is(s.over(s.strip), {"tick"}));
-  CHECK(is(s.over(s.strip, true, true), {})); // still nothing to click
+  CHECK(is(s.over(s.strip, true, true), {}));
 }
 
 TEST(muted_config_emits_nothing_and_unmuting_does_not_catch_up) {
@@ -239,9 +216,8 @@ TEST(muted_config_emits_nothing_and_unmuting_does_not_catch_up) {
   s.sounds.config.enabled = false;
   CHECK(is(s.over(s.a), {}));
   CHECK(is(s.over(s.a, true, true), {}));
-  CHECK(s.clicks_a == 1); // the UI carried on regardless
+  CHECK(s.clicks_a == 1);
   s.sounds.config.enabled = true;
-  // The cursor never left, so there's no arrival to announce.
   CHECK(is(s.over(s.a), {}));
   CHECK(is(s.over(s.b), {"tick"}));
 }
@@ -261,7 +237,7 @@ TEST(per_widget_overrides_and_mutes) {
   Scene s;
   auto &own = s.b->addComponent<ui_sound::HasUISounds>();
   own.click_sound = "danger";
-  CHECK(is(s.over(s.b), {"tick"})); // hover still inherits
+  CHECK(is(s.over(s.b), {"tick"}));
   CHECK(is(s.over(s.b, true, true), {"danger"}));
   own.muted = true;
   CHECK(is(s.over(s.a), {"tick"}));
@@ -272,7 +248,6 @@ TEST(per_widget_overrides_and_mutes) {
 
 TEST(overlapping_widgets_tick_once) {
   Scene s;
-  // Park B exactly over A. ResolveHitTarget picks one, so the tick is one.
   s.b->get<UIComponent>().absolute_pos_x = 0.f;
   s.b->get<UIComponent>().absolute_pos_y = 0.f;
   s.h.layout_only();
@@ -285,19 +260,13 @@ TEST(overlapping_widgets_tick_once) {
 
 TEST(requests_reach_the_real_playback_system) {
   Scene s;
-  // A loaded sound, so playback records a play instead of warning.
   std::vector<float> samples(64, 0.1f);
   sound_system::SoundLibrary::get().add_samples("click", samples, 44100);
   sound_system::SoundLibrary::get().add_samples("tick", samples, 44100);
   sound_system::set_recording(true);
   sound_system::clear_play_log();
 
-  // Drive a hover and a press without taking the requests away.
-  UIContext<TestInputAction> &ctx = s.h.context();
-  (void)ctx;
   const auto [x, y] = s.centre(s.a);
-  s.sounds.config.enabled = true;
-  // Reuse frame(), but it takes requests; instead emit by hand after it.
   (void)s.frame(x, y);
   s.a->get<HasClickListener>().down = true;
   s.sounds.emit();
@@ -309,7 +278,6 @@ TEST(requests_reach_the_real_playback_system) {
     if (!e || !e->has<sound_system::PlaySoundRequest>())
       continue;
     requests++;
-    // In the default collection, which is the only one playback iterates.
     CHECK(!e->has<UIComponent>());
     playback.for_each_with(*e, e->get<sound_system::PlaySoundRequest>(), 0.f);
   }
@@ -317,7 +285,7 @@ TEST(requests_reach_the_real_playback_system) {
   CHECK(sound_system::play_log().size() == 1);
   if (sound_system::play_log().size() == 1)
     CHECK(sound_system::play_log()[0].name == "click");
-  CHECK(take_requests().empty()); // playback took the component off
+  CHECK(take_requests().empty());
 }
 
 TEST(request_entities_are_reused) {
@@ -326,8 +294,6 @@ TEST(request_entities_are_reused) {
     (void)s.over(s.a);
     (void)s.over(s.b);
   }
-  // Eighty hovers, each consumed before the next, and no pile of empty
-  // entities to show for it.
   CHECK(s.sounds.pooled_requests() <= 2);
 }
 
@@ -336,7 +302,6 @@ TEST(the_plugin_installs_after_the_ui_pass) {
   PluginContext ctx(systems);
   ctx.use(UISoundPlugin<TestInputAction>("tick", "click"));
   static_assert(InstallablePlugin<UISoundPlugin<TestInputAction>>);
-  // Ticking an empty world shouldn't need a context singleton to exist.
   systems.tick(EntityHelper::get_entities_for_mod(), 0.016f);
   CHECK(take_requests().empty());
 }
