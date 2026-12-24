@@ -243,7 +243,7 @@ The check uses click/drag listener bounds after transforms, scrolling, ancestor 
 
 ## Text storage
 
-`src/plugins/ui/text_input/storage.h` holds the `TextStorage` concept, `StringStorage`, and `GapBufferStorage` for a document you own and read in pieces:
+`TextStorage`, `StringStorage`, and `GapBufferStorage` for documents read in pieces:
 
 ```cpp
 afterhours::text_input::HasTextInputStateT<GapBufferStorage> field{initial, 0};
@@ -251,9 +251,9 @@ field.storage.for_each_chunk([&](std::string_view run) { draw(run); });
 std::string line = field.storage.substr(start, length);  // copies just that
 ```
 
-Storage no longer promises a `std::string`. Readers take chunks (one or two contiguous runs, no copy), a `substr`, or `flattened()`, a contiguous view materialised once per mutation and invalidated by the next one. `text()` still returns a whole-document copy when you really want one. Editing ops read the flattened view, so the string-backed common path stopped copying the field on every keystroke rather than getting slower. On a 200 KB document, 20,000 inserts at the caret took 43 ms in a string and 0.2 ms in the gap buffer; flattening after each of 2,000 edits cost 13 ms against 112 ms for insert-plus-copy.
+Readers take zero-copy chunks, `substr`, or cached `flattened()` invalidated by mutation; `text()` copies. Measured 200 KB: 20,000 caret inserts 43 ms string vs 0.2 ms gap; flattening 2,000 edits 13 ms vs 112 ms insert-plus-copy.
 
-Two limits are worth knowing. The imm widgets bind a `std::string &` and flatten every frame, so a gap buffer doesn't speed up `text_area`, and undo still snapshots whole strings. A custom storage backend needs `flattened`, `substr`, `at` and `for_each_chunk` to keep satisfying the concept.
+Imm widgets bind `std::string &` and flatten per frame, so gap buffer does not speed `text_area`; undo snapshots strings. Custom backends need `flattened`, `substr`, `at`, `for_each_chunk`.
 
 ## Checkbox marks
 

@@ -21,9 +21,7 @@ static std::string chunks_of(const GapBufferStorage &g, int *count = nullptr) {
 }
 
 int main() {
-  // Differential against std::string, seeded. Pieces include multi-byte text
-  // and edits land on boundary offsets, which is what the editing ops hand
-  // storage: a byte buffer has no opinion about UTF-8.
+  // Seeded boundary edits versus std::string.
   const std::vector<std::string> pieces = {
       "a", "hello ", "\n", "é", "日本語", "🎉", "e\xcc\x81", "the quick brown fox ",
       std::string(500, 'x'), "", "—", "tail"};
@@ -36,7 +34,6 @@ int main() {
     for (int step = 0; step < 300; ++step) {
       const size_t at = boundaries[rng() % boundaries.size()];
       if (rng() % 3 == 0 && reference.size() > at) {
-        // Erase to another known boundary so text stays valid.
         std::vector<size_t> later;
         for (size_t b : boundaries) if (b > at) later.push_back(b);
         const size_t to = later.empty() ? reference.size() : later[rng() % later.size()];
@@ -68,8 +65,6 @@ int main() {
   check(same, "40x300 seeded edits match std::string byte for byte");
   check(pieces_same, "substr, at and flattened agree along the way");
 
-  // A large document, edited at the caret: the gap is already there, so no
-  // gap move, no reallocation, and the chunks are the buffer itself.
   std::string large;
   for (int i = 0; i < 20000; ++i) large += "0123456789";
   GapBufferStorage doc(large);
@@ -87,7 +82,6 @@ int main() {
   check(count == 2 && whole.size() == doc.size() &&
             whole.substr(100000, 3) == "Xyy", "two chunks cover the document");
 
-  // The flattened cache is one copy per mutation, and it knows when it's stale.
   GapBufferStorage g(std::string("hello world"));
   check(g.flattened() == "hello world", "flatten");
   const char *first = g.flattened().data();
@@ -105,7 +99,6 @@ int main() {
   g.insert(0, "again");
   check(g.flattened() == "again", "and the buffer works again");
 
-  // Inserting a view of our own chunks can't be undone by moving the gap.
   GapBufferStorage self(std::string("abc"));
   self.insert(0, "Z"); // gap at 1, so "abc" is the second chunk
   std::string_view tail;
@@ -121,7 +114,6 @@ int main() {
   plain.erase(99, 99);
   check(plain.flattened() == "text!", "string storage clamps the same way");
 
-  // The state and its selection run over the gap buffer unchanged.
   HasTextInputStateT<GapBufferStorage> field(std::string("the quick fox"), 0);
   field.selection_anchor = 4;
   field.cursor_position = 9;

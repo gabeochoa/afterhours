@@ -99,8 +99,7 @@ struct HasTextInputStateT : BaseComponent {
       : storage(initial_text), cursor_position(initial_text.size()),
         max_length(max_len), cursor_blink_rate(blink_rate) {}
 
-  // A copy of the whole document. Prefer flattened() for a contiguous look
-  // and storage.for_each_chunk / substr when the document is large.
+  // Whole-document copy; prefer flattened/chunks/substr.
   std::string text() const { return std::string(storage.flattened()); }
   std::string_view flattened() const { return storage.flattened(); }
   size_t text_size() const { return storage.size(); }

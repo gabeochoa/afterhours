@@ -11,15 +11,8 @@
 namespace afterhours {
 namespace text_input {
 
-// Pluggable text storage. The old concept asked for `str()` returning a
-// std::string, which meant every reader copied the whole document and a gap
-// buffer couldn't help anyone. Readers now take what they actually need:
-//   for_each_chunk  the zero-copy primitive, one or two contiguous runs
-//   substr          a copy of just the range asked for
-//   flattened       a contiguous view, materialised once per mutation and
-//                   invalidated by the next one
-// Offsets are bytes and storage is not UTF-8 aware, exactly as the donor had
-// it: callers already land on grapheme boundaries before they edit.
+// Chunks are zero-copy; flattened() caches once per mutation.
+// Byte offsets only: callers land on grapheme boundaries.
 template <typename T>
 concept TextStorage = requires(T storage, const T const_storage, size_t pos,
                                const std::string &str) {
@@ -62,15 +55,10 @@ struct StringStorage {
   void clear() { data.clear(); }
 };
 
-// Wordproc's gap buffer: text with the gap parked at the edit point, so
-// typing and backspacing at the caret don't move the document. Take it for a
-// buffer you own and read in pieces. The imm widgets stay string-bound and
-// flatten every frame by design, so this won't speed up a text_area, and undo
-// still snapshots whole strings.
+// Caret gap for owned documents; string-bound imm widgets still flatten.
 struct GapBufferStorage {
-  GapBufferStorage() { resize_gap(4096); }
+  GapBufferStorage() : buffer(4096), gap_end(4096) {}
   explicit GapBufferStorage(std::string_view initial) { assign(initial); }
-  explicit GapBufferStorage(const std::string &initial) { assign(initial); }
 
   void assign(std::string_view text) {
     buffer.assign(text.size() + 4096, '\0');
@@ -109,9 +97,7 @@ struct GapBufferStorage {
     return out;
   }
 
-  // Materialising is the caller's choice and the cache makes repeat readers in
-  // a frame free, but reading the whole document after every keystroke is
-  // still a whole-document copy. That's what the chunks are for.
+  // Cached copy; chunks avoid it entirely.
   std::string_view flattened() const {
     if (!flat_valid) {
       flat.resize(size());
@@ -168,19 +154,12 @@ struct GapBufferStorage {
       ensure_capacity(capacity - size());
   }
 
-  // The seam a test can assert on instead of timing a copy.
   size_t gap_offset() const { return gap_start; }
   size_t capacity() const { return buffer.size(); }
   size_t gap_moves() const { return moves; }
   size_t reallocations() const { return reallocs; }
 
 private:
-  void resize_gap(size_t capacity) {
-    buffer.assign(capacity, '\0');
-    gap_start = 0;
-    gap_end = capacity;
-  }
-
   void move_gap(size_t pos) {
     if (pos == gap_start)
       return;
