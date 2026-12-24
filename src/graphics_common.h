@@ -326,14 +326,6 @@ struct RunConfig {
   bool enable_file_drop = false;
   bool macos_forward_cmd_chords = false;
 
-  // A press on an inactive window reaches the canvas instead of being
-  // spent on activation alone (macOS sokol; AppKit's default is the other
-  // way, and the person who came back from another app and went straight
-  // for a tab dragged nothing). On by default because a canvas is not a
-  // document full of buttons to press by accident; an app that would
-  // rather not says so here. Window chrome generally -- titlebar,
-  // transparency, position -- still has no one home in this struct; this
-  // is the piece a consumer needed, not that home.
   bool accepts_first_mouse = true;
 
   float fixed_dt = 0.f;

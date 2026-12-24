@@ -1373,10 +1373,7 @@ struct MetalPlatformAPI {
     ::metal_install_live_resize_draw();
 #endif
 #if defined(SOKOL_METAL)
-    // Before the window exists: the method goes on the view class, and a
-    // press that arrives while the app is still starting is exactly the
-    // first press this is about.
-    ::metal_set_accepts_first_mouse(cfg.accepts_first_mouse);
+    ::metal_set_accepts_first_mouse(cfg.accepts_first_mouse); // before the window exists
 #endif
 
     sapp_desc desc{};
