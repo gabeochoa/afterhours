@@ -102,8 +102,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
   const bool drawn_indicator = !config.dropdown_closed_indicator.has_value() &&
                                !config.dropdown_open_indicator.has_value();
-  // Filled in once the trigger exists. Choosing an option has to update
-  // the value this frame, not wait for the next rebuild to admit it.
+  // Lets a choice update the value in the same frame.
   EntityID dropdown_value_id = -1;
 
   const auto on_option_click = [&](Entity &, size_t opt) {
@@ -132,10 +131,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   auto drop_open = config.dropdown_open_indicator.value_or(
       ComponentConfig::DEFAULT_DROPDOWN_OPEN);
   auto drop_arrow_icon = dropdownState.on ? drop_open : drop_closed;
-  // The drawn path still hands the button the value for a moment, below,
-  // because that is what resolves the text colour against the fill the
-  // trigger actually got. A transparent child would judge contrast
-  // against nothing.
+  // Button sees the value first so contrast uses its real fill.
   auto main_button_label =
       drawn_indicator
           ? (current_option.empty() ? std::string(" ") : current_option)
@@ -167,10 +163,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
       trigger_config.with_border(ctx.theme.control_border(ctx.theme.secondary), 1.f);
   }
 
-  // The indicator slot in font-size units, so it tracks the text at any
-  // scale and neither scaling mode applies its factor twice. Height is the
-  // reference even on the x axis: a font size is a height, whatever the
-  // window's aspect ratio is doing.
+  // Font size is a height, even when sizing the x axis.
   const auto indicator_em = [&](float factor) {
     Size size = config.font_size;
     if ((size.dim != Dim::Pixels && size.dim != Dim::ScreenPercent) ||
@@ -184,11 +177,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     return size;
   };
   if (drawn_indicator) {
-    // Real children in a row are what make layout reserve the space: the
-    // value gets what the triangle and the gap leave, so a long option
-    // clips against its own box instead of running under the mark. The
-    // button's default padding would squeeze both vertically, since a
-    // label ignored it and children don't.
+    // Children respect padding that a leaf label ignored.
     trigger_config.with_flex_direction(FlexDirection::Row)
         .with_no_wrap()
         .with_align_items(AlignItems::Center)
@@ -196,9 +185,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
         .with_gap(indicator_em(0.4f))
         .with_padding(Padding{.left = indicator_em(0.6f),
                               .right = indicator_em(0.6f)});
-    // children(200) was a floor when the trigger was a leaf label. With
-    // children of its own the sum decides, so keep the floor explicitly or
-    // every default dropdown shrinks to its current option.
+    // children(200) stops being a floor once the trigger has children.
     if (config_size.x_axis.dim == Dim::Children &&
         config_size.x_axis.value > 0.f)
       trigger_config.with_min_width(pixels(config_size.x_axis.value));
@@ -225,8 +212,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
                                      content_height ? Size{Dim::Text}
                                                     : percent(1.f)})
             .with_label(current_option.empty() ? " " : current_option)
-            // A control centres its label; a div would read left and move
-            // every dropdown that never asked for an alignment.
             .with_alignment(config.label_alignment == TextAlignment::None
                                 ? TextAlignment::Center
                                 : config.label_alignment)
@@ -244,9 +229,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
       value.ent().template get<ui::HasLabel>().label.clear();
     dropdown_value_id = value.ent().id;
 
-    // Baked at build time, like the menu mark and the disclosure chevron:
-    // a custom draw isn't handed the renderer's opacity. Rotation and
-    // clipping still come from the child entity in both renderers.
+    // Custom draws don't get renderer opacity, so bake it here.
     Color mark = disabled ? colors::darken(text_color, 0.5f) : text_color;
     mark = colors::opacity_pct(
         mark, ::afterhours::ui::detail::compute_effective_opacity(main_btn.ent()));
@@ -263,9 +246,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_render_layer(config.render_layer)
             .with_debug_name("dropdown_indicator")
             .with_on_draw_fg([mark, holder_id, open_at_build](RectangleType r) {
-              // Read the state when painting. A click, Escape or a choice
-              // can all flip it after this child was built, and the mark
-              // shouldn't spend a frame pointing the wrong way.
+              // State can flip after build; read it while painting.
               bool open = open_at_build;
               if (auto holder = UICollectionHolder::getEntityForID(holder_id);
                   holder.valid() &&

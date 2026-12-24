@@ -1,8 +1,3 @@
-// dropdown_indicator_test.cpp
-// A dropdown draws its triangle by default and layout reserves the room for
-// it. These cases render the real widget and read pixels back, in both
-// renderers where the paint could drift apart.
-
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 
@@ -49,8 +44,6 @@ int count_color(const RGBACapture &img, const RectangleType &r, Color want,
   return n;
 }
 
-// Ink in the top third against the bottom third of the mark's own box. A
-// down triangle is wide at the top; an up one isn't.
 std::pair<int, int> halves(const RGBACapture &img, const RectangleType &r,
                            Color ink) {
   const float third = r.height / 3.f;
@@ -82,8 +75,7 @@ std::optional<Painted> paint(ImmTestHarness &h, bool batched = false) {
   graphics::end_frame();
   auto img = capture_render_texture_rgba(graphics::get_render_texture());
   Painted out;
-  // Rounded borders are tessellated into triangles too, so the mark is the
-  // one the indicator entity itself drew.
+  // Rounded borders also tessellate, so match by entity.
   std::vector<EntityID> marks;
   for (const auto &e : UICollectionHolder::get().collection.get_entities())
     if (e && e->has<UIComponentDebug>() &&
@@ -100,9 +92,7 @@ std::optional<Painted> paint(ImmTestHarness &h, bool batched = false) {
   return out;
 }
 
-// A real app renders every frame, which is what empties render_cmds. A
-// test that builds several frames and paints only the last has to say so,
-// or it paints the widget once per frame it built.
+// Building several frames without painting would replay each one.
 void next_frame(ImmTestHarness &h) {
   h.begin_frame();
   h.context().render_cmds.clear();
@@ -113,6 +103,17 @@ Entity *ent(ImmTestHarness &h, const char *name) {
   return cmp ? &UICollectionHolder::getEntityForID(cmp->id).asE() : nullptr;
 }
 
+ComponentConfig box(float w = 280.f, float hgt = 52.f, float x = 80.f) {
+  return ComponentConfig{}
+      .with_size({pixels(w), pixels(hgt)})
+      .with_absolute_position(x, 80);
+}
+ElementResult emit_default(ImmTestHarness &h, std::vector<std::string> &options,
+                           size_t &selected) {
+  return dropdown(h.context(), mk(h.root(), 0), options, selected,
+                  box().with_font_size(pixels(20)));
+}
+
 } // namespace
 
 static void check_default(bool batched) {
@@ -120,11 +121,7 @@ static void check_default(bool batched) {
   std::vector<std::string> options{"Helvetica", "Georgia", "Courier"};
   size_t selected = 0;
   next_frame(h);
-  dropdown(h.context(), mk(h.root(), 0), options, selected,
-           ComponentConfig{}
-               .with_size({pixels(280), pixels(52)})
-               .with_absolute_position(80, 80)
-               .with_font_size(pixels(20)));
+  emit_default(h, options, selected);
   h.layout_only();
 
   Entity *trigger = ent(h, "option 1");
@@ -133,7 +130,6 @@ static void check_default(bool batched) {
   CHECK(trigger && value && mark);
   if (!trigger || !value || !mark)
     return;
-  // No glyph glued to the value any more.
   CHECK(value->get<HasLabel>().label == "Helvetica");
   CHECK(trigger->get<HasLabel>().label.empty());
   CHECK(value->get<HasLabel>().alignment == TextAlignment::Center);
@@ -156,7 +152,7 @@ static void check_default(bool batched) {
   CHECK(tri.rect.x >= m.x - 1.f && tri.rect.x + tri.rect.width <= m.x + m.width + 1.f);
   CHECK(count_color(p->img, m, tri.color) > 25);
   const auto [top, bottom] = halves(p->img, tri.rect, tri.color);
-  CHECK(top > bottom); // closed points down
+  CHECK(top > bottom);
 }
 
 TEST(the_default_triangle_paints_immediately) { check_default(false); }
@@ -166,13 +162,7 @@ TEST(an_open_dropdown_points_up) {
   ImmTestHarness h;
   std::vector<std::string> options{"Helvetica", "Georgia", "Courier"};
   size_t selected = 0;
-  auto emit = [&] {
-    return dropdown(h.context(), mk(h.root(), 0), options, selected,
-                    ComponentConfig{}
-                        .with_size({pixels(280), pixels(52)})
-                        .with_absolute_position(80, 80)
-                        .with_font_size(pixels(20)));
-  };
+  auto emit = [&] { return emit_default(h, options, selected); };
   next_frame(h);
   auto holder = emit();
   h.layout_only();
@@ -194,13 +184,7 @@ TEST(choosing_an_option_updates_the_value_and_closes_the_mark) {
   ImmTestHarness h;
   std::vector<std::string> options{"Helvetica", "Georgia", "Courier"};
   size_t selected = 0;
-  auto emit = [&] {
-    return dropdown(h.context(), mk(h.root(), 0), options, selected,
-                    ComponentConfig{}
-                        .with_size({pixels(280), pixels(52)})
-                        .with_absolute_position(80, 80)
-                        .with_font_size(pixels(20)));
-  };
+  auto emit = [&] { return emit_default(h, options, selected); };
   next_frame(h);
   auto holder = emit();
   h.layout_only();
@@ -215,8 +199,6 @@ TEST(choosing_an_option_updates_the_value_and_closes_the_mark) {
   option->get<HasClickListener>().down = true;
   next_frame(h);
   emit();
-  // The choice lands in the same frame's tree, and the mark reads the
-  // closed state when it paints rather than the state it was built under.
   CHECK(selected == 1);
   CHECK(!holder.ent().get<HasDropdownState>().on);
   CHECK(ent(h, "dropdown_value")->get<HasLabel>().label == "Georgia");
@@ -239,9 +221,7 @@ TEST(string_indicators_are_the_opt_out) {
     auto emit = [&] {
       return dropdown(
           h.context(), mk(h.root(), 0), options, selected,
-          ComponentConfig{}
-              .with_size({pixels(280), pixels(52)})
-              .with_absolute_position(80, 80)
+          box()
               .with_dropdown_indicators(closed, open));
     };
     next_frame(h);
@@ -272,9 +252,7 @@ TEST(a_long_option_cannot_take_the_indicators_room) {
     size_t selected = 0;
     next_frame(h);
     dropdown(h.context(), mk(h.root(), 0), options, selected,
-             ComponentConfig{}
-                 .with_size({pixels(200), pixels(48)})
-                 .with_absolute_position(80, 80)
+             box(200, 48)
                  .with_font_size(pixels(20)));
     h.layout_only();
     const auto v = h.find("dropdown_value")->rect();
@@ -302,8 +280,6 @@ TEST(a_content_sized_dropdown_keeps_its_floor_and_grows_past_it) {
     std::vector<std::string> options{current, "Georgia"};
     size_t selected = 0;
     next_frame(h);
-    // No size at all: the default is children(200), which used to be a
-    // floor only because the trigger was a leaf.
     dropdown(h.context(), mk(h.root(), 0), options, selected,
              ComponentConfig{}.with_absolute_position(40, 80));
     h.layout_only();
@@ -328,13 +304,8 @@ TEST(the_mark_tracks_the_font_and_the_fill_it_sits_on) {
     size_t selected = 0;
     next_frame(h);
     dropdown(h.context(), mk(h.root(), 0), options, selected,
-             ComponentConfig{}
-                 .with_size({pixels(320), pixels(font * 2.4f)})
-                 .with_absolute_position(60, 80)
+             box(320, font * 2.4f, 60)
                  .with_font_size(pixels(font))
-                 // Nearly white, with no text colour named. A transparent
-                 // child judging contrast against nothing would paint
-                 // light-on-light here.
                  .with_custom_background(Color{242, 244, 248, 255}));
     h.layout_only();
     auto p = paint(h);
@@ -359,9 +330,7 @@ TEST(opacity_and_disabled_reach_the_mark) {
   size_t selected = 0;
   next_frame(h);
   dropdown(h.context(), mk(h.root(), 0), options, selected,
-           ComponentConfig{}
-               .with_size({pixels(280), pixels(52)})
-               .with_absolute_position(80, 80)
+           box()
                .with_custom_text_color(Color{255, 80, 40, 255})
                .with_opacity(0.5f));
   h.layout_only();
@@ -377,9 +346,7 @@ TEST(opacity_and_disabled_reach_the_mark) {
   size_t other = 0;
   next_frame(off);
   dropdown(off.context(), mk(off.root(), 0), options, other,
-           ComponentConfig{}
-               .with_size({pixels(280), pixels(52)})
-               .with_absolute_position(80, 80)
+           box()
                .with_custom_text_color(Color{255, 80, 40, 255})
                .with_disabled(true));
   off.layout_only();
@@ -492,8 +459,6 @@ TEST(render_closed_and_open_at_two_scales) {
   if (!p)
     return;
   CHECK(p->triangles.size() == 4);
-  // Closed points down, open points up, at both sizes. Paint order is the
-  // order they were built in.
   if (p->triangles.size() == 4) {
     for (const size_t i : {0u, 1u, 2u, 3u}) {
       const auto [top, bottom] =

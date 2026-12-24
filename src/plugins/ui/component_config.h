@@ -259,10 +259,7 @@ struct ComponentConfig {
   std::optional<std::string> toggle_on_indicator;
   std::optional<std::string> toggle_off_indicator;
 
-  // A dropdown draws its triangle unless a caller asks for text here.
-  // Setting either indicator -- with_dropdown_indicators(" v", " ^") is
-  // the old look, ("", "") is no indicator at all -- puts the string back
-  // in the label and gives the whole trigger back to the text.
+  // Setting either string replaces the drawn triangle with text.
   static constexpr const char *DEFAULT_DROPDOWN_CLOSED = " v";
   static constexpr const char *DEFAULT_DROPDOWN_OPEN = " ^";
   std::optional<std::string> dropdown_open_indicator;
@@ -546,8 +543,7 @@ struct ComponentConfig {
     checkbox_unchecked_indicator = unchecked;
     return *this;
   }
-  // Text indicators instead of the drawn triangle. The strings are
-  // appended to the value, so include your own leading space.
+  // Strings append to the value, so include any leading space.
   ComponentConfig &with_dropdown_indicators(const std::string &closed,
                                             const std::string &open) {
     dropdown_closed_indicator = closed;
