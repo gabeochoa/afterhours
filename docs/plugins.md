@@ -90,6 +90,18 @@ Call `recover_file_group(journal)` before loading, and load only on `Clean` or `
 
 Calls serialize within a process, but there's no cross-process lock, so one process should own a journal at a time and groups shouldn't share members. The web promise is weaker. Nothing mounts persistent storage, the default save directories live in memory, and a host that mounts its own persistent filesystem still owns when it syncs. Groups recover within a session there; across reloads there's no atomicity to claim.
 
+## Held, pressed, and repeat
+
+`inputs()` is held, `inputs_pressed()` is the edge, and `inputs_pressed_repeat()` is OS key repeat (gamepads: press edge only). Raylib repeat excludes the first press, sokol includes it, so use `pressed_or_repeat` / `is_key_pressed || is_key_pressed_repeat` and never count both lists. UI spellings consume, so ask once per action per frame. All lists share modifier suppression; `inputs_cancelled()` is below.
+
+## Horizontal scrolling and pan
+
+`get_mouse_wheel_move_v()` returns `{x, y}` (sideways swipe/tilt on `x`); there is no pan event. Copy the UI's Shift+vertical fallback when `x` is zero. `get_mouse_wheel_kind()` distinguishes `Notched` from `Precise` (raylib: `Notched` outside E2E). In E2E both readers consume the injected delta, so pick one per frame. Pinch is `get_pinch_delta()`.
+
+## Colour helpers
+
+`afterhours::colors` (`src/plugins/color.h`): `darken(c, 0.8f)` multiplies RGB, `lighten(c, 0.2f)` moves that fraction to white; alpha is unchanged. If your project also has `::colors`, qualify or alias this one.
+
 ## Input binding persistence
 
 Include `src/plugins/input_binding_codec.h`. `encode` and `decode` handle one binding; `encode_bindings` and `decode_bindings` handle an ordered binding list. Decoding returns `std::nullopt` for malformed data, unsupported versions/tags, unknown key/button/axis codes, invalid modifiers or invalid directions.

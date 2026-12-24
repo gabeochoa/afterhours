@@ -33,6 +33,18 @@ int main() {
 frame loop and teardown. See `examples/catalog/ui/hello`; the catalog has ~50
 runnable examples.
 
+## Opt-in, and free when off
+
+Off should cost at most one predictable branch, ideally no code (consumers use `-Og`, so don't rely on the optimiser):
+
+- Branch before building arguments (`capture::record` takes `const char *`).
+- Use a define when a branch is too much (`AFTERHOURS_PROFILE_*`, `VALIDATE` under `NDEBUG`).
+- Process-global state needs an explicit install (`crash::install()`).
+- Cap anything that buffers before enable (log file: 512 lines).
+- Otherwise pay per call; unsupported backends log `@notimplemented`.
+
+Test or measure the disabled path for per-frame/per-draw features.
+
 ## Compiler options
 
 AFTER_HOURS_MAX_COMPONENTS
