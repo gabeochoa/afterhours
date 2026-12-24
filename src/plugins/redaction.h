@@ -45,7 +45,6 @@ inline void key_spans(std::string_view text, const std::string &lower,
        pos += key.size()) {
     if (pos && alnum(lower[pos - 1])) continue;
     std::size_t value = pos + key.size();
-    // A quoted key, as JSON writes it: "password": "..."
     if (value < text.size() && (text[value] == '"' || text[value] == '\''))
       ++value;
     value = lower.find_first_not_of(" \t", value);
@@ -56,7 +55,7 @@ inline void key_spans(std::string_view text, const std::string &lower,
     if (value == std::string::npos || lower[value] == '\n') continue;
     std::size_t end;
     if (text[value] == '"' || text[value] == '\'') {
-      // Quoted values may hold spaces, so the quote ends them.
+      // Quote, not whitespace, ends quoted values.
       const char quote = text[value++];
       end = value;
       while (end < text.size() && text[end] != quote && text[end] != '\n')
@@ -117,8 +116,7 @@ inline std::vector<Span> secret_spans(std::string_view text) {
     if (end - pos >= 12) spans.emplace_back(pos, end);
   }
 
-  // Long opaque tokens, narrowed from hanabi's render-time rule: a log
-  // still needs its paths, commit hashes, and symbol names.
+  // Narrowed so paths, commit hashes, and symbols survive.
   for (std::size_t i = 0; i < text.size();) {
     if (!token_char(text[i])) {
       ++i;
@@ -157,17 +155,14 @@ inline std::string apply(std::string_view text, std::vector<Span> spans) {
   return safe;
 }
 
-} // namespace detail
+}
 
-// Masks URL userinfo, auth and cookie headers, secret key values however
-// they're quoted, JWTs, and long opaque tokens. The mask replaces the
-// whole secret; no prefix or suffix survives.
+// Whole-secret mask: no prefix or suffix survives.
 [[nodiscard]] inline std::string redact(std::string_view text) {
   return detail::apply(text, detail::secret_spans(text));
 }
 
-// True when a field name ends in a secret key: user_password yes,
-// token_count no.
+// Suffix match only: user_password yes, token_count no.
 [[nodiscard]] inline bool is_secret_key(std::string_view key) {
   const std::string lower = detail::lowered(key);
   const auto ends = [&](std::string_view secret) {
@@ -190,9 +185,7 @@ struct RedactedCommand {
   std::string error;
 };
 
-// Arguments plus whatever the command printed. A secret flag takes its
-// value from the next argument, and every secret found in the arguments
-// is scrubbed from the output too, where a tool often echoes it bare.
+// Secret flags consume next argument; found secrets scrub output too.
 [[nodiscard]] inline RedactedCommand
 redact_command(std::span<const std::string> arguments, std::string output,
                std::string error) {
@@ -255,4 +248,4 @@ redact_command(std::span<const std::string> arguments, std::string output,
           scrub(std::move(error))};
 }
 
-} // namespace afterhours::redaction
+}

@@ -43,7 +43,6 @@ inline std::mutex &mutex() {
 
 // Per line, not per buffer: a crash takes an unflushed tail with it.
 inline void write_line(const char *level, const char *raw_message) {
-  // The file is what a tester sends back, so it gets the redacted line.
   const std::string redacted = redaction::redact(raw_message);
   const char *message = redacted.c_str();
   std::lock_guard<std::mutex> guard(mutex());

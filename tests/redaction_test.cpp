@@ -20,7 +20,7 @@ static void check(bool c, const std::string &w) {
 }
 static void check_clean(const std::string &out, const std::string &secret,
                         const std::string &w) {
-  // No partial leak either: no long slice of the secret may survive.
+  // No 8-byte slice may survive.
   bool clean = out.find(secret) == std::string::npos;
   if (secret.size() >= 8)
     for (std::size_t i = 0; i + 8 <= secret.size(); i++)
@@ -122,8 +122,6 @@ int main() {
     check(!redaction::is_secret_key("level"), "level isn't");
   }
 
-  // The seams: a log file a tester sends back, the crash tail, and
-  // telemetry fields all get the redacted line.
   {
     const auto path =
         std::filesystem::temp_directory_path() / "afh_redaction_test.txt";
