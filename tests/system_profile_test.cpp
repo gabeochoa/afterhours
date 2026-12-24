@@ -319,7 +319,6 @@ TEST(dump_profile_text_fails_when_no_frame_was_ever_closed) {
   sm.register_update_system(std::make_unique<UnnamedUpdateSystem>());
   Entities entities;
   sm.tick(entities, 0.016f);
-  // Timed work exists; no frame was ever closed over it.
   CHECK(profiling::default_collector().snapshot().frames == 0);
 
   Entity entity;
@@ -337,8 +336,6 @@ TEST(dump_profile_text_fails_when_no_frame_was_ever_closed) {
   CHECK(after.succeeded());
   builtin_profile::disable();
 
-  // A custom provider has no frame notion unless it offers one, so it
-  // still dumps exactly as it did before.
   PerfProvider custom;
   custom.top_entries = [](int) {
     return std::vector<PerfEntry>{{"game-system", 1.5f, std::nullopt,
@@ -350,7 +347,6 @@ TEST(dump_profile_text_fails_when_no_frame_was_ever_closed) {
   HandleDumpProfileCommand{}.for_each_with(entity, custom_command, 0.f);
   CHECK(custom_command.succeeded());
 
-  // ...and one that does offer a count gets the same refusal at zero.
   custom.frames_recorded = []() -> std::uint64_t { return 0; };
   provider() = custom;
   PendingE2ECommand empty_custom;

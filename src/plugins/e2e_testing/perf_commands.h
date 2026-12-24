@@ -35,10 +35,6 @@ struct PerfProvider {
     std::function<std::optional<float>()> get_p99_ms;
     // Return top profile entries (already sorted or unsorted; handler sorts).
     std::function<std::vector<PerfEntry>(int)> top_entries;
-    // Frames the provider has actually closed, when it knows. A provider
-    // that sets this lets dump_profile refuse an empty profile instead of
-    // printing a table of zeroes and passing; a custom provider with no
-    // frame notion leaves it empty and keeps the old behaviour.
     std::function<std::uint64_t()> frames_recorded;
 };
 
@@ -195,10 +191,6 @@ struct HandleDumpProfileCommand : System<PendingE2ECommand> {
             cmd.fail("dump_profile unavailable: no perf provider configured");
             return;
         }
-        // Systems can be timed for a whole run and still average over no
-        // frames at all, because nobody called end_frame(). The JSON path
-        // already refuses that; the text table used to print the zeroes
-        // and pass, which is how a missing end_frame() stayed invisible.
         if (p.frames_recorded && p.frames_recorded() == 0) {
             cmd.fail("dump_profile unavailable: no frames recorded (enable "
                      "the builtin profile and call end_frame() each frame)");
