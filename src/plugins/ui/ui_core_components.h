@@ -28,11 +28,7 @@ namespace ui {
 
 struct AutoLayoutRoot : BaseComponent {};
 
-// Layout generations. `layout_generation` names the newest invalidation a
-// layout pass still owes; `laid_out_generation` names the newest one a
-// completed RunAutoLayout pass has acknowledged. Only a pass advances the
-// laid-out generation, once, after every root has run — never per root and
-// never from an on-demand layout, so one root cannot mark another fresh.
+// Only completed pass acknowledges, once after all roots.
 inline std::uint64_t &layout_generation_storage() {
   static std::uint64_t v = 0;
   return v;
@@ -43,9 +39,7 @@ inline std::uint64_t &laid_out_generation_storage() {
   return v;
 }
 
-// Set by the scope-less entry points below: the change is not attributed to
-// a component, so the next pass must lay out in full instead of trusting
-// the size_dirty set to describe it.
+// Unattributed change forces full.
 inline bool &full_layout_pending_storage() {
   static bool v = false;
   return v;
@@ -57,29 +51,18 @@ inline std::uint64_t laid_out_generation() {
 }
 
 namespace detail {
-// Bumps the owed generation without widening the scope. Repeated bumps
-// before a pass collapse into the one generation that pass will
-// acknowledge: there is only ever one layout outstanding.
+// Repeated bumps collapse.
 inline void bump_layout_generation() {
   layout_generation_storage() = laid_out_generation_storage() + 1;
 }
-} // namespace detail
+}
 
-// Per-widget stamps share the generation sequence above: the stamp a
-// layout writes onto a widget is the generation that layout belongs to.
-// A RunAutoLayout pass issues ONE stamp for the whole pass (every root,
-// and only the widgets it actually lays out — a scoped pass stamps just
-// its subtrees), then acknowledges it in after(). An on-demand layout
-// (AutoLayout::autolayout outside a pass, e.g. rect_now) issues its own
-// stamp for the widgets it lays out but acknowledges nothing: the global
-// laid-out generation, and with it layout_is_stale(), still belong to
-// the next pass, which may owe other roots a layout.
+// Pass stamps laid widgets; on-demand stamps without acknowledging.
 inline std::uint64_t &last_issued_stamp_storage() {
   static std::uint64_t v = 0;
   return v;
 }
 
-// The stamp of the pass currently running, 0 outside one.
 inline std::uint64_t &active_layout_stamp_storage() {
   static std::uint64_t v = 0;
   return v;
@@ -95,20 +78,14 @@ inline std::uint64_t issue_layout_stamp() {
   return stamp;
 }
 
-// The stamp a layout running right now writes: the pass stamp inside a
-// RunAutoLayout pass, a freshly issued on-demand stamp outside one.
 inline std::uint64_t current_layout_stamp() {
   if (active_layout_stamp_storage() != 0)
     return active_layout_stamp_storage();
   return issue_layout_stamp();
 }
-} // namespace detail
+}
 
-// Scope-less invalidation: something changed, but not through a component
-// that can name itself. The next pass re-lays out every root in full; the
-// scoped fast path (all size_dirty widgets absolute) is not trusted,
-// because an unattributed change is exactly what size_dirty cannot see.
-// Prefer UIComponent::invalidate_layout() when the changed widget is known.
+// Scope-less: full roots; prefer widget invalidate.
 inline void invalidate_layout() {
   detail::bump_layout_generation();
   full_layout_pending_storage() = true;
@@ -172,9 +149,6 @@ struct UIComponent : BaseComponent {
   bool padding_is_default = false;
   bool size_dirty = false;
   bool laid_out = false;
-  // Generation whose layout last wrote this widget's rect; 0 = never laid
-  // out. Record it when reading a rect, then laid_out_since() tells
-  // whether a later layout rewrote it.
   std::uint64_t laid_out_generation = 0;
   AxisArray<Size> desired;
   AxisArray<Size>
@@ -308,9 +282,7 @@ struct UIComponent : BaseComponent {
   }
 
   auto &make_absolute() {
-    if (!this->absolute)
-      size_dirty = true;
-    this->absolute = true;
+    set_field(absolute, true);
     return *this;
   }
 
@@ -340,13 +312,7 @@ struct UIComponent : BaseComponent {
     return *this;
   }
 
-  // Scoped invalidation: this widget changed. Marks this widget (only)
-  // size_dirty and owes one layout generation; the next pass may then use
-  // its scoped fast path, which is sound only because every layout-affecting
-  // setter below marks size_dirty too, so the dirty set is the change set.
-  // A direct write to desired/min_size/max_size/absolute_pos_* bypasses the
-  // setters: call this on the widget written, or ui::invalidate_layout()
-  // when the written widget is not known.
+  // Direct field writes bypass setters: call this or ui::invalidate_layout().
   void invalidate_layout() {
     size_dirty = true;
     detail::bump_layout_generation();
@@ -364,6 +330,11 @@ private:
     if (!same_size(slot, s))
       size_dirty = true;
     slot = s;
+  }
+  template <typename T> void set_field(T &slot, T value) {
+    if (slot != value)
+      size_dirty = true;
+    slot = value;
   }
 
 public:
@@ -451,37 +422,27 @@ public:
   }
 
   auto &set_flex_direction(FlexDirection flex) {
-    if (flex_direction != flex)
-      size_dirty = true;
-    flex_direction = flex;
+    set_field(flex_direction, flex);
     return *this;
   }
 
   auto &set_justify_content(JustifyContent jc) {
-    if (justify_content != jc)
-      size_dirty = true;
-    justify_content = jc;
+    set_field(justify_content, jc);
     return *this;
   }
 
   auto &set_align_items(AlignItems ai) {
-    if (align_items != ai)
-      size_dirty = true;
-    align_items = ai;
+    set_field(align_items, ai);
     return *this;
   }
 
   auto &set_self_align(SelfAlign sa) {
-    if (self_align != sa)
-      size_dirty = true;
-    self_align = sa;
+    set_field(self_align, sa);
     return *this;
   }
 
   auto &set_flex_wrap(FlexWrap fw) {
-    if (flex_wrap != fw)
-      size_dirty = true;
-    flex_wrap = fw;
+    set_field(flex_wrap, fw);
     return *this;
   }
 
@@ -498,8 +459,6 @@ public:
   }
 };
 
-// True once a layout other than the one read at read_gen rewrote the
-// widget's rect. read_gen 0 (never laid out) reads true after any layout.
 inline bool laid_out_since(const UIComponent &cmp, std::uint64_t read_gen) {
   return cmp.laid_out_generation != read_gen;
 }

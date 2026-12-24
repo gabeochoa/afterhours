@@ -1,4 +1,3 @@
-
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/ui/systems.h>
 #include <afterhours/src/plugins/ui/utilities.h>
@@ -9,11 +8,6 @@ using namespace afterhours::ui::imm;
 using ui_test::ImmTestHarness;
 using ui_test::TestInputAction;
 
-// Generation acknowledgement, driven through the real utilities wiring
-// (make_layout_systems / make_post_layout_systems): a RunAutoLayout pass
-// issues one stamp for every root it lays out and acknowledges it once,
-// scoped relayouts stamp only their subtrees, and on-demand layouts
-// stamp without acknowledging.
 
 struct ContextSingleton {
   explicit ContextSingleton(ImmTestHarness &h) {
@@ -88,7 +82,6 @@ TEST(one_pass_stamps_every_root_with_one_generation) {
   const auto pass_gen = laid_out_generation();
   CHECK(pass_gen != 0);
   CHECK(!layout_is_stale());
-  // Per-root increments would leave the second root one generation ahead.
   CHECK(first.a.cmp().laid_out_generation == pass_gen);
   CHECK(first.b.cmp().laid_out_generation == pass_gen);
   CHECK(second.a.cmp().laid_out_generation == pass_gen);
@@ -107,7 +100,6 @@ TEST(one_pass_stamps_every_root_with_one_generation) {
   CHECK(!layout_is_stale());
   CHECK_APPROX(first.a.cmp().rect().height, 90.f);
 
-  // The next pass issues the next generation, again for every root.
   const auto second_gen = laid_out_generation();
   run_layout_phase();
   CHECK(laid_out_generation() > second_gen);
@@ -157,9 +149,6 @@ TEST(scoped_relayout_stamps_only_its_subtree) {
   CHECK(flow_gen != 0);
   CHECK(flow_gen == overlay_gen);
 
-  // Only the absolute overlay changes: the gated pass takes the scoped
-  // path and must stamp the overlay subtree with the new generation
-  // while the flow sibling keeps the old one.
   overlay.cmp().set_desired_height(pixels(40));
   overlay.cmp().invalidate_layout();
   run_post_layout_phase();
@@ -179,16 +168,12 @@ TEST(on_demand_layout_stamps_without_acknowledging) {
   ContextSingleton singletons(h);
   auto pair = build_flow_pair(h, h.root(), 0);
 
-  // layout_only drives AutoLayout::autolayout directly, outside a pass.
   h.layout_only();
   const auto on_demand_gen = pair.a.cmp().laid_out_generation;
   CHECK(on_demand_gen != 0);
   CHECK(pair.b.cmp().laid_out_generation == on_demand_gen);
-  // No pass has acknowledged anything yet.
   CHECK(laid_out_generation() < on_demand_gen);
 
-  // An on-demand relayout issues a new stamp for its tree but leaves the
-  // global acknowledgement (and a pending invalidation) to the pass.
   pair.a.cmp().set_desired_height(pixels(90));
   pair.a.cmp().invalidate_layout();
   CHECK(layout_is_stale());
@@ -223,9 +208,6 @@ TEST(scroll_anchor_generation_tracks_the_pinned_child) {
   CHECK(sv.anchor_generation != 0);
   CHECK(!sv.anchor_relaid_out(rows[0].id(), rows[0].cmp().laid_out_generation));
 
-  // Scroll so row 2 is at the top, then grow row 0 above the fold. The
-  // anchor must follow row 2 by the growth, and its generation must
-  // advance to the stamp of the layout that moved it.
   sv.scroll_offset.y = 100.f;
   sv.scroll_target.y = 100.f;
   sv.last_eased_offset.y = 100.f;
