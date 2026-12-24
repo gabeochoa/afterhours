@@ -80,4 +80,4 @@ void register_async_commands(SystemManager &sm,
       }});
 }
 
-} // namespace afterhours::testing::async_commands
+}

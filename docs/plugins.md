@@ -190,7 +190,7 @@ Two things stay with the handler. It has to supply the release callback, since o
 
 ## Named async work
 
-An app with background loads usually grows one long condition that decides whether it's safe to take a screenshot, and when the wait times out that condition can't say which half was still running. `async_registry::Registry<Owner>` in `src/plugins/async_registry.h` is a table instead: each entry names a piece of work, says whether it's busy, names its phase, and says whether it gates idle. Nothing gets wrapped or moved, so readers keep reading the same fields, and entries are function pointers over the owner, which means the table can't dangle when a component gets recreated.
+`async_registry::Registry<Owner>` names work, busy check, phase, and idle gate. Function pointers over owner cannot dangle when components recreate.
 
 ```cpp
 using Entry = async_registry::Entry<Repo>;
@@ -204,7 +204,7 @@ testing::async_commands::register_async_commands(systems, registry,
                                                   [] { return find_repo(); });
 ```
 
-The last column matters. A language server that's still warming up shouldn't hold every screenshot hostage, so it stays in the table for `expect_async_phase semantic Busy` without gating anything. `src/plugins/e2e_testing/async_commands.h` adds `expect_async_idle` and `expect_async_phase <name> <phase>` as ordinary checks, which means the waits you already have compose with them: `wait_until_wall 30 expect_async_idle` is the right spelling for real threads, since headless frames report a fixed `dt`. When the budget runs out, the failure reads `expect_async_idle: still busy: refresh (Running), blame (Pending)`. An unknown name fails immediately and lists the registered ones, and an empty registry fails rather than passing vacuously. The registry describes work; it doesn't run any, so slots, futures and cancellation stay wherever the app already keeps them.
+Non-gating work remains phase-checkable. `expect_async_idle`/`expect_async_phase` compose with waits; real threads want `wait_until_wall`, since headless dt is fixed. Timeout names busy work; unknown names list registered; empty fails. Registry describes, never runs, work.
 
 ## E2E --time-scale on a fixed-step sim
 

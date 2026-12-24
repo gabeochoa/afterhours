@@ -23,8 +23,6 @@ int main() {
             [](const Repo &r) { return r.refreshing ? "Running" : "Idle"; }, true},
       Entry{"blame", [](const Repo &r) { return !r.blame_ready; },
             [](const Repo &r) { return r.blame_ready ? "Ready" : "Pending"; }, true},
-      // Not gating: a language server that's still warming up shouldn't hold
-      // every screenshot hostage.
       Entry{"semantic", [](const Repo &r) { return r.semantic_busy; },
             [](const Repo &) { return "Busy"; }, false},
   }};
@@ -56,8 +54,7 @@ int main() {
   assert(waiting.last_mismatch ==
          "expect_async_idle: still busy: refresh (Running), blame (Pending)");
 
-  // The real cleanup system, spending a wait_until budget that runs out: the
-  // failure names the work instead of reporting a bare timeout.
+  // Real cleanup timeout names busy work.
   testing::PendingE2ECommand timed;
   timed.name = "expect_async_idle";
   timed.wait_until_seconds = 2.f;

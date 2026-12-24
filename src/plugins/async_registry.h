@@ -28,8 +28,7 @@ inline std::string describe_busy(const std::vector<Status> &statuses) {
   return out;
 }
 
-// Function pointers over the owner, so the table can be static and no entry
-// can dangle when a component is recreated.
+// Owner function pointers: static table, no dangling entries.
 template <typename Owner> struct Entry {
   std::string_view name;
   bool (*busy)(const Owner &) = nullptr;
@@ -95,4 +94,4 @@ template <typename Owner> class Registry {
   std::vector<Entry<Owner>> held;
 };
 
-} // namespace afterhours::async_registry
+}
