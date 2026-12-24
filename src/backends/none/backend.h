@@ -1,8 +1,4 @@
-// The none backend's registration. It never had one, so graphics::init
-// returned false for every config and a logic-only test couldn't tell
-// "there's no GPU here, as intended" from "something broke". Now headless
-// init succeeds -- recording draws is a real session -- and a window is a
-// named refusal instead of a false with no opinion behind it.
+// Headless recording is a real session; a window is a named refusal.
 #pragma once
 
 #include "../../graphics_common.h"
@@ -21,8 +17,7 @@ inline std::optional<InitFailure> none_try_init(const Config &cfg) {
     return InitFailure{InitFailure::Kind::UnsupportedMode,
                        "the none backend records draw calls and has no "
                        "window to open; ask for headless, or build against "
-                       "raylib or sokol",
-                       {}, std::nullopt};
+                       "raylib or sokol"};
   session() = cfg;
   return std::nullopt;
 }
@@ -48,8 +43,6 @@ inline BackendCapabilities report() {
   caps.offscreen_render =
       Capability::no("there's no render target to read back");
   caps.audio = Capability::no("this backend has no audio device");
-  // Asked every time, because installing the function is exactly the
-  // moment this stops being an estimate.
   caps.real_text_metrics =
       measure_text_fn()
           ? Capability::yes("set_measure_text_fn() is installed")

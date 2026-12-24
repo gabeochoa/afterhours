@@ -56,10 +56,7 @@ inline void close_audio() {
   audio_opened() = false;
 }
 
-// The mode run() entered, while it's running. init() and run() make very
-// different promises on this backend -- init(headless) builds an offscreen
-// GL context, run(headless) only skips the window -- so the report has to
-// know which one is talking.
+// run() mode: run(headless) makes no GPU, unlike init(headless).
 inline std::optional<DisplayMode> &run_display() {
   static std::optional<DisplayMode> display;
   return display;
@@ -122,9 +119,6 @@ inline BackendCapabilities raylib_capabilities() {
             ? Capability::yes("init() made a render texture")
             : Capability::no("the render texture is gone");
   } else if (run_display() == DisplayMode::Headless) {
-    // The difference this report exists for. Sokol's headless run creates
-    // a device; this one creates nothing, and a rendering test that lands
-    // here was passing without rendering.
     caps.gpu = Capability::no(
         "raylib's run() only skips the window and creates no GL context; "
         "graphics::init() is the offscreen path");
@@ -141,9 +135,7 @@ inline BackendCapabilities raylib_capabilities() {
   caps.audio = raylib::IsAudioDeviceReady()
                    ? Capability::yes("an audio device is open")
                    : Capability::no("no audio device is open");
-  // Glyph advances don't need a context, so this can be yes before init
-  // when the bundled face loaded. It answers for the default font; a
-  // handle with no glyphs still estimates, whatever this says.
+  // Default font only; a glyphless handle still estimates.
   const raylib::Font font = get_default_font();
   caps.real_text_metrics =
       font.glyphs && font.glyphCount > 0

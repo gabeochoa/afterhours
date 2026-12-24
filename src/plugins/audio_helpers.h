@@ -1162,10 +1162,7 @@ inline SoundType beep(float freq, float seconds) {
 } // namespace synth
 
 namespace audio_capability_detail {
-// The graphics backend doesn't always know about the audio device: sokol's
-// run() ignores RunConfig::audio entirely, and this header is where its
-// device really lives. Registering a probe is what keeps capabilities()
-// from guessing.
+// Sokol's audio device lives here, not in graphics.
 inline const bool probe_registered = [] {
   graphics::capability_detail::audio_device_probe() =
       []() -> graphics::Capability {

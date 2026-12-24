@@ -48,8 +48,7 @@ struct RaylibHeadless {
     if (cfg.width <= 0 || cfg.height <= 0 || cfg.target_fps <= 0) {
       return InitFailure{InitFailure::Kind::InvalidConfig,
                          "headless raylib needs a positive size and target "
-                         "fps",
-                         {}, std::nullopt};
+                         "fps"};
     }
 
     config = cfg;
@@ -65,8 +64,7 @@ struct RaylibHeadless {
       return InitFailure{
           InitFailure::Kind::DeviceCreationFailed,
           "raylib headless couldn't create an offscreen GL context; this "
-          "machine may have no GPU or driver to give it one",
-          {}, std::nullopt};
+          "machine may have no GPU or driver to give it one"};
     }
 
     // Load GL extensions via rlgl
@@ -92,8 +90,7 @@ struct RaylibHeadless {
       gl.shutdown();
       return InitFailure{InitFailure::Kind::OffscreenTargetFailed,
                          "the GL context exists but raylib wouldn't make "
-                         "the offscreen render texture",
-                         {}, std::nullopt};
+                         "the offscreen render texture"};
     }
 
     initialized = true;

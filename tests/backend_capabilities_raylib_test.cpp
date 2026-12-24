@@ -1,5 +1,4 @@
-// Raylib's two headless paths make different promises, and only one of
-// them renders. This pins both, plus the run that shouldn't start.
+// Raylib's two headless paths: only init() renders.
 
 #ifndef AFTER_HOURS_USE_RAYLIB
 #define AFTER_HOURS_USE_RAYLIB
@@ -25,8 +24,6 @@ static void check(bool cond, const std::string &what) {
 }
 
 int main() {
-  // A required offscreen test landing in run(headless) used to run its
-  // frames and pass them. Now it doesn't start.
   int inits = 0, frames = 0, cleanups = 0;
   std::optional<g::InitFailure> refusal;
   g::RunConfig required;
@@ -52,7 +49,6 @@ int main() {
         "and none of the caller's callbacks ran");
   check(!g::capabilities().initialized, "the refused run left no session");
 
-  // Without requirements, the same run works as it always has.
   std::optional<g::BackendCapabilities> in_frame;
   g::RunConfig plain;
   plain.display = g::DisplayMode::Headless;
@@ -87,8 +83,6 @@ int main() {
   cfg.target_fps = 60;
   const auto got = g::try_init(cfg, g::BackendRequirements::offscreen_test());
   if (!got) {
-    // No GPU on this machine is a fine answer, as long as it's the answer
-    // the caller gets instead of a quieter session.
     check(got.error().kind == g::InitFailure::Kind::DeviceCreationFailed ||
               got.error().kind ==
                   g::InitFailure::Kind::OffscreenTargetFailed,
@@ -104,7 +98,6 @@ int main() {
   check(!got->audio.available(), "and no audio device, which nobody asked for");
   check(got->real_text_metrics.available(), "real text metrics");
 
-  // The target isn't a claim; it holds pixels.
   g::begin_frame();
   g::clear_background(::raylib::Color{255, 0, 0, 255});
   g::end_frame();

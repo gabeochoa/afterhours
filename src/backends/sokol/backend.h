@@ -1472,8 +1472,7 @@ inline std::optional<InitFailure> metal_try_init(const Config &cfg) {
       return InitFailure{
           InitFailure::Kind::ReinitializationRefused,
           "the Metal backend cannot be re-initialised after shutdown; run "
-          "one graphics session per process",
-          {}, std::nullopt};
+          "one graphics session per process"};
     }
     ever_initialised = true;
 
@@ -1493,8 +1492,7 @@ inline std::optional<InitFailure> metal_try_init(const Config &cfg) {
     if (!vulkan_create_headless_environment(&vk_env)) {
       metal_detail::g_headless = false;
       return InitFailure{InitFailure::Kind::DeviceCreationFailed,
-                         "vulkan headless device creation failed", {},
-                         std::nullopt};
+                         "vulkan headless device creation failed"};
     }
     desc.environment.vulkan = vk_env;
 #elif defined(SOKOL_METAL)
@@ -1504,8 +1502,7 @@ inline std::optional<InitFailure> metal_try_init(const Config &cfg) {
       return InitFailure{
           InitFailure::Kind::DeviceCreationFailed,
           "MTLCreateSystemDefaultDevice failed; this machine may have no "
-          "Metal GPU to give the run",
-          {}, std::nullopt};
+          "Metal GPU to give the run"};
     }
     desc.environment.metal.device = device;
 #else
@@ -1514,8 +1511,7 @@ inline std::optional<InitFailure> metal_try_init(const Config &cfg) {
     metal_detail::g_headless = false;
     return InitFailure{
         InitFailure::Kind::UnsupportedMode,
-        "this sokol graphics API can't create a headless device", {},
-        std::nullopt};
+        "this sokol graphics API can't create a headless device"};
 #endif
     // No swapchain to query, so give load_render_texture sane defaults.
     desc.environment.defaults.color_format = SG_PIXELFORMAT_BGRA8;
@@ -1533,7 +1529,7 @@ inline std::optional<InitFailure> metal_try_init(const Config &cfg) {
 #endif
       metal_detail::g_headless = false;
       return InitFailure{InitFailure::Kind::DeviceCreationFailed,
-                         "sg_setup left sokol_gfx invalid", {}, std::nullopt};
+                         "sg_setup left sokol_gfx invalid"};
     }
     stm_setup();
     metal_detail::g_start_time = stm_now();
@@ -1547,13 +1543,11 @@ inline std::optional<InitFailure> metal_try_init(const Config &cfg) {
         cfg.width * scale, cfg.height * scale, cfg.msaa_samples);
     metal_detail::g_headless_rt.scale = scale;
     if (metal_detail::g_headless_rt.color_img_id == 0) {
-      // Leave no half-session behind: g_initialized was already true
-      // here, so a failed init used to look like a working device.
+      // No half-session: g_initialized was already true here.
       metal_shutdown();
       return InitFailure{InitFailure::Kind::OffscreenTargetFailed,
                          "the device exists but the offscreen render "
-                         "texture wouldn't be created",
-                         {}, std::nullopt};
+                         "texture wouldn't be created"};
     }
     return std::nullopt;
   }
@@ -1563,10 +1557,8 @@ inline std::optional<InitFailure> metal_try_init(const Config &cfg) {
       InitFailure::Kind::UnsupportedMode,
       "windowed graphics::init isn't supported on sokol, because "
       "sokol_app owns the lifecycle; use graphics::run, or ask init for "
-      "headless",
-      {}, std::nullopt};
+      "headless"};
 }
-
 
 inline bool metal_init(const Config &cfg) { return !metal_try_init(cfg); }
 
@@ -1600,8 +1592,6 @@ inline BackendCapabilities metal_capabilities() {
                                ? "the backend made no render target in this "
                                  "session"
                                : "no render target exists yet");
-  // audio_helpers.h registers a probe over this when it's in the process,
-  // because that's where the sokol device really lives.
   caps.audio = Capability::no(
       "sokol graphics opens no audio device, and audio_helpers isn't in "
       "this process");
@@ -1619,6 +1609,7 @@ inline BackendCapabilities metal_capabilities() {
   }
   return caps;
 }
+
 inline void metal_shutdown() {
   if (!metal_detail::g_headless)
     return;

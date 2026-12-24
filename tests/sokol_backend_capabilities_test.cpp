@@ -1,6 +1,4 @@
-// Sokol's headless run creates its own device, which is the whole
-// difference from raylib's. Own process, because Metal won't re-initialise
-// and this test needs the one session it gets.
+// Sokol headless creates its own device. Own process: Metal won't re-init.
 
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
@@ -51,8 +49,6 @@ int main() {
   cfg.display = g::DisplayMode::Headless;
   cfg.width = 64;
   cfg.height = 48;
-  // The same requirements raylib's run() refuses. Here they're met,
-  // because the device and the target both exist before init() runs.
   cfg.requirements = g::BackendRequirements::offscreen_test();
   cfg.on_init_failure = [&](const g::InitFailure &f) { failure = f; };
   cfg.init = [&] {
@@ -79,8 +75,6 @@ int main() {
   g::run(cfg);
 
   if (failure && failure->kind != g::InitFailure::Kind::RequirementsUnmet) {
-    // No Metal device here. That's a fine answer as long as the caller
-    // gets it instead of a quieter session, and nothing of theirs ran.
     check(failure->kind == g::InitFailure::Kind::DeviceCreationFailed ||
               failure->kind == g::InitFailure::Kind::OffscreenTargetFailed,
           "no device here, and the refusal says so: " + failure->message);

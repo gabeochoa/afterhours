@@ -32,8 +32,7 @@ struct RaylibWindowed {
     if (cfg.width <= 0 || cfg.height <= 0 || cfg.target_fps <= 0) {
       return InitFailure{InitFailure::Kind::InvalidConfig,
                          "windowed raylib needs a positive size and target "
-                         "fps",
-                         {}, std::nullopt};
+                         "fps"};
     }
 
     config = cfg;
@@ -53,8 +52,7 @@ struct RaylibWindowed {
     if (!raylib::IsWindowReady()) {
       return InitFailure{InitFailure::Kind::WindowCreationFailed,
                          "raylib's InitWindow left no window ready; there's "
-                         "probably no display on this machine",
-                         {}, std::nullopt};
+                         "probably no display on this machine"};
     }
 
     raylib::SetTargetFPS(cfg.target_fps);
@@ -76,8 +74,7 @@ struct RaylibWindowed {
       raylib::CloseWindow();
       return InitFailure{InitFailure::Kind::OffscreenTargetFailed,
                          "the window exists but raylib wouldn't make its "
-                         "render texture",
-                         {}, std::nullopt};
+                         "render texture"};
     }
 
     initialized = true;

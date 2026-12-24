@@ -2,8 +2,8 @@
 
 #include "backend_capabilities.h"
 #include "config.h"
-#include "logging.h"
 #include "frame_loop.h"
+#include "logging.h"
 #include "mouse_edges.h"
 #include <cmath>
 #include <concepts>
@@ -345,13 +345,7 @@ struct RunConfig {
 
   frame_loop::Mode frame_mode = frame_loop::Mode::Continuous;
 
-  // What this run needs the backend to have actually done. The backend
-  // checks it after its own initialisation and before init(), and a run
-  // that can't have it doesn't start: no init, no frames, and the refusal
-  // goes to on_init_failure where a test can turn it into a failure of its
-  // own. Empty, which is the default, changes nothing. Capabilities a
-  // caller creates itself -- a loaded font, say -- aren't there yet at
-  // this point, so ask check_requirements() again after loading one.
+  // Unmet = run doesn't start; recheck caller-made capabilities (fonts).
   BackendRequirements requirements;
   std::function<void(const InitFailure &)> on_init_failure;
 };
@@ -397,9 +391,7 @@ inline PresentedFrame presented_frame(int canvas_w, int canvas_h, int window_w,
 
 struct BackendInterface {
   bool (*init)(const Config &) = nullptr;
-  // The typed path beside the bool one, and the live report. A backend
-  // that registers only init() keeps working; its failures just can't say
-  // more than "false", and its capabilities read as unknown.
+  // Optional: without them failures say "false", capabilities unknown.
   std::optional<InitFailure> (*try_init)(const Config &) = nullptr;
   BackendCapabilities (*capabilities)() = nullptr;
   void (*shutdown)() = nullptr;
@@ -454,29 +446,22 @@ inline RenderTextureType &dummy_texture() {
 
 } // namespace detail
 
-// What the backend has right now. Rebuilt from live state on every call,
-// with the sound system's switch and the input injector layered over the
-// backend's own answer, so ask again rather than holding a copy.
+// Live report, rebuilt each call; don't hold a copy.
 inline BackendCapabilities capabilities() {
   BackendCapabilities caps;
   auto &backend = get_backend();
   if (backend.capabilities) {
     caps = backend.capabilities();
-  } else if (backend.init || backend.try_init) {
-    caps.backend = "registered";
-    const char *why =
-        "this backend registered no capability report";
-    caps.window = Capability::unknown(why);
-    caps.gpu = Capability::unknown(why);
-    caps.offscreen_render = Capability::unknown(why);
-    caps.audio = Capability::unknown(why);
-    caps.real_text_metrics = Capability::unknown(why);
   } else {
-    const char *why = "no backend is registered in this process";
-    caps.window = Capability::no(why);
-    caps.gpu = Capability::no(why);
-    caps.offscreen_render = Capability::no(why);
-    caps.audio = Capability::no(why);
+    const bool registered = backend.init || backend.try_init;
+    if (registered)
+      caps.backend = "registered";
+    const char *why = registered
+                          ? "this backend registered no capability report"
+                          : "no backend is registered in this process";
+    const Capability base =
+        registered ? Capability::unknown(why) : Capability::no(why);
+    caps.window = caps.gpu = caps.offscreen_render = caps.audio = base;
     caps.real_text_metrics = Capability::unknown(why);
   }
   if (auto &probe = capability_detail::audio_device_probe())
@@ -513,8 +498,7 @@ inline std::optional<InitFailure> backend_try_init(const Config &cfg) {
   if (cfg.width <= 0 || cfg.height <= 0)
     return InitFailure{InitFailure::Kind::InvalidConfig,
                        "config asks for a " + std::to_string(cfg.width) +
-                           "x" + std::to_string(cfg.height) + " surface",
-                       {}, std::nullopt};
+                           "x" + std::to_string(cfg.height) + " surface"};
   auto &backend = get_backend();
   if (backend.try_init)
     return backend.try_init(cfg);
@@ -523,18 +507,13 @@ inline std::optional<InitFailure> backend_try_init(const Config &cfg) {
       return std::nullopt;
     return InitFailure{InitFailure::Kind::BackendFailed,
                        "the backend's init returned false and it doesn't "
-                       "report why",
-                       {}, std::nullopt};
+                       "report why"};
   }
   return InitFailure{InitFailure::Kind::NoBackend,
                      "no graphics backend is registered in this process; "
-                     "include the backend header before calling init",
-                     {}, std::nullopt};
+                     "include the backend header before calling init"};
 }
 
-// The gate run() applies once the backend has done its own initialisation.
-// Logs the refusal as well as handing it over, because a run that quietly
-// does nothing is the failure this exists to prevent.
 inline bool run_requirements_met(
     const BackendRequirements &requirements,
     const std::function<void(const InitFailure &)> &on_failure) {
@@ -560,10 +539,7 @@ inline bool init(const Config &cfg) {
 
 inline void shutdown();
 
-/// init() with the reason kept, and with requirements checked against
-/// what the backend really got. A refusal leaves no session behind, so a
-/// caller can say the test couldn't run instead of running it in a quieter
-/// mode and reporting a pass.
+/// init() keeping the reason; unmet requirements leave no session.
 ///
 ///     auto got = graphics::try_init(cfg, BackendRequirements::offscreen_test());
 ///     if (!got) return fail(got.error().message);
@@ -571,13 +547,12 @@ inline ah_std::expected<BackendCapabilities, InitFailure>
 try_init(const Config &cfg, const BackendRequirements &req = {}) {
   detail::frame_count() = 0;
   if (req.display && *req.display != cfg.display) {
-    // Worth catching before a window opens for a test that asked for none.
     InitFailure failure{
         InitFailure::Kind::RequirementsUnmet,
         std::string("the config asks for ") +
             (cfg.display == DisplayMode::Headless ? "headless" : "windowed") +
             " and the requirements ask for the other one",
-        {"display mode"}, std::nullopt};
+        {"display mode"}};
     return ah_std::unexpected(std::move(failure));
   }
   if (auto failure = detail::backend_try_init(cfg)) {

@@ -1,19 +1,4 @@
-// What the backend actually did, and why it wouldn't.
-//
-// "Headless" means different things on every backend here. graphics::init
-// on raylib makes an offscreen GL context, graphics::run on raylib just
-// skips the window and makes no GPU at all, sokol creates a Metal device
-// either way, and the none backend records draw calls. A test that asks
-// for offscreen rendering and gets one of the quieter answers still passes
-// today, which is worse than failing: it stops testing the thing it names.
-//
-// So capabilities() answers from live backend state -- the window that
-// exists, the device that was created, the font that's loaded -- rather
-// than from the macros the build happened to use, and a caller states what
-// it needs to get a named refusal listing what's missing. The header stays
-// light on purpose: the sound system and the e2e input injector register
-// probes here, and neither should have to pull in the graphics backend to
-// do it.
+// What a backend actually did; headless differs per backend.
 #pragma once
 
 #include "config.h"
@@ -43,10 +28,7 @@ enum class DisplayMode { Windowed, Headless };
 
 enum class CapabilityStatus { Available, Unavailable, Unknown };
 
-// One capability and the reason behind it, because "audio: no" sends the
-// reader hunting while "audio is switched off" doesn't. Unknown is a real
-// answer: a backend that can't tell shouldn't guess, and a requirement
-// treats unknown as missing.
+// Unknown counts as missing in a requirement.
 struct Capability {
   CapabilityStatus status = CapabilityStatus::Unknown;
   std::string reason;
@@ -65,29 +47,18 @@ struct Capability {
   }
 };
 
-// A snapshot. capabilities() rebuilds it from live state every call, so
-// the way to keep it fresh is to ask again -- the audio switch, a
-// text-measure function, and a loaded font can all change the answer
-// halfway through a run, and a copy taken at init won't notice.
+// A snapshot; capabilities() rebuilds it live, so ask again.
 struct BackendCapabilities {
-  // "raylib", "sokol", "none", or "unregistered" when nothing registered
-  // a backend in this process.
+  // "raylib" / "sokol" / "none" / "unregistered"
   std::string backend = "unregistered";
   bool initialized = false;
-  // The mode the backend entered, where a session is active. The window
-  // capability below is the one that says whether a window came with it.
   std::optional<DisplayMode> display;
   Capability window;
   Capability gpu;
-  // A render target the backend can draw into and read back, which isn't
-  // the same question as whether a GPU exists: raylib's run() creates
-  // neither, and its windowed init creates both.
+  // Target drawable and readable back; not implied by gpu.
   Capability offscreen_render;
-  // Sound can reach a device. Recording what would have played doesn't
-  // count, so the sound system's switch turns this off.
   Capability audio;
-  // Measurement from real glyph advances for the font the library would
-  // measure with by default. An estimate, however deterministic, isn't it.
+  // Real glyph advances for the default font, not an estimate.
   Capability real_text_metrics;
   Capability synthetic_input;
 };
@@ -105,8 +76,6 @@ struct BackendRequirements {
     return display || window || gpu || offscreen_render || audio ||
            real_text_metrics || synthetic_input;
   }
-  // What a rendering test wants: a real GPU target and no window, with no
-  // quieter mode accepted in its place.
   static BackendRequirements offscreen_test() {
     BackendRequirements req;
     req.display = DisplayMode::Headless;
@@ -131,9 +100,7 @@ struct InitFailure {
   };
   Kind kind = Kind::BackendFailed;
   std::string message;
-  // For RequirementsUnmet: each capability that wasn't there, with why.
   std::vector<std::string> missing;
-  // What the backend had when it refused, where that's known.
   std::optional<BackendCapabilities> capabilities;
 };
 
@@ -159,7 +126,7 @@ inline std::string describe(const BackendCapabilities &caps) {
   return out;
 }
 
-// Nullopt when the report covers everything the caller asked for.
+// Nullopt when everything required is present.
 inline std::optional<InitFailure>
 check_requirements(const BackendRequirements &req,
                    const BackendCapabilities &caps) {
@@ -175,14 +142,12 @@ check_requirements(const BackendRequirements &req,
                         const Capability &cap) {
     if (!required || cap.available())
       return;
-    std::string line = name;
-    if (cap.status == CapabilityStatus::Unknown)
-      line += " (unknown";
+    std::string detail =
+        cap.status == CapabilityStatus::Unknown ? "unknown" : "";
     if (!cap.reason.empty())
-      line += (line == name ? " (" : ": ") + cap.reason;
-    if (line != name)
-      line += ")";
-    missing.push_back(std::move(line));
+      detail += (detail.empty() ? "" : ": ") + cap.reason;
+    missing.push_back(detail.empty() ? name
+                                     : std::string(name) + " (" + detail + ")");
   };
   want(req.window, "window", caps.window);
   want(req.gpu, "gpu", caps.gpu);
@@ -202,10 +167,7 @@ check_requirements(const BackendRequirements &req,
 
 namespace capability_detail {
 
-// Probes the plugins own. Function pointers through std::function rather
-// than includes, the same way the log sink works: the graphics headers
-// shouldn't know what a sound system is, and a build that never includes
-// one shouldn't pay for it.
+// Plugin probes, so graphics needn't know the sound system.
 inline std::function<Capability()> &audio_device_probe() {
   static std::function<Capability()> probe;
   return probe;

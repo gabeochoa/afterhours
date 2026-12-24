@@ -1,7 +1,4 @@
-// The none backend used to return false from graphics::init for every
-// config, which left a logic-only test unable to tell an intended lack of
-// GPU from a break. Built with e2e testing on, so synthetic input is a
-// real yes here.
+// None: headless succeeds, windows and GPUs refuse by name. E2E on.
 
 #define AFTER_HOURS_USE_NONE
 #define FMT_HEADER_ONLY
@@ -60,7 +57,6 @@ int main() {
             invalid.error().kind == g::InitFailure::Kind::InvalidConfig,
         "a zero-wide surface is a bad config on every backend");
 
-  // The rendering test that shouldn't get to pass here.
   cfg.display = g::DisplayMode::Headless;
   const auto offscreen =
       g::try_init(cfg, g::BackendRequirements::offscreen_test());
@@ -91,7 +87,6 @@ int main() {
   check(g::describe(live).find("none headless") == 0,
         "and can say so in a line: " + g::describe(live));
 
-  // Nothing here is cached at init.
   afterhours::set_measure_text_fn(
       [](const char *, float size, float) { return Vector2Type{size, size}; });
   check(g::capabilities().real_text_metrics.available(),
@@ -115,9 +110,6 @@ int main() {
   check(unmet && unmet->missing.size() == 1,
         "a caller can ask again halfway through");
 
-  // Unknown isn't a yes. A backend that registered no report, or a
-  // process with no backend at all, can't satisfy a requirement by
-  // staying quiet about it.
   g::BackendCapabilities mystery;
   mystery.backend = "mystery";
   mystery.gpu = g::Capability::unknown("nobody reported it");
