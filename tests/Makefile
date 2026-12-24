@@ -1013,11 +1013,7 @@ win-vulkan: $(WIN_VULKAN_BINS)
 
 # Runs every test even when one fails, then reports. The old loop dropped each
 # exit code, so only the last test's status escaped and a red suite read green.
-# The concurrent-world contract under ThreadSanitizer. Opt-in rather
-# than an ALL_TESTS binary: TSan doesn't exist on every toolchain this
-# suite builds with, and a sanitizer build of the core is a thing you
-# ask for. concurrent_worlds_test itself runs in the suite, since its
-# assertions don't need the sanitizer to be worth checking.
+# Opt-in: TSan doesn't exist on every toolchain here.
 $(OUT)/concurrent_worlds_tsan: concurrent_worlds_test.cpp
 	$(CXX) $(CXXFLAGS) -O1 -fsanitize=thread -pthread $(DEPFLAGS) $(INCLUDES) $< -o $@
 

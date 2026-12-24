@@ -93,10 +93,7 @@ inline Clock &clock() {
   static Clock c;
   return c;
 }
-// SystemManager::run opens a frame, and worlds run managers on their
-// own threads, so the clock needs a lock even though the button state
-// below stays single-threaded with the rest of input. These calls
-// happen per run, not per entity.
+// The shared frame clock needs a lock; button state stays single-threaded.
 inline std::mutex &clock_mutex() {
   static std::mutex m;
   return m;

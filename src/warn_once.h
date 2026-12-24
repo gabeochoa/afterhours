@@ -25,9 +25,6 @@
 namespace log_detail {
 template <typename Key> inline bool warn_gate(const void *site, Key key) {
   static std::set<std::pair<const void *, Key>> seen;
-  // Worlds on different threads hit the same call site together. The
-  // lock is uncontended outside first use, and the alternative was two
-  // threads inserting into one std::set.
   static std::mutex mutex;
   std::lock_guard<std::mutex> lock(mutex);
   return seen.insert({site, std::move(key)}).second;

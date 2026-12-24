@@ -1,26 +1,5 @@
-// Two worlds, two owning threads, and a reset that has to mind the
-// neighbours. This is an ordinary test in ALL_TESTS -- the assertions
-// are deterministic and nothing sleeps -- but it's written to also be
-// the ThreadSanitizer run:
-//
-//   make -C tests concurrent_worlds_tsan
-//
-// TSan is the only thing that can see the shared state this contract
-// is about, so the concurrent half deliberately touches more than the
-// collections: SystemManager::run (frame clock, running-system name),
-// indexes and membership caches (their counters are process-wide),
-// a missing singleton (its warn-once gate), warn_once itself, plain
-// logging, and first use of EntityHelper. A test that only created
-// entities would pass TSan while every one of those raced.
-//
-// Order matters. The sole-collection reset runs first, while this
-// process really does hold one world, and the concurrent half runs
-// last so EntityHelper's default collection is created by racing
-// threads rather than by an earlier sequential check.
-
-#include <condition_variable>
+#include <barrier>
 #include <cstdio>
-#include <mutex>
 #include <set>
 #include <string>
 #include <thread>
@@ -55,29 +34,12 @@ struct Move : System<Pos, Vel> {
   }
 };
 
-struct Gate {
-  std::mutex mutex;
-  std::condition_variable cv;
-  int waiting = 0;
-  bool open = false;
-  void arrive_and_wait(int total) {
-    std::unique_lock lock(mutex);
-    if (++waiting == total) {
-      open = true;
-      cv.notify_all();
-    }
-    cv.wait(lock, [&] { return open; });
-  }
-};
-
 std::set<EntityID> ids_of(const EntityCollection &c) {
   std::set<EntityID> ids;
-  for (const auto &sp : c.get_entities())
-    if (sp)
-      ids.insert(sp->id);
-  for (const auto &sp : c.get_temp())
-    if (sp)
-      ids.insert(sp->id);
+  for (const auto *list : {&c.get_entities(), &c.get_temp()})
+    for (const auto &sp : *list)
+      if (sp)
+        ids.insert(sp->id);
   return ids;
 }
 
@@ -86,6 +48,20 @@ bool disjoint(const std::set<EntityID> &a, const std::set<EntityID> &b) {
     if (b.contains(id))
       return false;
   return true;
+}
+
+long long pos_sum(const EntityCollection &c) {
+  long long sum = 0;
+  for (const auto &sp : c.get_entities())
+    if (sp->has<Vel>())
+      sum += sp->get<Pos>().x;
+  return sum;
+}
+long long expected_sum(int count, int speed, int frames) {
+  long long expected = 0;
+  for (int i = 0; i < count; i++)
+    expected += i + speed * frames;
+  return expected;
 }
 
 void build(EntityCollection &c, int count, int score, int speed = 1) {
@@ -100,8 +76,6 @@ void build(EntityCollection &c, int count, int score, int speed = 1) {
   }
   c.merge_entity_arrays();
 }
-
-// ------------------------------------------------------------ sequential
 
 void sole_collection_keeps_identical_reset() {
   EntityCollection only;
@@ -168,8 +142,6 @@ void reset_beside_a_live_world() {
   check(keeper.indexed<Team, int>(2).size() == 5,
         "the live world's index still answers");
 
-  // Resetting the keeper in turn has to be just as careful with the
-  // guest.
   const auto guest_now = ids_of(guest);
   keeper.reset_for_new_session();
   build(keeper, 30, 101);
@@ -197,8 +169,6 @@ void alias_reset_does_not_recycle_the_owner() {
         "the alias never recycles an id it only borrowed");
 }
 
-// ------------------------------------------------------------ concurrent
-
 constexpr int kWorlds = 4;
 constexpr int kEntities = 40;
 constexpr int kFrames = 60;
@@ -207,16 +177,14 @@ void concurrent_worlds() {
   std::vector<std::unique_ptr<EntityCollection>> worlds;
   for (int i = 0; i < kWorlds; i++)
     worlds.push_back(std::make_unique<EntityCollection>());
-  Gate gate;
+  std::barrier gate(kWorlds);
   std::vector<int> query_totals(static_cast<size_t>(kWorlds), 0);
   std::vector<std::thread> threads;
 
   for (int w = 0; w < kWorlds; w++) {
     threads.emplace_back([&, w] {
       EntityCollection &world = *worlds[static_cast<size_t>(w)];
-      gate.arrive_and_wait(kWorlds);
-      // First use of the default collection, from every thread at
-      // once. The worlds below don't use it; creating it is the point.
+      gate.arrive_and_wait();
       (void)EntityHelper::get();
 
       EntityHelper::ScopedCollection binding(world);
@@ -226,8 +194,6 @@ void concurrent_worlds() {
       SystemManager systems;
       systems.register_update_system(std::make_unique<Move>());
       for (int frame = 0; frame < kFrames; frame++) {
-        // A scratch entity every frame, so id allocation, the free
-        // list, slot tables and caches all stay busy.
         Entity &scratch = world.createEntity();
         scratch.addComponent<Pos>().x = -1;
         scratch.addComponent<Team>().id = 9;
@@ -256,19 +222,10 @@ void concurrent_worlds() {
     EntityCollection &world = *worlds[static_cast<size_t>(w)];
     check(static_cast<int>(world.get_entities().size()) == kEntities + 1,
           "every world kept its entities plus its singleton host");
-    // Each entity started at its index and moved w+1 per frame. The
-    // scratch had no Vel, so it never moved anything.
-    long long sum = 0;
-    for (const auto &sp : world.get_entities())
-      if (sp->has<Vel>())
-        sum += sp->get<Pos>().x;
-    long long expected = 0;
-    for (int i = 0; i < kEntities; i++)
-      expected += i + (w + 1) * kFrames;
-    check(sum == expected, "every world simulated its own entities exactly");
+    check(pos_sum(world) == expected_sum(kEntities, w + 1, kFrames),
+          "every world simulated its own entities exactly");
     check(world.get_singleton_cmp<Score>()->value == 1000 + w,
           "singletons didn't cross worlds");
-    // 40 movers and 10 of team 2, every frame.
     check(query_totals[static_cast<size_t>(w)] ==
               kFrames * (kEntities + kEntities / 4),
           "queries and indexes answered for their own world");
@@ -291,9 +248,9 @@ void reset_while_the_neighbour_runs() {
   build(guest, 30, 600);
   const auto keeper_ids = ids_of(keeper);
 
-  Gate gate;
+  std::barrier gate(2);
   std::thread running([&] {
-    gate.arrive_and_wait(2);
+    gate.arrive_and_wait();
     EntityHelper::ScopedCollection binding(keeper);
     SystemManager systems;
     systems.register_update_system(std::make_unique<Move>());
@@ -307,7 +264,7 @@ void reset_while_the_neighbour_runs() {
     }
   });
   std::thread resetting([&] {
-    gate.arrive_and_wait(2);
+    gate.arrive_and_wait();
     for (int session = 0; session < 50; session++) {
       guest.reset_for_new_session();
       build(guest, 30, 600 + session);
@@ -323,14 +280,8 @@ void reset_while_the_neighbour_runs() {
   check(keeper.get_singleton_cmp<Score>()->value == 500 &&
             guest.get_singleton_cmp<Score>()->value == 649,
         "both worlds kept their own session state");
-  long long sum = 0;
-  for (const auto &sp : keeper.get_entities())
-    if (sp->has<Vel>())
-      sum += sp->get<Pos>().x;
-  long long expected = 0;
-  for (int i = 0; i < 30; i++)
-    expected += i + 2 * 200;
-  check(sum == expected, "the running world simulated undisturbed");
+  check(pos_sum(keeper) == expected_sum(30, 2, 200),
+        "the running world simulated undisturbed");
 }
 
 } // namespace

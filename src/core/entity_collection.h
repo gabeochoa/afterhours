@@ -39,23 +39,7 @@ using RefEntities = std::vector<RefEntity>;
 
 namespace detail {
 
-// Which collections exist, and whether an entity has ever entered each
-// one. A session reset needs to know whether restarting the shared id
-// generator would hand a live world's ids to a new one, and it can't
-// learn that by reading another collection's entity vector -- another
-// thread owns that vector. So each collection registers one of these
-// at construction and flips its own atomic flag before it allocates
-// its first id.
-//
-// "Live" means an entity entered and no reset or delete-everything has
-// emptied it since. A collection nobody used -- the default one in a
-// server that binds its own worlds, say -- doesn't block anything. One
-// emptied by ordinary cleanup still counts, which is conservative in
-// the direction that can't corrupt identity.
-//
-// The registration is a separate object behind a unique_ptr so moving
-// a collection stays an ordinary move: the registration, flag and all,
-// travels with the entities.
+// Live = an entity entered and no reset emptied it; see the doc.
 struct CollectionIdentity {
   std::atomic<bool> live{false};
 
@@ -65,10 +49,7 @@ struct CollectionIdentity {
   CollectionIdentity &operator=(const CollectionIdentity &) = delete;
 };
 
-// Leaked on purpose. The default collection dies during static
-// destruction, in an order nobody controls, and its registration has
-// to find a live mutex to unregister from -- the first version of this
-// aborted at exit with "mutex lock failed".
+// Leaked: the default collection unregisters during static destruction.
 inline std::mutex &collections_mutex() {
   static std::mutex *m = new std::mutex();
   return *m;
@@ -86,12 +67,7 @@ inline CollectionIdentity::~CollectionIdentity() {
   collections().erase(this);
 }
 
-// Restart shared entity identity, but only when `self` is the one live
-// collection. Both locks are held across the check and the restart: a
-// collection constructed meanwhile waits on the registry, and an
-// allocation meanwhile waits on the free list, so neither can slip an
-// id into the window between deciding and restarting. Returns whether
-// the restart happened.
+// Both locks span the check and restart, closing the race window.
 inline bool restart_entity_ids_if_alone(CollectionIdentity &self) {
   std::lock_guard<std::mutex> registry(collections_mutex());
   std::lock_guard<std::mutex> identity(free_entity_ids_mutex());
@@ -105,9 +81,7 @@ inline bool restart_entity_ids_if_alone(CollectionIdentity &self) {
 
 } // namespace detail
 
-// EntityCollection: Storage container for entities, handles, and related
-// data. One thread owns a collection at a time; different collections
-// may run on different threads at once (docs/concurrent-worlds.md).
+// One thread owns a collection at a time (docs/concurrent-worlds.md).
 struct EntityCollection {
   Entities entities_DO_NOT_USE;
   Entities temp_entities;
@@ -158,10 +132,7 @@ struct EntityCollection {
   // Counters for the scaling test. An increment next to work that already
   // costs a virtual call or a std::function is not worth hiding behind a
   // define, and a claim about complexity nobody can count is just a claim.
-  // Atomic, because they're process-wide and every world's queries
-  // bump them. They stay totals across worlds rather than per-world
-  // answers, so a test that wants an exact delta has to be the only
-  // world running.
+  // Atomic process-wide totals, not per-world answers.
   struct Stats {
     std::atomic<std::size_t> index_considers{0}; // entities examined
     std::atomic<std::size_t> index_rebuilds{0};  // passes over entities
@@ -608,9 +579,7 @@ struct EntityCollection {
   }
 
   Entity &createEntityWithOptions(const CreationOptions &options) {
-    // Before the allocation below, so a reset deciding whether it may
-    // restart identity either sees this collection live or finishes
-    // before this thread can take an id.
+    // Before allocating, so a concurrent reset sees this world live.
     identity().live.store(true);
     if (temp_entities.capacity() == 0) [[unlikely]]
       reserve_temp_space();
@@ -690,18 +659,14 @@ struct EntityCollection {
     const ComponentID id = components::get_type_id<Component>();
     const auto it = singletonMap.find(id);
     if (it == singletonMap.end()) {
-      // Warn once per component type, not every frame — a missing
-      // singleton is queried per-frame and would otherwise flood the
-      // log. This instantiation is one type, so one atomic flag does
-      // what a shared set did, without worlds racing to insert in it.
+      // One atomic flag per type, instead of a shared set.
       static std::atomic<bool> warned{false};
       if (!warned.exchange(true)) {
         log_warn("Singleton map is missing value for component {} ({}). Did "
                  "you register this component previously?",
                  id, type_name<Component>());
       }
-      // A dummy with no id, so it can never be mistaken for -- or
-      // collide with, after a reset -- an entity somebody created.
+      // No id, so a reset can't collide with it.
       static Entity dummy_entity{EntityID{-1}};
       return dummy_entity;
     }
@@ -944,20 +909,7 @@ public:
 
   std::uint64_t session_generation() const { return session_generation_; }
 
-  // Empty this world completely, and give it identical ids back when
-  // that's possible without lying to a neighbour.
-  //
-  // Entity ids come from one process-wide generator and free list, so
-  // restarting them at 0 is only safe when no other collection is
-  // live. Alone, this does exactly what it always did: rebuilding the
-  // same world in the same order reproduces the same ids and handles.
-  // Beside a live world it can't, and the old code restarted anyway --
-  // the rebuilt guest took ids the keeper was still holding. Now the
-  // reset returns the ids this collection owned to the shared free
-  // list and leaves the generator alone, so the rebuild is the same
-  // world with ids drawn from the pool. Borrowed entities keep theirs:
-  // an alias recycling the UI root's id would be the same bug wearing
-  // a different hat.
+  // Identical ids alone; beside a neighbour, only own ids recycle.
   void reset_for_new_session() {
     std::vector<EntityID> owned_ids;
     std::unordered_set<const Entity *> seen;
@@ -1054,8 +1006,6 @@ public:
     for (auto &sp : entities_DO_NOT_USE) {
       if (!sp)
         continue;
-      // Even an entity already marked for cleanup holds an id until a
-      // sweep takes it.
       identity().live.store(true);
       if (sp->cleanup)
         continue;

@@ -1,17 +1,4 @@
-// Two matches in one server process, each owned by one thread.
-//
-// The whole contract is visible in Match: a world owns its collection
-// and its systems, the thread that runs it binds the collection first,
-// and nothing else touches either one while that thread is working.
-// Results cross threads as plain values after the join, never as
-// entity references.
-//
-// One match also resets itself between rounds while the other keeps
-// simulating. That's allowed, and it doesn't disturb the neighbour:
-// reset only restarts the shared id generator when no other
-// collection is live, and otherwise hands its own ids back to the
-// pool. docs/concurrent-worlds.md has the full rules, including the
-// parts of the library that stay single-threaded -- the UI above all.
+// Two matches, one thread each; docs/concurrent-worlds.md has the rules.
 
 #include <cstdio>
 #include <set>
@@ -66,7 +53,7 @@ struct Match {
     world.merge_entity_arrays();
   }
 
-  // Returns false when everybody has been served or has walked out.
+  // False when everyone was served or walked out.
   bool tick() {
     Kitchen &kitchen = *world.get_singleton_cmp<Kitchen>();
     kitchen.tick++;
@@ -102,9 +89,7 @@ struct Match {
 };
 
 MatchResult play(Match &match, int rounds) {
-  // Bind before anything resolves a query, singleton, or merge. The
-  // binding is thread-local, so the other match's thread binds its own
-  // world the same way and neither can see the other's.
+  // Bind this thread to its own world first.
   EntityHelper::ScopedCollection binding(match.world);
   for (int round = 0; round < rounds; round++) {
     if (round > 0)
@@ -119,11 +104,6 @@ MatchResult play(Match &match, int rounds) {
 } // namespace
 
 int main() {
-  // The lunch rush resets between three rounds; dinner is one long
-  // service running beside it the whole time.
-  // The matches themselves live here, outlasting both threads. A
-  // world that died early would leave the other one free to restart
-  // identity, and then comparing their ids wouldn't mean anything.
   Match lunch_match(60, 2);
   Match dinner_match(90, 1);
   MatchResult lunch;
@@ -138,16 +118,14 @@ int main() {
   std::printf("dinner: %d served, %d walked out\n", dinner.served,
               dinner.impatient);
 
-  // Same inputs on this thread, one at a time. A world doesn't get to
-  // change its answer just because another one was running beside it.
   Match lunch_solo(60, 2);
   Match dinner_solo(90, 1);
   const MatchResult lunch_alone = play(lunch_solo, 3);
   const MatchResult dinner_alone = play(dinner_solo, 1);
-  if (lunch.served != lunch_alone.served ||
-      lunch.impatient != lunch_alone.impatient ||
-      dinner.served != dinner_alone.served ||
-      dinner.impatient != dinner_alone.impatient) {
+  const auto same = [](const MatchResult &a, const MatchResult &b) {
+    return a.served == b.served && a.impatient == b.impatient;
+  };
+  if (!same(lunch, lunch_alone) || !same(dinner, dinner_alone)) {
     std::printf("FAIL: concurrent matches disagreed with sequential ones\n");
     return 1;
   }

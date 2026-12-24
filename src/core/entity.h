@@ -126,9 +126,7 @@ struct Entity {
   // rather than in the header cache line.
   LevelScopeId level_scope_id = NO_LEVEL_SCOPE;
 
-  // Through the shared allocator, not ENTITY_ID_GEN directly: a bare
-  // increment doesn't take the free-list lock a session reset holds,
-  // so a standalone entity could be minted in the middle of one.
+  // Through the locked allocator, not the generator directly.
   Entity() : id(detail::alloc_entity_id()) {}
   explicit Entity(EntityID id_) : id(id_) {}
   Entity(const Entity &) = delete;

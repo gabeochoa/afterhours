@@ -14,10 +14,7 @@
     struct type;                  \
     static inline std::shared_ptr<type> type##_single;
 
-// A function-local static does the synchronising. The plain
-// if-then-reset this replaced raced when two threads reached first use
-// together, and EntityHelper is exactly the singleton concurrent
-// worlds reach together. type##_single still owns the object.
+// A function-local static makes first use thread-safe.
 #define SINGLETON(type)                                                    \
     inline static type &create() {                                         \
         static type *instance = [] {                                       \

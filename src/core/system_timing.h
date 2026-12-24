@@ -8,9 +8,7 @@ namespace afterhours {
 namespace crash {
 namespace detail {
 // Which system is running. SystemManager sets it; crash reports read it.
-// Per thread, because two worlds run systems at the same time and the
-// crash report is written by the thread that died -- one shared pointer
-// would both race and name the other world's system.
+// Per thread, or a crash could name the other world's system.
 inline const char *&running_system() {
   thread_local const char *name = nullptr;
   return name;
