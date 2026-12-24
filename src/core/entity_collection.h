@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <set>
 #include <tuple>
@@ -85,6 +86,7 @@ struct EntityCollection {
     std::size_t bucket_resolves = 0; // handles turned back into entities
     std::size_t membership_rebuilds = 0;
     std::size_t membership_candidates = 0;
+    std::size_t unique_entity_scans = 0;
   };
   static Stats &stats() {
     static Stats s;
@@ -649,6 +651,72 @@ struct EntityCollection {
   template <typename... Components>
   std::tuple<Components *...> get_unique() const {
     return {get_singleton_cmp<Components>()...};
+  }
+
+  // The one entity carrying all of these components: the player, the
+  // camera rig, the thing a game wrote a two-component query for thirty
+  // times before writing its own helper. get_unique above is a tuple of
+  // registered singletons and cannot answer this, because neither
+  // component is a singleton on its own.
+  //
+  // Cached on the collection, never process-wide, as a handle: a shared_ptr
+  // would keep a deleted player alive and hand it back. The entry is fresh
+  // while the collection version and every named component's generation
+  // stand still. Component generations are process-wide, so another
+  // collection adding a Camera costs one rescan here; that is the safe
+  // direction. Marking the cached entity for cleanup bumps neither, so a
+  // resolved entry is also checked for cleanup before it is believed.
+  //
+  // Merged entities only, cleanup skipped, first in entity order when
+  // several match. Several matching is a game bug the library cannot fix,
+  // so a rescan that finds them says so once per rescan instead of
+  // picking silently. Un-marking a cleanup entity by hand bumps nothing
+  // either, so a cached "none" stands until a real change; resurrection
+  // was never a supported move.
+  struct UniqueEntityEntry {
+    std::size_t version = static_cast<std::size_t>(-1);
+    std::vector<std::size_t> generations;
+    EntityHandle handle = EntityHandle::invalid();
+    bool scanned = false;
+  };
+  mutable std::map<std::vector<ComponentID>, UniqueEntityEntry>
+      unique_entities_;
+
+  template <typename... Components> OptEntity get_unique_entity() const {
+    static_assert(sizeof...(Components) > 0,
+                  "get_unique_entity<> needs at least one component type");
+    std::vector<ComponentID> key{components::get_type_id<Components>()...};
+    std::sort(key.begin(), key.end());
+    key.erase(std::unique(key.begin(), key.end()), key.end());
+    UniqueEntityEntry &entry = unique_entities_[key];
+    std::vector<std::size_t> generations;
+    generations.reserve(key.size());
+    for (const ComponentID id : key)
+      generations.push_back(component_mutation_gen(id));
+    if (entry.scanned && entry.version == version &&
+        entry.generations == generations) {
+      if (entry.handle.is_invalid())
+        return {};
+      if (const OptEntity cached = resolve(entry.handle);
+          cached && !cached.asE().cleanup)
+        return cached;
+      // Deleted or marked since the scan: fall through and look again.
+    }
+    ++stats().unique_entity_scans;
+    entry = {version, generations, EntityHandle::invalid(), true};
+    std::size_t matches = 0;
+    for (const auto &sp : entities_DO_NOT_USE) {
+      if (!sp || sp->cleanup || !sp->has<Components...>())
+        continue;
+      ++matches;
+      if (matches == 1)
+        entry.handle = handle_for(*sp);
+    }
+    if (matches > 1)
+      log_warn("get_unique_entity: {} entities carry the named components, "
+               "returning the first in entity order",
+               matches);
+    return entry.handle.is_invalid() ? OptEntity{} : resolve(entry.handle);
   }
 
   template <typename Component> Component &get_singleton_cmp_enforce() const {
