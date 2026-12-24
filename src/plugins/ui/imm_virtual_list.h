@@ -549,9 +549,7 @@ struct VirtualListRange {
       static_cast<double>(count ? count - 1 : 0) * idx.last_gap);
 }
 
-/// Queue the smallest scroll that shows a virtual row in full. Unlike
-/// `scroll_to_item`, this works before the first build and runs inside the
-/// next one, so an unbuilt row is in the window that build produces.
+/// Queue the smallest scroll showing a row in full; works before first build.
 inline void reveal_virtual_row(Entity &list, size_t index) {
   list.template addComponentIfMissing<HasScrollView>().virtual_reveal_row =
       index;

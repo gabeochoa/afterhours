@@ -52,7 +52,6 @@ inline size_t utf8_char_length(const std::string &str, size_t pos) {
   return 1;
 }
 
-// Encode Unicode codepoint to UTF-8
 inline std::string codepoint_to_utf8(int cp) {
   std::string r;
   if (cp < 0)

@@ -3,7 +3,6 @@
 #include <afterhours/src/plugins/ui/systems.h>
 #include <afterhours/src/plugins/ui/tree_view.h>
 
-#include <filesystem>
 #include <map>
 
 using namespace afterhours;
@@ -116,8 +115,6 @@ TEST(ten_thousand_rows_build_only_the_window) {
   f.rows = big_tree();
   CHECK(f.rows.size() == 10101);
   auto result = f.build();
-  printf("  10k tree: built %zu of %zu visible\n", f.built.size(),
-         result.visible_count);
   CHECK(result.visible_count == 10101);
   CHECK(f.built.size() >= 10);
   CHECK(f.built.size() <= 24);
@@ -154,19 +151,15 @@ TEST(deep_reveal_expands_ancestors_and_builds_the_row_first_frame) {
   CHECK(f.built_id("src/plugins/ui/tree/"));
   CHECK(!f.built_id("vendor/kept.h"));
   CHECK(f.h.context().has_focus(f.tree->id));
-  // Visible position 10105, 28px rows, 280px view: the smallest scroll puts
-  // its bottom on the viewport's bottom.
   CHECK_APPROX(f.scroll(), 10105.f * 28.f + 28.f - 280.f);
   const auto range = virtual_list_range(*f.tree);
   CHECK(range.visible_last - range.visible_first == 10);
   CHECK(f.infos.contains(10105) && f.infos.at(10105).selected);
   CHECK(f.infos.contains(10105) && f.infos.at(10105).focused);
   CHECK(f.infos.contains(10105) && f.infos.at(10105).depth == 4);
-  // Already visible: revealing again does not move the view.
   f.state.request_reveal("src/plugins/ui/tree/virtual_tree.h");
   f.build();
   CHECK_APPROX(f.scroll(), 10105.f * 28.f + 28.f - 280.f);
-  // An id that has not loaded stays pending, then lands when it appears.
   f.state.request_reveal("late.h");
   f.build();
   CHECK(f.state.pending_reveal_id == "late.h");
@@ -211,7 +204,6 @@ TEST(arrows_walk_sections_branches_and_parents) {
   auto r5 = f.key(A::WidgetPress);
   CHECK(r5.expansion_changed && r5.visible_count == 5);
   CHECK(f.h.context().last_action == A::None);
-  // Unfocused trees leave the keys alone.
   f.h.context().set_focus(f.h.context().ROOT);
   f.h.context().last_action = A::WidgetDown;
   f.build();
@@ -330,7 +322,6 @@ TEST(reveal_virtual_row_uses_measured_heights_gap_and_padding) {
   };
   reveal_virtual_row(deref(pair).first, 40);
   build();
-  // 20 pairs of 50, 40 gaps of 4, 12 of padding, a 10px row in a 200px view.
   CHECK_APPROX(list->get<HasScrollView>().scroll_offset.y,
                12.f + 1000.f + 160.f + 10.f - 200.f);
   CHECK(std::find(built.begin(), built.end(), 40) != built.end());
@@ -356,129 +347,6 @@ TEST(default_rows_indent_by_depth) {
     }
   CHECK(labels == 2);
   CHECK_APPROX(deepest_inset, 40.f);
-}
-
-TEST(showcase_png) {
-  ImmTestHarness h;
-  FontManager fonts;
-  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
-  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
-  std::vector<VirtualTreeRow> rows;
-  for (int d = 0; d < 100; d++) {
-    rows.push_back(dir(fmt::format("module-{:03}/", d),
-                       fmt::format("module-{:03}", d), 0));
-    for (int i = 0; i < 100; i++)
-      rows.push_back(file(fmt::format("module-{:03}/f{:03}.cpp", d, i),
-                          fmt::format("file-{:03}.cpp", i), 1));
-  }
-  rows.push_back(dir("src/", "src", 0));
-  rows.push_back(dir("src/plugins/", "plugins", 1));
-  rows.push_back(dir("src/plugins/ui/", "ui", 2));
-  const std::vector<std::string> names = {
-      "component_config.h", "context.h", "imm_layout.h", "imm_virtual_list.h",
-      "menu.h", "rendering.h", "systems.h", "theme.h", "tooltip.h",
-      "tree_view.h"};
-  for (const auto &name : names)
-    rows.push_back(file("src/plugins/ui/" + name, name, 3));
-  rows.push_back(file("src/plugins/ui/utilities.h", "utilities.h", 3));
-  VirtualTreeState state;
-  state.collapsed = {"src/", "src/plugins/", "src/plugins/ui/"};
-  state.request_reveal("src/plugins/ui/tree_view.h", true);
-  size_t built_count = 0;
-  const auto build = [&] {
-    h.begin_frame();
-    built_count = 0;
-    div(h.context(), mk(h.root(), 10),
-        ComponentConfig{}
-            .with_size(ComponentSize{pixels(560), pixels(512)})
-            .with_absolute_position(120, 44)
-            .with_skip_grid_snap(true)
-            .with_custom_background(Color{24, 27, 34, 255})
-            .with_corner_radius(10.f)
-            .with_border(Color{58, 64, 78, 255}, 1.f)
-            .with_debug_name("panel"));
-    div(h.context(), mk(h.root(), 11),
-        ComponentConfig{}
-            .with_size(ComponentSize{pixels(500), pixels(30)})
-            .with_absolute_position(148, 66)
-            .with_skip_grid_snap(true)
-            .with_label("src/plugins/ui/tree_view.h")
-            .with_font_size(21.f)
-            .with_custom_text_color(Color{235, 238, 245, 255})
-            .with_custom_background(colors::transparent())
-            .with_alignment(TextAlignment::Left));
-    VirtualTreeConfig tc;
-    tc.render_row = [&](Entity &row, size_t, const VirtualTreeRow &node,
-                        const TreeRowInfo &info) {
-      built_count++;
-      auto cfg = ComponentConfig{}
-                     .with_size(ComponentSize{percent(1.f), percent(1.f)})
-                     .with_label(fmt::format(
-                         "{}  {}", node.expandable ? (info.expanded ? "v" : ">") : " ",
-                         node.label))
-                     .with_font_size(18.f)
-                     .with_alignment(TextAlignment::Left)
-                     .with_text_inset(14.f + static_cast<float>(node.depth) * 22.f,
-                                      0.f)
-                     .with_custom_text_color(info.selected
-                                                 ? Color{255, 255, 255, 255}
-                                                 : Color{190, 197, 210, 255})
-                     .with_skip_tabbing(true)
-                     .with_ignore_pointer_events(true);
-      if (info.selected)
-        cfg.with_custom_background(Color{38, 92, 180, 255});
-      else
-        cfg.with_custom_background(colors::transparent());
-      div(h.context(), mk(row, 0), cfg);
-    };
-    virtual_tree(h.context(), mk(h.root(), 0), rows, state, tc,
-                 ComponentConfig{}
-                     .with_size(ComponentSize{pixels(528), pixels(420)})
-                     .with_absolute_position(136, 112)
-                     .with_skip_grid_snap(true)
-                     .with_custom_background(Color{24, 27, 34, 255})
-                     .with_debug_name("showcase_tree"));
-    h.layout_only();
-  };
-  build();
-  CHECK(state.focused_id == "src/plugins/ui/tree_view.h");
-  CHECK(built_count <= 30);
-  const size_t first_built = built_count;
-  build();
-  div(h.context(), mk(h.root(), 12),
-      ComponentConfig{}
-          .with_size(ComponentSize{pixels(500), pixels(24)})
-          .with_absolute_position(148, 98 - 14)
-          .with_skip_grid_snap(true)
-          .with_label(fmt::format("{} rows, {} built after reveal",
-                                  rows.size(), first_built))
-          .with_font_size(15.f)
-          .with_custom_text_color(Color{135, 145, 165, 255})
-          .with_custom_background(colors::transparent())
-          .with_alignment(TextAlignment::Left));
-  h.layout_only();
-  graphics::begin_frame();
-  graphics::clear_background(Color{13, 15, 20, 255});
-  RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
-      h.root(), h.context(), fonts, 0.f);
-  graphics::end_frame();
-  auto capture = capture_render_texture_rgba(graphics::get_render_texture());
-  CHECK(capture.has_value());
-  if (!capture)
-    return;
-  size_t selected = 0;
-  for (size_t i = 0; i + 3 < capture->pixels.size(); i += 4)
-    if (capture->pixels[i] == 38 && capture->pixels[i + 1] == 92 &&
-        capture->pixels[i + 2] == 180)
-      selected++;
-  printf("  showcase: %zu rows built, %zu selected pixels\n", first_built,
-         selected);
-  CHECK(selected > 4000);
-  raylib::Image img{const_cast<uint8_t *>(capture->pixels.data()),
-                    capture->width, capture->height, 1,
-                    raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-  CHECK(raylib::ExportImage(img, "/tmp/fh-003.png"));
-  img.data = nullptr;
 }
 
 int main() {

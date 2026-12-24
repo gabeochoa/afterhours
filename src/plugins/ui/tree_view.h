@@ -186,11 +186,7 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
   return ElementResult{changed, entity};
 }
 
-/// One node of a flattened tree, in preorder, collapsed branches included.
-/// The caller owns what the tree means (sections, compact directories, sort
-/// order); depth alone tells the widget who the ancestors are, which is what
-/// lets reveal expand a branch that is not on screen. Ids must be unique and
-/// non-empty, and they, not entities or indices, are the focus identity.
+/// Preorder row, collapsed branches included. Ids must be unique, non-empty.
 struct VirtualTreeRow {
   std::string id;
   std::string label;
@@ -199,8 +195,7 @@ struct VirtualTreeRow {
   bool selectable = true;
 };
 
-/// Caller-owned tree state, so expansion can be the set an app already
-/// persists and selection can follow a document rather than a widget.
+/// Caller-owned state; expansion can be the set an app already persists.
 struct VirtualTreeState {
   std::set<std::string, std::less<>> collapsed;
   std::string focused_id;
@@ -323,8 +318,7 @@ inline std::optional<size_t> virtual_tree_type_select(
   const std::string folded = virtual_tree_fold(input);
   if (now < state.type_last || now - state.type_last >= timeout)
     state.type_prefix.clear();
-  // Repeating one letter cycles through its matches; anything else extends
-  // the prefix, which is the distinction every file browser makes.
+  // A repeated letter cycles its matches; anything else extends the prefix.
   const bool cycle = state.type_prefix.empty() || state.type_prefix == folded;
   state.type_prefix = cycle ? folded : state.type_prefix + folded;
   state.type_last = now;
@@ -343,16 +337,8 @@ inline std::optional<size_t> virtual_tree_type_select(
 
 } // namespace detail
 
-/// A virtualized tree over `virtual_list`: only the window is built, however
-/// large the tree, while arrows, type-to-select and reveal work in terms of
-/// row ids. The list is the one tab stop and rows are not, because focus on a
-/// recycled row entity would name a position rather than a node.
-///
-/// Keyboard movement moves selection with focus, and the result says so, so a
-/// caller that previews the focused leaf does not have to diff ids each frame.
-/// Enter toggles a branch or activates a leaf. Revealing a row expands its
-/// ancestors first and scrolls the smallest distance that shows it in full,
-/// in the same build; an id that has not loaded yet stays pending.
+/// The list is the one tab stop: focus on a recycled row would name a
+/// position rather than a node. A reveal id that hasn't loaded stays pending.
 VirtualTreeResult virtual_tree(HasUIContext auto &ctx, EntityParent ep_pair,
              std::span<const VirtualTreeRow> rows, VirtualTreeState &state,
              const VirtualTreeConfig &tree_config = VirtualTreeConfig{},
@@ -370,6 +356,13 @@ VirtualTreeResult virtual_tree(HasUIContext auto &ctx, EntityParent ep_pair,
     result.focus_changed = result.focus_changed || state.focused_id != id;
     state.focused_id = state.selected_id = id;
     reveal_virtual_row(entity, pos);
+  };
+  const auto toggle = [&](const VirtualTreeRow &row) {
+    if (state.is_expanded(row.id))
+      state.collapsed.insert(row.id);
+    else
+      state.collapsed.erase(row.id);
+    result.expansion_changed = true;
   };
   recompute();
 
@@ -427,11 +420,10 @@ VirtualTreeResult virtual_tree(HasUIContext auto &ctx, EntityParent ep_pair,
       }
       return std::nullopt;
     };
-    const auto focus_tree = [&] { ctx.set_focus(entity.id); };
 
     if (up || down || left || right) {
       state.type_prefix.clear();
-      focus_tree();
+      ctx.set_focus(entity.id);
       if (!current) {
         if (const auto pos = first_or_last(up))
           move_to(*pos);
@@ -489,9 +481,8 @@ VirtualTreeResult virtual_tree(HasUIContext auto &ctx, EntityParent ep_pair,
       if (typing) {
         if constexpr (magic_enum::enum_contains<Action>("WidgetPress"))
           (void)ctx.pressed(Action::WidgetPress);
-        focus_tree();
-        // One codepoint at a time, so a pasted or fast pair of letters
-        // cycles and extends exactly as two keypresses would.
+        ctx.set_focus(entity.id);
+        // Per codepoint, so a fast pair behaves as two keypresses.
         for (size_t at = 0; at < typed.size();) {
           const size_t len = std::max<size_t>(utf8_char_length(typed, at), 1);
           if (const auto pos = detail::virtual_tree_type_select(
@@ -507,18 +498,14 @@ VirtualTreeResult virtual_tree(HasUIContext auto &ctx, EntityParent ep_pair,
           press = ctx.pressed(Action::WidgetPress);
         if (press) {
           state.type_prefix.clear();
-          focus_tree();
+          ctx.set_focus(entity.id);
           if (!current) {
             if (const auto pos = first_or_last(false))
               move_to(*pos);
           } else {
             const auto &row = rows[visible[*current]];
             if (row.expandable) {
-              if (state.is_expanded(row.id))
-                state.collapsed.insert(row.id);
-              else
-                state.collapsed.erase(row.id);
-              result.expansion_changed = true;
+              toggle(row);
               recompute();
             } else if (row.selectable) {
               result.activated_id = row.id;
@@ -557,11 +544,7 @@ VirtualTreeResult virtual_tree(HasUIContext auto &ctx, EntityParent ep_pair,
           state.type_prefix.clear();
           ctx.set_focus(entity.id, FocusSource::Pointer);
           if (row.expandable) {
-            if (state.is_expanded(row.id))
-              state.collapsed.insert(row.id);
-            else
-              state.collapsed.erase(row.id);
-            result.expansion_changed = true;
+            toggle(row);
           } else {
             result.activated_id = row.id;
           }
