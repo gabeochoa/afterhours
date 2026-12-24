@@ -1,17 +1,10 @@
 // bake — turn models into house_of_cards impostor cards.
 //
 //   bake <model> <out_prefix> [--grid N] [--tile px]
-//   bake --folder <model_folder> <out_folder> [--pattern P] [--grid N]
-//        [--tile px]
+//   bake --folder <models> <out> [--pattern P] [--grid N] [--tile px]
 //
-// Folder mode bakes every model under the folder in one hidden window, in
-// sorted order, naming each bake from the pattern ({stem} and {category} by
-// default give kaykit__arch_gate). A model that won't load is reported and
-// skipped rather than taking the run with it. Exit 0 when everything baked,
-// 1 when something didn't, 2 for a run that was wrong before it started.
-//
-// Writes <prefix>.png (colour), <prefix>_depth.png, <prefix>_normal.png and
-// <prefix>.cards per model. Defaults: 16x16 views of 64px.
+// Exit 0 all baked, 1 something skipped, 2 the run was wrong.
+// Defaults: 16x16 views of 64px.
 
 #include <cstdio>
 #include <cstdlib>

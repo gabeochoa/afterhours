@@ -1,18 +1,8 @@
 #pragma once
 
-// Batch card baking: every model under a folder, in one process and one GL
-// context. hoc_bake used to take a model per run, so a few hundred models
-// paid window start-up a few hundred times and the loop around it lived in
-// whichever game needed the cards.
-//
-// Serial, deliberately. raylib's LoadModel uploads meshes and textures to
-// the current GL context rather than only decoding them, and bake() renders
-// through that same context, so there's no decode half to hand to other
-// threads without writing a second loader. One context removes the start-up
-// cost, which was the part actually hurting.
-//
-// Needs a GL context before you call bake_folder(), hidden window or
-// headless; it neither opens one nor closes one.
+// Every model under a folder, one process, one GL context. Serial:
+// LoadModel uploads to the current context, so there is no decode half
+// to thread. Needs a GL context; opens and closes none.
 
 #include <algorithm>
 #include <cctype>
@@ -31,10 +21,8 @@ namespace afterhours::house_of_cards::batch {
 struct Options {
   std::filesystem::path input;
   std::filesystem::path output;
-  // {stem} is the model file's name without its extension, {category} the
-  // folder holding it relative to the input ("kaykit", "props__small", or
-  // the input folder's own name for a model at the top). A slash in the
-  // pattern makes subdirectories.
+  // {stem}, {category} (relative folder, or the input's name at the top).
+  // A slash makes subdirectories.
   std::string pattern = "{category}__{stem}";
   int grid = 16;
   int tile = 64;
@@ -61,8 +49,6 @@ struct Result {
   }
 };
 
-// What raylib's LoadModel reads. Anything else in the folder — textures,
-// .bin sidecars, licences — isn't a model and isn't a failure either.
 inline bool is_model(const std::filesystem::path &path) {
   std::string ext = path.extension().string();
   std::transform(ext.begin(), ext.end(), ext.begin(),
@@ -71,8 +57,6 @@ inline bool is_model(const std::filesystem::path &path) {
          ext == ".iqm" || ext == ".vox";
 }
 
-// Sorted by path, so two runs over the same folder bake in the same order
-// and a diff of their output means something.
 inline std::vector<std::filesystem::path>
 find_models(const std::filesystem::path &input) {
   std::vector<std::filesystem::path> out;
@@ -86,8 +70,7 @@ find_models(const std::filesystem::path &input) {
   return out;
 }
 
-// Nothing, with `error` naming the placeholder, for a pattern this can't
-// expand. Checked before any baking starts rather than at model 200.
+// Nullopt plus error for a bad placeholder, checked before baking.
 inline std::optional<std::string> expand_pattern(std::string_view pattern,
                                                  std::string_view stem,
                                                  std::string_view category,
@@ -126,8 +109,6 @@ inline std::string category_of(const std::filesystem::path &input,
   const std::filesystem::path parent =
       std::filesystem::relative(model.parent_path(), input);
   if (parent.empty() || parent == ".") {
-    // A model at the top still gets a category, so one pattern covers a
-    // folder that mixes loose models with category folders.
     const std::string name = input.lexically_normal().filename().string();
     return name.empty() ? "models" : name;
   }
@@ -139,10 +120,7 @@ inline std::string category_of(const std::filesystem::path &input,
   return out;
 }
 
-// Bakes what it can and keeps going: one broken export in a folder of 340
-// shouldn't cost you the other 339, and the entry says which one it was.
-// `progress` runs after each model, for a tool that wants to print as it goes
-// instead of at the end.
+// Progress runs after each model, failures included.
 inline Result bake_folder(const Options &options,
                           const std::function<void(const Entry &)> &progress = {}) {
   Result result;
@@ -185,8 +163,6 @@ inline Result bake_folder(const Options &options,
         result.entries.begin(), result.entries.end(),
         [&](const Entry &e) { return e.prefix == entry.prefix; });
     if (clash != result.entries.end()) {
-      // Two models, one name. Overwriting would leave a bake that belongs to
-      // whichever model happened to sort last.
       entry.error = std::format("same output name as '{}'; put {{category}} "
                                 "in the pattern",
                                 clash->model.string());

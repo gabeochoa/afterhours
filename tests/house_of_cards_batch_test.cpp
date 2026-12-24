@@ -1,20 +1,8 @@
-// house_of_cards_batch_test.cpp
-// Folder mode over a copy of the example models, plus the things a real
-// folder has in it that an example doesn't: a broken export, textures and
-// .bin sidecars, two models that want the same output name, a pattern with
-// a placeholder nobody defined.
-//
-// The bakes are real ones at a small grid, and one gets loaded back through
-// house_of_cards::load, so a bake that wrote files nobody can read fails
-// here. --shot <path> writes the sheets this run baked, labelled with the
-// names the pattern gave them.
 
 #include <cstdio>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
-#include <vector>
 
 #include <afterhours/ah.h>
 #include <afterhours/src/graphics.h>
@@ -31,10 +19,7 @@ static void check(bool cond, const std::string &what) {
   else fprintf(stderr, "  FAIL: %s\n", what.c_str());
 }
 
-int main(int argc, char **argv) {
-  std::string shot;
-  for (int i = 1; i + 1 < argc; i++)
-    if (!std::strcmp(argv[i], "--shot")) shot = argv[i + 1];
+int main() {
 
   const fs::path root = fs::temp_directory_path() / "ah_hoc_batch";
   fs::remove_all(root);
@@ -43,7 +28,7 @@ int main(int argc, char **argv) {
   fs::copy(AFTERHOURS_MODELS_DIR "/kaykit", input / "kaykit",
            fs::copy_options::recursive);
   fs::copy(AFTERHOURS_MODELS_DIR "/Textures", input / "Textures",
-           fs::copy_options::recursive); // the tree's external colormap
+           fs::copy_options::recursive);
   fs::copy_file(AFTERHOURS_MODELS_DIR "/tree-large.glb",
                 input / "tree-large.glb");
   std::ofstream(input / "kaykit/broken.glb") << "not a model, just regrets\n";
@@ -65,14 +50,11 @@ int main(int argc, char **argv) {
   hoc::batch::Options options;
   options.input = input;
   options.output = root / "cards";
-  options.grid = 4; // small, so a test bakes five models and stays a test
+  options.grid = 4;
   options.tile = 64;
   int progress = 0;
   const auto result = hoc::batch::bake_folder(
       options, [&](const hoc::batch::Entry &) { progress++; });
-  for (const auto &entry : result.entries)
-    printf("  %-44s %s%s\n", entry.prefix.filename().string().c_str(),
-           entry.ok ? "baked" : "skipped: ", entry.error.c_str());
   check(result.error.empty() && result.baked() == 5 && result.failed() == 1,
         "five baked, one skipped, the run kept going");
   check(progress == 6, "progress runs per model, failures included");
@@ -98,7 +80,6 @@ int main(int argc, char **argv) {
     hoc::unload(cards);
   }
 
-  // The runs that were wrong before they started.
   hoc::batch::Options wrong = options;
   wrong.pattern = "{name}";
   const auto bad_pattern = hoc::batch::bake_folder(wrong);
@@ -112,7 +93,6 @@ int main(int argc, char **argv) {
   check(!hoc::batch::bake_folder(wrong).error.empty(),
         "a folder with no models fails instead of baking nothing happily");
 
-  // Two trees, one name.
   fs::create_directories(root / "clash/a");
   fs::create_directories(root / "clash/b");
   fs::copy_file(input / "tree-large.glb", root / "clash/a/tree.glb");
@@ -133,45 +113,6 @@ int main(int argc, char **argv) {
             fs::exists(root / "nested_out/a/tree.cards"),
         "a slash in the pattern makes subdirectories");
 
-  if (!shot.empty()) {
-    // Load first: a texture loaded inside a render target comes back empty,
-    // and DrawTexturePro paints that as a white square.
-    std::vector<raylib::Texture2D> sheets;
-    for (const auto &entry : result.entries)
-      if (entry.ok)
-        sheets.push_back(
-            raylib::LoadTexture((entry.prefix.string() + ".png").c_str()));
-    check(sheets.size() == 5 && sheets[0].id != 0 && sheets[0].width == 256,
-          "the sheets read back as textures");
-    raylib::RenderTexture2D rt = raylib::LoadRenderTexture(960, 540);
-    raylib::BeginTextureMode(rt);
-    raylib::ClearBackground({28, 34, 46, 255});
-    raylib::DrawText("hoc_bake --folder: 5 models baked in one window, "
-                     "1 broken export skipped",
-                     14, 8, 20, raylib::WHITE);
-    int i = 0;
-    for (const auto &entry : result.entries) {
-      if (!entry.ok) continue;
-      const int x = 20 + (i % 3) * 315, y = 44 + (i / 3) * 250;
-      raylib::DrawRectangle(x, y, 290, 215, {150, 185, 215, 255});
-      const raylib::Texture2D sheet = sheets[static_cast<size_t>(i)];
-      raylib::DrawTexturePro(
-          sheet, {0, 0, static_cast<float>(sheet.width),
-                  static_cast<float>(sheet.height)},
-          {static_cast<float>(x + 38), static_cast<float>(y + 4), 215.f, 215.f},
-          {0, 0}, 0.f, raylib::WHITE);
-      raylib::DrawText(entry.prefix.filename().string().c_str(), x + 4, y + 220,
-                       18, raylib::WHITE);
-      i++;
-    }
-    raylib::EndTextureMode();
-    raylib::Image img = raylib::LoadImageFromTexture(rt.texture);
-    raylib::ImageFlipVertical(&img);
-    check(raylib::ExportImage(img, shot.c_str()), "shot written");
-    raylib::UnloadImage(img);
-    raylib::UnloadRenderTexture(rt);
-    for (auto sheet : sheets) raylib::UnloadTexture(sheet);
-  }
 
   afterhours::graphics::shutdown();
   printf("house_of_cards_batch_test: %d/%d checks passed\n", passed, run_count);
