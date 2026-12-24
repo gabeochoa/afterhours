@@ -184,6 +184,12 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   // an app opens with a ring around a row nobody touched.
   bool has_interacted = false;
   bool grab_initial_focus = true;
+  // A keyboard/gamepad-first screen knows its first control should wear the
+  // ring on frame 1. This is that statement, rather than a game forcing
+  // has_interacted and thereby claiming an interaction happened. It only
+  // covers the pristine state: once input arrives, the ordinary
+  // :focus-visible rules decide.
+  bool show_initial_focus = false;
   const char *focus_set_file = nullptr;
   int focus_set_line = 0;
 

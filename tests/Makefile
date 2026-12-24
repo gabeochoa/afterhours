@@ -355,6 +355,7 @@ lighting_zones_test \
 	blend_batch_test \
 	draw_coalesce_test \
 	focus_origin_test \
+	explicit_rect_controls_test \
 	tab_order_test \
 	reset_focus_test \
 	focus_select_on_focus_test \
@@ -604,6 +605,7 @@ RAYLIB_TESTS := \
 	raylib_fallback_test \
 	models_test \
 	inspector_test \
+	explicit_rect_controls_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
