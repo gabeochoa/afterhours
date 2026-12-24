@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "../../blend.h"
@@ -1078,7 +1077,6 @@ inline void draw_ellipse_lines(int centerX, int centerY, float radiusH,
 inline void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
                              Vector2Type origin, float rotation, Color tint,
                              int filter = -1);
-// The paint without the record, for callers that record their own op.
 inline void draw_texture_pro_unrecorded(TextureType tex, RectangleType src,
                                         RectangleType dest, Vector2Type origin,
                                         float rotation, Color tint, int filter);
@@ -1095,9 +1093,7 @@ inline void draw_texture_quad(TextureType tex, const Vector2Type (&p)[4], Color 
   const float min_x = std::min({p[0].x, p[1].x, p[2].x, p[3].x}), max_x = std::max({p[0].x, p[1].x, p[2].x, p[3].x});
   const float min_y = std::min({p[0].y, p[1].y, p[2].y, p[3].y}), max_y = std::max({p[0].y, p[1].y, p[2].y, p[3].y});
   capture::record_bounds("texture_quad", p, tint);
-  // One call, one record: through the public draw_texture_pro this also
-  // landed as a "texture", so the same sprite counted twice here and once
-  // on raylib, which draws the quad itself.
+  // Public pro would record the same sprite twice.
   draw_texture_pro_unrecorded(tex, RectangleType{0.f, 0.f, float(tex.width), float(tex.height)},
                    RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, Vector2Type{0.f, 0.f}, 0.f, tint, -1);
 }

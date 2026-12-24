@@ -168,10 +168,6 @@ int main() {
   }
   check(count_op("rectangle") >= 1, "draws inside nested scissors record");
 
-  // Sprites, with a real uploaded texture. expect_drawn could see every
-  // primitive the UI paints and none of the game, because draw_texture_pro
-  // -- the funnel texture_manager sends sprites through -- recorded
-  // nothing on either real backend.
   {
     const std::uint8_t pixels[4 * 2 * 4] = {};
     TextureType tex = load_texture_from_rgba(pixels, 4, 2);
@@ -216,8 +212,6 @@ int main() {
           "a presented render texture records");
     unload_render_texture(rt);
 
-    // A failed load paints nothing, so it must not satisfy expect_drawn,
-    // and capture being off must not accumulate anything either.
     capture::clear();
     draw_texture_pro(TextureType{}, RectangleType{0, 0, 4, 2},
                      RectangleType{0, 0, 40, 20}, Vector2Type{}, 0.f, white);

@@ -115,8 +115,6 @@ int main() {
   check_once([] { (void)afterhours::load_instancing_shader(); },
              "load_instancing_shader");
 
-  // Not in this list any more: the recording backends record a sprite, so
-  // the funnel every sprite goes through forwards instead of logging.
   afterhours::capture::clear();
   afterhours::texture_manager::draw_texture_pro(
       TextureType{8, 8}, RectangleType{0, 0, 8, 8},

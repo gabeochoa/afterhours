@@ -868,24 +868,8 @@ struct HandleSetSliderCommand : System<PendingE2ECommand> {
   }
 };
 
-// select_dropdown name option [under=<scope>]: open the tray, then click
-// the option the script named.
-//
-// This used to require the option and never read it. It clicked the centre
-// of the dropdown -- the seam between label and trigger, on a labelled one
-// -- and consumed, so the tray sat open, the selection never changed, and
-// the script passed believing it had chosen something.
-//
-// Two clicks can't share a frame, or even sit on neighbouring ones. A
-// simulated click stays down through the next frame and auto-releases on
-// the one after, and the app has to sample that release before the next
-// press reads as a press at all; the tray also only exists once the widget
-// rebuilds, which in release-activation mode is later still. So the
-// command runs as a running command with its place kept on itself (see
-// PendingE2ECommand::handler_state): wait_until won't reset it, the
-// 30-frame check timeout doesn't apply to a gesture, and cancellation
-// lets go of the button. Its own frame budget is what ends it, with the
-// stage it got stuck in.
+// Clicks need sampled releases and a rebuilt tray, so this runs over frames.
+// Its own budget ends it; cancellation releases the button.
 namespace select_dropdown_detail {
 
 struct Progress {
@@ -913,12 +897,7 @@ inline bool clickable_label(Entity *e) {
   return e->has<ui::HasLabel>() && e->has<ui::HasClickListener>();
 }
 
-// The options the widget is showing right now, in order. The tray's own
-// buttons are the ground truth here rather than HasDropdownState::options,
-// which init_state fills once and never refreshes when a caller changes
-// its list. A pagination control carries the same state and shows its
-// options directly between its arrows, so that shape answers too; its
-// option index still counts options only.
+// Tray buttons, not stale state options; pagination options sit between arrows.
 struct Options {
   std::vector<Entity *> buttons;
   bool tray = true;
@@ -981,7 +960,23 @@ inline bool click_ready(const Progress &progress) {
          !input_injector::detail::mouse.left_down;
 }
 
-} // namespace select_dropdown_detail
+inline std::optional<Position> centre_or_scroll(PendingE2ECommand &cmd,
+                                                Progress &progress,
+                                                Entity &entity,
+                                                std::string scrolled,
+                                                std::string clipped) {
+  if (auto centre = visible_center(entity))
+    return centre;
+  if (progress.scrolls++ < 3) {
+    ui::scroll_to_entity(entity);
+    cmd.report_progress(std::move(scrolled));
+  } else {
+    cmd.fail(std::move(clipped));
+  }
+  return std::nullopt;
+}
+
+}
 
 template <typename InputAction>
 struct HandleSelectDropdownCommand : System<PendingE2ECommand> {
@@ -1024,8 +1019,7 @@ struct HandleSelectDropdownCommand : System<PendingE2ECommand> {
         [](Entity &e) { return e.has<ui::HasDropdownState>(); });
     if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
     if (!res.entity) {
-      // Selecting an option is allowed to take the screen with it. Before
-      // the option click, a missing dropdown is just missing.
+      // Selection may replace the screen.
       if (progress.stage == 2) {
         cmd.consume();
         return;
@@ -1064,26 +1058,18 @@ struct HandleSelectDropdownCommand : System<PendingE2ECommand> {
       }
       if (!click_ready(progress))
         return;
-      auto centre = visible_center(*trigger);
-      if (!centre) {
-        if (progress.scrolls++ < 3) {
-          ui::scroll_to_entity(*trigger);
-          cmd.report_progress("scrolled the trigger into view");
-          return;
-        }
-        cmd.fail(std::format(
-            "select_dropdown '{}': the trigger is clipped out of view",
-            pos[0]));
+      auto centre = centre_or_scroll(
+          cmd, progress, *trigger, "scrolled the trigger into view",
+          std::format("select_dropdown '{}': the trigger is clipped out of view",
+                      pos[0]));
+      if (!centre)
         return;
-      }
       progress.scrolls = 0;
       click(cmd, progress, *centre, "clicked the trigger");
       progress.stage = 1;
       return;
     }
 
-    // Options are up, whether we opened the tray, a previous command did,
-    // or the control shows them inline.
     progress.stage = 1;
     progress.tray = options.tray;
     if (options.buttons.empty()) {
@@ -1114,21 +1100,13 @@ struct HandleSelectDropdownCommand : System<PendingE2ECommand> {
     }
     if (!click_ready(progress))
       return;
-    auto centre = visible_center(*wanted);
-    if (!centre) {
-      // A long tray scrolls, and the option a script wants is routinely
-      // below the fold. Scroll it in and let layout place it again.
-      if (progress.scrolls++ < 3) {
-        ui::scroll_to_entity(*wanted);
-        cmd.report_progress(
-            std::format("scrolled '{}' into the tray", pos[1]));
-        return;
-      }
-      cmd.fail(std::format(
-          "select_dropdown '{}': option '{}' stays clipped out of the tray",
-          pos[0], pos[1]));
+    auto centre = centre_or_scroll(
+        cmd, progress, *wanted,
+        std::format("scrolled '{}' into the tray", pos[1]),
+        std::format("select_dropdown '{}': option '{}' stays clipped out of the tray",
+                    pos[0], pos[1]));
+    if (!centre)
       return;
-    }
     progress.expected = index;
     click(cmd, progress, *centre,
           std::format("clicked option '{}'", pos[1]));

@@ -1,12 +1,4 @@
-// Kart's five lying e2e commands, driven the way a game drives them.
-//
-// Calling a handler directly couldn't have caught any of these: the parser
-// threw the tolerance away before the handler saw it, the tray only exists
-// once a real frame rebuilds the widget, and a drag is a claim about what
-// several frames sampled. So the fixture below runs actual .e2e scripts
-// through E2ERunner and the full handler pack, then a real UI frame --
-// build, UIPluginPostUpdateBridge, UIPluginRenderBridge on the none
-// backend -- in E2EApp::tick's order.
+// Real scripts, runner, handlers, and UI frames; direct calls miss these bugs.
 
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
@@ -26,10 +18,15 @@ using Action = ui_test::TestInputAction;
 
 namespace {
 
+std::filesystem::path temp_directory(const char *prefix) {
+  return std::filesystem::temp_directory_path() /
+         (prefix + std::to_string(std::chrono::steady_clock::now()
+                                      .time_since_epoch()
+                                      .count()));
+}
+
 struct ScriptFile {
-  std::filesystem::path directory =
-      std::filesystem::temp_directory_path() /
-      ("afterhours-kart-parse-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::filesystem::path directory = temp_directory("afterhours-kart-parse-");
   std::filesystem::path path;
   ScriptFile(const std::string &text, const std::string &name) {
     std::filesystem::create_directory(directory);
@@ -42,20 +39,14 @@ struct ScriptFile {
 inline std::string &captured_log() { static std::string s; return s; }
 
 struct App {
-  // Its own default collection, set before the harness builds anything:
-  // the bridges look their singletons up there, and registerSingleton
-  // won't replace one left by an earlier test.
+  // Own collection first: registerSingleton will not replace stale singletons.
   EntityCollection collection;
   bool default_set = (EntityHelper::set_default_collection(&collection), true);
   ui_test::ImmTestHarness h;
   SystemManager handlers;
   ui::UIPluginPostUpdateBridge<Action> post;
   ui::UIPluginRenderBridge<Action> render_bridge{Action::None, false};
-  std::filesystem::path directory =
-      std::filesystem::temp_directory_path() /
-      ("afterhours-kart-honesty-" +
-       std::to_string(
-           std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::filesystem::path directory = temp_directory("afterhours-kart-honesty-");
   std::function<void()> build;
   std::function<void()> draw_world;
   std::function<void()> after_frame;
@@ -100,11 +91,7 @@ struct App {
     EntityHelper::set_default_collection(nullptr);
   }
 
-  // BeginUIContextManager samples input::, whose none-backend branch is
-  // stubs, so this is MousePointerState::update's edge logic fed from the
-  // injector the way a real backend feeds it in test mode. Everything
-  // after the sample -- hit resolution, clicks, drags, focus, render --
-  // is the library's own.
+  // None-backend input is stubs; feed the injector through real edge logic.
   void sample_mouse(float dt) {
     auto &mouse = h.context().mouse;
     const auto prev = mouse;
@@ -193,7 +180,20 @@ struct App {
   }
 };
 
-} // namespace
+void build_dropdown(App &app, std::vector<std::string> &options,
+                    size_t &selected) {
+  app.build = [&] {
+    ui::imm::dropdown(app.h.context(), ui::imm::mk(app.h.root(), 0), options,
+                      selected,
+                      ui::imm::ComponentConfig{}
+                          .with_size({ui::pixels(240), ui::pixels(40)})
+                          .with_absolute_position(100, 80)
+                          .with_debug_name("resolution"));
+  };
+  app.app_frame();
+}
+
+}
 
 TEST(parser_keeps_documented_optional_arguments) {
   auto args_of = [](const std::string &line) {
@@ -221,8 +221,6 @@ TEST(parser_keeps_documented_optional_arguments) {
              {"max_speed", "0.5", "0.5"});
   check_args("wait_until_wall 2 expect_slider max_speed 0.5 0.5 under=left",
              {"max_speed", "0.5", "0.5", "under=left"});
-  // The scope the ambiguity error tells scripts to add was the next
-  // casualty of the same fixed counts, on every multi-argument command.
   check_args("set_slider speed 0.8 under=left", {"speed", "0.8", "under=left"});
   check_args(R"(select_dropdown "menu name" "item name" in=panel)",
              {"menu name", "item name", "in=panel"});
@@ -240,7 +238,6 @@ TEST(parser_keeps_documented_optional_arguments) {
              {"field", "center", "center", "under=panel"});
   check_args("scroll_wheel_ui rail 0 -2 under=panel",
              {"rail", "0", "-2", "under=panel"});
-  // Free text stays literal; only a trailing scope comes off it.
   check_args("expect_input_text field plain  text under=left",
              {"field", "plain  text", "under=left"});
   check_args(R"(expect_input_text field "a quoted value" under=left)",
@@ -249,12 +246,9 @@ TEST(parser_keeps_documented_optional_arguments) {
              {"field", "keep under=left"});
   check_args("expect_selected_text field two words in=left",
              {"field", "two words", "in=left"});
-  // Scripts in the wild already write this one.
   check_args("mouse_up 1225 700", {"1225", "700"});
   check_args("mouse_up", {});
 
-  // Anything a fixed-shape command does not take is a parse error now,
-  // not a token that quietly never existed.
   for (const char *line :
        {"expect_slider s 0.5 0.1 junk", "expect_window_size 800 600 junk",
         "click 1 2 3", "drag 1 2 3 4 5", "wait_frames 2 junk",
@@ -316,16 +310,13 @@ TEST(select_dropdown_clicks_the_named_tray_option) {
     holder = &r.ent();
   };
   app.app_frame();
-  // wait_until too: its retry budget resets frames_alive every frame for
-  // an ordinary command, which is exactly the model a multi-frame click
-  // sequence must not keep its place in.
+  // wait_until resets ordinary frame counts.
   auto run = app.run_script("wait_until 2 select_dropdown resolution Third\n");
   CHECK(run.finished);
   CHECK(!run.failed);
   CHECK(selected == 2);
   CHECK(holder && !holder->get<ui::HasDropdownState>().on);
 
-  // The same handler system, the same script line, a different answer.
   auto again = app.run_script("select_dropdown resolution First\n", 240, "again");
   CHECK(again.finished);
   CHECK(!again.failed);
@@ -370,15 +361,7 @@ TEST(select_dropdown_missing_option_fails_naming_the_options) {
   App app;
   std::vector<std::string> options{"First", "Second", "Third"};
   size_t selected = 1;
-  app.build = [&] {
-    ui::imm::dropdown(app.h.context(), ui::imm::mk(app.h.root(), 0), options,
-                      selected,
-                      ui::imm::ComponentConfig{}
-                          .with_size({ui::pixels(240), ui::pixels(40)})
-                          .with_absolute_position(100, 80)
-                          .with_debug_name("resolution"));
-  };
-  app.app_frame();
+  build_dropdown(app, options, selected);
   app.log.clear();
   auto run = app.run_script("select_dropdown resolution Fourth\n");
   CHECK(run.finished);
@@ -394,15 +377,7 @@ TEST(select_dropdown_works_when_the_tray_is_already_open) {
   App app;
   std::vector<std::string> options{"First", "Second", "Third"};
   size_t selected = 0;
-  app.build = [&] {
-    ui::imm::dropdown(app.h.context(), ui::imm::mk(app.h.root(), 0), options,
-                      selected,
-                      ui::imm::ComponentConfig{}
-                          .with_size({ui::pixels(240), ui::pixels(40)})
-                          .with_absolute_position(100, 80)
-                          .with_debug_name("resolution"));
-  };
-  app.app_frame();
+  build_dropdown(app, options, selected);
   auto run = app.run_script("click_ui resolution\n"
                             "wait_frames 4\n"
                             "select_dropdown resolution Second\n");
@@ -417,15 +392,7 @@ TEST(select_dropdown_waits_for_release_activation) {
       ui::ClickActivationMode::Release;
   std::vector<std::string> options{"First", "Second", "Third"};
   size_t selected = 0;
-  app.build = [&] {
-    ui::imm::dropdown(app.h.context(), ui::imm::mk(app.h.root(), 0), options,
-                      selected,
-                      ui::imm::ComponentConfig{}
-                          .with_size({ui::pixels(240), ui::pixels(40)})
-                          .with_absolute_position(100, 80)
-                          .with_debug_name("resolution"));
-  };
-  app.app_frame();
+  build_dropdown(app, options, selected);
   auto run = app.run_script("select_dropdown resolution Third\n");
   CHECK(run.finished);
   CHECK(!run.failed);
@@ -433,9 +400,6 @@ TEST(select_dropdown_waits_for_release_activation) {
 }
 
 TEST(select_dropdown_also_picks_inline_pagination_options) {
-  // Pagination carries HasDropdownState too, so the command has always
-  // resolved it. It shows its options between the arrows instead of in a
-  // tray, and clicking the centre picked whichever page sat there.
   App app;
   std::vector<std::string> options{"One", "Two", "Three", "Four"};
   size_t selected = 0;
@@ -516,7 +480,6 @@ TEST(texture_draws_reach_expect_drawn) {
   };
   app.draw_world = [] {
     TextureType tex{64, 32};
-    // The kart sprite funnel, a centred origin, plus each sibling path.
     texture_manager::draw_texture_pro(
         tex, RectangleType{0, 0, 64, 32}, RectangleType{200, 150, 64, 32},
         Vector2Type{32, 16}, 0.f, Color{255, 255, 255, 255});
@@ -538,8 +501,6 @@ TEST(texture_draws_reach_expect_drawn) {
   CHECK(run.finished);
   CHECK(!run.failed);
 
-  // Rotation bounds and the off switch, directly: a 40x10 sprite turned
-  // 90 degrees about its centre swaps its bounds around that centre.
   capture::clear();
   draw_texture_pro(TextureType{40, 10}, RectangleType{0, 0, 40, 10},
                    RectangleType{100, 100, 40, 10}, Vector2Type{20, 5}, 90.f,
@@ -606,9 +567,7 @@ void check_real_drag(const DragRun &d) {
   CHECK(d.run.finished);
   CHECK(!d.run.failed);
   CHECK(std::abs(d.value - 0.8f) < 0.02f);
-  // A click at the end point lands here too, so the final value proves
-  // nothing on its own. The button has to stay down while the pointer
-  // travels, and the slider has to visit the middle on the way.
+  // Final value alone also matches an end-point click.
   CHECK(d.held_x.size() >= 4);
   bool starts_at_handle = false, moves_while_held = false;
   for (size_t i = 0; i < d.held_x.size(); i++) {

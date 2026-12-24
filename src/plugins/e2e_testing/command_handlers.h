@@ -258,10 +258,6 @@ struct HandleMiddleDownCommand : System<PendingE2ECommand> {
     }
 };
 
-// A release may name where it happens: `mouse_up 1225 700`. Scripts were
-// already writing that and the parser was throwing the point away, so the
-// button came up wherever the last move left it. The pointer moves there
-// first; the app still samples one release, at that point.
 inline bool move_to_release_point(PendingE2ECommand &cmd) {
     if (cmd.args.empty()) return true;
     if (cmd.args.size() != 2) {
@@ -610,20 +606,7 @@ struct HandleScrollWheelCommand : System<PendingE2ECommand> {
     }
 };
 
-// 'drag x1 y1 x2 y2' and 'drag_to x1 y1 x2 y2': one gesture, two names.
-//
-// drag used to click the start point and move to the end point in the same
-// invocation, so by the time any system sampled the mouse the press sat at
-// the destination and auto-released a frame later. That is a click over
-// there, not a drag: a slider jumped straight to the end, and anything
-// that only responds once a held pointer travels -- a drag threshold, a
-// reorder, a scrub -- never moved at all, while the script passed.
-//
-// Both names now run this: press at the start, travel to the end over
-// several held frames, release. The travel is interpolated rather than
-// jumped in one frame, because a widget that reads the pointer each frame
-// should see the middle of its own drag, and a press threshold crossed in
-// a single teleport is not the gesture a player makes either.
+// Press, interpolated held travel, release; a teleport misses thresholds and middle frames.
 namespace drag_detail {
 struct Progress {
     int step = 0;  // 0 = press, 1..kMoves = travel, then release
@@ -647,12 +630,7 @@ inline void run(PendingE2ECommand &cmd) {
         return;
     }
 
-    // A side effect that holds the button, so it runs rather than retries:
-    // wait_until leaves it alone instead of resetting its frame count, and
-    // a script timeout or cancellation lets go through the release below
-    // instead of leaving the button down for whatever runs next. No running
-    // budget of its own -- it takes a fixed number of frames, and the
-    // script timeout is the bound that means anything.
+    // Running, not retry: wait_until cannot reset it and cancellation releases the button.
     cmd.start_running(0.f, [] {
         if (input_injector::detail::mouse.left_down)
             test_input::simulate_mouse_release();
@@ -676,7 +654,7 @@ inline void run(PendingE2ECommand &cmd) {
     }
     progress.step++;
 }
-}  // namespace drag_detail
+}
 
 struct HandleDragCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
@@ -792,19 +770,7 @@ struct HandleExpectNoTextCommand : System<PendingE2ECommand> {
         // command ran". Wait for a render either way -- counted by the
         // registry's generation, not by frames, because an app is free to tick
         // many times per rendered frame and only a render refills it.
-        //
-        // The generation is the whole proof. Dispatch stamps the command
-        // with the generation current at the time, the UI render bridge
-        // clears the registry -- bumping it -- at the head of a render
-        // pass, and handlers don't run in the middle of that pass, so a
-        // generation that has moved by the time this runs again means a
-        // render finished and this registry is what it painted. Empty is
-        // then definitive absence, not a reason to keep waiting: the old
-        // check also retried while the registry was empty, which timed out
-        // on every label-free screen (gameplay, in kart's case), and
-        // counting painted widgets instead would still time out on a
-        // screen that paints no UI at all. A screen that never renders
-        // never moves the generation, so it still can't pass.
+        // Moved generation means a finished render; empty is then absence.
         auto &registry = VisibleTextRegistry::instance();
         const long long gen = static_cast<long long>(registry.generation());
         if (cmd.seen_render < 0) cmd.seen_render = gen;
@@ -1487,9 +1453,6 @@ struct E2ECommandCleanupSystem : System<PendingE2ECommand> {
                 const auto texts = VisibleTextRegistry::instance().get_texts();
                 std::string visible;
                 for (const auto &t : texts) visible += std::format("\n  | {}", t);
-                // expect_no_text failing as "Text not found" read as the
-                // opposite of what happened; its own mismatch says whether
-                // the text is still up or no render ever completed.
                 error_msg =
                     cmd.name == "expect_no_text" && !cmd.last_mismatch.empty()
                         ? std::format("{} (timed out after {} frames). "

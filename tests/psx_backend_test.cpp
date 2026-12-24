@@ -1,4 +1,3 @@
-
 #define AFTER_HOURS_USE_PSX
 #define AFTERHOURS_STB_IMAGE_IMPLEMENTATION
 #include <afterhours/ah.h>
@@ -57,8 +56,6 @@ int main() {
                    Color{255, 255, 255, 255});
   check(recorded("texture") == 1, "sprite draw recorded");
 
-  // Same bounds as the real backends: a centred, rotated sprite reports
-  // where it covers, and the sibling paths record instead of logging.
   clear_draw_calls();
   draw_texture_pro(tex, RectangleType{0, 0, 256, 256},
                    RectangleType{100, 100, 40, 10}, Vector2Type{20, 5}, 90.f,

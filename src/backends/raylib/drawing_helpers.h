@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "../../blend.h"
@@ -910,8 +909,7 @@ inline void draw_texture_rec(TextureType tex, RectangleType src,
                              Vector2Type pos, Color tint) {
   if (tex.id == 0 || tex.width <= 0 || tex.height <= 0)
     return;
-  // A negative source size flips the sampled region; the sprite still
-  // covers the same ground, so the bounds don't inherit the sign.
+  // Negative source flips sampling, not covered bounds.
   capture::record_texture(
       RectangleType{pos.x, pos.y, std::abs(src.width), std::abs(src.height)},
       Vector2Type{0.f, 0.f}, 0.f, tint);

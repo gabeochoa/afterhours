@@ -1,4 +1,3 @@
-
 #pragma once
 #include "../config.h"
 #include "../developer.h"
@@ -52,9 +51,6 @@ void draw_texture_pro(TextureType tex, RectangleType src, RectangleType dest,
                       int filter = -1);
 namespace texture_manager {
 
-// The recording backends record it. This used to be its own no-op stub, so
-// even once the none backend learned to record a sprite, the funnel every
-// sprite and UI icon goes through still threw the draw away first.
 inline void draw_texture_pro(const Texture sheet, const Rectangle frame,
                              const Rectangle location, const Vector2Type size,
                              const float angle, const Color tint,

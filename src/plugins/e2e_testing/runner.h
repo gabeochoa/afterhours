@@ -129,15 +129,7 @@ constexpr std::array<std::string_view, 19> single_arg_commands = {
     "right_click_ui", "right_click_text", "expect_draw_calls_below"
 };
 
-// Token-shaped commands, by the arguments their handlers actually take.
-//
-// This used to be two_arg_commands / three_arg_commands, and the branch read
-// exactly that many tokens. Everything after the count never existed:
-// expect_slider's documented [tolerance] first, then the under=<scope> the
-// ambiguity error tells a script to add, on every command in the table.
-// Optional arguments and a trailing scope are part of the shape here, and
-// a token past the shape is a parse error rather than a silent drop, so
-// the next optional argument cannot hit the same trap unnoticed.
+// Optional arguments and trailing scope are shape; extra tokens error.
 struct TokenCommand {
     std::string_view name;
     size_t required;
@@ -160,8 +152,6 @@ constexpr std::array<TokenCommand, 14> token_commands = {{
     {"mouse_down_ui", 1, 3, true, true, "name [dx dy] [under=<scope>]"},
     {"mouse_move_ui", 1, 3, true, true, "name [dx dy] [under=<scope>]"},
     {"scroll_wheel_ui", 3, 3, true, false, "name dx dy [under=<scope>]"},
-    // Real scripts already write `mouse_up 1225 700`, and the no-argument
-    // table threw the point away. A release can name where it happens.
     {"mouse_up", 0, 2, false, false, "[x y]"},
     {"middle_up", 0, 2, false, false, "[x y]"},
     {"right_up", 0, 2, false, false, "[x y]"},
@@ -175,6 +165,17 @@ inline const TokenCommand *token_command(std::string_view name) {
 
 inline bool is_scope_token(std::string_view token) {
     return token.starts_with("under=") || token.starts_with("in=");
+}
+
+inline std::vector<std::string> take_scopes(std::vector<std::string> &tokens,
+                                            size_t keep) {
+    std::vector<std::string> scopes;
+    while (tokens.size() > keep && is_scope_token(tokens.back())) {
+        scopes.push_back(std::move(tokens.back()));
+        tokens.pop_back();
+    }
+    std::reverse(scopes.begin(), scopes.end());
+    return scopes;
 }
 
 constexpr std::array<std::string_view, 6> no_arg_commands = {
@@ -229,13 +230,7 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
         // Wait times in seconds (assuming ~60fps for frame-based defaults)
         constexpr float frame = 1.0f / 60.0f;
 
-        // Free text with an optional trailing scope. The text stays
-        // literal -- repeated spaces included -- because only a scope
-        // token at the very end comes off it; quote the text when the
-        // value itself ends in one. expect_input_text and
-        // expect_selected_text read the rest of the line before this, so
-        // their handlers supported under=<scope> and no script could
-        // ever reach it.
+        // Literal free text; only trailing scope comes off, so quote text ending in one.
         auto scoped_text = [&]() -> std::vector<std::string> {
             if (args.empty()) return {""};
             if (iss.peek() == '"') {
@@ -256,19 +251,13 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
                 starts.push_back(static_cast<size_t>(iss.tellg()));
                 tokens.push_back(args.next());
             }
-            std::vector<std::string> scopes;
-            while (tokens.size() > 1 &&
-                   detail::is_scope_token(tokens.back())) {
-                scopes.push_back(std::move(tokens.back()));
-                tokens.pop_back();
-            }
+            auto scopes = detail::take_scopes(tokens, 1);
             const size_t end =
                 scopes.empty()
                     ? line.size()
                     : line.find_last_not_of(" \t", starts[tokens.size()] - 1) + 1;
             std::vector<std::string> out{line.substr(text_start, end - text_start)};
-            for (auto it = scopes.rbegin(); it != scopes.rend(); ++it)
-                out.push_back(std::move(*it));
+            for (auto &scope : scopes) out.push_back(std::move(scope));
             return out;
         };
 
@@ -439,27 +428,21 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             }
         } else if (const auto *spec = detail::token_command(cmd.name)) {
             auto tokens = args.tokens();
-            std::vector<std::string> scopes;
-            while (spec->scoped && tokens.size() > spec->required &&
-                   detail::is_scope_token(tokens.back())) {
-                scopes.push_back(std::move(tokens.back()));
-                tokens.pop_back();
-            }
+            auto scopes = spec->scoped
+                              ? detail::take_scopes(tokens, spec->required)
+                              : std::vector<std::string>{};
             if (tokens.size() > spec->most) {
                 args.error = std::format("{} takes {} -- unexpected '{}'",
                                          cmd.name, spec->usage,
                                          tokens[spec->most]);
             } else {
                 cmd.args = std::move(tokens);
-                // An omitted offset means the element's centre, which the
-                // handlers have always been handed as a word.
                 if (spec->centre_offsets && !cmd.args.empty()) {
                     for (size_t i = 1; i < cmd.args.size(); i++)
                         if (cmd.args[i].empty()) cmd.args[i] = "center";
                     while (cmd.args.size() < 3) cmd.args.push_back("center");
                 }
-                for (auto it = scopes.rbegin(); it != scopes.rend(); ++it)
-                    cmd.args.push_back(std::move(*it));
+                for (auto &scope : scopes) cmd.args.push_back(std::move(scope));
             }
             cmd.wait_seconds = (cmd.name == "triple_click_ui"   ? 12
                                 : cmd.name == "double_click_ui" ? 8
@@ -469,11 +452,7 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             while (!args.empty()) cmd.args.push_back(args.next());
             cmd.wait_seconds = 2 * frame;
         }
-        // Every branch above has to account for the whole line. The
-        // fixed-shape ones read their tokens and stopped, so a token they
-        // did not take -- a new optional argument, a typo, a stray word --
-        // used to vanish and the command ran as if it had never been
-        // written. Free-textent commands consume the rest by design.
+        // Fixed shapes must account for the whole line.
         if (args.error.empty() && !args.empty())
             args.error = std::format("Unexpected argument '{}' for {}",
                                      args.next(), cmd.name);

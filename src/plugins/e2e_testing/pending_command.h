@@ -88,18 +88,7 @@ struct PendingE2ECommand : BaseComponent {
   // "walk_to timed out" doesn't say where the walker got stuck.
   std::string last_progress;
 
-  // Where a multi-frame handler keeps its place: on the command it owns.
-  //
-  // The alternatives have all bitten. reset_retry() clears Retry every
-  // frame, so is_retry() can't tell a first frame from a fifth. A phase
-  // counter on the handler system keyed by line number survives the
-  // command, so a cancellation mid-drag hands its phase to whatever runs
-  // on that line in the next script, and entity ids are recycled the same
-  // way. frames_alive looks right until wait_until resets it every frame.
-  // This state is born and cleaned up with the command itself.
-  //
-  //   struct Drag { int step = 0; };
-  //   auto &drag = cmd.handler_state<Drag>();
+  // Command-owned: retry, line, id, and frames_alive all reset or recycle.
   template <typename T> T &handler_state() {
     if (!handler_state_.has_value())
       handler_state_.emplace<T>();

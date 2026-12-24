@@ -893,25 +893,18 @@ TEST(expect_no_text_retries_until_absent) {
   registry.clear();
   registry.register_text("hello");
   auto present = pending_for("expect_no_text", {"hello"});
-  // No render has completed since dispatch, so the registry still predates
-  // the command however many times the handler asks.
   HandleExpectNoTextCommand{}.for_each_with(h.root(), present, 0.f);
   CHECK(present.is_retry());
   HandleExpectNoTextCommand{}.for_each_with(h.root(), present, 0.f);
   CHECK(present.is_retry());
   CHECK(present.last_mismatch.find("no render has completed") !=
         std::string::npos);
-  // A whole render pass, in the order the bridge runs one: clear at its
-  // head, labels registered as they're painted, handlers only afterwards.
-  // The old version of this test called the handler between the clear and
-  // the register and expected a retry, which is how an empty registry came
-  // to mean "keep waiting" -- and why a label-free screen timed out.
+  // Handlers run after a whole render, not between clear and labels.
   registry.clear();
   registry.register_text("hello");
   HandleExpectNoTextCommand{}.for_each_with(h.root(), present, 0.f);
   CHECK(present.is_retry());
   CHECK(present.last_mismatch.find("still visible") != std::string::npos);
-  // A label-free render is definitive absence, not another wait.
   registry.clear();
   HandleExpectNoTextCommand{}.for_each_with(h.root(), present, 0.f);
   CHECK(present.is_consumed() && present.error_message.empty());

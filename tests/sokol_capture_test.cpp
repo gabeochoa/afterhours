@@ -169,9 +169,6 @@ int main() {
     check(saw_world, "text records draw_text content");
   }
 
-  // Sprites. The same calls raylib's raw_draw_test makes, expecting the
-  // same records, because a script shouldn't learn which backend it ran
-  // on from whether expect_drawn can see the car.
   {
     const std::uint8_t pixels[4 * 2 * 4] = {};
     TextureType tex = afterhours::load_texture_from_rgba(pixels, 4, 2);

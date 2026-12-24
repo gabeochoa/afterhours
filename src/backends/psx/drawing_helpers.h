@@ -1,4 +1,3 @@
-
 #pragma once
 #include "../../render_capture.h"
 
@@ -410,8 +409,6 @@ inline void draw_texture_pro(TextureType tex, RectangleType,
                              float rotation, Color color, int) {
   if (tex.width <= 0.f || tex.height <= 0.f)
     return;
-  // The bounds it covers, not dest: this backend recorded sprites first,
-  // and a centred one sat half a sprite from where expect_drawn_at looked.
   capture::record_texture(dest, origin, rotation, color);
   psx::budget::add_primitives(1);
 }

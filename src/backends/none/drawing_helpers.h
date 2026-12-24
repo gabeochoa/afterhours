@@ -1,4 +1,3 @@
-
 #pragma once
 #include "../../render_capture.h"
 
@@ -116,9 +115,6 @@ inline void draw_rectangle_gradient_ex(const RectangleType, const Color,
 inline void draw_circle_gradient(int, int, float, Color, Color) {
   log_error("@notimplemented draw_circle_gradient");
 }
-// Sprites record here the way they do on a real backend. This backend
-// exists to answer "what was drawn", and @notimplemented for every texture
-// path meant a UI test could see a panel and not the icon inside it.
 inline void draw_texture_npatch(const texture_manager::Texture tex,
                                 const RectangleType dest, int, int, int, int,
                                 const Color tint) {
