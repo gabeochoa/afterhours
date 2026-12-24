@@ -210,9 +210,16 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   if (config.mask_char) {
     const size_t codepoint_count =
         codepoint_index_for_byte_offset(display_text, display_text.size());
+    // A byte offset INTO the masked string, which the caret substr below
+    // needs: a bullet is three bytes, so the codepoint index alone would
+    // park the caret a third of the way along the field.
     display_cursor_pos =
-        codepoint_index_for_byte_offset(display_text, state.cursor_position);
-    display_text = std::string(codepoint_count, *config.mask_char);
+        codepoint_index_for_byte_offset(display_text, state.cursor_position) *
+        config.mask_char->size();
+    display_text.clear();
+    display_text.reserve(codepoint_count * config.mask_char->size());
+    for (size_t i = 0; i < codepoint_count; i++)
+      display_text += *config.mask_char;
   }
 
   // Create input field container (clip overflow for horizontal scroll)
@@ -435,11 +442,14 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       size_t sel_start_byte = state.selection_start();
       size_t sel_end_byte = state.selection_end();
       if (config.mask_char) {
-        // For masked text, convert byte positions to codepoint positions
+        // Real byte -> codepoint -> masked byte, the same mapping the
+        // caret uses. The mask's own width is what gets measured.
         sel_start_byte =
-            codepoint_index_for_byte_offset(state.text(), sel_start_byte);
+            codepoint_index_for_byte_offset(state.text(), sel_start_byte) *
+            config.mask_char->size();
         sel_end_byte =
-            codepoint_index_for_byte_offset(state.text(), sel_end_byte);
+            codepoint_index_for_byte_offset(state.text(), sel_end_byte) *
+            config.mask_char->size();
       }
 
       float sel_x1 = measure_x(sel_start_byte) - state.scroll_offset_x;
@@ -534,8 +544,12 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
                 : (ent.has<HasLabel>() ? ent.get<HasLabel>().label : s.text());
         const size_t display_pos =
             pixel_x_to_byte_offset(dt, local_x, font, afs);
+        // The reverse mapping: a byte offset in the bullets is not a
+        // codepoint index until the bullets themselves are counted.
         const size_t click_pos =
-            s.masked ? byte_offset_for_codepoint(s.text(), display_pos)
+            s.masked ? byte_offset_for_codepoint(
+                           s.text(),
+                           codepoint_index_for_byte_offset(dt, display_pos))
                      : display_pos;
 
         // Multi-click detection (double = word, triple = select all)
