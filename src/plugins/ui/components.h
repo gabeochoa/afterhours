@@ -918,6 +918,10 @@ struct HasStrip : BaseComponent {
   std::optional<size_t> pressed; // the press edge, one pass only
   std::optional<size_t> held;    // where the held press started
   std::optional<size_t> clicked; // released on the item it started on
+  // Pointer 0..1, clamped; the press belongs to the rect, not an item.
+  std::optional<float> pointer_fraction;
+  bool pointer_pressed = false;
+  bool pointer_held = false;
 
   [[nodiscard]] bool slot_drawable(size_t index) const {
     if (index >= slots.size())
@@ -964,6 +968,12 @@ struct HasStrip : BaseComponent {
     }
     return found;
   }
+};
+
+// grab_offset is content pixels into the viewport.
+struct HasMinimap : BaseComponent {
+  float grab_offset = 0.f;
+  bool scrubbing = false;
 };
 
 // Marker component that enables scissor clipping for children
