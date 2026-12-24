@@ -218,6 +218,7 @@ ALL_TESTS := \
 	rounded_corners_test \
 	rounded_outline_mask_test \
 	rounded_default_mask_test \
+	blend_texture_test \
 	viewport_test \
 	coord_conversion_test \
 	grid_test \
@@ -596,6 +597,7 @@ RAYLIB_TESTS := \
 	shader_fallback_test \
 	rounded_outline_mask_test \
 	rounded_default_mask_test \
+	blend_texture_test \
 	clipboard_test \
 	mk_cost_test \
 	capture_perf_test \
