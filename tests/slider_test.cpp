@@ -56,12 +56,12 @@ TEST(slider_percent_track_handle_high_value) {
   h.layout_only();
 
   UIComponent *track = h.find("slider_background");
-  UIComponent *handle = h.find("slider_handle");
+  auto handle = h.part_rect("slider_background", "slider_handle");
   CHECK(track != nullptr);
-  CHECK(handle != nullptr);
+  CHECK(handle.has_value());
   if (track && handle) {
     Rectangle tr = track->rect();
-    Rectangle hr = handle->rect();
+    Rectangle hr = *handle;
     float handle_center = hr.x + hr.width * 0.5f;
     float track_mid = tr.x + tr.width * 0.5f;
     // 80% value -> knob in the right portion of the track (was ~30% pre-fix).
@@ -89,12 +89,12 @@ TEST(slider_percent_track_handle_low_value) {
   h.layout_only();
 
   UIComponent *track = h.find("slider_background");
-  UIComponent *handle = h.find("slider_handle");
+  auto handle = h.part_rect("slider_background", "slider_handle");
   CHECK(track != nullptr);
-  CHECK(handle != nullptr);
+  CHECK(handle.has_value());
   if (track && handle) {
     Rectangle tr = track->rect();
-    Rectangle hr = handle->rect();
+    Rectangle hr = *handle;
     float handle_center = hr.x + hr.width * 0.5f;
     float track_mid = tr.x + tr.width * 0.5f;
     CHECK(handle_center < track_mid);
@@ -115,10 +115,10 @@ TEST(slider_handle_monotonic_in_value) {
                .with_debug_name("sl"),
            SliderHandleValueLabelPosition::None);
     h.layout_only();
-    UIComponent *handle = h.find("slider_handle");
+    auto handle = h.part_rect("slider_background", "slider_handle");
     if (!handle)
       return -1.f;
-    Rectangle hr = handle->rect();
+    Rectangle hr = *handle;
     return hr.x + hr.width * 0.5f;
   };
 
@@ -174,18 +174,18 @@ TEST(a_custom_colour_reaches_the_track_and_handle) {
              .with_debug_name("styled"));
   h.layout_only();
 
-  for (const char *part : {"slider_background", "slider_handle"}) {
-    UIComponent *c = h.find(part);
-    CHECK(c != nullptr);
-    if (!c)
-      continue;
-    Entity &e = AutoLayout::to_ent_static(c->id);
+  UIComponent *bg = h.find("slider_background");
+  CHECK(bg != nullptr);
+  if (bg) {
+    Entity &e = AutoLayout::to_ent_static(bg->id);
     CHECK(e.has<HasColor>());
-    if (e.has<HasColor>()) {
-      const Color got = e.get<HasColor>().color();
-      CHECK(got.r == want.r && got.g == want.g && got.b == want.b);
-    }
+    const Color got = e.get<HasColor>().color();
+    CHECK(got.r == want.r && got.g == want.g && got.b == want.b);
   }
+  const auto handle = h.part_color("slider_background", "slider_handle");
+  CHECK(handle.has_value());
+  if (handle)
+    CHECK(handle->r == want.r && handle->g == want.g && handle->b == want.b);
 }
 
 // Without a colour it still takes the theme's, or every unstyled slider would
@@ -217,15 +217,15 @@ TEST(slider_thumb_stays_within_track_for_every_size_unit) {
           ComponentConfig{}.with_size({width, h720(44)}));
       h.layout_only();
       auto *track = h.find("slider_background");
-      auto *thumb = h.find("slider_handle");
+      auto thumb = h.part_rect("slider_background", "slider_handle");
       CHECK(track && thumb);
       if (!track || !thumb) continue;
       CHECK(std::abs(track->rect().width - control.cmp().rect().width) < .05f);
-      CHECK(std::abs(thumb->rect().width - track->rect().width * .25f) < .05f);
-      CHECK(std::abs(thumb->rect().height - track->rect().height) < .05f);
-      CHECK(std::abs(thumb->rect().x - track->rect().x -
+      CHECK(std::abs((*thumb).width - track->rect().width * .25f) < .05f);
+      CHECK(std::abs((*thumb).height - track->rect().height) < .05f);
+      CHECK(std::abs((*thumb).x - track->rect().x -
           value * .75f * track->rect().width) < .05f);
-      CHECK(thumb->rect().x + thumb->rect().width <= track->rect().x + track->rect().width + .05f);
+      CHECK((*thumb).x + (*thumb).width <= track->rect().x + track->rect().width + .05f);
     }
   }
 }
@@ -262,11 +262,11 @@ TEST(slider_sanitizes_bad_values) {
     CHECK(std::isfinite(value));
     CHECK(value >= 0.f && value <= 1.f);
     UIComponent *track = h.find("slider_background");
-    UIComponent *handle = h.find("slider_handle");
-    CHECK(track != nullptr && handle != nullptr);
+    auto handle = h.part_rect("slider_background", "slider_handle");
+    CHECK(track != nullptr && handle.has_value());
     if (track && handle) {
       Rectangle tr = track->rect();
-      Rectangle hr = handle->rect();
+      Rectangle hr = *handle;
       CHECK(hr.x >= tr.x - 0.05f);
       CHECK(hr.x + hr.width <= tr.x + tr.width + 0.05f);
     }
@@ -297,12 +297,12 @@ TEST(slider_grab_keeps_grab_point) {
   float value = 0.5f;
   Entity &bg = build_slider(h, value);
   UIComponent *track = h.find("slider_background");
-  UIComponent *handle = h.find("slider_handle");
-  CHECK(track != nullptr && handle != nullptr);
+  auto handle = h.part_rect("slider_background", "slider_handle");
+  CHECK(track != nullptr && handle.has_value());
   if (!track || !handle)
     return;
   const Rectangle tr = track->rect();
-  const Rectangle hr = handle->rect();
+  const Rectangle hr = *handle;
   auto &listener = bg.get<HasDragListener>();
 
   // Press one pixel inside the handle's left edge.
@@ -325,12 +325,12 @@ TEST(slider_track_click_centres_handle) {
   float value = 0.f;
   Entity &bg = build_slider(h, value);
   UIComponent *track = h.find("slider_background");
-  UIComponent *handle = h.find("slider_handle");
-  CHECK(track != nullptr && handle != nullptr);
+  auto handle = h.part_rect("slider_background", "slider_handle");
+  CHECK(track != nullptr && handle.has_value());
   if (!track || !handle)
     return;
   const Rectangle tr = track->rect();
-  const float hw = handle->rect().width;
+  const float hw = handle->width;
 
   // Click where value 0.25's handle centre belongs.
   const float x = tr.x + hw * 0.5f + 0.25f * (tr.width - hw);
@@ -350,10 +350,10 @@ TEST(slider_follows_an_outside_write) {
   CHECK(std::fabs(bg.get<HasSliderState>().value - 0.7f) < 1e-6f);
   CHECK(std::fabs(value - 0.7f) < 1e-6f);
   UIComponent *track = h.find("slider_background");
-  UIComponent *handle = h.find("slider_handle");
-  CHECK(track != nullptr && handle != nullptr);
+  auto handle = h.part_rect("slider_background", "slider_handle");
+  CHECK(track != nullptr && handle.has_value());
   if (track && handle)
-    CHECK(std::fabs(handle->rect().x - track->rect().x -
+    CHECK(std::fabs(handle->x - track->rect().x -
                     0.7f * 0.75f * track->rect().width) < 0.05f);
 }
 
@@ -390,10 +390,7 @@ Entity &build_styled_slider(ImmTestHarness &h, float &value) {
   return AutoLayout::to_ent_static(bg->id);
 }
 Color color_of(ImmTestHarness &h, const char *name) {
-  UIComponent *c = h.find(name);
-  if (!c) return Color{0,0,0,0};
-  Entity &e = AutoLayout::to_ent_static(c->id);
-  return e.has<HasColor>() ? e.get<HasColor>().color() : Color{0,0,0,0};
+  return h.part_color("slider_background", name).value_or(Color{0,0,0,0});
 }
 bool color_eq(Color a, Color b){ return a.r==b.r&&a.g==b.g&&a.b==b.b; }
 }
@@ -406,15 +403,15 @@ TEST(slider_part_styling_applies_colours_and_sizes) {
   build_styled_slider(h, value);
 
   UIComponent *bg = h.find("slider_background");
-  UIComponent *track = h.find("slider_track");
-  UIComponent *fill = h.find("slider_fill");
-  UIComponent *handle = h.find("slider_handle");
-  CHECK(bg != nullptr && track != nullptr && fill != nullptr && handle != nullptr);
+  auto track = h.part_rect("slider_background", "slider_track");
+  auto fill = h.part_rect("slider_background", "slider_fill");
+  auto handle = h.part_rect("slider_background", "slider_handle");
+  CHECK(bg != nullptr && track.has_value() && fill.has_value() && handle.has_value());
   if (!bg || !track || !fill || !handle) return;
   CHECK(color_eq(color_of(h,"slider_track"), Color{10,20,30,255}));
   CHECK(color_eq(color_of(h,"slider_fill"), Color{200,30,90,255}));
   CHECK(color_eq(color_of(h,"slider_handle"), Color{30,200,90,255}));
-  Rectangle tr = bg->rect(), tk = track->rect(), fl = fill->rect(), hr = handle->rect();
+  Rectangle tr = bg->rect(), tk = *track, fl = *fill, hr = *handle;
   CHECK(std::fabs(hr.width - 16.f) < 0.05f);
   CHECK(std::fabs(hr.height - 16.f) < 0.05f);
   CHECK(std::fabs(tk.height - 8.f) < 0.05f);
@@ -435,10 +432,10 @@ TEST(slider_part_styling_knob_travel_ends) {
     h.begin_frame();
     build_styled_slider(h, value);
     UIComponent *bg = h.find("slider_background");
-    UIComponent *handle = h.find("slider_handle");
-    CHECK(bg != nullptr && handle != nullptr);
+    auto handle = h.part_rect("slider_background", "slider_handle");
+    CHECK(bg != nullptr && handle.has_value());
     if (!bg || !handle) continue;
-    Rectangle tr = bg->rect(), hr = handle->rect();
+    Rectangle tr = bg->rect(), hr = *handle;
     if (v == 0.f) CHECK(std::fabs(hr.x - tr.x) < 0.05f);
     if (v == 1.f) CHECK(std::fabs(hr.x + hr.width - (tr.x + tr.width)) < 0.05f);
   }

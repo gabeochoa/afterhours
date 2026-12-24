@@ -35,13 +35,14 @@ int main(int, char **) {
   app.run(2);
   UICollectionHolder::get().collection.merge_entity_arrays();
 
+  // The parts are painted by the slider's background entity now, so ask
+  // it for their geometry by the names the child entities used to carry.
   int tracks = 0, fills = 0, handles = 0;
   for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
-    if (!e || !e->has<UIComponentDebug>()) continue;
-    const std::string &name = e->get<UIComponentDebug>().name_value;
-    if (name == "slider_track") ++tracks;
-    if (name == "slider_fill") ++fills;
-    if (name == "slider_handle") ++handles;
+    if (!e) continue;
+    if (widget_part_rect(*e, "slider_track")) ++tracks;
+    if (widget_part_rect(*e, "slider_fill")) ++fills;
+    if (widget_part_rect(*e, "slider_handle")) ++handles;
   }
   printf("tracks=%d fills=%d handles=%d (want 1 1 2)\n", tracks, fills, handles);
   checks.check(tracks == 1 && fills == 1 && handles == 2,

@@ -71,8 +71,7 @@ static bool bar_built(DelayedBusy &busy, float value) {
                          1.0f);
 
   for (const auto &e : coll.get_entities())
-    if (e && e->has<UIComponentDebug>() &&
-        e->get<UIComponentDebug>().name() == "progress_track")
+    if (e && widget_part_rect(*e, "progress_track"))
       return true;
   return false;
 }
