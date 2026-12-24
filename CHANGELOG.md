@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **A notification badge.** `imm::badge(ctx, mk(bell.ent()), unread)` straddles a corner of whatever contains it, caps the count at `99+` while the accessible name keeps the real number, hides in place at zero so identity survives counts coming and going, and takes neither pointer input nor a tab stop. Dots, other corners, an in-flow row badge and the caps are `BadgeOptions`; everything visual overrides through the usual config. WM's frozen two-div workaround can retire on its next bump. Covered by `badge_test`.
+- **A notification badge.** `imm::badge` straddles a corner, caps at `99+` with the real count accessible, and hides in place at zero.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

@@ -3,9 +3,6 @@
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/ui/badge.h>
 
-#include <filesystem>
-#include <fstream>
-
 using namespace afterhours;
 using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
@@ -20,7 +17,7 @@ ElementResult host(ImmTestHarness &h, int id, const char *name,
                  .with_custom_background(Color{40, 48, 64, 255})
                  .with_debug_name(name));
 }
-} // namespace
+}
 
 TEST(badge_text_caps_without_lying_below_the_cap) {
   CHECK(badge_text(0) == "0");
@@ -30,7 +27,6 @@ TEST(badge_text_caps_without_lying_below_the_cap) {
   CHECK(badge_text(140, 9) == "9+");
   CHECK(badge_text(9, 9) == "9");
   CHECK(badge_text(-4) == "0");
-  // A cap of zero would say "0+" for one notification.
   CHECK(badge_text(1, 0) == "1");
   CHECK(badge_text(2, 0) == "1+");
 }
@@ -97,7 +93,6 @@ TEST(badge_widens_with_the_count_and_says_the_real_number) {
 
 TEST(zero_hides_in_place_and_the_badge_keeps_its_identity) {
   ImmTestHarness h;
-  // One call site, as an app has: mk() identity is parent + source location.
   auto frame = [&](int count, BadgeOptions options = {}) {
     h.begin_frame();
     auto card = host(h, 0, "card");
@@ -118,7 +113,6 @@ TEST(zero_hides_in_place_and_the_badge_keeps_its_identity) {
   CHECK(shown_zero.id() == id);
   CHECK(static_cast<bool>(shown_zero));
   CHECK(!shown_zero.ent().has<ShouldHide>());
-  // Under zero is a caller bug, not a count: hidden even with show_zero.
   auto negative = frame(-2, {.show_zero = true});
   CHECK(!static_cast<bool>(negative));
   CHECK(negative.ent().has<ShouldHide>());
@@ -150,7 +144,6 @@ TEST(dot_and_unanchored_badges) {
   CHECK_APPROX(dot.cmp().rect().height, 10.f);
   CHECK(!dot.ent().has<HasLabel>() ||
         dot.ent().get<HasLabel>().label.empty());
-  // In flow: after the label, inside the row, not hanging off a corner.
   CHECK(inline_badge.cmp().rect().x >= row.cmp().rect().x + 80.f);
   CHECK(inline_badge.cmp().rect().x + inline_badge.cmp().rect().width <=
         row.cmp().rect().x + row.cmp().rect().width);
@@ -178,109 +171,36 @@ TEST(caller_styling_wins) {
     CHECK(b.ent().get<HasAccessibility>().name == "4 unread messages");
 }
 
-TEST(render_badges_to_png) {
+TEST(a_visible_badge_paints_and_zero_does_not) {
   ImmTestHarness h;
-  h.begin_frame();
-  auto screen = div(
-      h.context(), mk(h.root(), 0),
-      ComponentConfig{}
-          .with_size(ComponentSize{pixels(800.f), pixels(600.f)})
-          .with_custom_background(Color{16, 19, 26, 255})
-          .with_flex_direction(FlexDirection::Column)
-          .with_padding(Padding::all(pixels(40.f)))
-          .with_gap(pixels(30.f))
-          .with_debug_name("shot_root"));
-  div(h.context(), mk(screen.ent(), 90),
-      ComponentConfig{}
-          .with_label("Notification badges")
-          .with_size(ComponentSize{pixels(400.f), pixels(32.f)})
-          .with_custom_text_color(Color{238, 242, 250, 255})
-          .with_font_size(pixels(26.f))
-          .with_debug_name("shot_title"));
-
-  auto bar = div(h.context(), mk(screen.ent(), 1),
-                 ComponentConfig{}
-                     .with_size(ComponentSize{pixels(700.f), pixels(84.f)})
-                     .with_custom_background(Color{28, 33, 45, 255})
-                     .with_rounded_corners(std::bitset<4>(0b1111))
-                     .with_corner_radius(14.f)
-                     .with_flex_direction(FlexDirection::Row)
-                     .with_align_items(AlignItems::Center)
-                     .with_padding(Padding::horizontal(pixels(24.f)))
-                     .with_gap(pixels(28.f))
-                     .with_debug_name("shot_bar"));
-  struct Item {
-    const char *label;
-    int count;
-    BadgeOptions options;
-  };
-  const Item items[] = {
-      {"Inbox", 3, {}},
-      {"Alerts", 140, {}},
-      {"Deploys", 1, {.dot = true}},
-      {"Quiet", 0, {}},
-      {"Queue", 9, {.max_count = 9}},
-  };
-  for (int i = 0; i < 5; i++) {
-    auto item = button(
-        h.context(), mk(bar.ent(), i),
-        ComponentConfig{}
-            .with_label(items[i].label)
-            .with_size(ComponentSize{pixels(108.f), pixels(44.f)})
-            .with_custom_background(Color{44, 52, 72, 255})
-            .with_custom_text_color(Color{230, 236, 248, 255})
-            .with_rounded_corners(std::bitset<4>(0b1111))
-            .with_corner_radius(10.f)
-            .with_font_size(pixels(16.f))
-            .with_debug_name(fmt::format("shot_item_{}", i)));
-    badge(h.context(), mk(item.ent()), items[i].count, {}, items[i].options);
-  }
-
-  // The same primitive in flow, at the end of a list row.
-  const char *rows[] = {"Design review", "Release notes", "On-call handoff"};
-  const int counts[] = {12, 2, 0};
-  for (int i = 0; i < 3; i++) {
-    auto row = div(h.context(), mk(screen.ent(), 10 + i),
-                   ComponentConfig{}
-                       .with_size(ComponentSize{pixels(700.f), pixels(56.f)})
-                       .with_custom_background(Color{24, 28, 39, 255})
-                       .with_rounded_corners(std::bitset<4>(0b1111))
-                       .with_corner_radius(10.f)
-                       .with_flex_direction(FlexDirection::Row)
-                       .with_align_items(AlignItems::Center)
-                       .with_padding(Padding::horizontal(pixels(20.f)))
-                       .with_debug_name(fmt::format("shot_row_{}", i)));
-    div(h.context(), mk(row.ent(), 0),
-        ComponentConfig{}
-            .with_label(rows[i])
-            .with_size(ComponentSize{pixels(600.f), pixels(24.f)})
-            .with_custom_text_color(Color{220, 226, 240, 255})
-            .with_font_size(pixels(17.f)));
-    badge(h.context(), mk(row.ent(), 1), counts[i], {},
-          {.anchored = false});
-  }
-  h.layout_only();
-
   FontManager fonts;
   fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
   fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
-  graphics::begin_frame();
-  graphics::clear_background(Color{16, 19, 26, 255});
-  RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
-      h.root(), h.context(), fonts, 0.f);
-  graphics::end_frame();
-
-  auto png = capture_render_texture_png(graphics::get_render_texture());
-  CHECK(png.has_value());
-  if (!png)
-    return;
-  std::filesystem::create_directories("/tmp/ah-wm-ui-shots");
-  const std::filesystem::path out = "/tmp/ah-wm-ui-shots/wm-badge.png";
-  std::ofstream file(out, std::ios::binary);
-  file.write(reinterpret_cast<const char *>(png->bytes.data()),
-             static_cast<std::streamsize>(png->bytes.size()));
-  file.close();
-  CHECK(std::filesystem::file_size(out) > 1000);
+  auto red_pixels = [&](int count) {
+    h.begin_frame();
+    auto card = div(h.context(), mk(h.root(), 0),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(120.f), pixels(44.f)})
+                        .with_absolute_position(60, 60)
+                        .with_custom_background(Color{40, 48, 64, 255}));
+    badge(h.context(), mk(card.ent()), count,
+          ComponentConfig{}.with_custom_background(Color{230, 30, 40, 255}));
+    h.layout_only();
+    graphics::begin_frame();
+    graphics::clear_background(Color{16, 19, 26, 255});
+    RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
+        h.root(), h.context(), fonts, 0.f);
+    graphics::end_frame();
+    auto shot = capture_render_texture_rgba(graphics::get_render_texture());
+    if (!shot)
+      return -1;
+    int n = 0;
+    for (size_t i = 0; i + 3 < shot->pixels.size(); i += 4)
+      n += shot->pixels[i] > 180 && shot->pixels[i + 1] < 80;
+    return n;
+  };
+  CHECK(red_pixels(140) > 200);
+  CHECK(red_pixels(0) == 0);
 }
 
 int main() {
