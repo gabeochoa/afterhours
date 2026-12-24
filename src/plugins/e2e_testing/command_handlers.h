@@ -131,13 +131,7 @@ struct HandleKeyCommand : System<PendingE2ECommand> {
 
         auto combo = parse_key_combo(cmd.args[0]);
 
-        // Hold modifiers, do not press them. set_key_down emits a press, so
-        // an app that maps a modifier to an action (LEFT_SHIFT -> WidgetMod)
-        // would see that action pressed alongside the real key, which isn't
-        // what the script asked for. It used to be worse than untidy: one
-        // scalar held the frame's action, so whichever landed last won and
-        // pressed(WidgetPress) silently missed. Same reason shift_tab uses
-        // set_key_held.
+        // Hold modifiers: a press would fire any action mapped to one.
         if (combo.ctrl) input_injector::set_key_held(keys::LEFT_CONTROL);
         if (combo.shift) input_injector::set_key_held(keys::LEFT_SHIFT);
         if (combo.alt) input_injector::set_key_held(keys::LEFT_ALT);

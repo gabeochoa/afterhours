@@ -200,16 +200,10 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   }
 
   MousePointerState mouse;
-  // The last pressed entry the collector handed over, kept because plenty
-  // of code reads the scalar directly and because poking it is how tests
-  // and the E2E action command simulate a press. It can't be the whole
-  // story, though: one key bound to a UI action and a game action put two
-  // entries in the collector, the later one always won here, and keyboard
-  // navigation stopped working without anything looking wrong.
+  // Last collector entry, kept for direct readers and simulated presses.
   InputAction last_action = InputAction::None;
   uint8_t last_action_modifiers = 0;
-  // Every action pressed this frame, with the modifiers each one required.
-  // pressed() tests and consumes one bit at a time.
+  // Every action pressed this frame, modifiers per action.
   InputBitset pressed_actions;
   std::array<uint8_t, magic_enum::enum_count<InputAction>()>
       pressed_modifiers{};
@@ -618,12 +612,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
                                                          : is_mouse_click(id);
   }
 
-  // Record one pressed action. The scalar follows it, so after a frame's
-  // worth of these last_action holds the last entry the collector handed
-  // over, exactly as it did when it was the only place to put one. A value
-  // outside the enum never lands in either: gameplay ids ride the same
-  // collector, and casting one into InputAction gave readers a name the
-  // enum doesn't have.
+  // Out-of-enum gameplay ids never land here; the scalar follows valid ones.
   void note_pressed(InputAction action, uint8_t modifiers = 0) {
     const auto idx = magic_enum::enum_index<InputAction>(action);
     if (!idx.has_value() || action == InputAction::None)
@@ -641,9 +630,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     pressed_modifiers.fill(0);
   }
 
-  // Pressed and not yet consumed, without consuming it. The scalar counts
-  // too, because poking last_action directly is an established way to
-  // simulate a press and those callers shouldn't have to learn the bitset.
+  // The scalar counts too: poking it simulates a press.
   [[nodiscard]] bool peek_pressed(const InputAction &name) const {
     if (name == InputAction::None)
       return false;
@@ -652,8 +639,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
            last_action == name;
   }
 
-  // Spend one action's press, in both spellings. Other actions pressed on
-  // the same frame stay where they are.
   void consume_pressed(const InputAction &name) {
     if (const auto idx = magic_enum::enum_index<InputAction>(name)) {
       pressed_actions.reset(*idx);
@@ -668,7 +653,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   [[nodiscard]] bool pressed(const InputAction &name) {
     if (!peek_pressed(name))
       return false;
-    // ui::sounds::select();
     consume_pressed(name);
     return true;
   }
@@ -676,8 +660,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   [[nodiscard]] bool pressed_exact(const InputAction &name) {
     if (!peek_pressed(name))
       return false;
-    // Modifiers are per action now. One shared slot meant a chorded action
-    // pressed alongside a bare one answered for both of them.
     const auto idx = magic_enum::enum_index<InputAction>(name);
     const uint8_t wanted = idx.has_value() && pressed_actions.test(*idx)
                                ? pressed_modifiers[*idx]
@@ -720,8 +702,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       Entity &e = opt.asE();
       if (is_input_allowed(cur) && e.template has<HasShortcuts>() &&
           e.template get<HasShortcuts>().dispatch(wanted, e)) {
-        // Only this action. Clearing the scalar outright used to take a
-        // press the shortcut never saw along with the one it handled.
+        // Only this action; other presses stay pending.
         consume_pressed(action);
         const auto idx = magic_enum::enum_index<InputAction>(action);
         if (idx.has_value()) {

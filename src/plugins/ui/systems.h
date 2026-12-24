@@ -264,9 +264,7 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
     for (auto &input : inputs) {
       if (input.amount_pressed <= 0.f)
         continue;
-      // The collector carries whatever the game mapped, and a game doesn't
-      // have to put its gameplay ids in the UI enum. Those entries aren't
-      // the UI's business; they used to be a bad_optional_access instead.
+      // Gameplay ids outside the UI enum are not the UI's business.
       if (const auto idx = magic_enum::enum_index<InputAction>(
               static_cast<InputAction>(input.action)))
         output[*idx] = true;
@@ -282,9 +280,7 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
     context.clear_pressed_actions();
     // Before anything builds UI, so teardown cannot free what is iterating.
     context.run_deferred();
-    // A deferred callback may poke the scalar directly to simulate a press.
-    // Fold it into the bitset before the collector adds its own, so a real
-    // press on the same frame doesn't overwrite it.
+    // Fold a deferred scalar poke in before the collector adds its own.
     if (context.last_action != InputAction::None)
       context.note_pressed(context.last_action,
                            context.last_action_modifiers);
@@ -1211,8 +1207,7 @@ template <typename InputAction>
 struct DispatchShortcuts : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &, UIContext<InputAction> &context,
                              float) override {
-    // Every action still pending, not just whichever landed last. A handler
-    // that declines leaves its action for the app, as before.
+    // A declining handler leaves its action for the app.
     for (const InputAction action : magic_enum::enum_values<InputAction>())
       if (context.peek_pressed(action))
         context.dispatch_focused_shortcut(action);
