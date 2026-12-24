@@ -1027,8 +1027,7 @@ struct MetalPlatformAPI {
   }
 
   // ── Screenshots ──
-  // Defined at the end of this header, after the headless capture path it
-  // uses. Headless it writes the render target; windowed it throws.
+  // Headless writes the render target; windowed throws. Defined below.
   static void take_screenshot(const char *filename);
   static void set_render_texture_filter(RenderTextureType &rt, int filter) {
     const bool point = (filter == TEXTURE_FILTER_POINT);
@@ -1646,27 +1645,19 @@ inline AutoRegister auto_register{};
 
 } // namespace afterhours::graphics
 
-// This used to call an extern "C" metal_take_screenshot that no translation
-// unit ever defined, so any sokol caller -- Metal, Vulkan or web -- got a
-// link error naming a function they didn't write. Headless the frame already
-// lives in a render target with a working readback on Metal and Vulkan, so
-// write that. A real window has no such target: the swapchain image belongs
-// to the compositor by the time a caller could ask, and capturing it needs
-// PrintWindow on Windows or its equivalent elsewhere, none of which can be
-// verified from here. Throwing says so instead of writing nothing quietly.
+// A window's swapchain image belongs to the compositor; only headless reads back.
 inline void
 afterhours::graphics::MetalPlatformAPI::take_screenshot(const char *filename) {
   namespace g = afterhours::graphics;
   if (filename == nullptr || filename[0] == '\0')
     throw std::invalid_argument("take_screenshot needs a filename");
-  if (g::metal_detail::g_headless &&
-      g::metal_backend::metal_capture_frame(filename))
-    return;
-  if (g::metal_detail::g_headless)
-    throw std::runtime_error(
-        std::string("take_screenshot could not read back the headless frame "
-                    "to '") +
-        filename + "' on this sokol backend");
+  if (g::metal_detail::g_headless) {
+    if (g::metal_backend::metal_capture_frame(filename))
+      return;
+    throw std::runtime_error("take_screenshot could not read back the "
+                             "headless frame to '" +
+                             std::string(filename) + "'");
+  }
   ::log_error("@notimplemented windowed take_screenshot on the sokol backend");
   throw std::runtime_error(
       "take_screenshot is not implemented for a windowed sokol app; render "

@@ -1,13 +1,3 @@
-// take_screenshot on sokol called an extern "C" metal_take_screenshot that
-// nothing defined, so the first caller on any sokol API got a link error.
-// This binary is that caller: linking it is half the test. The other half
-// runs the headless frame it captures and checks the pixels that land in
-// the PNG, plus the two ways it must refuse instead of writing nothing.
-//
-// The same source cross-builds for Windows/Vulkan (WIN_VULKAN_TESTS) and
-// builds natively for Linux/Vulkan, where the headless readback is
-// vulkan_capture_render_texture rather than the Metal one.
-
 #if !defined(AFTER_HOURS_USE_VULKAN) && !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
 #endif
@@ -41,7 +31,6 @@ static bool throws_with(Fn &&fn, const std::string &needle) {
   } catch (const Exception &e) {
     return std::string(e.what()).find(needle) != std::string::npos;
   } catch (...) {
-    return false;
   }
   return false;
 }
@@ -51,8 +40,6 @@ int main() {
       std::filesystem::temp_directory_path() / "afh_sokol_screenshot.png";
   std::filesystem::remove(path);
 
-  // Nothing is initialized yet, which is the windowed side of the branch as
-  // far as the backend can tell: there's no headless target to read.
   check(throws_with<std::runtime_error>(
             [&] { g::take_screenshot(path.string().c_str()); },
             "not implemented for a windowed sokol app"),
