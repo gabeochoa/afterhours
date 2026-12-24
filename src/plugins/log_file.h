@@ -6,10 +6,7 @@
 // Include it only where you want it: logging.h is on the ECS core path, so it
 // keeps a function pointer and this keeps the buffer and its includes.
 //
-// The path isn't known until files::init runs, so lines are buffered until
-// then. A host that replaced the logging macros reaches this too, by
-// including src/log_sink.h first and forwarding each formatted line; the
-// sink doesn't care which logger produced it.
+// Lines buffer until files::init gives a path.
 
 #include <cstdio>
 #include <mutex>

@@ -28,10 +28,6 @@
 #error "afterhours: <format> not available (need libstdc++ 13+/libc++ 17+ or a newer compiler). Unset AFTER_HOURS_REQUIRE_FORMAT to fall back to no-op logging."
 #endif
 
-// Somewhere else for the log to go, in its own header so a host that
-// replaced the logging macros can include it before defining them. A
-// pointer, not an include of log_file.h, so a TU that does not want the
-// file pays nothing.
 #include "log_sink.h"
 // Raylib-style trace callback (level: 1 trace, 3 info, 4 warning, 5 error).
 inline void (*trace_log_callback)(int level, const char *message) = nullptr;

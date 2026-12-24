@@ -1,11 +1,3 @@
-// A host that replaced the logging macros, asking for the two things the
-// library was keeping to itself: the log file and the crash tail.
-//
-// The logger below is the README's, with its console captured in a string
-// so the test can tell the host's output apart from the library's. Its one
-// forwarding line is the whole subject. Before src/log_sink.h there was
-// nothing to write that line against, because the sink pointer lived in
-// logging.h and a host logger has to exist before logging.h does.
 #define AFTER_HOURS_REPLACE_LOGGING
 #include <afterhours/src/log_sink.h>
 
@@ -77,8 +69,6 @@ int main() {
   std::filesystem::remove(log_path);
   std::filesystem::remove(report_path);
 
-  // Nothing has claimed the sink in every build, and a host logger at
-  // static-init time can't know whether this one has.
   const auto claimed = log_sink_fn;
   log_sink_fn = nullptr;
   forward_to_log_sink("[INFO]", "nobody is listening yet");
@@ -87,7 +77,6 @@ int main() {
 
   crash::install(report_path.string().c_str());
 
-  // Before the file opens, which is where a startup failure lives.
   log_info("early host line {}", 1);
   log_warn("early host warning");
   log_trace("a level the host compiled away");
@@ -113,7 +102,6 @@ int main() {
   check(has(host_console(), "early host line 1"),
         "the host still owns its own console");
 
-  // The crash tail, on a real abort rather than a call to the writer.
   std::fflush(stdout);
   const pid_t pid = fork();
   if (pid == 0) {
