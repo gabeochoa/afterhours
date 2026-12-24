@@ -31,8 +31,6 @@ TEST(input_gates_block_wheel_and_thumb_dragging) {
   HandleScrollInput<ui_test::TestInputAction> wheel;
   testing::test_input::detail::test_mode = true;
   testing::input_injector::reset_all();
-  // Both views offered the same notch, as a frame offers them: the gated
-  // one is not a candidate, so the foreground takes the whole wheel.
   const auto route = [&] {
     wheel.once(0.f);
     wheel.context = &h.context();
@@ -49,14 +47,10 @@ TEST(input_gates_block_wheel_and_thumb_dragging) {
   CHECK(front_scroll.scroll_target.x > 0);
   CHECK(front_scroll.scroll_target.y > 0);
   h.context().remove_input_gate("modal");
-  // Ungated, the same notch is somebody's: these two are siblings at one
-  // layer and depth, so the route gives it to one of them and not both.
   const float front_before = front_scroll.scroll_target.y;
   route();
-  CHECK(scroll.scroll_target.y > 0 ||
-        front_scroll.scroll_target.y > front_before);
-  CHECK(!(scroll.scroll_target.y > 0 &&
-          front_scroll.scroll_target.y > front_before));
+  CHECK((scroll.scroll_target.y > 0) !=
+        (front_scroll.scroll_target.y > front_before));
   testing::input_injector::reset_all();
   testing::test_input::detail::test_mode = false;
   scroll.scroll_offset = scroll.scroll_target = {0, 0};

@@ -2521,10 +2521,7 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
 
   virtual ~HandleScrollInput() {}
 
-  // The views under the pointer, gathered before any of them is offered
-  // the wheel. Routing cannot be done in visit order: whoever the entity
-  // list happened to hold first would take it, and the inner view is
-  // usually not first.
+  // Gather first; entity visit order isn't innermost-first.
   struct Candidate {
     HasScrollView *scroll = nullptr;
     int layer = 0;
@@ -2597,30 +2594,14 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
                           rect.width * rect.height});
   }
 
-  // The innermost scrollable under the pointer takes what it can use on
-  // each axis, and the remainder chains outward.
-  //
-  // Per axis, because a wide table inside a transcript wants the horizontal
-  // half of a trackpad flick and has no claim on the vertical half. What a
-  // view can use is read off its own limits rather than guessed: the target
-  // it would reach, clamped, less the target it has, converted back into
-  // wheel units at its own speed and direction. So a view two pixels from
-  // its end takes two pixels' worth and the rest of that notch moves the
-  // view behind it, instead of the whole notch being clamped away.
-  //
-  // Layer before depth: an overlay is shallow and on top, and the deep view
-  // underneath it is not what the person is pointing at. Area last, for two
-  // siblings at one layer and depth, where the smaller is the more specific
-  // thing under the hand.
+  // Layer before depth (overlays are shallow), then area; axes chain apart.
   virtual void after(float) override {
     if (candidates.empty())
       return;
     auto remaining = input::wheel_remaining();
     if (remaining.x == 0.f && remaining.y == 0.f)
       return;
-    // Shift turns a vertical wheel horizontal, once, for the whole route:
-    // per view it would let an inner vertical view and an outer horizontal
-    // one both believe the same delta was theirs.
+    // Shift applies once for the whole route, not per view.
     const bool shifted =
         remaining.x == 0.f &&
         (input::get_current_modifiers() & input::KeyChord::MOD_SHIFT);
@@ -2638,18 +2619,16 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
                        return a.area < b.area;
                      });
 
+    const bool precise = input::wheel_kind() == WheelDeltaKind::Precise;
     for (const Candidate &candidate : candidates) {
       if (routed.x == 0.f && routed.y == 0.f)
         break;
       HasScrollView &scroll = *candidate.scroll;
-      const float speed = input::wheel_kind() == WheelDeltaKind::Precise
+      const float speed = precise
                               ? scroll.scroll_speed_precise
                               : scroll.scroll_speed;
       if (speed == 0.f)
         continue;
-      // Natural scrolling (default) vs inverted, per view: a view that
-      // inverts takes the same wheel and moves the other way, and what it
-      // could not use is still the same remainder.
       const float direction = scroll.invert_scroll ? 1.0f : -1.0f;
       const auto take = [&](bool enabled, float &wheel, float &target,
                             float limit) {
@@ -2660,13 +2639,9 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
         const float used = (reached - target) / (direction * speed);
         target = reached;
         wheel -= used;
-        // Clamping arithmetic at a limit leaves dust; a remainder of 1e-8
-        // offered outward is a view moving by nothing and a test reading
-        // it as movement.
         if (std::abs(wheel) < 1e-6f)
           wheel = 0.f;
       };
-      // Wheel writes to scroll_target; scroll_offset eases toward it.
       take(scroll.vertical_enabled, routed.y, scroll.scroll_target.y,
            scroll.bottom_offset());
       take(scroll.horizontal_enabled, routed.x, scroll.scroll_target.x,
@@ -2674,7 +2649,6 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
       scroll.clamp_scroll();
     }
 
-    // What the route used, claimed in the units it arrived in.
     const Vector2Type used{offered.x - routed.x, offered.y - routed.y};
     input::claim_wheel(shifted ? input::MousePosition{0.f, used.x}
                                : input::MousePosition{used.x, used.y});

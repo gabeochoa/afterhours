@@ -1,15 +1,11 @@
 #pragma once
 
-// One frame's wheel, and what is left of it. Below the input plugin and the
-// test injector because both have to reach it: input:: fills it from the
-// backend and hands out claims, and the injector clears it when it clears
-// the wheel it injected, or a script's next notch would be answered with
-// the last one's remainder.
+// Below the input plugin and the test injector, which both reach it.
 
 #include <cstdint>
 
 #include "plugins/wheel_delta.h"
-#include "rect.h"
+#include "developer.h"
 
 namespace afterhours::wheel {
 

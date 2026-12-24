@@ -1,9 +1,3 @@
-// Gap #656: somebody owns a wheel event.
-//
-// Nested views in a real tree, offered the same notch in visit order the
-// entity list gives -- outer first -- because routing that only works when
-// the inner view happens to be visited first is the bug with extra steps.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/ui/text_input/text_area.h>
@@ -35,7 +29,6 @@ struct Nested {
     h.layout_only();
     outer = &o.ent();
     inner = &i.ent();
-    // Outer can travel 700, inner 400, at the default 20 a notch.
     outer->get<HasScrollView>().content_size = {1000, 1000};
     inner->get<HasScrollView>().content_size = {600, 500};
     h.context().mouse.pos = {50, 50};
@@ -48,19 +41,22 @@ struct Nested {
   HasScrollView &in() { return inner->get<HasScrollView>(); }
   HasScrollView &out() { return outer->get<HasScrollView>(); }
 
-  void wheel(float dx, float dy, Entity *also = nullptr) {
+  // Outer first, as the entity list has them.
+  void route(Entity *also = nullptr) {
     HandleScrollInput<ui_test::TestInputAction> route;
     route.once(0.f);
     route.context = &h.context();
-    input::reset_wheel_routing();
-    testing::input_injector::set_mouse_wheel(dx, dy);
-    // Outer first, as the entity list has them.
     route.for_each_with(*outer, outer->get<UIComponent>(), out(), 1.f / 60.f);
     route.for_each_with(*inner, inner->get<UIComponent>(), in(), 1.f / 60.f);
     if (also)
       route.for_each_with(*also, also->get<UIComponent>(),
                           also->get<HasScrollView>(), 1.f / 60.f);
     route.after(1.f / 60.f);
+  }
+  void wheel(float dx, float dy, Entity *also = nullptr) {
+    input::reset_wheel_routing();
+    testing::input_injector::set_mouse_wheel(dx, dy);
+    route(also);
   }
 };
 
@@ -76,27 +72,22 @@ TEST(the_innermost_view_takes_the_notch) {
 
 TEST(what_the_inner_view_cannot_use_chains_outward) {
   Nested n;
-  // Ten pixels from its end, offered twenty.
   n.in().scroll_offset = n.in().scroll_target = {0, 390};
   n.in().last_eased_offset = {0, 390};
   n.wheel(0, -1);
   CHECK_APPROX(n.in().scroll_target.y, 400.f);
   CHECK_APPROX(n.out().scroll_target.y, 10.f);
 
-  // At its end, the whole notch is the outer view's.
   n.wheel(0, -1);
   CHECK_APPROX(n.in().scroll_target.y, 400.f);
   CHECK_APPROX(n.out().scroll_target.y, 30.f);
 
-  // And back the other way the inner view has room again, so it takes it.
   n.wheel(0, 1);
   CHECK_APPROX(n.in().scroll_target.y, 380.f);
   CHECK_APPROX(n.out().scroll_target.y, 30.f);
 }
 
 TEST(each_axis_is_routed_on_its_own) {
-  // A wide table inside a transcript: the horizontal half of a flick is
-  // the table's, the vertical half is not its to swallow.
   Nested n(Axis::X, Axis::Y);
   n.wheel(-1, -1);
   CHECK_APPROX(n.in().scroll_target.x, 20.f);
@@ -137,25 +128,15 @@ TEST(a_hand_rolled_rail_claims_what_it_can_use) {
   Nested n;
   input::reset_wheel_routing();
   testing::input_injector::set_mouse_wheel(0, -2);
-  // The rail, during the build: half a notch of room, and a claim against
-  // the direction the wheel is going takes nothing.
   CHECK_APPROX(input::claim_wheel({0.f, 1.f}).y, 0.f);
   CHECK_APPROX(input::claim_wheel({0.f, -0.5f}).y, -0.5f);
   CHECK_APPROX(input::claim_wheel({0.f, -99.f}).y, -1.5f);
   CHECK_APPROX(input::wheel_remaining().y, 0.f);
 
-  // A partial claim leaves the rest for the views behind it.
   input::reset_wheel_routing();
   testing::input_injector::set_mouse_wheel(0, -2);
   input::claim_wheel({0.f, -0.5f});
-  HandleScrollInput<ui_test::TestInputAction> route;
-  route.once(0.f);
-  route.context = &n.h.context();
-  route.for_each_with(*n.outer, n.outer->get<UIComponent>(), n.out(),
-                      1.f / 60.f);
-  route.for_each_with(*n.inner, n.inner->get<UIComponent>(), n.in(),
-                      1.f / 60.f);
-  route.after(1.f / 60.f);
+  n.route();
   CHECK_APPROX(n.in().scroll_target.y, 30.f);
   CHECK_APPROX(n.out().scroll_target.y, 0.f);
 }
@@ -189,7 +170,6 @@ TEST(a_text_area_is_in_the_same_bargain) {
   build();
   h.context().mouse.pos = {50, 40};
   auto &state = area->get<text_input::HasTextAreaState>();
-  // A fresh field is scrolled to its caret at the end of the draft.
   state.cursor_position = 0;
   state.scroll_offset_y = 0.f;
   state.last_scroll_cursor_position.reset();
@@ -212,7 +192,6 @@ TEST(a_text_area_is_in_the_same_bargain) {
   CHECK(state.scroll_offset_y > 0.f);
   CHECK_APPROX(outer->get<HasScrollView>().scroll_target.y, 0.f);
 
-  // At its end the field hands the notch to the transcript behind it.
   state.scroll_offset_y = 100000.f; // clamped by the build to its real end
   frame(0);
   const float end = state.scroll_offset_y;

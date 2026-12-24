@@ -325,12 +325,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
       state.scroll_offset_y, 0.f,
       std::max(0.f, static_cast<float>(vlines.size()) * line_height - viewport_height));
 
-  // Wheel scrolling. Works on hover rather than focus, which is what a wheel
-  // over a box is expected to do. It claims what it can use from the frame's
-  // remainder and leaves the rest, so a draft longer than its box no longer
-  // moves the transcript behind it as well, and a field at its end -- or one
-  // whose content fits -- hands the whole notch outward. The comment here
-  // used to claim the wheel was consume-once; it was not, on either backend.
+  // Wheel scrolling on hover; the field claims only what it can use.
   {
     const float max_scroll =
         std::max(0.f, static_cast<float>(vlines.size()) * line_height -
@@ -347,9 +342,8 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
             state.scroll_offset_y - wheel * line_height, 0.f, max_scroll);
         const float used =
             (state.scroll_offset_y - reached) / line_height;
-        const float claimed = input::claim_wheel({0.f, used}).y;
-        state.scroll_offset_y = std::clamp(
-            state.scroll_offset_y - claimed * line_height, 0.f, max_scroll);
+        input::claim_wheel({0.f, used});
+        state.scroll_offset_y = reached;
       }
     }
   }
