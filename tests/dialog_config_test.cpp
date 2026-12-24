@@ -14,6 +14,9 @@
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/modal.h>
 
+#include <filesystem>
+#include <fstream>
+
 using namespace afterhours;
 using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
@@ -466,6 +469,148 @@ TEST(stacked_dialogs_take_a_debug_name_prefix) {
   // The stack still layers them, prefix or not.
   CHECK(h.find("second/modal")->render_layer >
         h.find("first/modal")->render_layer);
+}
+
+TEST(custom_modal_content_inherits_the_modals_face) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  auto &defaults = UIStylingDefaults::get();
+  const std::string saved_font = defaults.default_font_name;
+  defaults.default_font_name = "app";
+  bool open = true;
+  std::string value = "Harbour";
+  auto build = [&](bool named) {
+    h.begin_frame();
+    div(h.context(), mk(h.root(), 8),
+        ComponentConfig{}
+            .with_label("Outside")
+            .with_size(ComponentSize{pixels(160), pixels(32)})
+            .with_debug_name("outside_label"));
+    ModalConfig config;
+    config.with_size(pixels(460), pixels(320)).with_title("Settings");
+    if (named) config.with_font("narrow");
+    auto panel = afterhours::modal(h.context(), mk(h.root(), 0), open, config);
+    auto body = div(h.context(), mk(panel.ent(), 10),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{percent(1.f), children()})
+                        .with_flex_direction(FlexDirection::Column)
+                        .with_transparent_bg()
+                        .with_debug_name("custom_body"));
+    div(h.context(), mk(body.ent(), 0),
+        ComponentConfig{}
+            .with_label("Custom content")
+            .with_size(ComponentSize{pixels(300), pixels(34)})
+            .with_font_size(pixels(22))
+            .with_debug_name("custom_label"));
+    button(h.context(), mk(body.ent(), 1),
+           ComponentConfig{}
+               .with_label("Apply")
+               .with_size(ComponentSize{pixels(140), pixels(42)})
+               .with_debug_name("custom_button"));
+    imm::text_input(h.context(), mk(body.ent(), 2), value,
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(300), pixels(44)})
+                        .with_debug_name("custom_field"));
+    div(h.context(), mk(body.ent(), 3),
+        ComponentConfig{}
+            .with_label("Explicit app face")
+            .with_size(ComponentSize{pixels(300), pixels(34)})
+            .with_font("app", pixels(20))
+            .with_debug_name("explicit_label"));
+    h.layout_only();
+    return panel.ent().id;
+  };
+
+  build(true);
+  CHECK(h.find("modal")->font_name == "narrow");
+  CHECK(h.find("custom_label")->font_name == "narrow");
+  // The size was the caller's and stays it: a face is not a type scale.
+  CHECK_APPROX(h.find("custom_label")->font_size.value, 22.f);
+  CHECK(h.find("custom_button")->font_name == "narrow");
+  CHECK(h.find("custom_field")->font_name == "narrow");
+  CHECK(h.find("text_input_field")->font_name == "narrow");
+  // Naming the app default on purpose is a choice, not an absence.
+  CHECK(h.find("explicit_label")->font_name == "app");
+  CHECK(h.find("outside_label")->font_name == "app");
+
+  build(false);
+  CHECK(h.find("custom_label")->font_name == "app");
+  defaults.default_font_name = saved_font;
+}
+
+TEST(render_custom_modal_content_in_the_modals_face) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool open = true;
+  h.begin_frame();
+  div(h.context(), mk(h.root(), 8),
+      ComponentConfig{}
+          .with_label("The app face, outside the modal")
+          .with_size(ComponentSize{pixels(520), pixels(36)})
+          .with_absolute_position(44, 34)
+          .with_custom_text_color(Color{222, 228, 240, 255})
+          .with_font_size(pixels(24))
+          .with_debug_name("shot_outside"));
+  auto panel = afterhours::modal(
+      h.context(), mk(h.root(), 0), open,
+      ModalConfig{}
+          .with_size(pixels(520), pixels(300))
+          .with_title("Harbour settings")
+          .with_font("narrow")
+          .with_panel_overrides(ComponentConfig{}
+                                    .with_custom_background(Color{29, 35, 49, 255})
+                                    .with_custom_text_color(Color{240, 244, 252, 255})));
+  auto body = div(h.context(), mk(panel.ent(), 10),
+                  ComponentConfig{}
+                      .with_size(ComponentSize{percent(1.f), children()})
+                      .with_flex_direction(FlexDirection::Column)
+                      .with_gap(pixels(16))
+                      .with_transparent_bg());
+  div(h.context(), mk(body.ent(), 0),
+      ComponentConfig{}
+          .with_label("Custom content built after the modal call, "
+                      "in the modal's narrow face.")
+          .with_size(ComponentSize{pixels(440), pixels(72)})
+          .with_transparent_bg()
+          .with_custom_text_color(Color{222, 228, 240, 255})
+          .with_font_size(pixels(25))
+          .with_text_overflow(TextOverflow::Wrap)
+          .with_debug_name("shot_custom"));
+  button(h.context(), mk(body.ent(), 1),
+         ComponentConfig{}
+             .with_label("Save harbour")
+             .with_size(ComponentSize{pixels(180), pixels(48)})
+             .with_debug_name("shot_button"));
+  h.layout_only();
+  CHECK(h.find("shot_custom")->font_name == "narrow");
+  CHECK(h.find("shot_button")->font_name == "narrow");
+
+  FontManager fonts;
+  const auto fixtures = std::filesystem::path(AFTERHOURS_TEST_FIXTURES);
+  fonts.load_font(UIComponent::DEFAULT_FONT,
+                  load_font_from_file(
+                      (fixtures / "AtkinsonHyperlegible-Regular.ttf").c_str()));
+  fonts.load_font(UIComponent::UNSET_FONT,
+                  load_font_from_file(
+                      (fixtures / "AtkinsonHyperlegible-Regular.ttf").c_str()));
+  fonts.load_font("narrow", load_font_from_file(
+                                (fixtures / "ArchivoNarrow-Regular.ttf").c_str()));
+  graphics::begin_frame();
+  graphics::clear_background(Color{15, 18, 25, 255});
+  RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
+      h.root(), h.context(), fonts, 0.f);
+  graphics::end_frame();
+  auto png = capture_render_texture_png(graphics::get_render_texture());
+  CHECK(png.has_value());
+  if (!png) return;
+  std::filesystem::create_directories("/tmp/ah-wm-ui-shots");
+  const std::filesystem::path out =
+      "/tmp/ah-wm-ui-shots/wm-modal-font-inherit.png";
+  std::ofstream file(out, std::ios::binary);
+  file.write(reinterpret_cast<const char *>(png->bytes.data()),
+             static_cast<std::streamsize>(png->bytes.size()));
+  file.close();
+  CHECK(std::filesystem::file_size(out) > 1000);
 }
 
 static void check_both_renderers(bool batched) {
