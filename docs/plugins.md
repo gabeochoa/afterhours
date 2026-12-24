@@ -266,3 +266,18 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Prompt atlases
+
+Include `src/plugins/prompt_atlas.h` when a prompt should be art instead of a text keycap. An `Atlas` over a sheet you loaded takes regions by key code, button code, or icon name, which is the shape a manifest loader already has. Resolution always returns text too, so a missing region is a keycap rather than a hole.
+
+```cpp
+prompt_atlas::Atlas atlas(sheet);
+atlas.add_name("keyboard_w", {0, 0, 64, 64});
+auto resolved = atlas.binding(binding); // sprite, or nullopt, plus text
+prompt_bar(ctx, mk(parent), {prompt_item(resolved, "Move")});
+```
+
+Code entries win over name entries, and name lookups go through `input::icon_for_key` and `icon_for_button` on raylib. The library doesn't invent controller family names here; register the names your art uses and ask `atlas.name("playstation_cross", "Cross")` for them. A chord with modifiers, a stick, and a mouse axis stay text on purpose, because drawing "S" for Ctrl+S advertises a control that doesn't do the thing. `atlas.prompt(...)` takes the `input_prompts::Prompt` you already have and keeps its label, including a localized one.
+
+Games without art can call `prompt_atlas::generate()` after graphics init. It draws every key in `key_codes.h` plus buttons 1..17 into a render target and owns the uploaded texture, so there's no image to ship and no licence to track. Sokol has no bundled default face, so load a font first or pass `Style::font`; generation refuses when it can't measure text instead of returning blank keycaps. The pad art is positional, a highlighted d-pad arm or face position, and doesn't claim to know which controller the player holds. On the none backend the resolver and fallbacks work and generation refuses.
