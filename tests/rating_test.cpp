@@ -262,6 +262,7 @@ TEST(rating_stars_join_tray_with_names) {
   RatingBuild b(h);
   b.value = 3;
   b.build();
+  h.layout_only();
   CHECK(b.root->has<HasTray>());
   CHECK(b.root->has<HasAccessibility>());
   if (b.root->has<HasAccessibility>()) {
@@ -270,7 +271,9 @@ TEST(rating_stars_join_tray_with_names) {
   }
   for (int i = 0; i < 5; ++i) {
     Entity &star = b.star_entity(i);
-    CHECK(star.has<SkipWhenTabbing>());
+    CHECK(!star.has<SkipWhenTabbing>());
+    CHECK(!h.context().is_tab_focusable(star));
+    CHECK(h.context().is_pointer_focusable(star));
     CHECK(star.has<HasAccessibility>());
     if (star.has<HasAccessibility>()) {
       CHECK(star.get<HasAccessibility>().role == AccessibleRole::Button);
@@ -368,7 +371,7 @@ TEST(rating_is_one_tray_stop_and_arrows_change_the_value) {
   CHECK(b.root->has<HasTray>());
   CHECK(!b.root->has<FocusClusterRoot>());
   for (int i = 0; i < 5; ++i)
-    CHECK(b.star_entity(i).has<SkipWhenTabbing>());
+    CHECK(!h.context().is_tab_focusable(b.star_entity(i)));
   EntityHelper::registerSingleton<UIContext<ui_test::TestInputAction>>(
       h.context_entity());
   h.context().set_focus(b.root->id, FocusSource::Explicit);
