@@ -279,14 +279,7 @@ static void test_stale_records_do_not_kill_reused_ids() {
   CHECK(alive(fresh.id));
 }
 
-// One record built twice in a frame is two widgets sharing an identity:
-// the second silently overwrites the first. WM found exactly one real bug
-// this way across 177 screens (RB overwriting LB).
 static std::string captured_log;
-static void capture_log(const char *, const char *message) {
-  captured_log += message;
-  captured_log += '\n';
-}
 
 static void test_mk_collision_warns_once_per_call_site() {
   reset_world();
@@ -295,28 +288,30 @@ static void test_mk_collision_warns_once_per_call_site() {
   UICollectionHolder::get().collection.merge_entity_arrays();
   captured_log.clear();
   const auto previous = log_sink_fn;
-  log_sink_fn = capture_log;
+  log_sink_fn = [](const char *, const char *m) { captured_log += m; };
+  const auto warned = [] {
+    return captured_log.find("mk() collision") != std::string::npos;
+  };
 
   build_child(root, 7);
-  build_child(root, 8); // a distinct id is a distinct widget
-  CHECK(captured_log.find("mk() collision") == std::string::npos);
+  build_child(root, 8);
+  CHECK(!warned());
 
-  build_child(root, 7); // same call site, same id, same frame
-  CHECK(captured_log.find("mk() collision") != std::string::npos);
+  build_child(root, 7);
+  CHECK(warned());
   CHECK(captured_log.find("widget_retirement_test.cpp:") !=
         std::string::npos);
   const std::string once = captured_log;
   build_child(root, 7);
   imm::ui_build_frame++;
   build_child(root, 7);
-  build_child(root, 7); // colliding again next frame still says it once
+  build_child(root, 7);
   CHECK(captured_log == once);
 
-  // A rebuild next frame is the ordinary case and says nothing.
   captured_log.clear();
   imm::ui_build_frame++;
   build_child(root, 8);
-  CHECK(captured_log.find("mk() collision") == std::string::npos);
+  CHECK(!warned());
   log_sink_fn = previous;
 }
 

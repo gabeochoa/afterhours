@@ -212,13 +212,7 @@ inline EntityParent mk_impl(Entity &parent, EntityID otherID, size_t key,
     auto &record = found->second;
     if (EntityType sp = live_ui_entity(record.entity, record.id)) {
       if (record.last_built_frame == ui_build_frame) {
-        // One record, built twice in a frame: the second widget silently
-        // overwrites the first, which is how a shared label lambda with a
-        // hand-numbered id lost a bumper in WM (RB overwriting LB, found
-        // across 177 screens when this warning first ran). Once per call
-        // site, because the fix is at the call site and a per-frame path
-        // would print forever. Steady state pays one comparison: the
-        // warn_once set is only touched on a collision.
+        // Collision only, so steady state pays one comparison.
         warn_once(hash,
                   "mk() collision at {}:{}: this record was already built "
                   "this frame, so the second widget overwrites the first. "
