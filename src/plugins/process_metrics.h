@@ -1,18 +1,45 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #if defined(__APPLE__)
+#include <libproc.h>
 #include <mach/mach.h>
 #include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 namespace afterhours::profiling {
 struct ProcessMetrics {
     std::optional<double> cpu_seconds;
     std::optional<double> resident_mb;
+    std::optional<std::uint64_t> instructions;
 };
+
+// Instructions this process has retired, all threads. On a loaded machine
+// CPU milliseconds swing two or three times between identical runs, because
+// the main thread lands on efficiency cores or contends for cache; this
+// stays within a few percent, which is what makes it a number a test can
+// gate on. macOS only for now: Linux perf_event_open needs a permission
+// story and Windows has no equivalent counter, and an estimate dressed as
+// a measurement would be worse than the empty optional.
+inline std::optional<std::uint64_t> instructions_retired() {
+#if defined(__APPLE__)
+    rusage_info_v4 info{};
+    if (proc_pid_rusage(getpid(), RUSAGE_INFO_V4,
+                        reinterpret_cast<rusage_info_t *>(&info)) == 0 &&
+        info.ri_instructions > 0)
+        return info.ri_instructions;
+    // A virtualised Mac has no PMU to read and answers zero for a process
+    // that has plainly run. Zero is unavailable, not a measurement; GitHub
+    // CI is where this was learned.
+#endif
+    return std::nullopt;
+}
+
 inline ProcessMetrics process_metrics() {
     ProcessMetrics result;
+    result.instructions = instructions_retired();
 #if defined(__APPLE__)
     rusage usage{};
     if (getrusage(RUSAGE_SELF, &usage) == 0) {
