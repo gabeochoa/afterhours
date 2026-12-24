@@ -1,13 +1,3 @@
-// UIComponentDebug::name() returned std::string, copying the name that was
-// sitting in the component. AddressSanitizer caught a consumer hashing
-// freed heap through a string_view bound to that return value -- an app bug,
-// and the one this signature invites, because a name reads like a stored
-// field. The quieter cost was per frame: anything identifying a widget by
-// name copied a heap string per candidate it examined.
-//
-// Pointer identity is the assertion, because equality of the characters is
-// exactly what the copy also satisfied.
-
 #include "ui_test_harness.h"
 
 #include <string_view>
@@ -22,7 +12,6 @@ static_assert(std::is_same_v<decltype(std::declval<const UIComponentDebug &>()
                              std::string_view>);
 
 TEST(a_custom_name_is_lent_not_copied) {
-  // Long enough that no small-string optimisation can make a copy look free.
   const std::string long_name =
       "a_debug_name_long_enough_to_live_on_the_heap_for_certain";
   UIComponentDebug debug(long_name);
@@ -31,7 +20,6 @@ TEST(a_custom_name_is_lent_not_copied) {
   CHECK(view.data() == debug.name_value.data());
   CHECK(view.size() == debug.name_value.size());
 
-  // The fingerprint shape that dangled: keep the view, use it later.
   std::size_t hashed = std::hash<std::string_view>{}(view);
   CHECK(hashed == std::hash<std::string_view>{}(long_name));
   CHECK(view == long_name);
@@ -49,8 +37,6 @@ TEST(an_unnamed_widget_reads_as_its_enum_spelling_in_static_storage) {
   UIComponentDebug other(UIComponentDebug::Type::unknown);
   CHECK(debug.name() == "unknown");
   CHECK(debug.name().data() == other.name().data());
-  // Clearing a name goes back to the spelling rather than to an empty view
-  // of a string that still holds the old one.
   debug.set("renamed");
   CHECK(debug.name() == "renamed");
   debug.set("");
