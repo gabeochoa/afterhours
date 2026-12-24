@@ -5,8 +5,7 @@
 
 namespace afterhours::interaction {
 
-// Distance arrives measured, since games disagree: flat XZ in a 3D world,
-// XY on a plane, a trigger volume's own test. This header only picks.
+// Distance is caller-measured (XZ, XY, a trigger test); this only picks.
 template <typename T> struct Candidate {
   T target;
   float distance = 0.f;
@@ -16,15 +15,13 @@ template <typename T> struct Candidate {
   bool enabled = true;
 };
 
-// One candidate or none. Radius is inclusive, then priority, then
-// distance, then tiebreak, then input order, so a shuffled scan of the
-// same targets still picks the same one when ids break the ties.
+// Inclusive radius, then priority, distance, tiebreak, input order.
 template <typename T>
 [[nodiscard]] std::optional<Candidate<T>>
 choose(std::span<const Candidate<T>> candidates) {
   std::optional<Candidate<T>> best;
   for (const auto &candidate : candidates) {
-    // Also rejects NaN, which compares false both ways.
+    // !(d <= r) also rejects NaN.
     if (!candidate.enabled || candidate.distance < 0.f ||
         !(candidate.distance <= candidate.radius))
       continue;
@@ -38,4 +35,4 @@ choose(std::span<const Candidate<T>> candidates) {
   return best;
 }
 
-} // namespace afterhours::interaction
+}

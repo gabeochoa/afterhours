@@ -122,7 +122,7 @@ English text is the default. `format_binding(binding, key_name)` accepts an app-
 
 ## Interaction arbitration
 
-Include `src/plugins/interaction.h` when several features could claim the interact button. Each feature contributes a candidate with the distance it already measured (flat XZ, XY, whatever fits the game), its radius, and a priority; `interaction::choose` returns one or none. Priority beats distance, so a closer target the player can't act on doesn't shadow one they can, and exact ties go to the lower `tiebreak`, so passing an entity id makes the pick independent of scan order. Disabled, out-of-radius, and NaN candidates never win. Prompt text still comes from `input_prompts.h`; this only decides whose prompt it is.
+Include `src/plugins/interaction.h` when several features could claim the interact button. Each contributes a caller-measured distance, radius, and priority; `interaction::choose` returns one or none. Priority beats distance, exact ties go to the lower `tiebreak` (pass an entity id), and disabled, out-of-radius, and NaN candidates never win.
 
 ```cpp
 std::vector<interaction::Candidate<EntityID>> candidates = {

@@ -19,8 +19,6 @@ int main() {
   check(!choose<std::string>({}).has_value(), "no candidates, no pick");
 
   {
-    // The rope case: a closer untied flag must not shadow a tied pole
-    // the player can actually act on.
     std::vector<C> candidates = {
         {"untied flag", 0.4f, 2.f, 0, 7},
         {"tied pole", 1.8f, 2.f, 1, 3},
@@ -76,7 +74,6 @@ int main() {
   }
 
   {
-    // Targets don't have to be entities: a station index works too.
     std::vector<Candidate<int>> stations = {{1, 0.9f, 1.f}, {0, 0.2f, 1.f}};
     check(choose<int>(stations)->target == 0, "non-entity targets");
   }
