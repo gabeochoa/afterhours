@@ -483,6 +483,7 @@ lighting_zones_test \
 	text_input_on_submit_test \
 	toast_test \
 	texture_div_center_test \
+	toast_multi_collection_test \
 	text_wrap_test \
 	inline_objects_test \
 	label_word_wrap_test \
@@ -577,6 +578,7 @@ RAYLIB_TESTS := \
 	text_visibility_test \
 	image_tint_test \
 	texture_div_center_test \
+	toast_multi_collection_test \
 	scroll_input_gate_test \
 	middle_click_test \
 	wheel_input_test \
