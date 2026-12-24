@@ -255,6 +255,7 @@ ALL_TESTS := \
 	e2e_render_checkpoint_test \
 	e2e_window_size_test \
 	e2e_app_test \
+	e2e_tick_cleanup_test \
 	e2e_audio_commands_test \
 	e2e_audio_volume_test \
 	e2e_audio_volume_disabled_test \
@@ -544,6 +545,7 @@ RAYLIB_TESTS := \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
+	e2e_tick_cleanup_test \
 	skeletal_test \
 	math3d_test \
 	drawing_helpers_3d_test \

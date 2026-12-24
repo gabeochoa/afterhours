@@ -220,6 +220,10 @@ struct EntityHelper {
 
   static void cleanup() { get_default_collection().cleanup(); }
 
+  template <typename Pred> static void cleanup_if(Pred should_sweep) {
+    get_default_collection().cleanup_if(should_sweep);
+  }
+
   template <typename C, typename KeyFn> static void add_index(KeyFn key_fn) {
     get_default_collection().add_index<C>(std::move(key_fn));
   }
