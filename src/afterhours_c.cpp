@@ -30,7 +30,10 @@
 #include <vector>
 
 #include "ecs.h"
+#include "drawing_helpers.h"
 #include "graphics.h"
+#include "low_level_draw.h"
+#include "plugins/present.h"
 #include "plugins/e2e_testing/test_input.h"
 #include "plugins/files.h"
 #include "plugins/key_codes.h"
@@ -1603,6 +1606,704 @@ ah_result ah_files_write_atomic(const char *path, const void *bytes,
                : fail(AH_ERROR_BACKEND,
                       "the atomic writer failed; it returns one bool, so "
                       "there's no step to report");
+  });
+}
+
+} // extern "C"
+
+/* Graphics */
+
+struct ah_render_texture {
+  graphics::RenderTextureType texture{};
+  uint64_t epoch = 0;
+  int32_t width = 0;
+  int32_t height = 0;
+};
+
+namespace {
+
+struct GraphicsState {
+  bool initialized = false;
+  ah_config config{};
+  std::string title;
+  int32_t logical_width = 0;
+  int32_t logical_height = 0;
+  bool frame_open = false;
+  ah_render_texture *open_texture = nullptr;
+};
+GraphicsState gfx;
+
+bool target_open() { return gfx.frame_open || gfx.open_texture; }
+
+ah_result need_graphics() {
+  return gfx.initialized ? AH_OK
+                         : bad_state("graphics aren't initialized");
+}
+ah_result need_target() {
+  if (const ah_result r = need_graphics(); r != AH_OK)
+    return r;
+  return target_open() ? AH_OK
+                       : bad_state("no frame or render texture is open");
+}
+ah_result need_closed(const char *what) {
+  return target_open() ? bad_state(what) : AH_OK;
+}
+
+Color color_of(ah_color c) { return Color{c.r, c.g, c.b, c.a}; }
+RectangleType rect_of(ah_rect r) { return {r.x, r.y, r.width, r.height}; }
+Vector2Type vec_of(ah_vec2 v) { return {v.x, v.y}; }
+
+bool finite_rect(ah_rect r) {
+  return std::isfinite(r.x) && std::isfinite(r.y) &&
+         std::isfinite(r.width) && std::isfinite(r.height) && r.width >= 0 &&
+         r.height >= 0;
+}
+bool finite_vec(ah_vec2 v) { return std::isfinite(v.x) && std::isfinite(v.y); }
+
+ah_result check_texture(const ah_render_texture *texture) {
+  if (!texture)
+    return invalid("render texture is NULL");
+  if (const ah_result r = need_graphics(); r != AH_OK)
+    return r;
+  if (texture->epoch != graphics::context_epoch())
+    return bad_state("that render texture belongs to a graphics session "
+                     "that already ended");
+  return AH_OK;
+}
+
+ah_result image_out(const std::optional<RGBACapture> &capture,
+                    ah_image *out) {
+  if (!capture || capture->width <= 0 || capture->height <= 0)
+    return fail(AH_ERROR_BACKEND, "the backend readback came back empty");
+  *out = {};
+  out->length = capture->pixels.size();
+  out->pixels = static_cast<unsigned char *>(std::malloc(out->length));
+  if (!out->pixels)
+    throw std::bad_alloc();
+  std::memcpy(out->pixels, capture->pixels.data(), out->length);
+  out->width = capture->width;
+  out->height = capture->height;
+  out->stride = capture->width * 4;
+  out->format = AH_PIXELS_RGBA8;
+  return AH_OK;
+}
+
+ah_result png_out(const std::optional<PNGCapture> &capture, ah_buffer *out) {
+  if (!capture || capture->bytes.empty())
+    return fail(AH_ERROR_BACKEND, "the backend produced no PNG bytes");
+  *out = {};
+  out->length = capture->bytes.size();
+  out->data = static_cast<unsigned char *>(std::malloc(out->length));
+  if (!out->data)
+    throw std::bad_alloc();
+  std::memcpy(out->data, capture->bytes.data(), out->length);
+  return AH_OK;
+}
+
+ah_result capture_ready(void *out) {
+  if (!out)
+    return invalid("capture out parameter is NULL");
+  if (const ah_result r = need_graphics(); r != AH_OK)
+    return r;
+  if (const ah_result r =
+          need_closed("capture waits for a finished target; end the frame "
+                      "or render texture first");
+      r != AH_OK)
+    return r;
+  flush_draw_batch();
+  return AH_OK;
+}
+
+unsigned int window_flags_of(uint32_t flags) {
+  unsigned int out = 0;
+  if (flags & AH_WINDOW_RESIZABLE)
+    out |= graphics::FLAG_WINDOW_RESIZABLE;
+  if (flags & AH_WINDOW_VSYNC)
+    out |= graphics::FLAG_VSYNC_HINT;
+  if (flags & AH_WINDOW_BORDERLESS)
+    out |= graphics::FLAG_BORDERLESS_WINDOWED_MODE;
+  if (flags & AH_WINDOW_HIDDEN)
+    out |= raylib::FLAG_WINDOW_HIDDEN;
+  if (flags & AH_WINDOW_UNDECORATED)
+    out |= raylib::FLAG_WINDOW_UNDECORATED;
+  if (flags & AH_WINDOW_TOPMOST)
+    out |= raylib::FLAG_WINDOW_TOPMOST;
+  if (flags & AH_WINDOW_ALWAYS_RUN)
+    out |= raylib::FLAG_WINDOW_ALWAYS_RUN;
+  return out;
+}
+
+constexpr uint32_t kWindowFlags = AH_WINDOW_RESIZABLE | AH_WINDOW_VSYNC |
+                                  AH_WINDOW_BORDERLESS | AH_WINDOW_HIDDEN |
+                                  AH_WINDOW_UNDECORATED | AH_WINDOW_TOPMOST |
+                                  AH_WINDOW_ALWAYS_RUN;
+
+} // namespace
+
+extern "C" {
+
+ah_result ah_config_default(ah_config *out_config) {
+  return guarded([&]() -> ah_result {
+    if (!out_config)
+      return invalid("config out parameter is NULL");
+    const graphics::Config defaults;
+    *out_config = {};
+    out_config->struct_size = sizeof(ah_config);
+    out_config->display = AH_DISPLAY_WINDOWED;
+    out_config->width = defaults.width;
+    out_config->height = defaults.height;
+    out_config->title = "Afterhours";
+    out_config->time_scale = defaults.time_scale;
+    out_config->uncapped_fps = defaults.uncapped_fps;
+    out_config->target_fps = defaults.target_fps;
+    out_config->window_flags = 0;
+    out_config->enable_msaa = defaults.enable_msaa;
+    out_config->msaa_samples = defaults.msaa_samples;
+    out_config->audio = defaults.audio;
+    out_config->hidpi = defaults.hidpi;
+    out_config->hidpi_scale = defaults.hidpi_scale;
+    return AH_OK;
+  });
+}
+
+ah_result ah_graphics_init(const ah_config *config) {
+  return guarded([&]() -> ah_result {
+    if (!config)
+      return invalid("config is NULL");
+    if (config->struct_size < sizeof(ah_config))
+      return invalid("ah_config.struct_size is too small");
+    if (gfx.initialized)
+      return bad_state("graphics are already initialized in this process");
+    if (config->display != AH_DISPLAY_WINDOWED &&
+        config->display != AH_DISPLAY_HEADLESS)
+      return invalid("unknown display mode");
+    if (config->width <= 0 || config->height <= 0 || config->width > 16384 ||
+        config->height > 16384)
+      return invalid("the logical size has to be positive");
+    if (config->target_fps <= 0)
+      return invalid("target_fps has to be positive; use uncapped_fps for "
+                     "an uncapped window");
+    if (!finite_nonnegative(config->time_scale))
+      return invalid("the time scale has to be finite and not negative");
+    if (config->msaa_samples < 1 || config->hidpi_scale < 1)
+      return invalid("sample counts and HiDPI scale start at one");
+    if (config->window_flags & ~kWindowFlags)
+      return invalid("unknown window flag bits");
+
+    graphics::Config cfg;
+    cfg.display = config->display == AH_DISPLAY_HEADLESS
+                      ? graphics::DisplayMode::Headless
+                      : graphics::DisplayMode::Windowed;
+    cfg.width = config->width;
+    cfg.height = config->height;
+    cfg.title = config->title ? config->title : "Afterhours";
+    cfg.time_scale = config->time_scale;
+    cfg.uncapped_fps = config->uncapped_fps != 0;
+    cfg.target_fps = config->target_fps;
+    cfg.config_flags = window_flags_of(config->window_flags);
+    cfg.enable_msaa = config->enable_msaa != 0;
+    cfg.msaa_samples = config->msaa_samples;
+    cfg.audio = config->audio != 0;
+    cfg.hidpi = config->hidpi != 0;
+    cfg.hidpi_scale = config->hidpi_scale;
+    if (!graphics::init(cfg))
+      return fail(AH_ERROR_BACKEND,
+                  cfg.display == graphics::DisplayMode::Headless
+                      ? "the headless graphics context couldn't start"
+                      : "the window couldn't be created");
+    gfx = {};
+    gfx.initialized = true;
+    gfx.config = *config;
+    gfx.title = cfg.title;
+    gfx.config.title = gfx.title.c_str();
+    gfx.logical_width = config->width;
+    gfx.logical_height = config->height;
+    // The windowed backend sets a target fps and never reads
+    // uncapped_fps, so the facade finishes that job here.
+    if (config->uncapped_fps && !graphics::is_headless())
+      graphics::set_target_fps(0);
+    return AH_OK;
+  });
+}
+
+ah_result ah_graphics_shutdown(void) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_graphics(); r != AH_OK)
+      return r;
+    if (const ah_result r =
+            need_closed("end the frame or render texture before shutdown");
+        r != AH_OK)
+      return r;
+    graphics::shutdown();
+    gfx = {};
+    return AH_OK;
+  });
+}
+
+ah_result ah_graphics_info_query(ah_graphics_info *out_info) {
+  return guarded([&]() -> ah_result {
+    if (!out_info)
+      return invalid("graphics info out parameter is NULL");
+    if (out_info->struct_size < sizeof(ah_graphics_info))
+      return invalid("ah_graphics_info.struct_size is too small");
+    const uint32_t given = out_info->struct_size;
+    *out_info = {};
+    out_info->struct_size = given;
+    out_info->context_epoch = graphics::context_epoch();
+    out_info->initialized = gfx.initialized;
+    if (!gfx.initialized)
+      return AH_OK;
+    out_info->display = gfx.config.display;
+    out_info->is_headless = graphics::is_headless();
+    out_info->logical_width = gfx.logical_width;
+    out_info->logical_height = gfx.logical_height;
+    out_info->screen_width = graphics::get_screen_width();
+    out_info->screen_height = graphics::get_screen_height();
+    out_info->render_width = graphics::get_render_width();
+    out_info->render_height = graphics::get_render_height();
+    out_info->render_scale = graphics::render_scale();
+    out_info->target_fps = gfx.config.target_fps;
+    out_info->time_scale = gfx.config.time_scale;
+    out_info->audio_ready = raylib::IsAudioDeviceReady();
+    out_info->frame_count = graphics::get_frame_count();
+    return AH_OK;
+  });
+}
+
+ah_bool ah_graphics_is_headless(void) {
+  return gfx.initialized && graphics::is_headless() ? 1 : 0;
+}
+ah_bool ah_graphics_is_initialized(void) { return gfx.initialized ? 1 : 0; }
+ah_bool ah_graphics_should_close(void) {
+  return gfx.initialized && !graphics::is_headless() &&
+                 graphics::window_should_close()
+             ? 1
+             : 0;
+}
+uint64_t ah_graphics_context_epoch(void) {
+  return graphics::context_epoch();
+}
+
+ah_result ah_graphics_begin_frame(void) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_graphics(); r != AH_OK)
+      return r;
+    if (const ah_result r = need_closed(
+            "a frame or render texture is already open, and targets "
+            "don't nest here");
+        r != AH_OK)
+      return r;
+    graphics::begin_frame();
+    gfx.frame_open = true;
+    return AH_OK;
+  });
+}
+
+ah_result ah_graphics_end_frame(void) {
+  return guarded([&]() -> ah_result {
+    if (!gfx.frame_open)
+      return bad_state("no frame is open");
+    graphics::end_frame();
+    gfx.frame_open = false;
+    return AH_OK;
+  });
+}
+
+ah_result ah_graphics_present(void) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_graphics(); r != AH_OK)
+      return r;
+    if (graphics::is_headless())
+      return fail(AH_ERROR_UNSUPPORTED,
+                  "headless has no window to present into");
+    if (const ah_result r = need_closed("end the frame before presenting");
+        r != AH_OK)
+      return r;
+    const auto &texture = graphics::get_render_texture();
+    const graphics::PresentedFrame frame = graphics::presented_frame(
+        texture.texture.width, texture.texture.height,
+        graphics::get_screen_width(), graphics::get_screen_height());
+    graphics::begin_drawing();
+    graphics::clear_background(Color{0, 0, 0, 255});
+    present_render_texture(
+        RectangleType{frame.dest_x, frame.dest_y, frame.dest_w, frame.dest_h});
+    graphics::end_drawing();
+    return AH_OK;
+  });
+}
+
+ah_result ah_graphics_letterbox_dest(int32_t canvas_width,
+                                     int32_t canvas_height,
+                                     int32_t window_width,
+                                     int32_t window_height, ah_rect *out_dest) {
+  return guarded([&]() -> ah_result {
+    if (!out_dest || canvas_width <= 0 || canvas_height <= 0 ||
+        window_width <= 0 || window_height <= 0)
+      return invalid("canvas and window sizes have to be positive");
+    const graphics::PresentedFrame frame = graphics::presented_frame(
+        canvas_width, canvas_height, window_width, window_height);
+    *out_dest = {frame.dest_x, frame.dest_y, frame.dest_w, frame.dest_h};
+    return AH_OK;
+  });
+}
+
+ah_result ah_graphics_resize_render_target(int32_t logical_width,
+                                           int32_t logical_height,
+                                           int32_t scale) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_graphics(); r != AH_OK)
+      return r;
+    if (logical_width <= 0 || logical_height <= 0 || scale < 0)
+      return invalid("the logical size has to be positive");
+    if (const ah_result r = need_closed("end the target before resizing it");
+        r != AH_OK)
+      return r;
+    if (!graphics::resize_render_target(logical_width, logical_height, scale))
+      return fail(AH_ERROR_BACKEND, "the render target couldn't resize");
+    gfx.logical_width = logical_width;
+    gfx.logical_height = logical_height;
+    return AH_OK;
+  });
+}
+
+ah_result ah_graphics_set_target_fps(int32_t fps) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_graphics(); r != AH_OK)
+      return r;
+    if (fps < 0)
+      return invalid("a target fps can't be negative");
+    if (graphics::is_headless())
+      return fail(AH_ERROR_UNSUPPORTED,
+                  "the headless simulated dt comes from the init config, "
+                  "so retargeting it here wouldn't change anything");
+    graphics::set_target_fps(fps);
+    gfx.config.target_fps = fps;
+    return AH_OK;
+  });
+}
+
+ah_result ah_graphics_set_exit_key(int32_t key) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_graphics(); r != AH_OK)
+      return r;
+    if (const ah_result r = check_key(key); r != AH_OK)
+      return r;
+    if (graphics::is_headless())
+      return fail(AH_ERROR_UNSUPPORTED, "headless has no exit key");
+    graphics::set_exit_key(key);
+    return AH_OK;
+  });
+}
+
+ah_result ah_graphics_set_cursor_mode(ah_cursor_mode mode) {
+  return guarded([&]() -> ah_result {
+    switch (mode) {
+    case AH_CURSOR_FREE:
+      graphics::set_cursor_mode(graphics::CursorMode::Free);
+      return AH_OK;
+    case AH_CURSOR_HIDDEN:
+      graphics::set_cursor_mode(graphics::CursorMode::Hidden);
+      return AH_OK;
+    case AH_CURSOR_CAPTURED:
+      graphics::set_cursor_mode(graphics::CursorMode::Captured);
+      return AH_OK;
+    }
+    return invalid("unknown cursor mode");
+  });
+}
+
+ah_cursor_mode ah_graphics_cursor_mode(void) {
+  switch (graphics::get_cursor_mode()) {
+  case graphics::CursorMode::Free:
+    return AH_CURSOR_FREE;
+  case graphics::CursorMode::Hidden:
+    return AH_CURSOR_HIDDEN;
+  case graphics::CursorMode::Captured:
+    return AH_CURSOR_CAPTURED;
+  }
+  return AH_CURSOR_FREE;
+}
+
+ah_result ah_graphics_set_window_size(int32_t width, int32_t height) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_graphics(); r != AH_OK)
+      return r;
+    if (width <= 0 || height <= 0)
+      return invalid("the window size has to be positive");
+    if (graphics::is_headless())
+      return fail(AH_ERROR_UNSUPPORTED, "headless has no window to size");
+    graphics::set_window_size(width, height);
+    return AH_OK;
+  });
+}
+
+ah_result ah_graphics_toggle_fullscreen(void) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_graphics(); r != AH_OK)
+      return r;
+    if (graphics::is_headless())
+      return fail(AH_ERROR_UNSUPPORTED, "headless has no window");
+    graphics::toggle_fullscreen();
+    return AH_OK;
+  });
+}
+
+ah_result ah_draw_clear(ah_color color) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_target(); r != AH_OK)
+      return r;
+    graphics::clear_background(color_of(color));
+    return AH_OK;
+  });
+}
+
+ah_result ah_draw_rectangle(ah_rect rect, ah_color color) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_target(); r != AH_OK)
+      return r;
+    if (!finite_rect(rect))
+      return invalid("that rectangle isn't finite");
+    draw_rectangle(rect_of(rect), color_of(color));
+    return AH_OK;
+  });
+}
+
+ah_result ah_draw_rectangle_outline(ah_rect rect, float thickness,
+                                    ah_color color) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_target(); r != AH_OK)
+      return r;
+    if (!finite_rect(rect) || !finite_nonnegative(thickness))
+      return invalid("that rectangle or thickness isn't finite");
+    draw_rectangle_outline(rect_of(rect), color_of(color), thickness);
+    return AH_OK;
+  });
+}
+
+ah_result ah_draw_rectangle_gradient_v(ah_rect rect, ah_color top,
+                                       ah_color bottom) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_target(); r != AH_OK)
+      return r;
+    if (!finite_rect(rect))
+      return invalid("that rectangle isn't finite");
+    draw_rectangle_gradient_v(rect_of(rect), color_of(top), color_of(bottom));
+    return AH_OK;
+  });
+}
+
+ah_result ah_draw_circle(ah_vec2 center, float radius, ah_color color) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_target(); r != AH_OK)
+      return r;
+    if (!finite_vec(center) || !finite_nonnegative(radius))
+      return invalid("that circle isn't finite");
+    draw_circle_v(vec_of(center), radius, color_of(color));
+    return AH_OK;
+  });
+}
+
+ah_result ah_draw_circle_outline(ah_vec2 center, float radius,
+                                 ah_color color) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_target(); r != AH_OK)
+      return r;
+    if (!finite_vec(center) || !finite_nonnegative(radius))
+      return invalid("that circle isn't finite");
+    draw_circle_lines_v(vec_of(center), radius, color_of(color));
+    return AH_OK;
+  });
+}
+
+ah_result ah_draw_line(ah_vec2 from, ah_vec2 to, float thickness,
+                       ah_color color) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_target(); r != AH_OK)
+      return r;
+    if (!finite_vec(from) || !finite_vec(to) ||
+        !finite_nonnegative(thickness))
+      return invalid("that line isn't finite");
+    draw_line_ex(vec_of(from), vec_of(to), thickness, color_of(color));
+    return AH_OK;
+  });
+}
+
+ah_result ah_draw_triangle(ah_vec2 a, ah_vec2 b, ah_vec2 c, ah_color color) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = need_target(); r != AH_OK)
+      return r;
+    if (!finite_vec(a) || !finite_vec(b) || !finite_vec(c))
+      return invalid("that triangle isn't finite");
+    draw_triangle(vec_of(a), vec_of(b), vec_of(c), color_of(color));
+    return AH_OK;
+  });
+}
+
+ah_render_texture *ah_render_texture_create(int32_t width, int32_t height) {
+  return guarded_value<ah_render_texture *>(nullptr, [&]() -> ah_render_texture * {
+    if (need_graphics() != AH_OK)
+      return nullptr;
+    if (width <= 0 || height <= 0 || width > 16384 || height > 16384) {
+      invalid("the render texture size has to be positive");
+      return nullptr;
+    }
+    if (target_open()) {
+      bad_state("render textures aren't created while a target is open");
+      return nullptr;
+    }
+    auto texture = std::make_unique<ah_render_texture>();
+    texture->texture = load_render_texture(width, height);
+    if (texture->texture.id == 0) {
+      fail(AH_ERROR_BACKEND, "the backend couldn't make that render texture");
+      return nullptr;
+    }
+    texture->epoch = graphics::context_epoch();
+    texture->width = width;
+    texture->height = height;
+    return texture.release();
+  });
+}
+
+void ah_render_texture_destroy(ah_render_texture *texture) {
+  if (!texture)
+    return;
+  last_error = {};
+  if (gfx.open_texture == texture) {
+    fail(AH_ERROR_INVALID_STATE,
+         "that render texture is open; end it before destroying it");
+    return;
+  }
+  if (gfx.initialized && texture->epoch == graphics::context_epoch())
+    unload_render_texture(texture->texture);
+  delete texture;
+}
+
+ah_result ah_render_texture_size(const ah_render_texture *texture,
+                                 int32_t *out_width, int32_t *out_height) {
+  return guarded([&]() -> ah_result {
+    if (!texture || !out_width || !out_height)
+      return invalid("texture and out parameters are required");
+    *out_width = texture->width;
+    *out_height = texture->height;
+    return AH_OK;
+  });
+}
+
+ah_result ah_render_texture_begin(ah_render_texture *texture) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = check_texture(texture); r != AH_OK)
+      return r;
+    if (const ah_result r = need_closed(
+            "a frame or render texture is already open, and targets "
+            "don't nest here");
+        r != AH_OK)
+      return r;
+    begin_texture_mode(texture->texture);
+    gfx.open_texture = texture;
+    return AH_OK;
+  });
+}
+
+ah_result ah_render_texture_end(void) {
+  return guarded([&]() -> ah_result {
+    if (!gfx.open_texture)
+      return bad_state("no render texture is open");
+    end_texture_mode();
+    gfx.open_texture = nullptr;
+    return AH_OK;
+  });
+}
+
+ah_result ah_draw_render_texture(const ah_render_texture *texture, float x,
+                                 float y, ah_color tint) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = check_texture(texture); r != AH_OK)
+      return r;
+    if (const ah_result r = need_target(); r != AH_OK)
+      return r;
+    if (gfx.open_texture == texture)
+      return bad_state("a render texture can't draw into itself");
+    if (!std::isfinite(x) || !std::isfinite(y))
+      return invalid("that position isn't finite");
+    draw_render_texture(texture->texture, x, y, color_of(tint));
+    return AH_OK;
+  });
+}
+
+void ah_image_free(ah_image *image) {
+  if (!image)
+    return;
+  std::free(image->pixels);
+  *image = {};
+}
+
+ah_result ah_graphics_capture_frame(ah_image *out_image) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = capture_ready(out_image); r != AH_OK)
+      return r;
+    return image_out(capture_render_texture_rgba(graphics::get_render_texture()),
+                     out_image);
+  });
+}
+
+ah_result ah_render_texture_capture(const ah_render_texture *texture,
+                                    ah_image *out_image) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = check_texture(texture); r != AH_OK)
+      return r;
+    if (const ah_result r = capture_ready(out_image); r != AH_OK)
+      return r;
+    return image_out(capture_render_texture_rgba(texture->texture), out_image);
+  });
+}
+
+ah_result ah_graphics_capture_frame_png(ah_buffer *out_png) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = capture_ready(out_png); r != AH_OK)
+      return r;
+    return png_out(capture_render_texture_png(graphics::get_render_texture()),
+                   out_png);
+  });
+}
+
+ah_result ah_render_texture_capture_png(const ah_render_texture *texture,
+                                        ah_buffer *out_png) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = check_texture(texture); r != AH_OK)
+      return r;
+    if (const ah_result r = capture_ready(out_png); r != AH_OK)
+      return r;
+    return png_out(capture_render_texture_png(texture->texture), out_png);
+  });
+}
+
+ah_result ah_graphics_capture_frame_to_file(const char *path) {
+  return guarded([&]() -> ah_result {
+    if (!path || !path[0])
+      return invalid("a capture path is required");
+    if (const ah_result r = capture_ready(const_cast<char *>(path));
+        r != AH_OK)
+      return r;
+    return graphics::capture_frame(path)
+               ? AH_OK
+               : fail(AH_ERROR_BACKEND, "the frame capture couldn't be written");
+  });
+}
+
+ah_result ah_render_texture_capture_to_file(const ah_render_texture *texture,
+                                            const char *path) {
+  return guarded([&]() -> ah_result {
+    if (!path || !path[0])
+      return invalid("a capture path is required");
+    if (const ah_result r = check_texture(texture); r != AH_OK)
+      return r;
+    if (const ah_result r = capture_ready(const_cast<char *>(path));
+        r != AH_OK)
+      return r;
+    return capture_render_texture(texture->texture, path)
+               ? AH_OK
+               : fail(AH_ERROR_BACKEND,
+                      "the render texture capture couldn't be written");
   });
 }
 

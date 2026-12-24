@@ -681,6 +681,249 @@ ah_result ah_files_read(const char *path, ah_buffer *out_bytes);
 ah_result ah_files_write_atomic(const char *path, const void *bytes,
                                 size_t length);
 
+/* ------------------------------------------------------------------ */
+/* Graphics: config, frames, render textures, and capture            */
+/* ------------------------------------------------------------------ */
+
+typedef struct ah_color {
+  unsigned char r;
+  unsigned char g;
+  unsigned char b;
+  unsigned char a;
+} ah_color;
+
+typedef struct ah_rect {
+  float x;
+  float y;
+  float width;
+  float height;
+} ah_rect;
+
+typedef enum ah_display {
+  AH_DISPLAY_WINDOWED = 0,
+  AH_DISPLAY_HEADLESS = 1
+} ah_display;
+
+typedef enum ah_cursor_mode {
+  AH_CURSOR_FREE = 0,
+  AH_CURSOR_HIDDEN = 1,
+  AH_CURSOR_CAPTURED = 2
+} ah_cursor_mode;
+
+/* The facade's own bits, translated to whatever the backend calls
+ * them. Raylib's windowed init always adds resizable, so asking for
+ * it is harmless and not asking doesn't remove it; that's main's
+ * behavior, and this header doesn't invent a switch for it. */
+enum {
+  AH_WINDOW_RESIZABLE = 1 << 0,
+  AH_WINDOW_VSYNC = 1 << 1,
+  AH_WINDOW_BORDERLESS = 1 << 2,
+  AH_WINDOW_HIDDEN = 1 << 3,
+  AH_WINDOW_UNDECORATED = 1 << 4,
+  AH_WINDOW_TOPMOST = 1 << 5,
+  AH_WINDOW_ALWAYS_RUN = 1 << 6
+};
+
+typedef struct ah_config {
+  uint32_t struct_size; /* sizeof(ah_config) */
+  int32_t display;      /* ah_display */
+  int32_t width;
+  int32_t height;
+  /* Copied during init. NULL means "Afterhours". */
+  const char *title;
+  /* Headless, this scales the simulated frame dt the backend reports.
+   * Windowed raylib reports real frame time and ignores it, which is
+   * why a world's own time scale exists. Don't set both and expect
+   * one of them to win. */
+  float time_scale;
+  /* Windowed, init clears the target fps after creating the window.
+   * Headless has no clock to uncap, so the simulated dt still comes
+   * from target_fps. */
+  ah_bool uncapped_fps;
+  int32_t target_fps;
+  uint32_t window_flags; /* AH_WINDOW_* bits */
+  /* Raylib windowed turns enable_msaa into a 4x hint and never reads
+   * msaa_samples; headless raylib reads neither, and render textures
+   * ignore a sample count on this backend. The fields cross because
+   * the config has them and another backend honors them, not because
+   * this one does. */
+  ah_bool enable_msaa;
+  int32_t msaa_samples;
+  /* Asks the backend to own an audio device. Whether it got one is
+   * ah_graphics_info.audio_ready, because a missing device isn't a
+   * failed window. */
+  ah_bool audio;
+  ah_bool hidpi;
+  int32_t hidpi_scale; /* headless supersample factor */
+} ah_config;
+
+/* Fills the same defaults graphics::Config carries. */
+ah_result ah_config_default(ah_config *out_config);
+
+typedef struct ah_graphics_info {
+  uint32_t struct_size; /* set before the call, as with backend info */
+  ah_bool initialized;
+  int32_t display;
+  ah_bool is_headless;
+  int32_t logical_width;
+  int32_t logical_height;
+  /* The logical canvas headless, the window windowed. Read from the
+   * backend each time, so a resize shows up. */
+  int32_t screen_width;
+  int32_t screen_height;
+  int32_t render_width; /* physical pixels, HiDPI included */
+  int32_t render_height;
+  int32_t render_scale;
+  int32_t target_fps;
+  float time_scale;
+  ah_bool audio_ready;
+  int32_t frame_count;
+  uint64_t context_epoch;
+} ah_graphics_info;
+
+/* One graphics session at a time. Init refuses a second one rather
+ * than leaking the first, and a failed headless context comes back
+ * AH_ERROR_BACKEND so a test can skip honestly. */
+ah_result ah_graphics_init(const ah_config *config);
+/* Bumps the context epoch. Handles from the session that just ended
+ * are stale afterwards: operations refuse them, and destroying one
+ * only frees the handle, because its GPU object died with the
+ * context. Refused while a frame or a render texture is open. */
+ah_result ah_graphics_shutdown(void);
+ah_result ah_graphics_info_query(ah_graphics_info *out_info);
+/* Says what it means, instead of making a consumer infer headless
+ * from a width. False before init. */
+ah_bool ah_graphics_is_headless(void);
+ah_bool ah_graphics_is_initialized(void);
+/* Headless has no window to close, so this stays false there. */
+ah_bool ah_graphics_should_close(void);
+uint64_t ah_graphics_context_epoch(void);
+
+/* A frame draws into the engine render texture at logical
+ * coordinates, headless or windowed. One target is open at a time:
+ * a frame and a render texture can't nest here, because raylib's
+ * end-texture-mode returns to the default framebuffer rather than to
+ * whatever you came from. Draw to textures first, then open the
+ * frame and use them. */
+ah_result ah_graphics_begin_frame(void);
+ah_result ah_graphics_end_frame(void);
+/* Letterboxes the engine texture into the window using the library's
+ * presented-frame math, with the bottom-up storage flip handled.
+ * Headless returns AH_ERROR_UNSUPPORTED; there isn't a window, and
+ * pretending to present would be a lie a test could pass on. */
+ah_result ah_graphics_present(void);
+/* Where content would land in a window of that size. Pure math, so it
+ * answers headless and before init. */
+ah_result ah_graphics_letterbox_dest(int32_t canvas_width,
+                                     int32_t canvas_height,
+                                     int32_t window_width,
+                                     int32_t window_height,
+                                     ah_rect *out_dest);
+ah_result ah_graphics_resize_render_target(int32_t logical_width,
+                                           int32_t logical_height,
+                                           int32_t scale);
+ah_result ah_graphics_set_target_fps(int32_t fps);
+ah_result ah_graphics_set_exit_key(int32_t key);
+ah_result ah_graphics_set_cursor_mode(ah_cursor_mode mode);
+ah_cursor_mode ah_graphics_cursor_mode(void);
+/* Windowed only; headless returns unsupported. */
+ah_result ah_graphics_set_window_size(int32_t width, int32_t height);
+ah_result ah_graphics_toggle_fullscreen(void);
+
+/* Shapes need an open target, and say so when there isn't one,
+ * instead of drawing into whatever framebuffer raylib left bound.
+ * They go through the library's helpers, so capture recording sees
+ * them the way it sees C++ draws. */
+ah_result ah_draw_clear(ah_color color);
+ah_result ah_draw_rectangle(ah_rect rect, ah_color color);
+ah_result ah_draw_rectangle_outline(ah_rect rect, float thickness,
+                                    ah_color color);
+ah_result ah_draw_rectangle_gradient_v(ah_rect rect, ah_color top,
+                                       ah_color bottom);
+ah_result ah_draw_circle(ah_vec2 center, float radius, ah_color color);
+ah_result ah_draw_circle_outline(ah_vec2 center, float radius,
+                                 ah_color color);
+ah_result ah_draw_line(ah_vec2 from, ah_vec2 to, float thickness,
+                       ah_color color);
+ah_result ah_draw_triangle(ah_vec2 a, ah_vec2 b, ah_vec2 c, ah_color color);
+
+typedef struct ah_render_texture ah_render_texture;
+
+/* Yours, until ah_render_texture_destroy. NULL when graphics aren't
+ * up or the backend couldn't make the target; the last error tells
+ * those apart. There's no sample count here, because this backend's
+ * render textures ignore one. */
+ah_render_texture *ah_render_texture_create(int32_t width, int32_t height);
+/* NULL does nothing. A stale handle only frees the handle. */
+void ah_render_texture_destroy(ah_render_texture *texture);
+ah_result ah_render_texture_size(const ah_render_texture *texture,
+                                 int32_t *out_width, int32_t *out_height);
+ah_result ah_render_texture_begin(ah_render_texture *texture);
+ah_result ah_render_texture_end(void);
+/* Draws the stored texture the right way up into the open target.
+ * The library's helper carries the negative-height flip, so a
+ * feedback inset doesn't need to know about bottom-up storage. */
+ah_result ah_draw_render_texture(const ah_render_texture *texture, float x,
+                                 float y, ah_color tint);
+
+/* Capture, with the contract written down.
+ *
+ * Format is RGBA8, four bytes per pixel, tightly packed with a stride
+ * of width*4 and no padding. Dimensions are the texture's physical
+ * pixels, so a HiDPI headless frame is larger than the logical canvas
+ * you drew in. Alpha is whatever was rendered, including the clear
+ * color's alpha; nothing premultiplies or fixes it up afterwards.
+ *
+ * Rows run top first. OpenGL hands the texture back bottom-up and the
+ * library's capture helpers flip it vertically, so row zero is the
+ * top of the scene and the same bytes the PNG holds. That isn't true
+ * of every readback in the library: read_texture_rgba defaults to no
+ * flip, which is why rockbottom's movie writer reversed rows that its
+ * screenshots didn't. This boundary only offers the top-down capture,
+ * because two row orders behind similar names is how that bug
+ * happened.
+ *
+ * The copy is synchronous and it stalls. There's no fence and no
+ * async path here. The facade flushes the draw batch before a
+ * readback, and refuses capture while any target is open, so what's read is
+ * a finished target rather than half a frame. The headless PNG path
+ * also calls glFlush and glFinish inside the backend, while the
+ * windowed one doesn't; the texture readback itself doesn't return
+ * until the pixels are there, so the difference is cost, not
+ * correctness.
+ *
+ * A NULL handle, a stale handle, an open target, and a backend
+ * readback that came back empty are four different results. The old
+ * shim couldn't tell a missing texture from a failed readback. */
+typedef enum ah_pixel_format {
+  AH_PIXELS_RGBA8 = 1
+} ah_pixel_format;
+
+typedef struct ah_image {
+  unsigned char *pixels; /* yours; ah_image_free */
+  size_t length;
+  int32_t width;
+  int32_t height;
+  int32_t stride; /* bytes per row */
+  int32_t format; /* ah_pixel_format */
+} ah_image;
+
+void ah_image_free(ah_image *image);
+ah_result ah_graphics_capture_frame(ah_image *out_image);
+ah_result ah_render_texture_capture(const ah_render_texture *texture,
+                                    ah_image *out_image);
+/* PNG bytes in memory, same orientation and dimensions as the RGBA
+ * capture. The buffer is yours. */
+ah_result ah_graphics_capture_frame_png(ah_buffer *out_png);
+ah_result ah_render_texture_capture_png(const ah_render_texture *texture,
+                                        ah_buffer *out_png);
+/* Straight to a file through the backend. Kept for screenshots, where
+ * a path is genuinely what the caller wants, and not a substitute for
+ * holding the pixels. */
+ah_result ah_graphics_capture_frame_to_file(const char *path);
+ah_result ah_render_texture_capture_to_file(const ah_render_texture *texture,
+                                            const char *path);
+
 #ifdef __cplusplus
 }
 #endif
