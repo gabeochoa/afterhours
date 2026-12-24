@@ -1,12 +1,4 @@
-// Runs the actual JavaScript from the EM_ASM bodies in clipboard.h.
-//
-// The simulated C++ build fakes the three bridge calls, which proves the
-// C++ around them and nothing about the JavaScript. This pulls the bodies
-// out of the header by name and runs them against a browser that can grant
-// the clipboard, refuse it the way itch.io's iframe does, or not have the
-// API at all. focus restoration gets checked too, because the fallback
-// steals focus to a textarea and a game that loses the keyboard after a
-// copy feels broken in a way nobody connects to the clipboard.
+// Real EM_ASM bodies against granted, itch.io-refused, and missing clipboard APIs.
 
 import { readFileSync } from "node:fs";
 
@@ -15,8 +7,7 @@ if (!root) {
   console.error("usage: clipboard_js_probe.mjs <afterhours root>");
   process.exit(2);
 }
-// Comments go first: an apostrophe in one would otherwise look like the
-// start of a JavaScript string to the brace matching below.
+// Comments first: an apostrophe would look like a JS string.
 const header = readFileSync(`${root}/src/plugins/clipboard.h`, "utf8")
   .replace(/\/\/.*$/gm, "");
 
@@ -31,7 +22,7 @@ function check(ok, what) {
 }
 
 function jsBody(cppName) {
-  // The definition, not the simulated build's declaration above it.
+  // The definition, not the sim declaration.
   const at = header.search(new RegExp(`inline (void|int) ${cppName}\\(`));
   if (at < 0) throw new Error(`clipboard.h has no ${cppName}`);
   const macro = header.slice(at).search(/EM_ASM(_INT)?\(/);
@@ -53,8 +44,7 @@ function jsBody(cppName) {
   throw new Error(`${cppName}'s EM_ASM body never closes`);
 }
 
-// A fresh page per scenario. globalThis is the page, because that's where
-// the shell keeps the cache and a second install has to see it.
+// A fresh page per scenario; globalThis holds the cache.
 function page({ clipboard } = {}) {
   const listeners = {};
   const canvas = { id: "canvas", focusCount: 0, focus() { this.focusCount++; page_.document.activeElement = this; } };
@@ -114,7 +104,6 @@ function page({ clipboard } = {}) {
   return page_;
 }
 
-// --- The permission is granted ----------------------------------------------
 {
   const written = [];
   const p = page({ clipboard: { writeText: (t) => { written.push(t); return Promise.resolve(); } } });
@@ -142,7 +131,6 @@ function page({ clipboard } = {}) {
   check(p.read() === "", "pasting nothing clears the cache rather than keeping the last code");
 }
 
-// --- itch.io: the promise rejects -------------------------------------------
 {
   const p = page({
     clipboard: {
@@ -165,7 +153,6 @@ function page({ clipboard } = {}) {
   check(p.read() === "MB1-itch", "the cache holds the copy either way");
 }
 
-// --- No Async Clipboard API, and a writeText that throws ---------------------
 {
   const p = page({});
   p.run("web_clipboard_install");
@@ -178,7 +165,6 @@ function page({ clipboard } = {}) {
   check(q.copied[0]?.value === "thrown", "so does a writeText that throws synchronously");
 }
 
-// --- Reading before anyone installed anything --------------------------------
 {
   const p = page({});
   check(p.run("web_clipboard_read", 0, 0) === 0,

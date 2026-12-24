@@ -1,15 +1,4 @@
-// The raylib clipboard on the web, compiled as __EMSCRIPTEN__ against
-// tests/web_sim.
-//
-// Raylib itself is stubbed with counters, which is the point: the bug was
-// that SetClipboardText never reaches the browser, so the web arm shouldn't
-// call it at all. The three JavaScript bridges are faked; install-once,
-// sizing, retries, and the provider seam are the shipped C++. The real
-// JavaScript runs under Node at the end, including the itch.io case where
-// writeText rejects and the execCommand fallback has to give focus back.
-//
-// Nothing here went through emcc, and no browser granted or refused a real
-// clipboard permission.
+// Raylib stubbed with counters: the web arm must not call it. No emcc, no browser.
 
 #include <algorithm>
 #include <cstdio>
@@ -93,7 +82,6 @@ int main() {
   check(raylib::get_calls == 0, "the read doesn't ask raylib either");
   check(installs == 1, "later calls don't install another listener");
 
-  // What the paste listener does when the player presses Ctrl+V.
   cache = "pasted from elsewhere\nsecond line";
   check(clipboard::get_text() == "pasted from elsewhere\nsecond line",
         "a paste is what get_text returns, line breaks and all");
@@ -109,8 +97,6 @@ int main() {
   check(!clipboard::has_text() && clipboard::get_text().empty(),
         "copying nothing clears the cache");
 
-  // Test providers still outrank the browser, which the e2e harness relies
-  // on to keep its hands off a real clipboard.
   {
     clipboard::MemoryProvider memory;
     clipboard::ScopedProvider scope(memory);

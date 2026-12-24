@@ -41,41 +41,13 @@ inline thread_local Provider *provider = nullptr;
 
 #if defined(AFTER_HOURS_USE_RAYLIB) && defined(__EMSCRIPTEN__)
 
-// Raylib's clipboard doesn't reach the browser. SetClipboardText in a 5.5
-// web build never calls navigator.clipboard, so a game that copied a share
-// code showed "COPIED!" over an untouched clipboard, and mailboy ended up
-// carrying its own JavaScript. This is that code, with the read half stated
-// plainly.
-//
-// Writing is a request, not a result. navigator.clipboard.writeText
-// returns a promise, and on itch.io the game sits in a cross-origin iframe
-// without the clipboard-write grant, so the promise rejects with
-// NotAllowedError rather than throwing where a try/catch could see it. The
-// rejection therefore falls back to the old synchronous execCommand('copy').
-// It settles as a microtask, still inside the click or keypress that asked,
-// so the fallback lands before the player can paste anywhere. set_text
-// returns void because nothing synchronous knows the outcome; a caller that
-// needs certainty doesn't have it on the web.
-//
-// Reading isn't symmetric and doesn't pretend to be. navigator.clipboard
-// .readText is async and prompts for permission, which is a rude thing to
-// do to someone who pressed a paste key, so this never calls it. Instead a
-// window 'paste' listener keeps the last pasted text, the same approach
-// sokol_app takes, and get_text returns that or the game's own last write.
-// The browser fires 'paste' between the keydown and the next frame, so an
-// ordinary Ctrl+V is in the cache by the time the game asks. What won't
-// work is reading a clipboard nobody pasted: before the first paste,
-// get_text only knows what the game itself copied. The listener also goes
-// in on the first clipboard call rather than at startup, since a header has
-// no startup of its own, so a game whose very first clipboard act is a
-// Ctrl+V misses that one paste and gets every one after it.
-//
-// Sokol isn't touched here. sapp already does all of this itself.
-
-// The JavaScript calls, named and kept small. Cache handling and the
-// install-once rule live in C++, so tests/web_sim can supply a fake browser
-// and still run the real code, while a Node probe runs these bodies. A real
-// Emscripten build never defines AFTERHOURS_WEB_SIM.
+// Raylib's web clipboard reaches nobody. Writing is a request: writeText can
+// reject (itch.io's iframe), so rejection falls back to execCommand('copy')
+// within the gesture; nothing synchronous knows the outcome.
+// Reading never prompts: a paste listener caches the last paste, so before
+// one, get_text knows only the game's own copies. The listener installs on
+// the first clipboard call, so a first-act Ctrl+V is missed. Sokol does its own.
+// Only these JS calls are faked in tests/web_sim.
 #if defined(AFTERHOURS_WEB_SIM)
 void web_clipboard_install();
 void web_clipboard_write(const char *text);
@@ -98,8 +70,7 @@ inline void web_clipboard_write(const char *text) {
   EM_ASM(
       {
         var text = UTF8ToString($0);
-        // The game's own paste should see what it just copied, whichever
-        // way the browser took it.
+        // The game's own paste sees its copy either way.
         if (globalThis.__afterhoursClipboard)
           globalThis.__afterhoursClipboard.text = text;
         var fallbackCopy = function(t) {
@@ -125,8 +96,7 @@ inline void web_clipboard_write(const char *text) {
               document.execCommand('copy');
             } catch (e) {}
             document.body.removeChild(ta);
-            // Keyboard input belongs to the game, not to a textarea that
-            // no longer exists.
+            // Keyboard input belongs to the game.
             var target = (previous && previous !== ta)
                              ? previous
                              : document.getElementById('canvas');
@@ -152,8 +122,7 @@ inline void web_clipboard_write(const char *text) {
       text);
 }
 
-// The cached text's length in UTF-8 bytes, copying at most `capacity` of
-// them, so a call with no buffer sizes the string exactly.
+// UTF-8 length; no buffer sizes it exactly.
 inline int web_clipboard_read(char *out, int capacity) {
   return EM_ASM_INT(
       {
@@ -182,8 +151,7 @@ inline void set_text(std::string_view text) {
 
 inline std::string get_text() {
   web_clipboard_ensure_installed();
-  // A paste can land between sizing and copying, though in practice both
-  // happen inside one frame. Retry rather than return half a paste.
+  // Retry if a paste lands between sizing and copying.
   for (int attempt = 0; attempt < 3; attempt++) {
     const int length = web_clipboard_read(nullptr, 0);
     if (length <= 0)
