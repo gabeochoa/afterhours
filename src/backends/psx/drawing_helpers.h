@@ -438,9 +438,7 @@ inline TextureType make_budgeted_texture(int w, int h, const char *name) {
   return tex;
 }
 
-// The budget is charged the resident size, so max_dimension is worth honouring
-// here even though no pixels are decoded: a thumbnail that would blow the VRAM
-// budget at natural size fits at the size it is drawn.
+// Budget is charged resident size, so honour the cap without decoding.
 inline TextureType load_texture(const char *path, int max_dimension = 0) {
   int w = 0, h = 0, comp = 0;
   if (path == nullptr || !stbi_info(path, &w, &h, &comp)) {

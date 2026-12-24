@@ -1,8 +1,3 @@
-// load_texture's max_dimension (hanabi #125): the area filter itself, then
-// the same file through whichever backend this binary was built against.
-// One source, four binaries -- none, PSX, raylib and sokol -- because a cap
-// that only one backend honours is an API a consumer cannot call.
-
 #define FMT_HEADER_ONLY
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_SOKOL) && \
     !defined(AFTER_HOURS_USE_METAL) && !defined(AFTER_HOURS_USE_VULKAN) && \
@@ -17,6 +12,7 @@
 #include <afterhours/src/graphics.h>
 #endif
 #include <afterhours/src/image.h>
+#include <afterhours/src/image_resample.h>
 
 #include <cmath>
 #include <cstdio>
@@ -73,8 +69,6 @@ static void check_resample() {
         "a sliver keeps its one pixel");
   check(fit(0, 10, 10).width == 0, "no image, no size");
 
-  // One-pixel checkerboard: the case point sampling gets wholly wrong. Every
-  // output pixel covers as much black as white, so every one is mid grey.
   auto checker = pixels(64, 64, Color{0, 0, 0, 255});
   for (int y = 0; y < 64; ++y)
     for (int x = 0; x < 64; ++x)
@@ -87,15 +81,12 @@ static void check_resample() {
            small[i + 3] == 255;
   check(grey, "a checkerboard averages to grey instead of aliasing");
 
-  // A ratio that does not divide: the middle pixel is split between both
-  // outputs, half each, rather than rounded into one of them.
   auto row = pixels(3, 1, Color{0, 0, 0, 255});
   set(row, 3, 1, 0, Color{255, 255, 255, 255});
   const auto two = image_resample::downscale_rgba(row.data(), 3, 1, {2, 1});
   check(two.size() == 8 && two[0] == 85 && two[4] == 85,
         "fractional edge pixels count for the part they cover");
 
-  // Transparent white must not lighten the opaque black beside it.
   auto edge = pixels(2, 1, Color{0, 0, 0, 255});
   set(edge, 2, 1, 0, Color{255, 255, 255, 0});
   const auto one = image_resample::downscale_rgba(edge.data(), 2, 1, {1, 1});
@@ -109,7 +100,6 @@ static void check_resample() {
   check(gone.size() == 4 && gone[0] == 0 && gone[3] == 0,
         "a transparent box has no colour to recover");
 
-  // Every source pixel contributes, including one no sample point lands on.
   auto dot = pixels(10, 10, Color{0, 0, 0, 255});
   set(dot, 10, 7, 3, Color{255, 255, 255, 255});
   const auto mean = image_resample::downscale_rgba(dot.data(), 10, 10, {1, 1});

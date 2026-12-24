@@ -2178,15 +2178,8 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
 
 } // namespace metal_texture_detail
 
-// max_dimension caps the long side of what stays resident: an image over the
-// cap is area-resampled to fit before upload (image_resample.h), so a 3024px
-// screen grab drawn in a 420px box costs the 420px texture and its mip chain
-// instead of 31 MB. Zero or less is no cap, and an image already inside the
-// cap uploads untouched -- this is a ceiling, never an upscale. The texture's
-// width and height are the resident size, so a caller that lays out from the
-// file's natural size should ask image_size(path) for that. Peak CPU memory is
-// still the full decode, because stb offers no scaled decode; GPU residency,
-// which is the part held for the life of the texture, is the win.
+// Cap the long side resident (<=0 none, never upscale); texture size
+// is resident size, not natural (see image_size).
 inline TextureType load_texture(const char *path, int max_dimension = 0) {
   int w = 0, h = 0, comp = 0;
   // Force 4 channels (RGBA8) to match the fixed pixel format below.
@@ -2197,19 +2190,16 @@ inline TextureType load_texture(const char *path, int max_dimension = 0) {
     return TextureType{};
   }
   const image_resample::Size fitted = image_resample::fit(w, h, max_dimension);
-  TextureType tex;
-  if (fitted.width == w && fitted.height == h) {
-    tex = metal_texture_detail::load_texture_from_pixels(
-        pixels, w, h, TEXTURE_FILTER_BILINEAR, /*dynamic=*/true);
-  } else {
-    const std::vector<std::uint8_t> shrunk =
-        image_resample::downscale_rgba(pixels, w, h, fitted);
-    tex = shrunk.empty()
-              ? TextureType{}
-              : metal_texture_detail::load_texture_from_pixels(
-                    shrunk.data(), fitted.width, fitted.height,
-                    TEXTURE_FILTER_BILINEAR, /*dynamic=*/true);
-  }
+  const std::vector<std::uint8_t> shrunk =
+      fitted.width == w && fitted.height == h
+          ? std::vector<std::uint8_t>{}
+          : image_resample::downscale_rgba(pixels, w, h, fitted);
+  const bool failed = (fitted.width != w || fitted.height != h) && shrunk.empty();
+  TextureType tex =
+      failed ? TextureType{}
+             : metal_texture_detail::load_texture_from_pixels(
+                   shrunk.empty() ? pixels : shrunk.data(), fitted.width,
+                   fitted.height, TEXTURE_FILTER_BILINEAR, /*dynamic=*/true);
   stbi_image_free(pixels);
   return tex;
 }

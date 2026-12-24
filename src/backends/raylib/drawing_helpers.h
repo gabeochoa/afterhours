@@ -1010,16 +1010,9 @@ inline constexpr int TEXTURE_WRAP_CLAMP = raylib::TEXTURE_WRAP_CLAMP;
 inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT =
     raylib::TEXTURE_WRAP_MIRROR_REPEAT;
 
-// max_dimension caps the long side of what stays resident: an image over the
-// cap is area-resampled to fit before upload (image_resample.h), so a screen
-// grab drawn in a 420px box costs the 420px texture instead of the file's
-// pixels. Zero or less is no cap. An image already inside the cap takes
-// raylib's own loader untouched, which is what keeps a compressed DDS
-// compressed; one over the cap decodes to RGBA8, because there is no way to
-// resample pixels that are still in a block format. The texture's width and
-// height are the resident size, so a caller that lays out from the file's
-// natural size should ask image_size(path) for that. Peak CPU memory is still
-// the full decode; GPU residency is the win.
+// Cap the long side resident (<=0 none, never upscale); over-cap images
+// area-resample to RGBA8, in-cap ones take raylib loader untouched so
+// DDS stays compressed. Texture size is resident size, not natural.
 inline TextureType load_texture(const char *path, int max_dimension = 0) {
   if (max_dimension > 0) {
     raylib::Image image = raylib::LoadImage(path);

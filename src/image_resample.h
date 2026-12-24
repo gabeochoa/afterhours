@@ -1,27 +1,8 @@
 #pragma once
 
-// Area resampling for a texture that will only ever be drawn small.
-//
-// Bilinear resize samples four texels around each output centre, which is
-// the right filter for a modest reduction and the wrong one for a 3024px
-// screen grab shown as a 64px chip: most source pixels contribute nothing,
-// so thin text and checkerboards alias into whatever happened to land under
-// a sample point. The box filter below gives every source pixel the weight
-// of the area it covers in an output pixel, including the fractional pixels
-// at the edges when the ratio is not a whole number. That is the arbitrary-
-// ratio form of the 2x2 mean the sokol mip chain already builds, and it works
-// in the texture's stored encoding for the same reason the mip chain does:
-// the GPU filters these RGBA8 textures in that encoding too, so converting
-// to linear light here would make a pre-shrunk texture brighter than the
-// same file minified by the sampler.
-//
-// Alpha is premultiplied for the average and divided back out. Straight-
-// alpha averaging lets the RGB of fully transparent pixels bleed into the
-// edge of a sprite, which is a halo the full-resolution texture never had.
-//
-// Header-only and backend-free on purpose: the sokol, raylib and PSX loaders
-// all need the same answer, and none of them may include image.h (it sits on
-// top of the drawing helpers they define).
+// Box filter: every source pixel weighted by covered area, in stored
+// encoding (as the GPU sampler filters), alpha premultiplied so
+// transparent RGB cannot halo. Backend-free; image.h sits above loaders.
 
 #include <algorithm>
 #include <cmath>
@@ -36,10 +17,7 @@ struct Size {
   int height = 0;
 };
 
-// The largest size with the source's aspect ratio whose long side is at most
-// max_dimension. A non-positive cap means no cap, and an image already inside
-// the cap keeps its own size: load_texture(path, 420) is a ceiling, not a
-// request to upscale a 32px icon to 420.
+// Aspect-preserving ceiling; <=0 is no cap, never an upscale.
 inline Size fit(int width, int height, int max_dimension) {
   if (width <= 0 || height <= 0)
     return {};
@@ -57,9 +35,6 @@ inline Size fit(int width, int height, int max_dimension) {
 
 namespace detail {
 
-// One output sample's source span: the first source index it touches and the
-// covered length of each source pixel from there. The lengths sum to the
-// span, which is what makes an edge pixel count for part of itself.
 struct Span {
   int first = 0;
   std::vector<double> weights;
@@ -95,9 +70,7 @@ inline std::uint8_t byte(double value) {
 
 } // namespace detail
 
-// Shrink tightly packed RGBA8 to `output`, which must not exceed the source
-// on either axis. An empty result means the request was not a downscale;
-// callers that asked fit() for the size never see one.
+// Empty if not a downscale; fit() callers never see one.
 inline std::vector<std::uint8_t> downscale_rgba(const std::uint8_t *rgba,
                                                 int width, int height,
                                                 Size output) {
@@ -143,9 +116,7 @@ inline std::vector<std::uint8_t> downscale_rgba(const std::uint8_t *rgba,
                             static_cast<std::size_t>(output.width) +
                         static_cast<std::size_t>(x)) *
                            4;
-      // A wholly transparent box has no colour to recover. Zero, rather than
-      // whichever RGB the encoder left under the transparency, so the result
-      // does not depend on invisible bytes.
+      // Transparent box stays zero, not invisible encoder RGB.
       if (alpha > 0.0) {
         dst[0] = detail::byte(colour[0] / alpha);
         dst[1] = detail::byte(colour[1] / alpha);
