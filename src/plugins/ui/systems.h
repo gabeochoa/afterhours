@@ -333,9 +333,7 @@ struct ClearVisibity : System<UIComponent> {
 };
 
 struct ClearUIComponentChildren : System<UIComponent> {
-  // One epoch for the whole pass, taken before any component is visited:
-  // a parent may well be reached before its children, so a child's own
-  // clear can't be what resets its parent.
+  // Epoch before any visit.
   virtual void once(float) override {
     detail::begin_resolved_tree_snapshot();
   }

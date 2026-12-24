@@ -137,10 +137,6 @@ struct UIComponent : BaseComponent {
   EntityID parent = -1;
   std::vector<EntityID> children;
 
-  // The edges the last clear pass took apart, for resolved_children() /
-  // resolved_parent() in resolved_tree.h. Handles rather than ids, so a
-  // retired child can't come back as whatever reused its id, and an epoch
-  // per direction, so a dormant widget doesn't keep an older tree's parent.
   struct ResolvedTreeSnapshot {
     std::vector<EntityHandle> children;
     std::uint64_t children_epoch = 0;

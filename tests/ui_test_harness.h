@@ -212,9 +212,6 @@ struct ImmTestHarness {
   // of each frame in any multi-frame test.
   void begin_frame() {
     coll.merge_entity_arrays();
-    // The real system, not a hand-rolled clear: it snapshots the tree it's
-    // taking apart, and a harness that skipped that couldn't test the
-    // snapshot at all.
     ClearUIComponentChildren clear;
     clear.once(0.f);
     for (const auto &e : coll.get_entities())
