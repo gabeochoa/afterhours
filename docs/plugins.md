@@ -271,16 +271,6 @@ Cleanup merges pending entities, releases resources while the level still exists
 
 Include `src/plugins/synth.h` for game sounds as mono samples, with no audio device involved. `tone`, `pluck`, `noise_burst`, `melody`, and `arpeggio` cover taps, rustles, dings, and fanfares, and `synth::beep` in `audio_helpers.h` still handles a plain tone you play directly. The same arguments always give the same samples, and nothing clips.
 
-```cpp
-for (size_t i = 0; i < afterhours::synth::PENTATONIC.size(); ++i)
-  lib.add_samples(std::format("harvest{}", i),
-                  afterhours::synth::pluck(afterhours::synth::PENTATONIC[i]),
-                  afterhours::synth::SAMPLE_RATE);
-
-// Each frame:
-ladder.tick(dt);
-if (int note = ladder.try_next(); note >= 0)
-  lib.play(std::format("harvest{}", note));
-```
+Register `pluck(PENTATONIC[i])` per note, then `ladder.tick(dt)` and `ladder.try_next()` each action.
 
 `RateLimiter` caps how often one sound fires, and `ScaleLadder` builds on it: rapid actions walk up the pentatonic scale, then a pause resets to the root. Neither reads a clock, so a test can prove a cap exactly.

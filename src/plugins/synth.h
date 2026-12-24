@@ -1,9 +1,6 @@
 #pragma once
 
-// Procedural SFX as mono float samples, with no audio device involved.
-// `synth::beep` in audio_helpers.h covers a plain tone you play directly;
-// this header is for sounds a game registers with the sound library, plus
-// the limiter that keeps rapid actions from stacking into noise.
+// `synth::beep` in audio_helpers.h still covers a tone you play directly.
 
 #include <algorithm>
 #include <array>
@@ -29,8 +26,7 @@ inline size_t frames_for(float seconds, int sample_rate) {
              : 0;
 }
 
-// A sine tap with an exponential decay: clicks, thuds, denials. There's no
-// attack ramp, which is what makes a short one read as a tap.
+// No attack ramp, which is what makes a short one read as a tap.
 inline std::vector<float> tone(float freq, float seconds, float decay = 25.f,
                                int sample_rate = SAMPLE_RATE) {
   const size_t frames = frames_for(seconds, sample_rate);
@@ -44,7 +40,6 @@ inline std::vector<float> tone(float freq, float seconds, float decay = 25.f,
   return out;
 }
 
-// Sine plus a little triangle, quick attack, long decay.
 inline std::vector<float> pluck(float freq, float seconds = 0.4f,
                                 int sample_rate = SAMPLE_RATE) {
   const size_t frames = frames_for(seconds, sample_rate);
@@ -63,8 +58,7 @@ inline std::vector<float> pluck(float freq, float seconds = 0.4f,
   return out;
 }
 
-// Low-passed noise under a sine hump: rustles, whooshes, hits. `smoothing`
-// runs 0 (dark) to 1 (raw white noise).
+// `smoothing` runs 0 (dark) to 1 (raw white noise).
 inline std::vector<float> noise_burst(float seconds = 0.09f,
                                       std::uint32_t seed = 22222,
                                       float smoothing = 0.25f,
@@ -79,8 +73,7 @@ inline std::vector<float> noise_burst(float seconds = 0.09f,
   float low = 0.f;
   for (size_t i = 0; i < frames; ++i) {
     state = state * 1664525u + 1013904223u;
-    // Bipolar. The donor took state>>9 as a signed int, which is never
-    // negative, so its rustle sat on a DC hump instead of crossing zero.
+    // Bipolar; the donor's version sat on a DC hump.
     const float noise =
         static_cast<float>(state >> 9) / 4194304.f - 1.f;
     low += amount * (noise - low);
@@ -95,9 +88,7 @@ struct Note {
   float start = 0.f;
 };
 
-// Notes at their own start times, each decaying. One function covers a
-// stinger, a ding (same start), and a win fanfare, so there's no separate
-// preset per shape.
+// Same starts make a ding, staggered starts a fanfare.
 inline std::vector<float> melody(std::span<const Note> notes, float seconds,
                                  float decay = 5.f, float gain = 0.3f,
                                  int sample_rate = SAMPLE_RATE) {
@@ -141,8 +132,7 @@ inline std::vector<float> arpeggio(std::span<const float> freqs,
   return melody(notes, seconds, decay, gain, sample_rate);
 }
 
-// Caps how often one sound fires. Pure: tick it with frame dt and it needs
-// no clock, so a test can prove the cap exactly.
+// Tick with frame dt; no clock, so a test can prove the cap exactly.
 struct RateLimiter {
   float interval = 1.f / 12.f;
   float cooldown = 0.f;
@@ -152,8 +142,7 @@ struct RateLimiter {
     if (!std::isfinite(dt) || dt <= 0.f)
       return;
     cooldown -= dt;
-    // 1/12 minus five lots of 1/60 leaves 4e-9, which would quietly
-    // turn a 12/s cap into 10/s at 60fps.
+    // Float residue here would turn a 12/s cap into 10/s at 60fps.
     if (std::fabs(cooldown) < 1e-6f)
       cooldown = 0.f;
   }
@@ -166,8 +155,6 @@ struct RateLimiter {
   }
 };
 
-// Rapid actions walk up the scale and a pause resets to the root, so a
-// harvest sweep sounds like a run of notes instead of one note hammered.
 struct ScaleLadder {
   RateLimiter limiter{};
   float reset_after = 1.5f;
@@ -183,7 +170,6 @@ struct ScaleLadder {
     if (idle_time > reset_after)
       note_index = 0;
   }
-  // The scale index to play, or -1 when the limiter says no.
   int try_next() {
     if (scale_size <= 0 || !limiter.try_fire())
       return -1;
@@ -194,4 +180,4 @@ struct ScaleLadder {
   }
 };
 
-} // namespace afterhours::synth
+}

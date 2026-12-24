@@ -45,8 +45,6 @@ static bool bounded(const std::vector<float> &a, float limit = 1.f) {
 }
 
 int main() {
-  // Frequency content: a 440 Hz tone crosses zero about 880 times a second,
-  // and an octave up crosses about twice as often.
   std::vector<float> a440 = tone(440.f, 0.5f, 0.f);
   std::vector<float> a880 = tone(880.f, 0.5f, 0.f);
   check(a440.size() == 22050, "tone length follows seconds");
@@ -56,7 +54,6 @@ int main() {
   check(std::abs(zero_crossings(pluck(523.25f, 0.2f)) - 209) < 20,
         "pluck stays near its pitch");
 
-  // Envelopes decay, and decay actually reaches near-silence.
   std::vector<float> tap = tone(700.f, 0.2f, 60.f);
   check(peak_of(tap, 0, tap.size() / 10) > peak_of(tap, tap.size() / 2) * 10.f,
         "tap decays");
@@ -69,8 +66,7 @@ int main() {
             peak_of(rustle, rustle.size() - 100) < peak_of(rustle),
         "noise burst fades at both ends");
 
-  // Noise crosses zero. The donor's was unipolar, so this is the check
-  // that would have caught it.
+  // The donor's noise was unipolar; this would have caught it.
   float mean = 0.f;
   bool negative = false, positive = false;
   for (float x : rustle) {
@@ -89,8 +85,6 @@ int main() {
   check(noise_burst(0.09f, 1) != rustle, "a different seed differs");
   check(pluck(440.f) == pluck(440.f), "pluck is deterministic");
 
-  // Arpeggio notes land at their starts; a simultaneous ding doesn't clip
-  // even when the gain would push it past 1.
   const float freqs[3] = {523.25f, 659.25f, 783.99f};
   std::vector<float> arp = arpeggio(freqs, 0.07f, 0.6f, 5.f, 0.3f);
   check(bounded(arp, 0.9f) && peak_of(arp) > 0.1f, "arpeggio in bounds");
@@ -119,7 +113,6 @@ int main() {
   check(tone(440.f, 0.1f, 10.f, 22050).size() == 2205,
         "sample rate is honoured");
 
-  // Limiter: the donor's caps, proved exactly rather than by ear.
   RateLimiter harvest{1.f / 12.f};
   int fired = 0;
   for (int frame = 0; frame < 600; ++frame) {
