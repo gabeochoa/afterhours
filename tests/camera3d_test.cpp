@@ -1,7 +1,3 @@
-// The 3D camera rig: exact follow lag and impulse decay, hooks that can't
-// accumulate, the ECS plugin, and pixels from the same scene through a
-// fixed camera and a followed one.
-
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -97,7 +93,6 @@ static void write_shot(const RGBACapture &c, const char *name) {
 }
 
 int main() {
-  // --- follow lag is exp(-rate*t), whatever the frame rate ---
   {
     Camera3DRig rig(cam_at({0, 0, 10}, {0, 0, 0}));
     rig.follow({4, 0, 0}, {0, 0, 10}, 2.f);
@@ -139,7 +134,6 @@ int main() {
     check(rig.rest().position.x == x, "a fixed camera stays fixed");
   }
 
-  // --- gliding carries the field of view, and only that ---
   {
     Camera3DRig rig(cam_at({0, 0, 10}, {0, 0, 0}));
     Camera3D dest = cam_at({0, 4, 5}, {0, 0, 0});
@@ -156,7 +150,6 @@ int main() {
           "snap finishes the move");
   }
 
-  // --- impulses: exact envelopes, deterministic, and they end ---
   {
     Camera3DRig rig(cam_at({0, 0, 10}, {0, 0, 0}));
     rig.shake(0.5f, 6.f);
@@ -207,7 +200,6 @@ int main() {
     check(!rig.settling(), "nonsense impulses are ignored");
   }
 
-  // --- roll and hooks ---
   {
     Camera3DRig rig(cam_at({0, 0, 10}, {0, 0, 0}));
     rig.roll_degrees = 90.f;
@@ -248,7 +240,6 @@ int main() {
     check(rig.elapsed() == elapsed, "negative time doesn't run backwards");
   }
 
-  // --- the component and plugin ---
   {
     SystemManager systems;
     PluginContext ctx(systems);
@@ -275,8 +266,6 @@ int main() {
     return failures ? 1 : 0;
   }
 
-  // The same scene twice: the fixed camera a game had, then the rig after
-  // a second of following the red ball with a little boot roll left on it.
   const Camera3D fixed = cam_at({0, 3, 13}, {0, 0, 0});
   auto before = scene(fixed);
   Camera3DRig rig(fixed);
@@ -304,7 +293,6 @@ int main() {
   write_shot(before, "before.png");
   write_shot(after, "after.png");
 
-  // A thud moves pixels too, and calms back to the same frame.
   rig.thud(0.5f);
   rig.update(0.f);
   auto thudded = scene(rig.camera());

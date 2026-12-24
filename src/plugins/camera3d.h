@@ -1,23 +1,5 @@
 #pragma once
 
-// A 3D camera a game can keep, rather than rebuild every frame.
-//
-// camera.h wraps Camera2D, so a perspective game got nothing from the
-// plugin and hand-rolled its state: a fixed camera in toss's case, with a
-// boot-time roll and a thud applied per frame. This is that much and no
-// more. There's a rest camera, an optional subject it trails behind, two
-// decaying impulses, a roll, and hooks for whatever a game invents next.
-// No input, no collision, no orbit controls; update_camera in
-// drawing_helpers_3d.h already covers driving a camera by hand.
-//
-// The one rule worth knowing is that nothing transient accumulates. Each
-// update() starts from the rest camera, applies roll, shake, thud and the
-// hooks to a fresh copy, and keeps only the rest camera's own movement. A
-// hook that adds a metre to x therefore adds a metre, not a metre a frame.
-//
-// Label culling isn't here, and neither are const cameras. Those arrived
-// in the same gap entry and belong to world_label.h and the backends.
-
 #include <cmath>
 #include <cstddef>
 #include <functional>
@@ -35,17 +17,14 @@ struct Camera3DFrame {
   float elapsed = 0.f; // seconds of update() so far, this frame included
 };
 
+// Transients never accumulate: each update starts from the rest camera.
 struct Camera3DRig {
   using Adjustment = std::function<void(Camera3D &, const Camera3DFrame &)>;
 
   Camera3DRig() = default;
   explicit Camera3DRig(Camera3D rest) : rest_(rest), resolved_(rest) {}
 
-  // --- the rest camera ---------------------------------------------------
-
   [[nodiscard]] const Camera3D &rest() const { return rest_; }
-  // What to draw with: the last update()'s result, or the rest camera if
-  // no frame has run yet.
   [[nodiscard]] const Camera3D &camera() const { return resolved_; }
 
   void set_rest(Camera3D rest) {
@@ -54,18 +33,9 @@ struct Camera3DRig {
     tracking_ = false;
   }
 
-  // Degrees the camera's up vector leans toward its right. This one stays
-  // put until the game changes it, which is what a boot-time roll that
-  // eases out over the first second wants to write from a hook or a timer.
   float roll_degrees = 0.f;
 
-  // --- following and gliding ---------------------------------------------
-
-  // Trail a subject. Call this whenever the subject moves, every frame if
-  // it moves every frame: it only moves the destination, and update()
-  // closes the gap. rate is an exponential approach in units of 1/seconds,
-  // so the remaining lag after t seconds is exp(-rate*t) of what it was,
-  // whatever the frame rate. A rate of 0 or less means no lag at all.
+  // rate is 1/seconds (lag exp(-rate*t)); <=0 snaps.
   void follow(Vector3Type subject, Vector3Type offset, float rate,
               Vector3Type look_offset = {0.f, 0.f, 0.f}) {
     desired_ = rest_;
@@ -75,10 +45,6 @@ struct Camera3DRig {
     tracking_ = true;
   }
 
-  // The same approach toward a whole camera, field of view included, for
-  // moving between two framed shots. Projection switches immediately,
-  // because there's no sensible halfway between perspective and
-  // orthographic.
   void glide_to(Camera3D destination, float rate) {
     desired_ = destination;
     rest_.projection = destination.projection;
@@ -96,21 +62,13 @@ struct Camera3DRig {
     resolved_ = rest_;
   }
 
-  // How far behind the destination the rest camera still is, in world
-  // units. Games ask this to know when a move has settled.
   [[nodiscard]] float lag() const {
     return tracking_ ? detail_3d::v3_len(
                            detail_3d::v3_sub(desired_.position, rest_.position))
                      : 0.f;
   }
 
-  // --- impulses ----------------------------------------------------------
-
-  // A decaying shake, in world units. It's three sines rather than noise
-  // on purpose: the same impulse produces the same frames on every run and
-  // every machine, which e2e screenshots and replays both need. The offset
-  // translates position and target together, so the framing shifts without
-  // the camera swinging to a new direction.
+  // Deterministic sines, so replays match.
   void shake(float amplitude, float decay = 6.f) {
     if (!usable(amplitude, decay))
       return;
@@ -119,9 +77,6 @@ struct Camera3DRig {
     shake_time_ = 0.f;
   }
 
-  // A ball landing, rather than an explosion: one vertical dip that rings
-  // out. The offset starts at -amplitude and crosses zero as it decays, so
-  // the first frame is the hit itself.
   void thud(float amplitude, float decay = 7.f, float frequency = 16.f) {
     if (!usable(amplitude, decay) || !std::isfinite(frequency))
       return;
@@ -131,8 +86,6 @@ struct Camera3DRig {
     thud_time_ = 0.f;
   }
 
-  // The envelopes, before any sine is applied. Both read exactly 0 once
-  // they've rung out, rather than trailing off forever at 1e-9.
   [[nodiscard]] float shake_amount() const {
     return envelope(shake_amplitude_, shake_decay_, shake_time_);
   }
@@ -146,27 +99,17 @@ struct Camera3DRig {
     shake_amplitude_ = thud_amplitude_ = 0.f;
   }
 
-  // --- hooks -------------------------------------------------------------
-
-  // Per-frame adjustments, run in the order they were added, after
-  // everything above. Each one sees a fresh copy of the frame's camera.
   std::size_t on_frame(Adjustment adjustment) {
     const std::size_t id = next_hook_++;
     hooks_.emplace_back(id, std::move(adjustment));
     return id;
   }
   bool remove_hook(std::size_t id) {
-    for (auto it = hooks_.begin(); it != hooks_.end(); ++it)
-      if (it->first == id) {
-        hooks_.erase(it);
-        return true;
-      }
-    return false;
+    return std::erase_if(hooks_,
+                         [&](const auto &h) { return h.first == id; }) > 0;
   }
   void clear_hooks() { hooks_.clear(); }
   [[nodiscard]] std::size_t hook_count() const { return hooks_.size(); }
-
-  // --- the frame ---------------------------------------------------------
 
   const Camera3D &update(float dt) {
     if (!(dt > 0.f) || !std::isfinite(dt))
@@ -268,8 +211,6 @@ struct UpdateCamera3D : System<HasCamera3D> {
   }
 };
 
-// Optional, matching the 2D plugin's begin/end pair. Games that draw
-// several passes usually want to call begin_3d themselves.
 struct BeginCamera3DMode : System<HasCamera3D> {
   void once(float) const override {
     if (auto *cam = EntityHelper::get_singleton_cmp<HasCamera3D>()) {
