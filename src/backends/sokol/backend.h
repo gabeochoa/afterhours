@@ -493,7 +493,23 @@ inline void sokol_init_cb() {
     g_init_fn();
 }
 
+struct FrameRunning {
+  FrameRunning() { g_frame_running = true; }
+  ~FrameRunning() { g_frame_running = false; }
+  FrameRunning(const FrameRunning &) = delete;
+  FrameRunning &operator=(const FrameRunning &) = delete;
+};
+
 inline void sokol_frame_cb() {
+  // Synchronous resizes re-enter here; refuse before cadence and clock.
+  if (g_frame_running || g_pass_active) {
+    graphics::detail::frame_refusals_state().frame_callback++;
+    warn_once(0, "refused a frame callback that arrived while a frame was "
+                 "already running; the next callback draws the current size. "
+                 "graphics::frame_refusals() counts them");
+    return;
+  }
+  FrameRunning running;
   const bool requested =
       g_on_demand ? frame_loop::consume_frame_request() : false;
   const auto decision = g_cadence.on_callback(
@@ -889,6 +905,18 @@ struct MetalPlatformAPI {
 
   // ── Frame ──
   static void begin_drawing() {
+    if (metal_detail::g_pass_active) {
+      // Headless begin_frame+begin_drawing are one pass: idempotent.
+      if (metal_detail::g_headless &&
+          metal_detail::g_headless_rt.color_view_id != 0 &&
+          metal_detail::g_active_rt_color_view_id ==
+              metal_detail::g_headless_rt.color_view_id)
+        return;
+      graphics::detail::frame_refusals_state().begin_drawing++;
+      log_error("begin_drawing while a pass is already active; refusing the "
+                "second pass and leaving the first open");
+      return;
+    }
     metal_detail::g_frame_index++;
     metal_detail::ensure_sokol_gl_and_fonts();
     // Headless: no swapchain — render into the offscreen texture instead. This
@@ -1425,8 +1453,11 @@ struct MetalPlatformAPI {
     while (!metal_detail::g_headless_quit) {
       frame_loop::consume_frame_request();
       frame_loop::note_frame(true);
-      if (cfg.frame)
-        cfg.frame();
+      {
+        metal_detail::FrameRunning running;
+        if (cfg.frame)
+          cfg.frame();
+      }
       metal_detail::input_begin_frame();
     }
     if (cfg.cleanup)

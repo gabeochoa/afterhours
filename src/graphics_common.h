@@ -145,6 +145,26 @@ concept ColorLike = requires(C c) {
 
 namespace afterhours::graphics {
 
+// Only sokol has a re-enterable frame callback; other backends report zero.
+struct FrameRefusals {
+  std::uint64_t frame_callback = 0;
+  std::uint64_t begin_drawing = 0;
+  [[nodiscard]] std::uint64_t total() const {
+    return frame_callback + begin_drawing;
+  }
+};
+
+namespace detail {
+inline FrameRefusals &frame_refusals_state() {
+  static FrameRefusals refusals;
+  return refusals;
+}
+} // namespace detail
+
+inline FrameRefusals frame_refusals() {
+  return detail::frame_refusals_state();
+}
+
 struct Config {
   DisplayMode display = DisplayMode::Windowed;
   int width = 1280;
