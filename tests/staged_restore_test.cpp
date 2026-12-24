@@ -1,4 +1,3 @@
-
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
 
@@ -52,14 +51,11 @@ int main() {
   EntityHandle old_handle = live.handle_for(*live.get_entities()[0]);
   CHECK(old_handle.valid());
 
-  // Live configuration and caches the swap must preserve or rebuild, not lose.
   live.reserve_entities(100);
   CHECK(live.max_pool_size_ == 200);
   live.add_index<Health>([](const Health &h) { return h.hp; });
   CHECK(live.membership_for(components::get_type_id<Health>()).size() == 2);
 
-  // Push the live version well past anything a small staged world reaches,
-  // so a swapped-in version would visibly go backward.
   for (int i = 0; i < 8; i++) {
     Entity &churn = live.createEntity();
     churn.addComponent<Health>().hp = 1000 + i;
@@ -86,7 +82,6 @@ int main() {
   build(restore.staging(), {.wallet = 99, .hps = {1, 2, 3}});
   restore.staging().createPermanentEntity().addComponent<Health>().hp = 42;
   restore.staging().merge_entity_arrays();
-  // A registration only the staged world has must not travel into live.
   restore.staging().add_index<Wallet>([](const Wallet &w) { return w.coins; });
   EntityHandle staged_handle =
       restore.staging().handle_for(*restore.staging().get_entities()[0]);
@@ -99,8 +94,6 @@ int main() {
   CHECK(hps(live) == std::vector<int>({1, 2, 3, 42}));
   CHECK(!restore.commit(live));
 
-  // No pre-commit handle survives: not the old world's, not the staged
-  // world's. Re-derived handles resolve.
   CHECK(!live.resolve(old_handle).has_value());
   CHECK(!live.resolve(staged_handle).has_value());
   EntityHandle new_handle = live.handle_for(*live.get_entities()[0]);
@@ -110,12 +103,9 @@ int main() {
   CHECK(live.resolve(new_handle).has_value());
   CHECK(live.resolve(new_handle).asE().id == live.get_entities()[0]->id);
 
-  // Version and session generation only move forward, by the swap's bump.
   CHECK(live.version == version_before + 1);
   CHECK(live.session_generation() == session_before + 1);
 
-  // Live registration and pool config survive; buckets rebuild over the
-  // new contents and old keys are gone.
   CHECK(live.max_pool_size_ == 200);
   CHECK(live.indexes.size() == 1);
   CHECK(live.indexed<Health>(1).size() == 1);
@@ -125,8 +115,6 @@ int main() {
   CHECK(live.indexed<Health>(42).size() == 1 &&
         live.resolve(live.indexed<Health>(42)[0]).has_value());
 
-  // The old world is gone entire, permanent and unmerged temp included,
-  // and nothing in a cache keeps it alive.
   CHECK(!live.getEntityForID(perm_id).has_value());
   CHECK(!live.getEntityForID(temp_id).has_value());
   live.merge_entity_arrays();
@@ -155,8 +143,6 @@ int main() {
   }
   CHECK(live.get_singleton_cmp<Wallet>()->coins == 99);
 
-  // Permanency travels with the staged world; staged temp entities are
-  // merged by commit, live temp entities do not reappear after it.
   {
     EntityCollection live2;
     build(live2, {.wallet = 10, .hps = {5}});
@@ -173,7 +159,6 @@ int main() {
     w.addComponent<Wallet>().coins = 3;
     r.staging().registerSingleton<Wallet>(w);
     r.staging().createPermanentEntity().addComponent<Health>().hp = 42;
-    // Deliberately unmerged: commit merges staged temp entities.
     CHECK(r.commit(live2));
     CHECK(hps(live2) == std::vector<int>({42}));
     CHECK(!live2.getEntityForID(live_perm_id).has_value());
@@ -185,8 +170,6 @@ int main() {
     CHECK(live2.get_entities().size() == 1);
   }
 
-  // A handle deleted before commit must not resurrect when the staged
-  // entity lands in its slot, and slot reuse afterwards must not either.
   {
     EntityCollection live3;
     Entity &a = live3.createEntity();
@@ -209,9 +192,7 @@ int main() {
     CHECK(!live3.resolve(stale).has_value());
   }
 
-  // The incoming generation bumped by one can land on the outgoing world's
-  // generation for the slot (live gen 2, staged gen 1): that handle must
-  // stay dead too.
+  // Live gen 2, staged gen 1: +1 would resurrect.
   {
     EntityCollection live4;
     Entity &a = live4.createEntity();

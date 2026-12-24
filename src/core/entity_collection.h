@@ -765,10 +765,7 @@ struct EntityCollection {
     }
   }
 
-  // Ownership links (#316) name entities by id, so they are world contents
-  // and must travel with a swap. #316 is not on main yet: call its
-  // swap_ownership_maps hook when present, swap the maps directly when only
-  // they are, and do nothing until then.
+  // #316 ownership maps are contents when present.
   template <typename T>
   static void swap_ownership_maps_if_present(T &a, T &b) {
     if constexpr (requires { a.swap_ownership_maps(b); }) {
@@ -782,21 +779,13 @@ struct EntityCollection {
     }
   }
 
-  // Exchange world contents with `other`: entities (permanent and temp
-  // included), singletons, the handle store, pool shells, and free ids.
-  // Configuration stays with its collection: index registrations and
-  // max_pool_size_ do not swap; only their caches are invalidated. No
-  // handle from either pre-swap world survives: each slot generation moves
-  // past both worlds' generations for that slot, so an old handle cannot
-  // resolve to the entity that took its slot and a staged handle must be
-  // re-derived with handle_for(). Versions only move forward.
+  // Contents swap; registrations/pool config stay. No pre-swap handle survives.
   void swap_contents(EntityCollection &other) {
     using std::swap;
     if (this == &other)
       return;
 
-    // Snapshot generations before mutating anything, so the only allocation
-    // here happens while both worlds are still untouched.
+    // Only allocation before mutation.
     std::vector<EntityHandle::Slot> my_gens;
     std::vector<EntityHandle::Slot> other_gens;
     my_gens.reserve(slots.size());
@@ -817,9 +806,7 @@ struct EntityCollection {
     swap(free_ids_, other.free_ids_);
     swap_ownership_maps_if_present(*this, other);
 
-    // A generation past both pre-swap generations for the slot. Bumping the
-    // incoming generation by one is not enough: it can land exactly on the
-    // outgoing world's generation and resurrect its handle.
+    // Past both generations: +1 can resurrect outgoing handle.
     auto fresh_gen = [](EntityHandle::Slot a, EntityHandle::Slot b) {
       EntityHandle::Slot next = bump_gen(std::max(a, b));
       while (next == a || next == b)
@@ -834,9 +821,7 @@ struct EntityCollection {
           i < other_gens.size() ? fresh_gen(other_gens[i], my_gens[i])
                                  : bump_gen(my_gens[i]);
 
-    // Registrations stay; buckets and membership lists are caches of the
-    // old contents, so drop them rather than letting them rebuild lazily
-    // over shared_ptrs that would keep the old world alive.
+    // Drop caches so shared_ptrs cannot keep old world alive.
     for (auto &[_, idx] : indexes)
       idx->clear();
     for (auto &[_, idx] : other.indexes)
