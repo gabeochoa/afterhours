@@ -1647,6 +1647,73 @@ draw_texture_in_rect(texture_manager::Texture texture, RectangleType rect,
 
 namespace detail {
 
+// One bevel, three painters. The immediate renderer, the batched one and
+// the scrollbar used to each need these edges, and two copies had already
+// drifted into separate functions with identical bodies; `emit(rect, color)`
+// is the only part that actually differs. base_fill arrives with opacity
+// already applied, because the mid tones derive from it.
+template <typename Emit>
+void emit_bevel(RectangleType rect, const BevelBorder &bevel,
+                Color base_fill, float opacity, Emit emit) {
+  if (!bevel.has_bevel())
+    return;
+  Color light = bevel.light_color;
+  Color dark = bevel.dark_color;
+  if (opacity < 1.0f) {
+    light = colors::opacity_pct(light, opacity);
+    dark = colors::opacity_pct(dark, opacity);
+  }
+  const Color mid_light = colors::lighten(base_fill, 0.35f);
+  const Color mid_dark = colors::darken(base_fill, 0.35f);
+  const bool raised = bevel.style == BevelStyle::Raised;
+  const Color base_top_left = raised ? light : dark;
+  const Color base_bottom_right = raised ? dark : light;
+  const Color inner_top_left = raised ? mid_light : mid_dark;
+  const Color inner_bottom_right = raised ? mid_dark : mid_light;
+  const int layers = std::max(1, static_cast<int>(std::ceil(bevel.thickness)));
+  for (int i = 0; i < layers; ++i) {
+    const bool inner = i > 0;
+    const Color top_left = inner ? inner_top_left : base_top_left;
+    const Color bottom_right = inner ? inner_bottom_right : base_bottom_right;
+    const float inset = static_cast<float>(i);
+    const float w = rect.width - inset * 2.0f;
+    const float h = rect.height - inset * 2.0f;
+    if (w <= 0.0f || h <= 0.0f)
+      break;
+    emit({rect.x + inset, rect.y + inset, w, 1.0f}, top_left);
+    emit({rect.x + inset, rect.y + inset, 1.0f, h}, top_left);
+    emit({rect.x + inset, rect.y + inset + h - 1.0f, w, 1.0f}, bottom_right);
+    emit({rect.x + inset + w - 1.0f, rect.y + inset, 1.0f, h}, bottom_right);
+  }
+}
+
+// A scrollbar arrow as stacked 1px strips. Drawn, not a font glyph, so it
+// cannot go missing from an atlas, and strips rather than a triangle
+// primitive because the scrollbar pass speaks rectangles to both renderers
+// -- and a stepped arrow is what classic chrome looked like anyway.
+template <typename Emit>
+void emit_scrollbar_arrow(RectangleType button, bool vertical,
+                          bool toward_begin, bool pressed, Color color,
+                          Emit emit) {
+  const float side = std::min(button.width, button.height);
+  const int rows = std::max(2, static_cast<int>(side * 0.28f));
+  const float shift = pressed ? 1.f : 0.f;
+  const float cx = button.x + button.width * 0.5f + shift;
+  const float cy = button.y + button.height * 0.5f + shift;
+  for (int i = 0; i < rows; ++i) {
+    const float width = 1.f + 2.f * static_cast<float>(i);
+    // i counts back from the tip, so the strip nearest the button's edge
+    // is the single pixel and the base is the widest.
+    const float along =
+        (static_cast<float>(i) - (rows - 1) * 0.5f) *
+        (toward_begin ? 1.f : -1.f);
+    if (vertical)
+      emit({cx - width * 0.5f, cy + along - 0.5f, width, 1.f}, color);
+    else
+      emit({cx + along - 0.5f, cy - width * 0.5f, 1.f, width}, color);
+  }
+}
+
 template <typename InputAction, typename Draw>
 void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
                            size_t end, Draw draw) {
@@ -1674,9 +1741,66 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
           theme.from_usage(scroll.scrollbar_track_usage)), opacity);
       const auto thumb = colors::opacity_pct(scroll.scrollbar_thumb_color.value_or(
           theme.from_usage(scroll.scrollbar_thumb_usage)), opacity);
-      // Fully rounded: at 6px wide that is a capsule, which reads as a bar.
-      draw(cmd, geometry.track, track, has_clip, clip);
-      draw(cmd, geometry.thumb, thumb, has_clip, clip);
+      // Every colour below carries the same opacity, so a bar that fades
+      // (#682's WhileActive multiplies it in here) fades as one assembly
+      // instead of leaving its bevels behind at full strength.
+      const bool classic = scroll.scrollbar_bevel.has_value() ||
+                           scroll.scrollbar_track_bevel.has_value() ||
+                           geometry.has_arrow_buttons();
+      if (!classic) {
+        // Fully rounded: at 6px wide that is a capsule, which reads as a bar.
+        draw(cmd, geometry.track, track, has_clip, clip, true);
+        draw(cmd, geometry.thumb, thumb, has_clip, clip, true);
+        return;
+      }
+      const auto rect = [&](RectangleType r, Color c) {
+        draw(cmd, r, c, has_clip, clip, false);
+      };
+      const auto dressed = [&](RectangleType r, Color fill,
+                               const std::optional<BevelBorder> &bevel,
+                               bool pressed = false) {
+        rect(r, fill);
+        if (!bevel)
+          return;
+        BevelBorder b = *bevel;
+        if (pressed)
+          b.style = b.style == BevelStyle::Raised ? BevelStyle::Sunken
+                                                  : BevelStyle::Raised;
+        detail::emit_bevel(r, b, fill, opacity, rect);
+      };
+      dressed(geometry.track, track, scroll.scrollbar_track_bevel);
+      dressed(geometry.thumb, thumb, scroll.scrollbar_bevel);
+      if (!geometry.has_arrow_buttons())
+        return;
+      const auto arrow = colors::opacity_pct(
+          scroll.scrollbar_arrow_color.value_or(
+              theme.from_usage(Theme::Usage::DarkFont)),
+          opacity);
+      const float content =
+          vertical ? scroll.content_size.y : scroll.content_size.x;
+      const float extent = vertical ? view.height : view.width;
+      const float offset =
+          vertical ? scroll.scroll_offset.y : scroll.scroll_offset.x;
+      for (const int end : {-1, 1}) {
+        const RectangleType button =
+            end < 0 ? geometry.begin_button : geometry.end_button;
+        // Sunk only while the pointer is still on it: dragging off a held
+        // button stops the repeat (the drag system checks the same rect),
+        // and a button that stayed sunk would be claiming otherwise.
+        const bool pressed =
+            scroll.scrollbar_arrow_held == end &&
+            scroll.scrollbar_arrow_vertical == vertical &&
+            context.mouse.pos.x >= button.x &&
+            context.mouse.pos.x <= button.x + button.width &&
+            context.mouse.pos.y >= button.y &&
+            context.mouse.pos.y <= button.y + button.height;
+        dressed(button, thumb, scroll.scrollbar_bevel, pressed);
+        const bool at_limit =
+            end < 0 ? offset <= 0.f : offset >= std::max(0.f, content - extent);
+        detail::emit_scrollbar_arrow(
+            button, vertical, end < 0, pressed,
+            at_limit ? colors::opacity_pct(arrow, 0.35f) : arrow, rect);
+      }
     };
     if (scroll.vertical_enabled) draw_axis(true);
     if (scroll.horizontal_enabled) draw_axis(false);
@@ -2060,64 +2184,15 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                     float effective_opacity) {
     if (!entity.has<HasBevelBorder>())
       return;
-
-    const BevelBorder &bevel = entity.get<HasBevelBorder>().bevel;
-    if (!bevel.has_bevel())
-      return;
-
-    Color light = bevel.light_color;
-    Color dark = bevel.dark_color;
-    if (effective_opacity < 1.0f) {
-      light = colors::opacity_pct(light, effective_opacity);
-      dark = colors::opacity_pct(dark, effective_opacity);
-    }
-
-    Color base_fill = colors::UI_WHITE;
-    if (entity.has<HasColor>()) {
-      base_fill = entity.get<HasColor>().color();
-    }
-    if (effective_opacity < 1.0f) {
+    Color base_fill = entity.has<HasColor>()
+                          ? entity.get<HasColor>().color()
+                          : colors::UI_WHITE;
+    if (effective_opacity < 1.0f)
       base_fill = colors::opacity_pct(base_fill, effective_opacity);
-    }
-
-    const Color strong_light = light;
-    const Color strong_dark = dark;
-    const Color mid_light = colors::lighten(base_fill, 0.35f);
-    const Color mid_dark = colors::darken(base_fill, 0.35f);
-
-    const Color base_top_left =
-        bevel.style == BevelStyle::Raised ? strong_light : strong_dark;
-    const Color base_bottom_right =
-        bevel.style == BevelStyle::Raised ? strong_dark : strong_light;
-    const Color inner_top_left =
-        bevel.style == BevelStyle::Raised ? mid_light : mid_dark;
-    const Color inner_bottom_right =
-        bevel.style == BevelStyle::Raised ? mid_dark : mid_light;
-
-    int layers = std::max(1, static_cast<int>(std::ceil(bevel.thickness)));
-    for (int i = 0; i < layers; ++i) {
-      bool inner = i > 0;
-      Color top_left = inner ? inner_top_left : base_top_left;
-      Color bottom_right = inner ? inner_bottom_right : base_bottom_right;
-
-      float inset = static_cast<float>(i);
-      float w = draw_rect.width - (inset * 2.0f);
-      float h = draw_rect.height - (inset * 2.0f);
-      if (w <= 0.0f || h <= 0.0f)
-        break;
-
-      RectangleType top = {draw_rect.x + inset, draw_rect.y + inset, w, 1.0f};
-      RectangleType left = {draw_rect.x + inset, draw_rect.y + inset, 1.0f, h};
-      RectangleType bottom = {draw_rect.x + inset,
-                              draw_rect.y + inset + h - 1.0f, w, 1.0f};
-      RectangleType right = {draw_rect.x + inset + w - 1.0f,
-                             draw_rect.y + inset, 1.0f, h};
-
-      draw_rectangle(top, top_left);
-      draw_rectangle(left, top_left);
-      draw_rectangle(bottom, bottom_right);
-      draw_rectangle(right, bottom_right);
-    }
+    detail::emit_bevel(
+        draw_rect, entity.get<HasBevelBorder>().bevel, base_fill,
+        effective_opacity,
+        [](RectangleType r, Color c) { draw_rectangle(r, c); });
   }
 
   void render_me(UIContext<InputAction> &context, FontManager &font_manager,
@@ -2548,12 +2623,16 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
     const auto scrollbar = [](const RenderInfo &cmd, RectangleType rect,
-                              ColorType color, bool has_clip, RectangleType clip) {
+                              ColorType color, bool has_clip, RectangleType clip,
+                              bool rounded) {
       capture::Scope attribute(cmd.id, cmd.layer);
       if (has_clip)
         begin_scissor_mode(static_cast<int>(clip.x), static_cast<int>(clip.y),
                            static_cast<int>(clip.width), static_cast<int>(clip.height));
-      draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
+      if (rounded)
+        draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
+      else
+        draw_rectangle(rect, color);
       if (has_clip) end_scissor_mode();
     };
     size_t layer_begin = 0;
@@ -2747,68 +2826,18 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                      Vector2Type rot_center = {}) {
     if (!entity.has<HasBevelBorder>())
       return;
-
-    const BevelBorder &bevel = entity.get<HasBevelBorder>().bevel;
-    if (!bevel.has_bevel())
-      return;
-
-    Color light = bevel.light_color;
-    Color dark = bevel.dark_color;
-    if (effective_opacity < 1.0f) {
-      light = colors::opacity_pct(light, effective_opacity);
-      dark = colors::opacity_pct(dark, effective_opacity);
-    }
-
-    Color base_fill = colors::UI_WHITE;
-    if (entity.has<HasColor>()) {
-      base_fill = entity.get<HasColor>().color();
-    }
-    if (effective_opacity < 1.0f) {
+    Color base_fill = entity.has<HasColor>()
+                          ? entity.get<HasColor>().color()
+                          : colors::UI_WHITE;
+    if (effective_opacity < 1.0f)
       base_fill = colors::opacity_pct(base_fill, effective_opacity);
-    }
-
-    const Color strong_light = light;
-    const Color strong_dark = dark;
-    const Color mid_light = colors::lighten(base_fill, 0.35f);
-    const Color mid_dark = colors::darken(base_fill, 0.35f);
-
-    const Color base_top_left =
-        bevel.style == BevelStyle::Raised ? strong_light : strong_dark;
-    const Color base_bottom_right =
-        bevel.style == BevelStyle::Raised ? strong_dark : strong_light;
-    const Color inner_top_left =
-        bevel.style == BevelStyle::Raised ? mid_light : mid_dark;
-    const Color inner_bottom_right =
-        bevel.style == BevelStyle::Raised ? mid_dark : mid_light;
-
-    int layers = std::max(1, static_cast<int>(std::ceil(bevel.thickness)));
-    for (int i = 0; i < layers; ++i) {
-      bool inner = i > 0;
-      Color top_left = inner ? inner_top_left : base_top_left;
-      Color bottom_right = inner ? inner_bottom_right : base_bottom_right;
-
-      float inset = static_cast<float>(i);
-      float w = draw_rect.width - (inset * 2.0f);
-      float h = draw_rect.height - (inset * 2.0f);
-      if (w <= 0.0f || h <= 0.0f)
-        break;
-
-      RectangleType top = {draw_rect.x + inset, draw_rect.y + inset, w, 1.0f};
-      RectangleType left = {draw_rect.x + inset, draw_rect.y + inset, 1.0f, h};
-      RectangleType bottom = {draw_rect.x + inset,
-                              draw_rect.y + inset + h - 1.0f, w, 1.0f};
-      RectangleType right = {draw_rect.x + inset + w - 1.0f,
-                             draw_rect.y + inset, 1.0f, h};
-
-      buffer.add_rectangle(top, top_left, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-      buffer.add_rectangle(left, top_left, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-      buffer.add_rectangle(bottom, bottom_right, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-      buffer.add_rectangle(right, bottom_right, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-    }
+    detail::emit_bevel(draw_rect, entity.get<HasBevelBorder>().bevel,
+                       base_fill, effective_opacity,
+                       [&](RectangleType r, Color c) {
+                         buffer.add_rectangle(r, c, layer, entity.id,
+                                              rotation, rot_center.x,
+                                              rot_center.y);
+                       });
   }
 
   void collect_me(RenderCommandBuffer &buffer, UIContext<InputAction> &context,
@@ -3498,13 +3527,17 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
     const auto scrollbar = [&](const RenderInfo &cmd, RectangleType rect,
-                               ColorType color, bool has_clip, RectangleType clip) {
+                               ColorType color, bool has_clip, RectangleType clip,
+                               bool rounded) {
       if (has_clip)
         buffer.add_scissor_start(static_cast<int>(clip.x), static_cast<int>(clip.y),
                                  static_cast<int>(clip.width), static_cast<int>(clip.height),
                                  cmd.layer, cmd.id);
-      buffer.add_rounded_rectangle(rect, color, 1.f, 6, std::bitset<4>().set(),
-                                   cmd.layer, cmd.id);
+      if (rounded)
+        buffer.add_rounded_rectangle(rect, color, 1.f, 6, std::bitset<4>().set(),
+                                     cmd.layer, cmd.id);
+      else
+        buffer.add_rectangle(rect, color, cmd.layer, cmd.id);
       if (has_clip) buffer.add_scissor_end(cmd.layer, cmd.id);
     };
     size_t layer_begin = 0;
