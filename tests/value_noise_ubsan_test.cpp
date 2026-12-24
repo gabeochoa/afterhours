@@ -1,13 +1,4 @@
-// gen_image_value_noise hashed in signed arithmetic: x * 374761393 passes
-// INT_MAX at x = 6, so every ordinary image was undefined behaviour and a
-// sanitized consumer aborted in a noise function. The Makefile builds this
-// one test with UBSan and recovery off, so reaching the checks at all is
-// half the assertion.
-//
-// The other half is that nobody's art changed. The hashes below were taken
-// from the signed version on main (where the hardware wrapped), over a
-// plain image, a negative offset at a fractional scale, and lattice
-// coordinates far from the origin.
+// UBSan, recovery off (Makefile); hashes from the signed version on main.
 
 #define AFTER_HOURS_USE_NONE
 #include <afterhours/src/image.h>
@@ -70,8 +61,6 @@ int main() {
     check(grey_and_opaque, "every pixel is still opaque grey");
   }
 
-  // A lattice the signed hash could not reach at all without overflowing
-  // several times over, at a size a game would actually ask for.
   const auto big = gen_image_value_noise(512, 512, -4096, 4096, 4.f);
   check(big.has_value() && fnv(*big) != 0,
         "a 512x512 image far from the origin generates");
