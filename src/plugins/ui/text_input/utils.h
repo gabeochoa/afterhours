@@ -159,23 +159,13 @@ inline bool insert_char(AnyTextInputState auto &s, int codepoint) {
   return true;
 }
 
-/// Where a host replacement leaves the caret. Mirrors the config's
-/// `imm::CaretOnReplace`; this header doesn't include ComponentConfig, and a
-/// hand-drawn field shouldn't have to either.
+/// Mirrors imm::CaretOnReplace without including ComponentConfig.
 enum class CaretPlacement { Keep, End };
 
 /// The host replaced the bound text between frames (per-frame normalization
 /// like uppercase/digits-only, or a different string bound to the same
-/// field). By default the caret stays where it was (clamped, snapped off a
-/// codepoint middle) instead of being yanked to the end, because that's what
-/// normalization needs: the user is in the middle of that text.
-///
-/// `CaretPlacement::End` is for the other common host, the one that rebinds a
-/// whole draft the user didn't type here. Its field was often created empty,
-/// so a kept caret is 0 and the next keystrokes go in front of the draft
-/// rather than continuing it (#615 measured " againmine"). Either way the
-/// selection and undo history go: both index text that no longer exists, and
-/// undo would resurrect the pre-replacement text.
+/// field). Keep clamped caret by default; End for rebound drafts.
+/// Selection/undo drop either way.
 template <typename State>
 inline void replace_text_externally(State &s, const std::string &text,
                                     CaretPlacement placement =
@@ -194,11 +184,7 @@ inline void replace_text_externally(State &s, const std::string &text,
   s.undo_index = 0;
   if constexpr (AnyTextAreaState<State>) {
     s.rebuild_line_index();
-    // A host draft is usually longer than the field. The scroll offset still
-    // points at the old text, and the widget only re-derives it when the
-    // caret or the layout version moves -- both just did, but preferred_column
-    // still remembers a column from text that's gone, so the first Up or Down
-    // would jump sideways.
+    // Preferred column/scroll pointed at old text.
     s.preferred_column = 0;
     s.last_scroll_cursor_position.reset();
   }

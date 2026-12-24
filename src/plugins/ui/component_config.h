@@ -60,13 +60,7 @@ struct SliderStyle {
 };
 enum struct IconPosition { Left, Right };
 
-// Where a text field puts its caret when the host replaces the bound string
-// between frames. The two hosts want opposite things and the field can't tell
-// them apart: per-frame normalization (uppercase, digits-only) rewrites the
-// text the user is in the middle of, so the caret must stay put; a host that
-// rebinds a whole draft -- a quote, a completion, a letter typed before the
-// field had focus -- expects typing to continue at its end. Keep is the
-// default because it's what normalization has always relied on.
+// Keep (default, normalization) or End (host rebinds whole draft).
 enum struct CaretOnReplace { Keep, End };
 
 struct ComponentConfig {
@@ -254,7 +248,6 @@ struct ComponentConfig {
   // its own overlay (slash menu, autocomplete) without losing the caret.
   bool text_escape_blurs = true;
 
-  // Text input: caret placement when the host replaces the bound string.
   CaretOnReplace text_caret_on_replace = CaretOnReplace::Keep;
 
   // Text input: hint shown while the bound string is empty.
@@ -543,10 +536,6 @@ struct ComponentConfig {
     text_escape_blurs = blur;
     return *this;
   }
-  // CaretOnReplace::End for a field whose host rebinds whole drafts into it,
-  // so the next keystroke continues the draft instead of going in front of
-  // it. The default keeps the caret, which is what per-frame normalization
-  // needs.
   ComponentConfig &with_caret_on_replace(CaretOnReplace placement) {
     text_caret_on_replace = placement;
     return *this;
