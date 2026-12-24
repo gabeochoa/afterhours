@@ -38,25 +38,16 @@ struct HasPose3D : BaseComponent {
   explicit HasPose3D(Pose3D p) : pose(p) {}
 };
 
-// World-space when free; while attached the parent's motion is the motion,
-// and detach_inheriting writes back what that was.
 struct HasVelocity3D : BaseComponent {
   Vec3 linear{0.f, 0.f, 0.f};
   Vec3 angular{0.f, 0.f, 0.f}; // radians a second, world axes
 };
 
-// Named places on an entity: a hand, a tray slot, a tow hitch. The socket
-// pose is local, so held copies need no per-type offset table at the call
-// site, and one named socket holds one child.
 struct HasSockets : BaseComponent {
   std::map<std::string, Pose3D> sockets;
   std::map<std::string, Pose2D> sockets_2d;
 };
 
-// One relation for items, furniture, hand-trucks and ropes: a child has one
-// parent whichever dimension it lives in, cleanup detaches, and nesting is
-// a chain. Reach, walkability and who may grab what stay the game's rules,
-// passed in as a Filter.
 struct AttachedTo : BaseComponent {
   EntityID parent = -1;
   std::string socket;
@@ -147,16 +138,12 @@ inline std::optional<Pose2D> world_pose(const EntityCollection &ec,
 
 
 inline Pose3D compose(const Pose3D &parent, const Pose3D &local) {
-  const Vec3 scaled{local.position.x * parent.scale.x,
-                    local.position.y * parent.scale.y,
-                    local.position.z * parent.scale.z};
-  const Vec3 moved = vector3_rotate_by_quaternion(scaled, parent.rotation);
-  return {{parent.position.x + moved.x, parent.position.y + moved.y,
-           parent.position.z + moved.z},
+  const Vec3 moved = vector3_rotate_by_quaternion(
+      vector3_multiply(local.position, parent.scale), parent.rotation);
+  return {vector3_add(parent.position, moved),
           quaternion_normalize(
               quaternion_multiply(parent.rotation, local.rotation)),
-          {parent.scale.x * local.scale.x, parent.scale.y * local.scale.y,
-           parent.scale.z * local.scale.z}};
+          vector3_multiply(parent.scale, local.scale)};
 }
 
 inline bool attach_3d(EntityCollection &ec, Entity &child, Entity &parent,
@@ -178,9 +165,6 @@ inline std::optional<EntityID> held_in_socket(const EntityCollection &ec,
   return std::nullopt;
 }
 
-// "What drink is this player holding" without dual bookkeeping on both
-// entities: the relation is stored once, on the child, and asked from
-// either end.
 template <typename T>
 std::optional<EntityID> held_by(const EntityCollection &ec, EntityID parent) {
   for (EntityID child : children_of(ec, parent)) {
@@ -199,7 +183,7 @@ inline bool attach_to_socket(EntityCollection &ec, Entity &child,
   const auto &sockets = parent.get<HasSockets>();
   if (const auto held = held_in_socket(ec, parent.id, socket);
       held && *held != child.id)
-    return false; // one hand, one drink
+    return false;
   if (const auto it = sockets.sockets.find(socket);
       it != sockets.sockets.end())
     return attach_3d(ec, child, parent, it->second, socket, filter);
@@ -228,9 +212,6 @@ struct Velocity3D {
   Vec3 angular{0.f, 0.f, 0.f};
 };
 
-// Rigid motion: an attached child's velocity is its parent's, plus the
-// swing of being off-centre (omega x r). That swing is why a dropped tray
-// at arm's length does not fall straight down.
 inline Velocity3D world_velocity(const EntityCollection &ec, const Entity &e,
                                  int depth = 0) {
   if (depth <= 64 && is_attached(e) && e.get<AttachedTo>().local_3d) {
@@ -239,12 +220,8 @@ inline Velocity3D world_velocity(const EntityCollection &ec, const Entity &e,
       const auto mine = world_pose_3d(ec, e);
       const auto theirs = world_pose_3d(ec, p.asE());
       if (mine && theirs) {
-        const Vec3 r{mine->position.x - theirs->position.x,
-                     mine->position.y - theirs->position.y,
-                     mine->position.z - theirs->position.z};
-        const Vec3 swing = vector3_cross_product(v.angular, r);
-        v.linear = {v.linear.x + swing.x, v.linear.y + swing.y,
-                    v.linear.z + swing.z};
+        const Vec3 r = vector3_subtract(mine->position, theirs->position);
+        v.linear = vector3_add(v.linear, vector3_cross_product(v.angular, r));
       }
       return v;
     }
@@ -254,8 +231,6 @@ inline Velocity3D world_velocity(const EntityCollection &ec, const Entity &e,
   return {};
 }
 
-// Drop it where it is, moving how it was moving. Pose and velocity are
-// written before the relation goes, so there is no frame at the origin.
 inline bool detach_inheriting(EntityCollection &ec, Entity &child) {
   const auto pose = world_pose_3d(ec, child);
   if (!pose || !is_attached(child))

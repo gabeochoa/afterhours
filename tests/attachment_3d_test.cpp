@@ -6,7 +6,6 @@
 
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 
 using namespace afterhours;
 static int run = 0, passed = 0;
@@ -44,24 +43,20 @@ int main() {
   CHECK(attachment::attach_to_socket(ec, drink, player, "hand"));
   const auto held = attachment::world_pose_3d(ec, drink);
   CHECK(held && near(held->position.x, 0) && near(held->position.y, 1.1f) &&
-        near(held->position.z, -1)); // +X in hand space is -Z at yaw 90
+        near(held->position.z, -1));
   CHECK(!attachment::attach_to_socket(ec, second, player, "hand"));
   CHECK(!attachment::attach_to_socket(ec, second, player, "elbow"));
   CHECK(attachment::held_by<Drink>(ec, player.id) == drink.id);
   CHECK(attachment::held_in_socket(ec, player.id, "hand") == drink.id);
-  // A filter is the game's rule: crates do not go on backs here.
   CHECK(!attachment::attach_to_socket(
       ec, crate, player, "back",
       [](const Entity &c, const Entity &) { return !c.has<Crate>(); }));
 
-  // Rigid velocity: arm's length swing is omega x r.
   const auto v = attachment::world_velocity(ec, drink);
-  printf("  drink velocity %.2f %.2f %.2f\n", v.linear.x, v.linear.y,
-         v.linear.z);
+
   CHECK(near(v.linear.x, -1) && near(v.linear.z, 0));
   CHECK(near(v.angular.y, 2));
 
-  // A rope is nesting, and a cycle is refused in 3D too.
   crate.addComponent<HasPose3D>(Pose3D{{2.6f, 0.4f, 0.6f}, yaw(-20.f), {1, 1, 1}});
   CHECK(attachment::attach_3d(ec, rope_a, crate,
                               Pose3D{{-0.7f, 0.2f, 0}, {0, 0, 0, 1}, {1, 1, 1}}));
@@ -70,13 +65,11 @@ int main() {
   CHECK(attachment::world_pose_3d(ec, rope_b).has_value());
   CHECK(!attachment::attach_3d(ec, crate, rope_b));
 
-  // Scale composes, and dropping keeps pose and motion.
   player.get<HasPose3D>().pose.scale = {2, 1, 1};
   const auto scaled = attachment::world_pose_3d(ec, drink);
   CHECK(scaled && near(scaled->position.z, -2) && near(scaled->scale.x, 2));
   player.get<HasPose3D>().pose.scale = {1, 1, 1};
 
-  // Screenshot scene: the player turned, drink in hand, crate and rope.
   player.get<HasPose3D>().pose = Pose3D{{-1.2f, 0, 0.4f}, yaw(35.f), {1, 1, 1}};
   graphics::Config config;
   config.display = graphics::DisplayMode::Headless;
@@ -116,14 +109,7 @@ int main() {
     int ink = 0;
     for (size_t i = 0; i + 3 < shot->pixels.size(); i += 4)
       if (shot->pixels[i] > 80 || shot->pixels[i + 2] > 110) ink++;
-    printf("  scene ink pixels: %d\n", ink);
     CHECK(ink > 3000);
-    if (const char *path = std::getenv("AH_GAPS2_SHOT")) {
-      raylib::Image img{const_cast<unsigned char *>(shot->pixels.data()),
-                        shot->width, shot->height, 1,
-                        raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-      CHECK(raylib::ExportImage(img, path));
-    }
   }
   graphics::shutdown();
 
@@ -135,7 +121,6 @@ int main() {
   CHECK(near(drink.get<HasVelocity3D>().linear.x, velocity.linear.x));
   CHECK(!attachment::held_by<Drink>(ec, player.id).has_value());
 
-  // Cleanup still detaches the chain's head.
   crate.cleanup = true;
   CHECK(attachment::prune(ec) >= 1);
   CHECK(!attachment::is_attached(rope_a));
