@@ -135,14 +135,21 @@ hsplit(HasUIContext auto &ctx, EntityParent ep_pair, const Size (&sizes)[N],
 }
 
 
+struct HasDividerDragState : BaseComponent {
+  bool dragging = false;
+  float grab_offset = 0.f; // cursor distance from the bar's near edge
+};
+
 /// A draggable separator bar. `axis` is the direction it MOVES in: Axis::X for
 /// a vertical bar between a left and right pane, Axis::Y for a horizontal one
 /// between a top and bottom. Sizes itself thin across that axis and full-length
 /// along the other, and sets the matching resize cursor.
 ///
-/// Truthy on the frames it moved; `.as<float>()` is that frame's movement in
-/// the same space as rect(). Delta, not position, so grabbing the bar off
-/// centre does not jump it.
+/// Truthy while it is away from where the cursor is holding it;
+/// `.as<float>()` is that distance in the same space as rect(). The press
+/// offset is remembered, so grabbing the bar off centre does not jump it and
+/// a caller who clamped the last frame gets asked again rather than losing
+/// the overshoot.
 ///
 /// ```cpp
 /// if (auto d = divider(ctx, mk(row.ent(), 1), Axis::X))
@@ -175,9 +182,31 @@ ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
   // can act on it in normal control flow rather than inside a lambda.
   entity.addComponentIfMissing<HasDragListener>([](Entity &) {});
 
-  const float moved = entity.get<HasDragListener>().down
-                          ? (moves_in_x ? ctx.mouse.delta.x : ctx.mouse.delta.y)
-                          : 0.f;
+  // Where the press landed on the bar, remembered for the whole drag. The
+  // bar used to report raw mouse delta, which has no memory of a clamp:
+  // drag a pane past its limit and the first pixel back moved it again, even
+  // though the cursor was still well past the limit. Reporting how far the
+  // bar is from where the cursor is holding it does remember, and it also
+  // means grabbing the 12px hit band five pixels off the drawn line does not
+  // jump the line under the cursor.
+  auto &drag = entity.addComponentIfMissing<HasDividerDragState>();
+  RectangleType world = entity.get<UIComponent>().rect();
+  if (entity.has<HasUIModifiers>())
+    world = entity.get<HasUIModifiers>().apply_modifier(world);
+  world = ui::detail::apply_ancestor_transform(entity, world);
+  const float origin = moves_in_x ? world.x : world.y;
+  const float pos = moves_in_x ? ctx.mouse.pos.x : ctx.mouse.pos.y;
+  const float press = moves_in_x ? ctx.mouse.press_pos.x : ctx.mouse.press_pos.y;
+  float moved = 0.f;
+  if (entity.get<HasDragListener>().down) {
+    if (!drag.dragging) {
+      drag.dragging = true;
+      drag.grab_offset = press - origin;
+    }
+    moved = (pos - drag.grab_offset) - origin;
+  } else {
+    drag.dragging = false;
+  }
   return ElementResult{moved != 0.f, entity, moved};
 }
 
@@ -267,6 +296,11 @@ ElementResult settings_row(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 
+struct HasSplitPaneState : BaseComponent {
+  motion::AnimatedValue<float> displayed;
+  bool primed = false;
+};
+
 namespace detail {
 /// Shared body for hsplit_pane/vsplit_pane.
 std::array<ElementResult, 3>
@@ -285,8 +319,29 @@ split_pane_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
                : ComponentSize{percent(1.f), along};
   };
 
+  // Opt-in: a ratio the code sets is a goal, not a jump. The track lives on
+  // the container rather than in HasTracks, or AdvanceTracks and the build
+  // pass would both advance it in an app that includes ui_motion.
+  float shown = ratio;
+  HasSplitPaneState *pane_state = nullptr;
+  if (const RatioMotion *rm = extensions_of<RatioMotion>(config)) {
+    pane_state =
+        &container.ent().template addComponentIfMissing<HasSplitPaneState>();
+    if (!pane_state->primed) {
+      pane_state->primed = true;
+      pane_state->displayed.snap(ratio);
+    }
+    pane_state->displayed.set(
+        ratio, motion::ease(std::max(rm->seconds, 0.f),
+                            motion::ease_in_out_strong()));
+    pane_state->displayed.advance(std::isfinite(ctx.dt)
+                                      ? motion::scaled_dt(std::max(ctx.dt, 0.f))
+                                      : 0.f);
+    shown = std::clamp(pane_state->displayed.value(), min_ratio, max_ratio);
+  }
+
   auto first = div(ctx, mk(container.ent(), 0),
-                   ComponentConfig{}.with_size(region_size(percent(ratio))));
+                   ComponentConfig{}.with_size(region_size(percent(shown))));
   auto bar = divider(ctx, mk(container.ent(), 1), row ? Axis::X : Axis::Y);
   auto second = div(ctx, mk(container.ent(), 2),
                     ComponentConfig{}.with_size(region_size(expand(1.f))));
@@ -296,13 +351,17 @@ split_pane_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
   // place rather than waiting for the next frame, so the bar tracks the cursor.
   const Rectangle box = container.cmp().rect();
   const float extent = row ? box.width : box.height;
-  if (bar && extent > 0.f) {
+  if (bar.ent().template get<HasDragListener>().down && extent > 0.f) {
+    // A drag is 1:1, and grabbing a pane mid-glide takes it over from where
+    // it visibly is rather than from the goal it had not reached.
     // Clamped here rather than by the caller after the fact: the in place
     // resize below uses this value, so a caller clamping afterwards left the
     // layout showing the overshoot and the bar bounced every frame of a drag
     // past its limit.
-    ratio = std::clamp(ratio + (bar.template as<float>() / extent), min_ratio,
+    ratio = std::clamp(shown + (bar.template as<float>() / extent), min_ratio,
                        max_ratio);
+    if (pane_state)
+      pane_state->displayed.snap(ratio);
     UIComponent &cmp = first.cmp();
     if (row)
       cmp.set_desired_width(percent(ratio));
