@@ -67,10 +67,7 @@ wrap_text_lines(const std::string &text, float max_width,
 using WrapChunkState = detail::WrapChunkState;
 
 namespace detail {
-// The first chunk locks the font for the stream, like the width: lines
-// already emitted were measured with it, so a mid-stream font/size/
-// spacing change keeps measuring with the locked face. A new state
-// rewraps with the new face.
+// First chunk locks font; new state rewraps.
 inline void lock_wrap_font(WrapChunkState &state, const std::string &font_name,
                            float font_size, float spacing) {
   if (!state.font_locked) {
@@ -80,26 +77,22 @@ inline void lock_wrap_font(WrapChunkState &state, const std::string &font_name,
     state.spacing_bits = std::bit_cast<std::uint32_t>(spacing);
   }
 }
-} // namespace detail
+inline float measure_locked(const WrapChunkState &state, const std::string &s) {
+  return measure_text_line(s, state.font_name,
+                           std::bit_cast<float>(state.font_size_bits),
+                           std::bit_cast<float>(state.spacing_bits))
+      .x;
+}
+}
 
-/// Wrap one chunk of a stream. Lines are emitted as soon as they are
-/// final; finish_wrap_text_chunk flushes the last paragraph. The first
-/// call locks max_width and the font for the stream.
 inline std::vector<detail::WrappedLine>
 wrap_text_chunk(WrapChunkState &state, std::string_view chunk, float max_width,
                 const std::string &font_name, float font_size,
                 float spacing = 1.f) {
   detail::lock_wrap_font(state, font_name, font_size, spacing);
-  return detail::wrap_chunk(state, chunk, max_width,
-                            [&](const std::string &s) {
-                              return measure_text_line(
-                                         s, state.font_name,
-                                         std::bit_cast<float>(
-                                             state.font_size_bits),
-                                         std::bit_cast<float>(
-                                             state.spacing_bits))
-                                  .x;
-                            });
+  return detail::wrap_chunk(
+      state, chunk, max_width,
+      [&](const std::string &s) { return detail::measure_locked(state, s); });
 }
 
 inline std::vector<detail::WrappedLine>
@@ -107,16 +100,9 @@ finish_wrap_text_chunk(WrapChunkState &state, float max_width,
                        const std::string &font_name, float font_size,
                        float spacing = 1.f) {
   detail::lock_wrap_font(state, font_name, font_size, spacing);
-  return detail::finish_wrap_chunk(state, max_width,
-                                   [&](const std::string &s) {
-                                     return measure_text_line(
-                                                s, state.font_name,
-                                                std::bit_cast<float>(
-                                                    state.font_size_bits),
-                                                std::bit_cast<float>(
-                                                    state.spacing_bits))
-                                         .x;
-                                   });
+  return detail::finish_wrap_chunk(
+      state, max_width,
+      [&](const std::string &s) { return detail::measure_locked(state, s); });
 }
 
 /// Width, height and line count of `text` laid out at `max_width` -- the

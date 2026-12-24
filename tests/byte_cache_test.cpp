@@ -1,4 +1,3 @@
-
 #include <afterhours/src/byte_cache.h>
 #include <afterhours/src/core/text_cache.h>
 
@@ -114,7 +113,6 @@ int main() {
   }
 
   {
-    // Entry cost may price the key too, so heap keys are charged.
     ByteCache<std::string, std::string,
               std::function<std::size_t(const std::string &,
                                         const std::string &)>>

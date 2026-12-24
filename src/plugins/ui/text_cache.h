@@ -34,9 +34,7 @@ public:
   static constexpr uint32_t DEFAULT_MAX_AGE = 120;
   static constexpr size_t DEFAULT_MAX_ENTRIES = 4096;
 
-  // Compared field-by-field: a bare hash collision (or two sizes whose
-  // float bits differ) can never serve another entry's measurement.
-  // compute_hash survives only as the bucket hash.
+  // Field equality; hash only buckets.
   struct Key {
     std::string text;
     std::string font_name;
@@ -51,7 +49,6 @@ public:
     }
   };
 
-  // Non-owning twin of Key, so a lookup copies no strings.
   struct KeyView {
     std::string_view text;
     std::string_view font_name;
@@ -60,20 +57,13 @@ public:
     bool operator==(const KeyView &) const = default;
   };
 
-  // Fixed part of an entry's accounted cost; heap string bytes are added
-  // on top, so set_max_entries(n) budgets n fixed-cost entries and long
-  // texts evict sooner than short ones.
+  // Plus heap strings; long texts evict sooner.
   static constexpr size_t ENTRY_COST = sizeof(Key) + sizeof(Vector2Type);
 
 private:
   struct KeyHash {
     using is_transparent = void;
-    size_t operator()(const Key &k) const noexcept {
-      return static_cast<size_t>(compute_hash(
-          k.text, k.font_name, std::bit_cast<float>(k.font_size_bits),
-          std::bit_cast<float>(k.spacing_bits)));
-    }
-    size_t operator()(const KeyView &k) const noexcept {
+    size_t operator()(const auto &k) const noexcept {
       return static_cast<size_t>(compute_hash(
           k.text, k.font_name, std::bit_cast<float>(k.font_size_bits),
           std::bit_cast<float>(k.spacing_bits)));
@@ -82,23 +72,15 @@ private:
 
   struct KeyEq {
     using is_transparent = void;
-    bool operator()(const Key &a, const Key &b) const { return a == b; }
-    bool operator()(const Key &a, const KeyView &b) const {
+    bool operator()(const auto &a, const auto &b) const {
       return a.text == b.text && a.font_name == b.font_name &&
              a.font_size_bits == b.font_size_bits &&
              a.spacing_bits == b.spacing_bits;
     }
-    bool operator()(const KeyView &a, const Key &b) const {
-      return (*this)(b, a);
-    }
-    bool operator()(const KeyView &a, const KeyView &b) const {
-      return a == b;
-    }
   };
 
   static size_t heap_bytes(const std::string &s) {
-    // SSO buffers live inside the string object; anything else is a heap
-    // allocation of capacity + 1 (for the terminator).
+    // SSO is inside object; heap is capacity+1.
     const auto *object = reinterpret_cast<const char *>(&s);
     const char *data = s.data();
     if (data >= object && data < object + sizeof(s))
@@ -143,8 +125,7 @@ public:
   void set_max_age(uint32_t frames) { max_age_ = frames; }
   void set_max_entries(size_t count) {
     max_entries_ = count;
-    // count == 0 keeps room for one entry, as before: a zero budget would
-    // reject everything (and a count-driven eviction loop would spin).
+    // Zero keeps one entry.
     cache.set_budget((count == 0 ? 1 : count) * ENTRY_COST);
     for (auto it = last_used_generation.begin();
          it != last_used_generation.end();) {

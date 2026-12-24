@@ -1,4 +1,3 @@
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/core/text_cache.h>
@@ -34,14 +33,10 @@ TEST(wrap_key_is_a_view_and_store_copies) {
   std::vector<TextSpan> runs{{"aa bb cc", Color{9, 9, 9, 255}}};
   const auto view = wm::key_for(runs, 50.f, 20.f, 1.f, "Face");
   runs[0].text = "zz";
-  // The view borrows the runs: it sees the mutation, so key_for made no
-  // per-frame copy of the runs or their strings.
   CHECK(view.runs[0].text == "zz");
   runs[0].text = "aa bb cc";
   wm::store(view, {{{"sentinel", Color{9, 9, 9, 255}}}});
   runs[0].text = "changed after store";
-  // Store materialised an owning key: the original runs still hit, the
-  // mutated ones miss.
   const std::vector<TextSpan> original{{"aa bb cc", Color{9, 9, 9, 255}}};
   CHECK(wm::lookup(wm::key_for(original, 50.f, 20.f, 1.f, "Face")) !=
         nullptr);
@@ -77,7 +72,6 @@ TEST(measure_cache_byte_stats_are_real) {
                             float size, float) {
     return Vector2Type{static_cast<float>(text.size()) * 10.f, size};
   });
-  // max_entries = 0 terminates and keeps room for one entry.
   cache.set_max_entries(0);
   CHECK(cache.byte_stats().budget_bytes == TextMeasureCache::ENTRY_COST);
   CHECK(cache.measure("aa", "face", 20.f).x == 20.f);
@@ -99,9 +93,6 @@ TEST(measure_cache_byte_stats_are_real) {
   CHECK(stats.hits == cache.hits());
   CHECK(stats.misses == cache.misses());
 
-  // Heap string bytes are accounted: a long text costs more than the
-  // fixed entry cost, and one longer than the whole budget is rejected
-  // (counted) while measure still answers.
   TextMeasureCache roomy([](std::string_view text, std::string_view,
                             float size, float) {
     return Vector2Type{static_cast<float>(text.size()) * 10.f, size};
@@ -181,8 +172,6 @@ TEST(chunk_crlf_split_across_chunks) {
 }
 
 TEST(chunk_grapheme_split_across_chunks) {
-  // e + combining acute, split between base and mark, and inside the
-  // mark's UTF-8 bytes; a 4-byte emoji split mid-sequence.
   check_every_split("e\xCC\x81"
                     "e\xCC\x81"
                     "e\xCC\x81"
@@ -209,7 +198,6 @@ TEST(chunk_long_paragraph_emits_incrementally_and_stays_bounded) {
         state, std::string_view(whole).substr(pos, 17), 70.f, measure10);
     emitted_before_finish += lines.size();
     got.insert(got.end(), lines.begin(), lines.end());
-    // Bounded by the current line + word, not the paragraph.
     CHECK(state.buffered_bytes() < 200);
   }
   CHECK(emitted_before_finish > 10);
@@ -218,7 +206,6 @@ TEST(chunk_long_paragraph_emits_incrementally_and_stays_bounded) {
   got.insert(got.end(), tail.begin(), tail.end());
   check_lines_equal(got,
                     afterhours::ui::detail::wrap_lines(whole, 70.f, measure10));
-  // A stream ends once: finishing again, or feeding more, yields nothing.
   CHECK(
       afterhours::ui::detail::finish_wrap_chunk(state, 70.f, measure10)
           .empty());
@@ -285,7 +272,7 @@ TEST(chunk_fuzz_matches_whole_with_weighted_measure) {
 
 TEST(chunk_font_change_mid_stream_keeps_locked_font) {
   ui_test::ImmTestHarness harness;
-  // Harness face measures chars * font_size * 0.5, so size 20 is 10px/char.
+  // Size 20 = 10px/char.
   const std::string whole = "aaa bbb ccc ddd eee fff";
   WrapChunkState state;
   auto got = wrap_text_chunk(state, "aaa bbb ccc ", 70.f, "Face", 20.f);

@@ -5,17 +5,12 @@
 #include <cstdint>
 #include <functional>
 #include <list>
-#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
 namespace afterhours {
 
-// Byte-budgeted LRU. Cost may price the value alone, size_t(const V&), or
-// the whole entry, size_t(const K&, const V&) -- the latter is how a cache
-// whose keys own heap memory (strings) charges for it. Hash/Eq may be
-// transparent (is_transparent) to look entries up by a non-owning view of
-// the key via get_view/contains_view without materialising a K.
+// Cost may price V or K+V; transparent Hash/Eq enables view lookups.
 template <typename K, typename V,
           typename Cost = std::function<std::size_t(const V &)>,
           typename Hash = std::hash<K>, typename Eq = std::equal_to<K>>
@@ -31,7 +26,7 @@ public:
     std::size_t budget_bytes = 0;
   };
 
-  ByteCache() = default;
+  ByteCache() { ensure_cost_fn(); }
 
   explicit ByteCache(std::size_t bytes, Cost cost = Cost{})
       : budget_bytes(bytes), cost_fn(std::move(cost)) {
@@ -159,21 +154,10 @@ private:
   }
 
   [[nodiscard]] std::size_t compute_cost(const K &key, const V &value) {
-    if constexpr (kCostTakesKey) {
-      if constexpr (std::assignable_from<
-                        Cost &, std::size_t (*)(const K &, const V &)>) {
-        if (!cost_fn)
-          return sizeof(value);
-      }
+    if constexpr (kCostTakesKey)
       return cost_fn(key, value);
-    } else {
-      if constexpr (std::assignable_from<
-                        Cost &, std::size_t (*)(const V &)>) {
-        if (!cost_fn)
-          return sizeof(value);
-      }
+    else
       return cost_fn(value);
-    }
   }
 
   void evict_lru() {
