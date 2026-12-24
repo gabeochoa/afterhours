@@ -21,6 +21,7 @@
 #undef STB_VORBIS_HEADER_ONLY
 #endif
 #include "../logging.h"
+#include "mixed_audio_capture.h"
 #include "sound_playhead.h"
 #include "../warn_once.h"
 
@@ -439,6 +440,11 @@ inline void stream_cb(float *buffer, int num_frames, int num_channels) {
   const float master = e.master_volume;
   for (int i = 0; i < num_frames * num_channels; i++)
     buffer[i] = std::clamp(buffer[i] * master, -1.f, 1.f);
+  // After master and clamping, where a capture can tell a muted game
+  // from a sounding one. The mixed processor above still sees the
+  // pre-master buffer it always did.
+  mixed_capture::recorder().write(buffer, static_cast<std::size_t>(num_frames),
+                                  num_channels);
 }
 
 inline bool decode_wav(const std::vector<std::uint8_t> &bytes,
@@ -1161,6 +1167,53 @@ inline bool export_wav(const char *path, std::span<const float> samples,
     write_u16(static_cast<std::uint16_t>(v));
   }
   return std::fclose(f) == 0;
+}
+
+// Capture what the mixer produced (see mixed_audio_capture.h). Sokol
+// captures post-master in its stream callback, so driving that callback
+// by hand captures headless, with no device. Raylib captures through a
+// mixed processor, which needs a live device and is the last buffer
+// raylib shows anyone; its device rate is not queryable through raylib,
+// so a raylib capture records 44100 unless the caller says otherwise.
+// The stub has no mixer and returns false rather than capturing zeros.
+inline bool start_mixed_capture(std::size_t capacity_frames,
+                                int sample_rate = 0) {
+#ifdef AFTER_HOURS_USE_RAYLIB
+  static bool attached = false;
+  mixed_capture::recorder().start(capacity_frames,
+                                  sample_rate > 0 ? sample_rate : 44100, 2);
+  if (!attached) {
+    AttachAudioMixedProcessor([](void *buffer, unsigned int frames) {
+      mixed_capture::recorder().write(static_cast<const float *>(buffer),
+                                      frames, 2);
+    });
+    attached = true;
+  }
+  return mixed_capture::recorder().active();
+#elif defined(AFTER_HOURS_SOKOL)
+  mixed_capture::recorder().start(
+      capacity_frames,
+      sample_rate > 0 ? sample_rate : audio_detail::engine().device_rate, 2);
+  return mixed_capture::recorder().active();
+#else
+  (void)capacity_frames;
+  (void)sample_rate;
+  return false;
+#endif
+}
+
+// Stopping keeps the capture; the raylib processor stays attached and
+// writes to an inactive recorder, because detaching from whichever
+// thread stops a test is a worse trade than a branch per callback.
+inline mixed_capture::Stats stop_mixed_capture() {
+  mixed_capture::recorder().stop();
+  return mixed_capture::recorder().stats();
+}
+
+inline bool export_mixed_capture_wav(const char *path) {
+  const auto stats = mixed_capture::recorder().stats();
+  return export_wav(path, mixed_capture::recorder().samples(),
+                    stats.sample_rate, stats.channels);
 }
 
 namespace synth {
