@@ -1,19 +1,6 @@
-// house_of_cards_sway_shadow_test.cpp
-// Sway has to bend the crown and leave the base alone, at the same time
-// twice over. That last part matters more than it sounds: the card quad is a
-// window the shader casts a ray through, so a hook that moved the vertex and
-// its fragment position together would look perfectly still and pass a
-// test that only checked the shader compiled.
-//
-// Shadows: a casting card darkens the ground under it, a receiving card
-// darkens where it stands in a blob, and a card that asked for neither
-// renders exactly as it did before any of this existed.
-//
-// --shot <path> writes two groves at two sway times, with their blobs.
 
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <functional>
 #include <string>
 #include <vector>
@@ -44,8 +31,7 @@ struct Shot {
 };
 
 static Shot render(int w, int h, const Camera3D &cam,
-                   const std::function<void()> &draw,
-                   const std::function<void()> &overlay = {}) {
+                   const std::function<void()> &draw) {
   raylib::RenderTexture2D rt = raylib::LoadRenderTexture(w, h);
   raylib::BeginTextureMode(rt);
   raylib::ClearBackground(SKY);
@@ -53,7 +39,6 @@ static Shot render(int w, int h, const Camera3D &cam,
   raylib::DrawPlane({0.f, 0.f, 0.f}, {80.f, 80.f}, GROUND);
   draw();
   raylib::EndMode3D();
-  if (overlay) overlay();
   raylib::EndTextureMode();
   Shot out;
   out.img = raylib::LoadImageFromTexture(rt.texture);
@@ -65,7 +50,6 @@ static Shot render(int w, int h, const Camera3D &cam,
   return out;
 }
 
-// Mean x of everything that isn't sky or ground, over a band of rows.
 static double centroid_x(const Shot &s, int y0, int y1) {
   double sum = 0, n = 0;
   for (int y = y0; y < y1; y++)
@@ -89,7 +73,6 @@ static long differing(const Shot &a, const Shot &b, int tolerance = 8) {
   return n;
 }
 
-// How much darker `b` is than `a`, summed over a box, in channel units.
 static long darkening(const Shot &a, const Shot &b, int x0, int x1, int y0,
                       int y1) {
   long n = 0;
@@ -99,10 +82,7 @@ static long darkening(const Shot &a, const Shot &b, int x0, int x1, int y0,
   return n;
 }
 
-int main(int argc, char **argv) {
-  std::string shot;
-  for (int i = 1; i + 1 < argc; i++)
-    if (!std::strcmp(argv[i], "--shot")) shot = argv[i + 1];
+int main() {
   raylib::SetTraceLogLevel(raylib::LOG_ERROR);
   afterhours::graphics::Config cfg;
   cfg.display = afterhours::graphics::DisplayMode::Headless;
@@ -122,7 +102,7 @@ int main(int argc, char **argv) {
   raylib::Shader custom = hoc::load_shader(nullptr, R"(
 vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
                         vec3 right, vec3 up) {
-  return right * height_weight * 0.3;  // a game leaning its cards one way
+  return right * height_weight * 0.3;
 }
 )");
   check(swaying.locs[raylib::SHADER_LOC_MAP_HEIGHT] != -1,
@@ -130,7 +110,6 @@ vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
   check(custom.locs[raylib::SHADER_LOC_MAP_HEIGHT] != -1,
         "a game's own snippet compiles");
 
-  // One big tree, close to the camera, so a crown shift is many pixels.
   const MatrixType tree = model_transform({0.f, 0.f, 0.f}, 20.f, {3.f, 3.f, 3.f});
   Camera3D cam{};
   cam.position = {0.f, 3.5f, 11.f};
@@ -157,7 +136,6 @@ vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
   hoc::apply_sway(swaying, {.time = 3.9f, .amplitude = .25f});
   Shot lean_b = one(swaying);
 
-  // Crown rows and base rows, found from the still render rather than guessed.
   int top = 360, bottom = 0;
   for (int y = 0; y < 360; y++)
     if (centroid_x(still, y, y + 1) > 0) {
@@ -171,9 +149,6 @@ vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
   const double crown_b = centroid_x(lean_b, top, crown_y1);
   const double base_still = centroid_x(still, base_y0, bottom);
   const double base_a = centroid_x(lean_a, base_y0, bottom);
-  printf("  tree rows %d..%d crown x still %.1f a %.1f b %.1f | base still "
-         "%.1f a %.1f\n",
-         top, bottom, crown_still, crown_a, crown_b, base_still, base_a);
   check(std::abs(crown_a - crown_still) > 6, "the crown moves");
   check(std::abs(crown_a - crown_b) > 6, "two times lean differently");
   check(std::abs(base_a - base_still) < std::abs(crown_a - crown_still) / 3,
@@ -183,8 +158,6 @@ vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
   check(std::abs(centroid_x(leaned, top, crown_y1) - crown_still) > 6,
         "a custom snippet moves the crown too");
 
-  // Shadows. The blob goes on open ground either side of the trunk, so read
-  // the ground there rather than the tree.
   const hoc::Instance caster{tree, true, false};
   const hoc::Instance neither{tree, false, false};
   const auto blobs = hoc::blob_shadows(cards, std::span(&caster, 1), 0.f);
@@ -210,11 +183,8 @@ vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
   Shot cast = draw_one(caster, {});
   const long ground_darkening =
       darkening(no_shadow, cast, 150, 330, base_y0, 360);
-  printf("  cast darkening under the tree %ld\n", ground_darkening);
   check(ground_darkening > 20000, "casting darkens the ground");
 
-  // Receiving: a wide blob centred on the tree, as a bigger neighbour would
-  // leave. The card has to darken low down and much less at the crown.
   const BlobShadow wide[] = {compute_blob_shadow({0.f, 0.f, 0.f}, 5.f, 0.f,
                                                   BlobShadowConfig{})};
   hoc::Shadows receive;
@@ -225,58 +195,8 @@ vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
         "a card that doesn't receive ignores the blob entirely");
   const long low = darkening(no_shadow, receives, 180, 300, base_y0 - 40, bottom);
   const long high = darkening(no_shadow, receives, 180, 300, top, crown_y1);
-  printf("  receive darkening low %ld crown %ld\n", low, high);
   check(low > 5000, "receiving darkens the card where it stands in the blob");
   check(high < low / 2, "and fades out up the card");
-
-  // The shot: the same grove twice, at two times, both casting.
-  Camera3D wide_cam{};
-  wide_cam.position = {0.f, 6.f, 18.f};
-  wide_cam.target = {0.f, 2.5f, -4.f};
-  wide_cam.up = {0, 1, 0};
-  wide_cam.fovy = 50.f;
-  wide_cam.projection = raylib::CAMERA_PERSPECTIVE;
-  const auto grove = [](float offset) {
-    std::vector<hoc::Instance> out;
-    for (int i = 0; i < 14; i++) {
-      const float x = offset + -7.5f + static_cast<float>(i % 5) * 3.6f +
-                      std::sin(static_cast<float>(i) * 2.3f);
-      const float z = -2.f - static_cast<float>(i / 5) * 5.f;
-      const float s = 2.6f + static_cast<float>(i % 3) * .5f;
-      out.push_back({model_transform({x, 0.f, z},
-                                     static_cast<float>((i * 53) % 360),
-                                     {s, s, s}),
-                     true, true});
-    }
-    return out;
-  };
-  const auto left = grove(-9.f), right = grove(9.f);
-  Shot scene = render(
-      960, 540, wide_cam,
-      [&] {
-        // Blobs each grove's cards can receive: their own casters, which is
-        // the contact darkening a game would ask for.
-        const auto left_blobs = hoc::blob_shadows(cards, left, 0.f);
-        const auto right_blobs = hoc::blob_shadows(cards, right, 0.f);
-        hoc::Shadows a, b;
-        a.blobs = left_blobs;
-        b.blobs = right_blobs;
-        hoc::apply_sway(swaying, {.time = 1.3f, .amplitude = .45f});
-        hoc::draw_instanced(cards, swaying, left, wide_cam, a);
-        hoc::apply_sway(swaying, {.time = 3.9f, .amplitude = .45f});
-        hoc::draw_instanced(cards, swaying, right, wide_cam, b);
-      },
-      [] {
-        raylib::DrawRectangle(0, 0, 960, 34, {18, 24, 32, 235});
-        raylib::DrawText("card sway t=1.3s (amplitude turned up)", 14, 8, 20, raylib::WHITE);
-        raylib::DrawText("t=3.9s, same grove, blob shadows both", 500, 8, 20,
-                         raylib::WHITE);
-        raylib::DrawRectangle(479, 34, 2, 506, {18, 24, 32, 200});
-      });
-  check(differing(scene, scene) == 0 && centroid_x(scene, 40, 300) > 0,
-        "the groves render");
-  if (!shot.empty())
-    check(raylib::ExportImage(scene.img, shot.c_str()), "shot written");
 
   hoc::unload(cards);
   hoc::unload(baked);

@@ -33,10 +33,10 @@
 // Route baking and drawing through backend APIs so sokol/Metal get cards too.
 #ifdef AFTER_HOURS_USE_RAYLIB
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <algorithm>
 #include <format>
 #include <initializer_list>
 #include <span>
@@ -48,7 +48,6 @@
 #include "../logging.h"
 #include "blob_shadow.h"
 #include "eye_position.h"
-#include "math3d.h"
 #include "models.h"
 
 namespace afterhours::house_of_cards {
@@ -224,8 +223,7 @@ in vec3 normal;
 out vec4 finalColor;
 void main() { finalColor = vec4(normalize(normal) * 0.5 + 0.5, 1.0); })";
 
-// load_shader assembles the vertex shader as "#version 330", CARD_VS_HEAD,
-// the caller's vertex-offset snippet (or the zero default), CARD_VS_BODY.
+// load_shader: "#version 330" + HEAD + offset snippet + BODY.
 inline const char *CARD_VS_HEAD = R"(
 in vec3 vertexPosition;
 in mat4 instanceTransform;
@@ -249,9 +247,7 @@ vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
 
 inline const char *CARD_VS_BODY = R"(
 void main() {
-  // Per-instance shadow flags ride in m11 (1 casts, 2 receives); see
-  // Instance. Strip the spare row before the matrix does any work, so an
-  // ordinary transform, which has zeros there, behaves exactly as before.
+  // Shadow flags ride in m11 (1 casts, 2 receives); strip that row.
   mat4 model = instanceTransform;
   float flags = instanceTransform[2][3];
   model[0][3] = 0.0;
@@ -274,15 +270,11 @@ void main() {
                     sqrt(max(dist * dist - radius * radius, 0.01 * radius * radius));
   // GenMeshPlane lies in XZ facing +Y; x -> r, z -> -u keeps it facing us.
   vec3 p = center + (vertexPosition.x * r - vertexPosition.z * u) * half_size;
-  // Height in the model's own space, 0 at the bottom of its bounding sphere
-  // and 1 at the top, so a hook can keep bases planted.
   float height_weight =
       clamp((p.y - (center.y - radius)) / (2.0 * radius), 0.0, 1.0);
   vec3 world_center = (model * vec4(center, 1.0)).xyz;
   vec3 offset = card_vertex_offset(p, height_weight, world_center, r, u);
-  // fragPos stays where the bake was. The quad is only a window the fragment
-  // shader casts a ray through, so moving both together would move nothing
-  // you can see; moving the vertex alone is what bends the image.
+  // fragPos must stay put: moving it with the vertex would look still.
   fragPos = p;
   fragCam = cam;
   gl_Position = mvp * model * vec4(p + offset, 1.0);
@@ -306,8 +298,6 @@ uniform float radius;
 uniform int grid;
 uniform int tile;
 uniform int steps;
-// Blob shadows a receiving card can sit in: centre and radii, then alpha.
-// Count 0, which is the default, costs the loop nothing.
 uniform vec4 ahBlobShadow[16];  // x, y, z, alpha
 uniform vec2 ahBlobRadii[16];
 uniform int ahBlobCount;
@@ -321,8 +311,7 @@ float ah_blob_shadow_factor(vec3 world_pos) {
     if (i >= ahBlobCount) break;
     vec2 d = (world_pos.xz - ahBlobShadow[i].xz) / max(ahBlobRadii[i], vec2(0.001));
     float inside = clamp(1.0 - dot(d, d), 0.0, 1.0);
-    // A blob is a ground projection, so it fades out up the card instead of
-    // painting a dark stripe to the crown.
+    // Fade the blob out up the card.
     float up = clamp(1.0 - (world_pos.y - ahBlobShadow[i].y) /
                                max(ahBlobReceiveHeight, 0.001),
                      0.0, 1.0);
@@ -416,8 +405,6 @@ void main() {
   vec4 c = w.x * c0 + w.y * c1 + w.z * c2;
   if (c.a < 0.5) discard;
   vec3 albedo = (c.rgb / c.a) * colDiffuse.rgb;
-  // Blend hit points the way the colours were: lighting wants one, and so
-  // does sitting inside somebody else's blob shadow.
   vec3 hit = (w.x * c0.a * h0 + w.y * c1.a * h1 + w.z * c2.a * h2) / c.a;
   vec3 world_pos = (fragModel * vec4(hit, 1.0)).xyz;
 #ifdef LIT
@@ -554,8 +541,7 @@ inline void finish(Cards &cards) {
     raylib::SetTextureFilter(*t, raylib::TEXTURE_FILTER_BILINEAR);
     raylib::SetTextureWrap(*t, raylib::TEXTURE_WRAP_CLAMP);
   }
-  // Rows, so a vertex-offset hook can bend a card rather than only shear
-  // it. The ray each pixel casts doesn't care how the window is divided.
+  // Rows let a vertex-offset hook bend a card, not just shear it.
   cards.quad = raylib::GenMeshPlane(2.f, 2.f, 1, 8);
   cards.material = raylib::LoadMaterialDefault();
   cards.material.maps[raylib::MATERIAL_MAP_DIFFUSE].texture = cards.color;
@@ -623,18 +609,8 @@ inline void unload(Cards &cards) {
 // models.h) cards are lit like real models drawn with load_lit_shader; call
 // apply_lighting, or set the function's own uniforms, before drawing.
 // Without it they are unlit, like raylib's default shader.
-// The vertex-offset hook. A snippet defines
-//
-//   vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
-//                           vec3 right, vec3 up)
-//
-// and returns how far to move that vertex, in the model's own space. `p` is
-// the vertex where the bake put it, `height_weight` runs 0 at the bottom of
-// the bounding sphere to 1 at the top, and `right`/`up` are the card's own
-// axes, so an offset along `right` always reads as sideways on screen.
-// Declare your own uniforms in the snippet and set them before drawing,
-// exactly as a lighting function does. Pass SWAY below for wind, or nothing
-// for the cards you have today.
+// Offset snippet defines `vec3 card_vertex_offset(p, height_weight,
+// world_center, right, up)` in model space; SWAY is wind.
 inline const char *SWAY = R"(
 uniform float ahSwayTime;
 uniform float ahSwayStrength;
@@ -642,10 +618,7 @@ uniform float ahSwayAmplitude;
 uniform float ahSwayPhase;
 vec3 card_vertex_offset(vec3 p, float height_weight, vec3 world_center,
                         vec3 right, vec3 up) {
-  // Smoothstepped, so the bottom of a card stays planted and the crown does
-  // the moving. The phase comes from where the card stands, which makes it
-  // deterministic: the same grove at the same time always looks the same,
-  // and neighbours still don't move in lockstep.
+  // Phase from position: same grove + time always looks the same.
   float w = height_weight * height_weight * (3.0 - 2.0 * height_weight);
   float phase = ahSwayPhase + world_center.x * 0.4 + world_center.z * 0.3;
   float sway = (sin(ahSwayTime * 1.2 + phase) * 0.65 +
@@ -662,7 +635,6 @@ struct Sway {
   float phase = 0.f;      // added to every card's own phase
 };
 
-// Sets SWAY's uniforms on a shader built with it.
 inline void apply_sway(ShaderType shader, const Sway &sway) {
   const auto set = [&](const char *name, float value) {
     const int loc = raylib::GetShaderLocation(shader, name);
@@ -675,36 +647,22 @@ inline void apply_sway(ShaderType shader, const Sway &sway) {
   set("ahSwayPhase", sway.phase);
 }
 
-// One card, and whether it takes part in shadows. Both flags are off unless
-// you ask, because a card past 60 m doesn't need either.
-//
-// On main these drive blob shadows: a casting card draws a ground blob (or
-// hands you one through blob_shadows()), and a receiving card darkens where
-// it stands inside a blob you pass in. A real shadow map isn't here yet, and
-// the flags are shaped so one can consume them without a second spelling:
-// casters are just the instances with `casts_shadow`, and the receiving bit
-// rides in the instance matrix's m11, where a shadow-map shader can read it
-// the same way this one does. Nothing about the flags is blob-specific.
+// Shadow flags drive blobs today; the m11 bits suit a shadow map later.
 struct Instance {
   MatrixType transform{};
   bool casts_shadow = false;
   bool receives_shadow = false;
 };
 
-// What the shadow flags need beyond the cards themselves.
 struct Shadows {
   float ground_y = 0.f;
   BlobShadowConfig blob{};
-  // Blobs receiving cards can sit in, from cards or from anything else that
-  // calls compute_blob_shadow(). The nearest 16 aren't picked for you; hand
-  // over the ones near the camera.
+  // First 16 only; hand over the ones near the camera.
   std::span<const BlobShadow> blobs{};
   float receive_height = 4.f; // world units up a card before a blob fades out
 };
 
-// Ground blobs for the casting instances, sized from the bake's bounding
-// radius and the instance's own scale. Foliage past the blob config's max
-// height fades like any other blob, so a flying card won't drag one along.
+// Ground blobs for casting instances.
 inline std::vector<BlobShadow> blob_shadows(const Cards &cards,
                                             std::span<const Instance> instances,
                                             float ground_y,
@@ -716,8 +674,7 @@ inline std::vector<BlobShadow> blob_shadows(const Cards &cards,
         vector3_transform(cards.meta.center, instance.transform);
     const MatrixType &m = instance.transform;
     const float scale = std::sqrt(m.m0 * m.m0 + m.m1 * m.m1 + m.m2 * m.m2);
-    // The base, not the centre: a tree whose centre is three metres up still
-    // stands on the ground, and compute_blob_shadow reads height as lift.
+    // Base, not centre: compute_blob_shadow reads height as lift.
     const float base_y = center.y - cards.meta.radius * scale;
     out.push_back(compute_blob_shadow(
         {center.x, base_y, center.z}, cards.meta.radius * scale * 0.8f,
@@ -757,8 +714,7 @@ inline ShaderType load_shader(const char *lighting = nullptr,
 }
 
 namespace detail {
-// `blobs` empty still uploads a count of 0: a shader keeps its uniforms, so
-// a plain draw after a shadowed one would otherwise inherit its blobs.
+// Always upload the count, or a plain draw inherits old blobs.
 inline void draw_cards(Cards &cards, ShaderType shader,
                        const MatrixType *transforms, int count,
                        const Camera3D &camera, int parallax_steps,
@@ -805,11 +761,7 @@ inline void draw_instanced(Cards &cards, ShaderType shader,
                      {}, 0.f);
 }
 
-// The same draw for instances that carry shadow flags. Casting cards put a
-// blob on the ground first, so call this after the ground and the blobs land
-// under the cards; receiving cards darken inside `shadows.blobs`. A card
-// that does both isn't darkened by its own blob unless you pass that blob in,
-// which is your choice to make.
+// Flagged draw; call after the ground so blobs land under the cards.
 inline void draw_instanced(Cards &cards, ShaderType shader,
                            std::span<const Instance> instances,
                            const Camera3D &camera, const Shadows &shadows = {},
