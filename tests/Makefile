@@ -339,6 +339,7 @@ lighting_zones_test \
 	draw_commands_test \
 	raw_draw_test \
 	collision_queries_test \
+	collision_shapes_test \
 	effect_uniforms_test \
 	texture_raii_test \
 	cpu_image_test \
@@ -668,6 +669,7 @@ RAYLIB_TESTS := \
 	layout_inspector_test \
 	raw_draw_test \
 	collision_queries_test \
+	collision_shapes_test \
 	effect_uniforms_test \
 	texture_raii_test \
 	cpu_image_test \
@@ -963,6 +965,7 @@ $(OUT)/mesh3d_test: ../src/plugins/files.cpp
 $(OUT)/textured_mesh_test: ../src/plugins/files.cpp ../src/drawing_helpers_3d.h ../src/backends/raylib/drawing_helpers_3d.h
 $(OUT)/sokol_textured_mesh_test: ../src/plugins/files.cpp
 $(OUT)/camera3d_test: ../src/plugins/files.cpp ../src/plugins/camera3d.h
+$(OUT)/collision_shapes_test: ../src/plugins/files.cpp ../src/plugins/collision_shapes.h
 $(OUT)/audio_engine_test: ../src/plugins/files.cpp
 $(OUT)/graphics_window_test: ../src/plugins/files.cpp
 $(OUT)/files_misc_test: ../src/plugins/files.cpp
