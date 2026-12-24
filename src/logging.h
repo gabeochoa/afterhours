@@ -37,6 +37,13 @@ inline void set_trace_log_callback(void (*callback)(int, const char *)) {
   trace_log_callback = callback;
 }
 
+// <syslog.h> (via sokol_log.h) macros would hijack our log levels.
+#undef LOG_TRACE
+#undef LOG_DEBUG
+#undef LOG_INFO
+#undef LOG_WARN
+#undef LOG_ERROR
+
 namespace afterhours {
 
 // Not LogLevel: nine games define a global one for their replaced

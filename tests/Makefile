@@ -4,6 +4,7 @@
 #   make        - Build all tests
 #   make test   - Build and run all tests
 #   make win-vulkan - Cross-build sokol tests for Windows/Vulkan -> output/win/*.exe
+#   make linux-vulkan - Build the same tests natively on Linux -> output/linux/
 #   make clean  - Remove test binaries
 
 CXX := clang++
@@ -982,34 +983,68 @@ $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 
-# Windows/Vulkan cross-build (from macOS, via zig). The .exes link on the Mac
-# and run on the Windows box. They render headless and read pixels back, so
-# they can't run until the headless device + capture land (Phases 3-4);
-# in this phase linking is the check. Not part of `all`.
-# Header edits don't rebuild the .exes (no .d tracking here, same trap as
-# the Metal rules); delete output/win/ to force a rebuild.
-WIN_VULKAN_OUT := $(OUT)/win
-WIN_VULKAN_TESTS := sokol_blend_test sokol_geometry_test sokol_raw_draw_test sokol_effect_uniforms_test sokol_texture_raii_test sokol_cpu_image_test sokol_mesh3d_test sokol_audio_engine_test sokol_graphics_window_test sokol_files_misc_test sokol_math3d_test sokol_low_level_draw_test sokol_vao_test sokol_hidpi_test \
+# Vulkan tests: Windows cross-links via zig, Linux runs headless. Not in `all`;
+# no .d tracking, so delete output/win or output/linux to force a rebuild.
+VULKAN_TESTS := sokol_blend_test sokol_geometry_test sokol_raw_draw_test sokol_effect_uniforms_test sokol_texture_raii_test sokol_cpu_image_test sokol_mesh3d_test sokol_audio_engine_test sokol_graphics_window_test sokol_files_misc_test sokol_math3d_test sokol_low_level_draw_test sokol_vao_test sokol_hidpi_test \
 	sokol_resize_test sokol_include_order_test sokol_screenshot_test
-WIN_VULKAN_BINS := $(addprefix $(WIN_VULKAN_OUT)/,$(addsuffix .exe,$(WIN_VULKAN_TESTS))) \
-	$(WIN_VULKAN_OUT)/render_capture_vulkan_test.exe
+VULKAN_INCLUDES := $(INCLUDES) -isystem $(AFTERHOURS_ROOT)/vendor/vulkan/include
+VULKAN_DEFINES := -DAFTER_HOURS_USE_VULKAN \
+	-DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+
+WIN_VULKAN_OUT := $(OUT)/win
+WIN_VULKAN_BINS := $(addprefix $(WIN_VULKAN_OUT)/,$(addsuffix .exe,$(VULKAN_TESTS))) \
+	$(WIN_VULKAN_OUT)/render_capture_vulkan_test.exe $(WIN_VULKAN_OUT)/vulkan_probe.exe
 WIN_VULKAN_CXXFLAGS := -std=c++20 -Wall -Wextra -g -target x86_64-windows-gnu \
-	-DAFTER_HOURS_USE_VULKAN
-WIN_VULKAN_INCLUDES := $(INCLUDES) -isystem $(AFTERHOURS_ROOT)/vendor/vulkan/include
+	$(VULKAN_DEFINES)
 WIN_VULKAN_LDFLAGS := -lvulkan-1 -lkernel32 -luser32 -lshell32 -lgdi32 -lole32
 
 $(WIN_VULKAN_OUT)/libvulkan-1.a: $(AFTERHOURS_ROOT)/vendor/vulkan/vulkan-1.def
 	@mkdir -p $(WIN_VULKAN_OUT)
 	zig dlltool -d $< -l $@ -m i386:x86-64
 
-$(WIN_VULKAN_OUT)/%.exe: %.cpp ../examples/web/sokol_impl.cc $(WIN_VULKAN_OUT)/libvulkan-1.a
-	zig c++ $(WIN_VULKAN_CXXFLAGS) $(WIN_VULKAN_INCLUDES) $(filter %.cpp %.cc,$^) -L$(WIN_VULKAN_OUT) $(WIN_VULKAN_LDFLAGS) -o $@
+$(WIN_VULKAN_OUT)/sokol_impl.o: ../examples/web/sokol_impl.cc
+$(WIN_VULKAN_OUT)/files.o: ../src/plugins/files.cpp
+$(WIN_VULKAN_OUT)/sokol_impl.o $(WIN_VULKAN_OUT)/files.o:
+	@mkdir -p $(WIN_VULKAN_OUT)
+	zig c++ $(WIN_VULKAN_CXXFLAGS) $(VULKAN_INCLUDES) -c $< -o $@
 
-$(WIN_VULKAN_OUT)/render_capture_vulkan_test.exe: render_capture_test.cpp ../examples/web/sokol_impl.cc $(WIN_VULKAN_OUT)/libvulkan-1.a
-	zig c++ $(WIN_VULKAN_CXXFLAGS) $(WIN_VULKAN_INCLUDES) $(filter %.cpp %.cc,$^) -L$(WIN_VULKAN_OUT) $(WIN_VULKAN_LDFLAGS) -o $@
+$(WIN_VULKAN_OUT)/vulkan_probe.exe: vulkan_probe.cpp $(WIN_VULKAN_OUT)/libvulkan-1.a
+	zig c++ $(WIN_VULKAN_CXXFLAGS) $(VULKAN_INCLUDES) $< -L$(WIN_VULKAN_OUT) -lvulkan-1 -o $@
+
+$(WIN_VULKAN_OUT)/%.exe: %.cpp $(WIN_VULKAN_OUT)/sokol_impl.o $(WIN_VULKAN_OUT)/files.o $(WIN_VULKAN_OUT)/libvulkan-1.a
+	zig c++ $(WIN_VULKAN_CXXFLAGS) $(VULKAN_INCLUDES) $(filter %.cpp %.o,$^) -L$(WIN_VULKAN_OUT) $(WIN_VULKAN_LDFLAGS) -o $@
+
+$(WIN_VULKAN_OUT)/render_capture_vulkan_test.exe: render_capture_test.cpp $(WIN_VULKAN_OUT)/sokol_impl.o $(WIN_VULKAN_OUT)/files.o $(WIN_VULKAN_OUT)/libvulkan-1.a
+	zig c++ $(WIN_VULKAN_CXXFLAGS) $(VULKAN_INCLUDES) $(filter %.cpp %.o,$^) -L$(WIN_VULKAN_OUT) $(WIN_VULKAN_LDFLAGS) -o $@
 
 win-vulkan: $(WIN_VULKAN_BINS)
 .PHONY: win-vulkan
+
+# X11/PulseAudio dev packages are needed even though headless opens neither.
+LINUX_VULKAN_OUT := $(OUT)/linux
+LINUX_VULKAN_BINS := $(addprefix $(LINUX_VULKAN_OUT)/,$(VULKAN_TESTS)) \
+	$(LINUX_VULKAN_OUT)/render_capture_vulkan_test $(LINUX_VULKAN_OUT)/vulkan_probe
+LINUX_VULKAN_CXXFLAGS := -std=c++20 -Wall -Wextra -g $(VULKAN_DEFINES)
+LINUX_VULKAN_LDFLAGS := -lvulkan -lX11 -lXi -lXcursor -lpulse-simple -lpulse -ldl -lpthread -lm
+
+$(LINUX_VULKAN_OUT)/sokol_impl.o: ../examples/web/sokol_impl.cc
+$(LINUX_VULKAN_OUT)/files.o: ../src/plugins/files.cpp
+$(LINUX_VULKAN_OUT)/sokol_impl.o $(LINUX_VULKAN_OUT)/files.o:
+	@mkdir -p $(LINUX_VULKAN_OUT)
+	$(CXX) $(LINUX_VULKAN_CXXFLAGS) $(VULKAN_INCLUDES) -c $< -o $@
+
+$(LINUX_VULKAN_OUT)/vulkan_probe: vulkan_probe.cpp
+	@mkdir -p $(LINUX_VULKAN_OUT)
+	$(CXX) $(LINUX_VULKAN_CXXFLAGS) $(VULKAN_INCLUDES) $< -lvulkan -o $@
+
+$(LINUX_VULKAN_OUT)/%: %.cpp $(LINUX_VULKAN_OUT)/sokol_impl.o $(LINUX_VULKAN_OUT)/files.o
+	$(CXX) $(LINUX_VULKAN_CXXFLAGS) $(VULKAN_INCLUDES) $(filter %.cpp %.o,$^) $(LINUX_VULKAN_LDFLAGS) -o $@
+
+$(LINUX_VULKAN_OUT)/render_capture_vulkan_test: render_capture_test.cpp $(LINUX_VULKAN_OUT)/sokol_impl.o $(LINUX_VULKAN_OUT)/files.o
+	$(CXX) $(LINUX_VULKAN_CXXFLAGS) $(VULKAN_INCLUDES) $(filter %.cpp %.o,$^) $(LINUX_VULKAN_LDFLAGS) -o $@
+
+linux-vulkan: $(LINUX_VULKAN_BINS)
+.PHONY: linux-vulkan
 
 # Runs every test even when one fails, then reports. The old loop dropped each
 # exit code, so only the last test's status escaped and a red suite read green.
@@ -1030,7 +1065,7 @@ clean:
 	rm -rf $(TEST_BINS) $(addsuffix .d,$(TEST_BINS)) $(addsuffix .dSYM,$(TEST_BINS))
 	rm -f input_system_mouse_delta_backend_smoke.o smoke_raylib.o smoke_sokol.o
 	rm -rf $(INCLUDE_ROOT)
-	rm -rf $(WIN_VULKAN_OUT)
+	rm -rf $(WIN_VULKAN_OUT) $(LINUX_VULKAN_OUT)
 
 -include $(wildcard $(OUT)/*.d)
 

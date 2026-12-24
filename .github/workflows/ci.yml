@@ -92,3 +92,48 @@ jobs:
           output/json_test.exe
           output/settings_comment_test.exe
           output/mcp_server_test.exe
+
+  linux-vulkan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # Validation layers: debug device creation fails without them.
+      - name: Install Vulkan, X11 and PulseAudio
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libfmt-dev libvulkan-dev \
+            mesa-vulkan-drivers vulkan-validationlayers \
+            libx11-dev libxi-dev libxcursor-dev libpulse-dev
+          ls /usr/share/vulkan/icd.d
+
+      - name: Build the Linux Vulkan tests
+        run: make -C tests linux-vulkan -j4
+
+      - name: Run them against lavapipe
+        shell: bash
+        run: |
+          icd=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)
+          echo "ICD: $icd"
+          VK_ICD_FILENAMES="$icd" LIBGL_ALWAYS_SOFTWARE=1 \
+            bash tests/run_linux_vulkan.sh
+
+  windows-vulkan-cross:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # Link only: hosted runners have no Vulkan driver.
+      - name: Install zig
+        run: |
+          curl -fsSL -o /tmp/zig.tar.xz \
+            https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
+          echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  /tmp/zig.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/zig.tar.xz -C /tmp
+          echo "/tmp/zig-x86_64-linux-0.17.1" >> "$GITHUB_PATH"
+
+      - name: Cross-build the Windows Vulkan tests
+        run: |
+          zig version
+          make -C tests win-vulkan -j4
+          ls output/win/*.exe

@@ -46,8 +46,8 @@
 // Derived: backend selection. Define your backend macro before including
 // any afterhours header (or via -D); a late define is silently ignored.
 // Default: raylib. To use sokol, define AFTER_HOURS_USE_SOKOL and the API
-// is picked by platform (Metal on Apple, Vulkan on Windows, GLES3 on
-// Emscripten). AFTER_HOURS_USE_METAL is a legacy alias for USE_SOKOL;
+// is picked by platform (Metal on Apple, Vulkan on Windows and Linux, GLES3
+// on Emscripten). AFTER_HOURS_USE_METAL is a legacy alias for USE_SOKOL;
 // AFTER_HOURS_USE_VULKAN forces the Vulkan API. AFTER_HOURS_USE_NONE
 #if defined(AFTER_HOURS_USE_D3D11)
 #error "AFTER_HOURS_USE_D3D11 is not implemented yet"
@@ -93,7 +93,7 @@
 #define SOKOL_VULKAN 1
 #elif defined(__APPLE__)
 #define SOKOL_METAL 1
-#elif defined(_WIN32)
+#elif defined(_WIN32) || defined(__linux__)
 #define SOKOL_VULKAN 1
 #elif defined(__EMSCRIPTEN__)
 #define SOKOL_GLES3 1

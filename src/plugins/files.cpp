@@ -1,8 +1,12 @@
 #define AFTERHOURS_FILES_CPP_COMPILED
 
 // No graphics needed in this TU; none backend keeps <raylib.h> out of this Windows TU.
+// All graphics backends, or Vulkan trips the mutual-exclusion error.
 #if defined(_WIN32)
 #undef AFTER_HOURS_USE_RAYLIB
+#undef AFTER_HOURS_USE_SOKOL
+#undef AFTER_HOURS_USE_METAL
+#undef AFTER_HOURS_USE_VULKAN
 #define AFTER_HOURS_USE_NONE
 #endif
 
