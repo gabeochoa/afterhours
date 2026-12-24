@@ -44,7 +44,6 @@ int main() {
   auto first = pool.submit_keyed("thumb:1", blocking(1), deliver);
   CHECK(first.has_value()); CHECK(pool.has_key("thumb:1"));
   CHECK(eventually([&]{ return ran == 1; }));
-  // Duplicate while running: same id, its work never runs
   CHECK(pool.submit_keyed("thumb:1", blocking(2), deliver) == first);
   auto queued = pool.submit_keyed("thumb:2", blocking(3), deliver);
   CHECK(queued && queued != first);
@@ -56,7 +55,6 @@ int main() {
   CHECK(pool.submit_keyed("thumb:1", blocking(5), deliver) == first); // still in mailbox
   CHECK(pool.drain() == 2); CHECK(delivered == 2); CHECK(last == 3);
   CHECK(!pool.has_key("thumb:1"));
-  // Key free after delivery; delivery may resubmit its own key
   bool resubmitted = false;
   auto again = pool.submit_keyed("thumb:1", [](std::stop_token){ return 7; },
     [&](int v){ last = v; resubmitted = pool.submit_keyed("thumb:1", [](std::stop_token){ return 8; }, [&](int w){ last = w; }).has_value(); });
@@ -64,7 +62,6 @@ int main() {
   CHECK(eventually([&]{ return pool.drain() > 0; }));
   CHECK(resubmitted && last == 7);
   CHECK(eventually([&]{ return pool.drain() > 0; })); CHECK(last == 8);
-  // Cancel frees the key even for a queued job
   release = false;
   pool.submit_keyed("block", blocking(1), deliver);
   CHECK(eventually([&]{ return ran == 3; }));
@@ -74,7 +71,6 @@ int main() {
   CHECK(pool.submit_keyed("victim", [](std::stop_token){ return 3; }, deliver) != victim);
   release = true;
   CHECK(eventually([&]{ pool.drain(); return last == 3; }));
-  // Capacity refusal claims nothing (1 slot, blocked worker + 1 queued)
   jobs::Pool small(1, 1); release = false; ran = 0;
   small.submit_keyed("a", blocking(1), deliver);
   CHECK(eventually([&]{ return ran == 1; }));

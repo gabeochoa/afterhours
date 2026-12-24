@@ -54,11 +54,9 @@ inline std::vector<std::string_view> segments(std::string_view value) {
     value.remove_prefix(slash + 1);
   }
 }
-} // namespace path_glob_detail
+}
 
-// ** crosses directories (including none); * and ? stay inside a segment.
-// Separators are '/', and matching is byte-wise and case-sensitive, unlike
-// the fnmatch this replaces, so Windows gets the same answers.
+// ** crosses directories including none; byte-wise, case-sensitive, '/' only.
 inline bool path_glob_matches(std::string_view pattern, std::string_view path) {
   const auto patterns = path_glob_detail::segments(pattern);
   const auto parts = path_glob_detail::segments(path);
@@ -78,4 +76,4 @@ inline bool path_glob_matches(std::string_view pattern, std::string_view path) {
   return match.back().back();
 }
 
-} // namespace afterhours
+}

@@ -53,7 +53,7 @@ class Pool {
   std::deque<Done> mailbox;
   std::vector<std::optional<Running>> running;
   std::vector<std::thread> workers;
-  std::map<std::string, JobId> keyed;
+  std::map<std::string, JobId, std::less<>> keyed;
   std::thread::id owner = std::this_thread::get_id();
   size_t capacity;
   size_t background_limit;
@@ -113,6 +113,9 @@ public:
   ~Pool() { shutdown(); }
 
 private:
+  void free_key(JobId id) {
+    std::erase_if(keyed, [id](const auto &entry) { return entry.second == id; });
+  }
   template <class Work, class Deliver>
   std::optional<JobId> submit_impl(std::string_view key, Work work,
                                    Deliver deliver, Priority priority) {
@@ -126,10 +129,8 @@ private:
       };
     };
     std::lock_guard lock(mutex);
-    if (!key.empty()) {
-      if (const auto found = keyed.find(std::string(key)); found != keyed.end())
-        return found->second;
-    }
+    if (const auto found = keyed.find(key); found != keyed.end())
+      return found->second;
     const size_t queued = foreground.size() + background.size();
     const size_t limit = priority == Priority::Background
                              ? capacity - capacity / 4
@@ -150,12 +151,7 @@ public:
     return submit_impl({}, std::move(work), std::move(deliver), priority);
   }
 
-  // One live job per key. A duplicate while the first is queued, running,
-  // or waiting in the mailbox returns the first job's id and drops its own
-  // work and delivery, so per-frame "make sure this is loading" calls are
-  // cheap. The key frees just before delivery runs, which lets a delivery
-  // resubmit its own key; cancel frees it too. A capacity refusal claims
-  // nothing.
+  // Duplicate returns live id; key frees before delivery/cancel, refusal claims nothing.
   template <class Work, class Deliver>
   std::optional<JobId> submit_keyed(std::string_view key, Work work,
                                     Deliver deliver,
@@ -169,7 +165,7 @@ public:
 
   bool has_key(std::string_view key) {
     std::lock_guard lock(mutex);
-    return keyed.contains(std::string(key));
+    return keyed.contains(key);
   }
 
   void cancel(JobId id) {
@@ -179,7 +175,7 @@ public:
     for (auto &slot : running)
       if (slot && slot->id == id) slot->stop.request_stop();
     std::erase_if(mailbox, [id](const Done &done) { return done.id == id; });
-    std::erase_if(keyed, [id](const auto &entry) { return entry.second == id; });
+    free_key(id);
   }
 
   size_t drain() {
@@ -195,11 +191,9 @@ public:
       {
         std::lock_guard lock(mutex);
         if (mailbox.empty()) break;
-        const JobId id = mailbox.front().id;
         deliver = std::move(mailbox.front().deliver);
+        free_key(mailbox.front().id);
         mailbox.pop_front();
-        std::erase_if(keyed,
-                      [id](const auto &entry) { return entry.second == id; });
       }
       deliver();
     }
