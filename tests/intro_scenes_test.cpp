@@ -4,7 +4,6 @@
 #include <afterhours/src/plugins/intro_scenes.h>
 
 #include <cstdio>
-#include <cstdlib>
 
 using namespace afterhours;
 static int run = 0, passed = 0;
@@ -57,45 +56,35 @@ int main() {
     return capture_render_texture_rgba(graphics::get_render_texture());
   };
 
-  seq.update(0.2f); // logo held
+  seq.update(0.2f);
   auto shot = frame();
   CHECK(shot && ink(*shot) > 800);
   seq.skip();
   seq.update(0.2f);
   shot = frame();
-  CHECK(shot && ink(*shot) > 2000); // the texture card
+  CHECK(shot && ink(*shot) > 2000);
   seq.skip();
   seq.update(0.2f);
   CHECK(frame().has_value());
   seq.skip();
 
-  // Loading holds until the game says it is done, however long that is.
   loading.set(seq, 0.62f, "Loading furniture");
   seq.update(30.f);
   CHECK(!seq.finished() && seq.index() == 3);
   CHECK(seq.progress() == 0.62f);
   shot = frame();
   CHECK(shot && ink(*shot) > 1000);
-  // The bar is lit to about 62% and dark after it.
   if (shot) {
     const int y = static_cast<int>(500 * 0.54f) + 9;
     auto green = [&](int x) {
       return shot->pixels[(static_cast<size_t>(y) * shot->width + x) * 4 + 1];
     };
-    printf("  bar green early %d late %d\n", green(200), green(620));
     CHECK(green(200) > 150 && green(620) < 90);
-    if (const char *path = std::getenv("AH_GAPS2_SHOT")) {
-      raylib::Image img{const_cast<unsigned char *>(shot->pixels.data()),
-                        shot->width, shot->height, 1,
-                        raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-      CHECK(raylib::ExportImage(img, path));
-    }
   }
   loading.set(seq, 1.f, "Ready");
   seq.update(2.f);
   CHECK(seq.finished() && finished == 1);
 
-  // finish_all is the returning player.
   IntroSequence again;
   int done = 0;
   again.on_finished([&] { done++; });

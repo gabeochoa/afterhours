@@ -48,9 +48,6 @@ struct IntroSequence {
     advance();
   }
 
-  // A returning player, a test, a --skip-intro flag: done now, finished
-  // callback and all. Loading steps are not honoured here by design --
-  // whoever calls this has decided the game is ready or does not care.
   void finish_all() {
     current_step = steps.size();
     finish();

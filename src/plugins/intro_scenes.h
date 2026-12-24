@@ -1,22 +1,5 @@
 #pragma once
 
-// The cards every game rebuilds: a logo, a powered-by, a loading screen.
-//
-// IntroSequence already owned the timing; the scenes were still per-game.
-// These are steps, themed by colour and a caller-supplied font, with no
-// asset assumptions beyond an optional texture:
-//
-//   intro::Loading loading;
-//   IntroSequence seq;
-//   seq.add(intro::logo_card(theme, "Pub Panic!", "a tiny bar"));
-//   seq.add(intro::engine_card(theme));
-//   seq.add(intro::loading_scene(theme, loading));
-//   // as preload runs:
-//   loading.set(seq, done / total, "Loading furniture");
-//
-// Artwork and brand timing stay the game's. Text is drawn with the font it
-// is handed, which after G-P10 is a real face even headless and before any
-// game font has loaded -- the exact moment these scenes run.
 
 #include <algorithm>
 #include <functional>
@@ -50,11 +33,8 @@ inline Color faded(Color c, float alpha) {
       c.a * std::clamp(alpha, 0.f, 1.f));
   return c;
 }
-inline void backdrop(const Theme &theme, float alpha) {
+inline void backdrop(const Theme &theme) {
   const Vector2Type size = theme.size();
-  // The background does not fade with the card: fading a near-black rect
-  // over last frame's game is a flash of the game, not a fade.
-  (void)alpha;
   draw_rectangle({0, 0, size.x, size.y}, theme.background);
 }
 inline void centred(const Theme &theme, const std::string &text, float y,
@@ -79,7 +59,7 @@ inline IntroSequence::Step step(const Theme &theme,
 inline IntroSequence::Step logo_card(Theme theme, std::string title,
                                      std::string subtitle = {}) {
   return detail::step(theme, [theme, title, subtitle](float alpha) {
-    detail::backdrop(theme, alpha);
+    detail::backdrop(theme);
     const Vector2Type size = theme.size();
     detail::centred(theme, title, size.y * 0.42f, 56.f, theme.ink, alpha);
     detail::centred(theme, subtitle, size.y * 0.42f + 76.f, 22.f,
@@ -87,13 +67,11 @@ inline IntroSequence::Step logo_card(Theme theme, std::string title,
   });
 }
 
-// A texture card, fitted inside the viewport with its aspect kept. The
-// caller owns the texture; a logo with transparency is the whole point.
 inline IntroSequence::Step texture_card(Theme theme, TextureType texture,
                                         RectangleType source,
                                         std::string caption = {}) {
   return detail::step(theme, [theme, texture, source, caption](float alpha) {
-    detail::backdrop(theme, alpha);
+    detail::backdrop(theme);
     const Vector2Type size = theme.size();
     if (source.width > 0.f && source.height > 0.f) {
       const float scale = std::min(size.x * 0.6f / source.width,
@@ -111,7 +89,7 @@ inline IntroSequence::Step texture_card(Theme theme, TextureType texture,
 inline IntroSequence::Step engine_card(Theme theme,
                                        std::string engine = "afterhours") {
   return detail::step(theme, [theme, engine](float alpha) {
-    detail::backdrop(theme, alpha);
+    detail::backdrop(theme);
     const Vector2Type size = theme.size();
     detail::centred(theme, "powered by", size.y * 0.40f, 20.f, theme.muted,
                     alpha);
@@ -123,7 +101,6 @@ inline IntroSequence::Step engine_card(Theme theme,
 struct Loading {
   float progress = 0.f;
   std::string status;
-  // One call keeps the bar and the sequence's hold in agreement.
   void set(IntroSequence &sequence, float p, std::string what = {}) {
     progress = std::clamp(p, 0.f, 1.f);
     if (!what.empty())
@@ -132,12 +109,13 @@ struct Loading {
   }
 };
 
+// loading must outlive the sequence.
 inline IntroSequence::Step loading_scene(Theme theme, Loading &loading,
                                          std::string title = {}) {
   return detail::step(
       theme,
       [theme, &loading, title](float alpha) {
-        detail::backdrop(theme, alpha);
+        detail::backdrop(theme);
         const Vector2Type size = theme.size();
         detail::centred(theme, title, size.y * 0.36f, 34.f, theme.ink, alpha);
         const float w = std::min(520.f, size.x * 0.7f);
