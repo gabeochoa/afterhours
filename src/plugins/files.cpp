@@ -118,15 +118,10 @@ std::filesystem::path e2e_tmp_base() {
 }
 
 namespace {
-// Every default in one place, so an explicit root or a test scope replaces a
-// field instead of threading another special case through the constructor.
-// Nothing here touches the disk beyond asking where folders would go.
 files::Roots default_roots(const std::string &game_name,
                            const std::string &root_folder) {
   files::Roots out;
 #ifdef __EMSCRIPTEN__
-  // Virtual filesystem: resources are preloaded at the mount point, and the
-  // writable folders live in memory.
   out.resource = fs::path("/") / fs::path(root_folder);
   out.save = fs::path("/save") / game_name;
   out.config = fs::path("/config") / game_name;
@@ -137,8 +132,6 @@ files::Roots default_roots(const std::string &game_name,
   out.config = sago::getConfigHome() / fs::path(game_name);
   out.cache = fs::path(sago::getCacheDir()) / fs::path(game_name);
 #endif
-  // Cache belongs to the job too. It used to keep the platform path here, so
-  // an isolated run still wrote into the real cache.
   if (const fs::path e2e = e2e_tmp_base(); !e2e.empty()) {
     out.save = e2e / "save";
     out.config = e2e / "config";
@@ -165,10 +158,7 @@ files::ProvidesResourcePaths::ProvidesResourcePaths(
   config_folder_path = resolved.config;
   cache_folder_path = resolved.cache;
 
-  // Side effects land in the effective roots, which is what makes a scope
-  // installed before init worth installing: the folder it replaced doesn't
-  // get created just so the program can ignore it. Which folders a platform
-  // creates here hasn't changed.
+  // Resolve before touching disk, so replaced defaults never appear.
   const Roots effective = get_roots();
 #ifdef __EMSCRIPTEN__
   fs::create_directories(effective.cache);
@@ -298,8 +288,7 @@ bool files::maybe_install_e2e_test_roots(int argc, char *argv[]) {
   if (const char *opt_out = std::getenv("AFTERHOURS_NO_E2E_TEMPROOTS");
       opt_out && opt_out[0])
     return false;
-  // Process-wide as well as this thread's scope. A worker spawned later has
-  // no scope of its own, and it must not fall back to the player's folders.
+  // Process-wide too, or a later worker reaches the player's folders.
   installed_test_roots.store(new TestRoots());
   return true;
 }
@@ -326,8 +315,7 @@ files::TestRoots::TestRoots() {
   temp = root / "temp";
   for (const fs::path &dir : {save, config, cache, temp})
     fs::create_directory(dir);
-  scoped = Roots{.resource = {}, .save = save, .config = config, .cache = cache};
-  owned = true;
+  scoped = Roots{.save = save, .config = config, .cache = cache};
 
   previous = active_test_roots;
   active_test_roots = this;
@@ -347,8 +335,7 @@ files::TestRoots::TestRoots(const Roots &roots) : scoped(roots) {
 }
 
 files::TestRoots::~TestRoots() {
-  // Also catches destruction on another thread, where this scope was never
-  // the active one and unstacking it would corrupt that thread's chain.
+  // This also catches destruction on another thread.
   if (active_test_roots != this) {
     log_error("TestRoots destroyed out of order: {}", root.string());
     std::abort();
@@ -356,7 +343,7 @@ files::TestRoots::~TestRoots() {
   active_test_roots = previous;
   TestRoots *installed = this;
   installed_test_roots.compare_exchange_strong(installed, nullptr);
-  if (!owned)
+  if (root.empty())
     return;
   std::error_code ec;
   fs::remove_all(root, ec);

@@ -31,8 +31,6 @@ static fs::path fresh_dir(const char *prefix) {
   return dir;
 }
 
-// One sentinel per writable root, written through the root the caller asked
-// for. Resources are input, so their sentinel goes down before init.
 static void write_sentinels(const files::Roots &roots, const std::string &tag) {
   CHECK(files::write_string_atomic(roots.save / "slot.txt", tag + "-save"));
   CHECK(files::write_string_atomic(roots.config / "slot.txt", tag + "-config"));
@@ -59,8 +57,6 @@ int main() {
   const std::string root_folder = "afh-no-such-resources-" + unique;
   std::vector<fs::path> cleanup;
 
-  // Where the platform would have put this game. The fields hold the resolved
-  // defaults, and the scope is what keeps the probe from creating them.
   files::Roots defaults;
   {
     files::TestRoots probe;
@@ -77,13 +73,12 @@ int main() {
   CHECK(!fs::exists(defaults.resource));
 
   {
-    // One explicit root doesn't drag the other three with it.
     const fs::path base = fresh_dir("afh-roots-partial-");
     cleanup.push_back(base);
     files::ProvidesResourcePaths provider(
         game, files::Roots{.save = base / "saves"}, root_folder);
     CHECK(provider.get_save_path() == base / "saves");
-    CHECK(fs::is_directory(base / "saves")); // the constructor created it
+    CHECK(fs::is_directory(base / "saves"));
     CHECK(provider.get_config_path() == defaults.config);
     CHECK(provider.get_cache_path() == defaults.cache);
     CHECK(provider.get_roots().resource == defaults.resource);
@@ -91,7 +86,6 @@ int main() {
   }
 
   {
-    // E2E_TMPDIR takes the cache with it now.
     const fs::path job = fresh_dir("afh-roots-e2e-");
     cleanup.push_back(job);
     setenv("E2E_TMPDIR", job.c_str(), 1);
@@ -104,7 +98,6 @@ int main() {
   }
 
   {
-    // The plugin, in its own collection, with all four roots named.
     const fs::path base = fresh_dir("afh-roots-plugin-");
     cleanup.push_back(base);
     const files::Roots want{base / "assets", base / "saves", base / "prefs",
@@ -128,8 +121,6 @@ int main() {
           !fs::exists(defaults.cache) && !fs::exists(defaults.resource));
   }
 
-  // init, with a leftover temp in each writable root it sweeps. A temp the
-  // sweep can see proves the sweep ran where the caller pointed it.
   const fs::path base = fresh_dir("afh-roots-init-");
   cleanup.push_back(base);
   const files::Roots want{base / "assets", base / "saves", base / "prefs",
@@ -154,7 +145,6 @@ int main() {
         !fs::exists(defaults.cache) && !fs::exists(defaults.resource));
 
   {
-    // A scope after init. Cache comes along this time, and art stays put.
     files::TestRoots outer;
     CHECK(fs::is_directory(outer.cache));
     CHECK(files::get_cache_path() == outer.cache);
@@ -176,7 +166,6 @@ int main() {
     check_sentinels(files::get_roots(), "outer");
 
     {
-      // Borrowed roots replacing one field: the rest still come from outer.
       const fs::path borrowed = fresh_dir("afh-roots-borrowed-");
       cleanup.push_back(borrowed);
       {
@@ -190,7 +179,6 @@ int main() {
         CHECK(files::write_string_atomic(files::get_cache_path() / "slot.txt",
                                          "borrowed-cache"));
       }
-      // The caller named it, so the caller still has it.
       CHECK(files::read_string(borrowed / "cache" / "slot.txt") ==
             "borrowed-cache");
       CHECK(files::get_cache_path() == outer.cache);
@@ -200,8 +188,6 @@ int main() {
   check_sentinels(want, "real");
 
   {
-    // Concurrent scopes. Barriers hold both scopes open across both rounds of
-    // writes, so this can't pass by the threads taking turns.
     struct Result {
       files::Roots roots;
       fs::path root;
@@ -215,7 +201,7 @@ int main() {
       results[index].root = scope.root;
       results[index].roots = files::get_roots();
       results[index].resource = files::get_resource_path("art", "hero.txt");
-      gate.arrive_and_wait(); // both scopes are live
+      gate.arrive_and_wait();
       const std::string tag = "thread" + std::to_string(index);
       (void)files::write_string_atomic(files::get_save_path() / "slot.txt",
                                        tag + "-save");
@@ -223,7 +209,7 @@ int main() {
                                        tag + "-config");
       (void)files::write_string_atomic(files::get_cache_path() / "slot.txt",
                                        tag + "-cache");
-      gate.arrive_and_wait(); // both have written the same filenames
+      gate.arrive_and_wait();
       results[index].save =
           files::read_string(files::get_save_path() / "slot.txt").value_or("");
       results[index].config =
@@ -252,9 +238,6 @@ int main() {
   }
 
   {
-    // E2e roots cover the process, because a worker spawned after startup
-    // has no scope of its own and mustn't reach the player's folders. A
-    // thread that makes its own scope still wins.
     const fs::path job = fresh_dir("afh-roots-installed-");
     cleanup.push_back(job);
     setenv("E2E_TMPDIR", job.c_str(), 1);
