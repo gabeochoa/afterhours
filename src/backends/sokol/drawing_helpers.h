@@ -1618,7 +1618,7 @@ inline bool textured_quad_render_texture(const graphics::RenderTextureType &src,
   auto &state = graphics::metal_detail::g_blur_pipeline;
   if (state.failed)
     return false;
-#ifdef AFTER_HOURS_USE_VULKAN
+#ifdef SOKOL_VULKAN
   log_error("@notimplemented textured_quad_render_texture on the Vulkan backend");
   throw std::runtime_error("textured_quad_render_texture is not implemented on the Vulkan backend");
 #endif
@@ -1854,7 +1854,7 @@ extern "C" int metal_capture_render_texture_png_to_memory(
     uint8_t **out_data, int *out_size);
 #endif
 
-#ifdef AFTER_HOURS_USE_VULKAN
+#ifdef SOKOL_VULKAN
 extern "C" bool vulkan_capture_render_texture(uint32_t color_img_id,
                                               int width, int height,
                                               const char *path);
@@ -1870,7 +1870,7 @@ inline bool capture_render_texture(const graphics::RenderTextureType &rt,
                                    const std::filesystem::path &path) {
   if (rt.color_img_id == 0)
     return false;
-#ifdef AFTER_HOURS_USE_VULKAN
+#ifdef SOKOL_VULKAN
   return vulkan_capture_render_texture(render_texture_capture_image_id(rt), rt.width, rt.height,
                                        path.string().c_str());
 #elif defined(SOKOL_METAL)
@@ -1893,7 +1893,7 @@ capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
     sg_commit();
     graphics::metal_detail::g_frame_dirty = false;
   }
-#ifdef AFTER_HOURS_USE_VULKAN
+#ifdef SOKOL_VULKAN
   uint8_t *data = nullptr;
   int size = 0;
   if (!vulkan_capture_render_texture_to_memory(render_texture_capture_image_id(rt), rt.width,
@@ -1931,7 +1931,7 @@ capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
 inline std::optional<PNGCapture>
 capture_render_texture_png(const graphics::RenderTextureType &rt) {
   if (rt.color_img_id == 0) return std::nullopt;
-#ifdef AFTER_HOURS_USE_VULKAN
+#ifdef SOKOL_VULKAN
   uint8_t *data = nullptr;
   int size = 0;
   if (!vulkan_capture_render_texture_png_to_memory(render_texture_capture_image_id(rt), rt.width,
@@ -2217,7 +2217,7 @@ read_texture_rgba(TextureType texture,
   const int h = static_cast<int>(texture.height);
   uint8_t *data = nullptr;
   int size = 0;
-#ifdef AFTER_HOURS_USE_VULKAN
+#ifdef SOKOL_VULKAN
   if (!vulkan_capture_render_texture_to_memory(texture.img_id, w, h, &data,
                                                 &size))
     return std::nullopt;

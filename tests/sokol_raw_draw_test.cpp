@@ -159,7 +159,7 @@ int main() {
     const auto path = std::filesystem::path(AFTERHOURS_TEST_FIXTURES) /
                       "AtkinsonHyperlegible-Regular.ttf";
     const afterhours::Font font =
-        afterhours::load_font_from_file(path.c_str());
+        afterhours::load_font_from_file(path.string().c_str());
     check(font.id != FONS_INVALID, "fixture font loads for text_pro");
     auto px = render([font] {
       afterhours::draw_text_pro(font, "IIIII",

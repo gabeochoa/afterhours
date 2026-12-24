@@ -37,6 +37,16 @@ inline void set_trace_log_callback(void (*callback)(int, const char *)) {
   trace_log_callback = callback;
 }
 
+// <syslog.h> defines LOG_DEBUG, LOG_INFO and friends as macros, and
+// sokol_log.h includes it on Linux and Apple -- so the Vulkan implementation
+// TU, which reaches this header only after the sokol ones, couldn't name its
+// own log levels at all. The macros lose; nothing here calls syslog.
+#undef LOG_TRACE
+#undef LOG_DEBUG
+#undef LOG_INFO
+#undef LOG_WARN
+#undef LOG_ERROR
+
 namespace afterhours {
 
 // Not LogLevel: nine games define a global one for their replaced

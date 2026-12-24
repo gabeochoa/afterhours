@@ -95,13 +95,13 @@ extern "C" bool metal_capture_render_texture(uint32_t color_img_id, int width,
 #endif
 
 // Implemented in vulkan_device.h (the SOKOL_IMPL TU), headless device only.
-#ifdef AFTER_HOURS_USE_VULKAN
+#ifdef SOKOL_VULKAN
 extern "C" bool vulkan_create_headless_environment(sg_vulkan_environment *out);
 extern "C" void vulkan_destroy_headless_environment();
 #endif
 
 // Implemented in capture_vulkan.h (the SOKOL_IMPL TU).
-#ifdef AFTER_HOURS_USE_VULKAN
+#ifdef SOKOL_VULKAN
 extern "C" bool vulkan_capture_render_texture(uint32_t color_img_id, int width,
                                               int height, const char *path);
 #endif
@@ -1469,7 +1469,7 @@ inline bool metal_init(const Config &cfg) {
     metal_detail::g_headless_h = cfg.height;
 
     sg_desc desc{};
-#ifdef AFTER_HOURS_USE_VULKAN
+#ifdef SOKOL_VULKAN
     sg_vulkan_environment vk_env{};
     if (!vulkan_create_headless_environment(&vk_env)) {
       log_error("vulkan headless: device creation failed");
@@ -1500,7 +1500,7 @@ inline bool metal_init(const Config &cfg) {
     metal_detail::apply_pool_sizes(desc);
     sg_setup(&desc);
     if (!sg_isvalid()) {
-#ifdef AFTER_HOURS_USE_VULKAN
+#ifdef SOKOL_VULKAN
       log_error("vulkan headless: sg_setup failed");
       vulkan_destroy_headless_environment();
 #else
@@ -1550,7 +1550,7 @@ inline void metal_shutdown() {
     metal_detail::g_sgl_ready = false;
   }
   sg_shutdown();
-#ifdef AFTER_HOURS_USE_VULKAN
+#ifdef SOKOL_VULKAN
   vulkan_destroy_headless_environment();
 #endif
   metal_detail::g_initialized = false;
@@ -1568,7 +1568,7 @@ inline bool metal_capture_frame(const std::filesystem::path &path) {
   auto &rt = metal_detail::g_headless_rt;
   if (rt.color_img_id == 0)
     return false;
-#ifdef AFTER_HOURS_USE_VULKAN
+#ifdef SOKOL_VULKAN
   return vulkan_capture_render_texture(
       rt.resolve_img_id ? rt.resolve_img_id : rt.color_img_id, rt.width,
       rt.height, path.string().c_str());
