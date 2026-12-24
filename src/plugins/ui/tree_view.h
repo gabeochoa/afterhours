@@ -16,6 +16,7 @@
 #include "element_result.h"
 #include "entity_management.h"
 #include "imm_components.h"
+#include "overlay.h"
 
 namespace afterhours {
 
@@ -35,6 +36,44 @@ enum class TreeSelectionMode {
   // Shift extends a range of visible rows from an anchor, and the platform
   // primary modifier (Cmd on macOS, Ctrl elsewhere) toggles single rows.
   Multiple,
+};
+
+enum class TreeDropKind {
+  // Same parent the node came from; only its place among siblings moves.
+  Reorder,
+  // A different parent, the root list included.
+  Reparent,
+};
+
+// A finished drop, for the caller to apply to its own data. The widget
+// never edits the roots it was handed, and it queues this rather than
+// calling back during the build, because moving a node while the row list
+// still points into the old shape is how drag-and-drop corrupts outlines.
+//
+// target_index counts siblings after the dragged node has been removed,
+// matching DragGroupState::Event, so applying it is an erase and an insert
+// with no adjustment for which way the node travelled.
+struct TreeDropEvent {
+  std::string dragged_id;
+  std::optional<std::string> source_parent_id;
+  int source_index = 0;
+  std::optional<std::string> target_parent_id;
+  int target_index = 0;
+  TreeDropKind kind = TreeDropKind::Reorder;
+  // The row the pointer dropped onto, when it dropped into a row rather
+  // than on a line between two. That row is target_parent_id.
+  std::optional<std::string> into_id;
+};
+
+// Where a drag in flight would land right now. absent while the pointer is
+// somewhere the node can't go, which is also when no line is drawn.
+struct TreeDropTarget {
+  std::optional<std::string> parent_id;
+  int index = 0; // after removal, as in the event
+  int depth = 0;
+  int boundary = 0; // visible rows above the insertion line
+  TreeDropKind kind = TreeDropKind::Reorder;
+  std::optional<std::string> into_id;
 };
 
 struct HasTreeViewState : BaseComponent {
@@ -96,6 +135,31 @@ struct HasTreeViewState : BaseComponent {
     std::string id;
   };
   std::vector<BuiltRow> built_rows;
+
+  // Finished drops waiting for the caller. The widget only ever adds to
+  // this, so a caller that reads it late still sees every move in order.
+  std::vector<TreeDropEvent> drop_events;
+
+  std::vector<TreeDropEvent> take_drop_events() {
+    auto taken = std::move(drop_events);
+    drop_events.clear();
+    return taken;
+  }
+
+  // The drag in flight, with where it would land. A caller painting its
+  // own status line reads the same target the line is drawn from.
+  struct Drag {
+    std::string id;
+    EntityID entity = -1;
+    std::optional<TreeDropTarget> target;
+  };
+  std::optional<Drag> drag;
+  // Pressed on a row but not yet past the drag threshold, so it's still a
+  // click. Cancelled means Escape ended a drag the pointer hasn't let go
+  // of, and holding still must not start it again.
+  std::optional<Drag> drag_armed;
+  bool drag_cancelled = false;
+  EntityID suppress_click_entity = -1;
 };
 
 struct TreeRowInfo {
@@ -108,6 +172,10 @@ struct TreeRowInfo {
   // own selection needs it to say where the next arrow starts.
   bool cursor = false;
   int visible_index = 0;
+  // The row being dragged, and the row a drop would go into. Default rows
+  // dim one and highlight the other; a custom row has to say it itself.
+  bool dragging = false;
+  bool drop_target = false;
 };
 
 template <typename T> struct TreeViewConfig {
@@ -119,6 +187,18 @@ template <typename T> struct TreeViewConfig {
   // rows go back to being plain buttons that Tab and the tabbing arrows
   // walk through.
   bool keyboard_navigation = true;
+  // Drag a row to a line between rows or into a row that holds children,
+  // with the move queued in HasTreeViewState::drop_events for the caller to
+  // apply. Off by default, and turning it on moves row clicks from the
+  // press to the release, because a press isn't a click yet when it might
+  // still become a drag.
+  bool drag_and_drop = false;
+  // Refuse parents the data doesn't allow, on top of the widget's own rule
+  // that a node can't land inside itself. Called with the root list as an
+  // empty optional, and a refusal draws no line at all.
+  std::function<bool(const std::string &dragged_id,
+                     const std::optional<std::string> &parent_id)>
+      can_drop = nullptr;
   std::function<std::string(const T &)> get_label = nullptr;
   std::function<std::string(const T &)> get_id = nullptr;
   std::function<bool(const T &)> is_expandable = nullptr;
@@ -363,6 +443,185 @@ void tree_reveal_cursor(Entity &scroll_entity, const HasTreeViewState &state,
     scroll.scroll_to({scroll.scroll_offset.x, offset});
 }
 
+// Row geometry from the last build: layout space for placing the line
+// inside the scroll content, drawn space for asking where the pointer is.
+// A row that wasn't in the last build gets the uniform row height where it
+// should land, so a tree the caller just reshaped doesn't lose its drag.
+struct TreeRowGeometry {
+  RectangleType layout{};
+  RectangleType drawn{};
+};
+
+template <typename T>
+std::vector<TreeRowGeometry>
+tree_row_geometry(Entity &scroll_entity, const HasTreeViewState &state,
+                  const std::vector<TreeVisibleRow<T>> &rows,
+                  float row_height) {
+  const RectangleType view = scroll_entity.get<UIComponent>().rect();
+  const RectangleType view_drawn =
+      ui::detail::apply_ancestor_transform(scroll_entity, view);
+  const Vector2Type offset = scroll_entity.has<HasScrollView>()
+                                 ? scroll_entity.get<HasScrollView>().scroll_offset
+                                 : Vector2Type{};
+  std::vector<TreeRowGeometry> geometry;
+  for (size_t i = 0; i < rows.size(); i++) {
+    TreeRowGeometry row;
+    row.layout = {view.x, view.y + static_cast<float>(i) * row_height,
+                  view.width, row_height};
+    row.drawn = {view_drawn.x - offset.x,
+                 row.layout.y + (view_drawn.y - view.y) - offset.y, view.width,
+                 row_height};
+    for (const auto &built : state.built_rows) {
+      if (built.id != rows[i].id)
+        continue;
+      auto opt = UICollectionHolder::getEntityForID(built.entity);
+      if (opt.valid() && opt.asE().has<UIComponent>()) {
+        const RectangleType rect = opt.asE().get<UIComponent>().rect();
+        if (rect.width > 0.f && rect.height > 0.f) {
+          row.layout = rect;
+          row.drawn = ui::detail::apply_ancestor_transform(opt.asE(), rect);
+        }
+      }
+      break;
+    }
+    geometry.push_back(row);
+  }
+  return geometry;
+}
+
+template <typename T>
+bool tree_is_descendant(const std::vector<TreeVisibleRow<T>> &rows,
+                        const std::string &ancestor, const std::string &id) {
+  const int index = tree_row_index(rows, id);
+  if (index < 0)
+    return false;
+  std::optional<std::string> parent = rows[static_cast<size_t>(index)].parent_id;
+  for (int guard = 0; parent && guard < 256; guard++) {
+    if (*parent == ancestor)
+      return true;
+    const int at = tree_row_index(rows, *parent);
+    if (at < 0)
+      return false;
+    parent = rows[static_cast<size_t>(at)].parent_id;
+  }
+  return false;
+}
+
+// Turn a parent and a place among its children into a target, or refuse it.
+// The place arrives counting the dragged node where it still sits, because
+// that's what the visible rows show; it leaves counting the list without it.
+template <typename T>
+std::optional<TreeDropTarget> tree_make_target(
+    const std::vector<TreeVisibleRow<T>> &rows,
+    const TreeViewConfig<T> &view_config, const TreeVisibleRow<T> &source,
+    std::optional<std::string> parent_id, int insertion_index, int depth,
+    int boundary, std::optional<std::string> into_id) {
+  if (parent_id &&
+      (*parent_id == source.id ||
+       tree_is_descendant(rows, source.id, *parent_id)))
+    return std::nullopt;
+  if (view_config.can_drop && !view_config.can_drop(source.id, parent_id))
+    return std::nullopt;
+  const bool same_parent = parent_id == source.parent_id;
+  if (same_parent && (insertion_index == source.sibling_index ||
+                      insertion_index == source.sibling_index + 1))
+    return std::nullopt; // the node already sits exactly there
+  const int index = same_parent && insertion_index > source.sibling_index
+                        ? insertion_index - 1
+                        : insertion_index;
+  return TreeDropTarget{parent_id,
+                        index,
+                        depth,
+                        boundary,
+                        same_parent ? TreeDropKind::Reorder
+                                    : TreeDropKind::Reparent,
+                        into_id};
+}
+
+// Where the pointer would drop the dragged node.
+//
+// The middle of a row that can hold children means into that row, at its
+// end. Everything else is the nearest boundary between rows, and the
+// pointer's x picks the depth, because the boundary under an expanded
+// subtree is two different places: the last child of that subtree, or the
+// next root. Only depths the boundary can really mean are offered, and a
+// depth the node can't take shows no line rather than silently clamping to
+// a shallower one the pointer didn't ask for.
+template <typename T>
+std::optional<TreeDropTarget> tree_drop_target(
+    Entity &scroll_entity, const std::vector<TreeVisibleRow<T>> &rows,
+    const std::vector<TreeRowGeometry> &geometry,
+    const TreeViewConfig<T> &view_config, const TreeVisibleRow<T> &source,
+    input::MousePosition pointer) {
+  if (rows.empty() || geometry.size() != rows.size())
+    return std::nullopt;
+  const RectangleType view = ui::detail::apply_ancestor_transform(
+      scroll_entity, scroll_entity.get<UIComponent>().rect());
+  if (pointer.x < view.x || pointer.x > view.x + view.width ||
+      pointer.y < view.y || pointer.y > view.y + view.height)
+    return std::nullopt;
+
+  for (size_t i = 0; i < rows.size(); i++) {
+    const RectangleType &rect = geometry[i].drawn;
+    if (!rows[i].expandable || pointer.y < rect.y + rect.height * 0.25f ||
+        pointer.y > rect.y + rect.height * 0.75f)
+      continue;
+    return tree_make_target(
+        rows, view_config, source, rows[i].id,
+        static_cast<int>(rows[i].node->children.size()), rows[i].depth + 1,
+        static_cast<int>(i), rows[i].id);
+  }
+
+  int boundary = 0;
+  for (size_t i = 0; i < rows.size(); i++)
+    if (pointer.y >= geometry[i].drawn.y + geometry[i].drawn.height / 2.f)
+      boundary = static_cast<int>(i) + 1;
+
+  const int count = static_cast<int>(rows.size());
+  int shallowest = 0;
+  int deepest = 0;
+  if (boundary == 0) {
+    shallowest = deepest = rows.front().depth;
+  } else if (boundary == count) {
+    const auto &last = rows.back();
+    deepest = last.depth + (last.expanded ? 1 : 0);
+  } else {
+    shallowest = rows[static_cast<size_t>(boundary)].depth;
+    const auto &above = rows[static_cast<size_t>(boundary - 1)];
+    deepest = std::max(shallowest, above.depth + (above.expanded &&
+                                                           above.node->children.empty()
+                                                       ? 1
+                                                       : 0));
+  }
+  const float indent = std::max(1.f, view_config.indent_width);
+  const int wanted = static_cast<int>(
+      (pointer.x - view.x + indent / 2.f) / indent);
+  const int depth = std::clamp(wanted, shallowest, deepest);
+
+  if (depth == 0) {
+    int index = 0;
+    for (int i = 0; i < boundary; i++)
+      if (rows[static_cast<size_t>(i)].depth == 0)
+        index++;
+    return tree_make_target(rows, view_config, source, std::nullopt, index,
+                            depth, boundary, std::nullopt);
+  }
+  std::optional<std::string> parent_id;
+  for (int i = boundary - 1; i >= 0; i--)
+    if (rows[static_cast<size_t>(i)].depth == depth - 1) {
+      parent_id = rows[static_cast<size_t>(i)].id;
+      break;
+    }
+  if (!parent_id)
+    return std::nullopt;
+  int index = 0;
+  for (int i = 0; i < boundary; i++)
+    if (rows[static_cast<size_t>(i)].parent_id == parent_id)
+      index++;
+  return tree_make_target(rows, view_config, source, parent_id, index, depth,
+                          boundary, std::nullopt);
+}
+
 } // namespace detail
 
 template <typename T>
@@ -441,19 +700,137 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
 
   std::optional<FocusSource> refocus;
 
+  // A drop's own release can also read as a click on the row it started
+  // from, so that one click is dropped. Only the next build's, though:
+  // holding the suppression any longer would eat an honest click later.
+  const EntityID suppressed_click = state.suppress_click_entity;
+  state.suppress_click_entity = -1;
+
+  // Drag state, run off the last build's geometry because this build hasn't
+  // laid anything out yet. Arming reads active_id rather than hit-testing
+  // here, so ResolveHitTarget stays the one thing that decides which
+  // element a press belonged to, overlays above the tree included.
+  if (view_config.drag_and_drop && input_allowed && !rows.empty()) {
+    using Action = std::remove_cvref_t<decltype(ctx.last_action)>;
+    bool escape = false;
+    if (state.drag || state.drag_armed)
+      if constexpr (magic_enum::enum_contains<Action>("MenuBack"))
+        escape = ctx.pressed(Action::MenuBack);
+    if (escape) {
+      if (state.drag) {
+        state.drag_armed = state.drag;
+        state.drag_armed->target.reset();
+        state.drag.reset();
+      }
+      state.drag_cancelled = true;
+    }
+
+    const auto retarget = [&] {
+      const int source_at = detail::tree_row_index(rows, state.drag->id);
+      if (source_at < 0) {
+        state.drag_armed = state.drag;
+        state.drag.reset();
+        state.drag_cancelled = true;
+        return false;
+      }
+      const auto geometry = detail::tree_row_geometry(
+          scroll_entity, state, rows, view_config.row_height);
+      state.drag->target = detail::tree_drop_target(
+          scroll_entity, rows, geometry, view_config,
+          rows[static_cast<size_t>(source_at)], ctx.mouse.pos);
+      return true;
+    };
+
+    if (!ctx.mouse.left_down) {
+      if (state.drag && retarget()) {
+        if (state.drag->target) {
+          const auto &source =
+              rows[static_cast<size_t>(
+                  detail::tree_row_index(rows, state.drag->id))];
+          const auto &target = *state.drag->target;
+          state.drop_events.push_back(TreeDropEvent{
+              source.id, source.parent_id, source.sibling_index,
+              target.parent_id, target.index, target.kind, target.into_id});
+          state.changed_since = true;
+        }
+        // Even a refused or out-of-bounds release isn't a click.
+        state.suppress_click_entity = state.drag->entity;
+        state.drag.reset();
+      }
+      if (state.drag_cancelled && state.drag_armed)
+        state.suppress_click_entity = state.drag_armed->entity;
+      state.drag_armed.reset();
+      state.drag_cancelled = false;
+    } else if (!state.drag_cancelled) {
+      if (!state.drag && !state.drag_armed) {
+        for (const auto &built : state.built_rows) {
+          if (built.entity != ctx.active_id ||
+              detail::tree_row_index(rows, built.id) < 0)
+            continue;
+          state.drag_armed = HasTreeViewState::Drag{built.id, built.entity,
+                                                    std::nullopt};
+          state.cursor_node_id = built.id;
+          refocus = FocusSource::Pointer;
+          break;
+        }
+      }
+      if (!state.drag && state.drag_armed && ctx.mouse.press_moved) {
+        state.drag = state.drag_armed;
+        state.drag_armed.reset();
+        if (!state.is_selected(state.drag->id))
+          state.select_only(state.drag->id);
+        state.cursor_node_id = state.drag->id;
+        refocus = FocusSource::Pointer;
+      }
+      if (state.drag) {
+        // Holding the pointer near an edge scrolls the outline under it,
+        // at the flat drag groups' pace, or a long tree can only be
+        // rearranged within one screenful.
+        if (ctx.dt > 0.f && scroll_entity.has<HasScrollView>()) {
+          auto &scroll = scroll_entity.get<HasScrollView>();
+          const RectangleType view =
+              ui::detail::apply_ancestor_transform(
+                  scroll_entity, scroll_entity.get<UIComponent>().rect());
+          const float margin = DragGroupState::edge_scroll_margin_px;
+          float delta = 0.f;
+          if (ctx.mouse.pos.y < view.y + margin)
+            delta = -DragGroupState::edge_scroll_speed_px_s * ctx.dt *
+                    (1.f - std::max(0.f, ctx.mouse.pos.y - view.y) / margin);
+          else if (ctx.mouse.pos.y > view.y + view.height - margin)
+            delta = DragGroupState::edge_scroll_speed_px_s * ctx.dt *
+                    (1.f - std::max(0.f, view.y + view.height -
+                                             ctx.mouse.pos.y) /
+                               margin);
+          if (delta != 0.f) {
+            scroll.scroll_offset.y += delta;
+            scroll.scroll_target.y += delta;
+            scroll.clamp_scroll();
+          }
+        }
+        retarget();
+      }
+    }
+  } else {
+    state.drag.reset();
+    state.drag_armed.reset();
+    state.drag_cancelled = false;
+  }
+
   // Clicks recorded after last frame's layout, read before any row exists
   // this frame. That ordering is what lets the children of a node this
   // click expands appear now rather than a frame later. Modifiers are the
   // ones held at this build, the frame after the press; the click listener
   // doesn't carry its own, and a Shift released inside that frame reads as
   // a plain click.
-  if (input_allowed) {
+  if (input_allowed && !state.drag) {
     for (const auto &built : state.built_rows) {
       auto opt = UICollectionHolder::getEntityForID(built.entity);
       if (!opt.valid() || !opt.asE().template has<HasClickListener>() ||
           !opt.asE().template get<HasClickListener>().down)
         continue;
       opt.asE().template get<HasClickListener>().down = false;
+      if (built.entity == suppressed_click)
+        continue;
       const int index = detail::tree_row_index(rows, built.id);
       if (index < 0)
         continue;
@@ -482,7 +859,7 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
   }
 
   if (input_allowed && view_config.keyboard_navigation && focused_id &&
-      !rows.empty()) {
+      !state.drag && !rows.empty()) {
     const detail::TreeKey key = detail::take_tree_key(ctx);
     if (key != detail::TreeKey::None) {
       const uint8_t modifiers = input::get_current_modifiers();
@@ -580,6 +957,9 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
     const auto &node = *visible.node;
     const std::string label = view_config.get_label(node.data);
     const bool is_selected = state.is_selected(visible.id);
+    const bool is_dragging = state.drag && state.drag->id == visible.id;
+    const bool is_drop_target = state.drag && state.drag->target &&
+                                state.drag->target->into_id == visible.id;
     const float indent_px =
         static_cast<float>(visible.depth) * view_config.indent_width;
 
@@ -595,11 +975,23 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
                           .with_no_wrap()
                           .with_padding(Padding::Left(pixels(indent_px)));
 
-    if (is_selected) {
+    if (view_config.drag_and_drop)
+      row_config.with_click_activation(ClickActivationMode::Release);
+    if (is_drop_target) {
+      // The whole row, not a line: the node is going inside this one, and
+      // a line at its edge would promise a sibling instead.
+      row_config.with_custom_background(ctx.theme.secondary)
+          .with_border(ctx.theme.accent, pixels(2.f));
+    } else if (is_selected) {
       row_config.with_color_usage(Theme::Usage::Primary);
     } else {
       row_config.with_custom_background(colors::transparent());
     }
+    // Dimmed where it still sits rather than removed. Taking the row out
+    // would close the gap under the pointer and move every boundary the
+    // drag is being aimed at.
+    if (is_dragging)
+      row_config.with_opacity(0.45f);
 
     auto row = button(ctx, mk(scroll_entity, static_cast<int>(child_index)),
                       row_config);
@@ -614,7 +1006,8 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
           row.ent(), node.data,
           TreeRowInfo{visible.depth, visible.expandable, visible.expanded,
                       is_selected, visible.id == state.cursor_node_id,
-                      static_cast<int>(child_index)});
+                      static_cast<int>(child_index), is_dragging,
+                      is_drop_target});
     } else {
       div(ctx, mk(row.ent(), 0),
           ComponentConfig::inherit_from(config, "tree_row_label")
@@ -623,6 +1016,74 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
               .with_alignment(TextAlignment::Left)
               .with_color_usage(Theme::Usage::None)
               .with_skip_tabbing(true));
+    }
+  }
+
+  // The line and the ghost are ordinary divs, so both renderers paint them
+  // and neither needs a drag case. The line lives inside the scroll
+  // content and gets its clip and offset for free; the ghost hangs off the
+  // tree itself, because a pointer near an edge shouldn't have its row
+  // scissored away by the viewport it's about to scroll.
+  if (state.drag) {
+    const auto geometry = detail::tree_row_geometry(
+        scroll_entity, state, rows, view_config.row_height);
+    const RectangleType view = scroll_entity.get<UIComponent>().rect();
+    if (state.drag->target && !state.drag->target->into_id &&
+        !geometry.empty()) {
+      const auto &target = *state.drag->target;
+      const float boundary_y =
+          target.boundary < static_cast<int>(geometry.size())
+              ? geometry[static_cast<size_t>(target.boundary)].layout.y
+              : geometry.back().layout.y + geometry.back().layout.height;
+      const float y = boundary_y - view.y;
+      // Indented to the depth it means. A line spanning the full width
+      // wouldn't say whether the node becomes a root or a child.
+      const float x =
+          static_cast<float>(target.depth) * view_config.indent_width;
+      div(ctx, mk(scroll_entity, 0),
+          ComponentConfig{}
+              .with_debug_name("tree_drop_line")
+              .with_size(ComponentSize{
+                  pixels(std::max(0.f, view.width - x - 2.f)), pixels(3.f)})
+              .with_absolute_position(x, y - 1.5f)
+              .with_custom_background(ctx.theme.accent)
+              .disable_rounded_corners()
+              .with_ignore_pointer_events()
+              .with_skip_tabbing(true)
+              .with_render_layer(config.render_layer + 10));
+      div(ctx, mk(scroll_entity, 1),
+          ComponentConfig{}
+              .with_debug_name("tree_drop_knob")
+              .with_size(ComponentSize{pixels(9.f), pixels(9.f)})
+              .with_absolute_position(std::max(0.f, x - 1.f), y - 4.5f)
+              .with_custom_background(ctx.theme.accent)
+              .with_roundness(1.f)
+              .with_ignore_pointer_events()
+              .with_skip_tabbing(true)
+              .with_render_layer(config.render_layer + 10));
+    }
+
+    const int source_at = detail::tree_row_index(rows, state.drag->id);
+    if (source_at >= 0) {
+      const RectangleType tree_drawn = ui::detail::apply_ancestor_transform(
+          entity, entity.get<UIComponent>().rect());
+      div(ctx, mk(entity, 0),
+          ComponentConfig::inherit_from(config, "tree_drag_ghost")
+              .with_size(ComponentSize{
+                  pixels(std::clamp(view.width - 24.f, 120.f, 280.f)),
+                  pixels(view_config.row_height)})
+              .with_absolute_position(ctx.mouse.pos.x - tree_drawn.x + 14.f,
+                                      ctx.mouse.pos.y - tree_drawn.y + 12.f)
+              .with_label(view_config.get_label(
+                  rows[static_cast<size_t>(source_at)].node->data))
+              .with_alignment(TextAlignment::Left)
+              .with_text_inset(10.f, 0.f)
+              .with_custom_background(ctx.theme.primary)
+              .with_border(ctx.theme.accent, pixels(1.f))
+              .with_opacity(0.92f)
+              .with_ignore_pointer_events()
+              .with_skip_tabbing(true)
+              .with_render_layer(config.render_layer + overlay::OVERLAY_BASE));
     }
   }
   state.built_rows = std::move(built_now);

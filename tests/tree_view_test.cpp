@@ -183,7 +183,7 @@ struct TreeFixture {
   EntityID outside_id = -1;
   std::function<ElementResult()> custom_build;
 
-  explicit TreeFixture(bool multiple = false)
+  TreeFixture(bool multiple = false, bool drag = false)
       : roots{{"src",
                {{"main.cpp", {}, true},
                 {"ui", {{"tree.h", {}, true}, {"menu.h", {}, true}}, false},
@@ -199,6 +199,7 @@ struct TreeFixture {
     cfg.get_label = [](const std::string &s) { return s; };
     if (multiple)
       cfg.selection_mode = TreeSelectionMode::Multiple;
+    cfg.drag_and_drop = drag;
     box = ComponentConfig{}.with_size(
         ComponentSize{pixels(380.f), pixels(300.f)});
   }
@@ -788,6 +789,576 @@ TEST(tree_keyboard_walk_screenshot) {
              static_cast<std::streamsize>(png->bytes.size()));
   file.close();
   CHECK(std::filesystem::file_size(out) > 1000);
+}
+
+namespace {
+
+bool painted(TreeFixture &f, const char *name) {
+  UIComponent *cmp = f.h.find(name);
+  return cmp && cmp->was_rendered_to_screen;
+}
+
+RectangleType scroll_rect(TreeFixture &f) {
+  Entity &scroll =
+      UICollectionHolder::getEntityForID(f.h.find("tree_scroll")->id).asE();
+  return ui::detail::apply_ancestor_transform(scroll,
+                                              scroll.get<UIComponent>().rect());
+}
+
+// Press on the row, let hit resolution name it, then move. The threshold is
+// the mouse's own press_moved, so a drag that never moved stays a click.
+void start_drag(TreeFixture &f, const std::string &id) {
+  const RectangleType rect = f.row_rect(id);
+  f.mouse_to(rect.x + rect.width / 2.f, rect.y + rect.height / 2.f);
+  f.mouse_down(true);
+  f.frame();
+}
+
+void drag_to(TreeFixture &f, float x, float y) {
+  f.mouse_to(x, y);
+  f.frame();
+}
+
+// Just inside the top of a row, at the indent for a depth: the line between
+// that row and the one above it, saying which parent it means.
+void drag_to_boundary(TreeFixture &f, const std::string &below, int depth) {
+  const RectangleType view = scroll_rect(f);
+  const RectangleType rect = f.row_rect(below);
+  drag_to(f, view.x + static_cast<float>(depth) * f.cfg.indent_width + 4.f,
+          rect.y + 2.f);
+}
+
+void drag_into(TreeFixture &f, const std::string &id) {
+  const RectangleType rect = f.row_rect(id);
+  drag_to(f, rect.x + rect.width / 2.f, rect.y + rect.height / 2.f);
+}
+
+void release_drag(TreeFixture &f) {
+  f.mouse_down(false);
+  f.frame(); // the drop lands here
+  f.frame(); // and its release must not come back as a click
+  f.mouse_to(-50.f, -50.f);
+}
+
+// The caller's half, written the obvious way. If target_index didn't count
+// the list without the dragged node, a downward reorder would land one
+// place short and this would catch it.
+bool apply_drop(std::vector<TreeNode<std::string>> &roots,
+                const TreeDropEvent &event) {
+  std::function<std::vector<TreeNode<std::string>> *(
+      std::vector<TreeNode<std::string>> &, const std::string &)>
+      children_of = [&](std::vector<TreeNode<std::string>> &nodes,
+                        const std::string &id)
+      -> std::vector<TreeNode<std::string>> * {
+    for (auto &node : nodes) {
+      if (node.data == id)
+        return &node.children;
+      if (auto *found = children_of(node.children, id))
+        return found;
+    }
+    return nullptr;
+  };
+  std::function<bool(std::vector<TreeNode<std::string>> &,
+                     TreeNode<std::string> &)>
+      take = [&](std::vector<TreeNode<std::string>> &nodes,
+                 TreeNode<std::string> &out) {
+        for (size_t i = 0; i < nodes.size(); i++) {
+          if (nodes[i].data == event.dragged_id) {
+            out = std::move(nodes[i]);
+            nodes.erase(nodes.begin() + static_cast<long>(i));
+            return true;
+          }
+          if (take(nodes[i].children, out))
+            return true;
+        }
+        return false;
+      };
+  TreeNode<std::string> moved;
+  if (!take(roots, moved))
+    return false;
+  auto *target =
+      event.target_parent_id ? children_of(roots, *event.target_parent_id)
+                             : &roots;
+  if (!target)
+    return false;
+  const int at =
+      std::clamp(event.target_index, 0, static_cast<int>(target->size()));
+  target->insert(target->begin() + at, std::move(moved));
+  return true;
+}
+
+} // namespace
+
+TEST(tree_drag_reorders_among_siblings) {
+  TreeFixture f = TreeFixture(false, true);
+  f.frame();
+  f.state().expanded_nodes = {"src"};
+  f.frame();
+
+  start_drag(f, "main.cpp");
+  drag_to_boundary(f, "README", 1);
+  CHECK(f.state().drag.has_value());
+  CHECK(painted(f, "tree_drop_line"));
+  CHECK(painted(f, "tree_drag_ghost"));
+  if (f.state().drag && f.state().drag->target) {
+    const auto &target = *f.state().drag->target;
+    CHECK(target.parent_id == "src");
+    CHECK(target.index == 2); // after removal: ui, util.h, then main.cpp
+    CHECK(target.kind == TreeDropKind::Reorder);
+    CHECK(!target.into_id);
+    // The line sits at the boundary it means, indented to its depth.
+    UIComponent *line = f.h.find("tree_drop_line");
+    Entity &line_entity = UICollectionHolder::getEntityForID(line->id).asE();
+    const RectangleType drawn = ui::detail::apply_ancestor_transform(
+        line_entity, line->rect());
+    CHECK_APPROX(drawn.y + drawn.height / 2.f, f.row_rect("README").y);
+    CHECK_APPROX(drawn.x, scroll_rect(f).x + f.cfg.indent_width);
+  } else {
+    CHECK(false);
+  }
+
+  release_drag(f);
+  CHECK(!f.state().drag);
+  CHECK(f.state().drop_events.size() == 1);
+  if (f.state().drop_events.size() == 1) {
+    const auto event = f.state().take_drop_events().front();
+    CHECK(event.dragged_id == "main.cpp");
+    CHECK(event.source_parent_id == "src" && event.source_index == 0);
+    CHECK(event.target_parent_id == "src" && event.target_index == 2);
+    CHECK(apply_drop(f.roots, event));
+    f.frame();
+    CHECK(f.visible_ids() ==
+          std::vector<std::string>(
+              {"src", "ui", "util.h", "main.cpp", "README", "docs"}));
+  }
+  // The release didn't also click main.cpp, and it stays selected.
+  CHECK(f.state().selected_node_id == "main.cpp");
+  CHECK(f.state().is_expanded("src"));
+}
+
+TEST(tree_drag_reparents_on_a_line_and_into_a_row) {
+  TreeFixture f = TreeFixture(false, true);
+  f.frame();
+  f.state().expanded_nodes = {"src"};
+  f.frame();
+  start_drag(f, "util.h");
+  drag_to_boundary(f, "docs", 0);
+  CHECK(f.state().drag && f.state().drag->target);
+  if (f.state().drag && f.state().drag->target) {
+    CHECK(!f.state().drag->target->parent_id);
+    CHECK(f.state().drag->target->index == 2);
+    CHECK(f.state().drag->target->kind == TreeDropKind::Reparent);
+  }
+  release_drag(f);
+  CHECK(f.state().drop_events.size() == 1);
+  if (!f.state().drop_events.empty()) {
+    CHECK(apply_drop(f.roots, f.state().take_drop_events().front()));
+    f.frame();
+    CHECK(f.visible_ids() ==
+          std::vector<std::string>(
+              {"src", "main.cpp", "ui", "README", "util.h", "docs"}));
+  }
+
+  // The middle of a folder means inside it, with the row highlighted and
+  // no line anywhere to promise a sibling.
+  TreeFixture g = TreeFixture(false, true);
+  g.frame();
+  g.state().expanded_nodes = {"src"};
+  g.frame();
+  start_drag(g, "README");
+  drag_into(g, "docs");
+  CHECK(g.state().drag && g.state().drag->target);
+  if (g.state().drag && g.state().drag->target) {
+    CHECK(g.state().drag->target->into_id == "docs");
+    CHECK(g.state().drag->target->parent_id == "docs");
+    CHECK(g.state().drag->target->index == 1); // after guide.md
+    CHECK(g.state().drag->target->kind == TreeDropKind::Reparent);
+  }
+  CHECK(!painted(g, "tree_drop_line"));
+  CHECK(g.row_entity("docs")->has<HasBorder>());
+  release_drag(g);
+  CHECK(g.state().drop_events.size() == 1);
+  if (!g.state().drop_events.empty()) {
+    const auto event = g.state().take_drop_events().front();
+    CHECK(event.into_id == "docs");
+    CHECK(apply_drop(g.roots, event));
+    g.state().expanded_nodes.insert("docs");
+    g.frame();
+    CHECK(g.visible_ids().back() == "README");
+  }
+}
+
+TEST(tree_drag_indent_picks_the_depth_at_a_boundary) {
+  TreeFixture f = TreeFixture(false, true);
+  f.frame();
+  f.state().expanded_nodes = {"src"};
+  f.frame();
+  start_drag(f, "docs");
+
+  // The same boundary, above README, is two places. Shallow is the next
+  // root, deep is src's last child, and the line moves to say which.
+  drag_to_boundary(f, "README", 0);
+  CHECK(f.state().drag && f.state().drag->target);
+  if (f.state().drag && f.state().drag->target) {
+    CHECK(!f.state().drag->target->parent_id);
+    CHECK(f.state().drag->target->depth == 0);
+  }
+  UIComponent *line = f.h.find("tree_drop_line");
+  const float shallow_x = line->rect().x;
+  drag_to_boundary(f, "README", 1);
+  CHECK(f.state().drag && f.state().drag->target);
+  if (f.state().drag && f.state().drag->target) {
+    CHECK(f.state().drag->target->parent_id == "src");
+    CHECK(f.state().drag->target->depth == 1);
+    CHECK(f.state().drag->target->index == 3);
+  }
+  CHECK(f.h.find("tree_drop_line")->rect().x > shallow_x);
+  release_drag(f);
+  CHECK(f.state().drop_events.size() == 1);
+}
+
+TEST(tree_drag_refuses_itself_and_its_own_descendants) {
+  TreeFixture f = TreeFixture(false, true);
+  f.frame();
+  f.state().expanded_nodes = {"src", "ui"};
+  f.frame();
+  start_drag(f, "src");
+
+  drag_into(f, "ui"); // a descendant can't become the parent
+  CHECK(f.state().drag && !f.state().drag->target);
+  CHECK(!painted(f, "tree_drop_line"));
+  CHECK(painted(f, "tree_drag_ghost"));
+  drag_to_boundary(f, "tree.h", 2); // nor can a line inside the subtree
+  CHECK(f.state().drag && !f.state().drag->target);
+  drag_into(f, "src"); // nor the node itself
+  CHECK(f.state().drag && !f.state().drag->target);
+
+  // The boundary below the whole subtree at root depth is still honest.
+  drag_to_boundary(f, "docs", 0);
+  CHECK(f.state().drag && f.state().drag->target);
+  drag_into(f, "ui");
+  release_drag(f);
+  CHECK(f.state().drop_events.empty());
+  CHECK(f.state().is_expanded("src")); // and the release wasn't a click
+}
+
+TEST(tree_drag_escape_cancels_and_holding_does_not_restart) {
+  TreeFixture f = TreeFixture(false, true);
+  f.frame();
+  f.state().expanded_nodes = {"src"};
+  f.frame();
+  start_drag(f, "main.cpp");
+  drag_to_boundary(f, "README", 1);
+  CHECK(f.state().drag.has_value());
+
+  f.press(keys::ESCAPE);
+  CHECK(!f.state().drag);
+  CHECK(!painted(f, "tree_drop_line"));
+  // Still holding the button down and moving: Escape meant it.
+  drag_to_boundary(f, "docs", 0);
+  CHECK(!f.state().drag);
+  release_drag(f);
+  CHECK(f.state().drop_events.empty());
+  CHECK(f.state().is_expanded("src"));
+
+  // A fresh press drags again, so the cancel didn't latch.
+  start_drag(f, "main.cpp");
+  drag_to_boundary(f, "README", 1);
+  CHECK(f.state().drag.has_value());
+  release_drag(f);
+  CHECK(f.state().drop_events.size() == 1);
+}
+
+TEST(tree_drag_leaves_clicks_and_the_default_alone) {
+  TreeFixture f = TreeFixture(false, true);
+  f.frame();
+  // Under the threshold it's an ordinary click, expansion included. It
+  // lands a frame later than it used to, because the click now fires on
+  // the release and the tree reads it on the next build.
+  f.click_row("src");
+  f.frame();
+  CHECK(f.state().is_expanded("src"));
+  CHECK(f.state().selected_node_id == "src");
+  CHECK(f.state().drop_events.empty());
+
+  // Dragging a folder and letting go where it started must not collapse it.
+  start_drag(f, "src");
+  drag_to_boundary(f, "docs", 0);
+  drag_into(f, "src");
+  release_drag(f);
+  CHECK(f.state().drop_events.empty());
+  CHECK(f.state().is_expanded("src"));
+
+  // Off by default: the same gestures select on the press and queue nothing.
+  TreeFixture g;
+  g.frame();
+  g.state().expanded_nodes = {"src"};
+  g.frame();
+  start_drag(g, "main.cpp");
+  drag_to_boundary(g, "README", 1);
+  CHECK(!g.state().drag);
+  CHECK(!painted(g, "tree_drag_ghost"));
+  release_drag(g);
+  CHECK(g.state().drop_events.empty());
+}
+
+TEST(tree_drag_refusals_no_ops_and_outside) {
+  TreeFixture f = TreeFixture(false, true);
+  f.cfg.can_drop = [](const std::string &,
+                      const std::optional<std::string> &parent) {
+    return parent.has_value(); // nothing may become a root
+  };
+  f.frame();
+  f.state().expanded_nodes = {"src"};
+  f.frame();
+  start_drag(f, "util.h");
+  drag_to_boundary(f, "docs", 0);
+  CHECK(f.state().drag && !f.state().drag->target);
+  CHECK(!painted(f, "tree_drop_line"));
+
+  drag_to(f, scroll_rect(f).x + 20.f, scroll_rect(f).y - 30.f);
+  CHECK(f.state().drag && !f.state().drag->target);
+  // Where it already sits, on both sides of itself.
+  drag_to_boundary(f, "util.h", 1);
+  CHECK(f.state().drag && !f.state().drag->target);
+  drag_to_boundary(f, "README", 1);
+  CHECK(f.state().drag && !f.state().drag->target);
+  release_drag(f);
+  CHECK(f.state().drop_events.empty());
+}
+
+TEST(tree_drag_edge_scrolls_and_keeps_the_selection_honest) {
+  TreeFixture f = TreeFixture(false, true);
+  f.roots.clear();
+  for (int i = 0; i < 30; i++)
+    f.roots.push_back({"row " + std::to_string(i), {}, true});
+  f.box = ComponentConfig{}.with_size(
+      ComponentSize{pixels(300.f), pixels(140.f)});
+  f.frame();
+  auto &scroll = UICollectionHolder::getEntityForID(f.h.find("tree_scroll")->id)
+                     .asE()
+                     .get<HasScrollView>();
+  start_drag(f, "row 0");
+  const RectangleType view = scroll_rect(f);
+  for (int i = 0; i < 12; i++)
+    drag_to(f, view.x + 30.f, view.y + view.height - 2.f);
+  CHECK(scroll.scroll_offset.y > 10.f);
+  CHECK(f.state().drag.has_value());
+  release_drag(f);
+
+  // Dragging a selected row keeps a multiple selection; dragging one
+  // outside it starts from that row, the way a plain click would.
+  TreeFixture g = TreeFixture(true, true);
+  g.frame();
+  g.state().expanded_nodes = {"src"};
+  g.frame();
+  g.state().selected_node_ids = {"main.cpp", "util.h"};
+  g.state().selected_node_id = "util.h";
+  start_drag(g, "main.cpp");
+  drag_to_boundary(g, "README", 1);
+  CHECK(g.state().selected_node_ids.size() == 2);
+  g.press(keys::ESCAPE);
+  release_drag(g);
+  start_drag(g, "docs");
+  drag_to_boundary(g, "README", 0);
+  CHECK(selection_is(g.state(), {"docs"}));
+  release_drag(g);
+}
+
+TEST(tree_custom_row_knows_it_is_dragging) {
+  TreeFixture f = TreeFixture(false, true);
+  std::vector<std::pair<std::string, TreeRowInfo>> seen;
+  f.cfg.render_row = [&](Entity &row, const std::string &name,
+                         const TreeRowInfo &info) {
+    seen.emplace_back(name, info);
+    div(f.h.context(), mk(row, 0),
+        ComponentConfig{}
+            .with_size(ComponentSize{expand(), percent(1.f)})
+            .with_label(name)
+            .with_skip_tabbing(true));
+  };
+  f.frame();
+  start_drag(f, "README");
+  seen.clear();
+  drag_into(f, "docs");
+  for (const auto &[name, info] : seen) {
+    if (name == "README")
+      CHECK(info.dragging && !info.drop_target);
+    if (name == "docs")
+      CHECK(info.drop_target && !info.dragging);
+  }
+  release_drag(f);
+}
+
+TEST(tree_drag_mid_flight_screenshot) {
+  TreeFixture f = TreeFixture(true, true);
+  f.roots = {{"Manuscript",
+              {{"Chapter 1 - Arrival",
+                {{"Scene 1  The ferry", {}, true},
+                 {"Scene 2  A locked room", {}, true},
+                 {"Scene 3  Breakfast", {}, true}},
+                false},
+               {"Chapter 2 - The map",
+                {{"Scene 4  Ink and salt", {}, true},
+                 {"Scene 5  What the tide took", {}, true}},
+                false},
+               {"Chapter 3 - Ashes", {{"Scene 6  Embers", {}, true}}, false}},
+              false},
+             {"Appendix", {{"Family tree", {}, true}}, false},
+             {"Notes", {}, true}};
+  f.cfg.row_height = 37.f;
+  f.cfg.indent_width = 26.f;
+
+  const Color ink{232, 238, 248, 255};
+  const Color muted{158, 172, 194, 255};
+  f.custom_build = [&] {
+    auto &ctx = f.h.context();
+    auto screen = div(ctx, mk(f.h.root(), 0),
+                      ComponentConfig{}
+                          .with_size(ComponentSize{pixels(800.f), pixels(600.f)})
+                          .with_custom_background(Color{10, 14, 22, 255})
+                          .with_flex_direction(FlexDirection::Column)
+                          .with_padding(Padding::all(pixels(30.f)))
+                          .with_gap(pixels(16.f))
+                          .with_debug_name("shot_root"));
+    div(ctx, mk(screen.ent(), 90),
+        ComponentConfig{}
+            .with_label("Document outline")
+            .with_size(ComponentSize{expand(), pixels(34.f)})
+            .with_custom_text_color(ink)
+            .with_font_size(26.f)
+            .with_debug_name("shot_title"));
+    auto body = div(ctx, mk(screen.ent(), 91),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{expand(), pixels(446.f)})
+                        .with_flex_direction(FlexDirection::Row)
+                        .with_gap(pixels(20.f))
+                        .with_transparent_bg());
+    auto panel = div(ctx, mk(body.ent(), 0),
+                     ComponentConfig{}
+                         .with_size(ComponentSize{pixels(438.f), pixels(446.f)})
+                         .with_custom_background(Color{20, 28, 42, 255})
+                         .with_border(Color{58, 74, 102, 255}, pixels(1.f))
+                         .with_padding(Padding::all(pixels(10.f)))
+                         .with_flex_direction(FlexDirection::Column));
+    auto result = tree_view(ctx, mk(panel.ent(), 0), f.roots, f.cfg,
+                            ComponentConfig{}
+                                .with_size(ComponentSize{expand(), expand()})
+                                .with_custom_text_color(ink)
+                                .with_font_size(19.f));
+    auto side = div(ctx, mk(body.ent(), 1),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{expand(), pixels(446.f)})
+                        .with_flex_direction(FlexDirection::Column)
+                        .with_gap(pixels(8.f))
+                        .with_padding(Padding::all(pixels(6.f)))
+                        .with_transparent_bg());
+    const auto line = [&](int index, const std::string &text, Color color,
+                          float size = 16.f, float height = 24.f) {
+      div(ctx, mk(side.ent(), index),
+          ComponentConfig{}
+              .with_label(text)
+              .with_size(ComponentSize{expand(), pixels(height)})
+              .with_alignment(TextAlignment::Left)
+              .with_custom_text_color(color)
+              .with_font_size(size)
+              .with_skip_tabbing(true));
+    };
+    auto &state = result.ent().get<HasTreeViewState>();
+    line(0, "Drop preview", ink, 20.f, 28.f);
+    if (state.drag && state.drag->target) {
+      const auto &target = *state.drag->target;
+      line(1, "Moving  " + state.drag->id, Color{150, 194, 255, 255});
+      line(2, std::string("Kind  ") +
+                  (target.kind == TreeDropKind::Reparent ? "reparent"
+                                                         : "reorder"),
+           muted);
+      line(3, "Into  " + target.parent_id.value_or("(roots)"), muted);
+      line(4, "At index  " + std::to_string(target.index), muted);
+    }
+    line(10, "", muted, 16.f, 14.f);
+    line(11, "The line is the promise", ink, 20.f, 28.f);
+    line(12, "Its indent says which parent,", muted);
+    line(13, "and the middle of a chapter", muted);
+    line(14, "highlights instead, because", muted);
+    line(15, "that drop goes inside it.", muted);
+    line(16, "", muted, 16.f, 10.f);
+    line(17, "A scene can't land in itself,", muted);
+    line(18, "Escape cancels, and the app", muted);
+    line(19, "gets one event to apply.", muted);
+    div(ctx, mk(screen.ent(), 92),
+        ComponentConfig{}
+            .with_label("Scene 3 is still sitting, dimmed, where it was. "
+                        "Nothing moves until the app applies the drop.")
+            .with_size(ComponentSize{expand(), pixels(44.f)})
+            .with_custom_text_color(muted)
+            .with_font_size(16.f)
+            .with_skip_tabbing(true));
+    return result;
+  };
+
+  f.frame();
+  f.state().expanded_nodes = {"Manuscript", "Chapter 1 - Arrival",
+                             "Chapter 2 - The map"};
+  f.frame();
+  start_drag(f, "Scene 3  Breakfast");
+  drag_to_boundary(f, "Scene 5  What the tide took", 2);
+  CHECK(f.state().drag && f.state().drag->target);
+  if (f.state().drag && f.state().drag->target) {
+    CHECK(f.state().drag->target->parent_id == "Chapter 2 - The map");
+    CHECK(f.state().drag->target->index == 1);
+    CHECK(f.state().drag->target->kind == TreeDropKind::Reparent);
+  }
+  CHECK(painted(f, "tree_drop_line"));
+  CHECK(painted(f, "tree_drag_ghost"));
+
+  FontManager fonts;
+  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
+  // The line and ghost are plain divs, but "both renderers get them free"
+  // is a claim worth sampling rather than asserting from the shape of the
+  // code. The screenshot below is the immediate one.
+  for (bool batched : {true, false}) {
+    graphics::begin_frame();
+    graphics::clear_background(Color{10, 14, 22, 255});
+    if (batched)
+      RenderBatched<Action>{}.for_each_with_derived(f.h.root(), f.h.context(),
+                                                    fonts, 0.f);
+    else
+      RenderImm<Action>{}.for_each_with_derived(f.h.root(), f.h.context(),
+                                                fonts, 0.f);
+    graphics::end_frame();
+    auto capture = capture_render_texture_rgba(graphics::get_render_texture());
+    CHECK(capture.has_value());
+    if (capture) {
+      UIComponent *line_cmp = f.h.find("tree_drop_line");
+      Entity &line_entity =
+          UICollectionHolder::getEntityForID(line_cmp->id).asE();
+      const RectangleType drawn = ui::detail::apply_ancestor_transform(
+          line_entity, line_cmp->rect());
+      const int x = static_cast<int>(drawn.x + drawn.width - 6.f);
+      const int y = static_cast<int>(drawn.y + drawn.height / 2.f);
+      const size_t at =
+          (static_cast<size_t>(y) * capture->width + static_cast<size_t>(x)) *
+          4;
+      // The theme accent, well away from the panel behind it.
+      CHECK(capture->pixels[at + 2] > 180 && capture->pixels[at] > 80);
+    }
+    if (batched)
+      f.frame(); // a renderer consumes the frame's commands
+  }
+  auto png = capture_render_texture_png(graphics::get_render_texture());
+  CHECK(png.has_value());
+  if (png) {
+    const std::filesystem::path out = "/tmp/wordproc-wp-p04c-tree-drag.png";
+    std::ofstream file(out, std::ios::binary);
+    file.write(reinterpret_cast<const char *>(png->bytes.data()),
+               static_cast<std::streamsize>(png->bytes.size()));
+    file.close();
+    CHECK(std::filesystem::file_size(out) > 1000);
+  }
+  release_drag(f);
+  CHECK(f.state().drop_events.size() == 1);
 }
 
 int main() {
