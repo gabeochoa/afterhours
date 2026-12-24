@@ -282,6 +282,11 @@ struct ComponentConfig {
   // not an animation.
   bool toggle_row_target = false;
 
+  // A slider thumb of this size whatever the track width is, with the row
+  // standing at least 44px tall for the drag. Unset keeps the old handle,
+  // which is a quarter of the track and compresses as the track narrows.
+  std::optional<Size> slider_fixed_thumb;
+
   // Text area (multiline) configuration
   std::optional<Size> text_area_line_height; // Line height (default: 20px)
   bool text_area_word_wrap = true;           // Enable word wrapping
@@ -539,6 +544,17 @@ struct ComponentConfig {
   }
   ComponentConfig &with_slider_style(const SliderStyle &style) {
     slider_style = style;
+    return *this;
+  }
+  /// A thumb that stays this size on any track, instead of a quarter of
+  /// whatever width it was given. The value maps over the track minus the
+  /// thumb, and the row stands at least 44px tall so the drag has room.
+  /// A screen-percent size is read against the screen height, or the thumb
+  /// would be an ellipse: layout resolves x against the width.
+  ComponentConfig &with_fixed_slider_thumb(Size thumb = h720(20.0f)) {
+    if (thumb.dim == Dim::ScreenPercent)
+      thumb.screen_reference = ScreenReference::Height;
+    slider_fixed_thumb = thumb;
     return *this;
   }
 
@@ -1718,6 +1734,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
         merged.checkbox_unchecked_indicator = overrides.checkbox_unchecked_indicator;
     if (overrides.slider_style.has_value())
       merged.slider_style = overrides.slider_style;
+    if (overrides.slider_fixed_thumb.has_value())
+      merged.slider_fixed_thumb = overrides.slider_fixed_thumb;
     if (overrides.toggle_on_indicator.has_value())
       if (merged.toggle_on_indicator != overrides.toggle_on_indicator) merged.toggle_on_indicator = overrides.toggle_on_indicator;
     if (overrides.toggle_off_indicator.has_value())

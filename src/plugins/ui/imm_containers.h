@@ -399,14 +399,42 @@ ElementResult navigation_bar(HasUIContext auto &ctx, EntityParent ep_pair,
     new_index = detail::prev_index(navState.current_index(), options.size());
   }
 
-  div(ctx, mk(entity),
-      ComponentConfig::inherit_from(config, "center_label")
-          .with_size(ComponentSize{percent(label_ratio), config.size.y_axis})
-          .with_label(std::string(options[navState.current_index()]))
-          .with_color_usage(Theme::Usage::Primary)
-          .with_rounded_corners(RoundedCorners().all_sharp())
-          .with_skip_tabbing(true)
-          .with_margin(Margin{}));
+  if (config.widget_motion) {
+    // The box stays where it is and only the text moves: sliding the whole
+    // primary block would open a gap beside one arrow and cover the other.
+    auto box = div(ctx, mk(entity),
+                   ComponentConfig::inherit_from(config, "center_label_box")
+                       .with_size(ComponentSize{percent(label_ratio),
+                                                config.size.y_axis})
+                       .with_color_usage(Theme::Usage::Primary)
+                       .with_rounded_corners(RoundedCorners().all_sharp())
+                       .with_skip_tabbing(true)
+                       .with_margin(Margin{}));
+    auto centre_pair = mk(box.ent());
+    const auto [slide_x, slide_fade] = detail::index_slide_values(
+        deref(centre_pair).first, navState.current_index(), options.size(),
+        resolve_to_pixels(h720(24.0f), ctx.screen_height));
+    div(ctx, centre_pair,
+        ComponentConfig::inherit_from(config, "center_label")
+            .with_size(ComponentSize{percent(1.f), percent(1.f)})
+            .with_label(std::string(options[navState.current_index()]))
+            .with_transparent_bg()
+            .without_border()
+            .disable_rounded_corners()
+            .with_skip_tabbing(true)
+            .with_translate(pixels(slide_x), pixels(0.f))
+            .with_opacity(slide_fade)
+            .with_margin(Margin{}));
+  } else {
+    div(ctx, mk(entity),
+        ComponentConfig::inherit_from(config, "center_label")
+            .with_size(ComponentSize{percent(label_ratio), config.size.y_axis})
+            .with_label(std::string(options[navState.current_index()]))
+            .with_color_usage(Theme::Usage::Primary)
+            .with_rounded_corners(RoundedCorners().all_sharp())
+            .with_skip_tabbing(true)
+            .with_margin(Margin{}));
+  }
 
   if (button(ctx, mk(entity),
              ComponentConfig::inherit_from(config, "right_arrow")

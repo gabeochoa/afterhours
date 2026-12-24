@@ -692,4 +692,299 @@ TEST(an_ordinary_toggle_row_does_not_toggle_from_its_label) {
   CHECK(!value);
 }
 
+TEST(a_fixed_slider_thumb_keeps_its_size_on_any_track) {
+  const float thumb = 20.f * 600.f / 720.f;
+  for (const float width : {200.f, 500.f}) {
+    ImmTestHarness h;
+    float value = 0.5f;
+    auto emit = [&] {
+      return slider(h.context(), mk(h.root(), 0), value,
+                    ComponentConfig{}
+                        .with_size({pixels(width), pixels(24)})
+                        .with_fixed_slider_thumb());
+    };
+    h.begin_frame();
+    auto row = emit();
+    h.layout_only();
+    h.begin_frame();
+    emit();
+    h.layout_only();
+    UIComponent *handle = h.find("slider_handle");
+    UIComponent *bg = h.find("slider_background");
+    CHECK(handle && bg);
+    if (!handle || !bg)
+      continue;
+    CHECK_APPROX(handle->rect().width, thumb);
+    CHECK_APPROX(handle->rect().height, thumb); // round, not an ellipse
+    CHECK(row.cmp().rect().height >= 44.f);
+    CHECK_APPROX(handle->rect().x - bg->rect().x,
+                 0.5f * (bg->rect().width - thumb));
+  }
+  // The default handle is still a quarter of its track, which is the
+  // compression a defaults change would have to answer for.
+  ImmTestHarness h;
+  float value = 0.5f;
+  slider(h.context(), mk(h.root(), 0), value,
+         ComponentConfig{}.with_size({pixels(200), pixels(24)}));
+  h.layout_only();
+  CHECK_APPROX(h.find("slider_handle")->rect().width, 50.f);
+}
+
+TEST(a_fixed_thumb_drag_maps_over_the_track_minus_the_thumb) {
+  ImmTestHarness h;
+  float value = 0.f;
+  const float thumb = 20.f * 600.f / 720.f;
+  auto emit = [&] {
+    return slider(h.context(), mk(h.root(), 0), value,
+                  ComponentConfig{}
+                      .with_size({pixels(320), pixels(24)})
+                      .with_fixed_slider_thumb()
+                      .with_widget_motion());
+  };
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  Entity *bg = ent(h, "slider_background");
+  const Rectangle r = bg->get<UIComponent>().rect();
+  CHECK_APPROX(h.find("slider_handle")->rect().x, r.x);
+  // A track press centres the thumb, so this x means a quarter of the travel.
+  h.context().mouse.pos = {r.x + thumb * 0.5f + 0.25f * (r.width - thumb),
+                           r.y + r.height * 0.5f};
+  h.context().mouse.just_pressed = true;
+  bg->get<HasDragListener>().cb(*bg);
+  CHECK(std::fabs(bg->get<HasSliderState>().value - 0.25f) < 0.01f);
+  // Position is not animated: the next build already has the knob there.
+  h.context().mouse.just_pressed = false;
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK_APPROX(h.find("slider_handle")->rect().x - r.x,
+               0.25f * (r.width - thumb));
+
+  value = 1.f;
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK_APPROX(h.find("slider_handle")->rect().x +
+                   h.find("slider_handle")->rect().width,
+               r.x + r.width);
+}
+
+TEST(grabbing_a_slider_moves_only_its_colour_through_a_track) {
+  ImmTestHarness h;
+  float value = 0.5f;
+  auto emit = [&] {
+    return slider(h.context(), mk(h.root(), 0), value,
+                  ComponentConfig{}
+                      .with_size({pixels(320), pixels(24)})
+                      .with_fixed_slider_thumb()
+                      .with_widget_motion());
+  };
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  Entity *handle = ent(h, "slider_handle");
+  const Color rest = handle->get<HasColor>().color();
+  h.context().prev_active_id = ent(h, "slider_background")->id;
+  h.begin_frame();
+  emit();
+  advance(h, 0.05f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  const Color mid = handle->get<HasColor>().color();
+  CHECK(mid.r != rest.r || mid.g != rest.g || mid.b != rest.b);
+  advance(h, 0.2f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  const Color grabbed = handle->get<HasColor>().color();
+  CHECK(grabbed.r >= mid.r && grabbed.g >= mid.g);
+  CHECK(grabbed.r > rest.r);
+
+  h.context().prev_active_id = h.context().ROOT;
+  ent(h, "slider_background")->get<HasDragListener>().down = false;
+  h.begin_frame();
+  emit();
+  advance(h, 0.2f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(handle->get<HasColor>().color().r == rest.r);
+  CHECK(handle->get<HasColor>().color().b == rest.b);
+}
+
+TEST(a_fixed_thumb_wins_over_a_styles_handle_and_keeps_its_colours) {
+  ImmTestHarness h;
+  float value = 0.5f;
+  slider(h.context(), mk(h.root(), 0), value,
+         ComponentConfig{}
+             .with_size({pixels(320), pixels(24)})
+             .with_slider_style(SliderStyle{.track = Color{10, 20, 30, 255},
+                                            .fill = Color{200, 30, 90, 255},
+                                            .handle = Color{30, 200, 90, 255},
+                                            .handle_size = pixels(40.f),
+                                            .track_thickness = pixels(8.f)})
+             .with_fixed_slider_thumb(pixels(18.f)));
+  h.layout_only();
+  CHECK_APPROX(h.find("slider_handle")->rect().width, 18.f);
+  CHECK(ent(h, "slider_handle")->get<HasColor>().color().g == 200);
+  CHECK_APPROX(h.find("slider_track")->rect().height, 8.f);
+}
+
+namespace {
+float slide_x_of(Entity &e) {
+  return e.has<HasUIModifiers>() ? e.get<HasUIModifiers>().translate_x : 0.f;
+}
+} // namespace
+
+TEST(stepper_labels_slide_the_way_the_selection_went) {
+  ImmTestHarness h;
+  std::vector<std::string> options{"Low", "Medium", "High", "Ultra"};
+  size_t index = 0;
+  auto emit = [&] {
+    return stepper(h.context(), mk(h.root(), 0), options, index,
+                   ComponentConfig{}
+                       .with_size({pixels(300), pixels(48)})
+                       .with_widget_motion(),
+                   3);
+  };
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  Entity *labels = ent(h, "stepper_labels");
+  CHECK(labels != nullptr);
+  if (!labels)
+    return;
+  CHECK(slide_x_of(*labels) == 0.f && opacity_of(*labels) == 1.f);
+
+  index = 1;
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(slide_x_of(*labels) > 5.f); // the next value comes from the right
+  CHECK(opacity_of(*labels) < 0.2f);
+  advance(h, 0.07f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(slide_x_of(*labels) > 0.f && slide_x_of(*labels) < 24.f);
+  CHECK(opacity_of(*labels) > 0.2f && opacity_of(*labels) < 1.f);
+  advance(h, 1.f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK_APPROX(slide_x_of(*labels), 0.f);
+  CHECK(opacity_of(*labels) == 1.f);
+
+  index = 0;
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(slide_x_of(*labels) < -5.f);
+  advance(h, 1.f);
+  h.begin_frame();
+  emit();
+  // Stepping back past the first option is one step back, not three forward.
+  index = 3;
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(slide_x_of(*labels) < -5.f);
+}
+
+TEST(a_navigation_bar_label_slides_and_reduced_motion_only_fades_it) {
+  ImmTestHarness h;
+  std::vector<std::string> options{"One", "Two", "Three"};
+  size_t index = 0;
+  auto emit = [&] {
+    return navigation_bar(h.context(), mk(h.root(), 0), options, index,
+                          ComponentConfig{}
+                              .with_size({pixels(320), pixels(48)})
+                              .with_widget_motion());
+  };
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  Entity *label = ent(h, "center_label");
+  CHECK(label != nullptr);
+  if (!label)
+    return;
+  index = 1;
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(slide_x_of(*label) > 5.f);
+  advance(h, 1.f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK_APPROX(slide_x_of(*label), 0.f);
+
+  motion::set_reduced(true);
+  index = 2;
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(slide_x_of(*label) == 0.f);
+  CHECK(opacity_of(*label) < 0.2f);
+  advance(h, 0.2f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(opacity_of(*label) == 1.f);
+  motion::set_reduced(false);
+}
+
+TEST(an_arrow_click_slides_the_stepper_exactly_once) {
+  ImmTestHarness h;
+  std::vector<std::string> options{"Low", "Medium", "High"};
+  size_t index = 0;
+  auto emit = [&] {
+    return stepper(h.context(), mk(h.root(), 0), options, index,
+                   ComponentConfig{}
+                       .with_size({pixels(300), pixels(48)})
+                       .with_widget_motion());
+  };
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  const Rectangle r = h.find("stepper_right")->rect();
+  click_at(h, r.x + r.width * 0.5f, r.y + r.height * 0.5f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(index == 1);
+  // A real frame runs HandleClicks again, which clears the press. Without
+  // that the stale flag steps the stepper on every build.
+  for (const auto &e : h.coll.get_entities())
+    if (e && e->has<HasClickListener>())
+      e->get<HasClickListener>().down = false;
+  Entity *labels = ent(h, "stepper_labels");
+  // The right arrow sits after the labels, so the cue starts on the frame
+  // the new label actually appears.
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(slide_x_of(*labels) > 5.f);
+  advance(h, 1.f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  // It has settled, and a second build of the same index does not start it
+  // again.
+  CHECK_APPROX(slide_x_of(*labels), 0.f);
+  CHECK(opacity_of(*labels) == 1.f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(opacity_of(*labels) == 1.f);
+}
+
 int main() { return ui_test::run_registered_tests("widget motion tests"); }
