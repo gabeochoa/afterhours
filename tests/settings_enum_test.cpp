@@ -3,8 +3,7 @@
 
 using namespace afterhours;
 
-// Deliberately not 0,1,2 in declaration order: the whole point is that the
-// file does not care.
+// Out of numeric order on purpose.
 enum struct Step { Intro = 10, Rope = 4, Summit = 27 };
 enum struct Quality { Low, High };
 
@@ -31,12 +30,10 @@ TEST(enums_save_as_names) {
 
 TEST(unknown_name_lands_on_the_fallback_not_a_refused_file) {
   Save out{Step::Summit, Quality::High, 1280};
-  // "Ladder" was renamed away; width in the same file must still load.
   CHECK(settings_from_json(
       out, kFields, json::parse(R"({"step":"Ladder","width":640})")));
   CHECK(out.step == Step::Intro);
   CHECK(out.width == 640);
-  // No fallback named: the lowest-valued enumerator.
   CHECK(settings_from_json(out, kFields,
                            json::parse(R"({"quality":"Ultra"})")));
   CHECK(out.quality == Quality::Low);
