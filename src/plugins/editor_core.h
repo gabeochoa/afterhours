@@ -23,17 +23,16 @@ template <typename State, typename Id = EntityID> struct EditorCore {
   }
 
   void toggle(Id id) {
-    if (selection.erase(id)) {
-      if (primary_id == id)
-        primary_id = selection.empty() ? std::nullopt
-                                      : std::optional<Id>(*selection.begin());
-    } else {
-      selection.insert(id);
-      primary_id = id;
-    }
+    if (is_selected(id)) deselect(id);
+    else select(id, true);
   }
 
-  void deselect(Id id) { toggle_off(id); }
+  void deselect(Id id) {
+    if (!selection.erase(id)) return;
+    if (primary_id == id)
+      primary_id = selection.empty() ? std::nullopt
+                                    : std::optional<Id>(*selection.begin());
+  }
 
   void clear_selection() { selection.clear(); primary_id.reset(); }
 
@@ -84,13 +83,6 @@ template <typename State, typename Id = EntityID> struct EditorCore {
   }
 
 private:
-  void toggle_off(Id id) {
-    if (!selection.erase(id)) return;
-    if (primary_id == id)
-      primary_id = selection.empty() ? std::nullopt
-                                    : std::optional<Id>(*selection.begin());
-  }
-
   std::set<Id> selection;
   std::optional<Id> primary_id;
   std::size_t saved_branch_generation = 0;
@@ -98,4 +90,4 @@ private:
   bool uncommanded_dirty = false;
 };
 
-} // namespace afterhours::editor
+}

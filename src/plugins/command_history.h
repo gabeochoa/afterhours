@@ -99,9 +99,7 @@ template <typename State> struct CommandHistory {
   [[nodiscard]] size_t undo_count() const { return undo_stack.size(); }
   [[nodiscard]] size_t redo_count() const { return redo_stack.size(); }
 
-  /// Bumps when a push truncates redo, merges into the back command, or
-  /// evicts the front one (and on clear). With undo_count() it identifies a
-  /// point in history: undo_count() alone repeats across those pushes.
+  /// With undo_count(), identifies history point across branch/merge/evict/clear.
   [[nodiscard]] size_t branch_generation() const { return branch_generation_; }
 
   /// Get description of next undo action (for UI: "Undo: Insert text")
