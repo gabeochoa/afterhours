@@ -171,11 +171,6 @@ struct TextPaintExtent {
 // behaves, so a Dim::Text box stays the size of the text.
 struct TextEffects {
   float horizontal_scale = 1.0f;
-  // Word-art lean, in degrees, applied to the glyphs and everything
-  // decorating them but not to the box. Negative leans the top to the
-  // right, the way an italic does. Like the shadow it doesn't change
-  // measurement, so a skewed label needs room in its box for the lean;
-  // transformed_bounds() says how much.
   float skew_x = 0.0f;
   std::optional<TextShadow> shadow;
   std::optional<TextGradient> gradient;
@@ -201,17 +196,11 @@ struct TextEffects {
     return scale_x() != 1.0f || skew_x != 0.0f || has_shadow() ||
            has_gradient() || has_chromatic();
   }
-  // The lean itself, about the middle of the box, so a centred label
-  // stays centred instead of sliding sideways as it leans.
   Transform2D skew_transform(RectangleType rect) const {
     return Transform2D::about(
         {rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f},
         Transform2D::skew_deg(skew_x, 0.0f));
   }
-  // Where the decorated text actually paints: the box grown by whatever
-  // the shadow, stroke and fringing add, then leaned. Layout audits and
-  // the label clip both want this, because the unleaned box is narrower
-  // than the ink by the whole lean.
   RectangleType transformed_bounds(
       RectangleType rect,
       const std::optional<TextStroke> &stroke = std::nullopt) const {

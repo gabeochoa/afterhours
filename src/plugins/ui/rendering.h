@@ -96,10 +96,6 @@ draw_space(const Entity &entity, RectangleType layout_rect,
   return {world.rect, world.rotation, world.rot_center, std::nullopt, {}};
 }
 
-// Perspective and clip masks run through the library's shader on raylib,
-// because rlgl's CPU matrix drops w. A caller's shader can't also be
-// bound, so it loses, and saying so once beats a widget that quietly
-// stopped shimmering when someone flipped it.
 static inline bool transform_takes_shader(const Entity &entity) {
   if (!clip_masks_supported())
     return false;
@@ -2444,8 +2440,6 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                            static_cast<int>(label_clip.y),
                            static_cast<int>(label_clip.width),
                            static_cast<int>(label_clip.height));
-      // The glyphs lean, the box doesn't. The clip above already grew
-      // by the lean, so the scissor isn't what cuts the top off.
       if (effects.skew_x != 0.f)
         push_transform(effects.skew_transform(text_rect));
       if (entity.has<HasSelectableText>()) {

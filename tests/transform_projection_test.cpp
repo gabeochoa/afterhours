@@ -1,8 +1,3 @@
-// Skew, perspective, clip insets and label skew, read back as pixels.
-// Perspective is the one worth being careful about: rlgl applies its
-// matrix on the CPU and drops w, so a panel through that path shears at
-// full width and still looks like a tilt in a screenshot. The checks
-// below compare ink against the projection arithmetic instead.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/ui_motion.h>
@@ -45,7 +40,6 @@ RGBACapture render(ui_test::ImmTestHarness &h, bool batched) {
   return cap.value_or(RGBACapture{});
 }
 
-// The box round every pixel near `color`, or an empty rect.
 RectangleType ink_bounds(const RGBACapture &cap, Color color,
                          RectangleType within = {0, 0, 800, 600}) {
   int x0 = 10000, y0 = 10000, x1 = -1, y1 = -1;
@@ -72,9 +66,6 @@ Entity &named(ui_test::ImmTestHarness &h, const char *name) {
   std::abort();
 }
 
-// The projection, written out here so the test isn't asking the library
-// what it meant to do. Panel (100,100) 200x150, turned 60 degrees about
-// its centre (200,175), eye 400px away.
 Vector2Type project(float x, float y) {
   const float c = 0.5f, s = 0.8660254f, d = 400.f;
   const float u = x - 200.f, v = y - 175.f;
@@ -114,30 +105,23 @@ void check_perspective(bool batched) {
   const RectangleType ink = ink_bounds(cap, Color{255, 0, 0, 255});
   const Vector2Type tl = project(100, 100), tr = project(300, 100);
   const Vector2Type bl = project(100, 250);
-  // Foreshortened, not sheared: dropping w would leave the panel spanning
-  // the full arithmetic width of the CPU matrix, well past these edges.
   CHECK(std::fabs(ink.x - tl.x) < 3.f);
   CHECK(std::fabs(ink.x + ink.width - tr.x) < 3.f);
   CHECK(std::fabs(ink.y - tl.y) < 3.f);
   CHECK(std::fabs(ink.y + ink.height - bl.y) < 3.f);
-  // Convergence is the part an orthographic tilt can't fake: the near
-  // edge is taller than the far one by roughly the ratio of their w.
   const int near_h = ink_height_at(cap, static_cast<int>(tl.x) + 4,
                                    Color{255, 0, 0, 255});
   const int far_h = ink_height_at(cap, static_cast<int>(tr.x) - 4,
                                   Color{255, 0, 0, 255});
   CHECK(near_h > far_h * 1.3f);
-  // The child rode along: its centre is where the projection puts it.
   const Vector2Type child = project(260, 175);
   CHECK(near_color(pixel_at(cap, static_cast<int>(child.x),
                             static_cast<int>(child.y)),
                    Color{0, 255, 0, 255}));
-  // Bounds and hit-testing use the same projection.
   Entity &e = named(h, "panel");
   CHECK(std::fabs(transformed_bounds(e).x - tl.x) < 1.5f);
   CHECK(afterhours::ui::detail::point_in_hit_rect(e, e.get<UIComponent>(),
                                                   {child.x, child.y}));
-  // Inside the bounding box, above the far edge's slope.
   CHECK(!afterhours::ui::detail::point_in_hit_rect(
       e, e.get<UIComponent>(), {tr.x - 4.f, tl.y + 4.f}));
 }
@@ -157,7 +141,6 @@ void check_skew(bool batched) {
           .with_debug_name("panel"));
   const auto cap = render(h, batched);
   const RectangleType ink = ink_bounds(cap, Color{255, 0, 0, 255});
-  // tan(30) * 100 of extra width, half each way from the centre.
   CHECK(std::fabs(ink.width - (200.f + 57.7f)) < 4.f);
   CHECK(std::fabs(ink.height - 100.f) < 3.f);
   CHECK(near_color(pixel_at(cap, 76, 105), Color{255, 0, 0, 255}));
@@ -181,8 +164,6 @@ void check_clip(bool batched) {
           .with_custom_background(Color{0, 255, 0, 255})
           .with_debug_name("child"));
   const auto cap = render(h, batched);
-  // The mask takes the children with it, which is the whole point of a
-  // reveal: the green child is entirely in the clipped 80px.
   CHECK(ink_bounds(cap, Color{0, 255, 0, 255}).width == 0.f);
   const RectangleType ink = ink_bounds(cap, Color{255, 0, 0, 255});
   CHECK_APPROX(ink.x, 180.f);
@@ -200,8 +181,6 @@ void check_feather(bool batched) {
   div(h.context(), mk(h.root(), 0),
       panel_cfg().with_clip_inset(ClipInset{.feather = 60.f}));
   const auto cap = render(h, batched);
-  // Feather measured inward: nothing at the edge, about half 30px in,
-  // solid past 60. A scissor can only produce the first and last of these.
   const int edge = pixel_at(cap, 101, 175).r;
   const int half = pixel_at(cap, 130, 175).r;
   const int solid = pixel_at(cap, 200, 175).r;
@@ -226,7 +205,6 @@ void check_label_skew(bool batched) {
           .with_label_skew(-25.f)
           .with_debug_name("word"));
   const auto cap = render(h, batched);
-  // The box stays a box; only the glyphs lean.
   const RectangleType box = ink_bounds(cap, Color{0, 0, 200, 255});
   CHECK_APPROX(box.x, 100.f);
   CHECK_APPROX(box.width, 260.f);
@@ -247,7 +225,6 @@ void check_label_skew(bool batched) {
     }
   }
   CHECK(top_n > 0 && bottom_n > 0);
-  // Negative skew is the italic direction: the top sits to the right.
   CHECK(top_x / std::max(1, top_n) > bottom_x / std::max(1, bottom_n) + 10);
   TextEffects effects;
   effects.skew_x = -25.f;
@@ -295,8 +272,6 @@ TEST(clip_survives_a_flip) {
           .with_clip_inset(0.f, 100.f, 0.f, 0.f));
   const auto cap = render(h, true);
   const RectangleType ink = ink_bounds(cap, Color{255, 0, 0, 255});
-  // The mask is in layout space, so the surviving half ends where the
-  // projection puts the panel's centre line, not halfway across the ink.
   CHECK(std::fabs(ink.x + ink.width - 200.f) < 3.f);
   CHECK(std::fabs(ink.x - project(100, 100).x) < 3.f);
 }

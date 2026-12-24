@@ -51,7 +51,6 @@ struct Transform2D {
     t.m[4] = c;
     return t;
   }
-  // CSS skewX/skewY, in degrees: x grows with y, y grows with x.
   static Transform2D skew_deg(float x, float y) {
     const float k = 3.14159265358979323846f / 180.f;
     Transform2D t;
@@ -59,16 +58,7 @@ struct Transform2D {
     t.m[3] = std::tan(y * k);
     return t;
   }
-  // A plane turned about the vertical then the horizontal axis, seen
-  // from `distance` pixels away. Distance 0 is the orthographic tilt,
-  // which foreshortens without any convergence -- a card flip wants a
-  // distance, a subtle lean often doesn't.
-  //
-  // Signs match CSS: a positive rotate_y sends the right edge away, a
-  // positive rotate_x sends the top away. There's no backface culling,
-  // so past 90 degrees you see the widget mirrored, which is what a
-  // flip animation crossing the middle needs you to be able to decide
-  // about yourself.
+  // CSS signs, distance 0 orthographic, no backface culling.
   static Transform2D perspective_deg(float rotate_x, float rotate_y,
                                      float distance) {
     const float k = 3.14159265358979323846f / 180.f;
@@ -176,11 +166,6 @@ struct Transform2D {
   }
 };
 
-// A rectangle the draw is masked to, in the same layout space the draw
-// uses, with an optional soft edge measured inward from that rectangle.
-// Feather inside rather than either side, because a clip that leaked
-// half its feather outside the box it was asked for would be wrong in
-// the one way that matters for a reveal.
 struct ClipMask {
   RectangleType rect{};
   float feather = 0.f;

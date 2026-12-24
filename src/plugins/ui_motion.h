@@ -50,8 +50,6 @@ struct MotionColor {
       : set(true), has_from(true), from(start), to(end) {}
 };
 
-// A clip inset as five tracks, CSS order. Animating one side is a wipe;
-// animating the feather with it is the soft version.
 struct MotionClip {
   MotionProp top;
   MotionProp right;
@@ -621,8 +619,6 @@ inline MotionValues apply_motion_inputs(MotionInputs in, Entity &entity,
           tracks.floats.find(static_cast<size_t>(MotionProperty::Perspective));
       it != tracks.floats.end())
     out.perspective = it->second.value();
-  // One mentioned side makes the whole inset live, with the rest at zero:
-  // a wipe from the left shouldn't need three tracks saying nothing.
   {
     ui::ClipInset clip;
     bool any = false;
@@ -898,8 +894,6 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
   if (mv.perspective.has_value())
     mods.perspective = *mv.perspective;
   if (mv.clip_inset.has_value()) {
-    // Motion insets add to a static one, so a panel can sit clipped and
-    // still wipe further.
     ui::ClipInset clip = mods.clip_inset.value_or(ui::ClipInset{});
     clip.top += mv.clip_inset->top;
     clip.right += mv.clip_inset->right;

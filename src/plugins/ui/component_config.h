@@ -934,8 +934,6 @@ struct ComponentConfig {
     scale_y = y;
     return *this;
   }
-  /// Lean the whole subtree, in degrees. A speed-lines panel, a tab that
-  /// isn't a rectangle, an italic that includes the box.
   ComponentConfig &with_skew(float x, float y) {
     skew_x = x;
     skew_y = y;
@@ -949,9 +947,6 @@ struct ComponentConfig {
     skew_y = deg;
     return *this;
   }
-  /// Turn the plane the subtree is painted on. Pair it with
-  /// with_perspective for real convergence; without one it's the
-  /// orthographic tilt, which foreshortens and doesn't converge.
   ComponentConfig &with_rotate_x(float deg) {
     rotate_x = deg;
     return *this;
@@ -964,9 +959,6 @@ struct ComponentConfig {
     perspective = distance;
     return *this;
   }
-  /// Mask this element and its children to its own box, inset per side,
-  /// with an optional feather measured inward. The reveal a scissor
-  /// can't soften, and it follows the panel through a flip.
   ComponentConfig &with_clip_inset(ClipInset inset) {
     clip_inset = inset;
     return *this;
@@ -1370,8 +1362,6 @@ struct ComponentConfig {
     text_effects_config = effects;
     return *this;
   }
-  /// Lean the glyphs without leaning the box. Negative is the italic
-  /// direction.
   ComponentConfig &with_label_skew(float degrees) {
     TextEffects effects = text_effects_config.value_or(TextEffects{});
     effects.skew_x = degrees;

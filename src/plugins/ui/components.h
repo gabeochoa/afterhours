@@ -371,9 +371,6 @@ inline std::vector<BlurRequest> &blur_requests() {
   return requests;
 }
 
-// Insets from an element's own box, CSS order, plus a soft edge measured
-// inward. A reveal grows the box back to zero insets; the feather is what
-// stops the edge reading as a hard wipe.
 struct ClipInset {
   float top = 0.f;
   float right = 0.f;
@@ -399,7 +396,6 @@ struct HasUIModifiers : BaseComponent {
   float skew_y = 0.f;
   float rotate_x = 0.f; // Degrees: positive sends the top away
   float rotate_y = 0.f; // Degrees: positive sends the right edge away
-  // Eye distance in pixels for rotate_x/rotate_y. 0 is orthographic.
   float perspective = 0.f;
   std::optional<ClipInset> clip_inset;
   float origin_x = 0.5f;
@@ -428,12 +424,7 @@ struct HasUIModifiers : BaseComponent {
     return total_scale_x() != 1.0f || total_scale_y() != 1.0f;
   }
 
-  // This element's own transform of its layout space, in the order the
-  // rect path always used, with the new steps in the middle: scale, then
-  // skew, then the tilt, then rotation, all about the origin, then
-  // translation. Keeping the old order round them is what lets a
-  // scaled-and-rotated panel land where the old maths put its box while
-  // its contents finally follow.
+  // Scale, skew, tilt, rotation about the origin, then translation.
   [[nodiscard]] Transform2D local_transform(RectangleType rect) const {
     const Vector2Type pivot{rect.x + rect.width * origin_x,
                             rect.y + rect.height * origin_y};

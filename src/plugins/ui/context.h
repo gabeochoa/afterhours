@@ -977,14 +977,6 @@ inline bool modifiers_need_matrix(const HasUIModifiers &mods) {
          mods.clip_inset.has_value();
 }
 
-// Every clip inset in the chain, nearest first, as rectangles in the
-// shared layout space. That's the payoff for keeping one space: an
-// ancestor's mask needs no change of basis to apply to a descendant,
-// even through a flip, because the fragment knows its layout position.
-//
-// Four is what the shader carries. A deeper stack keeps the nearest
-// four and says so, rather than quietly dropping the closest clip,
-// which is the one a reveal is usually animating.
 static inline std::vector<ClipMask> clip_masks(const Entity &entity) {
   std::vector<ClipMask> out;
   const Entity *current = &entity;

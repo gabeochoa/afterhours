@@ -652,22 +652,7 @@ inline void push_rotation(float centerX, float centerY, float rotation) {
 // Pop rotation transform
 inline void pop_rotation() { raylib::rlPopMatrix(); }
 
-// Push a whole 2D transform, with up to four clip masks in layout space.
-//
-// rlgl applies its matrix on the CPU while it batches. That's exact for
-// anything affine and keeps a caller's own shader working underneath, so
-// scale, rotation and skew go that way. It can't do perspective at all:
-// the CPU path drops w instead of dividing by it, which I measured
-// before writing this -- a card turned 60 degrees came out sheared at
-// full width rather than foreshortened. Projective work and clip masks
-// therefore run through a small shader, where the GPU divides and the
-// fragment stage can feather an edge the scissor never could.
-//
-// The cost is honest: that shader replaces a caller's own for as long as
-// it's up, and each push flushes the batch. Affine pushes inside it (a
-// skewed label in a flipped card) still go to the CPU matrix, which
-// composes correctly because the vertices are skewed before the shader
-// projects them.
+// rlgl CPU matrix drops w; projective/clip work needs this shader (replaces caller shader).
 namespace detail_transform_shader {
 struct Level {
   bool shader = false;
@@ -692,8 +677,6 @@ out vec2 fragLocal;
 void main() {
   fragTexCoord = vertexTexCoord;
   fragColor = vertexColor;
-  // Interpolated with perspective correction, so this is the exact
-  // layout position of the fragment and not an approximation of it.
   fragLocal = vertexPosition.xy;
   vec4 p = uiTransform * vec4(vertexPosition, 1.0);
   gl_Position = mvp * vec4(p.xy, 0.0, p.w);
@@ -792,8 +775,6 @@ inline void pop_transform() {
     return;
   }
   graphics::end_shader_mode();
-  // A shader level further out was replaced by this one, so put it back
-  // rather than leaving the rest of that widget unprojected.
   for (auto it = levels.rbegin(); it != levels.rend(); ++it)
     if (it->shader) {
       detail_transform_shader::apply(*it);
