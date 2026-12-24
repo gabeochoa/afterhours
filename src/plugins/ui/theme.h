@@ -480,6 +480,16 @@ struct Theme {
 
   ClickActivationMode click_activation_mode = ClickActivationMode::Press;
 
+  // The focused text field's border, for an app rather than a field. These
+  // were Border::all(accent, 2px) written into both text widgets, so a
+  // sunken square field grew a modern accent outline the moment you clicked
+  // it. Unset colour is the accent, 2px solid is what both widgets drew, and
+  // thickness 0 leaves the resting edge alone. A bool for the style because
+  // theme.h can't see BorderStyle; components.h includes this file.
+  std::optional<Color> text_focus_border_color;
+  float text_focus_border_thickness = 2.0f;
+  bool text_focus_border_dotted = false;
+
   float text_area_line_height_ratio = 0.f; // 0 = fixed 20px text-area row
                                            // height; >0 = ratio x font size
 

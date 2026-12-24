@@ -515,6 +515,18 @@ struct Border {
   Size thickness_compat() const { return top.thickness; }
 };
 
+// The border a text field wears while it holds focus. Uniform on purpose:
+// a focus indicator that's a different weight on each side isn't one, and a
+// full optional<Border> measured 136 bytes in a config copied every frame.
+// Thickness 0 is off, which doesn't mean "no edge" -- the field keeps
+// whatever border or bevel it had at rest, and the caret says it has focus.
+struct TextFocusBorder {
+  Color color{};
+  Size thickness = pixels(2.0f);
+  BorderStyle style = BorderStyle::Solid;
+  bool enabled() const { return thickness.value > 0.f && color.a > 0; }
+};
+
 // Component for entities that have borders
 struct HasBorder : BaseComponent {
   Border border;

@@ -249,6 +249,8 @@ struct ComponentConfig {
   std::string placeholder;
   // Hint ink override; unset keeps theme.font_muted on both text widgets.
   std::optional<Color> placeholder_color;
+  // This field's focused border, over the theme's. Unset is the theme.
+  std::optional<TextFocusBorder> text_focus_border;
 
   std::optional<std::string> checkbox_checked_indicator;
   std::optional<std::string> checkbox_unchecked_indicator;
@@ -970,6 +972,40 @@ struct ComponentConfig {
     placeholder_color = color;
     return *this;
   }
+  ComponentConfig &with_text_focus_border(
+      Color color, Size thickness,
+      BorderStyle style = BorderStyle::Solid) {
+    text_focus_border = TextFocusBorder{color, thickness, style};
+    return *this;
+  }
+  ComponentConfig &with_text_focus_border(
+      Color color, float thickness = 2.0f,
+      BorderStyle style = BorderStyle::Solid) {
+    return with_text_focus_border(color, pixels(thickness), style);
+  }
+  // Focus doesn't touch the edge. A sunken field stays sunken and the caret
+  // carries the state, which is how the chrome this exists for behaves.
+  ComponentConfig &without_text_focus_border() {
+    text_focus_border = TextFocusBorder{Color{}, pixels(0.f)};
+    return *this;
+  }
+  // The border to paint over a focused field, or nothing when focus leaves
+  // the resting edge alone. One answer for text_input and text_area, which
+  // each hard-coded their own copy of it.
+  std::optional<Border> resolved_text_focus_border(const Theme &theme) const {
+    if (text_focus_border) {
+      if (!text_focus_border->enabled())
+        return {};
+      return Border::all(text_focus_border->color,
+                         text_focus_border->thickness, text_focus_border->style);
+    }
+    if (theme.text_focus_border_thickness <= 0.f)
+      return {};
+    return Border::all(theme.text_focus_border_color.value_or(theme.accent),
+                       pixels(theme.text_focus_border_thickness),
+                       theme.text_focus_border_dotted ? BorderStyle::Dotted
+                                                      : BorderStyle::Solid);
+  }
   /// Flex wrap: lets CHILDREN flow onto a new row/column. NOT text wrapping --
   /// adding this to a label that overflows does nothing. Use
   /// with_text_overflow(TextOverflow::Wrap) for text.
@@ -1665,6 +1701,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       if (merged.placeholder != overrides.placeholder) merged.placeholder = overrides.placeholder;
     if (overrides.placeholder_color.has_value())
       merged.placeholder_color = overrides.placeholder_color;
+    if (overrides.text_focus_border.has_value())
+      merged.text_focus_border = overrides.text_focus_border;
     if (overrides.text_area_line_height.has_value())
       merged.text_area_line_height = overrides.text_area_line_height;
     // Defaults true; see auto_text_color.
