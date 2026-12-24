@@ -677,9 +677,11 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     auto scaling = entity.get<UIComponent>().resolved_scaling_mode;
     float uis = ctx.theme.ui_scale;
     float resolved_tx = resolve_to_pixels(config.translate_x, screen_width,
-                                          scaling, uis, screen_height);
+                                          scaling, uis, screen_height,
+                                          screen_width);
     float resolved_ty = resolve_to_pixels(config.translate_y, screen_height,
-                                          scaling, uis, screen_height);
+                                          scaling, uis, screen_height,
+                                          screen_width);
 
     auto &uic = entity.get<UIComponent>();
     if (uic.absolute) {

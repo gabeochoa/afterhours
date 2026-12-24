@@ -24,6 +24,11 @@ namespace ui {
 /// - Adaptive: pixels() = logical pixels scaled by ui_scale. Resolution changes
 ///   reflow layout without changing element sizes. Like how the web works:
 ///   Ctrl+/- changes ui_scale (zoom), window resize changes available space.
+///
+/// design_px() is a unit, not a third mode: in Proportional it uses the one
+/// uniform scale that fits a 1280x720 stage on screen, and in Adaptive it
+/// becomes the logical pixels that mode already means. native_px() is the
+/// remaining spelling, for a size no scaling mode may touch.
 enum class ScalingMode {
   Proportional, // Current/default. Resolution scales everything.
   Adaptive, // Web-like. ui_scale controls element sizes, resolution reflows.
@@ -37,6 +42,8 @@ enum struct Dim {
   Children,
   ScreenPercent,
   Expand, // Fill remaining space proportionally by weight (like CSS flex-grow)
+  Design, // 1280x720 design units, one uniform min-scale on both axes
+  NativePixels, // Screen pixels in every scaling mode
 };
 
 inline std::ostream &operator<<(std::ostream &os, const Dim &dim) {
@@ -61,6 +68,12 @@ inline std::ostream &operator<<(std::ostream &os, const Dim &dim) {
     break;
   case Dim::Expand:
     os << "Expand";
+    break;
+  case Dim::Design:
+    os << "Design";
+    break;
+  case Dim::NativePixels:
+    os << "NativePixels";
     break;
   }
   return os;
@@ -122,6 +135,12 @@ template <> struct formatter<afterhours::ui::Dim> {
       break;
     case afterhours::ui::Dim::Expand:
       name = "Expand";
+      break;
+    case afterhours::ui::Dim::Design:
+      name = "Design";
+      break;
+    case afterhours::ui::Dim::NativePixels:
+      name = "NativePixels";
       break;
     }
     return std::format_to(ctx.out(), "{}", name);
@@ -193,14 +212,109 @@ inline Size flex_grow(const float weight = 1.f) { return expand(weight); }
 inline Size h720(const float px) { return screen_pct(px / 720.f); }
 inline Size w1280(const float px) { return screen_pct(px / 1280.f); }
 
+// The stage design_px() is measured against. Fixed, because a Size carries
+// no room for a reference resolution and a second hidden one is how two unit
+// systems start; a screen authored at another size uses percent()/expand()
+// inside its own root, or scales its numbers once.
+inline constexpr float DESIGN_WIDTH = 1280.f;
+inline constexpr float DESIGN_HEIGHT = 720.f;
+
+// One scale for both axes: the largest 1280x720 stage that fits. w1280/h720
+// each follow their own axis, which is what lets a box outgrow its parent at
+// 4:3 -- width shrinks with the window while height does not. A missing or
+// degenerate screen answers 1 rather than collapsing the layout to nothing.
+inline float design_scale(float screen_width, float screen_height) {
+  if (!(screen_width > 0.f) || !(screen_height > 0.f))
+    return 1.f;
+  const float by_width = screen_width / DESIGN_WIDTH;
+  const float by_height = screen_height / DESIGN_HEIGHT;
+  return by_width < by_height ? by_width : by_height;
+}
+
+// What one design unit is worth on screen for a component in this mode.
+// Adaptive has already said the window does not size elements, so a design
+// unit is a logical pixel there and ui_scale is the only scale.
+inline float design_scale(ScalingMode mode, float ui_scale,
+                          float screen_width, float screen_height) {
+  return mode == ScalingMode::Adaptive
+             ? ui_scale
+             : design_scale(screen_width, screen_height);
+}
+
+/// Size in 1280x720 design units. Both axes take the same min-scale, so a
+/// 850x100 box stays 850x100 in design space at 4:3, 16:9 and taller, and
+/// the bars are the only thing a resize changes. Grid snapping leaves it
+/// alone for the same reason it leaves pixels() alone: the author wrote a
+/// number, and 850 snapping to 852 was most of why screens hand-wrote
+/// pixels(v * s) instead.
+inline Size design_px(const float value, const float strictness = 1.f) {
+  return ui::Size{
+      .dim = ui::Dim::Design, .value = value, .strictness = strictness};
+}
+
+/// Screen pixels whatever the scaling mode says. pixels() already means
+/// that in Proportional, but Adaptive multiplies it by ui_scale, so a 1px
+/// rule or a fixture pinned to device pixels needs this spelling.
+inline Size native_px(const float value, const float strictness = 1.f) {
+  return ui::Size{.dim = ui::Dim::NativePixels,
+                  .value = value,
+                  .strictness = strictness};
+}
+
+// A size layout can answer without a parent, children or measured text.
+// Widgets that read a caller's size before layout exists ask this, so adding
+// a unit does not leave five of them treating it as unset.
+inline bool resolves_without_tree(Dim dim) {
+  return dim == Dim::Pixels || dim == Dim::ScreenPercent ||
+         dim == Dim::Design || dim == Dim::NativePixels;
+}
+
+// The author wrote an exact number in some space, as opposed to a share of
+// something. Grid snapping, touch-target floors and the like key off this.
+inline bool is_exact_size(Dim dim) {
+  return dim == Dim::Pixels || dim == Dim::Design ||
+         dim == Dim::NativePixels;
+}
+
+// The same unit carrying a new number, for a widget adjusting a caller's
+// size. Re-tagging the result pixels() would quietly move a design size into
+// screen space, which is the bug this exists to prevent.
+inline Size with_value(Size size, float value) {
+  size.value = value;
+  return size;
+}
+
+namespace detail {
+// Design needs both screen axes, and the older resolve signatures carry one
+// axis plus the height. A caller that cannot name the width gets told,
+// because guessing it from the height would hand back exactly the per-axis
+// answer design units exist to replace.
+inline float design_to_pixels(float value, float screen_height,
+                              float screen_width) {
+  if (!(screen_width > 0.f) || !(screen_height > 0.f)) {
+    log_warn("design_px({}) resolved without both screen axes ({}x{}); pass "
+             "the screen width as well, or the stage cannot letterbox",
+             value, screen_width, screen_height);
+    return value;
+  }
+  return value * design_scale(screen_width, screen_height);
+}
+} // namespace detail
+
 // Resolve a Size to pixels given a screen dimension (height for h720, width
 // for w1280). Does NOT apply ui_scale — use the overload with ScalingMode for
-// that.
+// that, which is also the one that knows what design_px() means in Adaptive.
+// screen_width/screen_height name the whole screen: design units need both,
+// and screen_dimension alone cannot say which axis it is.
 inline float resolve_to_pixels(const Size &size, float screen_dimension,
-                               float screen_height = -1.f) {
+                               float screen_height = -1.f,
+                               float screen_width = -1.f) {
   switch (size.dim) {
   case Dim::Pixels:
+  case Dim::NativePixels:
     return size.value;
+  case Dim::Design:
+    return detail::design_to_pixels(size.value, screen_height, screen_width);
   case Dim::ScreenPercent:
     return size.value * (size.screen_reference == ScreenReference::Height && screen_height >= 0.f
                              ? screen_height : screen_dimension);
@@ -221,7 +335,12 @@ inline float resolve_to_pixels(const Size &size, float screen_dimension,
 // (e.g., translate/absolute position values, font sizes for rendering).
 inline float resolve_to_pixels(const Size &size, float screen_dimension,
                                ScalingMode mode, float ui_scale,
-                               float screen_height = -1.f) {
+                               float screen_height = -1.f,
+                               float screen_width = -1.f) {
+  // Native pixels outrank even an Adaptive spelling of the same size: the
+  // caller asked for device pixels, and a second number cannot overrule it.
+  if (size.dim == Dim::NativePixels)
+    return size.value;
   if (mode == ScalingMode::Adaptive && size.adaptive_pixels.has_value())
     return *size.adaptive_pixels * ui_scale;
   switch (size.dim) {
@@ -230,6 +349,16 @@ inline float resolve_to_pixels(const Size &size, float screen_dimension,
       return size.value * ui_scale;
     }
     return size.value;
+  case Dim::Design:
+    // Adaptive screens reflow instead of letterboxing, so the design number
+    // is a logical pixel there. That is the opt-out, and it needs no second
+    // spelling at the call site.
+    return mode == ScalingMode::Adaptive
+               ? size.value * ui_scale
+               : detail::design_to_pixels(size.value, screen_height,
+                                          screen_width);
+  case Dim::NativePixels:
+    return size.value; // handled above; here so the switch stays exhaustive
   case Dim::ScreenPercent:
     return size.value * (size.screen_reference == ScreenReference::Height && screen_height >= 0.f
                              ? screen_height : screen_dimension);
@@ -245,11 +374,27 @@ inline float resolve_to_pixels(const Size &size, float screen_dimension,
   return size.value;
 }
 
+// For a widget that resolves a caller's size only to hand the result back as
+// pixels() -- an icon fitted to its button, a frame inset. Layout will apply
+// ui_scale to those pixels, so resolving it here as well would apply it
+// twice; the mode still matters, because design units are logical pixels in
+// Adaptive and a letterboxed scale everywhere else.
+inline float resolve_to_logical_pixels(const Size &size,
+                                       float screen_dimension,
+                                       ScalingMode mode,
+                                       float screen_height = -1.f,
+                                       float screen_width = -1.f) {
+  return resolve_to_pixels(size, screen_dimension, mode, 1.f, screen_height,
+                           screen_width);
+}
+
 // The one site every font-size resolution should go through.
 inline float resolve_font_size(const Size &size, float screen_dimension,
                                ScalingMode mode, float ui_scale, float text_scale,
-                               float screen_height = -1.f) {
-  return resolve_to_pixels(size, screen_dimension, mode, ui_scale, screen_height) *
+                               float screen_height = -1.f,
+                               float screen_width = -1.f) {
+  return resolve_to_pixels(size, screen_dimension, mode, ui_scale,
+                           screen_height, screen_width) *
          text_scale;
 }
 
@@ -310,6 +455,80 @@ inline ComponentSize pixels_xy(float width, float height) {
   return {pixels(width), pixels(height)};
 }
 
+inline ComponentSize design_xy(float width, float height) {
+  return {design_px(width), design_px(height)};
+}
+
+// How a stage treats the window. Letterboxed is the design screen; the other
+// two are the opt-outs, named here rather than left as "do not use the
+// helper", because a screen that switches between them should not have to
+// rebuild its vocabulary to do it.
+enum class StageScaling {
+  Letterboxed, // Centred 1280x720 stage, uniform min-scale, bars either side
+  Adaptive,    // Whole window, logical pixels, layout reflows on resize
+  NativePixels, // Whole window, screen pixels, nothing scales at all
+};
+
+// Where the stage sits and what one of its units is worth. x/y/width/height
+// are screen pixels, the same space rect(), hit testing and on_draw already
+// speak, so nothing downstream has to convert.
+struct DesignStageGeometry {
+  StageScaling scaling = StageScaling::Letterboxed;
+  float x = 0.f;
+  float y = 0.f;
+  float width = DESIGN_WIDTH;
+  float height = DESIGN_HEIGHT;
+  float scale = 1.f; // screen pixels per stage unit
+
+  // The unit this stage's children should be written in. A screen that says
+  // stage.px(850) keeps working when it stops letterboxing.
+  [[nodiscard]] Size px(float value) const {
+    switch (scaling) {
+    case StageScaling::Letterboxed:
+      return design_px(value);
+    case StageScaling::Adaptive:
+      return pixels(value);
+    case StageScaling::NativePixels:
+      return native_px(value);
+    }
+    return design_px(value);
+  }
+  [[nodiscard]] ComponentSize size(float w, float h) const {
+    return {px(w), px(h)};
+  }
+  // For the floats a Size cannot carry yet -- corner radius, shadow radius,
+  // a painter's own inset inside on_draw.
+  [[nodiscard]] float to_screen(float value) const { return value * scale; }
+};
+
+inline DesignStageGeometry design_stage_geometry(float screen_width,
+                                                 float screen_height,
+                                                 StageScaling scaling =
+                                                     StageScaling::Letterboxed,
+                                                 float ui_scale = 1.f) {
+  DesignStageGeometry stage;
+  stage.scaling = scaling;
+  if (scaling != StageScaling::Letterboxed) {
+    // Both opt-outs take the whole window. Adaptive's scale is ui_scale
+    // because its units are logical pixels; native has no scale to report.
+    stage.width = screen_width > 0.f ? screen_width : DESIGN_WIDTH;
+    stage.height = screen_height > 0.f ? screen_height : DESIGN_HEIGHT;
+    stage.scale = scaling == StageScaling::Adaptive ? ui_scale : 1.f;
+    return stage;
+  }
+  stage.scale = design_scale(screen_width, screen_height);
+  stage.width = DESIGN_WIDTH * stage.scale;
+  stage.height = DESIGN_HEIGHT * stage.scale;
+  // Centred in whatever is left. A degenerate screen has no bars to split,
+  // so the stage keeps the origin instead of going negative.
+  stage.x = screen_width > stage.width ? (screen_width - stage.width) / 2.f
+                                       : 0.f;
+  stage.y = screen_height > stage.height
+                ? (screen_height - stage.height) / 2.f
+                : 0.f;
+  return stage;
+}
+
 inline ComponentSize children_xy() {
   return {
       children(),
@@ -328,11 +547,17 @@ inline Size half_size(Size size) {
   case Dim::Percent:
   case Dim::Pixels:
   case Dim::Expand:
+  case Dim::Design:
+  case Dim::NativePixels:
     return Size{
         .dim = size.dim,
         .value = size.value / 2.f,
         .strictness = size.strictness,
         .screen_reference = size.screen_reference,
+        .adaptive_pixels = size.adaptive_pixels.has_value()
+                               ? std::optional<float>{*size.adaptive_pixels /
+                                                      2.f}
+                               : std::nullopt,
     };
   }
   return size;

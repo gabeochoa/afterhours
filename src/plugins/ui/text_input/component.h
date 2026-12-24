@@ -341,9 +341,11 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
 
     float cursor_x = 0.f;
     float screen_height = 720.f;
+    float screen_width = 1280.f;
     if (auto *pcr = EntityHelper::get_singleton_cmp<
             window_manager::ProvidesCurrentResolution>()) {
       screen_height = static_cast<float>(pcr->current_resolution.height);
+      screen_width = static_cast<float>(pcr->current_resolution.width);
     }
 
     const auto &theme = imm::ThemeDefaults::get().theme;
@@ -351,7 +353,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
     // size carries the 20/720 fraction, so that resolved to 0.028px.
     float actual_font_size = resolve_font_size(
         field_cmp.font_size, screen_height, field_cmp.resolved_scaling_mode,
-        theme.ui_scale, theme.text_scale);
+        theme.ui_scale, theme.text_scale, screen_height, screen_width);
 
     float pad_left = field_cmp.computed_padd[Axis::left];
     float pad_top = field_cmp.computed_padd[Axis::top];
@@ -505,14 +507,18 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
         Font font = fm->get_font(fn);
 
         float screen_h = 720.f;
+        float screen_w = 1280.f;
         if (auto *pcr = EntityHelper::get_singleton_cmp<
-                window_manager::ProvidesCurrentResolution>())
+                window_manager::ProvidesCurrentResolution>()) {
           screen_h = static_cast<float>(pcr->current_resolution.height);
+          screen_w = static_cast<float>(pcr->current_resolution.width);
+        }
 
         const auto &theme = imm::ThemeDefaults::get().theme;
         float afs = resolve_font_size(cmp.font_size, screen_h,
                                       cmp.resolved_scaling_mode,
-                                      theme.ui_scale, theme.text_scale);
+                                      theme.ui_scale, theme.text_scale,
+                                      screen_h, screen_w);
 
         RectangleType fr = cmp.rect();
         float pad_left = cmp.computed_padd[Axis::left];
