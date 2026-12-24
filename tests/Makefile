@@ -234,6 +234,7 @@ ALL_TESTS := \
 	crash_report_file_test \
 	setting_row_style_test \
 	icon_sizing_test \
+	roundness_spelling_test \
 	settings_presets_test \
 	singleton_iteration_test \
 	get_unique_test \
@@ -561,6 +562,7 @@ RAYLIB_TESTS := \
 	load_font_size_test \
 	glyph_packing_test \
 	prompt_bar_test \
+	roundness_spelling_test \
 	subtree_rotation_test \
 	font_unload_manager_test \
 	border_width_test \

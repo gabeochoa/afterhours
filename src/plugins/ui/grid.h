@@ -198,7 +198,7 @@ inline ElementResult grid_cell(HasUIContext auto &ctx, ElementResult grid_elem,
   // Square by default. Adjacent rounded cells read as a row of separate pills
   // rather than a table; a caller who wants rounded can still say so.
   if (!cell.roundness.has_value() && !cell.corner_radius.has_value())
-    cell = cell.with_roundness(0.f);
+    cell = cell.with_corner_radius(0.f);
   if (cell.debug_name.empty())
     cell = cell.with_debug_name("grid_cell");
 

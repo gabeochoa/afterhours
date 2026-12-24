@@ -642,16 +642,20 @@ struct ComponentConfig {
     rounded_corners = corners.get();
     return *this;
   }
-  /// Corner rounding as a fraction of the widget's SHORT SIDE, 0..1. The same
-  /// value is a few px on a row and a hundred on a panel -- use
-  /// with_corner_radius for a fixed size.
-  ComponentConfig &with_roundness(float r) {
+  /// Corner rounding as a fraction of the widget's SHORT SIDE, 0..1, where
+  /// 1 is a capsule and 0.5 is a corner a quarter of the short side -- not
+  /// "half way to round", which is how the old spelling was read in every
+  /// chip one consumer shipped. The same value is a few px on a row and a
+  /// hundred on a panel; with_corner_radius is the fixed size and with_pill
+  /// is the capsule, so reach for this only when scaling with the widget is
+  /// the point.
+  ComponentConfig &with_roundness_fraction(float r) {
     if (r > 1.f) {
       // Almost certainly pixels: both backends clamp the radius to half the
       // short side, so this silently draws a full pill rather than an r-px
       // corner. Warn once per value so immediate mode does not spam.
       warn_once(r,
-                "with_roundness({}) is out of range: roundness is a 0..1 "
+                "with_roundness_fraction({}) is out of range: it is a 0..1 "
                 "fraction of the short side and clamps to a full pill. Did "
                 "you mean with_corner_radius({}) for {}px corners?",
                 r, r, r);
@@ -659,6 +663,20 @@ struct ComponentConfig {
     roundness = r;
     corner_radius.reset();
     return *this;
+  }
+  /// A capsule: corners at half the short side, whatever size the widget
+  /// lands at. Spelled as a word because the number for it is 1, and 0.5 --
+  /// the number people write believing it means stadium -- is half of that.
+  ComponentConfig &with_pill() {
+    if (!rounded_corners.has_value())
+      rounded_corners = std::bitset<4>(0b1111);
+    return with_roundness_fraction(1.f);
+  }
+  [[deprecated("0.5 is a quarter-round corner, not a pill: use "
+               "with_pill(), with_corner_radius(px), or "
+               "with_roundness_fraction(r) when scaling is the point")]]
+  ComponentConfig &with_roundness(float r) {
+    return with_roundness_fraction(r);
   }
   /// Corner rounding in pixels, the same on every widget it is applied to.
   ComponentConfig &with_corner_radius(float px) {
