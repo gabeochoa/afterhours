@@ -165,13 +165,7 @@ Entity &input_entity() {
   return *entity;
 }
 
-// One frame in the order an app runs it: injected keys through InputSystem
-// and the default keymap, the context begins, the screen builds, layout
-// runs, then tabbing, hit resolution and clicks finish the frame. Poking
-// ctx.last_action by hand would skip the chord suppression that turns
-// Shift+Left into TextSelectLeft, which is exactly where this could break.
-// RevealKeyboardFocus is left out on purpose, so the scroll assertions
-// prove the tree revealed its own cursor.
+// App order with the real keymap, and no RevealKeyboardFocus to help.
 struct TreeFixture {
   ImmTestHarness h;
   std::vector<TreeNode<std::string>> roots;
@@ -207,6 +201,12 @@ struct TreeFixture {
 
   HasTreeViewState &state() { return tree->get<HasTreeViewState>(); }
 
+  void start_expanded(std::unordered_set<std::string> ids) {
+    frame();
+    state().expanded_nodes = std::move(ids);
+    frame();
+  }
+
   void frame() {
     inj::reset_frame();
     input::InputSystem input_system;
@@ -236,9 +236,7 @@ struct TreeFixture {
     tree = &result.ent();
     last_changed = static_cast<bool>(result);
     h.layout_only();
-    // layout_only marks every entity ever made as rendered. A real frame
-    // clears that first and re-marks only what this build queued, and rows
-    // a collapse just removed have to stop being tabbable.
+    // layout_only marks everything rendered; re-mark only this build.
     for (const auto &e : h.coll.get_entities())
       if (e && e->has<UIComponent>())
         e->get<UIComponent>().was_rendered_to_screen = false;
@@ -264,9 +262,7 @@ struct TreeFixture {
         measure.for_each_with(*e, e->get<HasScrollView>(),
                               e->get<UIComponent>(), 0.f);
     HandleTabbing<Action> tabbing;
-    // once() reads the context singleton, and a singleton outlives the
-    // harness that registered it, so the fixture hands the system its own
-    // context and does once()'s four lines here.
+    // The singleton outlives the harness, so hand tabbing our context.
     tabbing.context = &h.context();
     h.context().focus_order = h.context().build_tab_order();
     for (EntityID id : h.context().focus_order)
@@ -305,9 +301,7 @@ struct TreeFixture {
   }
 
   void press(int key, uint8_t modifiers = 0) {
-    // Spend the last press before adding this one. Injecting the same key
-    // twice without a reset between them stacks its press count, and the
-    // extra one then outlives the different key pressed after it.
+    // Reset first: stacked press counts outlive the next key.
     inj::reset_frame();
     hold(modifiers, true);
     inj::set_key_down(key);
@@ -325,8 +319,6 @@ struct TreeFixture {
     return nullptr;
   }
 
-  // Where the row is painted, scroll included, which is where a person
-  // would click it.
   RectangleType row_rect(const std::string &id) {
     Entity *row = row_entity(id);
     return ui::detail::apply_ancestor_transform(
@@ -339,8 +331,7 @@ struct TreeFixture {
     inj::detail::mouse.left_down = down;
   }
 
-  // A click is two frames: the press records it after layout, and the tree
-  // reads it, modifiers still held, on the next build.
+  // Two frames: the press records it, the tree reads it next build.
   void click_row(const std::string &id, uint8_t modifiers = 0) {
     const RectangleType rect = row_rect(id);
     mouse_to(rect.x + rect.width / 2.f, rect.y + rect.height / 2.f);
@@ -385,7 +376,6 @@ TEST(tree_visible_rows_carry_parent_depth_and_sibling) {
           rows[2].depth == 1 && rows[2].sibling_index == 1);
     CHECK(rows[3].id == "tree.h" && rows[3].parent_id == "ui" &&
           rows[3].depth == 2 && !rows[3].expandable);
-    // Collapsed docs keeps guide.md out, and docs is still the third root.
     CHECK(rows[7].id == "docs" && rows[7].sibling_index == 2 &&
           rows[7].expandable && !rows[7].expanded);
   }
@@ -394,10 +384,7 @@ TEST(tree_visible_rows_carry_parent_depth_and_sibling) {
 TEST(tree_arrows_walk_visible_rows_and_clamp) {
   TreeFixture f;
   f.outside_button = true;
-  f.frame();
-  f.state().expanded_nodes = {"src"};
-  f.frame();
-  // The initial grab put focus on the first row, so the tree owns the keys.
+  f.start_expanded({"src"});
   CHECK(f.h.context().focus_id == f.row_entity("src")->id);
 
   f.press(keys::DOWN);
@@ -422,8 +409,6 @@ TEST(tree_arrows_walk_visible_rows_and_clamp) {
   f.press(keys::END);
   CHECK(f.state().cursor_node_id == "docs");
   f.press(keys::DOWN);
-  // Clamped inside the tree. The tabbing arrows would have walked on to
-  // the outside button, and a tree that leaks its last Down does both.
   CHECK(f.state().cursor_node_id == "docs");
   CHECK(f.h.context().focus_id == f.row_entity("docs")->id);
   CHECK(f.h.context().focus_id != f.outside_id);
@@ -453,7 +438,6 @@ TEST(tree_left_and_right_open_walk_in_and_come_back) {
   CHECK(f.state().cursor_node_id == "src");
   CHECK(!f.last_changed);
 
-  // Focus is still on src's own row after the rows under it came and went.
   CHECK(f.h.context().focus_id == f.row_entity("src")->id);
 }
 
@@ -463,7 +447,6 @@ TEST(tree_enter_and_space_toggle_like_the_old_click) {
   f.press(keys::ENTER);
   CHECK(f.state().is_expanded("src"));
   CHECK(f.state().selected_node_id == "src");
-  // Children on the same frame the key landed, not the next one.
   CHECK(f.row_entity("main.cpp") != nullptr);
   f.press(keys::SPACE);
   CHECK(!f.state().is_expanded("src"));
@@ -475,9 +458,7 @@ TEST(tree_enter_and_space_toggle_like_the_old_click) {
 
 TEST(tree_shift_extends_a_range_from_its_anchor) {
   TreeFixture f(true);
-  f.frame();
-  f.state().expanded_nodes = {"src", "ui"};
-  f.frame();
+  f.start_expanded({"src", "ui"});
   f.press(keys::DOWN); // main.cpp becomes the anchor
   f.press(keys::DOWN, kShift);
   f.press(keys::DOWN, kShift);
@@ -496,7 +477,6 @@ TEST(tree_shift_extends_a_range_from_its_anchor) {
   CHECK(selection_is(f.state(), {"src"}));
   CHECK(f.state().selection_anchor_id == "src");
 
-  // Shift+click reads the same anchor, and doesn't open what it lands on.
   f.click_row("util.h", kShift);
   CHECK(f.state().cursor_node_id == "util.h");
   CHECK(f.state().selected_node_ids.size() == 6);
@@ -505,13 +485,10 @@ TEST(tree_shift_extends_a_range_from_its_anchor) {
 
 TEST(tree_primary_modifier_toggles_rows_one_at_a_time) {
   TreeFixture f(true);
-  f.frame();
-  f.state().expanded_nodes = {"src"};
-  f.frame();
+  f.start_expanded({"src"});
   f.press(keys::DOWN);
   f.press(keys::DOWN, kPrimary);
   f.press(keys::DOWN, kPrimary);
-  // The cursor walked to util.h and the selection didn't follow it.
   CHECK(f.state().cursor_node_id == "util.h");
   CHECK(selection_is(f.state(), {"main.cpp"}));
   CHECK(f.h.context().focus_id == f.row_entity("util.h")->id);
@@ -520,13 +497,10 @@ TEST(tree_primary_modifier_toggles_rows_one_at_a_time) {
   CHECK(selection_is(f.state(), {"main.cpp", "util.h"}));
   CHECK(f.state().selected_node_id == "util.h");
   f.press(keys::SPACE, kPrimary);
-  // Turning the primary off hands the job to a row that's still selected,
-  // or is_selected would keep painting util.h.
   CHECK(selection_is(f.state(), {"main.cpp"}));
   CHECK(f.state().selected_node_id == "main.cpp");
   CHECK(!f.state().is_selected("util.h"));
 
-  // Cmd/Ctrl+click on a closed folder selects it without opening it.
   f.click_row("docs", kPrimary);
   CHECK(selection_is(f.state(), {"main.cpp", "docs"}));
   CHECK(!f.state().is_expanded("docs"));
@@ -542,8 +516,6 @@ TEST(tree_single_select_is_what_it_was) {
   CHECK(f.state().selected_node_id == "src");
   CHECK(f.row_entity("main.cpp") != nullptr);
 
-  // Modifiers don't mean anything in Single mode: a Shift+click still
-  // toggles and replaces, and the selection stays one id.
   f.click_row("docs", kShift);
   CHECK(f.state().is_expanded("docs"));
   CHECK(selection_is(f.state(), {"docs"}));
@@ -567,27 +539,19 @@ TEST(tree_keys_belong_to_whatever_holds_focus) {
   f.frame();
   f.h.context().set_focus(f.outside_id);
   f.press(keys::DOWN);
-  // The tree didn't move, and tabbing plainly spent the key instead.
   CHECK(f.state().selected_node_id == "README");
   CHECK(f.h.context().focus_id != f.outside_id);
 
-  // Tab into the tree and the next arrow starts from the row Tab chose,
-  // not from a cursor remembered before it.
   TreeFixture g;
-  g.frame();
-  g.state().expanded_nodes = {"src"};
-  g.frame();
+  g.start_expanded({"src"});
   g.press(keys::TAB);
   CHECK(g.h.context().focus_id == g.row_entity("main.cpp")->id);
   g.press(keys::DOWN);
   CHECK(g.state().cursor_node_id == "ui");
 
-  // Opted out, the rows are plain buttons again: Down tabs, nothing selects.
   TreeFixture h;
   h.cfg.keyboard_navigation = false;
-  h.frame();
-  h.state().expanded_nodes = {"src"};
-  h.frame();
+  h.start_expanded({"src"});
   h.press(keys::DOWN);
   CHECK(h.h.context().focus_id == h.row_entity("main.cpp")->id);
   CHECK(h.state().selected_node_id.empty());
@@ -639,9 +603,7 @@ TEST(tree_custom_row_gets_the_cursor) {
             .with_label(name)
             .with_skip_tabbing(true));
   };
-  f.frame();
-  f.state().expanded_nodes = {"src"};
-  f.frame();
+  f.start_expanded({"src"});
   f.press(keys::DOWN);
   seen.clear();
   names.clear();
@@ -752,9 +714,7 @@ TEST(tree_keyboard_walk_screenshot) {
     return result;
   };
 
-  f.frame();
-  f.state().expanded_nodes = {"Manuscript", "Chapter 2 - The map"};
-  f.frame();
+  f.start_expanded({"Manuscript", "Chapter 2 - The map"});
   f.press(keys::DOWN);  // Chapter 1
   f.press(keys::RIGHT); // open it where it stands
   f.press(keys::RIGHT); // Scene 1, and the anchor

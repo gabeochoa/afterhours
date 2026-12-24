@@ -30,28 +30,19 @@ template <typename T> struct TreeNode {
 };
 
 enum class TreeSelectionMode {
-  // What the tree always did: one selected id, every click replaces it.
   Single,
-  // Shift extends a range of visible rows from an anchor, and the platform
-  // primary modifier (Cmd on macOS, Ctrl elsewhere) toggles single rows.
+  // Shift ranges from an anchor; Cmd/Ctrl toggles single rows.
   Multiple,
 };
 
 struct HasTreeViewState : BaseComponent {
   std::unordered_set<std::string> expanded_nodes;
-  // The primary selection: the only selection in Single mode, and the row
-  // most recently touched in Multiple mode.
   std::string selected_node_id;
-  // Multiple mode's full selection, the primary included. Collapsing a
-  // parent doesn't clear it, because the rows still exist; the widget also
-  // doesn't prune ids the caller removed from the roots, since that would
-  // mean walking every collapsed subtree each frame to prove a negative.
+  // Full selection, primary included; removed ids aren't pruned.
   std::unordered_set<std::string> selected_node_ids;
-  // Where the keyboard is. It can sit on an unselected row, because
-  // Cmd+Down walks without disturbing the selection it walks away from.
+  // May sit unselected: Cmd+Down walks without disturbing selection.
   std::string cursor_node_id;
-  // The fixed end of a Shift range. A plain click or key moves it, a Shift
-  // one doesn't, which is the whole reason the range can shrink again.
+  // Fixed end of a Shift range, so the range can shrink again.
   std::string selection_anchor_id;
   bool changed_since = false;
 
@@ -71,9 +62,7 @@ struct HasTreeViewState : BaseComponent {
     return selected_node_ids.contains(id) || selected_node_id == id;
   }
 
-  // The supported way in from outside: writing selected_node_id alone seeds
-  // an empty selection, but it can't say what should happen to the rest of
-  // a multiple one, so the widget doesn't guess.
+  // Way in from outside; writing selected_node_id alone can't say this.
   void select_only(const std::string &id) {
     selected_node_ids = id.empty() ? std::unordered_set<std::string>{}
                                    : std::unordered_set<std::string>{id};
@@ -88,9 +77,7 @@ struct HasTreeViewState : BaseComponent {
     selection_anchor_id.clear();
   }
 
-  // Which entity showed which node on the last build. Row entities are
-  // keyed by visible index, so focus and clicks arrive naming an entity
-  // whose node only this table still knows.
+  // Rows are keyed by visible index; only this table knows their nodes.
   struct BuiltRow {
     EntityID entity = -1;
     std::string id;
@@ -103,9 +90,6 @@ struct TreeRowInfo {
   bool expandable = false;
   bool expanded = false;
   bool selected = false;
-  // The keyboard cursor, which isn't always the selection (see above).
-  // Default rows leave it to the focus ring; a custom row that paints its
-  // own selection needs it to say where the next arrow starts.
   bool cursor = false;
   int visible_index = 0;
 };
@@ -114,10 +98,7 @@ template <typename T> struct TreeViewConfig {
   float indent_width = 20.0f;
   float row_height = 28.0f;
   TreeSelectionMode selection_mode = TreeSelectionMode::Single;
-  // Arrows, Home/End and Enter/Space, taken only while focus sits on one of
-  // this tree's rows. Turn it off when the app owns those keys itself; the
-  // rows go back to being plain buttons that Tab and the tabbing arrows
-  // walk through.
+  // Off hands rows back to plain tabbing when the app owns the keys.
   bool keyboard_navigation = true;
   std::function<std::string(const T &)> get_label = nullptr;
   std::function<std::string(const T &)> get_id = nullptr;
@@ -126,8 +107,7 @@ template <typename T> struct TreeViewConfig {
       nullptr;
 };
 
-// One row the tree is actually showing, in the order it shows it. The
-// pointer borrows the caller's roots and lasts exactly as long as they do.
+// Pointer borrows the caller's roots and lasts as long as they do.
 template <typename T> struct TreeVisibleRow {
   const TreeNode<T> *node = nullptr;
   std::string id;
@@ -163,9 +143,6 @@ void collect_tree_rows(const TreeNode<T> &node,
 
 } // namespace detail
 
-// The rows tree_view will build, before it builds them. Navigation, ranges
-// and anything the caller layers on top all read this one list, so an arrow
-// can't land on a row the paint doesn't show.
 template <typename T>
 std::vector<TreeVisibleRow<T>>
 tree_visible_rows(const std::vector<TreeNode<T>> &roots,
@@ -193,8 +170,7 @@ int tree_row_index(const std::vector<TreeVisibleRow<T>> &rows,
   return -1;
 }
 
-// Cmd on macOS, Ctrl elsewhere, matching default_keymap's platform chords.
-// Accepting both everywhere would make macOS Ctrl+Down a tree walk it isn't.
+// Cmd on macOS, Ctrl elsewhere; accepting both breaks macOS Ctrl+Down.
 inline uint8_t tree_primary_modifier() {
 #if defined(__APPLE__)
   return input::KeyChord::MOD_SUPER;
@@ -205,68 +181,35 @@ inline uint8_t tree_primary_modifier() {
 
 enum class TreeKey { None, Up, Down, Left, Right, Home, End, Press };
 
-// Take this frame's tree key, if there is one. A fresh press beats a held
-// key's repeat, or tapping Down while Up is still repeating would move the
-// wrong way and leave the Down for tabbing to spend. Shift+Left arrives as
-// TextSelectLeft, because default_keymap binds that chord explicitly and
-// the input system suppresses the bare WidgetLeft it shares a key with.
-// Enter and Space stay fused on purpose: the library binds both to
-// WidgetPress, so a tree that told them apart would have to read raw keys
-// and ignore an app that rebound either one.
+// Fresh presses beat repeats; Shift+Left arrives as TextSelectLeft.
 template <typename Ctx> TreeKey take_tree_key(Ctx &ctx) {
   using Action = std::remove_cvref_t<decltype(ctx.last_action)>;
-  if constexpr (magic_enum::enum_contains<Action>("WidgetUp"))
-    if (ctx.pressed(Action::WidgetUp))
-      return TreeKey::Up;
-  if constexpr (magic_enum::enum_contains<Action>("WidgetDown"))
-    if (ctx.pressed(Action::WidgetDown))
-      return TreeKey::Down;
-  if constexpr (magic_enum::enum_contains<Action>("WidgetLeft"))
-    if (ctx.pressed(Action::WidgetLeft))
-      return TreeKey::Left;
-  if constexpr (magic_enum::enum_contains<Action>("WidgetRight"))
-    if (ctx.pressed(Action::WidgetRight))
-      return TreeKey::Right;
-  if constexpr (magic_enum::enum_contains<Action>("TextSelectLeft"))
-    if (ctx.pressed(Action::TextSelectLeft))
-      return TreeKey::Left;
-  if constexpr (magic_enum::enum_contains<Action>("TextSelectRight"))
-    if (ctx.pressed(Action::TextSelectRight))
-      return TreeKey::Right;
-  if constexpr (magic_enum::enum_contains<Action>("TextHome"))
-    if (ctx.pressed(Action::TextHome))
-      return TreeKey::Home;
-  if constexpr (magic_enum::enum_contains<Action>("TextEnd"))
-    if (ctx.pressed(Action::TextEnd))
-      return TreeKey::End;
-  if constexpr (magic_enum::enum_contains<Action>("WidgetPress"))
-    if (ctx.pressed(Action::WidgetPress))
-      return TreeKey::Press;
-
-  if constexpr (magic_enum::enum_contains<Action>("WidgetUp"))
-    if (ctx.pressed_or_repeat(Action::WidgetUp))
-      return TreeKey::Up;
-  if constexpr (magic_enum::enum_contains<Action>("WidgetDown"))
-    if (ctx.pressed_or_repeat(Action::WidgetDown))
-      return TreeKey::Down;
-  if constexpr (magic_enum::enum_contains<Action>("WidgetLeft"))
-    if (ctx.pressed_or_repeat(Action::WidgetLeft))
-      return TreeKey::Left;
-  if constexpr (magic_enum::enum_contains<Action>("WidgetRight"))
-    if (ctx.pressed_or_repeat(Action::WidgetRight))
-      return TreeKey::Right;
-  if constexpr (magic_enum::enum_contains<Action>("TextSelectLeft"))
-    if (ctx.pressed_or_repeat(Action::TextSelectLeft))
-      return TreeKey::Left;
-  if constexpr (magic_enum::enum_contains<Action>("TextSelectRight"))
-    if (ctx.pressed_or_repeat(Action::TextSelectRight))
-      return TreeKey::Right;
+  struct Binding {
+    std::optional<Action> action;
+    TreeKey key;
+    bool repeats;
+  };
+  static const Binding bindings[] = {
+      {magic_enum::enum_cast<Action>("WidgetUp"), TreeKey::Up, true},
+      {magic_enum::enum_cast<Action>("WidgetDown"), TreeKey::Down, true},
+      {magic_enum::enum_cast<Action>("WidgetLeft"), TreeKey::Left, true},
+      {magic_enum::enum_cast<Action>("WidgetRight"), TreeKey::Right, true},
+      {magic_enum::enum_cast<Action>("TextSelectLeft"), TreeKey::Left, true},
+      {magic_enum::enum_cast<Action>("TextSelectRight"), TreeKey::Right, true},
+      {magic_enum::enum_cast<Action>("TextHome"), TreeKey::Home, false},
+      {magic_enum::enum_cast<Action>("TextEnd"), TreeKey::End, false},
+      {magic_enum::enum_cast<Action>("WidgetPress"), TreeKey::Press, false},
+  };
+  for (const bool repeat : {false, true})
+    for (const Binding &binding : bindings)
+      if (binding.action && (!repeat || binding.repeats) &&
+          (repeat ? ctx.pressed_or_repeat(*binding.action)
+                  : ctx.pressed(*binding.action)))
+        return binding.key;
   return TreeKey::None;
 }
 
-// The selection half of a move, shared by keys and clicks so Shift means
-// one thing. Rows must already show the shape the move left behind, or a
-// range over a just-expanded node stops at the old shape.
+// Rows must show the shape the move left, or a range stops at the old one.
 template <typename T>
 void tree_apply_selection(HasTreeViewState &state,
                           const std::vector<TreeVisibleRow<T>> &rows,
@@ -291,9 +234,7 @@ void tree_apply_selection(HasTreeViewState &state,
   state.select_only(state.cursor_node_id);
 }
 
-// Cmd/Ctrl on one row. Removing the primary hands that job to the first
-// selected row still showing, because is_selected trusts the primary and
-// a stale one would keep painting the row just turned off.
+// Removing the primary promotes another selected row, or it stays painted.
 template <typename T>
 void tree_toggle_selected(HasTreeViewState &state,
                           const std::vector<TreeVisibleRow<T>> &rows,
@@ -319,12 +260,7 @@ void tree_toggle_selected(HasTreeViewState &state,
     state.selected_node_id = *state.selected_node_ids.begin();
 }
 
-// Bring the cursor row inside the viewport by the smallest amount that
-// shows it whole. Geometry comes from the last build, which is the only
-// layout that exists while this one is being built; a row that wasn't in
-// it falls back to the uniform row height. RevealKeyboardFocus would get
-// there too, but only in an app that registers it, and only once visual
-// focus has been recomputed.
+// Last build's geometry is all that exists; new rows use uniform height.
 template <typename T>
 void tree_reveal_cursor(Entity &scroll_entity, const HasTreeViewState &state,
                         const std::vector<TreeVisibleRow<T>> &rows,
@@ -408,8 +344,6 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
       !config.disabled && ctx.is_input_allowed(entity.id) &&
       !ctx.pointer_is_owned_externally();
 
-  // One selection in Single mode whatever a previous mode left behind, and
-  // a caller's lone selected_node_id seeds an empty multiple one.
   if (!multiple) {
     state.selected_node_ids =
         state.selected_node_id.empty()
@@ -424,9 +358,7 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
 
   auto rows = tree_visible_rows(roots, view_config, state);
 
-  // Tab may have put focus on a row the cursor knows nothing about, so the
-  // focused entity wins over the remembered cursor. A control inside a
-  // custom row isn't in the table and keeps its own keys.
+  // Focused row wins over remembered cursor; custom controls keep keys.
   std::optional<std::string> focused_id;
   for (const auto &built : state.built_rows)
     if (built.entity == ctx.focus_id)
@@ -441,12 +373,24 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
 
   std::optional<FocusSource> refocus;
 
-  // Clicks recorded after last frame's layout, read before any row exists
-  // this frame. That ordering is what lets the children of a node this
-  // click expands appear now rather than a frame later. Modifiers are the
-  // ones held at this build, the frame after the press; the click listener
-  // doesn't carry its own, and a Shift released inside that frame reads as
-  // a plain click.
+  const auto activate = [&](const std::string &id, bool expandable,
+                            uint8_t modifiers) {
+    const bool shift = modifiers & input::KeyChord::MOD_SHIFT;
+    const bool primary = modifiers & detail::tree_primary_modifier();
+    if (multiple && primary && !shift) {
+      detail::tree_toggle_selected(state, rows, id);
+    } else if (multiple && shift) {
+      detail::tree_apply_selection(state, rows, multiple, modifiers, false);
+    } else {
+      if (expandable)
+        state.toggle_expanded(id);
+      state.select_only(id);
+      rows = tree_visible_rows(roots, view_config, state);
+    }
+    state.changed_since = true;
+  };
+
+  // Clicks before rows, so expanded children show now, not next frame.
   if (input_allowed) {
     for (const auto &built : state.built_rows) {
       auto opt = UICollectionHolder::getEntityForID(built.entity);
@@ -457,24 +401,11 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
       const int index = detail::tree_row_index(rows, built.id);
       if (index < 0)
         continue;
-      const uint8_t modifiers = input::get_current_modifiers();
-      const bool shift = modifiers & input::KeyChord::MOD_SHIFT;
-      const bool primary = modifiers & detail::tree_primary_modifier();
       if (detail::tree_row_index(rows, state.selection_anchor_id) < 0)
         state.selection_anchor_id = state.cursor_node_id;
       state.cursor_node_id = built.id;
-      if (multiple && primary && !shift) {
-        // Toggling a row is not opening it, so expansion doesn't move.
-        detail::tree_toggle_selected(state, rows, built.id);
-      } else if (multiple && shift) {
-        detail::tree_apply_selection(state, rows, multiple, modifiers, false);
-      } else {
-        if (rows[static_cast<size_t>(index)].expandable)
-          state.toggle_expanded(built.id);
-        state.select_only(built.id);
-        rows = tree_visible_rows(roots, view_config, state);
-      }
-      state.changed_since = true;
+      activate(built.id, rows[static_cast<size_t>(index)].expandable,
+               input::get_current_modifiers());
       if (ctx.focus_id == built.entity)
         refocus = ctx.focus_modality;
       break;
@@ -486,8 +417,6 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
     const detail::TreeKey key = detail::take_tree_key(ctx);
     if (key != detail::TreeKey::None) {
       const uint8_t modifiers = input::get_current_modifiers();
-      const bool shift = modifiers & input::KeyChord::MOD_SHIFT;
-      const bool primary = modifiers & detail::tree_primary_modifier();
       const std::string before_cursor = state.cursor_node_id;
       const auto before_selection = state.selected_node_ids;
       const auto before_expanded = state.expanded_nodes;
@@ -501,21 +430,7 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
       const auto row = rows[static_cast<size_t>(index)];
 
       if (key == detail::TreeKey::Press) {
-        if (multiple && primary && !shift) {
-          detail::tree_toggle_selected(state, rows, row.id);
-        } else if (multiple && shift) {
-          detail::tree_apply_selection(state, rows, multiple, modifiers,
-                                       false);
-        } else {
-          // The old plain-button outcome, a frame sooner: Enter on a
-          // focused row fired its click, and the click toggled and
-          // selected it.
-          if (row.expandable)
-            state.toggle_expanded(row.id);
-          state.select_only(row.id);
-          rows = tree_visible_rows(roots, view_config, state);
-        }
-        state.changed_since = true;
+        activate(row.id, row.expandable, modifiers);
       } else {
         switch (key) {
         case detail::TreeKey::Up:
@@ -531,9 +446,7 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
           index = static_cast<int>(rows.size()) - 1;
           break;
         case detail::TreeKey::Right:
-          // Open a closed node where it stands, then walk into it. Two
-          // presses on purpose: expanding and leaving in one would make
-          // the first child impossible to skip past.
+          // Two presses: expanding and leaving would skip the first child.
           if (row.expandable && !row.expanded) {
             state.expanded_nodes.insert(row.id);
             rows = tree_visible_rows(roots, view_config, state);
@@ -561,8 +474,6 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
         detail::tree_apply_selection(state, rows, multiple, modifiers, true);
       }
 
-      // A key that clamped against the end isn't a change, a press always
-      // is, matching what a click on the same leaf has always reported.
       if (state.cursor_node_id != before_cursor ||
           state.selected_node_ids != before_selection ||
           state.expanded_nodes != before_expanded)
@@ -604,8 +515,6 @@ ElementResult tree_view(HasUIContext auto &ctx, EntityParent ep_pair,
     auto row = button(ctx, mk(scroll_entity, static_cast<int>(child_index)),
                       row_config);
     built_now.push_back({row.ent().id, visible.id});
-    // Focus follows the cursor by node, so expanding a node above it can't
-    // leave the ring on whichever row inherited the entity.
     if (refocus && visible.id == state.cursor_node_id)
       ctx.set_focus(row.ent().id, *refocus);
 
