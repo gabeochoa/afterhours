@@ -1846,8 +1846,7 @@ inline bool draw_quad(graphics::ShaderType &shader, RectangleType rect,
   params.uv_size[1] = uv_h;
   const auto scissor = graphics::metal_detail::g_pass_scissor;
   const std::uint32_t id = shader.id;
-  // Snapshot, not a reference: the quad draws at pass flush, and a uniform
-  // set after it belongs to the next quad.
+  // Snapshot: a uniform set after this quad belongs to the next one.
   const std::vector<std::uint8_t> uniforms = it->second.uniform_bytes;
   capture::record("shader_rect", rect, tint);
   graphics::metal_detail::queue_direct_draw(

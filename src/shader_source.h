@@ -41,26 +41,6 @@
 // texture. A custom vertex stage there is the app's, with raylib's own
 // attribute names.
 //
-// Uniforms are declared, not reflected. Metal will not say what a compiled
-// program's buffer holds, and guessing from the text would be a parser
-// pretending to be a compiler, so the app names its fields once --
-// ShaderSourceDesc::uniforms -- and the library lays them out by Metal's
-// rules, tells the app where they landed (graphics::shader_uniforms()), and
-// writes them by name, by location, or as one block of bytes. The MSL side
-// is the same struct in the same order:
-//
-//   struct Uniforms { float time; float2 mouse; float4 palette[4]; };
-//   fragment float4 _main(AfterhoursFragmentIn in [[stage_in]],
-//                         constant Uniforms &u [[buffer(0)]]) { ... }
-//
-// A vec3 takes sixteen bytes and the next field starts after them, which is
-// Metal's rule and the one an app hand-rolling a struct gets wrong. On
-// raylib the same declaration names GLSL uniforms, and a block of bytes is
-// unpacked field by field, so one struct feeds both. A block with no fields
-// at all (uniform_block_size alone) is sokol's typeless form for an app that
-// owns the struct end to end; raylib has nothing to unpack it into and says
-// so. One sampler field is the sampled texture, not bytes in the block.
-//
 // Drawing is draw_shader_rect() / draw_shader_texture() in
 // drawing_helpers.h, in pass coordinates: a camera or a push_rotation()
 // transform does not move a shader quad, because sokol_gl will not say what
@@ -76,6 +56,10 @@ namespace afterhours::graphics {
 
 enum class ShaderDialect { Glsl, Metal };
 
+// Uniforms are declared, not reflected (Metal won't describe a buffer): list
+// fields in MSL struct order for `constant Uniforms &u [[buffer(0)]]`, and
+// raylib unpacks the same declaration/block into GLSL uniforms. A size with
+// no fields is sokol-only typeless; one sampler is the sampled texture.
 enum class ShaderUniformKind {
   Float,
   Vec2,
@@ -93,52 +77,20 @@ struct ShaderUniformField {
   std::string name;
   ShaderUniformKind kind = ShaderUniformKind::Float;
   int count = 1; // array length
-  // Where the library put it, filled in on load and read back through
-  // graphics::shader_uniforms(). A sampler has no bytes and says so with
-  // npos.
-  std::size_t offset = static_cast<std::size_t>(-1);
+  std::size_t offset = static_cast<std::size_t>(-1); // set on load; -1 for samplers
 };
 
 namespace shader_uniform_detail {
 
-// Bytes one element carries on the CPU side of set_shader_value: a vec3 is
-// three floats there and sixteen bytes in the block.
+// Indexed by ShaderUniformKind. Packed is the CPU size (vec3 = 12); Metal
+// alignment is also the array stride (vec3 = 16).
 inline std::size_t packed_size(ShaderUniformKind kind) {
-  switch (kind) {
-  case ShaderUniformKind::Float:
-  case ShaderUniformKind::Int:
-    return 4;
-  case ShaderUniformKind::Vec2:
-  case ShaderUniformKind::IVec2:
-    return 8;
-  case ShaderUniformKind::Vec3:
-  case ShaderUniformKind::IVec3:
-    return 12;
-  case ShaderUniformKind::Vec4:
-  case ShaderUniformKind::IVec4:
-    return 16;
-  case ShaderUniformKind::Mat4:
-    return 64;
-  case ShaderUniformKind::Sampler2D:
-    return 0;
-  }
-  return 0;
+  constexpr std::size_t sizes[] = {4, 8, 12, 16, 4, 8, 12, 16, 64, 0};
+  return sizes[static_cast<int>(kind)];
 }
-
-// Metal's alignment, which is also the array stride.
 inline std::size_t alignment(ShaderUniformKind kind) {
-  switch (kind) {
-  case ShaderUniformKind::Float:
-  case ShaderUniformKind::Int:
-    return 4;
-  case ShaderUniformKind::Vec2:
-  case ShaderUniformKind::IVec2:
-    return 8;
-  case ShaderUniformKind::Mat4:
-    return 16;
-  default:
-    return 16;
-  }
+  constexpr std::size_t aligns[] = {4, 8, 16, 16, 4, 8, 16, 16, 16, 16};
+  return aligns[static_cast<int>(kind)];
 }
 
 inline std::size_t stride(ShaderUniformKind kind) {
@@ -219,8 +171,6 @@ struct ShaderSourceDesc {
   // draw_shader_texture(), and one that does not must not be.
   bool sampled_texture = false;
   const char *label = nullptr;
-  // The fragment's uniform block, in MSL struct order (above). Empty with
-  // a size is the typeless block; both empty is no block at all.
   std::vector<ShaderUniformField> uniforms;
   std::size_t uniform_block_size = 0;
 };

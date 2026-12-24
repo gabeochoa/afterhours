@@ -1,17 +1,5 @@
-// A user shader's own uniforms, both backends from one source. The block
-// is the shape Hanabi's backdrop actually carries -- a clock, a mode, a
-// mouse, a palette array, integer cells and a matrix -- laid out by
-// Metal's rules, written by name and again as bytes, and the two frames
-// have to agree pixel for pixel. A vec3 in the middle is the point: it
-// takes sixteen bytes, and a layout that packed it into twelve would put
-// every field after it somewhere the program is not reading.
-//
-// AH_SHOT_DIR=<dir> also writes the three-panel picture the PR shows: one
-// program, three uniform blocks, one pass.
-
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -53,18 +41,6 @@ fragment float4 _main(AfterhoursFragmentIn in [[stage_in]],
                 float(u.flags.z) / 100.0, 1.0);
 }
 )";
-static const char *kScene = R"(
-struct Uniforms { float u_time; float3 deep; float4 glow; float2 mouse; };
-fragment float4 _main(AfterhoursFragmentIn in [[stage_in]],
-                      constant Uniforms &u [[buffer(0)]]) {
-  float2 p = in.uv;
-  float wave = sin(p.x * 9.0 + u.u_time + sin(p.y * 5.0) * 1.7) * 0.5 + 0.5;
-  float halo = exp(-5.0 * distance(p, u.mouse));
-  float3 c = mix(u.deep, u.glow.rgb, pow(wave, 2.2) * (1.0 - p.y * 0.7));
-  c += u.glow.rgb * halo * 0.8;
-  return float4(c, 1.0);
-}
-)";
 static const char *kTypeless = R"(
 struct Uniforms { float4 colour; };
 fragment float4 _main(AfterhoursFragmentIn in [[stage_in]],
@@ -100,20 +76,6 @@ void main() {
                       float(flags.z) / 100.0, 1.0);
 }
 )";
-static const char *kScene = R"(#version 330
-in vec2 fragTexCoord; out vec4 finalColor;
-uniform float u_time; uniform vec3 deep; uniform vec4 glow;
-uniform vec2 mouse;
-void main() {
-  vec2 p = fragTexCoord;
-  float wave = sin(p.x * 9.0 + u_time + sin(p.y * 5.0) * 1.7) * 0.5 + 0.5;
-  float halo = exp(-5.0 * distance(p, mouse));
-  vec3 c = mix(deep, glow.rgb, pow(wave, 2.2) * (1.0 - p.y * 0.7));
-  c += glow.rgb * halo * 0.8;
-  finalColor = vec4(c, 1.0);
-}
-)";
-static const char *kTypeless = kScene;
 static const char *kSampled = R"(#version 330
 in vec2 fragTexCoord; uniform sampler2D texture0; uniform float gain;
 out vec4 finalColor;
@@ -234,8 +196,6 @@ int main() {
             near(at(named, 180).b, 153),
         "ivec2, ivec3 and ivec4 arrived as integers");
 
-  // The same values as one struct. The matrix goes in by columns, which is
-  // what the block holds on both backends.
   {
     std::vector<uint8_t> block(192, 0);
     const auto put = [&](size_t offset, const void *value, size_t size) {
@@ -252,7 +212,6 @@ int main() {
     const float columns[16] = {1, 0, 0, 0, 0, 1, 0, 0,
                                0, 0, 1, 0, 0.2f, 0.4f, 0.6f, 1};
     put(128, columns, 64);
-    // Poison one field first, so agreement cannot be leftover state.
     const float wrong[3] = {0, 0, 1};
     set("tint", wrong, g::SHADER_UNIFORM_VEC3);
     check(g::set_shader_uniforms(shader, block.data(), block.size()),
@@ -267,8 +226,6 @@ int main() {
           "a block larger than declared is refused");
   }
 
-  // One program, two quads, a uniform changed between them. Sokol draws
-  // both at pass flush, so this is the snapshot check.
   {
     const auto shot = frame([&] {
       const float red[3] = {0.9f, 0.1f, 0.1f}, green[3] = {0.1f, 0.9f, 0.1f};
@@ -283,7 +240,6 @@ int main() {
           "each quad kept the uniforms it was drawn with");
   }
 
-  // A sampler is a binding, and the gain beside it still travels.
   {
     const uint8_t px[4] = {100, 60, 20, 255};
     TextureType tex = load_texture_from_rgba(px, 1, 1, 0);
@@ -340,7 +296,6 @@ int main() {
     check(near(at(shot, 100).b, 230), "and the program read it");
     g::unload_shader(s);
 
-    // The builtins keep their two names and their vec2s.
     const std::string blur = std::filesystem::exists("resources/shaders/blur.fs")
                                  ? "resources/shaders/blur.fs"
                                  : "../resources/shaders/blur.fs";
@@ -354,7 +309,6 @@ int main() {
   }
 #endif
 
-  // Layouts that cannot be honoured are refused at load, with the reason.
   {
     g::ShaderSourceDesc bad = desc;
     bad.uniforms = {{"tint", Kind::Vec3}, {"tint", Kind::Float}};
@@ -367,43 +321,6 @@ int main() {
           "a block smaller than its fields");
     check(g::last_shader_compile_error().find("smaller") != std::string::npos,
           "and the reason names the size");
-  }
-
-  if (const char *dir = std::getenv("AH_SHOT_DIR")) {
-    std::filesystem::create_directories(dir);
-    g::ShaderSourceDesc scene;
-    scene.fragment = kScene;
-    scene.dialect = kDialect;
-    scene.label = "scene";
-    scene.uniforms = {{"u_time", Kind::Float},
-                      {"deep", Kind::Vec3},
-                      {"glow", Kind::Vec4},
-                      {"mouse", Kind::Vec2}};
-    auto s = g::load_shader_source(scene);
-    auto rt = load_render_texture(660, 360);
-    begin_texture_mode(rt);
-    draw_rectangle(RectangleType{0, 0, 660, 360}, Color{12, 13, 18, 255});
-    struct Panel { float time, deep[3], glow[4], mouse[2]; };
-    const Panel panels[3] = {
-        {0.f, {0.03f, 0.06f, 0.14f}, {0.05f, 0.62f, 0.52f, 1}, {0.7f, 0.25f}},
-        {2.4f, {0.10f, 0.04f, 0.16f}, {0.55f, 0.26f, 0.85f, 1}, {0.3f, 0.35f}},
-        {5.1f, {0.13f, 0.07f, 0.05f}, {0.95f, 0.55f, 0.20f, 1}, {0.55f, 0.2f}}};
-    for (int i = 0; i < 3; ++i) {
-      const auto &panel = panels[i];
-      const auto put = [&](const char *name, const void *v, int type) {
-        g::set_shader_value(s, g::get_shader_location(s, name), v, type);
-      };
-      put("u_time", &panel.time, g::SHADER_UNIFORM_FLOAT);
-      put("deep", panel.deep, g::SHADER_UNIFORM_VEC3);
-      put("glow", panel.glow, g::SHADER_UNIFORM_VEC4);
-      put("mouse", panel.mouse, g::SHADER_UNIFORM_VEC2);
-      draw_shader_rect(s, RectangleType{24.f + i * 216, 32, 192, 296},
-                       Color{255, 255, 255, 255});
-    }
-    end_texture_mode();
-    capture_render_texture(rt, std::filesystem::path(dir) / "shader_uniforms.png");
-    unload_render_texture(rt);
-    g::unload_shader(s);
   }
 
   g::unload_shader(shader);

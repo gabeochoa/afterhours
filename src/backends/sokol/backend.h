@@ -135,9 +135,6 @@ struct ShaderRecord {
   bool sampled_texture = false;
   std::unordered_map<std::string, sg_pipeline> pipelines;
   std::string label;
-  // The declared uniform block and its bytes, zero until written. A draw
-  // snapshots the bytes, so setting a uniform between two quads in one
-  // pass gives each quad its own.
   std::vector<ShaderUniformField> uniforms;
   std::vector<std::uint8_t> uniform_bytes;
   std::uint32_t bound_view = 0;
@@ -146,20 +143,11 @@ struct ShaderRecord {
   float direction[2] = {0.0f, 0.0f};
   [[nodiscard]] bool user() const { return user_shader.id != 0; }
 };
-// MetalPlatformAPI's SHADER_UNIFORM_* numbering, which is raylib's.
+// SHADER_UNIFORM_* numbering matches the enum through IVec4; 8 is the sampler.
 inline std::optional<ShaderUniformKind> kind_for_uniform_type(int type) {
-  switch (type) {
-  case 0: return ShaderUniformKind::Float;
-  case 1: return ShaderUniformKind::Vec2;
-  case 2: return ShaderUniformKind::Vec3;
-  case 3: return ShaderUniformKind::Vec4;
-  case 4: return ShaderUniformKind::Int;
-  case 5: return ShaderUniformKind::IVec2;
-  case 6: return ShaderUniformKind::IVec3;
-  case 7: return ShaderUniformKind::IVec4;
-  case 8: return ShaderUniformKind::Sampler2D;
-  default: return {};
-  }
+  if (type < 0 || type > 8) return {};
+  return type == 8 ? ShaderUniformKind::Sampler2D
+                   : static_cast<ShaderUniformKind>(type);
 }
 
 inline ShaderUniformField *uniform_at(ShaderRecord &rec, int location) {
@@ -201,10 +189,7 @@ inline void write_uniform(ShaderRecord &rec, int location, const void *value,
   for (int i = 0; i < count; ++i) {
     std::uint8_t *dst =
         rec.uniform_bytes.data() + field->offset + stride * i;
-    // Zeroed first: a vec3's fourth word is padding the program may still
-    // read as part of a float3 load, and stale bytes there are a colour
-    // nobody chose.
-    std::memset(dst, 0, stride);
+    std::memset(dst, 0, stride); // padding may be read; don't leave stale bytes
     std::memcpy(dst, src + packed * i, packed);
   }
 }
@@ -1546,8 +1531,7 @@ struct MetalPlatformAPI {
                 it->second.label, locIndex);
       return;
     }
-    // MatrixType is stored by rows, translation in m12..m14; a Metal
-    // float4x4 is four columns. Same matrix, read the other way round.
+    // MatrixType rows become Metal float4x4 columns: same order, read across.
     const float columns[16] = {m.m0, m.m1, m.m2,  m.m3,  m.m4,  m.m5,
                                m.m6, m.m7, m.m8,  m.m9,  m.m10, m.m11,
                                m.m12, m.m13, m.m14, m.m15};
@@ -1573,9 +1557,6 @@ struct MetalPlatformAPI {
     it->second.bound_view = texture.view_id;
     it->second.bound_sampler = texture.sampler_id;
   }
-  // The whole block as bytes, for an app that owns the struct. Shorter than
-  // the block is fine -- a struct need not carry the tail padding -- and
-  // the rest is zeroed rather than left as last frame's.
   static bool set_shader_uniforms(ShaderType &shader, const void *data,
                                   std::size_t size) {
     auto it = metal_detail::g_shaders.find(shader.id);

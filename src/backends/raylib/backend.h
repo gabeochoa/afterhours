@@ -316,10 +316,6 @@ inline std::string *&log_capture() {
   static std::string *capture = nullptr;
   return capture;
 }
-// Declared uniform layouts by program id, so a block of bytes can be
-// unpacked into the GLSL uniforms it names. Erased on unload: raylib
-// reuses program ids, and a stale layout would describe somebody else's
-// shader.
 inline std::unordered_map<unsigned int, shader_uniform_detail::ResolvedUniforms> &
 shader_layouts() {
   static std::unordered_map<unsigned int,
@@ -655,7 +651,7 @@ struct RaylibPlatformAPI {
            shader.id != raylib::rlGetShaderIdDefault();
   }
   static void unload_shader(ShaderType &shader) {
-    backend_log_detail::shader_layouts().erase(shader.id);
+    backend_log_detail::shader_layouts().erase(shader.id); // ids get reused
     raylib::UnloadShader(shader);
     // UnloadShader takes the shader by value and frees its location table,
     // so the caller's copy would keep a live-looking id and a dangling
@@ -729,9 +725,6 @@ struct RaylibPlatformAPI {
                                        TextureType texture) {
     raylib::SetShaderValueTexture(shader, locIndex, texture);
   }
-  // The same block sokol binds, unpacked into named GLSL uniforms. A
-  // field the compiler optimised out has no location and is skipped, the
-  // way writing it by name would be.
   static bool set_shader_uniforms(ShaderType &shader, const void *data,
                                   std::size_t size) {
     const auto it = backend_log_detail::shader_layouts().find(shader.id);
@@ -758,7 +751,6 @@ struct RaylibPlatformAPI {
         continue;
       const std::uint8_t *at = block.data() + field.offset;
       if (field.kind == ShaderUniformKind::Mat4) {
-        // Columns in the block, rows in MatrixType.
         float c[16];
         std::memcpy(c, at, sizeof(c));
         MatrixType m{};
@@ -775,14 +767,11 @@ struct RaylibPlatformAPI {
       std::vector<std::uint8_t> values(packed * field.count);
       for (int i = 0; i < field.count; ++i)
         std::memcpy(values.data() + packed * i, at + stride * i, packed);
-      const int type = field.kind == ShaderUniformKind::Float ? SHADER_UNIFORM_FLOAT
-                       : field.kind == ShaderUniformKind::Vec2 ? SHADER_UNIFORM_VEC2
-                       : field.kind == ShaderUniformKind::Vec3 ? SHADER_UNIFORM_VEC3
-                       : field.kind == ShaderUniformKind::Vec4 ? SHADER_UNIFORM_VEC4
-                       : field.kind == ShaderUniformKind::Int ? SHADER_UNIFORM_INT
-                       : field.kind == ShaderUniformKind::IVec2 ? SHADER_UNIFORM_IVEC2
-                       : field.kind == ShaderUniformKind::IVec3 ? SHADER_UNIFORM_IVEC3
-                                                                : SHADER_UNIFORM_IVEC4;
+      constexpr int types[] = {SHADER_UNIFORM_FLOAT, SHADER_UNIFORM_VEC2,
+                               SHADER_UNIFORM_VEC3,  SHADER_UNIFORM_VEC4,
+                               SHADER_UNIFORM_INT,   SHADER_UNIFORM_IVEC2,
+                               SHADER_UNIFORM_IVEC3, SHADER_UNIFORM_IVEC4};
+      const int type = types[static_cast<int>(field.kind)];
       raylib::SetShaderValueV(shader, location, values.data(), type,
                               field.count);
     }
