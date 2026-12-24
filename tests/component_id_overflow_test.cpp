@@ -1,32 +1,9 @@
-// The component-id limit has to be a wall, not a clamp. Returning
-// max-1 for the type that overflows gives it a live type's slot, so the
-// two components silently overwrite each other in every entity that
-// holds both. Exhausting the real 256 would take 257 component types,
-// so the Makefile builds this one test with AFTER_HOURS_MAX_COMPONENTS
-// turned down to 16 -- the define is a documented -D override in
-// config.h, and the ECS core (the only thing ah.h pulls in) compiles
-// and runs correctly at that size.
-//
-// Overflow kills the process, so that half runs in a child: the test
-// re-execs itself with --overflow-child, fills every slot, proves an
-// entity still round-trips all 16 components, then asks for one more
-// type. The parent checks the child died of the abort and that the
-// message named the type and the limit. On the old clamping code the
-// child prints that it survived and exits normally, which is the
-// failure this test exists to pin.
-//
-// The other half races first use. Component ids are handed out the
-// first time any thread touches a type, so concurrent worlds can reach
-// the counter together; every thread here asks for every type, in a
-// different order, from behind one gate.
-
 #include <algorithm>
 #include <array>
-#include <condition_variable>
+#include <barrier>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <utility>
@@ -58,17 +35,11 @@ void check(bool cond, const char *what) {
 template <int N> struct Slot : BaseComponent { int value = N; };
 struct OneTooMany : BaseComponent { int value = -1; };
 
-constexpr int kLimit = 16;
-
-// ---------------------------------------------------------------- child
-
 template <size_t... Ns> bool fill_every_slot(Entity &e, std::index_sequence<Ns...>) {
   const std::array<ComponentID, sizeof...(Ns)> ids{
       components::get_type_id<Slot<Ns>>()...};
   std::array<ComponentID, sizeof...(Ns)> sorted = ids;
   std::sort(sorted.begin(), sorted.end());
-  // Sixteen distinct ids under a limit of sixteen is the whole space,
-  // which also says nothing in the core claimed an id before main.
   for (size_t i = 0; i < sorted.size(); i++)
     if (sorted[i] != i)
       return false;
@@ -78,7 +49,7 @@ template <size_t... Ns> bool fill_every_slot(Entity &e, std::index_sequence<Ns..
 
 int overflow_child() {
   Entity e;
-  if (!fill_every_slot(e, std::make_index_sequence<kLimit>{})) {
+  if (!fill_every_slot(e, std::make_index_sequence<max_num_components>{})) {
     std::printf("below-limit BROKEN\n");
     std::fflush(stdout);
     return 2;
@@ -87,13 +58,10 @@ int overflow_child() {
   std::fflush(stdout);
 
   const ComponentID id = components::get_type_id<OneTooMany>();
-  // Only the old code gets here, with somebody else's slot in hand.
   std::printf("survived overflow with aliased id %zu\n", id);
   std::fflush(stdout);
   return 0;
 }
-
-// --------------------------------------------------------------- parent
 
 struct ChildResult {
   int status = 0;
@@ -126,23 +94,6 @@ ChildResult run_overflow_child(const char *self) {
   return {status, output};
 }
 
-// One gate every thread waits behind, so first use really is concurrent
-// instead of whatever the scheduler felt like during thread creation.
-struct Gate {
-  std::mutex mutex;
-  std::condition_variable cv;
-  int waiting = 0;
-  bool open = false;
-  void arrive_and_wait(int total) {
-    std::unique_lock lock(mutex);
-    if (++waiting == total) {
-      open = true;
-      cv.notify_all();
-    }
-    cv.wait(lock, [&] { return open; });
-  }
-};
-
 constexpr int kThreads = 8;
 constexpr int kRacedTypes = 12;
 
@@ -155,13 +106,11 @@ id_getters(std::index_sequence<Ns...>) {
 void concurrent_first_use() {
   const auto getters = id_getters(std::make_index_sequence<kRacedTypes>{});
   std::array<std::array<ComponentID, kRacedTypes>, kThreads> seen{};
-  Gate gate;
+  std::barrier gate(kThreads);
   std::vector<std::thread> threads;
   for (int t = 0; t < kThreads; t++) {
     threads.emplace_back([&, t] {
-      gate.arrive_and_wait(kThreads);
-      // A rotated order per thread: threads disagree about who asks
-      // for a type first, and distinct types hit the counter together.
+      gate.arrive_and_wait();
       for (int i = 0; i < kRacedTypes; i++) {
         const int type = (i + t) % kRacedTypes;
         seen[static_cast<size_t>(t)][static_cast<size_t>(type)] =
@@ -191,7 +140,6 @@ void concurrent_first_use() {
               seen[0][static_cast<size_t>(i)];
   check(stable, "ids stay put after the race");
 
-  // The raced ids have to work as storage, not just as numbers.
   Entity e;
   e.addComponent<Slot<0>>();
   e.addComponent<Slot<11>>();

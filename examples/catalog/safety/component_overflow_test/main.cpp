@@ -1,16 +1,4 @@
-// Component ids and the limit behind them.
-//
-// Every component type gets one id, minted the first time any thread
-// touches the type, and ids are never reused or shared. A build holds
-// AFTER_HOURS_MAX_COMPONENTS ids in total (256 unless you raise the
-// define). Asking for one type too many ends the process with a
-// message naming the type and the limit, because every id it could
-// return instead already belongs to a live type -- the old code handed
-// back max-1, and two components quietly shared a slot.
-//
-// This example stays under the limit so it can run in the catalog
-// sweep. tests/component_id_overflow_test.cpp covers the overflow
-// itself, in a child process built with the limit turned down to 16.
+// One id per type, never shared; the test covers the overflow.
 
 #include <cstdio>
 #include <set>

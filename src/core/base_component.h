@@ -25,24 +25,7 @@ using ComponentID = size_t;
 
 namespace components {
 namespace internal {
-// Hand out the next component id, or end the process saying which type
-// ran out. There is no value this can return on overflow: every id
-// under the limit already belongs to a live type, and the old code
-// returned max-1, so the overflowing component and an innocent one
-// shared a slot in every entity that held both.
-//
-// Abort is the honest mechanism here. get_type_id is noexcept, so a
-// throw out of its function-local static would call terminate anyway,
-// with a worse message; VALIDATE compiles out under NDEBUG. This
-// matches gen_first_enforce and get_singleton_cmp_enforce, except the
-// message goes straight to stderr -- log_error is a no-op in lean
-// logging, and this message carries the only remedy.
-//
-// The counter is atomic because an id is minted on first use of a
-// type, and two worlds on two threads can reach their first uses
-// together. Relaxed is enough: the counter only has to be unique,
-// while each type's function-local static already synchronises the
-// threads asking for that same type.
+// No id is safe to return on overflow, so abort; stderr survives lean logging.
 inline ComponentID get_unique_id(std::string_view type) noexcept {
   static std::atomic<ComponentID> next_id{0};
   const ComponentID id = next_id.fetch_add(1, std::memory_order_relaxed);
