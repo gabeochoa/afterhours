@@ -138,18 +138,15 @@ constexpr std::array<std::string_view, 9> no_arg_commands = {
 };
 // clang-format on
 
-// The parse-time half of hanabi #611: a coordinate command whose numbers
-// are missing or not numbers is a parse error at its own line, not a pair
-// of empty strings a handler throws on frames later.
 inline std::string coord_error(std::string_view name,
                                const std::vector<std::string> &coords,
                                std::string_view shape) {
     for (const std::string &coord : coords) {
         if (parse_coord(coord, 100.0f).has_value()) continue;
-        return coord.empty()
-                   ? std::format("{} needs {} as numbers (or N%)", name, shape)
-                   : std::format("{} needs {} as numbers (or N%), got '{}'",
-                                 name, shape, coord);
+        std::string error =
+            std::format("{} needs {} as numbers (or N%)", name, shape);
+        if (!coord.empty()) error += std::format(", got '{}'", coord);
+        return error;
     }
     return {};
 }

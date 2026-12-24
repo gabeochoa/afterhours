@@ -37,17 +37,12 @@ template <typename T> T parse_string(const std::string &s) {
     static_assert(sizeof(T) == 0, "No built-in parser for T");
 }
 
-// One coordinate: a finite number, or a finite number and '%' for a share
-// of the screen dimension. Nothing else -- std::stof alone accepts "10abc"
-// as 10 and throws on "", and a bare `mouse_down` in a script used to abort
-// the whole run through that throw (hanabi #611).
+// Finite number or N% only: std::stof alone accepts "10abc", nan, and inf.
 inline std::optional<float> parse_coord(const std::string &text,
                                         float screen_dim) {
   const bool percent = !text.empty() && text.back() == '%';
   const std::string number =
       percent ? text.substr(0, text.size() - 1) : text;
-  if (number.empty())
-    return std::nullopt;
   try {
     std::size_t used = 0;
     const float value = std::stof(number, &used);
@@ -321,10 +316,7 @@ struct PendingE2ECommand : BaseComponent {
   // screen width or height depending on the axis).
   // Usage: cmd.coord_arg(0, screen_w)  // x-axis
   //        cmd.coord_arg(1, screen_h)  // y-axis
-  // Never throws. Scripts are checked at parse time, so a bad coordinate
-  // here is a command built by hand; it reads 0 rather than aborting a run
-  // with no script or line in the log. Handlers that must tell bad from
-  // zero use detail::parse_coord.
+  // Never throws; use detail::parse_coord to tell a bad value from zero.
   float coord_arg(size_t idx, float screen_dim) const {
     if (idx >= args.size())
       return 0.f;
