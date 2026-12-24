@@ -892,17 +892,12 @@ struct MetalPlatformAPI {
   // ── Frame ──
   static void begin_drawing() {
     if (metal_detail::g_frame_open) {
-      // Already drawing: either a nested begin, or begin_drawing again after
-      // end_texture_mode to get the frame's own target back. A pass that is
-      // still open is the first, and opening a second over it is what sokol
-      // asserts on; no pass is the second, and falls through to reopen one
-      // inside the same frame and the same autorelease pool.
+      // Open pass = nested begin; none = resume same frame/pool.
       if (metal_detail::g_pass_active)
         return;
     } else {
       metal_detail::g_frame_open = true;
-      // Before anything that can touch Metal, including the lazy sokol_gl and
-      // font setup and a parked headless resize.
+      // Before anything touching Metal.
       metal_detail::push_frame_pool();
       metal_detail::g_frame_index++;
     }
@@ -915,7 +910,6 @@ struct MetalPlatformAPI {
       return;
     }
 
-    // A texture pass opened outside a frame is closed rather than begun over.
     if (metal_detail::g_pass_active)
       ::afterhours::end_texture_mode();
     sg_pass pass{};
@@ -950,10 +944,7 @@ struct MetalPlatformAPI {
   }
 
   static void end_drawing() {
-    // An end with no frame and no work is a caller that lost count, not a pass
-    // to close: sg_end_pass and a bare sg_commit both assert inside sokol on
-    // state only sokol can see. A stray texture pass still gets closed and
-    // committed, which is what an end after one has always done.
+    // No frame/work: sokol asserts on bare end/commit.
     if (!metal_detail::g_frame_open && !metal_detail::g_pass_active &&
         !metal_detail::g_frame_dirty)
       return;
@@ -962,7 +953,6 @@ struct MetalPlatformAPI {
     // and submit the GPU work so the render texture is ready for readback.
     if (metal_detail::g_headless) {
       ::afterhours::end_texture_mode();
-      // Only work that opened a pass has a command buffer to commit.
       if (metal_detail::g_frame_dirty)
         sg_commit();
       metal_detail::g_frame_dirty = false;
@@ -981,23 +971,18 @@ struct MetalPlatformAPI {
         }
         log_warn("Unbalanced begin_mode_2d/end_mode_2d; camera stack reset at frame end");
       }
-      // Flush fontstash texture updates
       if (metal_detail::g_fons_ctx) {
         sfons_flush(metal_detail::g_fons_ctx);
       }
-      // Render all sokol_gl draw calls
       sgl_draw();
       sg_end_pass();
       metal_detail::g_pass_active = false;
       metal_detail::g_active_rt_color_view_id = 0;
     }
-    // A frame whose last pass was a texture pass has uncommitted work and no
-    // open pass; it still has to reach the GPU.
     if (metal_detail::g_frame_dirty)
       sg_commit();
     metal_detail::g_frame_dirty = false;
-    // After the commit: the command buffer this frame autoreleased is the
-    // queue's now.
+    // After commit.
     metal_detail::pop_frame_pool();
   }
 
@@ -1575,7 +1560,6 @@ inline bool metal_init(const Config &cfg) {
 inline void metal_shutdown() {
   if (!metal_detail::g_headless)
     return;
-  // A frame left open at shutdown still owns a pool.
   metal_detail::g_frame_open = false;
   metal_detail::pop_frame_pool();
   metal_detail::g_pending_headless_size.reset();

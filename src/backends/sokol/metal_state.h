@@ -16,9 +16,7 @@
 // Declarations only (no SOKOL_IMPL); include-guard makes this safe to repeat.
 #include <sokol/sokol_app.h>
 
-// libobjc's pool, declared rather than imported: this header is included by
-// plain C++ translation units, and the frame pool must not be the reason a
-// consumer needs an Objective-C++ one.
+// Declared, not imported: plain C++ TUs include this.
 #if defined(__APPLE__)
 extern "C" void *objc_autoreleasePoolPush(void);
 extern "C" void objc_autoreleasePoolPop(void *pool);
@@ -80,21 +78,12 @@ inline bool g_window_focused = false;
 inline bool g_window_hidden = false;
 inline std::uint32_t g_frame_index = 0;
 inline bool g_frame_dirty = false;
-// A frame is open between begin_drawing and end_drawing, however many passes
-// it takes: a texture pass in the middle, and begin_drawing again to resume
-// the swapchain or the headless target, are the same frame. That is the scope
-// the Metal objects below need, and the reason this is a flag and not a count
-// -- the resume has no matching end of its own.
+// Flag not count: resume begin has no matching end.
 inline bool g_frame_open = false;
 inline void *g_frame_pool = nullptr;
 
-// sg_begin_pass on Metal autoreleases a command buffer, a render-pass
-// descriptor and its attachment descriptors, inside the library, owned by
-// nobody. A Cocoa run loop drains those every iteration; a render loop is not
-// a run loop, so without a pool here they live for the life of the process --
-// hanabi measured one of each per frame, about 2.5 KB a frame and 9 MB a
-// minute, never returned (#145). The pool belongs to the frame that created
-// them, so every consumer gets it without knowing it exists.
+// sg_begin_pass autoreleases Metal objects; render loop is not a run
+// loop, so frame pool drains them.
 inline void push_frame_pool() {
 #if defined(__APPLE__)
   g_frame_pool = objc_autoreleasePoolPush();
