@@ -151,6 +151,7 @@ ALL_TESTS := \
 	text_fit_test \
 	none_measure_test \
 	triangle_winding_none_test \
+	textured_cube_quad_none_test \
 	text_unit_motion_test \
 	text_alignment_test \
 	text_origin_test \
@@ -213,6 +214,7 @@ ALL_TESTS := \
 	rect_test \
 	math3d_test \
 	low_level_draw_test \
+	textured_cube_quad_test \
 	vao_test \
 	drawing_helpers_3d_test \
 	rounded_corners_test \
@@ -519,6 +521,7 @@ ALL_TESTS += sokol_graphics_window_test
 ALL_TESTS += sokol_files_misc_test
 ALL_TESTS += sokol_math3d_test
 ALL_TESTS += sokol_low_level_draw_test
+ALL_TESTS += sokol_textured_cube_quad_test
 ALL_TESTS += sokol_vao_test
 ALL_TESTS += sokol_rounded_outline_mask_test
 # Own process: the Metal backend cannot be re-initialised, so this cannot be a
@@ -673,6 +676,7 @@ RAYLIB_TESTS := \
 	graphics_window_test \
 	files_misc_test \
 	low_level_draw_test \
+	textured_cube_quad_test \
 	vao_test
 
 ifeq ($(UNAME_S),Darwin)
@@ -949,6 +953,12 @@ $(OUT)/low_level_draw_test: ../src/plugins/files.cpp
 $(OUT)/vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_vao_test: ../src/plugins/files.cpp
 $(OUT)/sokol_low_level_draw_test: ../src/plugins/files.cpp
+$(OUT)/textured_cube_quad_test: ../src/plugins/files.cpp
+$(OUT)/sokol_textured_cube_quad_test: ../src/plugins/files.cpp
+$(OUT)/sokol_textured_cube_quad_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_textured_cube_quad_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_textured_cube_quad_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_textured_cube_quad_test: ../src/low_level_draw.h ../src/backends/sokol/drawing_helpers.h
 $(OUT)/cpu_image_test: ../src/plugins/files.cpp
 $(OUT)/mesh3d_test: ../src/plugins/files.cpp
 $(OUT)/audio_engine_test: ../src/plugins/files.cpp
