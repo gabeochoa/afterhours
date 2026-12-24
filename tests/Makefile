@@ -155,6 +155,7 @@ ALL_TESTS := \
 	text_alignment_test \
 	text_origin_test \
 	text_rects_test \
+	prepared_text_test \
 	sound_volume_test \
 	caption_test \
 	audio_plugin_test \
@@ -510,6 +511,7 @@ ALL_TESTS += sokol_capture_test
 ALL_TESTS += sokol_text_effects_pixel_test
 ALL_TESTS += sokol_geometry_test
 ALL_TESTS += sokol_text_rects_test
+ALL_TESTS += sokol_prepared_text_test
 ALL_TESTS += sokol_raw_draw_test
 ALL_TESTS += sokol_effect_uniforms_test
 ALL_TESTS += sokol_shader_fallback_test
@@ -832,6 +834,10 @@ $(OUT)/sokol_text_rects_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_text_rects_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_text_rects_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_text_rects_test: ../src/plugins/ui/label_layout.h ../src/plugins/ui/rendering.h
+$(OUT)/sokol_prepared_text_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_prepared_text_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_prepared_text_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_prepared_text_test: ../src/plugins/ui/label_layout.h ../src/plugins/ui/prepared_text.h ../src/plugins/ui/rendering.h
 $(OUT)/sokol_raw_draw_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_raw_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/sokol_raw_draw_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
