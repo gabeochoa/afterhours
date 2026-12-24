@@ -4,7 +4,6 @@
 #include <cmath>
 #include <compare>
 #include <functional>
-#include <memory>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -51,43 +50,39 @@ inline Source memory_source(std::string identity, std::string text) {
     size_t text_end = 0;
     size_t end = 0;
   };
-  auto held = std::make_shared<const std::string>(std::move(text));
-  auto spans = std::make_shared<std::vector<Span>>();
+  std::vector<Span> spans;
   size_t begin = 0;
-  while (begin < held->size()) {
+  while (begin < text.size()) {
     size_t at = begin;
-    while (at < held->size() && (*held)[at] != '\n' && (*held)[at] != '\r')
+    while (at < text.size() && text[at] != '\n' && text[at] != '\r')
       ++at;
     size_t end = at;
-    if (at < held->size()) {
+    if (at < text.size()) {
       end = at + 1;
-      if ((*held)[at] == '\r' && end < held->size() && (*held)[end] == '\n')
+      if (text[at] == '\r' && end < text.size() && text[end] == '\n')
         ++end;
     }
-    spans->push_back({begin, at, end});
+    spans.push_back({begin, at, end});
     begin = end;
   }
-  if (spans->empty() || spans->back().end == held->size() &&
-                            spans->back().text_end < spans->back().end)
-    spans->push_back({held->size(), held->size(), held->size()});
-
-  Source source;
-  source.identity = std::move(identity);
-  source.line_count = spans->size();
-  source.read_lines = [held, spans](size_t first, size_t max_lines) {
-    ReadResult out;
-    if (first >= spans->size())
-      return out;
-    const size_t last = std::min(spans->size(), first + max_lines);
-    for (size_t line = first; line < last; ++line) {
-      const Span &span = (*spans)[line];
-      out.lines.push_back(
-          {line, held->substr(span.begin, span.text_end - span.begin),
-           held->substr(span.text_end, span.end - span.text_end)});
-    }
-    return out;
-  };
-  return source;
+  if (spans.empty() || spans.back().text_end < spans.back().end)
+    spans.push_back({text.size(), text.size(), text.size()});
+  const size_t line_count = spans.size();
+  return {std::move(identity), line_count,
+          [text = std::move(text), spans = std::move(spans)](
+              size_t first, size_t max_lines) {
+            ReadResult out;
+            const size_t last =
+                std::min(spans.size(), first + max_lines);
+            for (size_t line = first; line < last; ++line) {
+              const Span &span = spans[line];
+              out.lines.push_back(
+                  {line, text.substr(span.begin, span.text_end - span.begin),
+                   text.substr(span.text_end, span.end - span.text_end)});
+            }
+            return out;
+          },
+          {}};
 }
 
 struct Boundary {
@@ -165,14 +160,11 @@ inline size_t display_offset(const Row &row, size_t source) {
 }
 
 inline float rect_distance_squared(RectangleType rect, Vector2Type point) {
-  const float dx = point.x < rect.x ? rect.x - point.x
-                   : point.x > rect.x + rect.width
-                       ? point.x - rect.x - rect.width
-                       : 0.f;
-  const float dy = point.y < rect.y ? rect.y - point.y
-                   : point.y > rect.y + rect.height
-                       ? point.y - rect.y - rect.height
-                       : 0.f;
+  const auto gap = [](float v, float low, float length) {
+    return v < low ? low - v : std::max(0.f, v - low - length);
+  };
+  const float dx = gap(point.x, rect.x, rect.width);
+  const float dy = gap(point.y, rect.y, rect.height);
   return dx * dx + dy * dy;
 }
 
@@ -283,16 +275,8 @@ struct CopyResult {
 };
 
 enum struct Motion {
-  Left,
-  Right,
-  Up,
-  Down,
-  WordLeft,
-  WordRight,
-  LineStart,
-  LineEnd,
-  DocumentStart,
-  DocumentEnd
+  Left, Right, Up, Down, WordLeft, WordRight,
+  LineStart, LineEnd, DocumentStart, DocumentEnd
 };
 
 struct Controller {
@@ -525,19 +509,21 @@ struct Controller {
 
   [[nodiscard]] CopyResult copy(std::stop_token stop = {}) const {
     CopyResult out;
+    const auto fail = [&](CopyStatus status, std::string error) {
+      out.status = status;
+      out.text.clear();
+      out.error = std::move(error);
+      return out;
+    };
     if (!has_selection())
       return out;
-    if (!source.read_lines || (source.still_valid && !source.still_valid())) {
-      out.status = CopyStatus::Unavailable;
-      out.error = "selection source is no longer available";
-      return out;
-    }
+    if (!source.read_lines || (source.still_valid && !source.still_valid()))
+      return fail(CopyStatus::Unavailable,
+                  "selection source is no longer available");
     const auto [first, last] = range();
-    if (last.line >= source.line_count) {
-      out.status = CopyStatus::Invalid;
-      out.error = "selection no longer exists in this source";
-      return out;
-    }
+    if (last.line >= source.line_count)
+      return fail(CopyStatus::Invalid,
+                  "selection no longer exists in this source");
 
     const auto append = [&](std::string_view value) {
       if (value.size() > copy_limit - std::min(copy_limit, out.text.size()))
@@ -547,58 +533,36 @@ struct Controller {
     };
     size_t at = first.line;
     while (at <= last.line) {
-      if (stop.stop_requested()) {
-        out.status = CopyStatus::Cancelled;
-        out.text.clear();
-        out.error = "copy cancelled";
-        return out;
-      }
-      if (source.still_valid && !source.still_valid()) {
-        out.status = CopyStatus::Unavailable;
-        out.text.clear();
-        out.error = "selection source is no longer available";
-        return out;
-      }
+      if (stop.stop_requested())
+        return fail(CopyStatus::Cancelled, "copy cancelled");
+      if (source.still_valid && !source.still_valid())
+        return fail(CopyStatus::Unavailable,
+                    "selection source is no longer available");
       const size_t wanted =
           std::min(std::max<size_t>(1, read_chunk_lines), last.line - at + 1);
       ReadResult read = source.read_lines(at, wanted);
-      if (!read.error.empty() || read.lines.empty()) {
-        out.status = CopyStatus::Unavailable;
-        out.text.clear();
-        out.error = read.error.empty() ? "selection source returned no lines"
-                                       : std::move(read.error);
-        return out;
-      }
-      if (read.lines.size() > wanted) {
-        out.status = CopyStatus::Invalid;
-        out.text.clear();
-        out.error = "selection source returned too many lines";
-        return out;
-      }
+      if (!read.error.empty() || read.lines.empty())
+        return fail(CopyStatus::Unavailable,
+                    read.error.empty() ? "selection source returned no lines"
+                                       : std::move(read.error));
+      if (read.lines.size() > wanted)
+        return fail(CopyStatus::Invalid,
+                    "selection source returned too many lines");
       for (const Line &line : read.lines) {
-        if (line.line != at) {
-          out.status = CopyStatus::Invalid;
-          out.text.clear();
-          out.error = "selection source returned lines out of order";
-          return out;
-        }
+        if (line.line != at)
+          return fail(CopyStatus::Invalid,
+                      "selection source returned lines out of order");
         const size_t begin = line.line == first.line ? first.byte : 0;
         const size_t end =
             line.line == last.line ? last.byte : line.text.size();
         if (begin > line.text.size() || end > line.text.size() ||
-            end < begin || (line.line < last.line && line.ending.empty())) {
-          out.status = CopyStatus::Invalid;
-          out.text.clear();
-          out.error = "selection no longer exists in this source";
-          return out;
-        }
+            end < begin || (line.line < last.line && line.ending.empty()))
+          return fail(CopyStatus::Invalid,
+                      "selection no longer exists in this source");
         if (!append(std::string_view(line.text).substr(begin, end - begin)) ||
-            (line.line < last.line && !append(line.ending))) {
-          out.status = CopyStatus::TooLarge;
-          out.text.clear();
-          out.error = "selection exceeds the copy limit";
-          return out;
-        }
+            (line.line < last.line && !append(line.ending)))
+          return fail(CopyStatus::TooLarge,
+                      "selection exceeds the copy limit");
         ++out.lines_read;
         ++at;
       }

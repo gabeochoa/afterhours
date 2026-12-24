@@ -20,6 +20,11 @@ float measure(const std::string &text) {
   }
   return static_cast<float>(graphemes) * 8.f;
 }
+void select(Controller &c, Position anchor, Position head) {
+  c.anchor = anchor;
+  c.head = head;
+  c.has_caret = true;
+}
 } // namespace
 
 TEST(copy_is_byte_exact_bounded_and_refuses_instead_of_truncating) {
@@ -28,9 +33,7 @@ TEST(copy_is_byte_exact_bounded_and_refuses_instead_of_truncating) {
       "repo-a/src/main.cpp@abc",
       "alpha_éλ\tvalue\r\nsecond\tline\n\nthird"));
   controller.read_chunk_lines = 1;
-  controller.anchor = {0, 6};
-  controller.head = {3, 3};
-  controller.has_caret = true;
+  select(controller, {0, 6}, {3, 3});
 
   const CopyResult copy = controller.copy();
   CHECK(copy.status == CopyStatus::Ok);
@@ -62,9 +65,7 @@ TEST(a_broken_source_is_invalid_not_a_shorter_copy) {
   controller.source.read_lines = [](size_t first, size_t) {
     return ReadResult{{{first + 1, "wrong", "\n"}}, {}};
   };
-  controller.anchor = {0, 0};
-  controller.head = {2, 1};
-  controller.has_caret = true;
+  select(controller, {0, 0}, {2, 1});
   const CopyResult copy = controller.copy();
   CHECK(copy.status == CopyStatus::Invalid);
   CHECK(copy.text.empty());
@@ -81,9 +82,7 @@ TEST(tabs_soft_wraps_and_multi_click_share_source_positions) {
   const auto after_tab = position_at(rows, {72, 10}, measure);
   CHECK((after_tab && *after_tab == Position{0, 2}));
 
-  controller.anchor = {0, 2};
-  controller.head = {0, 15};
-  controller.has_caret = true;
+  select(controller, {0, 2}, {0, 15});
   const auto rects = controller.rects(rows, measure);
   CHECK(rects.size() == 2);
   CHECK(rects[0].rect.x == 72.f);
@@ -106,9 +105,7 @@ TEST(tabs_soft_wraps_and_multi_click_share_source_positions) {
 TEST(empty_intermediate_lines_still_show_a_selection) {
   Controller controller;
   controller.bind(memory_source("empty", "a\n\nb"));
-  controller.anchor = {0, 0};
-  controller.head = {2, 1};
-  controller.has_caret = true;
+  select(controller, {0, 0}, {2, 1});
   const std::vector<Row> rows = {
       make_row(0, 0, "a", RectangleType{0, 0, 200, 20}, 20),
       make_row(1, 0, "", RectangleType{0, 20, 200, 20}, 20),
