@@ -1,7 +1,3 @@
-// The scenario lives in c_api_world_consumer.c. This file only gives
-// it a temp directory and reports, because a C++ test that called the
-// API itself would prove nothing about the header being C.
-
 #include "../src/afterhours_c.h"
 
 #include <cstdio>

@@ -735,9 +735,6 @@ $(OUT)/e2e_script_info_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_ENABLE_E2E_T
 $(OUT)/%: %.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $(filter %.cpp %.cc %.o,$^) $(LDFLAGS_T) -o $@
 
-# The C facade is one C++ unit, shared by its tests, and each scenario
-# is a C11 file compiled with cc. That second half is the proof the
-# public header is C: a C++ test calling the API wouldn't show it.
 AH_C_OBJ := $(OUT)/afterhours_c.o
 $(AH_C_OBJ): ../src/afterhours_c.cpp ../src/afterhours_c.h
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) -c $< -o $@

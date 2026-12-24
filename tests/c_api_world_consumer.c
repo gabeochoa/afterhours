@@ -1,8 +1,3 @@
-/* The world scenario, written in C11 because that's the claim.
- *
- * This file compiles with cc, -std=c11 -pedantic -Werror, and it
- * includes nothing from Afterhours but the C header. If the header
- * ever grows a C++ type, this file stops building. */
 #include "../src/afterhours_c.h"
 
 #include <math.h>
@@ -49,7 +44,6 @@ static int positions_destroyed = 0;
 static void position_destroyed(void *component, void *userdata) {
   Position *position = (Position *)component;
   int *count = (int *)userdata;
-  /* The bytes are still readable here; that's the contract. */
   if (position->x != 12345.0)
     (*count)++;
 }
@@ -135,7 +129,6 @@ static ah_component register_component(ah_world *world, const char *name,
 }
 
 int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
-  /* Version and backend, before anything is initialized. */
   ah_version version = ah_api_version();
   CHECK(version.major == 1 && version.minor == 0);
   ah_backend_info info;
@@ -151,7 +144,6 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
          info.raylib_version_string, info.api_version.major,
          info.api_version.minor, info.api_version.patch);
 
-  /* NULL is refused or empty, never dereferenced. */
   CHECK(ah_world_entity_count(NULL) == 0);
   CHECK(ah_world_render(NULL, 0.0f) == AH_ERROR_INVALID_ARGUMENT);
   CHECK(ah_last_error() == AH_ERROR_INVALID_ARGUMENT);
@@ -228,7 +220,6 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
                                    rendered, &run, NULL) ==
         AH_ERROR_INVALID_ARGUMENT);
 
-  /* Render-only: a picture without an update nobody asked for. */
   CHECK(ah_world_render(world, 0.5f) == AH_OK);
   CHECK(run.render_visits == 2 && run.last_render_dt == 0.5f);
   CHECK(run.update_runs == 0 && ah_world_tick_count(world) == 0);
@@ -236,7 +227,6 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
       (Position *)ah_world_get_component(world, moving, run.position);
   CHECK(position->x == 1.0 && position->y == 2.0);
 
-  /* Fixed-only, exact steps. Four quarters at (4,-2) is (+4,-2). */
   CHECK(ah_world_fixed_steps(world, 4) == AH_OK);
   CHECK(ah_world_tick_count(world) == 4);
   CHECK(ah_world_sim_seconds(world) == 1.0);
@@ -250,7 +240,6 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(ah_world_fixed(world, 0.25f, &ticks) == AH_OK && ticks == 2);
   CHECK(ah_world_tick_count(world) == 8);
 
-  /* Frozen stops dt, not the doors, and exact steps still step. */
   CHECK(ah_world_set_frozen(world, 1) == AH_OK);
   CHECK(ah_world_fixed(world, 10.0f, &ticks) == AH_OK && ticks == 0);
   CHECK(ah_world_update(world, 0.5f) == AH_OK);
@@ -260,7 +249,6 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(ah_world_set_frozen(world, 0) == AH_OK);
   CHECK(ah_world_set_time_scale(world, 1.0f) == AH_OK);
 
-  /* The cap drops time instead of banking a spiral. */
   CHECK(ah_world_reset_clock(world) == AH_OK);
   CHECK(ah_world_set_max_fixed_ticks(world, 1) == AH_OK);
   CHECK(ah_world_fixed(world, 1.0f, &ticks) == AH_OK && ticks == 1);
@@ -272,7 +260,6 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
          position->x, position->y);
   CHECK(stats.runs == 10 && stats.entities == 10);
 
-  /* Individual and group toggles. */
   double x_before = position->x;
   CHECK(ah_world_set_system_enabled(world, mover, 0) == AH_OK);
   CHECK(!ah_world_system_enabled(world, mover));
@@ -291,7 +278,6 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(ah_world_run(world, -1.0f) == AH_ERROR_INVALID_ARGUMENT);
   CHECK(ah_world_run(world, NAN) == AH_ERROR_INVALID_ARGUMENT);
 
-  /* Marked entities are still visited, then the sweep stales them. */
   CHECK(ah_world_mark_entity_for_cleanup(world, still) == AH_OK);
   CHECK(ah_world_entity_alive(world, still));
   CHECK(ah_world_entity_pending_cleanup(world, still));
@@ -318,11 +304,9 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(ah_world_remove_component(world, replacement, run.position) ==
         AH_ERROR_NOT_FOUND);
 
-  /* An entity spawned in a fixed system joins the next tick. */
   ah_world *other = ah_world_create();
   Spawner spawner;
   memset(&spawner, 0, sizeof(spawner));
-  /* The same name again, because registration belongs to the world. */
   spawner.position =
       register_component(other, "Position", sizeof(Position), 8, NULL, NULL);
   CHECK(ah_world_set_fixed_dt(other, 0.5f) == AH_OK);
@@ -350,7 +334,6 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(ah_world_entity_count(world) == 0);
   ah_world_destroy(world);
 
-  /* Input through the injector, edges and all. */
   ah_input_set_test_mode(1);
   ah_input_clear_injected();
   CHECK(ah_input_test_mode());
@@ -419,7 +402,6 @@ int ah_c_world_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(!ah_input_gamepad_available(0));
   ah_input_set_test_mode(0);
 
-  /* Files: paths, then binary bytes through the atomic writer. */
   CHECK(ah_files_init("ah_c_api_world_test", NULL) == AH_OK);
   CHECK(ah_files_init("ah_c_api_world_test", NULL) == AH_ERROR_INVALID_STATE);
   char *save = NULL;

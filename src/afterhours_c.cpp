@@ -1,12 +1,3 @@
-// The one translation unit a C consumer compiles.
-//
-// Everything the boundary touches lives here because the graphics
-// backend wants exactly one unit to register it, and asking every
-// non-C++ consumer to rediscover that was half the original complaint.
-// Test input goes on before any Afterhours header: the injector is how
-// injected and real input stay one door, so a build of this file
-// without it would quietly be a different library.
-
 #ifndef AFTER_HOURS_ENABLE_E2E_TESTING
 #define AFTER_HOURS_ENABLE_E2E_TESTING 1
 #endif
@@ -25,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <new>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -39,115 +31,29 @@ namespace {
 
 using namespace afterhours;
 
-// The exported key table has to be the library's table, not a fourth
-// copy that can drift. A representative set wouldn't catch a typo in
-// F9, so every name is here.
 #define AH_CHECK_KEY(name)                                                     \
-  static_assert(AH_KEY_##name == keys::name, "AH_KEY_" #name " drifted")
-AH_CHECK_KEY(APOSTROPHE);
-AH_CHECK_KEY(COMMA);
-AH_CHECK_KEY(MINUS);
-AH_CHECK_KEY(PERIOD);
-AH_CHECK_KEY(SLASH);
-AH_CHECK_KEY(ZERO);
-AH_CHECK_KEY(ONE);
-AH_CHECK_KEY(TWO);
-AH_CHECK_KEY(THREE);
-AH_CHECK_KEY(FOUR);
-AH_CHECK_KEY(FIVE);
-AH_CHECK_KEY(SIX);
-AH_CHECK_KEY(SEVEN);
-AH_CHECK_KEY(EIGHT);
-AH_CHECK_KEY(NINE);
-AH_CHECK_KEY(SEMICOLON);
-AH_CHECK_KEY(EQUAL);
-AH_CHECK_KEY(A);
-AH_CHECK_KEY(B);
-AH_CHECK_KEY(C);
-AH_CHECK_KEY(D);
-AH_CHECK_KEY(E);
-AH_CHECK_KEY(F);
-AH_CHECK_KEY(G);
-AH_CHECK_KEY(H);
-AH_CHECK_KEY(I);
-AH_CHECK_KEY(J);
-AH_CHECK_KEY(K);
-AH_CHECK_KEY(L);
-AH_CHECK_KEY(M);
-AH_CHECK_KEY(N);
-AH_CHECK_KEY(O);
-AH_CHECK_KEY(P);
-AH_CHECK_KEY(Q);
-AH_CHECK_KEY(R);
-AH_CHECK_KEY(S);
-AH_CHECK_KEY(T);
-AH_CHECK_KEY(U);
-AH_CHECK_KEY(V);
-AH_CHECK_KEY(W);
-AH_CHECK_KEY(X);
-AH_CHECK_KEY(Y);
-AH_CHECK_KEY(Z);
-AH_CHECK_KEY(LEFT_BRACKET);
-AH_CHECK_KEY(BACKSLASH);
-AH_CHECK_KEY(RIGHT_BRACKET);
-AH_CHECK_KEY(GRAVE);
-AH_CHECK_KEY(SPACE);
-AH_CHECK_KEY(ESCAPE);
-AH_CHECK_KEY(ENTER);
-AH_CHECK_KEY(TAB);
-AH_CHECK_KEY(BACKSPACE);
-AH_CHECK_KEY(INSERT);
-AH_CHECK_KEY(RIGHT);
-AH_CHECK_KEY(LEFT);
-AH_CHECK_KEY(DOWN);
-AH_CHECK_KEY(UP);
-AH_CHECK_KEY(PAGE_UP);
-AH_CHECK_KEY(PAGE_DOWN);
-AH_CHECK_KEY(HOME);
-AH_CHECK_KEY(END);
-AH_CHECK_KEY(CAPS_LOCK);
-AH_CHECK_KEY(SCROLL_LOCK);
-AH_CHECK_KEY(NUM_LOCK);
-AH_CHECK_KEY(PRINT_SCREEN);
-AH_CHECK_KEY(PAUSE);
-AH_CHECK_KEY(F1);
-AH_CHECK_KEY(F2);
-AH_CHECK_KEY(F3);
-AH_CHECK_KEY(F4);
-AH_CHECK_KEY(F5);
-AH_CHECK_KEY(F6);
-AH_CHECK_KEY(F7);
-AH_CHECK_KEY(F8);
-AH_CHECK_KEY(F9);
-AH_CHECK_KEY(F10);
-AH_CHECK_KEY(F11);
-AH_CHECK_KEY(F12);
-AH_CHECK_KEY(LEFT_SHIFT);
-AH_CHECK_KEY(LEFT_CONTROL);
-AH_CHECK_KEY(LEFT_ALT);
-AH_CHECK_KEY(LEFT_SUPER);
-AH_CHECK_KEY(RIGHT_SHIFT);
-AH_CHECK_KEY(RIGHT_CONTROL);
-AH_CHECK_KEY(RIGHT_ALT);
-AH_CHECK_KEY(RIGHT_SUPER);
-AH_CHECK_KEY(KB_MENU);
-AH_CHECK_KEY(KP_0);
-AH_CHECK_KEY(KP_1);
-AH_CHECK_KEY(KP_2);
-AH_CHECK_KEY(KP_3);
-AH_CHECK_KEY(KP_4);
-AH_CHECK_KEY(KP_5);
-AH_CHECK_KEY(KP_6);
-AH_CHECK_KEY(KP_7);
-AH_CHECK_KEY(KP_8);
-AH_CHECK_KEY(KP_9);
-AH_CHECK_KEY(KP_DECIMAL);
-AH_CHECK_KEY(KP_DIVIDE);
-AH_CHECK_KEY(KP_MULTIPLY);
-AH_CHECK_KEY(KP_SUBTRACT);
-AH_CHECK_KEY(KP_ADD);
-AH_CHECK_KEY(KP_ENTER);
-AH_CHECK_KEY(KP_EQUAL);
+  static_assert(AH_KEY_##name == keys::name, "AH_KEY_" #name " drifted");
+#define AH_KEYS(CHECK) \
+  CHECK(APOSTROPHE) CHECK(COMMA) CHECK(MINUS) CHECK(PERIOD) CHECK(SLASH) CHECK(ZERO) \
+  CHECK(ONE) CHECK(TWO) CHECK(THREE) CHECK(FOUR) CHECK(FIVE) CHECK(SIX) \
+  CHECK(SEVEN) CHECK(EIGHT) CHECK(NINE) CHECK(SEMICOLON) CHECK(EQUAL) CHECK(A) \
+  CHECK(B) CHECK(C) CHECK(D) CHECK(E) CHECK(F) CHECK(G) \
+  CHECK(H) CHECK(I) CHECK(J) CHECK(K) CHECK(L) CHECK(M) \
+  CHECK(N) CHECK(O) CHECK(P) CHECK(Q) CHECK(R) CHECK(S) \
+  CHECK(T) CHECK(U) CHECK(V) CHECK(W) CHECK(X) CHECK(Y) \
+  CHECK(Z) CHECK(LEFT_BRACKET) CHECK(BACKSLASH) CHECK(RIGHT_BRACKET) CHECK(GRAVE) CHECK(SPACE) \
+  CHECK(ESCAPE) CHECK(ENTER) CHECK(TAB) CHECK(BACKSPACE) CHECK(INSERT) CHECK(RIGHT) \
+  CHECK(LEFT) CHECK(DOWN) CHECK(UP) CHECK(PAGE_UP) CHECK(PAGE_DOWN) CHECK(HOME) \
+  CHECK(END) CHECK(CAPS_LOCK) CHECK(SCROLL_LOCK) CHECK(NUM_LOCK) CHECK(PRINT_SCREEN) CHECK(PAUSE) \
+  CHECK(F1) CHECK(F2) CHECK(F3) CHECK(F4) CHECK(F5) CHECK(F6) \
+  CHECK(F7) CHECK(F8) CHECK(F9) CHECK(F10) CHECK(F11) CHECK(F12) \
+  CHECK(LEFT_SHIFT) CHECK(LEFT_CONTROL) CHECK(LEFT_ALT) CHECK(LEFT_SUPER) CHECK(RIGHT_SHIFT) CHECK(RIGHT_CONTROL) \
+  CHECK(RIGHT_ALT) CHECK(RIGHT_SUPER) CHECK(KB_MENU) CHECK(KP_0) CHECK(KP_1) CHECK(KP_2) \
+  CHECK(KP_3) CHECK(KP_4) CHECK(KP_5) CHECK(KP_6) CHECK(KP_7) CHECK(KP_8) \
+  CHECK(KP_9) CHECK(KP_DECIMAL) CHECK(KP_DIVIDE) CHECK(KP_MULTIPLY) CHECK(KP_SUBTRACT) CHECK(KP_ADD) \
+  CHECK(KP_ENTER) CHECK(KP_EQUAL)
+AH_KEYS(AH_CHECK_KEY)
+#undef AH_KEYS
 #undef AH_CHECK_KEY
 static_assert(AH_KEY_NULL == keys::NULL_KEY);
 static_assert(AH_KEY_DELETE == keys::DELETE_KEY);
@@ -177,35 +83,26 @@ ah_result bad_state(const char *message) {
   return fail(AH_ERROR_INVALID_STATE, message);
 }
 
-// Exceptions stop here. A C caller gets a value, and a bad_alloc is
-// worth telling apart from everything else.
-template <typename F> ah_result guarded(F &&body) {
-  last_error = {};
-  try {
-    return body();
-  } catch (const std::bad_alloc &) {
-    return fail(AH_ERROR_OUT_OF_MEMORY, "allocation failed");
-  } catch (const std::exception &e) {
-    return fail(AH_ERROR_BACKEND, e.what());
-  } catch (...) {
-    return fail(AH_ERROR_BACKEND, "unknown C++ exception");
-  }
-}
-
-template <typename T, typename F> T guarded_value(T fallback, F &&body) {
+template <typename F> auto attempt(F &&body) -> std::optional<decltype(body())> {
   last_error = {};
   try {
     return body();
   } catch (const std::bad_alloc &) {
     fail(AH_ERROR_OUT_OF_MEMORY, "allocation failed");
-    return fallback;
   } catch (const std::exception &e) {
     fail(AH_ERROR_BACKEND, e.what());
-    return fallback;
   } catch (...) {
     fail(AH_ERROR_BACKEND, "unknown C++ exception");
-    return fallback;
   }
+  return std::nullopt;
+}
+template <typename F> ah_result guarded(F &&body) {
+  const auto result = attempt(std::forward<F>(body));
+  return result ? *result : last_error.code;
+}
+template <typename T, typename F> T guarded_value(T fallback, F &&body) {
+  const auto result = attempt(std::forward<F>(body));
+  return result ? *result : fallback;
 }
 
 char *copy_string(const std::string &text) {
@@ -254,8 +151,6 @@ struct Blob {
     void *owned = bytes;
     bytes = nullptr;
     if (destroy) {
-      // A destroy callback that throws has already broken the
-      // contract; the sweep still has other entities to finish.
       try {
         destroy(owned, userdata);
       } catch (...) {
@@ -265,9 +160,6 @@ struct Blob {
   }
 };
 
-// One real component per entity, holding the registered blobs. A map
-// rather than an unordered one, because destroy callbacks should run
-// in registration order instead of hash order.
 struct BlobComponents : BaseComponent {
   std::map<ah_component, Blob> blobs;
 };
@@ -355,17 +247,12 @@ ah_result check_required(const ah_world &world, const ah_component *required,
   for (const ah_component component : out)
     if (!component_info(world, component))
       return invalid("a required component isn't registered in this world");
-  // Asking for one component twice is a binding bug, not a filter.
   std::sort(out.begin(), out.end());
   if (std::adjacent_find(out.begin(), out.end()) != out.end())
     return invalid("a required component appears twice");
   return AH_OK;
 }
 
-// Cleanup pools shells without destroying components, and a pooled
-// shell's destroy callbacks would run whenever some later entity
-// happened to reuse it. The facade clears blobs itself, first, so the
-// timing is a contract instead of an accident.
 void clear_blobs(Entity &entity) {
   if (BlobComponents *blobs = blobs_of(entity))
     blobs->blobs.clear();
@@ -437,10 +324,6 @@ struct EntityCallback {
   }
 };
 
-// Requiring components means walking the real membership list for the
-// blob component. Requiring none has to see bare entities too, which
-// only System<> can do. Both override the mutable pass only, so the
-// render list's second, const pass doesn't call C code twice.
 struct BlobSystem : System<BlobComponents> {
   EntityCallback call;
   explicit BlobSystem(EntityCallback c) : call(std::move(c)) {}
@@ -478,30 +361,14 @@ struct OnceSystem : System<> {
 };
 
 bool stage_of(ah_stage stage, Stage &out) {
-  switch (stage) {
-  case AH_STAGE_PRE_UPDATE:
-    out = Stage::PreUpdate;
-    return true;
-  case AH_STAGE_FIXED_UPDATE:
-    out = Stage::FixedUpdate;
-    return true;
-  case AH_STAGE_UPDATE:
-    out = Stage::Update;
-    return true;
-  case AH_STAGE_POST_UPDATE:
-    out = Stage::PostUpdate;
-    return true;
-  case AH_STAGE_PRE_RENDER:
-    out = Stage::PreRender;
-    return true;
-  case AH_STAGE_RENDER:
-    out = Stage::Render;
-    return true;
-  case AH_STAGE_OVERLAY_RENDER:
-    out = Stage::OverlayRender;
-    return true;
-  }
-  return false;
+  static constexpr Stage stages[] = {Stage::PreUpdate, Stage::FixedUpdate,
+                                     Stage::Update, Stage::PostUpdate,
+                                     Stage::PreRender, Stage::Render,
+                                     Stage::OverlayRender};
+  if (stage < 0 || static_cast<size_t>(stage) >= std::size(stages))
+    return false;
+  out = stages[stage];
+  return true;
 }
 
 std::shared_ptr<SystemState> new_system(ah_world &world, ah_system &id) {
@@ -512,28 +379,32 @@ std::shared_ptr<SystemState> new_system(ah_world &world, ah_system &id) {
   return state;
 }
 
+ah_entity create_entity(ah_world *world, bool permanent) {
+  return guarded_value<ah_entity>(ah_entity_invalid(), [&]() -> ah_entity {
+    if (!world) {
+      invalid("world is NULL");
+      return ah_entity_invalid();
+    }
+    Entity &entity = permanent ? world->collection.createPermanentEntity()
+                                : world->collection.createEntity();
+    const ah_entity handle = handle_of(*world, entity);
+    if (!world->driving)
+      world->collection.merge_entity_arrays();
+    return handle;
+  });
+}
+
 } // namespace
 
 extern "C" {
 
 const char *ah_result_string(ah_result result) {
-  switch (result) {
-  case AH_OK:
-    return "ok";
-  case AH_ERROR_INVALID_ARGUMENT:
-    return "invalid argument";
-  case AH_ERROR_NOT_FOUND:
-    return "not found";
-  case AH_ERROR_INVALID_STATE:
-    return "invalid state";
-  case AH_ERROR_UNSUPPORTED:
-    return "unsupported";
-  case AH_ERROR_BACKEND:
-    return "backend failure";
-  case AH_ERROR_OUT_OF_MEMORY:
-    return "out of memory";
-  }
-  return "unknown result";
+  static constexpr const char *names[] = {
+      "ok", "invalid argument", "not found", "invalid state",
+      "unsupported", "backend failure", "out of memory"};
+  return result >= 0 && static_cast<size_t>(result) < std::size(names)
+             ? names[result]
+             : "unknown result";
 }
 
 ah_result ah_last_error(void) { return last_error.code; }
@@ -587,8 +458,6 @@ void ah_world_destroy(ah_world *world) {
     return;
   }
   last_error = {};
-  // Blobs first, in a stated order, while the registry that knows how
-  // to destroy them is still alive.
   for (const auto &entity : world->collection.get_entities())
     if (entity)
       clear_blobs(*entity);
@@ -640,31 +509,11 @@ const char *ah_world_component_name(const ah_world *world,
 }
 
 ah_entity ah_world_create_entity(ah_world *world) {
-  return guarded_value<ah_entity>(ah_entity_invalid(), [&]() -> ah_entity {
-    if (!world) {
-      invalid("world is NULL");
-      return ah_entity_invalid();
-    }
-    Entity &entity = world->collection.createEntity();
-    const ah_entity handle = handle_of(*world, entity);
-    if (!world->driving)
-      world->collection.merge_entity_arrays();
-    return handle;
-  });
+  return create_entity(world, false);
 }
 
 ah_entity ah_world_create_permanent_entity(ah_world *world) {
-  return guarded_value<ah_entity>(ah_entity_invalid(), [&]() -> ah_entity {
-    if (!world) {
-      invalid("world is NULL");
-      return ah_entity_invalid();
-    }
-    Entity &entity = world->collection.createPermanentEntity();
-    const ah_entity handle = handle_of(*world, entity);
-    if (!world->driving)
-      world->collection.merge_entity_arrays();
-    return handle;
-  });
+  return create_entity(world, true);
 }
 
 ah_result ah_world_mark_entity_for_cleanup(ah_world *world, ah_entity entity) {
@@ -764,10 +613,6 @@ ah_result ah_world_remove_component(ah_world *world, ah_entity entity,
     if (!blobs || !blobs->blobs.contains(component))
       return not_found("the entity doesn't carry that component");
     blobs->blobs.erase(component);
-    // Prune the empty C++ component when nobody is iterating it. Mid
-    // system the manager may be holding a reference, so an emptied
-    // entity stays in the blob membership until a later removal
-    // outside a drive, or until it's swept.
     if (blobs->blobs.empty() && !world->driving)
       found->removeComponent<BlobComponents>();
     return AH_OK;
@@ -827,9 +672,6 @@ ah_result ah_world_for_each(ah_world *world, const ah_component *required,
     for (const auto &entity : world->collection.get_entities())
       if (entity && carries_all(*entity, wanted))
         snapshot.push_back(handle_of(*world, *entity));
-    // A walk counts as driving: cleanup halfway through would stale
-    // handles the snapshot still holds, and a door would reenter the
-    // manager. Creating entities is fine and leaves them temp.
     world->driving++;
     for (const ah_entity entity : snapshot)
       callback(world, entity, userdata);
@@ -1155,8 +997,6 @@ float ah_time_frame_seconds(void) { return graphics::get_frame_time(); }
 float ah_time_delta_seconds(void) { return graphics::get_delta_time(); }
 float ah_time_fps(void) { return graphics::get_fps(); }
 
-/* Input */
-
 void ah_input_set_test_mode(ah_bool enabled) {
   testing::test_input::detail::test_mode = enabled != 0;
 }
@@ -1260,6 +1100,15 @@ ah_result check_key(int32_t key) {
   return key < 0 || key >= 512 ? invalid("key codes run 0..511") : AH_OK;
 }
 
+template <typename F> ah_result inject_key(int32_t key, F &&fn) {
+  return guarded([&]() -> ah_result {
+    if (const ah_result r = check_key(key); r != AH_OK)
+      return r;
+    fn(key);
+    return AH_OK;
+  });
+}
+
 ah_result check_gamepad(int32_t gamepad, bool connected) {
   if (!testing::input_injector::is_valid_gamepad(gamepad))
     return invalid("that gamepad id is out of range");
@@ -1272,41 +1121,13 @@ ah_result check_gamepad(int32_t gamepad, bool connected) {
 
 extern "C" {
 
-ah_result ah_input_inject_key_down(int32_t key) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = check_key(key); r != AH_OK)
-      return r;
-    testing::input_injector::set_key_down(key);
-    return AH_OK;
-  });
-}
+ah_result ah_input_inject_key_down(int32_t key) { return inject_key(key, testing::input_injector::set_key_down); }
 
-ah_result ah_input_inject_key_held(int32_t key) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = check_key(key); r != AH_OK)
-      return r;
-    testing::input_injector::set_key_held(key);
-    return AH_OK;
-  });
-}
+ah_result ah_input_inject_key_held(int32_t key) { return inject_key(key, testing::input_injector::set_key_held); }
 
-ah_result ah_input_inject_key_up(int32_t key) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = check_key(key); r != AH_OK)
-      return r;
-    testing::input_injector::set_key_up(key);
-    return AH_OK;
-  });
-}
+ah_result ah_input_inject_key_up(int32_t key) { return inject_key(key, testing::input_injector::set_key_up); }
 
-ah_result ah_input_inject_key_tap(int32_t key) {
-  return guarded([&]() -> ah_result {
-    if (const ah_result r = check_key(key); r != AH_OK)
-      return r;
-    testing::test_input::push_key(key);
-    return AH_OK;
-  });
-}
+ah_result ah_input_inject_key_tap(int32_t key) { return inject_key(key, testing::test_input::push_key); }
 
 ah_result ah_input_inject_char(int32_t codepoint) {
   return guarded([&]() -> ah_result {
@@ -1341,9 +1162,6 @@ ah_result ah_input_inject_mouse_delta(float x, float y) {
   return guarded([&]() -> ah_result {
     if (!std::isfinite(x) || !std::isfinite(y))
       return invalid("the mouse delta has to be finite");
-    // The injector has no delta verb, and deriving one from a position
-    // is exactly the conflation the gap names. This writes the same
-    // delta the readers consume, and nothing else.
     auto &mouse = testing::input_injector::detail::mouse;
     mouse.active = true;
     mouse.delta.x += x;
@@ -1373,34 +1191,20 @@ ah_result ah_input_inject_mouse_button(int32_t button, ah_bool down) {
       return fail(AH_ERROR_UNSUPPORTED,
                   "the injector models left, right, and middle only");
     }
-    // Held left and middle aren't public injector verbs on main, which
-    // is why the Odin shim reached into detail. The state written here
-    // is the injector's own, with auto-release off so a reset leaves
-    // the button where the caller put it.
     auto &mouse = testing::input_injector::detail::mouse;
     mouse.active = true;
     mouse.auto_release = false;
     mouse.press_frames = 0;
     const bool want = down != 0;
-    if (button == AH_MOUSE_LEFT) {
-      if (mouse.left_down == want)
-        return AH_OK;
-      mouse.left_down = want;
+    const bool left = button == AH_MOUSE_LEFT;
+    bool &is_down = left ? mouse.left_down : mouse.middle_down;
+    if (is_down != want) {
+      is_down = want;
       if (want) {
-        mouse.just_pressed = true;
-        mouse.press_read = false;
+        (left ? mouse.just_pressed : mouse.middle_just_pressed) = true;
+        (left ? mouse.press_read : mouse.middle_press_read) = false;
       } else {
-        mouse.just_released = true;
-      }
-    } else {
-      if (mouse.middle_down == want)
-        return AH_OK;
-      mouse.middle_down = want;
-      if (want) {
-        mouse.middle_just_pressed = true;
-        mouse.middle_press_read = false;
-      } else {
-        mouse.middle_just_released = true;
+        (left ? mouse.just_released : mouse.middle_just_released) = true;
       }
     }
     return AH_OK;
@@ -1478,8 +1282,6 @@ ah_result ah_input_inject_gamepad_axis(int32_t gamepad, int32_t axis,
     return AH_OK;
   });
 }
-
-/* Files */
 
 ah_result ah_files_init(const char *game_name, const char *root_folder) {
   return guarded([&]() -> ah_result {
@@ -1608,7 +1410,4 @@ ah_result ah_files_write_atomic(const char *path, const void *bytes,
 
 } // extern "C"
 
-// files.cpp rides in this unit, last, so the boundary stays one file
-// to compile. Its Windows arm undefines the raylib backend for its own
-// sake, which is another reason it goes after everything of ours.
 #include "plugins/files.cpp"
