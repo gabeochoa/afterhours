@@ -825,11 +825,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   Vector2Type text_size =
       measure_text(font, text.c_str(), font_size, 1.f + extra_spacing);
 
-  // Ink of the first glyph can hang left of the pen (Roboto 'j' hooks
-  // 0.5px left at 16px). DrawTextEx already offsets ink by the bearing,
-  // so the pen only moves right by that overhang: ink then starts at the
-  // margin instead of under the own-box scissor, and a positive bearing
-  // keeps the pen on the margin like the batched renderer.
+  // Draw already applies bearing; move pen only for negative overhang.
   const float ink_left =
       std::min(0.f, get_first_glyph_bearing(font, text.c_str(), font_size));
 
@@ -849,7 +845,6 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
     float centered_offset =
         (container.width - 2 * margin_px.x - text_size.x) / 2;
     float text_x = container.x + margin_px.x + centered_offset;
-    // Clamp so ink never starts before the container's left margin
     position.x = std::max(container.x + margin_px.x - ink_left, text_x);
     break;
   }
@@ -857,20 +852,10 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
     position.x = container.x + container.width - margin_px.x - text_size.x;
     break;
   }
-  switch (vertical) {
-  default:
-  case VerticalAlignment::Middle:
-    position.y = container.y + margin_px.y +
-                 (container.height - 2 * margin_px.y - text_size.y) / 2;
-    break;
-  case VerticalAlignment::Top:
-    position.y = container.y + margin_px.y;
-    break;
-  case VerticalAlignment::Bottom:
-    position.y =
-        container.y + container.height - margin_px.y - text_size.y;
-    break;
-  }
+  position.y =
+      container.y + margin_px.y +
+      vertical_offset(vertical,
+                      container.height - 2 * margin_px.y - text_size.y);
 
   return TextPositionResult{
       .rect =
@@ -1067,9 +1052,7 @@ static inline Vector2Type default_text_inset() {
   return resolve_text_inset(imm::ThemeDefaults::get().theme);
 }
 
-// block_top/block_height are the inset-normalised text block (the caller has
-// already charged the text inset), so the selection bands land on the same
-// lines the glyphs draw on for every vertical placement.
+// Block already inset-normalised.
 template <typename InputAction, typename DrawRect>
 inline void paint_label_text_selection(UIContext<InputAction> &context,
                                        Entity &entity, const HasLabel &hasLabel,
@@ -1090,12 +1073,9 @@ inline void paint_label_text_selection(UIContext<InputAction> &context,
   };
   selectable_text::refresh_layout(sel, hasLabel.label, wrap_width, font_size,
                                   line_height, measure);
-  float block_y = block_top;
-  if (vertical == VerticalAlignment::Middle)
-    block_y +=
-        std::max(0.f, (block_height - sel.layout.total_height()) * 0.5f);
-  else if (vertical == VerticalAlignment::Bottom)
-    block_y += std::max(0.f, block_height - sel.layout.total_height());
+  const float block_y =
+      block_top + vertical_offset(vertical, std::max(0.f, block_height -
+                                                              sel.layout.total_height()));
   const Vector2Type origin{block_left, block_y};
   for (const RectangleType &r : selectable_text::selection_rects(
            sel.layout, hasLabel.label, context.selection_range(), origin,
@@ -1185,11 +1165,10 @@ static inline bool draw_text_in_rect(
         }
       }
       float total_h = line_h * static_cast<float>(lines.size());
-      float y = rect.y + inset.y;
-      if (vertical == VerticalAlignment::Middle)
-        y += std::max(0.f, (rect.height - 2.f * inset.y - total_h) * 0.5f);
-      else if (vertical == VerticalAlignment::Bottom)
-        y += std::max(0.f, rect.height - 2.f * inset.y - total_h);
+      float y = rect.y + inset.y +
+                vertical_offset(vertical, std::max(0.f, rect.height -
+                                                            2.f * inset.y -
+                                                            total_h));
       bool truncated = false;
       for (const auto &ln : lines) {
         // A line that does not fully fit is dropped, not drawn: the
@@ -1405,11 +1384,9 @@ static inline bool draw_runs_in_rect(
     }
   }
   const float total_h = line_h * static_cast<float>(lines.size());
-  float y = rect.y + inset.y;
-  if (vertical == VerticalAlignment::Middle)
-    y += std::max(0.f, (rect.height - 2.f * inset.y - total_h) * 0.5f);
-  else if (vertical == VerticalAlignment::Bottom)
-    y += std::max(0.f, rect.height - 2.f * inset.y - total_h);
+  float y = rect.y + inset.y +
+            vertical_offset(vertical,
+                            std::max(0.f, rect.height - 2.f * inset.y - total_h));
 
   for (const auto &line : lines) {
     if (line.empty()) {
@@ -3033,11 +3010,9 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                       ? label_line_h
                       : measure_text(font, "Ag", font_size, spacing).y;
               const float total_h = line_h * static_cast<float>(lines.size());
-              float y = label_rect.y;
-              if (hasLabel.vertical == VerticalAlignment::Middle)
-                y += std::max(0.f, (label_rect.height - total_h) * 0.5f);
-              else if (hasLabel.vertical == VerticalAlignment::Bottom)
-                y += std::max(0.f, label_rect.height - total_h);
+              float y = label_rect.y +
+                        vertical_offset(hasLabel.vertical,
+                                        std::max(0.f, label_rect.height - total_h));
               for (const auto &line : lines) {
                 if (line.empty()) {
                   y += line_h; // blank line from a "\n\n"
@@ -3049,10 +3024,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                   y += line_h;
                   continue;
                 }
-                // Per-line commands centre within their line slot, like the
-                // immediate per-line calls: the block y above already encodes
-                // hasLabel.vertical, so passing it again would apply the
-                // placement twice whenever line_h exceeds the glyph height.
+                // Block encodes vertical; per-line Middle avoids twice.
                 if (line.size() == 1) {
                   // Same call shape as before, so plain wrapped text does
                   // not shift.

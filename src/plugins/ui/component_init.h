@@ -102,63 +102,37 @@ inline bool rtl_mirroring(const ComponentConfig &config) {
          UIStylingDefaults::get().pseudo_locale == PseudoLocale::RtlWords;
 }
 
+enum struct OwnLabelPlace { Start, Center, End };
+inline OwnLabelPlace justify_place(JustifyContent j) {
+  return j == JustifyContent::Center || j == JustifyContent::SpaceAround
+             ? OwnLabelPlace::Center
+         : j == JustifyContent::FlexEnd ? OwnLabelPlace::End
+                                         : OwnLabelPlace::Start;
+}
+inline OwnLabelPlace align_place(AlignItems a) {
+  return a == AlignItems::Center    ? OwnLabelPlace::Center
+         : a == AlignItems::FlexEnd ? OwnLabelPlace::End
+                                    : OwnLabelPlace::Start;
+}
 inline TextAlignment own_label_horizontal(const ComponentConfig &config) {
-  TextAlignment out = TextAlignment::Left;
-  if (config.flex_direction == FlexDirection::Row) {
-    switch (config.justify_content) {
-    case JustifyContent::Center:
-    case JustifyContent::SpaceAround:
-      out = TextAlignment::Center;
-      break;
-    case JustifyContent::FlexEnd:
-      out = TextAlignment::Right;
-      break;
-    default:
-      out = TextAlignment::Left;
-      break;
-    }
-  } else {
-    switch (config.align_items) {
-    case AlignItems::Center:
-      out = TextAlignment::Center;
-      break;
-    case AlignItems::FlexEnd:
-      out = TextAlignment::Right;
-      break;
-    default:
-      out = TextAlignment::Left;
-      break;
-    }
-  }
-  if (rtl_mirroring(config)) {
-    if (out == TextAlignment::Left)
-      out = TextAlignment::Right;
-    else if (out == TextAlignment::Right)
-      out = TextAlignment::Left;
-  }
+  const auto p = config.flex_direction == FlexDirection::Row
+                     ? justify_place(config.justify_content)
+                     : align_place(config.align_items);
+  TextAlignment out = p == OwnLabelPlace::Center ? TextAlignment::Center
+                      : p == OwnLabelPlace::End  ? TextAlignment::Right
+                                                 : TextAlignment::Left;
+  if (rtl_mirroring(config) && out != TextAlignment::Center)
+    out = out == TextAlignment::Left ? TextAlignment::Right
+                                      : TextAlignment::Left;
   return out;
 }
-
 inline VerticalAlignment own_label_vertical(const ComponentConfig &config) {
-  if (config.flex_direction == FlexDirection::Row) {
-    switch (config.align_items) {
-    case AlignItems::Center:
-      return VerticalAlignment::Middle;
-    case AlignItems::FlexEnd:
-      return VerticalAlignment::Bottom;
-    default:
-      return VerticalAlignment::Top;
-    }
-  }
-  switch (config.justify_content) {
-  case JustifyContent::Center:
-  case JustifyContent::SpaceAround:
-    return VerticalAlignment::Middle;
-  case JustifyContent::FlexEnd:
-    return VerticalAlignment::Bottom;
-  default:
-    return VerticalAlignment::Top;
-  }
+  const auto p = config.flex_direction == FlexDirection::Row
+                     ? align_place(config.align_items)
+                     : justify_place(config.justify_content);
+  return p == OwnLabelPlace::Center ? VerticalAlignment::Middle
+         : p == OwnLabelPlace::End  ? VerticalAlignment::Bottom
+                                    : VerticalAlignment::Top;
 }
 
 inline void overwrite_defaults(HasUIContext auto &ctx,

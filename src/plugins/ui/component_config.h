@@ -122,9 +122,7 @@ struct ComponentConfig {
   // inheritable options
   TextAlignment label_alignment = TextAlignment::None;
   VerticalAlignment label_vertical = VerticalAlignment::Middle;
-  // True only when with_label_vertical() set label_vertical: Middle is also
-  // the unset default, so without this flag an explicit Middle could not
-  // beat a Div's flex-derived placement.
+  // Explicit Middle must beat flex.
   bool label_vertical_explicit = false;
   TextOverflow text_overflow = TextOverflow::Clip;
   std::optional<float> letter_spacing;
@@ -588,9 +586,6 @@ struct ComponentConfig {
     label_alignment = align;
     return *this;
   }
-  // Explicit vertical placement of the own label. Wins over a Div's
-  // flex-derived placement (including an explicit Middle); unset, a Div
-  // reads justify/align and other widgets stay centred.
   ComponentConfig &with_label_vertical(VerticalAlignment vertical) {
     label_vertical = vertical;
     label_vertical_explicit = true;

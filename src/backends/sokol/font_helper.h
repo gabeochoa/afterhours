@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "../../font_coverage.h"
@@ -384,8 +383,7 @@ inline float text_ascent(const Font font, const float size) {
   return ascender / dpi;
 }
 
-// Ink-left of the first glyph relative to the pen, from its fontstash
-// quad at pen x=0. Negative when ink hangs left of the pen.
+// Fontstash quad at pen 0.
 inline float get_first_glyph_bearing(const Font font, const char *text,
                                      float size) {
   auto *ctx = graphics::metal_detail::g_fons_ctx;

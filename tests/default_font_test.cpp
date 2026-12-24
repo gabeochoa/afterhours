@@ -90,11 +90,7 @@ int main() {
   capture::disable();
   clear_default_font();
 
-  // Leading ink overhang: Roboto's 'j' hooks left of the pen, so a
-  // left-aligned label's pen moves right by that overhang and the ink
-  // starts on the container edge instead of under the own-box scissor
-  // (the old code added the unscaled bearing, putting the pen at 23 and
-  // the ink at 22.5 in a box at x=24). The bearing scales with size.
+  // Roboto j hooks left; bearing scales.
   {
     const raylib::Font font = get_default_font();
     const float b16 = get_first_glyph_bearing(font, "justify", 16.f);

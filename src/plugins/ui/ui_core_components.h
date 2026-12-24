@@ -584,6 +584,11 @@ enum struct VerticalAlignment {
   Middle,
   Bottom,
 };
+inline float vertical_offset(VerticalAlignment v, float slack) {
+  return v == VerticalAlignment::Top      ? 0.f
+         : v == VerticalAlignment::Bottom ? slack
+                                          : slack * 0.5f;
+}
 enum struct TextOverflow {
   Clip,     // Default: text is clipped at container boundary
   Ellipsis, // Text is truncated with "..." when it overflows

@@ -1156,17 +1156,10 @@ private:
     {
       Vector2Type textSize =
           measure_text_utf8(font, cmd.data.text.text, fontSize, spacing);
-      if (cmd.data.text.vertical == VerticalAlignment::Top)
-        startPos.y = cmd.data.text.rect.y;
-      else if (cmd.data.text.vertical == VerticalAlignment::Bottom)
-        startPos.y =
-            cmd.data.text.rect.y + cmd.data.text.rect.height - textSize.y;
-      else
-        startPos.y = cmd.data.text.rect.y +
-                     (cmd.data.text.rect.height - textSize.y) / 2.0f;
+      startPos.y = cmd.data.text.rect.y +
+                   vertical_offset(cmd.data.text.vertical,
+                                   cmd.data.text.rect.height - textSize.y);
 
-      // Same leading-ink overhang compensation as position_text_ex: ink
-      // left of the pen would land under the own-box scissor.
       const float ink_left = std::min(
           0.f, get_first_glyph_bearing(font, cmd.data.text.text, fontSize));
       if (cmd.data.text.alignment == TextAlignment::Center) {

@@ -127,11 +127,7 @@ TEST(batched_renderer_honours_the_mapping) {
   CHECK_APPROX(p.y, 100.f);
 }
 
-// A pinned line height taller than the glyphs separates block placement
-// from per-line placement: glyphs centre in their 40px line slots, and the
-// block of slots follows the vertical. Passing the block's vertical into
-// each per-line batched command applied it twice (Bottom glyphs sat at
-// 60/100 instead of 50/90).
+// Pinned slots: block vertical must not apply per line.
 TEST(batched_multiline_centres_within_line_slots) {
   auto line_ys = [](bool batched, ComponentConfig cfg) {
     ImmTestHarness h;
@@ -163,8 +159,6 @@ TEST(batched_multiline_centres_within_line_slots) {
     }
 }
 
-// The selection band sits on the line the glyphs draw on, for Top and
-// Bottom as well as Middle, in both renderers.
 TEST(selectable_highlight_follows_vertical) {
   auto band_and_text_y = [](bool batched, ComponentConfig cfg) {
     ImmTestHarness h;
@@ -179,8 +173,7 @@ TEST(selectable_highlight_follows_vertical) {
       h.render();
     const Color sel = h.context().theme.selection;
     float band_y = -1.f, text_y = -1.f;
-    // The band records as "rectangle" immediate and "rectangle_rounded"
-    // batched; the selection colour identifies it either way.
+    // Selection colour identifies either op.
     for (const auto &call : draw_calls())
       if (call.color.r == sel.r && call.color.g == sel.g &&
           call.color.b == sel.b && call.color.a == sel.a)
@@ -203,7 +196,6 @@ TEST(selectable_highlight_follows_vertical) {
 }
 
 TEST(explicit_label_vertical_beats_flex) {
-  // An explicit Middle is expressible: it beats FlexEnd's Bottom.
   auto p = text_pos(box()
                         .with_justify_content(JustifyContent::FlexEnd)
                         .with_label_vertical(VerticalAlignment::Middle));
@@ -214,7 +206,6 @@ TEST(explicit_label_vertical_beats_flex) {
   CHECK_APPROX(p.y, 0.f);
   p = text_pos(box().with_label_vertical(VerticalAlignment::Bottom));
   CHECK_APPROX(p.y, 100.f);
-  // Row reads the cross axis for vertical; the explicit value still wins.
   p = text_pos(box()
                    .with_flex_direction(FlexDirection::Row)
                    .with_align_items(AlignItems::FlexEnd)
@@ -234,14 +225,12 @@ TEST(label_vertical_survives_apply_overrides) {
       ComponentConfig{}.apply_overrides(over);
   CHECK(merged.has_label_vertical_override());
 
-  // An unset override does not clobber an explicit value.
   ComponentConfig explicit_bottom;
   explicit_bottom.with_label_vertical(VerticalAlignment::Bottom);
   explicit_bottom.apply_overrides_from(ComponentConfig{});
   CHECK(explicit_bottom.label_vertical == VerticalAlignment::Bottom);
   CHECK(explicit_bottom.has_label_vertical_override());
 
-  // Forwarded through overrides, an explicit Middle still beats flex.
   ComponentConfig cfg = box().with_justify_content(JustifyContent::FlexEnd);
   cfg.apply_overrides_from(over);
   CHECK_APPROX(text_pos(cfg).y, 50.f);

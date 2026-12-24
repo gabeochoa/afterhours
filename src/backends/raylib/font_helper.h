@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <algorithm>
@@ -850,11 +849,7 @@ inline float text_ascent(const raylib::Font font, const float size) {
          scale;
 }
 
-// Left-side bearing of the first glyph, in pixels at `size`: where its ink
-// starts relative to the pen DrawTextEx is handed. Negative when ink hangs
-// left of the pen (the hook of Roboto's 'j'), which is what an own-box
-// scissor clips if the pen sits on the box edge. offsetX is in atlas
-// units, so it scales like every other glyph metric here.
+// Scaled ink-left vs pen; negative hangs left.
 inline float get_first_glyph_bearing(const raylib::Font font,
                                      const char *text, float size) {
   if (!text || text[0] == '\0' || size <= 0.f || font.baseSize <= 0)

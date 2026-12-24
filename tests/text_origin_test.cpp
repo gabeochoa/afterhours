@@ -1,4 +1,3 @@
-
 #include "ui_test_harness.h"
 
 using namespace afterhours;
@@ -66,8 +65,6 @@ TEST(origin_tracks_alignment) {
   if (!lo || !ro || !co) return;
   CHECK(co->origin.x > lo->origin.x + 20.f);
   CHECK(ro->origin.x > co->origin.x + 20.f);
-  // A default Div reads FlexStart vertically, so the origin is the inset
-  // top, not the centred position it used before the flex mapping.
   CHECK_APPROX(lo->origin.y, 20.f + 5.f);
   CHECK_APPROX(co->origin.y, 140.f + 5.f);
 }
@@ -223,7 +220,6 @@ TEST(text_offset_y_shifts_down_and_survives_overrides) {
                                      (float)h.context().screen_height);
   CHECK(origin.has_value());
   if (!origin) return;
-  // Default Div: FlexStart top plus the y offset and inset.
   CHECK_APPROX(origin->origin.y, 20.f + 4.f + 5.f);
 }
 
