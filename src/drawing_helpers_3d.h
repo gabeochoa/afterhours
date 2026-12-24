@@ -681,7 +681,7 @@ inline void draw_circle_3d(Vector3Type center, float radius,
 }
 
 struct ScopedMode3D {
-  explicit ScopedMode3D(Camera3D &cam) { begin_3d(cam); }
+  explicit ScopedMode3D(const Camera3D &cam) { begin_3d(cam); }
   ~ScopedMode3D() { end_3d(); }
   ScopedMode3D(const ScopedMode3D &) = delete;
   ScopedMode3D &operator=(const ScopedMode3D &) = delete;
