@@ -1,11 +1,6 @@
 #pragma once
 
-// The catalog hello, headless, for the lite flag binaries.
-//
-// This is examples/catalog/ui/hello with its test-frames path taken
-// unconditionally, because that main opens a window when the environment
-// does not say otherwise and a CI binary must not. Each binary that
-// includes this static-asserts its own flags first.
+// Hello test-frames unconditionally; binaries assert flags.
 
 #define FMT_HEADER_ONLY
 #include <cstdio>

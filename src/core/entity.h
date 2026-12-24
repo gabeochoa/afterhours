@@ -20,11 +20,7 @@
 namespace afterhours {
 using TagId = std::uint8_t;
 using TagBitset = std::bitset<AFTER_HOURS_MAX_ENTITY_TAGS>;
-// Still answerable when both types are known here, which is all a
-// statically typed pointer can honestly say. An erased BaseComponent*
-// cannot: the slot it came from is the identity, so that question is
-// has_child_of, get_with_child, or components::component_is_a, and asking
-// it here is a compile error rather than a quiet false.
+// Erased pointer: use slot identity, compile error here.
 template <typename Base, typename Derived> bool child_of(Derived *derived) {
   static_assert(!(std::is_base_of_v<Derived, Base> &&
                   !std::is_same_v<Derived, Base>),

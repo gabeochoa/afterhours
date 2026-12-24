@@ -1,13 +1,4 @@
-// No RTTI, compiled the way the profile is used, twice.
-//
-// tests/Makefile builds this source with -fno-rtti and again with
-// -fno-exceptions -fno-rtti, and the static_asserts refuse anything
-// else. The five direct RTTI expressions the audit found are all
-// exercised here rather than merely absent: index key validation,
-// animation track keys, system names captured at registration, and
-// declared component ancestry for a custom chain, the in-tree dropdown
-// chain, and the templated text area. docs/lite-profile.md says what
-// changed for a game.
+// All five RTTI roots exercised, twice.
 
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
@@ -53,8 +44,7 @@ struct Dog : Animal {
 
 struct Puppy : Dog {};
 
-// Deliberately undeclared. Exact queries find it and nothing else does,
-// in this build and in the ordinary one.
+// Undeclared: exact only, every profile.
 struct Cat : Animal {};
 
 struct Regen : System<Health> {
@@ -128,8 +118,7 @@ TEST(declared_ancestry_walks_the_whole_chain) {
   CHECK(cat.has<Cat>() && cat.has_child_of<Cat>());
   CHECK(!cat.has_child_of<Animal>());
 
-  // Declaring Puppy did not spend an id on anything but Puppy: ancestry
-  // is tokens, and ids are still first use.
+  // Ancestry is tokens; ids still first use.
   CHECK(components::get_type_id<Puppy>() != components::get_type_id<Dog>());
 }
 
@@ -243,8 +232,7 @@ TEST(system_names_are_captured) {
   CHECK(named_for(*systems.update_systems_.back(), "Regen"));
   CHECK(named_for(*make_update_system([](float) {}), "LambdaUpdateSystem"));
 
-  // Erased before registration, the pack name is what is left, and
-  // named_system is how a factory keeps the derived one.
+  // Erased first = pack name; named_system keeps derived.
   std::unique_ptr<SystemBase> erased = std::make_unique<Regen>();
   systems.register_update_system(std::move(erased));
   CHECK(!named_for(*systems.update_systems_.back(), "Regen"));
@@ -276,9 +264,7 @@ TEST(vtables_and_any_survive) {
   }
   CHECK(destroyed);
 
-  // Apple libc++ gives std::any a fallback identity without RTTI, and
-  // ComponentConfig extensions are the one place afterhours asks. MSVC
-  // is not claimed; see docs/lite-profile.md.
+  // Apple libc++ any fallback; MSVC not claimed.
   ui::imm::ComponentConfig config;
   config.extensions.push_back(Extension{7});
   config.extensions.push_back(std::string("other"));

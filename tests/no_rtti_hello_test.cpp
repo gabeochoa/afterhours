@@ -1,7 +1,4 @@
-// The same hello with RTTI off, and again with both flags: the audit
-// found three RTTI roots in this translation unit, the system name, the
-// animation type salt, and component ancestry, behind 74 diagnostics.
-// docs/lite-profile.md has the scope.
+// RTTI off, and both flags.
 
 #include "lite_hello.h"
 

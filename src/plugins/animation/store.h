@@ -77,11 +77,7 @@ inline Entity &root_entity() {
 }
 
 template <typename E> size_t track_key(E key) {
-  // FNV-1a over the compile-time type name, once per enum. Internal map
-  // keys only, never written down, so the spelling a compiler gives the
-  // type does not have to survive anything. Two same-named enums in
-  // different anonymous namespaces share a name and would share tracks
-  // where typeid kept them apart; name the namespace if that is you.
+  // Same-named anonymous-namespace enums share tracks; name it.
   static const size_t type_salt = [] {
     const std::string_view name = type_name<E>();
     return static_cast<size_t>(core_hash(std::span<const std::uint8_t>(

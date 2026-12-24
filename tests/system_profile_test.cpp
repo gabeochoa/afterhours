@@ -140,8 +140,7 @@ TEST(dump_profile_json_emits_snapshot_as_json) {
 }
 
 TEST(a_system_reports_its_own_type_name) {
-  // Captured at registration, not asked of RTTI, so the typed call every
-  // ordinary registration already makes is what names it.
+  // Captured at typed registration.
   SystemManager sm;
   sm.register_update_system(std::make_unique<UnnamedUpdateSystem>());
   const std::string n(sm.update_systems_.back()->name());
@@ -149,8 +148,7 @@ TEST(a_system_reports_its_own_type_name) {
   CHECK(n.find("UnnamedUpdateSystem") != std::string::npos);
   CHECK(n.ends_with("UnnamedUpdateSystem"));
 
-  // Before that, System<Marker> is the most the base can know. This is
-  // the one name that got weaker when typeid went.
+  // Unregistered name got weaker without typeid.
   UnnamedUpdateSystem unregistered;
   const std::string pack(unregistered.name());
   printf("  unregistered name: %s\n", pack.c_str());

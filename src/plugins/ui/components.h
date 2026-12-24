@@ -266,14 +266,6 @@ struct HasDropdownState : ui::HasCheckboxState {
   }
 };
 
-} // namespace ui
-
-template <> struct component_base<ui::HasDropdownState> {
-  using type = ui::HasCheckboxState;
-};
-
-namespace ui {
-
 struct HasNavigationBarState : ui::HasDropdownState {
   HasNavigationBarState(const Options &opts,
                         const std::function<void(size_t)> opt_changed = nullptr)
@@ -287,6 +279,9 @@ struct HasNavigationBarState : ui::HasDropdownState {
 
 } // namespace ui
 
+template <> struct component_base<ui::HasDropdownState> {
+  using type = ui::HasCheckboxState;
+};
 template <> struct component_base<ui::HasNavigationBarState> {
   using type = ui::HasDropdownState;
 };

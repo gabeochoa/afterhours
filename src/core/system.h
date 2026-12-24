@@ -104,18 +104,7 @@ class SystemBase {
     SystemBase() {}
     virtual ~SystemBase() {}
 
-    // What a profile and a crash report call this system.
-    //
-    // Captured, not asked of RTTI. System<Components...> names itself for
-    // its component pack at construction, which is the most it can know,
-    // and a typed registration overwrites that with the derived type
-    // before the pointer is erased. So an ordinary registered system is
-    // named as it was, an unregistered one has the weaker pack name, and
-    // one erased to unique_ptr<SystemBase> before registration keeps
-    // whatever it was captured with. named_system() is for factories that
-    // erase on the way out. The string is owned because type_name hands
-    // back a view into a function signature, and the crash handler wants
-    // a terminator.
+    // Captured name, owned (crash handler needs terminator).
     virtual std::string_view name() const {
         return captured_name_.empty() ? std::string_view("afterhours::SystemBase")
                                       : std::string_view(captured_name_);
@@ -188,8 +177,7 @@ class SystemBase {
 template<typename S>
 concept IsSystem = std::is_base_of_v<SystemBase, S>;
 
-// Capture the derived type name before a factory or a vector erases it.
-// Registration does this itself; this is for the places that erase first.
+// Capture before factory/vector erases it.
 template<typename S>
 std::unique_ptr<S> named_system(std::unique_ptr<S> system) {
     static_assert(IsSystem<S>, "named_system needs a system");
@@ -812,11 +800,7 @@ struct SystemManager {
         }
     }
 
-    // The typed spellings every ordinary call already uses:
-    // register_update_system(std::make_unique<MySystem>()) deduces
-    // MySystem here rather than converting to SystemBase first, so the
-    // name above can be the derived type. A unique_ptr<SystemBase>
-    // variable still takes the erased overloads above.
+    // Typed deduction keeps derived name; erased overloads remain.
     template<typename S>
         requires(IsSystem<S> && !std::is_same_v<S, SystemBase>)
     void register_update_system(std::unique_ptr<S> system) {

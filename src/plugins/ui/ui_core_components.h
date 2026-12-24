@@ -365,9 +365,7 @@ struct UIComponent : BaseComponent {
   }
 };
 
-// final so has_child_of can answer in one test instead of a declared-
-// ancestry check per occupied slot. Nothing derives from it, and now
-// nothing can.
+// final: has_child_of in one test.
 struct FontManager final : BaseComponent {
   std::string active_font = UIComponent::DEFAULT_FONT;
   std::map<std::string, Font> fonts;

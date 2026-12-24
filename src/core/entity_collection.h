@@ -103,10 +103,7 @@ struct EntityCollection {
   // bucket would hand back something indistinguishable from a live entity. A
   // handle fails the generation check and resolves to nothing instead.
   struct IndexBase {
-    // Which Index<C, Key> this really is, captured before erasure. The
-    // map is keyed by component id alone, so the key type is the part a
-    // query can get wrong; the whole type is checked because an index
-    // stuffed into the map by hand should not be believed either.
+    // Whole Index type checked, hand-stuffed included.
     TypeToken type = nullptr;
 
     IndexBase() = default;
@@ -186,8 +183,7 @@ struct EntityCollection {
                 type_name<C>());
       return none;
     }
-    // The token rather than a blind static_cast: asking with a key type
-    // the index was not registered with is a silent wrong answer otherwise.
+    // Token, not blind cast: wrong key is silent wrong answer.
     auto *idx = it->second->type == type_token<Index<C, Key>>()
                     ? static_cast<Index<C, Key> *>(it->second.get())
                     : nullptr;

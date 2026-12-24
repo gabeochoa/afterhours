@@ -18,26 +18,7 @@ constexpr size_t max_num_components = AFTER_HOURS_MAX_COMPONENTS;
 
 using ComponentID = size_t;
 
-// Declared component ancestry, because C++ cannot enumerate a type's
-// bases and dynamic_cast was the only thing asking. A component that
-// derives from another component says so next to its definition, before
-// anything adds or queries it:
-//
-//   struct MyDropdown : ui::HasDropdownState { ... };
-//   template <> struct afterhours::component_base<MyDropdown> {
-//     using type = ui::HasDropdownState;
-//   };
-//
-// A trait rather than a nested alias, because an alias is inherited: an
-// undeclared type deriving from HasDropdownState would quietly claim
-// HasCheckboxState as its base and be missed by half the queries. This
-// declaration is what has_child_of, get_with_child, and a system with
-// include_derived_children walk. Without it the component is still found
-// by its exact type and by nothing else, in every profile: one path, so a
-// missing declaration shows up in the build you develop in rather than
-// only in the no-RTTI one. One chain, because a component with two
-// component bases already has two BaseComponent subobjects. The declared
-// type must really be a base, which get_type_id checks.
+// Specialize component_base<T> to declare base; undeclared = exact only, all profiles.
 template <typename T> struct component_base {
   using type = void;
 };
@@ -55,13 +36,7 @@ inline ComponentID get_unique_id() noexcept {
   return lastID++;
 }
 
-// The exact token per component id, and a chain function only for the
-// types that declared a base. Most components derive from nothing but
-// BaseComponent, and giving each of them a function that says so cost
-// more object than the RTTI it replaced. Tokens rather than component
-// ids for the bases, so declaring ancestry does not spend ids on
-// intermediate types nobody adds or queries, and does not move the ids
-// of everything registered after it.
+// Chain only if base declared; tokens don't spend component ids.
 struct Ancestry {
   TypeToken exact = nullptr;
   bool (*is_a)(TypeToken) = nullptr;
@@ -90,10 +65,7 @@ template <typename T> consteval bool (*ancestry_for())(TypeToken) {
     return &is_a<T>;
 }
 
-// Registered with the id, so a slot can never be occupied before its
-// ancestry is answerable. The overflow clamp in get_unique_id hands the
-// last id out again; keeping the first answer at least leaves the
-// component that legitimately holds it working.
+// With id; overflow clamp keeps first holder's answer.
 inline ComponentID register_component(TypeToken exact,
                                       bool (*is_a)(TypeToken)) noexcept {
   const ComponentID id = get_unique_id();
