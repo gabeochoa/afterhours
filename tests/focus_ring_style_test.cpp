@@ -2,20 +2,13 @@
 #include <afterhours/src/graphics.h>
 
 #include <cmath>
-#include <cstring>
-#include <string>
 
 using namespace afterhours;
 using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
 
-// Cartographer C-036: the desk hand-draws its outlines because the ring
-// couldn't spread a halo, move on hover, lift the object, or take 0.16s
-// getting there.
-
 namespace {
 
-std::string SHOT_PATH;
 constexpr Color RUST{178, 62, 48, 255};
 constexpr Color SLATE{64, 78, 92, 255};
 constexpr Color BACKDROP{52, 66, 58, 255};
@@ -131,7 +124,6 @@ TEST(transition_runs_on_dt_and_frame_not_the_clock) {
   CHECK_APPROX(ring->hover_progress, 0.25f);
   // Offset -6 heading for -16: a quarter of the way is -8.5 from the box.
   CHECK_APPROX(ring->rect.x, 200.f - 8.5f);
-  // Resolving again in the same frame is a read, not another step.
   CHECK_APPROX(ring_of(h, e)->transition_progress, 0.25f);
 
   h.context().frame_index = 2;
@@ -187,23 +179,18 @@ TEST(ring_states_row) {
   FontManager fonts = make_fonts();
   graphics::begin_frame();
   graphics::clear_background(BACKDROP);
-  draw_text("Focus ring states, one real render each", 60, 120, 24,
-            Color{240, 236, 220, 255});
-
-  // One widget has the ring at a time, so the row is four real contexts in
-  // one frame rather than four rings faked into one tree.
+  // One widget has the ring at a time, so use four real contexts.
   struct State {
     float x;
     std::optional<FocusRingStyle> style;
     bool hovered;
     float dt;
-    const char *label;
   };
   const State states[] = {
-      {45, std::nullopt, false, 0.f, "default"},
-      {235, desk_style(), false, 0.f, "halo + lift"},
-      {425, desk_style(), true, 0.f, "hover offset"},
-      {615, desk_style(0.16f), true, 0.08f, "mid-transition"},
+      {45, std::nullopt, false, 0.f},
+      {235, desk_style(), false, 0.f},
+      {425, desk_style(), true, 0.f},
+      {615, desk_style(0.16f), true, 0.08f},
   };
   for (const State &state : states) {
     ui_test::ImmTestHarness h;
@@ -216,7 +203,6 @@ TEST(ring_states_row) {
     h.context().frame_index = 1;
     RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
         h.root(), h.context(), fonts, 0.f);
-    draw_text(state.label, state.x, 330, 18, Color{220, 224, 210, 255});
   }
   graphics::end_frame();
   auto capture = capture_render_texture_rgba(graphics::get_render_texture());
@@ -224,7 +210,6 @@ TEST(ring_states_row) {
   if (!capture)
     return;
 
-  // No halo on the default; rust halo on the styled states.
   CHECK(near_color(pixel_at(*capture, 36, 252), BACKDROP));
   CHECK(near_color(pixel_at(*capture, 221, 252), RUST));
   // Hover moved the ring out: halo reaches where the unhovered one doesn't.
@@ -238,20 +223,9 @@ TEST(ring_states_row) {
   const Color mid = pixel_at(*capture, 596, 252);
   CHECK(!near_color(mid, RUST, 10));
   CHECK(mid.r > BACKDROP.r);
-
-  if (!SHOT_PATH.empty()) {
-    raylib::Image img{const_cast<uint8_t *>(capture->pixels.data()),
-                      capture->width, capture->height, 1,
-                      raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-    CHECK(raylib::ExportImage(img, SHOT_PATH.c_str()));
-    img.data = nullptr;
-  }
 }
 
-int main(int argc, char **argv) {
-  for (int i = 1; i + 1 < argc; ++i)
-    if (std::strcmp(argv[i], "--shot") == 0)
-      SHOT_PATH = argv[i + 1];
+int main() {
   graphics::Config config;
   config.display = graphics::DisplayMode::Headless;
   config.width = 800;

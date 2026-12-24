@@ -319,8 +319,6 @@ struct FocusRing {
   int segments = 8;
   std::bitset<4> corners;
   bool contrast_edges = true;
-  // FocusRingStyle, already transitioned. All zero on an unstyled ring,
-  // which is why the renderers can gate each extra draw on it.
   float halo_spread = 0.f;
   Color halo_color{};
   RectangleType lift_rect{};
@@ -376,7 +374,6 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
   if (ring.thickness <= 0.f)
     return {};
 
-  // Component field, then theme field, then off.
   const FocusRingStyle own = cmp.focus_ring_style.value_or(FocusRingStyle{});
   const FocusRingStyle &themed = context.theme.focus_ring_style;
   const auto pick = [](const auto &a, const auto &b) {
@@ -411,24 +408,21 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
       pick(own.hover_offset, themed.hover_offset);
   const float ring_offset =
       hover_offset.has_value()
-          ? base_offset + (*hover_offset - base_offset) * transition.hover
+          ? std::lerp(base_offset, *hover_offset, transition.hover)
           : base_offset;
   ring.halo_spread = std::max(
       0.f, pick(own.halo_spread, themed.halo_spread).value_or(0.f));
   ring.brightness = std::clamp(
       pick(own.brightness, themed.brightness).value_or(0.f), 0.f, 1.f);
-  ring.rect = detail::snap_origin(cmp.focus_rect(ring_offset),
-                                   cmp.resolved_scaling_mode,
-                                   context.theme.ui_scale);
-  if (entity.has<HasUIModifiers>())
-    ring.rect = entity.get<HasUIModifiers>().apply_modifier(ring.rect);
-  ring.rect = detail::apply_ancestor_transform(entity, ring.rect);
-  ring.lift_rect = detail::snap_origin(cmp.rect(), cmp.resolved_scaling_mode,
-                                       context.theme.ui_scale);
-  if (entity.has<HasUIModifiers>())
-    ring.lift_rect =
-        entity.get<HasUIModifiers>().apply_modifier(ring.lift_rect);
-  ring.lift_rect = detail::apply_ancestor_transform(entity, ring.lift_rect);
+  const auto place = [&](RectangleType r) {
+    r = detail::snap_origin(r, cmp.resolved_scaling_mode,
+                            context.theme.ui_scale);
+    if (entity.has<HasUIModifiers>())
+      r = entity.get<HasUIModifiers>().apply_modifier(r);
+    return detail::apply_ancestor_transform(entity, r);
+  };
+  ring.rect = place(cmp.focus_rect(ring_offset));
+  ring.lift_rect = place(cmp.rect());
 
   // No HasRoundedCorners means square, the same reading the fill uses. Falling
   // back to the theme here instead drew a rounded ring inside a square border
@@ -462,8 +456,6 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
   ring.contrast = lum > 0.5f ? Color{0, 0, 0, 180} : Color{255, 255, 255, 180};
   ring.halo_color = pick(own.halo_color, themed.halo_color)
                         .value_or(colors::opacity_pct(ring.color, 0.35f));
-  // Appearance and widget opacity are the same multiplication, so an
-  // unstyled ring (progress 1, opacity 1) keeps its exact colours.
   const float opacity =
       compute_effective_opacity(entity) * transition.appearance;
   if (opacity < 1.0f) {
@@ -525,12 +517,12 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
     const auto world = detail::resolve_world_transform(entity, base);
     if (world.ancestor_rotated) {
       FocusRing adjusted = *ring;
-      adjusted.rect.x += world.rot_center.x - (widget.x + widget.width * .5f);
-      adjusted.rect.y += world.rot_center.y - (widget.y + widget.height * .5f);
-      adjusted.lift_rect.x +=
-          world.rot_center.x - (widget.x + widget.width * .5f);
-      adjusted.lift_rect.y +=
-          world.rot_center.y - (widget.y + widget.height * .5f);
+      const float dx = world.rot_center.x - (widget.x + widget.width * .5f);
+      const float dy = world.rot_center.y - (widget.y + widget.height * .5f);
+      adjusted.rect.x += dx;
+      adjusted.rect.y += dy;
+      adjusted.lift_rect.x += dx;
+      adjusted.lift_rect.y += dy;
       return FocusPaint{adjusted, entity.id, i - 1, cmd.layer, world.rotation,
                         world.rot_center,
                         has_clip ? clip : std::optional<RectangleType>{}};

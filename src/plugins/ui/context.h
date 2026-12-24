@@ -141,10 +141,7 @@ struct FocusedIdSet {
   bool operator==(const FocusedIdSet &) const = default;
 };
 
-// Where the focus ring's transition has got to, for the one widget that has
-// it. Renderers resolve the ring through a const context, so this is mutable
-// there; last_frame keeps a second resolve in the same frame from advancing
-// the transition twice.
+// last_frame keeps a second resolve in one frame from advancing twice.
 struct FocusRingTransition {
   EntityID entity = -1;
   float appearance = 1.f;
@@ -260,8 +257,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   // Delta time for animation updates (set each frame)
   float dt = 0.0f;
-  // Bumped by BeginUIContextManager. Animation state that a const render
-  // pass advances uses it to move once per frame, however often it is asked.
+  // Bumped by BeginUIContextManager, so const render passes move once/frame.
   long long frame_index = 0;
   mutable FocusRingTransition focus_ring_transition;
 
