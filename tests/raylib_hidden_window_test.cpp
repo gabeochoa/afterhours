@@ -1,9 +1,4 @@
-// raylib_hidden_window_test.cpp
-// R-137 raylib wiring: RunConfig::start_hidden reaches the raylib run loop,
-// and hide/show go through raylib's FLAG_WINDOW_HIDDEN state calls while
-// recording the hidden state. Headless, so there is no window to actually
-// hide: this proves the record/wiring path, not that a real window stays
-// off screen. Real window visibility still needs a human check.
+// Headless proves wiring only; real visibility needs human check.
 
 #include <afterhours/src/graphics.h>
 
