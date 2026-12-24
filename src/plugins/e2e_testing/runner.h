@@ -138,6 +138,14 @@ constexpr std::array<std::string_view, 9> no_arg_commands = {
 };
 // clang-format on
 
+// The one spelling of the convention, so every load path agrees about
+// it. Only the prefix counts: `fail`, `fails_x` and `FAIL_x` are
+// ordinary scripts, because guessing further would turn a script
+// somebody named for its subject into one expected to break.
+inline bool expected_to_pass(const std::string &script_name) {
+    return !script_name.starts_with("fail_");
+}
+
 }  // namespace detail
 
 inline std::vector<ParsedCommand> parse_script(const std::string &path) {
@@ -426,10 +434,16 @@ class E2ERunner {
     void load_script(const std::string &path) {
         commands_ = parse_script(path);
         script_path_ = path;
+        script_results_.clear();
         reset();
+        load_failed_ = false;
+        expected_to_pass_ = detail::expected_to_pass(
+            std::filesystem::path(path).stem().string());
         test_input::detail::e2e_running = true;
         if (commands_.empty()) {
             log_error("[E2E] {} has no commands or cannot be read", path);
+            // A script that never ran hasn't failed the way fail_ means.
+            load_failed_ = true;
             failed_ = true;
             finished_ = true;
         }
@@ -438,7 +452,10 @@ class E2ERunner {
     void load_scripts_from_directory(const std::string &dir) {
         commands_.clear();
         script_results_.clear();
+        script_path_.clear();
         reset();
+        load_failed_ = false;
+        expected_to_pass_ = true;
         test_input::detail::e2e_running = true;
 
         std::vector<std::string> scripts;
@@ -451,6 +468,7 @@ class E2ERunner {
         std::sort(scripts.begin(), scripts.end());
         if (scripts.empty()) {
             log_error("[E2E] no .e2e scripts found in {}", dir);
+            load_failed_ = true;
             failed_ = true;
             finished_ = true;
             return;
@@ -462,7 +480,7 @@ class E2ERunner {
             ScriptResult result;
             result.path = script_path;
             result.name = script_name;
-            result.expected_to_pass = (script_name.substr(0, 5) != "fail_");
+            result.expected_to_pass = detail::expected_to_pass(script_name);
             script_results_.push_back(result);
 
             auto script_cmds = parse_script(script_path);
@@ -683,6 +701,7 @@ class E2ERunner {
 
     bool is_finished() const { return finished_; }
     bool has_failed() const {
+        if (load_failed_) return true;
         if (!script_results_.empty()) {
             for (const auto &sr : script_results_) {
                 if (!sr.passed) return true;
@@ -691,8 +710,11 @@ class E2ERunner {
         }
         // Single-script mode has no ScriptResult for finalize to tally into,
         // so ask the handlers directly -- otherwise a failed assertion here
-        // exits 0.
-        return failed_ || get_command_error_count() > 0;
+        // exits 0. A fail_ script inverts that, but only once it has
+        // finished: halfway through, "no errors yet" isn't a pass.
+        const bool raw_failed = failed_ || get_command_error_count() > 0;
+        if (expected_to_pass_) return raw_failed;
+        return finished_ && !raw_failed;
     }
     bool has_timed_out() const { return timed_out_; }
     bool needs_render() const {
@@ -742,6 +764,7 @@ class E2ERunner {
         ScriptResult single;
         single.path = script_path_;
         single.name = std::filesystem::path(script_path_).stem().string();
+        single.expected_to_pass = expected_to_pass_;
         single.passed = !has_failed();
         single.error_count = current_script_errors_ + get_command_error_count();
         single.timed_out = timed_out_;
@@ -825,8 +848,15 @@ class E2ERunner {
                 log_info("--------------------------------------------");
                 log_warn("Failed scripts:");
                 for (const auto *sr : failures) {
-                    log_warn("  {} ({} error{})", sr->name, sr->error_count,
-                             sr->error_count == 1 ? "" : "s");
+                    // "0 errors" beside a failure reads like a runner bug
+                    // until the summary says the script was supposed to
+                    // break and didn't.
+                    if (!sr->expected_to_pass && sr->error_count == 0)
+                        log_warn("  {}: expected to fail, but it passed",
+                                 sr->name);
+                    else
+                        log_warn("  {} ({} error{})", sr->name, sr->error_count,
+                                 sr->error_count == 1 ? "" : "s");
                 }
             }
             log_info("============================================");
@@ -836,8 +866,14 @@ class E2ERunner {
         if (timed_out_)
             log_warn("[TIMEOUT] after {:.2f} seconds", elapsed_time_);
         for (const auto &r : results()) {
-            if (r.passed)
+            if (r.passed && !r.expected_to_pass)
+                log_info("[PASS] {} (expected failure, {} error{})", r.name,
+                         r.error_count, r.error_count == 1 ? "" : "s");
+            else if (r.passed)
                 log_info("[PASS] {}", r.name);
+            else if (!load_failed_ && !r.expected_to_pass &&
+                     r.error_count == 0)
+                log_warn("[FAIL] {}: expected to fail, but it passed", r.name);
             else
                 log_warn("[FAIL] {} ({} error{})", r.name, r.error_count,
                          r.error_count == 1 ? "" : "s");
@@ -1098,8 +1134,14 @@ class E2ERunner {
 
         result.passed = (result.expected_to_pass == actually_passed);
 
-        if (result.passed) {
+        if (result.passed && !result.expected_to_pass) {
+            log_info("[PASS] {} (expected failure, {} error{})", result.name,
+                     result.error_count,
+                     result.error_count == 1 ? "" : "s");
+        } else if (result.passed) {
             log_info("[PASS] {}", result.name);
+        } else if (!result.expected_to_pass && result.error_count == 0) {
+            log_warn("[FAIL] {}: expected to fail, but it passed", result.name);
         } else {
             log_warn("[FAIL] {}", result.name);
         }
@@ -1120,6 +1162,10 @@ class E2ERunner {
         false;  // Waiting for pending commands before next script
     bool finished_ = false;
     bool failed_ = false;
+    // Single-script expectation, and whether the load itself failed.
+    // Batch scripts carry their own expectation in script_results_.
+    bool expected_to_pass_ = true;
+    bool load_failed_ = false;
     bool timed_out_ = false;
 
     std::vector<ScriptResult> script_results_;
