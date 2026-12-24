@@ -225,7 +225,9 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
 
     auto label_config =
         ComponentConfig::inherit_from(
-            config, fmt::format("checkbox label {}", config.debug_name))
+            config, config.debug_name_prefix.empty()
+                ? fmt::format("checkbox label {}", config.debug_name)
+                : config.part_name("checkbox_label"))
             .with_size(config.size)
             .with_label(label);
     apply_color(label_config);
@@ -251,7 +253,9 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
   // Build toggle button config with checkbox visual defaults
   auto toggle_config =
       ComponentConfig::inherit_from(
-          config, fmt::format("checkbox indiv from {}", config.debug_name))
+          config, config.debug_name_prefix.empty()
+                ? fmt::format("checkbox indiv from {}", config.debug_name)
+                : config.part_name("checkbox_indicator"))
           .with_size(config.size);
   apply_color(toggle_config);
   // The row's height is the caller's intent: a fixed size, or the
@@ -289,8 +293,15 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
   const auto &text = state.on ? config.checkbox_checked_indicator
                               : config.checkbox_unchecked_indicator;
   indicator.template get<HasLabel>().set_label(text.value_or(""));
-  indicator.template toggleComponent<HasCheckboxMark>(
-      state.on && !text.has_value());
+  if (auto *mark = indicator.template toggleComponent<HasCheckboxMark>(
+          state.on && !text.has_value());
+      mark) {
+    // Written every frame, so dropping the style drops the look with it.
+    const auto style = config.checkbox_mark_style.value_or(CheckboxMarkStyle{});
+    mark->size_fraction = style.size_fraction;
+    mark->thickness = style.thickness;
+    mark->color = style.color;
+  }
 
   if (toggle_result || label_clicked) {
     state.changed_since = true;
@@ -333,10 +344,21 @@ checkbox_group(HasUIContext auto &ctx, EntityParent ep_pair,
   for (size_t i = 0; i < values.size(); ++i) {
     bool value = values.test(i);
 
+    auto row_config = ComponentConfig::inherit_from(
+        config, config.debug_name_prefix.empty()
+                    ? fmt::format("checkbox row {}", i)
+                    : config.part_name(fmt::format("{}", i)));
+    // Each row names its own children under itself, and the group's mark
+    // style reaches the rows it exists to style.
+    if (!config.debug_name_prefix.empty())
+      row_config.with_debug_name_prefix(row_config.debug_name);
+    row_config.checkbox_mark_style = config.checkbox_mark_style;
+    row_config.checkbox_checked_indicator = config.checkbox_checked_indicator;
+    row_config.checkbox_unchecked_indicator =
+        config.checkbox_unchecked_indicator;
     if (checkbox(
             ctx, mk(entity, i), value,
-            ComponentConfig::inherit_from(config,
-                                          fmt::format("checkbox row {}", i))
+            row_config
                 .with_size(config.size)
                 .with_label(i < labels.size() ? std::string(labels[i]) : "")
                 .with_color_usage(Theme::Usage::None)
@@ -375,16 +397,18 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                               : ComponentSize{percent(1.0f), children()})
                .with_flex_direction(FlexDirection::Column)
                .with_debug_name(config.debug_name.empty()
-                                    ? "radio_tray"
+                                    ? config.part_name("radio_tray")
                                     : config.debug_name));
 
-  // Circle dimensions - use MIN_TOUCH_TARGET for accessible touch area
-  // The visual circle is smaller but the touch target meets accessibility
-  // requirements
-  constexpr float touch_target_sz = MIN_TOUCH_TARGET;
-  constexpr float visual_circle_sz = 24.0f; // Visual size of the radio circle
-  constexpr float dot_sz = 14.0f;
-  constexpr float border_w = 2.0f;
+  // Circle dimensions. The row keeps a MIN_TOUCH_TARGET hit area whatever
+  // the ring does, because a screen asking for a delicate 14px ring hasn't
+  // asked for a delicate target -- and a ring taller than the row grows the
+  // row instead of escaping it.
+  const RadioStyle style = config.radio_style.value_or(RadioStyle{});
+  const float visual_circle_sz = std::max(0.f, style.ring_size);
+  const float dot_sz = std::clamp(style.dot_size, 0.f, visual_circle_sz);
+  const float border_w = std::max(0.f, style.border_width);
+  const float touch_target_sz = std::max(MIN_TOUCH_TARGET, visual_circle_sz);
 
   for (size_t i = 0; i < N; ++i) {
     bool is_selected = (i == selected_index);
@@ -404,7 +428,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                           .with_flex_direction(FlexDirection::Row)
                           .with_align_items(AlignItems::Center)
                           .with_padding(Padding{.left = pixels(6)})
-                          .with_debug_name(fmt::format("radio_{}", i)));
+                          .with_debug_name(config.part_name(fmt::format("radio_{}", i))));
 
     if (row) {
       selected_index = i;
@@ -412,18 +436,20 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
     }
 
     // Outer circle ring - visual element centered within touch target
-    Color ring_color = is_selected ? ctx.theme.accent : ctx.theme.font_muted;
+    Color ring_color = is_selected
+        ? style.ring_selected.value_or(ctx.theme.accent)
+        : style.ring.value_or(ctx.theme.font_muted);
     auto ring = div(ctx, mk(row.ent(), 0),
                     ComponentConfig{}
                         .with_size(ComponentSize{pixels(visual_circle_sz),
                                                  pixels(visual_circle_sz)})
-                        .with_custom_background(ctx.theme.background)
+                        .with_custom_background(style.ring_background.value_or(ctx.theme.background))
                         .with_border(ring_color, border_w)
                         .with_rounded_corners(RoundedCorners().all_round())
                         .with_roundness(1.0f)
-                        .with_margin(Margin{.right = pixels(10)})
+                        .with_margin(Margin{.right = pixels(std::max(0.f, style.label_gap))})
                         .with_skip_tabbing(true)
-                        .with_debug_name(fmt::format("radio_ring_{}", i)));
+                        .with_debug_name(config.part_name(fmt::format("radio_ring_{}", i))));
 
     // Inner filled dot when selected
     if (is_selected) {
@@ -433,12 +459,12 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
               .with_size(ComponentSize{pixels(dot_sz), pixels(dot_sz)})
               .with_absolute_position()
               .with_translate(offset, offset)
-              .with_custom_background(ctx.theme.accent)
+              .with_custom_background(style.dot.value_or(ctx.theme.accent))
               .with_rounded_corners(RoundedCorners().all_round())
               .with_roundness(1.0f)
               .with_skip_tabbing(true)
-              .with_debug_name(fmt::format("radio_dot_{}", i)));
-    } else {
+              .with_debug_name(config.part_name(fmt::format("radio_dot_{}", i))));
+    } else if (style.show_dash) {
       // Subtle dash for unselected state (non-color differentiation)
       float dash_w = visual_circle_sz * 0.4f;
       float dash_h = 2.0f;
@@ -449,21 +475,23 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
               .with_size(ComponentSize{pixels(dash_w), pixels(dash_h)})
               .with_absolute_position()
               .with_translate(dash_x, dash_y)
-              .with_custom_background(ctx.theme.font_muted)
+              .with_custom_background(style.dash.value_or(ctx.theme.font_muted))
               .with_skip_tabbing(true)
-              .with_debug_name(fmt::format("radio_dash_{}", i)));
+              .with_debug_name(config.part_name(fmt::format("radio_dash_{}", i))));
     }
 
     // Label - positioned after circle
     auto label_ent =
         div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
-                .with_size(ComponentSize{pixels(150), row_size.y_axis})
+                .with_size(ComponentSize{pixels(std::max(0.f, style.label_width)), row_size.y_axis})
                 .with_label(std::string(labels[i]))
                 .with_font(config.font_name, config.font_size)
-                .with_custom_text_color(ctx.theme.font)
+                // The caller's text colour was accepted and dropped here.
+                .with_custom_text_color(
+                    config.custom_text_color.value_or(ctx.theme.font))
                 .with_skip_tabbing(true)
-                .with_debug_name(fmt::format("radio_label_{}", i)));
+                .with_debug_name(config.part_name(fmt::format("radio_label_{}", i))));
 
     // Force left alignment
     if (label_ent.ent().template has<HasLabel>()) {
@@ -517,11 +545,16 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
 
   const Theme &theme = ctx.theme;
 
-  // Dimensions — declared early so label width can reference track_w
-  constexpr float track_w = 52.0f, track_h = 28.0f;
-  constexpr float pad = 4.0f;
-  constexpr float knob_sz = track_h - pad * 2.0f;          // 20px
-  constexpr float travel = track_w - knob_sz - pad * 2.0f; // 24px
+  // Dimensions — declared early so label width can reference track_w. A
+  // knob that doesn't fit the track shrinks to it rather than travelling
+  // backwards, and the knob centres vertically whatever size it was given.
+  const ToggleStyle style = config.toggle_style.value_or(ToggleStyle{});
+  const float track_w = std::max(0.f, style.track_width);
+  const float track_h = std::max(0.f, style.track_height);
+  const float pad = std::clamp(style.padding, 0.f, track_h / 2.f);
+  const float knob_sz = std::clamp(
+      style.knob_size.value_or(track_h - pad * 2.0f), 0.f, track_h);
+  const float travel = std::max(0.f, track_w - knob_sz - pad * 2.0f);
 
   // The label takes whatever the track leaves. This used to be computed by
   // hand as parent_width - track_w - padding, to dodge expand() resolving
@@ -531,7 +564,7 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
     // Reserve the label/track gap up front: expand() fills the remainder, so a
     // fixed right margin shrinks the label by that amount instead of the track.
     div(ctx, mk(entity),
-        ComponentConfig::inherit_from(config, "toggle_label")
+        ComponentConfig::inherit_from(config, config.part_name("toggle_label"))
             .with_size(ComponentSize{expand(), config.size.y_axis})
             .with_margin(Margin{.right = pixels(8)})
             .with_label(label)
@@ -545,9 +578,9 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   // inside the capsule's rounded ends (centers coincide).
 
   // Colors — visible gray for OFF, accent for ON
-  Color track_off = colors::lerp(theme.font_muted,
-                                 colors::lighten(theme.background, 0.3f), 0.4f);
-  Color track_on = theme.accent;
+  Color track_off = style.track_off.value_or(colors::lerp(
+      theme.font_muted, colors::lighten(theme.background, 0.3f), 0.4f));
+  Color track_on = style.track_on.value_or(theme.accent);
   Color track_color =
       colors::lerp(track_off, track_on, state.animation_progress);
 
@@ -556,7 +589,7 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   // which would offset the absolute-positioned knob outside the capsule.
   auto track_btn = primitive::toggle_button(
       ctx, mk(entity),
-      ComponentConfig::inherit_from(config, "toggle_track")
+      ComponentConfig::inherit_from(config, config.part_name("toggle_track"))
           .with_size(ComponentSize{pixels(track_w), pixels(track_h)})
           .with_padding(Padding{.top = pixels(0),
                                 .left = pixels(0),
@@ -575,7 +608,7 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   if (config.toggle_on_indicator.has_value())
     div(ctx, mk(track_btn.ent(), 10),
         ComponentConfig{}
-            .with_debug_name("toggle_on_indicator")
+            .with_debug_name(config.part_name("toggle_on_indicator"))
             .with_size(ComponentSize{pixels(track_w / 2.0f - pad),
                                      pixels(track_h - pad * 2.0f)})
             .with_absolute_position()
@@ -589,7 +622,7 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   if (config.toggle_off_indicator.has_value())
     div(ctx, mk(track_btn.ent(), 11),
         ComponentConfig{}
-            .with_debug_name("toggle_off_indicator")
+            .with_debug_name(config.part_name("toggle_off_indicator"))
             .with_size(ComponentSize{pixels(track_w / 2.0f - pad),
                                      pixels(track_h - pad * 2.0f)})
             .with_absolute_position()
@@ -602,14 +635,15 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
 
   // Knob — white circle with subtle dark border for visibility
   float knob_x = pad + travel * state.animation_progress;
+  const float knob_y = (track_h - knob_sz) / 2.0f;
   div(ctx, mk(track_btn.ent()),
       ComponentConfig{}
-          .with_debug_name("toggle_knob")
+          .with_debug_name(config.part_name("toggle_knob"))
           .with_size(ComponentSize{pixels(knob_sz), pixels(knob_sz)})
           .with_absolute_position()
-          .with_translate(pixels(knob_x), pixels(pad))
-          .with_custom_background(Color{255, 255, 255, 255})
-          .with_border(Color{0, 0, 0, 40}, 1.0f)
+          .with_translate(pixels(knob_x), pixels(knob_y))
+          .with_custom_background(style.knob.value_or(Color{255, 255, 255, 255}))
+          .with_border(style.knob_border.value_or(Color{0, 0, 0, 40}), 1.0f)
           .with_rounded_corners(RoundedCorners().all_round())
           .with_roundness(1.0f)
           .with_skip_tabbing(true));

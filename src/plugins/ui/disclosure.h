@@ -45,7 +45,7 @@ ElementResult disclosure(HasUIContext auto &ctx, EntityParent ep_pair,
 
   auto header =
       button(ctx, mk(entity, 0),
-             ComponentConfig::inherit_from(config, "disclosure_header")
+             ComponentConfig::inherit_from(config, config.part_name("disclosure_header"))
                  .with_size(ComponentSize{percent(1.f),
                                           pixels(disclosure_config.header_height)})
                  .with_flex_direction(FlexDirection::Row)
@@ -75,7 +75,7 @@ ElementResult disclosure(HasUIContext auto &ctx, EntityParent ep_pair,
           .with_transparent_bg()
           .with_ignore_pointer_events()
           .with_skip_tabbing(true)
-          .with_debug_name("disclosure_chevron")
+          .with_debug_name(config.part_name("disclosure_chevron"))
           .with_on_draw_fg([expanded, chevron_color](RectangleType r) {
             const float inset = 3.f;
             polyline::draw_chevron_in_rect(
@@ -86,7 +86,7 @@ ElementResult disclosure(HasUIContext auto &ctx, EntityParent ep_pair,
                 2.f, chevron_color);
           }));
   div(ctx, mk(header.ent(), 1),
-      ComponentConfig::inherit_from(config, "disclosure_label")
+      ComponentConfig::inherit_from(config, config.part_name("disclosure_label"))
           .with_size(ComponentSize{expand(), percent(1.f)})
           .with_transparent_bg()
           .with_ignore_pointer_events()
@@ -99,7 +99,7 @@ ElementResult disclosure(HasUIContext auto &ctx, EntityParent ep_pair,
   if (state.expanded) {
     auto body_container =
         div(ctx, mk(entity, 1),
-            ComponentConfig::inherit_from(config, "disclosure_body")
+            ComponentConfig::inherit_from(config, config.part_name("disclosure_body"))
                 .with_size(ComponentSize{percent(1.f), children()})
                 .with_flex_direction(FlexDirection::Column)
                 .with_transparent_bg()

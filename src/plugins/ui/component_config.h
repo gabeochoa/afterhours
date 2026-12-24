@@ -59,6 +59,74 @@ struct SliderStyle {
   Size track_thickness = pixels(8.f);
 };
 enum struct IconPosition { Left, Right };
+// Drawn-indicator styles, in the shape SliderStyle already established: the
+// dimensions and colours of the piece the library draws itself, with every
+// default equal to what the widget hardcoded. They deliberately don't carry
+// a ComponentConfig per part. A ring that could take a tooltip, a drag
+// policy and a tab index would freeze today's entity tree into public API,
+// and nobody forked radio_group for its tooltip -- they forked it for the
+// ring. Sizes are pixels at build time, like the constants they replace and
+// like DisclosureConfig::chevron_size; a screen that scales computes them.
+//
+// Colours are optional because the theme already answers them, and a style
+// that only wants a bigger ring shouldn't have to restate the palette.
+struct RadioStyle {
+  float ring_size = 24.f;
+  float dot_size = 14.f;
+  float border_width = 2.f;
+  float label_gap = 10.f;
+  float label_width = 150.f;
+  // The dash inside an unselected ring carries state without colour, so it
+  // stays on unless a screen has another way to say it.
+  bool show_dash = true;
+  std::optional<Color> ring;
+  std::optional<Color> ring_selected;
+  std::optional<Color> dot;
+  std::optional<Color> dash;
+  std::optional<Color> ring_background;
+};
+
+struct ToggleStyle {
+  float track_width = 52.f;
+  float track_height = 28.f;
+  float padding = 4.f;
+  // Unset fits the knob to the track, which is what keeps the capsule's ends
+  // and the knob concentric.
+  std::optional<float> knob_size;
+  std::optional<Color> track_on;
+  std::optional<Color> track_off;
+  std::optional<Color> knob;
+  std::optional<Color> knob_border;
+};
+
+// The checkbox's check is already drawn strokes rather than a glyph. This is
+// how big and how heavy those strokes are; a text indicator still wins when
+// the caller sets one, because that was an explicit choice of glyph.
+struct CheckboxMarkStyle {
+  float size_fraction = 0.5f; // Of the indicator's shorter side
+  std::optional<float> thickness;
+  std::optional<Color> color;
+};
+
+// A chevron drawn as strokes, for the dropdown indicator that is otherwise
+// the literal text " v". Opt-in: the text spelling is in baselines
+// everywhere, and swapping it under callers isn't this change to make.
+struct ChevronStyle {
+  float size = 14.f;
+  float thickness = 2.f;
+  std::optional<Color> color;
+  float inset = 10.f; // Inside the trigger's padding, which layout owns
+};
+
+// A composite's children, named under it: "quality" + "radio_ring_1" gives
+// "quality/radio_ring_1". No prefix gives the bare part name, which is what
+// every existing e2e already looks up.
+inline std::string debug_part_name(std::string_view prefix,
+                                   std::string_view part) {
+  if (prefix.empty())
+    return std::string(part);
+  return std::string(prefix) + "/" + std::string(part);
+}
 
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;
@@ -169,6 +237,11 @@ struct ComponentConfig {
 
   // debugs
   std::string debug_name = "";
+  // Names this composite's children under it, so two radio groups on one
+  // screen stop both owning "radio_ring_1". Empty keeps the bare part
+  // names. It's separate from debug_name on purpose: deriving it would
+  // rename children for every caller who already named a widget.
+  std::string debug_name_prefix;
   int render_layer = 0;
   // Layers above the parent, resolved in apply_render_layer where the parent
   // is known. An absolute number cannot say "above whatever contains me".
@@ -254,6 +327,10 @@ struct ComponentConfig {
   std::optional<std::string> checkbox_unchecked_indicator;
 
   std::optional<SliderStyle> slider_style;
+  std::optional<RadioStyle> radio_style;
+  std::optional<ToggleStyle> toggle_style;
+  std::optional<CheckboxMarkStyle> checkbox_mark_style;
+  std::optional<ChevronStyle> dropdown_chevron;
 
   // Glyphs on a toggle_switch track. Unset draws nothing.
   std::optional<std::string> toggle_on_indicator;
@@ -526,6 +603,23 @@ struct ComponentConfig {
     slider_style = style;
     return *this;
   }
+  ComponentConfig &with_radio_style(const RadioStyle &style) {
+    radio_style = style;
+    return *this;
+  }
+  ComponentConfig &with_toggle_style(const ToggleStyle &style) {
+    toggle_style = style;
+    return *this;
+  }
+  ComponentConfig &with_checkbox_mark_style(const CheckboxMarkStyle &style) {
+    checkbox_mark_style = style;
+    return *this;
+  }
+  // Draw the dropdown's indicator instead of appending " v" to its label.
+  ComponentConfig &with_dropdown_chevron(const ChevronStyle &style = {}) {
+    dropdown_chevron = style;
+    return *this;
+  }
 
   ComponentConfig &with_escape_blurs(bool blur = true) {
     text_escape_blurs = blur;
@@ -683,6 +777,13 @@ struct ComponentConfig {
   ComponentConfig &with_debug_name(std::string_view name) {
     debug_name = name;
     return *this;
+  }
+  ComponentConfig &with_debug_name_prefix(std::string_view prefix) {
+    debug_name_prefix = prefix;
+    return *this;
+  }
+  std::string part_name(std::string_view part) const {
+    return debug_part_name(debug_name_prefix, part);
   }
   ComponentConfig &with_accessible(AccessibleRole role,
                                    const std::string &name) {
@@ -1689,6 +1790,16 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
         merged.checkbox_unchecked_indicator = overrides.checkbox_unchecked_indicator;
     if (overrides.slider_style.has_value())
       merged.slider_style = overrides.slider_style;
+    if (overrides.radio_style.has_value())
+      merged.radio_style = overrides.radio_style;
+    if (overrides.toggle_style.has_value())
+      merged.toggle_style = overrides.toggle_style;
+    if (overrides.checkbox_mark_style.has_value())
+      merged.checkbox_mark_style = overrides.checkbox_mark_style;
+    if (overrides.dropdown_chevron.has_value())
+      merged.dropdown_chevron = overrides.dropdown_chevron;
+    if (!overrides.debug_name_prefix.empty())
+      merged.debug_name_prefix = overrides.debug_name_prefix;
     if (overrides.toggle_on_indicator.has_value())
       if (merged.toggle_on_indicator != overrides.toggle_on_indicator) merged.toggle_on_indicator = overrides.toggle_on_indicator;
     if (overrides.toggle_off_indicator.has_value())

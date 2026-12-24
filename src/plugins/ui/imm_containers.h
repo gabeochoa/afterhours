@@ -20,6 +20,7 @@
 #include "rendering.h"
 #include "rounded_corners.h"
 
+#include "../../polyline.h"
 #include "imm_primitives.h"
 #include "imm_layout.h"
 #include "imm_controls.h"
@@ -86,7 +87,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
     auto label = div(
         ctx, mk(entity),
-        ComponentConfig::inherit_from(config, "dropdown_label")
+        ComponentConfig::inherit_from(config, config.part_name("dropdown_label"))
             .with_size(config_size)
             .with_label(std::string(label_str))
             .with_color_usage(config.color_usage == Theme::Usage::Default
@@ -107,9 +108,11 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     EntityID id = entity.get<UIComponent>().children[trigger_child_index];
     Entity &trigger = UICollectionHolder::getEntityForIDEnforce(id);
     trigger.get<ui::HasLabel>().label =
-        fmt::format("{}{}", std::string(options[opt]),
-                    config.dropdown_closed_indicator.value_or(
-                        ComponentConfig::DEFAULT_DROPDOWN_CLOSED));
+        config.dropdown_chevron
+            ? std::string(options[opt])
+            : fmt::format("{}{}", std::string(options[opt]),
+                          config.dropdown_closed_indicator.value_or(
+                              ComponentConfig::DEFAULT_DROPDOWN_CLOSED));
     ctx.set_focus(trigger.id);
   };
 
@@ -119,7 +122,12 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   auto drop_open = config.dropdown_open_indicator.value_or(
       ComponentConfig::DEFAULT_DROPDOWN_OPEN);
   auto drop_arrow_icon = dropdownState.on ? drop_open : drop_closed;
-  auto main_button_label = fmt::format("{}{}", current_option, drop_arrow_icon);
+  // A drawn chevron is a child, not a suffix, so the label stops carrying
+  // punctuation that measurement and translation then have to guess at.
+  auto main_button_label =
+      config.dropdown_chevron
+          ? current_option
+          : fmt::format("{}{}", current_option, drop_arrow_icon);
   // TODO hot sibling summary: previously, when a label was present to the
   // left of the dropdown button, we passed that label entity id as a "hot
   // sibling" to the main button so hovering/focusing the button would
@@ -136,7 +144,9 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   //   and passed it via with_hot_siblings({label_id}) to the main button.
   // Re-adding this would require restoring: ComponentConfig hot_siblings api,
   // ui::BringsHotSiblings component, and the rendering propagation logic.
-  auto trigger_config = ComponentConfig::inherit_from(config, "option 1")
+  auto trigger_config = ComponentConfig::inherit_from(config, config.debug_name_prefix.empty()
+                                     ? "option 1"
+                                     : config.part_name("dropdown_trigger"))
       .with_size(config_size)
       .with_label(main_button_label)
       .with_rounded_corners(button_corners)
@@ -149,6 +159,36 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   auto main_btn = button(ctx, mk(entity), trigger_config);
   if (main_btn) {
     dropdownState.on = !dropdownState.on;
+  }
+
+  if (config.dropdown_chevron) {
+    const ChevronStyle chevron = *config.dropdown_chevron;
+    const bool open = dropdownState.on;
+    const Color color = chevron.color.value_or(
+        config.custom_text_color.value_or(ctx.theme.font));
+    const float size = std::max(0.f, chevron.size);
+    // Full trigger height and anchored to the trailing edge, so the
+    // chevron centres itself at draw time rather than the widget having to
+    // know a height layout hasn't resolved yet. Pointer-transparent: the
+    // trigger under it is the hit target.
+    div(ctx, mk(main_btn.ent(), 0),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(size), percent(1.f)})
+            .with_absolute_position(AbsoluteAnchor::TrailingTop,
+                                    pixels(std::max(0.f, chevron.inset)),
+                                    pixels(0))
+            .with_transparent_bg()
+            .with_ignore_pointer_events()
+            .with_skip_tabbing(true)
+            .with_debug_name(config.part_name("dropdown_chevron"))
+            .with_on_draw_fg([open, color, chevron, size](RectangleType r) {
+              const float h = std::min(size * 0.6f, r.height);
+              polyline::draw_chevron_in_rect(
+                  RectangleType{r.x, r.y + (r.height - h) / 2.f, r.width, h},
+                  open ? polyline::ChevronDirection::Up
+                       : polyline::ChevronDirection::Down,
+                  std::max(0.f, chevron.thickness), color);
+            }));
   }
 
   // Mark the label + main dropdown button as a focus cluster, but do not
@@ -173,7 +213,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
     auto options_tray =
         tray(ctx, mk(entity),
-             ComponentConfig::inherit_from(config, "dropdown_options_tray")
+             ComponentConfig::inherit_from(config, config.part_name("dropdown_options_tray"))
                  .with_size(ComponentSize{percent(1.0f),
                                           pixels(tray_h)})
                  .with_overflow(Overflow::Scroll, Axis::Y)
@@ -196,7 +236,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
       if (button(
               ctx, mk(options_tray.ent(), i),
               ComponentConfig::inherit_from(config,
-                                            fmt::format("dropdown_opt_{}", i))
+                                            config.part_name(fmt::format("dropdown_opt_{}", i)))
                   .with_size(ComponentSize{percent(1.0f), pixels(row_height)})
                   .with_label(std::string(options[i])))) {
         on_option_click(entity, i);
