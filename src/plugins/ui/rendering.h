@@ -1920,10 +1920,6 @@ inline void draw_radial_glow(Vector2Type center, float radius_x,
 
 template <typename InputAction>
 struct RenderImm : System<UIContext<InputAction>, FontManager> {
-  RenderImm() : System<UIContext<InputAction>, FontManager>() {
-    this->include_derived_children = true;
-  }
-
   void render_shadow(const Entity &entity, RectangleType draw_rect,
                      const std::bitset<4> &corner_settings,
                      float effective_opacity, float roundness = 0.5f,
@@ -2516,10 +2512,14 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     // }
   }
 
-  virtual void for_each_with_derived(Entity &entity,
-                                     UIContext<InputAction> &context,
-                                     FontManager &font_manager,
-                                     float) override {
+  void for_each_with_derived(Entity &entity,
+                             UIContext<InputAction> &context,
+                             FontManager &font_manager, float dt) override {
+    for_each_with(entity, context, font_manager, dt);
+  }
+
+  void for_each_with(Entity &, UIContext<InputAction> &context,
+                     FontManager &font_manager, float) override {
     text_effect::begin_frame();
     // Stable-sort by layer only. render_cmds are queued in document pre-order
     // (parent before child), which is the correct paint order within a layer.
@@ -2589,10 +2589,6 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 // then executes them all at once for better batching opportunities
 template <typename InputAction>
 struct RenderBatched : System<UIContext<InputAction>, FontManager> {
-  RenderBatched() : System<UIContext<InputAction>, FontManager>() {
-    this->include_derived_children = true;
-  }
-
   void collect_shadow(RenderCommandBuffer &buffer, const Entity &entity,
                       RectangleType draw_rect,
                       const std::bitset<4> &corner_settings,
@@ -3460,9 +3456,14 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     }
   }
 
-  virtual void for_each_with_derived(Entity &, UIContext<InputAction> &context,
-                                     FontManager &font_manager,
-                                     float) override {
+  void for_each_with_derived(Entity &entity,
+                             UIContext<InputAction> &context,
+                             FontManager &font_manager, float dt) override {
+    for_each_with(entity, context, font_manager, dt);
+  }
+
+  void for_each_with(Entity &, UIContext<InputAction> &context,
+                     FontManager &font_manager, float) override {
     // Reset arena for new frame
     Arena &arena = get_render_arena();
     arena.reset();

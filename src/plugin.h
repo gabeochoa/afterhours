@@ -16,8 +16,12 @@ namespace afterhours {
 namespace developer {
 
 template <typename Component> struct EnforceSingleton : System<Component> {
-  bool saw_one;
+  bool saw_one = false;
 
+  // Checking uniqueness means looking at every holder, not trusting the map.
+  OptEntity only_possible_match(const EntityCollection &) const override {
+    return {};
+  }
   void once(const float) override { saw_one = false; }
 
   void for_each_with(Entity &, Component &, const float) override {
