@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **A slider can take the whole keyboard, if you ask.** `with_slider_keys()` adds Shift+arrow for ten steps, Page Up and Down for a tenth of the track, and Home and End for the ends, with the step and page sizes yours to set. Sliders nobody asked about answer the arrows exactly as they did before.
+- **A slider can take the whole keyboard, if you ask.** `with_slider_keys()` adds Shift+arrow (ten steps), Page Up/Down, Home/End, with settable step/page. Unasked sliders keep arrows only.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

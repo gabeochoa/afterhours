@@ -1,13 +1,3 @@
-// slider_keys_test.cpp
-// A focused slider answered the arrows and nothing else, so getting to the
-// end of a track took fifty presses and Home did nothing at all. The full
-// keyboard is opt-in behind with_slider_keys(), because the inventory item
-// carried a default flip that belongs to a separate decision.
-//
-// State only, on purpose: the value is the whole claim, and a still of a
-// knob at 60% can't say which key put it there. Keys go in through the
-// injector the way raw_text_edit_test does it, and the arrows go through
-// the real listener the input system calls.
 
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
@@ -44,7 +34,6 @@ struct Fixture {
     if (Entity *b = bg())
       h.context().focus_id = b->id;
   }
-  // One frame with `key` pressed, optionally with Shift held.
   void press(int key, bool shift = false) {
     testing::test_input::detail::test_mode = true;
     testing::input_injector::reset_all();
@@ -56,7 +45,6 @@ struct Fixture {
     testing::input_injector::reset_all();
     testing::test_input::detail::test_mode = false;
   }
-  // The arrow listener, exactly as HandleLeftRight calls it.
   void arrow(int dir, bool shift = false) {
     testing::test_input::detail::test_mode = true;
     testing::input_injector::reset_all();
@@ -82,14 +70,6 @@ TEST(home_and_end_are_the_ends_of_the_track) {
   CHECK(f.changed);
   f.press(keys::END);
   CHECK(near(f.value, 1.f));
-  // A caller mapping the fraction onto 20..80 gets its own ends, which is
-  // why Home isn't a literal value the library invents. There's no ranged
-  // slider in the library to ask instead.
-  f.press(keys::HOME);
-  CHECK(near(20.f + f.value * 60.f, 20.f));
-  f.press(keys::END);
-  CHECK(near(20.f + f.value * 60.f, 80.f));
-  // Pressing End again changes nothing and doesn't claim it did.
   f.press(keys::END);
   CHECK(!f.changed);
 }
@@ -123,7 +103,6 @@ TEST(a_custom_step_scales_shift_but_not_the_page) {
   CHECK(near(f.value, 0.522f));
   f.press(keys::PAGE_UP);
   CHECK(near(f.value, 0.772f));
-  // Pages clamp at the ends rather than wrapping or overshooting.
   f.press(keys::PAGE_UP);
   CHECK(near(f.value, 1.f));
   f.press(keys::PAGE_DOWN);
@@ -146,8 +125,6 @@ TEST(junk_steps_fall_back_instead_of_freezing_the_slider) {
   CHECK(near(f.value, 0.61f));
 }
 
-// The opt-in is the point: without it nothing here moves, including
-// Shift+arrow, which still takes the single step it always took.
 TEST(a_slider_nobody_asked_about_keeps_the_arrows_only) {
   Fixture f;
   f.frame();
@@ -186,8 +163,6 @@ TEST(a_disabled_opted_in_slider_answers_nothing) {
   CHECK(near(f.value, 0.5f));
 }
 
-// The listener used to be installed once, so it would have kept the first
-// frame's step forever. Changing or withdrawing the config has to land.
 TEST(the_step_follows_the_config_across_frames) {
   Fixture f;
   f.frame();

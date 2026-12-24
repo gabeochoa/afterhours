@@ -389,10 +389,6 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
     handle_label.ent().template addComponentIfMissing<InFocusCluster>();
   }
 
-  // Keyboard. The arrows go through the listener, which the input system
-  // paces by time for a held key; Page, Home and End have no listener
-  // twin, so the slider reads them during the build while it holds focus,
-  // the way the colour editor's square reads up and down.
   const auto sane = [](float v, float fallback) {
     return std::isfinite(v) && v > 0.f ? std::min(v, 1.f) : fallback;
   };
@@ -401,9 +397,7 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   const float key_page = sane(keys_cfg.page, 0.10f);
   const bool opted_in = config.slider_keys.has_value();
   const bool full_keys = opted_in && !config.disabled;
-  // Reassigned every frame rather than installed once: a listener that
-  // captured the first frame's config would keep the old step after the
-  // caller changed it, and keep the full keyboard after they took it away.
+  // Assign cb: addComponentIfMissing would keep last frame's step.
   slider_bg.addComponentIfMissing<ui::HasLeftRightListener>(
                 [](Entity &, int) {})
       .cb = [apply_slider_value, &sliderState, opted_in, full_keys, key_step,
@@ -420,8 +414,6 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
     const auto pressed = [](int key) {
       return input::is_key_pressed(key) || input::is_key_pressed_repeat(key);
     };
-    // Home and End are the ends of the track, which for a fraction slider
-    // are its minimum and maximum by construction.
     if (pressed(keys::HOME))
       apply_slider_value(slider_bg, 0.f);
     else if (pressed(keys::END))

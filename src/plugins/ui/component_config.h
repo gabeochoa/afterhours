@@ -51,12 +51,6 @@ using afterhours::ui::GradientFill;
 using afterhours::ui::LineStroke;
 enum struct ButtonVariant { Filled, Outline, Ghost };
 
-// The full slider keyboard: Shift+arrow, Page Up/Down, Home and End.
-// Steps are fractions of the track, because that is what a slider here
-// holds -- there is no ranged slider in the library, and a caller mapping
-// 0..1 onto 20..80 gets 20 from Home and 80 from End. `step` is what a
-// plain arrow already did before any of this existed, Shift multiplies
-// it by ten, and a page is a tenth of the track however small the step is.
 struct SliderKeys {
   float step = 0.01f;
   float page = 0.10f;
@@ -265,7 +259,6 @@ struct ComponentConfig {
   std::optional<std::string> checkbox_unchecked_indicator;
 
   std::optional<SliderStyle> slider_style;
-  // Unset keeps the long-standing arrows-only behaviour.
   std::optional<SliderKeys> slider_keys;
 
   // Glyphs on a toggle_switch track. Unset draws nothing.
@@ -539,9 +532,6 @@ struct ComponentConfig {
     slider_style = style;
     return *this;
   }
-  // Opt in to Shift+arrow (ten steps), Page Up/Down, Home and End.
-  // The default flip is a separate decision, so a slider nobody asked
-  // about keeps answering the arrows and nothing else.
   ComponentConfig &with_slider_keys(SliderKeys keys = SliderKeys{}) {
     slider_keys = keys;
     return *this;
