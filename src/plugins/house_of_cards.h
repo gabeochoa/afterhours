@@ -592,15 +592,11 @@ inline ShaderType load_shader(const char *lighting = nullptr) {
 
 struct DrawOptions {
   int parallax_steps = 2; // depth refinements per view; 0 is flat cards
-  // A LOD swap in progress (lod_chain.h). With dither Off, alpha blends the
-  // whole card; with In or Out it is the swap's t, and the shader keeps only
-  // this half's share of the pixels, opaque.
   float alpha = 1.f;
   LodDither dither = LodDither::Off;
 };
 
 // One instanced draw for every copy. `transforms` place the model as they
-// would for draw_model_instanced.
 inline void draw_instanced(Cards &cards, ShaderType shader,
                            const MatrixType *transforms, int count,
                            const Camera3D &camera,
@@ -618,8 +614,6 @@ inline void draw_instanced(Cards &cards, ShaderType shader,
   set("tile", &m.tile, raylib::SHADER_UNIFORM_INT);
   set("steps", &options.parallax_steps, raylib::SHADER_UNIFORM_INT);
   set("lodAlpha", &options.alpha, raylib::SHADER_UNIFORM_FLOAT);
-  // Always set, never inherited: a swap that ran last frame must not leave
-  // this frame's plain cards dithered or faded.
   (void)set_lod_dither(shader, options.dither);
   cards.material.shader = shader;
   raylib::DrawMeshInstanced(cards.quad, cards.material, transforms, count);

@@ -1,11 +1,3 @@
-// lod_chain_test.cpp
-// A four-level chain over real meshes: the Kenney tree near, a magenta cone
-// standing in for its low model (magenta so a pixel count can tell the two
-// apart without guessing), the tree's own baked cards far, and nothing past
-// the fog. Each case renders through LodChainBatcher and counts pixels, so a
-// routing mistake, a shader that stopped compiling, or a dither uniform left
-// set from the frame before all show up as the wrong picture, not as a
-// bookkeeping number that still adds up.
 
 #include <cmath>
 #include <cstdio>
@@ -94,7 +86,6 @@ int main() {
   LodChainBatcher lods; // one batcher across every case, as a game keeps it
   MatrixType at_origin = model_transform({0, 0, 0}, 0.f, {1, 1, 1});
 
-  // Renders whatever is queued and measures it.
   auto render = [&](bool ground = false) {
     raylib::BeginTextureMode(rt);
     raylib::ClearBackground(BACKGROUND);
@@ -121,7 +112,6 @@ int main() {
     raylib::UnloadImage(img);
     return out;
   };
-  // A copy that has lived at `distance` long enough to settle there.
   auto settled_at = [&](float distance) {
     LodState state;
     state.update(distance, chain.thresholds, 0.f);
@@ -140,9 +130,6 @@ int main() {
   Pixels low_px = render();
   check(low_px.magenta > 500, "the middle level draws the low model");
 
-  // The position form measures the distance itself. The camera position fed
-  // in is 90m away while the render camera stays put, so the cards are big
-  // enough to count.
   LodState far = settled_at(90.f);
   lods.add(chain, far, Vector3Type{0, 1, 90}, Vector3Type{0, 1, 0}, 0.016f,
            at_origin);
@@ -161,8 +148,6 @@ int main() {
   check(lods.stats().nothing == 1, "past the fog a copy is nothing");
   check(render().covered == 0, "nothing draws no pixels");
 
-  // A whole field in one flush: copies land on the level their own distance
-  // puts them on, and models still batch by model underneath.
   {
     std::vector<LodState> states;
     for (float d : {1.f, 3.f, 9.f, 20.f, 40.f, 80.f, 120.f, 140.f, 300.f})
@@ -178,11 +163,6 @@ int main() {
     check(render().covered > 500, "the field renders");
   }
 
-  // Dithering halfway from the tree to the low model: the low model owns
-  // about half its own silhouette, in the pattern's pixels, and the tree
-  // owns the rest. Neither drawing whole (a missing uniform) nor both
-  // discarding the same pixels (complementary alphas on one comparison)
-  // lands in this band.
   {
     LodState state = settled_at(2.f);
     lods.add(chain, state, 25.f, 0.125f, at_origin); // half of 0.25s
@@ -197,14 +177,12 @@ int main() {
     check(half.covered > full.covered / 2,
           "the tree still owns the other half of the screen");
 
-    // The next plain frame must not inherit the dither uniform.
     LodState plain = settled_at(25.f);
     lods.add(chain, plain, 25.f, 0.016f, at_origin);
     check(render().magenta == low_px.magenta,
           "a settled copy after a dither draws whole again");
   }
 
-  // Dithering from a model into cards, the boundary the todo asked for.
   {
     LodState state = settled_at(25.f);
     lods.add(chain, state, 90.f, 0.125f, at_origin);
@@ -217,8 +195,6 @@ int main() {
     check(half.covered > 500, "cards fill the pixels the model gave up");
   }
 
-  // Cross-fading cards out to nothing: the silhouette stays, the colour
-  // walks toward the background.
   {
     LodState state = settled_at(90.f);
     lods.add(chain, state, 400.f, 0.125f, at_origin);
@@ -230,22 +206,17 @@ int main() {
     check(half.distance_from_background > card_px.distance_from_background * 0.3 &&
               half.distance_from_background < card_px.distance_from_background * 0.7,
           "halfway through a cross-fade the cards are halfway to the sky");
-    // Depth writes come back: a plain tree after a fade covers what it did.
     LodState plain = settled_at(2.f);
     lods.add(chain, plain, 2.f, 0.016f, at_origin);
     check(render().covered == full.covered,
           "the frame after a cross-fade draws normally");
 
-    // The same fade over a ground plane the game drew first. The plane sits
-    // in raylib's render batch until something flushes it, and a fade that
-    // writes no depth disappears under it if the batch outlives the flush.
     LodState over_ground = settled_at(90.f);
     lods.add(chain, over_ground, 400.f, 0.125f, at_origin);
     check(render(/*ground=*/true).other > 300,
           "a cross-fade stays visible over batched ground");
   }
 
-  // Reduced motion and invalid chains, in pixels.
   {
     LodState state = settled_at(2.f);
     lods.add(chain, state, 25.f, 0.016f, at_origin, /*reduced_motion=*/true);

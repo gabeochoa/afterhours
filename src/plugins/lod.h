@@ -11,11 +11,6 @@
 // it is `margin` inside it, so one hovering on the line does not switch every
 // frame. cartographer's switch at 35m going out and 25m coming back is a
 // threshold of 30 with a margin of about 0.17.
-//
-// LodThreshold gives each boundary its own margin and swap rule, and LodState
-// turns a level change into a transition a renderer can draw. lod_chain.h
-// puts representations (a model, a low model, cards, nothing) on the levels
-// and draws copies through them; this header stays free of any backend.
 
 #include <algorithm>
 #include <initializer_list>
@@ -23,28 +18,13 @@
 
 namespace afterhours {
 
-// How one representation gives way to the next. Instant is the old behaviour
-// and the default everywhere.
+// CrossFade writes no depth (back faces show); Dither stays opaque.
 enum struct LodSwap {
   Instant,
-  // Both representations draw, alpha-blended. Honest about its cost: the
-  // fading pass cannot write depth (the two copies would hide each other
-  // partway through), so a fading copy shows its own back faces through its
-  // front and overlapping fades are not sorted. Fine for foliage and ghosts,
-  // wrong for a building.
   CrossFade,
-  // Both representations draw opaque, each keeping a complementary share of
-  // the pixels on a fixed 4x4 screen pattern, so depth stays correct and
-  // nothing turns see-through. The pattern is visible close up, which is the
-  // trade every dithered LOD makes.
   Dither,
 };
 
-// One boundary between two levels. `distance` is where the next level starts,
-// `margin` is this boundary's own hysteresis as a fraction of it (a wide
-// margin on the cards boundary, a narrow one where copies vanish), and
-// `swap` says how a crossing draws. fade_seconds defaults to the 0.25s the
-// library's other fades use (intro_sequence).
 struct LodThreshold {
   float distance = 0.f;
   float margin = 0.15f;
@@ -93,38 +73,30 @@ struct Lod {
         std::span<const float>(thresholds.begin(), thresholds.size()), margin);
   }
 
-  // Per-threshold margins: the same walk, but boundary i uses
-  // thresholds[i].margin in both directions instead of one shared value.
   int update(float distance, std::span<const LodThreshold> thresholds) {
-    int n = static_cast<int>(thresholds.size());
-    if (level > n) level = n;
-    auto at = [&](int i) { return thresholds[static_cast<size_t>(i)]; };
-    while (level < n && distance > at(level).distance * (1.f + at(level).margin))
-      level++;
-    while (level > 0 &&
-           distance < at(level - 1).distance * (1.f - at(level - 1).margin))
-      level--;
-    return level;
+    return walk(distance, thresholds, false);
   }
 
   int update_sq(float distance_sq, std::span<const LodThreshold> thresholds) {
+    return walk(distance_sq, thresholds, true);
+  }
+
+private:
+  int walk(float distance, std::span<const LodThreshold> thresholds,
+           bool squared) {
     int n = static_cast<int>(thresholds.size());
     if (level > n) level = n;
-    auto sq = [](float v) { return v * v; };
-    auto at = [&](int i) { return thresholds[static_cast<size_t>(i)]; };
-    while (level < n &&
-           distance_sq > sq(at(level).distance * (1.f + at(level).margin)))
-      level++;
-    while (level > 0 &&
-           distance_sq < sq(at(level - 1).distance * (1.f - at(level - 1).margin)))
-      level--;
+    auto bound = [&](int i, float sign) {
+      const LodThreshold &t = thresholds[static_cast<size_t>(i)];
+      float v = t.distance * (1.f + sign * t.margin);
+      return squared ? v * v : v;
+    };
+    while (level < n && distance > bound(level, 1.f)) level++;
+    while (level > 0 && distance < bound(level - 1, -1.f)) level--;
     return level;
   }
 };
 
-// What to draw for one copy this frame. `level` is where it belongs now;
-// while a swap runs, `from` is the level it is leaving and `t` runs 0..1
-// (the incoming level's share). from == level means there is no swap.
 struct LodBlend {
   int level = 0;
   int from = 0;
@@ -134,14 +106,6 @@ struct LodBlend {
   [[nodiscard]] bool transitioning() const { return from != level; }
 };
 
-// One copy's LOD state across frames: its Lod, plus the swap in progress.
-//
-// The first update snaps, even far away, because a copy spawning at distance
-// has nothing to fade from. A jump across several boundaries fades straight
-// from the old level to the new one under the first boundary it crossed, and
-// a change of mind midway through a fade starts again from the level it was
-// heading to, not from a half-blended pair. `reduced_motion` makes every
-// swap instant; the caller owns that setting, as it does for UI motion.
 struct LodState {
   Lod lod;
   int from = 0;
@@ -167,7 +131,6 @@ struct LodState {
     return advance(before, now, thresholds, dt, reduced_motion);
   }
 
-  // The blend as it stands, without moving time or distance.
   [[nodiscard]] LodBlend blend() const {
     if (from == lod.level || fade_seconds <= 0.f) return {lod.level, lod.level, 1.f, swap};
     float t = std::clamp(elapsed / fade_seconds, 0.f, 1.f);
@@ -183,8 +146,6 @@ private:
       return blend();
     }
     if (now != before && !thresholds.empty()) {
-      // The first boundary crossed: going out that is the old level's outer
-      // threshold, coming back the one just inside the old level.
       int crossed = now > before ? before : before - 1;
       crossed = std::clamp(crossed, 0, static_cast<int>(thresholds.size()) - 1);
       const LodThreshold &rule = thresholds[static_cast<size_t>(crossed)];

@@ -160,17 +160,9 @@ inline void set_model_shader(ModelType &model, ShaderType shader) {
     model.materials[i].shader = shader;
 }
 
-// The screen-door half of a dithered LOD swap (lod_chain.h). A shader built
-// with detail_models::LOD_DITHER_GLSL reads an int uniform `lodDither`:
-// In keeps the pixels whose pattern value is under the swap's t, Out keeps
-// exactly the rest, so the incoming and outgoing representations partition
-// the screen instead of overlapping or leaving holes.
 enum struct LodDither { Off = 0, In = 1, Out = 2 };
 
 namespace detail_models {
-// 4x4 Bayer pattern on gl_FragCoord, shared by load_instancing_shader and
-// the house_of_cards card shader: both halves of a swap have to agree on
-// which pixels are whose, so there is one copy of the pattern.
 inline const char *LOD_DITHER_GLSL = R"(
 uniform int lodDither;
 float lod_bayer() {
@@ -213,8 +205,6 @@ uniform vec4 colDiffuse;
 out vec4 finalColor;
 )") + detail_models::LOD_DITHER_GLSL + R"(
 void main() {
-  // Dithered, the tint's alpha is the swap's t rather than a blend factor,
-  // and the pixel that survives draws opaque.
   lod_discard_dithered(fragTint.a);
   vec4 tint = vec4(fragTint.rgb, lodDither == 0 ? fragTint.a : 1.0);
   finalColor = texture(texture0, fragTexCoord) * colDiffuse * tint;
@@ -230,10 +220,6 @@ void main() {
   return shader;
 }
 
-// Points a shader's `lodDither` uniform at one half of a dithered swap, or
-// back to Off. False when the shader has no such uniform (a game's own
-// instancing shader that never included the snippet), so the caller can say
-// so instead of quietly drawing both representations whole.
 inline bool set_lod_dither(ShaderType shader, LodDither mode) {
   int loc = raylib::GetShaderLocation(shader, "lodDither");
   if (loc < 0) return false;

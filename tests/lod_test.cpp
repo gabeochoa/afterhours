@@ -1,8 +1,5 @@
 // lod_test.cpp
 // Lod::update under the none backend: levels change at threshold * (1 +/-
-// margin), not at the threshold, so a copy hovering on the line holds. The
-// second half covers per-threshold margins and LodState's swaps; what a swap
-// looks like in pixels is lod_chain_test's job.
 
 #define FMT_HEADER_ONLY
 #define AFTER_HOURS_USE_NONE
@@ -86,11 +83,7 @@ int main() {
     check(c.update_sq(24.f * 24.f, {30.f}, 1.f / 6.f) == 0, "update_sq comes back past the margin");
   }
 
-  // --- per-threshold margins ---
 
-  // A wide margin where cards take over, a narrow one where copies vanish.
-  // One shared margin could not express both, and the same distance past
-  // each line must do different things.
   {
     std::vector<LodThreshold> rules{{10.f, 0.5f}, {100.f, 0.05f}};
     Lod lod;
@@ -110,13 +103,11 @@ int main() {
     check(same, "per-threshold update_sq matches update");
   }
 
-  // --- swaps ---
 
   {
     std::vector<LodThreshold> rules{{10.f, 0.f, LodSwap::Dither, 0.25f},
                                     {100.f, 0.f, LodSwap::CrossFade, 0.5f}};
 
-    // Spawning far away snaps: there is nothing to fade from.
     LodState spawned;
     LodBlend first = spawned.update(500.f, rules, 0.016f);
     check(first.level == 2 && !first.transitioning(),
@@ -137,7 +128,6 @@ int main() {
     check(done.level == 1 && !done.transitioning() && done.t == 1.f,
           "the swap finishes and stays finished");
 
-    // Each boundary brings its own kind and duration, in both directions.
     LodBlend out = st.update(200.f, rules, 0.f);
     check(out.swap == LodSwap::CrossFade && out.from == 1 && out.level == 2,
           "the outer boundary cross-fades");
@@ -147,8 +137,6 @@ int main() {
               back.level == 1 && back.t > 0.49f && back.t < 0.51f,
           "coming back over the outer boundary uses its rule and its 0.5s");
 
-    // A teleport across both boundaries fades straight from old to new under
-    // the first boundary crossed, rather than visiting the middle level.
     LodState jump;
     jump.update(1.f, rules, 0.016f);
     LodBlend teleported = jump.update(500.f, rules, 0.f);
@@ -156,7 +144,6 @@ int main() {
               teleported.swap == LodSwap::Dither,
           "a multi-level jump swaps old level for new");
 
-    // Changing direction midway restarts from the level it was heading to.
     LodState fickle;
     fickle.update(1.f, rules, 0.016f);
     fickle.update(20.f, rules, 0.125f);
@@ -164,7 +151,6 @@ int main() {
     check(reversed.level == 0 && reversed.from == 1 && reversed.t == 0.f,
           "reversing mid-fade starts again from the target level");
 
-    // Instant, a zero duration, and reduced motion all land in one frame.
     std::vector<LodThreshold> instant{{10.f, 0.f, LodSwap::Instant, 0.25f}};
     LodState a; a.update(1.f, instant, 0.f);
     check(!a.update(20.f, instant, 0.f).transitioning(), "instant swaps at once");
@@ -180,8 +166,6 @@ int main() {
     check(!d.update(20.f, rules, 0.f, /*reduced_motion=*/true).transitioning(),
           "turning reduced motion on ends a swap already running");
 
-    // A chain that loses its thresholds, and a state asked through squared
-    // distance, both settle instead of indexing past the end.
     LodState e;
     e.update(500.f, rules, 0.f);
     check(e.update(500.f, std::span<const LodThreshold>{}, 0.f).level == 0,
