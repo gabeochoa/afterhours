@@ -73,6 +73,38 @@ int main() {
   check(occurrences(report, "tail marker one") == 1,
         "a second install does not chain the sink twice");
 
+  check(afterhours::crash::set_context("level", "broadcast-07"),
+        "context records");
+  check(afterhours::crash::set_context("graph", "cam1 -> switcher -> out"),
+        "a second key records");
+  check(afterhours::crash::set_context("level", "broadcast-08"),
+        "the same key updates in place");
+  check(!afterhours::crash::set_context("", "x"), "an empty key refuses");
+  check(!afterhours::crash::set_context("x", nullptr), "a null value refuses");
+  const std::string long_value(900, 'n');
+  check(afterhours::crash::set_context("notes", long_value.c_str()),
+        "a long value is kept, truncated");
+  afterhours::crash::set_entity_count(1234);
+  check(afterhours::crash::detail::write_report_file("SIGTEST (context)"),
+        "the writer writes context");
+  const std::string with_context = read_all(path);
+  check(with_context.find("entities: 1234") != std::string::npos,
+        "the entity count is in the report");
+  check(with_context.find("level: broadcast-08") != std::string::npos &&
+            with_context.find("broadcast-07") == std::string::npos,
+        "only the latest value for a key");
+  check(with_context.find("cam1 -> switcher -> out") != std::string::npos,
+        "the game's own payload is there");
+  check(with_context.find("...") != std::string::npos &&
+            with_context.find(long_value) == std::string::npos,
+        "truncation is visible, not silent");
+  for (int i = 0; i < 20; ++i)
+    afterhours::crash::set_context(("key" + std::to_string(i)).c_str(), "v");
+  check(!afterhours::crash::set_context("one-too-many", "v"),
+        "a full table refuses instead of evicting the level");
+  check(afterhours::crash::set_context("level", "broadcast-09"),
+        "but a known key still updates");
+
   afterhours::crash::uninstall();
   check(log_sink_fn == sink_before, "uninstall restores the previous log sink");
   check(!afterhours::crash::detail::write_report_file("SIGTEST (after)"),
@@ -87,6 +119,7 @@ int main() {
     const pid_t pid = fork();
     if (pid == 0) {
       afterhours::crash::install(sys_path.string().c_str());
+      afterhours::crash::set_context("level", "child-level");
       afterhours::SystemManager sm;
       sm.register_update_system([](float) {
         if (log_sink_fn)
@@ -94,6 +127,8 @@ int main() {
         std::abort();
       });
       afterhours::Entities entities;
+      for (int i = 0; i < 5; ++i)
+        entities.push_back(std::make_shared<afterhours::Entity>());
       sm.tick(entities, 0.016f);
       _exit(0);
     }
@@ -108,6 +143,10 @@ int main() {
           "the file names the system SystemManager was running");
     check(file.find("last words from inside the system") != std::string::npos,
           "the file's log tail has the system's last log line");
+    check(file.find("entities: 5") != std::string::npos,
+          "SystemManager snapshotted the collection size before the abort");
+    check(file.find("level: child-level") != std::string::npos,
+          "context set before the crash is in the child's report");
     std::filesystem::remove(sys_path);
   }
 

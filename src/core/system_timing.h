@@ -1,5 +1,7 @@
 #pragma once
 
+#include <csignal>
+
 #ifndef AFTERHOURS_ENABLE_PROFILING
 #define AFTERHOURS_ENABLE_PROFILING 0
 #endif
@@ -12,11 +14,18 @@ inline const char *&running_system() {
   static const char *name = nullptr;
   return name;
 }
+inline volatile std::sig_atomic_t &entity_count() {
+  static volatile std::sig_atomic_t count = -1;
+  return count;
+}
 } // namespace detail
 inline void set_running_system(const char *name) {
   detail::running_system() = name;
 }
 inline const char *running_system() { return detail::running_system(); }
+// Entities in the collection when the last system started; -1 before any ran.
+inline void set_entity_count(int count) { detail::entity_count() = count; }
+inline int entity_count() { return detail::entity_count(); }
 } // namespace crash
 } // namespace afterhours
 

@@ -158,6 +158,53 @@ inline constexpr int fatal_signals[] = {SIGSEGV, SIGABRT,
 #endif
                                         SIGILL, SIGFPE};
 
+inline constexpr std::size_t context_entry_count = 16;
+inline constexpr std::size_t context_key_length = 48;
+inline constexpr std::size_t context_value_length = 512;
+
+struct ContextEntry {
+  char key[context_key_length] = {};
+  char value[context_value_length] = {};
+};
+
+inline ContextEntry (&context_entries())[context_entry_count] {
+  static ContextEntry entries[context_entry_count] = {};
+  return entries;
+}
+
+inline volatile std::sig_atomic_t &context_updating() {
+  static volatile std::sig_atomic_t updating = 0;
+  return updating;
+}
+
+inline void copy_truncated(char *out, std::size_t capacity, const char *text) {
+  const std::size_t length = std::strlen(text);
+  if (length < capacity) {
+    std::memcpy(out, text, length + 1);
+    return;
+  }
+  std::memcpy(out, text, capacity - 4);
+  std::memcpy(out + capacity - 4, "...", 4);
+}
+
+inline void write_context(std::FILE *out) {
+  if (entity_count() >= 0)
+    std::fprintf(out, "entities: %d\n", entity_count());
+  if (context_updating()) {
+    std::fprintf(out, "context: being updated when it crashed\n");
+    return;
+  }
+  bool any = false;
+  for (const auto &entry : context_entries()) {
+    if (entry.key[0] == '\0')
+      continue;
+    if (!any)
+      std::fprintf(out, "context:\n");
+    any = true;
+    std::fprintf(out, "  %s: %s\n", entry.key, entry.value);
+  }
+}
+
 inline bool write_report_file(const char *what) {
   if (report_path_buffer()[0] == '\0')
     return false;
@@ -169,6 +216,7 @@ inline bool write_report_file(const char *what) {
     std::fprintf(out, "while running system: %s\n", running_system());
   else
     std::fprintf(out, "not inside a system\n");
+  write_context(out);
   std::fprintf(out, "backtrace:\n");
   write_backtrace_to(out);
   const std::size_t written = static_cast<std::size_t>(tail_written());
@@ -191,6 +239,12 @@ inline void report(const char *what) {
     report_line(std::string("while running system: ") + running_system());
   else
     report_line("not inside a system");
+  if (entity_count() >= 0)
+    report_line("entities: " + std::to_string(entity_count()));
+  if (!context_updating())
+    for (const auto &entry : context_entries())
+      if (entry.key[0] != '\0')
+        report_line(std::string("  ") + entry.key + ": " + entry.value);
   // No flush needed, the sink writes a line at a time.
   write_backtrace();
 }
@@ -231,6 +285,37 @@ inline void on_terminate() {
 
 } // namespace detail
 
+// Fixed buffers a signal handler can read; call on change, main thread only.
+inline bool set_context(const char *key, const char *value) {
+  if (key == nullptr || key[0] == '\0' || value == nullptr)
+    return false;
+  detail::context_updating() = 1;
+  detail::ContextEntry *slot = nullptr;
+  for (auto &entry : detail::context_entries()) {
+    if (std::strncmp(entry.key, key, detail::context_key_length) == 0) {
+      slot = &entry;
+      break;
+    }
+    if (slot == nullptr && entry.key[0] == '\0')
+      slot = &entry;
+  }
+  if (slot == nullptr) {
+    detail::context_updating() = 0;
+    return false;
+  }
+  detail::copy_truncated(slot->key, detail::context_key_length, key);
+  detail::copy_truncated(slot->value, detail::context_value_length, value);
+  detail::context_updating() = 0;
+  return true;
+}
+
+inline void clear_context() {
+  detail::context_updating() = 1;
+  for (auto &entry : detail::context_entries())
+    entry = detail::ContextEntry{};
+  detail::context_updating() = 0;
+}
+
 // Call once at startup. Fine before the log file exists; it buffers.
 inline void install_handler() {
   if (detail::installed())
@@ -265,6 +350,7 @@ inline void uninstall() {
   detail::previous_sink() = nullptr;
   detail::sink_chained() = false;
   detail::report_path_buffer()[0] = '\0';
+  clear_context();
   detail::installed() = false;
 }
 

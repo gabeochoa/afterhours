@@ -654,7 +654,7 @@ struct SystemManager {
 #if AFTERHOURS_ENABLE_PROFILING
         profiling::detail::TimingScope timing;
 #endif
-        ProfileScope(const SystemBase *s, SystemPhase p)
+        ProfileScope(const SystemBase *s, SystemPhase p, std::size_t entities = 0)
 #if AFTERHOURS_ENABLE_PROFILING
             : timing(s->name(), p)
 #endif
@@ -663,6 +663,7 @@ struct SystemManager {
             // name whether or not anyone is profiling, and it is a pointer
             // store.
             crash::set_running_system(s->name().data());
+            crash::set_entity_count(static_cast<int>(entities));
             if (profile_hook()) {
                 sys = s;
                 phase = p;
@@ -719,7 +720,7 @@ struct SystemManager {
             if (!system_group_enabled(system.get()) ||
                 !system->advance_lifecycle(dt))
                 continue;
-            ProfileScope profile_scope(system.get(), phase);
+            ProfileScope profile_scope(system.get(), phase, entities.size());
             system->once(dt);
             profile_scope.entity_count = run_system_over(
                 *system, entities, dt, EntityHelper::get_default_collection(),
@@ -735,7 +736,7 @@ struct SystemManager {
             if (!system_group_enabled(system.get()) ||
                 !system->advance_lifecycle(dt))
                 continue;
-            ProfileScope profile_scope(system.get(), SystemPhase::Render);
+            ProfileScope profile_scope(system.get(), SystemPhase::Render, entities.size());
             system->once(dt);
             profile_scope.entity_count = run_system_over(
                 *system, entities, dt, EntityHelper::get_default_collection(),
