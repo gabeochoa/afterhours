@@ -48,27 +48,11 @@ struct RayCollisionType {
 
 // CPU mesh: the backend-free geometry builders produce. upload_mesh()
 // (per backend) turns one into a drawable MeshType.
-//
-// Two shapes are both first-class. Indexed, which is what the builders
-// make, shares vertices through indices. Non-indexed leaves indices empty
-// and stores three vertices per triangle, which is what a chunk of shaded
-// scenery or a pile of stones naturally is; draw_mesh_triangles can then
-// draw a shrinking prefix of it without re-uploading anything.
-//
-// colors is optional and empty by default. Filled, it holds one RGBA per
-// vertex and multiplies the draw's tint, so one mesh can carry a whole
-// quarry's tints in a single draw instead of a mesh per tint. Empty, the
-// upload doesn't create a colour stream at all, which is why an uncoloured
-// mesh still renders exactly as it did before this existed.
-//
-// Indices are 32-bit here, but raylib's Mesh stores them in 16 bits. That
-// backend refuses an index past 65535 with an error and an empty mesh
-// rather than narrowing it into a different vertex; a non-indexed mesh has
-// no such cap, and neither do the other backends, which keep the CpuMesh.
 struct CpuMesh {
   std::vector<Vector3Type> vertices;
   std::vector<Vector3Type> normals;
   std::vector<Vector2Type> texcoords;
+  // Empty, or one per vertex; empty indices = 3 vertices/triangle.
   std::vector<Color> colors;
   std::vector<std::uint32_t> indices;
 
@@ -114,16 +98,12 @@ inline Vector3Type transform_direction(const MatrixType &m, Vector3Type d) {
                   m.m2 * d.x + m.m6 * d.y + m.m10 * d.z});
 }
 
-// Which vertex a triangle corner is, for either shape. Callers have
-// already validated the mesh, so this doesn't check again.
 inline std::size_t mesh_corner(const CpuMesh &mesh, std::size_t triangle,
                                int corner) {
   const std::size_t i = triangle * 3 + static_cast<std::size_t>(corner);
   return mesh.indexed() ? mesh.indices[i] : i;
 }
 
-// Upload-time checks, shared so every backend refuses the same meshes.
-// u16_indices is raylib's limit, not the format's.
 inline bool mesh_uploadable(const CpuMesh &cpu, bool u16_indices) {
   if (!cpu.colors.empty() && cpu.colors.size() != cpu.vertices.size()) {
     log_error("upload_mesh: {} colours for {} vertices; colours are one per "

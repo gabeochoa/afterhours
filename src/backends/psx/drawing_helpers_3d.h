@@ -125,8 +125,6 @@ inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
                          tint);
 }
 
-// Recorded like a whole mesh; the registry keeps the real CpuMesh, so a
-// test can still read its colours and triangle count back.
 inline void draw_mesh_triangles(MeshType &mesh, MatrixType transform,
                                 Color tint, int triangle_count) {
   if (triangle_count <= 0)

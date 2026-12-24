@@ -1,12 +1,3 @@
-// cpu_mesh_colors_test.cpp
-// One mesh carrying its own tints. Rock Bottom split its quarry into
-// thousands of meshes by tint before packing a raw raylib mesh by hand,
-// and its piles are a non-indexed coloured mesh whose draw range shrinks
-// as stones leave. The test renders all of that headless: a triangle with
-// three distinct corners, an uncoloured mesh compared byte for byte
-// against a white-coloured one, a shrinking pile, and the uploads that
-// have to refuse rather than narrow an index into a different vertex.
-
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -89,9 +80,6 @@ static Color at(const RGBACapture &c, Camera3D cam, Vector3Type p) {
   return px(c, (int)std::lround(s.x), (int)std::lround(s.y));
 }
 
-// A heightfield with a colour per vertex: teal in the hollows through sand
-// to rust on the tops. Non-indexed, the way a chunk of shaded scenery
-// arrives.
 static CpuMesh quarry(bool coloured) {
   CpuMesh mesh;
   constexpr int NX = 28, NZ = 18;
@@ -146,7 +134,6 @@ int main() {
   };
   Camera3D cam = front_camera();
 
-  // --- Three corners, three colours ---------------------------------------
   CpuMesh tri;
   tri.vertices = {{-3, -2, 0}, {3, -2, 0}, {0, 2.5f, 0}};
   tri.colors = {{255, 0, 0, 255}, {0, 255, 0, 255}, {0, 0, 255, 255}};
@@ -177,7 +164,6 @@ int main() {
         "the tint multiplies vertex colours, so a green tint kills the red corner");
   unload_mesh(tri_mesh);
 
-  // --- Uncoloured renders exactly as it did --------------------------------
   CpuMesh cube = mesh_cube(3, 3, 3);
   CpuMesh white_cube = cube;
   white_cube.colors.assign(cube.vertices.size(), Color{255, 255, 255, 255});
@@ -200,7 +186,6 @@ int main() {
   unload_mesh(plain);
   unload_mesh(white);
 
-  // --- A pile whose range shrinks ------------------------------------------
   CpuMesh pile;
   for (int i = 0; i < 4; i++) {
     const float x = -3.6f + i * 2.4f;
@@ -235,7 +220,6 @@ int main() {
         "a partial draw puts the mesh's counts back");
   unload_mesh(pile_mesh);
 
-  // --- Uploads that refuse ---------------------------------------------------
   CpuMesh mismatch = tri;
   mismatch.colors.pop_back();
   captured.clear();
@@ -267,12 +251,10 @@ int main() {
         "the same geometry non-indexed has no cap");
   unload_mesh(flat);
 
-  // Ray picking sees both shapes.
   const RayType ray{{0, 0, -10}, {0, 0, 1}};
   check(get_ray_collision_mesh(ray, tri, identity()).hit,
         "a non-indexed mesh is pickable, not just drawable");
 
-  // --- The quarry ------------------------------------------------------------
   Camera3D view = cam;
   view.position = {0, 7.5f, 10.5f};
   view.target = {0, 0, -0.5f};
@@ -287,7 +269,6 @@ int main() {
   const RGBACapture before = render(view, [&] {
     draw_mesh(bare_mesh, identity(), Color{170, 150, 120, 255});
   });
-  // Distinct colours on screen is the honest measure of a gradient.
   const auto distinct = [](const RGBACapture &c) {
     std::vector<int> seen;
     for (size_t i = 0; i + 3 < c.pixels.size(); i += 4) {

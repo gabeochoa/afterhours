@@ -145,14 +145,10 @@ inline MeshType upload_mesh(const CpuMesh &cpu) {
       raylib::MemAlloc(static_cast<unsigned int>(nv * 3 * sizeof(float))));
   mesh.texcoords = static_cast<float *>(
       raylib::MemAlloc(static_cast<unsigned int>(nv * 2 * sizeof(float))));
-  // Null rather than a zero-byte allocation: that's how raylib tells a
-  // non-indexed mesh from an indexed one, in UploadMesh and DrawMesh both.
   if (cpu.indexed())
     mesh.indices = static_cast<unsigned short *>(raylib::MemAlloc(
         static_cast<unsigned int>(cpu.indices.size() *
                                   sizeof(unsigned short))));
-  // Same idea for colours. An uncoloured mesh gets no colour buffer at
-  // all, so nothing about its draw changes.
   if (!cpu.colors.empty())
     mesh.colors = static_cast<unsigned char *>(
         raylib::MemAlloc(static_cast<unsigned int>(nv * 4)));
@@ -190,20 +186,15 @@ inline void draw_mesh(MeshType &mesh, MatrixType transform, Color tint) {
   raylib::DrawMesh(mesh, material, transform);
 }
 
-// Draw the first triangle_count triangles. A pile that loses stones keeps
-// its upload and shrinks the range instead of rebuilding a mesh per throw,
-// which only works because the geometry was ordered with that in mind --
-// this is a prefix, not a window, and raylib's DrawMesh is why: it always
-// starts at zero. Counts past the mesh clamp, and zero draws nothing.
+// Prefix only, clamped; zero draws nothing.
 inline void draw_mesh_triangles(MeshType &mesh, MatrixType transform,
                                 Color tint, int triangle_count) {
   const int total = mesh.triangleCount;
-  const int wanted = std::max(0, std::min(triangle_count, total));
+  const int wanted = std::clamp(triangle_count, 0, total);
   if (wanted == 0)
     return;
   const int vertices = mesh.vertexCount;
   mesh.triangleCount = wanted;
-  // Indexed draws count elements, non-indexed ones count vertices.
   if (!mesh.indices)
     mesh.vertexCount = wanted * 3;
   draw_mesh(mesh, transform, tint);

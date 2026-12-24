@@ -557,7 +557,7 @@ inline void draw_mesh_triangles(MeshType &mesh, MatrixType transform,
     return;
   const CpuMesh &cpu = *it->second;
   const int wanted =
-      std::max(0, std::min(triangle_count, cpu.triangle_count()));
+      std::clamp(triangle_count, 0, cpu.triangle_count());
   if (wanted == 0)
     return;
   detail_3d::set_color(tint);
@@ -565,9 +565,6 @@ inline void draw_mesh_triangles(MeshType &mesh, MatrixType transform,
   for (int t = 0; t < wanted; t++)
     for (int k = 0; k < 3; k++) {
       const std::size_t i = detail_3d::mesh_corner(cpu, t, k);
-      // Vertex colours multiply the tint, which is what raylib's default
-      // shader does with colDiffuse. Uncoloured meshes never touch the
-      // colour again after the tint above.
       if (!cpu.colors.empty())
         detail_3d::set_color(Color{
             static_cast<unsigned char>(cpu.colors[i].r * tint.r / 255),
