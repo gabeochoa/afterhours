@@ -383,6 +383,7 @@ lighting_zones_test \
 	keymap_test \
 	label_clear_test \
 	hit_priority_test \
+	container_pointer_test \
 	pointer_owner_test \
 	two_trees_test \
 	text_selection_test \

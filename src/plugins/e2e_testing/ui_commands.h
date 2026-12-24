@@ -702,7 +702,7 @@ struct HandleClickLabelCommand : System<PendingE2ECommand> {
     ctx->mouse.pos = centre;
     ui::ResolveHitTarget<InputAction> resolver;
     resolver.context = ctx;
-    resolver.resolve();
+    resolver.resolve(false); // a probe: don't overwrite pointer answers
     const EntityID winner = ctx->hot_id;
     ctx->mouse.pos = saved_pos;
     ctx->hot_id = saved_hot;

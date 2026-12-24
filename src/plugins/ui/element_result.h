@@ -75,6 +75,51 @@ struct ElementResult {
     return *this;
   }
 
+  // Pointer questions a plain div or container can answer without borrowing
+  // a click listener (which would also make it a Tab stop) or hand-testing
+  // the mouse against its rect (which knows nothing of render layers, modal
+  // gates, or clips). Asking opts the element in for this frame's hit
+  // resolution; ResolveHitTarget then answers from the very walk that picks
+  // click targets, so these can never disagree with where a click lands.
+  // Like button()'s result, the answer is last frame's resolution, read
+  // while the screen rebuilds:
+  //
+  //   auto card = div(ctx, mk(parent, i), config);
+  //   if (card.clicked()) select(i);
+  //   held[i] = card.pressed_inside();  // style from it on the next build
+  //
+  // clicked() and pressed_inside() consume, in the sense a button does: the
+  // element becomes a hit candidate, so a card on top takes the press a
+  // button under it would have had, and a button inside the card still wins
+  // its own area. A disabled card blocks what is under it and answers no,
+  // matching a disabled button. Neither question makes the element
+  // focusable -- use button() when the keyboard has to reach it.
+  [[nodiscard]] bool clicked() const {
+    auto &q = element.addComponentIfMissing<HasPointerQuery>();
+    q.consuming_requested = true;
+    return q.clicked;
+  }
+  // The press began on this element and the pointer is still inside its
+  // clipped rect with the button down. Dragging off answers no; dragging
+  // back on answers yes again, because the press still belongs to it.
+  [[nodiscard]] bool pressed_inside() const {
+    auto &q = element.addComponentIfMissing<HasPointerQuery>();
+    q.consuming_requested = true;
+    return q.pressed_inside;
+  }
+  // The inspector's spelling: is this the topmost element under the pointer
+  // once render layer, paint order, clips, hidden/inert subtrees, and modal
+  // input gates are all honoured? Asking does not make the element a hit
+  // candidate, so an inspector can ask about every div on screen without
+  // eating a single click. A disabled element can still be the answer,
+  // because an inspector wants the element it can see; clicked() is the
+  // question that says no for disabled.
+  [[nodiscard]] bool pointer_inside_non_consuming() const {
+    auto &q = element.addComponentIfMissing<HasPointerQuery>();
+    q.inspector_requested = true;
+    return q.pointer_inside_non_consuming;
+  }
+
   template <typename T> T as() const { return std::get<T>(data); }
 
 private:
