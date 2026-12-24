@@ -19,20 +19,11 @@ struct Menu : System<DefaultUIContext> {
                           .with_flex_direction(FlexDirection::Column)
                           .with_gap(pixels(8))
                           .with_debug_name("menu"));
-    button(ctx, mk(column.ent(), 0),
-           ComponentConfig{}
-               .with_label("New game")
-               .with_size(ComponentSize{pixels(280), pixels(48)}));
-    button(ctx, mk(column.ent(), 1),
-           ComponentConfig{}
-               .with_label("Continue")
-               .with_size(ComponentSize{pixels(280), pixels(48)}));
-    state.last_button = button(ctx, mk(column.ent(), 2),
-           ComponentConfig{}
-               .with_label("Quit")
-               .with_size(ComponentSize{pixels(280), pixels(48)}))
-                        .ent()
-                        .id;
+    int i = 0;
+    for (const char *label : {"New game", "Continue", "Quit"})
+      state.last_button = button(ctx, mk(column.ent(), i++),
+          ComponentConfig{}.with_label(label)
+              .with_size(ComponentSize{pixels(280), pixels(48)})).ent().id;
   }
 };
 

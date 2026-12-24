@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for ah_unity.py and the Make glue around it.
-
-The game here is six tiny files and no afterhours headers, because what can
-break silently is the object list: a source dropped by a group, an excluded
-file also compiled loose, a plain file joining a neighbour, or unity
-turning itself on for development. The real UI fixture is
-tools/fixtures/unity-game, built in CI.
-Run: python3 -m unittest test_ah_unity (in tools/).
-"""
+"""ah_unity.py + Make glue tests. Run: python3 -m unittest test_ah_unity"""
 
 from __future__ import annotations
 
@@ -106,11 +98,8 @@ class GameCase(unittest.TestCase):
             "\t$(CXX) $^ -o $@\n")
 
     def make(self, *args):
-        env = dict(os.environ)
-        # Boulder's default CLT SDK cannot link; CI sets no SDKROOT and its
-        # own SDK is fine. Whatever the caller exported is passed through.
         return subprocess.run(["make", "-C", str(self.game), *args],
-                              capture_output=True, text=True, env=env)
+                              capture_output=True, text=True)
 
     def build(self, *args):
         done = self.make(*args, "build/game")
@@ -171,8 +160,7 @@ class MakeGlueTests(GameCase):
     ["sh", "-c", "command -v zig"], capture_output=True).returncode == 0,
     "needs zig")
 class ZigGlueTests(GameCase):
-    # The same tiny game, because the two kinds of glue make the same
-    # promises and only one of them is exercised by the fixture in CI.
+    # Both glues make the same promises; CI only builds Make fixture.
 
     def test_zig_groups_and_excludes(self):
         (self.game / "afterhours").symlink_to(ROOT)

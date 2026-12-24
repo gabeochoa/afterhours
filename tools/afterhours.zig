@@ -44,9 +44,7 @@ pub const Backend = enum { raylib, sokol, none, psx };
 /// backtraces without locals, none is for CI.
 pub const Debug = enum { full, modules, line, none };
 
-/// Unity groups are for clean builds, so the type names the builds that may
-/// have them. There is no development spelling: touching one screen rebuilds
-/// its group, which is the opposite of an edit loop.
+/// Clean builds only; no development spelling.
 pub const Unity = enum { off, ci, release };
 
 pub const Impl = struct {
@@ -74,8 +72,7 @@ pub const Options = struct {
     pch_dir: []const u8 = "build/afterhours/pch",
     unity: Unity = .off,
     unity_size: usize = 8,
-    /// Sources that stay their own object, with their profile's PCH: the way
-    /// out for a file whose statics collide with a neighbour's.
+    /// Own object + PCH: escape for colliding statics.
     unity_exclude: []const []const u8 = &.{},
     unity_dir: []const u8 = "build/afterhours/unity",
     /// Extra -D spellings, on the command line where a PCH can see them.
@@ -206,10 +203,7 @@ const Glue = struct {
                 append(b, &flags, &.{ "-include-pch", b.dupe(path) });
             }
         }
-        // Plain sources never join a group. They are plain because they
-        // define an implementation, replace logging, or carry configuration
-        // a neighbour must not see, and unity is precisely neighbours
-        // seeing each other.
+        // Plain sources never join: neighbours must not see their config.
         if (profile == null or self.options.unity == .off) {
             for (files) |file| self.addSource(b.path(file), flags.items);
             return;
@@ -227,10 +221,7 @@ const Glue = struct {
             }
         }
         if (grouped.items.len == 0) return;
-        // Generated while the graph is being worked out, like the PCH path:
-        // a changed source list is a changed group, and an unchanged group
-        // keeps its timestamp. Zig's content cache keys the object by the
-        // generated file and the depfile clang leaves for it.
+        // Unchanged groups keep timestamps; Zig caches by file+depfile.
         var argv: Strings = .empty;
         append(b, &argv, &.{
             self.options.python,
@@ -264,11 +255,7 @@ const Glue = struct {
     fn implSource(self: Glue, sub_path: []const u8) void {
         // Never with a PCH: these define the sentinels that say they were
         // compiled, or SOKOL_IMPL.
-        self.exe.root_module.addCSourceFile(.{
-            .file = .{ .cwd_relative = self.b.fmt("{s}/{s}", .{ self.root, sub_path }) },
-            .flags = self.flags,
-            .language = self.language,
-        });
+        self.addSource(.{ .cwd_relative = self.b.fmt("{s}/{s}", .{ self.root, sub_path }) }, self.flags);
     }
 };
 

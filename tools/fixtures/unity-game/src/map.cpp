@@ -19,20 +19,11 @@ struct Map : System<DefaultUIContext> {
                           .with_flex_direction(FlexDirection::Column)
                           .with_gap(pixels(8))
                           .with_debug_name("map"));
-    button(ctx, mk(column.ent(), 0),
-           ComponentConfig{}
-               .with_label("North")
-               .with_size(ComponentSize{pixels(260), pixels(40)}));
-    button(ctx, mk(column.ent(), 1),
-           ComponentConfig{}
-               .with_label("South")
-               .with_size(ComponentSize{pixels(260), pixels(40)}));
-    state.last_button = button(ctx, mk(column.ent(), 2),
-           ComponentConfig{}
-               .with_label("Camp")
-               .with_size(ComponentSize{pixels(260), pixels(40)}))
-                        .ent()
-                        .id;
+    int i = 0;
+    for (const char *label : {"North", "South", "Camp"})
+      state.last_button = button(ctx, mk(column.ent(), i++),
+          ComponentConfig{}.with_label(label)
+              .with_size(ComponentSize{pixels(260), pixels(40)})).ent().id;
   }
 };
 

@@ -19,28 +19,11 @@ struct Inventory : System<DefaultUIContext> {
                           .with_flex_direction(FlexDirection::Column)
                           .with_gap(pixels(8))
                           .with_debug_name("inventory"));
-    button(ctx, mk(column.ent(), 0),
-           ComponentConfig{}
-               .with_label("Sword")
-               .with_size(ComponentSize{pixels(360), pixels(32)}));
-    button(ctx, mk(column.ent(), 1),
-           ComponentConfig{}
-               .with_label("Shield")
-               .with_size(ComponentSize{pixels(360), pixels(32)}));
-    button(ctx, mk(column.ent(), 2),
-           ComponentConfig{}
-               .with_label("Potion")
-               .with_size(ComponentSize{pixels(360), pixels(32)}));
-    button(ctx, mk(column.ent(), 3),
-           ComponentConfig{}
-               .with_label("Key")
-               .with_size(ComponentSize{pixels(360), pixels(32)}));
-    state.last_button = button(ctx, mk(column.ent(), 4),
-           ComponentConfig{}
-               .with_label("Map")
-               .with_size(ComponentSize{pixels(360), pixels(32)}))
-                        .ent()
-                        .id;
+    int i = 0;
+    for (const char *label : {"Sword", "Shield", "Potion", "Key", "Map"})
+      state.last_button = button(ctx, mk(column.ent(), i++),
+          ComponentConfig{}.with_label(label)
+              .with_size(ComponentSize{pixels(360), pixels(32)})).ent().id;
   }
 };
 

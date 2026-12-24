@@ -94,9 +94,7 @@ jobs:
           output/mcp_server_test.exe
 
   unity:
-    # The glue a game includes, built the way a game builds it. Unity is a
-    # clean-build win and an edit-loop loss, so this job is also where the
-    # development spelling is proved not to exist.
+    # Build the glue as a game does; no development unity spelling.
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -107,17 +105,6 @@ jobs:
       - name: Build glue unit tests
         working-directory: tools
         run: python3 -m unittest test_ah_unity test_ah_pch test_ah_tests
-
-      - name: Unity has no development spelling
-        working-directory: tools/fixtures/unity-game
-        shell: bash
-        run: |
-          for spelling in 1 dev true; do
-            if make AH_UNITY=$spelling ah-print; then
-              echo "AH_UNITY=$spelling was accepted"
-              exit 1
-            fi
-          done
 
       - name: Loose, CI groups and release groups print the same thing
         working-directory: tools/fixtures/unity-game

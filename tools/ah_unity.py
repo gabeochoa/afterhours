@@ -1,24 +1,5 @@
 #!/usr/bin/env python3
-"""Generate unity translation units for one profile's sources.
-
-    python3 tools/ah_unity.py --out build/afterhours/unity --profile ui \
-        --size 8 src/main.cpp src/hud.cpp src/settings.cpp
-
-Prints the generated files, space separated. tools/afterhours.mk and
-tools/afterhours.zig call this while they are still working out their object
-lists, so a changed source list is a changed group rather than a stale one,
-and a group whose content did not change keeps its timestamp.
-
-Groups are contiguous in the order the game listed. That is less clever than
-balancing by file size and more useful: related screens stay together, and
-the game can reorder or exclude a file whose statics collide with its
-neighbour's and know exactly what moved. Compile cost here is mostly the
-headers every file shares, so source bytes were a weak proxy anyway.
-
-This does not decide whether unity is allowed. The glue does, and the answer
-is CI and release clean builds only: touching one screen rebuilds its group,
-which is the opposite of an edit loop.
-"""
+"""Generate unity TUs for one profile, contiguous in listed order."""
 
 from __future__ import annotations
 
@@ -42,9 +23,7 @@ def generated(profile: str, at: int, members: list[Path]) -> str:
         "// unity and why a colliding file belongs in the exclude list.",
         "",
     ]
-    # Absolute, quoted includes. The compiler's depfile then lists every
-    # member and every header, so an edit rebuilds the group it is in, and
-    # ah_pch.py check follows the same includes before a PCH is allowed.
+    # Absolute quoted includes: depfile and PCH check see members.
     lines += [f'#include "{member}"' for member in members]
     return "\n".join(lines) + "\n"
 
@@ -74,8 +53,7 @@ def write_groups(out: Path, profile: str, size: int,
         if not path.is_file() or path.read_text() != text:
             path.write_text(text)
         written.append(path)
-    # A group that no longer exists must not be linked by a stale object
-    # list somebody cached, or read as current by a person.
+    # Stale groups must not be linked or read as current.
     for stale in out.glob(f"{profile}-*.cpp"):
         if stale not in written:
             stale.unlink()
