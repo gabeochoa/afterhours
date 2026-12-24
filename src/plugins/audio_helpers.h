@@ -21,6 +21,7 @@
 #undef STB_VORBIS_HEADER_ONLY
 #endif
 #include "../logging.h"
+#include "sound_playhead.h"
 #include "../warn_once.h"
 
 namespace afterhours {
@@ -39,12 +40,43 @@ inline void SetAudioStreamBufferSizeDefault(int size) {
   raylib::SetAudioStreamBufferSizeDefault(size);
 }
 
-inline void PlaySound(raylib::Sound sound) { raylib::PlaySound(sound); }
-inline void StopSound(raylib::Sound sound) { raylib::StopSound(sound); }
-inline void PauseSound(raylib::Sound sound) { raylib::PauseSound(sound); }
-inline void ResumeSound(raylib::Sound sound) { raylib::ResumeSound(sound); }
+// Raylib exposes no Sound playhead, so ours is bookkeeping over the
+// calls below, keyed by the sound's audio buffer -- the one stable
+// identity a Sound value carries (aliases get their own buffer, test
+// doubles with a null buffer are simply not tracked). See
+// sound_playhead.h for what that can and cannot promise.
+inline SoundPlayheads &sound_playheads() {
+  static SoundPlayheads playheads;
+  return playheads;
+}
+inline float GetSoundTimeLength(raylib::Sound sound) {
+  return sound.stream.sampleRate > 0
+             ? static_cast<float>(sound.frameCount) /
+                   static_cast<float>(sound.stream.sampleRate)
+             : 0.f;
+}
+inline float GetSoundTimePlayed(raylib::Sound sound) {
+  return static_cast<float>(sound_playheads().position(sound.stream.buffer));
+}
+inline void PlaySound(raylib::Sound sound) {
+  raylib::PlaySound(sound);
+  sound_playheads().play(sound.stream.buffer, GetSoundTimeLength(sound));
+}
+inline void StopSound(raylib::Sound sound) {
+  raylib::StopSound(sound);
+  sound_playheads().stop(sound.stream.buffer);
+}
+inline void PauseSound(raylib::Sound sound) {
+  raylib::PauseSound(sound);
+  sound_playheads().pause(sound.stream.buffer);
+}
+inline void ResumeSound(raylib::Sound sound) {
+  raylib::ResumeSound(sound);
+  sound_playheads().resume(sound.stream.buffer);
+}
 inline void SetSoundPitch(raylib::Sound sound, float pitch) {
   raylib::SetSoundPitch(sound, pitch);
+  sound_playheads().set_pitch(sound.stream.buffer, pitch);
 }
 inline void SetSoundPan(raylib::Sound sound, float pan) {
   raylib::SetSoundPan(sound, pan);
@@ -55,7 +87,12 @@ inline bool IsSoundPlaying(raylib::Sound sound) {
 inline void SetSoundVolume(raylib::Sound sound, float volume) {
   raylib::SetSoundVolume(sound, volume);
 }
-inline void UnloadSound(raylib::Sound sound) { raylib::UnloadSound(sound); }
+inline void UnloadSound(raylib::Sound sound) {
+  // Before raylib frees the buffer the playhead is keyed by: a later
+  // sound allocated at the same address must not inherit this position.
+  sound_playheads().forget(sound.stream.buffer);
+  raylib::UnloadSound(sound);
+}
 inline raylib::Sound LoadSound(const char *filename) {
   return raylib::LoadSound(filename);
 }
@@ -66,6 +103,7 @@ inline SoundType LoadSoundAlias(SoundType source) {
   return raylib::LoadSoundAlias(source);
 }
 inline void UnloadSoundAlias(SoundType alias) {
+  sound_playheads().forget(alias.stream.buffer);
   raylib::UnloadSoundAlias(alias);
 }
 
@@ -665,6 +703,26 @@ inline void SetSoundPan(SoundType sound, float pan) {
   if (auto *v = audio_detail::find_sound(sound.id))
     v->pan = std::clamp(pan, 0.f, 1.f);
 }
+// The mixer's own playhead, not bookkeeping: Voice::pos is where the
+// next callback will read, so pause freezes it for free and a sound
+// nobody has mixed yet honestly reads zero.
+inline float GetSoundTimeLength(SoundType sound) {
+  std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
+  auto *v = audio_detail::find_sound(sound.id);
+  if (!v || !v->audio || v->audio->sample_rate <= 0 || v->audio->channels <= 0)
+    return 0.f;
+  return static_cast<float>(v->audio->samples.size() / v->audio->channels) /
+         static_cast<float>(v->audio->sample_rate);
+}
+inline float GetSoundTimePlayed(SoundType sound) {
+  std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
+  auto *v = audio_detail::find_sound(sound.id);
+  if (!v || !v->audio || v->audio->sample_rate <= 0 || v->audio->channels <= 0)
+    return 0.f;
+  const double total =
+      static_cast<double>(v->audio->samples.size() / v->audio->channels);
+  return static_cast<float>(std::min(v->pos, total) / v->audio->sample_rate);
+}
 
 bool export_wav(const char *path, std::span<const float> samples,
                 int sample_rate, int channels);
@@ -975,6 +1033,9 @@ inline bool IsSoundPlaying(SoundType) { return false; }
 inline void SetSoundVolume(SoundType, float) {}
 inline void SetSoundPitch(SoundType, float) {}
 inline void SetSoundPan(SoundType, float) {}
+// No device, no decoded sound, no playhead: zero rather than a guess.
+inline float GetSoundTimePlayed(SoundType) { return 0.f; }
+inline float GetSoundTimeLength(SoundType) { return 0.f; }
 inline WaveType LoadWave(const char *) { return {}; }
 inline void UnloadWave(WaveType) {}
 inline bool ExportWave(WaveType, const char *) { return false; }
