@@ -1,11 +1,3 @@
-// The runner knows which frames nothing will read, including the
-// frames scripts actually wait through.
-//
-// A host loop, not a unit test of two booleans: it dispatches, asks,
-// always updates, renders only when told, and the screenshot at the
-// end of a wait has to show the settled frame. That last part is the
-// whole risk of skipping renders, and a count of skipped frames on
-// its own would pass a version that skipped one too many.
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/e2e_testing/runner.h>
 
@@ -115,8 +107,6 @@ TEST(wait_frames_is_the_wait_scripts_actually_use) {
   ui_test::ImmTestHarness h;
   Host host("mark_new\nwait_frames 30\nscreenshot settled\n");
   CHECK(host.run());
-  // The wait went mostly unrendered, every frame still updated, and
-  // the screenshot shows what the wait settled into.
   CHECK(host.skipped() >= 25);
   CHECK(host.updates == host.frames);
   CHECK(host.unread_pending == 0);
@@ -133,9 +123,6 @@ TEST(wait_seconds_and_settle_frames_skip_the_same_way) {
   CHECK(host.captured == "new:settled");
   CHECK(host.unread_pending == 0);
 
-  // A command's own settle is a wait too. Slow mode makes it long
-  // enough to count, which is also the mode a person watches, so the
-  // frame before the next dispatch still renders.
   Host slow("mark_new\nscreenshot settled\n");
   slow.runner.set_slow_mode(true, 0.5f);
   CHECK(slow.run());
@@ -166,7 +153,6 @@ TEST(a_wall_wait_renders_because_its_command_is_pending) {
   CHECK(host.run(2000, /*pace=*/true));
   CHECK(host.unread_pending == 0);
   CHECK(host.captured == "new:settled");
-  // Nothing loaded, and a runner before its first tick.
   E2ERunner empty;
   CHECK(!empty.will_read_render());
   CHECK(!empty.is_idle_waiting());

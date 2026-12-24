@@ -703,55 +703,18 @@ class E2ERunner {
         }
         return false;
     }
-    /// True when this tick sat inside a wait and the next one will too,
-    /// with no command pending, so nothing reads this frame's render.
-    ///
-    /// Every wait the runner has, not the one spelling it used to
-    /// recognise: `wait` seconds, `wait_frames` ticks, the settle a
-    /// command leaves behind it, and slow mode's addition to either.
-    /// `wait_frames` is how scripts actually wait -- Hanabi counted
-    /// 44,869 explicit frames across 663 scripts, essentially all of
-    /// them that command -- and it never touched the two fields the
-    /// old answer read, so a host that trusted it skipped almost
-    /// nothing and could reasonably conclude the optimisation did not
-    /// help. The wait state is the answer; which command put it there
-    /// is not, and a new wait-shaped command gets this for free by
-    /// setting a wait like the others.
-    ///
-    /// The last frame of a wait reports false, and that frame is the
-    /// one that matters: the tick that spends the remainder renders,
-    /// so a `screenshot` dispatched on the next tick captures the
-    /// settled frame rather than the one before the wait. A pending
-    /// command of any kind -- retrying, running, waiting on a wall
-    /// deadline, a fresh screenshot -- also reports false, because
-    /// its handler may read the capture, the visible text, or the
-    /// texture, and the runner cannot see which.
+    /// Inside any wait (seconds, frames, settle, slow), nothing pending.
+    /// Last wait frame reports false so the settled frame renders.
     bool is_idle_waiting() const {
         if (finished_ || commands_.empty()) return false;
         if (wait_ticks_ <= 0 && wait_time_ <= 0.f) return false;
         return !has_pending_commands();
     }
-    /// Will anything read this frame's render? The one answer a host
-    /// loop needs, asked after tick(dt) and before it decides to
-    /// render:
-    ///
-    ///     runner.tick(dt);
-    ///     const bool render = runner.will_read_render();
-    ///     tick_systems(dt);              // update always runs
-    ///     if (render) render_systems(dt);
-    ///
-    /// True while a command is pending or running, for a fresh
-    /// screenshot, on the frame before a dispatch, and on the last
-    /// frame of a wait; false only inside a wait nothing is pending
-    /// through, and once there is no script left. Update is not the
-    /// runner's to skip: animations, input release and the app's own
-    /// systems still owe those frames their dt, and a host probe that
-    /// reads ink on its own account (a latency watch, a sweep) has to
-    /// OR its own want in beside this one.
+    /// After tick(dt): false only in a pending-free wait or with no script.
+    /// Update always runs; host probes OR in their own want.
     bool will_read_render() const {
-        if (finished_ || commands_.empty()) return false;
-        if (needs_render() || has_pending_commands()) return true;
-        return !is_idle_waiting();
+        // Pending (fresh screenshots included) is never idle.
+        return !finished_ && !commands_.empty() && !is_idle_waiting();
     }
     bool has_commands() const { return !commands_.empty(); }
     size_t pending_command_count() const {
