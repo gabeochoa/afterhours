@@ -1,14 +1,3 @@
-// text_unit_diff_test.cpp
-// Per-unit text motion compared units by index, so inserting a word at
-// the front re-animated everything after it, a deleted word vanished
-// between frames, the easing was a hard-coded quad, and two thousand
-// characters needed eighty seconds of stagger before the last one
-// started.
-//
-// The state cases drive update_text_units directly; the pixel cases
-// render the real batched path at a frozen mid-crossfade, since "the old
-// word is still on screen" is a claim about paint. AH_UNIT_SHOT=<path>
-// writes that frame as a PNG.
 
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
@@ -31,8 +20,6 @@ bool near(float a, float b, float eps = 1e-3f) {
   return std::fabs(a - b) < eps;
 }
 
-// A bare entity with unit motion, for the cases that are about identity
-// and timing rather than paint.
 struct Units {
   Entity *e;
   explicit Units(TextUnitMotion cfg) : e(&EntityHelper::createEntity()) {
@@ -66,8 +53,6 @@ TextUnitMotion words() {
 }
 } // namespace
 
-// The inventory's own check. Index comparison called every one of these
-// units changed, because each had moved one place to the right.
 TEST(an_inserted_prefix_remaps_the_suffix) {
   Units u(words());
   u.show("two three four");
@@ -78,8 +63,6 @@ TEST(an_inserted_prefix_remaps_the_suffix) {
   CHECK(!u.active(1) && !u.active(2) && !u.active(3));
   CHECK(near(unit_draw(*u.e, 3).opacity, 1.f));
 
-  // And a suffix that's still arriving carries on from where it was,
-  // rather than starting again under its new index.
   Units v(words());
   v.show("two three");
   v.advance(0.1f);
@@ -92,7 +75,6 @@ TEST(an_inserted_prefix_remaps_the_suffix) {
   CHECK(unit_draw(*v.e, 2).opacity > before);
 }
 
-// Prefix and suffix alone can't see a kept word in a changed middle.
 TEST(the_middle_is_diffed_not_replaced_wholesale) {
   Units u(words());
   u.show("alpha bravo charlie delta echo");
@@ -104,7 +86,6 @@ TEST(the_middle_is_diffed_not_replaced_wholesale) {
   if (u.st().exits.size() == 2)
     CHECK(u.st().exits[0].text == "bravo" && u.st().exits[1].text == "delta");
 
-  // Reordering keeps a common subsequence rather than nothing.
   Units v(words());
   v.show("one two three four");
   v.settle();
@@ -148,7 +129,6 @@ TEST(the_stagger_is_capped_however_long_the_label_is) {
     CHECK(worst <= 1.f + 1e-4f);
     CHECK(worst > 0.9f); // capped, not collapsed to nothing
   }
-  // Short labels keep the step they asked for, and no cap means no cap.
   CHECK(near(stagger_delay(4, 5, 0.04f, StaggerOrder::Forward, 0, 1.f), 0.16f));
   CHECK(near(stagger_delay(1999, 2000, 0.04f, StaggerOrder::Forward, 0, 0.f),
              79.96f, 0.01f));
@@ -162,14 +142,11 @@ TEST(the_stagger_is_capped_however_long_the_label_is) {
 }
 
 TEST(the_mode_decides_how_a_unit_travels) {
-  // Unset is the timeline this always used: ease_out_quad puts a unit
-  // three quarters of the way there at half time.
   Units d(words());
   d.show("hello");
   d.advance(0.2f);
   CHECK(near(unit_draw(*d.e, 0).opacity, 0.75f));
 
-  // A timeline plays as written, and duration stops applying.
   TextUnitMotion slow = words();
   slow.mode = motion::Timeline{.keys = {{0.f, 0.f}, {2.f, 1.f}}};
   Units t(slow);
@@ -177,8 +154,6 @@ TEST(the_mode_decides_how_a_unit_travels) {
   t.advance(0.4f);
   CHECK(near(unit_draw(*t.e, 0).opacity, 0.2f));
 
-  // A bouncy spring overshoots the travel, which no quad ever did, while
-  // the opacity stays inside its ends.
   TextUnitMotion bouncy = words();
   bouncy.from_y = 20.f;
   bouncy.mode = motion::Spring::bouncy();
@@ -220,7 +195,6 @@ TEST(empty_text_at_both_ends) {
 }
 
 namespace {
-// The real label, through config and the batched renderer.
 struct Scene {
   ImmTestHarness h;
   std::string label;
@@ -263,7 +237,6 @@ struct Scene {
   }
 };
 
-// Ink, and pixels that differ, inside the label's own band.
 int dark(const RGBACapture &c) {
   int n = 0;
   for (int y = 85; y < 175; y++)
@@ -284,27 +257,8 @@ int differing(const RGBACapture &a, const RGBACapture &b) {
     }
   return n;
 }
-void dump_shot(const RGBACapture &c) {
-  const char *path = std::getenv("AH_UNIT_SHOT");
-  if (!path || c.width == 0)
-    return;
-  RGBACapture out;
-  out.width = 560;
-  out.height = 230;
-  out.pixels.resize(static_cast<size_t>(out.width) * out.height * 4);
-  for (int y = 0; y < out.height; y++)
-    for (int x = 0; x < out.width; x++)
-      for (int k = 0; k < 4; k++)
-        out.pixels[(static_cast<size_t>(y) * out.width + x) * 4 + k] =
-            c.pixels[(static_cast<size_t>(y) * c.width + x) * 4 + k];
-  raylib::Image img{out.pixels.data(), out.width, out.height, 1,
-                    raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-  raylib::ExportImage(img, path);
-}
 } // namespace
 
-// Mid-crossfade the frame is neither the old text nor the new one, which
-// only happens if both numbers are actually being painted.
 TEST(the_crossfade_paints_both_numbers) {
   Scene s("Score 1240 points");
   s.frame();
@@ -316,7 +270,6 @@ TEST(the_crossfade_paints_both_numbers) {
   s.frame();
   s.advance(0.10f);
   const RGBACapture mid = s.render();
-  dump_shot(mid);
 
   s.advance(10.f);
   s.frame(); // prunes the ghost
@@ -333,7 +286,6 @@ TEST(the_crossfade_paints_both_numbers) {
   CHECK(s.ent->get<HasTextUnitMotion>().exits.empty());
 }
 
-// Clearing a label fades it out instead of cutting to blank.
 TEST(a_cleared_label_still_paints_its_ghosts) {
   Scene s("Score 1240 points");
   s.frame();

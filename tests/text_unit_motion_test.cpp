@@ -102,10 +102,6 @@ int main() {
       const float before = tr.value();
       check(before > 0.f && before < 1.f, "unit is mid-flight before retarget");
       update_text_units(e, "one two five");
-      // The replacement crossfades rather than inheriting the old unit's
-      // tracks: "four" is still there at the opacity it had reached, and
-      // "five" arrives over it. The ink never blinks out, which is what
-      // the old assertion here was really protecting.
       const float entering = e.get<motion::HasTracks>().floats.at(unit_key(2, UnitProp::Opacity)).value();
       check(st.exits.size() == 2 && st.exits.back().text == "four" &&
                 std::fabs(unit_draw_at(e, st.exits.back().key).opacity - before) < 1e-4f,

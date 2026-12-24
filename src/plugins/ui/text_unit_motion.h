@@ -25,17 +25,7 @@ struct TextUnitMotion {
   float duration = 0.35f;
   float stagger = 0.04f;
   StaggerOrder order = StaggerOrder::Forward;
-  // How a unit travels. Unset keeps the timeline this always used --
-  // ease_out_quad over `duration` -- so the default flip can stay a
-  // separate decision. Set it and a spring springs, a timeline plays as
-  // written, and `duration` stops applying because the mode carries its
-  // own idea of how long things take.
   std::optional<motion::Mode> mode;
-  // The whole stagger may not take longer than this, in seconds. At the
-  // default step a 2000-character label used to need 80 seconds before
-  // its last letter even started; past the cap the step shrinks instead,
-  // which keeps the order and loses only the spacing. Zero or less means
-  // no cap, for a caller who really wants the long version.
   float max_total = 1.f;
 };
 
@@ -75,8 +65,6 @@ inline float stagger_delay(size_t index, size_t count, float step, StaggerOrder 
     break;
   }
   }
-  // Centre-out's furthest unit is half the run away, so capping against
-  // count-1 would shrink its step twice as much as it needed.
   const size_t furthest =
       order == StaggerOrder::CenterOut ? count / 2 : count - 1;
   if (max_total > 0.f && furthest > 0 &&
@@ -87,18 +75,11 @@ inline float stagger_delay(size_t index, size_t count, float step, StaggerOrder 
 
 enum struct UnitProp : size_t { X, Y, Opacity, Scale };
 constexpr size_t kUnitKeyBase = 1000;
-// Leaving units get keys of their own, well clear of the index keys a
-// label would need: an exit and the unit that replaced it are alive at
-// the same time, which is the entire point of a crossfade.
 constexpr size_t kExitKeyBase = 1000000;
 inline size_t unit_key(size_t index, UnitProp prop) {
   return kUnitKeyBase + index * 4 + static_cast<size_t>(prop);
 }
 
-// A unit the text no longer has, fading where it stood. `before` holds
-// the gaps and units that preceded it as the separate pieces the renderer
-// measured, because measuring their concatenation instead would put the
-// ghost a few pixels from where the unit actually was.
 struct ExitingUnit {
   std::string text;
   std::vector<std::string> before;
@@ -122,13 +103,7 @@ struct HasTextUnitMotion : BaseComponent {
 
 namespace text_unit_detail {
 
-// Which old unit each new unit is, or -1 for one that's genuinely new.
-//
-// Common prefix and suffix first, because that's what typing and a
-// changed number actually look like, then a longest common subsequence
-// over what's left so an inserted word in the middle doesn't make every
-// unit after it look changed. Index comparison did exactly that: adding
-// a word at the front re-animated the whole line.
+// Prefix/suffix, then bounded LCS; huge middles claim no identity.
 inline std::vector<int> diff_units(const std::vector<std::string> &old_units,
                                    const std::vector<std::string> &new_units) {
   const size_t n = old_units.size(), m = new_units.size();
@@ -148,9 +123,6 @@ inline std::vector<int> diff_units(const std::vector<std::string> &old_units,
   const size_t a = n - head - tail, b = m - head - tail;
   if (a == 0 || b == 0)
     return from;
-  // The table is a*b, and a label isn't a document. Past this the middle
-  // is a wholesale replacement anyway, so nothing in it claims identity
-  // rather than the frame paying for a table nobody will read.
   if (a * b > 4000000)
     return from;
   std::vector<int> table((a + 1) * (b + 1), 0);
@@ -190,8 +162,6 @@ inline void update_text_units(Entity &entity, const std::string &label) {
   auto &st = entity.get<HasTextUnitMotion>();
   auto &tracks = entity.addComponentIfMissing<motion::HasTracks>();
 
-  // Ghosts whose fade finished leave, tracks and all, or a label that
-  // changes every second would accumulate them forever.
   std::erase_if(st.exits, [&](const ExitingUnit &exit) {
     auto it = tracks.floats.find(exit.key + static_cast<size_t>(UnitProp::Opacity));
     const bool done = it == tracks.floats.end() || !it->second.active();
@@ -200,9 +170,6 @@ inline void update_text_units(Entity &entity, const std::string &label) {
         tracks.floats.erase(exit.key + p);
     return done;
   });
-  // This runs every frame for every animated label, and nearly always
-  // with the same text. Diffing that would be work with one possible
-  // answer.
   if (st.primed && st.last_label == label && st.last_unit == st.cfg.unit)
     return;
 
@@ -224,8 +191,6 @@ inline void update_text_units(Entity &entity, const std::string &label) {
     if (old >= 0)
       kept[static_cast<size_t>(old)] = true;
 
-  // Take every old track out before writing any new one, or a unit moving
-  // from 3 to 5 would be overwritten by whatever moved into 3.
   std::vector<std::array<std::optional<motion::Track<float>>, 4>> carried(
       st.last.size());
   for (size_t i = 0; i < st.last.size(); i++)
@@ -237,9 +202,6 @@ inline void update_text_units(Entity &entity, const std::string &label) {
       }
     }
 
-  // Removed units fade where they stood. Under instant -- which is what
-  // reduced motion and e2e both turn on -- there's no ghost at all: the
-  // settled text is simply there.
   std::vector<size_t> removed;
   for (size_t i = 0; i < st.last.size(); i++)
     if (!kept[i])
@@ -263,8 +225,6 @@ inline void update_text_units(Entity &entity, const std::string &label) {
       exit.key = kExitKeyBase + (st.next_exit++) * 4;
       const float delay = stagger_delay(rank++, removed.size(), st.cfg.stagger,
                                         st.cfg.order, st.seed, st.cfg.max_total);
-      // The enter in reverse, starting from wherever the unit had got to:
-      // a word deleted mid-flight fades from half, not from full.
       const std::array<float, 4> settled{0.f, 0.f, 1.f, 1.f};
       const std::array<float, 4> gone{st.cfg.from_x, st.cfg.from_y, 0.f,
                                       st.cfg.from_scale};
@@ -285,8 +245,6 @@ inline void update_text_units(Entity &entity, const std::string &label) {
       entered.push_back(i);
       continue;
     }
-    // The same unit in a new place keeps its tracks, so one that's still
-    // arriving doesn't start again because a word landed in front of it.
     for (size_t p = 0; p < 4; p++)
       if (carried[static_cast<size_t>(matched[i])][p])
         tracks.floats[unit_key(i, static_cast<UnitProp>(p))] =
@@ -337,8 +295,6 @@ inline UnitDraw unit_draw_at(const Entity &entity, size_t base_key) {
   };
   d.x = read(UnitProp::X, 0.f);
   d.y = read(UnitProp::Y, 0.f);
-  // A bouncy spring may overshoot the travel and the scale, which is the
-  // point of asking for one. Opacity past its ends isn't a look, though.
   d.opacity = std::clamp(read(UnitProp::Opacity, 1.f), 0.f, 1.f);
   d.scale = read(UnitProp::Scale, 1.f);
   return d;

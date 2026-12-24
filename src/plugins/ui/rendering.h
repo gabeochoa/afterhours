@@ -3319,10 +3319,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             prefix_w += w;
             prev_end = sp.begin + units.units[i].size();
           }
-          // Units the text lost, still fading where they stood. They go
-          // after the live ones so a replacement reads on top of what it
-          // replaced, and their x is the sum of the pieces that preceded
-          // them rather than anything about the text that's here now.
           for (const ExitingUnit &exit : units.exits) {
             const UnitDraw d = unit_draw_at(entity, exit.key);
             if (d.opacity <= 0.f)
