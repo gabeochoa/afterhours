@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -59,15 +61,29 @@ struct EntityHelper {
     explicit ScopedCollection(EntityCollection &collection)
         : previous(capture_previous()) {
       set_default_collection(&collection);
+      stack().push_back(this);
     }
     static ScopedCollection use_default() {
       return ScopedCollection(DefaultTag{});
     }
     ~ScopedCollection() {
+      auto &open = stack();
+      open.erase(std::remove(open.begin(), open.end(), this), open.end());
       if (previous.has_value()) {
         set_default_collection(&previous->get());
       } else {
         set_default_collection(nullptr);
+      }
+      for (auto &action : after_exit) {
+        if (!action)
+          continue;
+        try {
+          action();
+        } catch (const std::exception &e) {
+          log_error("after_current_scope action threw: {}", e.what());
+        } catch (...) {
+          log_error("after_current_scope action threw");
+        }
       }
     }
     ScopedCollection(const ScopedCollection &) = delete;
@@ -75,10 +91,27 @@ struct EntityHelper {
     ScopedCollection(ScopedCollection &&) = delete;
     ScopedCollection &operator=(ScopedCollection &&) = delete;
 
+    static std::size_t depth() { return stack().size(); }
+
+    static bool after_current(std::function<void()> action) {
+      if (stack().empty()) {
+        if (action)
+          action();
+        return false;
+      }
+      stack().back()->after_exit.push_back(std::move(action));
+      return true;
+    }
+
    private:
     struct DefaultTag {};
     explicit ScopedCollection(DefaultTag) : previous(capture_previous()) {
       set_default_collection(nullptr);
+      stack().push_back(this);
+    }
+    static std::vector<ScopedCollection *> &stack() {
+      thread_local static std::vector<ScopedCollection *> open;
+      return open;
     }
     static std::optional<std::reference_wrapper<EntityCollection>>
     capture_previous() {
@@ -90,7 +123,13 @@ struct EntityHelper {
     }
 
     std::optional<std::reference_wrapper<EntityCollection>> previous;
+    std::vector<std::function<void()>> after_exit;
   };
+
+  // Runs after the innermost scope exits; false if it ran immediately.
+  static bool after_current_scope(std::function<void()> action) {
+    return ScopedCollection::after_current(std::move(action));
+  }
 
   // Get the default collection for the current thread
   // Returns the thread-local collection if registered, otherwise the
@@ -233,15 +272,30 @@ struct EntityHelper {
     get_default_collection().invalidate_indexes();
   }
 
+  static void warn_if_scoped_teardown(const char *what) {
+    static bool warned = false;
+    if (warned || ScopedCollection::depth() == 0)
+      return;
+    warned = true;
+    log_warn("EntityHelper::{} inside a ScopedCollection: this acts on the "
+             "scoped collection, not the one outside it. If that is not "
+             "the intent, wrap it in EntityHelper::after_current_scope(); "
+             "if it is, call it on the collection directly.",
+             what);
+  }
+
   static void delete_all_entities_NO_REALLY_I_MEAN_ALL() {
+    warn_if_scoped_teardown("delete_all_entities_NO_REALLY_I_MEAN_ALL");
     get_default_collection().delete_all_entities_NO_REALLY_I_MEAN_ALL();
   }
 
   static void delete_all_entities(const bool include_permanent) {
+    warn_if_scoped_teardown("delete_all_entities");
     get_default_collection().delete_all_entities(include_permanent);
   }
 
   static void reset_for_new_session() {
+    warn_if_scoped_teardown("reset_for_new_session");
     get_default_collection().reset_for_new_session();
   }
 

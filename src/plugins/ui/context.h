@@ -216,6 +216,11 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   void defer(std::function<void()> fn) { deferred.push_back(std::move(fn)); }
 
+  // Unlike defer(), leaves the hosting ScopedCollection first.
+  bool defer_outside_scope(std::function<void()> fn) {
+    return EntityHelper::after_current_scope(std::move(fn));
+  }
+
   // Copies first, so a callback may defer more work.
   void run_deferred() {
     if (deferred.empty())
