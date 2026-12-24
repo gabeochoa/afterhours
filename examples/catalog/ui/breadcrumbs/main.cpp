@@ -7,6 +7,7 @@
 #include "../../../../ah.h"
 #include "../../../../src/plugins/ui/component_init.h"
 #include "../../../../src/plugins/ui/imm_components.h"
+#include "../../../../src/plugins/ui/breadcrumbs.h"
 
 #include <array>
 #include <cstdio>
