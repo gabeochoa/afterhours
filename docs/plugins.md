@@ -146,15 +146,15 @@ Backend tests capture the same nonsquare target with a translucent red top and o
 
 `key Cmd+A` holds the actual Super modifier (Command on macOS, Windows/Super elsewhere). `Cmd`, `Super`, `Win` and `Meta` are case-insensitive aliases; `Ctrl` remains Control and `Option` means Alt. Combine modifiers with `+`. Scripts that intended Control must use `Ctrl+`, not `Cmd+`.
 
-The action key emits one delayed press; modifiers are held without press events. The handler releases the chord after two frames. Reset, skip and timeout clear injected input.
+The action key emits one press in the frame that injects it, with a one-reset grace if nobody read it; modifiers are held without press events. The handler releases the chord after two frames. Reset, skip and timeout clear injected input.
 
-With `AFTER_HOURS_ENABLE_E2E_TESTING` defined, `graphics::is_key_pressed`, `is_key_pressed_repeat`, `is_key_down` and `is_key_released` read injected keys on every backend, the same as the input plugin. A released injected key reports `is_key_released` one frame after its press.
+With `AFTER_HOURS_ENABLE_E2E_TESTING` defined, `graphics::is_key_pressed`, `is_key_pressed_repeat`, `is_key_down` and `is_key_released` read injected keys on every backend, the same as the input plugin. Releasing a held key reports `is_key_released` in that frame, while a tap injected whole keeps its release for the frame after its press.
 
 ## E2E gamepads
 
 `gamepad_connect PAD` plugs in virtual gamepad PAD (0-7) and `gamepad_disconnect PAD` unplugs it. While connected, every read of that pad id comes from the script, not hardware, on raylib and sokol. The input plugin stops at the first unconnected id, so connect pads in order from 0.
 
-`gamepad_button PAD BUTTON` taps a button: one delayed press, held for two frames. `gamepad_down PAD BUTTON` holds it until `gamepad_up PAD BUTTON`. `gamepad_axis PAD AXIS VALUE` holds an axis at VALUE (-1 to 1) until the next `gamepad_axis` for it; set 0 to centre it. Buttons and axes use the `gamepad_buttons` / `gamepad_axes` names, case-insensitive: `gamepad_button 0 RIGHT_FACE_DOWN`, `gamepad_axis 0 LEFT_X 0.8`. A disconnected pad, unknown name or out-of-range value fails the command. Reset, skip and timeout disconnect every virtual pad.
+`gamepad_button PAD BUTTON` taps a button: one press in the injecting frame, held for two frames. `gamepad_down PAD BUTTON` holds it until `gamepad_up PAD BUTTON`. `gamepad_axis PAD AXIS VALUE` holds an axis at VALUE (-1 to 1) until the next `gamepad_axis` for it; set 0 to centre it. Buttons and axes use the `gamepad_buttons` / `gamepad_axes` names, case-insensitive: `gamepad_button 0 RIGHT_FACE_DOWN`, `gamepad_axis 0 LEFT_X 0.8`. A disconnected pad, unknown name or out-of-range value fails the command. Reset, skip and timeout disconnect every virtual pad.
 
 ## E2E arguments
 

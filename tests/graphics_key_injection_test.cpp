@@ -25,9 +25,7 @@ int main() {
 
   inj::reset_all();
   afterhours::testing::test_input::push_key(keys::S);
-  check(!gfx::is_key_pressed(keys::S), "press not visible on the inject frame");
-  inj::reset_frame();
-  check(gfx::is_key_pressed(keys::S), "is_key_pressed sees the push_key");
+  check(gfx::is_key_pressed(keys::S), "press visible on the inject frame");
   check(gfx::is_key_pressed(keys::S), "and a second reader in the frame");
   check(gfx::is_key_pressed_repeat(keys::S), "is_key_pressed_repeat too");
   check(!gfx::is_key_released(keys::S), "no release on the press frame");
@@ -43,9 +41,8 @@ int main() {
   check(!gfx::is_key_pressed(keys::LEFT_SUPER), "held is not a press");
   inj::set_key_up(keys::LEFT_SUPER);
   check(!gfx::is_key_down(keys::LEFT_SUPER), "released key is up");
-  check(!gfx::is_key_released(keys::LEFT_SUPER), "release waits a frame");
-  inj::reset_frame();
-  check(gfx::is_key_released(keys::LEFT_SUPER), "then is_key_released fires");
+  check(gfx::is_key_released(keys::LEFT_SUPER),
+        "a held key releases in that frame");
 
   inj::reset_all();
   inj::set_key_up(keys::A);
@@ -55,10 +52,8 @@ int main() {
   inj::reset_all();
   afterhours::testing::test_input::push_key(keys::S);
   afterhours::testing::test_input::push_key(keys::A);
-  check(gfx::get_key_pressed() == keys::NULL_KEY,
-        "get_key_pressed waits a frame");
-  inj::reset_frame();
-  check(gfx::get_key_pressed() == keys::S, "get_key_pressed pops FIFO first");
+  check(gfx::get_key_pressed() == keys::S,
+        "get_key_pressed pops FIFO first, same frame");
   check(gfx::get_key_pressed() == keys::A, "then the second");
   check(gfx::get_key_pressed() == keys::NULL_KEY, "then nothing");
   check(gfx::is_key_pressed(keys::S), "popping does not eat is_key_pressed");
