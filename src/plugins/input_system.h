@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <algorithm>
 #include <map>
+#include <type_traits>
 #include <variant>
 #include "../../vendor/magic_enum/magic_enum.hpp"
 
@@ -48,6 +49,47 @@ struct input : developer::Plugin {
     };
 
     using MouseButton = int;
+
+    // One button type and one axis type on every backend. These used to be
+    // raylib's enums on raylib and a struct / a plain int elsewhere, so a
+    // game building one input map for all backends cast every entry, and
+    // the library templated around the difference in three places. A code
+    // from key_codes.h converts in, the value converts back out to the int
+    // the backends and the injector speak, and a bare int still cannot
+    // become a button by accident (in ValidInputs an int is a key).
+    struct GamepadButton {
+        int value = 0;
+        constexpr GamepadButton() = default;
+        explicit constexpr GamepadButton(int v) : value(v) {}
+        // NOLINTNEXTLINE(google-explicit-constructor)
+        constexpr GamepadButton(GamepadButtonCode code) : value(code.value) {}
+#ifdef AFTER_HOURS_USE_RAYLIB
+        // NOLINTNEXTLINE(google-explicit-constructor)
+        constexpr GamepadButton(raylib::GamepadButton button)
+            : value(static_cast<int>(button)) {}
+#endif
+        constexpr operator int() const { return value; }
+        bool operator==(const GamepadButton &) const = default;
+    };
+
+    struct GamepadAxis {
+        int value = 0;
+        constexpr GamepadAxis() = default;
+        // An int converted in on sokol and none, where this was an alias
+        // for int, so it still does. Raylib gains that spelling rather
+        // than the other backends losing it.
+        // NOLINTNEXTLINE(google-explicit-constructor)
+        constexpr GamepadAxis(int v) : value(v) {}
+        // NOLINTNEXTLINE(google-explicit-constructor)
+        constexpr GamepadAxis(GamepadAxisCode code) : value(code.value) {}
+#ifdef AFTER_HOURS_USE_RAYLIB
+        // NOLINTNEXTLINE(google-explicit-constructor)
+        constexpr GamepadAxis(raylib::GamepadAxis axis)
+            : value(static_cast<int>(axis)) {}
+#endif
+        constexpr operator int() const { return value; }
+        bool operator==(const GamepadAxis &) const = default;
+    };
 
     static constexpr int MAX_MOUSE_BUTTONS = 8;
 
@@ -115,8 +157,6 @@ struct input : developer::Plugin {
     using MousePosition = raylib::Vector2;
     using KeyCode = int;
     using GamepadID = int;
-    using GamepadAxis = raylib::GamepadAxis;
-    using GamepadButton = raylib::GamepadButton;
 
     static MousePosition get_mouse_position() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -367,7 +407,8 @@ struct input : developer::Plugin {
             case raylib::GAMEPAD_BUTTON_MIDDLE_RIGHT:
                 return "Start";
             default:
-                return std::string(magic_enum::enum_name(input));
+                return std::string(magic_enum::enum_name(
+                    static_cast<raylib::GamepadButton>(input.value)));
         }
     }
 
@@ -402,8 +443,11 @@ struct input : developer::Plugin {
                 return "xbox_button_menu";
             default:
                 log_warn("Missing icon for button {}",
-                         magic_enum::enum_name(input));
-                return std::string(magic_enum::enum_name(input));
+                         magic_enum::enum_name(
+                             static_cast<raylib::GamepadButton>(
+                                 input.value)));
+                return std::string(magic_enum::enum_name(
+                    static_cast<raylib::GamepadButton>(input.value)));
         }
     }
 
@@ -649,17 +693,6 @@ struct input : developer::Plugin {
     using MousePosition = MyVec2;
     using KeyCode = int;
     using GamepadID = int;
-    using GamepadAxis = int;
-
-    // GamepadButton must be a distinct type (not int) so that
-    // AnyInput = variant<KeyCode, GamepadAxisWithDir, GamepadButton>
-    // doesn't have duplicate int alternatives.
-    struct GamepadButton {
-        int value = 0;
-        GamepadButton() = default;
-        explicit GamepadButton(int v) : value(v) {}
-        bool operator==(const GamepadButton &) const = default;
-    };
 
     // The backend hands back window space; the letterbox is applied here
     // because backend.h cannot see window_manager. Same split as raylib.
@@ -876,17 +909,6 @@ struct input : developer::Plugin {
     using MousePosition = MyVec2;
     using KeyCode = int;
     using GamepadID = int;
-    using GamepadAxis = int;
-
-    // GamepadButton must be a distinct type (not int) so that
-    // AnyInput = variant<KeyCode, GamepadAxisWithDir, GamepadButton>
-    // doesn't have duplicate int alternatives.
-    struct GamepadButton {
-        int value = 0;
-        GamepadButton() = default;
-        explicit GamepadButton(int v) : value(v) {}
-        bool operator==(const GamepadButton &) const = default;
-    };
 
     // TODO good luck ;)
     static MousePosition get_mouse_position() {
@@ -1077,11 +1099,27 @@ struct input : developer::Plugin {
         static constexpr uint8_t MOD_SUPER = 8;
 
         KeyChord() = default;
+        // Integral only, rather than plain int: an unscoped enum promotes
+        // to int, so raylib::GAMEPAD_BUTTON_* was as good a key chord as it
+        // was a button and the variant could not choose. In a braced list
+        // on its own that fell through to the vector's size constructor,
+        // which is the kind of break nobody sees until the pad is dead.
+        template <typename Code>
+            requires std::is_integral_v<Code>
         // NOLINTNEXTLINE(google-explicit-constructor)
-        KeyChord(KeyCode k)
-            : key(k), required_modifiers(0), has_explicit_modifiers(false) {}
+        KeyChord(Code k)
+            : key(static_cast<KeyCode>(k)),
+              required_modifiers(0),
+              has_explicit_modifiers(false) {}
         KeyChord(KeyCode k, uint8_t mods)
             : key(k), required_modifiers(mods), has_explicit_modifiers(true) {}
+#ifdef AFTER_HOURS_USE_RAYLIB
+        // NOLINTNEXTLINE(google-explicit-constructor)
+        KeyChord(raylib::KeyboardKey k)
+            : KeyChord(static_cast<KeyCode>(k)) {}
+        KeyChord(raylib::KeyboardKey k, uint8_t mods)
+            : KeyChord(static_cast<KeyCode>(k), mods) {}
+#endif
         bool operator==(const KeyChord &) const = default;
     };
 
@@ -1129,6 +1167,28 @@ struct input : developer::Plugin {
     using AnyInput =
         std::variant<KeyChord, GamepadAxisWithDir, GamepadButton, MouseAxisWithDir>;
     using ValidInputs = std::vector<AnyInput>;
+
+    // Constructors for the codes a game only knows at runtime, where there is
+    // no constant to drop in: a name it read from a settings file, a
+    // control it captured. button()/axis() are the cast-free spelling of
+    // static_cast<GamepadButton>(n), and axis(code, dir) is the whole
+    // binding, since an axis on its own is not one.
+    static constexpr GamepadButton button(int code) {
+        return GamepadButton(code);
+    }
+    static constexpr GamepadButton button(GamepadButtonCode code) {
+        return GamepadButton(code);
+    }
+    static constexpr GamepadAxis axis(int code) { return GamepadAxis(code); }
+    static constexpr GamepadAxis axis(GamepadAxisCode code) {
+        return GamepadAxis(code);
+    }
+    static constexpr GamepadAxisWithDir axis(int code, int dir) {
+        return {GamepadAxis(code), dir};
+    }
+    static constexpr GamepadAxisWithDir axis(GamepadAxisCode code, int dir) {
+        return {GamepadAxis(code), dir};
+    }
 
     static float visit_key(const int keycode) {
         return is_key_pressed(keycode) ? 1.f : 0.f;
@@ -1783,23 +1843,10 @@ void add_unique(std::vector<T> &values, const T &value) {
     if (!contains(values, value)) values.push_back(value);
 }
 
-// Raylib's button is an enum, while the other backends wrap an int so the
-// variant doesn't have two int alternatives. These are templates because
-// a discarded if-constexpr branch still has to be valid outside one.
-template <typename Button = input::GamepadButton>
-int button_code(Button button) {
-    if constexpr (std::is_enum_v<Button>)
-        return static_cast<int>(button);
-    else
-        return button.value;
-}
+inline int button_code(input::GamepadButton button) { return button.value; }
 
-template <typename Button = input::GamepadButton>
-Button button_from_code(int code) {
-    if constexpr (std::is_enum_v<Button>)
-        return static_cast<Button>(code);
-    else
-        return Button(code);
+inline input::GamepadButton button_from_code(int code) {
+    return input::button(code);
 }
 
 inline Control control_of(const input::AnyInput &binding) {

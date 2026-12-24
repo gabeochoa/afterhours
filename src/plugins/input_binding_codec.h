@@ -111,10 +111,6 @@ inline std::string encode(const input::AnyInput &binding) {
                    detail::code_name(detail::MOUSE_AXES,
                                      static_cast<int>(value.axis)) +
                    ":" + std::to_string(value.dir);
-        } else if constexpr (std::is_enum_v<T>) {
-            return "v1:gamepad_button:" +
-                   detail::code_name(detail::GAMEPAD_BUTTONS,
-                                     static_cast<int>(value));
         } else {
             return "v1:gamepad_button:" +
                    detail::code_name(detail::GAMEPAD_BUTTONS, value.value);
