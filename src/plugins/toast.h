@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,6 +15,7 @@
 #include "../drawing_helpers.h"
 #include "animation/instant.h"
 #include "color.h"
+#include "notifications.h"
 #include "ui/element_result.h"
 #include "ui/imm_components.h"
 #include "ui/rendering.h"
@@ -69,6 +72,9 @@ struct toast : developer::Plugin {
         float elapsed = 0.0f;
         bool dismissed = false;
         bool hovered = false;
+        // A QueueRenderer entity takes its time from the queue, so the
+        // update system leaves it alone rather than ageing it twice.
+        bool queue_managed = false;
 
         Toast() = default;
         Toast(Level lvl, float dur, Color color = {100, 100, 100, 255})
@@ -302,8 +308,91 @@ struct toast : developer::Plugin {
                                            color);
     }
 
+    // The UI plugin as one renderer of notifications::Queue, beside the raw
+    // draw_queue and whatever panel a game designs for itself. sync() makes
+    // the toast entities match the queue's visible items: a replacement
+    // keeps its entity (the queue keeps its id), an item displaced by a
+    // higher priority loses its entity and gets a fresh one when it returns,
+    // and hover/click go back the other way as pause/dismiss. Call it after
+    // queue.update(dt) each frame.
+    //
+    // schedule() still creates these entities through EntityHelper, so they
+    // sit in the default collection while queue_render resolves against the
+    // UI one. That's mailboy 6's bug and its fix belongs there; this
+    // renderer inherits it rather than half-fixing collection ownership in
+    // a queue PR. The send_* door is likewise unchanged.
+    struct QueueRenderer {
+        Level level = Level::Info;
+
+        void sync(ui::imm::HasUIContext auto &ctx, notifications::Queue &queue) {
+            // Report last frame's hover and click before reading the queue,
+            // so a dismissed item doesn't get an entity for one extra frame.
+            for (auto &[id, entity_id] : entities_) {
+                auto opt = EntityHelper::getEntityForID(entity_id);
+                if (!opt.has_value() || !opt.asE().has<Toast>()) continue;
+                const Toast &t = opt.asE().get<Toast>();
+                if (t.dismissed) queue.dismiss(id);
+                else queue.set_paused(id, t.hovered);
+            }
+            const auto visible = queue.visible();
+            for (auto it = entities_.begin(); it != entities_.end();) {
+                const bool on_screen = std::any_of(
+                    visible.begin(), visible.end(),
+                    [&](const notifications::Item *i) { return i->id == it->first; });
+                if (on_screen) { ++it; continue; }
+                if (auto opt = EntityHelper::getEntityForID(it->second);
+                    opt.has_value())
+                    opt.asE().cleanup = true;
+                it = entities_.erase(it);
+            }
+            for (const notifications::Item *item : visible) {
+                Entity *entity = nullptr;
+                if (const auto it = entities_.find(item->id); it != entities_.end()) {
+                    if (auto opt = EntityHelper::getEntityForID(it->second);
+                        opt.has_value() && !opt.asE().cleanup)
+                        entity = &opt.asE();
+                }
+                if (!entity) {
+                    // A permanent item gets a duration the layout's fade can't
+                    // reach; the queue decides when it leaves.
+                    auto result = schedule(ctx, level, item->permanent()
+                                                           ? 3600.0f
+                                                           : item->notice.duration);
+                    entity = &result.ent();
+                    entity->get<Toast>().queue_managed = true;
+                    entities_[item->id] = entity->id;
+                }
+                std::string label = item->sender();
+                bool first_line = true;
+                for (const std::string &line : item->lines()) {
+                    if (!label.empty()) label += first_line ? ": " : " ";
+                    label += line;
+                    first_line = false;
+                }
+                Toast &t = entity->get<Toast>();
+                t.message = label;
+                t.duration = item->permanent() ? 3600.0f : item->notice.duration;
+                t.elapsed = item->elapsed;
+                t.dismissed = false;
+                if (entity->has<ui::HasLabel>())
+                    entity->get<ui::HasLabel>().label = label;
+            }
+        }
+
+        // For tests and for a game that wants to decorate an item's entity.
+        [[nodiscard]] std::optional<EntityID> entity_for(notifications::Id id) const {
+            const auto it = entities_.find(id);
+            return it == entities_.end() ? std::nullopt
+                                         : std::optional<EntityID>{it->second};
+        }
+
+    private:
+        std::map<notifications::Id, EntityID> entities_;
+    };
+
     struct ToastUpdateSystem : System<Toast> {
         void for_each_with(Entity &entity, Toast &t, float dt) override {
+            if (t.queue_managed) return;
             if (!t.hovered) t.elapsed += dt;
             if (t.is_expired()) {
                 entity.cleanup = true;

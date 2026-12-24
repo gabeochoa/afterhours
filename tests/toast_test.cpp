@@ -197,4 +197,50 @@ TEST(hover_pauses_expiry_and_click_dismisses) {
   h.context().mouse.just_pressed = false;
 }
 
+TEST(queue_renderer_mirrors_the_notification_queue) {
+  ui_test::ImmTestHarness h;
+  notifications::Queue queue(2);
+  const auto comms = queue.post({.sender = "COMMS",
+                                 .lines = {"Signal weak."},
+                                 .key = "comms",
+                                 .duration = 0.f});
+  const auto system = queue.post("SYSTEM", "Scanner ready", 8.f);
+  toast::QueueRenderer renderer;
+  renderer.sync(h.context(), queue);
+  EntityHelper::merge_entity_arrays();
+  // Not a global count: toast entities live in the default collection, so
+  // earlier cases in this file are still in there (mailboy 6).
+  CHECK(renderer.entity_for(comms).has_value());
+  CHECK(renderer.entity_for(system).has_value());
+  const auto comms_entity = renderer.entity_for(comms);
+  CHECK(comms_entity.has_value());
+
+  // Time comes from the queue alone; the update system mustn't age it twice.
+  queue.update(2.f);
+  renderer.sync(h.context(), queue);
+  auto &entity = EntityHelper::getEntityForIDEnforce(*comms_entity);
+  toast::ToastUpdateSystem update;
+  update.for_each_with(entity, entity.get<toast::Toast>(), 5.f);
+  CHECK_APPROX(entity.get<toast::Toast>().elapsed, 2.f);
+  CHECK(entity.get<toast::Toast>().message == "COMMS: Signal weak.");
+
+  // A replacement updates the same entity rather than stacking a new toast.
+  queue.post({.sender = "COMMS",
+              .lines = {"MAYDAY", "Ball loose."},
+              .priority = 9,
+              .key = "comms",
+              .duration = 0.f});
+  renderer.sync(h.context(), queue);
+  CHECK(renderer.entity_for(comms) == comms_entity);
+  CHECK(entity.get<toast::Toast>().message == "COMMS: MAYDAY Ball loose.");
+  CHECK_APPROX(entity.get<toast::Toast>().elapsed, 0.f);
+
+  // Click dismissal, as the layout system records it, reaches the queue.
+  entity.get<toast::Toast>().dismiss();
+  renderer.sync(h.context(), queue);
+  CHECK(queue.find(comms) == nullptr);
+  CHECK(!renderer.entity_for(comms).has_value());
+  CHECK(entity.cleanup);
+}
+
 int main() { return ui_test::run_registered_tests("toast"); }
