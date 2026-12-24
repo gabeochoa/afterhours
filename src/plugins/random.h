@@ -45,46 +45,14 @@ struct random_plugin : developer::Plugin {
     std::string seed;
   };
 
-  // Named RNG streams owned by one world, for games where the shop drawing a
-  // card shouldn't change what the battle rolls next.
-  //
-  // Each stream is an ordinary RNGStream created on first use. Its seed comes
-  // only from the master seed and its own name (see derive_seed), never from
-  // how many streams already exist or the order code asked for them, so adding
-  // a "loot" stream in a later build leaves "shop" and "battle" exactly where
-  // they were. The global RandomEngine doesn't move: installing this component
-  // touches neither it nor HasRandomSeed.
-  //
-  // save() writes the master seed plus every stream created so far, in name
-  // order, with the full engine state RNGStream::save already produces.
-  // load() replaces the whole set, and only once the whole text has parsed:
-  //
-  //   - A name in the save stays, even if this build never asks for it, so a
-  //     save that round-trips through an older build doesn't lose streams.
-  //   - A name missing from the save is missing after the load too. The first
-  //     stream(name) for it derives a fresh stream from the restored master
-  //     seed, which is how a stream added after the save was written behaves.
-  //     Live state from before the load is never kept for a missing name,
-  //     because a replay has to mean the saved world.
-  //
-  // Like the rest of a collection, one component isn't safe to draw from on
-  // several threads at once. Separate worlds each own theirs.
+  // Load replaces the whole set; missing names derive fresh on first use.
   struct HasRngStreams : BaseComponent {
     HasRngStreams() : master(std::random_device{}()) {}
     explicit HasRngStreams(std::uint32_t master_seed) : master(master_seed) {}
-    // Hashes the string the way RNGStream does, so one run seed string means
-    // the same master seed everywhere it's used.
     explicit HasRngStreams(const std::string &master_seed)
         : master(RNGStream(master_seed).get_seed()) {}
 
-    // The seed of the stream called `name` under `master_seed`. FNV-1a 64
-    // (core_hash, the checksum snapshots already use) over a domain string,
-    // the master seed little-endian, and the name bytes, then the splitmix64
-    // finalizer and the high half. FNV alone leaves similar names with
-    // similar hashes, and mt19937 seeding doesn't promise to scatter those.
-    // This is a save format: changing any of it reshuffles every stream in
-    // every existing save that hasn't created that stream yet, which is why
-    // the test pins derived values.
+    // A save format: changing this reshuffles streams saves haven't created.
     [[nodiscard]] static std::uint32_t derive_seed(std::uint32_t master_seed,
                                                    std::string_view name) {
       std::string bytes = "afterhours-rng-stream/1";
@@ -104,7 +72,6 @@ struct random_plugin : developer::Plugin {
 
     [[nodiscard]] std::uint32_t master_seed() const { return master; }
 
-    // A new master seed is a new run, so every existing stream goes with it.
     void set_master_seed(std::uint32_t master_seed) {
       master = master_seed;
       named.clear();
@@ -113,10 +80,7 @@ struct random_plugin : developer::Plugin {
       set_master_seed(RNGStream(seed).get_seed());
     }
 
-    // The stream called `name`, derived and kept on first use. Names are
-    // bytes, not identifiers: spaces, newlines, and '=' all survive a save.
-    // The reference stays valid until load() or set_master_seed() replaces
-    // the set, since streams live in a map rather than a vector.
+    // The reference stays valid until load() or set_master_seed().
     RNGStream &stream(std::string_view name) {
       if (name.empty())
         throw std::invalid_argument("HasRngStreams: a stream needs a name");
@@ -127,8 +91,6 @@ struct random_plugin : developer::Plugin {
           .first->second;
     }
 
-    // Looking without creating. save() only writes streams that exist, so a
-    // probe must not be what brings one into being.
     [[nodiscard]] RNGStream *find(std::string_view name) {
       const auto it = named.find(name);
       return it == named.end() ? nullptr : &it->second;
@@ -168,15 +130,9 @@ struct random_plugin : developer::Plugin {
       std::string_view rest = text, line;
       if (!read_line(rest, line) || line != "afterhours-rng-streams/1")
         return false;
-      if (!read_line(rest, line))
-        return false;
-      const auto saved_master = parse_u64(line);
-      if (!saved_master || *saved_master > 0xFFFFFFFFull)
-        return false;
-      if (!read_line(rest, line))
-        return false;
-      const auto count = parse_u64(line);
-      if (!count)
+      const auto saved_master = read_u64_line(rest);
+      const auto count = read_u64_line(rest);
+      if (!saved_master || *saved_master > 0xFFFFFFFFull || !count)
         return false;
 
       std::map<std::string, RNGStream, std::less<>> loaded;
@@ -200,8 +156,7 @@ struct random_plugin : developer::Plugin {
     }
 
   private:
-    // Length-prefixed, the way snapshot tokens already are, because a stream
-    // name can hold any byte a delimiter would need escaping for.
+    // Names can hold any byte, so tokens are length-prefixed.
     static void append_token(std::string &out, std::string_view value) {
       out += std::to_string(value.size());
       out += ':';
@@ -225,6 +180,10 @@ struct random_plugin : developer::Plugin {
       rest.remove_prefix(newline + 1);
       return true;
     }
+    static std::optional<std::uint64_t> read_u64_line(std::string_view &rest) {
+      std::string_view line;
+      return read_line(rest, line) ? parse_u64(line) : std::nullopt;
+    }
     static bool read_token(std::string_view &rest, std::string_view &token) {
       const auto colon = rest.find(':');
       if (colon == std::string_view::npos)
@@ -247,12 +206,7 @@ struct random_plugin : developer::Plugin {
       state->seed = seed;
   }
 
-  // Query helpers, so a system doesn't repeat the singleton lookup. The
-  // overloads without a collection read the collection bound to this thread,
-  // which is what makes them follow a ScopedCollection into another world.
-  // Null means that world never installed the component; asking isn't what
-  // installs it, and the check comes first because get_singleton_cmp warns
-  // about a missing singleton.
+  // Check first: get_singleton_cmp warns about a missing singleton.
   static HasRngStreams *streams(EntityCollection &collection) {
     return collection.has_singleton<HasRngStreams>()
                ? collection.get_singleton_cmp<HasRngStreams>()
@@ -299,13 +253,8 @@ struct RandomPlugin {
 };
 static_assert(InstallablePlugin<RandomPlugin>);
 
-// Separate from RandomPlugin on purpose. A game that only wanted the run seed
-// shouldn't gain a component, and one that wants named streams shouldn't have
-// its global RandomEngine reseeded as a side effect. Install both if you want
-// both; give them the same seed string and they agree on the master seed.
 struct RngStreamsPlugin {
-  // Nothing means a random_device master seed, the way an unseeded RNGStream
-  // behaves. Saves still restore exactly, because the master seed travels.
+  // Nothing means a random_device master seed.
   std::optional<std::string> master_seed{};
 
   void install(PluginContext &ctx) const {

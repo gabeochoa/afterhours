@@ -33,16 +33,13 @@ static std::string token(std::string_view value) {
 }
 
 int main() {
-  // Derived seeds are a save format. These numbers changing means every
-  // stream a save hasn't created yet reshuffles, so they're pinned here
-  // rather than recomputed from the code that produces them.
+  // Pinned: these numbers are a save format.
   CHECK(HasRngStreams::derive_seed(12345, "shop") == 2632041716u);
   CHECK(HasRngStreams::derive_seed(12345, "battle") == 1351893105u);
   CHECK(HasRngStreams::derive_seed(12345, "loot") == 299192014u);
 
   {
     HasRngStreams a(std::uint32_t{12345}), b(std::uint32_t{12345});
-    // Asked for in opposite orders, on purpose.
     const auto a_battle = draw(a.stream("battle"));
     const auto a_shop = draw(a.stream("shop"));
     const auto b_shop = draw(b.stream("shop"));
@@ -56,8 +53,6 @@ int main() {
   }
 
   {
-    // A stream added later, and drawn from heavily, doesn't move its
-    // neighbours. That's the whole reason the seed comes from the name.
     HasRngStreams before(std::uint32_t{7}), after(std::uint32_t{7});
     const auto want_shop = draw(before.stream("shop"), 24);
     const auto want_battle = draw(before.stream("battle"), 24);
@@ -77,19 +72,15 @@ int main() {
     const auto want_shop = draw(live.stream("shop"), 20);
     const auto want_battle = draw(live.stream("battle"), 20);
 
-    // The live component has moved on and grown a stream the save never had.
     (void)draw(live.stream("scratch"), 50);
     CHECK(live.load(saved));
     CHECK(draw(live.stream("shop"), 20) == want_shop);
     CHECK(draw(live.stream("battle"), 20) == want_battle);
 
-    // Missing from the save means missing after the load. Asking again
-    // derives it fresh, so it matches a component that never saw the save.
     CHECK(!live.has("scratch"));
     HasRngStreams fresh(live.master_seed());
     CHECK(draw(live.stream("scratch")) == draw(fresh.stream("scratch")));
 
-    // A name this build never asks for still round-trips byte for byte.
     HasRngStreams older(std::uint32_t{1});
     CHECK(older.load(saved));
     CHECK(older.has("retired-system"));
@@ -99,7 +90,6 @@ int main() {
   }
 
   {
-    // A save written before "loot" existed.
     HasRngStreams old_build(std::uint32_t{99});
     (void)draw(old_build.stream("shop"), 13);
     const std::string saved = old_build.save();
@@ -119,10 +109,10 @@ int main() {
     (void)draw(a.stream("battle"), 3);
     (void)draw(b.stream("battle"), 3);
     (void)draw(b.stream("shop"), 3);
-    CHECK(a.save() == b.save()); // insertion order isn't in the bytes
+    CHECK(a.save() == b.save());
 
     CHECK(a.find("nope") == nullptr);
-    CHECK(!a.has("nope")); // probing didn't create it
+    CHECK(!a.has("nope"));
     bool threw = false;
     try {
       (void)a.stream("");
@@ -131,7 +121,6 @@ int main() {
     }
     CHECK(threw);
 
-    // Names are bytes.
     const std::string weird = "loot table\nv2=rare:yes";
     (void)draw(a.stream(weird), 4);
     const auto want = draw(a.stream(weird));
@@ -141,8 +130,6 @@ int main() {
     CHECK(restored.load(source.save()));
     CHECK(draw(restored.stream(weird)) == want);
 
-    // Reseeding one stream by hand survives a save. Load restores state,
-    // it doesn't re-derive and overwrite it.
     HasRngStreams reseeded(std::uint32_t{5});
     reseeded.stream("shop").set_seed(std::uint32_t{999});
     (void)draw(reseeded.stream("shop"), 9);
@@ -171,7 +158,6 @@ int main() {
         "afterhours-rng-streams/1\n42\n1\n" + token("shop"),
         "afterhours-rng-streams/1\n42\n1\n" + token("") + token(state),
         "afterhours-rng-streams/1\n42\n1\n" + token("shop") + token("junk"),
-        // The same name twice: one of them would silently win.
         "afterhours-rng-streams/1\n42\n2\n" + token("shop") + token(state) +
             token("shop") + token(state),
         before + "trailing",
@@ -181,13 +167,11 @@ int main() {
       CHECK(!live.load(text));
       CHECK(live.save() == before);
     }
-    // An empty set is a real save, not a corrupt one.
     CHECK(live.load("afterhours-rng-streams/1\n42\n0\n"));
     CHECK(live.names().empty() && live.master_seed() == 42u);
   }
 
   {
-    // Two worlds, one master seed, and the global engine left alone.
     RandomEngine::get().set_seed(std::uint32_t{555});
     RNGStream global_want(std::uint32_t{555});
 
@@ -196,7 +180,6 @@ int main() {
     PluginContext ctx_a(systems_a, world_a), ctx_b(systems_b, world_b);
     ctx_a.use(RngStreamsPlugin{.master_seed = "run-12"});
     ctx_b.use(RngStreamsPlugin{.master_seed = "run-12"});
-    // Installing twice doesn't reseed the world that already has one.
     ctx_a.use(RngStreamsPlugin{.master_seed = "something else"});
 
     CHECK(random_plugin::streams(bare) == nullptr);
@@ -212,7 +195,6 @@ int main() {
     HasRngStreams fresh(std::string("run-12"));
     CHECK(draw(b->stream("shop")) == draw(fresh.stream("shop")));
 
-    // The collection-free helpers follow the thread's bound collection.
     {
       EntityHelper::ScopedCollection scope(world_a);
       CHECK(random_plugin::streams() == a);
