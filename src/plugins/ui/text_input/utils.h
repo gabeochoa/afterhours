@@ -671,8 +671,10 @@ inline bool default_text_chord_pressed(std::string_view name, bool repeat) {
     if (entry_name != name) continue;
     for (const auto &chord : chords)
       if (chord.required_modifiers == mods &&
-          (repeat ? input::is_key_pressed_repeat(chord.key)
-                  : input::is_key_pressed(chord.key)))
+          // The repeat query doesn't include the first press any more,
+          // and this caller wants either, so it says both.
+          (input::is_key_pressed(chord.key) ||
+           (repeat && input::is_key_pressed_repeat(chord.key))))
         return true;
   }
   return false;

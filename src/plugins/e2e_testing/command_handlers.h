@@ -158,13 +158,17 @@ struct HandleKeyCommand : System<PendingE2ECommand> {
     }
 };
 
-// 'hold_key KEY' / 'release_key KEY': `key` only taps, so held movement
-// needs these. The key stays down until released or the test state resets.
+// 'hold_key KEY' / 'release_key KEY' / 'repeat_key KEY': `key` only
+// taps, so held movement needs these. A held key stays down until
+// released or the test state resets, and each repeat_key is one OS-style
+// repeat of it -- holding Backspace is a hold plus as many repeats as
+// the script wants deleted.
 struct HandleHoldKeyCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
         if (cmd.is_consumed() ||
-            (!cmd.is("hold_key") && !cmd.is("release_key")))
+            (!cmd.is("hold_key") && !cmd.is("release_key") &&
+             !cmd.is("repeat_key")))
             return;
         const int code = cmd.args.empty() ? 0 : key_from_name(cmd.args[0]);
         if (code == 0) {
@@ -172,10 +176,16 @@ struct HandleHoldKeyCommand : System<PendingE2ECommand> {
                      (cmd.args.empty() ? "" : cmd.args[0]) + "'");
             return;
         }
-        if (cmd.is("hold_key"))
+        if (cmd.is("hold_key")) {
             input_injector::set_key_down(code);
-        else
+        } else if (cmd.is("repeat_key")) {
+            if (!test_input::repeat_key(code)) {
+                cmd.fail(cmd.name + ": '" + cmd.args[0] + "' isn't held");
+                return;
+            }
+        } else {
             input_injector::set_key_up(code);
+        }
         cmd.consume();
     }
 };
