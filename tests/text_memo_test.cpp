@@ -138,11 +138,6 @@ TEST(wrap_memo_entries_die_with_the_measure_generation) {
   CHECK(wm::lookup(key) == nullptr);
 }
 
-// WP-J03b residual. invalidate_measurements_for already existed, but the
-// named cache behind it could only clear() whole, so reloading a document
-// face threw away the UI font's measurements with it. The counting measure
-// function is the witness: kept fonts must not be measured again, and the
-// dropped one must see the new face's numbers.
 TEST(invalidate_font_drops_one_face_and_keeps_the_rest) {
   int calls = 0;
   float scale = 1.f;
@@ -162,12 +157,11 @@ TEST(invalidate_font_drops_one_face_and_keeps_the_rest) {
   CHECK(cache.invalidate_font("no such font") == 0);
   CHECK(cache.size() == 4);
 
-  scale = 2.f; // the serif face was replaced by a wider one
+  scale = 2.f;
   CHECK(cache.invalidate_font("serif") == 2);
   CHECK(cache.size() == 2);
-  CHECK(cache.invalidate_font("serif") == 0); // already gone
+  CHECK(cache.invalidate_font("serif") == 0);
 
-  // The UI font never remeasures; the serif does, at the new width.
   CHECK_APPROX(cache.measure("chapter one", "ui", 20.f).x, 88.f);
   CHECK_APPROX(cache.measure("status bar", "ui", 14.f).x, 56.f);
   CHECK(calls == 4);
@@ -189,16 +183,15 @@ TEST(font_reload_keeps_other_fonts_in_the_shared_cache) {
   FontManager fm;
   fm.load_font("serif", Font{});
   fm.load_font("ui", Font{});
-  fm.load_font("serif", Font{}); // reload one face
+  fm.load_font("serif", Font{});
 
   const auto hits = cache->hits();
   const auto misses = cache->misses();
   (void)cache->measure("toolbar label", "ui", 14.f);
-  CHECK(cache->hits() == hits + 1); // survived the reload
+  CHECK(cache->hits() == hits + 1);
   (void)cache->measure("document line", "serif", 20.f);
-  CHECK(cache->misses() == misses + 1); // measured against the new face
+  CHECK(cache->misses() == misses + 1);
 
-  // Unloading is the same story, and a first load still drops nothing.
   CHECK(fm.unload_font("serif"));
   const auto misses2 = cache->misses();
   (void)cache->measure("document line", "serif", 20.f);
@@ -208,8 +201,6 @@ TEST(font_reload_keeps_other_fonts_in_the_shared_cache) {
   CHECK(cache->hits() == hits2 + 1);
 }
 
-// Eviction and pruning used to leave the generation map behind; the font
-// metadata that replaced it must not resurrect entries or count ghosts.
 TEST(invalidate_font_does_not_count_evicted_or_pruned_entries) {
   TextMeasureCache cache([](std::string_view text, std::string_view,
                             float size, float) -> Vector2Type {

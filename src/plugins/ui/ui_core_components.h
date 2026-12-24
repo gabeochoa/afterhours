@@ -371,12 +371,7 @@ struct FontManager final : BaseComponent {
   std::string active_font = UIComponent::DEFAULT_FONT;
   std::map<std::string, Font> fonts;
 
-  // Replacing a face under a name it already holds changes every measurement
-  // taken against it. The named cache can drop just that font now, so the
-  // other faces keep theirs; the backend memo still goes whole, because it
-  // keys on a face handle rather than a name and its generation is what
-  // retires wrap entries. First loads keep everything: startup registers
-  // many fonts in a row.
+  // Memo goes whole (generation retires wraps); first loads keep all.
   void invalidate_measurements_for(const std::string &font_name) {
     if (!fonts.contains(font_name))
       return;

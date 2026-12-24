@@ -40,9 +40,7 @@ private:
   ByteCache<uint64_t, Vector2Type> cache{
       DEFAULT_MAX_ENTRIES * ENTRY_COST,
       [](const Vector2Type &) { return ENTRY_COST; }};
-  // The cache key is still a bare hash (typed keys are #292's job), but the
-  // font name survives beside it. Without it, dropping one reloaded face
-  // meant dropping every other font's measurements too.
+  // Key is a bare hash (#292 adds typed keys), so keep the name beside it.
   struct EntryMeta {
     uint32_t last_used = 0;
     std::string font_name;
@@ -86,8 +84,7 @@ public:
     uint64_t key = compute_hash(text, font_name, font_size, spacing);
     if (const Vector2Type *cached = cache.get(key)) {
       auto meta = meta_.find(key);
-      // A hash collision across fonts must not serve the other face's size.
-      // Same-font collisions stay the bare hash's known limit until #292.
+      // Cross-font collision: don't serve the other face's size.
       if (meta == meta_.end() || meta->second.font_name == font_name) {
         meta_[key] = {current_generation_, std::string(font_name)};
         cache_hits_++;
@@ -101,8 +98,7 @@ public:
     Vector2Type size = measure_fn_(text, font_name, font_size, spacing);
     if (cache.put(key, size)) {
       meta_[key] = {current_generation_, std::string(font_name)};
-      // ByteCache evicts silently, so metadata can outlive its entry by a
-      // little. Sweep only once the slack is worth the walk.
+      // ByteCache evicts silently; sweep stale metadata in batches.
       if (meta_.size() > cache.size() + 64)
         drop_evicted_meta();
     }
@@ -130,21 +126,15 @@ public:
 
   void prune() { prune_stale_entries(); }
 
-  // Drop every measurement taken against one named font and keep the rest.
-  // Returns how many live entries went, so an unknown name is a plain 0
-  // rather than a silent whole-cache clear. Stats stay: hits and misses
-  // describe the cache's history, not its current contents.
+  // Drops one font's live entries and returns the count; stats survive.
   size_t invalidate_font(std::string_view font_name) {
     size_t dropped = 0;
-    for (auto it = meta_.begin(); it != meta_.end();) {
-      if (it->second.font_name != font_name) {
-        ++it;
-        continue;
-      }
-      if (cache.erase(it->first))
-        dropped++;
-      it = meta_.erase(it);
-    }
+    std::erase_if(meta_, [&](const auto &entry) {
+      if (entry.second.font_name != font_name)
+        return false;
+      dropped += cache.erase(entry.first) ? 1 : 0;
+      return true;
+    });
     return dropped;
   }
 
