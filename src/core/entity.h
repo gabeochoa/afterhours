@@ -158,12 +158,7 @@ struct Entity {
     id = new_id;
   }
 
-  // Component-id cores. The typed spellings below keep the casts and the
-  // type names; lookup, removal, and installation are one body each instead
-  // of one per component, and the AFTER_HOURS_DEBUG logging behind them is
-  // one set of format calls rather than a set per component. An id is a
-  // component id from components::get_type_id<T>(), and matching it to the
-  // type actually installed is the caller's job, as it is for componentArray.
+  // Id cores; matching id to installed type is caller's job.
   [[nodiscard]] bool has_id(const ComponentID component_id) const {
     return component_id < max_num_components &&
            componentSet.test(component_id);
@@ -265,8 +260,7 @@ struct Entity {
   template <typename T, typename... TArgs> T &addComponent(TArgs &&...args) {
     const ComponentID component_id = components::get_type_id<T>();
 #if defined(AFTER_HOURS_DEBUG)
-    // Before constructing, so a duplicate still aborts without running the
-    // component constructor.
+    // Before constructing: duplicate aborts without constructor.
     note_adding_id(component_id, type_name<T>());
 #endif
     install_id(component_id,
@@ -444,9 +438,7 @@ struct Entity {
 
 #if defined(AFTER_HOURS_DEBUG)
  private:
-  // The debug traces, once. These used to be expanded into every component
-  // type that was ever checked, fetched, added, or removed, format machinery
-  // and all; a name is all that ever differed.
+  // Debug traces once; only name differed.
   bool has_id_logged(const ComponentID component_id,
                      std::string_view name) const {
     const bool result = has_id(component_id);

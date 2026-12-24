@@ -1,12 +1,4 @@
-// Component-id cores under Entity and the singletons, and a
-// run_system_over that only knows SystemBase.
-//
-// The risky parts are not the lookups. They are the const render pass still
-// picking the const virtuals (the mutable and const iteration hooks are
-// separate virtuals, and neither forwards to the other), derived children
-// still scanning, and a missing singleton still answering null rather than a
-// dummy. Built twice: component_id_core_debug_test defines
-// AFTER_HOURS_DEBUG, where the logging helpers this split exists for live.
+// Const virtuals, derived scans, missing=null. Debug variant too.
 
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
@@ -39,7 +31,6 @@ struct Bravo : BaseComponent {};
 struct Never : BaseComponent {};
 struct AlsoNever : BaseComponent {};
 
-// Records which spelling of every hook ran.
 struct Probe : System<Alpha> {
   mutable std::vector<std::string> events;
 
@@ -70,7 +61,6 @@ int main() {
   const ComponentID alpha_id = components::get_type_id<Alpha>();
   const ComponentID bravo_id = components::get_type_id<Bravo>();
 
-  // Entity cores and the typed spellings agree, bounds included.
   {
     Entity e;
     CHECK(!e.has_id(alpha_id));
@@ -120,7 +110,6 @@ int main() {
     CHECK(const_child.get_with_child<Alpha>().value == 3);
   }
 
-  // Singletons: registration, lookup, missing, null, and no dummy per type.
   {
     EntityCollection ec;
     Entity &host = ec.createEntity();
@@ -148,8 +137,7 @@ int main() {
     ec.cleanup();
     CHECK(ec.get_singleton_cmp<Alpha>()->value == 11);
 
-    // Missing answers null, and the reference spelling hands back one shared
-    // dummy rather than one per type.
+    // Missing=null; reference spelling shares one dummy.
     CHECK(ec.get_singleton_cmp<Never>() == nullptr);
     CHECK(ec.get_singleton_cmp_const<Never>() == nullptr);
     CHECK(&ec.get_singleton<Never>().get() ==
@@ -169,7 +157,6 @@ int main() {
     CHECK(added.get_singleton_cmp<Bravo>() == &cmp);
   }
 
-  // One iteration pass, both spellings, concrete system types named directly.
   {
     EntityCollection ec;
     for (int i = 0; i < 3; i++)
@@ -218,7 +205,6 @@ int main() {
     CHECK(const_derived.events.size() == 6);
     CHECK(const_derived.events[4] == "const derived 9");
 
-    // skip_cleanup and should_iterate.
     entities[1]->cleanup = true;
     Probe skipping;
     CHECK(run_system_over(skipping, entities, 0.f, ec, true) == 2);
@@ -231,14 +217,12 @@ int main() {
     CHECK(run_system_over(never, entities, 0.f, ec, false) == 0);
     CHECK(never.events.empty());
 
-    // And the manager still runs both passes.
     SystemManager systems;
     auto managed = std::make_unique<Probe>();
     Probe &managed_ref = *managed;
     systems.register_render_system(std::move(managed));
     systems.render_all(0.f);
-    // The manager renders the default collection, not this one, so this only
-    // pins that both passes opened and closed.
+    // Manager renders default collection; pins passes opened/closed.
     CHECK(managed_ref.events.size() == 4);
     CHECK(managed_ref.events[0] == "begin");
     CHECK(managed_ref.events[2] == "const begin");

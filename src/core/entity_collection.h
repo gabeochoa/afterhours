@@ -575,11 +575,7 @@ struct EntityCollection {
     temp_entities.clear();
   }
 
-  // Singleton cores by component id. The typed spellings below keep the
-  // casts and the type names, which is all that ever differed: registration,
-  // lookup, the warn-once set, and the dummy entity are one body each instead
-  // of one per component, and a missing singleton no longer constructs a
-  // dummy Entity per type that was ever asked for.
+  // Singleton cores; no dummy Entity per missing type.
   void register_singleton_id(const ComponentID id, Entity &ent,
                              std::string_view name = {}) {
     if (singletonMap.contains(id)) {
@@ -592,10 +588,7 @@ struct EntityCollection {
 
   RefEntity singleton_entity_id(const ComponentID id,
                                 std::string_view name = {}) const {
-    // One dummy for every missing or null singleton, built only when one is
-    // needed so a successful lookup does not spend an entity id on it.
-    // Nothing should use it: it exists so a reference return does not crash,
-    // and callers that check want singleton_component_id, which answers null.
+    // One lazy dummy; checkers want singleton_component_id (null).
     const auto dummy_entity = []() -> Entity & {
       static Entity dummy;
       return dummy;
@@ -620,13 +613,7 @@ struct EntityCollection {
     return *it->second;
   }
 
-  // Null when there is no such singleton, or the registered entity does not
-  // hold the component. It used to reach that null by taking the address of a
-  // downcast of a null component on the dummy entity, which is UB that clang
-  // and g++ happened to turn into the right answer. A build with UBSan on,
-  // which is what zig c++ gives you in Debug, trapped on the first singleton
-  // queried before registration and killed the process. Callers that require
-  // the singleton want get_singleton_cmp_enforce, which logs and aborts.
+  // Null directly: downcasting null was UB UBSan trapped on.
   BaseComponent *singleton_component_id(const ComponentID id,
                                         std::string_view name = {}) const {
     Entity &ent = singleton_entity_id(id, name);

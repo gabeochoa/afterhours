@@ -583,12 +583,7 @@ struct SystemProfileHook {
 namespace detail {
 
 // One iteration pass, shared by every phase and by the UI collection runner.
-// It only ever needed SystemBase: the template it came from existed so the
-// const render pass picked the const overloads, and it made a fresh copy of
-// the pass for every concrete system type a caller named. mutable_system is
-// that choice as a pointer, null on the const pass, because the const and
-// mutable iteration hooks are separate virtuals and neither forwards to the
-// other. Returns entities visited (entries iterated, not matches).
+// mutable_system null on const pass; returns entries iterated.
 inline int run_system_over_erased(const SystemBase &system,
                                   SystemBase *mutable_system,
                                   Entities &entities, const float dt,
