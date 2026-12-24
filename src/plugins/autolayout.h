@@ -373,11 +373,6 @@ struct AutoLayout {
                     ? ent.get<UIComponentDebug>().name()
                     : fmt::format("entity_{}", widget.id));
     }
-    // Runs only when something in them isn't ordinary text at the label's
-    // size. Plain and styled labels keep the string path they've always
-    // measured through, which also means this still measures a bold span
-    // in the component's face; a script at least gets its own size, since
-    // a box sized for H2O at full size is visibly too wide.
     const bool has_objects = std::any_of(
         label.spans.begin(), label.spans.end(), [](const TextSpan &s) {
           return s.object.has_value() || s.baseline != TextBaseline::Normal;

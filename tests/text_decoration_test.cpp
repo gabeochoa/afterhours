@@ -1,5 +1,3 @@
-// Raylib half of the span-decoration cases.
-// raylib carries stb_image_write, which the shot dump borrows.
 #include "text_decoration_cases.h"
 
 int main() {

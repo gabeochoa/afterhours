@@ -608,10 +608,6 @@ struct InlineObject {
 // parallel index space.
 inline constexpr const char *kInlineObjectText = "\xEF\xBF\xBC";
 
-// Where a run sits against the line's baseline. A script run is real
-// smaller text, not a full-size glyph nudged up: measurement, wrapping and
-// ellipsis all ask for its width at the size it draws at, so H2O takes the
-// room H2O takes.
 enum struct TextBaseline {
   Normal,
   Superscript,
@@ -630,15 +626,8 @@ struct TextSpan {
   Color color;
   colors::FontWeight weight = colors::FontWeight::Regular;
   std::optional<InlineObject> object = std::nullopt;
-  // Painted rules, so a link doesn't need the caller to re-derive the
-  // rectangle the label already knew, and a struck price stays one span.
-  // Both may be set. The rule covers the run's advance on its laid-out
-  // line, spaces the caller put inside the run included; an inline object
-  // is a box rather than text, so it takes neither.
   bool underline = false;
   bool strikethrough = false;
-  // Unset means the run's own colour. A separate colour is what lets a
-  // link keep readable text over an accent rule.
   std::optional<Color> decoration_color = std::nullopt;
   TextBaseline baseline = TextBaseline::Normal;
 

@@ -1127,11 +1127,6 @@ inline TextEffects effects_for_part(TextEffects effects, float begin,
   return effects;
 }
 
-// The backend's own numbers for text_run_geometry. The line's baseline
-// comes from the label's face, not the run's, so a bold superscript and a
-// regular one sit on the same raised baseline. "Ag" is what both renderers
-// already measure a line with, and every backend here answers the same
-// height for any text at a size.
 inline TextRunGeometry run_geometry_for(Font base, Font face,
                                         const TextSpan &run, float font_size,
                                         float line_height, float spacing) {
@@ -1146,7 +1141,6 @@ inline TextRunGeometry run_geometry_for(Font base, Font face,
                            text_ascent(face, run_size));
 }
 
-// A run's share of its line: up to the next run, or to the end.
 inline float run_advance(const std::vector<float> &offsets, size_t i,
                          float line_width) {
   return (i + 1 < offsets.size() ? offsets[i + 1] : line_width) - offsets[i];
@@ -1604,9 +1598,6 @@ static inline bool draw_runs_in_rect(
           truncated;
       if (swap)
         fm.set_active(base_font);
-      // Rules after the glyphs, so a strikethrough crosses them rather
-      // than disappearing behind them. The rotation is the text's own,
-      // centre included, so the rule can't drift off a turned label.
       const Color rule_color = run.decoration_color.value_or(run.color);
       for (const RectangleType &rule : detail::text_run_rules(
                run, x + offsets[ri], y,
@@ -3316,7 +3307,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                         hasLabel.letter_spacing,
                         detail::effects_for_part(effects, offsets[ri],
                                                  offsets[ri] + w, line_w));
-                    // After the glyphs, and turned with them.
                     for (const RectangleType &rule : detail::text_run_rules(
                              run, x + offsets[ri], y,
                              detail::run_advance(offsets, ri, line_w), geom))

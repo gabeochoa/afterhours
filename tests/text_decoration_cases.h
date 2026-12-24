@@ -1,8 +1,3 @@
-// Pixel and layout cases for span decorations, shared by the raylib and
-// sokol suites. Rules paint in a colour nothing else in the frame uses, so
-// finding one is unambiguous; scripts are held to where their ink lands
-// against the full-size letters beside them, which is the thing a caller
-// actually sees going wrong.
 #pragma once
 
 #include "ui_test_harness.h"
@@ -133,7 +128,6 @@ inline Ink letter_ink(const Frame &f) {
 inline Ink script_ink(const Frame &f) {
   return find(f, [](Color c) { return c.b > 180 && c.g > 150 && c.r < 130; });
 }
-// Runs of rows that contain a rule: one per laid-out line a rule crosses.
 inline int rule_bands(const Frame &f) {
   int bands = 0;
   bool inside = false;
@@ -156,15 +150,12 @@ inline void check_underline(bool batched) {
           rule.left, rule.right, rule.top, rule.bottom, letters.left,
           letters.right, letters.top, letters.bottom);
   CHECK(rule.count > 200);
-  // Below the baseline the capitals sit on, and a rule rather than a slab.
   CHECK(rule.top > letters.bottom);
   CHECK(rule.height() >= 2 && rule.height() <= 7);
-  // Only the second run is underlined, all the way to its end.
   CHECK(rule.left > letters.left + letters.width() / 3);
   CHECK(rule.right >= letters.right - 2);
   CHECK(rule.count > rule.width() * rule.height() * 3 / 4);
 
-  // The same label without the flag paints no rule at all.
   Frame plain = render(batched, box({TextSpan{"HHHH HHHH", kInk}}));
   CHECK(rules(plain).count == 0);
 }
@@ -178,12 +169,10 @@ inline void check_strikethrough(bool batched) {
   fprintf(stderr, "        strike y %d..%d, letters y %d..%d\n", rule.top,
           rule.bottom, letters.top, letters.bottom);
   CHECK(rule.count > 200);
-  // Through the letters: the glyphs are still there above and below it.
   CHECK(rule.top > letters.top + 6);
   CHECK(rule.bottom < letters.bottom - 6);
   CHECK(rule.right >= letters.right - 2);
 
-  // Both rules at once is two rules, not one that won.
   TextSpan both = struck;
   both.underline = true;
   Frame two = render(batched, box({both}));
@@ -209,21 +198,17 @@ inline void check_scripts(bool batched) {
           up_letters.top, up_letters.bottom, up_letters.right - up_letters.left,
           flat_letters.right - flat_letters.left);
   CHECK(up_ink.count > 100 && down_ink.count > 100 && flat_ink.count > 100);
-  // Real smaller text, raised clear of the baseline.
   CHECK(up_ink.height() < flat_ink.height() * 0.85f);
   CHECK(up_ink.bottom < up_letters.bottom - 8);
   CHECK(up_ink.top <= up_letters.top + 10);
-  // And lowered past it, without growing back to full size.
   CHECK(down_ink.bottom > down_letters.bottom + 3);
   CHECK(down_ink.top > down_letters.top + 10);
   CHECK(down_ink.height() < flat_ink.height() * 0.85f);
-  // The neighbours closed up around it, because measurement believed it.
   CHECK(up_letters.right < flat_letters.right - 4);
   CHECK(down_letters.right < flat_letters.right - 4);
 }
 
 inline void check_wrapped_and_cut(bool batched) {
-  // An underlined run that wraps gets a rule on each line it occupies.
   Frame wrapped = render(
       batched, box({TextSpan{"see the ", kInk},
                     under("long field guide to planting in poor soil")},
@@ -233,7 +218,6 @@ inline void check_wrapped_and_cut(bool batched) {
   CHECK(bands >= 2);
   CHECK(rules(wrapped).right <= 60 + 340);
 
-  // A cut link keeps its rule and stays inside its box, dots included.
   Frame cut = render(batched,
                      box({under("a very long underlined destination")}, 60,
                          60, 300, 120, 40, TextOverflow::Ellipsis));
@@ -244,56 +228,6 @@ inline void check_wrapped_and_cut(bool batched) {
   CHECK(rule.right <= 360);
   CHECK(rule_bands(cut) == 1);
 }
-
-inline void maybe_shot() {
-  const char *path = std::getenv("AH_TEXT_DECORATION_SHOT");
-  if (!path)
-    return;
-  const Color grey{160, 166, 180, 255};
-  const Color accent{120, 190, 255, 255};
-  const Color price{255, 170, 90, 255};
-  TextSpan link{"field guide", accent};
-  link.underline = true;
-  TextSpan was{"$48", price};
-  was.strikethrough = true;
-  TextSpan guide{"planting in poor soil, with notes on drainage", accent};
-  guide.underline = true;
-  guide.decoration_color = Color{90, 120, 160, 255};
-  TextSpan cut{"a very long underlined destination that won't fit", accent};
-  cut.underline = true;
-  Frame f = render(
-      true,
-      {box({TextSpan{"Span decorations", grey}}, 70, 36, 700, 44, 26),
-       box({TextSpan{"Read the ", kInk}, link,
-            TextSpan{" before you plant.", kInk}},
-           70, 100, 760, 64, 38),
-       box({TextSpan{"Was ", kInk}, was,
-            TextSpan{", now $32 for the season", kInk}},
-           70, 176, 760, 64, 38),
-       box({TextSpan{"H", kInk}, script("2", TextBaseline::Subscript, kInk),
-            TextSpan{"O and CO", kInk},
-            script("2", TextBaseline::Subscript, kInk),
-            TextSpan{"     x", kInk},
-            script("2", TextBaseline::Superscript, kInk),
-            TextSpan{" + y", kInk},
-            script("2", TextBaseline::Superscript, kInk),
-            TextSpan{"     note", kInk},
-            script("1", TextBaseline::Superscript, accent)},
-           70, 252, 760, 64, 38),
-       box({TextSpan{"Wrapped links keep their rule on every line of ", kInk},
-            guide},
-           70, 340, 470, 170, 30, TextOverflow::Wrap),
-       box({cut}, 570, 340, 330, 60, 30, TextOverflow::Ellipsis),
-       box({TextSpan{"underline · strikethrough · super · sub — "
-                     "measured, wrapped and cut at the size they draw at",
-                     grey}},
-           70, 556, 860, 40, 20)});
-  CHECK(f.capture.has_value());
-  if (f.capture)
-    CHECK(capture_async::save_png(*f.capture, path));
-}
-
-// --- layout arithmetic, with a measure nobody has to guess at -------------
 
 inline float mock(const std::string &s, const TextSpan &run) {
   return static_cast<float>(s.size()) *
@@ -308,8 +242,6 @@ inline std::string joined(const std::vector<TextSpan> &runs) {
 
 inline void check_layout() {
   using namespace afterhours::ui::detail;
-  // A script takes less room, so the line breaks later -- and the old
-  // weight-only measure still compiles and still answers full size.
   const std::vector<TextSpan> runs{
       TextSpan{"aaaa ", kInk}, script("bbbb", TextBaseline::Superscript, kInk)};
   CHECK(wrap_runs_to_width(runs, 85.f, mock).size() == 1);
@@ -322,26 +254,22 @@ inline void check_layout() {
   const auto metrics = measure_wrapped_runs(runs, 1e9f, mock, 20.f, 24.f);
   CHECK(std::abs(metrics.width - 78.f) < 0.01f);
 
-  // Half a link must not merge into the plain text beside it.
   const auto line = wrap_runs_to_width(
       {TextSpan{"aa", kInk}, under("bb")}, 1e9f, mock);
   CHECK(line.size() == 1 && line[0].size() == 2);
   CHECK(!line[0][0].underline && line[0][1].underline);
   CHECK(line[0][1].decoration_color.has_value());
 
-  // The dots are measured and styled as the run they were cut from.
   TextSpan small = script("abcdefgh", TextBaseline::Superscript, kInk);
   small.underline = true;
   const auto cut = ellipsize_runs({small}, 55.f, mock);
   CHECK(joined(cut) == "abcd...");
   CHECK(cut.back().baseline == TextBaseline::Superscript);
   CHECK(cut.back().underline);
-  // Nothing fits: the dots alone, still a script, and never an object.
   const auto dots = ellipsize_runs({small}, 10.f, mock);
   CHECK(joined(dots) == "..." && !dots[0].object);
   CHECK(ellipsize_runs({}, 10.f, mock).empty());
 
-  // The wrap memo can't serve a plain label's lines to an underlined one.
   const auto key = [&](TextSpan s) {
     return wrap_memo::key_for({s}, 100.f, 20.f, 1.f, "f");
   };
@@ -354,7 +282,6 @@ inline void check_layout() {
   CHECK(key(base) != key(up) && key(ruled) != key(tinted));
   CHECK(base != ruled && ruled != tinted && base == base);
 
-  // Selection geometry ends where the glyphs do.
   const std::vector<TextRunLine> lines{{
       TextSpan{"H", kInk}, script("2222", TextBaseline::Subscript, kInk)}};
   const auto rects = text_selection::selection_rects(
@@ -363,8 +290,6 @@ inline void check_layout() {
   CHECK(text_selection::byte_offset_at(lines, Vector2Type{37.f, 5.f}, 20.f,
                                        mock) == 5);
 
-  // Geometry: normal text doesn't move, scripts move by a share of the
-  // label's size, and the rules sit on opposite sides of the baseline.
   const auto geom = [&](TextSpan s) {
     const float size = text_span_font_size(s.baseline, 100.f);
     return text_run_geometry(s, 100.f, 120.f, 100.f, 80.f, size,
@@ -380,14 +305,12 @@ inline void check_layout() {
   CHECK(flat.underline_y > flat.baseline_y);
   CHECK(flat.strikethrough_y < flat.baseline_y - 10.f);
   CHECK(flat.rule_thickness > 1.f);
-  // A small label still gets a visible rule.
   CHECK(text_run_geometry(base, 9.f, 11.f, 9.f, 7.f, 9.f, 7.f)
             .rule_thickness == 1.f);
   CHECK(text_run_rules(base, 0, 0, 50, flat).empty());
   TextSpan both = base; both.underline = both.strikethrough = true;
   const auto two = text_run_rules(both, 10, 20, 50, flat);
   CHECK(two.size() == 2 && two[0].x == 10.f && two[0].width == 50.f);
-  // An inline object is a box, whatever its span says.
   TextSpan thing = both;
   thing.object = InlineObject{"icon:coin", 1.f, "coin"};
   thing.baseline = TextBaseline::Superscript;
@@ -433,5 +356,4 @@ TEST(wrapped_and_ellipsised_immediate) {
 }
 TEST(wrapped_and_ellipsised_batched) {
   text_decoration::check_wrapped_and_cut(true);
-  text_decoration::maybe_shot();
 }

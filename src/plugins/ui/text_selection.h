@@ -58,11 +58,6 @@ namespace detail {
 // One visual line, as coloured runs.
 using TextRunLine = std::vector<TextSpan>;
 
-// A measure may take the whole run, or, as every caller before scripts did,
-// only its weight. Both spellings keep working; the run one is what lets a
-// superscript be measured at the smaller size it draws at. A weight-only
-// caller still gets its old answer, which means it measures scripts full
-// size -- the renderers and autolayout all pass the run.
 template <typename MeasureFn>
 inline float measure_run(MeasureFn &measure, const std::string &text,
                          const TextSpan &run) {
@@ -72,24 +67,10 @@ inline float measure_run(MeasureFn &measure, const std::string &text,
   else
     return measure(text, run.weight);
 }
-// What measurement can't tell apart. Underline and colour change paint, not
-// advance, so they stay inside one stretch and keep the spacing the backend
-// charges between characters; a script boundary is a size boundary.
 inline bool same_face(const TextSpan &a, const TextSpan &b) {
   return a.weight == b.weight && a.baseline == b.baseline;
 }
 
-// Where one run's glyphs and rules land inside its line box.
-//
-// Both renderers centre the measured text in the rect they're handed, and
-// neither exposes a baseline, so a script can't just be drawn smaller in
-// the same rect: that centres it on the line rather than raising it. This
-// works backwards from where the label's own baseline lands, using the
-// backend's ascent for both sizes, and hands back the rect offset that puts
-// the run's baseline where it belongs. The shifts keep digits and capitals
-// inside the nominal line, so a tight label doesn't clip the raised run's
-// top; a subscript descender can still reach past a box sized to exactly
-// one line, which is what line height and padding are for.
 struct TextRunGeometry {
   float font_size = 0.f;
   float rect_y_offset = 0.f; // add to the line's top for the draw rect
@@ -106,12 +87,9 @@ inline TextRunGeometry text_run_geometry(const TextSpan &run, float font_size,
                                          float run_measured_h,
                                          float run_ascent) {
   TextRunGeometry g;
-  // An inline object is a box on the line, whatever its span says.
   const TextBaseline baseline =
       run.object ? TextBaseline::Normal : run.baseline;
   g.font_size = text_span_font_size(baseline, font_size);
-  // The draw path centres normal text of the measured height in the line
-  // box; its baseline is that origin plus the ascent.
   const float normal_baseline =
       (line_height - normal_measured_h) * 0.5f + normal_ascent;
   const float shift = baseline == TextBaseline::Superscript
@@ -122,7 +100,6 @@ inline TextRunGeometry text_run_geometry(const TextSpan &run, float font_size,
   g.baseline_y = normal_baseline + shift;
   g.rect_y_offset =
       g.baseline_y - run_ascent - (line_height - run_measured_h) * 0.5f;
-  // A normal run must not move by a rounding error: its rect is the line.
   if (baseline == TextBaseline::Normal)
     g.rect_y_offset = 0.f;
   g.rule_thickness = std::max(1.f, g.font_size / 14.f);
@@ -132,9 +109,6 @@ inline TextRunGeometry text_run_geometry(const TextSpan &run, float font_size,
   return g;
 }
 
-// The rules one run paints, in screen space. `advance` is the run's share
-// of the laid-out line, so adjacent underlined runs meet instead of leaving
-// the spacing between characters as a gap in the rule.
 inline std::vector<RectangleType>
 text_run_rules(const TextSpan &run, float x, float line_top, float advance,
                const TextRunGeometry &g) {
@@ -211,9 +185,6 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
       mix(c);
     mix(0xff); // run boundary, so ["ab"]["c"] and ["a"]["bc"] differ
     mix(static_cast<std::uint64_t>(r.weight));
-    // A script breaks lines where full-size text wouldn't, and the cached
-    // lines carry the spans themselves, so paint-only style belongs here
-    // too: an underlined label must not be served the plain one's lines.
     mix(static_cast<std::uint64_t>(r.baseline));
     mix((r.underline ? 0x11ull : 0ull) | (r.strikethrough ? 0x22ull : 0ull));
     if (r.decoration_color)
@@ -402,8 +373,6 @@ struct JoinedRuns {
 
   [[nodiscard]] std::vector<TextSpan> slice(size_t begin, size_t end,
                                             bool merge_same_style) const {
-    // Everything the renderer reads. Merging across an underline boundary
-    // would quietly drop half a link's rule.
     const auto same_style = [](const TextSpan &a, const TextSpan &b) {
       TextSpan probe = a;
       probe.text = b.text;
@@ -453,10 +422,6 @@ ellipsize_runs(const std::vector<TextSpan> &runs, float max_width,
   const JoinedRuns joined(runs, em_px);
   if (joined.measure_range(0, joined.text.size(), measure) <= max_width)
     return runs;
-  // The dots join the run they were cut from, so they're measured in that
-  // run: a superscript's dots are superscript-sized, and a link's stay
-  // underlined. At a run boundary that's the run before it, not the one
-  // starting there.
   const auto cut_run = [&](size_t at) -> const TextSpan & {
     return runs[std::min(joined.run_at(at == 0 ? 0 : at - 1),
                          runs.size() - 1)];
@@ -760,9 +725,6 @@ inline size_t offset_nearest_x(const std::string &text, float x,
 } // namespace detail_sel
 
 namespace detail_sel {
-// Width of a line's first `upto` bytes. A run-aware measure measures each
-// stretch at its own size, so a selection band over H2O ends where the
-// glyphs do; a plain one keeps the old answer.
 template <typename MeasureFn>
 inline float line_prefix_width(const detail::TextRunLine &line, size_t upto,
                                MeasureFn &measure) {
