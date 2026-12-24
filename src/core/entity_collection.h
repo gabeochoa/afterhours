@@ -287,9 +287,7 @@ struct EntityCollection {
     return out;
   }
 
-  // Drop the cached membership lists and their stamps, releasing the
-  // shared ownership they hold. Bulk deletion and session reset call this
-  // so removed entities die now; the next query rebuilds from scratch.
+  // Cached lists own entities; bulk delete/reset must release them now.
   void release_membership_cache() {
     membership_lists_.clear();
     membership_stamps_.clear();
@@ -772,9 +770,6 @@ struct EntityCollection {
         std::swap(entities[i], entities.back());
       entities.pop_back();
     }
-    // The survivors changed identity set: drop the cached membership lists
-    // so removed entities are released now instead of lingering until the
-    // next query rebuild for their component.
     release_membership_cache();
   }
 

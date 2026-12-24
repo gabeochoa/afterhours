@@ -1,4 +1,3 @@
-
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
 
@@ -27,14 +26,11 @@ struct Pos : BaseComponent {
   explicit Pos(float x_) : x(x_) {}
 };
 
-// Bulk world deletion must release the owning membership lists, not just
-// drop the entities: without a follow-up query to trigger a rebuild, the
-// cached lists are the only remaining owners.
+// Cached lists may be only remaining owners.
 static void test_bulk_delete_releases_membership_ownership() {
   EntityCollection ec;
   ec.createEntity().addComponent<Pos>(1.f);
   ec.merge_entity_arrays();
-  // Warm the cache so the membership list owns a shared_ptr.
   CHECK(!EntityQuery(ec).whereHasComponent<Pos>().gen().empty());
   std::weak_ptr<Entity> weak = ec.get_entities()[0];
   const EntityHandle h = ec.handle_for(*ec.get_entities()[0]);
@@ -42,14 +38,12 @@ static void test_bulk_delete_releases_membership_ownership() {
 
   ec.delete_all_entities(false);
 
-  // No follow-up query here: ownership must already be gone.
+  // No query: already gone.
   CHECK(weak.expired());
   CHECK(!ec.resolve(h).valid());
   CHECK(ec.get_entities().empty());
 }
 
-// A level change keeps permanent singletons: they must survive the bulk
-// delete and still answer queries afterwards.
 static void test_bulk_delete_keeps_permanent_singletons() {
   EntityCollection ec;
   Entity &perm = ec.createPermanentEntity();
@@ -66,8 +60,6 @@ static void test_bulk_delete_keeps_permanent_singletons() {
   CHECK(EntityQuery(ec).whereHasComponent<Pos>().gen().size() == 1);
 }
 
-// Handles from before the bulk delete must never resolve to entities
-// created afterwards, even if slots or ids are recycled.
 static void test_bulk_delete_stale_handles_do_not_resolve() {
   EntityCollection ec;
   ec.createEntity().addComponent<Pos>(1.f);
@@ -81,7 +73,6 @@ static void test_bulk_delete_stale_handles_do_not_resolve() {
   CHECK(!ec.resolve(h).valid());
 }
 
-// Session reset drops everything, so it must release the cached lists too.
 static void test_session_reset_releases_membership_ownership() {
   EntityCollection ec;
   ec.createEntity().addComponent<Pos>(1.f);
