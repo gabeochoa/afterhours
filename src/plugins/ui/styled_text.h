@@ -10,11 +10,7 @@
 
 namespace afterhours::ui {
 
-// [BOLD] [/BOLD] [COLOR:name] [/COLOR] [RESET] into the TextSpan runs the
-// renderer already draws. Color names belong to the game, so the resolver
-// maps them; an unknown name keeps the current color. Unknown brackets
-// stay literal (Chef's parser ate them), [[ is a literal [, and [ITALIC]
-// is recognized and dropped because TextSpan has no italic face yet.
+// Unknown names keep color; unknown brackets literal; [[ escapes; italic dropped.
 inline std::vector<TextSpan> parse_styled_text(
     std::string_view text, Color default_color,
     const std::function<std::optional<Color>(std::string_view)> &resolve_color = {}) {
@@ -68,4 +64,4 @@ inline std::string strip_styled_markup(std::string_view text) {
   return out;
 }
 
-} // namespace afterhours::ui
+}

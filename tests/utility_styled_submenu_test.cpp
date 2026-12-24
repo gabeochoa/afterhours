@@ -20,19 +20,16 @@ int main() {
   CHECK(runs[1].text==" gold, " && runs[1].color.g==255); // [/COLOR] really ends it
   CHECK(runs[2].text=="now" && runs[2].weight==colors::FontWeight::Bold);
   CHECK(runs[3].weight==colors::FontWeight::Regular);
-  // Nesting: inner color pops back to outer, bold counts
   runs = ui::parse_styled_text("[COLOR:Gold]a[COLOR:Error]b[/COLOR]c[/COLOR]d", white, resolve);
   CHECK(runs.size()==4 && runs[2].color.g==203 && runs[3].color.g==255);
   runs = ui::parse_styled_text("[BOLD][BOLD]a[/BOLD]b[/BOLD]c", white, resolve);
   CHECK(runs[1].weight==colors::FontWeight::Bold && runs[2].weight==colors::FontWeight::Regular);
-  // Unbalanced closers don't underflow; unclosed openers run to the end
   CHECK(ui::strip_styled_markup("[/BOLD][/COLOR]x")=="x");
   runs = ui::parse_styled_text("[BOLD]rest", white, resolve);
   CHECK(runs.size()==1 && runs[0].weight==colors::FontWeight::Bold);
   CHECK(ui::strip_styled_markup("[BOLD]a[RESET]b")=="ab");
   runs = ui::parse_styled_text("[COLOR:Gold][BOLD]a[RESET]b", white, resolve);
   CHECK(runs[1].color.g==255 && runs[1].weight==colors::FontWeight::Regular);
-  // Unknown brackets and unclosed [ stay visible; [[ escapes; unknown color keeps current
   CHECK(ui::strip_styled_markup("press [E] now")=="press [E] now");
   CHECK(ui::strip_styled_markup("a [BOLD")=="a [BOLD");
   CHECK(ui::strip_styled_markup("[[BOLD]")=="[BOLD]");
@@ -53,13 +50,10 @@ int main() {
   CHECK(p.y==396); // clamped with inset, not to 400
   p = ov::place_submenu({100,50,180,300}, -20, 176, 200, 800, 600);
   CHECK(p.y==4);
-  // Neither side fits: stays right and clamps, unlike place()
   p = ov::place_submenu({300,50,200,300}, 80, 400, 200, 800, 600);
   CHECK(!p.flipped && p.x==396);
-  // Bigger than the screen still lands at the inset
   p = ov::place_submenu({100,50,180,300}, 80, 900, 700, 800, 600);
   CHECK(p.x==4 && p.y==4);
-  // Exact fit on the right does not flip
   p = ov::place_submenu({416,50,180,300}, 80, 200, 200, 800, 600, 4, 4);
   CHECK(!p.flipped);
   std::printf("%d/%d checks passed\n", checks_passed, checks_run);
