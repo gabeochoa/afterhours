@@ -1,11 +1,3 @@
-// view_model_depth_test.cpp
-// A hand that can't clip into a wall. Rock Bottom reserves the near part
-// of the depth range by hand and flushes material batches itself, because
-// nothing here would clear depth on its own. The scene puts a brick wall
-// closer than the view model's whole depth: drawn with shared depth the
-// glove is gone, and in a view-model pass it's whole again, with the wall
-// still painted behind it.
-
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -67,8 +59,6 @@ static Camera3D world_camera() {
   return cam;
 }
 static Camera3D hand_camera() {
-  // Its own projection, the way a view model wants: narrower than the
-  // world's, so the hand doesn't stretch at the edges.
   Camera3D cam{};
   cam.position = {0, 0, 0};
   cam.target = {0, 0, -1};
@@ -81,12 +71,8 @@ static Camera3D hand_camera() {
 static void draw_world() {
   draw_plane(Vector3Type{0, -1.1f, -4}, Vector2Type{20, 14},
              Color{104, 122, 92, 255});
-  // Mortar behind the courses, so the gaps aren't holes in the wall.
   draw_cube(Vector3Type{0, 0.1f, -1.6f}, 7.f, 3.4f, 0.2f,
             Color{92, 82, 76, 255});
-  // A quarry wall 1.2 out, in courses, drawn with immediate cubes on
-  // purpose: those vertices sit in raylib's batch until something flushes
-  // them, which is exactly the flush the pass boundary has to do.
   for (int row = 0; row < 7; row++)
     for (int col = -4; col < 4; col++) {
       const int shade = ((row * 7 + col * 13) & 31) - 16;
@@ -99,8 +85,6 @@ static void draw_world() {
     }
 }
 static void draw_hand() {
-  // Stone first, then fingers closer to the camera, then the cuff. Depth
-  // inside the pass should sort these out without help from the order.
   draw_sphere(Vector3Type{0.34f, 0.06f, -3.1f}, 0.34f, STONE);
   draw_cube(Vector3Type{0.42f, -0.28f, -3.f}, 0.62f, 0.62f, 0.3f, LEATHER);
   for (int i = 0; i < 4; i++) {
@@ -127,8 +111,6 @@ static RGBACapture scene(bool view_model) {
   end_3d();
   Camera3D hand = hand_camera();
   if (view_model) {
-    // A caller that turned the depth mask off shouldn't quietly get a
-    // clear that does nothing.
     disable_depth_mask();
     ScopedViewModel pass(hand);
     pass_independent = pass.independent_depth;
@@ -170,8 +152,6 @@ int main() {
   check(count_color(after, CLOTH) > 2000, "the cuff is there too");
   check(count_color(after, STONE) > 300,
         "and the stone shows where the fingers don't cover it");
-  // Colour survives a depth clear. A wall pixel far from the hand, and the
-  // sky, have to be exactly what they were.
   check(px(before, 30, 160).r == px(after, 30, 160).r &&
             px(before, 30, 160).g == px(after, 30, 160).g &&
             px(before, 30, 160).b == px(after, 30, 160).b,
@@ -182,8 +162,6 @@ int main() {
   check(!near_color(px(after, 30, 160), SKY),
         "that sample really is wall, not background");
 
-  // Depth inside the pass is ordinary depth: a near cube drawn first still
-  // beats a far cube drawn after it, so material order doesn't decide.
   const RGBACapture order = [&] {
     auto rt = load_render_texture(W, H);
     begin_texture_mode(rt);
@@ -212,7 +190,6 @@ int main() {
   check(count_color(order, Color{230, 50, 40, 255}) > 3000,
         "the far cube still shows around it, over the wall");
 
-  // clear_depth on its own, for callers that don't want a second camera.
   const RGBACapture bare = [&] {
     auto rt = load_render_texture(W, H);
     begin_texture_mode(rt);

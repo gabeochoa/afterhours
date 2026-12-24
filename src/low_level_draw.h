@@ -299,13 +299,6 @@ inline void clear_screen_buffers() {
       detail_lowlevel::state().clear_color);
 }
 
-// Clear depth and keep the colour. Pending immediate vertices go to the
-// GPU first, because a batch that lands after the clear would write the
-// world's depth straight back in; that's the material-batch flush a
-// view-model pass depends on, and doing it here means callers can't forget
-// it. Returns whether the backend actually cleared anything: raylib does,
-// sokol can't mid-pass and says so instead of pretending. Colours, matrices
-// and the active render target all survive.
 inline bool clear_depth() { return detail_lowlevel::backend_clear_depth(); }
 
 // --- Immediate draws ---

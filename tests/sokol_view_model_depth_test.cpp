@@ -1,10 +1,3 @@
-// sokol_view_model_depth_test.cpp
-// The honest half of the view-model pass. sokol_gfx clears depth only in a
-// pass action, and this backend draws a frame as one pass whose
-// attachments it doesn't keep around to reopen, so clear_depth has to
-// refuse out loud. A pass that quietly shared the world's depth would
-// look exactly like the bug it was meant to fix.
-
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -56,7 +49,6 @@ int main() {
   {
     ScopedViewModel pass(hand);
     independent = pass.independent_depth;
-    // The model still draws; it just isn't promised its own depth.
     draw_sphere(Vector3Type{0.3f, -0.1f, -3.f}, 0.35f, Color{176, 96, 48, 255});
   }
   check(!independent, "the pass reports it couldn't clear depth");
