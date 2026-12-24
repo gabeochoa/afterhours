@@ -128,6 +128,9 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   config.with_color_usage(Theme::Usage::None);
   // Use Row layout so label and background sit side-by-side, not stacked
   config.with_flex_direction(FlexDirection::Row);
+  if (config.slider_fixed_thumb.has_value() &&
+      config.min_height.dim == Dim::None)
+    config.with_min_height(pixels(MIN_TOUCH_TARGET));
   init_component(ctx, ep_pair, config, ComponentType::Slider, true, "slider");
   config.color_usage = original_color_usage;
 
@@ -167,7 +170,7 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
                        .with_rounded_corners(elem_corners)
                        .with_render_layer(config.render_layer + 1);
   default_color_usage(bg_config, Theme::Usage::Secondary);
-  if (config.slider_style.has_value()) {
+  if (config.slider_style.has_value() || config.slider_fixed_thumb.has_value()) {
     bg_config.with_color_usage(Theme::Usage::None)
         .with_justify_content(JustifyContent::Center);
   }
@@ -178,8 +181,21 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   Entity &slider_bg = elem.ent();
   slider_bg.template addComponentIfMissing<InFocusCluster>();
 
-  const bool styled = config.slider_style.has_value();
-  const SliderStyle slider_style = config.slider_style.value_or(SliderStyle{});
+  // A fixed thumb rides the styled path, which already maps the value over
+  // the track minus the knob and draws a track and fill under it. That path
+  // is why the knob-compression residue was only ever the default handle: a
+  // quarter of the track, whatever the track happens to measure.
+  const bool styled =
+      config.slider_style.has_value() || config.slider_fixed_thumb.has_value();
+  SliderStyle slider_style = config.slider_style.value_or(SliderStyle{});
+  if (config.slider_fixed_thumb.has_value()) {
+    slider_style.handle_size = *config.slider_fixed_thumb;
+    if (!config.slider_style.has_value()) {
+      Size thickness = h720(8.0f);
+      thickness.screen_reference = ScreenReference::Height;
+      slider_style.track_thickness = thickness;
+    }
+  }
   const Size knob_size = slider_style.handle_size;
   const Size track_thickness_sz = slider_style.track_thickness;
   if (styled)
@@ -193,7 +209,7 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
     sliderState.value = detail::sanitize_fraction(owned_value);
 
   // Create value update function
-  auto apply_slider_value = [&sliderState, original_label, handle_label_position, styled, knob_size](
+  auto apply_slider_value = [&sliderState, &ctx, original_label, handle_label_position, styled, knob_size](
                                 Entity &target, float new_value_pct) {
     if (!std::isfinite(new_value_pct))
       return; // degenerate maths (e.g. 0-width track) keeps the old value
@@ -210,7 +226,8 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
       UIComponent &child_cmp = child.get<UIComponent>();
       if (styled) {
         const Rectangle r = cmp.rect();
-        const float hw = detail::slider_size_px(knob_size, r.width, 1280.f, 720.f);
+        const float hw = detail::slider_size_px(knob_size, r.width, ctx.screen_width,
+                                                   ctx.screen_height);
         const float frac = r.width > 0.f ? hw / r.width : 0.f;
         child_cmp.set_desired_margin(
             percent(sliderState.value * (1.f - frac)), Axis::left);
@@ -247,8 +264,10 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   };
 
-  // Add drag listener
-  slider_bg.addComponentIfMissing<ui::HasDragListener>(
+  // The listeners are restated every build rather than installed once: they
+  // capture the knob size and styling, so a slider that gains a fixed thumb
+  // (or a style) would otherwise keep dragging by the old arithmetic.
+  slider_bg.addComponentIfMissing<ui::HasDragListener>([](Entity &) {}).cb =
       [apply_slider_value, &sliderState, &ctx, styled, knob_size](Entity &draggable) {
         UIComponent &cmp = draggable.get<UIComponent>();
         Rectangle rect = cmp.rect();
@@ -281,7 +300,7 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
         apply_slider_value(draggable,
                            (mouse_x - rect.x - sliderState.grab_offset) /
                                travel);
-      });
+      };
 
   // Create handle - use bg_size (not original config) so handle stays within track
   const auto dim = config.size.x_axis.dim;
@@ -343,6 +362,23 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
       .set_desired_height(styled ? knob_size : percent(1.f));
   handle.ent().template addComponentIfMissing<InFocusCluster>();
 
+  if (config.widget_motion && handle.ent().template has<HasColor>() &&
+      handle.ent().template get<HasColor>().color().a > 0) {
+    // Only the colour is animated. The handle's position still comes
+    // straight from the value the drag just set, because a slider whose
+    // knob trails the pointer feels broken however nice the spring is.
+    const bool grabbed = ctx.was_active(slider_bg.id) ||
+                         slider_bg.get<ui::HasDragListener>().down;
+    auto &colour = handle.ent().template get<HasColor>();
+    const Color rest = colour.color();
+    colour.set(detail::aim_widget_colour(
+        detail::widget_track<ColorType>(handle.ent(),
+                                        detail::WidgetTrack::SliderGrabColour),
+        grabbed ? colors::hover_variant(rest) : rest,
+        motion::ease(0.12f, motion::ease_out_strong())));
+    colour.skip_hover_override = true;
+  }
+
   if (styled) {
     auto track_config =
         ComponentConfig::inherit_from(config, "slider_track")
@@ -390,11 +426,12 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   }
 
   // Add keyboard listener
-  slider_bg.addComponentIfMissing<ui::HasLeftRightListener>(
-      [apply_slider_value, &sliderState](Entity &ent, int dir) {
-        const float step = 0.01f;
-        apply_slider_value(ent, sliderState.value + (dir < 0 ? -step : step));
-      });
+  slider_bg
+      .addComponentIfMissing<ui::HasLeftRightListener>([](Entity &, int) {})
+      .cb = [apply_slider_value, &sliderState](Entity &ent, int dir) {
+    const float step = 0.01f;
+    apply_slider_value(ent, sliderState.value + (dir < 0 ? -step : step));
+  };
 
   owned_value = sliderState.value;
   detail::apply_accessibility(
@@ -895,8 +932,16 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
   // When more than one label is visible (prev/current/next), add a gap so the
   // labels don't run together — the container sizes to children(), so
   // SpaceAround has no free space to distribute on its own.
+  auto labels_pair = mk(entity);
+  // The whole label row slides, not just the centre value, so prev and next
+  // stay in step with it when several are visible.
+  float slide_x = 0.f, slide_fade = 1.f;
+  if (config.widget_motion)
+    std::tie(slide_x, slide_fade) = detail::index_slide_values(
+        deref(labels_pair).first, stepperState.index % count, count,
+        resolve_to_pixels(h720(24.0f), ctx.screen_height));
   auto label_container =
-      hstack(ctx, mk(entity),
+      hstack(ctx, labels_pair,
              ComponentConfig::inherit_from(config, "stepper_labels")
             .without_border()
                  .with_size(ComponentSize{children(), percent(1.0f)})
@@ -906,6 +951,8 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
                  .with_no_wrap()
                  .with_background(Theme::Usage::None)
                  .with_skip_tabbing(true)
+                 .with_translate(pixels(slide_x), pixels(0.f))
+                 .with_opacity(slide_fade)
                  .with_debug_name("stepper_labels"));
 
   // TODO: Make neighbor styling configurable (muted color, smaller font,

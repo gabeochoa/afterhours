@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstddef>
 #include <memory>
+#include <optional>
+#include <utility>
 
 #include "../animation.h"
 #include "extension.h"
@@ -55,6 +57,9 @@ enum struct WidgetTrack : size_t {
   RadioScale,
   RadioFade,
   ToggleKnobWidth,
+  SliderGrabColour,
+  IndexSlideX,
+  IndexSlideFade,
 };
 
 template <typename T>
@@ -103,6 +108,44 @@ inline ColorType aim_widget_colour(motion::Track<ColorType> &track,
   else if (!widget_colours_match(track.target(), goal))
     track.to(goal, motion::is_reduced() ? widget_fade_mode() : std::move(mode));
   return track.value();
+}
+
+// Which index a label last showed. The widget checks it while building the
+// label, which is what makes a right-arrow click (after the label) and a
+// left-arrow click (before it) both slide exactly once.
+struct HasIndexSlide : BaseComponent {
+  std::optional<size_t> last_index;
+};
+
+// The translate and opacity a stepper or navigation label should carry this
+// build. A change restarts the cue from the side the selection moved
+// towards; reduced motion drops the travel and keeps the fade.
+inline std::pair<float, float> index_slide_values(Entity &labels,
+                                                  size_t current, size_t count,
+                                                  float distance) {
+  auto &state = labels.addComponentIfMissing<HasIndexSlide>();
+  auto &move = widget_track<float>(labels, WidgetTrack::IndexSlideX);
+  auto &fade = widget_track<float>(labels, WidgetTrack::IndexSlideFade);
+  if (!move.started())
+    move.from(0.f);
+  if (!fade.started())
+    fade.from(1.f);
+  if (state.last_index.has_value() && *state.last_index != current) {
+    const IndexSlide slide =
+        index_delta_slide(*state.last_index, current, distance, count);
+    move.reduced_fade(false);
+    if (motion::is_instant() || motion::is_reduced())
+      move.from(0.f);
+    else
+      move.from(slide.from_x).to(0.f, motion::Spring::smooth());
+    fade.reduced_fade(true);
+    if (motion::is_instant())
+      fade.from(1.f);
+    else
+      fade.from(0.f).to(1.f, widget_fade_mode());
+  }
+  state.last_index = current;
+  return {move.value(), std::clamp(fade.value(), 0.f, 1.f)};
 }
 
 // A widget track nobody advances is a frozen widget, and the imm widgets do
