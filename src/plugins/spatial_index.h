@@ -1,35 +1,8 @@
 #pragma once
 
-// Spatial index plugin: a uniform grid over entity positions with a
-// static/dynamic split. Static entries are built once, dynamic entries are
-// rebuilt per update, and queries scan both layers.
-//
-// ECS surface: give entities HasSpatialPosition (sync `pos` from your own
-// transform however you like, set `is_static` for geometry that rarely
-// moves), register the plugin, and query entity ids by radius/box through
-// ProvidesSpatialIndex or the spatial_index::query_* helpers. The nested
-// Index<Id> is the plain engine underneath, usable without ECS.
-//
-// Sync ordering: RebuildSpatialIndex is an update system and runs in
-// registration order among update systems. A system that writes
-// HasSpatialPosition.pos must be registered BEFORE the plugin's
-// register_update_systems() for its writes to be indexed that same update;
-// writes from systems registered after it (or from render systems) are
-// picked up on the next update. Queries issued between updates read the
-// index as of the last rebuild.
-//
-// Duplicates: a query returns one id per matching ENTRY, not per distinct
-// id. The same id present in both layers (or twice in one layer) therefore
-// appears twice in the result. The ECS path never produces this — each
-// entity streams once and lands in exactly one layer by `is_static` — but
-// direct Index users who reuse an id across layers must dedupe themselves
-// if they need unique ids.
-//
-// Non-finite values: entries with a NaN or infinite position are not
-// indexed (they can never be inside a finite query). A radius query with a
-// NaN radius or a non-finite centre, and a box query with any NaN bound,
-// returns nothing; an infinite radius or infinite box bounds are allowed
-// and match every indexed entry they geometrically contain.
+// Sync pos before RebuildSpatialIndex; later writes land next update.
+// One result per entry, so direct duplicate ids repeat.
+// Non-finite entries skipped; NaN queries empty, infinite bounds allowed.
 
 #include <algorithm>
 #include <cmath>
@@ -48,7 +21,6 @@
 namespace afterhours {
 
 struct spatial_index : developer::Plugin {
-  // Uniform-grid index over caller-supplied {id, pos} entries.
   template <typename Id> struct Index {
     struct Entry {
       Id id;
@@ -60,9 +32,7 @@ struct spatial_index : developer::Plugin {
 
     [[nodiscard]] float cell_size() const { return cell_size_; }
 
-    // Resizes the grid and rebuilds both layers from the retained entries,
-    // so queries stay correct across a resize. A non-positive or
-    // non-finite size is ignored (it would divide by zero or worse).
+    // Re-grid retained entries; invalid size ignored.
     void set_cell_size(float s) {
       if (!valid_cell_size(s) || s == cell_size_) return;
       cell_size_ = s;
@@ -78,7 +48,6 @@ struct spatial_index : developer::Plugin {
       retain(dynamic_entries, entries);
       build(dynamic_layer, dynamic_entries);
     }
-    // Convenience: rebuild(points) rebuilds the dynamic layer.
     void rebuild(std::span<const Entry> entries) { rebuild_dynamic(entries); }
     void clear_static() {
       static_layer.clear();
@@ -126,8 +95,6 @@ struct spatial_index : developer::Plugin {
 
     float cell_size_;
     Layer static_layer, dynamic_layer;
-    // Retained (finite-position) entries per layer: the source a
-    // set_cell_size() resize re-grids from.
     std::vector<Entry> static_entries, dynamic_entries;
 
     static bool valid_cell_size(float s) { return std::isfinite(s) && s > 0.f; }
@@ -143,11 +110,7 @@ struct spatial_index : developer::Plugin {
         if (finite_pos(e.pos)) dst.push_back(e);
     }
 
-    // floor(v / cell_size) clamped into int32 range, computed in double.
-    // A raw float->int32 cast is UB for NaN and for |v/cell_size| >= 2^31;
-    // clamping is safe here because every candidate cell entry is still
-    // filtered by its exact position, and far-apart huge coordinates that
-    // clamp into the same edge cell only cost a rejected candidate.
+    // Double clamp avoids NaN/huge float-to-int UB; exact filter follows.
     [[nodiscard]] std::int32_t cell_coord(float v) const {
       const double q = std::floor(static_cast<double>(v) / cell_size_);
       if (std::isnan(q)) return 0; // guarded by callers; never cast NaN
@@ -175,11 +138,7 @@ struct spatial_index : developer::Plugin {
       const auto width = static_cast<std::uint64_t>(cx1 - cx0 + 1);
       const auto height = static_cast<std::uint64_t>(cy1 - cy0 + 1);
       const std::size_t occupied = static_layer.size() + dynamic_layer.size();
-      // Walking every cell in the AABB is unbounded work for a huge query
-      // (r=1e6 at cell 64 is ~1e9 cells). When the cell range exceeds the
-      // number of occupied cells, scanning the occupied cells directly is
-      // cheaper and equivalent: fn still filters by exact position.
-      // width*height > occupied, written overflow-free (height >= 1).
+      // Huge range scans occupied cells; comparison is overflow-free.
       if (occupied == 0 || width > occupied / height) {
         for (const Layer *layer : {&static_layer, &dynamic_layer})
           for (const auto &[cell, entries] : *layer)
@@ -197,10 +156,6 @@ struct spatial_index : developer::Plugin {
     }
   };
 
-  // Opt-in position for indexed entities. `is_static` entries go in the
-  // static layer; everything else is rebuilt every update. Sync `pos`
-  // from your transform in a system registered before
-  // register_update_systems() (see the ordering note at the top).
   struct HasSpatialPosition : BaseComponent {
     Vector2Type pos{0.f, 0.f};
     bool is_static = false;
@@ -210,18 +165,12 @@ struct spatial_index : developer::Plugin {
         : pos(p), is_static(statik) {}
   };
 
-  // Singleton holding the built index. Query it directly, or use the
-  // spatial_index::query_* helpers below. The index and the static cache
-  // are owned by RebuildSpatialIndex; do not rebuild `index` by hand.
+  // RebuildSpatialIndex owns index/cache; do not rebuild by hand.
   struct ProvidesSpatialIndex : BaseComponent {
     Index<EntityID> index;
 
-    // The (id, pos) entries last fed to the static layer. The rebuild
-    // system compares each update's streamed static entries against this
-    // cache and only re-grids the static layer when they differ.
     std::vector<Index<EntityID>::Entry> static_cache;
     bool static_cache_valid = false;
-    // How many times the static layer has actually been rebuilt.
     std::size_t static_rebuilds = 0;
 
     [[nodiscard]] std::vector<EntityID> query_radius(Vector2Type center, float r) const {
@@ -232,16 +181,8 @@ struct spatial_index : developer::Plugin {
     }
   };
 
-  // Rebuilds the index from every HasSpatialPosition entity, once per
-  // update pass, streaming the query instead of materializing it. The
-  // dynamic layer is rebuilt every pass; the static layer is rebuilt
-  // only when the streamed static (id, pos) set differs from the
-  // provider's cache, so a static entity that does move is picked up on
-  // the next pass while an unchanged static world costs one comparison.
-  // Stream order is entity-pool order, which is stable for an unchanged
-  // set, so sequence equality is set equality here. Removed entities and
-  // removed HasSpatialPosition components simply stop streaming, so
-  // their ids leave both layers on the next pass.
+  // Dynamic every pass; static only when stable stream sequence changes.
+  // Removals stop streaming and leave next pass.
   struct RebuildSpatialIndex : System<HasSpatialPosition> {
     void once(float) override {
       auto *provider = EntityHelper::get_singleton_cmp<ProvidesSpatialIndex>();
@@ -264,8 +205,6 @@ struct spatial_index : developer::Plugin {
     }
 
   private:
-    // Scratch retained across passes so steady-state rebuilds allocate
-    // nothing once the vectors reach their working size.
     std::vector<Index<EntityID>::Entry> statik_, dynamic_;
 
     static bool same_entries(std::span<const Index<EntityID>::Entry> a,
@@ -304,8 +243,7 @@ struct spatial_index : developer::Plugin {
   }
 };
 
-// Compile-time verification that spatial_index satisfies the PluginCore concept
 static_assert(developer::PluginCore<spatial_index>,
               "spatial_index must implement the core plugin interface");
 
-} // namespace afterhours
+}
