@@ -21,21 +21,6 @@
 #include "../logging.h"
 #include "../warn_once.h"
 
-// execinfo.h/backtrace() only exist where the platform ships them. Web
-// (Emscripten) builds are clang and non-Windows, so they hit the old include
-// and have neither header nor functions; wordproc needed a web-only compat
-// shim that upstreamed this. Probe the header instead of the compiler.
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__) && __has_include(<execinfo.h>)
-#define AFTER_HOURS_HAS_EXECINFO 1
-#include <execinfo.h>
-#endif
-
-#if defined(__EMSCRIPTEN__) && __has_include(<emscripten.h>)
-// Emscripten has no execinfo; it reports its own callstack instead.
-#include <emscripten.h>
-#define AFTER_HOURS_HAS_EMSCRIPTEN_STACK 1
-#endif
-
 namespace afterhours {
 namespace crash {
 
@@ -52,63 +37,25 @@ inline volatile std::sig_atomic_t &reporting() {
   return active;
 }
 
-#if defined(AFTER_HOURS_HAS_EMSCRIPTEN_STACK)
-// Emscripten has no no-argument emscripten_get_callstack().
-inline bool emscripten_stack(char *buffer, std::size_t size) {
-  buffer[0] = '\0';
-  const int written = emscripten_get_callstack(
-      EM_LOG_C_STACK | EM_LOG_JS_STACK, buffer, static_cast<int>(size));
-  if (written <= 0)
-    return false;
-  buffer[size - 1] = '\0';
-  return buffer[0] != '\0';
-}
+} // namespace detail
+} // namespace crash
+} // namespace afterhours
+
+// The one platform choice. Probed by header, not compiler: web and musl
+// builds have no execinfo.h.
+#if defined(__EMSCRIPTEN__) && __has_include(<emscripten.h>)
+#include "crash_handler_emscripten.h"
+#elif defined(_WIN32)
+#include "crash_handler_windows.h"
+#elif !defined(__EMSCRIPTEN__) && __has_include(<execinfo.h>)
+#include "crash_handler_execinfo.h"
+#else
+#include "crash_handler_unsupported.h"
 #endif
 
-inline void write_backtrace() {
-#ifdef AFTER_HOURS_HAS_EXECINFO
-  void *frames[64];
-  const int count = backtrace(frames, 64);
-  char **symbols = backtrace_symbols(frames, count);
-  if (symbols == nullptr)
-    return;
-  // Skip the handler's own frames.
-  for (int i = 2; i < count; i++) {
-    char index[16];
-    std::snprintf(index, sizeof(index), "  #%-2d ", i - 2);
-    report_line(std::string(index) + symbols[i]);
-  }
-  std::free(symbols);
-#elif defined(AFTER_HOURS_HAS_EMSCRIPTEN_STACK)
-  char stack[4096];
-  if (emscripten_stack(stack, sizeof(stack)))
-    report_line(stack);
-  else
-    report_line("stack trace unavailable (emscripten returned nothing)");
-#else
-  report_line("stack trace unavailable on this platform");
-#endif
-}
-
-inline void write_backtrace_to(std::FILE *out) {
-#ifdef AFTER_HOURS_HAS_EXECINFO
-  void *frames[64];
-  const int count = backtrace(frames, 64);
-  char **symbols = backtrace_symbols(frames, count);
-  if (symbols == nullptr)
-    return;
-  for (int i = 2; i < count; i++)
-    std::fprintf(out, "  #%-2d %s\n", i - 2, symbols[i]);
-  std::free(symbols);
-#elif defined(AFTER_HOURS_HAS_EMSCRIPTEN_STACK)
-  char stack[4096];
-  if (emscripten_stack(stack, sizeof(stack)))
-    std::fprintf(out, "%s\n", stack);
-#else
-  warn_once(0, "@notimplemented crash::write_backtrace_to on this platform");
-  (void)out;
-#endif
-}
+namespace afterhours {
+namespace crash {
+namespace detail {
 
 inline constexpr std::size_t tail_line_count = 48;
 inline constexpr std::size_t tail_line_length = 256;
@@ -169,12 +116,6 @@ inline std::terminate_handler &previous_terminate() {
   return handler;
 }
 
-inline constexpr int fatal_signals[] = {SIGSEGV, SIGABRT,
-#ifdef SIGBUS
-                                        SIGBUS,
-#endif
-                                        SIGILL, SIGFPE};
-
 inline bool write_report_file(const char *what) {
   if (report_path_buffer()[0] == '\0')
     return false;
@@ -212,30 +153,25 @@ inline void report(const char *what) {
   write_backtrace();
 }
 
-inline void on_signal(int sig) {
-  const char *name = "signal";
+inline const char *signal_name(int sig) {
+  if (const char *name = platform_signal_name(sig))
+    return name;
   switch (sig) {
   case SIGSEGV:
-    name = "SIGSEGV (bad memory access)";
-    break;
+    return "SIGSEGV (bad memory access)";
   case SIGABRT:
-    name = "SIGABRT (abort, usually a failed invariant)";
-    break;
-#ifdef SIGBUS
-  case SIGBUS:
-    name = "SIGBUS (misaligned or unmapped access)";
-    break;
-#endif
+    return "SIGABRT (abort, usually a failed invariant)";
   case SIGILL:
-    name = "SIGILL (illegal instruction)";
-    break;
+    return "SIGILL (illegal instruction)";
   case SIGFPE:
-    name = "SIGFPE (arithmetic error)";
-    break;
+    return "SIGFPE (arithmetic error)";
   default:
-    break;
+    return "signal";
   }
-  report(name);
+}
+
+inline void on_signal(int sig) {
+  report(signal_name(sig));
   // Re-raise so the exit status and any debugger still see a crash.
   std::signal(sig, SIG_DFL);
   std::raise(sig);
