@@ -88,6 +88,17 @@ struct settings : developer::Plugin {
     std::string settings_file;
     std::string raw_settings_text;
     std::vector<std::function<void(const SettingsData &)>> on_change_callbacks;
+    // What makes the systems safe to register. load_attempted stops the load
+    // system re-reading (and re-warning about) the file every frame, loaded
+    // says whether there was one, and dirty is the only reason the save
+    // system writes. Dirty is explicit rather than detected, because
+    // SettingsData needn't be comparable and serializing it every frame to
+    // find out would cost more than the save.
+    bool load_attempted = false;
+    bool loaded = false;
+    bool dirty = false;
+
+    void mark_dirty() { dirty = true; }
 
     ProvidesSettings() = default;
     ProvidesSettings(const SettingsData &default_data, const std::string &file)
@@ -269,58 +280,41 @@ struct settings : developer::Plugin {
     }
   }
 
-  // System to load settings on startup
+  // Loads once, on the first frame it runs. A missing file warns that once
+  // and leaves the defaults in place; settings::load() is there for a game
+  // that really does want to read the file again, and it resets the flags
+  // honestly either way.
   template <typename SettingsData>
   struct SettingsLoadSystem : System<ProvidesSettings<SettingsData>> {
     virtual void once(float) override {
       auto *provider =
           EntityHelper::get_singleton_cmp<ProvidesSettings<SettingsData>>();
-      if (!provider) {
+      if (!provider || provider->settings_file.empty() ||
+          provider->load_attempted) {
         return;
       }
-
-      if (provider->settings_file.empty()) {
-        return;
-      }
-
-      const fs::path settings_path = resolve_path<SettingsData>(provider);
-
-      std::ifstream ifs(settings_path);
-      if (!ifs.is_open()) {
-        log_warn("Failed to find settings file: {}",
-                 settings_path.string().c_str());
-        return;
-      }
-
-      log_trace("Reading settings file: {}", settings_path.string().c_str());
-
-#if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON)
-      load_from_json(provider, settings_path);
-#elif defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY)
-      load_from_bitsery(provider, settings_path);
-#else
-      // Default: raw_string
-      load_from_raw_string(provider, settings_path);
-#endif
+      settings::load<SettingsData>();
     }
   };
 
-  // System to save settings on change
+  // Writes when the data is marked dirty, and flushes what's left when the
+  // system goes away, which is the shutdown a game gets from dropping its
+  // SystemManager. A clean provider isn't touched at all, so registering
+  // this doesn't churn the file's mtime or fight an external editor. A
+  // failed write leaves dirty set, because the change still isn't on disk.
   template <typename SettingsData>
   struct SettingsSaveSystem : System<ProvidesSettings<SettingsData>> {
-    virtual void once(float) override {
+    ~SettingsSaveSystem() override { flush(); }
+
+    virtual void once(float) override { flush(); }
+
+    static void flush() {
       auto *provider =
           EntityHelper::get_singleton_cmp<ProvidesSettings<SettingsData>>();
-      if (!provider) {
+      if (!provider || provider->settings_file.empty() || !provider->dirty) {
         return;
       }
-
-      if (provider->settings_file.empty()) {
-        return;
-      }
-
-      // Only save if data has changed (this is a simple implementation)
-      // Games can call save() explicitly when needed
+      settings::save<SettingsData>();
     }
   };
 
@@ -430,23 +424,27 @@ struct settings : developer::Plugin {
 
     const fs::path settings_path = resolve_path<SettingsData>(provider);
 
+    provider->load_attempted = true;
     std::ifstream ifs(settings_path);
     if (!ifs.is_open()) {
       log_warn("Failed to find settings file: {}",
                settings_path.string().c_str());
+      provider->loaded = false;
       return false;
     }
 
     log_trace("Reading settings file: {}", settings_path.string().c_str());
 
 #if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON)
-    return load_from_json(provider, settings_path);
+    provider->loaded = load_from_json(provider, settings_path);
 #elif defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY)
-    return load_from_bitsery(provider, settings_path);
+    provider->loaded = load_from_bitsery(provider, settings_path);
 #else
     // Default: raw_string
-    return load_from_raw_string(provider, settings_path);
+    provider->loaded = load_from_raw_string(provider, settings_path);
 #endif
+    if (provider->loaded) provider->dirty = false;
+    return provider->loaded;
   }
 
   template <typename SettingsData> static bool save() {
@@ -468,13 +466,30 @@ struct settings : developer::Plugin {
     fs::create_directories(settings_path.parent_path(), ec);
 
 #if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON)
-    return save_to_json(provider, settings_path);
+    const bool saved = save_to_json(provider, settings_path);
 #elif defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY)
-    return save_to_bitsery(provider, settings_path);
+    const bool saved = save_to_bitsery(provider, settings_path);
 #else
     // Default: raw_string
-    return save_to_raw_string(provider, settings_path);
+    const bool saved = save_to_raw_string(provider, settings_path);
 #endif
+    if (saved) provider->dirty = false;
+    return saved;
+  }
+
+  // Tell the save system there's something to write. Mutating get_data()
+  // doesn't do it for you, for the reason on ProvidesSettings::dirty.
+  template <typename SettingsData> static void mark_dirty() {
+    if (auto *provider = get_provider<SettingsData>()) provider->mark_dirty();
+  }
+
+  // The explicit shutdown flush, for a game that tears its entities down
+  // before its SystemManager (the save system's destructor covers the other
+  // order). True when nothing was dirty, because then the disk is current.
+  template <typename SettingsData> static bool shutdown() {
+    auto *provider = get_provider<SettingsData>();
+    if (!provider || !provider->dirty) return true;
+    return save<SettingsData>();
   }
 
   static fs::path get_save_path() { return root_path(); }

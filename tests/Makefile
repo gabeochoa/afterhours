@@ -167,6 +167,7 @@ ALL_TESTS := \
 	settings_comment_test \
 	storage_codec_test \
 	settings_path_test \
+	settings_systems_test \
 	settings_table_test \
 	files_test_roots_test \
 	files_e2e_temp_roots_test \
@@ -939,6 +940,7 @@ $(OUT)/image_metal_test: image_test.cpp ../examples/web/sokol_impl.cc
 	$(CXX) $(CXXFLAGS) $(DEPFLAGS) $(INCLUDES) -DAFTER_HOURS_USE_SOKOL -x objective-c++ $(filter %.cpp %.cc,$^) $(SOKOL_FRAMEWORKS) -o $@
 
 $(OUT)/blur_shader_test: ../src/plugins/files.cpp
+$(OUT)/settings_systems_test: ../src/plugins/files.cpp ../src/plugins/settings.cpp
 $(OUT)/effect_uniforms_test: ../src/plugins/files.cpp
 $(OUT)/shader_fallback_test: ../src/plugins/files.cpp
 $(OUT)/sokol_shader_fallback_test: ../src/plugins/files.cpp
