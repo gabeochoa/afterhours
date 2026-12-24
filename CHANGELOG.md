@@ -6,6 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
+- **Rounded clipping honours the corners a widget already declared.** Rounded overflow subtrees composite through a pooled target in both renderers (`with_rounded_clip`, `draw_texture_rounded`); sokol gains `Config::readable_frame` for the detour. Covered by `rounded_clip_test` and `sokol_rounded_clip_test`.
 - **Tier 2 core shrink: moved `key_codes.h`, `wheel_delta.h`, `text_cache.h`, `snapshot.h`, and `math3d.h` out of `src/core/` into `src/plugins/` (and `src/plugins/ui/` for `text_cache.h`).** Old paths remain as 2-line forwarding shims so downstream games keep building.
 - **`src/plugin.h` split out of `src/developer.h`.** `PluginContext`, `InstallablePlugin` and the legacy `developer::Plugin` concepts now live in `plugin.h` (include it standalone); `developer.h` includes it at the bottom, so existing callers are unchanged. `PLUGIN_API.md` now leads with the `PluginContext` + `Stage` + `install(PluginContext&)` pattern. Covered by `plugin_context_test`.
 - **Installable plugins + system stages.** `SystemManager` gains `Stage` (`PreUpdate`/`FixedUpdate`/`Update`/`PostUpdate`/`PreRender`/`Render`/`OverlayRender`) via `register_system(stage, ...)`, with the old `register_*_system` calls unchanged, and `PluginContext(systems).use(TimerPlugin{}).use(ToastPlugin<Action>{})` installs plugins with idempotent `ensure_singleton<T>()`; existing `timer`/`toast` plugins keep working. Covered by `plugin_context_test`.

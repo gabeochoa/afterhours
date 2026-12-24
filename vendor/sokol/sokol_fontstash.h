@@ -2339,6 +2339,10 @@ static int _sfons_render_create(void* user_ptr, int width, int height) {
         pip_desc.colors[0].blend.enabled = true;
         pip_desc.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
         pip_desc.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        /* afterhours: write alpha too, or text in a layer has none. */
+        pip_desc.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
+        pip_desc.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        pip_desc.colors[0].write_mask = SG_COLORMASK_RGBA;
         pip_desc.label = "fontstash-pipeline";
         sfons->pip = sgl_make_pipeline(&pip_desc);
     }

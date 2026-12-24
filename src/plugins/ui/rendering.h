@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "../../drawing_helpers.h"
@@ -541,6 +542,54 @@ inline void collect_over_paint(RenderCommandBuffer &buffer, const OverPaint &pai
   buffer.add_custom(on_draw_rect(entity), &entity.get<HasOnDraw>().over,
                     paint.layer, paint.entity_id);
   if (clipped) buffer.add_scissor_end(paint.layer, paint.entity_id);
+}
+
+struct RoundedClipTree {
+  std::unordered_map<size_t, RoundedClipShape> shapes;
+  std::unordered_map<size_t, std::vector<size_t>> content;
+  std::unordered_set<size_t> claimed;
+};
+
+template <typename InputAction>
+inline RoundedClipTree prepare_rounded_clips(const UIContext<InputAction> &context) {
+  RoundedClipTree tree;
+  for (size_t i = 0; i < context.render_cmds.size(); ++i) {
+    auto opt = UICollectionHolder::getEntityForID(context.render_cmds[i].id);
+    if (!opt.valid() || is_hidden_for_render(opt.asE()))
+      continue;
+    update_scroll_view_content_size(opt.asE());
+    if (auto shape = rounded_clip_shape(opt.asE()))
+      tree.shapes.emplace(i, *shape);
+  }
+  if (tree.shapes.empty())
+    return tree;
+  std::unordered_map<EntityID, size_t> index_of;
+  for (size_t i = 0; i < context.render_cmds.size(); ++i)
+    index_of.emplace(context.render_cmds[i].id, i);
+  for (size_t i = 0; i < context.render_cmds.size(); ++i) {
+    auto opt = UICollectionHolder::getEntityForID(context.render_cmds[i].id);
+    if (!opt.valid() || !opt.asE().template has<UIComponent>())
+      continue;
+    EntityID pid = opt.asE().template get<UIComponent>().parent;
+    for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
+      if (const auto found = index_of.find(pid);
+          found != index_of.end() && tree.shapes.contains(found->second)) {
+        tree.content[found->second].push_back(i);
+        tree.claimed.insert(i);
+        break;
+      }
+      auto parent = UICollectionHolder::getEntityForID(pid);
+      if (!parent.valid() || !parent.asE().template has<UIComponent>())
+        break;
+      pid = parent.asE().template get<UIComponent>().parent;
+    }
+  }
+  for (auto it = tree.shapes.begin(); it != tree.shapes.end();)
+    if (!tree.content.contains(it->first))
+      it = tree.shapes.erase(it);
+    else
+      ++it;
+  return tree;
 }
 
 } // namespace detail
@@ -1505,10 +1554,12 @@ draw_texture_in_rect(texture_manager::Texture texture, RectangleType rect,
 
 namespace detail {
 
-template <typename InputAction, typename Draw>
+template <typename InputAction, typename Draw, typename Skip>
 void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
-                           size_t end, Draw draw) {
+                           size_t end, Draw draw, Skip skip) {
   for (size_t index = begin; index < end; ++index) {
+    if (skip(index))
+      continue;
     const auto &cmd = context.render_cmds[index];
     auto owner = UICollectionHolder::getEntityForID(cmd.id);
     if (!owner.valid()) continue;
@@ -1539,6 +1590,13 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
     if (scroll.vertical_enabled) draw_axis(true);
     if (scroll.horizontal_enabled) draw_axis(false);
   }
+}
+
+template <typename InputAction, typename Draw>
+void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
+                           size_t end, Draw draw) {
+  draw_layer_scrollbars(context, begin, end, draw,
+                        [](size_t) { return false; });
 }
 
 }
@@ -2390,6 +2448,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
+    const auto clips = detail::prepare_rounded_clips(context);
     const auto scrollbar = [](const RenderInfo &cmd, RectangleType rect,
                               ColorType color, bool has_clip, RectangleType clip) {
       capture::Scope attribute(cmd.id, cmd.layer);
@@ -2399,30 +2458,48 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       draw_rectangle_rounded(rect, 1.f, 6, color, std::bitset<4>().set());
       if (has_clip) end_scissor_mode();
     };
-    size_t layer_begin = 0;
     int cursor_to_set = 0; // Default cursor
-    for (size_t index = 0; index < context.render_cmds.size(); ++index) {
+    const std::function<void(size_t)> paint = [&](size_t index) {
       const auto &cmd = context.render_cmds[index];
-      if (cmd.layer != context.render_cmds[layer_begin].layer) {
-        detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar);
-        layer_begin = index;
-      }
-      auto id = cmd.id;
-      OptEntity opt_ent = UICollectionHolder::getEntityForID(id);
-      if (opt_ent.valid()) {
-        Entity &ent = opt_ent.asE();
+      if (auto opt = UICollectionHolder::getEntityForID(cmd.id); opt.valid()) {
+        Entity &ent = opt.asE();
         capture::Scope attribute(ent.id, cmd.layer);
         render(context, font_manager, ent);
-        if (context.is_hot(ent.id) && ent.has<HasCursor>()) {
+        if (context.is_hot(ent.id) && ent.has<HasCursor>())
           cursor_to_set = to_cursor_id(ent.get<HasCursor>().cursor);
-        }
+      }
+      if (const auto shape = clips.shapes.find(index);
+          shape != clips.shapes.end()) {
+        with_rounded_clip(shape->second, [&] {
+          for (const size_t child : clips.content.at(index))
+            paint(child);
+          detail::draw_layer_scrollbars(context, index, index + 1, scrollbar);
+          for (const size_t child : clips.content.at(index))
+            if (!clips.shapes.contains(child))
+              detail::draw_layer_scrollbars(context, child, child + 1,
+                                            scrollbar);
+        });
       }
       if (focus_paint && focus_paint->after_command == index)
         detail::draw_focus_paint(*focus_paint);
       for (const auto &over : over_paints)
         if (over.after_command == index) detail::draw_over_paint(over);
+    };
+    const auto in_clip = [&](size_t index) {
+      return clips.claimed.contains(index) || clips.shapes.contains(index);
+    };
+    size_t layer_begin = 0;
+    for (size_t index = 0; index < context.render_cmds.size(); ++index) {
+      const auto &cmd = context.render_cmds[index];
+      if (cmd.layer != context.render_cmds[layer_begin].layer) {
+        detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar,
+                                      in_clip);
+        layer_begin = index;
+      }
+      if (!clips.claimed.contains(index))
+        paint(index);
     }
-    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
+    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar, in_clip);
     set_mouse_cursor(cursor_to_set);
     context.render_cmds.clear();
   }
@@ -3391,40 +3468,74 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // Collect all commands
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
-    const auto scrollbar = [&](const RenderInfo &cmd, RectangleType rect,
-                               ColorType color, bool has_clip, RectangleType clip) {
-      if (has_clip)
-        buffer.add_scissor_start(static_cast<int>(clip.x), static_cast<int>(clip.y),
-                                 static_cast<int>(clip.width), static_cast<int>(clip.height),
-                                 cmd.layer, cmd.id);
-      buffer.add_rounded_rectangle(rect, color, 1.f, 6, std::bitset<4>().set(),
-                                   cmd.layer, cmd.id);
-      if (has_clip) buffer.add_scissor_end(cmd.layer, cmd.id);
+    const auto clips = detail::prepare_rounded_clips(context);
+    // Clip content carries the container layer, or sorting lifts it out.
+    const auto scrollbar_at = [&](int layer) {
+      return [&, layer](const RenderInfo &cmd, RectangleType rect,
+                        ColorType color, bool has_clip, RectangleType clip) {
+        if (has_clip)
+          buffer.add_scissor_start(static_cast<int>(clip.x), static_cast<int>(clip.y),
+                                   static_cast<int>(clip.width), static_cast<int>(clip.height),
+                                   layer, cmd.id);
+        buffer.add_rounded_rectangle(rect, color, 1.f, 6, std::bitset<4>().set(),
+                                     layer, cmd.id);
+        if (has_clip) buffer.add_scissor_end(layer, cmd.id);
+      };
+    };
+    int cursor_to_set = 0;
+    const std::function<void(size_t, int)> collect_at = [&](size_t index,
+                                                            int layer) {
+      const auto &cmd = context.render_cmds[index];
+      if (auto opt = UICollectionHolder::getEntityForID(cmd.id); opt.valid()) {
+        Entity &ent = opt.asE();
+        collect(buffer, context, font_manager, ent, layer);
+        if (context.is_hot(ent.id) && ent.has<HasCursor>())
+          cursor_to_set = to_cursor_id(ent.get<HasCursor>().cursor);
+      }
+      if (const auto shape = clips.shapes.find(index);
+          shape != clips.shapes.end()) {
+        buffer.add_rounded_clip_start(shape->second, layer, cmd.id);
+        for (const size_t child : clips.content.at(index))
+          collect_at(child, layer);
+        detail::draw_layer_scrollbars(context, index, index + 1,
+                                      scrollbar_at(layer));
+        for (const size_t child : clips.content.at(index))
+          if (!clips.shapes.contains(child))
+            detail::draw_layer_scrollbars(context, child, child + 1,
+                                          scrollbar_at(layer));
+        buffer.add_rounded_clip_end(layer, cmd.id);
+      }
+      if (focus_paint && focus_paint->after_command == index) {
+        auto paint = *focus_paint;
+        paint.layer = layer;
+        detail::collect_focus_paint(buffer, paint);
+      }
+      for (const auto &over : over_paints)
+        if (over.after_command == index) {
+          auto paint = over;
+          paint.layer = layer;
+          detail::collect_over_paint(buffer, paint);
+        }
+    };
+    const auto in_clip = [&](size_t index) {
+      return clips.claimed.contains(index) || clips.shapes.contains(index);
     };
     size_t layer_begin = 0;
-    int cursor_to_set = 0; // Default cursor
     for (size_t index = 0; index < context.render_cmds.size(); ++index) {
       const auto &cmd = context.render_cmds[index];
       if (cmd.layer != context.render_cmds[layer_begin].layer) {
-        detail::draw_layer_scrollbars(context, layer_begin, index, scrollbar);
+        detail::draw_layer_scrollbars(
+            context, layer_begin, index,
+            scrollbar_at(context.render_cmds[layer_begin].layer), in_clip);
         layer_begin = index;
       }
-      auto id = cmd.id;
-      auto layer = cmd.layer;
-      OptEntity opt_ent = UICollectionHolder::getEntityForID(id);
-      if (opt_ent.valid()) {
-        Entity &ent = opt_ent.asE();
-        collect(buffer, context, font_manager, ent, layer);
-        if (context.is_hot(ent.id) && ent.has<HasCursor>()) {
-          cursor_to_set = to_cursor_id(ent.get<HasCursor>().cursor);
-        }
-      }
-      if (focus_paint && focus_paint->after_command == index)
-        detail::collect_focus_paint(buffer, *focus_paint);
-      for (const auto &over : over_paints)
-        if (over.after_command == index) detail::collect_over_paint(buffer, over);
+      if (!clips.claimed.contains(index))
+        collect_at(index, cmd.layer);
     }
-    detail::draw_layer_scrollbars(context, layer_begin, context.render_cmds.size(), scrollbar);
+    if (!context.render_cmds.empty())
+      detail::draw_layer_scrollbars(
+          context, layer_begin, context.render_cmds.size(),
+          scrollbar_at(context.render_cmds[layer_begin].layer), in_clip);
     set_mouse_cursor(cursor_to_set);
     context.render_cmds.clear();
 

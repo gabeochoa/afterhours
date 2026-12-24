@@ -2,6 +2,8 @@
 #pragma once
 
 #include "../../blend.h"
+#include "../../draw_transform.h"
+#include "../../rounded_rect.h"
 
 #include <array>
 #include <bitset>
@@ -681,12 +683,14 @@ inline void draw_text_pro(const afterhours::Font font, const char *content,
 // sokol has no rlSetBlendMode, so each mode is its own pipeline. Skipped when
 namespace detail_lowlevel {
 void apply_state_pipeline();
+sgl_pipeline current_blend_pipeline();
 } // namespace detail_lowlevel
 
 // already active: a pipeline swap breaks the batch.
 inline void apply_blend_separate(const blend::Separate &separate) {
   (void)separate;
-  detail_lowlevel::apply_state_pipeline();
+  graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  sgl_load_pipeline(detail_lowlevel::current_blend_pipeline());
 }
 
 inline void set_blend_mode(blend::Mode mode) {
@@ -704,7 +708,7 @@ inline void set_blend_mode(blend::Mode mode) {
     return;
   blend::detail::current_mode() = mode;
   blend::detail::transition_count()++;
-  detail_lowlevel::apply_state_pipeline();
+  sgl_load_pipeline(detail_lowlevel::current_blend_pipeline());
 }
 
 inline void set_blend_mode_separate(const blend::Separate &separate) {
@@ -789,20 +793,50 @@ inline std::vector<TextureModeFrame> &texture_mode_stack() {
 // means the full target. Tracked so a suspended texture frame can restore
 // its scissor on resume (a fresh pass starts with a full scissor).
 inline std::optional<std::array<int, 4>> &current_scissor() {
-  static std::optional<std::array<int, 4>> scissor;
-  return scissor;
+  return draw_transform_detail::scissor();
 }
+
+inline float current_target_scale();
 
 inline void begin_scissor_mode(int x, int y, int w, int h) {
   current_scissor() = std::array<int, 4>{x, y, w, h};
-  // Scissor operates in framebuffer pixels; scale logical coords by DPI.
-  float dpi = graphics::metal_detail::dpi_scale();
+  const auto transform = draw_transform_detail::current();
+  const float scale = current_target_scale();
   sgl_scissor_rect(
-      static_cast<int>(static_cast<float>(x) * dpi),
-      static_cast<int>(static_cast<float>(y) * dpi),
-      static_cast<int>(static_cast<float>(w) * dpi),
-      static_cast<int>(static_cast<float>(h) * dpi),
-      true);
+      static_cast<int>(std::floor((x + transform.x) * scale)),
+      static_cast<int>(std::floor((y + transform.y) * scale)),
+      static_cast<int>(std::ceil(static_cast<float>(w) * scale)),
+      static_cast<int>(std::ceil(static_cast<float>(h) * scale)), true);
+}
+
+inline void push_draw_transform(float scale, float x, float y) {
+  draw_transform_detail::stack().push_back({scale, x, y, true});
+  sgl_matrix_mode_modelview();
+  sgl_push_matrix();
+  sgl_scale(scale, scale, 1.f);
+  sgl_translate(x, y, 0.f);
+}
+inline void pop_draw_transform() {
+  if (!draw_transform_detail::stack().empty())
+    draw_transform_detail::stack().pop_back();
+  sgl_matrix_mode_modelview();
+  sgl_pop_matrix();
+}
+
+inline void resume_draw_transform() {}
+
+inline float current_target_scale() {
+  const auto transform = draw_transform_detail::current();
+  if (transform.active)
+    return transform.scale;
+  const auto &stack = texture_mode_stack();
+  if (!stack.empty() && stack.back().rt) {
+    const auto &rt = *stack.back().rt;
+    return rt.logical_width > 0.f
+               ? static_cast<float>(rt.width) / rt.logical_width
+               : static_cast<float>(std::max(1, rt.scale));
+  }
+  return graphics::metal_detail::dpi_scale();
 }
 
 inline void end_scissor_mode() {
@@ -1471,6 +1505,10 @@ inline graphics::RenderTextureType load_msaa_render_texture(int w, int h,
 }
 
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
+  if (!sg_isvalid()) {
+    rt = {};
+    return;
+  }
   // The sgl context is shared and outlives this texture, see sgl_context_for.
   if (rt.tex_view_id)
     sg_destroy_view({rt.tex_view_id});
@@ -1525,7 +1563,8 @@ inline void finish_active_pass() {
 // without the reapply, a resumed target draws with the wrong pipeline until
 // the next set_blend_mode call (which dedups against the tracked mode and
 // would not repair it).
-inline bool activate_texture_mode(graphics::RenderTextureType &rt) {
+inline bool activate_texture_mode(graphics::RenderTextureType &rt,
+                                  bool clear_depth = true) {
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
   if (rt.color_view_id == 0) {
     log_error("begin_texture_mode: render texture is not loaded");
@@ -1562,7 +1601,9 @@ inline bool activate_texture_mode(graphics::RenderTextureType &rt) {
 
   sg_pass pass{};
   pass.action.colors[0].load_action = SG_LOADACTION_LOAD;
-  pass.action.depth.load_action = SG_LOADACTION_CLEAR;
+  // A resumed target keeps its depth.
+  pass.action.depth.load_action =
+      clear_depth ? SG_LOADACTION_CLEAR : SG_LOADACTION_LOAD;
   pass.action.depth.clear_value = 1.0f;
   pass.attachments.colors[0] = {rt.color_view_id};
   if (rt.resolve_view_id) {
@@ -1579,7 +1620,7 @@ inline bool activate_texture_mode(graphics::RenderTextureType &rt) {
   // Reapply the tracked blend (mode or separate factors) on this context:
   // the pipeline cache is keyed by context, so MSAA targets get a pipeline
   // with their sample count instead of the old fixed alpha pipeline.
-  sgl_load_pipeline(graphics::metal_detail::blend_pipeline_2d());
+  sgl_load_pipeline(detail_lowlevel::current_blend_pipeline());
   // A fresh pass starts with a full scissor; end_texture_mode restores a
   // resumed frame's saved scissor after activation.
   current_scissor().reset();
@@ -1595,8 +1636,12 @@ inline bool activate_texture_mode(graphics::RenderTextureType &rt) {
   // Logical, not physical: a supersampled target rasterises the same drawing
   // into more pixels rather than shrinking it into a corner.
   const int s = rt.scale > 0 ? rt.scale : 1;
-  sgl_ortho(0.0f, static_cast<float>(rt.width / s),
-            static_cast<float>(rt.height / s), 0.0f, -1.0f, 1.0f);
+  sgl_ortho(0.0f,
+            rt.logical_width > 0.f ? rt.logical_width
+                                   : static_cast<float>(rt.width / s),
+            rt.logical_height > 0.f ? rt.logical_height
+                                    : static_cast<float>(rt.height / s),
+            0.0f, -1.0f, 1.0f);
   sgl_matrix_mode_modelview();
 
   graphics::metal_detail::g_in_texture_mode = true;
@@ -1713,7 +1758,8 @@ inline void end_texture_mode() {
   // The resumed frame's context existed when it was suspended, so
   // activation failing here is unreachable in practice; drop and retry
   // with the next frame rather than leaving a half-resumed stack.
-  while (!stack.empty() && !activate_texture_mode(*stack.back().rt)) {
+  while (!stack.empty() &&
+         !activate_texture_mode(*stack.back().rt, false)) {
     log_error("end_texture_mode: could not reactivate resumed render "
               "texture; dropping it");
     ended_push_ctxs.push_back(stack.back().push_ctx_id);
@@ -1748,6 +1794,89 @@ inline void end_texture_mode() {
     current_scissor().reset();
     sgl_scissor_rect(0, 0, frame.rt->width, frame.rt->height, true);
   }
+}
+
+// Ending a swapchain pass presents it, so it can't be left and resumed.
+inline bool offscreen_detour_available() {
+  return !graphics::metal_detail::g_pass_active ||
+         graphics::metal_detail::g_active_rt_color_view_id != 0;
+}
+
+inline bool begin_readable_window_frame() {
+  namespace md = graphics::metal_detail;
+  if (md::g_headless || !graphics::readable_frame_requested() ||
+      md::g_pass_active)
+    return false;
+  const int width = sapp_width();
+  const int height = sapp_height();
+  if (width <= 0 || height <= 0)
+    return false;
+  if (md::g_window_rt.color_img_id == 0 || md::g_window_rt.width != width ||
+      md::g_window_rt.height != height) {
+    auto replacement = load_render_texture_with_samples(width, height, 1);
+    if (replacement.color_img_id == 0)
+      return false;
+    unload_render_texture(md::g_window_rt);
+    md::g_window_rt = replacement;
+  }
+  const float dpi = sapp_dpi_scale() > 0.f ? sapp_dpi_scale() : 1.f;
+  md::g_window_rt.logical_width = static_cast<float>(width) / dpi;
+  md::g_window_rt.logical_height = static_cast<float>(height) / dpi;
+  md::g_window_rt.scale = std::max(1, static_cast<int>(std::lround(dpi)));
+  if (!begin_texture_mode(md::g_window_rt))
+    return false;
+  md::g_window_frame_active = true;
+  const auto clear = md::g_pass_action.colors[0].clear_value;
+  const auto byte = [](float v) {
+    return static_cast<unsigned char>(
+        std::lround(std::clamp(v, 0.f, 1.f) * 255.f));
+  };
+  blend::Separate replace;
+  replace.src_rgb = blend::Factor::One;
+  replace.dst_rgb = blend::Factor::Zero;
+  replace.src_alpha = blend::Factor::One;
+  replace.dst_alpha = blend::Factor::Zero;
+  blend_separate_scope writing(replace);
+  draw_rectangle(RectangleType{0, 0, md::g_window_rt.logical_width,
+                               md::g_window_rt.logical_height},
+                 Color{byte(clear.r), byte(clear.g), byte(clear.b),
+                       byte(clear.a)});
+  return true;
+}
+
+inline bool present_readable_window_frame() {
+  namespace md = graphics::metal_detail;
+  if (!md::g_window_frame_active)
+    return false;
+  md::g_window_frame_active = false;
+  while (!texture_mode_stack().empty())
+    end_texture_mode();
+  if (md::g_pass_active)
+    end_texture_mode();
+  const auto &rt = md::g_window_rt;
+  md::begin_swapchain_pass();
+  sgl_load_default_pipeline();
+  sgl_enable_texture();
+  sgl_texture({rt.tex_view_id}, {rt.sampler_id});
+  sgl_begin_quads();
+  sgl_c4b(255, 255, 255, 255);
+  sgl_v2f_t2f(0.f, 0.f, 0.f, 0.f);
+  sgl_v2f_t2f(rt.logical_width, 0.f, 1.f, 0.f);
+  sgl_v2f_t2f(rt.logical_width, rt.logical_height, 1.f, 1.f);
+  sgl_v2f_t2f(0.f, rt.logical_height, 0.f, 1.f);
+  sgl_end();
+  sgl_disable_texture();
+  sgl_draw();
+  sg_end_pass();
+  md::g_pass_active = false;
+  sg_commit();
+  md::g_frame_dirty = false;
+  return true;
+}
+
+inline void unload_readable_window_frame() {
+  graphics::metal_detail::g_window_frame_active = false;
+  unload_render_texture(graphics::metal_detail::g_window_rt);
 }
 
 // Textured quad with the blur.fs weights; direction (0,0) copies exactly.
@@ -1929,6 +2058,61 @@ inline void draw_render_texture(const graphics::RenderTextureType &rt, float x,
     sgl_v2f(x + scan_w - band, y + scan_h - band);
     sgl_end();
   }
+}
+
+namespace metal_rounded_detail {
+inline bool fan(std::uint32_t view, std::uint32_t sampler, RectangleType dest,
+                float u0, float v0, float u1, float v1, float radius,
+                std::bitset<4> corners, Color tint, int segments) {
+  if (!view || !(dest.width > 0.f) || !(dest.height > 0.f))
+    return false;
+  const auto points = rounded_rect::perimeter(dest, radius, corners, segments);
+  const Vector2Type centre{dest.x + dest.width * 0.5f,
+                           dest.y + dest.height * 0.5f};
+  const auto vertex = [&](Vector2Type at) {
+    sgl_v2f_t2f(at.x, at.y,
+                u0 + (at.x - dest.x) / dest.width * (u1 - u0),
+                v0 + (at.y - dest.y) / dest.height * (v1 - v0));
+  };
+  capture::record("texture_rounded", dest, tint);
+  sgl_enable_texture();
+  sgl_texture({view}, {sampler});
+  sgl_begin_triangles();
+  sgl_c4b(tint.r, tint.g, tint.b, tint.a);
+  for (size_t i = 0; i < points.size(); ++i) {
+    vertex(centre);
+    vertex(points[i]);
+    vertex(points[(i + 1) % points.size()]);
+  }
+  sgl_end();
+  sgl_disable_texture();
+  return true;
+}
+} // namespace metal_rounded_detail
+
+inline bool draw_texture_rounded(TextureType tex, RectangleType src,
+                                 RectangleType dest, float radius_px,
+                                 std::bitset<4> corners, Color tint,
+                                 int segments = 12) {
+  if (!(tex.width > 0.f) || !(tex.height > 0.f))
+    return false;
+  return metal_rounded_detail::fan(
+      tex.view_id, tex.sampler_id, dest, src.x / tex.width,
+      src.y / tex.height, (src.x + src.width) / tex.width,
+      (src.y + src.height) / tex.height, radius_px, corners, tint, segments);
+}
+
+inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
+                                        RectangleType src, RectangleType dest,
+                                        float radius_px,
+                                        std::bitset<4> corners, Color tint,
+                                        int segments = 12) {
+  if (rt.width <= 0 || rt.height <= 0)
+    return false;
+  return metal_rounded_detail::fan(
+      rt.tex_view_id, rt.sampler_id, dest, src.x / rt.width,
+      src.y / rt.height, (src.x + src.width) / rt.width,
+      (src.y + src.height) / rt.height, radius_px, corners, tint, segments);
 }
 
 namespace metal_texture_detail {
@@ -2590,6 +2774,8 @@ struct GlState {
   bool depth_test = true;
   bool depth_write = true;
   bool culling = false;
+  // Only low-level depth/cull engages this; 2D must not inherit LESS+writes.
+  bool engaged = false;
 };
 inline GlState &gl_state() {
   static GlState s;
@@ -2615,6 +2801,7 @@ inline sgl_pipeline state_pipeline() {
     return found->second;
   sg_pipeline_desc d{};
   d.colors[0].blend.enabled = true;
+  d.colors[0].write_mask = SG_COLORMASK_RGBA;
   using graphics::metal_detail::to_sg_equation;
   using graphics::metal_detail::to_sg_factor;
   if (mode == blend::Mode::CustomSeparate) {
@@ -2654,8 +2841,14 @@ inline sgl_pipeline state_pipeline() {
   return pip;
 }
 
+inline sgl_pipeline current_blend_pipeline() {
+  return gl_state().engaged ? state_pipeline()
+                             : graphics::metal_detail::blend_pipeline_2d();
+}
+
 inline void apply_state_pipeline() {
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
+  gl_state().engaged = true;
   sgl_load_pipeline(state_pipeline());
 }
 

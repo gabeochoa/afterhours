@@ -1,6 +1,8 @@
 
 #pragma once
 #include "../../render_capture.h"
+#include "../../draw_transform.h"
+#include "../../rounded_rect.h"
 
 #include "../../blend.h"
 
@@ -226,12 +228,25 @@ inline void end_shader_mode() {
   warn_once(0, "@notimplemented end_shader_mode on the none backend");
 }
 
-inline void begin_scissor_mode(int, int, int, int) {
+inline void begin_scissor_mode(int x, int y, int w, int h) {
+  draw_transform_detail::scissor() = std::array<int, 4>{x, y, w, h};
   log_error("@notimplemented begin_scissor_mode");
 }
 inline void end_scissor_mode() {
+  draw_transform_detail::scissor().reset();
   log_error("@notimplemented end_scissor_mode");
 }
+inline void push_draw_transform(float scale, float x, float y) {
+  draw_transform_detail::stack().push_back({scale, x, y, true});
+}
+inline void pop_draw_transform() {
+  if (!draw_transform_detail::stack().empty())
+    draw_transform_detail::stack().pop_back();
+}
+inline void resume_draw_transform() {}
+inline bool offscreen_detour_available() { return true; }
+inline float current_target_scale() { return 1.f; }
+
 inline void push_rotation(float, float, float) {
   log_error("@notimplemented push_rotation");
 }
@@ -378,6 +393,18 @@ inline bool begin_texture_mode(graphics::RenderTextureType &) {
 
 inline void end_texture_mode() {
   log_error("@notimplemented end_texture_mode");
+}
+
+inline bool draw_texture_rounded(TextureType, RectangleType, RectangleType,
+                                 float, std::bitset<4>, Color, int = 12) {
+  log_error("@notimplemented draw_texture_rounded");
+  return false;
+}
+inline bool draw_render_texture_rounded(const graphics::RenderTextureType &,
+                                        RectangleType, RectangleType, float,
+                                        std::bitset<4>, Color, int = 12) {
+  log_error("@notimplemented draw_render_texture_rounded");
+  return false;
 }
 
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &, RectangleType) {

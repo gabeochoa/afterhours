@@ -9,6 +9,7 @@
 #include "../../ecs.h"
 #include "../../logging.h"
 #include "../../rect.h"
+#include "../../rounded_clip.h"
 #include "../autolayout.h"
 #include "../clipboard.h"
 #include "../input_system.h"
@@ -109,6 +110,52 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
   return {found, result};
 }
 
+// Rotated subtrees keep the rectangle; auto-overflow clips only if it scrolls.
+static inline std::optional<RoundedClipShape>
+rounded_clip_shape(const Entity &entity) {
+  if (!entity.has<UIComponent>() ||
+      !entity.has_any<HasClipChildren, HasScrollView>() ||
+      !entity.has<HasRoundedCorners>())
+    return std::nullopt;
+  if (entity.has<HasScrollView>()) {
+    const HasScrollView &sv = entity.get<HasScrollView>();
+    if (sv.auto_overflow && !sv.needs_scroll_y() && !sv.needs_scroll_x())
+      return std::nullopt;
+  }
+  RectangleType rect = entity.get<UIComponent>().rect();
+  if (entity.has<HasUIModifiers>())
+    rect = entity.get<HasUIModifiers>().apply_modifier(rect);
+  if (resolve_world_transform(entity, rect).rotation != 0.f)
+    return std::nullopt;
+  rect = apply_ancestor_transform(entity, rect);
+  const HasRoundedCorners &corners = entity.get<HasRoundedCorners>();
+  const float radius = rounded_rect::radius_for_roundness(
+      rect, resolve_roundness(corners.radius_px, corners.roundness, rect));
+  if (radius <= 0.f || corners.rounded_corners.none() ||
+      !(rect.width > 0.f) || !(rect.height > 0.f))
+    return std::nullopt;
+  return RoundedClipShape{rect, radius, corners.rounded_corners,
+                          std::max(8, corners.segments)};
+}
+
+static inline bool point_in_rounded_clips(const Entity &entity, float x,
+                                          float y) {
+  if (!entity.has<UIComponent>())
+    return true;
+  EntityID pid = entity.get<UIComponent>().parent;
+  for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
+    OptEntity parent = UICollectionHolder::getEntityForID(pid);
+    if (!parent.valid() || !parent.asE().has<UIComponent>())
+      break;
+    if (const auto shape = rounded_clip_shape(parent.asE());
+        shape && !rounded_rect::contains(shape->rect, shape->radius,
+                                         shape->corners, x, y))
+      return false;
+    pid = parent.asE().get<UIComponent>().parent;
+  }
+  return true;
+}
+
 // Clip a hit-test rect to the entity's effective clip viewport, so a widget
 // scissored out of a scroll view is not clickable outside it. No-op when the
 // entity has no clip ancestor.
@@ -185,6 +232,8 @@ static inline bool point_in_hit_rect(const Entity &entity,
   rect = world.rect;
   auto [has_clip, clip] = compute_intersected_clip_rect(entity);
   if (has_clip && !is_mouse_inside(pos, clip))
+    return false;
+  if (!point_in_rounded_clips(entity, pos.x, pos.y))
     return false;
   if (world.rotation == 0.f)
     return is_mouse_inside(pos, rect);

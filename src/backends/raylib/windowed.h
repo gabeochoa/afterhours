@@ -7,6 +7,8 @@
 
 #include "../../graphics_common.h"
 #include "../../logging.h"
+#include "logical_projection.h"
+#include "texture_mode.h"
 
 namespace afterhours::graphics {
 
@@ -100,14 +102,9 @@ struct RaylibWindowed {
         render_texture.id != 0)
       return;
     ::afterhours::begin_texture_mode(render_texture);
-    if (render_scale_ != 1) {
-      raylib::rlDrawRenderBatchActive();
-      raylib::rlMatrixMode(RL_PROJECTION);
-      raylib::rlLoadIdentity();
-      raylib::rlOrtho(0, logical_w_, logical_h_, 0, 0.0, 1.0);
-      raylib::rlMatrixMode(RL_MODELVIEW);
-      raylib::rlLoadIdentity();
-    }
+    if (render_scale_ != 1)
+      ::afterhours::note_active_texture_logical_size(
+          logical_w_, logical_h_, apply_logical_projection);
   }
 
   /// End rendering to the render texture.

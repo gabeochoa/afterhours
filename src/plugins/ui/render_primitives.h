@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../graphics_common.h"
+#include "../../rounded_clip.h"
 
 #include "../../capture.h"
 #include "../../blend.h"
@@ -43,6 +44,8 @@ enum class RenderPrimitiveType {
   Image,
   ScissorStart,
   ScissorEnd,
+  RoundedClipStart,
+  RoundedClipEnd,
   ShaderStart,
   ShaderEnd,
   BlendStart,
@@ -220,6 +223,8 @@ struct RenderPrimitive {
       float scale;
     } custom;
 
+    RoundedClipShape rounded_clip;
+
     // Default constructor for union
     PrimitiveData() { std::memset(this, 0, sizeof(PrimitiveData)); }
   } data;
@@ -349,6 +354,17 @@ public:
 
   static RenderPrimitive scissor_end(int layer, EntityID entity_id = -1) {
     return RenderPrimitive(RenderPrimitiveType::ScissorEnd, layer, entity_id);
+  }
+
+  static RenderPrimitive rounded_clip_start(RoundedClipShape shape, int layer,
+                                            EntityID entity_id = -1) {
+    RenderPrimitive cmd(RenderPrimitiveType::RoundedClipStart, layer, entity_id);
+    cmd.data.rounded_clip = shape;
+    return cmd;
+  }
+
+  static RenderPrimitive rounded_clip_end(int layer, EntityID entity_id = -1) {
+    return RenderPrimitive(RenderPrimitiveType::RoundedClipEnd, layer, entity_id);
   }
 
   static RenderPrimitive shader_start(graphics::ShaderType *shader, int layer,
@@ -676,6 +692,15 @@ public:
     commands_.push_back(RenderPrimitive::scissor_end(layer, entity_id));
   }
 
+  void add_rounded_clip_start(RoundedClipShape shape, int layer,
+                              EntityID entity_id = -1) {
+    commands_.push_back(
+        RenderPrimitive::rounded_clip_start(shape, layer, entity_id));
+  }
+  void add_rounded_clip_end(int layer, EntityID entity_id = -1) {
+    commands_.push_back(RenderPrimitive::rounded_clip_end(layer, entity_id));
+  }
+
   void add_shader_start(graphics::ShaderType *shader, int layer, EntityID entity_id = -1) {
     commands_.push_back(RenderPrimitive::shader_start(shader, layer, entity_id));
   }
@@ -770,6 +795,11 @@ public:
     std::optional<std::array<int, 4>> active_clip;
     blend::Mode active_blend = blend::current();
     std::optional<graphics::ShaderType> active_shader;
+    struct OpenClip {
+      std::unique_ptr<RoundedClipScope> scope;
+      std::optional<std::array<int, 4>> scissor;
+    };
+    std::vector<OpenClip> clips;
     size_t i = 0;
     while (i < commands.size()) {
       const auto &cmd = commands[i];
@@ -872,6 +902,38 @@ public:
         i++;
         break;
 
+      case RenderPrimitiveType::RoundedClipStart: {
+        auto scope =
+            std::make_unique<RoundedClipScope>(cmd.data.rounded_clip);
+        if (scope->active()) {
+          clips.push_back(OpenClip{std::move(scope), active_clip});
+          active_clip.reset();
+          active_blend = blend::current();
+        } else {
+          clips.push_back(OpenClip{nullptr, active_clip});
+        }
+        i++;
+        break;
+      }
+
+      case RenderPrimitiveType::RoundedClipEnd: {
+        if (!clips.empty()) {
+          OpenClip clip = std::move(clips.back());
+          clips.pop_back();
+          if (clip.scope) {
+            clip.scope->end();
+            active_clip = clip.scissor;
+            if (active_clip)
+              begin_scissor_mode((*active_clip)[0], (*active_clip)[1],
+                                 (*active_clip)[2], (*active_clip)[3]);
+            active_blend = blend::current();
+            note_draw(true);
+          }
+        }
+        i++;
+        break;
+      }
+
       case RenderPrimitiveType::ShaderStart: {
         auto *shader = cmd.data.shader.shader;
         if (!shader || shader->id == 0 ||
@@ -921,7 +983,12 @@ public:
           i += 2; // adjacent End/Start of the active mode draws nothing apart
           break;
         }
-        if (active_blend != blend::Mode::Alpha) {
+        if (std::any_of(clips.begin(), clips.end(),
+                        [](const OpenClip &c) { return c.scope != nullptr; })) {
+          // Layer factors, not alpha, or translucent alpha gets squared.
+          set_blend_mode_separate(blend::Separate{});
+          active_blend = blend::Mode::CustomSeparate;
+        } else if (active_blend != blend::Mode::Alpha) {
           set_blend_mode(blend::Mode::Alpha);
           active_blend = blend::Mode::Alpha;
           statistics.blend_operations++;

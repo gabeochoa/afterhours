@@ -68,6 +68,9 @@ graphics::RenderTextureType load_msaa_render_texture(int w, int h, int samples);
 void unload_render_texture(graphics::RenderTextureType &rt);
 bool begin_texture_mode(graphics::RenderTextureType &rt);
 void end_texture_mode();
+bool begin_readable_window_frame();
+bool present_readable_window_frame();
+void unload_readable_window_frame();
 struct TextureModeFrame;
 std::vector<TextureModeFrame> &texture_mode_stack();
 } // namespace afterhours
@@ -134,6 +137,8 @@ inline uint32_t g_active_shader_id = 0;
 
 // Offscreen render target for headless (windowless) mode, created in metal_init.
 inline RenderTextureType g_headless_rt{};
+inline RenderTextureType g_window_rt{};
+inline bool g_window_frame_active = false;
 inline std::optional<std::pair<int, int>> g_pending_headless_size;
 inline std::optional<std::pair<int, int>> g_headless_min_size;
 inline int g_pending_headless_scale = 0;
@@ -253,6 +258,7 @@ inline std::string separate_key(const blend::Separate &separate) {
          std::to_string(e(separate.alpha_eq));
 }
 
+// sokol_gl defaults an unset write mask to RGB; blending pipelines say RGBA.
 inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
   auto &cache = separate_pipelines();
   const std::string key = separate_key(separate);
@@ -261,6 +267,7 @@ inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
     return found->second;
   sg_pipeline_desc d{};
   d.colors[0].blend.enabled = true;
+  d.colors[0].write_mask = SG_COLORMASK_RGBA;
   d.colors[0].blend.src_factor_rgb = to_sg_factor(separate.src_rgb);
   d.colors[0].blend.dst_factor_rgb = to_sg_factor(separate.dst_rgb);
   d.colors[0].blend.src_factor_alpha = to_sg_factor(separate.src_alpha);
@@ -294,6 +301,7 @@ inline sgl_pipeline blend_pipeline_2d() {
     return found->second;
   sg_pipeline_desc d{};
   d.colors[0].blend.enabled = true;
+  d.colors[0].write_mask = SG_COLORMASK_RGBA;
   if (mode == blend::Mode::CustomSeparate) {
     d.colors[0].blend.src_factor_rgb = to_sg_factor(sep.src_rgb);
     d.colors[0].blend.dst_factor_rgb = to_sg_factor(sep.dst_rgb);
@@ -344,6 +352,7 @@ inline void ensure_sokol_gl_and_fonts() {
 
   sg_pipeline_desc blend_desc{};
   blend_desc.colors[0].blend.enabled = true;
+  blend_desc.colors[0].write_mask = SG_COLORMASK_RGBA;
   blend_desc.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
   blend_desc.colors[0].blend.dst_factor_rgb =
       SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
@@ -356,6 +365,7 @@ inline void ensure_sokol_gl_and_fonts() {
   {
     sg_pipeline_desc d{};
     d.colors[0].blend.enabled = true;
+    d.colors[0].write_mask = SG_COLORMASK_RGBA;
     d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
     d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE;
     d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
@@ -365,6 +375,7 @@ inline void ensure_sokol_gl_and_fonts() {
   {
     sg_pipeline_desc d{};
     d.colors[0].blend.enabled = true;
+    d.colors[0].write_mask = SG_COLORMASK_RGBA;
     d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_DST_COLOR;
     d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
     d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_DST_ALPHA;
@@ -374,6 +385,7 @@ inline void ensure_sokol_gl_and_fonts() {
   {
     sg_pipeline_desc d{};
     d.colors[0].blend.enabled = true;
+    d.colors[0].write_mask = SG_COLORMASK_RGBA;
     d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_ONE;
     d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
     d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
@@ -574,6 +586,7 @@ inline void sokol_frame_cb() {
 inline void sokol_cleanup_cb() {
   if (g_cleanup_fn)
     g_cleanup_fn();
+  ::afterhours::unload_readable_window_frame();
   if (g_fons_ctx) {
     sfons_destroy(g_fons_ctx);
     g_fons_ctx = nullptr;
@@ -583,6 +596,7 @@ inline void sokol_cleanup_cb() {
     g_sgl_ready = false;
   }
   sg_shutdown();
+  bump_context_epoch();
   g_initialized = false;
 }
 
@@ -723,6 +737,37 @@ inline void sokol_event_cb(const sapp_event *ev) {
   default:
     break;
   }
+}
+
+inline void begin_swapchain_pass() {
+  if (g_sgl_ready)
+    sgl_set_context(sgl_default_context());
+  sg_pass pass{};
+  pass.action = g_pass_action;
+  pass.swapchain = sglue_swapchain();
+  sg_begin_pass(&pass);
+  g_pass_active = true;
+  g_active_rt_color_view_id = 0;
+  g_frame_dirty = true;
+  g_in_texture_mode = false;
+
+  const float dpi = sapp_dpi_scale() > 0.f ? sapp_dpi_scale() : 1.f;
+  const float w = static_cast<float>(sapp_width()) / dpi;
+  const float h = static_cast<float>(sapp_height()) / dpi;
+  sgl_defaults();
+  sgl_load_pipeline(blend_pipeline_2d());
+  sgl_scissor_rect(0, 0, sapp_width(), sapp_height(), true);
+  sgl_matrix_mode_projection();
+  // GL clip Z [-1,+1] to Metal [0,+1].
+  // clang-format off
+  static const float gl_to_metal[16] = {
+      1,0,0,0,  0,1,0,0,  0,0,0.5f,0,  0,0,0.5f,1
+  };
+  // clang-format on
+  sgl_load_matrix(gl_to_metal);
+  sgl_ortho(0.0f, w, h, 0.0f, -1.0f, 1.0f);
+  sgl_matrix_mode_modelview();
+  sgl_load_identity();
 }
 } // namespace metal_detail
 
@@ -968,41 +1013,12 @@ struct MetalPlatformAPI {
       return;
     }
 
-    if (metal_detail::g_pass_active &&
-        metal_detail::g_active_rt_color_view_id == 0)
+    if (metal_detail::g_pass_active)
       return;
     metal_detail::g_frame_index++;
-    sg_pass pass{};
-    pass.action = metal_detail::g_pass_action;
-    pass.swapchain = sglue_swapchain();
-    sg_begin_pass(&pass);
-    metal_detail::g_pass_active = true;
-
-    // Set up sokol_gl orthographic projection for 2D drawing.
-    // With high_dpi=true the framebuffer may be larger than the logical
-    // window (e.g. 2x on Retina).  We project in logical (CSS) pixels so
-    // UI code doesn't need to know about DPI; the GPU rasterises into the
-    // full-res framebuffer automatically.
-    float dpi = sapp_dpi_scale();
-    float w = static_cast<float>(sapp_width()) / dpi;
-    float h = static_cast<float>(sapp_height()) / dpi;
-    sgl_defaults();
-    // Reapply the tracked blend: sgl_defaults() loads the blend-off
-    // default pipeline while blend::current() still names the tracked
-    // mode (e.g. a scope left open across the frame boundary).
-    sgl_load_pipeline(metal_detail::blend_pipeline_2d());
-    sgl_matrix_mode_projection();
-    // sokol_gl produces OpenGL clip-space Z [-1,+1]; Metal clips to [0,+1].
-    // Pre-load a fixup so ortho output lands in Metal's depth range.
-    // clang-format off
-    static const float gl_to_metal[16] = {
-        1,0,0,0,  0,1,0,0,  0,0,0.5f,0,  0,0,0.5f,1
-    };
-    // clang-format on
-    sgl_load_matrix(gl_to_metal);
-    sgl_ortho(0.0f, w, h, 0.0f, -1.0f, 1.0f);
-    sgl_matrix_mode_modelview();
-    sgl_load_identity();
+    if (::afterhours::begin_readable_window_frame())
+      return;
+    metal_detail::begin_swapchain_pass();
   }
 
   static void end_drawing() {
@@ -1035,6 +1051,8 @@ struct MetalPlatformAPI {
       }
       log_warn("Unbalanced begin_mode_2d/end_mode_2d; camera stack reset at frame end");
     }
+    if (::afterhours::present_readable_window_frame())
+      return;
     // Flush fontstash texture updates
     if (metal_detail::g_fons_ctx) {
       sfons_flush(metal_detail::g_fons_ctx);
@@ -1631,6 +1649,7 @@ inline void metal_shutdown() {
 #ifdef AFTER_HOURS_USE_VULKAN
   vulkan_destroy_headless_environment();
 #endif
+  bump_context_epoch();
   metal_detail::g_initialized = false;
   metal_detail::g_headless = false;
   metal_detail::g_simulated_time = 0.0;
@@ -1641,9 +1660,8 @@ inline void metal_begin_frame() { MetalPlatformAPI::begin_drawing(); }
 inline void metal_end_frame() { MetalPlatformAPI::end_drawing(); }
 
 inline bool metal_capture_frame(const std::filesystem::path &path) {
-  if (!metal_detail::g_headless)
-    return false;
-  auto &rt = metal_detail::g_headless_rt;
+  auto &rt = metal_detail::g_headless ? metal_detail::g_headless_rt
+                                      : metal_detail::g_window_rt;
   if (rt.color_img_id == 0)
     return false;
 #ifdef AFTER_HOURS_USE_VULKAN
@@ -1670,7 +1688,8 @@ inline float metal_get_delta_time() {
 inline bool metal_is_headless() { return metal_detail::g_headless; }
 
 inline RenderTextureType &metal_get_render_texture() {
-  return metal_detail::g_headless_rt;
+  return metal_detail::g_headless ? metal_detail::g_headless_rt
+                                  : metal_detail::g_window_rt;
 }
 
 inline bool metal_resize_render_target(int logical_w, int logical_h,

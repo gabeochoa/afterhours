@@ -2,6 +2,8 @@
 #pragma once
 
 #include "../../blend.h"
+#include "../../draw_transform.h"
+#include "../../rounded_rect.h"
 
 #include <bitset>
 #include <algorithm>
@@ -31,6 +33,14 @@ namespace raylib {
 #include "../../plugins/color.h"
 #include "../../plugins/texture_manager.h"
 #include "font_helper.h"
+
+namespace afterhours::raylib_batch_detail {
+inline bool install_flush() {
+  batch_flush_hook() = [] { raylib::rlDrawRenderBatchActive(); };
+  return true;
+}
+inline bool flush_installed = install_flush();
+} // namespace afterhours::raylib_batch_detail
 
 namespace raylib {
 #define SMOOTH_CIRCLE_ERROR_RATE 0.5f
@@ -627,13 +637,58 @@ struct blend_separate_scope {
 inline void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_shader_mode(shader); }
 inline void end_shader_mode() { graphics::end_shader_mode(); }
 
+inline bool offscreen_detour_available() { return true; }
+inline float current_target_scale();
+
 inline void begin_scissor_mode(int x, int y, int width, int height) {
-  const int s = graphics::render_scale();
-  raylib::BeginScissorMode(x * s, y * s, width * s, height * s);
+  draw_transform_detail::scissor() = std::array<int, 4>{x, y, width, height};
+  const auto transform = draw_transform_detail::current();
+  const float s = current_target_scale();
+  raylib::BeginScissorMode(
+      static_cast<int>(std::floor((x + transform.x) * s)),
+      static_cast<int>(std::floor((y + transform.y) * s)),
+      static_cast<int>(std::ceil(width * s)),
+      static_cast<int>(std::ceil(height * s)));
+}
+
+inline void push_draw_transform(float scale, float x, float y) {
+  draw_transform_detail::stack().push_back({scale, x, y, true});
+  raylib::BeginMode2D(raylib::Camera2D{
+      {x * scale, y * scale}, {0.f, 0.f}, 0.f, scale});
+}
+inline void pop_draw_transform() {
+  if (!draw_transform_detail::stack().empty())
+    draw_transform_detail::stack().pop_back();
+  raylib::EndMode2D();
+}
+// BeginTextureMode loads identity; restore the outer detour's camera.
+inline void resume_draw_transform() {
+  const auto transform = draw_transform_detail::current();
+  if (transform.active)
+    raylib::BeginMode2D(raylib::Camera2D{
+        {transform.x * transform.scale, transform.y * transform.scale},
+        {0.f, 0.f}, 0.f, transform.scale});
+}
+inline float current_target_scale() {
+  const auto transform = draw_transform_detail::current();
+  if (transform.active)
+    return transform.scale;
+  const auto &stack = texture_mode_stack();
+  if (!stack.empty() && stack.back().rt) {
+    const auto &frame = stack.back();
+    return frame.logical_width > 0
+               ? static_cast<float>(frame.rt->texture.width) /
+                     static_cast<float>(frame.logical_width)
+               : 1.f;
+  }
+  return static_cast<float>(graphics::render_scale());
 }
 
 // End scissor mode (stop clipping)
-inline void end_scissor_mode() { raylib::EndScissorMode(); }
+inline void end_scissor_mode() {
+  draw_transform_detail::scissor().reset();
+  raylib::EndScissorMode();
+}
 
 // Push rotation transform
 inline void push_rotation(float centerX, float centerY, float rotation) {
@@ -805,21 +860,29 @@ inline void set_mouse_cursor(int cursor_id) {
 }
 
 inline graphics::RenderTextureType load_render_texture(int w, int h) {
+  // LoadRenderTexture leaves the caller's framebuffer unbound; flush, then rebind.
+  raylib::rlDrawRenderBatchActive();
   auto rt = raylib::LoadRenderTexture(w, h);
+  if (detail_lowlevel::active_framebuffer_id() != 0)
+    raylib::rlEnableFramebuffer(detail_lowlevel::active_framebuffer_id());
+  else
+    raylib::rlDisableFramebuffer();
   if (rt.id != 0) render_counters::note_create();
   return rt;
 }
 
 inline graphics::RenderTextureType load_render_texture_with_samples(int w, int h, int) {
-  return raylib::LoadRenderTexture(w, h);
+  return load_render_texture(w, h);
 }
 
 inline graphics::RenderTextureType load_msaa_render_texture(int w, int h, int) {
-  return raylib::LoadRenderTexture(w, h);
+  return load_render_texture(w, h);
 }
 
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
-  raylib::UnloadRenderTexture(rt);
+  if (raylib::IsWindowReady() || graphics::is_headless())
+    raylib::UnloadRenderTexture(rt);
+  rt = {};
 }
 
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &dst, RectangleType src) {
@@ -875,6 +938,68 @@ inline void draw_texture_pro(TextureType tex, RectangleType src, RectangleType d
     return;
   }
   raylib::DrawTexturePro(tex, src, dest, origin, rotation, tint);
+}
+
+namespace raylib_rounded_detail {
+inline bool fan(unsigned int texture_id, RectangleType dest, float u0,
+                float v0, float u1, float v1, float radius,
+                std::bitset<4> corners, Color tint, int segments) {
+  if (!texture_id || !(dest.width > 0.f) || !(dest.height > 0.f))
+    return false;
+  const auto points = rounded_rect::perimeter(dest, radius, corners, segments);
+  const Vector2Type centre{dest.x + dest.width * 0.5f,
+                           dest.y + dest.height * 0.5f};
+  const auto vertex = [&](Vector2Type at) {
+    raylib::rlTexCoord2f(u0 + (at.x - dest.x) / dest.width * (u1 - u0),
+                         v0 + (at.y - dest.y) / dest.height * (v1 - v0));
+    raylib::rlColor4ub(tint.r, tint.g, tint.b, tint.a);
+    raylib::rlVertex2f(at.x, at.y);
+  };
+  capture::record("texture_rounded", dest, tint);
+  raylib::rlDrawRenderBatchActive();
+  // Degenerate reversed quads: triangles drop the texture, clockwise is culled.
+  raylib::rlSetTexture(texture_id);
+  raylib::rlBegin(RL_QUADS);
+  raylib::rlColor4ub(tint.r, tint.g, tint.b, tint.a);
+  for (size_t i = 0; i < points.size(); ++i) {
+    vertex(centre);
+    vertex(points[(i + 1) % points.size()]);
+    vertex(points[i]);
+    vertex(points[i]);
+  }
+  raylib::rlEnd();
+  raylib::rlDrawRenderBatchActive();
+  raylib::rlSetTexture(0);
+  return true;
+}
+} // namespace raylib_rounded_detail
+
+inline bool draw_texture_rounded(TextureType tex, RectangleType src,
+                                 RectangleType dest, float radius_px,
+                                 std::bitset<4> corners, Color tint,
+                                 int segments = 12) {
+  if (tex.width <= 0 || tex.height <= 0)
+    return false;
+  return raylib_rounded_detail::fan(
+      tex.id, dest, src.x / tex.width, src.y / tex.height,
+      (src.x + src.width) / tex.width, (src.y + src.height) / tex.height,
+      radius_px, corners, tint, segments);
+}
+
+inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
+                                        RectangleType src, RectangleType dest,
+                                        float radius_px,
+                                        std::bitset<4> corners, Color tint,
+                                        int segments = 12) {
+  if (rt.texture.width <= 0 || rt.texture.height <= 0)
+    return false;
+  // Render textures are bottom-up, so v runs the other way.
+  return raylib_rounded_detail::fan(
+      rt.texture.id, dest, src.x / rt.texture.width,
+      1.f - src.y / rt.texture.height,
+      (src.x + src.width) / rt.texture.width,
+      1.f - (src.y + src.height) / rt.texture.height, radius_px, corners,
+      tint, segments);
 }
 
 inline bool capture_render_texture(const graphics::RenderTextureType &rt,

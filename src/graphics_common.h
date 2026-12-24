@@ -89,6 +89,8 @@ struct RenderTextureType {
   // rasterises into the denser texture. Uniform on both axes, matching
   // render_scale() and what the backends report for display DPI.
   int scale = 1;
+  float logical_width = 0.f;
+  float logical_height = 0.f;
 };
 struct ShaderType {
   uint32_t id = 0;
@@ -162,6 +164,8 @@ struct Config {
   // Supersample factor used when hidpi is set and there is no display to query
   // (headless capture). 2 matches a typical Retina window.
   int hidpi_scale = 2;
+  // Sokol: render to a library target, without which detours can't happen.
+  bool readable_frame = false;
 };
 
 template <typename T>
@@ -329,6 +333,8 @@ struct RunConfig {
 
   int capture_scale = 1;
 
+  bool readable_frame = false;
+
   float step_dt(float wall_dt, float time_scale = 1.f) const {
     return fixed_dt > 0.f ? fixed_dt : wall_dt * time_scale;
   }
@@ -436,7 +442,36 @@ inline RenderTextureType &dummy_texture() {
 
 } // namespace detail
 
+namespace detail {
+struct ReadableFrameState {
+  bool requested = false;
+  bool opted_out = false;
+};
+inline ReadableFrameState &readable_frame_state() {
+  static ReadableFrameState state;
+  return state;
+}
+} // namespace detail
+
+// Next frame begin; refusing is sticky.
+inline void set_readable_frame(bool enabled) {
+  detail::readable_frame_state().requested = enabled;
+  detail::readable_frame_state().opted_out = !enabled;
+}
+inline bool readable_frame_requested() {
+  return detail::readable_frame_state().requested;
+}
+inline void require_readable_frame() {
+  auto &state = detail::readable_frame_state();
+  if (state.opted_out || state.requested)
+    return;
+  state.requested = true;
+  frame_loop::request_frame();
+}
+
 inline bool init(const Config &cfg) {
+  if (cfg.readable_frame)
+    set_readable_frame(true);
   detail::frame_count() = 0;
   auto &backend = get_backend();
   if (backend.init) {
