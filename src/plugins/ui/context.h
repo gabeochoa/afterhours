@@ -201,24 +201,10 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   MousePointerState mouse;
 
-  // The retained tree: the layout the last full frame left, and whether it
-  // may still be resolved against. A full frame invalidates it on the way in
-  // and publishes a new generation on the way out, so a retained input pass
-  // can never hit-test a tree that is half rebuilt.
   std::uint64_t tree_generation = 0;
-  bool retained_tree_valid = false;
-  // A retained pass resolved something a full frame has to deliver. Until
-  // that frame runs, another retained pass would clear the click it is
-  // carrying, so it is refused rather than allowed to be helpful.
-  bool retained_delivery_pending = false;
-  // Pointer input was already resolved against the retained tree this
-  // callback. The full frame that follows rebuilds and draws; its click,
-  // drag and scroll systems must not apply the same press or wheel delta a
-  // second time, because the backend still has both pending.
-  bool retained_input_resolved = false;
-  // The mouse edges that pass consumed, handed back at the start of the full
-  // frame so a widget reading just_pressed or a right click during emit
-  // still sees the callback it happened in.
+  bool retained_tree_valid = false; // never true while half rebuilt
+  bool retained_delivery_pending = false; // full frame must deliver first
+  bool retained_input_resolved = false; // backend still has press/wheel pending
   struct RetainedMouseEdges {
     bool just_pressed = false;
     bool just_released = false;

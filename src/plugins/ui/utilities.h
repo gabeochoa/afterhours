@@ -234,16 +234,11 @@ inline void run_systems_on_ui_entities(
     }
 }
 
-
-// The retained tree's validity, kept beside the bridges that move it.
 template<typename InputAction>
 inline UIContext<InputAction> *retained_context() {
     return EntityHelper::get_singleton_cmp<UIContext<InputAction>>();
 }
 
-// Say the layout no longer describes the app: a theme, a resolution or a
-// state change no system saw. The next retained pass asks for a full frame
-// instead of hit-testing last frame's rectangles.
 template<typename InputAction>
 inline void invalidate_retained_tree() {
     if (auto *ctx = retained_context<InputAction>()) {
@@ -260,10 +255,6 @@ inline void publish_retained_tree() {
     ctx->tree_generation++;
     ctx->retained_tree_valid = true;
     ctx->retained_input_resolved = false;
-    // A click or drag resolved in post-layout is read by the next emit, so
-    // that emit has to happen: a retained pass in between would clear the
-    // flag, and an on-demand host with nothing else scheduled would not
-    // produce the frame at all.
     ctx->retained_delivery_pending = false;
     for (const auto &entity :
          UICollectionHolder::get().collection.get_entities()) {
@@ -296,7 +287,6 @@ struct UIPluginPreUpdateBridge : System<> {
     bool should_iterate() const override { return false; }
 
     virtual void once(float dt) override {
-        // The tree is about to be cleared and rebuilt.
         invalidate_retained_tree<InputAction>();
         // Model thumbnails render here, before any UI pass opens a target
         // of its own.
@@ -435,53 +425,12 @@ struct UIPluginRenderBridge : System<> {
     }
 };
 
-
-// ── The retained-tree input pass ─────────────────────────────────────────
-//
-// Clear, emit, layout, input resolution and draw were one indivisible frame,
-// so a host that wanted to know whether a pointer move had changed anything
-// had to rebuild the tree to find out: 1.4855ms of thread CPU and 811
-// allocations on Hanabi's idle Home frame, for a mouse crossing empty space.
-// The bridges had already split layout from post-layout, but pre-update always
-// cleared the children and post-layout always retired and cleaned up, so
-// there was no tree left to resolve against.
-//
-// This resolves pointer and wheel input against the layout the last full
-// frame left, and says whether a full frame is owed. It does not clear
-// children, emit, lay out, retire or clean up, and it does not draw: a hover
-// that changed, a click, a drag, a scroll that moved and a dropdown that
-// closed all ask for the frame that rebuilds and shows them. What it saves is
-// the callback where nothing changed, which is most of them, and what it buys
-// besides is that the click is resolved in the callback it arrived in rather
-// than at whatever cadence the host was on.
-//
-// Pointer and wheel only, deliberately. Keyboard and text always owe a full
-// frame -- a tab, a shortcut and a character all change what is drawn -- and
-// resolving them here would mean collecting input the full frame would then
-// collect again from a backend that still has the edges pending, which is a
-// tab that moves twice. Window events owe layout. Drag groups owe a frame
-// while a button is down, because they create overlay and spacer entities and
-// hide the dragged item, which is tree mutation by another name.
-//
-//     ui::RetainedInputPass<> retained;
-//     // in the frame callback, with the scheduler's dt:
-//     const auto result = retained.run(dt);
-//     if (result.needs_full_frame)
-//         systems.run(result.dt);
-//
-// Opt-in: a host that never constructs one runs the frame it always did,
-// except that a click resolved in post-layout now requests the frame that
-// reads it.
-
+// Opt-in pointer/wheel pass against last layout: no rebuild, no draw.
+// Keys, text, window events and drag groups owe a full frame.
 struct RetainedInputResult {
-    // The systems ran. False when there was nothing to resolve, no valid
-    // tree, a delivery already pending, or input only a full frame may take.
     bool ran = false;
     bool needs_full_frame = false;
-    // Time since the last full frame this pass sent the host to, which is
-    // what that frame should be fed: the scheduler's dt is since the last
-    // callback, and several of those may have been retained passes.
-    float dt = 0.f;
+    float dt = 0.f; // since last full frame, not last callback
     input_activity::Snapshot activity;
     std::uint64_t tree_generation = 0;
     EntityID hot_id = -1;
@@ -496,33 +445,26 @@ struct RetainedInputPass {
     RevealKeyboardFocus<InputAction> *reveal = nullptr;
     float accumulated_dt = 0.f;
 
+    template<typename T> T *add() {
+        auto system = std::make_unique<T>();
+        T *raw = system.get();
+        systems.push_back(std::move(system));
+        return raw;
+    }
     RetainedInputPass() {
-        systems.push_back(std::make_unique<ui::HandleTabbing<InputAction>>());
-        systems.push_back(
-            std::make_unique<ui::InputExclusivitySystem<InputAction>>());
-        systems.push_back(
-            std::make_unique<ui::ResolveHitTarget<InputAction>>());
-        systems.push_back(
-            std::make_unique<ui::HandleScrollbarDrag<InputAction>>());
-        systems.push_back(std::make_unique<ui::HandleClicks<InputAction>>());
-        systems.push_back(
-            std::make_unique<ui::HandleTrayNavigation<InputAction>>());
-        systems.push_back(
-            std::make_unique<ui::HandleScrollInput<InputAction>>());
-        systems.push_back(std::make_unique<ui::SyncScrollViews>());
-        auto dropdowns =
-            std::make_unique<ui::CloseDropdownOnClickOutside<InputAction>>();
-        dropdown = dropdowns.get();
-        systems.push_back(std::move(dropdowns));
-        systems.push_back(std::make_unique<ui::HandleDrags<InputAction>>());
-        systems.push_back(
-            std::make_unique<ui::ComputeVisualFocusId<InputAction>>());
-        auto revealer =
-            std::make_unique<ui::RevealKeyboardFocus<InputAction>>();
-        reveal = revealer.get();
-        systems.push_back(std::move(revealer));
-        systems.push_back(
-            std::make_unique<ui::EndUIContextManager<InputAction>>());
+        add<HandleTabbing<InputAction>>();
+        add<InputExclusivitySystem<InputAction>>();
+        add<ResolveHitTarget<InputAction>>();
+        add<HandleScrollbarDrag<InputAction>>();
+        add<HandleClicks<InputAction>>();
+        add<HandleTrayNavigation<InputAction>>();
+        add<HandleScrollInput<InputAction>>();
+        add<SyncScrollViews>();
+        dropdown = add<CloseDropdownOnClickOutside<InputAction>>();
+        add<HandleDrags<InputAction>>();
+        add<ComputeVisualFocusId<InputAction>>();
+        reveal = add<RevealKeyboardFocus<InputAction>>();
+        add<EndUIContextManager<InputAction>>();
     }
 
     [[nodiscard]] bool available() const {
@@ -537,28 +479,23 @@ struct RetainedInputPass {
         accumulated_dt += dt;
         RetainedInputResult result;
         result.dt = accumulated_dt;
-        auto *ctx = retained_context<InputAction>();
-        if (!ctx) {
-            result.needs_full_frame = true;
-            accumulated_dt = 0.f;
-            return result;
-        }
-        result.tree_generation = ctx->tree_generation;
-        result.activity = input::pending_activity();
-        result.hot_id = ctx->hot_id;
-        result.focus_id = ctx->focus_id;
-        result.active_id = ctx->active_id;
         auto owe_a_frame = [&] {
             result.needs_full_frame = true;
             accumulated_dt = 0.f;
             return result;
         };
+        auto *ctx = retained_context<InputAction>();
+        if (!ctx)
+            return owe_a_frame();
+        result.tree_generation = ctx->tree_generation;
+        result.activity = input::pending_activity();
+        result.hot_id = ctx->hot_id;
+        result.focus_id = ctx->focus_id;
+        result.active_id = ctx->active_id;
         if (!ctx->retained_tree_valid || ctx->retained_delivery_pending)
             return owe_a_frame();
 
-        using Bits = input_activity::Bits;
-        // Before the mouse is updated, so the full frame still sees every
-        // transition this pass declined to take.
+        using Bits = input_activity::Bits; // decline before mouse update
         if (result.activity.contains(Bits::Key) ||
             result.activity.contains(Bits::Text) ||
             result.activity.contains(Bits::Window))
@@ -568,24 +505,17 @@ struct RetainedInputPass {
                                 input::is_mouse_button_down(2);
         if (!result.activity.contains(Bits::Pointer) &&
             !result.activity.contains(Bits::Wheel) && !mouse_held) {
-            // A scroll glide still moving is visual work with no input in it.
             return scroll_gliding() ? owe_a_frame() : result;
         }
         if (drag_group_at_risk(mouse_held))
             return owe_a_frame();
 
         const Observed before = observe(*ctx);
-        // Stateful children of our own, told where the last full frame left
-        // the world rather than left to guess from their first pass.
         dropdown->prev_mouse_down = ctx->mouse.left_down;
         reveal->previous_focus = ctx->focus_id;
         reveal->previous_visual = ctx->visual_focus_id;
 
-        // The context refresh a full frame does in BeginUIContextManager,
-        // minus everything that belongs to a rebuild: render commands, focus
-        // order, theme, deferred teardown and the keyboard actions this pass
-        // does not take. Actions are cleared rather than left stale, or a tray
-        // would repeat last frame's arrow key.
+        // Actions cleared, not stale: a tray mustn't repeat an arrow.
         ctx->dt = dt;
         ctx->last_action = InputAction::None;
         ctx->last_action_modifiers = 0;
@@ -616,9 +546,7 @@ struct RetainedInputPass {
             !scroll_gliding())
             return result;
 
-        // Something a full frame has to deliver and show. The edges go back
-        // for emit, and the fence stops post-layout applying the same press
-        // or wheel delta again.
+        // Edges back for emit; fence stops post-layout applying them again.
         ctx->retained_mouse_edges = {mouse.just_pressed, mouse.just_released,
                                      mouse.right_just_pressed,
                                      mouse.right_just_released,

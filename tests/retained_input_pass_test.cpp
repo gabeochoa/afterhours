@@ -1,7 +1,3 @@
-// Pointer and wheel input resolved against the last full frame's layout, with
-// the build count as the evidence: a callback where nothing changed rebuilds
-// nothing, and a click is delivered exactly once by the frame that follows.
-
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
 #define AFTER_HOURS_IMM_UI
@@ -92,7 +88,6 @@ int main() {
         "a full frame publishes a retained tree");
   const auto generation = retained.run(0.f).tree_generation;
 
-  // A mouse crossing empty space.
   testing::test_input::reset_frame();
   const std::size_t entities = entity_count();
   const auto button_rect = rect_of(button_id);
@@ -106,7 +101,6 @@ int main() {
   check(result.tree_generation == generation,
         "the tree is the same generation");
 
-  // Hovering the button changes what is drawn.
   testing::test_input::reset_frame();
   testing::test_input::set_mouse_position(
       button_rect.x + button_rect.width / 2.f,
@@ -119,7 +113,6 @@ int main() {
   systems.run(result.dt);
   check(builds == 2, "which rebuilds once");
 
-  // Moving inside it does not.
   testing::test_input::reset_frame();
   testing::test_input::set_mouse_position(
       button_rect.x + button_rect.width / 2.f + 3.f,
@@ -128,7 +121,6 @@ int main() {
   check(result.ran && !result.needs_full_frame && builds == 2,
         "a move inside the same widget owes nothing");
 
-  // A click, resolved in the callback it arrived in and delivered once.
   testing::test_input::reset_frame();
   testing::test_input::simulate_click(
       button_rect.x + button_rect.width / 2.f,
@@ -146,8 +138,6 @@ int main() {
     systems.run(result.dt);
   check(clicks == 1, "the release does not click again");
 
-  // The wheel, applied once though the backend still has it pending when the
-  // full frame runs.
   testing::test_input::reset_frame();
   const auto scroll_rect = rect_of(scroll_id);
   testing::test_input::set_mouse_position(scroll_rect.x + 50.f,
@@ -170,7 +160,6 @@ int main() {
                 .scroll_target.y == target,
         "and the full frame does not apply the same delta again");
 
-  // Input only a full frame may take, declined before the mouse is touched.
   testing::test_input::reset_frame();
   testing::test_input::push_key(keys::TAB);
   result = retained.run(0.016f);
@@ -186,8 +175,6 @@ int main() {
   window_events::take();
   systems.run(result.dt);
 
-  // Counted, not timed: allocations are deterministic on a shared machine
-  // and a millisecond is not.
   testing::test_input::reset_frame();
   testing::test_input::set_mouse_position(12.f, 550.f);
   allocs = 0;
