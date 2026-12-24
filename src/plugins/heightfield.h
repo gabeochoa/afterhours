@@ -10,9 +10,7 @@
 
 namespace afterhours {
 
-// The one height-sampling definition: character3d's motor uses it today and
-// collision3d's heightfield shape (R-187) adapts it instead of keeping its
-// own sampler/normal copy.
+// Shared height sampling for character/collision.
 using HeightSampler = std::function<float(float x, float z)>;
 
 struct GroundHit {
@@ -31,7 +29,7 @@ inline Vector3Type normal_from_gradient(float dx, float dz) {
                    : Vector3Type{0.f, 1.f, 0.f};
 }
 
-} // namespace detail
+}
 
 inline Vector3Type heightfield_normal(const HeightSampler &sample, float x,
                                       float z, float eps = 0.1f) {
@@ -95,8 +93,7 @@ struct Heightfield {
     return top * (1.f - fz) + bot * fz;
   }
 
-  // Border-aware: the stencil shrinks to one-sided at the field edge so edge
-  // slopes are not halved by clamping.
+  // One-sided edge stencil: clamping must not halve slopes.
   [[nodiscard]] Vector3Type normal_at(float x, float z) const {
     if (!valid()) return {0.f, 1.f, 0.f};
     float min_x = origin_x, max_x = origin_x + float(cols - 1) * cell;
@@ -125,4 +122,4 @@ inline GroundHit sample_ground(const Heightfield &field, float x, float z,
   return hit;
 }
 
-} // namespace afterhours
+}

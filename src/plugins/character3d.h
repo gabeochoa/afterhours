@@ -8,11 +8,7 @@
 
 namespace afterhours {
 
-// Slope contact policy: slide, never stick. On ground steeper than
-// max_slope_deg the motor is not grounded: uphill movement (wish or slide)
-// into unwalkable ground is refused, downhill movement is allowed, and
-// contact accelerates a downhill slide instead of pinning the motor in
-// place. Walkable ground grounds the motor and clears the slide.
+// Steep contact slides downhill, never sticks/climbs; walkable grounds.
 struct CharacterMotor {
   Vector3Type position{};
   Vector3Type velocity{};
@@ -82,10 +78,8 @@ private:
           Vector3Type probe{next.x + dir.x * 0.15f, 0.f,
                             next.z + dir.z * 0.15f};
           GroundHit ahead = ground(probe.x, probe.z);
-          if (ahead.walkable && ahead.height - cand.height <= step_height) {
-            position = {next.x, cand.height, next.z};
-            ground_normal = cand.normal;
-          } else if (cand.walkable) {
+          if (cand.walkable ||
+              (ahead.walkable && ahead.height - cand.height <= step_height)) {
             position = {next.x, cand.height, next.z};
             ground_normal = cand.normal;
           }
@@ -165,4 +159,4 @@ private:
   }
 };
 
-} // namespace afterhours
+}
