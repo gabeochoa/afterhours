@@ -80,3 +80,7 @@ nice -n 10 make -C tests -j2 profiling-render-benchmark PROFILING_FONT=/path/to/
 The layout benchmark excludes drawing. The renderer benchmark uses Raylib and waits
 for GPU completion. Optional arguments select frame count, font and refresh cap;
 see [measurements](profiling-measurements.md) for the exact runs and limits.
+
+## GPU passes
+
+`src/plugins/gpu_profiling.h`: own a `profiling::gpu::Profiler`, `start()` with a live GL context, bracket passes with `auto world = profiler.pass("world")`, and `end_frame()` once a frame. Async mode harvests timer queries frames later and never waits; `Mode::Sync` finishes after every pass for the afternoon you need to know which pass the CPU waits on. Passes cannot nest (GL has one active time-elapsed query), boundaries flush raylib's batch, and `publish(collector)` puts `gpu.<pass>` counters into the CPU snapshot. macOS raylib only so far; elsewhere `start()` is false and `reason()` says why. `shutdown()` before the context dies.

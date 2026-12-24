@@ -540,6 +540,8 @@ ALL_TESTS += sokol_startup_order_test
 ALL_TESTS += staging_texture_leak_test
 endif
 
+ALL_TESTS += gpu_profiling_test
+
 RAYLIB_TESTS := \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
@@ -1081,3 +1083,6 @@ $(OUT)/sokol_mouse_pre_init_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mouse_pre_init_test: ../src/backends/sokol/backend.h
 
 $(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+$(OUT)/gpu_profiling_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
+$(OUT)/gpu_profiling_test: INCLUDES_T = $(INCLUDES_RAYLIB)
+$(OUT)/gpu_profiling_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
