@@ -1,8 +1,4 @@
-// telemetry_test.cpp
-// Telemetry without a transport. This used to parse cpp-httplib anyway,
-// because telemetry.h tested __has_include("httplib.h") and vendor/ is on
-// everyone's include path. The #error is the test: if httplib comes back
-// through telemetry.h, this file stops compiling.
+// The #error is the test: httplib must not return through telemetry.h.
 
 #define AFTER_HOURS_USE_NONE
 #include <afterhours/src/plugins/telemetry.h>
@@ -69,7 +65,6 @@ int main() {
   check(captured->query["ver"] == "test-1", "version is in the query");
   check(!captured->query["session"].empty(), "session id is in the query");
 
-  // A second track with nothing queued between ticks sends nothing extra.
   systems.run(1.f / 60.f);
   check(captured->sends == 1, "a flushed queue stays flushed");
   telemetry::shutdown();

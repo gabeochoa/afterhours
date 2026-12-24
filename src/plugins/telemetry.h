@@ -1,11 +1,6 @@
 #pragma once
 
-// No transport in here. HttpGetTelemetryProvider lives in
-// telemetry_http.h, because cpp-httplib is about 1.4s and 3.6 MB of object
-// in a TU that merely declares the provider, and testing
-// __has_include("httplib.h") was never an opt-in: vendor/ is on everyone's
-// include path, so it always succeeded. Include telemetry_http.h in the one
-// TU that constructs the HTTP provider, or supply your own TelemetryProvider.
+// No transport here; include telemetry_http.h in the TU that constructs it.
 
 #include <chrono>
 #include <cstdint>

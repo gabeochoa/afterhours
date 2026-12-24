@@ -1,9 +1,6 @@
 #pragma once
 
-// The HTTP transport for telemetry, and the only header that includes
-// cpp-httplib. Include it in the one TU that constructs
-// HttpGetTelemetryProvider; everything that only tracks events includes
-// telemetry.h and parses none of this.
+// Only header including cpp-httplib; include where the provider is built.
 
 #include <cctype>
 #include <string>

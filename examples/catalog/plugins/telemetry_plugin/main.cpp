@@ -7,8 +7,7 @@
 #define AFTER_HOURS_SYSTEM
 #include "../../../../ah.h"
 #include "../../../../src/plugins/telemetry.h"
-// The transport is a leaf header: this TU constructs the HTTP provider, so
-// it is the one that pays for cpp-httplib.
+// This TU constructs the HTTP provider, so it pays for cpp-httplib.
 #include "../../../../src/plugins/telemetry_http.h"
 
 using namespace afterhours;
@@ -60,7 +59,6 @@ int main(int, char **) {
     cfg.game_version = "example-1.0.0";
     std::unique_ptr<TelemetryProvider> provider;
     if (use_http_provider) {
-        // cpp-httplib, through telemetry_http.h above.
         provider = std::make_unique<HttpGetTelemetryProvider>();
         std::cout << "HTTP validation mode enabled (HttpGet provider). endpoint="
                   << cfg.endpoint << std::endl;

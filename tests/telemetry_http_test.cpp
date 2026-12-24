@@ -1,11 +1,4 @@
-// telemetry_http_test.cpp
-// The leaf transport against a real server on an ephemeral localhost port,
-// so the provider that moved out of telemetry.h is still shown sending a
-// GET with the query escaped, and still reporting what it cannot send.
-//
-// Some sandboxes bind loopback but refuse the connect. That is probed with
-// a plain client first, and only the network half is skipped there: the
-// parsing and refusal checks always run, and CI gets the whole thing.
+// Leaf transport vs a real localhost server; network half skips if loopback refused.
 
 #define AFTER_HOURS_USE_NONE
 #include <afterhours/src/plugins/telemetry_http.h>
