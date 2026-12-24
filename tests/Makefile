@@ -434,6 +434,7 @@ lighting_zones_test \
 	split_test \
 	downstream_gaps_test \
 	headless_fallback_test \
+	headless_default_font_test \
 	raylib_fallback_test \
 	models_test \
 	scene_lights_test \
@@ -598,6 +599,7 @@ RAYLIB_TESTS := \
 	mk_cost_test \
 	capture_perf_test \
 	headless_fallback_test \
+	headless_default_font_test \
 	raylib_fallback_test \
 	models_test \
 	scene_lights_test \
