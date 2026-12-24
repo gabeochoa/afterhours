@@ -479,8 +479,15 @@ struct EntityQuery {
         return ents;
     }
 
-    // Materializes into caller-owned scratch (not lazy).
-    RefEntities &gen_into(RefEntities &scratch) const {
+    // Materializes into caller-owned storage (not lazy). Any container of
+    // RefEntity with clear/reserve/push_back and random access: a scratch
+    // RefEntities reused every frame, a std::pmr::vector over a monotonic
+    // buffer, or an ArenaVector (see memory/query_arena.h for that spelling
+    // and which to pick). The results are reference_wrappers either way --
+    // they do not keep entities alive, so a result must not outlive the
+    // cleanup that destroys what it points at.
+    template<typename Results>
+    Results &gen_into(Results &scratch) const {
         run_query_into({}, scratch);
         return scratch;
     }
@@ -819,8 +826,9 @@ struct EntityQuery {
         return out;
     }
 
+    template<typename Results>
     void run_query_into(const UnderlyingOptions options,
-                        RefEntities &out) const {
+                        Results &out) const {
         out.clear();
         // Fast path: if we only need to know whether *any* entity matches (or
         // to return the first match), we can short-circuit as long as we aren't

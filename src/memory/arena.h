@@ -257,6 +257,34 @@ public:
 
   void clear() { size_ = 0; }
 
+  // Room for at least n without another bump. The old block is abandoned in
+  // the arena, which is what an arena is for; reset() reclaims it.
+  void reserve(size_t n) {
+    if (n <= capacity_)
+      return;
+    assert(arena_ && "ArenaVector requires a valid arena");
+    T *fresh = arena_->create_array_uninitialized<T>(n);
+    assert(fresh && "ArenaVector ran out of arena");
+    if (!fresh)
+      return;
+    for (size_t i = 0; i < size_; ++i)
+      new (&fresh[i]) T(std::move(data_[i]));
+    data_ = fresh;
+    capacity_ = n;
+  }
+  [[nodiscard]] size_t capacity() const { return capacity_; }
+
+  T *erase(T *first, T *last) {
+    if (first < begin() || last > end() || last < first)
+      return end();
+    T *tail = last;
+    T *at = first;
+    while (tail != end())
+      *at++ = std::move(*tail++);
+    size_ = static_cast<size_t>(at - data_);
+    return first;
+  }
+
 private:
   void grow() {
     assert(arena_ && "ArenaVector requires a valid arena");
