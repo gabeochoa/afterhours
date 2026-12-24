@@ -1214,7 +1214,6 @@ TEST(short_menu_needs_no_scroll_view) {
 TEST(menu_mixed_mark_reserves_the_column_and_still_chooses) {
   ImmTestHarness h;
   bool open = true;
-  // Mixed alone: no check or radio in the menu to reserve the column for it.
   const std::vector<MenuItem> items = {
       MenuItem::mixed("Italic in part of the selection", "Cmd+I"),
       MenuItem{"Plain", "", false, false}};
@@ -1241,8 +1240,6 @@ TEST(menu_mixed_mark_reserves_the_column_and_still_chooses) {
                    __FILE__, __LINE__);
   }
 
-  // Mixed is a state, not a disabled row: choosing it is how a caller makes
-  // the selection agree.
   auto *item = h.find("menu_item_0");
   CHECK(item != nullptr);
   if (!item) return;

@@ -1,8 +1,3 @@
-// The dash has to be pixels, not a debug name. menu_test pins that a mixed
-// item builds a mark and reserves the column; this renders the menu on
-// headless raylib and reads the mark column back, then writes the frame the
-// PR shows so the picture cannot drift from the assertions.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/graphics.h>
@@ -19,7 +14,6 @@ using namespace afterhours::ui::imm;
 using ui_test::ImmTestHarness;
 
 namespace {
-// One pixel, as a comparable word.
 std::uint32_t pixel(const RGBACapture &cap, float x, float y) {
   const int px = static_cast<int>(x);
   const int py = static_cast<int>(y);
@@ -31,8 +25,7 @@ std::uint32_t pixel(const RGBACapture &cap, float x, float y) {
          cap.pixels[at + 2];
 }
 
-// Ink in a row's mark column: pixels that are not the row's own background,
-// sampled from just right of the column where nothing is drawn.
+// Background comes from just right of the column, where nothing is drawn.
 int mark_ink(const RGBACapture &cap, RectangleType row, float column) {
   const std::uint32_t bg = pixel(cap, row.x + column + 4.f, row.y + 4.f);
   int ink = 0;
@@ -105,15 +98,11 @@ TEST(mixed_mark_is_a_dash_between_check_and_radio) {
   const int mixed_ink = mark_ink(*cap, rows[1], column);
   const int unchecked_ink = mark_ink(*cap, rows[2], column);
   const int radio_ink = mark_ink(*cap, rows[3], column);
-  fprintf(stderr, "        mark ink check=%d mixed=%d unchecked=%d radio=%d\n",
-          check_ink, mixed_ink, unchecked_ink, radio_ink);
 
   CHECK(check_ink > 10);
   CHECK(radio_ink > 10);
   CHECK(mixed_ink > 10);
   CHECK(unchecked_ink == 0);
-  // A dash, not a check that happens to be flat: one stroke is less ink than
-  // two, and it sits on the row's centre line with clear row above it.
   CHECK(mixed_ink < check_ink);
   const RectangleType mixed = rows[1];
   const float cx = mixed.x + column * 0.5f;

@@ -17,9 +17,7 @@ namespace afterhours {
 namespace ui {
 namespace imm {
 
-// Mixed is the selection that disagrees with itself: bold over a paragraph
-// half of which is bold, a folder some of whose files are included. It draws
-// a dash where the check would go, because the honest answer is neither.
+// Mixed draws a dash: neither checked nor unchecked.
 enum class MenuMark { None, Check, Radio, Mixed };
 
 struct MenuItem {
@@ -53,10 +51,7 @@ struct MenuItem {
     m.checked = checked;
     return m;
   }
-  // No bool: mixed is the state, not a kind of checked. checked is set so
-  // the one gate that decides whether a mark is built needs no second case,
-  // which also means a hand-built Mixed item with checked left false shows
-  // an empty column rather than a dash nobody asked for.
+  // checked stays true so the mark gate needs no second case.
   static MenuItem mixed(std::string label, std::string shortcut = "") {
     MenuItem m;
     m.label = std::move(label);
@@ -365,9 +360,6 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                                              {x + size * 0.82f, y + size * 0.25f},
                                              size / 11.f, mark_color);
                 } else if (mark == MenuMark::Mixed) {
-                  // As wide as the check it stands in for and no taller than
-                  // its stroke, centred on the row: at a glance it has to
-                  // read as a third answer, not as a check seen edge on.
                   afterhours::draw_line_ex(
                       {x + size * 0.20f, r.y + r.height * 0.5f},
                       {x + size * 0.82f, r.y + r.height * 0.5f}, size / 11.f,
