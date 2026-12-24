@@ -607,39 +607,14 @@ struct HandleScrollWheelCommand : System<PendingE2ECommand> {
     }
 };
 
-
-// Real input, over wall time (gap #667, native_input.h for the bargain).
-//
-//   native_mode on|off
-//   native_press x y
-//   native_drag_to x y [steps]
-//   native_release
-//   native_restore_cursor
-//   native_file_drag <from x> <from y> <to x> <to y> <path...>
-//
-// A person does not move the pointer in one frame and neither does a script
-// here: the press, every step of the drag and the release are separated by
-// real milliseconds, because the defects worth catching live in that spacing
-// -- a drag manager that has not caught up, a frame loop that skips the
-// intermediate positions, a candidate the first system to see the press
-// already spent. Commands hold themselves open with start_running, so the app
-// keeps rendering between events exactly as it would under a hand, and a
-// cancelled one lets go of the button and puts the cursor back.
-//
-// Press, drag and release are separate commands because a script asserts the
-// preview between them. The file drag is one, because its source is another
-// process with its own timing and a script should not be able to forget to
-// wait for it. Its source window is placed where the script says, overlapping
-// the app the way a file manager window overlaps whatever it is dragged onto.
+// Real milliseconds between events; a cancelled command lets go and restores the cursor.
 struct HandleNativeInputCommands : System<PendingE2ECommand> {
     using Clock = std::chrono::steady_clock;
     Clock::time_point stage_at_{};
     int stage_ = 0;
     int step_ = 0;
     float from_x_ = 0.f, from_y_ = 0.f, to_x_ = 0.f, to_y_ = 0.f;
-    // The running release callback fires on completion too, and a press
-    // that completed is a button somebody is still holding on purpose.
-    bool finished_ = false;
+    bool finished_ = false; // release callback also fires on completion
     void finish(PendingE2ECommand &cmd) {
         finished_ = true;
         cmd.consume();
@@ -654,8 +629,6 @@ struct HandleNativeInputCommands : System<PendingE2ECommand> {
         step_ = 0;
         stage_at_ = Clock::now();
     }
-    // One interpolated step every 50ms. True once the last step has had 150ms
-    // to land, so the caller never releases into a stale frame.
     bool drag_steps(int steps) {
         while (step_ < steps && stage_ms() >= step_ * 50.0) {
             ++step_;
@@ -785,8 +758,6 @@ struct HandleNativeInputCommands : System<PendingE2ECommand> {
                 finish(cmd);
             return;
         }
-        // The file drag: source up, press it, drag across, hover where the
-        // drop would land, let go, then read what AppKit told the source.
         if (stage_ == 0) {
             if (native_input::file_source_ready()) {
                 native_input::cg_mouse(0, from_x_, from_y_);
@@ -809,10 +780,7 @@ struct HandleNativeInputCommands : System<PendingE2ECommand> {
             next_stage(5);
         } else if (stage_ == 5) {
             if (auto result = native_input::file_source_finished()) {
-                native_input::file_source_stop();
-                // The other process stays in front, as it does for a person.
-                // Reactivating here would hide the first press that follows,
-                // which is exactly the press an inactive canvas used to eat.
+                native_input::file_source_stop(); // source stays front, like a person's drag
                 if (!result->starts_with("operation=1 ")) {
                     cmd.fail(std::format(
                         "native_file_drag: AppKit ended the session with "

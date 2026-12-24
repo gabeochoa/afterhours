@@ -1,10 +1,3 @@
-// Gap #667: a native macOS input driver behind the harness.
-//
-// The windowed half has its own opt-in, AFTERHOURS_NATIVE_WINDOWED_TEST=1,
-// rather than sharing AFTERHOURS_WINDOWED_TEST: this one takes the machine's
-// real cursor, needs the Accessibility grant, and cannot run beside anything
-// else that moves the pointer. It is a local gate, not a CI test, and it says
-// which of those it is missing instead of failing downstream.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -74,7 +67,6 @@ static void check_without_a_window() {
   check(!run(command("native_mode", {"sideways"})).succeeded(),
         "a mode nobody has fails");
 
-  // The cursor lock, held by somebody else.
 #if defined(__APPLE__)
   const int other = ::open("/tmp/afterhours-native-cursor.lock", O_CREAT | O_RDWR, 0644);
   check(other >= 0 && ::flock(other, LOCK_EX | LOCK_NB) == 0,
@@ -89,7 +81,6 @@ static void check_without_a_window() {
   native::release_cursor();
 #endif
 
-  // Cadence: the favour, and the switch that takes it away.
   unsetenv("AFTERHOURS_E2E_REAL_CADENCE");
   check(native::wants_full_cadence(true), "a script is lent full cadence");
   check(!native::wants_full_cadence(false), "an idle app is not");
@@ -109,6 +100,7 @@ static void check_without_a_window() {
         "an ordinary launch is not a drag source");
 }
 
+// AFTERHOURS_NATIVE_WINDOWED_TEST=1 only: takes the real cursor, never CI/shared use.
 static void check_windowed(const std::filesystem::path &file) {
   testing::HandleNativeInputCommands handler;
   EntityCollection &coll = EntityHelper::get_default_collection();
@@ -145,9 +137,6 @@ static void check_windowed(const std::filesystem::path &file) {
       down_at = {pos.x, pos.y};
     }
     if (frames == 3) {
-      // Somewhere named, not wherever sokol centred it: on a shared
-      // machine the centre of the screen is under somebody else's window,
-      // and AppKit quite correctly gives the drop to them.
       NSWindow *w = (__bridge NSWindow *)sapp_macos_get_window();
       const NSRect visible = [[NSScreen mainScreen] visibleFrame];
       [w setFrame:NSMakeRect(visible.origin.x + 60,
@@ -155,15 +144,6 @@ static void check_windowed(const std::filesystem::path &file) {
           display:YES];
       [NSApp activateIgnoringOtherApps:YES];
       [w makeKeyAndOrderFront:nil];
-    }
-    if (frames == 5) {
-      NSWindow *w = (__bridge NSWindow *)sapp_macos_get_window();
-      std::printf("destination content=%s registered=%s window_registered=%s level=%ld key=%d\n",
-                  [[w contentView].className UTF8String],
-                  [[[w contentView] registeredDraggedTypes] componentsJoinedByString:@","].UTF8String,
-                  [[(id)w registeredDraggedTypes] componentsJoinedByString:@","].UTF8String,
-                  (long)w.level, (int)([NSApp keyWindow] == w));
-      std::printf("window frame %.0f,%.0f %.0fx%.0f content %.0fx%.0f\n", w.frame.origin.x,w.frame.origin.y,w.frame.size.width,w.frame.size.height,[[w contentView] frame].size.width,[[w contentView] frame].size.height);
     }
     if (at < script.size() && frames > 5) {
       auto &cmd = script[at];
@@ -181,8 +161,6 @@ static void check_windowed(const std::filesystem::path &file) {
     g::end_drawing();
     if (at >= script.size() || !failed.empty() ||
         std::chrono::steady_clock::now() > deadline) {
-      // sapp_run never returns on macOS, so the verdict is reached here,
-      // and the cursor is given back whatever happened.
       native::release_cursor();
       const auto dropped = file_drop::peek_dropped_files();
       std::printf("windowed native: commands=%zu/%zu down=%d at %.0f,%.0f "
@@ -190,7 +168,6 @@ static void check_windowed(const std::filesystem::path &file) {
                   at, script.size(), saw_down ? 1 : 0, down_at.first,
                   down_at.second, dropped.size(), failed.c_str());
       if (!native::can_post()) {
-        // The local gate's requirement, not a defect: say it and stop.
         std::printf("no Accessibility grant on this machine, so the drag "
                     "itself was not run\n");
         check(failed.find("Accessibility") != std::string::npos,

@@ -190,7 +190,7 @@ Two things stay with the handler. It has to supply the release callback, since o
 
 ## E2E native input (macOS)
 
-Injected input never meets AppKit: a script can drag a tab all day while a person cannot, because the harness lends it full cadence, a posted mouse-down does not move the window server's cursor, and a synthetic drop cannot see AppKit resolve a destination. `native_mode on` hands input to the real window instead, and the commands after it post CGEvents at the HID tap over real milliseconds:
+`native_mode on` hands input to the real window, and the commands after it post CGEvents at the HID tap over real milliseconds. Use it when injected input can't see the bug: AppKit destination resolution, an inactive window, or a frame loop that's gone quiet.
 
 ```
 native_mode on
@@ -209,9 +209,9 @@ if (auto source = testing::native_input::maybe_run_drag_source(argc, argv))
   return *source;
 ```
 
-What a gate needs, stated rather than discovered. The sokol/Metal backend and a real window, with `AFTER_HOURS_ENABLE_E2E_TESTING` defined in the implementation unit too. The Accessibility grant, asked before anything moves, because without it `CGEventPost` is silently dropped. And the machine's one cursor: `native_mode` takes a machine-wide lock and refuses by name if another gate holds it, then puts the pointer back where it found it. None of this can run in CI, which has no grant and no one to drag for; the local gate is a windowed script on a machine somebody has granted, run beside nothing else that moves the pointer.
+Requirements: sokol/Metal with a real window and `AFTER_HOURS_ENABLE_E2E_TESTING` in the implementation unit too, the Accessibility grant (asked before anything moves, since `CGEventPost` otherwise drops silently), and the machine's one cursor. `native_mode` takes a machine-wide lock, refuses by name if another gate holds it, and restores the pointer. This can't run in CI; it's a local gate beside nothing else that moves the pointer.
 
-`AFTERHOURS_E2E_REAL_CADENCE=1` leaves the frame policy alone. A host asks `runner.wants_full_cadence()` instead of deciding itself, so the switch means one thing in every app: a drag that only works while something else keeps the frames coming is a drag the reader watches snap back.
+`AFTERHOURS_E2E_REAL_CADENCE=1` leaves the frame policy alone; hosts ask `runner.wants_full_cadence()` rather than reading the environment.
 
 ## E2E --time-scale on a fixed-step sim
 

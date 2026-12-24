@@ -713,11 +713,6 @@ class E2ERunner {
         if (wait_time_ <= 0) return false;
         return !has_pending_commands();
     }
-    /// Whether a host's frame policy may lend this script full cadence.
-    /// AFTERHOURS_E2E_REAL_CADENCE=1 says no, because a drag that only works
-    /// while something else keeps the frames coming is a drag the reader
-    /// watches snap back, and no script could see it while the harness was
-    /// being kind.
     bool wants_full_cadence() const {
         return native_input::wants_full_cadence(!finished_ && has_commands());
     }

@@ -168,19 +168,6 @@ extern "C" void metal_install_live_resize_draw(void) {
       resize, reinterpret_cast<IMP>(window_did_resize_and_draw));
 }
 
-
- // ── A file drop destination AppKit can resolve ──
-//
-// Sokol registers its window for file URLs and implements the drop there,
-// but AppKit resolves a drag against the view under the cursor, and the
-// content view is registered for nothing. A real cross-process drag ended
-// with operation=0 over a window that believed it took files, which is
-// exactly the kind of thing only a native driver can see: every synthetic
-// drop in this repo wrote the pending list directly.
-//
-// So the view is registered too, and forwards to the window's own
-// implementation. Only where the view class has no method of its own, so an
-// app category that wants the drop itself keeps it.
 namespace afterhours::graphics::window_macos_detail {
 
 inline bool own_method(Class cls, SEL selector) {
@@ -193,29 +180,29 @@ inline bool own_method(Class cls, SEL selector) {
   return found;
 }
 
-inline NSDragOperation forward_drag_operation(id view, SEL selector,
-                                              id<NSDraggingInfo> sender) {
+template <typename Result>
+Result forward_drag(id view, SEL selector, id<NSDraggingInfo> sender,
+                    Result fallback) {
   NSWindow *window = [(NSView *)view window];
   if (![window respondsToSelector:selector])
-    return NSDragOperationNone;
-  using Fn = NSDragOperation (*)(id, SEL, id<NSDraggingInfo>);
+    return fallback;
+  using Fn = Result (*)(id, SEL, id<NSDraggingInfo>);
   return reinterpret_cast<Fn>([window methodForSelector:selector])(window,
                                                                     selector,
                                                                     sender);
 }
+inline NSDragOperation forward_drag_operation(id view, SEL selector,
+                                              id<NSDraggingInfo> sender) {
+  return forward_drag(view, selector, sender, NSDragOperationNone);
+}
 inline BOOL forward_drag_bool(id view, SEL selector,
                               id<NSDraggingInfo> sender) {
-  NSWindow *window = [(NSView *)view window];
-  if (![window respondsToSelector:selector])
-    return YES;
-  using Fn = BOOL (*)(id, SEL, id<NSDraggingInfo>);
-  return reinterpret_cast<Fn>([window methodForSelector:selector])(window,
-                                                                    selector,
-                                                                    sender);
+  return forward_drag<BOOL>(view, selector, sender, YES);
 }
 
 } // namespace afterhours::graphics::window_macos_detail
 
+// AppKit resolves against the view, so register it and forward to sokol; own methods keep an app category.
 extern "C" void metal_install_file_drop_destination(void) {
   using namespace afterhours::graphics::window_macos_detail;
   if (!_sapp.valid)
@@ -251,33 +238,8 @@ extern "C" void metal_install_file_drop_destination(void) {
 }
 
 #if defined(AFTER_HOURS_ENABLE_E2E_TESTING)
-// ── The native input driver ──
-//
-// Injected input never meets AppKit. A script could drag a tab all day while
-// a person could not, for three separate reasons: the harness lends a script
-// full cadence, a posted mouse-down does not move the window server's cursor
-// and AppKit's drag manager follows that cursor, and a synthetic drop cannot
-// see AppKit resolve a destination, a source that writes its files lazily, an
-// inactive window, or a frame loop that has gone quiet.
-//
-// So this posts CGEvents at the HID tap -- the pointer itself -- and drags
-// files in from another process's window so AppKit builds the dragging info
-// and resolves the destination itself. It needs the Accessibility grant
-// (CGPreflightPostEventAccess, asked before anything moves) and a
-// machine-wide cursor lock, which the harness half holds: there is one
-// cursor on a machine, and a gate that cannot run beside anything else should
-// say so rather than fight another gate for it.
-//
-// Test-only, and only in a translation unit built with
-// AFTER_HOURS_ENABLE_E2E_TESTING, which the implementation unit has to be
-// built with too. A shipped binary carries none of it.
-//
-// Points arrive in the window content's logical space, top-left. The
-// letterbox is the harness half's to apply, because this file cannot see a
-// resolution.
 
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -307,10 +269,7 @@ inline NSPoint content_to_screen(NSWindow *window, float x, float y) {
 }
 
 inline CGPoint screen_to_cg(NSPoint screen) {
-  // AppKit measures up from the primary screen's bottom-left; CoreGraphics
-  // measures down from its top-left. The primary screen is screens[0], not
-  // whichever one happens to hold the key window.
-  const CGFloat height = [NSScreen screens].firstObject.frame.size.height;
+  const CGFloat height = [NSScreen screens].firstObject.frame.size.height; // primary, not key-window screen
   return CGPointMake(screen.x, height - screen.y);
 }
 
@@ -323,9 +282,6 @@ inline NSPoint &saved_cursor() {
   return s;
 }
 
-// 0 move, 1 down, 2 dragged, 3 up. The first post remembers where the
-// person's cursor was, because a gate that leaves it in a corner of a test
-// window is a gate people stop running.
 inline void cg_post(int phase, NSPoint screen) {
   if (!cursor_saved()) {
     cursor_saved() = true;
@@ -370,11 +326,6 @@ extern "C" void metal_native_window_size(int *width, int *height) {
   *height = (int)size.height;
 }
 
-// Frontmost, because that is the state a person's input arrives in: menu key
-// equivalents are dispatched to the main menu, and a background app's menu
-// never answers. The level is left alone: a window raised toward floating is
-// not the window a person drags onto, and the cursor lock is what keeps
-// another gate away.
 extern "C" void metal_native_activate(void) {
   NSWindow *window = afterhours::graphics::window_macos_detail::native_window();
   if (!window)
@@ -481,11 +432,6 @@ extern "C" void metal_native_file_source_stop(void) {
   source_result().clear();
 }
 
-// The other process. Deliberately plain: one small window, one view that
-// begins a dragging session with the files it was handed when a real press
-// lands on it, and one line of result when AppKit says the session ended. It
-// never touches a setting, a store or a backend, and it leaves on its own if
-// nobody drags it, so a failed gate does not strand a window on the machine.
 @interface AfterhoursDragSourceView : NSView <NSDraggingSource>
 @property(nonatomic, strong) NSArray<NSURL *> *files;
 @property(nonatomic, strong) NSString *resultPath;
@@ -538,7 +484,6 @@ extern "C" void metal_native_file_source_stop(void) {
 @end
 
 extern "C" int metal_native_drag_source_main(int argc, char *argv[]) {
-  // --afterhours-drag-source <ready> <result> <screen x> <screen y> <path...>
   if (argc < 7)
     return 2;
   @autoreleasepool {

@@ -22,12 +22,8 @@ namespace detail {
 inline bool e2e_running = false;
 inline std::queue<KeyPress> key_queue;
 inline bool test_mode = false;
-// A script is running, but input is the real window's (native_input.h).
-// Injected readers check test_mode and so fall through to the backend;
-// render data a script asserts on checks harness_active(), because a
-// registry that stopped filling when the pointer became real would leave
-// every text assertion staring at the last injected frame.
 inline bool native_mode = false;
+// Render data checks harness_active; injected readers still check test_mode.
 inline bool harness_active() { return test_mode || native_mode; }
 inline bool key_consumed = false;
 inline bool char_consumed = false;
