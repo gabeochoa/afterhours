@@ -17,8 +17,6 @@ static void check(bool c, const char *what) {
   else std::fprintf(stderr, "  FAIL: %s\n", what);
 }
 
-// claimed stands in for the heap a real callback would walk, so the
-// arithmetic can be asserted exactly; text exercises the real helper.
 struct Transcript : BaseComponent {
   uint64_t claimed = 0;
   std::string text;
@@ -76,12 +74,10 @@ static void live_pending_and_unknown() {
   check(snap.pooled_bytes() == 0 && snap.external_bytes() == 0,
         "nothing pooled or external yet");
 
-  // Taking another snapshot changes nothing and reads the same.
   const auto again = registry.snapshot(ec);
   check(again.live_bytes() == snap.live_bytes() &&
             again.live_entities == 3,
         "a snapshot doesn't mutate what it measures");
-  // An empty registry still counts, and knows nothing.
   const auto blind = retained::Registry{}.snapshot(ec);
   check(blind.live_entities == 3 && blind.live_bytes() == 0 &&
             blind.unknown_components() == 5,
@@ -127,7 +123,6 @@ static void aliased_and_external() {
   auto registry = registry_for();
   Entity &root = owner.createEntity();
   root.addComponent<Transcript>().claimed = 700;
-  // The way utilities.h shares the UI root with the default collection.
   alias.temp_entities.push_back(owner.temp_entities.back());
   owner.cleanup();
 
@@ -188,7 +183,6 @@ static void registration_and_helpers() {
         "a vector bills capacity, because that's what's retained");
   check(retained::heap_bytes(std::vector<int>{}) == 0, "empty is empty");
 
-  // A callback that over-claims saturates instead of wrapping small.
   retained::Registry huge;
   huge.add<Transcript>([](const Transcript &) {
     return std::numeric_limits<uint64_t>::max() - 10;

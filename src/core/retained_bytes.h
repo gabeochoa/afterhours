@@ -15,24 +15,12 @@
 #include "../type_name.h"
 #include "entity_collection.h"
 
-// Retained-byte attribution, opt in and on demand.
-//
-// The design in one sentence: a component type may register a callback
-// that says what dropping one instance would give back, a snapshot walks
-// a collection once -- only when somebody asks -- to separate live,
-// pooled, aliased, and externally-owned bytes, and a type nobody
-// registered reports unknown instead of a precise wrong sizeof.
-//
-// Nothing here hooks creation, cleanup, or a frame loop, and this header
-// isn't pulled in by ecs.h. An app that registers nothing, or never takes
-// a snapshot, runs exactly the code it ran before. SystemManager doesn't
-// own a collection and systems have no byte introspection of their own,
-// so a system attributes its cache by name through add_external, which
-// is the same door arenas and other app caches use.
+// Retained-byte attribution, opt in: registered callbacks, one walk
+// per snapshot, unregistered types report unknown, not a wrong sizeof.
+// No hooks; ecs.h does not include this.
 namespace afterhours::retained {
 
-// One state of one component type. bytes stays empty while the type is
-// unknown, because zero would be a claim nobody made.
+// bytes empty while unknown: zero would be a claim nobody made.
 struct Tally {
   size_t components = 0;
   std::optional<uint64_t> bytes;
@@ -40,26 +28,19 @@ struct Tally {
 
 struct ComponentRow {
   ComponentID id = 0;
-  // Empty for an unregistered type. Main keeps no name table keyed by
-  // ComponentID, and inventing one here would mean every component pays
-  // for a debug feature; the id still matches components::get_type_id<T>().
+  // Empty if unregistered (no ComponentID name table exists).
   std::string_view name;
   Tally live;
   Tally pooled;
-  // Marked cleanup, not yet swept. Their components are still resident,
-  // so they aren't live and they aren't gone either.
   Tally awaiting_cleanup;
-  // Reachable from this collection, owned by another one, the way the
-  // default collection aliases the UI root. Counted apart from live so
-  // summing snapshots of two collections doesn't bill one entity twice.
+  // Owned by another collection; apart from live so snapshots don't
+  // bill one entity twice.
   Tally aliased;
 
   bool known() const { return live.bytes.has_value(); }
 };
 
-// Bytes the ECS doesn't own at all: a system cache, an arena, a ledger.
-// bytes is what's retained; used appears only where the source can say
-// both, as Arena can, because an arena's unused tail is still resident.
+// Not ECS-owned. used only where the source can say both (Arena).
 struct ExternalRow {
   std::string name;
   uint64_t bytes = 0;
@@ -75,14 +56,9 @@ struct Snapshot {
   size_t awaiting_cleanup_entities = 0;
   size_t aliased_entities = 0;
   size_t pooled_shells = 0;
-  // The ordinary cleanup() sweep leaves components on the pooled shell
-  // until recycle(), and reserve_entities() adds shells that never had
-  // any. Both numbers matter: shells say what the pool is holding open,
-  // this one says how much of it still carries somebody's payload.
   size_t pooled_shells_with_components = 0;
 
-  // Known bytes only. Pair every total with its unknown count before
-  // quoting it, or a half-registered app reads as a small one.
+  // Known bytes only; pair with unknown count before quoting.
   uint64_t live_bytes() const { return total(&ComponentRow::live); }
   uint64_t pooled_bytes() const { return total(&ComponentRow::pooled); }
   uint64_t awaiting_cleanup_bytes() const {
@@ -129,9 +105,7 @@ private:
   }
 };
 
-// Heap bytes behind a string's capacity, or nothing when the characters
-// live inside the string object itself. capacity() alone would bill
-// short-string storage that was never allocated.
+// Heap capacity, or 0 for short-string storage.
 inline uint64_t heap_bytes(const std::string &value) {
   const auto *data = reinterpret_cast<const char *>(value.data());
   const auto *begin = reinterpret_cast<const char *>(&value);
@@ -139,9 +113,7 @@ inline uint64_t heap_bytes(const std::string &value) {
   return static_cast<uint64_t>(value.capacity()) + 1; // the terminator
 }
 
-// Heap bytes behind a vector's capacity. Elements that own heap of their
-// own -- a vector<string> -- aren't followed; sum those in the callback,
-// where the shape is known.
+// Heap capacity; elements' own heap is the callback's to sum.
 template <class T> uint64_t heap_bytes(const std::vector<T> &value) {
   return static_cast<uint64_t>(value.capacity()) * sizeof(T);
 }
@@ -156,13 +128,9 @@ class Registry {
   std::unordered_set<std::string> external_names;
 
 public:
-  // measure returns the bytes dropping this one instance would give back:
-  // sizeof(T) for the object if you want it counted, plus the heap it
-  // exclusively retains. Don't bill a shared cache the component merely
-  // points at -- ten components would claim it ten times; that cache
-  // registers once through add_external instead. The first registration
-  // for a type wins and a second returns false, so two modules can't
-  // silently redefine each other's numbers.
+  // Bytes dropping one instance would give back, heap it exclusively
+  // retains included; shared caches go through add_external. First
+  // registration wins.
   template <class T, class Measure> bool add(Measure measure) {
     const ComponentID id = components::get_type_id<T>();
     if (entries.contains(id)) return false;
@@ -180,8 +148,6 @@ public:
   }
   bool empty() const { return entries.empty() && externals.empty(); }
 
-  // A named source outside the ECS, measured at snapshot time. Names are
-  // unique for the same reason component registrations are.
   template <class Measure>
   bool add_external(std::string name, Measure measure) {
     if (name.empty() || !external_names.insert(name).second) return false;
@@ -193,9 +159,7 @@ public:
     return true;
   }
 
-  // An arena retains its whole capacity whether or not the bump pointer
-  // reached the end, so capacity is the retained number and used() is
-  // reported beside it. The arena has to outlive the registry.
+  // Capacity is retained, used beside it. Arena must outlive registry.
   bool add_arena(std::string name, const Arena &arena) {
     if (name.empty() || !external_names.insert(name).second) return false;
     externals.push_back([name = std::move(name), &arena] {
@@ -205,12 +169,8 @@ public:
     return true;
   }
 
-  // One walk over the collection, on the thread that owns it. Callbacks
-  // must not mutate the collection they're measuring. Entity shells and
-  // the collection's own container capacity aren't in any byte total --
-  // the counts say how many shells exist, and a reader who wants shell
-  // bytes can multiply by sizeof(Entity) knowing it's the object alone,
-  // not the shared_ptr control block or allocator rounding.
+  // One walk on the owning thread; callbacks must not mutate the
+  // collection. Shells/container capacity are counts, not bytes.
   Snapshot snapshot(const EntityCollection &collection) const {
     Snapshot out;
     std::map<ComponentID, ComponentRow> rows;
@@ -244,8 +204,6 @@ public:
       }
     };
 
-    // Merged and pending entities first, so an entity that somehow sits
-    // in two lists is billed once, in the state a reader would call it.
     for (const bool pending : {false, true}) {
       for (const auto &sp :
            pending ? collection.temp_entities
