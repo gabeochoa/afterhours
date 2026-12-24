@@ -285,4 +285,16 @@ TEST(multiline_paste_keeps_breaks_and_tabs) {
     CHECK(value == "a\tb");
 }
 
+TEST(max_bytes_never_splits_a_codepoint) {
+    clipboard::MemoryProvider memory;
+    clipboard::ScopedProvider scope(memory);
+    clipboard::set_text("ab\xF0\x9F\x8E\x89z"); // ab + party emoji + z
+    CHECK(clipboard::get_text(100).size() == 7);
+    CHECK(clipboard::get_text(6).size() == 6);
+    CHECK(clipboard::get_text(5) == "ab");
+    CHECK(clipboard::get_text(2) == "ab");
+    CHECK(clipboard::get_text(0).empty());
+    CHECK(clipboard::truncate_utf8("\xC3\xA9x", 1).empty());
+}
+
 int main() { return ui_test::run_registered_tests("clipboard"); }
