@@ -9,7 +9,6 @@
 
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <random>
 #include <string>
 #include <utility>
@@ -22,7 +21,7 @@ namespace raylib {
 #pragma clang diagnostic ignored "-Wmissing-field-initializers"
 #include <raymath.h>
 #pragma clang diagnostic pop
-} // namespace raylib
+}
 
 #include <afterhours/ah.h>
 #include <afterhours/src/graphics.h>
@@ -605,12 +604,8 @@ int main() {
   }
 
 
-  // ScopedInstancePass: the scope flushes before end_3d, a plain draw of the
-  // same mesh after flush_now() still lands (the VAO guarantee), and
-  // model_transform_ex matches DrawModelEx for an off-Y axis on a model
-  // whose own transform is not identity.
   {
-    ModelType shifted = tree; // shallow: same meshes, its own transform
+    ModelType shifted = tree;
     shifted.transform = matrix_translate(0.f, 0.4f, 0.f);
     InstanceBatcher scoped;
     auto render_scoped = [&](bool use_scope) {
@@ -659,19 +654,13 @@ int main() {
               std::abs(ps[i].b - pp2[i].b);
       if (d > 6) differ2++;
     }
-    printf("  scoped pass: %d scene pixels, %d differ from plain\n", scene_px,
-           differ2);
+
     check(scene_px > 2000, "scoped scene is on screen");
     check(differ2 <= scene_px / 40,
           "scoped instanced pass matches DrawModelEx per copy");
-    if (const char *shot = std::getenv("AH_GAPS2_SHOT")) {
-      raylib::ImageFlipVertical(&via_scope);
-      raylib::ExportImage(via_scope, shot);
-    }
     raylib::UnloadImage(via_scope);
     raylib::UnloadImage(via_plain);
 
-    // A second pass starts empty: one lantern, no trees left over.
     raylib::BeginTextureMode(rt);
     raylib::ClearBackground({24, 32, 48, 255});
     {
@@ -685,7 +674,6 @@ int main() {
     int second_px = 0;
     for (int i = 0; i < 256 * 256; i++)
       if (p2[i].r != 24 || p2[i].g != 32 || p2[i].b != 48) second_px++;
-    printf("  second pass: %d scene pixels (lantern only)\n", second_px);
     check(second_px > 50 && second_px < scene_px / 2,
           "second pass draws only its own copies");
     raylib::UnloadImage(second);

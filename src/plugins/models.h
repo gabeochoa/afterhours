@@ -277,16 +277,8 @@ inline void apply_lighting(ShaderType shader, const Lighting &l) {
   apply_lighting(shader, l, eye_position::get());
 }
 
-// One DrawMeshInstanced per mesh instead of one DrawModelEx per copy. The
-// model's materials are used with their shader swapped for `shader`, without
-// modifying the model. model.transform is not applied by the draw itself;
-// raylib bakes glTF node transforms into the meshes, so it is identity for
-// loaded files, and model_transform_ex() below folds it in when it is not.
-//
-// VAO guarantee: every instance attribute this enables (the four matrix
-// columns and the tint) is disabled and its divisor reset before returning,
-// so instanced and plain draws of the same mesh may be mixed in one frame
-// in any order. instance_batcher_test pins that with pixels, not trust.
+// One DrawMeshInstanced per mesh. Instance attributes are disabled and
+// divisors reset on return, so plain draws of the same mesh stay valid.
 inline void draw_model_instanced_tinted(const ModelType &model, ShaderType shader,
                                         const MatrixType *transforms,
                                         const Color *tints, int count);
@@ -361,13 +353,6 @@ inline void draw_model_instanced_tinted(const ModelType &model, ShaderType shade
 
 // The matrix draw_model builds for one copy: scale, rotate about Y, then move
 // to pos. For filling draw_model_instanced or InstanceBatcher without raymath.
-//
-// Handedness, guaranteed: this is raylib's DrawModelEx(pos, {0,1,0}, yaw_deg,
-// scale) composition -- MatrixMultiply(MatrixMultiply(MatrixScale,
-// MatrixRotateY), MatrixTranslate) in raymath's storage -- for a model whose
-// own transform is identity. A positive yaw turns the model's +X toward -Z,
-// exactly as the plain draw does. instance_batcher_test checks 1000 random
-// matrices against raymath and the batched frame against draw_model pixels.
 inline MatrixType model_transform(Vector3Type pos, float yaw_deg,
                                       Vector3Type scale) {
   float a = yaw_deg * DEG2RAD;
@@ -380,10 +365,6 @@ inline MatrixType model_transform(Vector3Type pos, float yaw_deg,
   return m;
 }
 
-// DrawModelEx's full matrix, for an arbitrary axis and for a model whose own
-// transform is not identity: the parameter matrix above, composed after
-// model.transform the way raylib composes them. This is the spelling to use
-// when replacing a DrawModelEx call site that was not a plain Y yaw.
 inline MatrixType model_transform_ex(const ModelType &model, Vector3Type pos,
                                      Vector3Type axis, float angle_deg,
                                      Vector3Type scale) {
@@ -625,11 +606,6 @@ struct InstanceBatcher {
 
   void flush() { flush(default_instancing_shader()); }
 
-  // The named spelling of flush(): the batcher lazily loads and owns the
-  // default instancing shader, so a consumer writes no static, loaded flag,
-  // or never-unload block. unload_default_instancing_shader() (or the
-  // destructor) frees it.
-  void flush_default() { flush(); }
 
   // `shader` must read the instanceTransform attribute, as
   // load_instancing_shader's does.
@@ -878,26 +854,18 @@ private:
     return groups[it->second];
   }
 };
-// A 3D pass that cannot forget its instances. Construct it where begin_3d
-// went, add copies (and draw whatever plain geometry the pass needs), and
-// the destructor flushes the batcher with its own shader before end_3d --
-// inside this pass, with this camera, so a second pass (a minimap, a shadow
-// view) gets its own scope and its own copies instead of the first pass's
-// leftovers. flush_now() is the explicit form for a pass that must draw
-// something over the instances; it is idempotent, and copies added after it
-// still flush at scope exit.
 struct ScopedInstancePass {
   ScopedInstancePass(Camera3D &cam, InstanceBatcher &batcher)
       : batcher_(batcher) {
     begin_3d(cam);
   }
   ~ScopedInstancePass() {
-    batcher_.flush_default();
+    batcher_.flush();
     end_3d();
   }
   ScopedInstancePass(const ScopedInstancePass &) = delete;
   ScopedInstancePass &operator=(const ScopedInstancePass &) = delete;
-  void flush_now() { batcher_.flush_default(); }
+  void flush_now() { batcher_.flush(); }
 
  private:
   InstanceBatcher &batcher_;
@@ -1013,7 +981,6 @@ struct InstanceBatcher {
   template <typename V>
   void add(const ModelType &, V, float, V, uint32_t, Color) {}
   void flush() {}
-  void flush_default() {}
   template <typename S> void flush(S) {}
   template <typename S, typename F> void flush(S, F &&) {
     warn_once(0, "@notimplemented InstanceBatcher::flush on this backend "
