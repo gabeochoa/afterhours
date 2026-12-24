@@ -201,11 +201,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
         fn();
   }
 
-  // Post-build actions run after layout, before TrackIfComponentWillBeRendered,
-  // so was_rendered_to_screen inside an action is last frame's value. An
-  // action queuing another action runs it next frame; discard drops
-  // still-queued actions only, not the running batch. reset() drops all
-  // queued actions regardless of owner.
+  // was_rendered_to_screen is last frame's. Chained next frame; discard queued only.
   using PostBuildOwner = std::uint64_t;
   static constexpr PostBuildOwner no_post_build_owner = 0;
   struct PostBuildAction {
