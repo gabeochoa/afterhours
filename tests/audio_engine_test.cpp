@@ -131,10 +131,7 @@ int main() {
   }
 #endif
 
-  // The plugin, not just the wrappers. Wrapper tests missed a silent
-  // plugin for a whole collection: nearly every sound_system call was
-  // raylib-gated, so a sokol game got no aliases, bus volumes that did
-  // nothing, and no sound. Constant samples, so a peak is a number.
+  // The plugin itself, with constant samples so a peak is a number.
   {
     const std::vector<float> constant(44100 * 3, 0.5f);
     const auto long_path =
@@ -175,14 +172,12 @@ int main() {
     sounds.stop("plug");
     check(mix().first == 0.f, "plugin stop silences the mixer");
 
-    // Logical pan 1 is right on every backend; only the conversion differs.
     sounds.play_loaded("plug", 1.f, 1.f);
     auto [pan_left, pan_right] = mix();
     check(pan_left < 0.001f && pan_right > 0.4f,
           "logical hard right lands in the right channel");
     sounds.stop("plug");
 
-    // An alias is a real second voice, and a spatial voice plays too.
     sounds.play("plug_a0");
     check(mix().first > 0.1f, "a pool alias sounds");
     sounds.stop("plug_a0");
