@@ -1,25 +1,5 @@
 #pragma once
 
-// The decode half of asset packs.
-//
-// AssetPack reads and writes bytes, which left a shipping game with a pack
-// it couldn't get a texture, a font or a sound out of without writing temp
-// files. These four calls read one entry and hand back the loaded asset,
-// and they take an AssetReader rather than an AssetPack so a game with its
-// own format, compression or loose-file fallback gets them too.
-//
-// Nothing new decodes anything. Images go through decode_image (stb),
-// fonts through the backend's load_font_from_memory, and audio through
-// LoadWaveFromMemory, which is raylib's own decoder on one side and the
-// WAV/OGG/MP3 decoders sokol already carried on the other.
-//
-// Two boundaries are worth stating plainly. Music isn't here, because a
-// streamed track's bytes have to outlive the call and that's a different
-// ownership question than a sound effect's. And the none backend decodes
-// images on the CPU quite happily but has no GPU, font or audio device to
-// put the rest in, so it says Unsupported instead of returning a handle
-// that looks loaded.
-
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -34,6 +14,7 @@
 #include "asset_pack.h"
 #include "audio_helpers.h"
 
+// Music is excluded: streamed bytes have different ownership.
 namespace afterhours {
 
 enum class AssetDecodeStatus {
@@ -75,17 +56,11 @@ entry(const AssetReader &pack, std::string_view key,
   return bytes;
 }
 
-template <typename T>
-PackedAsset<T> failed(AssetDecodeStatus status) {
-  PackedAsset<T> out;
-  out.status = status;
-  return out;
+template <typename T> PackedAsset<T> failed(AssetDecodeStatus status) {
+  return {status, std::nullopt};
 }
 template <typename T> PackedAsset<T> loaded(T asset) {
-  PackedAsset<T> out;
-  out.status = AssetDecodeStatus::Ok;
-  out.asset.emplace(std::move(asset));
-  return out;
+  return {AssetDecodeStatus::Ok, std::move(asset)};
 }
 
 inline std::string extension(std::string_view key) {
@@ -108,8 +83,6 @@ inline bool starts_with(const std::vector<std::uint8_t> &bytes,
          std::memcmp(bytes.data() + at, magic, n) == 0;
 }
 
-// Raylib picks its audio decoder from an extension string, and a pack key
-// is free to have no extension at all, so the bytes get the last word.
 inline std::string audio_type(std::string_view key,
                               const std::vector<std::uint8_t> &bytes) {
   if (starts_with(bytes, "RIFF") && starts_with(bytes, "WAVE", 8))
@@ -131,9 +104,6 @@ inline std::string audio_type(std::string_view key,
   return {};
 }
 
-// TrueType and OpenType magic. Checked here so a truncated or mislabelled
-// entry reads as Corrupt on a backend that couldn't have loaded a good one
-// either, rather than blaming the backend for the pack's contents.
 inline bool looks_like_font(const std::vector<std::uint8_t> &bytes) {
   if (bytes.size() < 12)
     return false;
@@ -144,9 +114,7 @@ inline bool looks_like_font(const std::vector<std::uint8_t> &bytes) {
                       bytes[3] == 0);
   if (!magic)
     return false;
-  // Magic alone isn't enough: raylib will happily build an atlas of blank
-  // glyphs from the first 64 bytes of a face. A character map that won't
-  // parse is the difference between a font and the start of one.
+  // Magic alone accepts a truncated face; require a cmap.
   font_coverage::Ranges ranges;
   return font_coverage::parse_cmap(bytes.data(), bytes.size(), ranges) &&
          !ranges.empty();
@@ -154,8 +122,6 @@ inline bool looks_like_font(const std::vector<std::uint8_t> &bytes) {
 
 } // namespace asset_decode_detail
 
-// A CPU image, which works everywhere. Size limits are decode_image's, so
-// a hostile or corrupted header can't ask for a texture bigger than memory.
 inline PackedAsset<Image> load_image_from_pack(const AssetReader &pack,
                                                std::string_view key,
                                                ImageLimits limits = {}) {
@@ -181,8 +147,6 @@ load_texture_from_pack(const AssetReader &pack, std::string_view key,
   return asset_decode_detail::failed<OwnedTexture>(
       AssetDecodeStatus::Unsupported);
 #else
-  // PSX lands here too: its textures are budget allocations with real
-  // dimensions, and charging one for a packed image is exactly right.
   OwnedTexture texture = texture_from_image(*image.asset, filter);
   return texture.valid()
              ? asset_decode_detail::loaded(std::move(texture))
@@ -191,10 +155,7 @@ load_texture_from_pack(const AssetReader &pack, std::string_view key,
 #endif
 }
 
-// The caller owns the font and unloads it with unload_font, the same as a
-// font loaded from a file. size is the atlas size in pixels; 0 takes the
-// backend's display-scaled default. Sokol rasterizes on demand and ignores
-// it, and it also caches by key, so loading one entry twice is one face.
+// Caller unloads; size 0 is the backend default, sokol ignores it.
 inline PackedAsset<Font> load_font_from_pack(const AssetReader &pack,
                                              std::string_view key,
                                              int size = 0) {
@@ -212,8 +173,6 @@ inline PackedAsset<Font> load_font_from_pack(const AssetReader &pack,
   Font font = load_font_from_memory(bytes->data(),
                                     static_cast<int>(bytes->size()),
                                     name.c_str(), size);
-  // Raylib can hand back glyphs with no atlas when there's no GL context.
-  // That font measures by estimate and draws nothing, so it isn't Ok.
   return is_font_loaded(font)
              ? asset_decode_detail::loaded(font)
              : asset_decode_detail::failed<Font>(
@@ -221,8 +180,6 @@ inline PackedAsset<Font> load_font_from_pack(const AssetReader &pack,
 #endif
 }
 
-// Decoded samples, for games that want the frames rather than a voice. The
-// caller unloads the wave.
 inline PackedAsset<WaveType> load_wave_from_pack(const AssetReader &pack,
                                                  std::string_view key) {
   AssetDecodeStatus status{};
@@ -238,8 +195,6 @@ inline PackedAsset<WaveType> load_wave_from_pack(const AssetReader &pack,
 #else
   WaveType wave = ::afterhours::LoadWaveFromMemory(type.c_str(), *bytes);
   if (!::afterhours::IsWaveValid(wave)) {
-    // Sokol has no FLAC or QOA decoder, and that's the backend's limit
-    // rather than a damaged entry.
 #if defined(AFTER_HOURS_SOKOL)
     if (type == ".flac" || type == ".qoa" || type == ".xm" || type == ".mod")
       return asset_decode_detail::failed<WaveType>(
@@ -251,9 +206,7 @@ inline PackedAsset<WaveType> load_wave_from_pack(const AssetReader &pack,
 #endif
 }
 
-// A sound effect. The caller unloads it. Raylib needs an audio device to
-// make a voice out of decoded samples, so a good entry on a machine with
-// no device reports Unsupported rather than Corrupt.
+// Caller unloads; no audio device is Unsupported, not Corrupt.
 inline PackedAsset<SoundType> load_sound_from_pack(const AssetReader &pack,
                                                    std::string_view key) {
   auto wave = load_wave_from_pack(pack, key);

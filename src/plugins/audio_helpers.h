@@ -72,8 +72,6 @@ inline void UnloadSoundAlias(SoundType alias) {
 inline raylib::Wave LoadWave(const char *filename) {
   return raylib::LoadWave(filename);
 }
-// file_type is an extension with its dot, ".wav" and friends, because
-// raylib picks its decoder from that string rather than the bytes.
 inline WaveType LoadWaveFromMemory(const char *file_type,
                                    std::span<const std::uint8_t> data) {
   if (!file_type || data.empty() || data.size() > 0x7fffffffu)
@@ -691,9 +689,6 @@ inline void SetSoundPan(SoundType sound, float pan) {
 bool export_wav(const char *path, std::span<const float> samples,
                 int sample_rate, int channels);
 
-// Sokol sniffs the magic bytes, so file_type is accepted only to keep one
-// spelling across backends. WAV, OGG and MP3 decode; FLAC and QOA, which
-// raylib can read, have no decoder in this backend and come back empty.
 inline WaveType LoadWaveFromMemory(const char *,
                                    std::span<const std::uint8_t> data) {
   WaveType wave{};

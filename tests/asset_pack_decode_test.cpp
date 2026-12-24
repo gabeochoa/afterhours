@@ -1,9 +1,3 @@
-// Decoding textures, fonts and sounds straight out of an asset pack. The
-// PNG and the WAV are built in memory and the font is read once so it can
-// be packed, after which the pack is the only file in its directory: no
-// loose asset exists for the loaders to cheat with. The same file runs on
-// raylib and sokol.
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -89,7 +83,6 @@ static void write_shot(const RGBACapture &c, const char *name) {
   capture_async::save_png(c, std::filesystem::path(dir) / name);
 }
 
-// 16-bit PCM mono WAV, assembled here so nothing has to touch the disk.
 static std::vector<uint8_t> wav_bytes(int frames, int rate) {
   std::vector<uint8_t> out;
   const auto tag = [&](const char *s) { out.insert(out.end(), s, s + 4); };
@@ -133,7 +126,6 @@ static float wave_sample(const WaveType &wave, size_t i) {
 #endif
 }
 
-// A reader that isn't an AssetPack, to prove the loaders take the interface.
 struct MemoryReader : AssetReader {
   std::map<std::string, std::vector<uint8_t>> entries;
   bool contains(std::string_view k) const override {
@@ -158,7 +150,6 @@ int main() {
     std::filesystem::current_path("..");
   files::init("asset_pack_decode_test");
 
-  // --- build the pack ---
   Image art{64, 64, std::vector<uint8_t>(64 * 64 * 4)};
   for (int y = 0; y < 64; y++)
     for (int x = 0; x < 64; x++) {
@@ -228,7 +219,6 @@ int main() {
   AssetPack pack;
   check(pack.open(pak.string()) && pack.size() == 11, "the pack opens");
 
-  // --- image and texture ---
   auto image = load_image_from_pack(pack, "art/prop.png");
   check(image.ok() && image.asset->width == 64 && image.asset->height == 64,
         "the PNG decodes at its real size");
@@ -253,7 +243,6 @@ int main() {
   auto via_reader = load_texture_from_pack(memory, "prop.png");
   check(via_reader.ok(), "any AssetReader works, not just AssetPack");
 
-  // --- font ---
   auto font = load_font_from_pack(pack, "fonts/face.ttf", 64);
   check(font.ok(), "the font loads from pack bytes");
   const Vector2Type measured =
@@ -268,7 +257,6 @@ int main() {
   if (bare_font.ok())
     unload_font(*bare_font.asset);
 
-  // --- audio ---
   auto wave = load_wave_from_pack(pack, "sfx/thud.wav");
   check(wave.ok() && wave.asset->frameCount == 8820 &&
             wave.asset->sampleRate == 44100 && wave.asset->channels == 1,
@@ -297,15 +285,12 @@ int main() {
 #ifdef AFTER_HOURS_SOKOL
   check(sound.ok(), "sokol makes a voice without a device");
 #else
-  // No audio device is opened here, so raylib can't make a voice. That's
-  // the machine's limit, and it mustn't be reported as a damaged entry.
   check(sound.ok() || sound.status == AssetDecodeStatus::Unsupported,
         "a good sound is never reported as corrupt");
 #endif
   if (sound.ok())
     ::afterhours::UnloadSound(*sound.asset);
 
-  // --- failure paths, told apart ---
   check(load_texture_from_pack(pack, "art/missing.png").status ==
             AssetDecodeStatus::Missing,
         "a missing key is Missing");
@@ -333,7 +318,6 @@ int main() {
   check(!load_texture_from_pack(pack, "art/truncated.png").asset.has_value(),
         "a failed load hands back no handle at all");
 
-  // --- pixels: bytes on the left, the assets themselves on the right ---
   const auto panels = [] {
     draw_rectangle(RectangleType{36, 46, 248, 248}, kPanel);
     draw_rectangle(RectangleType{312, 46, 292, 128}, kPanel);
@@ -341,7 +325,6 @@ int main() {
   };
   auto before = render([&] {
     panels();
-    // What the pack could give a game before this: byte counts.
     const size_t counts[3] = {png->size(), font_bytes.size(), tone.size()};
     for (int row = 0; row < 3; row++)
       for (int i = 0; i < 28; i++) {
