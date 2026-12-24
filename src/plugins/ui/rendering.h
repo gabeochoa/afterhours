@@ -1343,9 +1343,9 @@ static inline bool draw_text_in_rect(
       float y = rect.y + std::max(0.f, (rect.height - total_h) * 0.5f);
       bool truncated = !parent->text_fits;
       for (const auto &ln : lines) {
-        // A line that does not fully fit is dropped, not drawn: the
-        // own-box clip would otherwise slice it mid-glyph.
-        if (y + line_h <= rect.y + rect.height + 0.5f) {
+        // Draw a line that partly fits; the own-box scissor clips it.
+        if (y < rect.y + rect.height) {
+          truncated = truncated || y + line_h > rect.y + rect.height + 0.5f;
           RectangleType line_rect{rect.x, y, rect.width, line_h};
           draw_text_in_rect(fm, ln, line_rect, alignment, color,
                             /*show_debug_indicator=*/false, stroke, std::nullopt,
@@ -1518,13 +1518,12 @@ static inline bool draw_runs_in_rect(
       y += line_h; // blank line from a "\n\n"
       continue;
     }
-    // A line that does not fully fit is dropped, not drawn: the
-    // own-box clip would otherwise slice it mid-glyph.
-    if (y + line_h > rect.y + rect.height + 0.5f) {
+    if (y >= rect.y + rect.height) {
       truncated = true;
       y += line_h;
       continue;
     }
+    truncated = truncated || y + line_h > rect.y + rect.height + 0.5f;
     float line_w = 0.f;
     const std::vector<float> offsets =
         detail::text_run_offsets(line, weighted_width, line_w, font_size);
@@ -3213,9 +3212,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                   y += line_h; // blank line from a "\n\n"
                   continue;
                 }
-                // A line that does not fully fit is dropped, not drawn:
-                // the own-box clip would otherwise slice it mid-glyph.
-                if (y + line_h > label_rect.y + label_rect.height + 0.5f) {
+                if (y >= label_rect.y + label_rect.height) {
                   y += line_h;
                   continue;
                 }

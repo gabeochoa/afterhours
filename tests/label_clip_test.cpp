@@ -90,7 +90,7 @@ TEST(label_clip_restores_the_ancestor_clip) {
   CHECK(end_at > restore_at);
 }
 
-TEST(wrapped_lines_that_do_not_fit_are_dropped_not_sliced) {
+TEST(wrapped_lines_that_partly_fit_are_clipped_not_dropped) {
   ImmTestHarness h;
   auto box = div(h.context(), mk(h.root(), 0),
                  positioned(10, 10, 220, 28)
@@ -99,16 +99,97 @@ TEST(wrapped_lines_that_do_not_fit_are_dropped_not_sliced) {
                      .with_text_overflow(TextOverflow::Wrap));
   h.layout_only();
   const auto cmds = collect(h, box.ent());
-  int texts = 0;
-  for (const auto &c : cmds) {
-    if (c.entity_id != box.id() || c.type != RenderPrimitiveType::Text)
+  std::vector<RectangleType> texts;
+  int scissor_at = -1, last_text_at = -1;
+  for (int i = 0; i < static_cast<int>(cmds.size()); i++) {
+    if (cmds[i].entity_id != box.id())
       continue;
-    texts++;
-    const auto &r = c.data.text.rect;
-    CHECK(r.y >= 10.f - 0.5f);
-    CHECK(r.y + r.height <= 10.f + 28.f + 0.5f);
+    if (scissor_at < 0 && is_scissor(cmds[i], 10, 10, 220, 28))
+      scissor_at = i;
+    if (cmds[i].type == RenderPrimitiveType::Text) {
+      texts.push_back(cmds[i].data.text.rect);
+      last_text_at = i;
+    }
   }
-  CHECK(texts >= 1);
+  CHECK(texts.size() == 2);
+  if (texts.size() != 2)
+    return;
+  CHECK_APPROX(texts[0].y, 10.f);
+  CHECK_APPROX(texts[1].y, 28.f);
+  CHECK(texts[1].y + texts[1].height > 10.f + 28.f);
+  CHECK(scissor_at >= 0 && scissor_at < last_text_at);
+}
+
+struct Painted {
+  std::vector<std::string> lines;
+  bool truncated = false;
+};
+
+// The harness measures a line as tall as its font size.
+static ComponentConfig label_box(float height, float font_size) {
+  return positioned(10, 10, 220, height)
+      .with_font(UIComponent::DEFAULT_FONT, pixels(font_size));
+}
+
+static Painted paint(bool batched, ComponentConfig config) {
+  ImmTestHarness h;
+  auto box = div(h.context(), mk(h.root(), 0), config);
+  if (batched)
+    h.render_batched();
+  else
+    h.render();
+  Painted out;
+  for (const auto &c : h.drawn("text"))
+    out.lines.push_back(c.text);
+  out.truncated = box.ent().get<HasLabel>().truncated;
+  return out;
+}
+
+TEST(a_styled_line_taller_than_its_box_still_draws_in_both_renderers) {
+  for (const bool batched : {false, true}) {
+    const Painted one = paint(
+        batched, label_box(6, 13).with_styled_label(
+                     {TextSpan{"the only line", Color{255, 255, 255, 255}}}));
+    CHECK(one.lines == std::vector<std::string>{"the only line"});
+    CHECK(one.truncated);
+
+    const Painted two =
+        paint(batched,
+              label_box(22, 13).with_styled_label(
+                  {TextSpan{"first\n", Color{255, 255, 255, 255}},
+                   TextSpan{"second", Color{200, 200, 200, 255}}}));
+    CHECK(two.lines.size() == 2 && two.lines[1] == "second");
+  }
+}
+
+TEST(a_line_whose_top_is_past_the_box_is_the_one_dropped) {
+  for (const bool batched : {false, true}) {
+    const Painted painted =
+        paint(batched, label_box(28, 18).with_label("one\ntwo\nthree\nfour"));
+    CHECK(painted.lines == (std::vector<std::string>{"one", "two"}));
+    CHECK(painted.truncated);
+
+    const Painted exact =
+        paint(batched, label_box(18, 18).with_label("one\ntwo"));
+    CHECK(exact.lines.size() == 1);
+
+    const Painted fits =
+        paint(batched, label_box(36, 18).with_label("one\ntwo"));
+    CHECK(fits.lines.size() == 2);
+    CHECK(!fits.truncated);
+  }
+}
+
+TEST(a_pinned_pitch_tighter_than_the_face_draws_its_rows) {
+  for (const bool batched : {false, true}) {
+    const Painted painted = paint(
+        batched,
+        label_box(20, 18)
+            .with_styled_label(
+                {TextSpan{"one\ntwo\nthree", Color{255, 255, 255, 255}}})
+            .with_line_height(pixels(12)));
+    CHECK(painted.lines.size() == 2);
+  }
 }
 
 int main() { return ui_test::run_registered_tests("label clip"); }
