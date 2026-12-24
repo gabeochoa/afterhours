@@ -184,8 +184,6 @@ TEST(the_hit_margin_grabs_the_thumb_and_hover_is_known) {
   s.scrollbar_frame();
   CHECK(s.sv().scroll_offset.y > 100.f); // and the drag really scrolls
 
-  // The default margin is h720(16) now, so an unconfigured view grabs it
-  // too; stating the drawn size is how a view asks for the old behaviour.
   Scene plain{ComponentConfig{}.with_scrollbar_hit_thickness(h720(6))};
   plain.h.context().mouse.pos = {188, 10};
   plain.h.context().mouse.just_pressed = true;
@@ -254,7 +252,6 @@ TEST(the_default_bar_is_six_drawn_and_sixteen_to_grab) {
   CHECK_APPROX(m.thickness, 6.f);
   CHECK_APPROX(m.hit_thickness, 16.f);
   CHECK_APPROX(m.hover_thickness, 6.f); // widening stays opt-in
-  // And a press 12px in from the edge really does take the thumb.
   s.h.context().mouse.pos = {188, 10};
   s.h.context().mouse.just_pressed = true;
   s.h.context().mouse.left_down = true;

@@ -660,9 +660,6 @@ struct HasScrollView : BaseComponent {
   // apart from a view genuinely measured as empty, so a consumer windowing its
   // content read zero on frame one and quietly built everything.
   std::optional<Vector2Type> viewport_size;
-  // Per wheel notch, as a Size like the bar beside it: pixels(20) is what
-  // the float always meant, and h720(20) is now sayable. An Adaptive view
-  // resolves pixels at its ui_scale, which is the point of the type.
   Size scroll_speed = pixels(20.0f);
   Size scroll_speed_precise = pixels(20.0f);
   // Fraction of the remaining distance covered per 60fps frame. 1.0 (default)
@@ -693,9 +690,6 @@ struct HasScrollView : BaseComponent {
   // Zero (the default) draws nothing; no colour means the theme background.
   Size scroll_edge_fade = pixels(0.f);
   std::optional<ColorType> scroll_edge_fade_color;
-  // The bar you grab need not be the bar you see, and by default it isn't:
-  // hit h720(16) against a drawn h720(6), growing inward from the edge.
-  // The bar you see may also widen on hover, which stays opt-in.
   std::optional<Size> scrollbar_hit_thickness = h720(16.f);
   std::optional<Size> scrollbar_hover_thickness;
   bool scrollbar_hovered_vertical = false;
