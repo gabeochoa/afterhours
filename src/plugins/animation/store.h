@@ -168,11 +168,6 @@ inline void after(float seconds, std::function<void()> fn) {
   frame_loop::request_frame();
 }
 
-// A screen's motion, owned in one place. Tracks and timers made through
-// the scope live on its entity, so AdvanceTracks drives them like any
-// others, reset() is the whole cleanup a screen has to remember, and
-// destroying the scope takes the entity with it instead of leaving keys
-// on the motion root forever.
 struct Scope {
   Scope() {
     Entity &e = EntityHelper::createEntity();
@@ -202,8 +197,6 @@ struct Scope {
     auto &t = tracks();
     each(t.floats); each(t.vec2s); each(t.rects); each(t.colors);
   }
-  // Back to never-started: values, timers and keys all go. A screen that
-  // wants its settled values kept should not call this.
   void reset() {
     auto &t = tracks();
     t.floats.clear(); t.vec2s.clear(); t.rects.clear(); t.colors.clear();
@@ -226,10 +219,7 @@ private:
   EntityID id_ = -1;
 };
 
-// The value a widget keeps re-aiming every frame: say where it should be,
-// get where it is. Retargets only when the goal actually changes, so
-// calling set() in a build does not restart the spring 60 times a second
-// -- the comparison every consumer was writing by hand.
+// set() retargets only when the goal changes, so per-frame calls are safe.
 template <typename T = float> struct AnimatedValue {
   Track<T> track;
   Mode mode{Spring::smooth()};
@@ -258,7 +248,6 @@ template <typename T = float> struct AnimatedValue {
   }
   void advance(float dt) { track.advance(dt); }
 };
-// A tween is the same thing with a duration instead of a spring.
 template <typename T = float>
 inline AnimatedValue<T> tween(T initial, float seconds,
                               Easing easing = ease_out_strong()) {
