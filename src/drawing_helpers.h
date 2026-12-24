@@ -32,6 +32,35 @@
 
 namespace afterhours {
 
+// Upload a declared uniform block (shader_source.h) or one named float,
+// where the backend has shaders at all. The none and PSX backends have no
+// program to upload to, so these say false and do nothing -- a widget
+// carrying an element shader still draws its ordinary colours there,
+// rather than logging once per element per frame.
+inline bool apply_shader_uniforms(graphics::ShaderType &shader,
+                                  const void *data, std::size_t size) {
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  return data && size && graphics::set_shader_uniforms(shader, data, size);
+#else
+  (void)shader; (void)data; (void)size;
+  return false;
+#endif
+}
+inline bool set_shader_float(graphics::ShaderType &shader, const char *name,
+                             float value) {
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+  if (!name || !*name) return false;
+  const int loc = graphics::get_shader_location(shader, name);
+  if (loc < 0) return false;
+  graphics::set_shader_value(shader, loc, &value,
+                             graphics::SHADER_UNIFORM_FLOAT);
+  return true;
+#else
+  (void)shader; (void)name; (void)value;
+  return false;
+#endif
+}
+
 // Text layout for raw (non-UI) drawing. Anchors: centered takes the text
 // centre, right-aligned takes the text's right edge, with_shadow takes the
 // text's top-left and draws the shadow first. For centred + shadow,
