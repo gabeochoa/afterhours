@@ -220,6 +220,7 @@ ALL_TESTS := \
 	viewport_test \
 	coord_conversion_test \
 	grid_test \
+	wfc_test \
 	pathfinding_provider_test \
 	bitset_test \
 	log_file_test \
@@ -600,6 +601,7 @@ RAYLIB_TESTS := \
 	headless_fallback_test \
 	raylib_fallback_test \
 	models_test \
+	wfc_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
