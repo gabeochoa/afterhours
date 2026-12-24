@@ -92,9 +92,6 @@ int main() {
       },
       "capture_render_texture_png");
 
-  // The font loaders left this list when the none backend started recording
-  // coverage: a missing face is a failed load that says which file, not an
-  // unimplemented one. none_font_coverage_test is where they are tested.
   check(!afterhours::is_font_loaded(afterhours::load_font_from_file("x.ttf")),
         "a missing font is not loaded, rather than not implemented");
   check(captured.find("@notimplemented load_font") == std::string::npos,

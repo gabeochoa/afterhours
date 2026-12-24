@@ -1,12 +1,3 @@
-// The none backend answered is_font_loaded and font_has_glyph with a
-// constant false, and its loaders discarded the path and the bytes, so a
-// headless run could not ask what a face draws. A consumer keeping a span
-// literal when the prose faces lack the glyphs its set form needs was right
-// headed and read as "nothing is covered" here: the formula stayed as
-// source, and the unit test that read the TTF itself passed. Nothing said
-// the backend could not answer, because false is also the honest answer
-// for a glyph a face lacks.
-
 #include "ui_test_harness.h"
 
 #include <filesystem>
@@ -33,7 +24,6 @@ TEST(a_real_face_is_loaded_and_says_what_it_covers) {
   CHECK(is_font_loaded(font));
   CHECK(font_has_glyph(font, 'A'));
   CHECK(font_has_glyph(font, 0x00E9)); // é
-  // The formula from the gap, in the backend that could not answer it.
   CHECK(font_has_glyph(font, 0x03C0)); // π
   CHECK(font_has_glyph(font, 0x00B2)); // ²
   CHECK(!font_has_glyph(font, 0x2603)); // snowman
@@ -41,8 +31,6 @@ TEST(a_real_face_is_loaded_and_says_what_it_covers) {
   CHECK(!font_has_glyph(font, -1));
 }
 
-// Identity is the design work here: every face used to be the same empty
-// handle, so two faces could not disagree about anything.
 TEST(two_faces_disagree_and_the_same_face_is_the_same_face) {
   const Font a = load_font_from_file(atkinson());
   const Font b = load_font_from_file(archivo());
@@ -78,7 +66,6 @@ TEST(memory_keeps_coverage_after_the_bytes_are_gone) {
   CHECK(is_font_loaded(embedded));
   CHECK(font_has_glyph(embedded, 0x03C0));
   CHECK(!font_has_glyph(embedded, 0x2603));
-  // Keyed by name, as sokol keys fontstash.
   CHECK(font_same_face(embedded, load_font_from_memory(
                                       bytes.data(),
                                       static_cast<int>(bytes.size()),
@@ -97,10 +84,6 @@ TEST(what_is_not_a_face_is_not_loaded) {
       page, static_cast<int>(sizeof(page)), "error-page")));
 }
 
-// A collection is a real face whose cmap font_coverage does not parse.
-// Unknown is not missing, which is the rule sokol states for a face with no
-// recorded cmap, and the opposite of what this backend used to say about
-// everything.
 TEST(an_unreadable_cmap_is_unknown_rather_than_missing) {
   unsigned char collection[64] = {'t', 't', 'c', 'f'};
   const Font font = load_font_from_memory(

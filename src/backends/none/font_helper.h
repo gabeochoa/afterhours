@@ -1,7 +1,6 @@
 
 #pragma once
 
-#include <cmath>
 #include <cstdlib>
 #include <functional>
 #include <cstring>
@@ -25,20 +24,10 @@ inline int display_scaled_size(int nominal) { return nominal; }
 
 namespace none_font_detail {
 
-// What a load left behind. This backend rasterises nothing, so coverage is
-// the whole of it -- but coverage is a question a headless run really asks,
-// and answering false for every face made a rule that was right headed read
-// as "nothing is covered" here, with nothing saying the backend could not
-// answer. false is also the honest answer for a glyph a face lacks.
-//
-// Keyed the way sokol keys fontstash, by path for a file and by name for
-// memory, so loading the same face twice is the same face and unloading one
-// name in a FontManager knows whether another still holds it. Ids are never
-// reused: a stale handle must not come back as somebody else's face.
+// Coverage only (no raster). Keyed path/name like sokol; ids never reused.
 struct Record {
   std::string key;
-  // Unset where the cmap could not be read -- a collection, a format
-  // font_coverage does not parse. Unknown is not missing.
+  // Unreadable cmap: unknown, not missing.
   std::optional<font_coverage::Ranges> coverage;
 };
 
@@ -51,9 +40,7 @@ inline int &next_id() {
   return id;
 }
 
-// Enough of a face to say a load happened. Without it a missing asset that
-// came back as an error page, or a truncated download, would report loaded
-// headless and fail only where somebody was looking at a window.
+// Reject error pages/truncation headless too.
 inline bool looks_like_a_face(const unsigned char *data, std::size_t size) {
   if (!data || size < 12)
     return false;
@@ -63,11 +50,17 @@ inline bool looks_like_a_face(const unsigned char *data, std::size_t size) {
          magic == 0x74746366u /* ttcf */;
 }
 
+inline std::optional<Font> held(const std::string &key) {
+  for (const auto &[id, record] : records())
+    if (record.key == key)
+      return Font{id};
+  return std::nullopt;
+}
+
 inline Font record_load(std::string key, const unsigned char *data,
                         std::size_t size, const char *what) {
-  for (const auto &[id, held] : records())
-    if (held.key == key)
-      return Font{id};
+  if (const auto font = held(key))
+    return *font;
   if (!looks_like_a_face(data, size)) {
     log_warn("Failed to load font: {}", what ? what : "");
     return Font{};
@@ -87,12 +80,9 @@ inline Font load_file(const char *file) {
     log_warn("Failed to load font: no path");
     return Font{};
   }
-  // Before reading it, so loading a face a screen already holds costs a
-  // lookup rather than the file again every frame.
   const std::string key = std::string("file:") + file;
-  for (const auto &[id, held] : records())
-    if (held.key == key)
-      return Font{id};
+  if (const auto font = held(key))
+    return *font;
   std::vector<unsigned char> bytes;
   if (!font_coverage::read_file(file, bytes)) {
     log_warn("Failed to load font: {}", file);
@@ -111,8 +101,6 @@ inline Font load_font_at_display_size(const char *file, int = 32) {
   return none_font_detail::load_file(file);
 }
 
-// The codepoints a caller asks an atlas for do not change what the face
-// covers, and there is no atlas here to pack them into.
 inline Font load_font_from_file_with_codepoints(const char *file, int *, int,
                                                 int = 0) {
   return none_font_detail::load_file(file);
@@ -124,7 +112,6 @@ inline Font load_font_from_memory(const unsigned char *data, int size,
     log_warn("load_font_from_memory: no data for '{}'", name ? name : "");
     return Font{};
   }
-  // An unnamed face has nothing to be the same as.
   const std::string key =
       name && *name
           ? std::string("memory:") + name
@@ -199,10 +186,7 @@ inline bool is_font_loaded(const Font &font) {
 }
 inline std::vector<int> glyph_packing_failures(const Font &) { return {}; }
 
-// Whether the face can draw a codepoint, from the cmap recorded at load --
-// the same answer sokol gives, including the reason for it: a face with no
-// recorded cmap reports true, because unknown is not missing. No font at
-// all is false, since nothing there can draw anything.
+// No cmap = true (unknown); no font = false.
 inline bool font_has_glyph(const Font font, int codepoint) {
   if (codepoint < 0)
     return false;

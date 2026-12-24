@@ -117,9 +117,7 @@ struct MyColor {
 
 #ifndef FontType
 #ifdef AFTER_HOURS_USE_NONE
-// The none backend draws nothing, but it still has to tell one face from
-// another: coverage is recorded at load and keyed to this id, so a headless
-// run can answer what a face draws. 0 is no font.
+// Coverage keyed to id; 0 = no font.
 struct MyFont {
   int id = 0;
 };
