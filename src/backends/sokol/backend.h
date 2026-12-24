@@ -257,6 +257,7 @@ inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
   if (found != cache.end())
     return found->second;
   sg_pipeline_desc d{};
+  d.colors[0].write_mask = SG_COLORMASK_RGBA;
   d.colors[0].blend.enabled = true;
   d.colors[0].blend.src_factor_rgb = to_sg_factor(separate.src_rgb);
   d.colors[0].blend.dst_factor_rgb = to_sg_factor(separate.dst_rgb);
@@ -282,6 +283,7 @@ inline void ensure_sokol_gl_and_fonts() {
   sgl_setup(&sgl_desc);
 
   sg_pipeline_desc blend_desc{};
+  blend_desc.colors[0].write_mask = SG_COLORMASK_RGBA;
   blend_desc.colors[0].blend.enabled = true;
   blend_desc.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
   blend_desc.colors[0].blend.dst_factor_rgb =
@@ -294,6 +296,7 @@ inline void ensure_sokol_gl_and_fonts() {
   // One pipeline per mode, built up front so set_blend_mode can swap.
   {
     sg_pipeline_desc d{};
+    d.colors[0].write_mask = SG_COLORMASK_RGBA;
     d.colors[0].blend.enabled = true;
     d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
     d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE;
@@ -303,6 +306,7 @@ inline void ensure_sokol_gl_and_fonts() {
   }
   {
     sg_pipeline_desc d{};
+    d.colors[0].write_mask = SG_COLORMASK_RGBA;
     d.colors[0].blend.enabled = true;
     d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_DST_COLOR;
     d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
@@ -312,6 +316,7 @@ inline void ensure_sokol_gl_and_fonts() {
   }
   {
     sg_pipeline_desc d{};
+    d.colors[0].write_mask = SG_COLORMASK_RGBA;
     d.colors[0].blend.enabled = true;
     d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_ONE;
     d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;

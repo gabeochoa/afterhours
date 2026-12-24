@@ -889,7 +889,7 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
 
 // Marker component that enables scissor clipping for children
 // Unlike HasScrollView, this only clips without scroll functionality
-struct HasClipChildren : BaseComponent {};
+struct HasClipChildren : BaseComponent { bool rotated = false; };
 
 // Tag IDs for UI overlay input exclusivity.
 enum class UITag : TagId {

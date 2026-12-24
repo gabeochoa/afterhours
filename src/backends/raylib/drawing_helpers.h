@@ -633,7 +633,15 @@ inline void end_shader_mode() { graphics::end_shader_mode(); }
 
 inline void begin_scissor_mode(int x, int y, int width, int height) {
   const int s = graphics::render_scale();
-  raylib::BeginScissorMode(x * s, y * s, width * s, height * s);
+  const auto t = graphics::detail::scissor_transform();
+  const float x0 = (x * t.scale + t.translate_x) * s;
+  const float y0 = (y * t.scale + t.translate_y) * s;
+  const float x1 = ((x + width) * t.scale + t.translate_x) * s;
+  const float y1 = ((y + height) * t.scale + t.translate_y) * s;
+  raylib::BeginScissorMode(static_cast<int>(std::floor(std::min(x0, x1))),
+                           static_cast<int>(std::floor(std::min(y0, y1))),
+                           static_cast<int>(std::ceil(std::abs(x1 - x0))),
+                           static_cast<int>(std::ceil(std::abs(y1 - y0))));
 }
 
 // End scissor mode (stop clipping)
@@ -872,6 +880,50 @@ inline void end_texture_mode() {
   detail_lowlevel::active_framebuffer_id() = 0;
   raylib::EndTextureMode();
 }
+
+
+namespace detail {
+// The frame always lives in a render texture here, windowed or headless, so
+// a mid-frame detour has somewhere exact to return to. A caller already in
+// their own target is refused rather than composited into the wrong surface.
+inline bool offscreen_detour_supported() {
+  return graphics::get_render_texture().id != 0;
+}
+inline void flush_before_offscreen() { raylib::rlDrawRenderBatchActive(); }
+inline void set_logical_ortho(float left, float right, float bottom,
+                              float top) {
+  raylib::rlDrawRenderBatchActive();
+  raylib::rlMatrixMode(RL_PROJECTION);
+  raylib::rlLoadIdentity();
+  raylib::rlOrtho(left, right, bottom, top, 0.0, 1.0);
+  raylib::rlMatrixMode(RL_MODELVIEW);
+  raylib::rlLoadIdentity();
+}
+inline bool begin_offscreen_detour(graphics::RenderTextureType &rt,
+                                   RectangleType bounds) {
+  auto &frame = graphics::get_render_texture();
+  if (frame.id == 0 || rt.id == 0)
+    return false;
+  const std::uint32_t active = detail_lowlevel::active_framebuffer_id();
+  if (active != 0 && active != frame.id)
+    return false;
+  raylib::rlDrawRenderBatchActive();
+  begin_texture_mode(rt);
+  set_logical_ortho(bounds.x, bounds.x + bounds.width,
+                    bounds.y + bounds.height, bounds.y);
+  graphics::detail::scissor_transform() = {1.f, -bounds.x, -bounds.y};
+  return true;
+}
+inline void end_offscreen_detour() {
+  graphics::detail::scissor_transform() = {};
+  end_texture_mode();
+  auto &frame = graphics::get_render_texture();
+  begin_texture_mode(frame);
+  const float s = static_cast<float>(graphics::render_scale());
+  set_logical_ortho(0.f, frame.texture.width / s, frame.texture.height / s,
+                    0.f);
+}
+} // namespace detail
 
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &dst, RectangleType src) {
   raylib::rlDrawRenderBatchActive();
