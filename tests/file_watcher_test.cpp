@@ -3,6 +3,8 @@
 #include <chrono>
 #include <fstream>
 #include <thread>
+#include <fcntl.h>
+#include <unistd.h>
 
 int main() {
     using namespace afterhours::file_watcher;
@@ -43,11 +45,34 @@ int main() {
     watcher.stop();
     watcher.stop();
     assert(watcher.drain().empty());
+    const auto first_generation = watcher.generation();
+    assert(first_generation > 0);
     assert(std::holds_alternative<Started>(watcher.start({root}, {.max_pending_events = 1})));
+    assert(watcher.generation() == first_generation + 1);
     for (int i = 0; i < 20; ++i) { std::ofstream out(root / std::to_string(i)); out << i; }
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     auto events = watcher.drain();
     assert(events.size() == 1 && events[0].must_rescan);
+    assert(events[0].generation == watcher.generation());
+    watcher.stop();
+
+    for (int i = 0; i < 300; ++i) {
+        fs::create_directories(root / "many" / std::to_string(i));
+        std::ofstream out(root / "many" / std::to_string(i) / "file.txt");
+        out << i;
+    }
+    const auto open_fds = [] {
+        int n = 0;
+        for (int fd = 0; fd < 4096; ++fd)
+            n += ::fcntl(fd, F_GETFD) != -1;
+        return n;
+    };
+    const int fds_before = open_fds();
+    assert(std::holds_alternative<Started>(watcher.start({root})));
+    assert(open_fds() - fds_before < 20);
+    const auto deep = root / "many" / "299" / "file.txt";
+    { std::ofstream out(deep); out << "changed deep in the tree"; }
+    assert(await_event(deep));
     watcher.stop();
     fs::remove_all(root);
 #endif
