@@ -122,12 +122,7 @@ inline Placed place(const RectangleType &anchor, float w, float h,
 }
 
 
-// A submenu is not just place(Right): it overlaps its parent by a few
-// pixels so the pointer doesn't fall through a gap, it keeps an inset from
-// every screen edge, and it stays on its preferred side when neither side
-// fits rather than jumping to whichever side is roomier this frame.
-// Each level inherits its parent's direction, or a flipped chain zigzags
-// back over the top menu.
+// Overlaps its parent, keeps an edge inset, inherits the parent's direction.
 inline Placed place_submenu(const RectangleType &parent, float row_y, float w,
                             float h, float screen_w, float screen_h,
                             float overlap = 4.f, float inset = 4.f,

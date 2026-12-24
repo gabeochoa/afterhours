@@ -1,11 +1,5 @@
 #pragma once
 
-// Menus: one anchored list, three entry points. dropdown_menu opens under a
-// trigger button, context_menu opens at a point, popover anchors caller-drawn
-// content. All share MenuItem and overlay::place, so flipping and dismissal
-// behave the same everywhere. Children on a MenuItem open that same list
-// beside the row, as deep as the tree goes.
-
 #include <algorithm>
 #include <cstddef>
 #include <span>
@@ -69,8 +63,7 @@ struct MenuItem {
 // Result of a menu: index of the item chosen this frame, or -1.
 inline constexpr int kNoMenuSelection = -1;
 
-// One index per level; empty means nothing chosen. Indices count
-// separators and disabled rows, as the plain int always has.
+// Indices count separators; empty means nothing chosen.
 struct MenuSelection {
   std::vector<int> path;
 
@@ -91,11 +84,9 @@ struct MenuSelection {
   }
 };
 
-// Opening is immediate; only closing or switching waits, so a diagonal
-// trip into the submenu doesn't lose it crossing the rows below.
+// Only closing or switching waits, for diagonal trips into a submenu.
 inline constexpr float kMenuSubmenuHoverGraceSeconds = 0.25f;
 
-// `panel` stays the top panel, which is all a popover has.
 struct HasMenuState : BaseComponent {
   bool was_open_last_frame = false;
   EntityID panel = -1;
@@ -103,18 +94,14 @@ struct HasMenuState : BaseComponent {
   // One chain, never branches: open_path[0] opened panels[1].
   std::vector<int> open_path;
   std::vector<EntityID> panels;
-  // By depth across closes too, so a reopened level can reset its tray.
   std::vector<EntityID> panel_cache;
-  // Last build's rows (-1 for a separator): input resolves after a frame
-  // is built, so the next one reads it back through these ids.
+  // Last build's rows (-1 for a separator), for reading resolved input.
   std::vector<std::vector<EntityID>> rows;
   std::vector<int> selections; // selected item index per level, -1 for none
-  // The row hover would close or switch on, and how long it's rested there.
   int hover_depth = -1;
   int hover_index = -1;
   float hover_elapsed = 0.f;
-  // Hover reads last frame's hot entity, so remember last frame's movement
-  // too, or a parked pointer fights the keyboard.
+  // Parked pointers mustn't fight the keyboard.
   bool pointer_moved = false;
   input::MousePosition last_pointer{-1.f, -1.f};
 };
@@ -150,8 +137,7 @@ inline void clear_menu_chain(HasMenuState &state) {
 template <typename Ctx>
 bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
   if (!state.was_open_last_frame) return !open;
-  // Panels are siblings, so ask the whole chain about focus and presses.
-  // A child would inherit the scrolling panel's clip.
+  // Siblings, not children: a child would inherit the scroll clip.
   const std::vector<EntityID> panels =
       state.panels.empty() ? std::vector<EntityID>{state.panel} : state.panels;
   const bool inside = std::any_of(panels.begin(), panels.end(),
@@ -231,7 +217,6 @@ inline void select_menu_row(Entity *panel, std::span<const MenuItem> items,
         static_cast<int>(it - rows.begin());
 }
 
-// One entity per depth, reused: reset it or branches inherit selection.
 inline void reset_menu_panel(HasMenuState &state, EntityID root, int depth) {
   if (depth < 0 || static_cast<size_t>(depth) >= state.panel_cache.size())
     return;
@@ -258,8 +243,7 @@ struct MenuFrameDecision {
   FocusSource pending_focus_source = FocusSource::Explicit;
 };
 
-// Decide before building, from last frame's resolved input. An imm panel
-// can't be built twice in a frame without duplicating its children.
+// An imm panel can't be built twice in a frame, so decide first.
 template <typename Ctx>
 MenuFrameDecision decide_menu_frame(Ctx &ctx, HasMenuState &state,
                                     EntityID root,
@@ -355,7 +339,6 @@ MenuFrameDecision decide_menu_frame(Ctx &ctx, HasMenuState &state,
     const MenuItem &item = items[static_cast<size_t>(pressed_index)];
     clear_menu_hover(state);
     if (item.has_submenu()) {
-      // A parent moves in; it doesn't toggle.
       const bool by_pointer =
           ctx.focus_id ==
           state.rows[static_cast<size_t>(pressed_depth)]
@@ -387,8 +370,7 @@ MenuFrameDecision decide_menu_frame(Ctx &ctx, HasMenuState &state,
       vertical = vertical || ctx.last_action == Action::WidgetUp;
     if constexpr (magic_enum::enum_contains<Action>("WidgetDown"))
       vertical = vertical || ctx.last_action == Action::WidgetDown;
-    // The menu owns these keys even where they do nothing. Up and down stay
-    // unconsumed for the tray, which owns wrapping and repeat.
+    // Own these keys; up and down stay with the tray.
     if (back || left || right) {
       ctx.last_action = Action::None;
       clear_menu_hover(state);
@@ -408,7 +390,6 @@ MenuFrameDecision decide_menu_frame(Ctx &ctx, HasMenuState &state,
       selected = focus_row;
 
     if (back) {
-      // Already consumed, so a modal underneath doesn't also close.
       if (state.open_path.empty())
         out.close_all = true;
       else
@@ -428,7 +409,6 @@ MenuFrameDecision decide_menu_frame(Ctx &ctx, HasMenuState &state,
     } else if (vertical &&
                ctx.focus_id ==
                    state.panels[static_cast<size_t>(focused_depth)]) {
-      // The selection is about to move, so its submenu goes now.
       clear_menu_hover(state);
       state.open_path.resize(
           std::min<size_t>(static_cast<size_t>(focused_depth),
@@ -526,7 +506,6 @@ inline MenuPanelMeasure measure_menu_panel(std::span<const MenuItem> items,
     any_parents = any_parents || it.has_submenu();
   }
   out.mark_col = out.any_marks ? item_h : 0.f;
-  // Panel-wide, so shortcuts keep one right edge.
   out.arrow_col = any_parents ? item_h * 0.8f : 0.f;
   out.bounded_h = std::min(out.total_h, std::max(item_h, max_h));
   out.bounded = out.bounded_h < out.total_h;
@@ -552,7 +531,6 @@ struct BuiltMenuPanel {
   std::vector<RectangleType> row_rects;
 };
 
-// Every level goes through here, so none gets a thinner copy.
 template <typename Ctx>
 BuiltMenuPanel build_menu_panel(Ctx &ctx, Entity &root,
                                 std::span<const MenuItem> items, int depth,
@@ -561,25 +539,15 @@ BuiltMenuPanel build_menu_panel(Ctx &ctx, Entity &root,
                                 float item_h, const ComponentConfig &config) {
   const std::string prefix =
       depth == 0 ? "menu" : fmt::format("menu_submenu_{}", depth);
-  // with_absolute_position is relative to the IMMEDIATE parent, which for
-  // every level is menu_root. Subtracting the root's own parent would leave
-  // the root's offset in, and inside a dropdown holder that offset is the
-  // trigger's height, so every menu lands one trigger too far along.
+  // Relative to menu_root, not its parent, or dropdowns land a trigger off.
   const RectangleType root_rect = root.template get<UIComponent>().rect();
   const float local_x = placed.x - root_rect.x;
   const float local_y = placed.y - root_rect.y;
 
-  // The list is the panel: it owns the background, so rows sit flush and a
-  // separator reads as a band on a continuous surface. Square, like
-  // everything else in the menu -- a rounded panel shows through the last row
-  // whenever that row is disabled, since disabled backgrounds are
-  // translucent. A border draws inside the panel rect and layout does not
-  // inset children, so without this the rows paint over three of its four
-  // edges.
+  // Pad by the border layout won't inset for; square, for disabled rows.
   const float bw = config.border_config.has_value()
                        ? config.border_config->top.thickness.value
                        : 0.f;
-  // Two layers a level; hit testing reads the same layers.
   const int layer =
       config.render_layer + overlay::OVERLAY_BASE + depth * 2;
 
@@ -599,8 +567,7 @@ BuiltMenuPanel build_menu_panel(Ctx &ctx, Entity &root,
           .with_render_layer(layer);
   if (measure.bounded)
     list_config.with_overflow(Overflow::Scroll, Axis::Y);
-  // Under the root, out of the parent's clip. Panels stay tab stops:
-  // EndUIContextManager drops focus that isn't in the tab order.
+  // Panels stay tab stops, or the frame end drops their focus.
   auto list = tray(ctx, mk(root, depth), list_config);
   if (list.ent().template has<HasColor>())
     list.ent().template get<HasColor>().skip_hover_override = true;
@@ -812,8 +779,7 @@ BuiltMenuPanel build_menu_panel(Ctx &ctx, Entity &root,
 
 } // namespace detail
 
-// The shared list. `anchor` is what it opens against, in screen space.
-// Escape peels one level; choosing a leaf closes all of it.
+// `anchor` is in screen space.
 template <typename Container>
 MenuSelection menu_list_selection(
     HasUIContext auto &ctx, EntityParent ep_pair, const Container &items,
@@ -824,13 +790,7 @@ MenuSelection menu_list_selection(
   auto &state = entity.template addComponentIfMissing<HasMenuState>();
   const std::span<const MenuItem> top(items);
 
-  // The menu's own entity is a zero-size holder: the list hangs off it and is
-  // absolutely positioned, but it still needs a UIComponent to be a parent.
-  // Built even while closed: the list's screen placement is converted
-  // through this holder's rect, so the holder needs a laid out rect
-  // before the first open or the list lands a parent offset away for
-  // one frame and snaps back on the next. Submenus hang off it too, which is
-  // what keeps them out of a scrolling parent's clip.
+  // Built while closed: placement needs its laid-out rect.
   ComponentConfig root_config =
       ComponentConfig::inherit_from(config, "menu_root")
           .with_size(ComponentSize{pixels(0.f), pixels(0.f)})
@@ -883,7 +843,6 @@ MenuSelection menu_list_selection(
       placed = overlay::place(anchor, width, measure.bounded_h,
                               ctx.screen_width, ctx.screen_height, preferred);
     } else {
-      // Screen height less the inset, then it scrolls.
       measure = detail::measure_menu_panel(level, width, item_h,
                                            ctx.screen_height - 8.f);
       const auto &parent_panel = built.back();
@@ -966,7 +925,6 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
       menu, "menu_list_selection");
 }
 
-// Trigger button plus a menu beneath it, reporting a submenu path.
 template <typename Container>
 MenuSelection dropdown_menu_selection(HasUIContext auto &ctx,
                                       EntityParent ep_pair,
@@ -998,7 +956,6 @@ MenuSelection dropdown_menu_selection(HasUIContext auto &ctx,
                              overlay::Placement::Below, config);
 }
 
-// Trigger button plus a menu beneath it.
 template <typename Container>
 int dropdown_menu(HasUIContext auto &ctx, EntityParent ep_pair,
                   const std::string &label, const Container &items, bool &open,

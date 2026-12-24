@@ -15,8 +15,7 @@ using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
 using ui_test::ImmTestHarness;
 
-// A frame in app order: submenus live on what input resolved after
-// last frame's layout, so building and laying out isn't enough.
+// A frame in app order, since submenus read last frame's resolved input.
 struct MenuDriver {
   ImmTestHarness h;
   std::vector<MenuItem> items;
@@ -32,7 +31,6 @@ struct MenuDriver {
   float dt = 1.f / 60.f;
   ui_test::TestInputAction staged = ui_test::TestInputAction::None;
   std::function<void(ImmTestHarness &)> backdrop;
-  // Set by the injector case to sample real injected input instead.
   std::function<void(MenuDriver &)> sample_input;
 
   explicit MenuDriver(
@@ -193,7 +191,6 @@ struct MenuDriver {
     UIComponent *cmp = h.find(name);
     return cmp && cmp->was_rendered_to_screen ? cmp : nullptr;
   }
-  // On screen, scroll included.
   RectangleType rect(const char *name) {
     UIComponent *cmp = built(name);
     if (!cmp)

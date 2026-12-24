@@ -1276,7 +1276,7 @@ TEST(submenu_left_and_escape_peel_one_level_each) {
 
 TEST(submenu_arrows_at_the_ends_do_nothing_but_stay_consumed) {
   MenuDriver d(nested_sample());
-  d.left(); // already at the top
+  d.left();
   CHECK(d.open && d.levels() == 1);
   CHECK(d.ctx().last_action == ui_test::TestInputAction::None);
   d.right(); // Open is a leaf
@@ -1307,10 +1307,9 @@ TEST(submenu_hover_grace_lets_a_diagonal_trip_arrive) {
   MenuDriver d(nested_sample());
   d.hover("menu_item_1"); // Export
   CHECK(d.levels() == 2);
-  // Crossing Share on the way to a lower Export item.
   d.hover("menu_item_2");
   CHECK(d.levels() == 2);
-  CHECK(d.built("menu_submenu_1_item_3") != nullptr); // still Export's rows
+  CHECK(d.built("menu_submenu_1_item_3") != nullptr);
   d.hover("menu_submenu_1_item_3");                    // Print
   d.rest(0.5f);
   CHECK(d.levels() == 2);
@@ -1322,12 +1321,11 @@ TEST(submenu_hover_slowly_switches_branches_and_closes_on_a_leaf) {
   d.hover("menu_item_1");
   d.hover("menu_submenu_1_item_2");
   CHECK(d.levels() == 3);
-  d.hover("menu_item_2"); // Share, and rest there this time
+  d.hover("menu_item_2");
   CHECK(d.levels() == 3);
   d.rest(kMenuSubmenuHoverGraceSeconds + 0.1f);
   CHECK(d.state().open_path == std::vector<int>({2}));
   CHECK(d.levels() == 2);
-  // Share's rows, and a selection the last branch didn't leave behind.
   CHECK(d.built("menu_submenu_1_item_1") != nullptr);
   CHECK(d.built("menu_submenu_1_item_2") == nullptr);
   CHECK(d.state().selections[1] == 0);
@@ -1339,7 +1337,7 @@ TEST(submenu_hover_slowly_switches_branches_and_closes_on_a_leaf) {
 
 TEST(submenu_parked_pointer_does_not_fight_the_keyboard) {
   MenuDriver d(nested_sample());
-  d.hover("menu_item_0"); // the pointer rests on Open from here on
+  d.hover("menu_item_0");
   d.down();
   d.right();
   d.rest(0.5f);
@@ -1369,11 +1367,10 @@ TEST(submenu_outside_press_closes_every_level) {
   d.down();
   d.right();
   CHECK(d.levels() == 3);
-  // Inside the deepest panel, which isn't a child of the top one.
   const RectangleType deep = d.rect("menu_submenu_2_item_2");
   d.press_at(deep.x + deep.width * 0.5f, deep.y + deep.height * 0.5f);
   CHECK(d.open);
-  d.release(); // Archive, so the menu is still open and a level deeper
+  d.release();
   CHECK(d.open && d.levels() == 4);
   d.press_at(770.f, 570.f);
   CHECK(!d.open);
@@ -1393,7 +1390,6 @@ TEST(submenu_flips_at_the_right_edge_and_again_below_it) {
   const RectangleType second = d.rect("menu_submenu_2");
   const RectangleType export_row = d.rect("menu_item_1");
   const RectangleType more_row = d.rect("menu_submenu_1_item_2");
-  // Four pixels of overlap, panel top on its parent row. Keeps going left.
   CHECK_APPROX(first.x + first.width, top.x + 4.f);
   CHECK_APPROX(first.y, export_row.y);
   CHECK_APPROX(second.x + second.width, first.x + 4.f);
@@ -1478,7 +1474,6 @@ TEST(submenu_escapes_a_scrolling_parent_clip) {
   CHECK(d.entity("menu_list")->has<HasScrollView>());
   d.hover("menu_item_3");
   CHECK(d.levels() == 2);
-  // Sibling of the scrolling panel, so nothing clips it.
   CHECK(d.entity("menu_submenu_1")->get<UIComponent>().parent ==
         d.entity("menu_list")->get<UIComponent>().parent);
   const MenuSelection chosen = d.click("menu_submenu_1_item_1");
@@ -1533,7 +1528,6 @@ TEST(submenu_survives_the_callers_items_changing_under_it) {
   d.down();
   d.right();
   CHECK(d.levels() == 3);
-  // Export stops being a parent between frames.
   d.items[1].children.clear();
   d.frame();
   CHECK(d.open && d.levels() == 1);
@@ -1552,7 +1546,6 @@ TEST(submenu_panels_hold_keyboard_focus_through_the_frame_end) {
   MenuDriver d(nested_sample());
   d.down();
   d.right();
-  // Panels must be tab stops to hold the keyboard.
   const auto order = d.ctx().build_tab_order();
   CHECK(std::find(order.begin(), order.end(), d.state().panels[1]) !=
         order.end());
@@ -1581,7 +1574,6 @@ TEST(plain_int_menu_refuses_to_name_a_nested_leaf) {
   d.reopen();
   d.click("menu_item_1");
   d.click("menu_submenu_1_item_0");
-  // Reporting 1 would claim the caller chose Export.
   CHECK(d.chosen_index == kNoMenuSelection);
   CHECK(!d.open);
   d.reopen();

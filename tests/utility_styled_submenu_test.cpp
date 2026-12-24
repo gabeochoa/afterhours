@@ -62,15 +62,12 @@ int main() {
   // Exact fit on the right does not flip
   p = ov::place_submenu({416,50,180,300}, 80, 200, 200, 800, 600, 4, 4);
   CHECK(!p.flipped);
-  // Below a flip: the right is where the menu it came from already is.
   p = ov::place_submenu({344,50,220,300}, 80, 220, 200, 800, 600, 4, 4,
                         ov::Placement::Left);
   CHECK(!p.flipped && p.used==ov::Placement::Left && p.x==128);
-  // Left can't fit, right can.
   p = ov::place_submenu({100,50,180,300}, 80, 176, 200, 800, 600, 4, 4,
                         ov::Placement::Left);
   CHECK(p.flipped && p.used==ov::Placement::Right && p.x==276);
-  // Neither side fits: it stays on the side it preferred.
   p = ov::place_submenu({300,50,200,300}, 80, 400, 200, 800, 600, 4, 4,
                         ov::Placement::Left);
   CHECK(!p.flipped && p.used==ov::Placement::Left && p.x==4);

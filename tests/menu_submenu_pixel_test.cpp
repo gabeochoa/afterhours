@@ -107,7 +107,6 @@ std::array<int, 3> pixel(const RGBACapture &cap, float x, float y) {
   return {cap.pixels[at], cap.pixels[at + 1], cap.pixels[at + 2]};
 }
 
-// Pixels that aren't the row fill.
 int ink(const RGBACapture &cap, RectangleType box, std::array<int, 3> fill) {
   int out = 0;
   for (int y = static_cast<int>(box.y) + 2;
@@ -162,7 +161,7 @@ TEST(submenu_chain_flips_left_at_the_right_edge) {
   d.ctx().theme.font = kInk;
   d.ctx().theme.font_muted = Color{105, 114, 126, 255};
   d.backdrop = document;
-  d.trigger = false; // a context menu, not a File dropdown at the far edge
+  d.trigger = false;
   d.frame();
 
   d.down();
@@ -193,7 +192,6 @@ TEST(submenu_chain_flips_left_at_the_right_edge) {
   file.close();
   CHECK(std::filesystem::file_size(out) > 100);
 
-  // Same checks: layers are what could quietly differ.
   d.frame();
   auto batched = render(d, true);
   CHECK(batched.has_value());
