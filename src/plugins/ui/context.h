@@ -93,9 +93,7 @@ struct RenderInfo {
 // arrows do whatever the widget means by them -- adjust a value (spinbox),
 // step a list (tray) -- instead of moving focus off it.
 //
-// A host enum may also declare ValueUp and ValueDown. Those drive a
-// HasValueListener instead, so they never take these keys away from a tray,
-// a text field, or anything else that consumes directional input.
+// ValueUp/ValueDown drive HasValueListener instead; they never take these keys.
 struct ConsumesDirectionalInput : BaseComponent {};
 
 // Former name, from when a tray stepping its children had to pretend to be a
@@ -679,17 +677,14 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       return false;
     if (const auto *chord = std::get_if<input::KeyChord>(&a)) {
       const auto &other = std::get<input::KeyChord>(b);
-      // The same key with the same modifiers. A more specific chord is fine:
-      // input collection suppresses the less specific match when it fires.
+      // Modifiers must match too; collection already prefers a specific chord.
       return chord->key == other.key &&
              chord->required_modifiers == other.required_modifiers;
     }
     return a == b;
   }
 
-  // Why ValueUp/ValueDown cannot run under this mapping, if they cannot.
-  // Layered apps can ask this about a layer; the frame loop asks it about
-  // the plain mapping when one is registered.
+  // Public so layered apps can check a layer the frame loop cannot see.
   [[nodiscard]] static std::vector<std::string> value_action_problems(
       const input::ProvidesInputMapping::GameMapping &mapping) {
     const bool up = magic_enum::enum_contains<InputAction>("ValueUp");
@@ -701,12 +696,13 @@ template <typename InputAction> struct UIContext final : BaseComponent {
           "ValueUp and ValueDown come as a pair; the input enum declares "
           "only {}, so neither will adjust a value",
           up ? "ValueUp" : "ValueDown")};
-    const auto bindings = [&mapping](std::string_view name) {
+    static const input::ValidInputs none;
+    const auto bindings =
+        [&mapping](std::string_view name) -> const input::ValidInputs & {
       const auto action = magic_enum::enum_cast<InputAction>(name);
-      if (!action)
-        return input::ValidInputs{};
-      const auto found = mapping.find(static_cast<int>(*action));
-      return found == mapping.end() ? input::ValidInputs{} : found->second;
+      const auto found =
+          action ? mapping.find(static_cast<int>(*action)) : mapping.end();
+      return found == mapping.end() ? none : found->second;
     };
     std::vector<std::string> problems;
     const std::pair<std::string_view, std::string_view> pairs[] = {

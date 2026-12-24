@@ -181,8 +181,7 @@ std::vector<Entity *> ui_entities(ImmTestHarness &h) {
   return out;
 }
 
-// The post-layout order for the systems in play here: tabbing first, then the
-// tray, then left/right, then value.
+// Post-layout order: tabbing, tray, left/right, value.
 template <typename Ctx> void frame_pass(Ctx &ctx, ImmTestHarness &h) {
   using Action = typename Ctx::value_type;
   ctx.focus_order = ctx.build_tab_order();
@@ -196,18 +195,19 @@ template <typename Ctx> void frame_pass(Ctx &ctx, ImmTestHarness &h) {
   left_right.context = &ctx;
   HandleValueInput<Action> values;
   values.context = &ctx;
-  for (Entity *e : ui_entities(h))
+  const auto entities = ui_entities(h);
+  for (Entity *e : entities)
     tabbing.for_each_with(*e, e->get<UIComponent>(), 0.016f);
-  for (Entity *e : ui_entities(h))
+  for (Entity *e : entities)
     if (e->has<HasTray>())
       trays.for_each_with(*e, e->get<UIComponent>(), e->get<HasTray>(),
                           0.016f);
-  for (Entity *e : ui_entities(h))
+  for (Entity *e : entities)
     if (e->has<HasLeftRightListener>())
       left_right.for_each_with(*e, e->get<UIComponent>(),
                                e->get<HasLeftRightListener>(), 0.016f);
   if (values.should_iterate())
-    for (Entity *e : ui_entities(h))
+    for (Entity *e : entities)
       if (e->has<HasValueListener>())
         values.for_each_with(*e, e->get<UIComponent>(),
                              e->get<HasValueListener>(), 0.016f);
@@ -255,7 +255,6 @@ TEST(value_keys_adjust_the_stepper_and_arrows_keep_the_tray) {
   build_scene(ctx, v.h, s);
   CHECK(s.volume == 5);
 
-  // Key repeat paces a held value key the way it paces a stepper arrow.
   const size_t repeat =
       magic_enum::enum_index<ValueAction>(ValueAction::ValueUp).value();
   ctx.all_actions_repeat[repeat] = true;
@@ -263,7 +262,6 @@ TEST(value_keys_adjust_the_stepper_and_arrows_keep_the_tray) {
   build_scene(ctx, v.h, s);
   CHECK(s.volume == 6);
 
-  // Down on the stepper is still navigation, and Right still steps it.
   press(ctx, v.h, ValueAction::WidgetDown);
   CHECK(!ctx.has_focus(s.stepper));
   CHECK(s.volume == 6);
@@ -361,8 +359,6 @@ TEST(a_colliding_binding_is_logged_once_and_refused) {
   CHECK(problems[0].find("WidgetDown") != std::string::npos);
   CHECK(problems[0].find("refused") != std::string::npos);
 
-  // A chord on the same key is not a collision; collection already gives the
-  // more specific match the press.
   auto chorded = defaults;
   chorded[static_cast<int>(ValueAction::ValueDown)] = {
       input::KeyChord{keys::DOWN, input::KeyChord::MOD_SHIFT}};
@@ -384,12 +380,10 @@ TEST(a_colliding_binding_is_logged_once_and_refused) {
   press(ctx, v.h, ValueAction::ValueUp);
   build_scene(ctx, v.h, s);
   CHECK(s.volume == 5);
-  // Focus movement is untouched while the value pair is refused.
   ctx.set_focus(s.tray_id);
   press(ctx, v.h, ValueAction::WidgetDown);
   CHECK(selection(s) == 1);
 
-  // Fixing the binding at runtime puts the keys back to work.
   ctx.refresh_value_actions(defaults);
   CHECK(ctx.value_problems.empty());
   ctx.set_focus(s.stepper);
@@ -468,16 +462,11 @@ TEST(value_screenshot) {
       }
     return n;
   };
-  const RectangleType tray_rect =
-      UICollectionHolder::getEntityForID(s.tray_id)
-          .asE()
-          .get<UIComponent>()
-          .rect();
-  const RectangleType stepper_rect =
-      UICollectionHolder::getEntityForID(s.stepper)
-          .asE()
-          .get<UIComponent>()
-          .rect();
+  const auto rect_of = [](EntityID id) {
+    return UICollectionHolder::getEntityForID(id).asE().get<UIComponent>().rect();
+  };
+  const RectangleType tray_rect = rect_of(s.tray_id);
+  const RectangleType stepper_rect = rect_of(s.stepper);
   const int teal = count(tray_rect, [](int r, int g, int b) {
     return r < 50 && g > 80 && b > 80;
   });
