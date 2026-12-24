@@ -460,6 +460,7 @@ lighting_zones_test \
 	system_tags_test \
 	should_run_overload_test \
 	system_deactivate_hook_test \
+	const_update_systems_test \
 	library_duplicate_test \
 	library_intern_test \
 	incremental_loader_test \

@@ -119,6 +119,24 @@ inline std::string demangle_type(const char *mangled) {
 #endif
     return std::string(mangled ? mangled : "?");
 }
+
+// Nonzero only in update/fixed lists, where mutable defaults forward.
+inline thread_local int update_pass_depth = 0;
+
+struct UpdatePassScope {
+    UpdatePassScope() { ++update_pass_depth; }
+    ~UpdatePassScope() { --update_pass_depth; }
+    UpdatePassScope(const UpdatePassScope &) = delete;
+    UpdatePassScope &operator=(const UpdatePassScope &) = delete;
+};
+
+struct SuspendUpdatePass {
+    int saved = update_pass_depth;
+    SuspendUpdatePass() { update_pass_depth = 0; }
+    ~SuspendUpdatePass() { update_pass_depth = saved; }
+    SuspendUpdatePass(const SuspendUpdatePass &) = delete;
+    SuspendUpdatePass &operator=(const SuspendUpdatePass &) = delete;
+};
 } // namespace detail
 
 class SystemBase {
@@ -149,24 +167,32 @@ class SystemBase {
     }
     virtual void on_deactivate(const float) const {}
     bool is_active() const { return active; }
+    bool runs_const() const { return const_update; }
     bool advance_lifecycle(const float dt) {
-        const bool running = should_run(dt);
-        if (running != active) {
-            active = running;
-            if (running)
-                on_activate(dt);
-            else
-                on_deactivate(dt);
-        }
-        return running;
+        return advance_lifecycle_on(dt, *this);
     }
-    virtual void once(const float) {}
+    bool advance_lifecycle_const(const float dt) {
+        return advance_lifecycle_on(dt, static_cast<const SystemBase &>(*this));
+    }
+    virtual void once(const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemBase &>(*this).once(dt);
+    }
     virtual void once(const float) const {}
-    virtual void on_iteration_begin(const float) {}
+    virtual void on_iteration_begin(const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemBase &>(*this).on_iteration_begin(dt);
+    }
     virtual void on_iteration_begin(const float) const {}
-    virtual void on_iteration_end(const float) {}
+    virtual void on_iteration_end(const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemBase &>(*this).on_iteration_end(dt);
+    }
     virtual void on_iteration_end(const float) const {}
-    virtual void after(const float) {}
+    virtual void after(const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemBase &>(*this).after(dt);
+    }
     virtual void after(const float) const {}
     virtual bool should_iterate() const { return true; }
 
@@ -190,8 +216,22 @@ class SystemBase {
     virtual void for_each_derived(const Entity &, const float) const = 0;
 
    private:
+    friend struct SystemManager;
+    template<typename Self>
+    bool advance_lifecycle_on(const float dt, Self &self) {
+        const bool running = self.should_run(dt);
+        if (running != active) {
+            active = running;
+            if (running)
+                self.on_activate(dt);
+            else
+                self.on_deactivate(dt);
+        }
+        return running;
+    }
     mutable std::string cached_name_;
     bool active = false;
+    bool const_update = false;
 };
 
 template<typename S>
@@ -201,19 +241,36 @@ template<typename List>
 struct SystemForEachBase;
 template<typename... Cs>
 struct SystemForEachBase<type_list<Cs...>> {
-    virtual void for_each_with(Entity &, Cs &..., const float) {}
+    virtual void for_each_with(Entity &entity, Cs &...cs, const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemForEachBase *>(this)->for_each_with(
+                entity, cs..., dt);
+    }
     virtual void for_each_with(const Entity &, const Cs &...,
                                const float) const {}
-    virtual void for_each_with_derived(Entity &, Cs &..., const float) {}
+    virtual void for_each_with_derived(Entity &entity, Cs &...cs,
+                                       const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemForEachBase *>(this)
+                ->for_each_with_derived(entity, cs..., dt);
+    }
     virtual void for_each_with_derived(const Entity &, const Cs &...,
                                        const float) const {}
 };
 
 template<>
 struct SystemForEachBase<type_list<>> {
-    virtual void for_each_with(Entity &, const float) {}
+    virtual void for_each_with(Entity &entity, const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemForEachBase *>(this)->for_each_with(
+                entity, dt);
+    }
     virtual void for_each_with(const Entity &, const float) const {}
-    virtual void for_each_with_derived(Entity &, const float) {}
+    virtual void for_each_with_derived(Entity &entity, const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemForEachBase *>(this)
+                ->for_each_with_derived(entity, dt);
+    }
     virtual void for_each_with_derived(const Entity &, const float) const {}
 };
 
@@ -715,22 +772,33 @@ struct SystemManager {
     void run_update_list(std::vector<std::unique_ptr<SystemBase>> &list,
                          Entities &entities, const float dt,
                          SystemPhase phase, bool merge_after) {
+        detail::UpdatePassScope pass;
         for (auto &system : list) {
             if (!system_group_enabled(system.get()) ||
-                !system->advance_lifecycle(dt))
+                !(system->const_update
+                      ? system->advance_lifecycle_const(dt)
+                      : system->advance_lifecycle(dt)))
                 continue;
             ProfileScope profile_scope(system.get(), phase);
-            system->once(dt);
-            profile_scope.entity_count = run_system_over(
-                *system, entities, dt, EntityHelper::get_default_collection(),
-                false);
-            system->after(dt);
+            const auto dispatch = [&](auto &sys) {
+                sys.once(dt);
+                profile_scope.entity_count = run_system_over(
+                    sys, entities, dt,
+                    EntityHelper::get_default_collection(), false);
+                sys.after(dt);
+            };
+            if (system->const_update)
+                dispatch(static_cast<const SystemBase &>(*system));
+            else
+                dispatch(*system);
             if (merge_after) EntityHelper::merge_entity_arrays();
         }
     }
 
     void run_render_list(std::vector<std::unique_ptr<SystemBase>> &list,
                          Entities &entities, const float dt) {
+        // Render runs its own const pass; forwarding would draw twice.
+        detail::SuspendUpdatePass pass;
         for (auto &system : list) {
             if (!system_group_enabled(system.get()) ||
                 !system->advance_lifecycle(dt))
@@ -814,6 +882,25 @@ struct SystemManager {
                          const std::function<void(float)> &cb,
                          std::string_view group = {}) {
         register_system(stage, std::make_unique<CallbackSystem>(cb), group);
+    }
+
+    // The whole dispatch uses a const reference; mutable hooks can't run.
+    void register_const_system(Stage stage,
+                               std::unique_ptr<SystemBase> system,
+                               std::string_view group = {}) {
+        VALIDATE(stage == Stage::PreUpdate || stage == Stage::FixedUpdate ||
+                     stage == Stage::Update || stage == Stage::PostUpdate,
+                 "register_const_system is for update and fixed stages");
+        system->const_update = true;
+        register_system(stage, std::move(system), group);
+    }
+    void register_const_update_system(std::unique_ptr<SystemBase> system,
+                                      std::string_view group = {}) {
+        register_const_system(Stage::Update, std::move(system), group);
+    }
+    void register_const_fixed_update_system(
+        std::unique_ptr<SystemBase> system, std::string_view group = {}) {
+        register_const_system(Stage::FixedUpdate, std::move(system), group);
     }
 
     void set_group_enabled(std::string_view group, bool enabled) {
