@@ -789,6 +789,8 @@ Entity &parent, const ComponentConfig &config,
 
   apply_flags(entity, config);
   apply_layout(entity, config);
+  entity.get<UIComponent>().absolute_children_use_box =
+      component_type == ComponentType::Button;
   resolve_scaling_mode(entity, ctx, config);
   apply_visuals(ctx, entity, config);
   run_init_hooks(ctx, entity, config);
