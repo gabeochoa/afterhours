@@ -32,10 +32,6 @@ bool fake_ready = false;
 } // namespace
 
 int main() {
-  // Config::audio on sokol, through a fake device: this test must not
-  // open Core Audio to prove the backend asks. The real hook is three
-  // pointers into audio_helpers.h, registered when that header is
-  // included; this file does not include it, which is the first case.
   check(!afterhours::audio_device::open_requested("Config::audio"),
         "audio with no plugin included is refused, not ignored");
   afterhours::audio_device::register_hooks(
@@ -49,7 +45,6 @@ int main() {
          fake_ready = false;
        },
        [] { return fake_ready; }});
-  // A device the game opened itself is not the backend's to close.
   fake_ready = true;
   check(afterhours::audio_device::open_requested("Config::audio"),
         "an already-open device satisfies the request");

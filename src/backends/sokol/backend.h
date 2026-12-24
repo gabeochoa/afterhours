@@ -490,7 +490,6 @@ inline void sokol_init_cb() {
   g_pass_action.colors[0].load_action = SG_LOADACTION_CLEAR;
   g_pass_action.colors[0].clear_value = {0.0f, 0.0f, 0.0f, 1.0f};
 
-  // Before the game's init, which is where sounds get loaded.
   if (g_audio_requested)
     audio_device::open_requested("RunConfig::audio");
   if (g_init_fn)
@@ -1526,7 +1525,6 @@ inline bool metal_init(const Config &cfg) {
                 cfg.width, cfg.height);
       return false;
     }
-    // Only on success: a failed init leaves no device open behind it.
     if (cfg.audio)
       audio_device::open_requested("Config::audio");
     return true;
