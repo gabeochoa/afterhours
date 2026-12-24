@@ -1,4 +1,3 @@
-// A family the manager knows about, hanabi #659.
 #include "ui_test_harness.h"
 
 #include <filesystem>
@@ -12,14 +11,9 @@ using colors::FontWeight;
 namespace {
 FontManager mono_and_sans() {
   FontManager fm;
-  // The mono family from the gap: no semibold file, a bold that exists.
-  fm.register_family_font("mono", 400, false, Font{});
-  fm.register_family_font("mono", 700, false, Font{});
-  fm.register_family_font("sans", 300, false, Font{});
-  fm.register_family_font("sans", 400, false, Font{});
-  fm.register_family_font("sans", 700, false, Font{});
-  fm.register_family_font("sans", 400, true, Font{});
-  fm.register_family_font("sans", 700, true, Font{});
+  for (int w : {400, 700}) fm.register_family_font("mono", w, false, Font{});
+  for (int w : {300, 400, 700}) fm.register_family_font("sans", w, false, Font{});
+  for (int w : {400, 700}) fm.register_family_font("sans", w, true, Font{});
   return fm;
 }
 } // namespace
@@ -52,10 +46,8 @@ TEST(slant_first_so_bold_inside_a_quote_stays_italic) {
   FontManager fm = mono_and_sans();
   const auto bold_italic = fm.resolved_face("sans", 700, true);
   CHECK(bold_italic && bold_italic->exact());
-  // No italic mono: the query says so rather than a settings screen guessing.
   const auto mono_italic = fm.resolved_face("mono", 400, true);
   CHECK(mono_italic && !mono_italic->italic && !mono_italic->exact());
-  // Italic at the wrong weight beats upright at the right one.
   FontManager h;
   h.register_family_font("h", 400, false, Font{});
   h.register_family_font("h", 700, false, Font{});
@@ -100,10 +92,8 @@ TEST(a_span_names_its_family_and_slant) {
   lean.weight = FontWeight::Bold;
   CHECK(font_name_for_span(fm, "sans", lean) ==
         fm.resolved_face("sans", 700, true)->name);
-  // No face, no weight, no slant: the label's own, as before.
   TextSpan plain{"plain", Color{255, 255, 255, 255}};
   CHECK(font_name_for_span(fm, "sans@700", plain) == "sans@700");
-  // A leaning run in a bold label leans at the label's weight.
   TextSpan just_lean{"lean", Color{255, 255, 255, 255}};
   just_lean.italic = true;
   CHECK(font_name_for_span(fm, "sans", just_lean, FontWeight::Bold) ==
@@ -111,8 +101,7 @@ TEST(a_span_names_its_family_and_slant) {
 }
 
 namespace {
-// Mono at 20 a character, everything else at 10: a wrap that measured the
-// code stretch in the label's face would keep it on one line.
+// Mono at 20 a character, everything else at 10.
 float run_measure(const std::string &s, const TextSpan &run) {
   return static_cast<float>(s.size()) * (run.face == "mono" ? 20.f : 10.f);
 }
@@ -131,7 +120,6 @@ TEST(wrap_and_selection_measure_each_stretch_in_its_own_face) {
   const auto one = uid::wrap_runs_to_width(mixed(), 1e9f, run_measure);
   CHECK(one.size() == 1);
   if (one.size() != 1) return;
-  // The face and slant survive slicing.
   bool saw_mono = false, saw_italic = false;
   for (const auto &run : one[0]) {
     saw_mono = saw_mono || run.face == "mono";
@@ -142,8 +130,6 @@ TEST(wrap_and_selection_measure_each_stretch_in_its_own_face) {
   const auto offsets = uid::text_run_offsets(one[0], run_measure, total);
   CHECK_APPROX(total, 40.f + 80.f + 50.f);
   CHECK(offsets.size() == one[0].size());
-  // Selection over the mono stretch is mono-wide, and a point in it is the
-  // byte under it rather than twice as far along.
   const auto rects = text_selection::selection_rects(
       one, text_selection::Range{4, 8}, Vector2Type{0.f, 0.f}, 20.f,
       run_measure);

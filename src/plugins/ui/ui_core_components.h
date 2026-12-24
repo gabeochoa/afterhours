@@ -1,9 +1,8 @@
 #pragma once
 
-#include <filesystem>
-
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
@@ -553,15 +552,6 @@ struct FontManager final : BaseComponent {
     }
   }
 
-  // -- Families -----------------------------------------------------------
-  //
-  // A family the manager knows about, rather than a naming convention the
-  // app has to plan, ladder and register itself (hanabi #659). Asking a
-  // mono face for semibold used to draw regular, because there was no
-  // semibold mono file and the fallback was the base rather than the bold
-  // that did exist; a quote that should lean needed the italics registered
-  // as a family of their own so bold inside it did not fall upright
-  // mid-sentence.
   struct FontFace {
     int weight = 400;
     bool italic = false;
@@ -580,19 +570,13 @@ struct FontManager final : BaseComponent {
     }
   };
 
-  // Load every face and alias the old spellings onto the nearest real one,
-  // so "<family>", "<family>@bold" and friends keep working for code that
-  // names them directly. False when no face loaded; a face whose file is
-  // missing is skipped and named in the log rather than registered as a
-  // hole a later lookup falls into.
   bool register_family(const std::string &family,
                        const std::vector<FontFace> &faces) {
     bool any = false;
     for (const FontFace &face : faces) {
       if (face.path.empty())
         continue;
-      // Existence, not is_font_loaded: the recording backends answer
-      // false for every face, and a family still has to resolve there.
+      // exists(), not is_font_loaded: recording backends report no loaded faces.
       if (!std::filesystem::exists(face.path)) {
         log_warn("font family '{}': no face at '{}' ({} {}), skipping it",
                  family, face.path, face.weight,
@@ -606,8 +590,6 @@ struct FontManager final : BaseComponent {
       alias_family(family);
     return any;
   }
-  // One face the caller already loaded: a bundled face, a system face, a
-  // test's. Same aliasing.
   void register_family_font(const std::string &family, int weight,
                             bool italic, Font font) {
     add_family_face(family, FontFace{weight, italic, ""}, font);
@@ -624,13 +606,7 @@ struct FontManager final : BaseComponent {
     return out;
   }
 
-  // Which face a request actually gets, so a settings screen can report a
-  // fallback instead of inferring one from a missing alias. Slant first:
-  // an italic request takes an italic face at the wrong weight before an
-  // upright one at the right weight, because leaning is the point. Weight
-  // then follows the CSS rule rather than plain distance -- above 500 the
-  // nearest heavier face wins (semibold mono gets the bold), below 400 the
-  // nearest lighter, and 400/500 look at each other first.
+  // Slant first, then the CSS weight rule (400/500 check each other first).
   [[nodiscard]] std::optional<ResolvedFace>
   resolved_face(const std::string &family, int weight, bool italic) const {
     const std::string name = family_of(family);
@@ -669,14 +645,13 @@ struct FontManager final : BaseComponent {
         return out;
       };
       best = at(weight);
-      if (!best && weight == 400)
-        best = at(500);
-      if (!best && weight == 500)
-        best = at(400);
-      if (!best)
-        best = weight > 500 || weight == 500
-                   ? (heavier(weight) ? heavier(weight) : lighter(weight))
-                   : (lighter(weight) ? lighter(weight) : heavier(weight));
+      if (!best && (weight == 400 || weight == 500))
+        best = at(weight == 400 ? 500 : 400);
+      if (!best) {
+        best = weight >= 500 ? heavier(weight) : lighter(weight);
+        if (!best)
+          best = weight >= 500 ? lighter(weight) : heavier(weight);
+      }
       if (best)
         break;
     }
@@ -690,9 +665,6 @@ struct FontManager final : BaseComponent {
                 bool italic = false) const {
     return resolved_face(family, static_cast<int>(weight), italic);
   }
-  // The face behind a registered name, when a family owns it. This is how a
-  // renderer holding only the active font name knows what weight and slant
-  // the component asked for.
   [[nodiscard]] std::optional<ResolvedFace>
   face_named(const std::string &font_name) const {
     for (const auto &[family, faces] : families_)
@@ -703,11 +675,6 @@ struct FontManager final : BaseComponent {
     return std::nullopt;
   }
 
-  // Resolve a (base, weight) to a font name. A registered family answers
-  // with its nearest real face; anything else keeps the old convention,
-  // "<base>@<weight>" falling back to the base with a warning, because an
-  // app that never registered a family should still hear about a bold it
-  // does not have.
   std::string resolve_weighted(const std::string &base,
                                colors::FontWeight w) const {
     if (const auto face = resolved_face(base, w, false))
@@ -732,8 +699,11 @@ private:
     std::string name;
   };
   std::map<std::string, std::vector<FamilyFace>> families_;
+  static constexpr colors::FontWeight kWeightSteps[] = {
+      colors::FontWeight::Light, colors::FontWeight::Regular,
+      colors::FontWeight::Medium, colors::FontWeight::SemiBold,
+      colors::FontWeight::Bold};
 
-  // A family name, or a face or alias one of its faces is registered under.
   std::string family_of(const std::string &name) const {
     if (families_.contains(name))
       return name;
@@ -741,9 +711,7 @@ private:
       for (const auto &face : faces)
         if (face.name == name)
           return family;
-      for (colors::FontWeight w :
-           {colors::FontWeight::Light, colors::FontWeight::Medium,
-            colors::FontWeight::SemiBold, colors::FontWeight::Bold})
+      for (colors::FontWeight w : kWeightSteps)
         if (name == family + weight_suffix(w))
           return family;
     }
@@ -761,10 +729,7 @@ private:
     load_font(name, font);
   }
   void alias_family(const std::string &family) {
-    for (colors::FontWeight w :
-         {colors::FontWeight::Light, colors::FontWeight::Regular,
-          colors::FontWeight::Medium, colors::FontWeight::SemiBold,
-          colors::FontWeight::Bold})
+    for (colors::FontWeight w : kWeightSteps)
       if (const auto face = resolved_face(family, w, false))
         fonts[family + weight_suffix(w)] = fonts.at(face->name);
     measure_memo::invalidate();
@@ -816,11 +781,7 @@ struct TextSpan {
   Color color;
   colors::FontWeight weight = colors::FontWeight::Regular;
   std::optional<InlineObject> object;
-  // A family (or plain font) of its own, so inline code can take the mono
-  // face in the middle of a sentence, and a slant, so emphasis can lean.
-  // Empty face means the label's; italic resolves inside whichever family
-  // that is, so bold italic is a face rather than a second family.
-  std::string face;
+  std::string face; // empty = the label's family
   bool italic = false;
 };
 
@@ -831,10 +792,6 @@ inline bool operator==(const TextSpan &a, const TextSpan &b) {
          a.object == b.object;
 }
 
-// The font one run draws in. A run with no face, no weight and no slant is
-// the label's own, exactly as before spans could say more; a run that names
-// a family resolves inside it, and a slant resolves inside whichever family
-// it is in rather than falling upright at a weight boundary.
 inline std::string font_name_for_span(const FontManager &fm,
                                       const std::string &base,
                                       const TextSpan &span,

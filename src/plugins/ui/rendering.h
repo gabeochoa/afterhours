@@ -1458,8 +1458,6 @@ static inline bool draw_runs_in_rect(
   // returns the base name when that variant was never loaded, so an app with
   // no bold face renders regular rather than throwing in get_font.
   const std::string base_font = fm.active_font;
-  // What the component asked for, read back off the active face: a run that
-  // only leans should lean at the label's weight.
   const auto active_face = fm.face_named(base_font);
   const colors::FontWeight inherited_weight =
       active_face ? static_cast<colors::FontWeight>(active_face->weight)

@@ -58,9 +58,7 @@ namespace detail {
 // One visual line, as coloured runs.
 using TextRunLine = std::vector<TextSpan>;
 
-// A measure may take the whole run -- face, weight and slant -- or, as every
-// caller before families did, only its weight. Both spellings keep working;
-// the run one is what lets a mono stretch be measured in the mono face.
+// Accepts both (text, run) and legacy (text, weight) measures.
 template <typename MeasureFn>
 inline float measure_run(MeasureFn &measure, const std::string &text,
                          const TextSpan &run) {
@@ -289,10 +287,6 @@ struct JoinedRuns {
     return static_cast<size_t>(
         std::upper_bound(run_ends.begin(), run_ends.end(), pos) -
         run_ends.begin());
-  }
-
-  [[nodiscard]] colors::FontWeight weight_at(size_t pos) const {
-    return runs[std::min(run_at(pos), runs.size() - 1)].weight;
   }
 
   template <typename MeasureFn>
@@ -659,11 +653,7 @@ inline size_t offset_nearest_x(const std::string &text, float x,
   }
   return best;
 }
-} // namespace detail_sel
 
-namespace detail_sel {
-// Width of a line's first `upto` bytes. A run-aware measure (text, span)
-// measures each stretch in its own face; a plain one keeps the old answer.
 template <typename MeasureFn>
 inline float line_prefix_width(const detail::TextRunLine &line, size_t upto,
                                MeasureFn &measure) {
