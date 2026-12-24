@@ -400,6 +400,7 @@ lighting_zones_test \
 	hover_focus_name_test \
 	inert_test \
 	menu_test \
+	dropdown_empty_focus_test \
 	color_swatch_test \
 	overlay_placement_test \
 	tooltip_test \
@@ -606,6 +607,7 @@ RAYLIB_TESTS := \
 	models_test \
 	inspector_test \
 	explicit_rect_controls_test \
+	dropdown_empty_focus_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
