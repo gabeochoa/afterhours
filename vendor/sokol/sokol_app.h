@@ -13694,7 +13694,7 @@ SOKOL_API_IMPL sapp_pixel_format sapp_color_format(void) {
 }
 
 SOKOL_API_IMPL sapp_pixel_format sapp_depth_format(void) {
-    return _sapp_metal_depth_format();
+    return _sapp_metal_depth_format(); /* AFTERHOURS LOCAL PATCH */
 }
 
 SOKOL_API_IMPL int sapp_sample_count(void) {
