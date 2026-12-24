@@ -1,10 +1,3 @@
-// logging_categories_test.cpp
-// Source-location prefix, category levels, and the one line they exist
-// for: "Registered singleton" at startup. Everything runs through the real
-// logger into log_sink_fn, and the defaults are checked as exact strings,
-// because "a game that changes nothing sees the same lines" is the whole
-// compatibility promise.
-
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -46,7 +39,6 @@ struct Late : BaseComponent {};
 int main() {
   log_sink_fn = &capture_sink;
 
-  // --- Defaults: byte for byte what main printed -------------------------
   check(!log_source_location_shown(), "source location defaults off");
   check(!log_category_prefix_shown(), "category prefix defaults off");
   check(get_log_category_level(singleton_log_category) ==
@@ -65,14 +57,12 @@ int main() {
   check(captured.size() == 1 &&
             captured[0] == "[ERROR] non-fatal by default 1",
         "log_error returns without AFTER_HOURS_LOG_ERROR_ABORTS");
-  // A caller that stored a format_string still compiles.
   std::format_string<int> stored = "stored {}";
   captured.clear();
   log_info(stored, 7);
   check(captured.size() == 1 && captured[0] == "[INFO] stored 7",
         "a stored std::format_string still logs");
 
-  // --- Singleton chatter, the actual ask ---------------------------------
   EntityCollection coll;
   captured.clear();
   coll.add_singleton<Config>();
@@ -88,8 +78,6 @@ int main() {
   log_info("the game's own info line");
   check(has("the game's own info line"),
         "quieting one category doesn't silence the game's info logs");
-  // Duplicate registration is a problem, not chatter, so it isn't in the
-  // category and the quiet setting can't hide it.
   captured.clear();
   coll.add_singleton<Audio>();
   check(has("[ERROR] Already had registered singleton"),
@@ -102,7 +90,6 @@ int main() {
   check(count("Registered singleton") == 1,
         "clearing the category level brings the chatter back");
 
-  // --- Category level replaces the global one, both directions ----------
   set_log_level(LogSeverity::LOG_WARN);
   set_log_category_level("audio", LogSeverity::LOG_TRACE);
   captured.clear();
@@ -124,7 +111,6 @@ int main() {
   set_log_level(LogSeverity::LOG_INFO);
   clear_log_category_level("audio");
 
-  // --- Prefixes, separately ----------------------------------------------
   set_log_source_location(true);
   captured.clear();
   const int line = __LINE__ + 1;

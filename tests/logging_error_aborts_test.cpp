@@ -1,11 +1,3 @@
-// logging_error_aborts_test.cpp
-// Built with AFTER_HOURS_LOG_ERROR_ABORTS (see tests/Makefile). The knob
-// restores the asserting logger some games gave up when they adopted this
-// one, so the test has to watch a process actually die: a forked child
-// logs the error, the parent reads the line back through a pipe the sink
-// wrote to, and checks the child went down with SIGABRT rather than
-// returning or exiting.
-
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -38,8 +30,6 @@ int main() {
   fprintf(stderr, "this test must be built with the knob\n");
   return 1;
 #else
-  // Routed backend errors arrive through log_v, and nobody asked for
-  // raylib to kill the game. If this aborted, the test wouldn't get here.
   log_v(LogSeverity::LOG_ERROR, std::string_view{"routed backend error"});
   check(true, "log_v at LOG_ERROR does not abort");
   log_info("before the fork");
@@ -58,7 +48,6 @@ int main() {
     log_sink_fn = &pipe_sink;
     set_log_source_location(true);
     log_error("fatal on request {}", 13);
-    // Only reached if the knob didn't abort, which the parent must see.
     const char *survived = "SURVIVED\n";
     const ssize_t ignored = ::write(sink_fd, survived, strlen(survived));
     (void)ignored;

@@ -583,11 +583,6 @@ struct EntityCollection {
     }
 
     singletonMap.emplace(id, &ent);
-    // The one line big games asked to quiet without silencing their own
-    // info logs, so it's categorized; the duplicate-registration error
-    // above isn't, because quieting chatter shouldn't hide a problem. A
-    // host that replaced logging keeps getting the line through its own
-    // log_info, since categories belong to the built-in logger.
 #if defined(AFTER_HOURS_REPLACE_LOGGING)
     log_info("Registered singleton {} for {} ({})", ent.id,
              type_name<Component>(), id);

@@ -43,9 +43,6 @@ int main() {
   log_trace("stub trace {}", 1);
   log_info("stub info");
   log_once_per(std::chrono::milliseconds(1), 7, "stub once");
-  // Categories and prefixes belong to the built-in logger, but the names
-  // still have to compile where it isn't, or a game can't keep one call
-  // site across configurations.
   afterhours::set_log_category_level(afterhours::singleton_log_category,
                                      afterhours::LogSeverity::LOG_WARN);
   afterhours::clear_log_category_level("audio");
