@@ -1,14 +1,3 @@
-// grid_measure_test.cpp
-// A table's columns are as wide as their widest cell, and the grid could
-// only be told widths, so apps split the lane evenly and ellipsized the
-// column that needed the room. These pin the measurement that discovers the
-// tracks instead.
-//
-// The harness measures text at half the font size per character, so a
-// 16px cell is 8px a character and every expectation below can be worked
-// out by hand. That's the point of measuring through the library's own
-// cache: in a real app the same call returns the real face's advances.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/ui/grid.h>
@@ -20,7 +9,6 @@ using ui_test::ImmTestHarness;
 
 namespace {
 
-// 16px text, 6px of inset a side: "shard" is 5*8 + 12 = 52.
 ComponentConfig style() {
   return ComponentConfig{}.with_font_size(pixels(16)).with_text_inset(6.f, 0.f);
 }
@@ -48,8 +36,6 @@ TEST(the_widest_cell_sets_the_column) {
   CHECK(tracks[0].dim == Dim::Pixels);
   CHECK_APPROX(tracks[0].value, 10.f * 8 + 12);  // shard-0007, not "Shard"
   CHECK_APPROX(tracks[2].value, 5.f * 8 + 12);   // 1,204
-  // The narrow columns stay narrow and the sentence gets the cap, which is
-  // the whole difference from splitting the lane three ways.
   CHECK(tracks[0].value < tracks[1].value);
   CHECK(tracks[2].value < tracks[0].value);
 }
@@ -91,7 +77,6 @@ TEST(the_inset_the_renderer_reserves_is_in_the_track) {
     CHECK_APPROX(tracks[0].value, 5.f * 8 + 40);
     CHECK_APPROX(tracks[0].value - plain[0].value, 28.f);
   }
-  // Extra room is the caller's to ask for on top of that.
   GridMeasureOptions options;
   options.extra_px = 10.f;
   const auto extra = grid_measure_columns({{"shard"}}, style(), options);
@@ -117,9 +102,6 @@ TEST(borders_count_unless_you_say_they_shouldnt) {
 }
 
 TEST(padding_on_a_label_doesnt_widen_its_column) {
-  // The renderer draws a leaf label into the box minus text_inset and warns
-  // that its padding does nothing, so charging the column for padding would
-  // make it wider than the text needs.
   ImmTestHarness h;
   ComponentConfig padded = style();
   padded.with_padding(Padding::all(pixels(30)));
@@ -140,8 +122,6 @@ TEST(empty_single_and_ragged_tables) {
   if (single.size() == 1)
     CHECK_APPROX(single[0].value, 4.f * 8 + 12);
 
-  // A column nobody voted in gets the floor rather than collapsing, and a
-  // ragged row doesn't lose the columns past its end.
   const auto ragged =
       grid_measure_columns({{"a"}, {"bb", "", "ccc"}}, style());
   CHECK(ragged.size() == 3);
@@ -159,7 +139,6 @@ TEST(empty_single_and_ragged_tables) {
   const auto floored = grid_measure_columns({{"a"}}, style(), floor);
   if (floored.size() == 1)
     CHECK_APPROX(floored[0].value, 64.f);
-  // A cap below the floor wins, since a lane that tight has already decided.
   floor.max_column_px = 40.f;
   const auto squeezed = grid_measure_columns({{"a"}}, style(), floor);
   if (squeezed.size() == 1)
@@ -180,7 +159,6 @@ TEST(a_cell_with_its_own_width_keeps_it_and_flexible_cells_dont_vote) {
   CHECK_APPROX(grid_measure_cell(share), 0.f);
   CHECK_APPROX(grid_measure_cell(style()), 0.f); // no label at all
 
-  // The long flexible cell therefore doesn't drag its column wide.
   const auto tracks =
       grid_measure_columns({{cell("shard"), filler}, {cell("s"), cell("ok")}});
   CHECK(tracks.size() == 2);
@@ -197,10 +175,8 @@ TEST(every_cell_measures_in_its_own_font_size) {
   header.with_label("Shard");
   const auto tracks = grid_measure_columns({{header}, {cell("shard-0007")}});
   CHECK(tracks.size() == 1);
-  // The header is 5 characters at twice the size, so it beats ten at 16px.
   if (tracks.size() == 1)
     CHECK_APPROX(tracks[0].value, 5.f * 16 + 12);
-  // Multi-line cells are as wide as their widest line, not the joined string.
   CHECK_APPROX(grid_measure_cell(cell("short\na much longer second line")),
                25.f * 8 + 12);
 }
@@ -246,12 +222,9 @@ TEST(a_measured_table_lays_out_with_those_columns) {
     CHECK(top != nullptr && bottom != nullptr);
     if (!top || !bottom)
       continue;
-    // The measured track is the laid-out width, and the column still lines
-    // up across rows, which is the property the grid exists for.
     CHECK_APPROX(top->rect().width, tracks[static_cast<std::size_t>(c)].value);
     CHECK_APPROX(top->rect().x, bottom->rect().x);
   }
-  // The widest cell in column 0 fits its own text rather than ellipsizing.
   UIComponent *shard = h.find("cell_1_0");
   if (shard)
     CHECK(shard->rect().width >= 10.f * 8 + 12 - 0.5f);
