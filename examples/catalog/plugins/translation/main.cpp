@@ -134,12 +134,11 @@ int main() {
         if (i < languages.size() - 1) std::cout << ", ";
     }
     std::cout << std::endl;
-    // Available means every Language the library knows, which isn't the
-    // three this example translated, so derive it from the enum.
-    const auto language_values = magic_enum::enum_values<Language>();
-    assert(languages.size() == language_values.size());
+    // Available is every library Language, not only these three.
+    const auto language_names = magic_enum::enum_names<Language>();
+    assert(languages.size() == language_names.size());
     for (size_t i = 0; i < languages.size(); i++)
-        assert(languages[i] == magic_enum::enum_name(language_values[i]));
+        assert(languages[i] == language_names[i]);
     assert(translations.size() == 3);
 
     // Test 7: Language index
