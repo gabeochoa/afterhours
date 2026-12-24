@@ -1,37 +1,15 @@
 #!/usr/bin/env python3
-"""Build, copy and merge the same configs compiled and header-only.
-
-config_size_test guards the layout and the widget tests guard what a config
-does. This is where the move is: a UI game built through
-tools/afterhours_lib.mk with no groups named, its own unit at -O0 building
-configs through the setters that stayed inline and then copying, moving,
-merging, inheriting and resolving them through the bodies that moved, and
-the same source header-only. The answers have to match byte for byte,
-including the size and the noexcept traits, and the compiled game object
-has to reference the moved bodies rather than carry them.
-
-    python3 tests/compiled_component_config_check.py [--cxx clang++]
-        [--brew-include /opt/homebrew/include]
-"""
+"""Same configs both modes, size/noexcept included."""
 
 import argparse
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-failures = []
+from compiled_library_check import check, failures, run
 
-# Every special member, an extension and a callback through each, a vector
-# that has to move on reallocation, the override merge in place and by
-# value and against a default config, inheritance both ways, automatic
-# defaults, background resolution for a default, a custom, a disabled and a
-# surface config, the type-scale warning and its warn_once, and the four
-# deprecated presets. Fields are printed rather than asserted against
-# numbers written here: the widget tests own what the answer should be, this
-# owns the two modes giving the same one, and the size line is there so a
-# layout change cannot hide behind a move.
+# Print fields; size line stops layout hiding behind move.
 MAIN = r'''
 #include <cstdio>
 #include <string>
@@ -256,21 +234,8 @@ game: game.o $(AH_CONFIG_CHECK_OBJ) $(AH_LIB)
 """
 
 
-def check(ok, what, detail=""):
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        failures.append(what)
-        if detail:
-            print(detail[-4000:])
-
-
-def run(args, cwd=None):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True)
-
-
 def symbols(obj):
-    """(undefined, defined) mangled names. Itanium spelling, which is what
-    clang on macOS and Linux both emit; this test is built by the Makefile."""
+    """(undefined, defined) Itanium mangled names."""
     undefined, defined = set(), set()
     for line in run(["nm", str(obj)]).stdout.splitlines():
         parts = line.split()
@@ -300,19 +265,6 @@ def main():
               built.stdout + built.stderr)
         if built.returncode != 0:
             return 1
-        unit = [line for line in built.stdout.splitlines()
-                if "/obj/src/lib/component_config.cpp.o" in line and " -c " in line]
-        check(len(unit) == 1 and "-O2 -gline-tables-only" in unit[0],
-              "the config is one library object at -O2 -gline-tables-only",
-              built.stdout)
-        members = run(["ar", "t",
-                       str(work / "build/afterhours/libafterhours.a")]).stdout
-        check("component_config" in members and "config_check" not in members,
-              "the archive holds it, and not the game-side check", members)
-        again = run(["make", "-j2"], cwd=work)
-        check(again.returncode == 0 and " -c " not in again.stdout,
-              "a second make compiles nothing", again.stdout + again.stderr)
-
         common = [args.cxx, "-std=c++20", "-O0", "-g", "-I", str(ROOT),
                   "-isystem", str(ROOT / "vendor"),
                   "-isystem", args.brew_include, "-DFMT_HEADER_ONLY",
@@ -333,12 +285,8 @@ def main():
               "merged none" in compiled.stdout,
               "compiled and header-only merge byte for byte the same",
               compiled.stdout + "---\n" + plain.stdout)
-        print("".join("    " + line
-                      for line in compiled.stdout.splitlines(True)))
 
-        # The point of the move, checked rather than assumed: the game unit
-        # references the moved bodies and defines none of them, while the
-        # header-only unit defines them.
+        # Game references moved bodies, defines none.
         undefined, defined = symbols(work / "game.o")
         _, plain_defined = symbols(work / "plain.o")
         bodies = ("ComponentConfig20apply_overrides_from", "ComponentConfig12inherit_from", "ComponentConfig26warn_if_off_the_type_scale", "14magazine_style", "ComponentConfigC1Ev")

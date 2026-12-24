@@ -26,15 +26,7 @@
 #include "styling_defaults.h"
 #include "theme.h"
 
-// ComponentConfig's special members and its merge and resolve work are
-// defined in component_config_impl.h: inline in header-only mode, once in
-// the static library in compiled mode (see docs/compiled_mode.md). The
-// layout and every with_* setter stay here. A screen builds configs per
-// frame and chains setters on each one, so a setter is a field store a
-// release build should keep, while construction, copy, the 320-line
-// override merge and inheritance are one call each however they are
-// spelled. No include leaves with the bodies: the fields and setters name
-// all of them, which is what items 17 and 22 are for.
+// Setters stay inline (per-frame chains); special members/merge move.
 
 namespace afterhours {
 
@@ -307,11 +299,7 @@ struct ComponentConfig {
   float origin_x = 0.5f;
   float origin_y = 0.5f;
 
-  // Declared rather than implicit, all of them, because the bodies are out
-  // of line and an implicit one would be generated in whichever unit first
-  // needed it. The moves say noexcept because the implicit ones were, on
-  // every backend: spelled without it, a vector of configs would copy 2 KB
-  // a widget on reallocation instead of moving.
+  // Moves noexcept as implicit were, or vectors copy 2KB/widget.
   ComponentConfig();
   ComponentConfig(const ComponentConfig &other);
   ComponentConfig(ComponentConfig &&other) noexcept;

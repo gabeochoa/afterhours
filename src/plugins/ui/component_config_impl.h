@@ -1,12 +1,6 @@
 #pragma once
 
-// A two-kilobyte config being built, copied, merged and inherited. The
-// special members are defaulted here rather than written out, so the field
-// list stays the struct's own and a new field cannot be forgotten by a hand
-// written copy; apply_overrides_from is the hand-maintained list, and it
-// already carries the note about that. The deprecated style presets are at
-// the bottom, because a preset nobody calls should not be parsed by every
-// screen either.
+// Special members defaulted: new fields can't be forgotten.
 
 #include "component_config.h"
 
