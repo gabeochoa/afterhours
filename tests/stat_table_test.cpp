@@ -23,7 +23,6 @@ int main() {
   CHECK(!t.add_modifier(Stat::Unset, StatOperation::Add, 1.f));
   CHECK(!t.add_modifier(Stat::MaxOrders, StatOperation::Add, 1.f));
   CHECK(!t.add_modifier(Stat::Patience, StatOperation::Add, 1.f, std::numeric_limits<double>::quiet_NaN()));
-  // Order is insertion order: (60+10)*2/4 = 35, not 60*2/4+10
   t.add_modifier(Stat::RoundLength, StatOperation::Add, 10.f);
   t.add_modifier(Stat::RoundLength, StatOperation::Multiply, 2.f);
   t.add_modifier(Stat::RoundLength, StatOperation::Divide, 4.f);
@@ -33,7 +32,6 @@ int main() {
   t2.add_modifier(Stat::RoundLength, StatOperation::Multiply, 2.f);
   t2.add_modifier(Stat::RoundLength, StatOperation::Add, 10.f);
   CHECK(t2.get<float>(Stat::RoundLength) == 130.f);
-  // Expiry boundary: gone AT expires_at; other keys untouched
   t.add_modifier(Stat::Patience, StatOperation::Add, 0.5f, 100.0);
   t.add_modifier(Stat::MaxOrders, StatOperation::Add, 2, 50.0);
   CHECK(t.get<float>(Stat::Patience, 99.999) == 1.5f);
@@ -45,19 +43,16 @@ int main() {
   t.clear_temporary();
   CHECK(t.get<float>(Stat::Patience, 0.0) == 1.f);
   CHECK(t.get<float>(Stat::RoundLength) == 35.f); // permanent survives
-  // Divide by zero: skipped for float and int, later mods still apply
   MixedStatTable<Stat> z; z.set_base(Stat::Patience, 8.f); z.set_base(Stat::MaxOrders, 8);
   z.add_modifier(Stat::Patience, StatOperation::Divide, 0.f);
   z.add_modifier(Stat::Patience, StatOperation::Add, 2.f);
   z.add_modifier(Stat::MaxOrders, StatOperation::Divide, 0);
   CHECK(z.get<float>(Stat::Patience) == 10.f);
   CHECK(z.get<int>(Stat::MaxOrders) == 8);
-  // Integer division truncates as C++ does
   z.add_modifier(Stat::MaxOrders, StatOperation::Divide, 3);
   CHECK(z.get<int>(Stat::MaxOrders) == 2);
   z.clear_modifiers(Stat::MaxOrders);
   CHECK(z.get<int>(Stat::MaxOrders) == 8 && z.get<float>(Stat::Patience) == 10.f);
-  // Sparse/garbage enum value refuses
   CHECK(!t.set_base(static_cast<Stat>(99), 1.f));
   CHECK(!t.contains(static_cast<Stat>(99)));
   std::printf("%d/%d checks passed\n", checks_passed, checks_run);

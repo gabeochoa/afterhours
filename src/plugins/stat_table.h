@@ -22,8 +22,7 @@ namespace afterhours {
 
 enum class StatOperation { Add, Multiply, Divide };
 
-// One enum-keyed table may mix int and float stats. Setting a base fixes
-// that key's type; reads and modifiers in another type refuse loudly.
+// Base fixes key type; other-type reads/modifiers refuse.
 template <typename Key, typename... Types>
   requires(std::is_enum_v<Key> && (std::is_arithmetic_v<Types> && ...))
 class StatTable {
@@ -40,19 +39,20 @@ class StatTable {
   static std::optional<size_t> index(Key key) {
     return magic_enum::enum_index(key);
   }
-  template <typename T> bool type_matches(Key key, const char *what) const {
+  template <typename T>
+  std::optional<size_t> typed_index(Key key, const char *what) const {
     const auto i = index(key);
     if (!i || !bases[*i]) {
       log_error("StatTable {}: {} has no base value", what,
                 magic_enum::enum_name(key));
-      return false;
+      return std::nullopt;
     }
     if (!std::holds_alternative<T>(*bases[*i])) {
       log_error("StatTable {}: {} was set in a different type", what,
                 magic_enum::enum_name(key));
-      return false;
+      return std::nullopt;
     }
-    return true;
+    return i;
   }
 
  public:
@@ -84,7 +84,7 @@ class StatTable {
   bool add_modifier(Key key, StatOperation operation, T value,
                     std::optional<double> expires_at = std::nullopt) {
     static_assert((std::is_same_v<T, Types> || ...));
-    if (!type_matches<T>(key, "add_modifier")) return false;
+    if (!typed_index<T>(key, "add_modifier")) return false;
     if (expires_at && !std::isfinite(*expires_at)) {
       log_error("StatTable add_modifier: expiry for {} is not finite",
                 magic_enum::enum_name(key));
@@ -94,15 +94,12 @@ class StatTable {
     return true;
   }
 
-  // Modifiers apply in the order they were added, exactly as pharmasea's
-  // hourly mods did: add-then-multiply is not multiply-then-add, and the
-  // game that queued them knows which it meant. A modifier expiring at T
-  // is gone at T. Dividing by zero skips that modifier and logs, rather
-  // than poisoning the stat with inf or crashing on integers.
+  // Insertion order; expiry gone at T; divide-by-zero skipped.
   template <typename T> std::optional<T> get(Key key, double now = 0.0) const {
     static_assert((std::is_same_v<T, Types> || ...));
-    if (!type_matches<T>(key, "get")) return std::nullopt;
-    T result = std::get<T>(*bases[*index(key)]);
+    const auto i = typed_index<T>(key, "get");
+    if (!i) return std::nullopt;
+    T result = std::get<T>(*bases[*i]);
     for (const Modifier &mod : modifiers) {
       if (mod.key != key || (mod.expires_at && now >= *mod.expires_at))
         continue;
@@ -124,11 +121,10 @@ class StatTable {
   }
 
   template <typename T> std::optional<T> base(Key key) const {
-    if (!type_matches<T>(key, "base")) return std::nullopt;
-    return std::get<T>(*bases[*index(key)]);
+    const auto i = typed_index<T>(key, "base");
+    return i ? std::optional<T>(std::get<T>(*bases[*i])) : std::nullopt;
   }
 
-  // The hour turned over: drop everything temporary, keep permanent mods.
   void clear_temporary() {
     std::erase_if(modifiers, [](const Modifier &m) { return m.expires_at.has_value(); });
   }
@@ -144,4 +140,4 @@ class StatTable {
 
 template <typename Key> using MixedStatTable = StatTable<Key, int, float>;
 
-} // namespace afterhours
+}
