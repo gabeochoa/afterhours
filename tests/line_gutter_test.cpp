@@ -1,12 +1,3 @@
-// line_gutter_test.cpp
-// A gutter is only useful while its numbers stay beside the lines they name,
-// so most of what's checked here is arithmetic made visible: which lines a
-// scrolled viewport touches, where a half-visible row lands, and whether a
-// press still means the line it was pressed on after the slots recycle.
-// Clicks go through ResolveHitTarget and HandleClicks rather than setting
-// `down` by hand, and the screenshot at the end renders a real scrolled
-// document through both renderers.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/graphics.h>
@@ -28,8 +19,7 @@ Entity &entity_for(UIComponent *cmp) {
   return UICollectionHolder::getEntityForID(cmp->id).asE();
 }
 
-// One call site for every frame, because mk() hashes the source location and
-// a gutter written on two lines is two gutters.
+// One call site: mk() hashes the source location, so two lines are two gutters.
 LineGutterResult build(ImmTestHarness &h, const LineGutterConfig &cfg,
                        float height = 200.f,
                        ComponentConfig config = ComponentConfig{}) {
@@ -67,11 +57,9 @@ void press_at(ImmTestHarness &h, float x, float y) {
 
 GutterColumn counting_column(const char *name, float width,
                              std::set<size_t> &seen) {
-  GutterColumn column;
-  column.name = name;
-  column.width = width;
-  column.render = [&seen](Entity &, size_t line) { seen.insert(line); };
-  return column;
+  return {.name = name,
+          .width = width,
+          .render = [&seen](Entity &, size_t line) { seen.insert(line); }};
 }
 
 } // namespace
@@ -79,7 +67,6 @@ GutterColumn counting_column(const char *name, float width,
 TEST(only_lines_touching_the_viewport_are_built) {
   ImmTestHarness h;
   std::set<size_t> seen;
-  // Halfway through line 100 of ten thousand.
   auto result = build(h, LineGutterConfig{
                              .line_count = 10000,
                              .line_height = 20.f,
@@ -90,8 +77,6 @@ TEST(only_lines_touching_the_viewport_are_built) {
   CHECK(result.last_line == 111);
   CHECK(seen.size() == 11);
   CHECK(seen.count(99) == 0 && seen.count(111) == 0);
-  // The half-visible rows keep their real offsets instead of snapping to the
-  // top, which is the whole point of syncing rather than rounding.
   CHECK_APPROX(h.find("gutter_row_100")->rect().y, -10.f);
   CHECK_APPROX(h.find("gutter_row_110")->rect().y, 190.f);
   CHECK(h.find("gutter_row_99") == nullptr);
@@ -110,7 +95,6 @@ TEST(exact_edges_and_overscroll) {
   }
   {
     ImmTestHarness h;
-    // A document pulled 30px past its start takes its numbers with it.
     auto r = build(h, {.line_count = 500,
                        .line_height = 20.f,
                        .scroll_offset = -30.f});
@@ -132,7 +116,7 @@ TEST(exact_edges_and_overscroll) {
     ImmTestHarness h;
     auto empty = build(h, {.line_count = 0, .line_height = 20.f});
     CHECK(empty.first_line == 0 && empty.last_line == 0);
-    CHECK(empty.width > 0.f); // the strip doesn't collapse for an empty doc
+    CHECK(empty.width > 0.f);
   }
   {
     ImmTestHarness h;
@@ -142,27 +126,18 @@ TEST(exact_edges_and_overscroll) {
 }
 
 TEST(numbers_width_moves_on_digits_not_on_lines) {
-  float w999 = 0, w1000 = 0, w1999 = 0, wmin = 0, woffset = 0;
+  const auto width_of = [](LineGutterConfig cfg) {
+    ImmTestHarness h;
+    return build(h, cfg).width;
+  };
+  const float w999 = width_of({.line_count = 999, .line_height = 20.f});
+  const float w1000 = width_of({.line_count = 1000, .line_height = 20.f});
+  const float w1999 = width_of({.line_count = 1999, .line_height = 20.f});
+  const float wmin =
+      width_of({.line_count = 5, .line_height = 20.f, .min_digits = 4});
+  float woffset = 0;
   {
     ImmTestHarness h;
-    w999 = build(h, {.line_count = 999, .line_height = 20.f}).width;
-  }
-  {
-    ImmTestHarness h;
-    w1000 = build(h, {.line_count = 1000, .line_height = 20.f}).width;
-  }
-  {
-    ImmTestHarness h;
-    w1999 = build(h, {.line_count = 1999, .line_height = 20.f}).width;
-  }
-  {
-    ImmTestHarness h;
-    wmin = build(h, {.line_count = 5, .line_height = 20.f, .min_digits = 4})
-               .width;
-  }
-  {
-    ImmTestHarness h;
-    // Numbering that starts at 900 reaches four digits 101 lines later.
     woffset = build(h, {.line_count = 200,
                         .line_height = 20.f,
                         .first_line_number = 900})
@@ -199,7 +174,6 @@ TEST(columns_lay_out_in_order_and_a_pinned_size_wins) {
   CHECK(entity_for(num).get<HasLabel>().alignment == TextAlignment::Right);
   CHECK(h.find("line_gutter") != nullptr);
   CHECK(entity_for(h.find("line_gutter")).has<HasClipChildren>());
-  // A tab stop per visible line would bury every real control.
   CHECK(num->skip_when_tabbing && bp->skip_when_tabbing);
   }
   ImmTestHarness g;
@@ -218,8 +192,6 @@ TEST(the_gutter_reads_the_documents_rendered_offset) {
                    ComponentConfig{}
                        .with_size(ComponentSize{pixels(500.f), pixels(200.f)})
                        .with_flex_direction(FlexDirection::Row));
-    // Reserve the document before building the gutter: mk() doesn't touch
-    // layout order, so the gutter still lands on the left.
     auto doc_pair = mk(row.ent(), 1);
     auto [doc_entity, doc_parent] = deref(doc_pair);
     document = &doc_entity;
@@ -241,8 +213,6 @@ TEST(the_gutter_reads_the_documents_rendered_offset) {
 
   auto &scroll = document->get<HasScrollView>();
   scroll.scroll_to({0.f, 2010.f});
-  // The easing target runs ahead of what's on screen; numbers that followed
-  // it would sit beside lines that haven't arrived.
   scroll.scroll_target.y = 4000.f;
   h.begin_frame();
   frame();
@@ -268,9 +238,6 @@ TEST(clicks_name_their_line_and_column) {
   CHECK(r.click && r.click->column == 0);
   CHECK(r.click && r.click->column_name == "breakpoints");
   }
-  // Same press, but the document scrolled a whole pool of slots before the
-  // next build. The recycled slot shows a different line, and delivering the
-  // stale press against it would toggle a breakpoint nobody clicked.
   ImmTestHarness g;
   std::set<size_t> seen2;
   LineGutterConfig cfg2{.line_count = 5000,
@@ -281,7 +248,7 @@ TEST(clicks_name_their_line_and_column) {
   build(g, cfg2);
   auto *s2 = g.find("gutter_breakpoints_103");
   press_at(g, s2->rect().x + 9.f, s2->rect().y + 10.f);
-  cfg2.scroll_offset = 2000.f + 32.f * 20.f; // slot 103 % 32 now shows 135
+  cfg2.scroll_offset = 2000.f + 32.f * 20.f;
   g.begin_frame();
   auto moved = build(g, cfg2);
   CHECK(moved.first_line == 132);
@@ -295,8 +262,6 @@ TEST(clipped_and_disabled_slots_do_not_click) {
   {
   ImmTestHarness h;
   build(h, cfg);
-  // Line 100's row runs from -10 to 10; the half above the gutter is clipped
-  // out of hit-testing too, not just out of the paint.
   auto *slot = h.find("gutter_line_numbers_100");
   press_at(h, slot->rect().x + 4.f, -5.f);
   h.begin_frame();
@@ -452,7 +417,6 @@ TEST(render_a_scrolled_document_to_png) {
   };
 
   frame();
-  // 101 lines down, plus half a line, so both edges show a partial row.
   document->get<HasScrollView>().scroll_to({0.f, 101.f * 24.f + 12.f});
   h.begin_frame();
   frame();
@@ -472,23 +436,25 @@ TEST(render_a_scrolled_document_to_png) {
   const float dot_x = dot_slot->rect().x + dot_slot->rect().width / 2.f;
   const float dot_y = dot_slot->rect().y + dot_slot->rect().height / 2.f;
 
-  // Immediate first, and that's the PNG that ships.
-  graphics::begin_frame();
-  graphics::clear_background(bg);
-  RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
-      h.root(), h.context(), fonts, 0.f);
-  graphics::end_frame();
-  auto rgba = capture_render_texture_rgba(graphics::get_render_texture());
-  CHECK(rgba.has_value());
-  if (rgba) {
+  const auto render = [&](auto renderer) {
+    graphics::begin_frame();
+    graphics::clear_background(bg);
+    renderer.for_each_with_derived(h.root(), h.context(), fonts, 0.f);
+    graphics::end_frame();
+    return capture_render_texture_rgba(graphics::get_render_texture());
+  };
+  const auto check_pixels = [&](const auto &rgba) {
+    CHECK(rgba.has_value());
+    if (!rgba)
+      return;
     Color at_dot = sample(rgba->pixels, rgba->width, dot_x, dot_y);
     CHECK(at_dot.r > 180 && at_dot.g < 110);
-    // Above the gutter's top edge the clipped half row left nothing behind.
     Color above = sample(rgba->pixels, rgba->width,
                          h.find("line_gutter")->rect().x + 20.f,
                          h.find("line_gutter")->rect().y - 8.f);
     CHECK(above.r == bg.r && above.g == bg.g);
-  }
+  };
+  check_pixels(render(RenderImm<ui_test::TestInputAction>{}));
   auto png = capture_render_texture_png(graphics::get_render_texture());
   CHECK(png.has_value());
   if (png) {
@@ -501,25 +467,9 @@ TEST(render_a_scrolled_document_to_png) {
           1000);
   }
 
-  // The same tree through the batched renderer: slots are ordinary clipped
-  // divs, but "ordinary" is a claim worth a pixel.
   h.begin_frame();
   frame();
-  graphics::begin_frame();
-  graphics::clear_background(bg);
-  RenderBatched<ui_test::TestInputAction>{}.for_each_with_derived(
-      h.root(), h.context(), fonts, 0.f);
-  graphics::end_frame();
-  auto batched = capture_render_texture_rgba(graphics::get_render_texture());
-  CHECK(batched.has_value());
-  if (batched) {
-    Color at_dot = sample(batched->pixels, batched->width, dot_x, dot_y);
-    CHECK(at_dot.r > 180 && at_dot.g < 110);
-    Color above = sample(batched->pixels, batched->width,
-                         h.find("line_gutter")->rect().x + 20.f,
-                         h.find("line_gutter")->rect().y - 8.f);
-    CHECK(above.r == bg.r && above.g == bg.g);
-  }
+  check_pixels(render(RenderBatched<ui_test::TestInputAction>{}));
 }
 
 int main() {
