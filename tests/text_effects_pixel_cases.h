@@ -283,10 +283,7 @@ inline void check_renderer_agreement() {
   }
 }
 
-// Batched sokol text stayed level inside a turned panel: the fill,
-// border and image commands pushed the matrix and the text commands
-// handed an angle to a draw that ignores it. A quarter turn is the
-// cheapest picture that cannot pass level.
+// A quarter turn cannot pass level.
 inline void check_batched_rotation() {
   const auto turned = [](TextEffects effects) {
     return ComponentConfig{}
@@ -303,8 +300,6 @@ inline void check_batched_rotation() {
         .with_rotation(90.f);
   };
   const Ink plain = lit(render_label(true, turned(TextEffects{})));
-  fprintf(stderr, "        batched quarter turn plain %dx%d at %d,%d\n",
-          plain.width(), plain.height(), plain.left, plain.top);
   CHECK(plain.count > 500);
   CHECK(plain.height() > plain.width() * 2);
   const Ink effected = lit(render_label(
@@ -312,8 +307,6 @@ inline void check_batched_rotation() {
                                                 Color{80, 160, 255, 255}))));
   CHECK(effected.count > 500);
   CHECK(effected.height() > effected.width() * 2);
-  // Same place as plain: the effect follows the text, not its own idea
-  // of where the turn put it.
   CHECK(std::abs(effected.top - plain.top) <= 3);
   CHECK(std::abs(effected.bottom - plain.bottom) <= 3);
 }

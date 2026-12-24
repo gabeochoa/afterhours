@@ -1025,24 +1025,15 @@ inline void with_primitive_rotation(RectangleType rect, float rotation,
   pop_rotation();
 }
 
-// Text is the one batched primitive whose rotation route differs by
-// backend. Raylib turns glyphs through the draw itself, so draw_layers
-// gets the angle. Sokol's draw_text_ex ignores the angle and takes the
-// sgl matrix instead -- which the immediate renderer pushes around the
-// whole widget and this renderer never pushed at all, so batched sokol
-// text stayed level inside a turned panel while its fill, border and
-// image all turned.
+// Raylib turns glyphs in the draw; sokol needs the matrix pushed.
 template <typename Fn>
-inline void with_batched_text_rotation(RectangleType rect, float rotation,
-                                       float rot_center_x, float rot_center_y,
-                                       Fn &&fn) {
+inline void with_batched_text_rotation(
+    [[maybe_unused]] RectangleType rect, [[maybe_unused]] float rotation,
+    [[maybe_unused]] float rot_center_x,
+    [[maybe_unused]] float rot_center_y, Fn &&fn) {
 #if defined(AFTER_HOURS_SOKOL)
   with_primitive_rotation(rect, rotation, rot_center_x, rot_center_y, fn);
 #else
-  (void)rect;
-  (void)rotation;
-  (void)rot_center_x;
-  (void)rot_center_y;
   fn();
 #endif
 }

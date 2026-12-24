@@ -86,8 +86,7 @@ a decoration couldn't be built.
 Rotation follows plain text on each backend. Raylib rotates the layers
 through the draw, while sokol takes the matrix the immediate renderer pushed,
 so effected text turns exactly as far as plain text does and no further. The
-batched renderer pushes that same matrix around sokol text and text units:
-it used to turn the fill, border and image and leave the words level.
+batched renderer pushes the same matrix around sokol text.
 
 ## Cost
 
