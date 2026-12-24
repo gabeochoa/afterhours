@@ -1,8 +1,5 @@
 /*
-Vendored patch (afterhours): every definition below is inline and the
-implementation sits inside the include guard, so more than one translation
-unit may include this header. Upstream had non-inline definitions after the
-guard, which made files.cpp the only legal include site. No behaviour change.
+Vendored patch (afterhours): inline definitions inside the guard, for multi-TU use.
 
 Its is under the MIT license, to encourage reuse by cut-and-paste.
 
