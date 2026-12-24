@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <functional>
 #include <string>
 
@@ -28,10 +29,6 @@ void _require_settings_cpp_compiled();
 } // namespace afterhours
 #endif
 
-// The format macros, the json alias and the string codec live in
-// settings_string.h, which has no ECS in it: a callback app with one save
-// blob includes that header alone, and the file paths below run through the
-// same functions so the blob and the file can't drift apart.
 #include "settings_string.h"
 
 namespace afterhours {
@@ -86,6 +83,16 @@ struct settings : developer::Plugin {
     return root_path() / fs::path(provider->settings_file);
   }
 
+  static std::optional<std::string> read_settings_file(const fs::path &path) {
+    std::ifstream ifs(path);
+    if (!ifs.is_open()) {
+      log_warn("Failed to open settings file: {}", path.string().c_str());
+      return std::nullopt;
+    }
+    return std::string((std::istreambuf_iterator<char>(ifs)),
+                       std::istreambuf_iterator<char>());
+  }
+
   // Helper functions for loading/saving
 #if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON) || \
     (!defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY) && \
@@ -93,15 +100,10 @@ struct settings : developer::Plugin {
   template <typename SettingsData>
   static bool load_from_json(ProvidesSettings<SettingsData> *provider,
                              const fs::path &settings_path) {
-    std::ifstream ifs(settings_path);
-    if (!ifs.is_open()) {
-      log_warn("Failed to open settings file: {}",
-               settings_path.string().c_str());
+    auto text = read_settings_file(settings_path);
+    if (!text)
       return false;
-    }
-    std::string raw((std::istreambuf_iterator<char>(ifs)),
-                    std::istreambuf_iterator<char>());
-    ifs.close();
+    const std::string &raw = *text;
     std::string error;
     if (!settings_string::deserialize_json(raw, provider->data, &error)) {
       log_error("Failed to parse settings JSON: {}", error.c_str());
@@ -120,15 +122,10 @@ struct settings : developer::Plugin {
   template <typename SettingsData>
   static bool load_from_bitsery(ProvidesSettings<SettingsData> *provider,
                                 const fs::path &settings_path) {
-    std::ifstream ifs(settings_path);
-    if (!ifs.is_open()) {
-      log_warn("Failed to open settings file: {}",
-               settings_path.string().c_str());
+    auto text = read_settings_file(settings_path);
+    if (!text)
       return false;
-    }
-    std::string buf_str((std::istreambuf_iterator<char>(ifs)),
-                        std::istreambuf_iterator<char>());
-    ifs.close();
+    const std::string &buf_str = *text;
     std::string error;
     if (!settings_string::deserialize_bitsery(buf_str, provider->data,
                                               &error)) {
@@ -145,15 +142,10 @@ struct settings : developer::Plugin {
   template <typename SettingsData>
   static bool load_from_raw_string(ProvidesSettings<SettingsData> *provider,
                                    const fs::path &settings_path) {
-    std::ifstream ifs(settings_path);
-    if (!ifs.is_open()) {
-      log_warn("Failed to open settings file: {}",
-               settings_path.string().c_str());
+    auto text = read_settings_file(settings_path);
+    if (!text)
       return false;
-    }
-    std::string content((std::istreambuf_iterator<char>(ifs)),
-                        std::istreambuf_iterator<char>());
-    ifs.close();
+    const std::string &content = *text;
     std::string error;
     if (!settings_string::deserialize_raw(content, provider->data, &error)) {
       log_error("Failed to parse settings from raw string: {}", error.c_str());

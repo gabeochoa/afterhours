@@ -1,9 +1,3 @@
-// plant G3(a): settings as a string, with nothing set up first.
-//
-// This file includes settings_string.h and the standard library, and that's
-// the whole setup. There's no Entity, no SystemManager and no singleton
-// anywhere below, because that's the case plant is in: a callback app with
-// one save blob can't register a plugin to get its volume back.
 #include <afterhours/src/plugins/settings_string.h>
 
 #include <cstdio>
@@ -21,7 +15,6 @@ void check(bool ok, const char *what) {
   }
 }
 
-// The shape plant asked for: a couple of volumes and a flag.
 struct Plant {
   int volume = 50;
   std::string name = "hi";
@@ -61,7 +54,6 @@ struct Plant {
 int main() {
   namespace ss = afterhours::settings_string;
 
-  // Round trip, fresh text.
   Plant want{80, "wasteland", true, false};
   auto text = ss::serialize_json(want);
   check(text.has_value(), "serialize_json returns text");
@@ -76,8 +68,6 @@ int main() {
   check(text && ss::serialize_json(got) == text,
         "second serialize is byte-identical");
 
-  // The web case in miniature: settings ride inside a blob the game owns,
-  // which is the whole reason a string was asked for.
   std::string blob = "{\"run\": 7, \"settings\": " + *text + "}";
   auto outer = json::parse(blob);
   Plant from_blob{};
@@ -86,7 +76,6 @@ int main() {
   check(from_blob.volume == 80 && outer["run"].get<int>() == 7,
         "blob kept its own key and the settings");
 
-  // Comments and trailing commas, then the previous text handed back.
   const std::string original =
       "// user settings -- do not lose me\n"
       "{\n"
@@ -104,7 +93,6 @@ int main() {
   loaded.volume = 81;
   auto resaved = ss::serialize_json(loaded, original);
   check(resaved.has_value(), "reserialize with previous text");
-  // Exactly what the file save promises, since it's the same code now.
   check(resaved &&
             resaved->find("// user settings -- do not lose me") !=
                 std::string::npos,
@@ -116,20 +104,14 @@ int main() {
         "changed value written");
   check(resaved && resaved->find("\"name\": \"hi\",") != std::string::npos,
         "unchanged line byte-stable");
-  // Not a wishlist item, just the truth: splice drops members the new
-  // document doesn't carry, so an unknown key doesn't survive a save here
-  // any more than it does in the file.
   check(resaved &&
             resaved->find("removed_long_ago") == std::string::npos,
         "unknown key dropped on save, same as the file path");
 
-  // A previous text we can't use isn't an error, it's just a fresh dump.
   auto fresh = ss::serialize_json(loaded, "{ this was never json");
   check(fresh && fresh->find("\"volume\": 81") != std::string::npos,
         "unusable previous text falls back to a fresh dump");
 
-  // Malformed input: false, an error worth reading, and the caller's good
-  // settings still standing.
   Plant keeper{7, "keep me", true, false};
   std::string error;
   check(!ss::deserialize_json("{ \"volume\": oops,, }", keeper, &error),
@@ -142,8 +124,6 @@ int main() {
   check(!ss::deserialize_json("{\"volume\": 80", keeper),
         "truncated text refused");
 
-  // Missing keys are the data type's defaults, not an error: an old blob
-  // from before static_ripe existed still loads.
   Plant old{1, "x", true, false};
   check(ss::deserialize_json("{\"volume\": 33}", old), "partial blob loads");
   check(old.volume == 33 && old.name == "hi" && !old.static_ripe,
@@ -153,17 +133,12 @@ int main() {
         "empty object is all defaults");
   check(empty_object.volume == 50, "empty object volume is the default");
 
-  // A throwing serializer returns nothing instead of half a string.
   Plant bad{1, "x", false, true};
   std::string ser_error;
   check(!ss::serialize_json(bad, {}, &ser_error).has_value(),
         "throwing to_json gives no text");
   check(ser_error == "to_json said no", "throwing to_json reports its words");
 
-  // The raw format and the macro-picked default. With no format macro
-  // defined the default is the raw string, which is what
-  // settings::load()/save() have always done -- surprising, but matching
-  // it beats inventing a second default.
   auto raw = ss::serialize_raw(want);
   check(raw && *raw == "80|wasteland|1", "raw string is the type's own");
   Plant raw_back{};
