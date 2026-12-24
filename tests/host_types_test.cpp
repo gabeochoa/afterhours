@@ -1,7 +1,4 @@
-// A rectangle, a capture buffer, and low level draw state, with no ECS.
-// The host also replaces Vector2Type before any afterhours header, which
-// is the contract host_types.h has to keep now that config.h arrives
-// first.
+// No ECS, and host Vector2Type replacement still wins.
 
 #define AFTER_HOURS_USE_NONE 1
 
@@ -21,17 +18,9 @@ struct HostVec2 {
 
 using namespace afterhours;
 
-static int checks = 0;
-static int failures = 0;
-
-static void check(bool cond, const char *expr, int line) {
-  checks++;
-  if (!cond) {
-    failures++;
-    std::fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-  }
-}
-#define CHECK(expr) check((expr), #expr, __LINE__)
+static int checks = 0, failures = 0;
+#define CHECK(e) do { ++checks; if (!(e)) { ++failures; \
+  std::fprintf(stderr, "  FAIL: %s  (line %d)\n", #e, __LINE__); } } while (0)
 
 static_assert(std::is_same_v<Vector2Type, HostVec2>);
 static_assert(distance_sq(HostVec2{0.f, 0.f}, HostVec2{3.f, 4.f}) == 25.f);

@@ -1,12 +1,6 @@
 #pragma once
 
-// The types a game can replace, and nothing else.
-//
-// Vector2Type and friends are raylib types on raylib, small structs of
-// ours elsewhere, and whatever the host defined before including this if
-// it had an opinion. They used to live in developer.h below the whole ECS,
-// so a rectangle cost entity queries and systems. developer.h still
-// includes this header, so every old spelling keeps working.
+// Host-replaceable types only; developer.h re-exports this.
 
 #include "config.h"
 
