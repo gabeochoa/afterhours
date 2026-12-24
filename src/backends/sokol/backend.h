@@ -174,25 +174,14 @@ inline void apply_headless_resize() {
   graphics::render_scale() = scale;
 }
 
-// Every GPU readback goes through here first, because the queue makes an
-// open pass unrecoverable rather than merely stale. Sokol enqueues the
-// frame's Metal command buffer when the pass begins and commits it at
-// frame end; a capture commits a later blit and waits for it, and on a
-// serial queue that wait can never finish. Vulkan is no kinder -- its
-// readback transitions and copies an image the unsubmitted pass is still
-// recording into.
-//
-// Refusing is the honest answer here. Deferring would have to return
-// pixels that don't exist yet, and closing the pass just to reopen it
-// loses the camera stack and, on an MSAA target whose store action is
-// don't-care, the contents themselves. So the pass stays exactly as the
-// caller left it and the log says where the call belongs.
-//
-// An ended pass is a different story: end_texture_mode() closes it
-// without committing, which leaves the same enqueued buffer ahead of the
-// blit. Commit that work and the readback can proceed normally. The rgba
-// path always did this on its own; sharing it means capture_frame and
-// the PNG paths can't disagree with it again.
+// An open pass deadlocks a readback wait on the serial queue; an ended one needs its commit.
+inline void commit_if_dirty() {
+  if (g_frame_dirty) {
+    sg_commit();
+    g_frame_dirty = false;
+  }
+}
+
 inline bool readback_ready(const char *what) {
   if (g_pass_active) {
     log_error("{}: a frame is still being drawn; call it after "
@@ -201,10 +190,7 @@ inline bool readback_ready(const char *what) {
               what);
     return false;
   }
-  if (g_frame_dirty) {
-    sg_commit();
-    g_frame_dirty = false;
-  }
+  commit_if_dirty();
   return true;
 }
 
@@ -967,15 +953,10 @@ struct MetalPlatformAPI {
   static void end_drawing() {
     // Headless: close the offscreen pass (flushes fontstash + sokol_gl draws)
     // and submit the GPU work so the render texture is ready for readback.
-    // A capture of an ended pass may already have committed this frame's
-    // work (see readback_ready), and committing again would hand sokol a
-    // command buffer that doesn't exist. Only commit what's still owed.
+    // A capture may have committed already; sokol asserts on a second commit.
     if (metal_detail::g_headless) {
       ::afterhours::end_texture_mode();
-      if (metal_detail::g_frame_dirty) {
-        sg_commit();
-        metal_detail::g_frame_dirty = false;
-      }
+      metal_detail::commit_if_dirty();
       metal_detail::g_simulated_time +=
           static_cast<double>(get_frame_time());
       return;
@@ -999,10 +980,7 @@ struct MetalPlatformAPI {
       sg_end_pass();
       metal_detail::g_pass_active = false;
     }
-    if (metal_detail::g_frame_dirty) {
-      sg_commit();
-      metal_detail::g_frame_dirty = false;
-    }
+    metal_detail::commit_if_dirty();
   }
 
   static void clear_background(::afterhours::ColorLike auto c) {

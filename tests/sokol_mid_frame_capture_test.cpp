@@ -1,14 +1,4 @@
-// capture_frame used to deadlock when a game called it between
-// begin_drawing() and end_drawing(). Sokol enqueues the frame's Metal
-// command buffer when the pass begins and only commits it at frame end,
-// while the readback commits a later blit and waits for it -- on a serial
-// queue that wait can never finish. The backend now refuses readbacks
-// while a pass is open, and it commits an ended-but-uncommitted pass
-// (end_texture_mode() without end_drawing()) before reading.
-//
-// The dangerous calls here run under an alarm watchdog on purpose. If the
-// guard ever regresses, this binary exits 124 within seconds instead of
-// hanging CI until the job timeout.
+// Dangerous calls run under a watchdog, so a regression exits 124, not a hang.
 
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/image.h>
@@ -50,8 +40,7 @@ static bool logged(const char *needle) {
   return false;
 }
 
-// _exit, not a throw: the deadlock this catches is a kernel wait inside
-// Metal, and there is no unwinding out of it worth trusting.
+// _exit, not a throw; nothing unwinds a Metal kernel wait.
 extern "C" void mid_frame_capture_watchdog(int) {
   static const char message[] =
       "FAIL: a capture call did not return -- the mid-frame readback "
@@ -73,9 +62,21 @@ struct Watchdog {
   Watchdog &operator=(const Watchdog &) = delete;
 };
 
+template <typename F> auto watched(F &&f) {
+  Watchdog watchdog;
+  return f();
+}
+
 static bool near(Color a, Color b) {
   const auto close = [](int x, int y) { return std::abs(x - y) <= 3; };
   return close(a.r, b.r) && close(a.g, b.g) && close(a.b, b.b);
+}
+
+static void check_pass_pixels(const std::optional<afterhours::Image> &image,
+                              Color background, Color card, const char *what) {
+  check(image.has_value() && near(image->pixel(20, 20), background) &&
+            near(image->pixel(400, 300), card),
+        what);
 }
 
 static Color rgba_pixel(const afterhours::RGBACapture &capture, int x,
@@ -88,11 +89,6 @@ static Color rgba_pixel(const afterhours::RGBACapture &capture, int x,
                capture.pixels[i + 2], capture.pixels[i + 3]};
 }
 
-// One ended-but-uncommitted pass in a single colour. end_texture_mode()
-// closes the pass without sg_commit(), so the command buffer is still
-// sitting enqueued on the queue when the readback arrives -- the second
-// way into the same deadlock, and the one capture_render_texture_rgba
-// already committed its way out of.
 static void draw_uncommitted(Color background, Color card) {
   afterhours::begin_texture_mode(g::get_render_texture());
   g::clear_background(background);
@@ -130,9 +126,6 @@ int main() {
   std::filesystem::remove(mid_frame_rt_png);
   const std::filesystem::path shot = "/tmp/wordproc-wp-fr19-capture-frame.png";
 
-  // The frame in the screenshot: half drawn, a capture attempted and
-  // refused, then the rest drawn into the same pass. If the refusal ended
-  // or corrupted the pass, one of the two halves goes missing.
   {
     const Color ink{24, 28, 38, 255};
     const Color teal{28, 110, 104, 255};
@@ -140,9 +133,6 @@ int main() {
     const Color blue{52, 84, 150, 255};
     const Color cream{240, 226, 196, 255};
 
-    // Uploaded before the frame, read back inside it below. A macOS
-    // managed texture takes the same blit-and-wait path as a render
-    // target, so it hung in exactly the same place.
     std::vector<std::uint8_t> magenta(32 * 32 * 4);
     for (size_t i = 0; i < magenta.size(); i += 4) {
       magenta[i] = 214;
@@ -155,19 +145,18 @@ int main() {
 
     g::begin_drawing();
     g::clear_background(ink);
-    afterhours::draw_text_ex(font, "capture_frame refuses mid-frame",
-                             Vector2Type{48, 40}, 38, 0,
-                             Color{245, 246, 248, 255});
-    afterhours::draw_text_ex(
-        font, "The refused call left this pass alone.", Vector2Type{48, 94},
-        23, 0, Color{176, 184, 200, 255});
+    const auto text = [&](const char *value, float x, float y, float size,
+                          Color color) {
+      afterhours::draw_text_ex(font, value, Vector2Type{x, y}, size, 0, color);
+    };
+    text("capture_frame refuses mid-frame", 48, 40, 38, {245, 246, 248, 255});
+    text("The refused call left this pass alone.", 48, 94, 23,
+         {176, 184, 200, 255});
     afterhours::draw_rectangle_rounded(RectangleType{48, 160, 332, 340},
                                        0.06f, 12, teal,
                                        std::bitset<4>().set());
-    afterhours::draw_text_ex(font, "drawn before", Vector2Type{80, 190}, 28,
-                             0, Color{245, 246, 248, 255});
-    afterhours::draw_text_ex(font, "the refused call", Vector2Type{80, 228},
-                             22, 0, Color{196, 226, 222, 255});
+    text("drawn before", 80, 190, 28, {245, 246, 248, 255});
+    text("the refused call", 80, 228, 22, {196, 226, 222, 255});
     afterhours::draw_circle_v(Vector2Type{214, 380}, 68, orange);
 
     bool frame_captured = true;
@@ -205,8 +194,6 @@ int main() {
     check(!std::filesystem::exists(mid_frame_rt_png),
           "the refused capture_render_texture wrote no file");
 #if AFTER_HOURS_HAS_FORMAT && !defined(AFTER_HOURS_LEAN_LOGGING)
-    // The diagnostic is the point of refusing rather than deferring: it
-    // names the call and where the caller should move it.
     check(logged("capture_frame: a frame is still being drawn"),
           "capture_frame logs why it refused");
     check(logged("capture_render_texture_rgba: a frame is still being drawn"),
@@ -218,17 +205,13 @@ int main() {
     afterhours::draw_rectangle_rounded(RectangleType{420, 160, 332, 340},
                                        0.06f, 12, blue,
                                        std::bitset<4>().set());
-    afterhours::draw_text_ex(font, "drawn after", Vector2Type{452, 190}, 28,
-                             0, Color{245, 246, 248, 255});
-    afterhours::draw_text_ex(font, "into the same pass",
-                             Vector2Type{452, 228}, 22, 0,
-                             Color{190, 206, 235, 255});
+    text("drawn after", 452, 190, 28, {245, 246, 248, 255});
+    text("into the same pass", 452, 228, 22, {190, 206, 235, 255});
     afterhours::draw_rectangle_rounded(RectangleType{500, 312, 172, 136},
                                        0.14f, 12, cream,
                                        std::bitset<4>().set());
-    afterhours::draw_text_ex(
-        font, "captured after end_drawing() — both halves, correct pixels",
-        Vector2Type{48, 532}, 23, 0, Color{176, 184, 200, 255});
+    text("captured after end_drawing() — both halves, correct pixels", 48,
+         532, 23, {176, 184, 200, 255});
     g::end_drawing();
 
     check(g::capture_frame(shot),
@@ -247,7 +230,6 @@ int main() {
             "the panel drawn after the refusal, same pass");
       check(near(image->pixel(586, 380), cream), "and its card");
     }
-    // Untouched default path: the readbacks every other sokol test uses.
     const auto rgba =
         afterhours::capture_render_texture_rgba(g::get_render_texture());
     check(rgba.has_value() && near(rgba_pixel(*rgba, 214, 380), orange),
@@ -259,82 +241,58 @@ int main() {
           "and the texture reads back fine after the frame");
   }
 
-  // Ended but uncommitted, once per entry point, because the first
-  // readback is the one that has to commit. Each pass gets its own
-  // colours so a stale frame can't pass for the new one.
   {
     const Color plum{86, 44, 96, 255};
     const Color gold{214, 164, 64, 255};
     draw_uncommitted(plum, gold);
     const auto path = dir / "afterhours-uncommitted-frame.png";
-    bool ok = false;
-    {
-      Watchdog watchdog;
-      ok = g::capture_frame(path);
-    }
-    check(ok, "capture_frame commits an ended pass instead of hanging");
-    const auto image = afterhours::load_image(path);
-    check(image.has_value() && near(image->pixel(20, 20), plum) &&
-              near(image->pixel(400, 300), gold),
-          "and reads the pass that had not been committed");
+    check(watched([&] { return g::capture_frame(path); }),
+          "capture_frame commits an ended pass instead of hanging");
+    check_pass_pixels(afterhours::load_image(path), plum, gold,
+                      "and reads the pass that had not been committed");
   }
   {
     const Color slate{58, 68, 84, 255};
     const Color rose{204, 96, 110, 255};
     draw_uncommitted(slate, rose);
     const auto path = dir / "afterhours-uncommitted-rt.png";
-    bool ok = false;
-    {
-      Watchdog watchdog;
-      ok = afterhours::capture_render_texture(g::get_render_texture(), path);
-    }
-    check(ok, "capture_render_texture commits an ended pass too");
-    const auto image = afterhours::load_image(path);
-    check(image.has_value() && near(image->pixel(20, 20), slate) &&
-              near(image->pixel(400, 300), rose),
-          "with that pass's pixels");
+    check(watched([&] {
+            return afterhours::capture_render_texture(g::get_render_texture(),
+                                                      path);
+          }),
+          "capture_render_texture commits an ended pass too");
+    check_pass_pixels(afterhours::load_image(path), slate, rose,
+                      "with that pass's pixels");
   }
   {
     const Color moss{64, 88, 56, 255};
     const Color sand{226, 204, 160, 255};
     draw_uncommitted(moss, sand);
-    std::optional<afterhours::PNGCapture> png;
-    {
-      Watchdog watchdog;
-      png = afterhours::capture_render_texture_png(g::get_render_texture());
-    }
+    const auto png = watched(
+        [] { return afterhours::capture_render_texture_png(g::get_render_texture()); });
     check(png.has_value(), "capture_render_texture_png commits an ended pass");
-    const auto image =
-        png ? afterhours::decode_image(png->bytes) : std::nullopt;
-    check(image.has_value() && near(image->pixel(20, 20), moss) &&
-              near(image->pixel(400, 300), sand),
-          "with that pass's pixels in the PNG");
+    check_pass_pixels(png ? afterhours::decode_image(png->bytes) : std::nullopt,
+                      moss, sand, "with that pass's pixels in the PNG");
   }
   {
     const Color rust{140, 68, 44, 255};
     const Color sky{120, 172, 214, 255};
     draw_uncommitted(rust, sky);
-    std::optional<afterhours::RGBACapture> rgba;
-    {
-      Watchdog watchdog;
-      rgba = afterhours::capture_render_texture_rgba(g::get_render_texture());
-    }
+    const auto rgba = watched(
+        [] { return afterhours::capture_render_texture_rgba(g::get_render_texture()); });
     check(rgba.has_value() && near(rgba_pixel(*rgba, 20, 20), rust) &&
               near(rgba_pixel(*rgba, 400, 300), sky),
           "the rgba readback still commits an ended pass, as it always did");
   }
 
-  // The capture above committed the frame, so a caller who then ends the
-  // frame as usual mustn't commit a command buffer that no longer exists
-  // -- sokol asserts on that in a debug build.
   {
     draw_uncommitted(Color{44, 52, 72, 255}, Color{232, 200, 120, 255});
-    {
-      Watchdog watchdog;
-      check(afterhours::capture_render_texture_rgba(g::get_render_texture())
-                .has_value(),
-            "capturing an ended pass commits it");
-    }
+    check(watched([] {
+            return afterhours::capture_render_texture_rgba(
+                       g::get_render_texture())
+                .has_value();
+          }),
+          "capturing an ended pass commits it");
     g::end_drawing(); // reaching the next line is the point
     const auto rgba =
         afterhours::capture_render_texture_rgba(g::get_render_texture());
@@ -343,8 +301,6 @@ int main() {
           "end_drawing after that capture commits nothing twice");
   }
 
-  // A refusal doesn't poison anything: the next ordinary frame renders
-  // and captures normally, and an empty texture stays a quiet false.
   {
     g::begin_drawing();
     g::clear_background(Color{16, 20, 28, 255});

@@ -466,14 +466,7 @@ inline void begin_frame() {
   }
 }
 
-// Capture a completed frame, so call this after end_frame() or
-// end_drawing(). No backend promises you the half-drawn frame, and sokol
-// says so out loud: while a pass is open it returns false, logs where the
-// call belongs, and leaves the pass untouched, because its readback waits
-// for GPU work the open pass hasn't committed and used to deadlock there.
-// The render-texture and texture readbacks in drawing_helpers.h follow
-// the same rule on sokol. A pass you've ended is fine even if you haven't
-// committed it -- the backend commits that work before it reads.
+// Capture a completed frame; sokol refuses, loudly, while a pass is open.
 inline bool capture_frame(const std::filesystem::path &path) {
   auto &backend = get_backend();
   if (backend.capture_frame) {
