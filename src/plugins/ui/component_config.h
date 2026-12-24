@@ -826,8 +826,7 @@ struct ComponentConfig {
     focus_scope = scope;
     return *this;
   }
-  /// One Tab stop for the subtree: WidgetUp/WidgetDown move between its
-  /// focusable descendants, Tab moves to the next group or plain stop.
+  /// One Tab stop for the subtree; arrows move inside it.
   ComponentConfig &with_focus_group(bool group = true) {
     focus_group = group;
     return *this;

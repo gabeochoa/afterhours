@@ -360,37 +360,29 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return id;
   }
 
-  [[nodiscard]] EntityID tray_parent_of(EntityID id) const {
-    if (id < 0)
-      return ROOT;
-    OptEntity opt = UICollectionHolder::getEntityForID(id);
-    if (!opt.valid() || !opt.asE().template has<UIComponent>())
-      return ROOT;
-    const EntityID parent = opt.asE().template get<UIComponent>().parent;
-    if (parent < 0)
-      return ROOT;
-    OptEntity parent_opt = UICollectionHolder::getEntityForID(parent);
-    return parent_opt.valid() && parent_opt.asE().template has<HasTray>()
-               ? parent
+  [[nodiscard]] EntityID ui_parent_of(EntityID id) const {
+    OptEntity opt = id < 0 ? OptEntity{} : UICollectionHolder::getEntityForID(id);
+    return opt.valid() && opt.asE().template has<UIComponent>()
+               ? opt.asE().template get<UIComponent>().parent
                : ROOT;
+  }
+
+  template <typename C> [[nodiscard]] bool entity_has(EntityID id) const {
+    OptEntity opt = id < 0 ? OptEntity{} : UICollectionHolder::getEntityForID(id);
+    return opt.valid() && opt.asE().template has<C>();
+  }
+
+  [[nodiscard]] EntityID tray_parent_of(EntityID id) const {
+    const EntityID parent = ui_parent_of(id);
+    return entity_has<HasTray>(parent) ? parent : ROOT;
   }
 
   // Ancestors only, so a clickable group root stays its own stop.
   [[nodiscard]] EntityID nearest_focus_group(EntityID id) const {
     EntityID cur = id;
-    for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
-      OptEntity opt = UICollectionHolder::getEntityForID(cur);
-      if (!opt.valid() || !opt.asE().template has<UIComponent>())
-        return ROOT;
-      cur = opt.asE().template get<UIComponent>().parent;
-      if (cur < 0)
-        return ROOT;
-      OptEntity parent = UICollectionHolder::getEntityForID(cur);
-      if (!parent.valid())
-        return ROOT;
-      if (parent.asE().template has<FocusGroup>())
+    for (int depth = 0; depth < 64 && (cur = ui_parent_of(cur)) >= 0; ++depth)
+      if (entity_has<FocusGroup>(cur))
         return cur;
-    }
     return ROOT;
   }
 
@@ -736,8 +728,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
         break;
       if (cur.asE().template has<Inert>())
         return false;
-      // Depth 1 is the parent: a tray is the Tab stop, its direct children
-      // are not, and no public skip flag has to be borrowed to say so.
+      // Depth 1 is the parent; a tray is the stop, its children are not.
       if (for_tab && depth == 1 && cur.asE().template has<HasTray>())
         return false;
       if (!cur.asE().template has<UIComponent>())
@@ -815,6 +806,12 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return scoped;
   }
 
+  static size_t wrapped_index(size_t at, int dir, size_t count) {
+    const long n = static_cast<long>(count);
+    const long idx = (static_cast<long>(at) + dir) % n;
+    return static_cast<size_t>(idx < 0 ? idx + n : idx);
+  }
+
   void move_focus_in(const std::vector<EntityID> &ids, EntityID current,
                      int dir) {
     if (ids.empty())
@@ -824,9 +821,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       set_focus(dir < 0 ? ids.back() : ids.front(), FocusSource::Explicit);
       return;
     }
-    const long n = static_cast<long>(ids.size());
-    const long idx = (static_cast<long>(it - ids.begin()) + dir) % n;
-    set_focus(ids[static_cast<size_t>(idx < 0 ? idx + n : idx)],
+    set_focus(ids[wrapped_index(static_cast<size_t>(it - ids.begin()), dir,
+                                ids.size())],
               FocusSource::Explicit);
   }
 
@@ -838,8 +834,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return tray == ROOT ? focus_id : tray;
   }
 
-  // Tab. A focus group collapses to one stop at the place its first member
-  // holds in tree order; a FocusScope still confines the whole walk first.
+  // Tab: a group is one stop, at its first member's place in tree order.
   void move_focus(int dir) {
     const std::vector<EntityID> order = build_tab_order();
     focus_order = order;
@@ -870,14 +865,9 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       if (std::find(stops[i].members.begin(), stops[i].members.end(),
                     current) != stops[i].members.end())
         at = i;
-    size_t next = 0;
-    if (at == stops.size()) {
-      next = dir < 0 ? stops.size() - 1 : 0;
-    } else {
-      const long n = static_cast<long>(stops.size());
-      const long idx = (static_cast<long>(at) + dir) % n;
-      next = static_cast<size_t>(idx < 0 ? idx + n : idx);
-    }
+    const size_t next = at == stops.size()
+                            ? (dir < 0 ? stops.size() - 1 : 0)
+                            : wrapped_index(at, dir, stops.size());
     const Stop &stop = stops[next];
     EntityID entry = stop.members.front();
     if (stop.group != ROOT) {
@@ -893,9 +883,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     set_focus(entry, FocusSource::Explicit);
   }
 
-  // Arrows wrap inside the nearest group, as trays and Tab already wrap.
-  // Outside a group they keep the old flat walk, so entering one from either
-  // side lands on the end you came from.
+  // Arrows wrap inside a group; outside one they keep the flat walk.
   void move_focus_arrow(int dir) {
     const std::vector<EntityID> order = build_tab_order();
     focus_order = order;
@@ -940,11 +928,9 @@ template <typename InputAction> struct UIContext final : BaseComponent {
         }
       }
       if (arrow_dir != 0) {
-        if (arrow_dir > 0) {
-          if constexpr (magic_enum::enum_contains<InputAction>("WidgetMod")) {
-            if (is_held_down(InputAction::WidgetMod))
-              arrow_dir = -1;
-          }
+        if constexpr (magic_enum::enum_contains<InputAction>("WidgetMod")) {
+          if (arrow_dir > 0 && is_held_down(InputAction::WidgetMod))
+            arrow_dir = -1;
         }
         move_focus_arrow(arrow_dir);
       } else if (tab_dir > 0) {

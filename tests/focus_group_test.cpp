@@ -57,6 +57,20 @@ void heading(ImmTestHarness &h, Entity &parent, int slot,
           .with_skip_grid_snap(true));
 }
 
+EntityID row_button(ImmTestHarness &h, Entity &parent, int slot,
+                    ComponentConfig config) {
+  return button(h.context(), mk(parent, slot), config).ent().id;
+}
+
+EntityID corner_button(ImmTestHarness &h, int slot, const char *label,
+                       float x) {
+  return row_button(h, h.root(), slot,
+                    row_config(label)
+                        .with_size({pixels(120), pixels(44)})
+                        .with_margin(Margin::all(pixels(0)))
+                        .with_absolute_position(x, 48));
+}
+
 struct Groups {
   EntityID before, level_group, easy, locked, hard, off, option_group, music,
       motion, after;
@@ -66,48 +80,24 @@ Groups build_groups(ImmTestHarness &h) {
   auto &ctx = h.context();
   h.begin_frame();
   Groups g{};
-  g.before = button(ctx, mk(h.root(), 0),
-                    row_config("Back")
-                        .with_size({pixels(120), pixels(44)})
-                        .with_margin(Margin::all(pixels(0)))
-                        .with_absolute_position(60, 48))
-                 .ent()
-                 .id;
+  g.before = corner_button(h, 0, "Back", 60);
   auto levels = div(ctx, mk(h.root(), 1),
                     panel_config(60, 130, 310, 340).with_focus_group());
   g.level_group = levels.ent().id;
   heading(h, levels.ent(), 0, "LEVELS  -  arrows stay here");
-  g.easy = button(ctx, mk(levels.ent(), 1), row_config("First broadcast"))
-               .ent()
-               .id;
-  g.locked = button(ctx, mk(levels.ent(), 2),
-                    row_config("Finale  (locked)").with_skip_tabbing(true))
-                 .ent()
-                 .id;
-  g.hard = button(ctx, mk(levels.ent(), 3), row_config("Live debate"))
-               .ent()
-               .id;
-  g.off = button(ctx, mk(levels.ent(), 4),
-                 row_config("Unavailable").with_disabled(true))
-              .ent()
-              .id;
+  g.easy = row_button(h, levels.ent(), 1, row_config("First broadcast"));
+  g.locked = row_button(h, levels.ent(), 2,
+                        row_config("Finale  (locked)").with_skip_tabbing(true));
+  g.hard = row_button(h, levels.ent(), 3, row_config("Live debate"));
+  g.off = row_button(h, levels.ent(), 4,
+                     row_config("Unavailable").with_disabled(true));
   auto options = div(ctx, mk(h.root(), 2),
                      panel_config(430, 130, 310, 340).with_focus_group());
   g.option_group = options.ent().id;
   heading(h, options.ent(), 0, "OPTIONS  -  Tab comes here");
-  g.music = button(ctx, mk(options.ent(), 1), row_config("Music"))
-                .ent()
-                .id;
-  g.motion = button(ctx, mk(options.ent(), 2), row_config("Reduce motion"))
-                 .ent()
-                 .id;
-  g.after = button(ctx, mk(h.root(), 3),
-                   row_config("Apply")
-                       .with_size({pixels(120), pixels(44)})
-                       .with_margin(Margin::all(pixels(0)))
-                       .with_absolute_position(620, 48))
-                .ent()
-                .id;
+  g.music = row_button(h, options.ent(), 1, row_config("Music"));
+  g.motion = row_button(h, options.ent(), 2, row_config("Reduce motion"));
+  g.after = corner_button(h, 3, "Apply", 620);
   h.layout_only();
   return g;
 }
@@ -120,30 +110,19 @@ TrayScene build_tray(ImmTestHarness &h) {
   auto &ctx = h.context();
   h.begin_frame();
   TrayScene t{};
-  t.before = button(ctx, mk(h.root(), 0),
-                    row_config("Back")
-                        .with_size({pixels(120), pixels(44)})
-                        .with_margin(Margin::all(pixels(0)))
-                        .with_absolute_position(80, 48))
-                 .ent()
-                 .id;
+  t.before = corner_button(h, 0, "Back", 80);
   auto list = tray(ctx, mk(h.root(), 2),
                    panel_config(80, 130, 330, 390)
                        .with_flex_direction(FlexDirection::Column));
   t.tray_id = list.ent().id;
   heading(h, list.ent(), 0, "DIFFICULTY");
-  t.easy = button(ctx, mk(list.ent(), 1), row_config("Relaxed")).ent().id;
-  t.normal =
-      button(ctx, mk(list.ent(), 2), row_config("Broadcast")).ent().id;
-  t.locked = button(ctx, mk(list.ent(), 3),
-                    row_config("Finale  (locked)").with_skip_tabbing(true))
-                 .ent()
-                 .id;
-  t.hard = button(ctx, mk(list.ent(), 4), row_config("Live")).ent().id;
-  t.off = button(ctx, mk(list.ent(), 5),
-                 row_config("Unavailable").with_disabled(true))
-              .ent()
-              .id;
+  t.easy = row_button(h, list.ent(), 1, row_config("Relaxed"));
+  t.normal = row_button(h, list.ent(), 2, row_config("Broadcast"));
+  t.locked = row_button(h, list.ent(), 3,
+                        row_config("Finale  (locked)").with_skip_tabbing(true));
+  t.hard = row_button(h, list.ent(), 4, row_config("Live"));
+  t.off = row_button(h, list.ent(), 5,
+                     row_config("Unavailable").with_disabled(true));
   auto note = div(ctx, mk(h.root(), 3),
                   panel_config(450, 130, 300, 390));
   heading(h, note.ent(), 0, "POINTER");
@@ -159,13 +138,7 @@ TrayScene build_tray(ImmTestHarness &h) {
           .with_alignment(TextAlignment::Left)
           .with_skip_tabbing(true)
           .with_skip_grid_snap(true));
-  t.after = button(ctx, mk(h.root(), 4),
-                   row_config("Apply")
-                       .with_size({pixels(120), pixels(44)})
-                       .with_margin(Margin::all(pixels(0)))
-                       .with_absolute_position(620, 48))
-                .ent()
-                .id;
+  t.after = corner_button(h, 4, "Apply", 620);
   h.layout_only();
   return t;
 }
@@ -238,16 +211,20 @@ void hover(ImmTestHarness &h, EntityID id) {
   derive(h);
 }
 
-void click(ImmTestHarness &h, EntityID id) {
-  h.context().focus_source = FocusSource::Grab;
-  h.context().active_id = h.context().ROOT;
-  point_at(h, id, true);
+void clicks_pass(ImmTestHarness &h) {
   HandleClicks<Action> clicks;
   clicks.context = &h.context();
   for (Entity *e : ui_entities(h))
     if (e->has<HasClickListener>())
       clicks.for_each_with(*e, e->get<UIComponent>(),
                            e->get<HasClickListener>(), 0.f);
+}
+
+void click(ImmTestHarness &h, EntityID id) {
+  h.context().focus_source = FocusSource::Grab;
+  h.context().active_id = h.context().ROOT;
+  point_at(h, id, true);
+  clicks_pass(h);
   h.context().mouse.left_down = false;
   h.context().mouse.just_pressed = false;
 }
@@ -332,7 +309,6 @@ TEST(groups_are_one_tab_stop_and_arrows_wrap_inside) {
   press(h, Action::WidgetUp);
   CHECK(ctx.has_focus(g.hard));
 
-  // Outside a group the arrows keep the flat walk they always had.
   ctx.set_focus(g.before);
   press(h, Action::WidgetDown);
   CHECK(ctx.has_focus(g.easy));
@@ -373,7 +349,6 @@ TEST(a_group_whose_member_went_away_falls_back_to_its_first) {
   press(h, Action::WidgetNext);
   CHECK(ctx.has_focus(g.music));
   ctx.remove_input_gate("test");
-  // A gate over a whole group removes that stop, not just its entry.
   ctx.add_input_gate("test", [&](EntityID id) {
     return id != g.music && id != g.motion;
   });
@@ -497,7 +472,6 @@ TEST(tray_children_are_pointer_focusable_not_tab_stops) {
   CHECK(ctx.visual_focus_id == t.normal);
   CHECK(list.get<HasTray>().selection_index == 1);
 
-  // Tabbing runs first and must leave the arrow for the tray.
   press(h, Action::WidgetDown);
   CHECK(ctx.has_focus(t.normal));
   tray_pass(h, t.tray_id);
@@ -510,7 +484,6 @@ TEST(tray_children_are_pointer_focusable_not_tab_stops) {
   CHECK(ctx.has_focus(t.easy));
   CHECK(list.get<HasTray>().selection_index == 0);
 
-  // The child is live focus at the end of the frame, at the tray's slot.
   ctx.focused_ids.clear();
   tabbing_pass(h);
   CHECK(ctx.focused_ids.contains(t.easy));
@@ -552,20 +525,13 @@ TEST(locked_and_disabled_tray_rows_refuse_the_pointer) {
   tray_pass(h, t.tray_id);
   CHECK(list.get<HasTray>().selection_index == 2);
 
-  // WidgetPress on the focused child fires that child once. The tray only
-  // propagates its own press, so it does not fire the child a second time.
   int child_fired = 0;
   UICollectionHolder::getEntityForID(t.hard)
       .asE()
       .get<HasClickListener>()
       .cb = [&](Entity &) { ++child_fired; };
   ctx.last_action = Action::WidgetPress;
-  HandleClicks<Action> clicks;
-  clicks.context = &ctx;
-  for (Entity *e : ui_entities(h))
-    if (e->has<HasClickListener>())
-      clicks.for_each_with(*e, e->get<UIComponent>(),
-                           e->get<HasClickListener>(), 0.f);
+  clicks_pass(h);
   tray_pass(h, t.tray_id);
   CHECK(child_fired == 1);
 }
@@ -576,14 +542,14 @@ TEST(hovering_an_open_dropdown_option_does_not_close_it) {
   std::vector<std::string> opts = {"One", "Two", "Three"};
   size_t idx = 0;
   const auto emit = [&] {
+    h.begin_frame();
     dropdown(ctx, mk(h.root(), 0), opts, idx,
              ComponentConfig{}
                  .with_size(ComponentSize{pixels(180), pixels(32)})
                  .with_absolute_position(60.f, 60.f));
+    h.layout_only();
   };
-  h.begin_frame();
   emit();
-  h.layout_only();
   Entity *dd = nullptr;
   for (Entity *e : ui_entities(h))
     if (e->has<HasDropdownState>())
@@ -592,17 +558,13 @@ TEST(hovering_an_open_dropdown_option_does_not_close_it) {
   if (!dd)
     return;
   dd->get<HasDropdownState>().on = true;
-  h.begin_frame();
   emit();
-  h.layout_only();
   UIComponent *option = h.find("dropdown_opt_1");
   CHECK(option != nullptr);
   if (!option)
     return;
   ctx.set_focus(option->id, FocusSource::Pointer);
-  h.begin_frame();
   emit();
-  h.layout_only();
   CHECK(dd->get<HasDropdownState>().on);
   CHECK(h.find("dropdown_options_tray") != nullptr);
 }

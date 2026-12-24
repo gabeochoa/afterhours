@@ -1159,8 +1159,7 @@ struct CloseDropdownOnClickOutside : System<HasDropdownState, UIComponent> {
   }
 };
 
-// One eligibility check, asked two ways. Only the Tab form skips a tray's
-// direct children; with_skip_tabbing and SkipWhenTabbing refuse both.
+// Only the Tab form skips tray children; explicit skips refuse both.
 template <typename InputAction>
 bool can_be_focused(UIContext<InputAction> &ctx, const Entity &e) {
   return !e.hasTag(UITag::DrawOnly) && ctx.is_tab_focusable(e);
@@ -1195,8 +1194,7 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
       context->process_tabbing(entity.id);
       return;
     }
-    // A tray child the pointer put focus on is live focus, and Tab still has
-    // to be able to leave it.
+    // Pointer focus is live focus, and Tab still has to leave it.
     if (can_be_pointer_focused(*context, entity)) {
       context->focused_ids.insert(entity.id);
       if (context->has_focus(entity.id))
@@ -1247,8 +1245,7 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
     int count = (int)tray.navigable_children.size();
     tray.selection_index = std::clamp(tray.selection_index, 0, count - 1);
 
-    // Follow the mouse, so hovering or clicking an item moves selection
-    // with it and the next arrow press does not jump somewhere unrelated.
+    // Follow the mouse, so the next arrow press does not jump.
     for (int i = 0; i < count; i++) {
       const EntityID cid = tray.navigable_children[(size_t)i];
       if (cid != context->hot_id)
