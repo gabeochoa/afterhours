@@ -1,9 +1,4 @@
-// Textured cube/quad pixels: a checker with red and blue corner cells,
-// rendered front-on with culling and depth testing on. Tilted winding
-// would show the far interior (mirrored corners, smaller silhouette),
-// clamp-stretched tiling would put tile-1 cells where tile-3 cells belong, and a
-// flipped V would put the red cell at the bottom. The same file runs on
-// raylib and sokol; none gets its own record test.
+// Asymmetric checker, culling and depth on: winding, clamp, and V flips all show.
 
 #include <cmath>
 #include <cstdio>
@@ -59,9 +54,7 @@ static Box bbox(const RGBACapture &c) {
   return b;
 }
 
-// Every checker cell centre along one row of cells, against the image
-// that was uploaded. Counting row transitions instead would count
-// sokol's filtered cell edges as cells of their own.
+// Cell centres: transitions would count filtered edges as cells.
 static int cells_match(const RGBACapture &c, Box b, int tile_x, int tile_y) {
   const int cell_y = 2;
   const int y = b.y0 + static_cast<int>((b.y1 - b.y0 + 1) *
@@ -104,8 +97,6 @@ int main() {
     return 0;
   }
 
-  // 64x64 checker, 8 cells across. Red top-left and blue bottom-right
-  // break every symmetry a plain checker would hide.
   std::vector<std::uint8_t> pixels(64 * 64 * 4);
   for (int y = 0; y < 64; y++)
     for (int x = 0; x < 64; x++) {
@@ -149,7 +140,6 @@ int main() {
     return img.value_or(RGBACapture{});
   };
 
-  // Front-on cube, one copy of the image per face.
   const auto cube1 = render("cube_tile1", front_camera(), [&] {
     draw_textured_cube(checker, {0, 0, 0}, {2, 2, 2}, NO_TINT);
   });
@@ -166,7 +156,6 @@ int main() {
   check(near(rel(cube1, b1, 0.94f, 0.94f), 36, 90, 220),
         "blue cell bottom-right: not the mirrored interior");
 
-  // Three copies per axis: the sampler really repeats.
   const auto cube3 = render("cube_tile3", front_camera(), [&] {
     draw_textured_cube(checker, {0, 0, 0}, {2, 2, 2}, NO_TINT, 3, 3, 3);
   });
@@ -177,14 +166,12 @@ int main() {
   check(t3 == 24, "tile 3: all 24 checker cells in place");
   check(b3.x0 == b1.x0 && b3.x1 == b1.x1, "tiling does not move the box");
 
-  // Per-axis tiling: x repeats, y doesn't.
   const auto cubex = render("cube_tile_x3", front_camera(), [&] {
     draw_textured_cube(checker, {0, 0, 0}, {2, 2, 2}, NO_TINT, 3, 1, 1);
   });
   check(cells_match(cubex, bbox(cubex), 3, 1) == 24,
         "tile_x alone repeats across the front");
 
-  // Tint multiplies the image; a light cell under orange is orange.
   const auto tinted = render("cube_tinted", front_camera(), [&] {
     draw_textured_cube(checker, {0, 0, 0}, {2, 2, 2}, Color{255, 128, 0, 255});
   });
@@ -193,7 +180,6 @@ int main() {
   check(orange.r > 200 && orange.g > 80 && orange.g < 170 && orange.b < 60,
         "tint reaches the pixels");
 
-  // The plaque quad: wider than tall, three copies across, one down.
   const auto quad = render("quad_tile3", front_camera(), [&] {
     draw_textured_quad_3d(checker, {-1.3f, 0.7f, 0}, {-1.3f, -0.7f, 0},
                           {1.3f, -0.7f, 0}, {1.3f, 0.7f, 0}, NO_TINT, 3, 1);
@@ -207,8 +193,6 @@ int main() {
   check(near(rel(quad, bq, 0.02f, 0.06f), 220, 40, 36),
         "quad image starts top-left");
 
-  // The matrix stack moves the box, and pop puts things back for the
-  // next draw in the same scene.
   const auto moved = render("cube_matrix", front_camera(), [&] {
     push_matrix();
     translatef(1.1f, 0.4f, 0);
@@ -223,8 +207,6 @@ int main() {
   check((bm.y0 + bm.y1) / 2 < (b1.y0 + b1.y1) / 2 - 10,
         "translatef shifted it up");
 
-  // Empty texture draws nothing, and the texture doesn't stay bound for
-  // whatever draws next.
   auto rt = load_render_texture(W, H);
   begin_texture_mode(rt);
   disable_backface_culling();
@@ -248,7 +230,6 @@ int main() {
           "next 2D draw is flat colour, not checker");
   unload_render_texture(rt);
 
-  // The shot a person looks at: tiled floor, a box on it, a plaque.
   Camera3D hero{};
   hero.position = {4.2f, 3.2f, 6.5f};
   hero.target = {0, 0.2f, 0};

@@ -1,4 +1,3 @@
-
 #pragma once
 #include "../../render_capture.h"
 
@@ -544,8 +543,6 @@ inline void backend_vertex3f(float x, float y, float z) {
   (void)y;
 }
 inline void backend_tex_coord2f(float u, float v) {
-  // The UV is the part of a textured draw a record-only backend can
-  // still tell the truth about, tiling included.
   capture::record("tex_coord", RectangleType{u, v, 0, 0},
                   Color{255, 255, 255, 255}, "");
 }

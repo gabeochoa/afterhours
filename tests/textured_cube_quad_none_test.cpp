@@ -1,6 +1,4 @@
-// None has no rasterizer, so its half of the contract is an honest record:
-// the named draw with its tint and tiling, and every UV the emitter sent
-// (a clamped or dropped tiling would show up as a max UV of 1).
+// Record-only: named draw, tint, tiling, and every UV.
 #define AFTER_HOURS_USE_NONE
 #include <afterhours/src/low_level_draw.h>
 
