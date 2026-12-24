@@ -61,6 +61,7 @@ OUT := $(realpath ..)/output
 $(shell mkdir -p $(OUT))
 
 ALL_TESTS := \
+	sokol_weighted_runs_pixel_test \
 	prompt_bar_test \
 	subtree_rotation_test \
 	window_events_test \
@@ -487,6 +488,7 @@ lighting_zones_test \
 	inline_objects_test \
 	label_word_wrap_test \
 	styled_ellipsis_test \
+	weighted_runs_pixel_test \
 	theme_io_test \
 	tree_view_test \
 	window_helpers_test \
@@ -960,3 +962,7 @@ $(OUT)/image_test $(OUT)/texture_usable_test: LDFLAGS_T += -framework ImageIO -f
 endif
 
 $(OUT)/platform_image_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
+$(OUT)/sokol_weighted_runs_pixel_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_weighted_runs_pixel_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_weighted_runs_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_weighted_runs_pixel_test: ../src/plugins/ui/rendering.h weighted_runs_pixel_cases.h
