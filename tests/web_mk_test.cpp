@@ -1,13 +1,4 @@
-// tools/web.mk defaults, checked by handing real fixture Makefiles to real
-// make and reading what it would run.
-//
-// There's no emcc on the machine this was written on and there isn't one on
-// CI either, so nothing here compiles wasm or clones raylib. `make -n`
-// prints the recipe instead of running it, which is exactly the part this
-// file owns: which paths it guessed, and which flags it put on the link
-// line. Each fixture is a game Makefile of the shape the header comment
-// documents, written into a temp directory with HOME pointed there too, so
-// a developer's real ~/emsdk or an exported EMSDK can't change the answer.
+// Real make, dry runs only: no emcc here, and HOME is a temp dir so a real emsdk cannot leak in.
 
 #include <array>
 #include <cstdio>
@@ -69,10 +60,7 @@ int main() {
   fs::create_directories(home);
 
   int fixture_count = 0;
-  // Writes a game that includes web.mk, with the caller's knobs above the
-  // include, and returns its directory. The game has one source file, a
-  // resources directory, and an empty libraylib.a, because make -n won't
-  // print a link line for a prerequisite it can't find or build.
+  // An empty libraylib.a, or make -n prints no link line.
   auto fixture = [&](const std::string &knobs, bool with_raylib_lib = true) {
     const fs::path dir = base / ("game" + std::to_string(++fixture_count));
     write(dir / "Makefile",
@@ -87,9 +75,6 @@ int main() {
     write(dir / "main.cpp", "int main() { return 0; }\n");
     write(dir / "resources/keep.txt", "x");
     if (with_raylib_lib) {
-      // Default and overridden source trees alike end up with the archive
-      // the fixture will look for; the override case passes its own path in
-      // the knobs and creates it through the same file below.
       write(dir / "output/raylib-src/src/libraylib.a", "");
       write(dir / "output/raylib-src/src/Makefile", "all:\n\t@true\n");
       write(dir / "elsewhere/raylib/src/libraylib.a", "");
@@ -99,14 +84,13 @@ int main() {
   };
 
   auto make = [&](const fs::path &dir, const std::string &args) {
-    // env -u: an activated emsdk in the developer's shell must not leak in.
+    // env -u: an activated emsdk must not leak in.
     return shell("cd '" + dir.string() +
                  "' && env -u EMSDK -u EMSCRIPTEN -u EMSDK_NODE "
                  "-u RAYLIB_WEB_SRC -u WEB_INITIAL_MEMORY HOME='" +
                  home.string() + "' make " + args);
   };
 
-  // --- Defaults, on a machine nobody configured -----------------------------
   {
     const fs::path dir = fixture("");
     const Run knobs = make(dir, "print-knobs");
@@ -132,7 +116,6 @@ int main() {
           "the link line uses the raylib under the build directory");
   }
 
-  // --- Asyncify off, for a callback loop ------------------------------------
   {
     const fs::path dir = fixture("WEB_USE_ASYNCIFY := 0\n");
     const Run dry = make(dir, "-n web-build");
@@ -148,7 +131,6 @@ int main() {
           "a typo'd WEB_USE_ASYNCIFY stops the parse instead of guessing");
   }
 
-  // --- Everything overridden, the way the Windows box already does it -------
   {
     const fs::path dir = fixture(
         "EMSDK := F:/emsdk\n"
@@ -167,7 +149,6 @@ int main() {
           "and nothing tries to clone over a checkout that exists");
   }
 
-  // --- The clone, shown rather than run -------------------------------------
   {
     const fs::path dir = fixture("", /*with_raylib_lib=*/false);
     const Run dry = make(dir, "-n output/raylib-src/src/Makefile");
@@ -199,11 +180,7 @@ int main() {
           "without leaving a directory behind");
   }
 
-  // --- An emsdk found in the home directory ---------------------------------
   {
-    // Fake the layout emsdk installs, Unix node included. em++ isn't on
-    // PATH in this fixture's environment only if the developer hasn't got
-    // one, so check first and say which half ran.
     write(home / "emsdk/upstream/emscripten/em++", "#!/bin/sh\n");
     write(home / "emsdk/node/22.0.0/bin/node", "");
     fs::permissions(home / "emsdk/upstream/emscripten/em++",

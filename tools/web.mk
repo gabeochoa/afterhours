@@ -11,10 +11,7 @@
 #   OBJ_DIR := ./output
 #   include vendor/afterhours/tools/web.mk
 #
-# That is enough on macOS, Linux, and Windows: emsdk defaults to ~/emsdk
-# (em++ already on PATH wins, so a Homebrew emscripten just works), and
-# raylib is cloned into $(OBJ_DIR)/raylib-src on the first web build. Set
-# any of these before the include to say otherwise:
+# Defaults: ~/emsdk (PATH em++ wins), raylib cloned into $(OBJ_DIR)/raylib-src. Overrides:
 #
 #   EMSDK := F:/emsdk                   # an emsdk that isn't in your home dir
 #   RAYLIB_WEB_SRC := /path/to/raylib   # a checkout you already have
@@ -31,8 +28,7 @@
 # Known-good link flags (do not "improve" without re-testing audio):
 #   - no ALLOW_MEMORY_GROWTH (miniaudio ScriptProcessorNode + HEAPF32 views)
 #   - EXPORTED_RUNTIME_METHODS includes HEAPF32
-#   - ASYNCIFY for a blocking main loop (WEB_USE_ASYNCIFY := 0 for a
-#     callback loop; the stack size below goes with it)
+#   - ASYNCIFY for a blocking main loop (WEB_USE_ASYNCIFY := 0 for a callback loop)
 #   - tools/web/shell.html (fullscreen gesture + full-bleed canvas)
 
 # Directory of this file (…/afterhours/tools/), even when included from a game.
@@ -48,9 +44,7 @@ WEB_RESOURCES_DIR ?= resources
 OBJ_DIR ?= ./output
 
 # ---- Emscripten toolchain ---------------------------------------------------
-# ~/emsdk is where emsdk's own instructions put it on every platform.
-# emsdk_env exports EMSDK, and ?= leaves that alone, so an activated
-# toolchain always beats this guess.
+# emsdk_env exports EMSDK, and ?= leaves an activated toolchain alone.
 EMSDK ?= $(HOME)/emsdk
 EMSCRIPTEN ?= $(EMSDK)/upstream/emscripten
 EMSDK_NODE_DIR := $(lastword $(sort $(wildcard $(EMSDK)/node/*)))
@@ -70,9 +64,7 @@ ifeq ($(shell command -v em++ >/dev/null 2>&1 && echo ok),)
   ifneq ($(wildcard $(EMSCRIPTEN)/em++)$(wildcard $(EMSCRIPTEN)/em++.bat),)
     export PATH := $(EMSCRIPTEN_PATH):$(EMSDK_PATH):$(EMSDK_NODE_PATH):$(PATH)
     export EMSDK
-    # emsdk ships node.exe on Windows and bin/node everywhere else. This
-    # used to say node.exe unconditionally, which pointed a Unix build
-    # that found its emsdk here at a file that doesn't exist.
+    # node.exe on Windows, bin/node elsewhere.
     ifneq ($(wildcard $(EMSDK_NODE_DIR)/node.exe),)
       export EMSDK_NODE := $(EMSDK_NODE_DIR)/node.exe
     else ifneq ($(wildcard $(EMSDK_NODE_DIR)/bin/node),)
@@ -81,33 +73,15 @@ ifeq ($(shell command -v em++ >/dev/null 2>&1 && echo ok),)
   endif
 endif
 
-# Raylib lives under the build directory by default, next to the objects it
-# produces, so a fresh clone of a game builds for the web without anyone
-# first deciding where raylib goes on this particular machine. The
-# $(RAYLIB_WEB_SRC)/src/Makefile rule below does the clone.
 RAYLIB_WEB_SRC ?= $(OBJ_DIR)/raylib-src
 RAYLIB_WEB_VERSION ?= 5.5
 WEB_AUTO_CLONE_RAYLIB ?= 1
 RAYLIB_WEB_A ?= $(RAYLIB_WEB_SRC)/src/libraylib.a
 
-# 128 MB. The old 512 MB asks mobile Safari for half a gigabyte before the
-# game has drawn anything, and Safari often answers by killing the tab.
-# Growth isn't the escape hatch it looks like: ALLOW_MEMORY_GROWTH
-# reallocates the buffer under miniaudio's cached HEAPF32 views and the
-# audio dies, which is why the header of this file says not to enable it.
-# So the number has to cover the game's real peak, and that peak is heap
-# and decoded assets rather than the preloaded files, which Emscripten
-# keeps on the JavaScript side. 128 MB is mailboy's upper suggestion and
-# twice what the sokol arm settled on in #586, because raylib carries the
-# larger runtime. A game that genuinely needs more sets
-# WEB_INITIAL_MEMORY and gets exactly what it asked for.
+# 128 MB: mobile Safari kills 512 MB tabs, and ALLOW_MEMORY_GROWTH detaches miniaudio's HEAPF32.
 WEB_INITIAL_MEMORY ?= 134217728
 
-# Asyncify rewrites the whole module so a blocking while loop can yield to
-# the browser. A game on emscripten_set_main_loop already yields, and pays
-# the size and speed cost for nothing. This stays on by default: turning it
-# off under a blocking loop doesn't produce a smaller game, it produces a
-# hung tab.
+# On by default: off under a blocking loop is a hung tab, not a smaller game.
 WEB_USE_ASYNCIFY ?= 1
 ifeq ($(WEB_USE_ASYNCIFY),1)
 WEB_ASYNCIFY_FLAGS := -sASYNCIFY -sASYNCIFY_STACK_SIZE=1048576
@@ -170,10 +144,7 @@ endif
 $(RAYLIB_WEB_A):
 	@$(MAKE) web-raylib
 
-# A file target rather than a check inside web-raylib: make already knows
-# whether the checkout is there, `make -n` can show the clone without
-# running it, and a game that points RAYLIB_WEB_SRC at a real checkout
-# never sees this rule fire.
+# A file target, so make -n shows the clone and a real checkout never fires it.
 ifeq ($(WEB_AUTO_CLONE_RAYLIB),1)
 $(RAYLIB_WEB_SRC)/src/Makefile:
 	@echo "Cloning raylib $(RAYLIB_WEB_VERSION) into $(RAYLIB_WEB_SRC) (WEB_AUTO_CLONE_RAYLIB := 0 to stop this)"

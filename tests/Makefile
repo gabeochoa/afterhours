@@ -704,8 +704,6 @@ $(RAYLIB_BINS): LDFLAGS_T  = $(LDFLAGS_RAYLIB)
 
 $(OUT)/crash_handler_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__
 $(OUT)/crash_handler_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
-# Hands fixture game Makefiles to real make and reads the dry run, so the
-# makefile under test is a prerequisite.
 $(OUT)/web_mk_test: CXXFLAGS_T += -DAFTERHOURS_TEST_ROOT=\"$(AFTERHOURS_ROOT)\"
 $(OUT)/web_mk_test: ../tools/web.mk
 
