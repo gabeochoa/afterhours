@@ -13,14 +13,8 @@
 #include "../core/entity_handle.h"
 #include "../logging.h"
 
-// Records are JSON objects. By default that is afterhours::Json (the
-// yyjson-backed plugin in json.h; targets must also compile
-// vendor/yyjson/yyjson.c as C). Define AFTERHOURS_LEVEL_JSON_TYPE to another
-// JSON type before including this header to use it instead, the same seam
-// settings.h offers as JSON_TYPE. A substitute type needs the small surface
-// used below (is_array/is_object/is_string, size, operator[], contains/at,
-// get<std::string>, value<T>, object/array, push_back, type_name) and must
-// report bad field access by throwing a std::exception.
+// Default Json targets compile vendor/yyjson/yyjson.c as C.
+// AFTERHOURS_LEVEL_JSON_TYPE substitute needs surface below and std::exception field errors.
 #ifndef AFTERHOURS_LEVEL_JSON_TYPE
 #define AFTERHOURS_LEVEL_BUILTIN_JSON
 #include "json.h"
@@ -52,11 +46,7 @@ struct Error {
   std::string message;
 };
 
-// Entries hold a generation-checked EntityHandle, never a raw Entity*:
-// after a cleanup sweep the entity is gone and its slot/id can be recycled
-// by a new entity, so a stored pointer would dangle or alias the newcomer.
-// Resolve an entry through the collection it was loaded into
-// (collection.resolve(entry.handle)); a stale handle resolves to nothing.
+// Generation handles only: recycled slots must not alias newcomers.
 struct LoadedLevel {
   struct Entry {
     EntityHandle handle = EntityHandle::invalid();
@@ -87,9 +77,7 @@ struct WriteResult {
 class Registry {
 public:
   using Construct = std::function<void(Entity &, const Json &)>;
-  // A writer fills the fields for its entity; the registry owns the "type"
-  // field. Guard component reads with has<T>() / get_or_default(): get<T>()
-  // on a missing component is not a recoverable error.
+  // Registry owns type; guard component reads, missing get<T>() is unrecoverable.
   using Write = std::function<void(const Entity &, Json &)>;
 
   bool register_type(std::string name, Construct construct, Write write) {
@@ -105,12 +93,7 @@ public:
 
   void clear() { types.clear(); }
 
-  // Builds one entity per record. Bad records become typed errors and are
-  // skipped; loading never throws for a bad record or a throwing construct.
-  // On any construct failure the half-built entity is marked for cleanup:
-  // it stays in the collection, resolvable and carrying whatever components
-  // construct added before failing, until the next merge/cleanup sweep
-  // drops it.
+  // Bad records skipped; half-built failures stay visible until sweep.
   [[nodiscard]] LoadResult load(EntityCollection &collection, const Json &records) const {
     LoadResult out;
     if (!records.is_array()) {
@@ -143,7 +126,7 @@ public:
         it->second.construct(entity, rec);
       } catch (const std::exception &e) {
         collection.markIDForCleanup(entity.id);
-        fail(out.errors, construct_kind(e), type, i,
+        fail(out.errors, callback_kind(e, ErrorKind::ConstructFailed), type, i,
              std::format("level record {} ({}): {}", i, type, e.what()));
         continue;
       } catch (...) {
@@ -164,12 +147,7 @@ public:
     return out;
   }
 
-  // Turns live entities back into records, resolving each entry's handle
-  // through `collection`. A stale handle (entity swept, slot recycled) is
-  // skipped with a StaleEntity error; an entity merely marked for cleanup
-  // but not yet swept is omitted silently. A writer that sets "type" to
-  // anything but its registered type is rejected with TypeMismatch --
-  // the registry stamps the type itself, after the writer runs.
+  // Stale errors, cleanup-marked omitted silently, spoofed type rejected.
   [[nodiscard]] WriteResult write_back(const EntityCollection &collection,
                                        const LoadedLevel &loaded) const {
     WriteResult out;
@@ -215,7 +193,7 @@ public:
           }
         }
       } catch (const std::exception &e) {
-        fail(out.errors, write_kind(e), entry.type, i,
+        fail(out.errors, callback_kind(e, ErrorKind::WriteFailed), entry.type, i,
              std::format("level entity {} ({}): {}", i, entry.type, e.what()));
         continue;
       } catch (...) {
@@ -227,7 +205,7 @@ public:
         rec["type"] = entry.type;
         out.records.push_back(std::move(rec));
       } catch (const std::exception &e) {
-        fail(out.errors, write_kind(e), entry.type, i,
+        fail(out.errors, callback_kind(e, ErrorKind::WriteFailed), entry.type, i,
              std::format("level entity {} ({}): {}", i, entry.type, e.what()));
       } catch (...) {
         fail(out.errors, ErrorKind::WriteFailed, entry.type, i,
@@ -237,9 +215,7 @@ public:
     return out;
   }
 
-  // Marks every still-live loaded entity for cleanup. Stale entries are
-  // already gone and skipped -- in particular a recycled entity that reused
-  // the slot is never marked.
+  // Stale skipped: recycled newcomer never marked.
   static void unload(EntityCollection &collection, LoadedLevel &loaded) {
     for (auto &entry : loaded.entries) {
       if (const OptEntity resolved = collection.resolve(entry.handle))
@@ -254,20 +230,13 @@ private:
     Write write;
   };
 
-  // A JSON type error means the record's fields were wrong; anything else
-  // escaping a callback is a callback failure, not bad data.
-  static ErrorKind construct_kind(const std::exception &e) {
+  static ErrorKind callback_kind(const std::exception &e, ErrorKind fallback) {
 #ifdef AFTERHOURS_LEVEL_BUILTIN_JSON
     if (dynamic_cast<const JsonError *>(&e)) return ErrorKind::InvalidField;
+#else
+    (void)e;
 #endif
-    return ErrorKind::ConstructFailed;
-  }
-
-  static ErrorKind write_kind(const std::exception &e) {
-#ifdef AFTERHOURS_LEVEL_BUILTIN_JSON
-    if (dynamic_cast<const JsonError *>(&e)) return ErrorKind::InvalidField;
-#endif
-    return ErrorKind::WriteFailed;
+    return fallback;
   }
 
   static void fail(std::vector<Error> &errors, ErrorKind kind, std::string type,
@@ -279,4 +248,4 @@ private:
   std::unordered_map<std::string, Type> types;
 };
 
-} // namespace afterhours::level
+}

@@ -77,7 +77,6 @@ int main() {
   check(not_array.level.empty() && not_array.errors.size() == 1 &&
         not_array.errors[0].kind == level::ErrorKind::MalformedRecord, "non-array records rejected as one error");
 
-  // Wrong-typed field: a JsonError from the field read, still InvalidField.
   level::Registry fragile_reg;
   fragile_reg.register_type("fragile",
       [](Entity &e, const level::Json &r) { e.addComponent<Pos>(r.value<float>("x", 0.f), 0.f); }, {});
@@ -88,8 +87,6 @@ int main() {
   coll_fragile.cleanup();
   check(coll_fragile.get_entities().empty(), "failed construct leaves no live entity");
 
-  // Non-Json throws from construct: caught at the boundary, half-built
-  // entity marked for cleanup (visible until the sweep), no entry kept.
   level::Registry throwing_reg;
   Entity *half_built = nullptr;
   throwing_reg.register_type("boom",
@@ -126,8 +123,6 @@ int main() {
   Entity *rc = reloaded.level.empty() ? nullptr : resolve(coll2, reloaded.level, 0);
   check(reloaded.ok() && reloaded.level.size() == 2 && rc && rc->get<Pos>().x == 10.f, "dumped records parse and reload identically");
 
-  // A writer stamping its own registered type is fine; spoofing another
-  // type (or a non-string) is rejected and no record is emitted.
   level::Registry spoof_reg;
   spoof_reg.register_type("honest",
       [](Entity &e, const level::Json &) { e.addComponent<Pos>(1.f, 1.f); },
@@ -151,15 +146,12 @@ int main() {
   auto spoof_reload = spoof_reg.load(coll_spoof2, level::Json::parse(spoof_out.records.dump()));
   check(spoof_reload.ok() && spoof_reload.level.size() == 1, "surviving records reload without UnknownType");
 
-  // NoWriter: registered without a write function.
   EntityCollection coll_nowrite;
   auto nowrite = fragile_reg.load(coll_nowrite, level::Json::parse(R"([{"type": "fragile", "x": 5.0}])"));
   auto nowrite_out = fragile_reg.write_back(coll_nowrite, nowrite.level);
   check(nowrite_out.records.empty() && nowrite_out.errors.size() == 1 &&
         nowrite_out.errors[0].kind == level::ErrorKind::NoWriter, "missing writer is a NoWriter error, no record");
 
-  // Throwing writers: Json and non-Json failures are typed, other entries
-  // still write, and write_back itself never throws.
   level::Registry write_throw_reg;
   write_throw_reg.register_type("good",
       [](Entity &e, const level::Json &) { e.addComponent<Pos>(1.f, 0.f); },
@@ -183,9 +175,7 @@ int main() {
         wthrow_out.errors[2].kind == level::ErrorKind::WriteFailed,
         "runtime_error and int writes are WriteFailed, JsonError write is InvalidField");
 
-  // Stale/dead entities: swept, then the slot/id is recycled by a new
-  // entity. write_back must report StaleEntity, never read the newcomer;
-  // unload must not mark the newcomer for cleanup.
+  // Recycled newcomer must never be read or marked.
   level::Registry stale_reg = make_registry();
   EntityCollection coll_stale;
   auto stale = stale_reg.load(coll_stale, level::Json::parse(R"([{"type": "crate", "x": 1.0, "y": 1.0}])"));
