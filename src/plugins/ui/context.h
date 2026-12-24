@@ -811,6 +811,19 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     last_processed = id;
   }
 
+  // World rectangles the game drew itself, at the z it drew them. A panel
+  // tucked under one has to stop taking clicks there too, and only the
+  // game knows where its nodes are. Declared each frame, like the UI.
+  struct WorldOccluder {
+    WorldCamera camera;
+    float z = 0.f;
+    RectangleType rect{};
+  };
+  std::vector<WorldOccluder> world_occluders;
+  void add_world_occluder(WorldCamera camera, float z, RectangleType rect) {
+    world_occluders.push_back({camera, z, rect});
+  }
+
   std::vector<RenderInfo> render_cmds;
 
   void queue_render(RenderInfo &&info) { render_cmds.emplace_back(info); }
