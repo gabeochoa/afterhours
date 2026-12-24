@@ -1152,6 +1152,10 @@ inline float run_advance(const std::vector<float> &offsets, size_t i,
   return (i + 1 < offsets.size() ? offsets[i + 1] : line_width) - offsets[i];
 }
 
+inline Color run_paint(Color color, float opacity) {
+  return opacity < 1.f ? colors::opacity_pct(color, opacity) : color;
+}
+
 inline void draw_text_overflow_debug(RectangleType rect) {
   const Color overlay{255, 50, 50, 60}, border{255, 50, 50, 200};
   const float t = 2.0f;
@@ -1457,7 +1461,8 @@ static inline bool draw_runs_in_rect(
     Vector2Type inset = default_text_inset(),
     bool register_text = true,
     // Pinned row height; 0 means the measured one.
-    float line_height_px = 0.0f, TextEffects effects = {}) {
+    float line_height_px = 0.0f, TextEffects effects = {},
+    float opacity = 1.0f) {
   if (runs.empty() || rect.width <= 0.f)
     return false;
   if (!effects.shadow.has_value())
@@ -1565,6 +1570,27 @@ static inline bool draw_runs_in_rect(
     else if (alignment == TextAlignment::Right)
       x = rect.x + rect.width - inset.x - line_w;
 
+    const auto paint_turned = [&](RectangleType r, Color c,
+                                  RectangleType run_rect) {
+      with_text_paint_rotation(run_rect, rotation, rot_center_x, rot_center_y,
+                               [&] { draw_rectangle(r, c); });
+    };
+    // All bands before glyphs, or one covers a neighbour's overhang.
+    for (size_t ri = 0; ri < line.size(); ri++) {
+      const auto &run = line[ri];
+      if (!run.background_color || run.object)
+        continue;
+      const detail::TextRunGeometry geom = detail::run_geometry_for(
+          font, font_for(run.weight), run, font_size, line_h, spacing);
+      const auto band = detail::text_run_background(
+          run, x + offsets[ri], y, detail::run_advance(offsets, ri, line_w),
+          geom);
+      if (band)
+        paint_turned(*band, detail::run_paint(*run.background_color, opacity),
+                     RectangleType{x + offsets[ri], y + geom.rect_y_offset,
+                                   weighted_width(run.text, run), line_h});
+    }
+
     for (size_t ri = 0; ri < line.size(); ri++) {
       const auto &run = line[ri];
       const float w = run.object ? run.object->width_em * font_size
@@ -1581,7 +1607,8 @@ static inline bool draw_runs_in_rect(
               tex->texture, tex->source,
               {run_rect.x + w,
                run_rect.y + (line_h + font_size) * 0.5f, w, font_size},
-              Vector2Type{w, font_size}, 0.f, run.color);
+              Vector2Type{w, font_size}, 0.f,
+              detail::run_paint(run.color, opacity));
         continue;
       }
       // draw_text_in_rect draws with the ACTIVE font, so the weight has to be
@@ -1594,7 +1621,8 @@ static inline bool draw_runs_in_rect(
       // so charging it margins would report overflow for every one of them.
       truncated =
           draw_text_in_rect(
-              fm, run.text, run_rect, TextAlignment::Left, run.color,
+              fm, run.text, run_rect, TextAlignment::Left,
+              detail::run_paint(run.color, opacity),
               /*show_debug_indicator=*/false, stroke, std::nullopt, rotation,
               rot_center_x, rot_center_y, TextOverflow::Clip, letter_spacing,
               geom.font_size, false, Vector2Type{0.f, 0.f}, register_text,
@@ -1604,25 +1632,13 @@ static inline bool draw_runs_in_rect(
           truncated;
       if (swap)
         fm.set_active(base_font);
-      // Rules after the glyphs, so a strikethrough crosses them rather
-      // than disappearing behind them. The rotation is the text's own,
-      // centre included, so the rule can't drift off a turned label.
-      const Color rule_color = run.decoration_color.value_or(run.color);
+      // Rules after glyphs, so a strike crosses them and the highlight.
+      const Color rule_color = detail::run_paint(
+          run.decoration_color.value_or(run.color), opacity);
       for (const RectangleType &rule : detail::text_run_rules(
                run, x + offsets[ri], y,
-               detail::run_advance(offsets, ri, line_w), geom)) {
-        if (rotation != 0.f)
-          push_rotation((rot_center_x != 0.f || rot_center_y != 0.f)
-                            ? rot_center_x
-                            : run_rect.x + run_rect.width / 2.f,
-                        (rot_center_x != 0.f || rot_center_y != 0.f)
-                            ? rot_center_y
-                            : run_rect.y + run_rect.height / 2.f,
-                        rotation);
-        draw_rectangle(rule, rule_color);
-        if (rotation != 0.f)
-          pop_rotation();
-      }
+               detail::run_advance(offsets, ri, line_w), geom))
+        paint_turned(rule, rule_color, run_rect);
     }
     y += line_h;
   }
@@ -2418,20 +2434,19 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
             sel_fs, sel_lh,
             [](const RectangleType &r, Color c) { draw_rectangle(r, c); });
       }
-      // Without this branch with_styled_label is a no-op here, so the same
-      // UI renders differently depending on `use_batched`.
+      // Rotation 0: already under push_rotation; raylib would turn twice.
       if (!hasLabel.spans.empty()) {
         entity.get<HasLabel>().truncated = draw_runs_in_rect(
             font_manager, hasLabel.spans, label_rect, hasLabel.alignment,
-            SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation, centerX,
-            centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
+            SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, 0.f, 0.f, 0.f,
+            hasLabel.text_overflow, hasLabel.letter_spacing,
             explicit_fs, hasLabel.label, immediate_inset, false, label_line_h,
-            effects);
+            effects, effective_opacity);
       } else {
         entity.get<HasLabel>().truncated = draw_text_in_rect(
             font_manager, hasLabel.label.c_str(), label_rect, hasLabel.alignment,
-            font_col, SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation,
-            centerX, centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
+            font_col, SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, 0.f, 0.f,
+            0.f, hasLabel.text_overflow, hasLabel.letter_spacing,
             explicit_fs, true, immediate_inset, false, label_line_h, effects);
       }
       if (clip_label) {
@@ -3235,6 +3250,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                 has_spans ? hasLabel.spans
                           : std::vector<TextSpan>{
                                 TextSpan{display_text, font_col}};
+            // font_col already carries the fade; don't fade the plain run twice.
+            const float span_opacity = has_spans ? effective_opacity : 1.f;
             if (hasLabel.text_overflow == TextOverflow::Ellipsis && has_spans)
               runs = detail::ellipsize_runs(runs, label_rect.width,
                                             weighted_width, font_size);
@@ -3272,16 +3289,17 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                   continue;
                 }
                 if (line.size() == 1 && !line[0].object &&
-                    !line[0].decorated() &&
+                    !line[0].decorated() && !line[0].background_color &&
                     line[0].baseline == TextBaseline::Normal) {
                   // Same call shape as before, so plain wrapped text does
                   // not shift.
                   RectangleType lr{label_rect.x, y, label_rect.width, line_h};
-                  buffer.add_text(lr, line[0].text, name_for(line[0].weight),
-                                  font_size, line[0].color, hasLabel.alignment,
-                                  layer, entity.id, stroke, std::nullopt,
-                                  rotation, centerX, centerY,
-                                  hasLabel.letter_spacing, effects);
+                  buffer.add_text(
+                      lr, line[0].text, name_for(line[0].weight), font_size,
+                      detail::run_paint(line[0].color, span_opacity),
+                      hasLabel.alignment, layer, entity.id, stroke,
+                      std::nullopt, rotation, centerX, centerY,
+                      hasLabel.letter_spacing, effects);
                 } else {
                   float line_w = 0.f;
                   const std::vector<float> offsets =
@@ -3291,6 +3309,24 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                     x += std::max(0.f, (label_rect.width - line_w) / 2.f);
                   else if (hasLabel.alignment == TextAlignment::Right)
                     x += std::max(0.f, label_rect.width - line_w);
+                  // Bands before glyphs; commands at one layer keep order.
+                  for (size_t ri = 0; ri < line.size(); ri++) {
+                    const auto &run = line[ri];
+                    if (!run.background_color || run.object)
+                      continue;
+                    const detail::TextRunGeometry geom =
+                        detail::run_geometry_for(
+                            font, font_manager.get_font(name_for(run.weight)),
+                            run, font_size, line_h, spacing);
+                    if (const auto band = detail::text_run_background(
+                            run, x + offsets[ri], y,
+                            detail::run_advance(offsets, ri, line_w), geom))
+                      buffer.add_rectangle(
+                          *band,
+                          detail::run_paint(*run.background_color,
+                                            span_opacity),
+                          layer, entity.id, rotation, centerX, centerY);
+                  }
                   for (size_t ri = 0; ri < line.size(); ri++) {
                     const auto &run = line[ri];
                     const float w = run.object
@@ -3305,13 +3341,16 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                       if (const auto tex = inline_object_texture(*run.object))
                         buffer.add_image({sr.x + w, sr.y + (line_h + font_size) * 0.5f, w, font_size},
                                          tex->source, tex->texture,
-                                         run.color, layer, entity.id, -1,
+                                         detail::run_paint(run.color,
+                                                           span_opacity),
+                                         layer, entity.id, -1,
                                          rotation, centerX, centerY);
                       continue;
                     }
                     buffer.add_text(
                         sr, run.text, name_for(run.weight), geom.font_size,
-                        run.color, TextAlignment::Left, layer, entity.id, stroke,
+                        detail::run_paint(run.color, span_opacity),
+                        TextAlignment::Left, layer, entity.id, stroke,
                         std::nullopt, rotation, centerX, centerY,
                         hasLabel.letter_spacing,
                         detail::effects_for_part(effects, offsets[ri],
@@ -3321,7 +3360,11 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                              run, x + offsets[ri], y,
                              detail::run_advance(offsets, ri, line_w), geom))
                       buffer.add_rectangle(
-                          rule, run.decoration_color.value_or(run.color), layer,
+                          rule,
+                          detail::run_paint(
+                              run.decoration_color.value_or(run.color),
+                              span_opacity),
+                          layer,
                           entity.id, rotation, centerX, centerY);
                   }
                 }

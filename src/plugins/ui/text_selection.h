@@ -72,9 +72,7 @@ inline float measure_run(MeasureFn &measure, const std::string &text,
   else
     return measure(text, run.weight);
 }
-// What measurement can't tell apart. Underline and colour change paint, not
-// advance, so they stay inside one stretch and keep the spacing the backend
-// charges between characters; a script boundary is a size boundary.
+// Paint stays in one stretch; a script boundary is a size boundary.
 inline bool same_face(const TextSpan &a, const TextSpan &b) {
   return a.weight == b.weight && a.baseline == b.baseline;
 }
@@ -94,7 +92,10 @@ struct TextRunGeometry {
   float font_size = 0.f;
   float rect_y_offset = 0.f; // add to the line's top for the draw rect
   float baseline_y = 0.f;    // from the line's top
-  float underline_y = 0.f;   // top of the rule, from the line's top
+  // Measured text box, so a highlight follows a script.
+  float extent_y = 0.f;
+  float extent_height = 0.f;
+  float underline_y = 0.f; // top of the rule, from the line's top
   float strikethrough_y = 0.f;
   float rule_thickness = 0.f;
 };
@@ -125,11 +126,23 @@ inline TextRunGeometry text_run_geometry(const TextSpan &run, float font_size,
   // A normal run must not move by a rounding error: its rect is the line.
   if (baseline == TextBaseline::Normal)
     g.rect_y_offset = 0.f;
+  g.extent_y = g.baseline_y - run_ascent;
+  g.extent_height = run_measured_h;
   g.rule_thickness = std::max(1.f, g.font_size / 14.f);
   g.underline_y = g.baseline_y + 0.10f * g.font_size;
   g.strikethrough_y =
       g.baseline_y - 0.28f * g.font_size - g.rule_thickness * 0.5f;
   return g;
+}
+
+// Advance is the run's line share, so adjacent bands and rules meet.
+inline std::optional<RectangleType>
+text_run_background(const TextSpan &run, float x, float line_top,
+                    float advance, const TextRunGeometry &g) {
+  if (!run.background_color || run.object || advance <= 0.f ||
+      g.extent_height <= 0.f)
+    return std::nullopt;
+  return RectangleType{x, line_top + g.extent_y, advance, g.extent_height};
 }
 
 // The rules one run paints, in screen space. `advance` is the run's share
@@ -219,6 +232,11 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
     if (r.decoration_color)
       mix(r.decoration_color->r | (r.decoration_color->g << 8) |
           (r.decoration_color->b << 16) | (r.decoration_color->a << 24));
+    if (r.background_color)
+      mix(0x44ull | (static_cast<std::uint64_t>(r.background_color->r) << 8) |
+          (static_cast<std::uint64_t>(r.background_color->g) << 16) |
+          (static_cast<std::uint64_t>(r.background_color->b) << 24) |
+          (static_cast<std::uint64_t>(r.background_color->a) << 32));
     mix(r.color.r | (r.color.g << 8) | (r.color.b << 16) | (r.color.a << 24));
     if (r.object) {
       for (unsigned char c : r.object->key) mix(c);

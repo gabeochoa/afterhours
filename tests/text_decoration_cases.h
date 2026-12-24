@@ -27,6 +27,7 @@ inline const Color kInk{238, 240, 244, 255};
 inline const Color kRule{255, 64, 64, 255};
 inline const Color kScript{64, 220, 255, 255};
 inline const Color kBg{24, 26, 32, 255};
+inline const Color kHighlight{255, 210, 40, 255};
 
 inline Font fixture_font() {
   static Font font = [] {
@@ -51,6 +52,12 @@ inline TextSpan under(std::string text, Color color = kInk) {
   TextSpan s{std::move(text), color};
   s.underline = true;
   s.decoration_color = kRule;
+  return s;
+}
+inline TextSpan marked(std::string text, Color color = kInk,
+                       Color background = kHighlight) {
+  TextSpan s{std::move(text), color};
+  s.background_color = background;
   return s;
 }
 inline TextSpan script(std::string text, TextBaseline where,
@@ -133,20 +140,29 @@ inline Ink letter_ink(const Frame &f) {
 inline Ink script_ink(const Frame &f) {
   return find(f, [](Color c) { return c.b > 180 && c.g > 150 && c.r < 130; });
 }
-// Runs of rows that contain a rule: one per laid-out line a rule crosses.
-inline int rule_bands(const Frame &f) {
+template <typename Pred>
+inline int row_bands(const Frame &f, Pred pred) {
   int bands = 0;
   bool inside = false;
   for (int y = 0; y < f.capture->height; y++) {
     bool any = false;
-    for (int x = 0; x < f.capture->width && !any; x++) {
-      const Color c = f.pixel(x, y);
-      any = c.r > 180 && c.g < 120 && c.b < 120;
-    }
+    for (int x = 0; x < f.capture->width && !any; x++)
+      any = pred(f.pixel(x, y));
     bands += any && !inside ? 1 : 0;
     inside = any;
   }
   return bands;
+}
+inline int rule_bands(const Frame &f) {
+  return row_bands(f, [](Color c) { return c.r > 180 && c.g < 120 && c.b < 120; });
+}
+
+inline bool is_highlight(Color c) {
+  return c.r > 200 && c.g > 170 && c.g < 245 && c.b < 110;
+}
+inline Ink highlights(const Frame &f) { return find(f, is_highlight); }
+inline int highlight_bands(const Frame &f) {
+  return row_bands(f, is_highlight);
 }
 
 inline void check_underline(bool batched) {
@@ -245,6 +261,114 @@ inline void check_wrapped_and_cut(bool batched) {
   CHECK(rule_bands(cut) == 1);
 }
 
+inline void check_highlight(bool batched) {
+  TextSpan run = marked("HHHH");
+  run.underline = run.strikethrough = true;
+  run.decoration_color = kRule;
+  Frame f = render(batched, box({TextSpan{"HHHH ", kInk}, run}));
+  const Ink band = highlights(f), letters = letter_ink(f), rule = rules(f);
+  fprintf(stderr,
+          "        highlight %d..%d y %d..%d, letters %d..%d y %d..%d, "
+          "rules %d..%d y %d..%d\n",
+          band.left, band.right, band.top, band.bottom, letters.left,
+          letters.right, letters.top, letters.bottom, rule.left, rule.right,
+          rule.top, rule.bottom);
+  CHECK(band.count > 1000);
+  CHECK(band.left > letters.left + letters.width() / 3);
+  CHECK(band.right >= letters.right - 2);
+  CHECK(std::abs(rule.left - band.left) <= 2);
+  CHECK(std::abs(rule.right - band.right) <= 2);
+  CHECK(band.top <= letters.top + 2);
+  CHECK(band.bottom >= letters.bottom - 2);
+  int ink_inside = 0;
+  for (int y = band.top; y <= band.bottom; y++)
+    for (int x = band.left; x <= band.right; x++) {
+      const Color c = f.pixel(x, y);
+      ink_inside += c.r > 180 && c.g > 180 && c.b > 180 ? 1 : 0;
+    }
+  CHECK(ink_inside > 200);
+  CHECK(rule.top > letters.top + 6 && rule.top < letters.bottom);
+  CHECK(rule_bands(f) == 2);
+
+  Frame pair = render(batched, box({marked("HHHH"), marked("HHHH", kScript)}));
+  const Ink joined_band = highlights(pair);
+  int bare_columns = 0;
+  for (int x = joined_band.left; x <= joined_band.right; x++) {
+    bool any = false;
+    for (int y = joined_band.top; y <= joined_band.bottom && !any; y++)
+      any = is_highlight(pair.pixel(x, y));
+    bare_columns += any ? 0 : 1;
+  }
+  CHECK(joined_band.count > 1000);
+  CHECK(bare_columns == 0);
+
+  TextSpan raised = script("2222", TextBaseline::Superscript);
+  raised.background_color = kHighlight;
+  Frame sup = render(batched, box({TextSpan{"H", kInk}, raised}));
+  const Ink sup_band = highlights(sup), sup_letters = letter_ink(sup);
+  fprintf(stderr, "        superscript band y %d..%d h%d, letters y %d..%d\n",
+          sup_band.top, sup_band.bottom, sup_band.height(), sup_letters.top,
+          sup_letters.bottom);
+  CHECK(sup_band.count > 200);
+  CHECK(sup_band.bottom < sup_letters.bottom);
+  CHECK(sup_band.height() < band.height());
+
+  Frame plain = render(batched, box({TextSpan{"HHHH HHHH", kInk}}));
+  CHECK(highlights(plain).count == 0);
+}
+
+inline void check_highlight_wrapped_and_cut(bool batched) {
+  // Pinned rows keep bands apart; at measured height they'd tile into one.
+  ComponentConfig wrapped_cfg =
+      box({TextSpan{"see the ", kInk},
+           marked("long field guide to planting in poor soil")},
+          60, 60, 340, 300, 40, TextOverflow::Wrap);
+  wrapped_cfg.with_line_height(pixels(74.f));
+  Frame wrapped = render(batched, wrapped_cfg);
+  fprintf(stderr, "        wrapped highlight bands %d, right %d\n",
+          highlight_bands(wrapped), highlights(wrapped).right);
+  CHECK(highlight_bands(wrapped) >= 2);
+  CHECK(highlights(wrapped).right <= 60 + 340);
+
+  Frame cut = render(batched,
+                     box({marked("a very long highlighted destination")}, 60,
+                         60, 300, 120, 40, TextOverflow::Ellipsis));
+  const Ink band = highlights(cut), letters = letter_ink(cut);
+  fprintf(stderr, "        ellipsised band %d..%d, ink to %d (box ends 360)\n",
+          band.left, band.right, letters.right);
+  CHECK(band.count > 500);
+  CHECK(band.right <= 360);
+  CHECK(band.right >= letters.right - 2);
+  CHECK(highlight_bands(cut) == 1);
+}
+
+inline void check_highlight_transform(bool batched) {
+  ComponentConfig turned = box({marked("HHHHHHHH")}, 280, 280, 400, 90, 56);
+  turned.with_rotation(30.f);
+  Frame f = render(batched, turned);
+  const Ink band = highlights(f), letters = letter_ink(f);
+  fprintf(stderr,
+          "        rotated band %d..%d y %d..%d, letters %d..%d y %d..%d\n",
+          band.left, band.right, band.top, band.bottom, letters.left,
+          letters.right, letters.top, letters.bottom);
+  CHECK(band.count > 500 && letters.count > 200);
+  // Bounds rule out a flat band and one turned twice.
+  CHECK(band.height() > 90 && band.height() < 215);
+  CHECK(letters.left >= band.left - 3 && letters.right <= band.right + 3);
+  CHECK(letters.top >= band.top - 3 && letters.bottom <= band.bottom + 3);
+
+  ComponentConfig faded = box({marked("HHHH")});
+  faded.with_opacity(0.5f);
+  Frame dim = render(batched, faded);
+  const Ink blended = find(dim, [](Color c) {
+    return c.r > 100 && c.r < 185 && c.g > 85 && c.g < 165 && c.b < 85;
+  });
+  fprintf(stderr, "        faded highlight %d blended px, %d full\n",
+          blended.count, highlights(dim).count);
+  CHECK(highlights(dim).count == 0);
+  CHECK(blended.count > 500);
+}
+
 inline void maybe_shot() {
   const char *path = std::getenv("AH_TEXT_DECORATION_SHOT");
   if (!path)
@@ -288,6 +412,52 @@ inline void maybe_shot() {
                      "measured, wrapped and cut at the size they draw at",
                      grey}},
            70, 556, 860, 40, 20)});
+  CHECK(f.capture.has_value());
+  if (f.capture)
+    CHECK(capture_async::save_png(*f.capture, path));
+}
+
+inline void maybe_highlight_shot() {
+  const char *path = std::getenv("AH_TEXT_HIGHLIGHT_SHOT");
+  if (!path)
+    return;
+  const Color grey{160, 166, 180, 255};
+  const Color accent{120, 190, 255, 255};
+  const Color price{255, 170, 90, 255};
+  const Color dark{38, 34, 18, 255};
+  const Color yellow{246, 205, 84, 255};
+  const Color mint{72, 110, 94, 255};
+  TextSpan frost = marked("plant after the last frost, when the soil "
+                          "has finally warmed through",
+                          dark, yellow);
+  TextSpan was{"in March", price};
+  was.strikethrough = true;
+  TextSpan link{"field guide", accent};
+  link.underline = true;
+  TextSpan keep = marked("the part worth keeping", kInk, mint);
+  keep.underline = true;
+  keep.decoration_color = accent;
+  TextSpan cut = marked("a highlighted title far too long for its box", dark,
+                        yellow);
+  TextSpan sub = script("2", TextBaseline::Subscript, dark);
+  sub.background_color = yellow;
+  Frame f = render(
+      true,
+      {box({TextSpan{"Span highlights", grey}}, 70, 38, 700, 48, 28),
+       box({TextSpan{"The guide says ", kInk}, frost,
+            TextSpan{" — not ", kInk}, was,
+            TextSpan{", however mild it looks. Read the ", kInk}, link,
+            TextSpan{" first.", kInk}},
+           70, 116, 820, 215, 40, TextOverflow::Wrap),
+       box({TextSpan{"Rules cross the band: ", kInk}, keep}, 70, 372, 820, 70,
+           38),
+       box({cut}, 70, 470, 430, 66, 33, TextOverflow::Ellipsis),
+       box({TextSpan{"and H", kInk}, sub, TextSpan{"O keeps its script", kInk}},
+           540, 470, 360, 66, 33),
+       box({TextSpan{"highlight · underline · strikethrough — one band per "
+                     "line, dots included",
+                     grey}},
+           70, 580, 860, 40, 20)});
   CHECK(f.capture.has_value());
   if (f.capture)
     CHECK(capture_async::save_png(*f.capture, path));
@@ -395,6 +565,73 @@ inline void check_layout() {
   CHECK(geom(thing).font_size == 100.f);
 }
 
+inline void check_highlight_layout() {
+  using namespace afterhours::ui::detail;
+  const auto line = wrap_runs_to_width(
+      {TextSpan{"aa", kInk}, marked("bb"), marked("cc"),
+       marked("dd", kInk, kScript)},
+      1e9f, mock);
+  CHECK(line.size() == 1 && line[0].size() == 3);
+  CHECK(!line[0][0].background_color);
+  CHECK(line[0][1].text == "bbcc" && line[0][1].background_color);
+  CHECK(line[0][2].background_color &&
+        line[0][2].background_color->b == kScript.b);
+
+  const auto wrapped = wrap_runs_to_width({marked("aaaa bbbb cccc")}, 55.f,
+                                          mock);
+  CHECK(wrapped.size() >= 2);
+  for (const auto &l : wrapped) {
+    CHECK(l.size() == 1 && l[0].background_color.has_value());
+  }
+
+  const auto cut = ellipsize_runs({marked("abcdefgh")}, 55.f, mock);
+  CHECK(joined(cut) == "ab...");
+  CHECK(cut.back().background_color.has_value());
+  const auto dots = ellipsize_runs({marked("abcdefgh")}, 10.f, mock);
+  CHECK(joined(dots) == "..." && dots[0].background_color.has_value());
+
+  const auto key = [&](TextSpan s) {
+    return wrap_memo::key_for({s}, 100.f, 20.f, 1.f, "f");
+  };
+  TextSpan base{"word", kInk};
+  TextSpan yellow = marked("word");
+  TextSpan blue = marked("word", kInk, kScript);
+  TextSpan clear = marked("word", kInk, Color{0, 0, 0, 0});
+  CHECK(key(base) != key(yellow) && key(yellow) != key(blue));
+  CHECK(key(base) != key(clear));
+  CHECK(base != yellow && yellow != blue && yellow == yellow);
+
+  const auto geom = [&](TextSpan s) {
+    const float size = text_span_font_size(s.baseline, 100.f);
+    return text_run_geometry(s, 100.f, 120.f, 100.f, 80.f, size,
+                             size * 0.8f);
+  };
+  const auto flat = geom(yellow);
+  CHECK(flat.rect_y_offset == 0.f);
+  CHECK(flat.extent_y == 10.f && flat.extent_height == 100.f);
+  const auto band = text_run_background(yellow, 10, 20, 50, flat);
+  CHECK(band && band->x == 10.f && band->y == 30.f && band->width == 50.f &&
+        band->height == 100.f);
+  TextSpan raised = yellow;
+  raised.baseline = TextBaseline::Superscript;
+  const auto up = geom(raised);
+  CHECK(up.extent_height == 70.f && up.extent_y < flat.extent_y);
+  CHECK(!text_run_background(base, 0, 0, 50, flat));
+  CHECK(!text_run_background(yellow, 0, 0, 0, flat));
+  TextSpan thing = yellow;
+  thing.object = InlineObject{"icon:coin", 1.f, "coin"};
+  CHECK(!text_run_background(thing, 0, 0, 50, geom(thing)));
+
+  float total = 0.f;
+  const std::vector<TextSpan> pair{marked("aa"), marked("bbb", kScript)};
+  const auto offsets = text_run_offsets(pair, mock, total);
+  const auto first = text_run_background(
+      pair[0], offsets[0], 0, offsets[1] - offsets[0], flat);
+  const auto second = text_run_background(pair[1], offsets[1], 0,
+                                          total - offsets[1], flat);
+  CHECK(first && second && first->x + first->width == second->x);
+}
+
 inline void check_box_sizing() {
   const auto width = [](std::vector<TextSpan> spans) {
     Size text_dim;
@@ -434,4 +671,20 @@ TEST(wrapped_and_ellipsised_immediate) {
 TEST(wrapped_and_ellipsised_batched) {
   text_decoration::check_wrapped_and_cut(true);
   text_decoration::maybe_shot();
+}
+TEST(highlight_layout) { text_decoration::check_highlight_layout(); }
+TEST(highlight_immediate) { text_decoration::check_highlight(false); }
+TEST(highlight_batched) { text_decoration::check_highlight(true); }
+TEST(highlight_wrapped_and_cut_immediate) {
+  text_decoration::check_highlight_wrapped_and_cut(false);
+}
+TEST(highlight_wrapped_and_cut_batched) {
+  text_decoration::check_highlight_wrapped_and_cut(true);
+}
+TEST(highlight_transform_immediate) {
+  text_decoration::check_highlight_transform(false);
+}
+TEST(highlight_transform_batched) {
+  text_decoration::check_highlight_transform(true);
+  text_decoration::maybe_highlight_shot();
 }
