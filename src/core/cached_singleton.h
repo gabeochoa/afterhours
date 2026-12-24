@@ -2,6 +2,8 @@
 
 #include "entity_helper.h"
 
+#include <source_location>
+
 namespace afterhours {
 
 // Caches a singleton's EntityHandle so repeated fetches skip the singletonMap
@@ -11,13 +13,15 @@ namespace afterhours {
 template <typename T> struct CachedSingleton {
   mutable EntityHandle handle{EntityHandle::invalid()};
 
-  [[nodiscard]] T *get() {
-    Entity *e = lookup();
+  [[nodiscard]] T *get(const std::source_location location =
+                           std::source_location::current()) {
+    Entity *e = lookup(location);
     return e ? &e->get<T>() : nullptr;
   }
 
-  [[nodiscard]] const T *get() const {
-    const Entity *e = lookup_const();
+  [[nodiscard]] const T *get(const std::source_location location =
+                                 std::source_location::current()) const {
+    const Entity *e = lookup_const(location);
     return e ? &e->get<T>() : nullptr;
   }
 
@@ -25,14 +29,14 @@ template <typename T> struct CachedSingleton {
   [[nodiscard]] bool valid() const { return handle.is_valid(); }
 
 private:
-  Entity *lookup() {
+  Entity *lookup(const std::source_location location) {
     if (handle.is_valid()) {
       OptEntity e = EntityHelper::resolve(handle);
       if (e && e->has<T>())
         return &e.asE();
       handle = EntityHandle::invalid();
     }
-    RefEntity ent = EntityHelper::get_singleton<T>();
+    RefEntity ent = EntityHelper::get_singleton<T>(location);
     if (!ent.get().has<T>())
       return nullptr;
     const EntityHandle h = EntityHelper::handle_for(ent.get());
@@ -41,14 +45,14 @@ private:
     return &ent.get();
   }
 
-  const Entity *lookup_const() const {
+  const Entity *lookup_const(const std::source_location location) const {
     if (handle.is_valid()) {
       OptEntity e = EntityHelper::resolve(handle);
       if (e && e->has<T>())
         return &e.asE();
       handle = EntityHandle::invalid();
     }
-    RefEntity ent = EntityHelper::get_singleton<T>();
+    RefEntity ent = EntityHelper::get_singleton<T>(location);
     if (!ent.get().has<T>())
       return nullptr;
     const EntityHandle h = EntityHelper::handle_for(ent.get());

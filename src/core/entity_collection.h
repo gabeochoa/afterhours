@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <set>
+#include <source_location>
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
@@ -596,7 +597,9 @@ struct EntityCollection {
     return cmp;
   }
 
-  template <typename Component> RefEntity get_singleton() const {
+  template <typename Component>
+  RefEntity get_singleton(const std::source_location location =
+                              std::source_location::current()) const {
     const ComponentID id = components::get_type_id<Component>();
     const auto it = singletonMap.find(id);
     if (it == singletonMap.end()) {
@@ -604,9 +607,11 @@ struct EntityCollection {
       // queried per-frame and would otherwise flood the log.
       static std::unordered_set<ComponentID> warned;
       if (warned.insert(id).second) {
-        log_warn("Singleton map is missing value for component {} ({}). Did "
-                 "you register this component previously?",
-                 id, type_name<Component>());
+        log_warn("Singleton map is missing value for component {} ({}), "
+                 "first asked for at {}:{} in {}. Did you register this "
+                 "component previously?",
+                 id, type_name<Component>(), location.file_name(),
+                 location.line(), location.function_name());
       }
       // Return a reference to a static dummy entity to avoid crash
       // This should never happen in proper usage, but prevents segfault
@@ -630,16 +635,20 @@ struct EntityCollection {
   // first singleton queried before registration and killed the process.
   // Callers that require the singleton want get_singleton_cmp_enforce, which
   // logs and aborts.
-  template <typename Component> Component *get_singleton_cmp() const {
-    Entity &ent = get_singleton<Component>();
+  template <typename Component>
+  Component *get_singleton_cmp(const std::source_location location =
+                                   std::source_location::current()) const {
+    Entity &ent = get_singleton<Component>(location);
     if (!ent.has<Component>())
       return nullptr;
     return &(ent.get<Component>());
   }
 
   template <typename Component>
-  const Component *get_singleton_cmp_const() const {
-    Entity &ent = get_singleton<Component>();
+  const Component *get_singleton_cmp_const(
+      const std::source_location location =
+          std::source_location::current()) const {
+    Entity &ent = get_singleton<Component>(location);
     if (!ent.has<Component>())
       return nullptr;
     return &(ent.get<Component>());
@@ -647,16 +656,23 @@ struct EntityCollection {
 
   // get_singleton_cmp but for matching multiple singleton components at the same time
   template <typename... Components>
-  std::tuple<Components *...> get_unique() const {
-    return {get_singleton_cmp<Components>()...};
+  std::tuple<Components *...> get_unique(
+      const std::source_location location =
+          std::source_location::current()) const {
+    return {get_singleton_cmp<Components>(location)...};
   }
 
-  template <typename Component> Component &get_singleton_cmp_enforce() const {
+  template <typename Component>
+  Component &get_singleton_cmp_enforce(
+      const std::source_location location =
+          std::source_location::current()) const {
     const ComponentID id = components::get_type_id<Component>();
     const auto it = singletonMap.find(id);
     if (it == singletonMap.end()) {
-      log_error("get_singleton_cmp_enforce: Missing required singleton {} ({})",
-                id, type_name<Component>());
+      log_error("get_singleton_cmp_enforce: Missing required singleton {} "
+                "({}), asked for at {}:{} in {}",
+                id, type_name<Component>(), location.file_name(),
+                location.line(), location.function_name());
       std::abort();
     }
     Entity &ent = *it->second;
