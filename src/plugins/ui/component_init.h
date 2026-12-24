@@ -674,14 +674,22 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     }
     // Use scaling-mode-aware overload so absolute positions scale with
     // ui_scale in Adaptive mode (web-like zoom).
-    auto scaling = entity.get<UIComponent>().resolved_scaling_mode;
-    float uis = ctx.theme.ui_scale;
-    float resolved_tx = resolve_to_pixels(config.translate_x, screen_width,
-                                          scaling, uis, screen_height);
-    float resolved_ty = resolve_to_pixels(config.translate_y, screen_height,
-                                          scaling, uis, screen_height);
-
     auto &uic = entity.get<UIComponent>();
+    auto scaling = uic.resolved_scaling_mode;
+    float uis = ctx.theme.ui_scale;
+    // A percent absolute offset means a fraction of the parent's content
+    // box, which only the solver knows, so it's stored as a Size below and
+    // resolved there. Running it through resolve_to_pixels first warned
+    // about a dim it can't handle and kept the raw fraction as a position.
+    const auto resolved = [&](const Size &size, float screen) {
+      return uic.absolute && size.dim == Dim::Percent
+                 ? 0.f
+                 : resolve_to_pixels(size, screen, scaling, uis,
+                                     screen_height);
+    };
+    float resolved_tx = resolved(config.translate_x, screen_width);
+    float resolved_ty = resolved(config.translate_y, screen_height);
+
     if (uic.absolute) {
       // For absolute elements, translate IS their position. Store it on
       // UIComponent so the layout system can use it directly (to position
