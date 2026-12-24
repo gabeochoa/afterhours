@@ -2358,7 +2358,7 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
   }
 
   virtual void for_each_with(Entity &entity, UIComponent &cmp,
-                             HasScrollView &scroll, float) override {
+                             HasScrollView &scroll, float dt) override {
     if (!context)
       return;
     if (!cmp.was_rendered_to_screen || cmp.should_hide ||
@@ -2366,6 +2366,7 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
         context->pointer_is_owned_externally() ||
         !context->is_input_allowed(entity.id)) {
       scroll.dragging_scrollbar = false;
+      scroll.scrollbar_arrow_held = 0;
       return;
     }
 
@@ -2381,17 +2382,21 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
     // scrollbar_geometry does, so the thumb lands under the cursor.
     const auto apply = [&](bool vertical, float near_edge) {
       const ScrollbarGeometry g =
-          scrollbar_geometry(scroll, view, vertical, m.thickness, m.min_thumb);
+          scrollbar_geometry(scroll, view, vertical, m);
       if (!g.visible)
         return;
       const float extent = vertical ? view.height : view.width;
       const float len = vertical ? g.thumb.height : g.thumb.width;
-      const float travel = extent - len;
+      // The track's length and origin, not the view's: a track shortened
+      // past a header travels less than the view is tall, and inverting
+      // against the view would put the thumb somewhere the cursor is not,
+      // by exactly the inset.
+      const float travel = (vertical ? g.track.height : g.track.width) - len;
       const float content = vertical ? scroll.content_size.y : scroll.content_size.x;
       const float max_scroll = std::max(0.f, content - extent);
       if (travel <= 0.f || max_scroll <= 0.f)
         return;
-      const float origin = vertical ? view.y : view.x;
+      const float origin = vertical ? g.track.y : g.track.x;
       const float pos = std::clamp(near_edge - origin, 0.f, travel);
       const float value = (pos / travel) * max_scroll;
       // Both, explicitly. ease_scroll spots a direct write by comparing
@@ -2422,12 +2427,88 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
       return;
     }
 
+    // One arrow step, clamped, written to offset and target together for
+    // the reason apply() gives: a press is authoritative and the easing
+    // must not glide back to where it started.
+    const auto step_arrow = [&](bool vertical, int direction) {
+      const float amount = (m.arrow_step > 0.f ? m.arrow_step
+                                                : scroll.scroll_speed) *
+                           static_cast<float>(direction);
+      if (vertical)
+        scroll.scroll_offset.y = scroll.scroll_target.y =
+            scroll.scroll_offset.y + amount;
+      else
+        scroll.scroll_offset.x = scroll.scroll_target.x =
+            scroll.scroll_offset.x + amount;
+      scroll.clamp_scroll();
+    };
+
+    if (scroll.scrollbar_arrow_held != 0) {
+      if (!context->mouse.left_down) {
+        scroll.scrollbar_arrow_held = 0;
+        return;
+      }
+      const bool vertical = scroll.scrollbar_arrow_vertical;
+      const auto g = scrollbar_geometry(scroll, view, vertical, m);
+      const RectangleType button = scroll.scrollbar_arrow_held < 0
+                                       ? g.begin_button
+                                       : g.end_button;
+      // Dragging off pauses the repeat without surrendering the press;
+      // coming back resumes it, and the release never reaches the content.
+      if (g.has_arrow_buttons() && inside(button, mx, my)) {
+        const float before = scroll.scrollbar_arrow_hold_seconds;
+        scroll.scrollbar_arrow_hold_seconds += std::max(dt, 0.f);
+        if (scroll.scrollbar_arrow_hold_seconds >= 0.35f) {
+          // Only the time past the delay repeats, so one long frame does
+          // not spend the delay itself as steps.
+          scroll.scrollbar_arrow_repeat_seconds +=
+              scroll.scrollbar_arrow_hold_seconds - std::max(before, 0.35f);
+          while (scroll.scrollbar_arrow_repeat_seconds >= 0.05f) {
+            scroll.scrollbar_arrow_repeat_seconds -= 0.05f;
+            step_arrow(vertical, scroll.scrollbar_arrow_held);
+          }
+        }
+      } else {
+        scroll.scrollbar_arrow_repeat_seconds = 0.f;
+      }
+      context->set_hot(context->ROOT);
+      context->set_active(context->ROOT);
+      return;
+    }
+
     if (!context->mouse.just_pressed)
+      return;
+
+    const auto try_arrow = [&](bool vertical) -> bool {
+      const auto g = scrollbar_geometry(scroll, view, vertical, m);
+      if (!g.has_arrow_buttons())
+        return false;
+      for (const int end : {-1, 1}) {
+        const RectangleType button =
+            end < 0 ? g.begin_button : g.end_button;
+        // Half-open: the button's far edge is the track's first pixel, and
+        // the inclusive test the track uses would let the arrow swallow it.
+        if (mx < button.x || mx >= button.x + button.width || my < button.y ||
+            my >= button.y + button.height)
+          continue;
+        scroll.scrollbar_arrow_held = end;
+        scroll.scrollbar_arrow_vertical = vertical;
+        scroll.scrollbar_arrow_hold_seconds = 0.f;
+        scroll.scrollbar_arrow_repeat_seconds = 0.f;
+        step_arrow(vertical, end);
+        context->set_hot(context->ROOT);
+        context->set_active(context->ROOT);
+        return true;
+      }
+      return false;
+    };
+    if ((scroll.vertical_enabled && try_arrow(true)) ||
+        (scroll.horizontal_enabled && try_arrow(false)))
       return;
 
     const auto try_grab = [&](bool vertical) -> bool {
       const ScrollbarGeometry g =
-          scrollbar_geometry(scroll, view, vertical, m.thickness, m.min_thumb);
+          scrollbar_geometry(scroll, view, vertical, m);
       if (!g.visible || !inside(g.track, mx, my))
         return false;
 

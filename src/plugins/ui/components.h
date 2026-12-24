@@ -629,6 +629,18 @@ struct HasCircularProgressState : BaseComponent {
 //             When content fits, behaves like Visible (no clipping, no scroll).
 enum class Overflow { Visible, Hidden, Scroll, Auto };
 
+// A decoration in a scrollbar's track: a search hit, an error, a bookmark.
+// Offset and extent are content pixels on `axis`, because the caller knows
+// where its lines are and shouldn't have to know how tall the track ended
+// up. Colour is the caller's, alpha included -- marks paint last, so a
+// translucent colour is how you keep the thumb readable under them.
+struct ScrollMark {
+  float offset = 0.f;
+  float extent = 0.f; // 0: the two-pixel floor
+  ColorType color{};
+  Axis axis = Axis::Y;
+};
+
 // Scroll view state - enables scrolling content within a clipped viewport
 struct HasScrollView : BaseComponent {
   Vector2Type scroll_offset = {0, 0}; // Current (rendered) scroll position
@@ -795,6 +807,76 @@ struct HasScrollView : BaseComponent {
   Theme::Usage scrollbar_thumb_usage = Theme::Usage::FontMuted;
   std::optional<ColorType> scrollbar_track_color;
   std::optional<ColorType> scrollbar_thumb_color;
+  // Where the track sits in the view, and how far the thumb stands inside
+  // the track. Axis-agnostic: begin/end run along the bar (past a header, or
+  // short of a footer), edge is in from the view's own edge, and the thumb
+  // inset is across the bar, which is what makes a wide slot with a narrow
+  // thumb in it.
+  Size scrollbar_track_inset_begin = pixels(0.f);
+  Size scrollbar_track_inset_end = pixels(0.f);
+  Size scrollbar_track_inset_edge = pixels(0.f);
+  Size scrollbar_thumb_inset = pixels(0.f);
+  // Classic chrome, opt-in field by field. The bevel dresses the parts you
+  // grab (thumb and arrow buttons); the track gets its own because a sunken
+  // slot under a raised thumb is the whole point, and one field could not
+  // say both. Unset keeps the flat capsule.
+  std::optional<BevelBorder> scrollbar_bevel;
+  std::optional<BevelBorder> scrollbar_track_bevel;
+  bool scrollbar_arrow_buttons = false;
+  // One arrow press in content pixels. Unset means scroll_speed, so an
+  // arrow and a wheel notch move the same distance unless told otherwise.
+  std::optional<Size> scrollbar_arrow_step;
+  std::optional<ColorType> scrollbar_arrow_color;
+  // Which button is held (-1 begin, +1 end, 0 neither), on which axis, and
+  // for how long. The render reads it to sink the button; the drag system
+  // owns it. Seconds accumulate from dt, never a clock, so a test can hold
+  // a button for exactly long enough.
+  int scrollbar_arrow_held = 0;
+  bool scrollbar_arrow_vertical = true;
+  float scrollbar_arrow_hold_seconds = 0.f;
+  float scrollbar_arrow_repeat_seconds = 0.f;
+  // Replaced wholesale when a config states marks; a rebuild with no
+  // opinion leaves them, like the scrollbar style.
+  std::vector<ScrollMark> scroll_marks;
+};
+
+// A scrollbar a preset can state, instead of a panel built first and poked
+// afterwards. Sizes rather than pixels, like the fields they land on, so a
+// bar authored at 720p keeps its weight on a 1440p window. Visibility timing
+// is not here: that is gap #94's ScrollbarVisibility, and two enums meaning
+// "show the bar" would be worse than the bool.
+struct ScrollbarStyle {
+  Size thickness = h720(6.f);
+  Size min_thumb = h720(24.f);
+  std::optional<ColorType> track_color;
+  std::optional<ColorType> thumb_color;
+  Size track_inset_begin = pixels(0.f);
+  Size track_inset_end = pixels(0.f);
+  Size track_inset_edge = pixels(0.f);
+  Size thumb_inset = pixels(0.f);
+  bool show = true;
+  std::optional<BevelBorder> bevel;
+  std::optional<BevelBorder> track_bevel;
+  bool arrow_buttons = false;
+  std::optional<Size> arrow_step;
+  std::optional<ColorType> arrow_color;
+
+  void apply_to(HasScrollView &scroll) const {
+    scroll.scrollbar_thickness = thickness;
+    scroll.scrollbar_min_thumb = min_thumb;
+    scroll.scrollbar_track_color = track_color;
+    scroll.scrollbar_thumb_color = thumb_color;
+    scroll.scrollbar_track_inset_begin = track_inset_begin;
+    scroll.scrollbar_track_inset_end = track_inset_end;
+    scroll.scrollbar_track_inset_edge = track_inset_edge;
+    scroll.scrollbar_thumb_inset = thumb_inset;
+    scroll.show_scrollbar = show;
+    scroll.scrollbar_bevel = bevel;
+    scroll.scrollbar_track_bevel = track_bevel;
+    scroll.scrollbar_arrow_buttons = arrow_buttons;
+    scroll.scrollbar_arrow_step = arrow_step;
+    scroll.scrollbar_arrow_color = arrow_color;
+  }
 };
 
 // Retained row geometry for a measured virtual_list (hanabi #420). The
@@ -833,58 +915,151 @@ struct ScrollbarGeometry {
   bool visible = false;
   RectangleType track{};
   RectangleType thumb{};
+  // Square buttons at the ends of the full bar, empty when they were not
+  // asked for or the bar is too short to hold both and a track worth
+  // dragging. The track above is already shortened by them, so every
+  // consumer of the track -- drag, marks, paint -- agrees for free.
+  RectangleType begin_button{};
+  RectangleType end_button{};
+  [[nodiscard]] bool has_arrow_buttons() const {
+    return begin_button.width > 0.f && begin_button.height > 0.f;
+  }
 };
 
-/// Thickness and minimum thumb, resolved to pixels. Both the draw and the drag
-/// need these, and a scrollbar you cannot grab where you can see it is exactly
-/// what two copies of this arithmetic would produce.
+/// A bar's sizes, resolved to pixels. Both the draw and the drag need these,
+/// and a scrollbar you cannot grab where you can see it is exactly what two
+/// copies of this arithmetic would produce.
 struct ScrollbarMetrics {
   float thickness = 0.f;
   float min_thumb = 0.f;
+  float track_inset_begin = 0.f;
+  float track_inset_end = 0.f;
+  float track_inset_edge = 0.f;
+  float thumb_inset = 0.f;
+  bool arrow_buttons = false;
+  float arrow_step = 0.f; // 0: the drag system falls back to scroll_speed
 };
 inline ScrollbarMetrics scrollbar_metrics(const HasScrollView &scroll,
                                           ScalingMode mode, float screen_h,
                                           float ui_scale = 1.f) {
-  return {resolve_to_pixels(scroll.scrollbar_thickness, screen_h, mode, ui_scale),
-          resolve_to_pixels(scroll.scrollbar_min_thumb, screen_h, mode, ui_scale)};
+  const auto px = [&](const Size &size) {
+    return resolve_to_pixels(size, screen_h, mode, ui_scale);
+  };
+  return {px(scroll.scrollbar_thickness), px(scroll.scrollbar_min_thumb),
+          px(scroll.scrollbar_track_inset_begin),
+          px(scroll.scrollbar_track_inset_end),
+          px(scroll.scrollbar_track_inset_edge),
+          px(scroll.scrollbar_thumb_inset), scroll.scrollbar_arrow_buttons,
+          scroll.scrollbar_arrow_step ? px(*scroll.scrollbar_arrow_step) : 0.f};
 }
 
 /// `view` is the scroll view's on-screen rect, `vertical` picks the axis, and
-/// the two sizes arrive already resolved to pixels -- the caller has the screen
+/// the sizes arrive already resolved to pixels -- the caller has the screen
 /// dimensions, and keeping them out of here keeps this a pure function.
 inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
                                             const RectangleType &view,
-                                            bool vertical, float thickness_px,
-                                            float min_thumb_px) {
+                                            bool vertical,
+                                            const ScrollbarMetrics &m) {
   ScrollbarGeometry g;
   const bool needed = vertical ? scroll.needs_scroll_y() : scroll.needs_scroll_x();
   if (!scroll.show_scrollbar || !needed)
     return g;
 
-  const float thickness = std::max(1.f, thickness_px);
+  const float thickness = std::max(1.f, m.thickness);
   const float extent = vertical ? view.height : view.width;
   const float content = vertical ? scroll.content_size.y : scroll.content_size.x;
   const float offset = vertical ? scroll.scroll_offset.y : scroll.scroll_offset.x;
   if (extent <= 0.f || content <= 0.f)
     return g;
+  const float begin = std::max(0.f, m.track_inset_begin);
+  const float end = std::max(0.f, m.track_inset_end);
+  const float edge = std::max(0.f, m.track_inset_edge);
+  float track_len = extent - begin - end;
+  if (track_len <= 0.f)
+    return g; // insets that leave no track leave no bar
+  // Arrow buttons are square, so their length along the bar is its
+  // thickness. A bar too short for both buttons and a usable track drops
+  // the buttons rather than shrinking them into targets nobody can hit.
+  const float arrow_len =
+      m.arrow_buttons && track_len >= thickness * 2.f + 8.f ? thickness : 0.f;
+  track_len -= arrow_len * 2.f;
+  const float track_begin = begin + arrow_len;
 
-  // Floored to stay grabbable, which is why travel below is (extent - len) and
-  // not the plain ratio -- the ratio parks it short of the end on long content.
-  const float len =
-      std::min(extent, std::max(min_thumb_px, extent * (extent / content)));
+  // The thumb is the visible fraction OF THE TRACK, floored to stay
+  // grabbable, which is why travel below is (track_len - len) and not the
+  // plain ratio -- the ratio parks it short of the end on long content, and
+  // a shortened track would park it shorter still.
+  const float len = std::min(
+      track_len, std::max(m.min_thumb, track_len * (extent / content)));
   const float max_scroll = std::max(0.f, content - extent);
   const float progress = max_scroll > 0.f ? std::clamp(offset / max_scroll, 0.f, 1.f) : 0.f;
-  const float travel = std::max(0.f, extent - len);
+  const float travel = std::max(0.f, track_len - len);
+  const float thumb_inset =
+      std::clamp(m.thumb_inset, 0.f, std::max(0.f, thickness * 0.5f - 0.5f));
+  const float thumb_thickness = thickness - thumb_inset * 2.f;
 
   g.visible = true;
   if (vertical) {
-    g.track = {view.x + view.width - thickness, view.y, thickness, view.height};
-    g.thumb = {g.track.x, view.y + progress * travel, thickness, len};
+    g.track = {view.x + view.width - edge - thickness, view.y + track_begin,
+               thickness, track_len};
+    g.thumb = {g.track.x + thumb_inset, g.track.y + progress * travel,
+               thumb_thickness, len};
   } else {
-    g.track = {view.x, view.y + view.height - thickness, view.width, thickness};
-    g.thumb = {view.x + progress * travel, g.track.y, len, thickness};
+    g.track = {view.x + track_begin, view.y + view.height - edge - thickness,
+               track_len, thickness};
+    g.thumb = {g.track.x + progress * travel, g.track.y + thumb_inset, len,
+               thumb_thickness};
+  }
+  if (arrow_len > 0.f && vertical) {
+    g.begin_button = {g.track.x, view.y + begin, thickness, arrow_len};
+    g.end_button = {g.track.x, g.track.y + g.track.height, thickness,
+                    arrow_len};
+  } else if (arrow_len > 0.f) {
+    g.begin_button = {view.x + begin, g.track.y, arrow_len, thickness};
+    g.end_button = {g.track.x + g.track.width, g.track.y, arrow_len,
+                    thickness};
   }
   return g;
+}
+
+// Thickness and minimum thumb alone, for a caller that has only those two
+// resolved. The insets need a screen height to resolve, so they are zero
+// here rather than guessed; scrollbar_metrics is the door that carries them.
+inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
+                                            const RectangleType &view,
+                                            bool vertical, float thickness_px,
+                                            float min_thumb_px) {
+  return scrollbar_geometry(
+      scroll, view, vertical,
+      ScrollbarMetrics{.thickness = thickness_px, .min_thumb = min_thumb_px});
+}
+
+// Where one mark goes in a track, or nothing when it doesn't belong there.
+// Proportional to the content, not to thumb travel: the track is a map of
+// the document, and a minimum-size thumb must not bend that map. Pure for
+// the same reason scrollbar_geometry is.
+inline std::optional<RectangleType>
+scroll_mark_rect(const ScrollMark &mark, const HasScrollView &scroll,
+                 bool vertical, const ScrollbarGeometry &geometry) {
+  if (!geometry.visible || !std::isfinite(mark.offset) ||
+      !std::isfinite(mark.extent) ||
+      mark.axis != (vertical ? Axis::Y : Axis::X))
+    return std::nullopt;
+  const float content = vertical ? scroll.content_size.y : scroll.content_size.x;
+  const float track_len = vertical ? geometry.track.height : geometry.track.width;
+  if (content <= 0.f || track_len <= 0.f)
+    return std::nullopt;
+  const float extent = std::max(mark.extent, 0.f);
+  if (mark.offset + extent < 0.f || mark.offset > content)
+    return std::nullopt; // entirely past an end, not clamped into a lie
+  const float scale = track_len / content;
+  float len = std::clamp(extent * scale, 2.f, track_len);
+  float along = std::clamp(mark.offset * scale, 0.f, track_len - len);
+  if (vertical)
+    return RectangleType{geometry.track.x, geometry.track.y + along,
+                         geometry.track.width, len};
+  return RectangleType{geometry.track.x + along, geometry.track.y, len,
+                       geometry.track.height};
 }
 
 // Marker component that enables scissor clipping for children
