@@ -94,11 +94,7 @@ jobs:
           output/mcp_server_test.exe
 
   web:
-    # Real Emscripten, not the mock header the web_sim tests compile
-    # against. The example installs the crash handler, because a web
-    # build that only succeeds by leaving out the headers a game needs
-    # is not a web build. Pinned: an SDK that changes an API should be a
-    # deliberate bump, not a red Tuesday.
+    # Real Emscripten (pinned), since the web_sim mock can't prove the SDK agrees.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

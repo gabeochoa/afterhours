@@ -254,9 +254,7 @@ static void frame() {
 }
 
 int main() {
-  // A real game installs this first, and for a while that was exactly
-  // what stopped a real game building for the web: the example built
-  // because it never included the header. Keep it included.
+  // Keep this included: the example only built while it wasn't.
   crash::install("afterhours-web-crash.txt");
   std::srand(1234);
 
