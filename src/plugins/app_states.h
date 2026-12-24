@@ -36,14 +36,12 @@ struct app_states : developer::Plugin {
       return transition_to(next, reason);
     }
 
-    // One return stack replaces per-screen return fields.
     bool push(E next, std::string_view reason = {}) {
       if (next == current_value) return false;
       return_stack.push_back(current_value);
       return transition_to(next, reason);
     }
 
-    // Popping the root is a normal back press, so it just reports false.
     bool pop(std::string_view reason = {}) {
       if (return_stack.empty()) return false;
       const E next = return_stack.back();
@@ -70,8 +68,7 @@ struct app_states : developer::Plugin {
     [[nodiscard]] const std::string &last_reason() const { return reason_value; }
     [[nodiscard]] int transition_count() const { return transitions_done; }
 
-    // Deferred transitions: queued during update, applied in order at the
-    // next frame boundary (apply_pending, or the plugin's PreUpdate system).
+    // Applied in order at the next boundary, not during update.
     void queue_set(E next, std::string_view reason = {}) {
       pending.push_back({PendingKind::Set, next, std::string(reason)});
     }
@@ -79,7 +76,7 @@ struct app_states : developer::Plugin {
       pending.push_back({PendingKind::Push, next, std::string(reason)});
     }
     void queue_replace(E next, std::string_view reason = {}) {
-      pending.push_back({PendingKind::Replace, next, std::string(reason)});
+      pending.push_back({PendingKind::Set, next, std::string(reason)});
     }
     void queue_pop(std::string_view reason = {}) {
       pending.push_back({PendingKind::Pop, std::nullopt, std::string(reason)});
@@ -96,9 +93,6 @@ struct app_states : developer::Plugin {
         switch (item.kind) {
           case PendingKind::Set: ok = set(*item.target, item.reason); break;
           case PendingKind::Push: ok = push(*item.target, item.reason); break;
-          case PendingKind::Replace:
-            ok = replace(*item.target, item.reason);
-            break;
           case PendingKind::Pop: ok = pop(item.reason); break;
         }
         if (ok) ++applied;
@@ -107,7 +101,7 @@ struct app_states : developer::Plugin {
     }
 
    private:
-    enum class PendingKind { Set, Push, Replace, Pop };
+    enum class PendingKind { Set, Push, Pop };
     struct Pending {
       PendingKind kind;
       std::optional<E> target;

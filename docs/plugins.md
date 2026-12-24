@@ -271,10 +271,5 @@ Cleanup merges pending entities, releases resources while the level still exists
 
 `app_states::State<E>` keeps one return stack beside `set`, so options, controls, and quick menus don't each need a return field. `push(next, reason)` remembers where you were, `pop(reason)` goes back and returns false at the root, `replace` changes the top without touching the stack, and `reset` clears the stack and anything pending. Enter and exit hooks fire exactly as they do for `set`, and a change to the current state still does nothing.
 
-```cpp
-state.push(Screen::Options, "menu_options");
-state.pop("options_back");            // Menu again
-state.queue_push(Screen::Game, "start_pressed");
-```
 
 The `queue_*` forms defer a transition requested during update. The plugin applies the queue in order at the next `PreUpdate`, so systems later in the frame still see the old state, and a hook that queues waits one more boundary. `previous()`, `last_reason()`, and `transition_count()` record the last real change for telemetry and bug reports.

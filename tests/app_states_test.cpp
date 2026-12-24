@@ -182,7 +182,6 @@ int main() {
     CHECK(state.pop());
     CHECK(state.is(Screen::Menu));
     CHECK(!state.pop());
-    // Hooks saw every real change, in order, and nothing for the no-ops.
     CHECK((entered == std::vector<Screen>{Screen::Options, Screen::Controls,
                                           Screen::About, Screen::Options,
                                           Screen::Menu}));
@@ -191,8 +190,6 @@ int main() {
                                          Screen::Options}));
     CHECK(state.transition_count() == 5);
 
-    // Queue applies in order only at the boundary; a hook that queues
-    // during the drain waits for the next one instead of looping.
     state.on_enter([&](Screen s) {
       if (s == Screen::Game) state.queue_push(Screen::Options, "hook_queued");
     });
@@ -217,8 +214,6 @@ int main() {
   }
 
   {
-    // A system that queues during update still sees the old state for the
-    // rest of that frame; PreUpdate applies it on the next tick.
     enum class Screen { Menu, Game };
     EntityCollection coll;
     EntityHelper::ScopedCollection scope(coll);
