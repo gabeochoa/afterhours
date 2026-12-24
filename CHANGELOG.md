@@ -107,6 +107,9 @@ Started partway through the project's life, so it does not go all the way back.
 
 ### Breaking
 
+**`VALIDATE` aborts in debug builds — it used to be a no-op.** Since 8 September (`8e42a34a`) a false condition outside `NDEBUG` logs condition, file, and line and calls `std::abort()`; under `NDEBUG` neither argument is evaluated. The likely case on a bump is duplicate components: with `AFTER_HOURS_DEBUG` in a non-`NDEBUG` build, `addComponent<T>` on an entity that already has `T` aborts where it used to replace it. This entry is late; the change landed without one.
+*What to do:* fix the named call (check `has<T>()` or remove the old component first). `AFTER_HOURS_REPLACE_VALIDATE` replaces every library invariant, not one abort; `NDEBUG` silences them all.
+
 **`ah.h` / `ecs.h` no longer transitively provide `EventQueue` or the crash handler.** `src/ecs.h` dropped `core/event_queue.h` and `src/core/system.h` dropped `crash_handler.h`; the `crash::set_running_system` / `running_system` slot moved to `src/core/system_timing.h`, so `SystemManager` still records the running system without pulling in signal/execinfo headers. `debug_allocator.h` is likewise only pulled in under `AFTER_HOURS_ENTITY_ALLOC_DEBUG`.
 *What to do:* code that only included `<afterhours/ah.h>` and used `afterhours::EventQueue` or `afterhours::crash::install_handler` / `install` stops compiling until it includes the header directly — the new paths `src/plugins/event_queue.h` and `src/plugins/crash_handler.h`, or the old forwarding shims `src/core/event_queue.h` and `src/crash_handler.h`, which keep working unchanged. Include `src/debug_allocator.h` directly for `developer::DebugAllocator` / `allocation_counters()`. Covered by `core_include_shim_test` (old paths), `core_include_plugin_test` (new paths), `crash_handler_test`, `event_phases_test` and `entity_pool_test`.
 
