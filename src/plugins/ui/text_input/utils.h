@@ -349,32 +349,26 @@ inline bool delete_to_line_end(AnyTextInputState auto &s) {
   return true;
 }
 
-// Cocoa's Ctrl+T: swap the graphemes either side of the caret and follow
-// them, so holding it walks a character along the line. At the end it swaps
-// the last two and stays, at the start there is nothing before the caret to
-// swap, and a selection is left alone rather than guessed at.
+// Swap graphemes around the caret and follow them; selections stay alone.
 inline bool transpose_at_cursor(AnyTextInputState auto &s) {
   if (s.has_selection() || s.cursor_position == 0)
     return false;
   const std::string txt = s.text();
   const size_t at = std::min(s.cursor_position, txt.size());
   const size_t before = ui::prev_grapheme_start(txt, at);
-  if (at >= txt.size()) {
+  size_t first = before, mid = at, last = at;
+  if (at >= txt.size()) { // swap the last two, caret stays at the end
     if (before == 0)
       return false;
-    const size_t first = ui::prev_grapheme_start(txt, before);
-    const std::string swapped = txt.substr(before, at - before) +
-                                txt.substr(first, before - first);
-    s.storage.erase(first, at - first);
-    s.storage.insert(first, swapped);
+    first = ui::prev_grapheme_start(txt, before);
+    mid = before;
   } else {
-    const size_t after = ui::next_grapheme_end(txt, at);
-    const std::string swapped =
-        txt.substr(at, after - at) + txt.substr(before, at - before);
-    s.storage.erase(before, after - before);
-    s.storage.insert(before, swapped);
-    s.cursor_position = after;
+    last = ui::next_grapheme_end(txt, at);
+    s.cursor_position = last;
   }
+  s.storage.erase(first, last - first);
+  s.storage.insert(first, txt.substr(mid, last - mid) +
+                              txt.substr(first, mid - first));
   s.changed_since = true;
   return true;
 }
@@ -460,8 +454,6 @@ inline void move_cursor_visual_row(AnyTextAreaState auto &s, int delta,
   const size_t row = cache.line_at_offset(s.cursor_position);
   if (delta == 0)
     return;
-  // Clamped, not refused: a page from two rows in lands on the first row
-  // rather than nowhere, and the cast below never wraps.
   const size_t target = static_cast<size_t>(std::clamp(
       static_cast<int>(row) + delta, 0,
       static_cast<int>(cache.line_count()) - 1));
@@ -645,10 +637,6 @@ inline void insert_pasted_text(State &s, const std::string &clip) {
   }
 }
 
-// The exact reading of ui::default_text_bindings(): no suppression pass
-// stands between a raw key and the field, so modifiers must match, with
-// Shift allowed on top of a movement row so a selection can be extended by
-// an action the host never named.
 inline bool has_default_text_chord(std::string_view name) {
   for (const auto &binding : ui::default_text_bindings())
     if (binding.name == name)

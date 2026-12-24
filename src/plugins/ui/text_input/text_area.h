@@ -767,8 +767,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
 
     // Up/Down move by VISUAL line: on a wrapped paragraph, moving by source
     // line would jump the whole paragraph at once.
-    // Ctrl+P/N in the arrows' own conditions, so a host that bound them to
-    // WidgetUp/Down itself still moves one row.
     if (ctx.pressed_or_repeat(InputAction::WidgetUp) ||
         text_action_pressed<InputAction>(ctx, "TextLineUp", true))
       navigate([&] { move_cursor_visual_row(state, -1, line_width); });
@@ -776,10 +774,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         text_action_pressed<InputAction>(ctx, "TextLineDown", true))
       navigate([&] { move_cursor_visual_row(state, +1, line_width); });
 
-    // A page is the rows on screen less one of overlap, and the caret moves
-    // with it; ensure_cursor_visible below the input block brings the view.
-    // Document motion comes last, so Cmd+Up wins over the bare Up a host
-    // mapping without the name still fired beside it.
+    // Document motion last, so Cmd+Up wins over a bare Up fired beside it.
     {
       const int page = std::max(
           1, static_cast<int>(viewport_height / std::max(line_height, 1.f)) - 1);

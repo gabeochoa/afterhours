@@ -1,34 +1,9 @@
 #pragma once
 
-// The one platform text keymap, and the two ways it is read.
-//
-// default_keymap() (utilities.h) binds these into a host's action mapping,
-// where chords match as a subset and a bare key is permissive. The widgets'
-// fallback for a name the host enum lacks (text_input/utils.h) reads the
-// same rows exactly, because no suppression pass stands between a raw key
-// and the field. Those readings used to be two tables in two shapes, and
-// they could drift without a test noticing; a row here is now both.
-//
-// Modifiers are written for every chord, 0 included. The keymap reading
-// turns a 0 back into a permissive bare key -- an explicit 0 would claim
-// Backspace in suppression and drop WidgetBack beside it -- and the exact
-// reading takes 0 at its word. shift_extends marks movement: the exact
-// reading also accepts Shift on top, which is where Cmd+Shift+Up extending
-// a selection comes from for a host that never named the action. The keymap
-// reading never needed the flag, since subset matching already let Shift in.
-//
-// macOS is the Cocoa set. Option is the word modifier, Command the line and
-// document modifier, and Control carries the emacs chords instead of being
-// a second Command: A/E line ends, B/F characters, P/N lines, H/D deletes,
-// W/U/K kills, T transpose, V page down, with Cmd+Delete beside Ctrl+K and
-// Cmd+Up/Down as the document ends. Not here, deliberately: the kill ring
-// (Ctrl+Y has nothing to yank until kills are remembered, and inventing a
-// one-slot ring that disagrees with the clipboard is worse than none),
-// Ctrl+O/Ctrl+L (open-line and centre are view operations no widget here
-// owns), and Home/End as document motion (they stay line motion, as every
-// consumer of TextHome already expects; Cmd+Up is the document).
-// Elsewhere the emacs rows are empty rather than guessed at -- Ctrl+B is
-// bold on Windows, not a character -- and a report says so by name.
+// Modifiers are explicit (0 included): the mapping reading makes 0 permissive
+// so Backspace doesn't claim itself and drop WidgetBack, while the widget
+// fallback matches exactly and lets Shift extend movement rows. No kill ring
+// or Ctrl+O/L; Home/End stay line motion, and emacs rows are empty off macOS.
 
 #include <cstdint>
 #include <string>
@@ -124,7 +99,6 @@ inline const std::vector<DefaultTextBinding> &default_text_bindings() {
         {"TextEnd", {KeyChord{keys::END, 0}}, true},
         {"TextDeleteLineBack",
          {KeyChord{keys::BACKSPACE, static_cast<uint8_t>(CTRL | SHIFT)}}},
-        // No convention to bind, named so a report can say so.
         {"TextDeleteLineForward", {}},
         {"TextCharLeft", {}},
         {"TextCharRight", {}},
@@ -140,11 +114,6 @@ inline const std::vector<DefaultTextBinding> &default_text_bindings() {
     return table;
 }
 
-// Say an action is deliberately unbound: the enum names it, no key fires it,
-// and the library default stays out. That is the clipboard-verbs shape -- an
-// app that owns paste itself names TextPaste so the default cannot run it a
-// second time. An empty row is the record; a missing row is a forgotten one,
-// and keymap_report() tells them apart.
 template <typename InputAction>
 inline bool leave_unbound(input::ProvidesInputMapping::GameMapping &mapping,
                           std::string_view name) {
@@ -162,10 +131,6 @@ struct KeymapReport {
     std::vector<std::string> platform_unbound;    // no chord on this platform
 };
 
-// Which text names the library will default for, and which a host table has
-// taken over, left unbound on purpose, or simply forgotten. Forgotten is
-// the list worth printing at startup: naming an action without a row
-// silently disables it, and until now nothing could say which ones.
 template <typename InputAction>
 inline KeymapReport keymap_report(
     const input::ProvidesInputMapping::GameMapping &mapping) {

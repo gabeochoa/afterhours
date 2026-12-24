@@ -711,8 +711,6 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
     }
 
     // Plain left/right movement (collapses selection when shift not held).
-    // Ctrl+B beside the arrow, in the same condition: a host that bound
-    // Ctrl+B to WidgetLeft itself still moves once.
     if (ctx.pressed_or_repeat(InputAction::WidgetLeft) ||
         text_action_pressed<InputAction>(ctx, "TextCharLeft", true)) {
       navigate([&] {
@@ -813,8 +811,6 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
     if (text_action_pressed<InputAction>(ctx, "TextEnd", true)) {
       navigate([&] { state.cursor_position = state.text_size(); });
     }
-    // One line, so document and page motion are its ends. Named anyway: a
-    // host should not need raw keys to make Cmd+Up work in a search field.
     if (text_action_pressed<InputAction>(ctx, "TextDocumentStart", true) ||
         text_action_pressed<InputAction>(ctx, "TextPageUp", true))
       navigate([&] { state.cursor_position = 0; });

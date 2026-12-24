@@ -76,8 +76,6 @@ enum struct DefaultAction {
   TextUndo,
   TextWordLeft,
   TextWordRight,
-  // Cocoa's rest: emacs characters and lines, document and page motion,
-  // transpose. Empty on platforms with no convention for them.
   TextCharLeft,
   TextCharRight,
   TextLineUp,

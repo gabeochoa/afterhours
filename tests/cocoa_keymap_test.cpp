@@ -1,10 +1,7 @@
-// One Cocoa keymap, hanabi #660. The table is checked against both of its
-// readings, and the chords are driven through the widgets with an enum that
-// names none of them -- the wiring is the part that was missing, and a table
-// test alone would pass with no widget reading the new rows.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/e2e_testing/input_injector.h>
+#include "bare_text_harness.h"
 #include <afterhours/src/plugins/ui/text_input/component.h>
 #include <afterhours/src/plugins/ui/text_input/text_area.h>
 #include <afterhours/src/plugins/ui/utilities.h>
@@ -18,94 +15,12 @@ using namespace afterhours::ui::imm;
 using namespace afterhours::testing;
 namespace ti = afterhours::text_input;
 using KC = input::KeyChord;
-
-enum struct BareAction {
-  None, WidgetMod, WidgetNext, WidgetBack, WidgetPress, WidgetUp,
-  WidgetDown, WidgetLeft, WidgetRight, MenuBack,
-};
+using namespace bare_text;
 
 namespace {
 
 bool contains(const std::vector<std::string> &v, const std::string &s) {
   return std::find(v.begin(), v.end(), s) != v.end();
-}
-
-struct BareHarness {
-  EntityCollection &coll = UICollectionHolder::get().collection;
-  UIContext<BareAction> *ctx = nullptr;
-  Entity *root_entity = nullptr;
-  BareHarness() {
-    imm::clear_existing_ui_elements();
-    if (!EntityHelper::has_singleton<TextMeasureCache>()) {
-      Entity &tm = EntityHelper::createPermanentEntity();
-      tm.addComponent<TextMeasureCache>().set_measure_function(
-          [](std::string_view text, std::string_view, float font_size, float) {
-            return Vector2Type{static_cast<float>(text.size()) * font_size *
-                                   0.5f,
-                               font_size};
-          });
-      EntityHelper::registerSingleton<TextMeasureCache>(tm);
-    }
-    if (!EntityHelper::has_singleton<
-            window_manager::ProvidesCurrentResolution>()) {
-      Entity &res = EntityHelper::createPermanentEntity();
-      res.addComponent<window_manager::ProvidesCurrentResolution>(
-          window_manager::Resolution{800, 600});
-      EntityHelper::registerSingleton<
-          window_manager::ProvidesCurrentResolution>(res);
-    }
-    ctx = &coll.createEntity().addComponent<UIContext<BareAction>>();
-    ctx->screen_width = 800;
-    ctx->screen_height = 600;
-    root_entity = &coll.createEntity();
-    root_entity->addComponent<UIComponent>(root_entity->id);
-    root_entity->addComponent<AutoLayoutRoot>();
-    root_entity->get<UIComponent>().set_desired_width(pixels(800));
-    root_entity->get<UIComponent>().set_desired_height(pixels(600));
-  }
-  ~BareHarness() {
-    input_injector::reset_all();
-    for (const auto &e : coll.get_entities())
-      if (e) e->cleanup = true;
-    coll.cleanup();
-    imm::clear_existing_ui_elements();
-  }
-  void begin_frame() {
-    coll.merge_entity_arrays();
-    for (const auto &e : coll.get_entities())
-      if (e && e->has<UIComponent>()) e->get<UIComponent>().children.clear();
-  }
-  void layout_only() {
-    coll.merge_entity_arrays();
-    EntityID max_id = 0;
-    for (const auto &e : coll.get_entities())
-      if (e) max_id = std::max(max_id, e->id);
-    std::vector<Entity *> mapping(static_cast<size_t>(max_id) + 1, nullptr);
-    for (const auto &e : coll.get_entities())
-      if (e) mapping[static_cast<size_t>(e->id)] = e.get();
-    AutoLayout::autolayout(root_entity->get<UIComponent>(), {800, 600},
-                           mapping, false, 1.0f);
-  }
-  Entity *find(const char *name) {
-    for (const auto &e : coll.get_entities())
-      if (e && e->has<UIComponentDebug>() &&
-          e->get<UIComponentDebug>().name() == name)
-        return e.get();
-    return nullptr;
-  }
-};
-
-void press_chord(KC chord) {
-  input_injector::reset_all();
-  const std::pair<uint8_t, int> mod_keys[] = {
-      {KC::MOD_SHIFT, keys::LEFT_SHIFT},
-      {KC::MOD_CTRL, keys::LEFT_CONTROL},
-      {KC::MOD_ALT, keys::LEFT_ALT},
-      {KC::MOD_SUPER, keys::LEFT_SUPER}};
-  for (auto [bit, key] : mod_keys)
-    if (chord.required_modifiers & bit) input_injector::set_key_held(key);
-  input_injector::set_key_down(chord.key);
-  input_injector::reset_frame();
 }
 
 struct InputField {
@@ -131,7 +46,6 @@ struct InputField {
     input_injector::reset_all();
   }
   ti::HasTextInputState &state() { return entity->get<ti::HasTextInputState>(); }
-  // Gaining focus selects all, so placing a caret clears that first.
   void place(size_t at) {
     state().cursor_position = at;
     state().clear_selection();
@@ -186,8 +100,6 @@ TEST(both_readings_come_from_one_table) {
       CHECK(chord && chord->key == binding.chords[i].key &&
             chord->required_modifiers ==
                 binding.chords[i].required_modifiers);
-      // A bare key stays permissive in the mapping, or suppression would
-      // drop WidgetBack beside TextBackspace.
       if (chord && binding.chords[i].required_modifiers == 0)
         CHECK(!chord->has_explicit_modifiers);
     }
@@ -234,16 +146,10 @@ TEST(control_is_the_emacs_set_in_a_field) {
 }
 
 TEST(cmd_delete_and_ctrl_k_both_kill_the_line_forward) {
-  {
+  for (KC chord : {KC{keys::DELETE_KEY, KC::MOD_SUPER}, KC{keys::K, KC::MOD_CTRL}}) {
     InputField f("alpha beta");
     f.place(5);
-    f.chord({keys::DELETE_KEY, KC::MOD_SUPER});
-    CHECK(f.value == "alpha");
-  }
-  {
-    InputField f("alpha beta");
-    f.place(5);
-    f.chord({keys::K, KC::MOD_CTRL});
+    f.chord(chord);
     CHECK(f.value == "alpha");
   }
 }
@@ -259,7 +165,6 @@ TEST(transpose_walks_a_character_and_undoes) {
   CHECK(f.state().cursor_position == 2);
   CHECK(f.state().undo());
   CHECK(f.state().text() == "ba");
-  // Graphemes, not bytes, and not at the start.
   ti::HasTextInputState s{std::string("a\xc3\xa9")};
   s.cursor_position = 1;
   CHECK(ti::transpose_at_cursor(s));
@@ -278,7 +183,6 @@ TEST(document_motion_and_shift_extension) {
   f.place(5);
   f.chord({keys::DOWN, KC::MOD_SUPER});
   CHECK(f.state().cursor_position == 10);
-  // The exact reading lets Shift in on a movement row.
   f.chord({keys::UP, static_cast<uint8_t>(KC::MOD_SUPER | KC::MOD_SHIFT)});
   CHECK(f.state().cursor_position == 0);
   CHECK(f.state().has_selection());

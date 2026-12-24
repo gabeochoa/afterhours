@@ -532,12 +532,6 @@ static input::ProvidesInputMapping::GameMapping default_keymap() {
     bind("WidgetRight", {keys::RIGHT});
     bind("MenuBack", {keys::ESCAPE});
 
-    // Text editing, from the one table in default_keymap.h -- the same rows
-    // the widgets fall back to for a name this enum lacks, read here as a
-    // mapping: a chord written with no modifiers becomes a permissive bare
-    // key again, so Backspace does not claim itself in suppression and drop
-    // WidgetBack beside it. A row with no chord on this platform binds
-    // nothing; keymap_report() names it.
     for (const auto &binding : default_text_bindings()) {
         if (binding.chords.empty()) continue;
         input::ValidInputs inputs;
