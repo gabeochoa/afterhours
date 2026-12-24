@@ -96,7 +96,7 @@ struct BreadcrumbsFixture {
   }
 };
 
-} // namespace
+}
 
 TEST(breadcrumbs_renders_current_and_crumbs) {
   BreadcrumbsFixture f;
@@ -295,7 +295,6 @@ TEST(breadcrumbs_separators_count_order_and_geometry) {
   if (!root_ent)
     return;
   UIComponent *root = &root_ent->get<UIComponent>();
-  // 5 crumbs + 4 separators.
   CHECK(root->children.size() == 9);
 
   float prev_right = -1.f;

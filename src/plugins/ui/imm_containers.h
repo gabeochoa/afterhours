@@ -596,57 +596,43 @@ ElementResult breadcrumbs(HasUIContext auto &ctx, EntityParent ep_pair,
 
   bool changed = false;
   size_t child_index = 0;
-
+  const auto child = [&](std::string name, std::string label, Color color) {
+    return ComponentConfig::inherit_from(config, name)
+        .with_size(ComponentSize{children(), config.size.y_axis})
+        .with_label(label)
+        .with_custom_text_color(color)
+        .with_no_wrap()
+        .with_padding(Padding::horizontal(pixels(4.f)));
+  };
   for (size_t i = 0; i < labels.size(); ++i) {
     const std::string text = std::string(labels[i]);
-
     if (i == current) {
       div(ctx, mk(entity, child_index++),
-          ComponentConfig::inherit_from(config, "breadcrumb_current")
-              .with_size(ComponentSize{children(), config.size.y_axis})
-              .with_label(text)
-              .with_custom_text_color(ctx.theme.font)
+          child("breadcrumb_current", text, ctx.theme.font)
               .with_font_weight(colors::FontWeight::Bold)
-              .with_no_wrap()
-              .with_padding(Padding::horizontal(pixels(4.f)))
               .with_skip_tabbing(true)
               .with_ignore_pointer_events()
               .with_accessible(AccessibleRole::Text, text));
-    } else {
-      if (button(ctx, mk(entity, child_index++),
-                 ComponentConfig::inherit_from(
-                     config, fmt::format("breadcrumb_{}", i))
-                     .with_size(ComponentSize{children(), config.size.y_axis})
-                     .with_label(text)
-                     .with_custom_background(colors::transparent())
-                     .with_custom_text_color(ctx.theme.font_muted)
-                     .with_no_wrap()
-                     .with_padding(Padding::horizontal(pixels(4.f)))) &&
-          !config.disabled) {
-        current_index = i;
-        changed = true;
-      }
+    } else if (button(ctx, mk(entity, child_index++),
+                      child(fmt::format("breadcrumb_{}", i), text,
+                            ctx.theme.font_muted)
+                          .with_custom_background(colors::transparent())) &&
+               !config.disabled) {
+      current_index = i;
+      changed = true;
     }
-
-    if (i + 1 < labels.size()) {
+    if (i + 1 < labels.size())
       div(ctx, mk(entity, child_index++),
-          ComponentConfig::inherit_from(
-              config, fmt::format("breadcrumb_separator_{}", i))
-              .with_size(ComponentSize{children(), config.size.y_axis})
-              .with_label(std::string(separator))
-              .with_custom_text_color(ctx.theme.font_muted)
-              .with_no_wrap()
-              .with_padding(Padding::horizontal(pixels(4.f)))
+          child(fmt::format("breadcrumb_separator_{}", i),
+                std::string(separator), ctx.theme.font_muted)
               .with_skip_tabbing(true)
               .with_ignore_pointer_events());
-    }
   }
 
   detail::apply_accessibility(entity, config, AccessibleRole::Group, label_str,
                               std::string(labels[current]));
   return ElementResult{changed, entity, static_cast<int>(current_index)};
 }
-
 
 /// Frame style variants for decorative_frame()
 enum struct DecorativeFrameStyle {
