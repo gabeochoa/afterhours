@@ -26,12 +26,7 @@
 //   ShaderType shader = house_of_cards::load_shader();
 //   house_of_cards::draw_instanced(cards, shader, transforms, n, camera);
 //
-// A scene of many different models wants pack_atlas() instead: every bake
-// goes into one texture set and draw_atlas() spends one instanced call on
-// all of them, where draw_instanced() spends one call per model. That is the
-// difference that matters on macOS OpenGL, where a call costs far more than
-// the quads in it. The packed instance format is documented on Atlas below,
-// so nobody has to fork the card shader to get it.
+// Many models: pack_atlas() + draw_atlas() spends one call on all.
 //
 // Unlit, like raylib's default shader: nothing is baked for normals, so cards
 // do not respond to scene lighting. raylib only, desktop GL (GLSL 330).
@@ -43,8 +38,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <format>
 #include <cstring>
+#include <format>
 #include <initializer_list>
 #include <optional>
 #include <span>
@@ -56,7 +51,6 @@
 #include "../drawing_helpers_3d.h"
 #include "../logging.h"
 #include "eye_position.h"
-#include "math3d.h"
 #include "models.h"
 
 namespace afterhours::house_of_cards {
@@ -256,9 +250,7 @@ vec3 up_for(vec3 d) { return abs(d.y) > 0.999 ? vec3(0, 0, 1) : vec3(0, 1, 0); }
 void main() {
   mat4 model = instanceTransform;
 #ifdef ATLAS
-  // See Atlas in house_of_cards.h: the spare row carries cell and radius,
-  // and the bake centre is already folded into the matrix, so the card is
-  // centred on the origin here.
+  // Spare row carries cell/radius (see Atlas); centre is folded in.
   float cell = instanceTransform[0][3];
   float radius = instanceTransform[1][3];
   vec3 center = vec3(0.0);
@@ -306,8 +298,6 @@ flat in vec2 fragCell;
 flat in float fragRadius;
 uniform int atlasCols;
 uniform int atlasRows;
-// Set from the instance at the top of main, so the body below reads the
-// same two names in both modes.
 vec3 center;
 float radius;
 #else
@@ -319,8 +309,7 @@ uniform int tile;
 uniform int steps;
 out vec4 finalColor;
 
-// Where a view texel lives. Clamping inside the view is what stops bilinear
-// filtering bleeding in the neighbouring view, or the neighbouring model.
+// Clamp stops bilinear bleeding into the next view/model.
 vec2 card_uv(vec2 origin, vec2 uv, float ht) {
   vec2 view = origin + clamp(uv, ht, 1.0 - ht);
 #ifdef ATLAS
@@ -569,9 +558,6 @@ inline void finish(Cards &cards) {
   finish(cards.color, cards.depth, cards.normal, cards.quad, cards.material);
 }
 
-// One record per instanced call, so capture::calls() can answer "how many
-// draws did the cards cost" without a profiler. Costs a branch when capture
-// is off, which is the shipping case.
 inline void record_draw(const char *op, int count) {
   if (!capture::enabled()) return;
   const std::string text = std::format("instances={}", count);
@@ -637,10 +623,7 @@ inline void unload(Cards &cards) {
   cards = {};
 }
 
-// Reads what save() wrote, on the CPU. This is the half pack_atlas() needs:
-// load() goes straight to GPU textures, and an atlas can't be built from
-// those without reading them all back. False, with `out` untouched, if any
-// part is missing or the images don't match the .cards file.
+// CPU read-back; `out` untouched on failure.
 inline bool load_baked(const std::string &prefix, Baked &out) {
   Baked baked;
   if (!detail::read_meta(prefix, baked.meta)) return false;
@@ -665,29 +648,8 @@ inline bool load_baked(const std::string &prefix, Baked &out) {
   return true;
 }
 
-// Many bakes in one texture set, in a regular grid of cells. Cell i is the
-// i-th bake pack_atlas() was given, row-major, and cells past the end stay
-// transparent. Regular rather than shelf-packed (impostor_atlas::pack)
-// because the shader finds a model with arithmetic, not a lookup table.
-//
-// The forked-shader contract, now upstream so games don't keep a copy. An
-// atlas instance is one mat4 whose spare bottom row is not part of the
-// transform:
-//
-//   m0..m2, m4..m6, m8..m10, m12..m14   the model transform, with the bake
-//                                        centre folded in:
-//                                        matrix_multiply(matrix_translate(center), t)
-//   m3                                   cell index, as a float
-//   m7                                   bounding radius (Meta::radius)
-//   m11                                  0 here; reserved for per-card flags
-//   m15                                  1
-//
-// GLSL sees those as instanceTransform[0][3], [1][3] and [2][3]. The vertex
-// shader strips them back out before it touches the matrix, which is the
-// whole reason the card can billboard around the origin instead of around a
-// uniform centre that only one model can own. atlas_transform() writes this
-// for you; write it by hand only if you're filling an instance buffer in a
-// loop that can't afford the call, and then keep m11 at 0.
+// Regular grid (cell i = i-th bake). Instance: centre folded into the
+// transform, m3=cell, m7=radius, m11=0 flags, m15=1; GLSL strips that row.
 struct Atlas {
   int grid = 0;
   int tile = 0;
@@ -705,12 +667,7 @@ struct Atlas {
   }
 };
 
-// Packs every bake into `out`, uploading one colour, depth and normal
-// texture. Bakes must all share a grid and tile size, which they do when one
-// bake run produced them; anything else fails rather than resampling a bake
-// behind your back. `columns` 0 picks something close to square. False, with
-// `out` untouched, on an empty list, a mismatch, or an atlas past what
-// desktop GL will hold. The bakes are yours to unload either way.
+// Bakes must share grid/tile; columns 0 ~square. `out` untouched on failure.
 inline bool pack_atlas(std::span<const Baked> baked, Atlas &out,
                        int columns = 0) {
   if (baked.empty()) {
@@ -736,9 +693,6 @@ inline bool pack_atlas(std::span<const Baked> baked, Atlas &out,
     }
   }
   const int count = static_cast<int>(baked.size());
-  // 16384 is the floor desktop GL guarantees, and a 1024px bake reaches it
-  // at 256 models. Say so instead of uploading a texture that comes back
-  // incomplete.
   constexpr int MAX_SIDE = 16384;
   if (columns <= 0) {
     columns = static_cast<int>(std::ceil(std::sqrt(count)));
@@ -811,10 +765,6 @@ inline void unload(Atlas &atlas) {
   atlas = {};
 }
 
-// One instance for draw_atlas(): `transform` places the model exactly as it
-// would for draw_instanced(), and this folds in the bake centre, cell and
-// radius the contract on Atlas describes. Nothing for a cell the atlas
-// doesn't hold.
 inline std::optional<MatrixType> atlas_transform(const Atlas &atlas, int cell,
                                                  MatrixType transform) {
   if (cell < 0 || cell >= atlas.cell_count()) return std::nullopt;
@@ -867,9 +817,7 @@ inline ShaderType load_shader(const char *lighting = nullptr) {
   return detail::load_card_shader(lighting, false);
 }
 
-// The same shader reading its cell, centre and radius from the instance
-// instead of from uniforms. `lighting` means what it means on load_shader();
-// the hit point and normal come back in world space either way.
+// Atlas form of load_shader(); cell/centre/radius come from the instance.
 inline ShaderType load_atlas_shader(const char *lighting = nullptr) {
   return detail::load_card_shader(lighting, true);
 }
@@ -898,12 +846,7 @@ inline void draw_instanced(Cards &cards, ShaderType shader,
   raylib::DrawMeshInstanced(cards.quad, cards.material, transforms, count);
 }
 
-// Every model in the atlas, in one instanced call. `instances` are what
-// atlas_transform() returned, in any mix of cells, so a street of forty
-// different buildings costs the call one building used to. raylib only,
-// like the rest of this plugin, and the instance buffer is still raylib's:
-// DrawMeshInstanced creates and frees one per call, which is now once a
-// frame rather than once a model.
+// Any mix of cells in one instanced call.
 inline void draw_atlas(Atlas &atlas, ShaderType shader,
                        const MatrixType *instances, int count,
                        const Camera3D &camera, int parallax_steps = 2) {
@@ -923,7 +866,6 @@ inline void draw_atlas(Atlas &atlas, ShaderType shader,
   raylib::DrawMeshInstanced(atlas.quad, atlas.material, instances, count);
 }
 
-// Eye-position-only form, as on draw_instanced().
 inline void draw_atlas(Atlas &atlas, ShaderType shader,
                        const MatrixType *instances, int count,
                        int parallax_steps = 2) {

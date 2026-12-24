@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Cards can share one atlas and one draw call.** `house_of_cards::pack_atlas` packs bakes into one texture set and `draw_atlas` draws any mix of them in a single instanced call, which is what a scene of unique models needs; `load_baked` reads a bake back on the CPU so offline bakes pack too. Existing card pixels don't move, and the packed instance format is written down on `Atlas` rather than living in a forked shader. Card draws also record themselves in `capture::calls()` when capture is on.
+- **Cards can share one atlas and one draw call.** `pack_atlas`/`draw_atlas` draw any mix of bakes in one instanced call, and `load_baked` reads a bake back on the CPU.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

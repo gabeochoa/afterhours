@@ -1,18 +1,6 @@
-// house_of_cards_atlas_test.cpp
-// Packs five different example models into one atlas and checks the two
-// things the atlas is for. Pixels: each model drawn from its cell must match
-// the same model drawn from its own Cards, which is what catches a cell or
-// radius read from the wrong slot of an instance matrix. Calls: the same
-// crowd costs one recorded draw through the atlas and one per model without
-// it. Timing prints for the record and asserts nothing; a shared CI box
-// would flake on it.
-//
-// --shot <path> also writes the crowd the checks draw, at 960x540.
 
-#include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -36,15 +24,13 @@ static const raylib::Color SKY = {135, 190, 230, 255};
 
 static raylib::Image render(int w, int h, const Camera3D &cam,
                             const std::function<void()> &draw,
-                            raylib::Color bg = SKY,
-                            const std::function<void()> &overlay = {}) {
+                            raylib::Color bg = SKY) {
   raylib::RenderTexture2D rt = raylib::LoadRenderTexture(w, h);
   raylib::BeginTextureMode(rt);
   raylib::ClearBackground(bg);
   raylib::BeginMode3D(cam);
   draw();
   raylib::EndMode3D();
-  if (overlay) overlay();
   raylib::EndTextureMode();
   raylib::Image img = raylib::LoadImageFromTexture(rt.texture);
   raylib::ImageFlipVertical(&img);
@@ -58,11 +44,7 @@ static std::vector<raylib::Color> pixels(const raylib::Image &img) {
   return {p, p + static_cast<size_t>(img.width) * img.height};
 }
 
-int main(int argc, char **argv) {
-  std::string shot;
-  for (int i = 1; i + 1 < argc; i++)
-    if (!std::strcmp(argv[i], "--shot")) shot = argv[i + 1];
-
+int main() {
   raylib::SetTraceLogLevel(raylib::LOG_ERROR);
   afterhours::graphics::Config cfg;
   cfg.display = afterhours::graphics::DisplayMode::Headless;
@@ -85,11 +67,6 @@ int main(int argc, char **argv) {
     if (model.meshCount == 0) continue;
     baked.push_back(hoc::bake(model, 8, 64));
     cards.push_back(hoc::upload(baked.back()));
-    printf("  %-52s radius %.2f center %.2f %.2f %.2f\n", path,
-           static_cast<double>(baked.back().meta.radius),
-           static_cast<double>(baked.back().meta.center.x),
-           static_cast<double>(baked.back().meta.center.y),
-           static_cast<double>(baked.back().meta.center.z));
     raylib::UnloadModel(model);
   }
   check(baked.size() == 5, "five models baked");
@@ -112,8 +89,6 @@ int main(int argc, char **argv) {
             !hoc::atlas_transform(atlas, -1, {}).has_value(),
         "a cell the atlas doesn't hold gives no instance");
 
-  // A bake that went through disk must pack too, or only games that bake at
-  // load time could use this.
   {
     const std::string prefix =
         (std::filesystem::temp_directory_path() / "hoc_atlas_test").string();
@@ -135,7 +110,6 @@ int main(int argc, char **argv) {
   check(lit_atlas.locs[raylib::SHADER_LOC_MAP_NORMAL] != -1,
         "lit atlas shader compiles");
 
-  // Pixels, one model at a time, from its cell and from its own Cards.
   const MatrixType identity = {1, 0, 0, 0, 0, 1, 0, 0,
                                0, 0, 1, 0, 0, 0, 0, 1};
   for (int i = 0; i < 5; i++) {
@@ -161,16 +135,12 @@ int main(int argc, char **argv) {
     });
     const auto a = pixels(own), b = pixels(cell);
     long covered = 0, differing = 0;
-    double total = 0;
     for (size_t k = 0; k < a.size(); k++) {
       const int d = std::max({std::abs(a[k].r - b[k].r), std::abs(a[k].g - b[k].g),
                               std::abs(a[k].b - b[k].b)});
-      total += d;
       if (d > 12) differing++;
       if (a[k].r != SKY.r || a[k].g != SKY.g) covered++;
     }
-    printf("  cell %d covered %ld differing %ld mean diff %.3f\n", i, covered,
-           differing, total / static_cast<double>(a.size()));
     check(covered > 2000, std::format("cell {} draws a model, not air", i));
     check(differing < covered / 50 + 20,
           std::format("cell {} matches its own Cards", i));
@@ -178,8 +148,6 @@ int main(int argc, char **argv) {
     raylib::UnloadImage(cell);
   }
 
-  // The crowd: sixty cards, five models, deterministic scatter. Each model
-  // scales to a chosen height so a lantern isn't the size of a tree.
   const float heights[5] = {7.f, 6.f, 3.2f, 6.f, 5.f};
   std::vector<MatrixType> crowd;
   std::vector<std::vector<MatrixType>> per_model(5);
@@ -206,12 +174,6 @@ int main(int argc, char **argv) {
   const auto ground = [] {
     raylib::DrawPlane({0.f, 0.f, -10.f}, {90.f, 70.f}, {96, 140, 84, 255});
   };
-  const auto label = [] {
-    raylib::DrawRectangle(0, 0, 960, 34, {18, 24, 32, 235});
-    raylib::DrawText("60 cards, 5 models, 1 draw call  (house_of_cards "
-                     "draw_atlas)",
-                     14, 8, 20, raylib::WHITE);
-  };
 
   capture::enable();
   capture::clear();
@@ -222,7 +184,7 @@ int main(int argc, char **argv) {
         hoc::draw_atlas(atlas, atlas_shader, crowd.data(),
                         static_cast<int>(crowd.size()), cam);
       },
-      SKY, label);
+      SKY);
   const auto atlas_calls = capture::calls();
   check(atlas_calls.size() == 1 && atlas_calls[0].op == "house_of_cards_atlas" &&
             atlas_calls[0].text == "instances=60",
@@ -240,12 +202,10 @@ int main(int argc, char **argv) {
   check(capture::calls().size() == 5,
         "the same crowd costs five calls without the atlas");
   capture::disable();
-  // Same scene either way. The label bar is only on one of them, so the
-  // comparison starts under it.
   {
     const auto a = pixels(scene), b = pixels(loose);
     long differing = 0, covered = 0;
-    for (int y = 40; y < 540; y++)
+    for (int y = 0; y < 540; y++)
       for (int x = 0; x < 960; x++) {
         const size_t k = static_cast<size_t>(y) * 960 + x;
         if (std::max({std::abs(a[k].r - b[k].r), std::abs(a[k].g - b[k].g),
@@ -253,53 +213,11 @@ int main(int argc, char **argv) {
           differing++;
         if (a[k].r != SKY.r || a[k].g != SKY.g) covered++;
       }
-    printf("  crowd covered %ld differing %ld\n", covered, differing);
     check(covered > 100000, "the crowd fills the frame");
     check(differing < covered / 100 + 50,
           "one call draws what five calls drew");
   }
 
-  // Timing for the PR body, not a gate. 200 frames of CPU submission into a
-  // target nobody reads back, so this is call overhead, not GPU time.
-  const auto time_it = [&](const std::function<void()> &draw) {
-    raylib::RenderTexture2D rt = raylib::LoadRenderTexture(960, 540);
-    const auto start = std::chrono::steady_clock::now();
-    for (int i = 0; i < 200; i++) {
-      raylib::BeginTextureMode(rt);
-      raylib::ClearBackground(SKY);
-      raylib::BeginMode3D(cam);
-      draw();
-      raylib::EndMode3D();
-      raylib::EndTextureMode();
-    }
-    raylib::Image done = raylib::LoadImageFromTexture(rt.texture);
-    const double ms = std::chrono::duration<double, std::milli>(
-                          std::chrono::steady_clock::now() - start)
-                          .count();
-    raylib::UnloadImage(done);
-    raylib::UnloadRenderTexture(rt);
-    return ms / 200.0;
-  };
-  printf("  timing (local, 60 cards, ms/frame): atlas %.3f, 5 calls %.3f, "
-         "60 calls %.3f\n",
-         time_it([&] {
-           hoc::draw_atlas(atlas, atlas_shader, crowd.data(), 60, cam);
-         }),
-         time_it([&] {
-           for (int i = 0; i < 5; i++)
-             hoc::draw_instanced(cards[static_cast<size_t>(i)], shader,
-                                 per_model[static_cast<size_t>(i)].data(), 12,
-                                 cam);
-         }),
-         time_it([&] {
-           // The museum's shape: every card its own model, so its own call.
-           for (int i = 0; i < 5; i++)
-             for (const MatrixType &t : per_model[static_cast<size_t>(i)])
-               hoc::draw_instanced(cards[static_cast<size_t>(i)], shader, &t,
-                                   1, cam);
-         }));
-
-  if (!shot.empty()) check(raylib::ExportImage(scene, shot.c_str()), "shot");
   raylib::UnloadImage(scene);
   raylib::UnloadImage(loose);
   for (auto &c : cards) hoc::unload(c);
