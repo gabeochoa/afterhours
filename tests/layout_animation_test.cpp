@@ -1,7 +1,3 @@
-// Layout animation and shared elements, over several real frames: build,
-// lay out, run the post-layout system, render, advance the tracks. The
-// interesting assertions are about where the ink is on the frame layout
-// changed, because that's the frame a naive version gets wrong.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/ui_motion.h>
@@ -44,7 +40,6 @@ RGBACapture render(ui_test::ImmTestHarness &h, bool batched) {
   return cap.value_or(RGBACapture{});
 }
 
-// The box round every pixel near `color`, or an empty rect.
 RectangleType ink_bounds(const RGBACapture &cap, Color color,
                          RectangleType within = {0, 0, 800, 600}) {
   int x0 = 10000, y0 = 10000, x1 = -1, y1 = -1;
@@ -82,9 +77,6 @@ void frame(ui_test::ImmTestHarness &h) {
   ui_motion::apply_layout_animations();
 }
 
-// Three rows in a column, each identified by its item rather than its
-// position, which is what makes a reorder a move instead of three
-// widgets changing their labels.
 void build_rows(ui_test::ImmTestHarness &h, const std::vector<int> &order,
                 bool animate = true, bool size = true) {
   h.begin_frame();
@@ -114,8 +106,6 @@ void check_reorder(bool batched) {
   ui_test::ImmTestHarness h;
   build_rows(h, {0, 1, 2});
   frame(h);
-  // Row a sits at y=100. Move it to the bottom, where layout puts it at
-  // 220, and look at that very frame.
   build_rows(h, {1, 2, 0});
   frame(h);
   auto cap = render(h, batched);
@@ -134,7 +124,6 @@ void check_reorder(bool batched) {
   cap = render(h, batched);
   red = ink_bounds(cap, Color{255, 0, 0, 255});
   CHECK(std::fabs(red.y - 220.f) < 3.f);
-  // Settled work carries no transform, so it goes back to the fast path.
   CHECK(!named(h, "a").has<HasUIModifiers>() ||
         !named(h, "a").get<HasUIModifiers>().layout_transform.has_value());
 }
@@ -192,7 +181,6 @@ TEST(accordion_resize_and_the_size_knob) {
   advance(h2, 0.5f);
   build(h2, 180, false);
   frame(h2);
-  // Position only: the card is its new size straight away.
   CHECK(std::fabs(ink_bounds(render(h2, true), Color{255, 0, 0, 255}).height -
                   180.f) < 3.f);
 }
@@ -204,7 +192,6 @@ TEST(interrupted_move_retargets_from_where_it_is) {
   build_rows(h, {1, 2, 0});
   frame(h);
   advance(h, 0.5f);
-  // Shuffle it back before it arrives.
   build_rows(h, {0, 1, 2});
   frame(h);
   const auto cap = render(h, true);
@@ -246,8 +233,6 @@ TEST(nested_layout_animation_moves_a_child_once) {
   advance(h, 0.5f);
   build(h, 400);
   frame(h);
-  // Both changed layout by 300. Correcting both in full would put the
-  // child 150px behind where a single correction puts it.
   const RectangleType red = ink_bounds(render(h, true), Color{255, 0, 0, 255});
   CHECK(std::fabs(red.x - 270.f) < 8.f);
 }
@@ -267,7 +252,6 @@ TEST(shared_id_carries_a_widget_across_screens) {
         .with_debug_name(hero ? "hero" : "thumb");
     cfg.with(ui_motion::with_shared_id(
         "wyrm", motion::ease(1.f, motion::linear())));
-    // Different call sites and ids, as two screens really are.
     if (hero)
       div(h.context(), mk(h.root(), 7), cfg);
     else
@@ -293,7 +277,6 @@ TEST(shared_id_carries_a_widget_across_screens) {
   red = ink_bounds(render(h, true), Color{255, 0, 0, 255});
   CHECK(std::fabs(red.x - 200.f) < 3.f);
   CHECK(std::fabs(red.width - 360.f) < 3.f);
-  // And back again, from where the hero left it.
   thumb(false);
   frame(h);
   red = ink_bounds(render(h, true), Color{255, 0, 0, 255});
@@ -311,8 +294,6 @@ TEST(hit_testing_follows_the_glide) {
   build_rows(h, {1, 2, 0});
   frame(h);
   Entity &a = named(h, "a");
-  // Mid-flight at y=160, layout says 220. The pointer should find it
-  // where it's painted.
   CHECK(afterhours::ui::detail::point_in_hit_rect(a, a.get<UIComponent>(),
                                                   {200.f, 180.f}));
   CHECK(!afterhours::ui::detail::point_in_hit_rect(a, a.get<UIComponent>(),
@@ -353,16 +334,11 @@ TEST(layout_animation_composes_with_a_flip) {
   build(h, 480);
   frame(h);
   const RectangleType first = ink_bounds(render(h, true), Color{255, 0, 0, 255});
-  // The correction sits outside the tilt, so the card starts exactly
-  // where it was rather than somewhere the tilt bent the offset to.
   CHECK(std::fabs(first.x - before.x) < 3.f);
   CHECK(std::fabs(first.width - before.width) < 3.f);
 }
 
 TEST(the_bridge_registers_a_post_layout_system) {
-  // Including ui_motion.h is the registration, as it is for tracks. A
-  // consumer shouldn't have to know layout animation needs a system
-  // after autolayout.
   CHECK(!imm::ui_post_layout_system_factories().empty());
 }
 

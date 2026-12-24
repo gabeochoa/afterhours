@@ -820,20 +820,6 @@ inline std::vector<MotionRule> motion_rules(const ui::imm::ComponentConfig &conf
   return rules;
 }
 
-// ---------------------------------------------------------------------
-// Layout animation (FLIP) and shared elements
-//
-// A widget that asks for this glides when autolayout moves it, instead of
-// arriving. Nothing about layout changes: the new rect is final on the
-// first frame, and a transform holds the widget where it used to be while
-// a track walks that transform back to nothing. That's why a list can
-// reorder without a single row knowing what a reorder is, and why the
-// text inside a resizing card stretches for a moment, which is the trade
-// FLIP always makes and the reason animate_size is a knob.
-//
-// A shared id is the same move with the start rect remembered by name
-// rather than by entity, so a thumbnail on one screen can become the
-// hero on the next even though they're different widgets.
 
 struct LayoutAnimationExt {
   motion::Mode mode = motion::Spring::smooth();
@@ -846,10 +832,6 @@ with_layout_animation(motion::Mode mode = motion::Spring::smooth(),
                       bool animate_size = true) {
   return {std::move(mode), animate_size, {}};
 }
-// The same move, started from wherever this key was last seen. The
-// destination has to exist: there's no ghost kept alive for a widget
-// whose replacement never arrives, because a library that invents one
-// has to also invent where it goes.
 inline LayoutAnimationExt
 with_shared_id(std::string key, motion::Mode mode = motion::Spring::smooth(),
                bool animate_size = true) {
@@ -858,15 +840,12 @@ with_shared_id(std::string key, motion::Mode mode = motion::Spring::smooth(),
 
 struct HasLayoutMotion : BaseComponent {
   LayoutAnimationExt cfg;
-  // Built this frame, not yet laid out. A widget nobody built isn't
-  // moved, however long its entity lingers.
   bool pending = false;
   std::optional<RectangleType> last_layout;
   std::string active_key;
   long long last_seen_frame = -1;
 };
 
-// Reserved so a caller's own rect tracks can't land on it.
 inline constexpr size_t kLayoutTrack = 0x464c4950u; // "FLIP"
 
 struct SharedElement {
@@ -877,9 +856,6 @@ inline std::unordered_map<std::string, SharedElement> &shared_elements() {
   static std::unordered_map<std::string, SharedElement> v;
   return v;
 }
-// Forget every remembered rect: a new game, a new save, a test. Without
-// it the first card of a fresh run flies in from wherever the last run
-// left one.
 inline void clear_shared_elements() { shared_elements().clear(); }
 
 inline long long &layout_animation_frame() {
@@ -895,8 +871,7 @@ inline void apply_layout_animations() {
       pending.push_back(e.get());
   if (pending.empty())
     return;
-  // Parents first, because a child has to know what correction its
-  // ancestors already applied before it works out its own.
+  // Parents first; children carry only the correction ancestors left.
   const auto depth = [](const Entity *e) {
     int n = 0;
     while (e && e->has<ui::UIComponent>() && n < 64) {
@@ -918,8 +893,6 @@ inline void apply_layout_animations() {
     if (!entity->has<ui::UIComponent>())
       continue;
     if (entity->has<ui::ShouldHide>()) {
-      // Hidden isn't a place. Showing it again starts fresh rather than
-      // gliding in from wherever it was three screens ago.
       state.last_layout.reset();
       continue;
     }
@@ -933,10 +906,6 @@ inline void apply_layout_animations() {
         sp && sp->rest_delta == 0.f)
       sp->rest_delta = 0.5f; // pixels
 
-    // An entity nobody built last frame is arriving, however familiar
-    // its rect looks. Going back to a list is the ordinary case: the
-    // thumbnail's layout hasn't changed since you left, and it should
-    // still fly home from the hero.
     const bool arriving = !state.last_layout ||
                           state.last_seen_frame < this_frame - 1 ||
                           state.active_key != state.cfg.shared_key;
@@ -958,8 +927,6 @@ inline void apply_layout_animations() {
                layout.y != state.last_layout->y ||
                layout.width != state.last_layout->width ||
                layout.height != state.last_layout->height) {
-      // Retarget rather than restart, so a list shuffled twice in quick
-      // succession keeps the velocity it already had.
       track.to(layout, mode);
     }
     state.last_layout = layout;
@@ -986,9 +953,6 @@ inline void apply_layout_animations() {
         Transform2D::scaling(shown.width / layout.width,
                              shown.height / layout.height) *
         Transform2D::translation(-layout.x, -layout.y);
-    // A child of a gliding parent also changed layout, because its parent
-    // moved it. Correcting both in full would move it twice, so the
-    // child only carries what's left over after its ancestors' share.
     Transform2D ancestors;
     EntityID pid = entity->get<ui::UIComponent>().parent;
     for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
@@ -1158,7 +1122,6 @@ inline void apply_motion_hook(Ctx &ctx, Entity &entity,
        ctx.has_focus(entity.id)},
       entity, config);
 }
-
 
 inline bool &bridge_registered() {
   static bool v = false;

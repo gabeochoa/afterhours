@@ -402,10 +402,6 @@ struct HasUIModifiers : BaseComponent {
   // Eye distance in pixels for rotate_x/rotate_y. 0 is orthographic.
   float perspective = 0.f;
   std::optional<ClipInset> clip_inset;
-  // Applied outside everything above, in layout space. Layout animation
-  // owns this: a FLIP correction has to sit outside a widget's own
-  // rotation and tilt, and no combination of the fields above can say
-  // that once a rotation is involved.
   std::optional<Transform2D> layout_transform;
   float origin_x = 0.5f;
   float origin_y = 0.5f;

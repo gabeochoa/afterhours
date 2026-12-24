@@ -75,11 +75,6 @@ inline void register_ui_extension_system(UIExtensionSystemFactory factory) {
   ui_extension_system_factories().push_back(std::move(factory));
 }
 
-// Systems that need final rects. These run at the front of the post-layout
-// pass, before anything decides what's rendered or what the pointer is
-// over, so a system here can still move a widget and have the rest of the
-// frame agree about where it went. Layout animation is the reason this
-// exists: it can't know a rect changed until autolayout has run.
 inline std::vector<UIExtensionSystemFactory> &
 ui_post_layout_system_factories() {
   static std::vector<UIExtensionSystemFactory> factories;
