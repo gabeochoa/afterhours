@@ -1,4 +1,3 @@
-
 #include "ui_test_harness.h"
 
 #include <cmath>
@@ -14,7 +13,6 @@ namespace {
 
 bool near(float a, float b) { return std::fabs(a - b) < 0.02f; }
 
-// Deterministic 0.4s fade: presence is progress, so 0.2s in is 0.5.
 motion::Timeline fade() {
   return motion::Timeline{.keys = {{0.f, 0.f}, {0.4f, 1.f}}};
 }
@@ -23,8 +21,7 @@ presentation::Config motion_config() {
   return presentation::Config{}.with_motion(fade(), fade());
 }
 
-// Real apps get this from the AdvanceTracks system each frame; the harness
-// runs no systems, so the test steps the presence track by hand.
+// Harness runs no AdvanceTracks.
 void advance(Entity &screen, float dt) {
   screen.get<motion::HasTracks>().advance(dt);
 }
@@ -37,7 +34,6 @@ Phase phase_of(Entity &screen) {
 }
 
 Entity *backdrop_entity(ImmTestHarness &h) {
-  // Freshly built imm entities sit in the temp array until a merge.
   h.coll.merge_entity_arrays();
   for (const auto &e : h.coll.get_entities()) {
     if (e && e->has<UIComponentDebug>() &&
@@ -47,7 +43,6 @@ Entity *backdrop_entity(ImmTestHarness &h) {
   return nullptr;
 }
 
-// One built frame: host() plus the screen's Resume button when presenting.
 struct Frame {
   bool presenting;
   Entity *screen;
@@ -67,7 +62,7 @@ Frame build_frame(ImmTestHarness &h, Emit &&emit) {
   return {static_cast<bool>(screen), &screen.ent(), action_id};
 }
 
-} // namespace
+}
 
 TEST(present_gates_input_and_dismiss_restores) {
   ImmTestHarness h;
@@ -162,8 +157,6 @@ TEST(exiting_phase_gates_screen_and_background_until_false) {
   CHECK(phase_of(*f.screen) == Phase::Exiting);
   CHECK(near(presentation::presence_of(*f.screen), 1.f));
   CHECK(!f.screen->has<ShouldHide>());
-  // Mid-exit nothing takes input: not the background, and not the
-  // fading screen's own controls either.
   CHECK(!h.context().is_input_allowed(trigger.ent().id));
   CHECK(!h.context().is_input_allowed(f.action_id));
   CHECK(h.context().focus_id == f.action_id);
@@ -211,8 +204,6 @@ TEST(reopen_during_exit_reverses_and_keeps_original_focus_capture) {
   CHECK(phase_of(*f.screen) == Phase::Exiting);
   CHECK(near(presentation::presence_of(*f.screen), 0.5f));
 
-  // Focus landing outside mid-exit must not become the new restore
-  // target: reopening keeps the capture from the original open.
   h.context().set_focus(other.ent().id);
   open = true;
   f = build_frame(h, emit);
@@ -324,7 +315,6 @@ TEST(backdrop_opt_in_dims_gated_background_and_fades_with_presence) {
   CHECK_APPROX(backdrop_cmp->rect().y, 0.f);
   CHECK_APPROX(backdrop_cmp->rect().width, 800.f);
   CHECK_APPROX(backdrop_cmp->rect().height, 600.f);
-  // Background below the dim, screen content above it.
   CHECK(backdrop_cmp->render_layer > trigger.cmp().render_layer);
   CHECK(f.screen->get<UIComponent>().render_layer > backdrop_cmp->render_layer);
 
