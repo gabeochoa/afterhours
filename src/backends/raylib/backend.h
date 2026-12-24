@@ -611,15 +611,11 @@ struct RaylibPlatformAPI {
     if (!detail::screenshot_path_ready(fileName, path))
       return;
     if (raylib_backend::raylib_is_headless()) {
-      // No screen exists headless; the canvas is the frame.
       if (!raylib_backend::raylib_capture_frame(path))
         log_error("take_screenshot: headless readback failed for '{}'",
                   path.string());
       return;
     }
-    // Not raylib::TakeScreenshot: that one keeps only the basename and
-    // writes into the working directory, which is how pharmasea's dated
-    // screenshot folders stayed empty. Same pixels, caller's path.
     raylib::Image img = raylib::LoadImageFromScreen();
     if (img.data == nullptr) {
       log_error("take_screenshot: no screen to read (window not ready?)");

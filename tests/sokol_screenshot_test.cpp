@@ -1,7 +1,3 @@
-// graphics::take_screenshot has to link on sokol and put the frame you
-// rendered in the file you named (plant G2). Before this, the declaration
-// pointed at metal_take_screenshot, which existed nowhere, so calling the
-// public function failed at link even though headless readback worked.
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/backends/sokol/drawing_helpers.h>
 #include <afterhours/src/image.h>
@@ -41,10 +37,7 @@ int main() {
   const fs::path dir = fs::temp_directory_path() / "afh_sokol_screenshot_test";
   fs::remove_all(dir);
   fs::create_directories(dir);
-  // The old workaround: capture_frame on the offscreen canvas.
   check(g::capture_frame(dir / "workaround.png"), "capture_frame workaround writes a PNG");
-  // A nested path nobody created. Keeping the directory is half the point
-  // (pharmasea G-E4 was raylib dropping it), so don't pre-make it here.
   const fs::path shot = dir / "nested" / "deeper" / "shot.png";
   g::take_screenshot(shot.string().c_str());
   check(fs::exists(shot), "take_screenshot writes exactly the nested path asked for");
@@ -62,8 +55,6 @@ int main() {
     check(px(*after, 236, 72, 36, 172, 120), "right panel pixel is the drawn green");
     check(px(*after, 84, 162, 250, 200, 60), "circle centre is the drawn yellow");
     check(px(*after, 236, 160, 240, 240, 245), "lower bar is the drawn white");
-    // Orientation matters: red sits above yellow on the left. A flipped
-    // readback would swap them and fail both of these.
     check(!px(*after, 84, 72, 250, 200, 60), "the image is not vertically flipped");
     std::printf("screenshot: %dx%d, %zu bytes, identical to readback over %zu pixel bytes\n",
                 after->width, after->height,
@@ -77,7 +68,6 @@ int main() {
     fs::copy_file(shot, fs::path(shots) / "after.png",
                   fs::copy_options::overwrite_existing);
   }
-  // Empty and null names refuse quietly rather than writing somewhere odd.
   g::take_screenshot("");
   g::take_screenshot(nullptr);
   check(true, "empty/null names don't crash");

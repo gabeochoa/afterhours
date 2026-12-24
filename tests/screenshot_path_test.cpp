@@ -1,7 +1,3 @@
-// The raylib half of plant G2 / pharmasea G-E4: raylib's TakeScreenshot
-// writes the basename into the working directory, so a game asking for
-// shots/today/frame.png got ./frame.png and no complaint. Headless it
-// couldn't work at all, since there's no screen to read.
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/image.h>
