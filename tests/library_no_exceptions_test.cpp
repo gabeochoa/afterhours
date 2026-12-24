@@ -1,9 +1,3 @@
-// library_no_exceptions_test.cpp
-// Built with -fno-exceptions (see the Makefile line for this target). A build
-// that cannot throw still needs a way to ask a library for an asset that may
-// not be there, and find()/try_load() are that way; get() is not called here
-// because throwing is the whole of its contract.
-
 #define FMT_HEADER_ONLY
 #define AFTER_HOURS_USE_NONE
 #include <fmt/format.h>

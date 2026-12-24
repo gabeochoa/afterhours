@@ -33,13 +33,7 @@ namespace ah_std = tl; // fallback to tl::expected/unexpected
 #include "random_engine.h"
 #endif
 
-// Named assets, loaded once and looked up by name or by an interned handle.
-//
-// Two ways to read one back, because games want both. get() throws, which is
-// right for an asset the game cannot run without. find() returns the failure
-// instead, which is right when a missing asset means skipping a sound or
-// drawing a placeholder. try_load() is the same choice for loading; load()
-// keeps its old void signature and logs what try_load() would have returned.
+// get() throws; find() and try_load() return the Failure instead.
 template <typename T> struct Library {
   enum struct Error {
     DUPLICATE_NAME,
@@ -57,21 +51,16 @@ template <typename T> struct Library {
   using Handle = uint32_t;
   static constexpr Handle invalid_handle = UINT32_MAX;
 
-  // Error on its own cannot say which asset was missing, and the name is the
-  // part a caller puts in a log line or a fallback table. add() and
-  // get_random_match() keep returning the bare Error they always have.
+  // name is empty only for a handle this library never interned.
   struct Failure {
     Error kind;
-    // The missing, duplicated, or unconverted name. Empty only for a handle
-    // this library never interned, where there is no name to report.
     std::string name;
-    std::string filename; // set by try_load()
+    std::string filename; // try_load() only
     Handle handle = invalid_handle;
-    std::string detail; // why conversion failed, when the converter said
+    std::string detail; // the converter's words, when it had any
   };
 
-  // reference_wrapper rather than T&: std::expected cannot hold a reference
-  // until C++26, and this header still has to build as C++20.
+  // expected can't hold a reference until C++26.
   using Found = ah_std::expected<std::reference_wrapper<T>, Failure>;
   using ConstFound =
       ah_std::expected<std::reference_wrapper<const T>, Failure>;
@@ -82,17 +71,12 @@ template <typename T> struct Library {
   std::unordered_map<std::string, Handle> handle_by_name;
   std::vector<std::optional<std::string>> name_for_handle;
 
-  // intern() records the name only in handle_by_name, so a handle that was
-  // interned but never loaded still has a name worth reporting. Linear, and
-  // only on the path that has already failed.
-  [[nodiscard]] std::string interned_name(Handle handle) const {
-    for (const auto &[name, interned] : handle_by_name)
-      if (interned == handle) return name;
-    return {};
-  }
-
+  // Linear, but only after a failure; intern() records the name nowhere else.
   [[nodiscard]] Failure missing_handle(Handle handle) const {
-    return {Error::UNKNOWN_HANDLE, interned_name(handle), {}, handle, {}};
+    for (const auto &[name, interned] : handle_by_name)
+      if (interned == handle)
+        return {Error::UNKNOWN_HANDLE, name, {}, handle};
+    return {Error::UNKNOWN_HANDLE, {}, {}, handle};
   }
 
  public:
@@ -179,22 +163,18 @@ template <typename T> struct Library {
     return (storage.find(name) != storage.end());
   }
 
-  // get() without the throw or the warning: the caller decides whether a
-  // missing asset is worth a log line. The reference names the stored entry
-  // itself, so it stays good until that entry is erased or the library dies.
+  // The reference stays good until the entry is erased or the library dies.
   [[nodiscard]] Found find(const std::string &name) {
     auto it = storage.find(name);
     if (it == storage.end())
-      return ah_std::unexpected(
-          Failure{Error::MISSING_NAME, name, {}, invalid_handle, {}});
+      return ah_std::unexpected(Failure{Error::MISSING_NAME, name});
     return std::ref(it->second);
   }
 
   [[nodiscard]] ConstFound find(const std::string &name) const {
     auto it = storage.find(name);
     if (it == storage.end())
-      return ah_std::unexpected(
-          Failure{Error::MISSING_NAME, name, {}, invalid_handle, {}});
+      return ah_std::unexpected(Failure{Error::MISSING_NAME, name});
     return std::cref(it->second);
   }
 
@@ -214,17 +194,17 @@ template <typename T> struct Library {
     return found;
   }
 
-  // Loading with the outcome attached, for a caller that has a fallback.
-  // Nothing is stored on failure, and a duplicate is still refused before
-  // the file is touched, so the converted object cannot leak the way it
-  // used to.
+  // Nothing is stored on failure; duplicates are refused before conversion.
   [[nodiscard]] Found try_load(const char *filename, const char *name) {
     log_trace("Loading {}: {} from {}", type_name<T>(), name, filename);
+    const auto duplicate = [&] {
+      return ah_std::unexpected(
+          Failure{Error::DUPLICATE_NAME, name, filename, intern(name)});
+    };
     if (contains(name)) {
       log_warn("{} '{}' is already loaded, skipping {}", type_name<T>(), name,
                filename);
-      return ah_std::unexpected(
-          Failure{Error::DUPLICATE_NAME, name, filename, intern(name), {}});
+      return duplicate();
     }
     auto converted = try_convert_filename_to_object(name, filename);
     if (!converted) {
@@ -235,11 +215,8 @@ template <typename T> struct Library {
                                         converted.error()});
     }
     if (!this->add(name, *converted)) {
-      // Only a converter that loaded this same name on its way through gets
-      // here. The stored entry won, so this copy is ours to free.
-      unload(*converted);
-      return ah_std::unexpected(
-          Failure{Error::DUPLICATE_NAME, name, filename, intern(name), {}});
+      unload(*converted); // the converter stored this name itself
+      return duplicate();
     }
     return find(std::string(name));
   }
@@ -251,13 +228,7 @@ template <typename T> struct Library {
   virtual T convert_filename_to_object(const char *name,
                                        const char *filename) = 0;
 
-  // The conversion hook that can say no. Returning T was never enough for
-  // the backends here, because a failed raylib load hands back an empty
-  // object rather than failing, and only the subclass knows how to tell.
-  // Override this when the subclass can tell; the default keeps every
-  // existing convert_filename_to_object() working, including one that
-  // throws, which now becomes CONVERSION_FAILED instead of travelling up
-  // through load().
+  // Override when only the subclass can tell an empty object from a real one.
   virtual ah_std::expected<T, std::string>
   try_convert_filename_to_object(const char *name, const char *filename) {
 #if defined(__cpp_exceptions)

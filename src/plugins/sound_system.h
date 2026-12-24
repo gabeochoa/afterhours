@@ -212,8 +212,6 @@ struct sound_system : developer::Plugin {
         }
         using Handle = Library<SoundType>::Handle;
         using Failure = Library<SoundType>::Failure;
-        // get() throws for an asset the game cannot run without; find()
-        // hands the failure back when silence is an acceptable answer.
         [[nodiscard]] auto find(const std::string &name) {
             return impl.find(name);
         }
@@ -296,9 +294,7 @@ struct sound_system : developer::Plugin {
                          const std::string &bus) {
             auto loaded = impl.try_load(filename, name);
             if (loaded) bus_by_name[name] = bus;
-            // A duplicate still gets its volume re-applied, as before; a
-            // file that did not convert stored nothing to apply it to.
-            if (loaded || contains(name)) apply_volume(name);
+            if (contains(name)) apply_volume(name);
         }
         bool add(const std::string &name, SoundType sound,
                  const std::string &bus = "effects") {
@@ -664,8 +660,6 @@ struct sound_system : developer::Plugin {
         }
         using Handle = Library<MusicType>::Handle;
         using Failure = Library<MusicType>::Failure;
-        // get() throws for an asset the game cannot run without; find()
-        // hands the failure back when silence is an acceptable answer.
         [[nodiscard]] auto find(const std::string &name) {
             return impl.find(name);
         }
@@ -734,9 +728,7 @@ struct sound_system : developer::Plugin {
                          const std::string &bus) {
             auto loaded = impl.try_load(filename, name);
             if (loaded) bus_by_name[name] = bus;
-            // A duplicate still gets its volume re-applied, as before; a
-            // file that did not convert stored nothing to apply it to.
-            if (loaded || contains(name)) apply_volume(name);
+            if (contains(name)) apply_volume(name);
         }
         bool add(const std::string &name, MusicType music,
                  const std::string &bus = "music") {

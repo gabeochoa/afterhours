@@ -977,15 +977,11 @@ SINGLETON_FWD(ModelLibrary)
 struct ModelLibrary {
   SINGLETON(ModelLibrary)
 
-  // False, with nothing stored, when the file does not load or the name is
-  // taken. The check for an empty model lives in the converter below now,
-  // which is where try_load() can see it.
+  // False, with nothing stored, when the file doesn't load or the name is taken.
   bool load(const char *filename, const char *name) {
     return impl.try_load(filename, name).has_value();
   }
 
-  // The same load with the reason attached, for a caller that wants to tell
-  // a duplicate apart from a file that is not a model.
   [[nodiscard]] auto try_load(const char *filename, const char *name) {
     return impl.try_load(filename, name);
   }
@@ -999,7 +995,6 @@ struct ModelLibrary {
   }
   using Handle = Library<ModelType>::Handle;
   using Failure = Library<ModelType>::Failure;
-  // get() throws; find() hands the failure back when a placeholder will do.
   [[nodiscard]] auto find(const std::string &name) { return impl.find(name); }
   [[nodiscard]] auto find(const std::string &name) const {
     return impl.find(name);

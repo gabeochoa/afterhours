@@ -1,7 +1,3 @@
-// library_expected_test.cpp
-// Library::find and ::try_load hand the failure back with the name in it,
-// while get() and load() keep the behaviour games already depend on.
-
 #define FMT_HEADER_ONLY
 #define AFTER_HOURS_USE_NONE
 #include <fmt/format.h>
@@ -31,8 +27,15 @@ struct Asset {
 
 using Error = Library<Asset>::Error;
 
-// A converter in the old shape, including the two ways it used to get out of
-// load(): throwing, and storing the same name on its way through.
+template <typename Fn> bool throws_out_of_range(Fn &&fn) {
+  try {
+    fn();
+  } catch (const std::out_of_range &) {
+    return true;
+  }
+  return false;
+}
+
 struct TestLibrary : Library<Asset> {
   int converted = 0;
   int unloaded = 0;
@@ -48,8 +51,6 @@ struct TestLibrary : Library<Asset> {
   void unload(Asset) override { ++unloaded; }
 };
 
-// The shape a backend library wants, where the load returns an empty object
-// and only the subclass can tell that nothing arrived.
 struct CheckedLibrary : Library<Asset> {
   int unloaded = 0;
   Asset convert_filename_to_object(const char *,
@@ -117,8 +118,6 @@ static void names_what_is_missing() {
   check(unknown.error().handle == TestLibrary::invalid_handle,
         "the failure carries the handle");
 
-  // intern() before anything loads is the ordinary case, and the name is
-  // known even though no asset is.
   const auto later = lib.intern("later");
   auto unloaded = lib.find(later);
   check(!unloaded && unloaded.error().kind == Error::UNKNOWN_HANDLE,
@@ -200,33 +199,15 @@ static void keeps_the_old_spellings() {
   check(!escaped, "load() logs a throwing converter instead of passing it up");
   check(!lib.contains("broken"), "and stores nothing for it");
 
-  bool name_threw = false;
-  try {
-    (void)lib.get(std::string("rock"));
-  } catch (const std::out_of_range &) {
-    name_threw = true;
-  }
-  check(name_threw, "get() on a missing name still throws out_of_range");
-
-  bool handle_threw = false;
-  try {
-    (void)lib.get(TestLibrary::invalid_handle);
-  } catch (const std::out_of_range &) {
-    handle_threw = true;
-  }
-  check(handle_threw, "get() on an unknown handle still throws out_of_range");
-
+  check(throws_out_of_range([&] { (void)lib.get(std::string("rock")); }),
+        "get() on a missing name still throws out_of_range");
+  check(throws_out_of_range(
+            [&] { (void)lib.get(TestLibrary::invalid_handle); }),
+        "get() on an unknown handle still throws out_of_range");
   const TestLibrary &const_lib = lib;
-  bool const_threw = false;
-  try {
-    (void)const_lib.get(std::string("rock"));
-  } catch (const std::out_of_range &) {
-    const_threw = true;
-  }
-  check(const_threw, "const get() throws the same way");
+  check(throws_out_of_range([&] { (void)const_lib.get(std::string("rock")); }),
+        "const get() throws the same way");
 
-  // add() and get_random_match() predate Failure and keep the bare Error, so
-  // nothing comparing against it has to change.
   auto added = lib.add("a", Asset{"again.png", 2});
   check(!added && added.error() == Error::DUPLICATE_NAME,
         "add() still returns the bare Error");
