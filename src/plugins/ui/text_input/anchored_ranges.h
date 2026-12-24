@@ -10,8 +10,7 @@
 
 namespace afterhours::text_input {
 
-// One mutation of a text buffer, described before it happens. A replace is
-// the removal and then the insertion at the same offset, in that order.
+// A replace is the removal, then the insertion at the same offset.
 struct TextEdit {
   size_t pos = 0;
   size_t removed = 0;
@@ -26,8 +25,7 @@ struct TextEdit {
   }
 };
 
-// Fired before every mutation, undo and redo included, with the text the edit
-// is about to change. The hook re-anchors marks; it must not mutate the buffer.
+// Before every mutation, undo included; the hook must not mutate the buffer.
 using PreEditHook = std::function<void(std::string_view, const TextEdit &)>;
 
 inline void apply_text_edit(std::string &text, TextEdit edit,
@@ -42,12 +40,10 @@ inline void apply_text_edit(std::string &text, TextEdit edit,
   text.insert(edit.pos, inserted);
 }
 
-// Where an endpoint lands when text arrives exactly at it: Left stays before
-// the inserted text, Right moves after it.
+// Left stays before text inserted at the endpoint, Right moves after it.
 enum class Gravity { Left, Right };
 
-// A deletion mark must not swallow text typed inside it, while a styled word
-// grows around a typo fix. Gravity alone cannot tell those apart.
+// Gravity alone can't tell a deletion mark from a styled word.
 enum class InteriorInsert { Expand, KeepLength };
 
 // Chips orphan on any overlapping deletion; styles and links keep what's left.
@@ -60,9 +56,7 @@ struct RangePolicy {
   OverlappingDelete overlapping_delete = OverlappingDelete::Clip;
 };
 
-// A byte range that follows its text through edits. `expected` opts into
-// verification: submit the current text to verify() and a mark whose text no
-// longer matches goes quiet instead of colouring the wrong words.
+// With `expected`, a mismatched mark goes quiet instead of colouring wrong words.
 struct AnchoredRange {
   size_t start = 0;
   size_t end = 0;
@@ -147,9 +141,7 @@ private:
   }
 };
 
-// A single offset, like a bookmark or a record of text that is already gone.
-// A deletion covering it clamps it to the deletion's start; it never dies,
-// because rejecting the record has to put the text back somewhere.
+// A covering deletion clamps it; it never dies, so text can go back somewhere.
 struct AnchoredPoint {
   size_t offset = 0;
   Gravity gravity = Gravity::Right;
@@ -180,4 +172,4 @@ inline void adjust_points(std::vector<AnchoredPoint> &points,
     p.apply(edit);
 }
 
-} // namespace afterhours::text_input
+}

@@ -15,7 +15,6 @@ static void check(bool cond, const std::string &what) {
     fprintf(stderr, "  FAIL: %s\n", what.c_str());
 }
 
-// The donor policies, over the range [5, 10).
 static RangePolicy style() {
   return {Gravity::Right, Gravity::Right, InteriorInsert::Expand,
           OverlappingDelete::Clip};
@@ -80,7 +79,6 @@ int main() {
   check(!AnchoredRange(4, 4).alive, "an empty range is not alive");
   check(AnchoredRange(10, 5).start == 5, "a backwards range is ordered");
 
-  // Bookmarks ride an insert at their offset; record anchors stay put.
   AnchoredPoint bookmark{5, Gravity::Right};
   bookmark.apply(TextEdit::insert(5, ins));
   check(bookmark.offset == 8, "a bookmark shifts on insert at its offset");
@@ -99,7 +97,6 @@ int main() {
   replaced.apply(TextEdit::replace(4, 8, ins));
   check(replaced.offset == 7, "a covered point ends after the replacement");
 
-  // Verification through the pre-edit hook, on real text.
   std::string text = "the quick brown fox";
   AnchoredRange fox(16, 19, mark(), std::string("fox"));
   AnchoredRange quick(4, 9, style(), std::string("quick"));
@@ -121,7 +118,6 @@ int main() {
   check(quick.verify(text) && quick.expected == "quicker",
         "an expanding range takes the inserted text into its expectation");
 
-  // An edit the hook never saw (a swap, an external rewrite) goes quiet.
   text.replace(marks[0].start, 3, "cat");
   check(!marks[0].verify(text) && !marks[0].active() && marks[0].alive,
         "a mismatch deactivates the mark without killing it");
@@ -129,12 +125,10 @@ int main() {
   check(marks[0].verify(text) && marks[0].active(),
         "the mark speaks again when its text returns");
 
-  // Clipping keeps the expectation in step, so a partial delete stays live.
   apply_text_edit(text, TextEdit::remove(marks[0].start, 1), hook);
   check(marks[0].verify(text) && marks[0].expected == "ox",
         "a clipped live mark verifies against what's left");
 
-  // Undo is an ordinary inverse edit through the same hook.
   const std::string before = text;
   const size_t mark_start = marks[0].start;
   apply_text_edit(text, TextEdit::replace(6, 3, "a much longer"), hook);
@@ -147,7 +141,6 @@ int main() {
   apply_text_edit(text, TextEdit::remove(0, text.size()), hook);
   check(text.empty() && marks.empty(), "a covered mark leaves the list");
 
-  // Negative cases the clamping has to survive.
   std::string small = "abc";
   apply_text_edit(small, TextEdit::remove(2, 99));
   apply_text_edit(small, TextEdit::insert(99, "z"));

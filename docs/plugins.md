@@ -233,18 +233,7 @@ Use `assert_ui row_name text="Label"` to check the label's value even when it is
 
 ## Anchored text ranges
 
-Include `src/plugins/ui/text_input/anchored_ranges.h` (std only). A range follows its text through edits, and the buffer fires one hook before every mutation, undo included:
-
-```cpp
-using namespace afterhours::text_input;
-std::vector<AnchoredRange> hits;  // search hits, squiggles, mentions
-auto hook = [&](std::string_view before, const TextEdit &e) {
-  adjust_ranges(hits, e);         // covered marks leave the list
-};
-apply_text_edit(text, TextEdit::replace(pos, old.size(), fresh), hook);
-for (auto &hit : hits)
-  if (hit.verify(text)) draw(hit);  // a stale mark stays quiet
-```
+Include `src/plugins/ui/text_input/anchored_ranges.h` (std only). A range follows its text through edits, and the buffer fires one hook before every mutation, undo included through `apply_text_edit(text, edit, hook)`, where the hook calls `adjust_ranges`; draw a hit only when `verify(text)` holds.
 
 `RangePolicy` carries what differs between kinds of mark. Gravity says where an endpoint lands when text arrives exactly at it, so a style (`Right`/`Right`) grows at its end while a link (`Left`/`Left`) doesn't. `InteriorInsert` separates those from a deletion mark, which must not swallow text typed inside it, and `OverlappingDelete::Drop` is a chip, which orphans instead of keeping a clipped label. `AnchoredPoint` covers bookmarks and records of text that's already gone: a covering deletion clamps it, and it never dies. `expected` is opt-in verification text; clipping keeps it in step, while an edit the hook never saw makes `verify()` false until the text returns. Undo needs no special case, since the inverse edit goes through the same hook, though re-inserting a deleted first character lands it just outside a style that shifts at its start.
 
