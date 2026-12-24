@@ -12,12 +12,23 @@
 namespace afterhours {
 namespace stream {
 
-// Decoders for byte streams that arrive in whatever chunks a pipe or a
-// socket delivers. Each one yields whole messages, holds a trailing
-// partial, and treats a malformed or oversized message as a sticky error
-// rather than a hang. There's no transport here: who opens the connection,
-// and what the messages mean, stays with the app.
+// Whole messages from arbitrary chunks; malformed/oversized is sticky. No transport.
 
+namespace detail {
+class DecoderBase {
+public:
+  void feed(std::string_view bytes) {
+    if (error_text.empty())
+      buffer.append(bytes);
+  }
+  [[nodiscard]] const std::string &error() const { return error_text; }
+  [[nodiscard]] std::size_t buffered() const { return buffer.size(); }
+
+protected:
+  std::string buffer;
+  std::string error_text;
+};
+}
 struct SSEEvent {
   std::string type = "message";
   std::string data;
@@ -26,20 +37,13 @@ struct SSEEvent {
   bool operator==(const SSEEvent &) const = default;
 };
 
-// Server-sent events. Comments and unknown fields are ignored, data lines
-// join with a newline, the id carries forward, and a retry field updates
-// retry_ms() for the connection policy. A block with no data dispatches
-// nothing, which is what makes comment heartbeats free.
-class SSEDecoder {
+// Data lines join with newline, id carries, no-data blocks dispatch nothing.
+class SSEDecoder : public detail::DecoderBase {
 public:
   static constexpr std::size_t DEFAULT_MAX_EVENT = 1024 * 1024;
   explicit SSEDecoder(std::size_t max_event = DEFAULT_MAX_EVENT)
       : max_event_bytes(max_event) {}
 
-  void feed(std::string_view bytes) {
-    if (error_text.empty())
-      buffer.append(bytes);
-  }
   // Ends the stream: a final CR is a line ending, not half of a CRLF.
   void finish() { finished = true; }
 
@@ -88,10 +92,8 @@ public:
     return std::nullopt;
   }
 
-  [[nodiscard]] const std::string &error() const { return error_text; }
   [[nodiscard]] std::optional<std::int64_t> retry_ms() const { return retry; }
   [[nodiscard]] const std::string &last_id() const { return id; }
-  [[nodiscard]] std::size_t buffered() const { return buffer.size(); }
 
 private:
   static std::optional<std::int64_t> digits(std::string_view value) {
@@ -139,8 +141,6 @@ private:
   }
 
   std::size_t max_event_bytes;
-  std::string buffer;
-  std::string error_text;
   std::string type;
   std::string data;
   std::string id;
@@ -150,23 +150,18 @@ private:
   std::optional<std::int64_t> block_retry;
 };
 
-// The LSP base protocol: Content-Length headers, a blank line, then that
-// many bytes of JSON. Other headers pass by unread.
+// LSP base protocol; other headers unread.
 inline std::string frame_content_length(std::string_view body) {
   return std::format("Content-Length: {}\r\n\r\n{}", body.size(), body);
 }
 
-class ContentLengthDecoder {
+class ContentLengthDecoder : public detail::DecoderBase {
 public:
   static constexpr std::size_t DEFAULT_MAX_BODY = 64 * 1024 * 1024;
   static constexpr std::size_t MAX_HEADER = 8192;
   explicit ContentLengthDecoder(std::size_t max_body = DEFAULT_MAX_BODY)
       : max_body_bytes(max_body) {}
 
-  void feed(std::string_view bytes) {
-    if (error_text.empty())
-      buffer.append(bytes);
-  }
 
   std::optional<std::string> next() {
     if (!error_text.empty())
@@ -212,8 +207,6 @@ public:
     return body;
   }
 
-  [[nodiscard]] const std::string &error() const { return error_text; }
-  [[nodiscard]] std::size_t buffered() const { return buffer.size(); }
 
 private:
   static std::string lower(std::string_view value) {
@@ -250,28 +243,21 @@ private:
   }
 
   std::size_t max_body_bytes;
-  std::string buffer;
-  std::string error_text;
 };
 
-// One message per line, the way the MCP server already speaks. Empty lines
-// carry nothing and are skipped.
+// Empty lines skipped.
 inline std::optional<std::string> frame_newline(std::string_view body) {
   if (body.find_first_of("\r\n") != std::string_view::npos)
     return std::nullopt;
   return std::format("{}\n", body);
 }
 
-class NewlineDecoder {
+class NewlineDecoder : public detail::DecoderBase {
 public:
   static constexpr std::size_t DEFAULT_MAX_MESSAGE = 16 * 1024 * 1024;
   explicit NewlineDecoder(std::size_t max_message = DEFAULT_MAX_MESSAGE)
       : max_message_bytes(max_message) {}
 
-  void feed(std::string_view bytes) {
-    if (error_text.empty())
-      buffer.append(bytes);
-  }
 
   std::optional<std::string> next() {
     while (error_text.empty()) {
@@ -295,18 +281,12 @@ public:
     return std::nullopt;
   }
 
-  [[nodiscard]] const std::string &error() const { return error_text; }
-  [[nodiscard]] std::size_t buffered() const { return buffer.size(); }
 
 private:
   std::size_t max_message_bytes;
-  std::string buffer;
-  std::string error_text;
 };
 
-// Bounded reconnects with exponential backoff. Pure and deterministic, so
-// a test can pin the curve; a host that wants jitter adds its own. A
-// server's SSE retry field replaces the first delay.
+// Deterministic; host adds jitter. Server retry replaces first delay.
 struct ReconnectPolicy {
   int max_attempts = 5;
   std::int64_t initial_delay_ms = 1000;
@@ -328,5 +308,5 @@ struct ReconnectPolicy {
   }
 };
 
-} // namespace stream
-} // namespace afterhours
+}
+}

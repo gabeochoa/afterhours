@@ -269,7 +269,7 @@ Cleanup merges pending entities, releases resources while the level still exists
 
 ## Stream decoders
 
-Include `src/plugins/stream_decoders.h` when bytes arrive in chunks nobody chose. `SSEDecoder`, `ContentLengthDecoder` and `NewlineDecoder` all take `feed(bytes)` and yield whole messages from `next()`, holding a trailing partial and making a malformed or oversized message a sticky error instead of a hang.
+`src/plugins/stream_decoders.h`: `SSEDecoder`, `ContentLengthDecoder`, and `NewlineDecoder` take `feed(bytes)`, yield whole `next()` messages, hold partials, and make malformed/oversized input a sticky error.
 
 ```cpp
 stream::SSEDecoder decoder;
@@ -280,4 +280,4 @@ while (auto bytes = read_somehow()) {
 }
 ```
 
-Server-sent events keep their type, carrying id and retry field, and comment heartbeats dispatch nothing. Content-Length framing speaks the LSP base protocol, with `frame_content_length` for the writing side, and newline framing matches what the MCP server already does. `ReconnectPolicy` pins bounded exponential backoff as a pure value, and a server's retry field replaces its first delay. There's no HTTP or WebSocket client here: opening connections, and what messages mean, stays with the app.
+SSE keeps type/id/retry and ignores heartbeats. Content-Length is LSP framing with `frame_content_length`; newline matches MCP. `ReconnectPolicy` is bounded deterministic backoff, server retry replacing first delay. No transport.

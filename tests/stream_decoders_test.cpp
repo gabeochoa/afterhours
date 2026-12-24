@@ -37,8 +37,7 @@ static std::vector<Message> decode_in_chunks(const std::string &bytes,
   return out;
 }
 
-// Whole, byte by byte, every single split, and seeded random splits all
-// have to produce the same messages.
+// Every chunking must produce the same messages.
 template <typename Decoder, typename Message>
 static void torture(const std::string &bytes) {
   const auto whole = decode_in_chunks<Decoder, Message>(bytes, {bytes.size()});
