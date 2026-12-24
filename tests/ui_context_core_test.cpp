@@ -1,13 +1,4 @@
-// UIContextCore and the action port behind UIContext<InputAction>.
-//
-// The port is the part that can quietly change a game. pressed() consumes,
-// so a frame's answers computed up front would hand one MenuBack to every
-// widget that asked and eat arrows for widgets that never held focus. These
-// cases pin when a call consumes, what a short circuit leaves behind, and
-// what an enum that is sparse, aliased or missing half the vocabulary does.
-//
-// Compiled as itself here and again against the static library by
-// tests/compiled_ui_check.py, which requires the same output from both.
+// Port consumption: short circuits, sparse/aliased/missing enums.
 
 #include "ui_test_harness.h"
 
@@ -20,8 +11,7 @@ using ui_test::ImmTestHarness;
 
 namespace {
 
-// A game's enum, not the library's: its own actions, out of order, with
-// gaps, and none of the text names.
+// Game enum: out of order, gaps, no text names.
 enum struct GameAction {
   None = 0,
   Jump = 3,
@@ -37,8 +27,7 @@ enum struct GameAction {
   Fire = 113,
 };
 
-// Arrows and nothing to tab with. process_tabbing nests WidgetDown under
-// WidgetNext, so this enum's arrows were never tabbing's to eat.
+// WidgetDown nested under WidgetNext: arrows not tabbing's.
 enum struct ArrowsOnly {
   None = 0,
   WidgetDown = 7,
@@ -46,8 +35,7 @@ enum struct ArrowsOnly {
   MenuBack = 13,
 };
 
-// The library's names as aliases of the game's own, which a magic_enum name
-// lookup cannot see at all.
+// Aliases a magic_enum name lookup cannot see.
 enum struct Aliased {
   None = 0,
   Escape = 9,
@@ -111,8 +99,7 @@ TEST(the_shell_is_the_component_and_the_core_is_its_base) {
   CHECK(h.coll.get_singleton_cmp<UIContext<GameAction>>() == &ctx);
   CHECK(&ctx.core() == static_cast<UIContextCore *>(&ctx));
 
-  // One object, not a copy kept in step: focus written through the core is
-  // the focus the systems read off the shell.
+  // One object, not a copy kept in step.
   ctx.core().set_focus(41, FocusSource::Explicit);
   CHECK(ctx.focus_id == 41);
   CHECK(ctx.has_interacted);
@@ -136,7 +123,6 @@ TEST(a_sparse_custom_enum_tabs_and_consumes_what_it_used) {
   CHECK(ctx.last_action == GameAction::None);
   CHECK(ctx.last_processed == ids[0]);
 
-  // Arrows tab too, through the same compiled body.
   ctx.last_action = GameAction::WidgetDown;
   ctx.process_tabbing(ids[1]);
   CHECK(ctx.has_focus(ids[2]));
@@ -149,8 +135,7 @@ TEST(a_sparse_custom_enum_tabs_and_consumes_what_it_used) {
   CHECK(ctx.has_focus(ids[1]));
   CHECK(!ctx.all_actions[action_index(GameAction::WidgetMod)]);
 
-  // A widget that does not hold focus consumes nothing, however many of
-  // them the tabbing system walks past.
+  // Unfocused widgets consume nothing.
   ctx.last_action = GameAction::WidgetNext;
   ctx.process_tabbing(ids[0]);
   ctx.process_tabbing(ids[2]);
@@ -165,8 +150,7 @@ TEST(the_port_answers_when_asked_and_only_then) {
   CHECK(actions.has(UIAction::WidgetMod));
 
   ctx.last_action = GameAction::MenuBack;
-  // Making the port read nothing, and a branch that never reaches the
-  // question leaves the action for whoever asks next.
+  // Unreached question leaves action for next asker.
   CHECK(ctx.last_action == GameAction::MenuBack);
   const bool inside = false;
   CHECK(!(inside && actions.pressed(UIAction::MenuBack)));
@@ -176,10 +160,9 @@ TEST(the_port_answers_when_asked_and_only_then) {
   CHECK(!actions.pressed(UIAction::MenuBack));
   CHECK(!ctx.pressed(GameAction::MenuBack));
 
-  // An action set after the port was made is still the shell's, because the
-  // port points at it rather than holding a frame's answers.
-  ctx.last_action = GameAction::WidgetPress;
-  CHECK(actions.pressed(UIAction::WidgetPress));
+  // Port points at shell, holds no frame answers.
+  ctx.last_action = GameAction::MenuBack;
+  CHECK(actions.pressed(UIAction::MenuBack));
 }
 
 TEST(pressed_or_repeat_spends_the_press_before_the_repeat) {
@@ -203,15 +186,14 @@ TEST(pressed_or_repeat_spends_the_press_before_the_repeat) {
 
 TEST(pressed_exact_leaves_a_press_whose_modifiers_moved) {
   auto ctx = screen_context<GameAction>();
-  UIActionPort actions = ctx.action_port();
 
   ctx.last_action = GameAction::WidgetPress;
   ctx.last_action_modifiers = 2;
-  CHECK(!actions.pressed_exact(UIAction::WidgetPress));
+  CHECK(!ctx.pressed_exact(GameAction::WidgetPress));
   CHECK(ctx.last_action == GameAction::WidgetPress);
 
   ctx.last_action_modifiers = 0;
-  CHECK(actions.pressed_exact(UIAction::WidgetPress));
+  CHECK(ctx.pressed_exact(GameAction::WidgetPress));
   CHECK(ctx.last_action == GameAction::None);
 }
 
@@ -236,8 +218,7 @@ TEST(an_enum_without_tab_keeps_its_arrows) {
   CHECK(ctx.has_focus(ids[0]));
   CHECK(ctx.last_action == ArrowsOnly::WidgetUp);
 
-  // Forward navigation on its own was never nested that way: an app that
-  // does not grab initial focus still gets it from the first arrow.
+  // Forward navigation wasn't nested: first arrow grabs focus.
   ctx.focus_id = ctx.ROOT;
   ctx.grab_initial_focus = false;
   ctx.last_action = ArrowsOnly::WidgetDown;

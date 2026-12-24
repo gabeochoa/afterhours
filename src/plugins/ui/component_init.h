@@ -25,9 +25,7 @@ namespace afterhours {
 
 namespace ui {
 
-// Definition of UIContextCore::styling_defaults() (declared in context.h).
-// On the core rather than the shell, so it is one function and not one per
-// host enum; UIContext<InputAction>::styling_defaults() still names it.
+// On core: one function, not one per host enum.
 inline imm::UIStylingDefaults &UIContextCore::styling_defaults() {
   return imm::UIStylingDefaults::get();
 }

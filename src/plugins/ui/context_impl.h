@@ -1,12 +1,6 @@
 #pragma once
 
-// UIContextCore's bodies: focus, tabbing, gates, selection and the
-// shortcut walk, none of which knows what a host calls its actions.
-// Included by context.h in header-only mode, and by src/lib/ui_context.cpp
-// in compiled mode. See docs/compiled_mode.md.
-//
-// The trivial accessors stayed in the header. So did is_input_allowed and
-// the mouse press and click questions, which hit testing asks per widget.
+// Trivial/per-widget hit questions stayed in header.
 
 #include "context.h"
 
@@ -402,9 +396,7 @@ AH_DEF void UIContextCore::process_tabbing(EntityID id, UIActionPort actions) {
     const bool arrows_navigate =
         theme.arrows_tab && !focused_consumes_directional_input();
     bool forward = false, backward = false;
-    // The nesting is the old if constexpr shape, not an accident: an enum
-    // without WidgetNext never had its WidgetDown consumed here, and a
-    // port that answered both would start eating arrows it used to leave.
+    // Nesting is old if-constexpr: missing WidgetNext leaves arrows.
     if (actions.has(UIAction::WidgetNext)) {
       forward = actions.pressed(UIAction::WidgetNext);
       if (arrows_navigate && actions.pressed(UIAction::WidgetDown))

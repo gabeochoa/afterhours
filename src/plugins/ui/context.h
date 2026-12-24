@@ -147,45 +147,21 @@ namespace imm {
 struct UIStylingDefaults;
 } // namespace imm
 
-/// Every action compiled UI code can ask for, named the way a host enum
-/// names it. This is the widget and menu vocabulary only: text editing
-/// still resolves its names in the typed text_input path, where a missing
-/// enumerator falls back to a default chord rather than answering no.
+/// Widget/menu vocabulary; text editing stays typed (chord fallback).
 enum struct UIAction {
   WidgetMod,
   WidgetNext,
   WidgetBack,
-  WidgetPress,
-  WidgetLeft,
-  WidgetRight,
   WidgetUp,
   WidgetDown,
   MenuBack,
 };
 
-/// The typed shell's action state, erased to function pointers.
-///
-/// Function pointers, never a frame's answers computed up front, because
-/// pressed() consumes: who asks first, and whether an earlier branch
-/// already left, is the behaviour. A bool per action would hand the same
-/// MenuBack to the dropdown, the menu under it and the screen, and would
-/// consume arrows for widgets that never held focus. Each call here lands
-/// in UIContext<InputAction> at the moment the compiled body makes it, in
-/// the order it makes it, short circuits included.
-///
-/// `has` is the enum's shape rather than its input. Code that used to be
-/// guarded on WidgetNext existing still needs to know the enumerator is
-/// absent: answering no to WidgetNext is not the same, because the
-/// WidgetDown nested under it must stay unconsumed.
-///
-/// Synchronous and borrowed: `context` is the shell, so a port lives for
-/// one call and is never stored. Storing one in the core would also point
-/// at the old address after a move. A default port has no actions.
+/// Function pointers, borrowed per call: pressed() consumption order is behavior.
 struct UIActionPort {
   void *context = nullptr;
   bool (*has_fn)(UIAction) = nullptr;
   bool (*pressed_fn)(void *, UIAction) = nullptr;
-  bool (*pressed_exact_fn)(void *, UIAction) = nullptr;
   bool (*pressed_or_repeat_fn)(void *, UIAction) = nullptr;
   bool (*is_held_down_fn)(void *, UIAction) = nullptr;
 
@@ -195,10 +171,6 @@ struct UIActionPort {
 
   [[nodiscard]] bool pressed(UIAction action) const {
     return pressed_fn && pressed_fn(context, action);
-  }
-
-  [[nodiscard]] bool pressed_exact(UIAction action) const {
-    return pressed_exact_fn && pressed_exact_fn(context, action);
   }
 
   [[nodiscard]] bool pressed_or_repeat(UIAction action) const {
@@ -213,15 +185,7 @@ struct UIActionPort {
 
 namespace detail {
 
-// One UIAction in a host enum, or nothing when the enum does not carry
-// it. A switch over requires rather than a magic_enum name lookup, for
-// two reasons: tabbing asks every frame and the answer was known when the
-// shell was instantiated, and a name lookup cannot see an alias, so
-// `MenuBack = Escape` would have stopped closing dropdowns. The index
-// check is the bound the rest of the context already lives under: the
-// action bitsets are magic_enum's, so an enumerator it cannot index
-// answers as absent here instead of aborting in pressed_or_repeat.
-// Values need not be in any order and need not be dense.
+// requires-switch, not name lookup: aliases work, unindexable = absent.
 template <typename InputAction>
 constexpr std::optional<InputAction> indexed_action(InputAction value) {
   return magic_enum::enum_index<InputAction>(value).has_value()
@@ -244,18 +208,6 @@ constexpr std::optional<InputAction> ui_action_value(UIAction action) {
     if constexpr (requires { InputAction::WidgetBack; })
       return indexed_action(InputAction::WidgetBack);
     return std::nullopt;
-  case UIAction::WidgetPress:
-    if constexpr (requires { InputAction::WidgetPress; })
-      return indexed_action(InputAction::WidgetPress);
-    return std::nullopt;
-  case UIAction::WidgetLeft:
-    if constexpr (requires { InputAction::WidgetLeft; })
-      return indexed_action(InputAction::WidgetLeft);
-    return std::nullopt;
-  case UIAction::WidgetRight:
-    if constexpr (requires { InputAction::WidgetRight; })
-      return indexed_action(InputAction::WidgetRight);
-    return std::nullopt;
   case UIAction::WidgetUp:
     if constexpr (requires { InputAction::WidgetUp; })
       return indexed_action(InputAction::WidgetUp);
@@ -274,20 +226,7 @@ constexpr std::optional<InputAction> ui_action_value(UIAction action) {
 
 } // namespace detail
 
-/// The UI context with the action enum taken out: focus, mouse, theme,
-/// deferred work, gates, selection and the render queue. Only action
-/// state, consumption, shortcuts and tabbing ever named the enum, and
-/// tabbing and shortcuts only need it through UIActionPort and an int, so
-/// this half compiles once instead of once per host enum.
-///
-/// Deliberately not a BaseComponent. A core that could be added to an
-/// entity would get a component id of its own, and then has_child_of and
-/// the singleton would have two things to find: the context an app
-/// registered, and a bare core somebody added beside it, with focus in
-/// one and actions in the other. get_type_id static_asserts on it, so
-/// addComponent<UIContextCore> and has_child_of<UIContextCore> do not
-/// compile at all. The component is UIContext<InputAction>, it stays
-/// final, and it hands out references to this.
+/// Not a component: UIContext<InputAction> is, final.
 struct UIContextCore {
   EntityID ROOT = -1;
   EntityID FAKE = -2;
@@ -521,10 +460,7 @@ struct UIContextCore {
 
   [[nodiscard]] bool mouse_activates(EntityID id) const;
 
-  // The walk half of UIContext::dispatch_focused_shortcut: offer the
-  // action, as the int the shortcuts are stored under, to the focused
-  // element and its ancestors. Clearing the action state on a hit is
-  // the shell's, because only it knows the enum.
+  // Walk half; shell clears action state on hit.
   bool dispatch_shortcut_to_focus(int wanted);
 
   // Does the focused element own WidgetUp/WidgetDown? When true they belong to
@@ -549,15 +485,7 @@ struct UIContextCore {
   void queue_render(RenderInfo &&info) { render_cmds.emplace_back(info); }
 };
 
-/// The typed shell, and the only context that is a component. It owns the
-/// action state whose width and values are the host enum's, answers the
-/// consuming queries, and forwards everything else to the core it derives
-/// from, so `ctx.focus_id`, `ctx.theme` and the rest read as they always
-/// did. Layout changed to get here: the core's fields come first and the
-/// action fields after them, which is why the compiled ABI version moved.
-///
-/// final for the same reason as FontManager: the render systems look it up
-/// with has_child_of on every entity, every frame.
+/// Typed shell, final; layout changed, so ABI version moved.
 template <typename InputAction>
 struct UIContext final : BaseComponent, UIContextCore {
   using value_type = InputAction;
@@ -570,15 +498,13 @@ struct UIContext final : BaseComponent, UIContextCore {
   InputBitset all_actions;
   InputBitset all_actions_repeat;
 
-  // This context as the part compiled code takes. A reference to the base
-  // subobject, never a second component and never a copy: focus written
-  // through it is the focus the systems read.
+  // Base reference, never second component/copy.
   [[nodiscard]] UIContextCore &core() { return *this; }
   [[nodiscard]] const UIContextCore &core() const { return *this; }
 
   // The consuming queries, erased. Made per call, because it points here.
   [[nodiscard]] UIActionPort action_port() {
-    return {this, &port_has, &port_pressed, &port_pressed_exact,
+    return {this, &port_has, &port_pressed,
             &port_pressed_or_repeat, &port_is_held_down};
   }
 
@@ -658,11 +584,6 @@ private:
   static bool port_pressed(void *context, UIAction action) {
     const auto value = detail::ui_action_value<InputAction>(action);
     return value && static_cast<UIContext *>(context)->pressed(*value);
-  }
-
-  static bool port_pressed_exact(void *context, UIAction action) {
-    const auto value = detail::ui_action_value<InputAction>(action);
-    return value && static_cast<UIContext *>(context)->pressed_exact(*value);
   }
 
   static bool port_pressed_or_repeat(void *context, UIAction action) {

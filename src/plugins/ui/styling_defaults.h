@@ -255,11 +255,7 @@ inline bool DefaultSpacing::is_adaptive() {
   return UIStylingDefaults::get().scaling_mode == ScalingMode::Adaptive;
 }
 
-// The typed shell, exactly. This used to require only that an is_same_v
-// convert to bool, which false does too, so anything with a value_type
-// passed and the failure arrived inside a widget body instead. The core
-// does not pass either: compiled bodies take UIContextCore& by name, and
-// a template that accepted both would be instantiated for both.
+// Typed shell exactly; core must not pass (double instantiation).
 template <typename T>
 concept HasUIContext =
     requires { typename std::remove_cvref_t<T>::value_type; } &&

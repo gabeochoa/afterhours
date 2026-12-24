@@ -1,33 +1,16 @@
 #!/usr/bin/env python3
-"""Build the UI suites both ways and require the same answers.
-
-tests/compiled_library_check.py proves the glue on core bodies a game can
-call without a UI. This is the UI half: the suites named below are compiled
-as they are in the header-only run, and again as game units against the
-static library built through tools/afterhours_lib.mk, with their own
-afterhours_config.h and the library at -O2 -gline-tables-only. Output has
-to match byte for byte.
-
-The same source both times is the point. A compiled-only demo would drift
-into a second, easier test, and the failure a move invites is not a body
-that does not compile: it is a body nobody linked, or one that answers
-differently once the enum is on the other side of a function pointer.
-
-    python3 tests/compiled_ui_check.py [--cxx clang++] [--include DIR]
-"""
+"""UI suites as-is both modes, same output."""
 
 import argparse
 import os
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-failures = []
+from compiled_library_check import check, failures, run
 
-# Suites whose bodies live in the library in compiled mode. A subsystem
-# that moves adds its suite here rather than writing a second script.
+# Moved subsystems add suite here, not second script.
 SUITES = ["ui_context_core_test.cpp"]
 
 CONFIG = """
@@ -49,25 +32,9 @@ include $(AH_ROOT)/tools/afterhours_lib.mk
 """
 
 
-def check(ok, what, detail=""):
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        failures.append(what)
-        if detail:
-            print(detail[-6000:])
-
-
-def run(args, cwd=None):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True)
-
-
 def ui_units():
-    units = []
-    for line in (ROOT / "tools/afterhours_lib_sources.txt").read_text().splitlines():
-        fields = line.split()
-        if len(fields) == 2 and fields[0] == "ui":
-            units.append(fields[1])
-    return units
+    lines = (ROOT / "tools/afterhours_lib_sources.txt").read_text().splitlines()
+    return [f[1] for f in map(str.split, lines) if len(f) == 2 and f[0] == "ui"]
 
 
 def main():
