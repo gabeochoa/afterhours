@@ -61,6 +61,7 @@ OUT := $(realpath ..)/output
 $(shell mkdir -p $(OUT))
 
 ALL_TESTS := \
+	sokol_weighted_runs_pixel_test \
 	prompt_bar_test \
 	subtree_rotation_test \
 	window_events_test \
@@ -482,6 +483,7 @@ lighting_zones_test \
 	inline_objects_test \
 	label_word_wrap_test \
 	styled_ellipsis_test \
+	weighted_runs_pixel_test \
 	theme_io_test \
 	tree_view_test \
 	window_helpers_test \
@@ -659,6 +661,7 @@ RAYLIB_TESTS := \
 	inline_objects_test \
 	label_word_wrap_test \
 	styled_ellipsis_test \
+	weighted_runs_pixel_test \
 	theme_io_test \
 	tree_view_test \
 	disclosure_test \
@@ -1081,3 +1084,8 @@ $(OUT)/sokol_mouse_pre_init_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mouse_pre_init_test: ../src/backends/sokol/backend.h
 
 $(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+
+$(OUT)/sokol_weighted_runs_pixel_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_weighted_runs_pixel_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_weighted_runs_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_weighted_runs_pixel_test: ../src/plugins/ui/rendering.h weighted_runs_pixel_cases.h
