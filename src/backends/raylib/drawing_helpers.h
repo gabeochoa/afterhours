@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "../../blend.h"
@@ -304,9 +303,7 @@ inline void draw_rectangle_rounded_lines(
     return;
   }
 
-  // Partial mask or chamfer: DrawRectangleRoundedLines rounds every
-  // corner, so walk the perimeter with a per-corner radius (0 = sharp),
-  // like the sokol path. A chamfered corner is one straight diagonal.
+  // Stock lines round all corners; walk perimeter.
   const float x = rect.x, y = rect.y, w = rect.width, h = rect.height;
   const float r = (w < h ? w : h) * 0.5f * roundness;
   const std::bitset<4> styled = corners | chamfer;

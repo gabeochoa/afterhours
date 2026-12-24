@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "../../blend.h"
@@ -299,48 +298,23 @@ inline void draw_rectangle_rounded_lines(
   sgl_begin_line_strip();
   metal_draw_detail::set_color(color);
 
-  // Top edge (left to right)
+  auto arc = [&](float cx, float cy, float radius, float start, bool cut) {
+    const int count = cut ? 1 : segs;
+    for (int i = 0; i <= count; i++) {
+      float a = start + PI_HALF * static_cast<float>(i) /
+                            static_cast<float>(count);
+      sgl_v2f(cx + radius * cosf(a), cy + radius * sinf(a));
+    }
+  };
   sgl_v2f(x + rTL, y);
   sgl_v2f(x + w - rTR, y);
-
-  for (int i = 0; i <= (chamfer.test(2) ? 1 : segs); i++) {
-    float a =
-        -PI_HALF + PI_HALF * static_cast<float>(i) /
-                       static_cast<float>(chamfer.test(2) ? 1 : segs);
-    sgl_v2f(x + w - rTR + rTR * cosf(a), y + rTR + rTR * sinf(a));
-  }
-
-  // Right edge
+  arc(x + w - rTR, y + rTR, rTR, -PI_HALF, chamfer.test(2));
   sgl_v2f(x + w, y + h - rBR);
-
-  // Bottom-right arc
-  for (int i = 0; i <= (chamfer.test(0) ? 1 : segs); i++) {
-    float a = PI_HALF * static_cast<float>(i) /
-              static_cast<float>(chamfer.test(0) ? 1 : segs);
-    sgl_v2f(x + w - rBR + rBR * cosf(a), y + h - rBR + rBR * sinf(a));
-  }
-
-  // Bottom edge (right to left)
+  arc(x + w - rBR, y + h - rBR, rBR, 0.f, chamfer.test(0));
   sgl_v2f(x + rBL, y + h);
-
-  // Bottom-left arc
-  for (int i = 0; i <= (chamfer.test(1) ? 1 : segs); i++) {
-    float a =
-        PI_HALF + PI_HALF * static_cast<float>(i) /
-                      static_cast<float>(chamfer.test(1) ? 1 : segs);
-    sgl_v2f(x + rBL + rBL * cosf(a), y + h - rBL + rBL * sinf(a));
-  }
-
-  // Left edge
+  arc(x + rBL, y + h - rBL, rBL, PI_HALF, chamfer.test(1));
   sgl_v2f(x, y + rTL);
-
-  // Top-left arc
-  for (int i = 0; i <= (chamfer.test(3) ? 1 : segs); i++) {
-    float a = PI +
-              PI_HALF * static_cast<float>(i) /
-                  static_cast<float>(chamfer.test(3) ? 1 : segs);
-    sgl_v2f(x + rTL + rTL * cosf(a), y + rTL + rTL * sinf(a));
-  }
+  arc(x + rTL, y + rTL, rTL, PI, chamfer.test(3));
 
   sgl_end();
 }

@@ -1,4 +1,3 @@
-
 #define AFTER_HOURS_USE_PSX
 #define AFTERHOURS_STB_IMAGE_IMPLEMENTATION
 #define FMT_HEADER_ONLY
@@ -9,9 +8,7 @@
 #include <afterhours/src/plugins/ui/render_primitives.h>
 #include <afterhours/src/plugins/ui.h>
 
-// Compile smoke for the UI renderers on PSX: instantiating both forces
-// every rounded-rect caller in rendering.h (fill, border, shadow, glow,
-// focus ring) through the PSX drawing helpers, chamfer masks included.
+// Instantiate both renderers through PSX helpers.
 enum struct PsxTestInputAction {
   None, WidgetMod, WidgetNext, WidgetBack, WidgetPress, WidgetUp, WidgetDown,
   WidgetLeft, WidgetRight, TextBackspace, TextDelete, TextHome, TextEnd,
@@ -61,10 +58,6 @@ int main() {
   check(budget::report().primitives_last_frame == 1 + 5,
         "rect is 1 primitive, 'hello' is 5 glyphs");
 
-  // Chamfered corners (R-115): the PSX helpers take the same trailing
-  // chamfer mask as the other backends. PSX records, so the mask does not
-  // change the primitive count, but the 6/7-arg calls must compile and
-  // record like the 5-arg forms did.
   {
     std::bitset<4> corners;
     corners.set(2);
@@ -85,8 +78,6 @@ int main() {
     check(budget::report().primitives_last_frame == 3,
           "each chamfered rounded draw is 1 primitive on PSX");
 
-    // The batched path must compile and run on PSX too: it forwards the
-    // chamfer mask to the same helpers (fill, border, outline).
     Arena arena(Arena::DEFAULT_CAPACITY);
     afterhours::ui::RenderCommandBuffer buffer(arena);
     buffer.add_rounded_rectangle(RectangleType{1, 2, 30, 40},
@@ -108,7 +99,6 @@ int main() {
     check(recorded("triangle") > 0,
           "batched chamfered border triangulates on PSX");
     budget::end_frame();
-    // Fill and outline are 1 primitive each; the border is a triangle fan.
     check(budget::report().primitives_last_frame ==
               2 + static_cast<size_t>(recorded("triangle")),
           "batched chamfered primitives match the recorded draws on PSX");

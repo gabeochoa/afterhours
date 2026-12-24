@@ -1,28 +1,11 @@
-// chamfer_corners_test.cpp
-// Chamfered corners (R-115): a straight 45-degree cut sized by the corner
-// radius, per corner, honoured by fill, outline, border, shadow, glow and
-// the focus ring in both renderers. This one source serves both backends:
-// RAYLIB_TESTS builds it as chamfer_corners_test, and
-// sokol_chamfer_corners_test.cpp includes it for the sokol target.
-//
-// Geometry shared by the pixel probes: rects are 120x80 at roundness 1.0,
-// so the corner radius is 40 (half the short side). A chamfer's diagonal
-// joins the points 40px along each edge; a rounded corner's arc bulges
-// past that diagonal toward the corner. Probes sit between the two curves
-// so each style is told apart from the other, and from a square corner.
-//
-// Headless init failure fails the run: in GPU-less CI these pixels are the
-// only evidence, so a vacuous pass would hide a broken backend.
-//
-// Set AH_CHAMFER_SCREENSHOT=/path/out.png to also write a showcase frame.
+// 120x80, radius 40: probes between diagonal and arc. One source, both backends.
+// Headless failure fails. AH_CHAMFER_SCREENSHOT=/path writes showcase.
 
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
 #endif
-// No stb_image_write implementation define here: raylib links its own and
-// the sokol impl TU defines it, so either backend already provides the
-// symbols capture_async::save_png calls.
+// Backend TU provides stb_image_write.
 #include <afterhours/src/capture_async.h>
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
@@ -60,15 +43,13 @@ static const Color kBlue{0, 0, 255, 255};
 static const Color kCyan{0, 255, 255, 255};
 static const Color kMagenta{255, 0, 255, 255};
 
-// Corner bits: 3=TL, 2=TR, 1=BL, 0=BR.
 static std::bitset<4> bits(std::initializer_list<int> set) {
   std::bitset<4> b;
   for (int i : set)
     b.set(static_cast<size_t>(i));
   return b;
 }
-// Mixed scene: TL chamfered, TR rounded, BL sharp, BR both bits set
-// (the chamfer must win there).
+// TL chamfer, TR round, BL sharp, BR both.
 static const std::bitset<4> kMixedRounded = bits({2, 0});
 static const std::bitset<4> kMixedChamfer = bits({3, 0});
 
@@ -112,7 +93,6 @@ static bool any_lit(const std::vector<uint8_t> &px, int x0, int y0, int x1,
   return any_color(px, x0, y0, x1, y1, kFg, 128);
 }
 
-// Fill probes for a 120x80 mixed rect whose origin is (x, y).
 static void check_mixed_fill(const std::vector<uint8_t> &px, int x, int y,
                              const std::string &where) {
   check(px.size() == static_cast<size_t>(W) * H * 4,
@@ -129,7 +109,6 @@ static void check_mixed_fill(const std::vector<uint8_t> &px, int x, int y,
   check(lit(px, x + 95, y + 55), where + ": BR interior below diagonal lit");
 }
 
-// Outline probes for the same mixed rect: ink on each corner's own curve.
 static void check_mixed_outline(const std::vector<uint8_t> &px, int x, int y,
                                 const std::string &where) {
   check(!any_lit(px, x - 2, y - 2, x + 4, y + 4),
@@ -148,7 +127,6 @@ static void check_mixed_outline(const std::vector<uint8_t> &px, int x, int y,
         where + ": BR extreme carries no outline ink");
 }
 
-// Border probes for the same mixed rect with a 6px border.
 static void check_mixed_border(const std::vector<uint8_t> &px, int x, int y,
                                const std::string &where) {
   check(!any_color(px, x, y, x + 4, y + 4, kRed),
@@ -169,7 +147,6 @@ static void check_mixed_border(const std::vector<uint8_t> &px, int x, int y,
         where + ": border interior stays empty");
 }
 
-// ---- config plumbing (no GPU) -------------------------------------------
 
 static void check_config_plumbing() {
   check(RoundedCorners().chamfer(TOP_LEFT).get_chamfered() == bits({3}),
@@ -289,8 +266,6 @@ static void check_component_plumbing() {
       const auto &c = el.ent().get<HasRoundedCorners>();
       check(c.chamfer_corners == bits({3}),
             "chamfer-only config lands its chamfer bit");
-      // Unset rounded bits take the theme default at init; the chamfer
-      // bit must survive that fill-in.
       check(c.rounded_corners.all(),
             "chamfer-only config takes the theme rounded default");
     }
@@ -324,7 +299,6 @@ static void check_component_plumbing() {
   }
 }
 
-// ---- UI scenes -----------------------------------------------------------
 
 struct UiShot {
   std::vector<uint8_t> px;
@@ -375,7 +349,6 @@ static void check_ui_scenes() {
   for (bool batched : {false, true}) {
     const std::string path = batched ? "batched" : "immediate";
 
-    // Fill + border in one element.
     {
       auto cfg = base_element()
                      .with_custom_background(Color{30, 30, 30, 255})
@@ -392,9 +365,6 @@ static void check_ui_scenes() {
             path + " element fill: center painted");
     }
 
-    // A lone top border on a chamfer-only element still follows the
-    // diagonals (the stroke gate must see the chamfer mask, not just the
-    // rounded bits).
     {
       auto cfg = base_element()
                      .with_custom_background(Color{30, 30, 30, 255})
@@ -416,7 +386,6 @@ static void check_ui_scenes() {
             path + " top border: bottom edge stays empty");
     }
 
-    // Hard shadow behind a BR-chamfered element.
     {
       auto cfg = base_element()
                      .with_absolute_position(70, 70)
@@ -425,8 +394,6 @@ static void check_ui_scenes() {
                      .with_chamfer_corners(bits({0}))
                      .with_hard_shadow(14.f, 14.f, kBlue);
       auto shot = render_element(batched, cfg);
-      // Shadow rect is the element rect offset by (14,14); its BR diagonal
-      // joins (sx+120, sy+40) to (sx+80, sy+80).
       const int sx = static_cast<int>(shot.rect.x) + 14;
       const int sy = static_cast<int>(shot.rect.y) + 14;
       check(!is_color(shot.px, sx + 106, sy + 66, kBlue),
@@ -437,9 +404,6 @@ static void check_ui_scenes() {
             path + " shadow: sharp TR corner stays square");
     }
 
-    // Glow: same element chamfered vs rounded at TL. The probe sits
-    // between the chamfer diagonal and the arc, outside the element, so
-    // only glow layers can light it.
     {
       auto glow_cfg = [&](bool chamfered) {
         auto cfg = base_element()
@@ -457,8 +421,6 @@ static void check_ui_scenes() {
       auto rounded = render_element(batched, glow_cfg(false));
       const int x = static_cast<int>(chamfered.rect.x);
       const int y = static_cast<int>(chamfered.rect.y);
-      // (x-12, y-12) is inside the rounded glow's arc but above the
-      // chamfer diagonal of every glow layer.
       check(channel(rounded.px, x - 12, y - 12, 2) > 2,
             path + " glow: rounded TL glow lights the arc probe");
       check(channel(chamfered.px, x - 12, y - 12, 2) <= 2,
@@ -469,7 +431,6 @@ static void check_ui_scenes() {
             path + " glow: nothing past the glow radius");
     }
 
-    // Focus ring around the mixed element.
     {
       auto cfg = base_element()
                      .with_custom_background(Color{30, 30, 30, 255})
@@ -494,7 +455,6 @@ static void check_ui_scenes() {
   }
 }
 
-// ---- showcase screenshot -------------------------------------------------
 
 static void write_screenshot(const char *path) {
   ui_test::ImmTestHarness h;
@@ -598,7 +558,6 @@ int main() {
 
   const RectangleType rect{40, 40, 120, 80};
 
-  // Direct backend helpers: fill, outline, rotation, zero radius.
   check_mixed_fill(
       render([&] {
         afterhours::draw_rectangle_rounded(rect, 1.0f, 16, kFg,
@@ -631,7 +590,6 @@ int main() {
           "roundness 0: chamfer bits cut nothing");
   }
 
-  // The imm border primitive.
   check_mixed_border(
       render([&] {
         draw_uniform_border(rect, 1.0f, 16, kMixedRounded, 6.f, kRed,
@@ -639,7 +597,6 @@ int main() {
       }),
       40, 40, "draw_uniform_border");
 
-  // Batched primitives: fill, border and outline in one buffer.
   {
     Arena arena(Arena::DEFAULT_CAPACITY);
     RenderCommandBuffer buffer(arena);

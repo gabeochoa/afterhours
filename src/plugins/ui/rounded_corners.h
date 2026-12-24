@@ -29,9 +29,7 @@ class RoundedCorners {
 private:
   std::bitset<4> corners;
   std::bitset<4> chamfered;
-  // Corners whose chamfer bit a mutator decided: chamfer()/clear_chamfer()
-  // set it, sharp() clears it. Untouched corners keep whatever chamfer a
-  // prior with_chamfer_corners set, so the two calls compose in any order.
+  // Untouched corners keep prior with_chamfer_corners.
   std::bitset<4> chamfer_touched;
 
 public:
@@ -44,9 +42,7 @@ public:
     return *this;
   }
   RoundedCorners &chamfer_left() {
-    chamfered.set(TOP_LEFT).set(BOTTOM_LEFT);
-    chamfer_touched.set(TOP_LEFT).set(BOTTOM_LEFT);
-    return *this;
+    return chamfer(TOP_LEFT).chamfer(BOTTOM_LEFT);
   }
   RoundedCorners &all_chamfer() {
     chamfered.set();
@@ -62,39 +58,19 @@ public:
   const std::bitset<4> &get_chamfer_touched() const { return chamfer_touched; }
   bool has_explicit_chamfer() const { return chamfer_touched.any(); }
   RoundedCorners &top_left(CornerState state) {
-    corners.set(TOP_LEFT, state);
-    if (state == SHARP) {
-      chamfered.reset(TOP_LEFT);
-      chamfer_touched.set(TOP_LEFT);
-    }
-    return *this;
+    return state == SHARP ? sharp(TOP_LEFT) : round(TOP_LEFT);
   }
 
   RoundedCorners &top_right(CornerState state) {
-    corners.set(TOP_RIGHT, state);
-    if (state == SHARP) {
-      chamfered.reset(TOP_RIGHT);
-      chamfer_touched.set(TOP_RIGHT);
-    }
-    return *this;
+    return state == SHARP ? sharp(TOP_RIGHT) : round(TOP_RIGHT);
   }
 
   RoundedCorners &bottom_left(CornerState state) {
-    corners.set(BOTTOM_LEFT, state);
-    if (state == SHARP) {
-      chamfered.reset(BOTTOM_LEFT);
-      chamfer_touched.set(BOTTOM_LEFT);
-    }
-    return *this;
+    return state == SHARP ? sharp(BOTTOM_LEFT) : round(BOTTOM_LEFT);
   }
 
   RoundedCorners &bottom_right(CornerState state) {
-    corners.set(BOTTOM_RIGHT, state);
-    if (state == SHARP) {
-      chamfered.reset(BOTTOM_RIGHT);
-      chamfer_touched.set(BOTTOM_RIGHT);
-    }
-    return *this;
+    return state == SHARP ? sharp(BOTTOM_RIGHT) : round(BOTTOM_RIGHT);
   }
 
   RoundedCorners &round(CornerPosition corner) {

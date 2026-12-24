@@ -627,16 +627,12 @@ struct ComponentConfig {
   }
   ComponentConfig &with_rounded_corners(const RoundedCorners &corners) {
     rounded_corners = corners.get();
-    // RoundedCorners carries chamfer as a separate dimension: corners it
-    // decided (chamfer(), clear_chamfer(), sharp()) replace a prior
-    // with_chamfer_corners bit; untouched corners keep it.
+    // Touched corners replace prior chamfer; untouched keep it.
     if (corners.has_explicit_chamfer()) {
-      auto merged = chamfer_corners.value_or(std::bitset<4>().reset());
-      for (int bit = 0; bit < 4; ++bit)
-        if (corners.get_chamfer_touched().test(static_cast<size_t>(bit)))
-          merged.set(static_cast<size_t>(bit),
-                     corners.get_chamfered().test(static_cast<size_t>(bit)));
-      chamfer_corners = merged;
+      const auto touched = corners.get_chamfer_touched();
+      chamfer_corners =
+          (chamfer_corners.value_or(std::bitset<4>()) & ~touched) |
+          (corners.get_chamfered() & touched);
     }
     return *this;
   }
