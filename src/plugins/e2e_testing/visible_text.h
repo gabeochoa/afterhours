@@ -15,40 +15,11 @@
 namespace afterhours {
 namespace testing {
 
-// Clipping and occlusion are not the same question. A label inside
-// every clip it has can still be under an opaque popover, a modal, or
-// a card, and a registry that only knew about clips called those
-// words fully visible -- so a script asserting a surface had closed
-// passed on the text underneath whatever was covering it.
-//
-// So an entry carries its render layer, its entity, and where it came
-// in paint order, and opaque draws register as occluders in the same
-// order. Paint order is the one that decides: the renderers have
-// already sorted by layer and then document order by the time they
-// draw, so a later sequence is on top whether it got there by layer
-// or by being a later sibling, and a layer number alone would miss
-// the second. Callers registering their own draws owe the same
-// honesty -- register in the order you paint.
-//
-// What an occluder is, stated plainly. The UI renderers register a
-// widget's background fill, flat or gradient, when every stop ended
-// up opaque after hover and effective opacity, clipped to the same
-// scissor the fill was drawn under. A translucent fill is not an
-// occluder: a scrim dims the words behind it and they still show, so
-// expect_text passes and a pixel assertion is the tool for whether
-// they can be read. A rounded fill registers the cross it certainly
-// covers -- the strip between the corner radii each way -- so text
-// under the curve of a corner may read as surviving, which is the
-// conservative direction for an assertion about reading. Rotated,
-// shaded, blended, and blurred fills, images and textures (whose
-// alpha nobody here knows), borders, shadows, and custom draws are
-// not registered; a custom draw that does cover its rect can say so
-// with register_occluder.
-//
-// The rect judged is the label bounds the registry has always used,
-// intersected with its clips, not the glyphs. Partial coverage is
-// therefore about the box: a popover over the empty half of a wide
-// label makes it not fully visible, and contains() still finds it.
+// Paint order decides occlusion (later sequence on top, layer or
+// sibling); register draws in paint order. Opaque renderer fills only:
+// translucent/rotated/shaded/blended/blurred/image/border/shadow/
+// custom draws excluded (custom: register_occluder). Judged on clipped
+// label bounds, not glyphs; rounded fills register the certain cross.
 enum struct TextCoverage {
   Visible,           // nothing opaque painted over the clipped bounds
   PartiallyOccluded, // some of it survives
@@ -60,9 +31,6 @@ public:
   struct TextEntry {
     std::string text;
     float x = 0.f, y = 0.f, w = 0.f, h = 0.f; // 0x0 = position unknown
-    // The bounds after every clip, which is the part an occluder can
-    // take away. The unclipped bounds stay above because joining two
-    // labels on a line is about where they were laid out.
     float clipped_x = 0.f, clipped_y = 0.f, clipped_w = 0.f, clipped_h = 0.f;
     bool fully_visible = true; // inside every clip; occlusion is separate
     int layer = 0;
@@ -99,9 +67,7 @@ public:
     return generation_;
   }
 
-  /// How much text was painted, occluded or not. "A render arrived"
-  /// and "something can be read" stopped being the same answer when
-  /// a modal could cover the lot, and expect_no_text needs the first.
+  /// Painted, occluded or not (expect_no_text render check).
   size_t painted_count() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return entries_.size();
@@ -159,9 +125,6 @@ public:
     coverage_cache_.clear();
   }
 
-  /// An opaque rect, in paint order. The renderers call this for a
-  /// widget's fill; a custom draw that covers what it draws over can
-  /// call it for itself, while it is drawing rather than afterwards.
   void register_occluder(float x, float y, float w, float h, int layer = 0,
                          int entity_id = -1) {
     if (w <= 0.f || h <= 0.f) return;
@@ -170,12 +133,7 @@ public:
     coverage_cache_.clear();
   }
 
-  /// The part of a rounded rect that certainly covers what is under
-  /// it: the full-height strip between the radii, the full-width
-  /// one, and the rect whose corners sit on the curves, at one paint
-  /// sequence. That last one is what a pill or a circle has, where
-  /// both strips are degenerate. The curves beyond it are left out,
-  /// so a corner never takes away text a reader might still have.
+  /// Certainly-covered cross of a rounded rect, one sequence; curves out.
   void register_rounded_occluder(float x, float y, float w, float h,
                                  float radius, int layer = 0,
                                  int entity_id = -1) {
@@ -208,9 +166,6 @@ public:
     return occluders_;
   }
 
-  /// What is left of one entry after everything painted over it. A
-  /// positionless entry has no bounds to take away and reads visible,
-  /// which is what it always did.
   TextCoverage coverage(const TextEntry &entry) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return coverage_locked(entry);
@@ -283,9 +238,6 @@ public:
     return result;
   }
 
-  // The text a reader still has some of, which is what a failure
-  // dump should list: naming the words under the modal as visible is
-  // how the old registry sent people looking at the wrong screen.
   std::vector<std::string> get_texts() const {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto &coverages = coverages_locked();
@@ -321,9 +273,6 @@ private:
           continue;
         }
         touched = true;
-        // What the occluder left of this piece: at most four rects,
-        // and several occluders between them can cover a label no
-        // one of them covers alone, which is a popover beside a card.
         if (left > rect.x)
           next.push_back({rect.x, rect.y, left - rect.x, rect.h});
         if (right < rect.x + rect.w)
@@ -340,9 +289,7 @@ private:
     return touched ? TextCoverage::PartiallyOccluded : TextCoverage::Visible;
   }
 
-  // Every entry against every occluder, once per frame rather than
-  // once per assertion: a retrying expect_text asks again each frame,
-  // and a transcript is thousands of both.
+  // Cached per frame, not per retrying assertion.
   const std::vector<TextCoverage> &coverages_locked() const {
     if (coverage_cache_.size() != entries_.size()) {
       coverage_cache_.clear();
@@ -382,7 +329,6 @@ private:
     for (size_t i = 0; i + 1 < entries_.size(); i++) {
       const auto &a = entries_[i];
       const auto &b = entries_[i + 1];
-      // Half a filename under a popover is not the filename.
       if (coverages[i] == TextCoverage::Occluded ||
           coverages[i + 1] == TextCoverage::Occluded)
         continue;

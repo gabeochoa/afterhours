@@ -1,11 +1,3 @@
-// Visible text knows what was painted over it.
-//
-// The scene is rendered for real, by both renderers, and asserted on
-// with real scripts: a registry-only test would pass a version no
-// renderer ever fed, which is most of this change. The geometry the
-// renderers cannot easily stage -- two occluders that only cover a
-// label between them, a rounded corner -- is read off the registry
-// directly.
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/e2e_testing/runner.h>
@@ -43,8 +35,6 @@ struct Scene {
                        .with_transparent_bg()
                        .with_label(text));
     };
-    // Built first and lifted by layer, so paint order and document
-    // order disagree and only one of them can be right.
     if (cover == "layer")
       ui::imm::div(h.context(), ui::imm::mk(h.root(), 9),
                    ui::imm::ComponentConfig{}
@@ -147,8 +137,6 @@ expect_no_text "under the popover"
       CHECK(!registry.contains("UNDER THE POPOVER"));
       CHECK(!registry.contains_ignoring_case("UNDER THE POPOVER"));
       CHECK(!registry.has_exact("under the popover"));
-      // Who covered it, and on what layer, is in the registry rather
-      // than in a screenshot somebody has to open.
       bool named = false;
       for (const auto &entry : registry.entries())
         if (entry.text == "under the popover") {
@@ -164,7 +152,6 @@ expect_no_text "under the popover"
       CHECK(scene.run("expect_text_fully_visible \"under the popover\"\n"));
     }
     {
-      // Earlier in the document, above it by layer.
       Scene scene("layer", batched);
       CHECK(scene.run("expect_no_text \"under the popover\"\n"
                       "expect_text \"popover words\"\n"));
@@ -205,9 +192,6 @@ TEST(a_scrim_dims_words_without_taking_them) {
 
 TEST(a_modal_over_everything_still_answers_expect_no_text) {
   Scene scene("modal");
-  // The popover has no words of its own, so nothing is readable.
-  // expect_no_text used to wait for readable text to prove a render
-  // had arrived, which is waiting out its budget on its own case.
   CHECK(scene.run("expect_no_text \"under the popover\"\n"));
   CHECK(VisibleTextRegistry::instance().painted_count() == 2);
 }
@@ -228,8 +212,6 @@ TEST(occluders_combine_and_corners_do_not_overreach) {
   CHECK(entry.layer == 3 && entry.entity_id == 42);
   CHECK(registry.coverage(entry) == TextCoverage::Occluded);
 
-  // A rounded fill covers its middle and not the square its corners
-  // were cut from.
   registry.clear();
   registry.register_text_in_clip("in the corner", 0, 0, 20, 20, 0, 0, 800, 600);
   registry.register_text_in_clip("in the middle", 40, 40, 20, 20, 0, 0, 800,
@@ -238,7 +220,6 @@ TEST(occluders_combine_and_corners_do_not_overreach) {
   CHECK(registry.contains("in the corner"));
   CHECK(!registry.contains("in the middle"));
 
-  // Half a filename under a popover is not the filename.
   registry.clear();
   registry.register_text_in_clip("report", 100, 50, 60, 20, 0, 0, 800, 600);
   registry.register_text_in_clip(".pdf", 168, 50, 30, 20, 0, 0, 800, 600);
@@ -247,7 +228,6 @@ TEST(occluders_combine_and_corners_do_not_overreach) {
   CHECK(!registry.contains("report .pdf"));
   CHECK(registry.contains("report"));
 
-  // An occluder over the part a clip already took takes nothing.
   registry.clear();
   registry.register_text_in_clip("clipped", 0, 0, 200, 40, 100, 0, 100, 40);
   registry.register_occluder(0, 0, 100, 40);

@@ -992,9 +992,6 @@ namespace detail {
 // them without pulling in a graphics backend.
 
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-// The scissor a widget's own draws went under, so its label and its
-// fill are judged against the same rect rather than two derivations
-// of it.
 inline RectangleType testing_viewport(const Entity &entity, float screen_width,
                                       float screen_height) {
   RectangleType viewport{0.f, 0.f, screen_width, screen_height};
@@ -1027,14 +1024,7 @@ inline void register_label_for_testing(const Entity &entity,
       static_cast<int>(entity.id));
 }
 
-// A widget's background fill, at the moment it is painted, if it is
-// the kind of draw that certainly covers what is under it. The caller
-// says whether the colour ended up opaque, hover and effective
-// opacity already in it; everything else that makes a fill not a
-// plain opaque rect is refused here, in one place both renderers
-// share. A shader or a blend mode can put anything in that rect, a
-// blur is the backdrop showing through, and a rotated fill's
-// axis-aligned bounds cover corners it never painted.
+// Opaque plain fill only; shader/blend/blur/rotation refused here.
 inline void register_fill_for_testing(const Entity &entity, RectangleType rect,
                                       bool opaque, float roundness,
                                       const std::bitset<4> &corners,
@@ -1051,9 +1041,7 @@ inline void register_fill_for_testing(const Entity &entity, RectangleType rect,
   const RectangleType clipped = intersect_rects(
       rect, testing_viewport(entity, screen_width, screen_height));
   if (clipped.width <= 0.f || clipped.height <= 0.f) return;
-  // The radius the rounded draw used, off the rect it drew. Clipping
-  // first and keeping it is conservative: each strip of the clipped
-  // cross sits inside the unclipped one.
+  // Radius off drawn rect; clipping first stays conservative.
   const float radius = corners.any()
                            ? roundness * std::min(rect.width, rect.height) *
                                  0.5f
@@ -2936,8 +2924,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           world_center_y, roundness, segments, corner_settings,
           fill->inner_stops);
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-      // At collection, which is paint order: the buffer is collected
-      // layer by layer in document order and its own sort is stable.
+      // Collection is paint order (stable sort).
       detail::register_fill_for_testing(
           entity, detail::fill_rect_for(entity, draw_rect),
           detail::gradient_is_opaque(*fill), roundness, corner_settings,
