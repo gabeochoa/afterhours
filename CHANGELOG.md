@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Custom modal content is in the modal's face.** `ModalConfig::with_font` already reached the title and close button, and a dialog's parts; it now lives on the modal as an inherited font, so labels, buttons and fields a caller builds after the modal call take it when they name none of their own. An explicit face still wins, including the app default named on purpose, sizes stay each widget's, and withdrawing the font withdraws the inheritance. Covered by `dialog_config_test`.
+- **Custom modal content is in the modal's face.** `ModalConfig::with_font` is inherited by descendants naming no font; explicit faces and sizes win, withdrawing it withdraws inheritance.
 
 - **Radio, toggle, checkbox, menu and dropdown indicators are styleable, and composites name their children under a prefix.** `RadioStyle` covers the ring, dot, dash and label, `ToggleStyle` the track and knob, `CheckboxMarkStyle` the drawn check in checkboxes and menus, and `with_dropdown_chevron()` draws the dropdown indicator as strokes instead of appending `" v"` to its label. `with_debug_name_prefix("quality")` turns `radio_ring_1` into `quality/radio_ring_1`, so two groups on one screen stop colliding; radio groups, checkboxes and their groups, toggles, dropdowns, disclosures, menus, popovers, modals and dialogs all honour it. Nothing moves by default — an unstyled screen renders byte-identically, the text dropdown indicator is still the default, and a delicate ring keeps its 44px touch target. `ComponentConfig` grows by 168 bytes for the styles and the prefix. Covered by `named_parts_test`.
 

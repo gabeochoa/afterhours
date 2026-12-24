@@ -191,12 +191,6 @@ struct FocusProxy : BaseComponent {
   EntityID target = -1;
 };
 
-// A face a subtree was explicitly given, for descendants that name none.
-// Opt-in rather than "children take their parent's font": most parents
-// carry the app default only because defaults filled it in, and inheriting
-// that would make a default indistinguishable from a choice. A modal sets
-// this when its config names a font, so custom content built after the
-// modal call is in the same face as its chrome.
 struct HasInheritedFont : BaseComponent {
   std::string font_name;
 };

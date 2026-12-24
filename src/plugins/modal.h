@@ -82,9 +82,6 @@ struct ModalConfig {
     std::optional<ui::imm::ComponentConfig> panel_overrides;
     std::optional<ui::imm::ComponentConfig> header_config;
     std::optional<ui::imm::ComponentConfig> title_config;
-    // Face for the modal and everything built inside it that names none of
-    // its own. Sizes stay each widget's, because a font name is not a
-    // request to resize the header or flatten a type scale.
     std::optional<std::string> font_name;
     // Two stacked modals otherwise both own "modal_title".
     std::string debug_name_prefix;
@@ -582,10 +579,6 @@ struct modal : developer::Plugin {
             // Initialize Modal component if needed
             Modal &m = entity.template addComponentIfMissing<Modal>();
 
-            // Before any child builds, and withdrawn when the config stops
-            // naming a face: custom content is built after this call
-            // returns, so the font has to live on the modal rather than in
-            // a scope around a body function there isn't one of.
             if (auto *inherited = entity.template toggleComponent<HasInheritedFont>(
                     config.font_name.has_value()))
                 inherited->font_name = *config.font_name;

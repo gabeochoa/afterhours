@@ -103,10 +103,7 @@ inline bool rtl_mirroring(const ComponentConfig &config) {
          UIStylingDefaults::get().pseudo_locale == PseudoLocale::RtlWords;
 }
 
-// The nearest ancestor that was given a face for its subtree. Read before
-// defaults merge, while "the caller named no font" is still sayable --
-// afterwards the app default sits in the same field and an explicit default
-// would be overridden along with it.
+// Before defaults merge, while an explicit app default is still a choice.
 inline void apply_inherited_font(Entity &parent, ComponentConfig &config) {
   if (config.font_name != UIComponent::UNSET_FONT)
     return;
