@@ -1,31 +1,12 @@
 #pragma once
 
-// Runtime translation files, so a string edit needs no recompile. A leaf
-// header: translation.h users who build their LanguageMap in code do not
-// take on the JSON parser, and targets that include this compile
-// vendor/yyjson/yyjson.c as json.h asks.
-//
-// One file holding every language, or a directory of one file per locale:
-//
-//   { "English": { "Play": "Play",
-//                  "Items": {"text": "{count} items",
-//                            "description": "inventory line"} },
-//     "ko":      { "Play": "..." } }
-//
-//   resources/i18n/English.json   { "Play": "Play", ... }
-//   resources/i18n/ko.json        { "Play": "..." }
-//
-// Keys are StringKeyEnum names exactly as magic_enum spells them. Language
-// names are enum names or en/ko/ja/th/ar. Loading is all or nothing: every
-// problem in the input is reported and no partial map comes back, so a
-// reload can never leave half of yesterday's strings beside half of today's.
+// All or nothing: every problem is reported, no partial map comes back.
 
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -44,23 +25,22 @@ template <typename Plugin> struct TranslationLoad {
 namespace translation_json_detail {
 
 inline std::optional<Language> language_named(std::string_view name) {
-  if (auto exact = magic_enum::enum_cast<Language>(name))
-    return exact;
-  std::string lower(name);
-  std::transform(lower.begin(), lower.end(), lower.begin(),
-                 [](unsigned char c) { return std::tolower(c); });
-  for (const Language lang : magic_enum::enum_values<Language>()) {
-    std::string candidate(magic_enum::enum_name(lang));
-    std::transform(candidate.begin(), candidate.end(), candidate.begin(),
+  const auto lower = [](std::string_view text) {
+    std::string out(text);
+    std::transform(out.begin(), out.end(), out.begin(),
                    [](unsigned char c) { return std::tolower(c); });
-    if (candidate == lower)
+    return out;
+  };
+  const std::string wanted = lower(name);
+  for (const Language lang : magic_enum::enum_values<Language>())
+    if (lower(magic_enum::enum_name(lang)) == wanted)
       return lang;
-  }
-  if (lower == "en") return Language::English;
-  if (lower == "ko") return Language::Korean;
-  if (lower == "ja") return Language::Japanese;
-  if (lower == "th") return Language::Thai;
-  if (lower == "ar") return Language::Arabic;
+  for (const auto &[code, lang] :
+       {std::pair{"en", Language::English}, {"ko", Language::Korean},
+        {"ja", Language::Japanese}, {"th", Language::Thai},
+        {"ar", Language::Arabic}})
+    if (wanted == code)
+      return lang;
   return std::nullopt;
 }
 
@@ -130,9 +110,7 @@ inline std::optional<std::string> read_file(const std::filesystem::path &path,
     problems.push_back(path.string() + ": cannot read");
     return std::nullopt;
   }
-  std::stringstream buffer;
-  buffer << in.rdbuf();
-  return buffer.str();
+  return std::string(std::istreambuf_iterator<char>(in), {});
 }
 
 inline std::optional<Json> parse(std::string_view text, std::string_view where,
@@ -229,8 +207,7 @@ load_translation_directory(const std::filesystem::path &dir) {
   return result;
 }
 
-// Stage, then swap: a bad edit keeps the strings already on screen and says
-// why. The current language and parameter names are not the file's to change.
+// Stage, then swap, so a bad edit keeps the strings on screen.
 template <typename Plugin>
 std::vector<std::string>
 reload_translations(typename Plugin::ProvidesTranslation &provides,
