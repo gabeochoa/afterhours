@@ -1,7 +1,3 @@
-// Circles and spheres beside boxes: exact contacts and impulses, resting
-// and tunnelling bounds, the closest-within-radius query, the ECS systems,
-// and a rendered scene before and after the solver runs.
-
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -72,7 +68,6 @@ static void centroid(const RGBACapture &c, Color want, double &x, double &y) {
 }
 
 int main() {
-  // --- contacts, exactly ---
   {
     auto hit = cs::contact(cs::Circle{{0, 0}, 1}, cs::Circle{{1.5f, 0}, 1});
     check(hit && near(hit->penetration, 0.5f) && near(hit->normal.x, 1) &&
@@ -117,7 +112,6 @@ int main() {
           "a sphere resting into a crate's top face");
   }
 
-  // --- impulses: no dt anywhere, restitution is the number it says ---
   {
     cs::Body2D a = ball(0, 0, 1), b = ball(1.8f, 0, 1);
     a.velocity = {4, 0};
@@ -175,7 +169,6 @@ int main() {
           "friction takes mu times the normal impulse, no more");
   }
 
-  // --- steps: resting, frame rate, tunnelling ---
   {
     std::vector<cs::Body2D> scene{ball(0, 0.5f), floor_body()};
     scene[0].restitution = 0;
@@ -187,9 +180,6 @@ int main() {
               near(scene[0].velocity.y, 0.f, 1e-6f),
           "a resting ball stays exactly where it rests");
 
-    // The impulse itself can't see dt, so the same impact at three frame
-    // rates gives the same rebound. Integration still differs by dt, which
-    // is what the convergence check below measures instead of hiding.
     float rebounds[3] = {};
     const float rates[3] = {1.f / 30, 1.f / 60, 1.f / 120};
     for (int i = 0; i < 3; i++) {
@@ -240,7 +230,6 @@ int main() {
           "past the substep cap it tunnels, which is the stated bound");
   }
 
-  // --- closest within a radius, subject to a cap ---
   {
     const std::vector<Vector2Type> points{{3, 0}, {1, 0}, {-1, 0},
                                           {0, 2}, {9, 9}, {0.5f, 0}};
@@ -266,7 +255,6 @@ int main() {
           "bodies query by centre in 3D too");
   }
 
-  // --- ECS ---
   {
     SystemManager systems;
     auto sys = std::make_unique<cs::StepBodies2D>();
@@ -297,8 +285,6 @@ int main() {
     return failures ? 1 : 0;
   }
 
-  // Spheres over crates and a floor, then the solver for a second and a
-  // half. The numbers below come from the bodies, not the picture.
   std::vector<cs::Body3D> bodies;
   bodies.push_back(cs::static_body(cs::Box3D{{0, -0.5f, 0}, {6, 0.5f, 3}}));
   bodies.push_back(

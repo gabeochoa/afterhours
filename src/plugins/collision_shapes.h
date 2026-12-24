@@ -1,31 +1,5 @@
 #pragma once
 
-// Circles and spheres beside boxes, with an impulse that doesn't know
-// what a frame is.
-//
-// collision.h is the older system and it stays exactly as it was. It wants
-// AABBs, it scales its impulse by dt, and it halves restitution above
-// three quarters of maximum speed; games have tuned themselves around all
-// three, so quietly changing them would move their gameplay. This header
-// is the solver toss asked for instead: round shapes next to boxes in 2D
-// and 3D, restitution as a plain number, and resolve() with no dt
-// parameter at all, because an impulse is a change in momentum rather
-// than a force applied for a while.
-//
-// It's deliberately not a physics engine. There's no rotation, no joints,
-// no sleeping and no broadphase beyond the pair loop, and boxes stay
-// axis-aligned. Open PRs cover the neighbouring ground: #304 has swept
-// ellipses, #382 a spatial index for when the pair loop gets too big,
-// #431 static 3D queries, and #538 picks one interaction candidate by
-// priority. None of them resolves a ball hitting a crate, which is the
-// sixty lines toss kept locally.
-//
-// Tunnelling gets an honest bound rather than a promise. step() divides
-// itself so nothing travels more than half the smallest feature in the
-// scene per substep, up to max_substeps; past that cap a fast enough body
-// can still pass through a thin enough wall, and the test shows both sides
-// of the line.
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -39,6 +13,8 @@
 #include "../developer.h"
 #include "../ecs.h"
 
+// AABB/round solver; no rotation or broadphase. step() substeps to half the
+// smallest feature, up to max_substeps.
 namespace afterhours::collision_shapes {
 
 struct Circle {
@@ -65,10 +41,6 @@ struct SolveOptions {
   int iterations = 4;      // contact passes per substep
   int max_substeps = 64;   // the tunnelling bound above
   float resting_speed = 0.f;
-  // Impacts slower than resting_speed don't bounce. Off by default,
-  // because restitution that quietly depends on impact speed is one of
-  // the things this solver exists to avoid; a game with jittering stacks
-  // can ask for it out loud.
 };
 
 namespace detail {
@@ -141,15 +113,12 @@ std::optional<CoreContact<N>> round_round(const CoreShape<N> &a,
   if (dist >= reach)
     return std::nullopt;
   CoreContact<N> out;
-  // Coincident centres have no direction between them. Any stable one
-  // beats a NaN, and the pair separates along it.
   out.normal = dist > 1e-8f ? scale(delta, 1.f / dist) : V<N>{1.f};
   out.penetration = reach - dist;
   out.point = add(a.center, scale(out.normal, a.radius - out.penetration / 2));
   return out;
 }
 
-// Normal points from the round shape toward the box.
 template <std::size_t N>
 std::optional<CoreContact<N>> round_box(const CoreShape<N> &round,
                                         const CoreShape<N> &box) {
@@ -171,7 +140,6 @@ std::optional<CoreContact<N>> round_box(const CoreShape<N> &round,
     out.point = closest;
     return out;
   }
-  // The centre is in the box, so the shortest way out decides the face.
   int axis = 0;
   float exit = 1e30f;
   for (std::size_t i = 0; i < N; i++) {
@@ -253,8 +221,6 @@ bool resolve(State<N> &a, State<N> &b, const SolveOptions &options) {
     return false;
   const V<N> n = hit->normal;
 
-  // Position first, split by inverse mass, so a ball resting on a floor
-  // ends the step on the floor rather than a little inside it.
   const V<N> correction = scale(n, hit->penetration / inv);
   a.shape.center = sub(a.shape.center, scale(correction, a.inverse_mass));
   b.shape.center = add(b.shape.center, scale(correction, b.inverse_mass));
@@ -344,9 +310,7 @@ std::vector<size_t> closest(std::span<const V<N>> points, V<N> centre,
     if (d <= radius)
       found.emplace_back(d, i);
   }
-  std::sort(found.begin(), found.end(), [](auto &a, auto &b) {
-    return a.first != b.first ? a.first < b.first : a.second < b.second;
-  });
+  std::sort(found.begin(), found.end()); // ties: earlier index
   if (found.size() > cap)
     found.resize(cap);
   std::vector<size_t> out;
@@ -414,9 +378,7 @@ inline std::optional<Contact3D> contact(const Shape3D &a, const Shape3D &b) {
                    hit->penetration};
 }
 
-// inverse_mass of 0 is a static body: a floor, a wall, a crate nobody can
-// move. restitution is the number it says it is, at every impact speed,
-// and a pair uses the smaller of the two.
+// inverse_mass 0 is static; a pair uses the smaller restitution.
 struct Body2D {
   Shape2D shape = Circle{};
   Vector2Type velocity{0.f, 0.f};
@@ -466,95 +428,86 @@ inline void write(Body3D &b, const State<3> &s) {
   put_centre(b.shape, s.shape.center);
   b.velocity = from_v(s.velocity);
 }
+
+template <typename Body> bool resolve_body(Body &a, Body &b, SolveOptions o) {
+  auto sa = state(a), sb = state(b);
+  const bool hit = resolve(sa, sb, o);
+  write(a, sa);
+  write(b, sb);
+  return hit;
+}
+template <typename Body, typename Vec>
+void step_bodies(const std::vector<Body *> &bodies, float dt, Vec gravity,
+                 SolveOptions options) {
+  std::vector<decltype(state(*bodies.front()))> states;
+  for (auto *b : bodies)
+    states.push_back(state(*b));
+  step(states, dt, to_v(gravity), options);
+  for (size_t i = 0; i < bodies.size(); i++)
+    write(*bodies[i], states[i]);
+}
+template <typename Body, typename Vec>
+void step_span(std::span<Body> bodies, float dt, Vec gravity,
+               SolveOptions options) {
+  std::vector<Body *> pointers;
+  for (auto &b : bodies)
+    pointers.push_back(&b);
+  step_bodies(pointers, dt, gravity, options);
+}
+template <typename Point>
+std::vector<size_t> closest_points(std::span<const Point> points,
+                                   Point centre, float radius, size_t cap) {
+  std::vector<decltype(to_v(centre))> converted;
+  for (auto p : points)
+    converted.push_back(to_v(p));
+  return closest<std::tuple_size_v<decltype(to_v(centre))>>(converted, to_v(centre), radius, cap);
+}
+template <typename Body, typename Point>
+std::vector<size_t> closest_bodies(std::span<const Body> bodies,
+                                   Point centre, float radius, size_t cap) {
+  std::vector<Point> points;
+  for (const auto &b : bodies)
+    points.push_back(b.center());
+  return closest_points(std::span<const Point>(points), centre, radius, cap);
+}
 } // namespace detail
 
-// One contact, corrected and impulsed. No dt, on purpose.
 inline bool resolve(Body2D &a, Body2D &b, SolveOptions options = {}) {
-  auto sa = detail::state(a), sb = detail::state(b);
-  const bool hit = detail::resolve(sa, sb, options);
-  detail::write(a, sa);
-  detail::write(b, sb);
-  return hit;
+  return detail::resolve_body(a, b, options);
 }
 inline bool resolve(Body3D &a, Body3D &b, SolveOptions options = {}) {
-  auto sa = detail::state(a), sb = detail::state(b);
-  const bool hit = detail::resolve(sa, sb, options);
-  detail::write(a, sa);
-  detail::write(b, sb);
-  return hit;
+  return detail::resolve_body(a, b, options);
 }
-
 inline void step(std::span<Body2D> bodies, float dt,
-                 Vector2Type gravity = {0.f, 0.f},
-                 SolveOptions options = {}) {
-  std::vector<detail::State<2>> states;
-  states.reserve(bodies.size());
-  for (const auto &b : bodies)
-    states.push_back(detail::state(b));
-  detail::step(states, dt, detail::to_v(gravity), options);
-  for (size_t i = 0; i < bodies.size(); i++)
-    detail::write(bodies[i], states[i]);
+                 Vector2Type gravity = {0.f, 0.f}, SolveOptions options = {}) {
+  detail::step_span(bodies, dt, gravity, options);
 }
 inline void step(std::span<Body3D> bodies, float dt,
                  Vector3Type gravity = {0.f, 0.f, 0.f},
                  SolveOptions options = {}) {
-  std::vector<detail::State<3>> states;
-  states.reserve(bodies.size());
-  for (const auto &b : bodies)
-    states.push_back(detail::state(b));
-  detail::step(states, dt, detail::to_v(gravity), options);
-  for (size_t i = 0; i < bodies.size(); i++)
-    detail::write(bodies[i], states[i]);
+  detail::step_span(bodies, dt, gravity, options);
 }
-
-// The closest few inside a radius, nearest first, at most cap of them.
-// Catching, magnets and pickups all want this and none of them wants every
-// entrant a trigger volume would report. Indices come back rather than
-// copies so the caller keeps its own entities, and ties go to the earlier
-// index so a shuffled scan still answers the same way. #538 is the other
-// half of the question: it picks one by priority once distances are known.
-inline std::vector<size_t>
-closest_within_radius(std::span<const Vector2Type> points,
-                      Vector2Type centre, float radius, size_t cap) {
-  std::vector<detail::V<2>> converted;
-  converted.reserve(points.size());
-  for (auto p : points)
-    converted.push_back(detail::to_v(p));
-  return detail::closest<2>(converted, detail::to_v(centre), radius, cap);
+// Nearest first, at most cap; indices, so callers keep their entities.
+inline std::vector<size_t> closest_within_radius(
+    std::span<const Vector2Type> points, Vector2Type centre, float radius,
+    size_t cap) {
+  return detail::closest_points(points, centre, radius, cap);
 }
-inline std::vector<size_t>
-closest_within_radius(std::span<const Vector3Type> points,
-                      Vector3Type centre, float radius, size_t cap) {
-  std::vector<detail::V<3>> converted;
-  converted.reserve(points.size());
-  for (auto p : points)
-    converted.push_back(detail::to_v(p));
-  return detail::closest<3>(converted, detail::to_v(centre), radius, cap);
+inline std::vector<size_t> closest_within_radius(
+    std::span<const Vector3Type> points, Vector3Type centre, float radius,
+    size_t cap) {
+  return detail::closest_points(points, centre, radius, cap);
 }
-inline std::vector<size_t>
-closest_within_radius(std::span<const Body2D> bodies, Vector2Type centre,
-                      float radius, size_t cap) {
-  std::vector<Vector2Type> points;
-  for (const auto &b : bodies)
-    points.push_back(b.center());
-  return closest_within_radius(std::span<const Vector2Type>(points), centre,
-                               radius, cap);
+inline std::vector<size_t> closest_within_radius(std::span<const Body2D> bodies,
+                                                 Vector2Type centre,
+                                                 float radius, size_t cap) {
+  return detail::closest_bodies(bodies, centre, radius, cap);
 }
-inline std::vector<size_t>
-closest_within_radius(std::span<const Body3D> bodies, Vector3Type centre,
-                      float radius, size_t cap) {
-  std::vector<Vector3Type> points;
-  for (const auto &b : bodies)
-    points.push_back(b.center());
-  return closest_within_radius(std::span<const Vector3Type>(points), centre,
-                               radius, cap);
+inline std::vector<size_t> closest_within_radius(std::span<const Body3D> bodies,
+                                                 Vector3Type centre,
+                                                 float radius, size_t cap) {
+  return detail::closest_bodies(bodies, centre, radius, cap);
 }
-
-// --- ECS -------------------------------------------------------------------
-// The body is the position, so a game reads body.center() where it used to
-// read a transform. Games with a transform they're not giving up can skip
-// these and call step() on their own span.
-
 struct HasBody2D : BaseComponent {
   Body2D body;
   HasBody2D() = default;
@@ -573,12 +526,7 @@ struct StepBodies2D : System<HasBody2D> {
     std::vector<Body2D *> bodies;
     EntityQuery().whereHasComponent<HasBody2D>().for_each_stream(
         [&](Entity &e) { bodies.push_back(&e.get<HasBody2D>().body); });
-    std::vector<detail::State<2>> states;
-    for (auto *b : bodies)
-      states.push_back(detail::state(*b));
-    detail::step(states, dt, detail::to_v(gravity), options);
-    for (size_t i = 0; i < bodies.size(); i++)
-      detail::write(*bodies[i], states[i]);
+    detail::step_bodies(bodies, dt, gravity, options);
   }
 };
 struct StepBodies3D : System<HasBody3D> {
@@ -588,12 +536,7 @@ struct StepBodies3D : System<HasBody3D> {
     std::vector<Body3D *> bodies;
     EntityQuery().whereHasComponent<HasBody3D>().for_each_stream(
         [&](Entity &e) { bodies.push_back(&e.get<HasBody3D>().body); });
-    std::vector<detail::State<3>> states;
-    for (auto *b : bodies)
-      states.push_back(detail::state(*b));
-    detail::step(states, dt, detail::to_v(gravity), options);
-    for (size_t i = 0; i < bodies.size(); i++)
-      detail::write(*bodies[i], states[i]);
+    detail::step_bodies(bodies, dt, gravity, options);
   }
 };
 
