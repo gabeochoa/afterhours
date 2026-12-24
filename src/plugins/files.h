@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <charconv>
 #include <cstdint>
 #include <cstring>
@@ -15,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -29,6 +31,7 @@
 
 #ifdef _WIN32
 #include <io.h>
+#include <sys/locking.h>
 #include <process.h>
 #include <sys/stat.h>
 extern "C" __declspec(dllimport) int __stdcall MoveFileExW(const wchar_t *,
@@ -37,6 +40,7 @@ extern "C" __declspec(dllimport) int __stdcall MoveFileExW(const wchar_t *,
 extern "C" __declspec(dllimport) unsigned long __stdcall GetLastError();
 #else
 #include <signal.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -81,6 +85,28 @@ inline std::string replace_file(const fs::path &from, const fs::path &to) {
 }
 inline std::string sync_dir(const fs::path &) { return {}; }
 inline std::string copy_mode(const fs::path &, int) { return {}; }
+// There's no flock here, and this header doesn't include <windows.h> to go
+// looking for LockFileEx. The CRT's _locking is the same idea over a byte
+// range: exclusive, tied to the open handle, and dropped by the operating
+// system when the process dies or the handle closes. Two differences are
+// worth knowing. Windows byte locks are mandatory where flock is advisory,
+// so another process can't even read the locked byte, and _LK_LOCK gives up
+// after about ten seconds, which is why the waiting spelling below retries
+// _LK_NBLCK itself rather than trusting it.
+inline int open_lock_file(const fs::path &p) {
+  return ::_wopen(p.c_str(), _O_RDWR | _O_CREAT | _O_BINARY | _O_NOINHERIT,
+                  _S_IREAD | _S_IWRITE);
+}
+inline int try_lock_fd(int fd) {
+  // _locking works from the current position, so say where that is.
+  ::_lseek(fd, 0, SEEK_SET);
+  return ::_locking(fd, _LK_NBLCK, 1);
+}
+inline void unlock_fd(int fd) {
+  ::_lseek(fd, 0, SEEK_SET);
+  ::_locking(fd, _LK_UNLCK, 1);
+}
+inline bool lock_was_contended(int err) { return err == EACCES || err == EDEADLOCK; }
 #else
 inline long process_id() { return static_cast<long>(::getpid()); }
 inline int open_new(const fs::path &p) {
@@ -117,6 +143,21 @@ inline std::string copy_mode(const fs::path &from, int fd) {
   if (::fchmod(fd, existing.st_mode & 07777) != 0)
     return std::strerror(errno);
   return {};
+}
+inline int open_lock_file(const fs::path &p) {
+  return ::open(p.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+}
+#ifdef __EMSCRIPTEN__
+// try_lock_slot answers Unsupported before it gets here. These exist so
+// SlotLock::unlock still compiles.
+inline int try_lock_fd(int) { return -1; }
+inline void unlock_fd(int) {}
+#else
+inline int try_lock_fd(int fd) { return ::flock(fd, LOCK_EX | LOCK_NB); }
+inline void unlock_fd(int fd) { ::flock(fd, LOCK_UN); }
+#endif
+inline bool lock_was_contended(int err) {
+  return err == EWOULDBLOCK || err == EACCES;
 }
 #endif
 #if defined(_WIN32) || defined(__EMSCRIPTEN__)
@@ -302,16 +343,99 @@ struct files : developer::Plugin {
     return cur;
   }
 
-  static bool write_string_atomic(const fs::path &path,
-                                  std::string_view content) {
+  // ── Atomic writes you can interrogate, and the lock around a slot ──
+  //
+  // Rockbottom owned POSIX flock in two languages, knew the temp suffix by
+  // name so it could wipe a slot, and got one bool back from a writer that
+  // counted a failed directory fsync as success. The writer below fixes
+  // that last part for everybody, including the bool spelling. The lock and
+  // remove_temp_files_for (beside sweep_temp_files, at the end of this
+  // struct) are what a save system shouldn't have to know.
+
+  enum class AtomicWriteStep {
+    None,
+    CreateTemp,
+    CopyMode,
+    Write,
+    SyncFile,
+    Close,
+    Rename,
+    SyncDirectory,
+  };
+
+  static const char *atomic_write_step_name(AtomicWriteStep step) {
+    switch (step) {
+    case AtomicWriteStep::None:
+      return "none";
+    case AtomicWriteStep::CreateTemp:
+      return "create temp";
+    case AtomicWriteStep::CopyMode:
+      return "chmod";
+    case AtomicWriteStep::Write:
+      return "write";
+    case AtomicWriteStep::SyncFile:
+      return "fsync";
+    case AtomicWriteStep::Close:
+      return "close";
+    case AtomicWriteStep::Rename:
+      return "rename";
+    case AtomicWriteStep::SyncDirectory:
+      return "sync directory";
+    }
+    return "unknown";
+  }
+
+  struct AtomicWriteResult {
+    bool ok = false;
+    AtomicWriteStep failed_step = AtomicWriteStep::None;
+    std::string error;
+    // True when the rename landed. Only a directory-sync failure gets here
+    // with ok false: the new contents are what a reader sees, and what's
+    // missing is the promise that a power loss keeps them. Nothing can put
+    // the old file back at that point, because the rename is what removed
+    // it, so this says so instead of letting a caller assume the save
+    // didn't happen.
+    bool replaced = false;
+    explicit operator bool() const { return ok; }
+  };
+
+  // Fault seam, because a full disk, a failing fsync, and a directory that
+  // won't sync aren't things a test can arrange on the machine it runs on.
+  // The hook is asked before each step and answers either nothing, meaning
+  // go ahead, or the error that step should fail with, in which case the
+  // writer takes its real failure path: it closes what it opened, removes
+  // its own temp, and leaves whatever the rename hadn't reached yet alone.
+  // Nothing is installed by default. It runs synchronously on the writing
+  // thread and isn't safe to swap while writes are in flight.
+  using AtomicWriteFaultHook =
+      std::function<std::string(AtomicWriteStep, const fs::path &)>;
+  static AtomicWriteFaultHook &atomic_write_fault_hook() {
+    static AtomicWriteFaultHook hook;
+    return hook;
+  }
+  static void set_atomic_write_fault_hook(AtomicWriteFaultHook hook) {
+    atomic_write_fault_hook() = std::move(hook);
+  }
+
+  static AtomicWriteResult
+  write_string_atomic_checked(const fs::path &path, std::string_view content) {
     namespace sys = files_plugin_internal;
     static std::atomic<unsigned long> counter{0};
     std::error_code ec;
+    const auto injected = [&path](AtomicWriteStep step) {
+      const auto &hook = atomic_write_fault_hook();
+      return hook ? hook(step, path) : std::string();
+    };
     if (!path.parent_path().empty())
       fs::create_directories(path.parent_path(), ec);
 
     fs::path tmp;
     int fd = -1;
+    if (std::string why = injected(AtomicWriteStep::CreateTemp); !why.empty()) {
+      log_warn("write_string_atomic: cannot create a temp beside {}: {}",
+               path.string(), why);
+      return {false, AtomicWriteStep::CreateTemp, why, false};
+    }
     for (int attempt = 0; attempt < 100 && fd < 0; attempt++) {
       tmp = path;
       tmp += "." + std::to_string(sys::process_id()) + "." +
@@ -321,23 +445,28 @@ struct files : developer::Plugin {
         break;
     }
     if (fd < 0) {
+      const std::string why = std::strerror(errno);
       log_warn("write_string_atomic: cannot create a temp beside {}: {}",
-               path.string(), std::strerror(errno));
-      return false;
+               path.string(), why);
+      return {false, AtomicWriteStep::CreateTemp, why, false};
     }
 
-    auto fail = [&](const char *step, const std::string &why) {
+    auto fail = [&](AtomicWriteStep step, const std::string &why) {
       if (fd >= 0)
         sys::close_fd(fd);
       fs::remove(tmp, ec);
-      log_warn("write_string_atomic: {} failed for {}: {}", step,
-               path.string(), why);
-      return false;
+      log_warn("write_string_atomic: {} failed for {}: {}",
+               atomic_write_step_name(step), path.string(), why);
+      return AtomicWriteResult{false, step, why, false};
     };
 
+    if (std::string why = injected(AtomicWriteStep::CopyMode); !why.empty())
+      return fail(AtomicWriteStep::CopyMode, why);
     if (std::string why = sys::copy_mode(path, fd); !why.empty())
-      return fail("chmod", why);
+      return fail(AtomicWriteStep::CopyMode, why);
 
+    if (std::string why = injected(AtomicWriteStep::Write); !why.empty())
+      return fail(AtomicWriteStep::Write, why);
     size_t done = 0;
     while (done < content.size()) {
       const long n =
@@ -345,24 +474,166 @@ struct files : developer::Plugin {
       if (n < 0 && errno == EINTR)
         continue;
       if (n <= 0)
-        return fail("write", std::strerror(errno));
+        return fail(AtomicWriteStep::Write, std::strerror(errno));
       done += static_cast<size_t>(n);
     }
+    if (std::string why = injected(AtomicWriteStep::SyncFile); !why.empty())
+      return fail(AtomicWriteStep::SyncFile, why);
     if (!sys::sync_fd(fd))
-      return fail("fsync", std::strerror(errno));
+      return fail(AtomicWriteStep::SyncFile, std::strerror(errno));
+    if (std::string why = injected(AtomicWriteStep::Close); !why.empty())
+      return fail(AtomicWriteStep::Close, why);
     const bool closed = sys::close_fd(fd);
     fd = -1;
     if (!closed)
-      return fail("close", std::strerror(errno));
+      return fail(AtomicWriteStep::Close, std::strerror(errno));
+    if (std::string why = injected(AtomicWriteStep::Rename); !why.empty())
+      return fail(AtomicWriteStep::Rename, why);
     if (std::string why = sys::replace_file(tmp, path); !why.empty())
-      return fail("rename", why);
+      return fail(AtomicWriteStep::Rename, why);
 
+    // The rename is durable only once the directory is. This used to warn
+    // and answer true, which told a save system its save was safe on the
+    // strength of a sync that had just failed.
     const fs::path dir =
         path.parent_path().empty() ? fs::path(".") : path.parent_path();
-    if (std::string why = sys::sync_dir(dir); !why.empty())
+    std::string why = injected(AtomicWriteStep::SyncDirectory);
+    if (why.empty())
+      why = sys::sync_dir(dir);
+    if (!why.empty()) {
       log_warn("write_string_atomic: wrote {} but fsync of {} failed: {}",
                path.string(), dir.string(), why);
-    return true;
+      return {false, AtomicWriteStep::SyncDirectory, why, true};
+    }
+    return {true, AtomicWriteStep::None, "", true};
+  }
+
+  static bool write_string_atomic(const fs::path &path,
+                                  std::string_view content) {
+    return write_string_atomic_checked(path, content).ok;
+  }
+
+  // One process at a time around a save slot.
+  //
+  // The lock lives on an empty <slot>.afh-lock file beside the slot, never
+  // on the save itself, because the atomic writer replaces that file by
+  // rename and a lock on the old inode would protect nothing. Hold the
+  // SlotLock for as long as the slot is yours; dropping it releases the
+  // lock, and so does dying, which is the property that makes an operating
+  // system lock worth having over a flag file a crash would leave behind.
+  // The lock file stays on disk afterwards on purpose. Deleting it on the
+  // way out is the classic race: the next process can create a new inode
+  // and lock that while a third still holds the old one.
+  //
+  // Advisory on POSIX, so it keeps honest processes apart and does nothing
+  // about one that doesn't ask. Windows has no flock, so the lock there is
+  // the CRT's _locking over one byte, which is mandatory rather than
+  // advisory and otherwise behaves the same; files_plugin_internal says
+  // more. The web can't do any of this -- there's one process and no file
+  // locking worth the name -- so it answers Unsupported rather than handing
+  // back a lock that locks nothing.
+  enum class SlotLockStatus { Locked, HeldByAnother, Unsupported, Failed };
+
+  struct SlotLock {
+    SlotLockStatus status = SlotLockStatus::Failed;
+    std::string error;
+    fs::path lock_path;
+
+    SlotLock() = default;
+    SlotLock(const SlotLock &) = delete;
+    SlotLock &operator=(const SlotLock &) = delete;
+    SlotLock(SlotLock &&other) noexcept
+        : status(other.status), error(std::move(other.error)),
+          lock_path(std::move(other.lock_path)), fd_(other.fd_) {
+      other.fd_ = -1;
+      other.status = SlotLockStatus::Failed;
+    }
+    SlotLock &operator=(SlotLock &&other) noexcept {
+      if (this != &other) {
+        unlock();
+        status = other.status;
+        error = std::move(other.error);
+        lock_path = std::move(other.lock_path);
+        fd_ = other.fd_;
+        other.fd_ = -1;
+        other.status = SlotLockStatus::Failed;
+      }
+      return *this;
+    }
+    ~SlotLock() { unlock(); }
+
+    bool locked() const { return status == SlotLockStatus::Locked && fd_ >= 0; }
+    explicit operator bool() const { return locked(); }
+
+    void unlock() {
+      if (fd_ < 0)
+        return;
+      files_plugin_internal::unlock_fd(fd_);
+      files_plugin_internal::close_fd(fd_);
+      fd_ = -1;
+      status = SlotLockStatus::Failed;
+    }
+
+  private:
+    friend struct files;
+    int fd_ = -1;
+  };
+
+  static fs::path slot_lock_path(const fs::path &slot) {
+    fs::path lock = slot;
+    lock += ".afh-lock";
+    return lock;
+  }
+
+  // Never waits. HeldByAnother is the answer a game turns into "this slot
+  // is open in another copy of the game", which is why it isn't folded into
+  // Failed beside a missing directory.
+  static SlotLock try_lock_slot(const fs::path &slot) {
+    SlotLock result;
+    result.lock_path = slot_lock_path(slot);
+    if (slot.empty() || !slot.has_filename()) {
+      result.error = "not a usable slot path";
+      return result;
+    }
+#ifdef __EMSCRIPTEN__
+    result.status = SlotLockStatus::Unsupported;
+    result.error = "the web has one process and no file locking";
+    return result;
+#else
+    std::error_code ec;
+    if (!slot.parent_path().empty())
+      fs::create_directories(slot.parent_path(), ec);
+    const int fd = files_plugin_internal::open_lock_file(result.lock_path);
+    if (fd < 0) {
+      result.error = std::strerror(errno);
+      return result;
+    }
+    if (files_plugin_internal::try_lock_fd(fd) != 0) {
+      const int err = errno;
+      files_plugin_internal::close_fd(fd);
+      result.status = files_plugin_internal::lock_was_contended(err)
+                          ? SlotLockStatus::HeldByAnother
+                          : SlotLockStatus::Failed;
+      result.error = std::strerror(err);
+      return result;
+    }
+    result.fd_ = fd;
+    result.status = SlotLockStatus::Locked;
+    return result;
+#endif
+  }
+
+  // Waits for the slot. Polling try_lock_slot, because _LK_LOCK on Windows
+  // gives up after about ten seconds and a save system that silently stops
+  // waiting is worse than one that wakes fifty times a second while another
+  // process finishes.
+  static SlotLock lock_slot(const fs::path &slot) {
+    while (true) {
+      SlotLock lock = try_lock_slot(slot);
+      if (lock.status != SlotLockStatus::HeldByAnother)
+        return lock;
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
   }
 
   // Virtual-file seam: registered callbacks serve bytes/text for paths
@@ -579,10 +850,10 @@ struct files : developer::Plugin {
     file_group_notify(FileGroupStage::BeforeJournal);
     if (!write_string_atomic(*journal, file_group_encode(group)))
       return false;
-    // write_string_atomic only warns when its directory sync fails. The
-    // group needs the stronger reading: no member may move until the
-    // journal's rename is durable, or a power loss could keep the members
-    // and lose the record that explains them.
+    // The writer checks its directory sync now, so this second one is belt
+    // and braces on the commit point. Keep it: no member may move until the
+    // journal's rename is durable, and that promise shouldn't depend on a
+    // detail of a function two hundred lines up.
     if (const std::string why =
             file_group_sync_dir(file_group_parent(*journal));
         !why.empty()) {
@@ -1000,6 +1271,65 @@ public:
         std::from_chars(pid_part.data(), pid_end, pid).ptr != pid_end)
       return 0;
     return pid;
+  }
+
+  // Delete one slot's leftover temps, for a game wiping that slot. This is
+  // the verb rockbottom didn't have, so its wipe knew the suffix by name and
+  // would have kept knowing an old name if the writer ever changed it.
+  //
+  // Only this target's temps go: the writer's own <slot>.<pid>.<n> names and
+  // the legacy fixed name, in the slot's directory and nowhere else. The
+  // save, its backup, its lock file, a neighbouring slot's temps, and a
+  // caller's own .tmp all stay. Unlike sweep_temp_files it doesn't spare a
+  // live writer's temp, because wiping a slot is something you do while
+  // holding lock_slot, when a live writer for this slot would be you. Call
+  // it unlocked and you can delete a temp another process is about to
+  // rename, which turns its save into a failed rename rather than a corrupt
+  // file, but is still not something to do on purpose.
+  static int remove_temp_files_for(const fs::path &path) {
+    std::error_code ec;
+    const fs::path dir =
+        path.parent_path().empty() ? fs::path(".") : path.parent_path();
+    const std::string target = path.filename().string();
+    if (target.empty() || !fs::is_directory(dir, ec))
+      return 0;
+    const std::string suffix = TEMP_SUFFIX;
+    int removed = 0;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end;
+         it.increment(ec)) {
+      if (!it->is_regular_file(ec)) {
+        ec.clear();
+        continue;
+      }
+      const std::string name = it->path().filename().string();
+      if (name.size() < target.size() + suffix.size() ||
+          name.compare(0, target.size(), target) != 0 ||
+          name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0)
+        continue;
+      // What sits between the target and the suffix has to be exactly the
+      // writer's .<pid>.<n>, or nothing at all for the legacy name. Exact
+      // matters: a looser check would let save.json claim the temps of
+      // save.json.bak, and save claim save2's.
+      const std::string_view middle(name.data() + target.size(),
+                                    name.size() - target.size() - suffix.size());
+      const auto digits = [](std::string_view part) {
+        unsigned long value = 0;
+        return !part.empty() &&
+               std::from_chars(part.data(), part.data() + part.size(), value).ptr ==
+                   part.data() + part.size();
+      };
+      if (!middle.empty()) {
+        const size_t second_dot = middle.find('.', 1);
+        if (middle.front() != '.' || second_dot == std::string_view::npos ||
+            !digits(middle.substr(1, second_dot - 1)) ||
+            !digits(middle.substr(second_dot + 1)))
+          continue;
+      }
+      std::error_code rm;
+      if (fs::remove(it->path(), rm))
+        removed++;
+    }
+    return removed;
   }
 
   // Delete leftover temps under `dir`. init() runs it over the config and save
