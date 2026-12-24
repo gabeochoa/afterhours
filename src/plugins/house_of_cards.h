@@ -182,12 +182,7 @@ inline raylib::Image read_target(const raylib::RenderTexture2D &rt) {
   return img;
 }
 
-// The GLSL lives in src/plugins/shaders/house_of_cards_*.glsl and arrives
-// through the generated header, so a game still ships nothing at runtime.
-// load_shader assembles the card fragment shader from parts: "#version
-// 330", "#define LIT" when lit, CARD_FS_HEAD, the game's lighting function
-// when lit, then CARD_FS_BODY. The head and body are separate files for
-// exactly that reason.
+// GLSL in src/plugins/shaders/; head/body split around the game lighting fn.
 inline const char *DEPTH_VS = shaders::HOUSE_OF_CARDS_DEPTH_VS;
 inline const char *DEPTH_FS = shaders::HOUSE_OF_CARDS_DEPTH_FS;
 inline const char *NORMAL_VS = shaders::HOUSE_OF_CARDS_NORMAL_VS;

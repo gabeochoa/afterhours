@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **The GLSL in `models.h` and `house_of_cards.h` is files now.** Thirteen sources live in `src/plugins/shaders/*.glsl`, and `tools/generate_shaders.py` embeds them in a committed `shaders_generated.h`, so a game still ships nothing extra at runtime and no build step appeared. `shader_files_test` reads the directory and fails if the header and the files disagree, including a file nobody regenerated for. The lit model and card fragment shaders are a head and a body each, because the game's own lighting function goes in the middle. No shader text changed, and the sokol MSL isn't part of this.
+- **The GLSL in `models.h` and `house_of_cards.h` is files now.** Sources in `src/plugins/shaders/*.glsl`, embedded by `tools/generate_shaders.py` into a committed header (no runtime files, no build step); `shader_files_test` fails if they disagree. No shader text changed.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

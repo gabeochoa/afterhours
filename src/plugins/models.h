@@ -66,7 +66,6 @@ struct Bounds {
 // It may declare its own uniforms; `camPos` (the camera, in world space) is
 // always declared for it. DEFAULT_LIGHTING is one directional light, ambient,
 // and linear distance fog, driven by a Lighting through apply_lighting().
-// src/plugins/shaders/default_lighting.glsl
 inline const char *DEFAULT_LIGHTING = shaders::DEFAULT_LIGHTING;
 
 // Values for DEFAULT_LIGHTING's uniforms.
@@ -171,8 +170,6 @@ inline ShaderType load_instancing_shader() {
 // apply_lighting (or set your own uniforms) before drawing.
 inline ShaderType load_lit_shader(const char *lighting = DEFAULT_LIGHTING) {
   const char *vs = shaders::MODELS_LIT_VS;
-  // Head, the game's lighting function, body: the two halves are files
-  // because the middle isn't ours.
   std::string fs = std::string(shaders::MODELS_LIT_FS_HEAD) + lighting +
                    shaders::MODELS_LIT_FS_BODY;
   ShaderType shader = graphics::load_shader_from_memory_named(
