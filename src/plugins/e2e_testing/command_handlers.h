@@ -694,10 +694,6 @@ struct HandleWaitWallCommand : System<PendingE2ECommand> {
     }
 };
 
-// 'wait_for_motion' - retry until AdvanceTracks last reported nothing
-// active, so a script screenshots the settled state without guessing a
-// wait. Not a wait command for timeout purposes: a looping track never
-// settles, and the script should fail saying so rather than hang.
 struct HandleWaitForMotionCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {

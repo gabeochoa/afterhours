@@ -705,7 +705,6 @@ int main() {
   }
 
   {
-    // Track control (WM todo 523-532, 534-538).
     motion::Track<float> thrown;
     thrown.from(0.f, 600.f).to(100.f, Spring::smooth());
     check(near(thrown.velocity(), 600.f), "from(v, vel) starts already moving");
@@ -721,7 +720,6 @@ int main() {
     check(std::fabs(handed.value() - thrown.value()) < 0.01f,
           "to(..., vel) is the same handoff from the other end");
 
-    // Timeline retarget keeps the derivative, not just the value.
     motion::Track<float> tl;
     tl.from(0.f).to(100.f, motion::ease(1.f, motion::linear()));
     tl.advance(0.5f);
@@ -735,7 +733,6 @@ int main() {
     check(!tl.active() && near(tl.value(), 0.f),
           "and still lands on the new target at the new time");
 
-    // Reversal was already proportional; pin it so it stays.
     motion::Track<float> rev;
     rev.from(0.f).to(100.f, motion::ease(1.f, motion::linear()));
     rev.advance(0.3f);

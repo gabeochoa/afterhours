@@ -31,9 +31,7 @@ inline float &max_dt_ref() {
   static float v = 0.1f;
   return v;
 }
-// A hitch, a debugger stop or a window drag should not teleport every
-// animation to its end. 0 turns the ceiling off (a test stepping whole
-// seconds through AdvanceTracks wants that).
+// 0 turns the hitch ceiling off.
 inline void set_max_dt(float seconds) { max_dt_ref() = std::max(seconds, 0.f); }
 inline float max_dt() { return max_dt_ref(); }
 inline float scaled_dt(float dt) {
@@ -42,9 +40,6 @@ inline float scaled_dt(float dt) {
   dt *= time_scale();
   return max_dt() > 0.f ? std::min(dt, max_dt()) : dt;
 }
-// Active tracks at the end of the last AdvanceTracks run. One number for
-// OnDemand framing and e2e's wait_for_motion; with several SystemManagers
-// the last one to run wins, which is the frame that just happened.
 inline size_t &active_count_ref() {
   static size_t v = 0;
   return v;
@@ -96,16 +91,7 @@ struct HasTracks : BaseComponent {
     }
   }
 
-  bool any_active() const {
-    auto any = [](const auto &m) {
-      for (const auto &[k, t] : m)
-        if (t.active())
-          return true;
-      return false;
-    };
-    return !timers.empty() || any(floats) || any(vec2s) || any(rects) ||
-           any(colors);
-  }
+  bool any_active() const { return active_size() > 0; }
   size_t active_size() const {
     size_t n = timers.size();
     auto add = [&n](const auto &m) {
@@ -115,8 +101,6 @@ struct HasTracks : BaseComponent {
     add(floats); add(vec2s); add(rects); add(colors);
     return n;
   }
-  // Finished tracks keep their value, which is why nothing prunes them for
-  // you: a screen that knows its keys are dead can say so here.
   void prune() {
     auto drop = [](auto &m) {
       std::erase_if(m, [](const auto &kv) { return !kv.second.active(); });
@@ -159,9 +143,7 @@ inline bool any_active(Entity &entity) {
   return entity.has<HasTracks>() && entity.get<HasTracks>().any_active();
 }
 
-// Run `fn` after motion time, not wall time: pause and time_scale apply,
-// instant fires it on the next advance. Lives on the motion root, so it
-// needs AdvanceTracks registered like every other track.
+// Motion time, not wall time; needs AdvanceTracks registered.
 inline void after(float seconds, std::function<void()> fn) {
   root_entity().addComponentIfMissing<HasTracks>().timers.push_back(
       {std::max(seconds, 0.f), std::move(fn)});
@@ -179,8 +161,6 @@ struct AdvanceTracks : System<HasTracks> {
   }
   void after(const float) override {
     active_count_ref() = active;
-    // OnDemand: a running animation is a reason for the next frame, or the
-    // window sleeps mid-slide until the mouse moves.
     if (active > 0 && !is_paused())
       frame_loop::request_frame();
     AFTERHOURS_PROFILE_COUNTER(profiling::default_collector(), "motion.tracks",

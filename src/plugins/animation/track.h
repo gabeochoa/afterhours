@@ -136,8 +136,6 @@ inline float stagger_delay(size_t index, size_t count, float step,
   return step * static_cast<float>(rank);
 }
 
-// Handle for a completion callback: cancel it, or redirect the track and
-// the callback that belonged to the old move is dropped with it.
 struct Completion {
   std::shared_ptr<bool> live;
   void cancel() const {
@@ -170,24 +168,17 @@ template <typename T> struct Track {
   }
   bool active() const { return is_active; }
   bool reversed() const { return dir < 0.f; }
-  // Units per second, in the track's own components. For a colour this is
-  // the OKLab velocity pushed back through the colour conversion, so it is
-  // only really meaningful for float/Vector2/Rectangle tracks.
   T velocity() const { return C::from(vel); }
-  // Wall time this move has been advanced, delays and repeats included.
-  // elapsed() is the current step's clock and resets per step.
   float total_elapsed() const { return total_time; }
   int iterations() const { return iterations_done; }
   bool paused() const { return track_paused; }
 
   Track &from(T v) { return from(v, T{}); }
-  // Start already moving: a thrown card, a flicked list, a drag let go.
   Track &from(T v, T velocity) {
     has_started = true;
     has_step = false;
     pos = C::to(v);
     vel = C::to(velocity);
-    if constexpr (N == 4) { /* colour/rect: caller passes component units */ }
     queue.clear();
     chain.clear();
     is_active = false;
@@ -204,8 +195,6 @@ template <typename T> struct Track {
   }
 
   Track &to(T v, Mode mode = Spring{}) {
-    // Redirecting mid-flight carries the velocity into the new move, for a
-    // timeline as well as a spring; starting from rest does not invent one.
     const bool carry = is_active || any_velocity();
     has_started = true;
     queue.clear();
@@ -232,8 +221,6 @@ template <typename T> struct Track {
     is_active = true; // so to() treats this as a handoff, not a start
     return to(v, std::move(mode));
   }
-  // Head delay, said before the move: track.after(0.1f).to(...). After a
-  // to() it adds to the running step's delay instead.
   Track &after(float seconds) {
     if (is_active)
       delay_left += std::max(seconds, 0.f);
@@ -275,15 +262,11 @@ template <typename T> struct Track {
     repeat_count = on ? -1 : 1;
     return *this;
   }
-  // Play the chain `count` times in total, then finish (CSS iteration
-  // count). repeat(1) is the ordinary single play.
   Track &repeat(int count) {
     repeat_count = std::max(count, 1);
     repeating = repeat_count > 1;
     return *this;
   }
-  // Each repeat plays the chain back the way it came instead of jumping
-  // to the start. Combine with repeat(n) or repeat(true).
   Track &repeat_alternate(bool on = true) {
     alternate = on;
     if (on && repeat_count == 1) {
@@ -519,9 +502,7 @@ private:
                                 (time + h - std::max(time - h, 0.f))
                           : 0.f;
             const float u = len > 0.f ? std::clamp(time / len, 0.f, 1.f) : 1.f;
-            // Velocity handoff correction: starts at the inherited
-            // derivative, is gone by the end, so the move still lands on
-            // the timeline's own target at the timeline's own time.
+            // Correction starts at the inherited derivative, zero by the end.
             const float blend = time * (1.f - u) * (1.f - u);
             const float blend_d = (1.f - u) * (1.f - 3.f * u);
             for (size_t i = 0; i < N; ++i) {
@@ -593,8 +574,6 @@ private:
   std::vector<Watcher> watchers;
 };
 
-// Delay arbitrary already-built tracks by rank: cards, rows, chips -- the
-// helper text units had and everything else re-derived.
 template <typename T>
 inline void stagger(std::span<Track<T> *> tracks, float step,
                     StaggerOrder order = StaggerOrder::Forward,
