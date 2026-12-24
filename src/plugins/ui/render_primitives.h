@@ -23,14 +23,28 @@
 namespace afterhours {
 namespace ui {
 
-// The 1px access-key underline under a glyph: x offset by the measured
-// prefix width, sitting on the bottom of the text's line box. Shared by
-// the immediate renderer (rendering.h) and BatchedRenderer::render_text
-// so both paths draw the identical rect.
+// Shared immediate/batched underline.
 inline RectangleType access_underline_rect(float text_x, float text_y,
                                            float text_h, float prefix_w,
                                            float glyph_w) {
   return RectangleType{text_x + prefix_w, text_y + text_h - 1.f, glyph_w, 1.f};
+}
+
+template <typename Measure>
+inline bool draw_access_underline(std::string_view text, int index, int length,
+                                  float x, float y, float h, Color color,
+                                  Measure &&measure) {
+  const auto span = access_underline_span(text, index, length);
+  if (!span)
+    return false;
+  const std::string prefix(text.substr(0, span->begin));
+  const std::string marked(text.substr(0, span->end));
+  const float prefix_w = measure(prefix.c_str());
+  const float glyph_w = measure(marked.c_str()) - prefix_w;
+  if (glyph_w <= 0.f)
+    return false;
+  draw_rectangle(access_underline_rect(x, y, h, prefix_w, glyph_w), color);
+  return true;
 }
 
 struct TextUnitInstance {
@@ -151,9 +165,7 @@ struct RenderPrimitive {
       float shadow_offset_y;
       Color shadow_color;
       float letter_spacing;
-      // Access-key underline into `text`: byte offset + byte length of
-      // the marked grapheme. -1/0 = none; add_text always sets both
-      // (the union is memset to 0, so 0 alone must never mean "index 0").
+      // Union memset 0: add_text always sets -1/0 none.
       int underline_index;
       int underline_length;
     } text;
@@ -551,9 +563,6 @@ public:
         thickness, rotation, rot_center_x, rot_center_y));
   }
 
-  // Add text with optional stroke and shadow. The underline pair names
-  // the marked grapheme in `text` (byte offset + byte length, -1/0 =
-  // none, see access_key.h); BatchedRenderer draws it after the glyphs.
   void add_text(const RectangleType &rect, const std::string &text,
                 const std::string &font_name, float font_size, Color color,
                 TextAlignment alignment, int layer, EntityID entity_id = -1,
@@ -1217,32 +1226,14 @@ private:
                  cmd.data.text.color, rotation, rot_cx, rot_cy);
     note_draw(true);
 
-    // Access-key underline, mirroring draw_text_in_rect: unrotated only,
-    // and only when the pair still names a whole grapheme in the drawn
-    // text (access_underline_span rejects stale pairs). The measured
-    // unit is the whole grapheme, so multibyte mnemonics underline at
-    // their real rendered width.
-    if (rotation == 0.f) {
-      const std::string_view drawn(cmd.data.text.text);
-      if (const auto span = access_underline_span(
-              drawn, cmd.data.text.underline_index,
-              cmd.data.text.underline_length)) {
-        const std::string prefix(drawn.substr(0, span->begin));
-        const std::string marked(drawn.substr(0, span->end));
-        const float prefix_w =
-            measure_text_utf8(font, prefix.c_str(), fontSize, spacing).x;
-        const float glyph_w =
-            measure_text_utf8(font, marked.c_str(), fontSize, spacing).x -
-            prefix_w;
-        if (glyph_w > 0.f) {
-          draw_rectangle(access_underline_rect(startPos.x, startPos.y,
-                                                textSize.y, prefix_w,
-                                                glyph_w),
-                         cmd.data.text.color);
-          note_draw();
-        }
-      }
-    }
+    if (rotation == 0.f &&
+        draw_access_underline(
+            cmd.data.text.text, cmd.data.text.underline_index,
+            cmd.data.text.underline_length, startPos.x, startPos.y, textSize.y,
+            cmd.data.text.color, [&](const char *s) {
+              return measure_text_utf8(font, s, fontSize, spacing).x;
+            }))
+      note_draw();
   }
 
   void render_text_units(const RenderPrimitive &cmd, FontManager &fonts) {

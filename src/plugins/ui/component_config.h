@@ -72,10 +72,7 @@ struct ComponentConfig {
   bool padding_explicitly_set = false;
   Margin margin;
   std::string label;
-  // Access-key underline into `label`: byte offset + byte length of the
-  // marked grapheme (-1/0 = none). The pair is part of the label's state:
-  // every label setter and every label merge moves them together, so a
-  // shorter replacement label can never inherit a stale index.
+  // Moves with label; -1/0 none.
   int label_underline_index = -1;
   int label_underline_length = 0;
   bool is_absolute = false;
@@ -300,9 +297,6 @@ struct ComponentConfig {
   // NOLINTNEXTLINE(google-explicit-constructor)
   ComponentConfig(std::string_view lbl) : label(lbl) {}
 
-  // A plain label carries no access key: replacing an access label with
-  // with_label clears the underline instead of leaving it pointing into
-  // text that may be shorter or name a different glyph.
   ComponentConfig &with_label(const std::string &lbl) {
     label = lbl;
     label_underline_index = -1;
@@ -310,17 +304,7 @@ struct ComponentConfig {
     return *this;
   }
 
-  // Label with an Alt-style access key: "&File" displays "File" with the
-  // F underlined (see parse_access_key for the "&&" escape and the
-  // grapheme rules; a literal ampersand in existing copy must be doubled,
-  // so "R&D" becomes "RD" -- write "R&&D").
-  //
-  // Scope: Alt+key activation is a menu behaviour. menu_list rows parse
-  // their labels this way automatically and Alt+key chooses the row. On
-  // any other widget (button, div, ...) with_access_label is visual only:
-  // it underlines the marked grapheme but Alt+key does not press or focus
-  // the widget. Wire a real shortcut (with_shortcut / input actions) if a
-  // non-menu widget needs Alt activation.
+  // Menus activate; other widgets visual only. Literal &: R&&D.
   ComponentConfig &with_access_label(const std::string &lbl) {
     const auto parsed = parse_access_key(lbl);
     label = parsed.display;
@@ -1373,12 +1357,7 @@ struct ComponentConfig {
     if (overrides.has_label_alignment_override())
       merged.label_alignment = overrides.label_alignment;
 
-    // The underline pair merges WITH the label, never on its own: an
-    // override that carries a label (access or plain) replaces both, so
-    // a plain short override cannot inherit a longer label's index, and
-    // an access override whose text happens to equal the base label
-    // still brings its underline. An empty override label is "unset" in
-    // this merge and moves neither.
+    // Pair merges with label; empty override unset.
     if (!overrides.label.empty()) {
       merged.label = overrides.label;
       merged.label_underline_index = overrides.label_underline_index;

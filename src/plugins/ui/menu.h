@@ -21,10 +21,7 @@ namespace imm {
 enum class MenuMark { None, Check, Radio };
 
 struct MenuItem {
-  // Row text. A single '&' marks the access key ("&File" -> "File",
-  // Alt+F) and "&&" is a literal '&': existing labels with a bare
-  // ampersand change meaning ("R&D" -> "RD", Alt+D), so double it
-  // ("R&&D"). See parse_access_key in access_key.h.
+  // & marks key; literal R&&D.
   std::string label;
   std::string shortcut;      // right-aligned hint, e.g. "Cmd+S"
   bool separator = false;    // a rule; not selectable, ignores label
@@ -231,11 +228,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                                             scaling, ctx.theme.ui_scale,
                                             ctx.screen_height);
 
-  // Access keys: Alt+<marked grapheme> chooses the first enabled row
-  // whose label marks that key ("&File" -> Alt+F; accented Latin folds
-  // to its base letter, "&Éditer" -> Alt+E -- see access_key.h). This
-  // menu list is the only Alt-activation surface: access labels on
-  // other widgets underline visually but do not activate.
+  // Only Alt-activation surface; first enabled row.
   int chosen = kNoMenuSelection;
   if (input::is_key_down(keys::LEFT_ALT) ||
       input::is_key_down(keys::RIGHT_ALT)) {

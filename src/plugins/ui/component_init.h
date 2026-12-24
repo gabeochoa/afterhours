@@ -347,9 +347,6 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
   if (config.label.empty() && !entity.has<ui::HasLabel>())
     return;
   const std::string localized_label = pseudo_localize(config.label, pseudo);
-  // The underline indexes into the config's original text; carry it to
-  // the localized text (or drop it) instead of handing the renderer an
-  // offset into a different string.
   const int localized_underline = pseudo_localize_underline_index(
       config.label, config.label_underline_index,
       config.label_underline_length, pseudo);

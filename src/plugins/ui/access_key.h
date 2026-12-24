@@ -1,39 +1,8 @@
 #pragma once
 
-// Alt-style access keys (mnemonics): a single '&' in a label marks the next
-// grapheme as the access key -- "&File" displays "File" with the F
-// underlined, and in a menu Alt+F chooses that row (see menu_list).
-//
-// Parsing rules:
-//   - Only the first marker counts; later '&'s stay literal ("A&B&C" ->
-//     "AB&C", B marked).
-//   - "&&" is an escaped literal '&' and marks nothing. A label that meant
-//     a literal ampersand before access keys existed must double it:
-//     "R&D" now displays "RD" with Alt+D, "R&&D" displays "R&D".
-//   - A trailing '&', an '&' before whitespace or a control character
-//     ("Fish & Chips" keeps its ampersand), an '&' before a lone
-//     combining mark, and an '&' before invalid UTF-8 are literal.
-//   - The marked unit is a whole grapheme cluster (text_units.h), never a
-//     single byte: "&Éditer" marks É, "&e\u0301diter" marks e + combining
-//     acute, "&ファイル" marks フ. underline_index is the grapheme's byte
-//     offset in `display` and underline_length its byte length. Underline
-//     drawing validates both against the text actually drawn (see
-//     access_underline_span), so a stale index can never throw or underline
-//     half a glyph.
-//
-// Activation scope: Alt+key activation exists only in menu_list rows (and
-// the menus built on it: context_menu, dropdown_menu). Putting an access
-// label on any other widget (ComponentConfig::with_access_label) draws the
-// underline only as a visual hint; Alt+key does not press that widget.
-// See with_access_label in component_config.h.
-//
-// Key mapping: key_code_for_access_key maps the marked grapheme to a
-// physical key code for ASCII letters/digits, and folds accented Latin
-// letters to their base letter (É -> E, ñ -> N, e + combining acute -> E)
-// so common European mnemonics still activate. Graphemes with no such
-// mapping (CJK, Cyrillic, Greek, emoji, punctuation) underline but do not
-// activate: they return 0, because Alt+key has no layout-independent
-// physical key for them.
+// First '&' marks whole grapheme; && literal, trailing/space/control/lone-mark/invalid literal.
+// Menu rows only activate; other widgets underline only.
+// Accented Latin folds base; unmapped graphemes return key 0.
 
 #include <cstddef>
 #include <cstdint>
@@ -49,18 +18,14 @@ namespace ui {
 
 struct ParsedAccessKey {
   std::string display;
-  // Byte offset of the marked grapheme in `display`; -1 = none.
   int underline_index = -1;
-  // Byte length of the marked grapheme; 0 = none.
   int underline_length = 0;
-  // The marked grapheme itself (UTF-8; may be several bytes, e.g. "É").
   std::string key;
   bool has_access = false;
 };
 
 namespace access_key_detail {
 
-// The codepoint a marked grapheme starts with, or 0 for an empty view.
 inline uint32_t first_codepoint(std::string_view grapheme) {
   if (grapheme.empty())
     return 0;
@@ -68,12 +33,7 @@ inline uint32_t first_codepoint(std::string_view grapheme) {
   return text_units_detail::decode(grapheme, i);
 }
 
-// A grapheme can be a mnemonic only if it is valid UTF-8, is not a control
-// character (a marked newline could never be drawn or pressed), is not
-// whitespace (Alt+Space belongs to the OS, and marking the space in
-// "Fish & Chips" would eat the ampersand for an invisible underline),
-// and does not start with a lone combining mark / ZWJ (zero-width on its
-// own).
+// Alt+Space is OS; lone mark/ZWJ zero-width.
 inline bool is_mnemonic_grapheme(std::string_view grapheme) {
   if (grapheme.empty() || !is_valid_utf8(grapheme))
     return false;
@@ -83,98 +43,39 @@ inline bool is_mnemonic_grapheme(std::string_view grapheme) {
   return !text_units_detail::is_extend(cp);
 }
 
-// Accented Latin letter -> base ASCII letter, 0 when there is no fold.
-// Covers Latin-1 Supplement and Latin Extended-A; multi-letter folds
-// (Æ -> AE) collapse to the first letter, the best a single key can do.
+// Latin-1 + Extended-A; multi-letter folds take first letter.
 inline char fold_latin_to_ascii(uint32_t cp) {
   if (cp >= 'A' && cp <= 'Z')
     return static_cast<char>(cp);
   if (cp >= 'a' && cp <= 'z')
     return static_cast<char>(cp - 'a' + 'A');
-  if (cp >= 0x00C0 && cp <= 0x00C5)
-    return 'A'; // À-Å
-  if (cp >= 0x00E0 && cp <= 0x00E5)
-    return 'A'; // à-å
-  if (cp == 0x00C6 || cp == 0x00E6)
-    return 'A'; // Ææ
-  if (cp == 0x00C7 || cp == 0x00E7)
-    return 'C'; // Çç
-  if (cp >= 0x00C8 && cp <= 0x00CB)
-    return 'E'; // È-Ë
-  if (cp >= 0x00E8 && cp <= 0x00EB)
-    return 'E'; // è-ë
-  if (cp >= 0x00CC && cp <= 0x00CF)
-    return 'I'; // Ì-Ï
-  if (cp >= 0x00EC && cp <= 0x00EF)
-    return 'I'; // ì-ï
-  if (cp == 0x00D0 || cp == 0x00F0)
-    return 'D'; // Ðð
-  if (cp == 0x00D1 || cp == 0x00F1)
-    return 'N'; // Ññ
-  if ((cp >= 0x00D2 && cp <= 0x00D6) || cp == 0x00D8)
-    return 'O'; // Ò-Ö Ø
-  if ((cp >= 0x00F2 && cp <= 0x00F6) || cp == 0x00F8)
-    return 'O'; // ò-ö ø
-  if (cp >= 0x00D9 && cp <= 0x00DC)
-    return 'U'; // Ù-Ü
-  if (cp >= 0x00F9 && cp <= 0x00FC)
-    return 'U'; // ù-ü
-  if (cp == 0x00DD || cp == 0x00FD || cp == 0x00FF)
-    return 'Y'; // Ýýÿ
-  if (cp == 0x00DE || cp == 0x00FE)
-    return 'T'; // Þþ
-  if (cp == 0x00DF)
-    return 'S'; // ß
-
-  // Latin Extended-A: each base letter's forms are contiguous.
-  if (cp >= 0x0100 && cp <= 0x0105)
-    return 'A'; // Ā-Ą
-  if (cp >= 0x0106 && cp <= 0x010D)
-    return 'C'; // Ć-Č
-  if (cp >= 0x010E && cp <= 0x0111)
-    return 'D'; // Ď-Đ
-  if (cp >= 0x0112 && cp <= 0x011B)
-    return 'E'; // Ē-Ě
-  if (cp >= 0x011C && cp <= 0x0123)
-    return 'G'; // Ĝ-Ģ
-  if (cp >= 0x0124 && cp <= 0x0127)
-    return 'H'; // Ĥ-Ħ
-  if (cp >= 0x0128 && cp <= 0x0131)
-    return 'I'; // Ĩ-ı
-  if (cp >= 0x0132 && cp <= 0x0133)
-    return 'I'; // Ĳĳ
-  if (cp >= 0x0134 && cp <= 0x0135)
-    return 'J'; // Ĵĵ
-  if (cp >= 0x0136 && cp <= 0x0138)
-    return 'K'; // Ķ-ĸ
-  if (cp >= 0x0139 && cp <= 0x0142)
-    return 'L'; // Ĺ-Ł
-  if (cp >= 0x0143 && cp <= 0x014B)
-    return 'N'; // Ń-Ŋ
-  if (cp >= 0x014C && cp <= 0x0151)
-    return 'O'; // Ō-Ő
-  if (cp >= 0x0152 && cp <= 0x0153)
-    return 'O'; // Œœ
-  if (cp >= 0x0154 && cp <= 0x0159)
-    return 'R'; // Ŕ-Ř
-  if (cp >= 0x015A && cp <= 0x0161)
-    return 'S'; // Ś-Š
-  if (cp >= 0x0162 && cp <= 0x0167)
-    return 'T'; // Ţ-Ŧ
-  if (cp >= 0x0168 && cp <= 0x0173)
-    return 'U'; // Ũ-Ų
-  if (cp >= 0x0174 && cp <= 0x0175)
-    return 'W'; // Ŵŵ
-  if (cp >= 0x0176 && cp <= 0x0178)
-    return 'Y'; // Ŷ-Ÿ
-  if (cp >= 0x0179 && cp <= 0x017E)
-    return 'Z'; // Ź-Ž
-  if (cp == 0x017F)
-    return 'S'; // ſ
+  struct Range {
+    uint32_t lo, hi;
+    char base;
+  };
+  static constexpr Range ranges[] = {
+      {0xC0, 0xC6, 'A'}, {0xE0, 0xE6, 'A'}, {0xC7, 0xC7, 'C'},
+      {0xE7, 0xE7, 'C'}, {0xC8, 0xCB, 'E'}, {0xE8, 0xEB, 'E'},
+      {0xCC, 0xCF, 'I'}, {0xEC, 0xEF, 'I'}, {0xD0, 0xD0, 'D'},
+      {0xF0, 0xF0, 'D'}, {0xD1, 0xD1, 'N'}, {0xF1, 0xF1, 'N'},
+      {0xD2, 0xD6, 'O'}, {0xD8, 0xD8, 'O'}, {0xF2, 0xF6, 'O'},
+      {0xF8, 0xF8, 'O'}, {0xD9, 0xDC, 'U'}, {0xF9, 0xFC, 'U'},
+      {0xDD, 0xDD, 'Y'}, {0xFD, 0xFD, 'Y'}, {0xFF, 0xFF, 'Y'},
+      {0xDE, 0xDE, 'T'}, {0xFE, 0xFE, 'T'}, {0xDF, 0xDF, 'S'},
+      {0x100, 0x105, 'A'}, {0x106, 0x10D, 'C'}, {0x10E, 0x111, 'D'},
+      {0x112, 0x11B, 'E'}, {0x11C, 0x123, 'G'}, {0x124, 0x127, 'H'},
+      {0x128, 0x133, 'I'}, {0x134, 0x135, 'J'}, {0x136, 0x138, 'K'},
+      {0x139, 0x142, 'L'}, {0x143, 0x14B, 'N'}, {0x14C, 0x153, 'O'},
+      {0x154, 0x159, 'R'}, {0x15A, 0x161, 'S'}, {0x162, 0x167, 'T'},
+      {0x168, 0x173, 'U'}, {0x174, 0x175, 'W'}, {0x176, 0x178, 'Y'},
+      {0x179, 0x17E, 'Z'}, {0x17F, 0x17F, 'S'}};
+  for (const auto &r : ranges)
+    if (cp >= r.lo && cp <= r.hi)
+      return r.base;
   return 0;
 }
 
-} // namespace access_key_detail
+}
 
 inline ParsedAccessKey parse_access_key(const std::string &label) {
   ParsedAccessKey out;
@@ -193,8 +94,6 @@ inline ParsedAccessKey parse_access_key(const std::string &label) {
       continue;
     }
     if (out.has_access) {
-      // Only the first marker counts; a later '&' is literal text and the
-      // grapheme after it is copied by the next loop iterations.
       out.display += '&';
       i++;
       continue;
@@ -216,8 +115,6 @@ inline ParsedAccessKey parse_access_key(const std::string &label) {
   return out;
 }
 
-// Physical key code for a marked grapheme (see the header comment for the
-// folding rules); 0 when Alt+key cannot press it.
 inline int key_code_for_access_key(std::string_view grapheme) {
   const uint32_t cp = access_key_detail::first_codepoint(grapheme);
   if (cp >= '0' && cp <= '9')
@@ -240,15 +137,7 @@ struct AccessUnderlineSpan {
   size_t end = 0; // one past the marked grapheme
 };
 
-// The grapheme an underline index/length pair names in `text`, or nullopt
-// when the pair does not name one: index out of range, or a positive
-// length that does not exactly cover the grapheme at the index (the text
-// changed under a stale pair). Renderers draw only a returned span, so a
-// stale pair degrades to "no underline" instead of a substr throw or a
-// line under half a glyph. A length of 0 means "derive it": the span is
-// the grapheme containing the index. An index inside a grapheme (never
-// produced by parse_access_key, possible after a text rewrite) snaps to
-// that grapheme.
+// Stale/out-of-range nullopt. Length 0 derives containing grapheme.
 inline std::optional<AccessUnderlineSpan>
 access_underline_span(std::string_view text, int underline_index,
                       int underline_length = 0) {
@@ -270,5 +159,5 @@ access_underline_span(std::string_view text, int underline_index,
   return std::nullopt;
 }
 
-} // namespace ui
-} // namespace afterhours
+}
+}

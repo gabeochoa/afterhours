@@ -279,9 +279,7 @@ TEST(menu_alt_e_activates_accented_row) {
 
 namespace {
 
-// The 1px underline rect drawn for `text`, as (found, x_offset, width,
-// y_offset_from_text_bottom). Mirrors the none backend's measure:
-// 0.5 * font_size per byte, so a 2-byte grapheme measures 1.0 * height.
+// None backend: 0.5*font_size per byte.
 bool find_underline(ImmTestHarness &h, const std::vector<DrawCall> &calls,
                     const std::string &text, float expect_offset,
                     float expect_width) {
@@ -312,7 +310,7 @@ struct PseudoGuard {
   ~PseudoGuard() { UIStylingDefaults::get().set_pseudo_locale(PseudoLocale::None); }
 };
 
-} // namespace
+}
 
 TEST(batched_underline_is_drawn_under_the_marked_glyph) {
   ImmTestHarness h;
@@ -342,9 +340,6 @@ TEST(batched_plain_label_draws_no_underline) {
 }
 
 TEST(utf8_underline_covers_the_whole_grapheme) {
-  // "Safé": the é is 2 bytes, so on the none backend's per-byte measure
-  // its underline is 2 * 0.5 * height wide at a 3-byte prefix. The old
-  // 1-byte substr measured half of that (and was invalid UTF-8).
   {
     ImmTestHarness h;
     h.begin_frame();
@@ -431,8 +426,6 @@ TEST(stale_underline_pair_never_crashes_either_renderer) {
     auto el = div(h.context(), mk(h.root(), 0),
                   ComponentConfig{}.with_access_label("Saf&e").with_size(
                       ComponentSize{pixels(120), pixels(24)}));
-    // Force the pre-fix failure shape: an index far past the text, and
-    // a length that covers no grapheme.
     auto &lbl = el.ent().get<HasLabel>();
     lbl.underline_index = 99;
     lbl.underline_length = 42;
@@ -464,9 +457,6 @@ TEST(pseudo_localize_underline_index_remaps) {
                 "word reversal moves the mark with its word: changes "
                 "lands first",
                 __FILE__, __LINE__);
-  // Length change: RtlWords collapses the double space, so the text
-  // shrinks under the old offset; the remapped index points at the
-  // same glyph in the shorter string.
   const auto spaced = parse_access_key("Save  &changes");
   ui_test::check(spaced.underline_index == 6, "fixture: c at byte 6",
                  __FILE__, __LINE__);
@@ -527,8 +517,6 @@ TEST(pseudo_doubled_label_renders_its_underline) {
 }
 
 TEST(access_label_on_a_button_is_visual_only) {
-  // Documented scope: Alt activation is menu-only. A button with an
-  // access label underlines its F but Alt+F does not press it.
   ImmTestHarness h;
   testing::input_injector::reset_all();
   testing::input_injector::set_key_held(keys::LEFT_ALT);

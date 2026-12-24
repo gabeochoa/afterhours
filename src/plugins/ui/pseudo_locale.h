@@ -97,23 +97,12 @@ inline std::string pseudo_localize_line(std::string_view line,
   return out;
 }
 
-// Where an access-key underline (byte index + grapheme byte length into
-// `text`) lands after pseudo_localize rewrites the text, or -1 when it
-// cannot be carried over. Doubling keeps the first copy in place, so the
-// index survives on its line (later lines shift by the doubled lines
-// before them). Word reversal moves the marked grapheme with its word;
-// a grapheme that is not wholly inside one word (a marked space, a stale
-// pair) has no faithful landing spot and drops to -1 rather than
-// underlining whatever now sits at the old offset. The length never
-// changes: the transform moves whole words, so the grapheme is intact.
+// Remap whole grapheme or -1; length unchanged.
 [[nodiscard]] inline int pseudo_localize_underline_index(
     std::string_view text, int underline_index, int underline_length,
     PseudoLocale mode) {
   if (underline_index < 0)
     return underline_index;
-  // Bounds first, in every mode: a pair that does not fit the text it
-  // indexes (a directly-assigned shorter label is the usual cause) is
-  // dropped here rather than carried into the renderer.
   if (underline_length <= 0 ||
       static_cast<size_t>(underline_index) >= text.size() ||
       static_cast<size_t>(underline_index) +
@@ -137,7 +126,6 @@ inline std::string pseudo_localize_line(std::string_view line,
         return -1;
       if (mode == PseudoLocale::DoubleWords)
         return static_cast<int>(new_line_start + in_line);
-      // RtlWords: find the word holding the whole grapheme.
       const auto words = detail::split_words(line);
       size_t reversed_offset = 0;
       for (size_t w = words.size(); w-- > 0;) {
@@ -153,9 +141,6 @@ inline std::string pseudo_localize_line(std::string_view line,
     }
     if (nl == std::string_view::npos)
       return -1;
-    // Advance past this line in both texts. The localized length is what
-    // pseudo_localize_line produces for it: doubled (empty stays empty)
-    // or the words re-joined with single spaces.
     if (mode == PseudoLocale::DoubleWords) {
       new_line_start += (line.empty() ? 0 : line.size() * 2 + 1) + 1;
     } else {
