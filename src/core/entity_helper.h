@@ -305,11 +305,6 @@ template <typename Component> Component &get_singleton() {
   return EntityHelper::get_singleton_cmp_enforce<Component>();
 }
 
-// The clearer name for the free function above. get_singleton<T>() returns
-// a component while EntityHelper::get_singleton<T>() returns the entity
-// holding it, and that collision costs a reader a trip to this header
-// every time. singleton<T>() is the component, EntityHelper::get_singleton
-// is the entity, and the old free spelling stays because games use it.
 template <typename Component> Component &singleton() {
   return EntityHelper::get_singleton_cmp_enforce<Component>();
 }

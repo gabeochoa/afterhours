@@ -30,22 +30,7 @@
 
 namespace afterhours {
 
-// Negation wrapper: System<Hand, Not<StepEvent>> visits entities that
-// have Hand and don't have StepEvent.
-//
-// Not<> filters; it isn't a component, so it never appears in
-// for_each_with. Only the positive components do, in the order they were
-// listed:
-//
-//   struct Steps : System<Hand, Transform, Not<StepEvent>> {
-//     void for_each_with(Entity &, Hand &, Transform &, float) override {}
-//   };
-//
-// That omission is the whole trap: adding a Not<StepEvent> & parameter
-// doesn't override anything, so the empty base runs and the system
-// silently does nothing. `override` turns that into a compile error,
-// which is a good reason to write it. A system of nothing but Not<T>
-// scans everything without T, because no membership list can answer it.
+// Not<T> filters and never appears in for_each_with (write override).
 template<typename T>
 struct Not {};
 
@@ -107,37 +92,20 @@ struct unwrap_not<Not<T>> {
     using type = T;
 };
 
-template<typename...>
+template<bool IncludeNot, typename...>
 struct filter_components;
-template<>
-struct filter_components<> {
+template<bool IncludeNot>
+struct filter_components<IncludeNot> {
     using type = type_list<>;
 };
-template<typename T, typename... Rest>
-struct filter_components<T, Rest...> {
-    using prev = typename filter_components<Rest...>::type;
-    using type = std::conditional_t<is_component<T>::value &&
-                                        !is_not_component<T>::value,
-                                    typename list_prepend<prev, T>::type, prev>;
+template<bool IncludeNot, typename T, typename... Rest>
+struct filter_components<IncludeNot, T, Rest...> {
+    using prev = typename filter_components<IncludeNot, Rest...>::type;
+    using type = std::conditional_t<
+        is_component<T>::value && (IncludeNot || !is_not_component<T>::value),
+        typename list_prepend<prev, T>::type, prev>;
 };
 
-// What an entity has to satisfy, which is a longer list than what
-// for_each_with receives: Not<T> belongs here and not there. Checking the
-// shorter list was why Not<T> filtered nothing at all, and why the
-// not_system example had to recheck has<T>() by hand. Tags stay out; they
-// have their own masks.
-template<typename...>
-struct filter_match_components;
-template<>
-struct filter_match_components<> {
-    using type = type_list<>;
-};
-template<typename T, typename... Rest>
-struct filter_match_components<T, Rest...> {
-    using prev = typename filter_match_components<Rest...>::type;
-    using type = std::conditional_t<is_component<T>::value,
-                                    typename list_prepend<prev, T>::type, prev>;
-};
 namespace detail {
 // typeid hands back a mangled name. Called once per system, off the frame path.
 inline std::string demangle_type(const char *mangled) {
@@ -193,17 +161,6 @@ class SystemBase {
         }
         return running;
     }
-    // Which once() runs depends on the list the system is on, and getting
-    // it wrong is silent, so here it is in one place. Update lists call
-    // the non-const once/for_each/after and nothing else. A render list
-    // calls that same non-const pass first, then the const pass, because
-    // older games put work in both; AFTERHOURS_SINGLE_RENDER_PASS drops
-    // the const pass, so a render system that only overrides the const
-    // once() disappears under that define. New render systems should
-    // override the non-const one, which runs in every configuration and
-    // can cache without mutable. Keep a const override only for work that
-    // genuinely has to come after the non-const pass, and expect to lose
-    // it if you flip the define.
     virtual void once(const float) {}
     virtual void once(const float) const {}
     virtual void on_iteration_begin(const float) {}
@@ -264,10 +221,10 @@ struct SystemForEachBase<type_list<>> {
 template<typename... Components>
 struct System
     : SystemBase,
-      SystemForEachBase<typename filter_components<Components...>::type> {
-    using ComponentsOnly = typename filter_components<Components...>::type;
+      SystemForEachBase<typename filter_components<false, Components...>::type> {
+    using ComponentsOnly = typename filter_components<false, Components...>::type;
     using MatchComponents =
-        typename filter_match_components<Components...>::type;
+        typename filter_components<true, Components...>::type;
     using ForEachBase = SystemForEachBase<ComponentsOnly>;
 
     template<typename>

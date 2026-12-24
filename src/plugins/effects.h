@@ -71,8 +71,6 @@ struct Effect {
   std::unordered_map<std::string, unsigned int> last_textures;
   int upload_count = 0;
 
-  // A file that isn't there warns and gives back an empty effect
-  // (ok() == false), so ok() is the only check a fallback needs.
   static Effect load(const std::string &name, const std::string &file = "") {
     Effect e;
     e.name = name;
@@ -218,18 +216,12 @@ struct Effect {
       shader = graphics::load_shader_from_memory_named(
           name, sources.vertex.empty() ? nullptr : sources.vertex.c_str(),
           sources.fragment.c_str());
-    } else if (!std::filesystem::is_regular_file(path) ||
+    } else if (const bool have_fragment =
+                   std::filesystem::is_regular_file(path);
+               !have_fragment ||
                (!vs_path.empty() &&
                 !std::filesystem::is_regular_file(vs_path))) {
-      // A missing shader is a fallback a game plans for ("no shader, no
-      // CRT"), not a broken one, so this warns and leaves the effect empty
-      // instead of erroring and forcing every caller to check the file
-      // first. It still lands in shader_failures(), because a renamed .fs
-      // shouldn't slip past expect_no_shader_failures just because the log
-      // got friendlier; an include cycle or an unreadable include below is
-      // a broken shader and stays an error.
-      const std::string &missing =
-          std::filesystem::is_regular_file(path) ? vs_path : path;
+      const std::string &missing = have_fragment ? vs_path : path;
       log_warn("effects: shader '{}' not found at {}, effect stays empty",
                name, missing);
       graphics::record_shader_failure(

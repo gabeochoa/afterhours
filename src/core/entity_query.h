@@ -685,10 +685,6 @@ struct EntityQuery {
           query_location(location)
 #endif
     {
-        // The temp warning waits for the first run (see warn_if_temp_matches)
-        // instead of firing here. At construction the query has no filters
-        // yet, so it can't tell a pending entity it would miss from one it
-        // would never have matched, and it used to error about both.
     }
     explicit EntityQuery(const Entities &entsIn) : entities(entsIn) {}
 
@@ -707,16 +703,7 @@ struct EntityQuery {
     std::source_location query_location{};
 #endif
 
-    // Error only about pending entities this query could actually miss.
-    // Required component types are the proof available: a temp entity
-    // without one of them can't match, whatever else the query asks. The
-    // filters themselves aren't run against temp, because some of them
-    // aren't questions -- take(1) would spend its one slot on an entity
-    // the result never sees, and a whereLambda can do anything. So a
-    // query with no component requirement, or one whose temp entity has
-    // the components and fails a lambda, still warns. That's the honest
-    // boundary, and it covers the case games hit: querying for balls
-    // while a command entity is pending.
+    // Component requirements only; never run stateful filters on temp.
     void warn_if_temp_matches() const {
         if (temp_checked) return;
         temp_checked = true;

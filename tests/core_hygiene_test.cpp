@@ -1,14 +1,3 @@
-// core_hygiene_test.cpp
-// The small core things toss filed, one block each. Two of them turned out
-// to be bugs rather than ergonomics: Not<T> filtered nothing (the system
-// checked the component list Not had already been removed from), and an
-// EntityQuery errored about pending entities it could never have matched.
-// Both were red against main before the fix -- Not visited 2 of 2, and a
-// query for A warned about a temp entity holding only B.
-//
-// ecs.h is the only core include here on purpose, because CachedSingleton
-// not being in it was one of the items.
-
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -56,7 +45,6 @@ int main() {
     captured.emplace_back(std::string(level) + " " + message);
   };
 
-  // --- Not<T> actually filters -------------------------------------------
   {
     EntityCollection ec;
     auto &a = ec.createEntity();
@@ -78,8 +66,6 @@ int main() {
     for (auto &e : ec.get_entities_for_mod()) steps.for_each(*e, 0.f);
     check(steps.ids.size() == 1 && steps.ids[0] == a.id,
           "Not<StepEvent> leaves only the hand without one");
-    // The const pass has to agree, or a render system draws what the
-    // update system skipped.
     struct StepsConst : System<Hand, Transform2, Not<StepEvent>> {
       mutable int n = 0;
       void for_each_with(const Entity &, const Hand &, const Transform2 &,
@@ -105,7 +91,6 @@ int main() {
     check(on.n == 2, "a system of nothing but Not<T> scans the rest");
   }
 
-  // --- entity.destroy() ---------------------------------------------------
   {
     EntityCollection ec;
     auto &e = ec.createEntity();
@@ -120,7 +105,6 @@ int main() {
     check(ec.get_entities().empty(), "the sweep takes it");
   }
 
-  // --- Singletons that share an entity ------------------------------------
   {
     EntityCollection ec;
     EntityHelper::set_default_collection(&ec);
@@ -147,8 +131,6 @@ int main() {
     check(&singleton<WorldState>() == &get_singleton<WorldState>(),
           "the old free spelling still means the same thing");
 
-    // And the trap the docs now name: separate add_singleton calls put
-    // singletons on separate entities, so nothing matches both.
     ec.add_singleton<Lonely>();
     ec.add_singleton<AlsoLonely>();
     check(&ec.get_singleton<Lonely>().get() !=
@@ -162,7 +144,6 @@ int main() {
     for (auto &e : ec.get_entities_for_mod()) both.for_each(*e, 0.f);
     check(both.n == 0, "which is why grouping exists");
 
-    // --- CachedSingleton --------------------------------------------------
     CachedSingleton<WorldState> cache;
     check(cache.get() == &singleton<WorldState>(), "the cache resolves");
     check(&cache.enforce() == &singleton<WorldState>(),
@@ -189,7 +170,6 @@ int main() {
     EntityHelper::set_default_collection(nullptr);
   }
 
-  // --- Indexed fields -----------------------------------------------------
   {
     EntityCollection ec;
     auto &e = ec.createEntity();
@@ -216,7 +196,6 @@ int main() {
     check(count("[ERROR] mutate_indexed") == 1, "and says why");
   }
 
-  // --- Temp entities a query couldn't match -------------------------------
   {
     EntityCollection ec;
     auto &ball = ec.createEntity();
@@ -238,8 +217,6 @@ int main() {
     (void)EntityQuery(ec).gen();
     check(count("query will miss 1 ents in temp") == 1,
           "a query with no component requirement can't prove anything, so it warns");
-    // take(1) is stateful. If the warning ran the filters against temp to
-    // decide, the pending ball would spend the one slot.
     auto &pending_ball = ec.createEntity();
     pending_ball.addComponent<Ball>();
     captured.clear();
@@ -253,7 +230,6 @@ int main() {
     check(captured.empty(), "a query nobody runs doesn't warn");
   }
 
-  // --- Render passes, default configuration -------------------------------
   {
     EntityCollection ec;
     EntityHelper::set_default_collection(&ec);

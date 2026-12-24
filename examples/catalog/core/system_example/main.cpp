@@ -50,9 +50,6 @@ struct MovementSystem : System<Position, Velocity> {
     }
 };
 
-// Not<T> filters entities out and never appears in for_each_with.
-// The not_system example shows the shape.
-
 // Test 2: System with once() and after() hooks
 struct LifecycleTestSystem : System<Position> {
     mutable int once_count = 0;
@@ -152,8 +149,6 @@ int main() {
         }
     }
 
-    // Test 2: System with Not<T> exclusion lives in not_system, which
-    // asserts the visited ids rather than printing them.
     std::cout << "\n2. System with Not<T> exclusion..." << std::endl;
     std::cout << "  (See the not_system example)" << std::endl;
 

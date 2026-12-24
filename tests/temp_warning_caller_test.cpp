@@ -67,9 +67,6 @@ TEST(warning_names_calling_file_line_and_function) {
   const int line = __LINE__ + 2;
   (void)line;
   EntityQuery q(ec);
-  // The warning fires on the first run, not at construction, because the
-  // filters that decide whether a pending entity could match don't exist
-  // yet in the constructor. The location still names the constructor.
   CHECK(miss_messages().empty());
   (void)q.gen();
   const auto miss = miss_messages();

@@ -24,18 +24,11 @@ template <typename T> struct CachedSingleton {
     return e ? &e->get<T>() : nullptr;
   }
 
-  // The cache is mutable but the component comes back const, which is no
-  // use to render code that legitimately writes singleton state (a camera
-  // shake, a frame counter). This is that escape, spelled out at the call
-  // site instead of hidden in a const_cast.
   [[nodiscard]] T *get_mutable() const {
     const Entity *e = lookup_const();
     return e ? &const_cast<Entity *>(e)->get<T>() : nullptr;
   }
 
-  // get() answers null, which suits an optional singleton and hides a
-  // missing required one behind a null check nobody wrote. These abort
-  // with the type's name, like get_singleton_cmp_enforce.
   [[nodiscard]] T &enforce() {
     if (T *p = get())
       return *p;

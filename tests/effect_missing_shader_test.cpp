@@ -1,11 +1,3 @@
-// effect_missing_shader_test.cpp
-// A shader file that isn't there is a fallback a game plans for -- no
-// shader, no CRT -- so Effect::load warns and hands back an empty effect.
-// It used to error from inside the include expander, which is why toss
-// checked the file existed before calling. The failure still lands in
-// shader_failures(), because a renamed .fs slipping past
-// expect_no_shader_failures would be a worse trade than a loud log.
-
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -64,7 +56,6 @@ int main() {
   check(g::shader_failures().size() == 1,
         "the failure is still recorded for expect_no_shader_failures");
 
-  // A missing vertex file beside a real fragment shader is the same story.
   captured.clear();
   {
     auto e = effects::Effect::load_files(
@@ -76,8 +67,6 @@ int main() {
     check(count("ghost.vs") == 1, "and it names the file that's actually gone");
   }
 
-  // The shader that does exist still loads, so the early out isn't eating
-  // real work.
   captured.clear();
   {
     auto blur = effects::Effect::load("blur");

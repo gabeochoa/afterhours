@@ -1,10 +1,3 @@
-// core_hygiene_single_render_test.cpp
-// Built with AFTERHOURS_SINGLE_RENDER_PASS (see tests/Makefile), because
-// that's the configuration where things used to vanish: the define drops
-// the const render pass, and LambdaRenderSystem only overrode the const
-// once(), so flipping it deleted every lambda render system silently.
-// Against main the lambda count here was 0.
-
 #include <cstdio>
 #include <string>
 

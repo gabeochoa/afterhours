@@ -12,6 +12,7 @@ template <typename Fn>
 struct LambdaUpdateSystem : System<> {
     Fn fn;
     explicit LambdaUpdateSystem(Fn&& f) : fn(std::forward<Fn>(f)) {}
+    // Non-const: SINGLE_RENDER_PASS drops the const pass.
     void once(float dt) override { fn(dt); }
 };
 
@@ -19,10 +20,6 @@ template <typename Fn>
 struct LambdaRenderSystem : System<> {
     Fn fn;
     explicit LambdaRenderSystem(Fn&& f) : fn(std::forward<Fn>(f)) {}
-    // Non-const, like the update one. The const once() this used to
-    // override is the pass AFTERHOURS_SINGLE_RENDER_PASS drops, so flipping
-    // that define deleted every lambda render system without a word; a
-    // mutable lambda also couldn't compile here before.
     void once(float dt) override { fn(dt); }
 };
 

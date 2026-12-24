@@ -121,11 +121,7 @@ struct Entity {
   TagBitset tags{};
   bool cleanup = false;
 
-  // Mark this entity for the next cleanup sweep. It doesn't die here:
-  // systems later in the frame still see it, exactly as they did when the
-  // only spelling was `cleanup = true`, and calling it twice is harmless.
-  // Keeping destruction deferred is what lets a system destroy what it's
-  // iterating over.
+  // Deferred to the cleanup sweep; safe while iterating.
   void destroy() { cleanup = true; }
 
   // Which level load created this entity, stamped by the collection at
