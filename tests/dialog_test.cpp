@@ -486,8 +486,10 @@ TEST(modal_gate_releases_when_closed_from_another_call_site) {
 
 
 namespace {
-// The frame loop the systems would run: tracks advance on fixed dt, then
-// the caller emits the modal again.
+void fresh_modals() {
+  ensure_modal_singleton();
+  modal::detail::get_modal_root().modal_stack.clear();
+}
 void advance_modal_tracks(ImmTestHarness &h, float seconds) {
   h.coll.merge_entity_arrays();
   for (float done = 0.f; done < seconds - 1e-6f;) {
@@ -527,8 +529,7 @@ TEST(edge_modals_slide_in_opaque_and_centred_ones_scale) {
   for (auto anchor : {ModalAnchor::Right, ModalAnchor::Bottom,
                       ModalAnchor::Left, ModalAnchor::Top}) {
     ImmTestHarness h;
-    ensure_modal_singleton();
-    modal::detail::get_modal_root().modal_stack.clear();
+    fresh_modals();
     bool open = true;
     auto config = slow_overlay(anchor);
     auto emit = [&] { return afterhours::modal(h.context(), mk(h.root(), 0), open, config); };
@@ -550,8 +551,7 @@ TEST(edge_modals_slide_in_opaque_and_centred_ones_scale) {
     CHECK(std::fabs(panel.ent().get<HasUIModifiers>().translate_y) < 1.f);
   }
   ImmTestHarness h;
-  ensure_modal_singleton();
-  modal::detail::get_modal_root().modal_stack.clear();
+  fresh_modals();
   bool open = true;
   auto config = slow_overlay(ModalAnchor::Center);
   auto emit = [&] { return afterhours::modal(h.context(), mk(h.root(), 0), open, config); };
@@ -566,8 +566,7 @@ TEST(edge_modals_slide_in_opaque_and_centred_ones_scale) {
 
 TEST(backdrop_leaves_before_the_panel_does) {
   ImmTestHarness h;
-  ensure_modal_singleton();
-  modal::detail::get_modal_root().modal_stack.clear();
+  fresh_modals();
   bool open = true;
   auto config = slow_overlay(ModalAnchor::Right);
   auto emit = [&] { return afterhours::modal(h.context(), mk(h.root(), 0), open, config); };
@@ -587,8 +586,7 @@ TEST(backdrop_leaves_before_the_panel_does) {
 
 TEST(stacked_and_swapped_modals_share_one_held_backdrop) {
   ImmTestHarness h;
-  ensure_modal_singleton();
-  modal::detail::get_modal_root().modal_stack.clear();
+  fresh_modals();
   bool a_open = true, b_open = false;
   auto a_config = slow_overlay(ModalAnchor::Center);
   auto b_config = slow_overlay(ModalAnchor::Right);
@@ -608,8 +606,6 @@ TEST(stacked_and_swapped_modals_share_one_held_backdrop) {
   CHECK(std::count_if(dims.begin(), dims.end(),
                       [](float v) { return v > 0.01f; }) == 1);
   CHECK_APPROX(*std::max_element(dims.begin(), dims.end()), 1.f);
-  // Swap them: the lower leaves while the upper arrives, and the screen
-  // never brightens or double-dims on the way.
   a_open = false;
   for (int i = 0; i < 8; i++) {
     h.begin_frame(); emit();
@@ -623,8 +619,7 @@ TEST(stacked_and_swapped_modals_share_one_held_backdrop) {
 
 TEST(covered_modal_recedes_and_comes_back) {
   ImmTestHarness h;
-  ensure_modal_singleton();
-  modal::detail::get_modal_root().modal_stack.clear();
+  fresh_modals();
   bool a_open = true, b_open = false;
   auto config = slow_overlay(ModalAnchor::Center);
   Entity *a = nullptr;
@@ -652,10 +647,8 @@ TEST(covered_modal_recedes_and_comes_back) {
 
 TEST(an_exiting_modal_hands_clicks_back_and_finishes_early) {
   ImmTestHarness h;
-  ensure_modal_singleton();
-  modal::detail::get_modal_root().modal_stack.clear();
+  fresh_modals();
   bool open = true;
-  // Plain with_motion on purpose: these two are bug fixes, not opt-ins.
   auto config = ModalConfig{}
       .with_size(pixels(300), pixels(200))
       .with_show_close_button(false)
@@ -685,8 +678,7 @@ TEST(an_exiting_modal_hands_clicks_back_and_finishes_early) {
 
 TEST(drawer_rubber_bands_then_springs_back_or_leaves_with_the_throw) {
   ImmTestHarness h;
-  ensure_modal_singleton();
-  modal::detail::get_modal_root().modal_stack.clear();
+  fresh_modals();
   h.context().dt = 1.f / 60.f;
   bool open = true;
   auto config = slow_overlay(ModalAnchor::Right);
@@ -701,7 +693,6 @@ TEST(drawer_rubber_bands_then_springs_back_or_leaves_with_the_throw) {
   advance_modal_tracks(h, 0.8f);
   h.begin_frame(); emit();
   auto &mouse = h.context().mouse;
-  // A press on the button inside is the button's.
   const auto button_id = panel->get<UIComponent>().children.back();
   h.context().hot_id = button_id;
   mouse.pos = {660, 300}; mouse.just_pressed = true; mouse.left_down = true;
@@ -747,8 +738,7 @@ TEST(drawer_rubber_bands_then_springs_back_or_leaves_with_the_throw) {
 TEST(reduced_motion_fades_a_drawer_without_sliding_it) {
   ReducedGuard reduced(true);
   ImmTestHarness h;
-  ensure_modal_singleton();
-  modal::detail::get_modal_root().modal_stack.clear();
+  fresh_modals();
   bool open = true;
   auto config = slow_overlay(ModalAnchor::Right);
   auto emit = [&] { return afterhours::modal(h.context(), mk(h.root(), 0), open, config); };
@@ -765,8 +755,7 @@ TEST(reduced_motion_fades_a_drawer_without_sliding_it) {
 
 TEST(without_the_opt_in_a_modal_still_only_fades) {
   ImmTestHarness h;
-  ensure_modal_singleton();
-  modal::detail::get_modal_root().modal_stack.clear();
+  fresh_modals();
   bool open = true;
   auto config = ModalConfig{}
       .with_size(pixels(280), pixels(300)).with_anchor(ModalAnchor::Right)

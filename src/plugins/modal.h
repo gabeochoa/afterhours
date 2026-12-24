@@ -71,12 +71,6 @@ constexpr size_t kBackdropTrack = 901;
 constexpr size_t kPushBackTrack = 902;
 constexpr size_t kDragTrack = 903;
 
-// Opt-in overlay motion, on top of the presence track with_motion() already
-// had. Existing callers keep the plain fade, and each piece can be turned
-// off on its own because a drawer and a settings dialog don't want the same
-// set. The numbers a source stated are the defaults (.96 push-back); the
-// rest reuse durations already in the library or plain fields here, rather
-// than hiding in the implementation.
 struct ModalMotion {
     bool transform = true;       // centre scales, edges slide from their edge
     bool fast_backdrop_exit = true;
@@ -107,8 +101,6 @@ struct ModalConfig {
     std::optional<motion::Mode> exit_motion;
     std::optional<ModalMotion> overlay_motion;
 
-    // Turns the lot on, supplying enter/exit modes by anchor if the caller
-    // hasn't: a drawer gets the drawer curve, a centred dialog doesn't.
     ModalConfig &with_overlay_motion(ModalMotion value = ModalMotion{}) {
         overlay_motion = value;
         return *this;
@@ -323,10 +315,6 @@ struct modal : developer::Plugin {
             return false;
         }
 
-        // The topmost modal that isn't leaving. An exiting modal used to
-        // hold the gate for its whole exit, blocking the UI underneath and
-        // itself at once; the user had already dismissed it, so clicks
-        // belong to whatever it revealed.
         static EntityID effective_top() {
             const auto &stack = get_modal_root().modal_stack;
             for (auto it = stack.rbegin(); it != stack.rend(); ++it) {
@@ -343,35 +331,24 @@ struct modal : developer::Plugin {
                           .template track<float>(key);
             return t.started() ? t.value() : fallback;
         }
-        // Handover group: modals that opted in share one dim. The alpha is
-        // the most present member's, which is what holds it steady while
-        // one leaves and the next arrives, and the topmost member draws it
-        // so it still sits above the panels it covers.
-        static float shared_backdrop() {
-            float alpha = 0.f;
+        // Handover members share one dim: the most present member's alpha,
+        // drawn by the topmost so it sits above the panels it covers.
+        struct Backdrop { float alpha = 0.f; EntityID owner = -1; };
+        static Backdrop shared_backdrop() {
+            Backdrop out;
             for (EntityID id : get_modal_root().modal_stack) {
                 auto opt = ui::UICollectionHolder::getEntityForID(id);
                 if (!opt.valid() || !opt->template has<Modal>()) continue;
                 const auto &cfg = opt->template get<Modal>().motion_cfg;
-                if (cfg && cfg->backdrop_handover)
-                    alpha = std::max(alpha, track_value(opt.asE(),
-                                                        kBackdropTrack, 0.f));
+                if (cfg && cfg->backdrop_handover) {
+                    out.owner = id;
+                    out.alpha = std::max(out.alpha, track_value(
+                        opt.asE(), kBackdropTrack, 0.f));
+                }
             }
-            return std::clamp(alpha, 0.f, 1.f);
+            out.alpha = std::clamp(out.alpha, 0.f, 1.f);
+            return out;
         }
-        static EntityID backdrop_owner() {
-            EntityID owner = -1;
-            for (EntityID id : get_modal_root().modal_stack) {
-                auto opt = ui::UICollectionHolder::getEntityForID(id);
-                if (!opt.valid() || !opt->template has<Modal>()) continue;
-                const auto &cfg = opt->template get<Modal>().motion_cfg;
-                if (cfg && cfg->backdrop_handover) owner = id;
-            }
-            return owner;
-        }
-        // The standard rubber band: travel against the close direction
-        // compresses towards the panel's own extent instead of stopping
-        // dead or following the hand into the middle of the screen.
         static float rubber_band(float distance, float extent) {
             const float c = 0.55f;
             distance = std::max(distance, 0.f);
@@ -451,8 +428,6 @@ struct modal : developer::Plugin {
             auto &backdrop_track = tracks.template track<float>(kBackdropTrack);
             auto &push_track = tracks.template track<float>(kPushBackTrack);
             auto &drag_track = tracks.template track<float>(kDragTrack);
-            // Reduced motion keeps a 150ms fade whatever mode was asked
-            // for, and the transform below simply isn't applied.
             const auto presence_mode = [](motion::Mode mode, bool overlay) {
                 if (overlay && motion::is_reduced())
                     return motion::Mode{motion::ease(0.15f,
@@ -493,14 +468,10 @@ struct modal : developer::Plugin {
                             motion::ease(0.20f, motion::ease_out_strong()), true));
                     drag_track.to(0.f, motion::Spring::move());
                 } else {
-                    // Read the group's dim before joining it: a modal that
-                    // replaces another inherits the backdrop where it was
-                    // instead of flashing the screen bright and dimming it
-                    // again.
                     const float inherited =
                         config.overlay_motion &&
                                 config.overlay_motion->backdrop_handover
-                            ? shared_backdrop()
+                            ? shared_backdrop().alpha
                             : 0.f;
                     m.open_with(config, ctx.capture_focus());
                     auto &root = get_modal_root();
@@ -528,15 +499,13 @@ struct modal : developer::Plugin {
                     if (m.motion_cfg) presence.reduced_fade(true);
                     presence.to(0.f, presence_mode(*m.exit_motion,
                                                    m.motion_cfg.has_value()));
-                    // The dim doesn't need to outstay the panel it's for.
-                    if (m.motion_cfg && m.motion_cfg->fast_backdrop_exit) {
+                    if (m.motion_cfg) {
                         backdrop_track.reduced_fade(true);
-                        backdrop_track.to(0.f, motion::ease(
-                            std::max(m.motion_cfg->backdrop_exit_seconds, 0.f),
-                            motion::ease_out_strong()));
-                    } else if (m.motion_cfg) {
-                        backdrop_track.reduced_fade(true);
-                        backdrop_track.to(0.f, presence_mode(*m.exit_motion, true));
+                        backdrop_track.to(0.f, m.motion_cfg->fast_backdrop_exit
+                            ? motion::ease(std::max(
+                                  m.motion_cfg->backdrop_exit_seconds, 0.f),
+                                  motion::ease_out_strong())
+                            : presence_mode(*m.exit_motion, true));
                     }
                 } else {
                     finish_close();
@@ -544,9 +513,6 @@ struct modal : developer::Plugin {
             }
             if (m.phase == Modal::Phase::Entering && !presence.active())
                 m.phase = Modal::Phase::Visible;
-            // Below 2% there's nothing to see, but the modal still held the
-            // stack, the focus restore and the backdrop while a spring
-            // waited out its invisible tail.
             if (m.exiting() &&
                 (!presence.active() ||
                  (presence.started() && presence.value() < 0.02f)))
@@ -617,10 +583,6 @@ struct modal : developer::Plugin {
             case ModalAnchor::Right: x_pos = sw / pos_scale - width_px; break;
             }
 
-            // Drag to close, along the edge the panel came from (down for a
-            // centred one). Only the effective top, only from the panel
-            // itself: a press that landed on a button or a field belongs to
-            // that control, which hot_id already knows.
             const bool horizontal = config.anchor == ModalAnchor::Left ||
                                     config.anchor == ModalAnchor::Right;
             const float extent = horizontal ? width_px : height_px;
@@ -657,8 +619,6 @@ struct modal : developer::Plugin {
                     if (off >= m.motion_cfg->drag_threshold * extent ||
                         (off > 6.f && m.drag_velocity >=
                                            m.motion_cfg->drag_velocity_px_s)) {
-                        // Keep the hand's velocity: the panel leaves at the
-                        // speed it was thrown, not at a polite preset.
                         m.exit_from_drag = true;
                         drag_track.to(extent, motion::Spring::drawer(),
                                       m.drag_velocity);
@@ -671,7 +631,6 @@ struct modal : developer::Plugin {
                 }
             }
 
-            // A covered modal recedes; the one you can use doesn't.
             if (m.motion_cfg && m.motion_cfg->push_back) {
                 const float goal =
                     (!m.exiting() && effective_top() != entity.id) ? 1.f : 0.f;
@@ -698,18 +657,15 @@ struct modal : developer::Plugin {
             m.backdrop_entity = backdrop_entity.id;
             backdrop_visual.cmp().computed_rel[Axis::X] = 0;
             backdrop_visual.cmp().computed_rel[Axis::Y] = 0;
+            const Backdrop dim = shared_backdrop();
             const float backdrop_alpha =
                 !m.motion_cfg ? presence_value
                 : m.motion_cfg->backdrop_handover
-                    ? (backdrop_owner() == entity.id ? shared_backdrop() : 0.f)
+                    ? (dim.owner == entity.id ? dim.alpha : 0.f)
                     : std::clamp(backdrop_track.value_or(presence_value), 0.f, 1.f);
             backdrop_entity.template addComponentIfMissing<HasOpacity>().value *= backdrop_alpha;
-            // Call order shouldn't matter. A modal emitted before the one
-            // that covers it has already drawn its dim this frame, so the
-            // last handover member to run puts the whole group right.
             if (m.motion_cfg && m.motion_cfg->backdrop_handover) {
-                const EntityID owner = backdrop_owner();
-                const float shared = shared_backdrop();
+                const auto [shared, owner] = shared_backdrop();
                 for (EntityID id : get_modal_root().modal_stack) {
                     auto opt = ui::UICollectionHolder::getEntityForID(id);
                     if (!opt.valid() || !opt->template has<Modal>()) continue;
@@ -750,15 +706,10 @@ struct modal : developer::Plugin {
             const float push = m.motion_cfg && m.motion_cfg->push_back
                                    ? std::clamp(push_track.value_or(0.f), 0.f, 1.f)
                                    : 0.f;
-            // An edge panel slides in opaque and lets the backdrop do the
-            // fading; fading the drawer too is what makes it look like a
-            // ghost of itself halfway in.
             const bool sliding = m.motion_cfg && m.motion_cfg->transform &&
                                  config.anchor != ModalAnchor::Center &&
                                  !motion::is_reduced();
             float panel_alpha = sliding ? 1.f : std::clamp(presence_value, 0.f, 1.f);
-            if (m.motion_cfg && motion::is_reduced())
-                panel_alpha = std::clamp(presence_value, 0.f, 1.f);
             if (m.motion_cfg)
                 panel_alpha *= 1.f - push * (1.f - m.motion_cfg->push_back_opacity);
             entity.template addComponentIfMissing<HasOpacity>().value *= panel_alpha;
@@ -1193,8 +1144,6 @@ struct modal : developer::Plugin {
                 EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
             if (!context) return;
 
-            auto &root = detail::get_modal_root();
-            (void)root;
             const EntityID top_id = detail::effective_top();
 
             // Track mouse press state for backdrop click detection
