@@ -318,20 +318,16 @@ inline float resolve_roundness(const std::optional<float> &radius_px,
   return std::clamp(2.f * radius_px.value() / shorter, 0.f, 1.f);
 }
 
-/// Per-tooltip paint, separate from the owning control's theme. Every unset
-/// field reads the theme at render time, so an empty style paints exactly
-/// what it always did; set the radius on a settings tab and the tab keeps
-/// its own corners. Sizes are pixels, like Theme::corner_radius.
+/// Per-tooltip paint in pixels; unset fields read the theme at render.
 struct TooltipStyle {
   std::optional<float> corner_radius;
   std::optional<std::bitset<4>> rounded_corners;
   std::optional<int> segments;
   std::optional<Color> background;
-  // Unset picks readable text against the resolved background, so overriding
-  // only the background can't strand dark text on a dark tooltip.
+  // Unset: readable against the resolved background.
   std::optional<Color> text;
   std::optional<Color> border;
-  // Unset keeps the hairline outline. 0 draws no border at all.
+  // Unset: hairline; 0: no border.
   std::optional<float> border_thickness;
 };
 

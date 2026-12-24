@@ -159,9 +159,7 @@ struct ResolvedTooltipStyle {
   std::optional<float> border_thickness;
 };
 
-// One place decides what a tooltip paints with. A field the caller left
-// unset reads the theme here and nowhere else, which is what makes an empty
-// TooltipStyle pixel-identical to the theme-only renderer it replaces.
+// Empty style must resolve exactly to the theme.
 inline ResolvedTooltipStyle resolve_tooltip_style(const TooltipStyle &style,
                                                   const Theme &theme,
                                                   const RectangleType &box) {
@@ -247,10 +245,9 @@ struct RenderTooltip : System<UIContext<InputAction>> {
                        static_cast<int>(std::max(0.f, w - padding * 2.f)),
                        static_cast<int>(std::max(0.f, h - padding * 2.f)));
     float y = box.y + padding;
-    const auto foreground = paint.text;
     for (const auto &line : lines) {
       draw_text_ex(font, line.c_str(), Vector2Type{box.x + padding, y},
-                   font_size, 1.f, foreground);
+                   font_size, 1.f, paint.text);
       y += line_height;
     }
     end_scissor_mode();

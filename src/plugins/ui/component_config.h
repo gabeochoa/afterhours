@@ -1531,8 +1531,7 @@ struct ComponentConfig {
       merged.tooltip_padding = overrides.tooltip_padding;
       merged.tooltip_gap = overrides.tooltip_gap;
     }
-    // Outside the text check: styling a tooltip the base config declared is
-    // the ordinary case for an override.
+    // Outside the text check: an override may style the base tooltip.
     if (overrides.tooltip_style.has_value())
       merged.tooltip_style = overrides.tooltip_style;
     if (!overrides.debug_name.empty())
