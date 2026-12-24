@@ -1,33 +1,8 @@
 #pragma once
 
-// Settings for a small game: one string-to-string file, no JSON.
-//
-// settings.h is the full service -- ECS component, callbacks, a compiled
-// settings.cpp, and yyjson -- which is the right weight for a game with a
-// settings screen and the wrong weight for one that remembers a volume, a
-// last-used address, and whether the tutorial ran (pumpkin gap P). This
-// header is that game: `key=value` lines a person can read and fix,
-// written through files::write_string_atomic so a kill mid-save leaves
-// the old file, and no .cpp or vendored parser on the link line.
-//
-// The format, stated once:
-// - One `key=value` per line. Keys are [A-Za-z0-9_.-]+; the first '='
-//   splits, so values may contain '='.
-// - Blank lines and lines starting with '#' are ignored on load and are
-//   not preserved on save. This is a settings file, not a document.
-// - Values escape backslash, newline, and carriage return as \\, \n, \r,
-//   so any string round-trips. Nothing else is escaped; spaces are kept
-//   exactly, including at the ends.
-// - A duplicate key takes the last line, the way a person editing the
-//   file by appending expects.
-// - A malformed line fails the whole load and leaves the in-memory
-//   settings untouched. Half-loaded settings are how a typo becomes a
-//   reset account.
-//
-// Typed reads are strict and defaulted: get_int on "12abc" is the
-// default, not 12. There is no schema, version, or migration here on
-// purpose -- that is the full settings service's job, and a game that
-// needs it should move rather than grow this file.
+// key=value; keys [A-Za-z0-9_.-]+, first = splits, duplicate last wins.
+// Blank/# lines dropped; only \\, \n, \r escaped, spaces exact.
+// Malformed load changes nothing; typed reads strict/defaulted. No schema/migration.
 
 #include <charconv>
 #include <cmath>
@@ -61,18 +36,15 @@ public:
     return true;
   }
 
-  // False for a key the file format cannot spell. The value is not kept
-  // under a mangled name.
   bool set(std::string_view key, std::string_view value) {
     if (!valid_key(key))
       return false;
     values_[std::string(key)] = std::string(value);
     return true;
   }
-  // Named, not overloaded: set(key, "text") would prefer a bool
-  // overload over string_view and store "true" for every string.
+  // Named: a bool overload would capture string literals.
   bool set_bool(std::string_view key, bool value) {
-return set(key, std::string_view{value ? "true" : "false"});
+    return set(key, std::string_view{value ? "true" : "false"});
   }
   bool set_int(std::string_view key, std::int64_t value) {
     return set(key, std::to_string(value));
@@ -125,32 +97,14 @@ return set(key, std::string_view{value ? "true" : "false"});
 
   [[nodiscard]] std::int64_t get_int(std::string_view key,
                                      std::int64_t fallback = 0) const {
-    const auto value = get(key);
-    if (!value)
-      return fallback;
-    std::int64_t out = 0;
-    const auto *begin = value->data();
-    const auto *end = begin + value->size();
-    const auto result = std::from_chars(begin, end, out);
-    return result.ec == std::errc{} && result.ptr == end ? out : fallback;
+    return get_number(key, fallback);
   }
 
   [[nodiscard]] double get_double(std::string_view key,
                                   double fallback = 0.0) const {
-    const auto value = get(key);
-    if (!value)
-      return fallback;
-    double out = 0.0;
-    const auto *begin = value->data();
-    const auto *end = begin + value->size();
-    const auto result = std::from_chars(begin, end, out);
-    return result.ec == std::errc{} && result.ptr == end &&
-                   std::isfinite(out)
-               ? out
-               : fallback;
+    return get_number(key, fallback);
   }
 
-  // Sorted by key, because the file is meant to be read and diffed.
   [[nodiscard]] std::string serialize() const {
     std::string out;
     for (const auto &[key, value] : values_) {
@@ -169,8 +123,7 @@ return set(key, std::string_view{value ? "true" : "false"});
     return out;
   }
 
-  // nullopt on any malformed line, with the 1-based line in *error when
-  // asked. An unknown escape is malformed rather than a guess.
+  // Unknown escapes are malformed; error gets the 1-based line.
   [[nodiscard]] static std::optional<LiteSettings>
   parse(std::string_view text, std::string *error = nullptr) {
     LiteSettings settings;
@@ -219,9 +172,7 @@ return set(key, std::string_view{value ? "true" : "false"});
     return settings;
   }
 
-  // A missing file is a first run: empty settings, true. An unreadable
-  // or malformed file is false and *this is left exactly as it was, so
-  // a game can keep its defaults and tell the person.
+  // Missing is a first run; unreadable/malformed leaves this untouched.
   bool load(const std::filesystem::path &path,
             std::string *error = nullptr) {
     std::error_code ec;
@@ -247,7 +198,19 @@ return set(key, std::string_view{value ? "true" : "false"});
   }
 
 private:
+  template <typename T> T get_number(std::string_view key, T fallback) const {
+    const auto value = get(key);
+    if (!value)
+      return fallback;
+    T out{};
+    const auto *end = value->data() + value->size();
+    const auto result = std::from_chars(value->data(), end, out);
+    return result.ec == std::errc{} && result.ptr == end && std::isfinite(out)
+               ? out
+               : fallback;
+  }
+
   std::map<std::string, std::string> values_;
 };
 
-} // namespace afterhours
+}

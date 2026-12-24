@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Lite settings for small games (`src/plugins/lite_settings.h`).** One header-only string-to-string `key=value` file, written through `files::write_string_atomic`, with strict defaulted bool/int/double reads and no `settings.cpp`, `files.cpp`, or yyjson on the link line. Sorted keys so the file diffs, any string round-trips through three escapes, a missing file is a first run, and a malformed file fails the whole load with its line number rather than half-loading. No schema, version, or migration on purpose; a game that needs those should move to the full settings service instead of growing this one.
+- **Lite settings for small games (`src/plugins/lite_settings.h`).** Header-only sorted `key=value`, atomic save, strict defaulted typed reads, three escapes, missing file as first run, malformed load fails whole with line number. No settings.cpp/files.cpp/yyjson, schema, version, or migration.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

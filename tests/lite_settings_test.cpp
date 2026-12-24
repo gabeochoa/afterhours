@@ -1,6 +1,4 @@
-// Lite settings: the header is the point. This test links no
-// settings.cpp, no files.cpp, and no yyjson -- if that ever stops being
-// true, the Makefile rule is where it will show up.
+// Makefile rule proves no settings.cpp, files.cpp, or yyjson links.
 #define FMT_HEADER_ONLY
 #define AFTER_HOURS_USE_NONE
 #include <fmt/format.h>
@@ -51,7 +49,6 @@ int main() {
   settings.set("tutorial.done", "maybe");
   check(!settings.get_bool("tutorial.done", false), "and bool");
 
-  // Any string round-trips, and the file stays readable.
   LiteSettings tricky;
   tricky.set("name", "  spaced  ");
   tricky.set("note", "one\ntwo\r\nthree\\four=five");
