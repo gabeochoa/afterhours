@@ -1,23 +1,7 @@
 #pragma once
 
-// Chunked instanced fields (grass/props) without drawing.
-//
-// scatter_field scatters on a flat plane: every instance lands at
-// y = min.y, and max.y is ignored (the box's y span is not sampled). For
-// terrain, set pos.y from your heightfield after scattering. Inverted
-// ranges (min > max on x/z, or scale_min > scale_max) are swapped once up
-// front, so they scatter exactly like the ordered range; a non-finite
-// endpoint returns no instances instead of NaN transforms.
-//
-// InstanceField::build partitions transforms into XZ chunks sorted by
-// (z, x). LOD distance is XZ distance to the chunk's AABB (0 inside the
-// chunk), so standing in a chunk's corner is distance 0, not the distance
-// to its centre, and camera height never pops chunks. Each chunk carries a
-// Lod (lod.h) fed with {full, reduced} and bands.margin, so a camera
-// hovering on a band edge holds its current band instead of flip-flopping
-// the reduced subset. The first query after build seeds each chunk from
-// the plain bands; reset_lod_hysteresis() reseeds. That state mutates on
-// query, so concurrent selected() calls on one field are not thread-safe.
+// Scatter y=min.y, max.y ignored; inverted swapped, non-finite empty.
+// XZ AABB distance, camera height irrelevant. Query hysteresis mutates: not thread-safe.
 
 #include <algorithm>
 #include <cmath>
@@ -53,8 +37,6 @@ inline std::vector<InstanceTransform> scatter_field(Vector3Type min,
       !std::isfinite(max.z) || !std::isfinite(scale_min) ||
       !std::isfinite(scale_max))
     return out;
-  // Guard once so the RNG never sees an inverted range (and never logs one
-  // error per instance).
   if (min.x > max.x) std::swap(min.x, max.x);
   if (min.z > max.z) std::swap(min.z, max.z);
   if (scale_min > scale_max) std::swap(scale_min, scale_max);
@@ -104,7 +86,7 @@ namespace detail_field {
 [[nodiscard]] inline float chunk_size_or_default(float chunk_size) {
   return std::isfinite(chunk_size) && chunk_size > 0.f ? chunk_size : 16.f;
 }
-} // namespace detail_field
+}
 
 [[nodiscard]] inline FieldChunkKey
 field_chunk_key_for(Vector3Type pos, float chunk_size) {
@@ -113,8 +95,6 @@ field_chunk_key_for(Vector3Type pos, float chunk_size) {
           static_cast<int>(std::floor(pos.z / chunk_size))};
 }
 
-// Stateless band classification, with no hysteresis. InstanceField::lod
-// layers per-chunk hysteresis on top of this.
 [[nodiscard]] inline FieldLod field_lod_for(float distance_xz,
                                             const FieldLodBands &bands) {
   if (distance_xz <= bands.full) return FieldLod::Full;
@@ -122,8 +102,6 @@ field_chunk_key_for(Vector3Type pos, float chunk_size) {
   return FieldLod::Skip;
 }
 
-// XZ distance from the camera to the nearest point of the chunk's AABB:
-// 0 anywhere inside the chunk, the edge distance outside it.
 [[nodiscard]] inline float field_chunk_distance_xz(Vector3Type camera,
                                                    FieldChunkKey key,
                                                    float chunk_size) {
@@ -165,7 +143,7 @@ struct NormalizedBands {
                      : 0.f;
   return {full, reduced, margin};
 }
-} // namespace detail_field
+}
 
 struct InstanceField {
   float chunk_size = 16.f;
@@ -174,9 +152,7 @@ struct InstanceField {
   void build(std::span<const InstanceTransform> instances, float chunk) {
     chunk_size = detail_field::chunk_size_or_default(chunk);
     chunks.clear();
-    // Sort instance indices by chunk key, then group runs: O(n log n)
-    // instead of a linear chunk search per instance. The stable sort keeps
-    // each chunk's instances in input order.
+    // Stable sort/group: input order within chunks.
     std::vector<FieldChunkKey> keys(instances.size());
     for (size_t i = 0; i < instances.size(); i++)
       keys[i] = field_chunk_key_for(instances[i].pos, chunk_size);

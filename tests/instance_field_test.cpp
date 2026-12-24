@@ -1,4 +1,3 @@
-
 #define FMT_HEADER_ONLY
 #define AFTER_HOURS_USE_NONE
 #include <fmt/format.h>
@@ -91,8 +90,6 @@ int main() {
     check(all.size() == 100, "density 1 keeps all");
   }
 
-  // LOD distance is to the chunk AABB, not its centre: a camera standing
-  // in a 64-wide chunk's corner is ~45 from the centre but distance 0.
   {
     check(near(field_chunk_distance_xz({1, 0, 1}, {0, 0}, 64.f), 0.f),
           "inside chunk corner is distance 0");
@@ -112,8 +109,7 @@ int main() {
     check(in_corner.size() == 1, "camera in chunk corner gets the full chunk");
   }
 
-  // Hysteresis: hovering across a band edge holds the current band.
-  // Chunk [0,16] on x, camera z=8, so AABB distance is camera.x - 16.
+  // Chunk [0,16], z=8: distance is camera.x-16.
   {
     std::vector<InstanceTransform> ts;
     for (int i = 0; i < 100; i++) ts.push_back({{1.f + (i % 10), 0, 1.f + (i / 10)}, 0, {1,1,1}});
@@ -162,7 +158,6 @@ int main() {
           "margin 0: just past the edge switches");
   }
 
-  // scatter_field: flat y, and ranges guarded once.
   {
     auto ordered = scatter_field({0, 2, 0}, {100, 2, 100}, 50, 42u, 0.5f, 1.5f);
     auto inverted = scatter_field({100, 2, 100}, {0, 999, 0}, 50, 42u, 1.5f, 0.5f);
@@ -180,7 +175,6 @@ int main() {
           "non-finite scale scatters nothing");
   }
 
-  // build groups by chunk at scale: correct, sorted, input-ordered, fast.
   {
     const int n = 200000;
     std::vector<InstanceTransform> ts;
