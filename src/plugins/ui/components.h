@@ -682,6 +682,40 @@ struct HasScrollView : BaseComponent {
   // momentum tail. Opt in and precise deltas land directly, while notched
   // wheels keep the smoothing or momentum the view asked for.
   bool trackpad_bypasses_smoothing = false;
+  // PageUp/PageDown/Home/End, when focus is in here or the pointer is over
+  // it. Opt-in, because those keys belong to whatever the app already
+  // bound them to until a view asks.
+  bool keyboard_scroll = false;
+  // A gradient into this colour at each edge that still hides content.
+  // Zero (the default) draws nothing; no colour means the theme background.
+  Size scroll_edge_fade = pixels(0.f);
+  std::optional<ColorType> scroll_edge_fade_color;
+  // The bar you grab need not be the bar you see, and the bar you see may
+  // widen while the pointer is on it. Unset keeps both at the drawn size.
+  std::optional<Size> scrollbar_hit_thickness;
+  std::optional<Size> scrollbar_hover_thickness;
+  bool scrollbar_hovered_vertical = false;
+  bool scrollbar_hovered_horizontal = false;
+  // A Size speed, when the caller states one, wins over the float fields.
+  std::optional<Size> scroll_speed_size;
+  std::optional<Size> scroll_speed_precise_size;
+  // Hooks, fired by the scroll system after the ease, never during layout.
+  // on_enter_viewport hears about direct children only: a grandchild
+  // entering is its own parent's business.
+  std::function<void(EntityID)> on_enter_viewport;
+  std::function<void(Vector2Type)> on_scroll_progress;
+  std::vector<EntityID> viewport_children;
+  Vector2Type last_scroll_progress = {-1.f, -1.f};
+
+  // 0 at the start, 1 at the end, 0 where nothing overflows. The offset,
+  // not the target: a progress bar should move with what is on screen.
+  [[nodiscard]] Vector2Type scroll_progress() const {
+    const auto axis = [](float offset, float limit) {
+      return limit > 0.f ? std::clamp(offset / limit, 0.f, 1.f) : 0.f;
+    };
+    return {axis(scroll_offset.x, viewport_size ? right_offset() : 0.f),
+            axis(scroll_offset.y, viewport_size ? bottom_offset() : 0.f)};
+  }
   // What ease_scroll last wrote, so a caller assigning scroll_offset directly
   // can be told apart from the easing's own output.
   Vector2Type last_eased_offset = {0, 0};
@@ -960,6 +994,17 @@ struct ScrollOptions {
   std::optional<bool> momentum;
   std::optional<bool> rubber_band;
   std::optional<bool> trackpad_bypasses_smoothing;
+  std::optional<bool> keyboard_scroll;
+  std::optional<bool> invert_scroll;
+  std::optional<size_t> sync_group;
+  std::optional<Size> speed;
+  std::optional<Size> speed_precise;
+  std::optional<Size> edge_fade;
+  std::optional<ColorType> edge_fade_color;
+  std::optional<Size> scrollbar_hit_thickness;
+  std::optional<Size> scrollbar_hover_thickness;
+  std::function<void(EntityID)> on_enter_viewport;
+  std::function<void(Vector2Type)> on_scroll_progress;
 
   void apply_to(HasScrollView &sv) const {
     if (smoothing) sv.scroll_smoothing = *smoothing;
@@ -968,6 +1013,17 @@ struct ScrollOptions {
     if (rubber_band) sv.rubber_band = *rubber_band;
     if (trackpad_bypasses_smoothing)
       sv.trackpad_bypasses_smoothing = *trackpad_bypasses_smoothing;
+    if (keyboard_scroll) sv.keyboard_scroll = *keyboard_scroll;
+    if (invert_scroll) sv.invert_scroll = *invert_scroll;
+    if (sync_group) sv.sync_group = *sync_group;
+    if (speed) sv.scroll_speed_size = speed;
+    if (speed_precise) sv.scroll_speed_precise_size = speed_precise;
+    if (edge_fade) sv.scroll_edge_fade = *edge_fade;
+    if (edge_fade_color) sv.scroll_edge_fade_color = edge_fade_color;
+    if (scrollbar_hit_thickness) sv.scrollbar_hit_thickness = scrollbar_hit_thickness;
+    if (scrollbar_hover_thickness) sv.scrollbar_hover_thickness = scrollbar_hover_thickness;
+    if (on_enter_viewport) sv.on_enter_viewport = on_enter_viewport;
+    if (on_scroll_progress) sv.on_scroll_progress = on_scroll_progress;
   }
   // Stated fields win one by one, so an override that names one thing does
   // not drop the rest of the base config's scroll opinions.
@@ -976,8 +1032,18 @@ struct ScrollOptions {
     if (o.time_constant_s) time_constant_s = o.time_constant_s;
     if (o.momentum) momentum = o.momentum;
     if (o.rubber_band) rubber_band = o.rubber_band;
-    if (o.trackpad_bypasses_smoothing)
-      trackpad_bypasses_smoothing = o.trackpad_bypasses_smoothing;
+    if (o.trackpad_bypasses_smoothing) trackpad_bypasses_smoothing = o.trackpad_bypasses_smoothing;
+    if (o.keyboard_scroll) keyboard_scroll = o.keyboard_scroll;
+    if (o.invert_scroll) invert_scroll = o.invert_scroll;
+    if (o.sync_group) sync_group = o.sync_group;
+    if (o.speed) speed = o.speed;
+    if (o.speed_precise) speed_precise = o.speed_precise;
+    if (o.edge_fade) edge_fade = o.edge_fade;
+    if (o.edge_fade_color) edge_fade_color = o.edge_fade_color;
+    if (o.scrollbar_hit_thickness) scrollbar_hit_thickness = o.scrollbar_hit_thickness;
+    if (o.scrollbar_hover_thickness) scrollbar_hover_thickness = o.scrollbar_hover_thickness;
+    if (o.on_enter_viewport) on_enter_viewport = o.on_enter_viewport;
+    if (o.on_scroll_progress) on_scroll_progress = o.on_scroll_progress;
   }
 };
 
@@ -1017,6 +1083,8 @@ struct ScrollbarGeometry {
   bool visible = false;
   RectangleType track{};
   RectangleType thumb{};
+  // What the pointer gets, anchored on the same edge and growing inward.
+  RectangleType hit_track{};
 };
 
 /// Thickness and minimum thumb, resolved to pixels. Both the draw and the drag
@@ -1025,12 +1093,21 @@ struct ScrollbarGeometry {
 struct ScrollbarMetrics {
   float thickness = 0.f;
   float min_thumb = 0.f;
+  float hit_thickness = 0.f;
+  float hover_thickness = 0.f;
 };
 inline ScrollbarMetrics scrollbar_metrics(const HasScrollView &scroll,
                                           ScalingMode mode, float screen_h,
                                           float ui_scale = 1.f) {
-  return {resolve_to_pixels(scroll.scrollbar_thickness, screen_h, mode, ui_scale),
-          resolve_to_pixels(scroll.scrollbar_min_thumb, screen_h, mode, ui_scale)};
+  const auto px = [&](const std::optional<Size> &size, float fallback) {
+    return size ? resolve_to_pixels(*size, screen_h, mode, ui_scale) : fallback;
+  };
+  const float thickness =
+      resolve_to_pixels(scroll.scrollbar_thickness, screen_h, mode, ui_scale);
+  return {thickness,
+          resolve_to_pixels(scroll.scrollbar_min_thumb, screen_h, mode, ui_scale),
+          std::max(thickness, px(scroll.scrollbar_hit_thickness, thickness)),
+          px(scroll.scrollbar_hover_thickness, thickness)};
 }
 
 /// `view` is the scroll view's on-screen rect, `vertical` picks the axis, and
@@ -1039,7 +1116,8 @@ inline ScrollbarMetrics scrollbar_metrics(const HasScrollView &scroll,
 inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
                                             const RectangleType &view,
                                             bool vertical, float thickness_px,
-                                            float min_thumb_px) {
+                                            float min_thumb_px,
+                                            float hit_px = 0.f) {
   ScrollbarGeometry g;
   const bool needed = vertical ? scroll.needs_scroll_y() : scroll.needs_scroll_x();
   if (!scroll.show_scrollbar || !needed)
@@ -1060,13 +1138,16 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
   const float progress = max_scroll > 0.f ? std::clamp(offset / max_scroll, 0.f, 1.f) : 0.f;
   const float travel = std::max(0.f, extent - len);
 
+  const float hit = std::max(thickness, hit_px);
   g.visible = true;
   if (vertical) {
     g.track = {view.x + view.width - thickness, view.y, thickness, view.height};
     g.thumb = {g.track.x, view.y + progress * travel, thickness, len};
+    g.hit_track = {view.x + view.width - hit, view.y, hit, view.height};
   } else {
     g.track = {view.x, view.y + view.height - thickness, view.width, thickness};
     g.thumb = {view.x + progress * travel, g.track.y, len, thickness};
+    g.hit_track = {view.x, view.y + view.height - hit, view.width, hit};
   }
   return g;
 }
