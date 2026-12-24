@@ -223,7 +223,7 @@ Put the assertion after whatever loads the shaders. Startup loads count, since n
 
 ## Asset libraries
 
-`src/plugins/asset_libraries.h` gives textures, shaders, and fonts the named-library shape models and sounds already have, so games stop rewriting the same wrapper over `Library<T>`.
+`src/plugins/asset_libraries.h` gives textures, shaders, and fonts named libraries.
 
 ```cpp
 TextureLibrary::get().load("resources/hand.png", "hand");
@@ -232,9 +232,9 @@ FontLibrary::get().load("resources/Roboto.ttf", "english");
 int time = ShaderLibrary::get().get_location("lighting", "time");
 ```
 
-Failed loads store nothing, taken names keep the first asset, and `reload` compiles the replacement before dropping the old one, which makes a broken hot reload keep drawing. Shader loads refuse raylib's fallback program and even the hybrid a missing stage produces, because the collector from the section above knows what the handle can't tell you.
+Failed loads store nothing, taken names keep the first asset, and `reload` compiles replacement before dropping old. Shader loads refuse fallback and missing-stage hybrids through the collector.
 
-The none backend makes no textures, fonts, or shaders, so every load fails there after logging. PSX textures charge the console budget while its fonts and shaders fail, and sokol only accepts the precompiled fragment shaders `graphics::load_shader` already supports. `FontLibrary` is for raw drawing; UI games should stay with `FontManager`, which owns fallback faces and measurement invalidation.
+None loads fail; PSX textures charge budget while fonts/shaders fail; sokol accepts only precompiled fragment shaders. `FontLibrary` is raw drawing; UI stays with `FontManager`.
 
 ## Image tint
 

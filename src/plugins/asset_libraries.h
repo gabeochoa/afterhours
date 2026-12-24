@@ -1,30 +1,8 @@
 #pragma once
 
-// Textures, shaders, and fonts by name, in the shape ModelLibrary and the
-// sound libraries already use. Games kept rewriting these three over
-// Library<T>, and two of the copies leaked: their texture unload was an
-// empty function.
-//
-//   TextureLibrary::get().load("resources/hand.png", "hand");
-//   ShaderLibrary::get().load("resources/lighting.vs",
-//                             "resources/lighting.fs", "lighting");
-//   FontLibrary::get().load("resources/Roboto.ttf", "english");
-//
-// A failed load stores nothing and a taken name keeps the first asset, so
-// contains() never vouches for a fallback. Reload loads the replacement
-// first and keeps the old asset when the replacement fails.
-//
-// Backends: textures and fonts go through drawing_helpers/font_helper on
-// every backend. The none backend makes neither, so its loads fail after
-// logging @notimplemented, and psx textures charge its budget
-// while its font loads fail, since it has no faces to hand back. Shaders need graphics.h, which none and psx
-// do not have, so ShaderLibrary refuses loudly there. Sokol only accepts
-// its precompiled fragment shaders, exactly as graphics::load_shader
-// already does, and the library stores nothing for the rest.
-//
-// FontLibrary is for raw drawing. UI games already have FontManager, which
-// owns fallback faces and measurement invalidation, and a font registered
-// in both places would bypass that. font_catalog stays discovery only.
+// Failed loads store nothing; taken names keep first; reload loads replacement first.
+// None loads fail; PSX textures charge budget, fonts/shaders fail; sokol shaders are precompiled only.
+// FontLibrary is raw drawing; UI stays FontManager for fallbacks and invalidation.
 
 #include <filesystem>
 #include <map>
@@ -35,8 +13,7 @@
 #include "../drawing_helpers.h"
 #include "../font_helper.h"
 #include "../graphics_common.h"
-// graphics.h errors without a backend, and models.h sets the precedent for
-// keeping a library building on none.
+// graphics.h errors without a backend.
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
 #include "../graphics.h"
 #define AFTERHOURS_ASSET_LIBRARIES_HAVE_SHADERS 1
@@ -65,7 +42,7 @@ inline bool texture_loaded(TextureType texture) {
   return valid && texture.width > 0 && texture.height > 0;
 }
 
-} // namespace asset_libraries_detail
+}
 
 SINGLETON_FWD(TextureLibrary)
 struct TextureLibrary {
@@ -180,21 +157,20 @@ struct ShaderLibrary {
     return replace(load_memory(vertex_code, fragment_code, name), name);
   }
 
-  // Cached because draw code asks every frame and the answer only changes
-  // when the shader does. -1 for an unknown shader or uniform.
+  // Cached until reload; -1 for unknown shader or uniform.
   int get_location(const std::string &name, const std::string &uniform) {
     if (!impl.contains(name)) {
       log_error("ShaderLibrary: no shader named '{}'", name);
       return -1;
     }
-    const auto cached = locations[name].find(uniform);
-    if (cached != locations[name].end())
-      return cached->second;
+    auto &cached = locations[name];
+    if (const auto it = cached.find(uniform); it != cached.end())
+      return it->second;
     int location = -1;
 #ifdef AFTERHOURS_ASSET_LIBRARIES_HAVE_SHADERS
     location = graphics::get_shader_location(impl.get(name), uniform.c_str());
 #endif
-    locations[name][uniform] = location;
+    cached[uniform] = location;
     return location;
   }
 
@@ -250,12 +226,9 @@ private:
   static std::optional<ShaderType> accept(ShaderType shader,
                                           const char *name, int failures_before) {
 #ifdef AFTERHOURS_ASSET_LIBRARIES_HAVE_SHADERS
-    // A missing stage beside a good one still links, so the handle alone
-    // cannot tell the requested shader from a hybrid. The collector can.
-    int failures = 0;
-    for (const auto &failure : graphics::shader_failures())
-      failures += failure.count;
-    if (graphics::is_shader_valid(shader) && failures == failures_before)
+    // Missing stage beside a good one still links; collector tells hybrid from requested.
+    if (graphics::is_shader_valid(shader) &&
+        failure_count() == failures_before)
       return shader;
     log_error("ShaderLibrary: '{}' did not produce the requested shader; "
               "see shader_failures()",
@@ -442,4 +415,4 @@ private:
   } impl;
 };
 
-} // namespace afterhours
+}

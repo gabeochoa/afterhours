@@ -1,7 +1,4 @@
-// Load, cache, missing, and reload semantics for the texture, shader, and
-// font libraries, on every backend that can answer differently. The
-// failures matter most here: a library that stores a fallback shader or a
-// texture that never loaded makes contains() lie to the rest of the game.
+// Failures matter: contains() must never vouch for a fallback.
 
 #define FMT_HEADER_ONLY
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_SOKOL) &&    \
