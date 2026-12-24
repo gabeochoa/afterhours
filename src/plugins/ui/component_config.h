@@ -60,15 +60,9 @@ struct SliderStyle {
 };
 enum struct IconPosition { Left, Right };
 
-// What a virtual_list shows when it has no rows. The callback builds into
-// the slot the list gives it, so an empty state can be a message and a
-// button rather than only a string.
 struct EmptyState {
   std::function<void(Entity &)> build;
 };
-// How a split pane travels to a ratio the code set. A drag is never routed
-// through it. Extensions, both of them: ComponentConfig is already large
-// and one widget reads each.
 struct RatioMotion {
   float seconds = 0.3f;
 };
@@ -948,8 +942,6 @@ struct ComponentConfig {
     extensions.push_back(EmptyState{std::move(build)});
     return *this;
   }
-  // hsplit_pane / vsplit_pane glide when the code sets a new ratio (a
-  // collapse button, a restored layout). Dragging stays 1:1 either way.
   ComponentConfig &with_ratio_motion(float seconds = 0.3f) {
     extensions.push_back(RatioMotion{seconds});
     return *this;

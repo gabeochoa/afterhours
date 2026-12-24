@@ -166,10 +166,6 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
     scroll.virtual_first = scroll.virtual_last = 0;
     scroll.virtual_visible_first = scroll.virtual_visible_last = 0;
     scroll.virtual_count = 0;
-    // An empty list used to be a blank box, so every caller wrote the same
-    // count==0 branch around it and the scroll position reset lived on one
-    // side of that branch. The slot fills the list; without one, nothing
-    // changes.
     if (const EmptyState *empty = extensions_of<EmptyState>(config);
         empty && empty->build) {
       auto slot = div(ctx, mk(entity, 0),

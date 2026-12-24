@@ -660,7 +660,6 @@ TEST(empty_list_builds_the_slot_and_a_full_one_does_not) {
   CHECK(msg != nullptr);
   if (msg) {
     CHECK(msg->rect().width > 0.f);
-    // Centred in the list, not parked at its top.
     CHECK(msg->rect().y > 40.f);
   }
   count = 5;

@@ -136,8 +136,6 @@ TEST(tree_view_render_row_builds_each_visible_row) {
 }
 
 
-// A row is the same entity wherever the tree puts it, and the chevron turns
-// instead of swapping glyphs.
 TEST(tree_rows_keep_identity_and_the_chevron_turns) {
   ImmTestHarness h;
   h.context().dt = 0.03f;
@@ -170,7 +168,6 @@ TEST(tree_rows_keep_identity_and_the_chevron_turns) {
   h.begin_frame();
   frame();
   h.layout_only();
-  // Two rows appeared above them; they are still themselves.
   CHECK(row_for["docs"] == docs);
   CHECK(row_for["README"] == readme);
   CHECK(row_for.count("main.cpp") && row_for["main.cpp"] != docs);
@@ -182,7 +179,6 @@ TEST(tree_rows_keep_identity_and_the_chevron_turns) {
   }
   CHECK_APPROX(angle_for["src"], 90.f);
 
-  // Inserting a root above everything does not renumber the tree either.
   roots.insert(roots.begin(), {"assets", {}, true});
   h.begin_frame();
   frame();

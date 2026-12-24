@@ -32,9 +32,6 @@ struct HasTreeViewState : BaseComponent {
   std::unordered_set<std::string> expanded_nodes;
   std::string selected_node_id;
   bool changed_since = false;
-  // Node id -> row slot, so a row is the same entity wherever the tree puts
-  // it. Keying rows by their visible index meant expanding one node handed
-  // every row below it somebody else's focus, hover and animation state.
   std::unordered_map<std::string, EntityID> row_slots;
   EntityID next_row_slot = 0;
 
@@ -67,8 +64,6 @@ struct HasTreeChevronState : BaseComponent {
 template <typename T> struct TreeViewConfig {
   float indent_width = 20.0f;
   float row_height = 28.0f;
-  // Off unless asked: the default row then draws a real chevron that turns,
-  // instead of swapping ">" for "v" in the label.
   bool animate_chevron = false;
   float chevron_seconds = 0.15f;
   std::function<std::string(const T &)> get_label = nullptr;
@@ -126,8 +121,6 @@ void render_tree_node(HasUIContext auto &ctx, Entity &scroll_entity,
     state.selected_node_id = node_id;
     state.changed_since = true;
   }
-  // Everything below reads the tree as it is now, not as it was before the
-  // click this build just delivered.
   expanded = state.is_expanded(node_id);
   float chevron = expanded ? 90.f : 0.f;
   if (view_config.animate_chevron && expandable) {

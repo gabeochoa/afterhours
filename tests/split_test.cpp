@@ -36,8 +36,6 @@ void hold(const ElementResult &bar) {
 void release(const ElementResult &bar) {
   bar.ent().get<HasDragListener>().down = false;
 }
-// The divider remembers where the press landed, so a drag in a test has to
-// say both where it grabbed and where the cursor is now.
 void drag_to(ImmTestHarness &h, float press_x, float press_y, float x,
              float y) {
   h.context().mouse.press_pos = {press_x, press_y};
@@ -301,8 +299,6 @@ TEST(divider_reports_nothing_when_not_dragged) {
   CHECK_APPROX(bar.as<float>(), 0.f);
 }
 
-// While held it reports how far it is from where the cursor holds it,
-// along its own axis only — a
 // vertical bar ignores vertical mouse travel.
 //
 // Every frame is emitted from ONE call site on purpose: mk() hashes the source
@@ -519,7 +515,6 @@ TEST(split_pane_ratio_glides_only_when_asked) {
   }
   CHECK_APPROX(rect_of(frame()[0]).width, 600.f);
 
-  // Reduced motion lands, and dragging is 1:1 in the first frame.
   motion::set_reduced(true);
   ratio = 0.25f;
   h.begin_frame();
@@ -535,9 +530,6 @@ TEST(split_pane_ratio_glides_only_when_asked) {
   CHECK_APPROX(rect_of(dragged[0]).width, 400.f);
 }
 
-// The clamp has a memory: drag past the limit, come back part of the way, and
-// the pane stays put until the cursor is actually inside the limit again. Raw
-// mouse delta moved it on the first pixel back.
 TEST(split_pane_drag_remembers_the_clamp) {
   ImmTestHarness h;
   float ratio = 0.5f;
