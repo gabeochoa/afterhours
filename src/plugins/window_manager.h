@@ -66,13 +66,49 @@ struct window_manager : developer::Plugin {
   // Assign before the first frame to pick a different size.
   inline static Resolution headless_resolution{1280, 720};
 
+  // The logical size behind a render size, without assuming HiDPI is on.
+  //
+  // GetWindowScaleDPI reports the display, not the window: on a Retina Mac
+  // with hidpi=false the framebuffer stays 1x while DPI still says 2, so
+  // dividing by DPI halved the apparent window and doubled every mouse
+  // coordinate inside the top-left quadrant (pharmasea mig-M05). The render
+  // and screen sizes together say what actually happened -- except on
+  // Windows, where raylib reports both in physical pixels and DPI is the
+  // only witness, which is what screen_is_physical records.
+  static float logical_render_axis(float render, float screen, float dpi,
+                                   bool screen_is_physical) {
+    if (render <= 0.f)
+      return render;
+    if (screen_is_physical || screen <= 0.f)
+      return render / std::max(1.0f, dpi);
+    // Screen is logical here. A framebuffer no bigger than it was never
+    // scaled, whatever the display could have done.
+    return render > screen ? screen : render;
+  }
+  static Resolution logical_render_size(int render_w, int render_h,
+                                        int screen_w, int screen_h,
+                                        float dpi_x, float dpi_y) {
+#if defined(_WIN32)
+    constexpr bool physical = true;
+#else
+    constexpr bool physical = false;
+#endif
+    return {static_cast<int>(std::round(logical_render_axis(
+                static_cast<float>(render_w), static_cast<float>(screen_w),
+                dpi_x, physical))),
+            static_cast<int>(std::round(logical_render_axis(
+                static_cast<float>(render_h), static_cast<float>(screen_h),
+                dpi_y, physical)))};
+  }
+
 #ifdef AFTER_HOURS_USE_RAYLIB
   static Resolution fetch_current_resolution() {
     const auto scale = raylib::GetWindowScaleDPI();
-    const float rw =
-        static_cast<float>(raylib::GetRenderWidth()) / std::max(1.0f, scale.x);
-    const float rh =
-        static_cast<float>(raylib::GetRenderHeight()) / std::max(1.0f, scale.y);
+    const Resolution logical = logical_render_size(
+        raylib::GetRenderWidth(), raylib::GetRenderHeight(),
+        raylib::GetScreenWidth(), raylib::GetScreenHeight(), scale.x, scale.y);
+    const float rw = static_cast<float>(logical.width);
+    const float rh = static_cast<float>(logical.height);
 
     if (rw <= 0.f || rh <= 0.f) {
       warn_once(0, "window reported a {}x{} render size, so layout has "

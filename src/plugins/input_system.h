@@ -135,14 +135,15 @@ struct input : developer::Plugin {
         // logical units, so mapping with the framebuffer size over-divides
         // and floats the hit point toward the top-left. Use the logical
         // render size divided by the DPI scale, matching the content
-        // resolution; a no-op at 1x, where the two agree.
+        // resolution; a no-op at 1x, where the two agree. With hidpi off
+        // on a Retina display the framebuffer was never scaled in the
+        // first place, which logical_render_size is careful about.
         const auto dpi = raylib::GetWindowScaleDPI();
-        const int win_w = static_cast<int>(static_cast<float>(
-                               raylib::GetRenderWidth()) /
-                           std::max(1.0f, dpi.x));
-        const int win_h = static_cast<int>(static_cast<float>(
-                               raylib::GetRenderHeight()) /
-                           std::max(1.0f, dpi.y));
+        const auto logical = window_manager::logical_render_size(
+            raylib::GetRenderWidth(), raylib::GetRenderHeight(),
+            raylib::GetScreenWidth(), raylib::GetScreenHeight(), dpi.x, dpi.y);
+        const int win_w = logical.width;
+        const int win_h = logical.height;
         const Vector2Type mapped = window_manager::window_to_content(
             Vector2Type{raw.x, raw.y}, win_w, win_h);
         return {mapped.x, mapped.y};
