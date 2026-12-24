@@ -52,6 +52,19 @@ inline volatile std::sig_atomic_t &reporting() {
   return active;
 }
 
+#ifdef AFTER_HOURS_HAS_EMSCRIPTEN_STACK
+// Real Emscripten: int emscripten_get_callstack(int, char*, int), bytes
+// written. There is no no-argument form; the web-sim mock used to declare
+// one, which is why this only ever compiled in the test.
+inline bool emscripten_callstack(char *buffer, std::size_t size) {
+  buffer[0] = '\0';
+  const int written = emscripten_get_callstack(
+      EM_LOG_C_STACK | EM_LOG_JS_STACK, buffer, static_cast<int>(size));
+  buffer[size - 1] = '\0';
+  return written > 0 && buffer[0] != '\0';
+}
+#endif
+
 inline void write_backtrace() {
 #ifdef AFTER_HOURS_HAS_EXECINFO
   void *frames[64];
@@ -67,8 +80,11 @@ inline void write_backtrace() {
   }
   std::free(symbols);
 #elif defined(AFTER_HOURS_HAS_EMSCRIPTEN_STACK)
-  if (const char *stack = emscripten_get_callstack())
+  char stack[4096];
+  if (emscripten_callstack(stack, sizeof(stack)))
     report_line(stack);
+  else
+    report_line("stack trace unavailable on this platform");
 #else
   report_line("stack trace unavailable on this platform");
 #endif
@@ -85,7 +101,8 @@ inline void write_backtrace_to(std::FILE *out) {
     std::fprintf(out, "  #%-2d %s\n", i - 2, symbols[i]);
   std::free(symbols);
 #elif defined(AFTER_HOURS_HAS_EMSCRIPTEN_STACK)
-  if (const char *stack = emscripten_get_callstack())
+  char stack[4096];
+  if (emscripten_callstack(stack, sizeof(stack)))
     std::fprintf(out, "%s\n", stack);
 #else
   warn_once(0, "@notimplemented crash::write_backtrace_to on this platform");
