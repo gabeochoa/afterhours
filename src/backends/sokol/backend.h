@@ -493,29 +493,6 @@ inline void sokol_init_cb() {
     g_init_fn();
 }
 
-// The choke point the library owns. A double-click that called
-// [NSWindow zoom:] from inside a system, with the pass open, had AppKit pump
-// a nested run loop, fire windowDidResize, and call [MTKView draw] straight
-// back in here -- where the nested frame tripped sokol's !_sg.cur_pass.valid
-// and the app aborted. Any synchronous operation that resizes will do it: a
-// zoom, an animated setFrame:, a fullscreen transition. The resize draw's
-// own guard only knows about itself, so the check belongs here, where it
-// covers that draw, an AppKit display, and whatever comes next.
-//
-// Nothing is lost by refusing. The resize stays recorded and the next
-// callback draws the size the window actually has. Before the cadence and
-// before the clock, so a refused callback consumes no frame request, admits
-// nothing, and leaves the outer frame's dt and input edges alone.
-inline bool refuse_nested_frame() {
-  if (!g_frame_running && !g_pass_active)
-    return false;
-  graphics::detail::frame_refusals_state().frame_callback++;
-  warn_once(0, "refused a frame callback that arrived while a frame was "
-               "already running; the next callback draws the current size. "
-               "graphics::frame_refusals() counts them");
-  return true;
-}
-
 struct FrameRunning {
   FrameRunning() { g_frame_running = true; }
   ~FrameRunning() { g_frame_running = false; }
@@ -524,8 +501,14 @@ struct FrameRunning {
 };
 
 inline void sokol_frame_cb() {
-  if (refuse_nested_frame())
+  // Synchronous resizes re-enter here; refuse before cadence and clock.
+  if (g_frame_running || g_pass_active) {
+    graphics::detail::frame_refusals_state().frame_callback++;
+    warn_once(0, "refused a frame callback that arrived while a frame was "
+                 "already running; the next callback draws the current size. "
+                 "graphics::frame_refusals() counts them");
     return;
+  }
   FrameRunning running;
   const bool requested =
       g_on_demand ? frame_loop::consume_frame_request() : false;
@@ -922,16 +905,8 @@ struct MetalPlatformAPI {
 
   // ── Frame ──
   static void begin_drawing() {
-    // Loudly, rather than letting sokol assert inside sg_begin_pass with a
-    // message about its own state. The pass already open is left open, so
-    // the caller's end_drawing ends the frame it started. Texture mode is
-    // not this: begin_texture_mode ends the current pass on purpose, which
-    // is how a blur ping-pongs, and it stays legal.
     if (metal_detail::g_pass_active) {
-      // Headless, begin_frame and begin_drawing are the same offscreen pass,
-      // and an app loop that calls both -- which on raylib are a render
-      // texture and then the window -- has asked for the pass it already
-      // has. That was idempotent through begin_texture_mode and stays so.
+      // Headless begin_frame+begin_drawing are one pass: idempotent.
       if (metal_detail::g_headless &&
           metal_detail::g_headless_rt.color_view_id != 0 &&
           metal_detail::g_active_rt_color_view_id ==
@@ -1479,8 +1454,6 @@ struct MetalPlatformAPI {
       frame_loop::consume_frame_request();
       frame_loop::note_frame(true);
       {
-        // A headless frame is a frame on the stack too, so a callback
-        // reached from inside one is refused the same way.
         metal_detail::FrameRunning running;
         if (cfg.frame)
           cfg.frame();

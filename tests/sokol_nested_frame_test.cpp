@@ -1,14 +1,4 @@
-// A window zoom opened a second swapchain pass inside the first. The
-// double-click called [NSWindow zoom:] from inside a system with the pass
-// open, AppKit pumped a nested run loop to animate it, windowDidResize
-// fired, the library's same-step draw called [MTKView draw] straight back
-// into the frame callback, and the nested frame tripped sokol's
-// !_sg.cur_pass.valid. The app aborted on a double-click.
-//
-// macOS is where it happens and a window is what it needs, so what is tested
-// here is the choke point rather than the zoom: the callback itself,
-// re-entered the way a nested run loop re-enters it, on headless Metal. A
-// gate that drives real zooms belongs to the app that has a window.
+// Headless: tests the callback, not the macOS zoom (needs a window).
 
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
@@ -66,9 +56,6 @@ int main() {
   }
   check(g::frame_refusals().total() == 0, "nothing refused yet");
 
-  // Re-entered with no pass open, which is a system calling something
-  // synchronous before it draws. The inner callback must not run the frame,
-  // and must not spend the request the outer frame made for the next one.
   int frames = 0;
   md::g_on_demand = true;
   md::g_frame_fn = [&] {
@@ -88,8 +75,6 @@ int main() {
   check(frames == 2, "the next callback draws, on the request that survived");
   md::g_on_demand = false;
 
-  // The reported shape: a pass is open and a callback arrives. The frame
-  // function would paint over the half-drawn frame if it ran.
   md::g_frame_fn = [&] {
     frames++;
     fill(Color{255, 0, 0, 255});
@@ -104,8 +89,6 @@ int main() {
         "the outer frame is what presented, whole");
   md::g_frame_fn = nullptr;
 
-  // Headless, begin_frame and begin_drawing are one offscreen pass, and an
-  // app loop that calls both has asked for the pass it already has.
   g::begin_frame();
   fill(Color{0, 0, 255, 255});
   g::begin_drawing();
@@ -114,10 +97,6 @@ int main() {
   g::end_drawing();
   check(centre_is(Color{0, 0, 255, 255}), "and it presented once");
 
-  // A second pass asked for directly fails here rather than inside sokol,
-  // and the pass already open is the one that stays open. Headless that
-  // takes a render texture to be in, since the offscreen pass above is the
-  // idempotent one; windowed it is the swapchain.
   auto other = afterhours::load_render_texture(24, 24);
   afterhours::begin_texture_mode(other);
   const auto frame_index = md::g_frame_index;
@@ -131,8 +110,6 @@ int main() {
   afterhours::end_texture_mode();
   afterhours::unload_render_texture(other);
 
-  // Texture mode ends the current pass on purpose -- that is how a blur
-  // ping-pongs -- so it is not a nested frame and stays legal.
   auto child = afterhours::load_render_texture(24, 24);
   g::begin_frame();
   fill(Color{0, 255, 0, 255});
@@ -145,8 +122,6 @@ int main() {
         "switching to a render texture refused nothing");
   afterhours::unload_render_texture(child);
 
-  // And ordinary frames still run afterwards, which a guard left set would
-  // have stopped for the life of the process.
   g::begin_frame();
   fill(Color{255, 255, 0, 255});
   g::end_frame();

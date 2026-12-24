@@ -64,9 +64,6 @@ inline bool g_initialized = false;
 
 inline bool g_in_texture_mode = false;
 inline bool g_pass_active = false;
-// A frame callback is on the stack, pass or no pass. Systems run inside one
-// and may call something synchronous that resizes the window, which is how a
-// second callback arrives before the first has finished.
 inline bool g_frame_running = false;
 inline uint32_t g_active_rt_color_view_id = 0;
 inline unsigned int g_window_state_flags = 0;
