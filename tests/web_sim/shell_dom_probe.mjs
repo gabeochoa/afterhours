@@ -1,11 +1,4 @@
-// Exercises the real inline script from tools/web/shell.html under Node.
-//
-// The script is pulled out of the shell and run in a vm context with just
-// enough DOM to register its listeners, so the handlers under test are the
-// ones that ship, not a copy. What this can't prove is browser policy:
-// whether Chrome or Safari count a given event as a user gesture. That
-// part needs a real browser with a real AudioContext (and there's no emcc
-// on the machine this was written on, so no wasm game was involved either).
+// Real shell script, stub DOM. Cannot prove browser gesture policy; no emcc.
 
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -74,9 +67,6 @@ function event(props = {}) {
   };
 }
 
-// Builds a fresh page and runs the shell script in it. audioGlobals picks
-// which constructor names exist, so the webkit-only and no-WebAudio cases
-// run the same bytes as the normal one.
 function loadShell(audioGlobals = ["AudioContext"]) {
   const canvas = new Element("canvas");
   const status = new Element("status");
@@ -127,17 +117,14 @@ function loadShell(audioGlobals = ["AudioContext"]) {
   window.window = window;
   vm.createContext(sandbox);
   vm.runInContext(scripts[0], sandbox, { filename: "shell.html inline script" });
-  // The shell declares Module with var, so it lands on the context object.
   return { sandbox, window, document, canvas, status, body, documentElement, contexts, FakeAudioContext };
 }
 
-// --- Audio unlock -----------------------------------------------------------
 
 {
   const page = loadShell();
   const { window, canvas, body, documentElement, contexts } = page;
 
-  // The game creates its context after the shell runs, like miniaudio does.
   const ctx = new window.AudioContext({ sampleRate: 44100 });
   check(contexts.length === 1 && contexts[0] === ctx,
         "the tracked constructor still builds the native context");
@@ -148,7 +135,6 @@ function loadShell(audioGlobals = ["AudioContext"]) {
   check(ctx instanceof window.AudioContext,
         "and so does instanceof against the tracked constructor");
 
-  // Keyboard-only start: no click anywhere.
   window.dispatch("keydown", event({ code: "Space", key: " ", target: canvas }));
   check(ctx.resumes === 1 && ctx.state === "running",
         "keydown resumes a suspended context");
@@ -172,8 +158,7 @@ function loadShell(audioGlobals = ["AudioContext"]) {
   window.dispatch("keydown", event({ code: "KeyA", target: canvas }));
   check(closed.resumes === 0, "closed contexts are dropped, not resumed");
 
-  // A rejected resume must not surface as an unhandled rejection; Node
-  // kills the process on one, so reaching the end is half the check.
+  // Node kills the process on an unhandled rejection.
   const refused = new window.AudioContext();
   refused.rejectResume = true;
   window.dispatch("keydown", event({ code: "KeyA", target: canvas }));
@@ -194,7 +179,6 @@ function loadShell(audioGlobals = ["AudioContext"]) {
   check(keyOptions.some((o) => o && o.passive === false),
         "the keydown scroll listener is not passive, or preventDefault would do nothing");
 
-  // --- Scroll prevention ----------------------------------------------------
 
   const scrolls = (props) =>
     window.dispatch("keydown", event({ target: canvas, ...props })).defaultPrevented;
@@ -211,7 +195,6 @@ function loadShell(audioGlobals = ["AudioContext"]) {
     check(!scrolls({ code }), `${code} keeps its default behaviour`);
   }
 
-  // Anything else with the keyboard owns its keys.
   const input = new Element("input");
   input.tagName = "INPUT";
   const textarea = new Element("textarea");
@@ -221,7 +204,6 @@ function loadShell(audioGlobals = ["AudioContext"]) {
   check(!scrolls({ code: "ArrowDown", target: textarea }), "a textarea keeps its arrows too");
   check(!scrolls({ code: "Space", target: button }), "Space still presses a focused button");
 
-  // --- Focus and the fullscreen gesture that was already there -------------
 
   check(canvas.focusCount === 0, "the shell doesn't grab focus before the runtime is up");
   check(typeof page.sandbox.Module.onRuntimeInitialized === "function",
@@ -243,7 +225,6 @@ function loadShell(audioGlobals = ["AudioContext"]) {
   check(page.sandbox.Module.canvas === canvas, "Module.canvas is the canvas element");
 }
 
-// Safari's old spelling, on its own.
 {
   const page = loadShell(["webkitAudioContext"]);
   const ctx = new page.window.webkitAudioContext();
@@ -251,7 +232,6 @@ function loadShell(audioGlobals = ["AudioContext"]) {
   check(ctx.state === "running", "webkitAudioContext alone is tracked and resumed");
 }
 
-// No WebAudio at all: the shell must still load and handle keys.
 {
   const page = loadShell([]);
   const e = page.window.dispatch("keydown", event({ code: "Space", target: page.canvas }));
@@ -260,7 +240,6 @@ function loadShell(audioGlobals = ["AudioContext"]) {
   check(page.canvas.focusCount === 1, "and still focuses the canvas");
 }
 
-// Give a rejected resume its turn to go unhandled before declaring victory.
 await new Promise((resolve) => setTimeout(resolve, 10));
 
 console.log(`${checks - failures}/${checks} shell checks passed`);

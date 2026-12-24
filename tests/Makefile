@@ -704,8 +704,6 @@ $(RAYLIB_BINS): LDFLAGS_T  = $(LDFLAGS_RAYLIB)
 
 $(OUT)/crash_handler_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__
 $(OUT)/crash_handler_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
-# Drives the real shell.html script under Node, so the script and the probe
-# are prerequisites: editing either has to rebuild and rerun the test.
 $(OUT)/web_shell_test: CXXFLAGS_T += -DAFTERHOURS_TEST_ROOT=\"$(AFTERHOURS_ROOT)\"
 $(OUT)/web_shell_test: ../tools/web/shell.html web_sim/shell_dom_probe.mjs
 

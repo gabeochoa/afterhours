@@ -59,12 +59,7 @@
       e.preventDefault();
     }, false);
 
-    // Unlock WebAudio on any user gesture, keyboard included. Raylib 5.5's
-    // miniaudio only listens for touchend/click, so a player who presses
-    // Space to start and never clicks used to play in silence. The context
-    // is created inside the wasm runtime and never handed to the shell, so
-    // wrap the constructor before the game script runs and keep a list.
-    // That also catches sokol_audio's context, which needs the same resume.
+    // Miniaudio hears only touch/click; wrap the constructor before the game runs so keyboard gestures can resume any context.
     var audioContexts = [];
     (function trackAudioContexts() {
       var NativeAC = window.AudioContext || window.webkitAudioContext;
@@ -87,20 +82,15 @@
           audioContexts.splice(i, 1);
           continue;
         }
-        // 'suspended' is the autoplay state; Safari also parks a context in
-        // 'interrupted' after a call or a route change, and resume() is the
-        // documented way out of both. Running contexts are left alone.
+        // Safari interrupted as well as suspended.
         if (ctx.state !== 'running') {
           var resumed = ctx.resume();
-          // resume() rejects when the browser still doesn't count this as
-          // a gesture. The next key or tap tries again, so there's nothing
-          // useful to log here.
+          // Next gesture retries.
           if (resumed && resumed.catch) resumed.catch(function () {});
         }
       }
     }
-    // Passive: none of these call preventDefault, and a non-passive
-    // touchstart would stall scrolling/tapping on mobile.
+    // Passive, or touchstart stalls mobile tapping.
     ['keydown', 'pointerdown', 'touchstart'].forEach(function (type) {
       window.addEventListener(type, resumeAudioContexts,
                               { capture: true, passive: true });
@@ -126,10 +116,7 @@
       requestFullscreen: function (/*lockPointer, resizeCanvas*/) {
         enterBrowserFullscreen();
       },
-      // Keyboard input goes to the focused element, and an embedded game
-      // (itch.io iframe) doesn't start focused. Focus the canvas as soon
-      // as the runtime can answer input; tabindex="-1" keeps it out of the
-      // tab order.
+      // Embedded games do not start focused; tabindex=-1 keeps tab order.
       onRuntimeInitialized: function () {
         canvas.focus();
       },
@@ -172,27 +159,19 @@
       fulfillPendingFullscreen();
     }, true);
 
-    // Space and the arrows scroll the host page when the game sits in a
-    // scrollable page or iframe. Only those keys, and only when the game
-    // itself has the keyboard: if a game adds a DOM input, a button, or
-    // any other control and the player is using it, that element keeps its
-    // keys (Space still types a space and still presses the button). Tab
-    // is deliberately not in the list, so keyboard users can always leave.
+    // Scroll keys only while the game has the keyboard; DOM controls keep theirs, Tab always leaves.
     var SCROLL_KEYS = { Space: true, ArrowUp: true, ArrowDown: true,
                         ArrowLeft: true, ArrowRight: true };
     window.addEventListener('keydown', function (e) {
       var target = e.target;
       if (target && target !== canvas && target !== document.body &&
           target !== document.documentElement) return;
-      // e.code names the physical key; e.key is the fallback for browsers
-      // or layouts that leave code empty (' ' is Space, 'Spacebar' is old).
+      // e.key fallback when code is empty.
       var code = e.code || (e.key === ' ' || e.key === 'Spacebar'
                               ? 'Space' : e.key);
       if (SCROLL_KEYS[code]) e.preventDefault();
     }, { capture: true, passive: false });
 
-    // A click anywhere on the game should also give it the keyboard back,
-    // for example after the player clicked a DOM control the game added.
     canvas.addEventListener('pointerdown', function () { canvas.focus(); });
 
     Module.setStatus('Loading…');

@@ -1,10 +1,4 @@
-// Runs tests/web_sim/shell_dom_probe.mjs, which executes the real inline
-// script from tools/web/shell.html under Node with a stub DOM. This file is
-// only the harness that gets it into tests/Makefile.
-//
-// Node is on the macOS CI runner and on any machine with emsdk installed,
-// but it isn't a dependency of the C++ library, so a machine without it
-// skips loudly rather than failing the whole suite over a shell script.
+// Node is not a C++ dependency, so absence skips loudly.
 
 #include <cstdio>
 #include <cstdlib>
