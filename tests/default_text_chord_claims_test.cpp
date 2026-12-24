@@ -1,13 +1,4 @@
-// Gap #649: a library default text chord claims its key.
-//
-// The integration half is the point. A host enum with the bare bindings
-// every app has -- arrows, Backspace, Delete -- and no name for the select,
-// word or line actions, driven through real input collection, the real
-// BeginUIContextManager and the real widgets. Suppression checked on a
-// hand-built list would pass a version no system ever registered claims
-// with, and a widget fed by hand would pass a version collection never
-// suppressed.
-
+// Real collection, UI manager and widgets; a hand-built list wouldn't prove registration.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/e2e_testing/input_injector.h>
@@ -51,10 +42,9 @@ constexpr uint8_t SHIFT = input::KeyChord::MOD_SHIFT;
 
 bool claims_contain(const std::vector<input::KeyChord> &claims, int key,
                     uint8_t mods) {
-  for (const auto &c : claims)
-    if (c.key == key && c.required_modifiers == mods)
-      return true;
-  return false;
+  return std::ranges::any_of(claims, [&](const auto &c) {
+    return c.key == key && c.required_modifiers == mods;
+  });
 }
 
 struct Harness {
@@ -62,8 +52,6 @@ struct Harness {
   UIContext<HostAction> *ctx = nullptr;
   Entity *ctx_entity = nullptr;
   Entity *root_entity = nullptr;
-  // Constructed with the harness, as setup constructs it: this is what
-  // registers the claims, before any collection below.
   BeginUIContextManager<HostAction> begin;
   input::InputSystem collect;
 
@@ -90,7 +78,6 @@ struct Harness {
     if (!EntityHelper::has_singleton<input::InputCollector>())
       input::add_singleton_components(EntityHelper::createPermanentEntity(),
                                       input::ProvidesInputMapping::GameMapping{});
-    // The bare bindings, permissive, as default_keymap spells them.
     auto &mapping =
         EntityHelper::get_singleton_cmp<input::ProvidesInputMapping>()->mapping;
     mapping = {
@@ -125,8 +112,6 @@ struct Harness {
     return *EntityHelper::get_singleton_cmp<input::InputCollector>();
   }
 
-  // One frame in the order an app runs it: collect input, begin the UI
-  // context off the collector, build the widget, lay out.
   template <typename Build> void frame(Build &&build) {
     Entity &input_entity = EntityHelper::get_singleton<input::InputCollector>();
     collect.for_each_with(
@@ -172,10 +157,18 @@ void press_chord(int key, uint8_t mods) {
 
 bool collected(const std::vector<input::ActionDone> &actions,
                HostAction action) {
-  for (const auto &a : actions)
-    if (a.action == static_cast<int>(action))
-      return true;
-  return false;
+  return std::ranges::any_of(actions, [&](const auto &a) {
+    return a.action == static_cast<int>(action);
+  });
+}
+
+auto area_builder(Harness &h, std::string &value, Entity *&area) {
+  return [&] {
+    area = &text_input::text_area(
+                *h.ctx, mk(*h.root_entity, 0), value,
+                ComponentConfig{}.with_size({pixels(300), pixels(120)}))
+                .ent();
+  };
 }
 
 } // namespace
@@ -188,12 +181,9 @@ TEST(the_claims_are_the_modifier_chords_the_host_left) {
   CHECK(claims_contain(claims, keys::BACKSPACE, PRIMARY));
   CHECK(claims_contain(claims, keys::LEFT, PRIMARY)); // line start
 #endif
-  // Bare keys claim nothing: Backspace is a field's delete while it has
-  // focus and WidgetBack elsewhere, and a claim would settle that globally.
   for (const auto &c : claims)
     CHECK(c.required_modifiers != 0);
 
-  // Naming an action takes it back, bound or deliberately unbound.
   enum struct Named { None, TextSelectLeft, TextSelectRight };
   const auto named = text_input::default_text_chord_claims<Named>();
   CHECK(!claims_contain(named, keys::LEFT, SHIFT));
@@ -215,20 +205,16 @@ TEST(a_claim_is_live_only_on_the_press_it_would_act_on) {
   input::suppress_permissive_duplicates(actions, claims, PRIMARY, pressed);
   CHECK(actions.empty());
 
-  // An extra modifier is a chord nobody handles; the bare key is not taken
-  // away for it.
   actions = bare();
   input::suppress_permissive_duplicates(
       actions, claims, static_cast<uint8_t>(PRIMARY | SHIFT), pressed);
   CHECK(actions.size() == 1);
 
-  // Nor is a held key claimed in the pressed list.
   actions = bare();
   input::suppress_permissive_duplicates(actions, claims, PRIMARY,
                                         [](int) { return false; });
   CHECK(actions.size() == 1);
 
-  // An explicit host chord on the same keys is the host's and stays.
   actions = {input::ActionDone(input::DeviceMedium::Keyboard, 0, 99, 1.f, 0.f,
                                keys::BACKSPACE, PRIMARY, true)};
   input::suppress_permissive_duplicates(actions, claims, PRIMARY, pressed);
@@ -261,7 +247,6 @@ TEST(shift_left_selects_one_character_in_a_field) {
   CHECK(state.selection_start() == 5);
   CHECK(state.selection_end() == 6);
 
-  // The bare arrow is still the host's.
   input_injector::reset_all();
   state.clear_selection();
   state.cursor_position = 6;
@@ -275,12 +260,7 @@ TEST(shift_left_selects_one_character_in_a_text_area_too) {
   Harness h;
   std::string value = "abcdef";
   Entity *area = nullptr;
-  auto build = [&] {
-    area = &text_input::text_area(
-                *h.ctx, mk(*h.root_entity, 0), value,
-                ComponentConfig{}.with_size({pixels(300), pixels(120)}))
-                .ent();
-  };
+  auto build = area_builder(h, value, area);
   h.frame(build);
   h.ctx->set_focus(area->id);
   auto &state = area->get<text_input::HasTextAreaState>();
@@ -296,12 +276,7 @@ TEST(the_line_kill_does_not_also_eat_the_newline) {
   Harness h;
   std::string value = "first\nsecond line";
   Entity *area = nullptr;
-  auto build = [&] {
-    area = &text_input::text_area(
-                *h.ctx, mk(*h.root_entity, 0), value,
-                ComponentConfig{}.with_size({pixels(300), pixels(120)}))
-                .ent();
-  };
+  auto build = area_builder(h, value, area);
   h.frame(build);
   h.ctx->set_focus(area->id);
   area->get<text_input::HasTextAreaState>().cursor_position = value.size();
@@ -316,7 +291,6 @@ TEST(the_line_kill_does_not_also_eat_the_newline) {
   CHECK(!collected(h.collector().inputs_pressed, HostAction::TextBackspace));
   CHECK(value == "first\n");
 
-  // And bare Backspace still deletes, newline included, when it is bare.
   input_injector::reset_all();
   press_chord(keys::BACKSPACE, 0);
   h.frame(build);

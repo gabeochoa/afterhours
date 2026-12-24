@@ -1,14 +1,5 @@
 #pragma once
 
-// The library's default text chords, and the claims they make.
-//
-// Split out of utils.h because two places need the table and only one of
-// them is a text widget: the widget that reads a chord the host enum has no
-// name for, and input collection, which has to know that chord claimed its
-// key before it hands anybody the host's bare binding for the same press
-// (gap #649). A widget-only table is how Cmd+Backspace came to delete the
-// line and then the newline before it.
-
 #include "../../input_system.h"
 #include "../../../core/key_codes.h"
 
@@ -87,17 +78,7 @@ inline bool default_text_chord_pressed(std::string_view name, bool repeat) {
   return false;
 }
 
-/// The chords this host leaves to the library, as claims on their keys.
-///
-/// A name the enum carries is the host's, bound or deliberately unbound, so
-/// it claims nothing here: naming TextSelectLeft and leaving it unbound is
-/// how an app asks for the Shift-held arrow path alone, and a claim would
-/// take the arrow away from it. A chord with no modifiers claims nothing
-/// either. Bare Backspace is double-bound on purpose -- a field deletes
-/// with it while it has focus and WidgetBack is what it means elsewhere --
-/// and a claim would settle that globally in the field's favour. What is
-/// left is exactly the modifier chords an explicit host binding would have
-/// claimed.
+// Bare keys and host-named actions claim nothing.
 template <typename InputAction>
 inline std::vector<input::KeyChord> default_text_chord_claims() {
   std::vector<input::KeyChord> claims;
@@ -111,10 +92,6 @@ inline std::vector<input::KeyChord> default_text_chord_claims() {
   return claims;
 }
 
-/// Hand those claims to input collection. BeginUIContextManager does this
-/// when it is constructed, which is at setup and therefore before the first
-/// collection; an app that drives input without the UI systems can call it
-/// itself.
 template <typename InputAction>
 inline void register_default_text_chord_claims() {
   input::set_default_chord_claims(default_text_chord_claims<InputAction>());

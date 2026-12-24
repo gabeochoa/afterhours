@@ -1098,6 +1098,7 @@ struct input : developer::Plugin {
         return mods;
     }
 
+    // Default claims need exact modifiers and this list's key question.
     template <typename KeyCheckFn>
     static uint8_t modifiers_from(KeyCheckFn key_check) {
         uint8_t mods = 0;
@@ -1341,18 +1342,7 @@ struct input : developer::Plugin {
             is_key_down);
     }
 
-    // Chords the library itself will act on, for actions the host has no
-    // name for. They are not in anybody's mapping, so collection cannot
-    // see them in the action list, and a default that does not claim its
-    // key fires beside the host's bare binding for the same press:
-    // Cmd+Backspace deleted the line and then the newline before it, and
-    // Shift+Left selected two characters. The UI registers its text chords
-    // at setup (text_input::register_default_text_chord_claims); nothing
-    // here knows what a text field is.
-    //
-    // One list, replaced whole. Two UI contexts with different enums in one
-    // process would each want their own, and the last one constructed
-    // wins -- the same bargain the input collector singleton already makes.
+    // One claim list, replaced whole; the last UI context constructed wins.
     static std::vector<KeyChord> &default_chord_claims() {
         static std::vector<KeyChord> claims;
         return claims;
@@ -1364,15 +1354,6 @@ struct input : developer::Plugin {
     // When an exclusive chord matches a key, suppress permissive (bare-key)
     // actions that matched the same physical key. E.g., if Shift+LEFT fires
     // TextSelectLeft (exclusive), don't also fire WidgetLeft (permissive LEFT).
-    //
-    // A default claim counts exactly as an explicit host claim does, with
-    // one difference in when it is live: a library default matches its
-    // modifiers exactly, so it claims its key only on the press it would
-    // act on. Shift+Cmd+Backspace is not delete-to-line-start, and taking
-    // the bare Backspace away for a chord nobody handles would be a new
-    // bug in the other direction. `key_check` is the question this list was
-    // collected with -- down, pressed, or pressed-or-repeat -- so a claim
-    // is live in a list exactly when the chord is.
     template <typename KeyCheckFn>
     static void suppress_permissive_duplicates(
         std::vector<ActionDone> &actions,
@@ -1407,8 +1388,6 @@ struct input : developer::Plugin {
         });
     }
 
-    // The action list alone, with no default claims: what a caller holding
-    // a list it built itself can ask without knowing the frame's keys.
     static void suppress_permissive_duplicates(std::vector<ActionDone> &actions) {
         suppress_permissive_duplicates(actions, {}, 0,
                                        [](KeyCode) { return false; });
@@ -1506,19 +1485,15 @@ struct input : developer::Plugin {
 
     using InputCollectorInputAction = InputCollector;
 
-    // All three lists, each asked the question it was collected with. One
-    // place, so the plain and layered systems cannot drift into claiming a
-    // chord in the pressed list and delivering the bare key in the held one.
     static void suppress_permissive_duplicates(InputCollector &collector) {
         const uint8_t modifiers = get_current_modifiers();
-        suppress_permissive_duplicates(collector.inputs, default_chord_claims(),
-                                       modifiers, is_key_down);
-        suppress_permissive_duplicates(collector.inputs_pressed,
-                                       default_chord_claims(), modifiers,
-                                       is_key_pressed);
-        suppress_permissive_duplicates(collector.inputs_pressed_repeat,
-                                       default_chord_claims(), modifiers,
-                                       is_key_pressed_repeat);
+        const std::pair<std::vector<ActionDone> *, bool (*)(KeyCode)> lists[] = {
+            {&collector.inputs, is_key_down},
+            {&collector.inputs_pressed, is_key_pressed},
+            {&collector.inputs_pressed_repeat, is_key_pressed_repeat}};
+        for (auto [actions, key_check] : lists)
+            suppress_permissive_duplicates(*actions, default_chord_claims(),
+                                           modifiers, key_check);
     }
 
     static std::vector<int> actions_using(

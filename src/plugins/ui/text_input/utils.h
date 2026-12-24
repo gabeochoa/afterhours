@@ -620,17 +620,7 @@ inline bool text_action_pressed(auto &ctx, std::string_view name,
   return default_text_chord_pressed(name, repeat);
 }
 
-/// One owner for an arrow, in both widgets.
-///
-/// Shift+Left can arrive three ways: the host's bare WidgetLeft with Shift
-/// held, a host TextSelectLeft bound to the chord, or the library default
-/// for an enum with no such name. text_input used to handle the select
-/// action and then the arrow in the same call, so a default chord selected
-/// two characters, and text_area handled only the arrow, so an explicit
-/// TextSelectLeft -- which claims the key and suppresses WidgetLeft --
-/// selected none. Asking once is what makes the widgets agree, and it holds
-/// even where suppression did not run: a context fed by hand cannot move
-/// the caret twice for one press either.
+// One owner per arrow, however Shift+Arrow arrived.
 template <typename InputAction>
 inline bool text_arrow_pressed(auto &ctx, InputAction widget_action,
                                std::string_view select_name) {

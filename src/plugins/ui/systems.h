@@ -258,9 +258,6 @@ template <typename InputAction>
 struct BeginUIContextManager : System<UIContext<InputAction>> {
   using InputBits = UIContext<InputAction>::InputBitset;
 
-  // Constructed at setup, so the default text chords this enum has no name
-  // for claim their keys before the first input collection rather than
-  // after the first press has already delivered the bare key beside them.
   BeginUIContextManager() {
     text_input::register_default_text_chord_claims<InputAction>();
   }

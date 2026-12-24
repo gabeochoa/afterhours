@@ -740,12 +740,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         });
     }
 
-    // Left/Right, one owner however Shift+Arrow arrived (see
-    // text_arrow_pressed): this widget used to read only the arrow, so a
-    // TextSelectLeft that claimed the key selected nothing here while it
-    // selected in a single-line field. Unshifted with a selection, they
-    // collapse to its near edge rather than stepping one character from
-    // the caret.
     if (text_arrow_pressed<InputAction>(ctx, InputAction::WidgetLeft,
                                         "TextSelectLeft"))
       navigate([&] {

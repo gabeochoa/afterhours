@@ -693,9 +693,6 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       }
     }
 
-    // Left/right, one owner however Shift+Arrow arrived (see
-    // text_arrow_pressed). Unshifted with a selection they collapse to its
-    // near edge rather than stepping one character from the caret.
     if (text_arrow_pressed<InputAction>(ctx, InputAction::WidgetLeft,
                                         "TextSelectLeft")) {
       navigate([&] {
