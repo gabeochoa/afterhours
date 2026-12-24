@@ -1,11 +1,11 @@
 #pragma once
 
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
-#include <chrono>
 #include <functional>
 #include <future>
 #include <memory>
@@ -35,11 +35,7 @@ public:
   Task() = default;
   Task(std::future<T> f, std::stop_source s, bool rejected = false)
       : future(std::move(f)), stop(std::move(s)), was_rejected(rejected) {}
-  Task(Task &&other) noexcept
-      : future(std::move(other.future)), stop(std::move(other.stop)),
-        was_rejected(other.was_rejected) {
-    other.was_rejected = false;
-  }
+  Task(Task &&other) noexcept { *this = std::move(other); }
   Task &operator=(Task &&other) noexcept {
     if (this != &other) {
       cancel();
@@ -59,9 +55,6 @@ public:
   [[nodiscard]] bool can_cancel() const {
     return valid() && stop.stop_possible();
   }
-  [[nodiscard]] bool cancellation_requested() const {
-    return stop.stop_requested();
-  }
   [[nodiscard]] bool ready() const {
     return valid() && future.wait_for(std::chrono::seconds(0)) ==
                           std::future_status::ready;
@@ -69,13 +62,7 @@ public:
   void cancel() { stop.request_stop(); }
   T get() { return future.get(); }
   std::optional<T> poll() {
-    if (!ready())
-      return std::nullopt;
-    return future.get();
-  }
-  template <typename Rep, typename Period>
-  std::future_status wait_for(std::chrono::duration<Rep, Period> d) const {
-    return future.wait_for(d);
+    return ready() ? std::optional<T>(future.get()) : std::nullopt;
   }
 };
 
@@ -92,7 +79,6 @@ class Pool {
     JobId id = 0;
     std::stop_source stop;
     RunFn run;
-    std::function<void()> dropped;
     bool cancellable = true;
     bool drains_on_shutdown = false;
   };
@@ -142,10 +128,8 @@ class Pool {
       lock.lock();
       running[slot].reset();
       if (is_background) background_active--;
-      if (deliver && !stopping && !job.stop.stop_requested()) {
-        mailbox.push_back({job.id, std::move(deliver)});
-        frame_loop::request_frame();
-      } else if (!deliver && !stopping) {
+      if (!stopping && (!deliver || !job.stop.stop_requested())) {
+        if (deliver) mailbox.push_back({job.id, std::move(deliver)});
         frame_loop::request_frame();
       }
       ready.notify_all();
@@ -215,13 +199,6 @@ public:
       }
       return {};
     };
-    job.dropped = [promise] {
-      try {
-        promise->set_value(T{});
-      } catch (...) {
-        promise->set_exception(std::current_exception());
-      }
-    };
     const bool accepted = enqueue(std::move(job), priority).has_value();
     if (!accepted)
       promise->set_value(std::move(rejected));
@@ -240,33 +217,20 @@ private:
                              : capacity;
     if (stopping || queued >= limit) return std::nullopt;
     job.id = next_id++;
-    const JobId id = job.id;
     auto &queue = priority == Priority::Background ? background : foreground;
     queue.push_back(std::move(job));
     ready.notify_all();
-    return id;
+    return queue.back().id;
   }
 
 public:
-
   void cancel(JobId id) {
-    std::function<void()> dropped;
-    {
-      std::lock_guard lock(mutex);
-      for (auto *queue : {&foreground, &background})
-        std::erase_if(*queue, [&](const Job &job) {
-          if (job.id != id || !job.cancellable)
-            return false;
-          dropped = job.dropped;
-          return true;
-        });
-      for (auto &slot : running)
-        if (slot && slot->id == id && slot->cancellable)
-          slot->stop.request_stop();
-      std::erase_if(mailbox, [id](const Done &done) { return done.id == id; });
-    }
-    if (dropped)
-      dropped();
+    std::lock_guard lock(mutex);
+    for (auto *queue : {&foreground, &background})
+      std::erase_if(*queue, [id](const Job &job) { return job.id == id; });
+    for (auto &slot : running)
+      if (slot && slot->id == id) slot->stop.request_stop();
+    std::erase_if(mailbox, [id](const Done &done) { return done.id == id; });
   }
 
   size_t drain() {
