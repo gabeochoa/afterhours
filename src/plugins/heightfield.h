@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -70,9 +69,7 @@ struct Heightfield {
     return n;
   }
 
-  // tile_cols/tile_rows are cell spans: vertices per side = span + 1, clamped
-  // to the field. Empty mesh when invalid, span <= 0, or nothing remains after
-  // clamping (e.g. a 1x1 span at the last vertex has no neighbour to span to).
+  // Cell spans, vertices span+1; empty if nothing remains clamped.
   [[nodiscard]] HeightfieldMesh build_tile_mesh(int tile_col, int tile_row,
                                                 int tile_cols, int tile_rows) const {
     HeightfieldMesh m;
@@ -88,8 +85,8 @@ struct Heightfield {
         m.positions.insert(m.positions.end(), {x, height_at_grid(c, r), z});
         Vector3Type n = normal_at(x, z);
         m.normals.insert(m.normals.end(), {n.x, n.y, n.z});
-        m.uvs.insert(m.uvs.end(), {cols > 1 ? float(c) / float(cols - 1) : 0.f,
-                                   rows > 1 ? float(r) / float(rows - 1) : 0.f});
+        m.uvs.insert(m.uvs.end(), {float(c) / float(cols - 1),
+                                   float(r) / float(rows - 1)});
       }
     }
     for (int r = 0; r + 1 < m.vertex_rows; r++) {
