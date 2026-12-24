@@ -618,6 +618,8 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     auto &color = entity.get<HasColor>();
     if (config.hover_color.has_value() || !overlay)
       color.hover_color = config.hover_color;
+    if (config.pressed_color.has_value() || !overlay)
+      color.pressed_color = config.pressed_color;
     if (config.skip_hover_override.has_value() || !overlay)
       color.skip_hover_override = config.skip_hover_override.value_or(false);
     if (config.bg_inset.has_value() || !overlay)
