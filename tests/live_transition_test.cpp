@@ -1,8 +1,3 @@
-// LiveTransition has to prove the outgoing scene moved during the fade, not
-// just that its alpha maths works. Both scenes carry an update counter and a
-// square that travels with their own clock, and the test finds that square in
-// the composited pixels at t=0.25 and t=0.75. The frozen ScreenTransition
-// renders the same moment for comparison.
 #define FMT_HEADER_ONLY
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
@@ -24,9 +19,6 @@ static bool near(float a, float b, float eps = 0.001f) {
 }
 static constexpr int W = 640, H = 360;
 
-// A scene whose square travels 300px per second of its own time. The two
-// scenes use different lanes and channels so each square stays findable after
-// they're blended together.
 struct Moving {
   const char *name;
   Color bg, square, ink;
@@ -59,7 +51,6 @@ static Moving lab_scene() {
           {100, 240, 200, 255}, 230.f, 500.f, -200.f};
 }
 
-// Centre of the pixels in a lane whose chosen channel clears the background.
 static float lane_centre_x(const RGBACapture &c, int y0, int y1, int channel,
                            int threshold, int &count) {
   double sum = 0;
@@ -86,8 +77,6 @@ static RGBACapture grab(graphics::RenderTextureType &rt) {
 }
 
 int main() {
-  // Progress reporting needs no targets, so a game applying the fade itself
-  // never calls init().
   {
     Moving out = boot_scene(), in = lab_scene();
     LiveTransition t;
@@ -128,8 +117,6 @@ int main() {
     return failures ? 1 : 0;
   }
 
-  // Before: the snapshot. The game keeps running the outgoing scene, and it
-  // makes no difference to what's on screen.
   float frozen_x = 0.f;
   {
     Moving out = boot_scene(), in = lab_scene();
@@ -162,7 +149,6 @@ int main() {
     unload_render_texture(frame);
   }
 
-  // After: both scenes live, sampled at a quarter and three quarters.
   {
     Moving out = boot_scene(), in = lab_scene();
     LiveTransition t;
@@ -201,7 +187,6 @@ int main() {
     unload_render_texture(frame);
   }
 
-  // The shot: the same halfway moment the snapshot froze.
   {
     Moving out = boot_scene(), in = lab_scene();
     LiveTransition t;
