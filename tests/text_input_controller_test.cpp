@@ -4,8 +4,6 @@
 #include <afterhours/src/plugins/e2e_testing/test_input.h>
 #include <afterhours/src/plugins/ui/text_input/component.h>
 
-#include <filesystem>
-#include <fstream>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -60,8 +58,6 @@ TEST(a_new_field_takes_focus_selection_and_the_queued_key) {
   ImmTestHarness h;
   std::string query;
   TextInputController find;
-  // Cmd+F, handled before the field has ever built, with the first
-  // keystroke already in the queue behind it.
   find.set_text("last query").request_focus().select_all();
   CHECK(find.has_pending_requests());
 
@@ -69,8 +65,6 @@ TEST(a_new_field_takes_focus_selection_and_the_queued_key) {
   testing::test_input::push_char('x');
   auto result = emit(h, query, find);
 
-  // Typing replaced the selected text in that first build, which is the
-  // whole point: focusing the returned entity would have missed the key.
   CHECK(query == "x");
   CHECK(static_cast<bool>(result));
   CHECK(state_of(result).is_focused);
@@ -114,9 +108,6 @@ TEST(set_text_is_a_host_replacement_and_selection_reads_the_new_text) {
   controller.set_text("caf\xFF").select(1, 3);
   auto again = emit(h, text, controller);
 
-  // Invalid UTF-8 is sanitized on the way in and the bound string is told,
-  // the widget does not report a user edit, and nothing indexes the old
-  // text any more.
   CHECK(text == std::string("caf\xEF\xBF\xBD"));
   CHECK(!static_cast<bool>(again));
   CHECK(state.scroll_offset_x == 0.f);
@@ -127,7 +118,6 @@ TEST(set_text_is_a_host_replacement_and_selection_reads_the_new_text) {
 
 TEST(a_range_keeps_its_direction_and_snaps_to_graphemes) {
   ImmTestHarness h;
-  // a, then e + combining acute (bytes 1..4), then z.
   std::string text = "ae\xCC\x81z";
   TextInputController controller;
   controller.select(99, 2);
@@ -136,8 +126,6 @@ TEST(a_range_keeps_its_direction_and_snaps_to_graphemes) {
 
   CHECK(state.selection_anchor.has_value());
   CHECK(*state.selection_anchor == text.size());
-  // 2 is inside the combining sequence; the caret end snaps to its start,
-  // and it is still the caret end rather than the smaller number.
   CHECK(state.cursor_position == 1);
   CHECK(state.selected_text() == std::string("e\xCC\x81z"));
 
@@ -158,7 +146,6 @@ TEST(selecting_does_not_steal_focus_and_focus_keeps_the_caret) {
 
   controller.request_focus();
   (void)emit(h, text, controller);
-  // Tab selects everything; a caller asking only for focus did not.
   CHECK(state_of(result).is_focused);
   CHECK(!state_of(result).has_selection());
   CHECK(state_of(result).cursor_position == 2);
@@ -214,85 +201,27 @@ TEST(the_last_request_of_a_kind_wins_and_clearing_drops_the_batch) {
 TEST(render_a_field_the_controller_opened) {
   ImmTestHarness h;
   std::string query;
-  std::string note = "Quarterly report";
   TextInputController find;
-  TextInputController idle;
-
-  auto build = [&] {
-    h.begin_frame();
-    auto screen = div(
-        h.context(), mk(h.root(), 0),
-        ComponentConfig{}
-            .with_size(ComponentSize{pixels(800.f), pixels(600.f)})
-            .with_custom_background(Color{15, 18, 25, 255})
-            .with_flex_direction(FlexDirection::Column)
-            .with_padding(Padding::all(pixels(48.f)))
-            .with_gap(pixels(22.f))
-            .with_debug_name("shot_root"));
-    div(h.context(), mk(screen.ent(), 90),
-        ComponentConfig{}
-            .with_label("A find field, opened by its controller")
-            .with_size(ComponentSize{pixels(560.f), pixels(34.f)})
-            .with_custom_text_color(Color{238, 242, 250, 255})
-            .with_font_size(pixels(25.f)));
-    div(h.context(), mk(screen.ent(), 91),
-        ComponentConfig{}
-            .with_label("Focused, with only the last word selected")
-            .with_size(ComponentSize{pixels(460.f), pixels(24.f)})
-            .with_custom_text_color(Color{150, 162, 182, 255})
-            .with_font_size(pixels(17.f)));
-    imm::text_input(
-        h.context(), mk(screen.ent(), 1), query, find,
-        ComponentConfig{}
-            .with_size(ComponentSize{pixels(520.f), pixels(52.f)})
-            .with_custom_background(Color{29, 35, 49, 255})
-            .with_custom_text_color(Color{240, 244, 252, 255})
-            .with_font_size(pixels(21.f))
-            .with_corner_radius(10.f)
-            .with_placeholder("Find"));
-    div(h.context(), mk(screen.ent(), 92),
-        ComponentConfig{}
-            .with_label("The field nobody asked anything of")
-            .with_size(ComponentSize{pixels(460.f), pixels(24.f)})
-            .with_custom_text_color(Color{150, 162, 182, 255})
-            .with_font_size(pixels(17.f)));
-    imm::text_input(
-        h.context(), mk(screen.ent(), 2), note, idle,
-        ComponentConfig{}
-            .with_size(ComponentSize{pixels(520.f), pixels(52.f)})
-            .with_custom_background(Color{29, 35, 49, 255})
-            .with_custom_text_color(Color{240, 244, 252, 255})
-            .with_font_size(pixels(21.f))
-            .with_corner_radius(10.f));
-    h.layout_only();
-  };
-
-  // One layout pass first, as every new field needs before its padding and
-  // caret geometry converge; the requests are made between frames.
-  build();
+  (void)emit(h, query, find);
   find.set_text("invoice total").request_focus().select(8, 13);
-  build();
+  (void)emit(h, query, find);
   CHECK(query == "invoice total");
-  CHECK(h.find("selection") != nullptr);
-  CHECK(h.find("selection")->rect().width > 20.f);
-
+  const RectangleType sel = h.find("selection")->rect();
+  CHECK(sel.width > 20.f);
   graphics::begin_frame();
-  graphics::clear_background(Color{15, 18, 25, 255});
+  graphics::clear_background(Color{0, 0, 0, 255});
   RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
       h.root(), h.context(), fonts(), 0.f);
   graphics::end_frame();
-  auto png = capture_render_texture_png(graphics::get_render_texture());
-  CHECK(png.has_value());
-  if (!png)
-    return;
-  std::filesystem::create_directories("/tmp/ah-wm-ui-shots");
-  const std::filesystem::path out =
-      "/tmp/ah-wm-ui-shots/wm-text-input-doors.png";
-  std::ofstream file(out, std::ios::binary);
-  file.write(reinterpret_cast<const char *>(png->bytes.data()),
-             static_cast<std::streamsize>(png->bytes.size()));
-  file.close();
-  CHECK(std::filesystem::file_size(out) > 1000);
+  auto cap = capture_render_texture_rgba(graphics::get_render_texture());
+  CHECK(cap.has_value());
+  int blue = 0;
+  for (int y = int(sel.y); y < sel.y + sel.height; ++y)
+    for (int x = int(sel.x); x < sel.x + sel.width; ++x) {
+      const size_t o = (size_t(y) * cap->width + size_t(x)) * 4;
+      if (cap->pixels[o + 2] > cap->pixels[o] + 20) ++blue;
+    }
+  CHECK(blue > sel.width * sel.height / 2);
 }
 
 int main() {

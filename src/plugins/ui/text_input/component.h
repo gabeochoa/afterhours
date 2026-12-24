@@ -95,8 +95,6 @@ inline size_t pixel_x_to_byte_offset(const std::string &text, float local_x,
 /// @param ep_pair Entity-parent pair for hierarchy
 /// @param text Reference to the string that will be edited
 /// @param config Component configuration
-/// @param controller Pending set/focus/select requests, if any. The
-///        TextInputController overload below is the spelling callers use.
 ///
 /// Features:
 /// - Click to focus, keyboard input when focused
@@ -122,11 +120,6 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   using InputAction =
       typename std::remove_reference_t<decltype(ctx)>::value_type;
 
-  // Consumed before anything reads the field, so a request made before the
-  // field existed lands in its first build rather than the one after. A
-  // pending replacement wins over the bound string and then goes through
-  // the same external-replacement sync a host write does: one path decides
-  // what happens to the caret, the selection and the undo history.
   TextInputController::Pending pending =
       controller ? controller->take_pending()
                  : TextInputController::Pending{};
@@ -159,8 +152,6 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
 
   if (replacement_changed)
     state.scroll_offset_x = 0.f;
-  // Before the display text and caret are read below, so the selection
-  // that paints this frame is the one that was asked for.
   if (pending.selection)
     detail::apply_selection_request(state, *pending.selection);
 
@@ -328,9 +319,6 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
-  // After the field and its FocusProxy exist -- focusing the wrapper
-  // before that would leave focus on an entity with no listener for Tab
-  // to ask -- and before focus is read, painted or fed this frame's keys.
   if (pending.focus && !state.disabled) {
     ctx.set_focus(entity.id);
     reset_blink(state);
@@ -348,9 +336,6 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   // Mouse clicks position the cursor via the click listener instead.
   if (state.is_focused && !state.was_focused) {
     bool mouse_caused_focus = ctx.focus_modality == FocusSource::Pointer;
-    // A caller who asked for focus, a caret or a selection in this batch
-    // has already said where the caret goes; Tab's select-everything must
-    // not answer over them.
     const bool caller_placed_caret =
         pending.focus || pending.selection.has_value();
     if (!mouse_caused_focus && !caller_placed_caret &&
@@ -867,9 +852,6 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   return result;
 }
 
-/// The same field, with a caller-owned controller for set / focus / select
-/// requests. See TextInputController: requests may be made before the field
-/// first builds, and each one runs once.
 ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
                          std::string &text, TextInputController &controller,
                          ComponentConfig config = ComponentConfig()) {
