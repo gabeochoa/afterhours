@@ -304,8 +304,6 @@ inline void prepare_font_texture(
   raylib::SetTextureFilter(
       font.texture,
       resolve_font_filter(atlas_config, font.texture.mipmaps));
-  // After the mipmaps, because they are a third of what the atlas costs. Every
-  // font load in this header ends here, the bundled default included.
   gpu_ledger::record_raylib_texture(font.texture);
 }
 

@@ -1102,8 +1102,6 @@ read_texture_rgba(TextureType texture,
 inline void unload_texture(TextureType &texture) {
   if (texture.id != 0) {
     gpu_ledger::erase_raylib_texture(texture);
-    // A depth handle from load_texture_depth has no pixel format, and may be
-    // a renderbuffer rather than a texture.
     if (texture.format == 0)
       gpu_ledger::erase(gpu_ledger::Resource::Renderbuffer, texture.id);
     raylib::UnloadTexture(texture);
@@ -1114,8 +1112,6 @@ inline void unload_texture(TextureType &texture) {
 inline void gen_texture_mipmaps(TextureType &texture) {
   if (texture.id != 0) {
     raylib::GenTextureMipmaps(&texture);
-    // A third larger than it was, and the ledger is keyed by id so this
-    // replaces the entry rather than adding a second texture.
     gpu_ledger::record_raylib_texture(texture);
   }
 }

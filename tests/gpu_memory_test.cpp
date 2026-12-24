@@ -1,8 +1,3 @@
-// graphics::gpu_bytes_in_use (hanabi #126), by exact delta.
-//
-// A ledger that is merely plausible is the w*h*4 guess this replaces, so every
-// check here is an arithmetic answer: a mip chain, sokol's renaming slots, an
-// MSAA target's samples and resolve image, a font atlas doubling.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -49,7 +44,6 @@ int main() {
     std::printf("SKIP: headless init failed\n");
     return 0;
   }
-  // The headless target alone: colour and depth, four bytes a pixel each.
   std::printf("after init: %zu bytes, %zu images\n", g::gpu_bytes_in_use(),
               g::gpu_image_count());
   check(g::gpu_bytes_in_use() == 64 * 64 * 4 * 2,
@@ -61,7 +55,6 @@ int main() {
       AFTERHOURS_TEST_FIXTURES "/AtkinsonHyperlegible-Regular.ttf");
 #ifdef AFTER_HOURS_SOKOL
   check(font.id != FONS_INVALID, "font loads");
-  // R8, dynamic, so two renaming slots: twice the atlas a caller would guess.
   check_delta(before, 2048 * 2048 * 2, "the font atlas, both slots");
   check(g::gpu_image_count() == 3, "counted as one image");
 
@@ -89,7 +82,6 @@ int main() {
   TextureType texture =
       afterhours::load_texture_from_rgba(pixels.data(), 64, 32);
 #ifdef AFTER_HOURS_SOKOL
-  // Base plus six mips, times the two textures a dynamic image really is.
   check_delta(before, (2048 + 512 + 128 + 32 + 8 + 2 + 1) * 4 * 2,
               "a texture is its mip chain times its renaming slots");
 #else
@@ -140,7 +132,6 @@ int main() {
   afterhours::unload_vertex_buffer(buffer);
   check(g::gpu_bytes_in_use() == before, "and freed apart from them");
 
-  // The instrument's actual job: churn is flat, a leak is not.
   before = g::gpu_bytes_in_use();
   for (int i = 0; i < 200; ++i) {
     TextureType each = afterhours::load_texture_from_rgba(pixels.data(), 64, 32);

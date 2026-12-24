@@ -271,28 +271,19 @@ inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
 
 inline bool g_sgl_ready = false;
 
-// The ledger's sokol half (gpu_memory.h). Every image and buffer the backend
-// makes goes through these, so a failure path that destroys what it just made
-// takes the bytes back out without having to remember to.
 inline std::size_t gpu_image_bytes(sg_image image) {
   const sg_image_desc desc = sg_query_image_desc(image);
   if (desc.width <= 0 || desc.height <= 0)
     return 0;
-  std::size_t bytes = 0;
-  for (int mip = 0; mip < std::max(1, desc.num_mipmaps); ++mip) {
-    const int width = std::max(desc.width >> mip, 1);
-    const int height = std::max(desc.height >> mip, 1);
-    const int surface =
-        sg_query_surface_pitch(desc.pixel_format, width, height, 1);
-    if (surface > 0)
-      bytes += static_cast<std::size_t>(surface);
-  }
+  const std::size_t bytes = gpu_ledger::mip_chain_bytes(
+      desc.width, desc.height, desc.num_mipmaps, [&](int w, int h) {
+        return sg_query_surface_pitch(desc.pixel_format, w, h, 1);
+      });
   const std::size_t slices =
       desc.type == SG_IMAGETYPE_CUBE
           ? 6
           : static_cast<std::size_t>(std::max(1, desc.num_slices));
-  // Renaming slots are real textures: a dynamic image, which is what every
-  // loaded texture here is, holds SG_NUM_INFLIGHT_FRAMES of them.
+  // Renaming slots are real textures; every loaded texture here is dynamic.
   const std::size_t slots =
       static_cast<std::size_t>(std::max(1, sg_query_image_info(image).num_slots));
   return bytes * slices *

@@ -238,10 +238,7 @@ inline std::size_t font_atlas_bytes() {
   return font_atlas_bytes(graphics::metal_detail::g_fons_ctx);
 }
 
-// The live atlas in the GPU ledger. Sokol's fontstash keeps its image private
-// and makes it dynamic, so the resident size is the R8 atlas times the renaming
-// slots -- twice what font_atlas_bytes() reports, which is the atlas itself.
-// A context a test made is not the backend's and is not counted.
+// Fontstash keeps its dynamic image private, so count the R8 atlas per slot.
 inline void record_font_atlas(FONScontext *ctx) {
   if (!ctx || ctx != graphics::metal_detail::g_fons_ctx)
     return;
