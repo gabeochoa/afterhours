@@ -19,14 +19,8 @@
 #   RAYLIB_WEB_SRC := /path/to/raylib   # source tree with PLATFORM_WEB .a
 #   include vendor/afterhours/tools/web.mk
 #
-# WEB_SRCS may list .cpp, .cc and .c files, which matters because settings
-# needs vendor/yyjson/yyjson.c compiled as C. The sokol implementation TU is
-# added for you unless WEB_SRCS already names one. `make web-test` boots the
-# build in headless Chrome through tools/web_smoke_test.py; WEB_TEST_ARGS
-# passes it things only the game knows, like the save it should find:
-#
-#   WEB_TEST_ARGS := --query testsave=1 --expect-storage my_save_v2
-#
+# .cpp/.cc/.c allowed (yyjson stays C); shared sokol TU added unless named.
+# WEB_TEST_ARGS := --query testsave=1 --expect-storage my_save_v2
 # Optional before include:
 #   define WEB_STAGE_TRIM
 #   	rm -rf $(1)/dev_only_assets
@@ -36,9 +30,7 @@
 #   - no ALLOW_MEMORY_GROWTH (miniaudio ScriptProcessorNode + HEAPF32 views)
 #   - EXPORTED_RUNTIME_METHODS includes HEAPF32
 #   - ASYNCIFY for a blocking main loop
-# Sokol gets the opposite memory setting, because sokol_app drives
-# requestAnimationFrame and no miniaudio heap view has to survive growth. Its
-# flags come from examples/web and plant-the-wasteland, which shipped them.
+# Sokol allows growth: requestAnimationFrame, no miniaudio heap view.
 
 # Directory of this file (…/afterhours/tools/), even when included from a game.
 AH_WEB_MK_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
@@ -57,8 +49,7 @@ WEB_TITLE ?= $(WEB_NAME)
 WEB_RESOURCES_DIR ?= resources
 OBJ_DIR ?= ./output
 
-# Pin <afterhours/...> to this checkout whatever its directory is called; a
-# bare -isystem on the parent silently picks up a sibling clone.
+# Pin <afterhours/...> to this checkout, not a sibling clone.
 AH_WEB_INCLUDE_ROOT := $(abspath $(OBJ_DIR))/.afh-include
 $(shell mkdir -p '$(AH_WEB_INCLUDE_ROOT)' && ln -sfn '$(AH_WEB_ROOT)' '$(AH_WEB_INCLUDE_ROOT)/afterhours')
 
@@ -84,8 +75,7 @@ ifeq ($(shell command -v em++ >/dev/null 2>&1 && echo ok),)
   ifneq ($(wildcard $(EMSCRIPTEN)/em++)$(wildcard $(EMSCRIPTEN)/em++.bat),)
     export PATH := $(EMSCRIPTEN_PATH):$(EMSDK_PATH)/upstream/bin:$(EMSDK_NODE_PATH)/bin:$(EMSDK_PATH):$(PATH)
     export EMSDK
-    # Full paths, not just PATH: the make 3.81 macOS ships looks for a recipe
-    # program in the PATH it started with, so exporting a new one isn't enough.
+    # Make 3.81 searches its starting PATH, so use full paths.
     EMXX ?= $(EMSCRIPTEN_PATH)/em++
     EMCC ?= $(EMSCRIPTEN_PATH)/emcc
   endif
@@ -117,12 +107,9 @@ endif
 ifneq ($(filter-out %.cpp %.cc %.c,$(WEB_SRCS)),)
 $(error WEB_SRCS may only list .cpp, .cc and .c files, not: $(filter-out %.cpp %.cc %.c,$(WEB_SRCS)))
 endif
-WEB_OBJS := $(patsubst %.cpp,$(WEB_OBJ)/%.o,$(filter %.cpp,$(WEB_SRCS))) \
-	$(patsubst %.cc,$(WEB_OBJ)/%.o,$(filter %.cc,$(WEB_SRCS))) \
-	$(patsubst %.c,$(WEB_OBJ)/%.o,$(filter %.c,$(WEB_SRCS)))
+WEB_OBJS := $(addprefix $(WEB_OBJ)/,$(addsuffix .o,$(basename $(WEB_SRCS))))
 ifeq ($(WEB_BACKEND),sokol)
 ifeq ($(filter %sokol_impl.cc %sokol_impl.cpp,$(WEB_SRCS)),)
-# The one sokol implementation TU, shared rather than copied per game.
 WEB_SOKOL_IMPL ?= $(AH_WEB_ROOT)/examples/web/sokol_impl.cc
 WEB_OBJS += $(WEB_OBJ)/afterhours/sokol_impl.o
 endif
@@ -178,8 +165,7 @@ define WEB_STAGE_TRIM
 endef
 endif
 
-# Only on the raylib backend: the default F:/ path has a colon in it, which
-# make reads as a broken target pattern and refuses the whole file.
+# Raylib only: F:/ colon breaks make's target pattern.
 ifeq ($(WEB_BACKEND),raylib)
 $(RAYLIB_WEB_A):
 	@$(MAKE) web-raylib
@@ -207,16 +193,17 @@ endif
 	@sed 's/WEB_TITLE_PLACEHOLDER/$(WEB_TITLE)/g' $(AH_WEB_SHELL_SRC) > $(WEB_SHELL)
 
 AH_WEB_DEPFLAGS = -MD -MP -MF $(@:.o=.d) -MT $@
+define AH_WEB_COMPILE_CXX
+	$(WEB_CHECK_EMCC)
+	@mkdir -p $(dir $@)
+	$(EMXX) $(WEB_CXXFLAGS) $(AH_WEB_DEPFLAGS) -c $< -o $@
+endef
 
 $(WEB_OBJ)/%.o: %.cpp | $(AH_WEB_BACKEND_DEPS)
-	$(WEB_CHECK_EMCC)
-	@mkdir -p $(dir $@)
-	$(EMXX) $(WEB_CXXFLAGS) $(AH_WEB_DEPFLAGS) -c $< -o $@
+	$(AH_WEB_COMPILE_CXX)
 
 $(WEB_OBJ)/%.o: %.cc | $(AH_WEB_BACKEND_DEPS)
-	$(WEB_CHECK_EMCC)
-	@mkdir -p $(dir $@)
-	$(EMXX) $(WEB_CXXFLAGS) $(AH_WEB_DEPFLAGS) -c $< -o $@
+	$(AH_WEB_COMPILE_CXX)
 
 $(WEB_OBJ)/%.o: %.c | $(AH_WEB_BACKEND_DEPS)
 	$(WEB_CHECK_EMCC)
@@ -225,9 +212,7 @@ $(WEB_OBJ)/%.o: %.c | $(AH_WEB_BACKEND_DEPS)
 
 ifneq ($(WEB_SOKOL_IMPL),)
 $(WEB_OBJ)/afterhours/sokol_impl.o: $(WEB_SOKOL_IMPL)
-	$(WEB_CHECK_EMCC)
-	@mkdir -p $(dir $@)
-	$(EMXX) $(WEB_CXXFLAGS) $(AH_WEB_DEPFLAGS) -c $< -o $@
+	$(AH_WEB_COMPILE_CXX)
 endif
 
 web-build: $(AH_WEB_BACKEND_DEPS) web-stage-resources $(WEB_OBJS)

@@ -1,21 +1,7 @@
 #!/usr/bin/env python3
-"""Boot a web build in headless Chrome and fail if it isn't really running.
+"""Boot a web build in headless Chrome; stdlib only, real PNG pixels.
 
-    python3 tools/web_smoke_test.py --dir output/web
-    python3 tools/web_smoke_test.py --dir output/web --query testsave=1 \\
-        --expect-storage replant_save_v2 --expect-storage UlBMM
-
-A wasm build that links proves very little: the canvas can be blank, a JS
-exception can stop the first frame, and a save can quietly go nowhere. This
-serves the directory itself (so it also sees the requests the page made),
-loads it, and checks the artifacts, the browser log, the HTTP status of
-every request, the pixels in the screenshot, and any localStorage markers
-the game says its first run should leave behind.
-
-Standard library only, including the PNG reader. The donor in
-plant-the-wasteland used Pillow when it happened to be installed and fell
-back to a file-size guess when it wasn't, which is exactly the sort of check
-that passes on a blank canvas.
+    python3 tools/web_smoke_test.py --dir output/web --query testsave=1 --expect-storage save
 """
 
 from __future__ import annotations
@@ -161,7 +147,6 @@ class RecordingHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
     def send_response(self, code, message=None):
-        # Only real requests count; send_error comes back through here too.
         if getattr(self, "path", None):
             self.requests.append((self.path, code))
         super().send_response(code, message)
@@ -169,8 +154,7 @@ class RecordingHandler(http.server.SimpleHTTPRequestHandler):
 
 class LocalServer(http.server.ThreadingHTTPServer):
     def server_bind(self):
-        # HTTPServer looks the host up by name here, which took 35 seconds on
-        # one machine for a server that only ever talks to 127.0.0.1.
+        # Avoid HTTPServer hostname lookup for 127.0.0.1.
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 

@@ -1,7 +1,4 @@
-// web_smoke_gate_test.cpp
-// Runs tools/test_web_smoke.py, because CI builds and runs these binaries and
-// never calls a target that would find a Python test on its own. The count is
-// checked too: a unittest run that collected nothing still exits zero.
+// Python tests plus count check: collecting nothing must not pass.
 
 #include <array>
 #include <cstdio>

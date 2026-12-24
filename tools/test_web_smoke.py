@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for web_smoke_test and the sokol branch of web.mk.
-
-Chrome is a fake executable here: it really fetches the page and the wasm
-from the smoke test's own server on port 0, then writes the screenshot and
-browser profile the test asked for. That keeps CI free of a browser and a
-toolchain while still running the detection logic end to end, including the
-ways a web build actually breaks.
-
-Run: python3 -m unittest test_web_smoke (in tools/).
-"""
+"""Fake Chrome really fetches from the smoke server; no browser/toolchain in CI."""
 
 from __future__ import annotations
 
