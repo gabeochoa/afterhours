@@ -65,13 +65,6 @@ The plot shares axes across series, displays bounds and a legend, handles empty 
 
 `random::weighted_pick` in `src/plugins/random.h` takes a `RNGStream`, a span of items, and an integer weight callback, plus an optional eligibility callback. Ineligible and zero-weight items leave the weight total too, so a director that excludes yesterday's events draws exactly like a table without them, and a pick with nothing eligible returns nothing without consuming a roll. `random::ShuffleBag` draws without replacement and refills when empty; the seam between cycles doesn't repeat when the bag allows it, and duplicates are how you weight a bag.
 
-```cpp
-auto event = random::weighted_pick(rng, std::span<const EventDef>(defs),
-    [](const EventDef &d) { return d.weight; },
-    [&](const EventDef &d) { return !fired_yesterday.contains(d.type); });
-random::ShuffleBag<int> lines({0, 1, 2, 3});
-```
-
 ## File watching
 
 Include `src/plugins/file_watcher.h` and compile `file_watcher.cpp`. Other platforms expose the same API and return `Unsupported` from `start`.

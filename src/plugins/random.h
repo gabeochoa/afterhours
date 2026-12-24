@@ -80,8 +80,7 @@ static_assert(InstallablePlugin<RandomPlugin>);
 
 namespace random {
 
-// Ineligible and zero-weight items leave the total too, so adding a
-// gated event doesn't shift low-tier sequences.
+// Ineligible/zero-weight items leave the total, so they don't shift sequences.
 template <typename T, typename Weight, typename Eligible>
 [[nodiscard]] std::optional<std::size_t>
 weighted_index(RNGStream &rng, std::span<const T> items, Weight weight,
@@ -100,7 +99,7 @@ weighted_index(RNGStream &rng, std::span<const T> items, Weight weight,
     roll -= weight(items[i]);
     if (roll < 0) return i;
   }
-  return std::nullopt; // unreachable unless a callback changed its answer
+  return std::nullopt;
 }
 
 template <typename T, typename Weight, typename Eligible>
@@ -119,8 +118,7 @@ weighted_pick(RNGStream &rng, std::span<const T> items, Weight weight) {
   return weighted_pick(rng, items, weight, [](const T &) { return true; });
 }
 
-// Draws without replacement, then refills. Duplicates in the bag are
-// how you weight it.
+// Draws without replacement, then refills; duplicates weight it.
 template <typename T> struct ShuffleBag {
   ShuffleBag() = default;
   explicit ShuffleBag(std::vector<T> items) : items(std::move(items)) {}
@@ -165,6 +163,6 @@ private:
   std::optional<T> last;
 };
 
-} // namespace random
+}
 
 } // namespace afterhours

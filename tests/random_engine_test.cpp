@@ -230,14 +230,11 @@ void test_weighted_pick() {
     if (!picked) { CHECK(picked.has_value()); return; }
     counts[static_cast<std::size_t>(picked->type)]++;
   }
-  // Seeded, so this is a fixed draw: 10/10/3 of 23000, well inside 5%.
   CHECK(counts[0] > 9500 && counts[0] < 10500);
   CHECK(counts[1] > 9500 && counts[1] < 10500);
   CHECK(counts[2] > 2700 && counts[2] < 3300);
   CHECK(counts[3] == 0 && counts[4] == 0);
 
-  // The director shape: yesterday's and today's types leave the set and
-  // the total, so a gated table draws like the table without them.
   const std::vector<int> fired = {0, 2};
   auto eligible = [&](const Event &e) {
     return std::find(fired.begin(), fired.end(), e.type) == fired.end();
@@ -258,7 +255,6 @@ void test_weighted_pick() {
   CHECK(!random::weighted_pick(empty_rng, std::span<const Event>(zeroes), weight));
   CHECK(!random::weighted_pick(empty_rng, std::span<const Event>(events), weight,
                                [](const Event &) { return false; }));
-  // A refused pick consumes no roll.
   RNGStream fresh(std::uint32_t{1});
   CHECK(empty_rng.get_int(0, 1000000) == fresh.get_int(0, 1000000));
 }
@@ -283,7 +279,6 @@ void test_shuffle_bag() {
     CHECK(bag.remaining() == 0);
   }
 
-  // Same seed, same order; reset forgets the seam.
   RNGStream a(std::uint32_t{9}), b(std::uint32_t{9});
   random::ShuffleBag<int> first({0, 1, 2, 3}), second({0, 1, 2, 3});
   bool same = true;
