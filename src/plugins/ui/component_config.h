@@ -276,6 +276,12 @@ struct ComponentConfig {
   // reviewed change.
   bool widget_motion = false;
 
+  // A toggle_switch whose whole row is the target: at least 44px tall, the
+  // track sized in h720 units, and the track lightened while the row is
+  // hovered. Separate from widget_motion, because a bigger hit target is
+  // not an animation.
+  bool toggle_row_target = false;
+
   // Text area (multiline) configuration
   std::optional<Size> text_area_line_height; // Line height (default: 20px)
   bool text_area_word_wrap = true;           // Enable word wrapping
@@ -568,6 +574,10 @@ struct ComponentConfig {
   /// transforms land and opacity or colour keeps a short fade.
   ComponentConfig &with_widget_motion(bool on = true) {
     widget_motion = on;
+    return *this;
+  }
+  ComponentConfig &with_toggle_row_target(bool on = true) {
+    toggle_row_target = on;
     return *this;
   }
 
@@ -1720,6 +1730,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.dropdown_label_width = overrides.dropdown_label_width;
     if (overrides.widget_motion)
       merged.widget_motion = true;
+    if (overrides.toggle_row_target)
+      merged.toggle_row_target = true;
 
     // Button and icon
     if (overrides.button_variant != ButtonVariant::Filled)

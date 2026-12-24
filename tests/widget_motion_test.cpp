@@ -1,6 +1,7 @@
 // widget_motion_test.cpp
 // Opt-in motion the imm widgets own themselves: dropdown tray presence and
-// chevron, the tab indicator's single Rect track, and the index-slide helper.
+// chevron, the tab indicator's single Rect track, the index-slide helper,
+// and the checkbox, radio and toggle state changes.
 //
 // Every case builds the real widget for several frames and advances the
 // entity tracks the way AdvanceTracks does, then reads the tree the renderer
@@ -387,6 +388,308 @@ TEST(reduced_motion_puts_the_indicator_straight_on_the_new_tab) {
   h.layout_only();
   CHECK_APPROX(h.find("tab_indicator")->rect().x, h.find("tab_2")->rect().x);
   motion::set_reduced(false);
+}
+
+TEST(draw_partial_measures_along_the_path_not_per_segment) {
+  const Vector2Type path[] = {{0.f, 0.f}, {10.f, 0.f}, {10.f, 30.f}};
+  std::vector<std::pair<Vector2Type, Vector2Type>> lines;
+  auto sink = [&](Vector2Type a, Vector2Type b, float, Color) {
+    lines.push_back({a, b});
+  };
+  draw_partial(path, 0.5f, 2.f, Color{255, 255, 255, 255}, sink);
+  CHECK(lines.size() == 2);
+  if (lines.size() == 2) {
+    CHECK(lines[0].second.x == 10.f);
+    CHECK_APPROX(lines[1].second.y, 10.f); // half of 40, not half of each arm
+  }
+  lines.clear();
+  draw_partial(path, 0.f, 2.f, Color{}, sink);
+  CHECK(lines.empty());
+  draw_partial(path, 2.f, 2.f, Color{}, sink);
+  CHECK(lines.size() == 2 && lines[1].second.y == 30.f);
+}
+
+namespace {
+Entity &checkbox_indicator(Entity &row) {
+  return UICollectionHolder::getEntityForID(
+             row.get<UIComponent>().children.back())
+      .asE();
+}
+} // namespace
+
+TEST(an_animated_checkbox_draws_its_mark_in_and_crossfades_the_box) {
+  ImmTestHarness h;
+  bool value = false;
+  auto emit = [&] {
+    return checkbox(h.context(), mk(h.root(), 0), value,
+                    ComponentConfig{}
+                        .with_size({pixels(48), pixels(48)})
+                        .with_widget_motion());
+  };
+  h.begin_frame();
+  auto row = emit();
+  h.layout_only();
+  Entity &box = checkbox_indicator(row.ent());
+  CHECK(!box.has<HasCheckboxMark>());
+  const Color off = box.get<HasColor>().color();
+  CHECK(off.r == h.context().theme.surface.r);
+
+  value = true;
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  advance(h, 0.06f);
+  h.begin_frame();
+  emit();
+  h.render();
+  CHECK(box.has<HasCheckboxMark>());
+  const float progress = box.get<HasCheckboxMark>().progress;
+  CHECK(progress > 0.1f && progress < 0.95f);
+  const Color mid = box.get<HasColor>().color();
+  CHECK(mid.b > off.b && mid.b < h.context().theme.primary.b);
+  // The renderer really drew a shorter mark than the finished one.
+  float drawn_length = 0.f;
+  for (const auto &line : h.drawn("line"))
+    if (line.entity_id == box.id)
+      drawn_length += std::hypot(line.rect.width, line.rect.height);
+  CHECK(drawn_length > 1.f);
+
+  advance(h, 0.2f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK_APPROX(box.get<HasCheckboxMark>().progress, 1.f);
+  CHECK(box.get<HasColor>().color().b == h.context().theme.primary.b);
+
+  value = false;
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(box.has<HasCheckboxMark>()); // it draws back out, it does not blink
+  advance(h, 0.2f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(!box.has<HasCheckboxMark>());
+  CHECK(box.get<HasColor>().color().b == off.b);
+}
+
+TEST(custom_checkbox_glyphs_keep_their_text_and_still_get_the_fade) {
+  ImmTestHarness h;
+  bool value = false;
+  auto emit = [&] {
+    return checkbox(h.context(), mk(h.root(), 0), value,
+                    ComponentConfig{}
+                        .with_size({pixels(64), pixels(48)})
+                        .with_checkbox_indicators("yes", "no")
+                        .with_widget_motion());
+  };
+  h.begin_frame();
+  auto row = emit();
+  h.layout_only();
+  value = true;
+  h.begin_frame();
+  emit();
+  advance(h, 0.05f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  Entity &box = checkbox_indicator(row.ent());
+  CHECK(!box.has<HasCheckboxMark>());
+  CHECK(box.get<HasLabel>().label == "yes");
+  CHECK(box.get<HasColor>().color().b > h.context().theme.surface.b);
+  CHECK(box.get<HasColor>().color().b < h.context().theme.primary.b);
+}
+
+TEST(reduced_motion_lands_the_mark_and_fades_the_box) {
+  ImmTestHarness h;
+  bool value = false;
+  auto emit = [&] {
+    return checkbox(h.context(), mk(h.root(), 0), value,
+                    ComponentConfig{}
+                        .with_size({pixels(48), pixels(48)})
+                        .with_widget_motion());
+  };
+  h.begin_frame();
+  auto row = emit();
+  h.layout_only();
+  motion::set_reduced(true);
+  value = true;
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  Entity &box = checkbox_indicator(row.ent());
+  CHECK(box.has<HasCheckboxMark>() &&
+        box.get<HasCheckboxMark>().progress == 1.f);
+  CHECK(box.get<HasColor>().color().b == h.context().theme.surface.b);
+  advance(h, 0.2f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(box.get<HasColor>().color().b == h.context().theme.primary.b);
+  motion::set_reduced(false);
+}
+
+TEST(a_radio_dot_pops_in_while_its_dash_gives_way) {
+  ImmTestHarness h;
+  size_t selected = 0;
+  auto emit = [&] {
+    return radio_group(h.context(), mk(h.root(), 0),
+                       std::array<std::string_view, 3>{"Day", "Week", "Month"},
+                       selected,
+                       ComponentConfig{}
+                           .with_size({pixels(240), pixels(44)})
+                           .with_widget_motion());
+  };
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  Entity *dot = ent(h, "radio_dot_1");
+  Entity *dash = ent(h, "radio_dash_1");
+  CHECK(dot && dash && dot != dash);
+  if (!dot || !dash)
+    return;
+  CHECK(opacity_of(*dot) == 0.f && opacity_of(*dash) == 1.f);
+
+  selected = 1;
+  h.begin_frame();
+  emit();
+  advance(h, 0.06f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  const float dot_scale = dot->get<HasUIModifiers>().scale;
+  CHECK(dot_scale > 0.1f && dot_scale < 1.1f);
+  CHECK(opacity_of(*dot) > 0.1f && opacity_of(*dot) < 1.f);
+  CHECK(opacity_of(*dash) > 0.f && opacity_of(*dash) < 0.9f);
+  CHECK(dash->get<HasUIModifiers>().scale < 1.f);
+
+  advance(h, 1.f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK_APPROX(dot->get<HasUIModifiers>().scale, 1.f);
+  CHECK(opacity_of(*dot) == 1.f && opacity_of(*dash) == 0.f);
+  CHECK(opacity_of(*ent(h, "radio_dot_0")) == 0.f); // the old one left too
+}
+
+TEST(holding_a_toggle_widens_the_knob_towards_the_middle) {
+  for (const bool on : {false, true}) {
+    ImmTestHarness h;
+    bool value = on;
+    auto emit = [&] {
+      return toggle_switch(h.context(), mk(h.root(), 0), value,
+                           ComponentConfig{}
+                               .with_size({pixels(260), pixels(44)})
+                               .with_label("Wi-Fi")
+                               .with_widget_motion());
+    };
+    // The knob travel is the older dt exponential; let it settle first.
+    for (int i = 0; i < 40; ++i) {
+      h.begin_frame();
+      emit();
+      h.layout_only();
+    }
+    UIComponent *track = h.find("toggle_track");
+    UIComponent *knob = h.find("toggle_knob");
+    CHECK(track && knob);
+    if (!track || !knob)
+      continue;
+    CHECK_APPROX(knob->rect().width, 20.f);
+    const Rectangle rest = knob->rect();
+
+    h.context().prev_active_id = track->id;
+    h.begin_frame();
+    emit();
+    advance(h, 0.05f);
+    h.begin_frame();
+    emit();
+    h.layout_only();
+    CHECK(knob->rect().width > 20.5f && knob->rect().width < 24.5f);
+    advance(h, 1.f);
+    h.begin_frame();
+    emit();
+    h.layout_only();
+    CHECK_APPROX(knob->rect().width, 24.f);
+    CHECK_APPROX(knob->rect().height, 20.f);
+    // The outer edge never moved, whichever end the knob is at.
+    if (on)
+      CHECK_APPROX(knob->rect().x + knob->rect().width, rest.x + rest.width);
+    else
+      CHECK_APPROX(knob->rect().x, rest.x);
+
+    h.context().prev_active_id = h.context().ROOT;
+    h.begin_frame();
+    emit();
+    advance(h, 1.f);
+    h.begin_frame();
+    emit();
+    h.layout_only();
+    CHECK_APPROX(knob->rect().width, 20.f);
+  }
+}
+
+TEST(a_toggle_row_target_is_tall_enough_and_the_whole_row_toggles) {
+  ImmTestHarness h;
+  bool value = false;
+  auto emit = [&] {
+    return toggle_switch(h.context(), mk(h.root(), 0), value,
+                         ComponentConfig{}
+                             .with_size({pixels(300), pixels(28)})
+                             .with_label("Bluetooth")
+                             .with_toggle_row_target()
+                             .with_debug_name("row"));
+  };
+  h.begin_frame();
+  auto row = emit();
+  h.layout_only();
+  CHECK(row.cmp().rect().height >= 44.f);
+  UIComponent *track = h.find("toggle_track");
+  CHECK(track != nullptr);
+  if (!track)
+    return;
+  // h720 units against this harness's 600px screen, and still a pill.
+  CHECK_APPROX(track->rect().width, 52.f * 600.f / 720.f);
+  CHECK_APPROX(track->rect().height, 28.f * 600.f / 720.f);
+  const Color rest = ent(h, "toggle_track")->get<HasColor>().color();
+
+  h.context().prev_hot_id = row.ent().id;
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  const Color hovered = ent(h, "toggle_track")->get<HasColor>().color();
+  CHECK(hovered.r > rest.r && hovered.g > rest.g);
+  h.context().prev_hot_id = h.context().ROOT;
+
+  // A press on the label, nowhere near the track.
+  const Rectangle r = row.cmp().rect();
+  click_at(h, r.x + 30.f, r.y + r.height * 0.5f);
+  h.begin_frame();
+  auto result = emit();
+  h.layout_only();
+  CHECK(value);
+  CHECK(static_cast<bool>(result));
+}
+
+TEST(an_ordinary_toggle_row_does_not_toggle_from_its_label) {
+  ImmTestHarness h;
+  bool value = false;
+  auto emit = [&] {
+    return toggle_switch(h.context(), mk(h.root(), 0), value,
+                         ComponentConfig{}
+                             .with_size({pixels(300), pixels(28)})
+                             .with_label("Bluetooth"));
+  };
+  h.begin_frame();
+  auto row = emit();
+  h.layout_only();
+  CHECK_APPROX(h.find("toggle_track")->rect().width, 52.f);
+  const Rectangle r = row.cmp().rect();
+  click_at(h, r.x + 30.f, r.y + r.height * 0.5f);
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  CHECK(!value);
 }
 
 int main() { return ui_test::run_registered_tests("widget motion tests"); }
