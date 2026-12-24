@@ -181,11 +181,7 @@ struct WrappedLine {
   float width = 0.f;
 };
 
-// Borrowed measures, so the algorithms below exist once. Layout and the two
-// renderers each build their own lambda out of a different font, cache and
-// squeeze, and a template body was a fresh copy of the wrap for every one.
-// Measuring a candidate line is a font lookup, so the indirect call this
-// adds is not the expensive part of it.
+// Borrowed measures: wrap exists once.
 using MeasureRef = FunctionRef<float(const std::string &)>;
 using WeightedMeasureRef =
     FunctionRef<float(const std::string &, colors::FontWeight)>;
@@ -193,7 +189,7 @@ using RangeMeasureRef = FunctionRef<float(size_t, size_t)>;
 using Measure2DRef = FunctionRef<Vector2Type(const std::string &)>;
 
 inline std::vector<WrappedLine>
-wrap_ranges_core(const std::string &text, float max_width,
+wrap_ranges(const std::string &text, float max_width,
                  RangeMeasureRef measure_range) {
   std::vector<WrappedLine> lines;
   size_t source_begin = 0;
@@ -260,12 +256,6 @@ wrap_ranges_core(const std::string &text, float max_width,
   }
 }
 
-template <typename MeasureRangeFn>
-static inline std::vector<WrappedLine>
-wrap_ranges(const std::string &text, float max_width,
-            MeasureRangeFn &&measure_range) {
-  return wrap_ranges_core(text, max_width, measure_range);
-}
 
 struct JoinedRuns {
   const std::vector<TextSpan> &runs;
@@ -292,7 +282,7 @@ struct JoinedRuns {
     return runs[std::min(run_at(pos), runs.size() - 1)].weight;
   }
 
-  float measure_range_core(size_t begin, size_t end,
+  float measure_range(size_t begin, size_t end,
                            WeightedMeasureRef measure) const {
     float total = 0.f;
     size_t seg = begin;
@@ -316,10 +306,6 @@ struct JoinedRuns {
     return total;
   }
 
-  template <typename MeasureFn>
-  float measure_range(size_t begin, size_t end, MeasureFn &&measure) const {
-    return measure_range_core(begin, end, measure);
-  }
 
   [[nodiscard]] std::vector<TextSpan> slice(size_t begin, size_t end,
                                             bool merge_same_style) const {
@@ -347,38 +333,32 @@ struct JoinedRuns {
 };
 
 inline std::vector<TextRunLine>
-wrap_runs_to_width_core(const std::vector<TextSpan> &runs, float max_width,
-                        WeightedMeasureRef measure, float em_px) {
+wrap_runs_to_width(const std::vector<TextSpan> &runs, float max_width,
+                        WeightedMeasureRef measure, float em_px = 0.f) {
   const JoinedRuns joined(runs, em_px);
   const auto measure_range = [&](size_t begin, size_t end) {
-    return joined.measure_range_core(begin, end, measure);
+    return joined.measure_range(begin, end, measure);
   };
   std::vector<TextRunLine> lines;
   for (const WrappedLine &range :
-       wrap_ranges_core(joined.text, max_width, measure_range)) {
+       wrap_ranges(joined.text, max_width, measure_range)) {
     lines.push_back(joined.slice(range.begin, range.end, true));
   }
   return lines;
 }
 
-template <typename MeasureFn>
-static inline std::vector<TextRunLine>
-wrap_runs_to_width(const std::vector<TextSpan> &runs, float max_width,
-                   MeasureFn &&measure, float em_px = 0.f) {
-  return wrap_runs_to_width_core(runs, max_width, measure, em_px);
-}
 
 inline std::vector<TextSpan>
-ellipsize_runs_core(const std::vector<TextSpan> &runs, float max_width,
-                    WeightedMeasureRef measure, float em_px) {
+ellipsize_runs(const std::vector<TextSpan> &runs, float max_width,
+                    WeightedMeasureRef measure, float em_px = 0.f) {
   if (runs.empty() || max_width <= 0.f)
     return runs;
   const JoinedRuns joined(runs, em_px);
-  if (joined.measure_range_core(0, joined.text.size(), measure) <= max_width)
+  if (joined.measure_range(0, joined.text.size(), measure) <= max_width)
     return runs;
-  const size_t keep = text_units_detail::fit_text_prefix_core(
+  const size_t keep = fit_text_prefix(
       joined.text, max_width, [&](const std::string &s) {
-        return joined.measure_range_core(0, s.size(), measure) +
+        return joined.measure_range(0, s.size(), measure) +
                measure("...", joined.weight_at(s.size()));
       });
   if (keep == 0)
@@ -391,12 +371,6 @@ ellipsize_runs_core(const std::vector<TextSpan> &runs, float max_width,
   return out;
 }
 
-template <typename MeasureFn>
-static inline std::vector<TextSpan>
-ellipsize_runs(const std::vector<TextSpan> &runs, float max_width,
-               MeasureFn &&measure, float em_px = 0.f) {
-  return ellipsize_runs_core(runs, max_width, measure, em_px);
-}
 
 // Where each run of a laid-out line starts, and how wide the line is.
 // Measured on the JOINED text the way wrap_runs_to_width measures it --
@@ -407,8 +381,8 @@ ellipsize_runs(const std::vector<TextSpan> &runs, float max_width,
 // own prefix measurement, so a run's offset is where its byte range sits
 // in the measurement of the whole line.
 inline std::vector<float>
-text_run_offsets_core(const TextRunLine &line, WeightedMeasureRef measure,
-                      float &total_width, float em_px) {
+text_run_offsets(const TextRunLine &line, WeightedMeasureRef measure,
+                      float &total_width, float em_px = 0.f) {
   std::vector<float> offsets(line.size(), 0.f);
   float stretch_x = 0.f;
   for (size_t i = 0; i < line.size();) {
@@ -437,41 +411,29 @@ text_run_offsets_core(const TextRunLine &line, WeightedMeasureRef measure,
   return offsets;
 }
 
-template <typename MeasureFn>
-static inline std::vector<float>
-text_run_offsets(const TextRunLine &line, MeasureFn &&measure,
-                 float &total_width, float em_px = 0.f) {
-  return text_run_offsets_core(line, measure, total_width, em_px);
-}
 
 inline std::vector<std::string>
-wrap_text_to_width_core(const std::string &text, float max_width,
+wrap_text_to_width(const std::string &text, float max_width,
                         MeasureRef measure) {
   if (text.empty() || max_width <= 0.f)
     return {text};
   std::vector<std::string> lines;
   for (const WrappedLine &line :
-       wrap_ranges_core(text, max_width, [&](size_t begin, size_t end) {
+       wrap_ranges(text, max_width, [&](size_t begin, size_t end) {
          return measure(text.substr(begin, end - begin));
        }))
     lines.push_back(text.substr(line.begin, line.end - line.begin));
   return lines;
 }
 
-template <typename MeasureFn>
-static inline std::vector<std::string>
-wrap_text_to_width(const std::string &text, float max_width,
-                   MeasureFn &&measure) {
-  return wrap_text_to_width_core(text, max_width, measure);
-}
 
-inline std::vector<WrappedLine> wrap_lines_core(const std::string &text,
+inline std::vector<WrappedLine> wrap_lines(const std::string &text,
                                                 float max_width,
                                                 MeasureRef measure) {
   std::vector<WrappedLine> lines =
       max_width <= 0.f
           ? std::vector<WrappedLine>{{0, text.size()}}
-          : wrap_ranges_core(text, max_width, [&](size_t begin, size_t end) {
+          : wrap_ranges(text, max_width, [&](size_t begin, size_t end) {
               return measure(text.substr(begin, end - begin));
             });
   for (WrappedLine &line : lines)
@@ -480,11 +442,6 @@ inline std::vector<WrappedLine> wrap_lines_core(const std::string &text,
   return lines;
 }
 
-template <typename MeasureFn>
-static inline std::vector<WrappedLine>
-wrap_lines(const std::string &text, float max_width, MeasureFn &&measure) {
-  return wrap_lines_core(text, max_width, measure);
-}
 
 // Wrap-aware text measurement: the pixel width/height and line count of `text`
 // laid out within `max_width` (wrap_text_to_width already honors hard newlines).
@@ -495,10 +452,10 @@ struct WrappedTextMetrics {
   float height = 0.f; // line_count * single-line height
   int line_count = 0;
 };
-inline WrappedTextMetrics measure_wrapped_core(const std::string &text,
+inline WrappedTextMetrics measure_wrapped(const std::string &text,
                                                float max_width,
                                                Measure2DRef measure2d) {
-  std::vector<std::string> lines = wrap_text_to_width_core(
+  std::vector<std::string> lines = wrap_text_to_width(
       text, max_width, [&](const std::string &s) { return measure2d(s).x; });
   WrappedTextMetrics m;
   m.line_count = static_cast<int>(lines.size());
@@ -517,37 +474,25 @@ inline WrappedTextMetrics measure_wrapped_core(const std::string &text,
   return m;
 }
 
-template <typename Measure2DFn>
-static inline WrappedTextMetrics
-measure_wrapped(const std::string &text, float max_width,
-                Measure2DFn &&measure2d) {
-  return measure_wrapped_core(text, max_width, measure2d);
-}
 
 // The same metrics for runs, so a box sized by its text grows for the
 // watermelon in it.
 inline WrappedTextMetrics
-measure_wrapped_runs_core(const std::vector<TextSpan> &runs, float max_width,
+measure_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
                           WeightedMeasureRef measure, float em_px,
                           float line_h) {
   WrappedTextMetrics m;
-  const auto lines = wrap_runs_to_width_core(runs, max_width, measure, em_px);
+  const auto lines = wrap_runs_to_width(runs, max_width, measure, em_px);
   m.line_count = static_cast<int>(lines.size());
   for (const auto &line : lines) {
     float w = 0.f;
-    text_run_offsets_core(line, measure, w, em_px);
+    text_run_offsets(line, measure, w, em_px);
     m.width = std::max(m.width, w);
   }
   m.height = line_h * static_cast<float>(std::max(1, m.line_count));
   return m;
 }
 
-template <typename MeasureFn>
-static inline WrappedTextMetrics
-measure_wrapped_runs(const std::vector<TextSpan> &runs, float max_width,
-                     MeasureFn &&measure, float em_px, float line_h) {
-  return measure_wrapped_runs_core(runs, max_width, measure, em_px, line_h);
-}
 
 } // namespace detail
 
@@ -685,7 +630,7 @@ line_start_offsets(const std::vector<detail::TextRunLine> &lines) {
 namespace detail_sel {
 // Byte offset within `text` whose left edge is nearest `x`. Walks UTF-8
 // characters so a multi-byte glyph is never split.
-inline size_t offset_nearest_x_core(const std::string &text, float x,
+inline size_t offset_nearest_x(const std::string &text, float x,
                                     detail::MeasureRef measure) {
   size_t best = 0;
   float best_dist = std::abs(x);
@@ -702,19 +647,12 @@ inline size_t offset_nearest_x_core(const std::string &text, float x,
   return best;
 }
 
-template <typename MeasureFn>
-inline size_t offset_nearest_x(const std::string &text, float x,
-                               MeasureFn &&measure) {
-  return offset_nearest_x_core(text, x, measure);
-}
 } // namespace detail_sel
 
 // Which byte a point lands on. `local` is relative to the text block's top
 // left. Above the first line clamps to 0; below the last clamps to the end,
 // which is what a drag that runs off the bottom should do.
-namespace detail_sel {
-
-inline size_t byte_offset_at_core(const std::vector<detail::TextRunLine> &lines,
+inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
                                   Vector2Type local, float line_height,
                                   detail::MeasureRef measure) {
   if (lines.empty() || line_height <= 0.f)
@@ -725,26 +663,16 @@ inline size_t byte_offset_at_core(const std::vector<detail::TextRunLine> &lines,
   row = std::clamp(row, 0, static_cast<int>(lines.size()) - 1);
 
   const std::string text = line_text(lines[static_cast<size_t>(row)]);
-  const size_t within = offset_nearest_x_core(text, local.x, measure);
+  const size_t within = detail_sel::offset_nearest_x(text, local.x, measure);
   return starts[static_cast<size_t>(row)] + within;
 }
 
-} // namespace detail_sel
-
-template <typename MeasureFn>
-inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
-                             Vector2Type local, float line_height,
-                             MeasureFn &&measure) {
-  return detail_sel::byte_offset_at_core(lines, local, line_height, measure);
-}
 
 // One rect per line the range covers. A range inside a single line yields one
 // rect; a range spanning three yields three, with the first and last partial.
 // `origin` is the block's top left.
-namespace detail_sel {
-
 inline std::vector<RectangleType>
-selection_rects_core(const std::vector<detail::TextRunLine> &lines, Range range,
+selection_rects(const std::vector<detail::TextRunLine> &lines, Range range,
                      Vector2Type origin, float line_height,
                      detail::MeasureRef measure) {
   std::vector<RectangleType> rects;
@@ -778,15 +706,6 @@ selection_rects_core(const std::vector<detail::TextRunLine> &lines, Range range,
   return rects;
 }
 
-} // namespace detail_sel
-
-template <typename MeasureFn>
-inline std::vector<RectangleType>
-selection_rects(const std::vector<detail::TextRunLine> &lines, Range range,
-                Vector2Type origin, float line_height, MeasureFn &&measure) {
-  return detail_sel::selection_rects_core(lines, range, origin, line_height,
-                                          measure);
-}
 
 // The selected text, for the clipboard.
 inline std::string substring(const std::vector<detail::TextRunLine> &lines,

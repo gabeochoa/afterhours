@@ -1,10 +1,4 @@
-// Lite item 46: text, virtual-list and animation cores behind borrowed
-// callbacks. These pin the spellings the adapters have to keep working
-// (a free function, a stateful functor, a container the widget did not
-// accept before, a custom storage, a six-component track) and the
-// behaviour that would change first if a core stopped being the same
-// algorithm: line breaks, paste breaks, a dropdown's copied options, a
-// measured list asking only for the rows it invalidated.
+// Adapter spellings + line/paste/list behavior.
 
 #include "ui_test_harness.h"
 
@@ -134,8 +128,7 @@ TEST(every_measure_spelling_breaks_the_same_lines) {
   CHECK(uid::wrap_text_to_width(text, 70.f, std::function<float(
                                                  const std::string &)>(ten_px)) ==
         want);
-  // A generic lambda, which is what the renderers build so one measure
-  // answers both a string and a view.
+  // Generic lambda, as renderers build.
   CHECK(uid::wrap_text_to_width(
             text, 70.f,
             [](const auto &s) { return static_cast<float>(s.size()) * 10.f; }) ==
@@ -203,8 +196,7 @@ TEST(layout_cache_and_selectable_text_keep_their_mapping) {
   ti::TextLayoutCache cache;
   CountingViewMeasure counting;
   cache.rebuild("aaa bbb ccc", 70.f, 20.f, counting);
-  // rebuild takes its measure by value, as it always has, so the copy is
-  // the one that was asked.
+  // By value, so copy was asked.
   CHECK(counting.calls == 0);
   CHECK(cache.line_count() == 2);
   CHECK(cache.line(1).source_offset == 8);
@@ -277,8 +269,7 @@ TEST(default_editing_is_one_core_for_a_field_and_an_area) {
   CHECK(area.text() == field.text());
   CHECK(area.cursor_position == field.cursor_position);
 
-  // A paste is where they part: a break becomes a space in a field and
-  // stays a break in an area, with CRLF counting once either way.
+  // Paste: space in field, break in area, CRLF once.
   ti::HasTextInputState pasted;
   ti::insert_pasted_text(pasted, "a\r\nb\tc");
   CHECK(pasted.text() == "a b c");
@@ -293,8 +284,7 @@ TEST(default_editing_is_one_core_for_a_field_and_an_area) {
   ti::insert_pasted_text(single, "a\nb");
   CHECK(single.text() == "a b");
 
-  // Replacing the text under an area rebuilds its line index; under a
-  // field there is nothing to rebuild and the caret is only clamped.
+  // Area rebuilds line index; field only clamps caret.
   ti::replace_text_externally(multiline, "x\ny\nz");
   CHECK(multiline.line_count() == 3);
   pasted.cursor_position = 99;
@@ -424,8 +414,7 @@ TEST(four_track_types_and_two_custom_ones_share_the_engine) {
   run(point, 2.f);
   CHECK(near(point.value().y, -5.f) && completions == 1);
 
-  // A copy carries its component count with it, rather than restarting as
-  // a four-wide track that happens to hold a vec2.
+  // Copy carries component count.
   motion::Track<Vector2Type> copied = point;
   copied.to({1.f, 2.f}, motion::Spring{});
   run(copied, 2.f);
@@ -476,8 +465,7 @@ TEST(virtual_list_callbacks_are_borrowed_not_the_body) {
   CHECK(!built.empty() && built.size() < 100);
   CHECK(heights.asked == 2000);
 
-  // The retained index is the point of a measured list: a second build
-  // asks nothing, and invalidating three rows asks three.
+  // Second build asks nothing; invalidate three, asks three.
   h.begin_frame();
   build();
   CHECK(heights.asked == 2000);
@@ -572,8 +560,7 @@ TEST(dropdown_state_copies_its_options_once) {
   CHECK(holder.ent().get<HasDropdownState>().options == options);
   CHECK(child_labels(holder.ent())[0].rfind("First", 0) == 0);
 
-  // The widget reads the caller's options every build, as it always did;
-  // the state keeps the ones it was made with.
+  // Widget reads caller's options; state keeps originals.
   options[0] = "Changed";
   auto rebuilt = build();
   CHECK(rebuilt.ent().get<HasDropdownState>().options[0] == "First");

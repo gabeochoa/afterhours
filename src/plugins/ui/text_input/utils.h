@@ -28,13 +28,7 @@ using afterhours::ui::sanitize_utf8;
 
 namespace detail {
 
-// Editing exists once for the storage the library ships. A single-line
-// field and a text area were two instantiations of every operation below,
-// because the area is a different type from the state it derives from, and
-// a screen with both paid for both. The default state now goes through a
-// non-template core per operation, which is also the body a compiled core
-// would move; the template it calls stays, because a gap buffer or a rope
-// is a real thing to want and TextStorage is how a game asks for one.
+// Default storage core; template stays for gap buffer/rope.
 template <typename State>
 constexpr bool default_input_state =
     std::is_base_of_v<HasTextInputState, std::remove_reference_t<State>>;
@@ -232,8 +226,7 @@ void replace_text_externally_impl(State &s, const std::string &text) {
     s.rebuild_line_index();
 }
 
-// Two cores where the area genuinely does more, here rebuilding its line
-// index. Everywhere the area does the same thing as a field, there is one.
+// Two cores only where area does more (line index).
 inline void replace_text_externally_core(HasTextInputState &s,
                                          const std::string &text) {
   replace_text_externally_impl(s, text);
@@ -1188,9 +1181,7 @@ bool handle_clipboard_and_undo_impl(Ctx &ctx, State &s, bool editable) {
   return changed;
 }
 
-// Still templated on the context, whose action enum is item 39's to erase,
-// and still two cores, because a paste breaks lines in one and not the
-// other.
+// Two cores: paste breaks lines in one only.
 template <typename Ctx>
 bool handle_clipboard_and_undo_core(Ctx &ctx, HasTextInputState &s,
                                     bool editable) {

@@ -40,9 +40,7 @@ inline float line_shift(TextAlignment alignment, float avail_width,
   return 0.f;
 }
 
-namespace detail_sel_text {
-
-inline bool refresh_layout_core(HasSelectableText &sel, const std::string &text,
+inline bool refresh_layout(HasSelectableText &sel, const std::string &text,
                                 float wrap_width, float font_size,
                                 float line_height, float horizontal_scale,
                                 text_input::detail::ViewMeasureRef measure) {
@@ -60,21 +58,8 @@ inline bool refresh_layout_core(HasSelectableText &sel, const std::string &text,
   return true;
 }
 
-} // namespace detail_sel_text
 
-template <typename MeasureFn>
-inline bool refresh_layout(HasSelectableText &sel, const std::string &text,
-                           float wrap_width, float font_size,
-                           float line_height, float horizontal_scale,
-                           MeasureFn &&measure) {
-  return detail_sel_text::refresh_layout_core(sel, text, wrap_width, font_size,
-                                              line_height, horizontal_scale,
-                                              measure);
-}
-
-namespace detail_sel_text {
-
-inline size_t offset_at_core(const text_input::TextLayoutCache &cache,
+inline size_t offset_at(const text_input::TextLayoutCache &cache,
                              std::string_view source, Vector2Type local,
                              float line_height, TextAlignment alignment,
                              float avail_width, detail::MeasureRef measure) {
@@ -84,26 +69,14 @@ inline size_t offset_at_core(const text_input::TextLayoutCache &cache,
   const text_input::VisualLine &line = cache.line(row);
   const std::string text = cache.line_text(source, row);
   const float shift = line_shift(alignment, avail_width, line.width);
-  const size_t within = text_selection::detail_sel::offset_nearest_x_core(
+  const size_t within = text_selection::detail_sel::offset_nearest_x(
       text, local.x - shift, measure);
   return line.source_offset + within;
 }
 
-} // namespace detail_sel_text
-
-template <typename MeasureFn>
-inline size_t offset_at(const text_input::TextLayoutCache &cache,
-                        std::string_view source, Vector2Type local,
-                        float line_height, TextAlignment alignment,
-                        float avail_width, MeasureFn &&measure) {
-  return detail_sel_text::offset_at_core(cache, source, local, line_height,
-                                         alignment, avail_width, measure);
-}
-
-namespace detail_sel_text {
 
 inline std::vector<RectangleType>
-selection_rects_core(const text_input::TextLayoutCache &cache,
+selection_rects(const text_input::TextLayoutCache &cache,
                      std::string_view source, text_selection::Range range,
                      Vector2Type origin, float line_height,
                      TextAlignment alignment, float avail_width,
@@ -133,19 +106,6 @@ selection_rects_core(const text_input::TextLayoutCache &cache,
   return rects;
 }
 
-} // namespace detail_sel_text
-
-template <typename MeasureFn>
-inline std::vector<RectangleType>
-selection_rects(const text_input::TextLayoutCache &cache,
-                std::string_view source, text_selection::Range range,
-                Vector2Type origin, float line_height,
-                TextAlignment alignment, float avail_width,
-                MeasureFn &&measure) {
-  return detail_sel_text::selection_rects_core(cache, source, range, origin,
-                                               line_height, alignment,
-                                               avail_width, measure);
-}
 
 inline void apply_click(text_selection::Selection &sel, const std::string &text,
                         size_t pos, int streak, bool extend) {

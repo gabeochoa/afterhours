@@ -93,18 +93,7 @@ using Mode = std::variant<Spring, Timeline>;
 
 namespace detail {
 
-// The track engine, over components rather than over a type. Float, vec2,
-// rectangle and colour are one, two, four and four floats, and the four
-// copies this used to be were in every translation unit that mentioned
-// HasTracks, animating or not. They share the four-wide core now, so a
-// float track carries three floats it never reads in each of its vectors;
-// that is the trade, and it is small beside the queue, the chain and the
-// callbacks a track already holds.
-//
-// Capacity is still a parameter because Components<T> is an escape hatch a
-// game can specialise, and a six-component track should keep working
-// rather than fail a static_assert about a library compile-time item. It
-// gets its own core; everything the library ships shares TrackCore<4>.
+// Four-wide core; Capacity escape hatch for custom Components<T>.
 template <size_t Capacity> struct TrackCore {
   using Vec = std::array<float, Capacity>;
 
@@ -387,9 +376,7 @@ private:
 
 } // namespace detail
 
-// The typed shell: conversion in and out, and the fluent spellings. Colour
-// still travels through Oklab in Components<ColorType>, which is the only
-// part of a colour track that was ever about colour.
+// Colour via Oklab in Components<ColorType>.
 template <typename T> struct Track {
   using C = Components<T>;
   static constexpr size_t N = C::N;

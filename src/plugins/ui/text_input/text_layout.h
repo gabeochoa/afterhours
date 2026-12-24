@@ -13,8 +13,7 @@ namespace afterhours {
 namespace text_input {
 
 namespace detail {
-// An editor measures views rather than the renderers' strings, so its port
-// is spelled that way instead of making the cache allocate to match.
+// Views, so cache needn't allocate to match.
 using ViewMeasureRef = FunctionRef<float(std::string_view)>;
 } // namespace detail
 
@@ -66,7 +65,7 @@ struct TextLayoutCache {
     // how wrap_lines expresses that (max_width <= 0 means "one line").
     const float width = wrap_width > 0.f ? wrap_width : 1e9f;
     float y = 0.f;
-    for (const ui::detail::WrappedLine &line : ui::detail::wrap_lines_core(
+    for (const ui::detail::WrappedLine &line : ui::detail::wrap_lines(
              source, width, [&](const std::string &s) {
                return measure_fn(std::string_view(s));
              })) {
@@ -92,8 +91,7 @@ struct TextLayoutCache {
   template <typename MeasureFn>
   void rebuild(std::string_view text, float wrap_width, float line_height,
                MeasureFn measure_fn, uint64_t measure_key = 0) {
-    // By value, as it always was: the copy is what gets borrowed, so a
-    // stateful measure still cannot write back through a rebuild.
+    // By value: stateful measure can't write back.
     rebuild_core(text, wrap_width, line_height, measure_fn, measure_key);
   }
 
@@ -164,9 +162,7 @@ struct TextLayoutCache {
 // same offsets the caret and the storage use.
 
 /// Byte offset nearest a point local to the text block's top left.
-namespace detail {
-
-inline size_t offset_at_point_core(const TextLayoutCache &cache,
+inline size_t offset_at_point(const TextLayoutCache &cache,
                                    std::string_view source, Vector2Type local,
                                    float line_height,
                                    ui::detail::MeasureRef measure) {
@@ -176,30 +172,19 @@ inline size_t offset_at_point_core(const TextLayoutCache &cache,
   const std::string text = cache.line_text(source, row);
   // Walks UTF-8 characters, so a multi-byte glyph is never split.
   const size_t within =
-      ui::text_selection::detail_sel::offset_nearest_x_core(text, local.x,
+      ui::text_selection::detail_sel::offset_nearest_x(text, local.x,
                                                              measure);
   return cache.line(row).source_offset + within;
 }
 
-} // namespace detail
-
-template <typename MeasureFn>
-inline size_t offset_at_point(const TextLayoutCache &cache,
-                              std::string_view source, Vector2Type local,
-                              float line_height, MeasureFn &&measure) {
-  return detail::offset_at_point_core(cache, source, local, line_height,
-                                      measure);
-}
 
 /// One rect per visual row the range covers: a range inside one row yields one
 /// rect, a range spanning three yields three with the first and last partial.
 /// `origin` is the block's top left.
-namespace detail {
-
 inline std::vector<RectangleType>
-selection_rects_core(const TextLayoutCache &cache, std::string_view source,
+selection_rects(const TextLayoutCache &cache, std::string_view source,
                      size_t start, size_t end, Vector2Type origin,
-                     float line_height, ViewMeasureRef measure) {
+                     float line_height, detail::ViewMeasureRef measure) {
   std::vector<RectangleType> rects;
   if (start >= end)
     return rects;
@@ -228,16 +213,6 @@ selection_rects_core(const TextLayoutCache &cache, std::string_view source,
   return rects;
 }
 
-} // namespace detail
-
-template <typename MeasureFn>
-inline std::vector<RectangleType>
-selection_rects(const TextLayoutCache &cache, std::string_view source,
-                size_t start, size_t end, Vector2Type origin,
-                float line_height, MeasureFn &&measure) {
-  return detail::selection_rects_core(cache, source, start, end, origin,
-                                      line_height, measure);
-}
 
 /// ECS component wrapper for TextLayoutCache
 struct HasTextLayoutCache : BaseComponent {

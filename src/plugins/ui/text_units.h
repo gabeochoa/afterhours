@@ -174,16 +174,8 @@ inline void split_graphemes(std::string_view text, std::vector<UnitSpan> &out) {
   }
 }
 
-namespace text_units_detail {
-
-// The one copy of each algorithm. A measure lambda is a different type at
-// every call site (layout, each renderer, a tooltip), so a template body
-// here was code-generated again for each of them; the adapters below keep
-// the spellings and hand the callable over borrowed.
-using WidthRef = FunctionRef<float(const std::string &)>;
-
-inline size_t fit_text_prefix_core(std::string_view text, float max_width,
-                                   WidthRef width) {
+inline size_t fit_text_prefix(std::string_view text, float max_width,
+                                   FunctionRef<float(const std::string &)> width) {
   std::vector<UnitSpan> graphemes;
   split_graphemes(text, graphemes);
   size_t lo = 0;
@@ -198,9 +190,9 @@ inline size_t fit_text_prefix_core(std::string_view text, float max_width,
   return lo == 0 ? 0 : graphemes[lo - 1].end;
 }
 
-inline std::string ellipsize_text_core(std::string_view text, float max_width,
-                                       WidthRef width,
-                                       std::string_view ellipsis) {
+inline std::string ellipsize_text(std::string_view text, float max_width,
+                                       FunctionRef<float(const std::string &)> width,
+                                       std::string_view ellipsis = "...") {
   std::string full(text);
   if (width(full) <= max_width)
     return full;
@@ -208,23 +200,10 @@ inline std::string ellipsize_text_core(std::string_view text, float max_width,
   const float room = max_width - width(tail);
   if (room <= 0.f)
     return tail;
-  return std::string(text.substr(0, fit_text_prefix_core(text, room, width))) +
+  return std::string(text.substr(0, fit_text_prefix(text, room, width))) +
          tail;
 }
 
-} // namespace text_units_detail
-
-template <typename Width>
-size_t fit_text_prefix(std::string_view text, float max_width, Width &&width) {
-  return text_units_detail::fit_text_prefix_core(text, max_width, width);
-}
-
-template <typename Width>
-std::string ellipsize_text(std::string_view text, float max_width,
-                           Width &&width, std::string_view ellipsis = "...") {
-  return text_units_detail::ellipsize_text_core(text, max_width, width,
-                                                ellipsis);
-}
 
 inline void split_words(std::string_view text, std::vector<UnitSpan> &out) {
   using namespace text_units_detail;

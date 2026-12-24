@@ -1208,8 +1208,7 @@ static inline Vector2Type default_text_inset() {
   return resolve_text_inset(imm::ThemeDefaults::get().theme);
 }
 
-// The draw is borrowed, so the immediate and batched renderers share this
-// body per context instead of cloning it per draw lambda.
+// Borrowed draw shares body per context.
 template <typename InputAction>
 inline void paint_label_text_selection(
     UIContext<InputAction> &context, Entity &entity, const HasLabel &hasLabel,

@@ -114,13 +114,7 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
 
 namespace detail {
 
-// The labels a container holds, as views of them. A vector<string>, an
-// array<string_view, N> and a vector<const char *> were three copies of
-// every widget below, and none of them did anything with a label but read
-// it. A container of views is already the span the cores want, so it is
-// passed through; anything else costs one small allocation a build and no
-// string copies, which is the trade for one body. What is left templated
-// on the cores is the context, item 39's to erase.
+// Views pass through; else one small allocation, no string copies.
 struct LabelViews {
   std::vector<std::string_view> owned;
   std::span<const std::string_view> direct;
@@ -349,9 +343,7 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
 
 namespace detail {
 
-// A bitset is a size and two borrowed accesses. The count is the caller's
-// snapshot from before the build, which is what the cap has always been
-// judged against.
+// Count is pre-build snapshot cap was judged against.
 bool checkbox_group_core(HasUIContext auto &ctx, EntityParent ep_pair,
                          size_t size, int count,
                          FunctionRef<bool(size_t)> get,
@@ -410,12 +402,7 @@ checkbox_group(HasUIContext auto &ctx, EntityParent ep_pair,
   const bool changed = detail::checkbox_group_core(
       ctx, ep_pair, Size, static_cast<int>(values.count()),
       [&](size_t i) { return values.test(i); },
-      [&](size_t i, bool value) {
-        if (value)
-          values.set(i);
-        else
-          values.reset(i);
-      },
+      [&](size_t i, bool value) { values.set(i, value); },
       labels, min_max, std::move(config));
   return {changed, entity, values};
 }

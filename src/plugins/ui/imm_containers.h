@@ -43,8 +43,7 @@ ElementResult dropdown_core(HasUIContext auto &ctx, EntityParent ep_pair,
 
   detail::clamp_selection_index(option_index, options.size(), "dropdown");
 
-  // The state owns its strings, so they are copied out of the views once,
-  // when the state is made, rather than on every build.
+  // Copied once when state made, not per build.
   if (!entity.has<HasDropdownState>())
     entity.addComponent<HasDropdownState>(
         HasDropdownState::Options(options.begin(), options.end()), nullptr,

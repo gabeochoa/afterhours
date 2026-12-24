@@ -98,9 +98,7 @@ struct RowMetrics {
   }
 };
 
-// Borrowed rows. A list in a real app is a lambda over that screen's items,
-// so every screen used to get its own copy of the windowing below; what is
-// left templated is the context, which is item 39's to erase, not this.
+// Borrowed rows; context erasure is item 39's.
 using RowRef = FunctionRef<void(size_t, Entity &)>;
 using HeightRef = FunctionRef<float(size_t)>;
 using KeyRef = FunctionRef<size_t(size_t)>;
