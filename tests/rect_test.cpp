@@ -196,4 +196,46 @@ TEST(intersection_bounding_contains_and_empty) {
   CHECK(!is_empty(a));
 }
 
+TEST(the_fluent_wrapper_is_the_free_functions) {
+  const Rect panel{7, 13, 199, 101};
+  const RectangleType raw = panel;
+  CHECK(same(raw, RectangleType{7, 13, 199, 101}));
+  CHECK(Rect(raw) == panel);
+  CHECK(Rect{} == Rect(0, 0, 0, 0));
+  CHECK(same(panel.pad(6.f), pad(raw, 6.f)));
+  CHECK(same(panel.pad(Sides{.left = 3}), pad(raw, Sides{.left = 3})));
+  CHECK(same(panel.inset(-2.f), inset(raw, -2.f)));
+  CHECK(same(panel.expand(Sides::css(1, 2, 3, 4)),
+             expand(raw, Sides::css(1, 2, 3, 4))));
+  auto [header, body] = panel.cut_top(22.f);
+  CHECK(same(header, cut_top(raw, 22.f).first));
+  CHECK(same(body.pad(6.f).align_center(64, 36),
+             align_center(pad(cut_top(raw, 22.f).second, 6.f), 64, 36)));
+  CHECK(same(panel.cut_bottom(30.f).second, cut_bottom(raw, 30.f).second));
+  CHECK(same(panel.cut_left(60.f).first, cut_left(raw, 60.f).first));
+  CHECK(same(panel.cut_right(60.f).second, cut_right(raw, 60.f).second));
+  const auto take = panel.cut(Edge::right, 40.f);
+  CHECK(same(take.strip, cut(raw, Edge::right, 40.f).strip));
+  CHECK(take.strip.bounding(take.rest) == panel);
+  CHECK(!take.strip.overlaps(take.rest));
+  CHECK(same(panel.align_within(40, 20, Align::bottom_right),
+             align_within(raw, 40, 20, Align::bottom_right)));
+  CHECK(same(panel.align_within(Rect{0, 0, 40, 20}, Align::top),
+             align_top(raw, 40, 20)));
+  CHECK(same(panel.align_left(40, 20), align_left(raw, 40, 20)));
+  CHECK(same(panel.align_right(40, 20), align_right(raw, 40, 20)));
+  CHECK(same(panel.align_bottom(40, 20), align_bottom(raw, 40, 20)));
+  CHECK(same(panel.with_size(10, 10).with_pos(1, 2).offset(3, 4),
+             RectangleType{4, 6, 10, 10}));
+  CHECK(panel.center().x == center(raw).x && panel.center().y == center(raw).y);
+  CHECK(panel.contains(panel.center()));
+  CHECK(panel.contains(panel.pad(10.f)));
+  CHECK(!panel.contains(panel.expand(1.f)));
+  CHECK(Rect(0, 0, 0, 10).is_empty() && !panel.is_empty());
+  CHECK(same(panel.intersection(panel.offset(100, 0)),
+             intersection(raw, offset(raw, 100, 0))));
+  const auto takes_raw = [](RectangleType r) { return r.width; };
+  CHECK(takes_raw(panel.pad(6.f)) == 187.f);
+}
+
 int main() { return ui_test::run_registered_tests("rect"); }
