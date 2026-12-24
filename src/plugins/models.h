@@ -973,7 +973,6 @@ inline bool is_model_loaded(const ModelType &model) {
   return model.meshCount > 0;
 }
 
-// The nearest surface a ray meets, and which mesh wore it.
 struct ModelRayHit {
   RayCollisionType collision;
   int mesh = -1;
@@ -981,20 +980,7 @@ struct ModelRayHit {
   [[nodiscard]] bool hit() const { return collision.hit; }
 };
 
-// Nearest hit across every mesh of a model. cartographer wrote this loop six
-// times (collidables, the character controller, swimming, flag planting, a
-// lens flare and a survey beam), each copy remembering to skip meshes whose
-// CPU vertices had been dropped, or not.
-//
-// `transform` is the copy's whole matrix, the same one InstanceBatcher::add
-// takes, and model.transform is not applied on top, so the ray tests the
-// copy the instanced draw puts on screen. Triangles are double-sided, as
-// raylib's mesh test has them, so a ray starting inside a closed model hits
-// its far wall from within and the normal there points outward, away from
-// the ray. Check the sign of the normal when only entries count. There is no
-// acceleration structure here, so the cost is every
-// triangle of every mesh; broad-phase against model_bounds first when a scene
-// has more than a handful of candidates.
+// Double-sided, every triangle (broad-phase first); model.transform not applied.
 inline ModelRayHit raycast_model(RayType ray, const ModelType &model,
                                  MatrixType transform) {
   ModelRayHit best;

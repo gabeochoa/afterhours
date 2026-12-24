@@ -1,35 +1,9 @@
 #pragma once
 
-// Low-detail models by vertex clustering, moved here from cartographer's
-// mesh_decimate.h where it built the LOD showcase's middle and heavy levels.
-//
-// Every vertex falls into a cube of side `cell`, vertices sharing a cube
-// merge into their average, and triangles that collapse to a line or a point
-// drop out. That is the whole algorithm, which is its appeal and its limit:
-// it never invents topology and it runs in one pass, but it does not know a
-// silhouette from a flat wall, so it spends its triangles evenly where a
-// quadric simplifier would spend them on the outline. For the far level of a
-// chain, where cards take over soon after, even is enough. For a hero asset
-// seen at arm's length it is not, and no cell size will make it so.
-//
-// UVs take the first vertex in each cluster rather than the average, because
-// averaging across a texture atlas lands in whatever sprite sits between the
-// two. The seam this leaves is smaller than the bleed it avoids.
-//
-//   raylib::Model low = mesh_decimate::decimate_model(full, 0.12f);
-//   // ... draw it ...
-//   mesh_decimate::unload_decimated_model(low);
-//
-// The result shares the source's textures, so unload it with the function
-// above rather than raylib::UnloadModel, which would free textures the
-// source is still drawing with. Skinned meshes come back as copies, since
-// merging vertices without merging their bone weights tears the skin, and a
-// cell so large that every triangle collapses also returns a copy instead of
-// an empty mesh. Both cases say so in the log. Indices are 16-bit in raylib,
-// so a mesh still over 65,535 clusters after merging is copied too.
-//
-// Requires a GL context: the meshes it returns are already uploaded, the way
-// raylib's loaders return them.
+// Vertex clustering: even spend, no new topology; far levels only. UVs take
+// the cluster's first vertex (averaging crosses atlas sprites). Results share
+// source textures -- unload_decimated_model, never UnloadModel. Needs GL.
+
 
 #ifdef AFTER_HOURS_USE_RAYLIB
 
@@ -56,9 +30,6 @@ template <typename T> inline T *copy_array(const T *src, size_t count) {
 }
 } // namespace detail
 
-// A deep copy of one mesh's CPU data, skinning included, uploaded fresh. The
-// donor copied only positions, normals, UVs, colours and indices, so its
-// "copy" quietly dropped tangents and bones.
 inline raylib::Mesh copy_mesh(const raylib::Mesh &src) {
   raylib::Mesh out{};
   out.vertexCount = src.vertexCount;
@@ -77,9 +48,6 @@ inline raylib::Mesh copy_mesh(const raylib::Mesh &src) {
   out.boneIds = detail::copy_array(src.boneIds, vertices * 4);
   out.boneWeights = detail::copy_array(src.boneWeights, vertices * 4);
   out.boneCount = src.boneCount;
-  // boneMatrices belong to the model's animation state, not to a mesh copy,
-  // and raylib frees them with the mesh. Sharing the pointer would double
-  // free, so a skinned copy still needs its owner to hand matrices back.
   raylib::UploadMesh(&out, false);
   return out;
 }
@@ -154,8 +122,6 @@ inline raylib::Mesh decimate_mesh(const raylib::Mesh &src, float cell,
     bool usable = true;
     for (int k = 0; k < 3; k++) {
       int vertex = src.indices ? src.indices[t * 3 + k] : t * 3 + k;
-      // A non-indexed mesh whose triangle count outruns its vertices, or an
-      // index into nowhere, loses that triangle rather than the process.
       if (vertex < 0 || vertex >= src.vertexCount) {
         usable = false;
         break;
@@ -170,8 +136,6 @@ inline raylib::Mesh decimate_mesh(const raylib::Mesh &src, float cell,
       indices.push_back(static_cast<unsigned short>(corner[k]));
   }
   if (indices.empty()) {
-    // Every triangle was smaller than the cell it sat in, which says the
-    // cell is wrong for this mesh rather than that the mesh is irreducible.
     if (halvings_left > 0) return decimate_mesh(src, cell * 0.5f, halvings_left - 1);
     log_warn("mesh_decimate: no cell down to {} leaves a triangle standing, "
              "copying the mesh whole",
@@ -199,7 +163,6 @@ inline raylib::Mesh decimate_mesh(const raylib::Mesh &src, float cell,
     float nx = sum_normal[i][0], ny = sum_normal[i][1], nz = sum_normal[i][2];
     float len = std::sqrt(nx * nx + ny * ny + nz * nz);
     if (len < 1e-6f) {
-      // Opposing faces merged, or the source had no normals at all.
       nx = 0.f, ny = 1.f, nz = 0.f, len = 1.f;
     }
     out.normals[i * 3 + 0] = nx / len;
@@ -220,15 +183,10 @@ inline raylib::Mesh decimate_mesh(const raylib::Mesh &src, float cell,
 
 } // namespace detail
 
-// Merges vertices closer than `cell`, in the model's own units.
 inline raylib::Mesh decimate_mesh(const raylib::Mesh &src, float cell) {
   return detail::decimate_mesh(src, cell, 8);
 }
 
-// Every mesh at a cell of `cell_fraction` of its own largest side, so one
-// number works across a scene whose models were authored at different
-// scales. cartographer's showcase used 0.12 for its middle level and 0.35
-// for the heavy one. Zero or less copies the model.
 inline raylib::Model decimate_model(const raylib::Model &src,
                                     float cell_fraction) {
   raylib::Model out{};
@@ -244,9 +202,6 @@ inline raylib::Model decimate_model(const raylib::Model &src,
                   sizeof(raylib::Material)));
   for (int i = 0; i < src.materialCount; i++) {
     out.materials[i] = src.materials[i];
-    // Its own map array, so retinting or reshading the low model does not
-    // reach back into the full one. The textures inside stay shared, which
-    // is what unload_decimated_model knows about.
     out.materials[i].maps =
         detail::copy_array(src.materials[i].maps, MAX_MATERIAL_MAPS);
   }
@@ -262,17 +217,11 @@ inline raylib::Model decimate_model(const raylib::Model &src,
     out.meshes[i] = decimate_mesh(src.meshes[i], extent * cell_fraction);
   }
   out.transform = src.transform;
-  // No bones: a skinned model's meshes came back as copies, and they draw
-  // in bind pose. Posing a low level is work this tool does not pretend to
-  // have done.
   out.boneCount = 0;
   out.bones = nullptr;
   return out;
 }
 
-// Frees a decimated model without touching the textures it shares with its
-// source. raylib::UnloadModel here would leave the full model drawing with
-// freed texture ids, which is the bug the donor shipped with.
 inline void unload_decimated_model(raylib::Model &model) {
   for (int i = 0; i < model.meshCount; i++) raylib::UnloadMesh(model.meshes[i]);
   for (int i = 0; i < model.materialCount; i++) std::free(model.materials[i].maps);

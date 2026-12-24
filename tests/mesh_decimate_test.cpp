@@ -1,10 +1,3 @@
-// mesh_decimate_test.cpp
-// Clustering the real example models, and raycasting them. The numbers that
-// matter are relationships rather than exact triangle counts, because a cell
-// size is a taste call: a heavier cell must never come back with more
-// triangles than a lighter one, the low model must still cover about what
-// the full one covers, and unloading it must leave the source drawing with
-// its textures intact.
 
 #include <cmath>
 #include <cstdio>
@@ -26,7 +19,6 @@ static void check(bool cond, const std::string &what) {
   else std::fprintf(stderr, "  FAIL: %s\n", what.c_str());
 }
 
-// Covered pixels of one model from a fixed camera.
 static int draw_covered(const raylib::Model &model, float distance = 11.f) {
   raylib::Camera3D cam{};
   cam.position = {distance * 0.45f, distance * 0.35f, distance * 0.8f};
@@ -54,7 +46,6 @@ static int draw_covered(const raylib::Model &model, float distance = 11.f) {
   return n;
 }
 
-// A model holding the meshes it is given, one default material between them.
 static raylib::Model model_of(std::vector<raylib::Mesh> meshes) {
   raylib::Model model{};
   model.meshCount = static_cast<int>(meshes.size());
@@ -95,7 +86,6 @@ int main() {
   }
   const std::string dir = AFTERHOURS_MODELS_DIR;
 
-  // --- decimating the example models ---
   raylib::Model tree =
       raylib::LoadModel((dir + "/kaykit/Tree_3_C_Color1.gltf").c_str());
   raylib::Model arch = raylib::LoadModel((dir + "/kaykit/arch_gate.gltf").c_str());
@@ -119,8 +109,6 @@ int main() {
             after.size().y > before.size().y * 0.7f,
         "clustering keeps the model its own height, roughly");
 
-  // Geometry a renderer can trust: indices in range, no triangle left with
-  // two corners in one cluster, normals a renderer can light with.
   bool sound = true;
   for (int i = 0; i < low.meshCount; i++) {
     const raylib::Mesh &m = low.meshes[i];
@@ -140,9 +128,6 @@ int main() {
   }
   check(sound, "low meshes are indexed, non-degenerate, lit and uploaded");
 
-  // The regression the tool's check caught: the arch's thin meshes collapse
-  // completely under a heavy cell, and the donor copied them whole, so its
-  // heavy level (656 triangles) dwarfed its low one (194).
   raylib::Model arch_low = mesh_decimate::decimate_model(arch, 0.12f);
   raylib::Model arch_heavy = mesh_decimate::decimate_model(arch, 0.35f);
   std::printf("  arch %d tris -> %d at 0.12, %d at 0.35\n",
@@ -154,8 +139,6 @@ int main() {
             arch_heavy.meshMaterial[2] == arch.meshMaterial[2],
         "meshes and their materials keep their places");
 
-  // Ownership: the low model has its own material maps over shared textures,
-  // so retinting it is local and unloading it leaves the source whole.
   {
     Color was = tree.materials[1].maps[raylib::MATERIAL_MAP_DIFFUSE].color;
     low.materials[1].maps[raylib::MATERIAL_MAP_DIFFUSE].color = {255, 0, 0, 255};
@@ -171,7 +154,6 @@ int main() {
           "the source still draws whole after the low model is freed");
   }
 
-  // A copy, a skinned mesh, and an OBJ round trip.
   {
     raylib::Model copy = mesh_decimate::decimate_model(tree, 0.f);
     check(model_triangle_count(copy) == model_triangle_count(tree),
@@ -202,10 +184,7 @@ int main() {
     raylib::UnloadModel(reloaded);
   }
 
-  // --- raycast_model ---
   {
-    // The far cube is mesh 0, so a loop that keeps its first hit instead of
-    // its nearest answers with the wrong mesh and the wrong distance.
     raylib::Model two = model_of({moved_cube(2.f, {0, 0, -6}),
                                   moved_cube(2.f, {0, 0, 0})});
     MatrixType identity = model_transform({0, 0, 0}, 0.f, {1, 1, 1});
@@ -228,14 +207,11 @@ int main() {
               inside.collision.normal.z < -0.99f,
           "triangles are double-sided, and the far wall's normal says so");
 
-    // The copy's matrix is the batcher's matrix: moved and scaled, the near
-    // cube's front face is where the draw would put it.
     MatrixType placed = model_transform({3, 2, 0}, 0.f, {2, 2, 2});
     ModelRayHit scaled = raycast_model({{3, 2, 10}, {0, 0, -1}}, two, placed);
     check(scaled.hit() && std::fabs(scaled.collision.distance - 8.f) < 0.001f,
           "the transform moves and scales the hit with the copy");
 
-    // Meshes whose CPU vertices a game dropped are skipped, not crashed on.
     float *vertices = two.meshes[1].vertices;
     two.meshes[1].vertices = nullptr;
     ModelRayHit behind = raycast_model({{0, 0, 10}, {0, 0, -1}}, two, identity);
@@ -245,7 +221,6 @@ int main() {
     raylib::UnloadModel(two);
   }
   {
-    // Real meshes, through several of them at once.
     MatrixType identity = model_transform({0, 0, 0}, 0.f, {1, 1, 1});
     ModelRayHit pillar =
         raycast_model({{-1.75f, 1.5f, 10}, {0, 0, -1}}, arch, identity);
@@ -259,7 +234,6 @@ int main() {
           "a ray over the arch misses it");
     check(!raycast_model({{0, 1.5f, 10}, {0, 0, -1}}, arch, identity).hit(),
           "a ray through the gate opening passes through it");
-    // The low level is a real collision proxy, not just a picture.
     check(raycast_model({{-1.75f, 1.5f, 10}, {0, 0, -1}}, arch_low, identity)
               .hit(),
           "the decimated arch still stops the same ray");

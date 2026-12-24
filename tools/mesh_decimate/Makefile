@@ -1,18 +1,9 @@
-# mesh_decimate: write a low-detail copy of a model by clustering vertices.
-#
-#   make           build decimate into output/
-#   make check     decimate every example model at both of cartographer's
-#                  fractions; OBJs land in output/mesh_decimate/
 
 CXX := clang++
 RAYLIB_PREFIX := $(shell brew --prefix raylib 2>/dev/null)
 BREW_PREFIX   := $(shell brew --prefix 2>/dev/null)
 ROOT := $(realpath ../..)
 OUT  := $(ROOT)/output
-# <afterhours/...> through a symlink to this checkout, included as a system
-# header (as examples/Makefile and tests/Makefile do), so library headers'
-# own warnings stay out of the tools' build. The tool's own header is included
-# by relative path, so its warnings still show.
 INCLUDE_ROOT := $(CURDIR)/.afh-include
 $(shell mkdir -p $(INCLUDE_ROOT) && ln -sfn $(ROOT) $(INCLUDE_ROOT)/afterhours)
 LOW := $(OUT)/mesh_decimate

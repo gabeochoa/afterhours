@@ -1,16 +1,4 @@
-// decimate — write a low-detail copy of a model.
-//
-//   decimate <model> <out_prefix> [--cell-fraction 0.12]
-//
-// Writes one OBJ per mesh, <out_prefix>.obj for a single mesh and
-// <out_prefix>_0.obj, _1.obj, ... otherwise, and prints what each mesh cost
-// before and after. OBJ is what raylib can export, so the files carry
-// positions, normals, UVs and indices but no material: a game that wants the
-// low level textured keeps the mapping itself, and the printed material
-// index says which of the source's materials each mesh wore. Decimating at
-// load through mesh_decimate.h keeps the materials, and is the better path
-// when the game can spare the milliseconds.
-
+// decimate <model> <out_prefix> [--cell-fraction 0.12]; OBJ carries no material.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -68,8 +56,6 @@ int main(int argc, char **argv) {
     std::string path = argv[2];
     if (low.meshCount > 1) path += "_" + std::to_string(i);
     path += ".obj";
-    // ExportMesh picks its format from the extension, and it writes the CPU
-    // arrays, which decimation kept.
     bool wrote = raylib::ExportMesh(low.meshes[i], path.c_str());
     ok = ok && wrote;
     before += model.meshes[i].triangleCount;
