@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../../drawing_helpers.h"
+#include "text_raster_budget.h"
 
 namespace afterhours::ui::text_stroke {
 
@@ -83,8 +84,14 @@ struct OutlineFont {
   float radius = 0;
   std::string text;
   size_t bytes = 0;
+  bool counted = false;
+  bool counted_retired = false;
 
   ~OutlineFont() {
+    if (counted) {
+      if (counted_retired) text_raster::detail::release_retired(1);
+      else text_raster::detail::release(1);
+    }
     if (font.texture.id != 0 && raylib::IsWindowReady()) raylib::UnloadTexture(font.texture);
     for (auto &glyph : glyphs)
       if (glyph.image.data) raylib::UnloadImage(glyph.image);
@@ -119,6 +126,10 @@ inline raylib::Font outline_font(raylib::Font source, const std::string &text,
     entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(i));
     entries.push_back(std::move(found));
     return entries.back()->font;
+  }
+  if (!text_raster::detail::can_claim(1)) {
+    text_raster::detail::note_refused(1);
+    return {};
   }
   auto entry = std::make_unique<OutlineFont>();
   entry->source = source.glyphs;
@@ -208,6 +219,11 @@ inline raylib::Font outline_font(raylib::Font source, const std::string &text,
           pixels + (static_cast<int>(rect.y) + y) * side + static_cast<int>(rect.x));
   }
   entry->font.recs = entry->rectangles.data();
+  if (!text_raster::detail::claim(1)) {
+    raylib::UnloadImage(atlas);
+    return {};
+  }
+  entry->counted = true;
   entry->font.texture = raylib::LoadTextureFromImage(atlas);
   entry->bytes = static_cast<size_t>(atlas.width) * atlas.height * 4;
   raylib::UnloadImage(atlas);
@@ -221,6 +237,8 @@ inline raylib::Font outline_font(raylib::Font source, const std::string &text,
   for (const auto &existing : entries) bytes += existing->bytes;
   while (!entries.empty() && (bytes > 16 * 1024 * 1024 || entries.size() >= 32)) {
     bytes -= entries.front()->bytes;
+    entries.front()->counted_retired = entries.front()->counted;
+    if (entries.front()->counted) text_raster::detail::retire_one();
     retired().push_back(std::move(entries.front()));
     entries.pop_front();
   }
@@ -236,8 +254,14 @@ struct OutlineText {
   int left = 0, top = 0;
   std::string text;
   size_t bytes = 0;
+  bool counted = false;
+  bool counted_retired = false;
 
   ~OutlineText() {
+    if (counted) {
+      if (counted_retired) text_raster::detail::release_retired(1);
+      else text_raster::detail::release(1);
+    }
     if (texture.img_id && sg_isvalid()) unload_texture(texture);
   }
 };
@@ -270,6 +294,10 @@ inline const OutlineText *outline_text(Font font, const std::string &text,
     entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(i));
     entries.push_back(std::move(found));
     return entries.back().get();
+  }
+  if (!text_raster::detail::can_claim(1)) {
+    text_raster::detail::note_refused(1);
+    return nullptr;
   }
   struct Glyph {
     int x, y, width, height;
@@ -333,6 +361,8 @@ inline const OutlineText *outline_text(Font font, const std::string &text,
   std::vector<unsigned char> rgba(expanded.size() * 4, 255);
   for (size_t i = 0; i < expanded.size(); ++i) rgba[i * 4 + 3] = expanded[i];
   auto entry = std::make_unique<OutlineText>();
+  if (!text_raster::detail::claim(1)) return nullptr;
+  entry->counted = true;
   entry->texture = metal_texture_detail::load_texture_from_pixels(rgba.data(), width, height);
   if (!entry->texture.img_id) return nullptr;
   entry->context = context;
@@ -348,6 +378,8 @@ inline const OutlineText *outline_text(Font font, const std::string &text,
   for (const auto &existing : entries) bytes += existing->bytes;
   while (!entries.empty() && (bytes > 16 * 1024 * 1024 || entries.size() >= 32)) {
     bytes -= entries.front()->bytes;
+    entries.front()->counted_retired = entries.front()->counted;
+    if (entries.front()->counted) text_raster::detail::retire_one();
     retired().push_back(std::move(entries.front()));
     entries.pop_front();
   }

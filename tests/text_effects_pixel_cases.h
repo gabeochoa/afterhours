@@ -283,6 +283,83 @@ inline void check_renderer_agreement() {
   }
 }
 
+// Hanabi #672: 124 distinct blurred lines in one drawn frame exhausted
+// sokol's pools, because lines and bytes were budgeted and handles were
+// not. The same frame now spends at most the allowance and the rest of
+// the labels draw plain, still there.
+inline void check_handle_allowance() {
+  text_effect::clear_cache();
+  text_stroke::clear_cache();
+  const size_t original = text_raster::handle_stats().allowance;
+  CHECK(text_raster::handle_stats().live == 0);
+  const Font font = fixture_font();
+  const TextEffects halo = TextEffects{}.with_shadow(
+      TextShadow::blurred(Color{255, 60, 60, 255}, 3.f, 2.f, 2.f));
+
+  graphics::begin_frame();
+  graphics::clear_background(Color{0, 0, 0, 255});
+  for (int i = 0; i < 124; ++i) {
+    const float x = 10.f + static_cast<float>(i % 8) * 98.f;
+    const float y = 8.f + static_cast<float>(i / 8) * 36.f;
+    text_effect::draw_layers(font, "row " + std::to_string(i), {x, y}, 18.f,
+                             0.f, Color{255, 255, 255, 255}, std::nullopt,
+                             halo);
+  }
+  graphics::end_frame();
+  Frame frame;
+  frame.capture =
+      capture_render_texture_rgba(graphics::get_render_texture());
+  CHECK(frame.capture.has_value());
+  const auto stats = text_raster::handle_stats();
+  fprintf(stderr,
+          "        124 blurred lines: allowance %zu live %zu retired %zu "
+          "refused %zu\n",
+          stats.allowance, stats.live, stats.retired, stats.refused);
+  CHECK(stats.live + stats.retired <= stats.allowance);
+  CHECK(stats.refused > 0);
+  // The last label is past the allowance and still painted, plain.
+  const Ink last = find(
+      frame, [](Color c) { return c.r > 180 && c.g > 180; }, 300, 540, 420,
+      600);
+  CHECK(last.count > 20);
+
+  // Retired handles are spent until the next pass, then they are not.
+  text_effect::clear_cache();
+  CHECK(text_raster::handle_stats().live == 0);
+
+  // The stroke cache drains beside effects, and shares the allowance.
+  graphics::begin_frame();
+  graphics::clear_background(Color{0, 0, 0, 255});
+  for (int i = 0; i < 40; ++i)
+    text_stroke::draw(font, "stroke " + std::to_string(i),
+                      {10.f, 10.f + static_cast<float>(i % 10) * 30.f}, 18.f,
+                      0.f, 2.f, Color{255, 0, 0, 255}, 0.f, 0.f, 0.f);
+  graphics::end_frame();
+  CHECK(text_raster::handle_stats().retired > 0);
+  text_effect::begin_frame();
+  CHECK(text_raster::handle_stats().retired == 0);
+  text_stroke::clear_cache();
+  CHECK(text_raster::handle_stats().live == 0);
+
+  // One allowance between them: effects can spend what a stroke wanted.
+  text_raster::set_handle_allowance(4);
+  graphics::begin_frame();
+  graphics::clear_background(Color{0, 0, 0, 255});
+  text_effect::draw_layers(font, "one", {10.f, 10.f}, 18.f, 0.f,
+                           Color{255, 255, 255, 255}, std::nullopt, halo);
+  text_effect::draw_layers(font, "two", {10.f, 50.f}, 18.f, 0.f,
+                           Color{255, 255, 255, 255}, std::nullopt, halo);
+  const size_t refused_before = text_raster::handle_stats().refused;
+  text_stroke::draw(font, "three", {10.f, 90.f}, 18.f, 0.f, 2.f,
+                    Color{255, 0, 0, 255}, 0.f, 0.f, 0.f);
+  graphics::end_frame();
+  CHECK(text_raster::handle_stats().live == 4);
+  CHECK(text_raster::handle_stats().refused > refused_before);
+  text_effect::clear_cache();
+  text_stroke::clear_cache();
+  text_raster::set_handle_allowance(original);
+}
+
 } // namespace text_effect_pixels
 
 TEST(imm_squeeze_pixels) { text_effect_pixels::check_squeeze(false); }
@@ -306,4 +383,8 @@ TEST(batched_repeat_render_pixels) {
 
 TEST(renderers_place_effected_text_together) {
   text_effect_pixels::check_renderer_agreement();
+}
+
+TEST(text_raster_handle_allowance) {
+  text_effect_pixels::check_handle_allowance();
 }
