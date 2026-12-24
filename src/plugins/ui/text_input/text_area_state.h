@@ -17,13 +17,7 @@ struct TextAreaConfig {
   bool single_line = false; // Enter submits; pasted breaks become spaces
 };
 
-// What the widget built, published for whoever paints around it: a hint, a
-// ghost completion, the box a composer sits in. Refreshed every build, in
-// resolved pixels from the field's own rect, so an app does not mirror the
-// padding arithmetic or read private-by-convention state a frame late.
-// glyph_origin is byte 0 as drawn this frame, scroll included; height is
-// the height the field will take for the text it just wrapped, which for an
-// auto-growing field leads its box by the frame auto-grow itself lags.
+// glyph_origin is byte 0 as drawn (scroll in); height leads auto-grow by a frame.
 struct TextAreaGeometry {
   float glyph_origin_x = 0.f;
   float glyph_origin_y = 0.f;

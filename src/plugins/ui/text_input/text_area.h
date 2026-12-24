@@ -125,19 +125,9 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                                         ctx.theme.text_scale)
                 : resolve_to_pixels(pixels(20.f), resolution_height,
                                     scaling_mode, ctx.theme.ui_scale);
-  // The caller's padding, honoured per side with the window-share values as
-  // the default they already were. It used to be overwritten after
-  // inheriting the config, so an explicit padding was discarded rather than
-  // honoured or refused, and a composer's text column moved as the window
-  // did. The outer row does not also take it.
+  // Caller padding per side; the outer row doesn't also take it.
   const Padding requested_padding = config.padding;
-  const bool caller_set_padding =
-      requested_padding.top.dim != Dim::None ||
-      requested_padding.left.dim != Dim::None ||
-      requested_padding.bottom.dim != Dim::None ||
-      requested_padding.right.dim != Dim::None;
-  if (caller_set_padding)
-    config.padding = Padding{};
+  config.padding = Padding{};
   const auto side = [](Size asked, Size fallback) {
     return asked.dim == Dim::None ? fallback : asked;
   };
@@ -146,8 +136,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
       .left = side(requested_padding.left, w1280(6)),
       .bottom = side(requested_padding.bottom, h720(4)),
       .right = side(requested_padding.right, w1280(6))};
-  // Top+bottom as resolved, caller or default: auto-grow adds it back or
-  // the last line sits under the bottom edge.
   const float vertical_padding =
       resolve_to_pixels(field_padding.top, resolution_height, scaling_mode,
                         ctx.theme.ui_scale) +
@@ -799,9 +787,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
-  // Publish what was built (TextAreaGeometry). After the input block, so a
-  // keystroke's wrap is the one reported; the inset is the renderer's, so
-  // byte 0 is where the glyphs are rather than where the padding ends.
+  // After input, so a keystroke's wrap is the one reported.
   {
     const Vector2Type inset =
         resolve_text_inset(ctx.theme, config.text_inset);

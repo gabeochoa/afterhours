@@ -249,7 +249,6 @@ struct ComponentConfig {
   std::string placeholder;
   // Hint ink override; unset keeps theme.font_muted on both text widgets.
   std::optional<Color> placeholder_color;
-  // Caret and selection ink for one field; unset keeps the theme's.
   std::optional<Color> text_caret_color;
   std::optional<float> text_caret_width;
   std::optional<Color> text_selection_color;
@@ -589,8 +588,6 @@ struct ComponentConfig {
     return *this;
   }
   // One row: Enter submits, pasted breaks become spaces.
-  // A composer's own caret and band, rather than the same blue in every
-  // theme including the ones where it is not legible.
   ComponentConfig &with_caret(Color color, float width = 2.f) {
     text_caret_color = color;
     text_caret_width = width;

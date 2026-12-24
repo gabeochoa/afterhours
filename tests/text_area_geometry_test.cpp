@@ -1,6 +1,3 @@
-// A composer states its own geometry, hanabi #658: caller padding honoured
-// per side, caret and selection ink from the config or the theme, and a
-// published geometry checked against the text the frame actually drew.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/graphics.h>
@@ -87,15 +84,28 @@ struct Area {
     entity = &text_area(s.h.context(), mk(s.h.root(), 0), value, cfg).ent();
     s.h.layout_only();
   }
-  void settle(bool focus = true) {
+  void settle() {
     emit();
-    if (focus)
-      if (Entity *f = s.find("text_area_field"))
-        s.h.context().set_focus(f->id, FocusSource::Pointer);
+    if (Entity *f = s.find("text_area_field"))
+      s.h.context().set_focus(f->id, FocusSource::Pointer);
     for (int i = 0; i < 3; ++i) emit();
   }
   ti::HasTextAreaState &state() { return entity->get<ti::HasTextAreaState>(); }
 };
+void check_ink(Scene &s, const char *cursor, const char *selection,
+               Color caret, float width, Color band) {
+  Entity *c = s.find(cursor);
+  Entity *b = s.find(selection);
+  CHECK(c && b);
+  if (!c || !b) return;
+  const auto *cc = fill_for(c->id);
+  const auto *bc = fill_for(b->id);
+  CHECK(cc && bc);
+  if (!cc || !bc) return;
+  CHECK(same(cc->color, caret));
+  CHECK_APPROX(cc->rect.width, width);
+  CHECK(same(bc->color, band));
+}
 ComponentConfig base() {
   return ComponentConfig{}
       .with_size({pixels(260), pixels(110)})
@@ -140,7 +150,6 @@ TEST(a_partial_padding_keeps_the_other_defaults) {
   CHECK(field != nullptr);
   if (!field) return;
   CHECK_APPROX(field->get<UIComponent>().computed_padd[Axis::left], 30.f);
-  // h720(4) at 600, not zero and not the caller's left.
   CHECK(std::fabs(field->get<UIComponent>().computed_padd[Axis::top] -
                   4.f * 600.f / 720.f) < 0.6f);
 }
@@ -176,17 +185,7 @@ TEST(caret_and_selection_take_the_callers_ink) {
   f.state().cursor_position = 5;
   f.emit();
   f.s.render();
-  Entity *c = f.s.find("text_area_cursor");
-  Entity *b = f.s.find("text_area_selection");
-  CHECK(c && b);
-  if (!c || !b) return;
-  const auto *cc = fill_for(c->id);
-  const auto *bc = fill_for(b->id);
-  CHECK(cc && bc);
-  if (!cc || !bc) return;
-  CHECK(same(cc->color, caret));
-  CHECK_APPROX(cc->rect.width, 5.f);
-  CHECK(same(bc->color, band));
+  check_ink(f.s, "text_area_cursor", "text_area_selection", caret, 5.f, band);
 }
 
 TEST(the_theme_ink_is_read_when_the_config_says_nothing) {
@@ -199,17 +198,8 @@ TEST(the_theme_ink_is_read_when_the_config_says_nothing) {
   f.state().cursor_position = 5;
   f.emit();
   f.s.render();
-  Entity *c = f.s.find("text_area_cursor");
-  Entity *b = f.s.find("text_area_selection");
-  CHECK(c && b);
-  if (!c || !b) return;
-  const auto *cc = fill_for(c->id);
-  const auto *bc = fill_for(b->id);
-  CHECK(cc && bc);
-  if (!cc || !bc) return;
-  CHECK(same(cc->color, Color{255, 220, 0, 255}));
-  CHECK_APPROX(cc->rect.width, 3.f);
-  CHECK(same(bc->color, Color{200, 0, 80, 100}));
+  check_ink(f.s, "text_area_cursor", "text_area_selection",
+            Color{255, 220, 0, 255}, 3.f, Color{200, 0, 80, 100});
 }
 
 TEST(a_single_line_field_takes_the_same_ink) {
@@ -237,17 +227,7 @@ TEST(a_single_line_field_takes_the_same_ink) {
   state.cursor_position = 3;
   emit();
   s.render();
-  Entity *c = s.find("cursor");
-  Entity *b = s.find("selection");
-  CHECK(c && b);
-  if (!c || !b) return;
-  const auto *cc = fill_for(c->id);
-  const auto *bc = fill_for(b->id);
-  CHECK(cc && bc);
-  if (!cc || !bc) return;
-  CHECK(same(cc->color, caret));
-  CHECK_APPROX(cc->rect.width, 4.f);
-  CHECK(same(bc->color, Color{0, 200, 120, 90}));
+  check_ink(s, "cursor", "selection", caret, 4.f, Color{0, 200, 120, 90});
 }
 
 int main() {
