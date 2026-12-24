@@ -578,8 +578,6 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     group.id = config.drag_group_id;
     group.accept_from = config.drag_accept_from;
   } else if (!overlay) {
-    // A reused entity that stopped being a drag group used to keep the tag,
-    // so its children stayed draggable after the caller turned it off.
     entity.disableTag(DragTag::Group);
     entity.removeComponentIfExists<HasDragGroup>();
   }

@@ -923,18 +923,12 @@ enum class DragTag : TagId {
   HoverGroup,  // The drag_group currently under the cursor
 };
 
-// A named drag group and who it takes drops from. No accept list means every
-// group, which is what an unnamed group always did; a list is exact, so a
-// group that should still reorder its own children names itself:
-// with_drag_group_id("shop") + with_drag_accept_from({"shop", "loot"}).
-// An empty list takes nothing, itself included.
+// Accept list is exact; no list takes everything.
 struct HasDragGroup : BaseComponent {
   std::string id;
   std::optional<std::vector<std::string>> accept_from;
 };
 
-// Whether `target` will take an item picked up in `source`. Entities without
-// a HasDragGroup (a group tagged by hand) keep the old take-everything rule.
 inline bool drag_group_accepts(const Entity &source, const Entity &target) {
   if (!target.has<HasDragGroup>())
     return true;
@@ -957,14 +951,8 @@ struct DragGroupState : BaseComponent {
     int source_index;
     EntityID target_group;
     int target_index;
-    // The names from with_drag_group_id, so a screen can switch on "shop"
-    // instead of holding entity ids across a rebuild. Empty when unnamed.
     std::string source_group_id;
     std::string target_group_id;
-    // Where the item sat when it was pressed, where the floating preview was
-    // when the pointer let go, and the gap it is landing in. Screen rects,
-    // scroll and ancestor transforms included: enough to fly the item home
-    // or into place without re-measuring a tree that has already moved.
     RectangleType source_rect{};
     RectangleType release_rect{};
     RectangleType target_rect{};
@@ -991,17 +979,11 @@ struct DragGroupState : BaseComponent {
   float grab_offset_y = 0;
   RectangleType drag_source_rect{};
 
-  // The pointer is over a group that will not take this item, or over no
-  // group at all. Blocked shows no spacer and cancels on release; outside
-  // keeps the home gap open, as it always did, and releases as a drag-out.
   bool drop_blocked = false;
   bool pointer_outside = false;
 
   // Completed events for the screen to consume
   std::vector<Event> events;
-  // Releases outside every group, kept apart from events because existing
-  // consumers apply those as reorders. target_group is -1 and target_index
-  // -1; a tab strip floats the panel, a list usually just drops the item.
   std::vector<Event> drag_outs;
 
   void reset_drag() {

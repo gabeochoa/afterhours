@@ -1963,9 +1963,6 @@ inline void create_or_update_drag_overlay(DragGroupState &state, float mouse_x,
 inline void create_or_update_drag_spacer(DragGroupState &state) {
   auto hover_opt = find_drag_tagged(DragTag::HoverGroup);
   if (!hover_opt || !hover_opt.asE().has<UIComponent>()) {
-    // No hover (a refused drop): no gap anywhere. The children lists were rebuilt
-    // this frame, so not inserting is enough, but hide the entity too so a
-    // stale rect is never read as a landing place.
     if (auto stale = find_drag_tagged(DragTag::Spacer);
         stale && stale.asE().has<UIComponent>())
       stale.asE().get<UIComponent>().should_hide = true;
@@ -2251,8 +2248,6 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
                                        ctx->mouse.pos.y - state->grab_offset_y,
                                        state->dragged_width,
                                        state->dragged_height};
-      // The gap layout reserved this frame is the landing place. Without a
-      // spacer (released the frame the drag started) the item goes home.
       RectangleType target_rect = state->drag_source_rect;
       if (auto spacer = find_drag_tagged(DragTag::Spacer);
           spacer && spacer.asE().has<UIComponent>() &&
@@ -2309,10 +2304,6 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
 
     EntityID dragged_id = dragged_opt.asE().id;
 
-    // Default hover back to source group, when the source takes its own
-    // item back. A pointer over a group that refuses it clears the hover
-    // instead: that is the difference between "nowhere in particular" and
-    // "not here", and only the first should keep a gap open at home.
     auto source_opt = find_drag_tagged(DragTag::SourceGroup);
     untag_all(DragTag::HoverGroup);
     state->drop_blocked = false;

@@ -1,10 +1,3 @@
-// Named drag groups, accept lists, drag-out, and the rects a drop carries.
-//
-// Every case drives real pointer frames through the real pipeline: the screen
-// rebuilds, pre-layout hides the dragged card and inserts a spacer, layout
-// runs, then post-layout reads the pointer. The card has children, so the
-// preview case also pins down that the whole subtree is what follows the
-// pointer rather than a flat copy of its label and colour.
 #include "ui_test_harness.h"
 
 using namespace afterhours;
@@ -15,8 +8,6 @@ using ui_test::TestInputAction;
 
 namespace {
 
-// A card keeps its entity when the model reorders, which is what lets a
-// drop animate the item instead of whatever moved into its index.
 int item_id(const std::string &s) {
   return (int)(std::hash<std::string>{}(s) & 0x3fffffff);
 }
@@ -26,8 +17,6 @@ struct Env {
   DragGroupState *state = nullptr;
   HandleDragGroupsPreLayout<TestInputAction> pre;
   HandleDragGroupsPostLayout<TestInputAction> post;
-  // shop takes its own cards and loot; loot takes only its own; vault takes
-  // nothing at all.
   std::map<std::string, std::vector<std::string>> model;
   std::map<std::string, EntityID> groups;
 
@@ -96,7 +85,6 @@ struct Env {
     }
   }
 
-  // One frame at a fixed dt, pointer where the caller puts it.
   void frame(float x, float y, bool down, bool just = false, float dt = 1.f / 60.f) {
     build();
     pre.once(dt);
@@ -140,7 +128,6 @@ struct Env {
 };
 Env &env() { static Env e; return e; }
 
-// Column centres, and a y inside the first card.
 constexpr float kShop = 130, kLoot = 390, kVault = 650, kTop = 48;
 
 } // namespace
@@ -186,10 +173,8 @@ TEST(an_accepted_cross_group_drop_carries_names_and_rects) {
     CHECK_APPROX(e.source_rect.x, gem.x);
     CHECK_APPROX(e.source_rect.y, gem.y);
     CHECK_APPROX(e.source_rect.width, gem.width);
-    // Pressed 110px into a 200px card at x=280, let go at x=130.
     CHECK_APPROX(e.release_rect.x, kShop - (kLoot - gem.x));
     CHECK_APPROX(e.release_rect.width, gem.width);
-    // The gap it landed in is in shop, below Shield, not where the pointer was.
     CHECK(e.target_rect.x < 240);
     CHECK(e.target_rect.y > 100);
     CHECK_APPROX(e.target_rect.height, gem.height);
@@ -241,8 +226,6 @@ TEST(the_preview_is_the_whole_card_children_included) {
   auto overlay = find_drag_tagged(DragTag::Overlay);
   CHECK(overlay.valid());
   if (!overlay.valid()) return;
-  // Nothing was cloned: the overlay has no label and no children, it points
-  // at the card, and the renderer draws that subtree where the overlay is.
   CHECK(overlay.asE().has<HasDragPreview>());
   CHECK(!overlay.asE().has<HasLabel>());
   CHECK(overlay.asE().get<UIComponent>().children.empty());
@@ -260,7 +243,6 @@ TEST(the_preview_is_the_whole_card_children_included) {
   for (auto &c : draw_calls())
     if (c.color.r == 130 && c.color.g == 43) badge_paint = true;
   CHECK(badge_paint);
-  // And it painted under the pointer, not back in shop.
   bool under_pointer = false;
   for (auto &c : draw_calls())
     if (c.text == "Sword" && c.rect.y > 300) under_pointer = true;
@@ -271,7 +253,6 @@ TEST(turning_a_group_off_stops_its_children_dragging) {
   Env &f = env();
   f.reset();
   f.frame(0, 0, false);
-  // The same call site, now without the drag config.
   f.h.begin_frame();
   auto group = div(f.h.context(), mk(f.h.root(), 0),
                    ComponentConfig{}
@@ -291,7 +272,6 @@ TEST(turning_a_group_off_stops_its_children_dragging) {
 }
 
 TEST(unnamed_groups_still_take_everything) {
-  // The accept rule on its own, for a group tagged by hand.
   Entity source, target;
   CHECK(drag_group_accepts(source, target));
   target.addComponent<HasDragGroup>();

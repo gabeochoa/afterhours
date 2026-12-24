@@ -89,7 +89,6 @@ struct ComponentConfig {
   bool draggable_children =
       false; // Enable drag-and-drop reordering of children
   std::string drag_group_id;
-  // Unset takes drops from every group; see HasDragGroup.
   std::optional<std::vector<std::string>> drag_accept_from;
 
   // Per-component scaling mode override.
@@ -1028,20 +1027,12 @@ struct ComponentConfig {
     return *this;
   }
 
-  /// Name this drag group. Drops carry the name, and accept lists match on
-  /// it. Naming a group makes it one, so this also enables draggable
-  /// children.
   ComponentConfig &with_drag_group_id(std::string id) {
     drag_group_id = std::move(id);
     draggable_children = true;
     return *this;
   }
 
-  /// Only take drops from these named groups. The list is exact: include
-  /// this group's own name if it should still reorder its own children, and
-  /// pass an empty list to take nothing. A group that will not take the item
-  /// shows no spacer and the drop cancels, instead of the screen having to
-  /// undo a drop it never wanted.
   ComponentConfig &
   with_drag_accept_from(std::initializer_list<std::string_view> names) {
     drag_accept_from = std::vector<std::string>(names.begin(), names.end());
