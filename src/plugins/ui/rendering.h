@@ -1135,7 +1135,7 @@ inline TextEffects effects_for_part(TextEffects effects, float begin,
 inline TextRunGeometry run_geometry_for(Font base, Font face,
                                         const TextSpan &run, float font_size,
                                         float line_height, float spacing) {
-  const float run_size = text_span_font_size(run.baseline, font_size);
+  const float run_size = text_span_font_size(run, font_size);
   const auto height = [&](Font f, float size) {
     const float h = measure_text(f, "Ag", size, spacing).y;
     return h > 0.f ? h : size;
@@ -1144,6 +1144,17 @@ inline TextRunGeometry run_geometry_for(Font base, Font face,
                            height(base, font_size),
                            text_ascent(base, font_size), height(face, run_size),
                            text_ascent(face, run_size));
+}
+
+// How tall each laid-out line stacks. A pinned row height wins outright,
+// because fixed rows are the reason a caller pins one and a big run quietly
+// unpinning them would break the table it was pinned for.
+template <typename GeometryFn>
+inline std::vector<TextLineMetrics>
+lines_metrics_for(const std::vector<TextRunLine> &lines, float line_height,
+                  bool pinned, GeometryFn &&geometry) {
+  return pinned ? uniform_text_lines_metrics(lines.size(), line_height)
+                : text_lines_metrics(lines, line_height, geometry);
 }
 
 // A run's share of its line: up to the next run, or to the end.
@@ -1496,7 +1507,7 @@ static inline bool draw_runs_in_rect(
   };
   const auto weighted_width = [&](const std::string &s, const TextSpan &run) {
     return measure_text(font_for(run.weight), s.c_str(),
-                        text_span_font_size(run.baseline, font_size), spacing)
+                        text_span_font_size(run, font_size), spacing)
                .x *
            effects.scale_x();
   };
@@ -1534,32 +1545,47 @@ static inline bool draw_runs_in_rect(
                      ? line_height_px
                      : measure_text(font, "Ag", font_size, spacing).y;
   bool truncated = parent && !parent->text_fits;
+  const auto metrics_for = [&] {
+    return detail::lines_metrics_for(
+        lines, line_h, line_height_px > 0.f, [&](const TextSpan &run) {
+          return detail::run_geometry_for(font, font_for(run.weight), run,
+                                          font_size, line_h, spacing);
+        });
+  };
+  std::vector<detail::TextLineMetrics> metrics = metrics_for();
   // Auto-fit above sized the font against the joined text, i.e. for a single
-  // line. Hard breaks still split it, so shrink to fit every line. A pinned
-  // row height is not shrunk: lines past the bottom are dropped below.
+  // line. Hard breaks still split it, so shrink to fit every line, at the
+  // height each line actually needs. A pinned row height is not shrunk:
+  // lines past the bottom are dropped below.
   if (line_height_px <= 0.f && explicit_font_size <= 0.f && lines.size() > 1 &&
       rect.height > 0.f) {
-    const float want = line_h * static_cast<float>(lines.size());
+    const float want = detail::text_lines_height(metrics);
     if (want > rect.height) {
       font_size *= rect.height / want;
       line_h = measure_text(font, "Ag", font_size, spacing).y;
+      metrics = metrics_for();
     }
   }
-  const float total_h = line_h * static_cast<float>(lines.size());
+  const float total_h = detail::text_lines_height(metrics);
   float y = rect.y + std::max(0.f, (rect.height - total_h) * 0.5f);
 
-  for (const auto &line : lines) {
-    if (line.empty()) {
-      y += line_h; // blank line from a "\n\n"
-      continue;
-    }
+  for (size_t li = 0; li < lines.size(); li++) {
+    const auto &line = lines[li];
+    const float line_top = y;
+    y += metrics[li].height;
+    if (line.empty())
+      continue; // blank line from a "\n\n"
     // A line that does not fully fit is dropped, not drawn: the
-    // own-box clip would otherwise slice it mid-glyph.
-    if (y + line_h > rect.y + rect.height + 0.5f) {
+    // own-box clip would otherwise slice it mid-glyph. The height that has
+    // to fit is this line's own, so a big run is judged whole.
+    if (line_top + metrics[li].height > rect.y + rect.height + 0.5f) {
       truncated = true;
-      y += line_h;
       continue;
     }
+    // Where the nominal line begins inside the grown one. Every run's
+    // geometry was computed against it, so nothing below has to know the
+    // line grew.
+    const float content_y = line_top + metrics[li].content_y_offset;
     float line_w = 0.f;
     const std::vector<float> offsets =
         detail::text_run_offsets(line, weighted_width, line_w, font_size);
@@ -1590,11 +1616,13 @@ static inline bool draw_runs_in_rect(
       const detail::TextRunGeometry geom = detail::run_geometry_for(
           font, font_for(run.weight), run, font_size, line_h, spacing);
       const auto band = detail::text_run_background(
-          run, x + offsets[ri], y, detail::run_advance(offsets, ri, line_w),
+          run, x + offsets[ri], content_y,
+          detail::run_advance(offsets, ri, line_w),
           geom);
       if (band)
         paint_turned(*band, detail::run_paint(*run.background_color, opacity),
-                     RectangleType{x + offsets[ri], y + geom.rect_y_offset,
+                     RectangleType{x + offsets[ri],
+                                   content_y + geom.rect_y_offset,
                                    weighted_width(run.text, run), line_h});
     }
 
@@ -1604,7 +1632,7 @@ static inline bool draw_runs_in_rect(
                                  : weighted_width(run.text, run);
       const detail::TextRunGeometry geom = detail::run_geometry_for(
           font, font_for(run.weight), run, font_size, line_h, spacing);
-      RectangleType run_rect{x + offsets[ri], y + geom.rect_y_offset, w,
+      RectangleType run_rect{x + offsets[ri], content_y + geom.rect_y_offset, w,
                              line_h};
       if (run.object) {
         if (const auto tex = inline_object_texture(*run.object))
@@ -1645,11 +1673,10 @@ static inline bool draw_runs_in_rect(
       const Color rule_color = detail::run_paint(
           run.decoration_color.value_or(run.color), opacity);
       for (const RectangleType &rule : detail::text_run_rules(
-               run, x + offsets[ri], y,
+               run, x + offsets[ri], content_y,
                detail::run_advance(offsets, ri, line_w), geom))
         paint_turned(rule, rule_color, run_rect);
     }
-    y += line_h;
   }
   return truncated;
 }
@@ -3251,7 +3278,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                           const TextSpan &run) {
             return measure_text(font_manager.get_font(name_for(run.weight)),
                                 s.c_str(),
-                                text_span_font_size(run.baseline, font_size),
+                                text_span_font_size(run, font_size),
                                 spacing)
                        .x *
                    effects.scale_x();
@@ -3290,26 +3317,39 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                   label_line_h > 0.f
                       ? label_line_h
                       : measure_text(font, "Ag", font_size, spacing).y;
-              const float total_h = line_h * static_cast<float>(lines.size());
+              const std::vector<detail::TextLineMetrics> metrics =
+                  detail::lines_metrics_for(
+                      lines, line_h, label_line_h > 0.f,
+                      [&](const TextSpan &run) {
+                        return detail::run_geometry_for(
+                            font, font_manager.get_font(name_for(run.weight)),
+                            run, font_size, line_h, spacing);
+                      });
+              const float total_h = detail::text_lines_height(metrics);
               float y = label_rect.y +
                         std::max(0.f, (label_rect.height - total_h) * 0.5f);
-              for (const auto &line : lines) {
-                if (line.empty()) {
-                  y += line_h; // blank line from a "\n\n"
-                  continue;
-                }
+              for (size_t li = 0; li < lines.size(); li++) {
+                const auto &line = lines[li];
+                const float line_top = y;
+                y += metrics[li].height;
+                if (line.empty())
+                  continue; // blank line from a "\n\n"
                 // A line that does not fully fit is dropped, not drawn:
                 // the own-box clip would otherwise slice it mid-glyph.
-                if (y + line_h > label_rect.y + label_rect.height + 0.5f) {
-                  y += line_h;
+                if (line_top + metrics[li].height >
+                    label_rect.y + label_rect.height + 0.5f)
                   continue;
-                }
+                // The nominal line inside the grown one, as the immediate
+                // path places it.
+                const float content_y =
+                    line_top + metrics[li].content_y_offset;
                 if (line.size() == 1 && !line[0].object &&
                     !line[0].decorated() && !line[0].background_color &&
-                    line[0].baseline == TextBaseline::Normal) {
+                    text_span_sits_on_line(line[0])) {
                   // Same call shape as before, so plain wrapped text does
                   // not shift.
-                  RectangleType lr{label_rect.x, y, label_rect.width, line_h};
+                  RectangleType lr{label_rect.x, content_y, label_rect.width,
+                                   line_h};
                   buffer.add_text(
                       lr, line[0].text, name_for(line[0].weight), font_size,
                       detail::run_paint(line[0].color, span_opacity),
@@ -3338,7 +3378,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                             font, font_manager.get_font(name_for(run.weight)),
                             run, font_size, line_h, spacing);
                     if (const auto band = detail::text_run_background(
-                            run, x + offsets[ri], y,
+                            run, x + offsets[ri], content_y,
                             detail::run_advance(offsets, ri, line_w), geom))
                       buffer.add_rectangle(
                           *band,
@@ -3354,7 +3394,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                     const detail::TextRunGeometry geom = detail::run_geometry_for(
                         font, font_manager.get_font(name_for(run.weight)), run,
                         font_size, line_h, spacing);
-                    RectangleType sr{x + offsets[ri], y + geom.rect_y_offset,
+                    RectangleType sr{x + offsets[ri],
+                                     content_y + geom.rect_y_offset,
                                      w, line_h};
                     if (run.object) {
                       if (const auto tex = inline_object_texture(*run.object))
@@ -3376,7 +3417,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                                  offsets[ri] + w, line_w));
                     // After the glyphs, and turned with them.
                     for (const RectangleType &rule : detail::text_run_rules(
-                             run, x + offsets[ri], y,
+                             run, x + offsets[ri], content_y,
                              detail::run_advance(offsets, ri, line_w), geom))
                       buffer.add_rectangle(
                           rule,
@@ -3387,7 +3428,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                           entity.id, rotation, centerX, centerY);
                   }
                 }
-                y += line_h;
               }
               wrapped = true;
             }

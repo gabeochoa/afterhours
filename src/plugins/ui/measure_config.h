@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 // How big a config would come out, without building it.
 //
 // Windowing a variable-height list needs a prefix sum over the real heights,
@@ -108,11 +110,28 @@ inline MeasuredConfig measure_config(const ComponentConfig &config,
       const bool wraps = config.text_overflow == TextOverflow::Wrap &&
                          config.font_size_explicitly_set &&
                          available_w > inset_x;
-      if (wraps || config.label.find('\n') != std::string::npos) {
+      // Runs only where they change the answer, as the layout pass decides
+      // it. A config measured from its joined string came out too short for
+      // a big run and too wide for a script, which is the one thing this
+      // header promises not to do.
+      const bool run_layout =
+          std::any_of(config.styled_label.begin(), config.styled_label.end(),
+                      [](const TextSpan &span) {
+                        return span.object.has_value() ||
+                               !text_span_sits_on_line(span);
+                      });
+      if (wraps || run_layout ||
+          config.label.find('\n') != std::string::npos) {
         const float max_w = wraps ? available_w - inset_x : 1e9f;
-        const auto m = ui::measure_text_wrapped(
-            config.label, max_w, config.font_name, font_px,
-            1.f + config.letter_spacing.value_or(0.f), config.text_effects());
+        const float spacing = 1.f + config.letter_spacing.value_or(0.f);
+        const auto m =
+            run_layout
+                ? ui::measure_text_wrapped_runs(config.styled_label, max_w,
+                                                config.font_name, font_px,
+                                                spacing, config.text_effects())
+                : ui::measure_text_wrapped(config.label, max_w,
+                                           config.font_name, font_px, spacing,
+                                           config.text_effects());
         if (is_x)
           return m.width + inset_x;
         return line_px > 0.f
