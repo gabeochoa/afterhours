@@ -52,8 +52,19 @@ inline volatile std::sig_atomic_t &reporting() {
   return active;
 }
 
+#ifdef _WIN32
+// crash_handler_windows.cpp, so <windows.h> never enters a translation unit
+// that also includes raylib.h (wingdi.h's Rectangle collides). Windows
+// consumers compile that one file and link dbghelp.
+void windows_write_backtrace(std::FILE *out);
+void windows_install();
+void windows_uninstall();
+#endif
+
 inline void write_backtrace() {
-#ifdef AFTER_HOURS_HAS_EXECINFO
+#if defined(_WIN32)
+  windows_write_backtrace(nullptr);
+#elif defined(AFTER_HOURS_HAS_EXECINFO)
   void *frames[64];
   const int count = backtrace(frames, 64);
   char **symbols = backtrace_symbols(frames, count);
@@ -75,7 +86,9 @@ inline void write_backtrace() {
 }
 
 inline void write_backtrace_to(std::FILE *out) {
-#ifdef AFTER_HOURS_HAS_EXECINFO
+#if defined(_WIN32)
+  windows_write_backtrace(out);
+#elif defined(AFTER_HOURS_HAS_EXECINFO)
   void *frames[64];
   const int count = backtrace(frames, 64);
   char **symbols = backtrace_symbols(frames, count);
@@ -236,9 +249,18 @@ inline void install_handler() {
   if (detail::installed())
     return;
   detail::installed() = true;
+#ifdef _WIN32
+  // The CRT would translate an access violation into SIGSEGV first, losing
+  // the exception code and the faulting context the filter below walks.
+  std::signal(SIGABRT, detail::on_signal);
+#else
   for (int sig : detail::fatal_signals)
     std::signal(sig, detail::on_signal);
+#endif
   detail::previous_terminate() = std::set_terminate(detail::on_terminate);
+#ifdef _WIN32
+  detail::windows_install();
+#endif
 }
 
 inline void install(const char *report_path) {
@@ -256,6 +278,9 @@ inline void install(const char *report_path) {
 }
 
 inline void uninstall() {
+#ifdef _WIN32
+  detail::windows_uninstall();
+#endif
   for (int sig : detail::fatal_signals)
     std::signal(sig, SIG_DFL);
   if (detail::previous_terminate() != nullptr)

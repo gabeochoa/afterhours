@@ -92,3 +92,19 @@ jobs:
           output/json_test.exe
           output/settings_comment_test.exe
           output/mcp_server_test.exe
+
+  windows-crash:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Compile and run the Windows crash-stack test
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force output | Out-Null
+          New-Item -ItemType SymbolicLink -Path tests/afterhours -Target (Get-Location)
+          cl /EHsc /std:c++20 /O2 /Zi /nologo tests/crash_windows_test.cpp src/plugins/crash_handler_windows.cpp /Itests /Ivendor /Fe:output/crash_windows_test.exe /link /DEBUG dbghelp.lib
+          output/crash_windows_test.exe
