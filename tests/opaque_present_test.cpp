@@ -22,8 +22,6 @@ int main() {
   config.width = 128; config.height = 128;
   if (!graphics::init(config)) return 1;
 
-  // A finished frame whose panel is translucent: the render texture holds
-  // the composited RGB and alpha under 1.
   RenderTarget frame; frame.ensure(64, 64);
   {
     RenderTarget::Scope scope(frame);
@@ -38,16 +36,12 @@ int main() {
   {
     RenderTarget::Scope scope(screen);
     graphics::clear_background(Color{0,0,255,255});  // not black, on purpose
-    // Old way on the left, opaque on the right.
     draw_texture_pro(frame.texture(), {0,0,64,-64}, {0,0,64,64}, {0,0}, 0,
                      colors::WHITE);
     draw_texture_opaque(frame.texture(), {0,0,64,-64}, {64,0,64,64});
   }
   const auto shot = capture_render_texture_rgba(screen.rt);
   const Color blended = at(*shot, 32, 32), opaque = at(*shot, 96, 32);
-  std::printf("  stored %d,%d,%d,%d blended %d,%d,%d,%d opaque %d,%d,%d,%d\n",
-              panel.r,panel.g,panel.b,panel.a, blended.r,blended.g,blended.b,
-              blended.a, opaque.r,opaque.g,opaque.b,opaque.a);
   check(std::abs(int(opaque.r) - panel.r) <= 2 &&
             std::abs(int(opaque.g) - panel.g) <= 2 &&
             std::abs(int(opaque.b) - panel.b) <= 2,

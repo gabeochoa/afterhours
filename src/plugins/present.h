@@ -24,14 +24,8 @@ inline RectangleType letterbox_dest() {
       .dest;
 }
 
-// A finished frame is not a sprite. Blitting it with alpha blending
-// composites translucent UI a second time against whatever is underneath,
-// and on the web leaves destination alpha under 1 for the browser's
-// premultiplied compositor to darken again; a game measured panels up to
-// 57/255 dark against native. Opaque black under the dest first, so the
-// alpha the blit preserves is 1, then source RGB whole. That is
-// glDisable(GL_BLEND) plus an alpha mask, said in blend factors the batch
-// already orders correctly.
+// Blending composites a finished frame again; opaque black first makes
+// the preserved alpha 1, and blend factors stay correctly batch-ordered.
 inline void draw_texture_opaque(TextureType tex, RectangleType src,
                                 RectangleType dest,
                                 graphics::ShaderType *shader = nullptr) {

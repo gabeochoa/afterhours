@@ -55,17 +55,6 @@ struct Separate {
   // Multiply the source into the destination RGB while leaving the
   // destination alpha untouched: compositing onto a render texture must
   // not punch alpha holes.
-  // The source RGB, whole, and the destination alpha untouched: a final
-  // blit, where blending would composite a finished frame a second time.
-  static Separate opaque_preserving_alpha() {
-    Separate s;
-    s.src_rgb = Factor::One;
-    s.dst_rgb = Factor::Zero;
-    s.src_alpha = Factor::Zero;
-    s.dst_alpha = Factor::One;
-    return s;
-  }
-
   static Separate multiply_preserving_alpha() {
     Separate s;
     s.src_rgb = Factor::DstColor;
@@ -73,6 +62,14 @@ struct Separate {
     s.src_alpha = Factor::Zero;
     s.dst_alpha = Factor::One;
     return s;
+  }
+
+  // Source RGB whole, destination alpha untouched: a final blit.
+  static Separate opaque_preserving_alpha() {
+    return {.src_rgb = Factor::One,
+            .dst_rgb = Factor::Zero,
+            .src_alpha = Factor::Zero,
+            .dst_alpha = Factor::One};
   }
 };
 

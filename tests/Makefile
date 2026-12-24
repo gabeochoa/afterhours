@@ -676,6 +676,7 @@ RAYLIB_TESTS := \
 	files_misc_test \
 	low_level_draw_test \
 	vao_test
+RAYLIB_TESTS += opaque_present_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
@@ -1083,6 +1084,3 @@ $(OUT)/sokol_mouse_pre_init_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mouse_pre_init_test: ../src/backends/sokol/backend.h
 
 $(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
-$(OUT)/opaque_present_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
-$(OUT)/opaque_present_test: INCLUDES_T = $(INCLUDES_RAYLIB)
-$(OUT)/opaque_present_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)
