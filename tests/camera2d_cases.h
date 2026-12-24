@@ -1,6 +1,3 @@
-// Shared by camera2d_test (raylib) and sokol_camera2d_test (Metal), because
-// "works on both backends" is the whole claim and two test bodies would let
-// it quietly become true of one of them.
 #pragma once
 
 #include <cmath>
@@ -22,7 +19,6 @@ inline int camera2d_cases() {
   const Vector2Type screen{float(W), float(H)};
   const RectangleType world{0, 0, 1280, 720};
 
-  // --- the maths plant asked for ---------------------------------------
   camera::View2D view;
   check(near(view.zoom, 0.75f), "default zoom is the one HasCamera had");
   view.centre_on({640, 360}, screen);
@@ -40,8 +36,6 @@ inline int camera2d_cases() {
             near(view.world_to_screen({1280, 360}).x, 620),
         "fit leaves the padding it was given");
 
-  // Zoom to cursor: the world under it stays under it, including at the
-  // limit, where correcting-then-clamping would slide the camera.
   view.centre_on({640, 360}, screen);
   view.zoom = 1.f;
   const Vector2Type cursor{480, 280};
@@ -62,7 +56,6 @@ inline int camera2d_cases() {
   view.zoom_to_cursor(cursor, 0.f, 0.25f, 4.f);
   check(near(view.zoom, 4.f), "a zero factor is ignored");
 
-  // Clamp, both ways round.
   view.centre_on({1260, 700}, screen);
   view.zoom = 1.f;
   view.clamp_to(world, screen);
@@ -80,7 +73,6 @@ inline int camera2d_cases() {
   check(near(v.x + v.width / 2, 640, 1.f) && near(v.y + v.height / 2, 360, 1.f),
         "a world smaller than the view gets centred, not cornered");
 
-  // Follow doesn't change feel with the frame rate.
   camera::View2D fast, slow;
   fast.centre_on({0, 0}, screen);
   slow.centre_on({0, 0}, screen);
@@ -97,7 +89,6 @@ inline int camera2d_cases() {
   fast.pan_screen({30, -10});
   check(near(fast.offset.x, 350) && near(fast.offset.y, 190), "pan is screen px");
 
-  // --- pixels ----------------------------------------------------------
   auto draw_world = [&] {
     draw_rectangle({0, 0, 1280, 720}, {238, 196, 132, 255});
     draw_rectangle({0, 430, 1280, 290}, {196, 140, 92, 255});
@@ -117,7 +108,6 @@ inline int camera2d_cases() {
     draw_text("SALT FLAT", 30, 30, 40, {52, 44, 38, 255});
     draw_text("cistern", 990, 460, 30, {52, 44, 38, 255});
   };
-  // Raylib draws into its own target; sokol's headless pass is the target.
   auto render = [&](auto &&draw) {
 #ifdef AFTER_HOURS_USE_RAYLIB
     static auto rt = load_render_texture(W, H);
@@ -170,8 +160,6 @@ inline int camera2d_cases() {
   write_shot(*before, "before.png");
   check(red_count(*before) == 0, "the marker is off-screen at identity");
 
-  // A lazy camera chasing a player near the far corner, zoomed in on the
-  // cursor and then clamped, which is plant's actual use.
   camera::View2D chase;
   chase.centre_on({640, 360}, screen);
   chase.zoom = 1.f;
@@ -203,7 +191,6 @@ inline int camera2d_cases() {
   check(near(seen.x + seen.width, 1280, 1.f),
         "it's pinned to the far edge, because that's where the player went");
 
-  // Fit, in pixels: the whole world, borders and all.
   camera::View2D fitted;
   fitted.fit(world, screen, 16.f);
   auto fit_shot = render([&] {
@@ -215,7 +202,6 @@ inline int camera2d_cases() {
   check(red_count(*fit_shot) > 200, "fit shows the marker");
   check(px(*fit_shot, 4, 200).r < 60, "and leaves its padding clear");
 
-  // The plugin tetr actually uses, on whichever backend this is.
   Entity &e = EntityHelper::createPermanentEntity();
   camera::add_singleton_components(e);
   auto *cam = EntityHelper::get_singleton_cmp<camera::HasCamera>();

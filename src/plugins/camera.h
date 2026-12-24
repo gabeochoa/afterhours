@@ -1,30 +1,5 @@
 #pragma once
 
-// The 2D camera, on every backend that can draw one.
-//
-// This was the last raylib-only dependency in tetr-afterhours: HasCamera
-// held a raylib::Camera2D, and everywhere else the setters warned once and
-// the begin/end systems didn't exist at all. That was strange even when it
-// was written, because graphics::Camera2D and begin_mode_2d were already
-// backend-agnostic -- sokol pushes the same transform raylib does, in the
-// same order. So the component now holds a plain View2D and converts at the
-// edge where it has to talk to a backend.
-//
-// plant-the-wasteland asked for the maths in the same breath (G3: "even just
-// math: fit, zoom-to-cursor, clamp, follow-lerp"), having hand-rolled it
-// over a warn-once stub. It lives on View2D rather than on the component, so
-// a callback app with no entity gets it too:
-//
-//   camera::View2D view;
-//   view.follow(player, dt, 4.f);
-//   view.clamp_to(world, {w, h});
-//   camera::begin(view); draw_world(); camera::end();
-//
-// NONE and PSX can't apply a transform, and they don't pretend to. The maths
-// works there, because it's arithmetic, while begin() warns once and draws
-// untransformed. That's a better lie than the old one, where setting a zoom
-// was itself "not implemented".
-
 #include <algorithm>
 #include <cmath>
 
@@ -39,9 +14,7 @@
 namespace afterhours {
 
 struct camera : developer::Plugin {
-  // Screen is offset + R(rotation) * zoom * (world - target), which is what
-  // both backends push. Field names and the 0.75 default zoom are the ones
-  // HasCamera always had, so cam.camera.target still means what it meant.
+  // screen = offset + R(rotation) * zoom * (world - target)
   struct View2D {
     Vector2Type offset{0.f, 0.f};
     Vector2Type target{0.f, 0.f};
@@ -54,9 +27,6 @@ struct camera : developer::Plugin {
     }
 #endif
 
-    // Through the backend when there is one, so this can't drift away from
-    // the transform that actually drew the frame. The fallback is sokol's
-    // own formula, for a build with nothing to draw with.
     [[nodiscard]] Vector2Type screen_to_world(Vector2Type p) const {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
       const auto w = graphics::get_screen_to_world_2d({p.x, p.y}, backend());
@@ -82,9 +52,6 @@ struct camera : developer::Plugin {
 #endif
     }
 
-    // What's on screen, in world units. Rotated, this is the bounding box of
-    // the four corners, which is what culling wants and not quite what a
-    // minimap frame wants.
     [[nodiscard]] RectangleType visible_rect(Vector2Type screen) const {
       const Vector2Type corners[4] = {
           screen_to_world({0, 0}), screen_to_world({screen.x, 0}),
@@ -102,9 +69,6 @@ struct camera : developer::Plugin {
       offset = {screen.x * 0.5f, screen.y * 0.5f};
     }
 
-    // Show all of `world`, centred, with `padding` screen pixels to spare.
-    // Rotation goes back to zero, because "fit this rectangle" has no honest
-    // answer at an angle the caller didn't mention.
     void fit(RectangleType world, Vector2Type screen, float padding = 0.f) {
       const float w = std::max(1.f, screen.x - 2.f * padding);
       const float h = std::max(1.f, screen.y - 2.f * padding);
@@ -116,9 +80,6 @@ struct camera : developer::Plugin {
                 screen);
     }
 
-    // Zoom so the world under the cursor stays under the cursor. Clamping
-    // happens before the correction, since correcting for a zoom you then
-    // refuse is how a camera slides while pinned at its limit.
     void zoom_to_cursor(Vector2Type cursor, float factor, float min_zoom,
                         float max_zoom) {
       if (!(factor > 0.f)) return;
@@ -134,36 +95,17 @@ struct camera : developer::Plugin {
       offset.y += cursor.y - now.y;
     }
 
-    // Keep the view inside `world` where it fits, and centre it on the axis
-    // where it doesn't. A world smaller than the screen otherwise pins to a
-    // corner and shows void on one side only, which looks like a bug even
-    // when it's the arithmetic you asked for.
     void clamp_to(RectangleType world, Vector2Type screen) {
       const RectangleType v = visible_rect(screen);
-      float dx = 0.f, dy = 0.f;
-      if (v.width >= world.width)
-        dx = (world.x + world.width * 0.5f) - (v.x + v.width * 0.5f);
-      else if (v.x < world.x)
-        dx = world.x - v.x;
-      else if (v.x + v.width > world.x + world.width)
-        dx = (world.x + world.width) - (v.x + v.width);
-      if (v.height >= world.height)
-        dy = (world.y + world.height * 0.5f) - (v.y + v.height * 0.5f);
-      else if (v.y < world.y)
-        dy = world.y - v.y;
-      else if (v.y + v.height > world.y + world.height)
-        dy = (world.y + world.height) - (v.y + v.height);
-      // Moving the target by a world delta moves the visible rect by the
-      // same delta, rotated or not, because target is applied first.
-      target.x += dx;
-      target.y += dy;
+      const auto axis = [](float at, float size, float want, float extent) {
+        if (size >= extent) return want + extent * 0.5f - (at + size * 0.5f);
+        if (at < want) return want - at;
+        return at + size > want + extent ? want + extent - (at + size) : 0.f;
+      };
+      target.x += axis(v.x, v.width, world.x, world.width);
+      target.y += axis(v.y, v.height, world.y, world.height);
     }
 
-    // Exponential follow, so the feel doesn't change with the frame rate the
-    // way a fixed lerp factor does. `rate` is roughly "how many times a
-    // second it closes most of the gap": 4 is a lazy game camera, 12 is
-    // nearly locked on. Only the target moves; set offset once with
-    // centre_on, or the player won't be where you think.
     void follow(Vector2Type world, float dt, float rate) {
       if (dt <= 0.f || rate <= 0.f) return;
       const float t = 1.f - std::exp(-rate * dt);
@@ -171,13 +113,13 @@ struct camera : developer::Plugin {
       target.y += (world.y - target.y) * t;
     }
 
-    // Drag the world by a screen delta, the way a middle-mouse pan reads.
     void pan_screen(Vector2Type delta) {
       offset.x += delta.x;
       offset.y += delta.y;
     }
   };
 
+  // NONE/PSX: maths works, begin warns once and draws untransformed.
   static void begin(const View2D &view) {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
     graphics::begin_mode_2d(view.backend());

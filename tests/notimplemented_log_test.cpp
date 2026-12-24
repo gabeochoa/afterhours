@@ -126,9 +126,6 @@ int main() {
       },
       "texture_manager::draw_texture_pro");
 
-  // The camera's state and maths work here now, because they're
-  // arithmetic. Pushing a transform is the part this backend can't do, and
-  // that's the part that should say so.
   {
     afterhours::camera::HasCamera cam;
     cam.set_position(1.f, 2.f);

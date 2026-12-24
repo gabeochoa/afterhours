@@ -1,4 +1,3 @@
-// tetr 3: the 2D camera over graphics::Camera2D, raylib half.
 #define FMT_HEADER_ONLY
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/plugins/camera.h>

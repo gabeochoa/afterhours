@@ -1,5 +1,3 @@
-// tetr 3: the same camera cases on headless Metal, where this used to warn
-// once and draw untransformed.
 #if !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
 #endif
