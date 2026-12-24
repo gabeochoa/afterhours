@@ -5,8 +5,6 @@
 using namespace afterhours;
 using namespace afterhours::testing;
 
-// One logical scene (100x50) drawn at any device scale. The badge at
-// logical 60,10 20x20 is what an action can change.
 static Image scene(int scale, bool badge = false) {
   auto img = make_image(100 * scale, 50 * scale, Color{30, 40, 60, 255});
   if (!img) return {};
@@ -55,7 +53,6 @@ TEST(identical_scenes_pass_across_device_scales) {
   CHECK(same.diff.a_size.width == 100 && same.diff.b_size.width == 200);
   CHECK(same.diff.total_pixels == 5000);
   CHECK(!frames.expect_changed("one_x", "two_x", BADGE).passed);
-  // Without a logical size the same pair is refused, never stretched.
   NamedFrames strict;
   CHECK(strict.capture("one_x", scene(1)));
   CHECK(strict.capture("two_x", scene(2)));
@@ -72,7 +69,6 @@ TEST(missing_stale_and_out_of_frame_assertions_fail) {
   CHECK(!frames.capture("empty", Image{}));
   CHECK(!frames.expect_unchanged("before", "after").passed);
   CHECK(frames.capture("after", scene(1)));
-  // Clipping this rectangle would check less than the script asked for.
   const auto outside =
       frames.expect_unchanged("before", "after", RectangleType{90, 0, 20, 20});
   CHECK(!outside.passed);
@@ -118,7 +114,6 @@ TEST(commands_capture_after_a_render_and_assert_in_logical_coordinates) {
   handler.for_each_with(e, cmd, 0.f);
   CHECK(cmd.is_consumed() && cmd.succeeded() && captures == 1);
 
-  // The badge appears, the next render lands, and only its region moved.
   current = scene(2, true);
   PendingE2ECommand after;
   after.name = "capture_frame";

@@ -23,17 +23,13 @@ struct NamedFrameResult {
   std::string message;
 };
 
-// Frames a script captured by name, compared against each other rather
-// than a committed baseline. Construction options carry the logical
-// size and tolerance; baseline_dir means nothing here, and nothing is
-// read from or written to disk.
+// baseline_dir is ignored; nothing touches disk.
 struct NamedFrames {
   ScreenshotBaselineOptions options;
 
   explicit NamedFrames(ScreenshotBaselineOptions opts = {}) : options(opts) {}
 
-  // A duplicate name fails instead of overwriting: asserting against a
-  // stale frame from an earlier script should never pass quietly.
+  // Duplicate names fail rather than asserting against stale frames.
   bool capture(std::string_view name, Image image) {
     if (name.empty() || !image_valid(image) || frames_.count(std::string(name)))
       return false;
@@ -134,7 +130,6 @@ private:
   }
 };
 
-// Returns the current frame as CPU pixels, or nothing when capture failed.
 using FrameCaptureFn = std::function<std::optional<Image>()>;
 
 inline std::optional<Image> image_from_capture(std::optional<RGBACapture> shot) {
@@ -155,11 +150,9 @@ inline std::optional<float> number(std::string_view text) {
     return std::nullopt;
   }
 }
-} // namespace named_frames_detail
+}
 
-// capture_frame, expect_frame_changed, expect_frame_unchanged, and
-// clear_frames. Assertions fail immediately, since captured frames
-// don't change and retrying one would only waste the script's budget.
+// Assertions fail immediately: captured frames cannot change on retry.
 struct HandleNamedFramesCommand : System<PendingE2ECommand> {
   explicit HandleNamedFramesCommand(FrameCaptureFn fn,
                                     ScreenshotBaselineOptions opts = {},
@@ -268,5 +261,5 @@ private:
   }
 };
 
-} // namespace testing
-} // namespace afterhours
+}
+}

@@ -144,7 +144,7 @@ Backend tests capture the same nonsquare target with a translucent red top and o
 
 ## Named frames in tests
 
-A baseline answers whether a screen still looks like last month's PNG. Plenty of assertions don't need that commitment: a badge should appear when an item merges, a tooltip should leave nothing behind, the rest of the screen shouldn't move when a panel opens. Include `src/plugins/e2e_testing/named_frames.h` and register the handler with however the game captures its render target:
+Compare in-memory captures without a committed baseline. Register `src/plugins/e2e_testing/named_frames.h` with the game's render-target capture:
 
 ```cpp
 ScreenshotBaselineOptions opts;
@@ -163,7 +163,7 @@ expect_frame_unchanged before after 0 0 800 720
 clear_frames
 ```
 
-Regions are logical when `logical_size` is set, so one rectangle works at 1x and 2x, and the comparison itself is the baseline code's: a region that doesn't lie fully inside the frame is refused rather than clipped, mismatched aspects aren't stretched, and nothing touches disk. An optional last number is the mismatch budget in percent. `capture_frame` waits for the next render before reading pixels, like `screenshot_fresh`; a raw-draw host that never clears the visible-text registry passes `false` as the handler's last argument and settles frames itself. Capturing a name that's already held fails, because silently asserting against a stale frame from an earlier script is worse than making the script say `clear_frames`. C++ tests can use `NamedFrames` directly with the same semantics.
+Logical regions work across device scales; out-of-frame regions and mismatched aspects are refused, nothing touches disk, and an optional last number is mismatch percent. `capture_frame` waits for next render; raw-draw hosts that never clear visible-text pass `false` last and settle frames themselves. Duplicate names fail until `clear_frames`. C++ can use `NamedFrames` directly.
 
 ## E2E key chords
 
