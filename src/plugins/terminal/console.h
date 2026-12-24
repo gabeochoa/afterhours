@@ -56,6 +56,23 @@ class Console {
   const std::deque<std::string> &history() const { return history_; }
   void clear() { output_.clear(); ++output_revision_; }
 
+  void clear_history() {
+    history_.clear();
+    distance_ = 0;
+    draft_.clear();
+  }
+
+  // Record without running/echoing; false if limit/duplicate rules drop it.
+  bool record_history(std::string_view line) {
+    if (!history_limit_ ||
+        line.find_first_not_of(" \t\r\n") == std::string_view::npos)
+      return false;
+    if (!history_.empty() && history_.back() == line) return false;
+    history_.emplace_back(line);
+    while (history_.size() > history_limit_) history_.pop_front();
+    return true;
+  }
+
   void print(Result result) {
     if (!output_limit_ || result.text.empty()) return;
     ++output_revision_;
@@ -223,12 +240,8 @@ class Console {
 
  private:
   void record(std::string_view line) {
-    const std::string owned_line(line);
-    print({"> " + owned_line});
-    if (history_limit_ && (history_.empty() || history_.back() != owned_line)) {
-      history_.push_back(owned_line);
-      while (history_.size() > history_limit_) history_.pop_front();
-    }
+    print({"> " + std::string(line)});
+    record_history(line);
   }
 
   Result run(Arguments words) {
