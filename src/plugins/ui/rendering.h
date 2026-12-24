@@ -872,20 +872,9 @@ inline void collect_label_layout(RenderCommandBuffer &buffer,
   }
 }
 
-
 } // namespace detail
 
-/// Draw a prepared layout with its box's top left at `origin`, without
-/// laying anything out again. The glyphs land where the layout put
-/// them, which is where a label would have drawn them, because it's the
-/// same layout -- the only difference is when it ran.
-///
-/// Nothing clips this to the prepared box. A label gets an own-box
-/// scissor from the renderer that owns its widget, and a stored layout
-/// has no widget, so an over-wide line draws past its box the way its
-/// rects say it does. Scissor it yourself if that's wrong for the
-/// surface. A stale layout still draws, in faces that may have moved;
-/// check stale() or go through PreparedTextCache, which does.
+// No own-box clip; stale layouts still draw.
 inline void draw_prepared_text(FontManager &fonts, const PreparedText &text,
                                Vector2Type origin,
                                const std::optional<TextStroke> &stroke =
@@ -925,10 +914,6 @@ inline void draw_prepared_text(FontManager &fonts, const PreparedText &text,
   }
 }
 
-/// The batched half: the same runs as commands, at the layer and entity
-/// the caller is painting for. The rect a run hands over is its glyphs'
-/// own box read left, exactly as collect_label_layout does, so the
-/// executor lands them where the layout put them.
 inline void collect_prepared_text(RenderCommandBuffer &buffer,
                                   const PreparedText &text, Vector2Type origin,
                                   int layer, EntityID entity_id = -1,

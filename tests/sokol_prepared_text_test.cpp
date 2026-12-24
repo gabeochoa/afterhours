@@ -1,12 +1,3 @@
-// PreparedText against real faces and real pixels.
-//
-// The recording suite proves a stored layout names the runs the
-// renderers drew. This one proves the stronger thing a transcript
-// actually relies on: drawing the stored copy puts the same glyphs in
-// the same places as drawing the widget, in both renderers, with two
-// faces that measure differently enough to notice a wrong one. It also
-// sizes real bubbles from laid_out_size() and checks the ink stays
-// inside them, which is hanabi #68's 3px drift as a test.
 
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
@@ -61,9 +52,6 @@ static Color pixel(const RGBACapture &c, int x, int y) {
                c.pixels[i + 3]};
 }
 
-// Pixels that differ at all, and the worst channel difference. Exact is
-// the right bar here: both paths hand the same glyph calls to the same
-// backend, so a pixel of drift means the stored layout moved something.
 static std::pair<long, int> differences(const RGBACapture &a,
                                         const RGBACapture &b,
                                         RectangleType region) {
@@ -146,7 +134,6 @@ int main() {
         RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
             h.root(), h.context(), fonts, 0.f);
     });
-    // The widget is done with; the copy has to stand on its own.
     const PreparedText kept = *prepared;
     const auto stored = frame([&] {
       if (!batched) {
@@ -177,8 +164,6 @@ int main() {
           std::string("and they're the widget's pixels exactly (") + path + ")");
   }
 
-  // Bubbles sized by the layout, drawn from a cache. This is the
-  // transcript shape: nobody builds a row to find out how tall it is.
   PreparedTextCache cache(16);
   const std::vector<std::string> messages{
       "short one",
@@ -227,8 +212,6 @@ int main() {
       const Vector2Type size = rows[i].laid_out_size();
       const RectangleType panel{70.f, y, size.x, size.y + 20.f};
       draw_rectangle_rounded_px(panel, 14.f, fills[i]);
-      // A find band from the stored rects, behind the glyphs, on the
-      // row that has the words for it.
       if (i == 2) {
         const size_t at = rows[i].source.find("three lines");
         for (const auto &r :
@@ -263,8 +246,6 @@ int main() {
   });
   check(shot.has_value(), "the bubbles read back");
   if (shot) {
-    // Ink inside the first bubble and none in the gap the layout said
-    // was empty. A height that drifted by a line would put glyphs there.
     const float first_bottom = 110.f + rows[0].laid_out_size().y + 20.f;
     long inside = 0, gap = 0;
     for (int y = 110; y < static_cast<int>(first_bottom); y++)
@@ -279,8 +260,6 @@ int main() {
     printf("  bubble ink %ld, gap below it %ld\n", inside, gap);
     check(inside > 200, "the first bubble has its message in it");
     check(gap == 0, "and nothing spilled into the gap below");
-    if (const char *path = std::getenv("AH_PREPARED_TEXT_SHOT"))
-      check(capture_async::save_png(*shot, path), "shot written");
   }
 
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);

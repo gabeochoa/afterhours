@@ -1,12 +1,3 @@
-// PreparedText: a layout a caller can keep.
-//
-// The interesting claims aren't coordinates. They're that a stored
-// layout still describes what the renderers paint, that it survives the
-// string and the widget it came from, and that a cache of them can't
-// quietly serve last width's height. So the agreement case renders a
-// real selectable label in both renderers and holds the prepared copy
-// against the band the renderer painted, and the rest ask the questions
-// a transcript asks before its row exists.
 
 #include "ui_test_harness.h"
 
@@ -41,8 +32,6 @@ void check_rect(const RectangleType &got, const RectangleType &want) {
   check_near(got.height, want.height, "rect height");
 }
 
-// The recording face charges half the font size a byte, so at 20px a
-// character is 10px and the arithmetic below stays readable.
 PreparedTextRequest request(float width = 180.f) {
   PreparedTextRequest r;
   r.width = width;
@@ -86,8 +75,6 @@ TEST(height_comes_out_when_nobody_gave_one) {
   for (const auto &line : p.lines)
     CHECK(line.drawn);
 
-  // A narrower row is a taller row, which is the whole reason a list
-  // can't keep one height a message.
   auto narrow = request(110.f);
   narrow.text = r.text;
   CHECK(prepare_text(*h.render_font(), narrow).laid_out_height() >
@@ -101,8 +88,6 @@ TEST(laid_out_size_is_the_box_the_text_wants) {
   r.overflow = TextOverflow::Clip;
   r.text = "hi";
   const PreparedText p = prepare_text(fonts, r);
-  // Two characters and both insets. A bubble sized to the bare line
-  // would clip the text it was measured from.
   check_near(p.laid_out_size().x, 40.f, "hugs its text and its insets");
   CHECK(p.text_fits);
 
@@ -113,7 +98,6 @@ TEST(laid_out_size_is_the_box_the_text_wants) {
   CHECK(!wide.text_fits);
   CHECK(wide.truncated);
 
-  // Nothing plausible for a question with no answer.
   auto broken = request(0.f);
   broken.text = "hi";
   CHECK(prepare_text(fonts, broken).empty());
@@ -170,7 +154,6 @@ TEST(a_prepared_label_is_what_both_renderers_painted) {
     CHECK(rects.size() == live.size());
     for (size_t i = 0; i < std::min(rects.size(), live.size()); i++)
       check_rect(rects[i], live[i]);
-    // Local geometry, screen box: moving the row moves the answer.
     const auto moved =
         prepared->rects_for(begin, end, Vector2Type{500.f, 400.f});
     check_near(moved[0].x - rects[0].x, 500.f - prepared->box.x,
@@ -197,8 +180,6 @@ TEST(a_prepared_label_is_what_both_renderers_painted) {
     CHECK(bands.size() == rects.size());
     for (size_t i = 0; i < std::min(bands.size(), rects.size()); i++)
       check_rect(bands[i].rect, rects[i]);
-    // Every run the layout kept is a run the renderer drew, where it
-    // said. A second layout would pass its own arithmetic and fail this.
     size_t runs = 0;
     for (const auto &line : prepared->lines) {
       if (!line.drawn)
@@ -267,9 +248,6 @@ TEST(the_cache_answers_the_same_question_and_not_a_similar_one) {
   CHECK(cache.prepare(fonts, r).laid_out_height() == tall);
   CHECK(cache.hits() == 1);
 
-  // Everything the layout read is in the key. A width is the obvious
-  // one; a colour or a squeeze serving a stale height is the bug that
-  // takes an afternoon.
   auto other = r;
   other.width = 110.f;
   cache.prepare(fonts, other);
@@ -281,8 +259,6 @@ TEST(the_cache_answers_the_same_question_and_not_a_similar_one) {
   cache.prepare(fonts, r);
   CHECK(cache.misses() == 4);
 
-  // A font reload under an existing name is the one thing that makes a
-  // stored layout quietly wrong, so it misses rather than lying.
   PreparedText kept = cache.prepare(fonts, r);
   CHECK(!kept.stale());
   fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
@@ -314,8 +290,6 @@ TEST(offsets_stay_logical_and_cover_the_visible_bytes) {
             g.width > 0.f);
     }
   }
-  // The accented letter is one grapheme of two bytes, and a range over
-  // half of it still answers with the whole glyph.
   const size_t accent = p.source.find("é");
   CHECK(accent != std::string::npos);
   const auto half = p.rects_for(accent + 1, accent + 2);
@@ -324,7 +298,6 @@ TEST(offsets_stay_logical_and_cover_the_visible_bytes) {
   check_rect(half[0], whole[0]);
   CHECK(glyphs > 20);
 
-  // A pointer aimed at a rect lands on a byte inside it.
   const auto rects = p.rects_for(accent, accent + 2);
   const size_t byte = p.byte_offset_at(
       {rects[0].x + 1.f, rects[0].y + rects[0].height * 0.5f});
@@ -334,9 +307,6 @@ TEST(offsets_stay_logical_and_cover_the_visible_bytes) {
 }
 
 TEST(a_reordered_line_needs_no_new_field) {
-  // What a bidi line will look like: glyphs in the order they were
-  // drawn, offsets that don't march with them. Nothing that reads a
-  // PreparedText may assume the two agree, so this hands it one.
   PreparedText p;
   p.source = "abcdef";
   p.box = {0, 0, 200, 20};
@@ -346,8 +316,6 @@ TEST(a_reordered_line_needs_no_new_field) {
   line.begin = 0;
   line.end = 6;
   line.rect = {10, 0, 60, 20};
-  // "abc" drawn last, "def" first, each stretch left to right inside
-  // itself. A range over the join is two pieces on screen.
   for (size_t i = 0; i < 3; i++)
     line.glyphs.push_back({3 + i, 4 + i, 10.f + 10.f * i, 10.f});
   for (size_t i = 0; i < 3; i++)
@@ -386,7 +354,6 @@ TEST(cut_and_dropped_bytes_have_no_rect) {
   const PreparedText p = prepare_text(fonts, short_box);
   CHECK(p.line_count() > 1);
   CHECK(p.lines[0].drawn && !p.lines[1].drawn);
-  // The height it wants counts the lines nobody saw; the rects don't.
   CHECK(p.laid_out_height() > p.box.height);
   CHECK(p.rects_for(p.lines[1].begin, p.lines[1].end).empty());
   CHECK(p.byte_offset_at({20.f, 500.f}) <= p.lines[0].end);
