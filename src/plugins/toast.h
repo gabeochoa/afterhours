@@ -429,13 +429,18 @@ struct toast : developer::Plugin {
 
     static ui::imm::ElementResult send(ui::imm::HasUIContext auto &ctx,
                                        Level level, const std::string &msg,
-                                       Options opts = Options{}) {
+                                       Options opts) {
         const float usual = level == Level::Warning ? 5.f
                             : level == Level::Error ? 7.f
                                                     : 3.f;
         return detail::create_simple_toast(
             ctx, msg, level, opts.duration > 0.f ? opts.duration : usual,
             opts.custom_color, opts);
+    }
+
+    static ui::imm::ElementResult send(ui::imm::HasUIContext auto &ctx,
+                                       Level level, const std::string &msg) {
+        return send(ctx, level, msg, Options{});
     }
 
     struct ToastUpdateSystem : System<Toast> {
