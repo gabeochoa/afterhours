@@ -173,6 +173,7 @@ struct ComponentConfig {
   // Layers above the parent, resolved in apply_render_layer where the parent
   // is known. An absolute number cannot say "above whatever contains me".
   int render_layer_offset = 0;
+  std::optional<WorldAnchor> world_anchor;
 
   // Custom-draw callbacks (see HasOnDraw): bg draws behind the widget's fill,
   // fg on top of all its primitives, both receiving the widget's final rect.
@@ -734,6 +735,17 @@ struct ComponentConfig {
   // or nested inside it, takes the click.
   ComponentConfig &with_render_layer(int layer) {
     render_layer = layer;
+    return *this;
+  }
+  // Put this panel in the world pass at `z`, through `camera`, instead of
+  // in the screen pass that runs after the whole world. Position and size
+  // become world units, so an absolute position is where the panel sits on
+  // the canvas. The screen renderers skip the subtree; a WorldQueue draws
+  // it beside the game's own world draws, which is what lets a node in
+  // front tuck it underneath. Hit testing uses the same camera.
+  ComponentConfig &with_world_anchor(WorldCamera camera, float z = 0.f) {
+    world_anchor = WorldAnchor{camera, z};
+    skip_grid_snap = true;
     return *this;
   }
   // bg: behind fill; fg: over own primitives; over: over whole subtree.
@@ -1512,6 +1524,8 @@ struct ComponentConfig {
       merged.render_layer = overrides.render_layer;
     if (overrides.render_layer_offset != 0)
       merged.render_layer_offset = overrides.render_layer_offset;
+    if (overrides.world_anchor.has_value())
+      merged.world_anchor = overrides.world_anchor;
     if (!overrides.tooltip_text.empty()) {
       if (merged.tooltip_text != overrides.tooltip_text) merged.tooltip_text = overrides.tooltip_text;
       merged.tooltip_delay = overrides.tooltip_delay;

@@ -251,6 +251,32 @@ Uniform UI borders draw inside the component bounds at their configured width, w
 
 `with_skip_tabbing(true)` excludes a control from keyboard traversal without changing pointer input. Passing false or omitting it on a later frame restores traversal. A manually added `SkipWhenTabbing` tag remains independent and must be removed by its owner. Config state is available as `UIComponent::skip_when_tabbing`.
 
+## Imm panels in the world pass
+
+A canvas that draws its nodes in z order can't use ordinary imm controls, because the screen pass runs after the whole world and every control floats on top. Anchor the panel instead, then queue it beside the game's own draws:
+
+```cpp
+ui::WorldCamera camera{{400, 300}, target, zoom};
+auto node = imm::div(ctx, mk(root, 0),
+    ComponentConfig{}
+        .with_size({pixels(300), pixels(200)})
+        .with_absolute_position(node.x, node.y)
+        .with_world_anchor(camera, node.z));
+imm::button(ctx, mk(node.ent(), 0), /* ordinary config, world units */);
+ctx.add_world_occluder(camera, front.z, front.rect);
+
+// In the world pass, before the screen renderer:
+ui::WorldQueue<Action> queue(camera);
+queue.draw(back.z, [&] { draw_node(back); });
+queue.panel(node.ent());
+queue.draw(front.z, [&] { draw_node(front); });
+queue.flush(ctx, fonts);
+```
+
+Position and size are world units. The screen renderers skip the subtree, the queue paints it at its z through the immediate renderer, and hit testing maps the pointer through the same camera, so buttons, slider drags, scrollbar drags, and selectable text stay under the cursor at any zoom. Screen chrome takes the pointer first. Declare an occluder for each node the game drew itself, or a covered control will still take clicks; panels cover lower panels on their own.
+
+The camera pans and zooms, and deliberately doesn't turn, since a scissor can't follow a turned camera. Text rides the zoom with no readable floor and no placeholder, which is the game's policy to make. Dropdowns, tooltips, menus, text inputs, and drag groups still read the screen pointer or open in screen space, so keep those out of world panels for now.
+
 ## Level scopes
 
 Include `src/core/level_scope.h` to switch levels inside one state. A `LevelScope` represents one load, owns its cleanup callbacks, and tracks every collection that holds the world. Entities those collections create while the scope is active belong to the load, including gameplay spawns, while permanent entities stay app-owned.

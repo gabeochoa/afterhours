@@ -266,9 +266,11 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
           return;
         // The track is drawn in world space, so bring the pointer back into
         // the track's unrotated frame before mapping it onto travel.
+        const Vector2Type pointer =
+            ::afterhours::ui::detail::pointer_in_entity_space(
+                draggable, {ctx.mouse.pos.x, ctx.mouse.pos.y});
         const Vector2Type mouse = ::afterhours::ui::detail::rotate_point_around(
-            {ctx.mouse.pos.x, ctx.mouse.pos.y}, world.rot_center,
-            -world.rotation);
+            pointer, world.rot_center, -world.rotation);
         const float mouse_x = mouse.x;
         if (ctx.mouse.just_pressed) {
           // On-handle grabs keep the grab point; track clicks centre it.
