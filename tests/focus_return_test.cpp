@@ -43,6 +43,12 @@ static Entity &make_code_region(ImmTestHarness &h) {
   return region;
 }
 
+static Entity &make_code_row(ImmTestHarness &h, Entity &region) {
+  Entity &row = make_rendered(h, &region);
+  bind_semantic_focus(row, code_row());
+  return row;
+}
+
 TEST(capture_move_restore_lands_on_the_captured_control) {
   ImmTestHarness h;
   Entity &a = make_focusable(h);
@@ -137,12 +143,10 @@ TEST(capture_before_merge_still_generation_checks) {
   CHECK(h.context().focus_id == b.id);
 }
 
-
 TEST(semantic_return_finds_a_control_rebuilt_under_a_new_entity) {
   ImmTestHarness h;
   Entity &region = make_code_region(h);
-  Entity &old_row = make_rendered(h, &region);
-  bind_semantic_focus(old_row, code_row());
+  Entity &old_row = make_code_row(h, region);
   Entity &overlay = make_rendered(h);
   h.begin_frame();
 
@@ -153,8 +157,7 @@ TEST(semantic_return_finds_a_control_rebuilt_under_a_new_entity) {
   delete_entity(h, old_row);
   Entity &spacer = make_rendered(h);
   CHECK(spacer.id == old_id);
-  Entity &new_row = make_rendered(h, &region);
-  bind_semantic_focus(new_row, code_row());
+  Entity &new_row = make_code_row(h, region);
   h.begin_frame();
 
   CHECK(h.context().restore_focus(token));
@@ -168,8 +171,7 @@ TEST(closed_or_ineligible_item_falls_back_to_its_region) {
   Entity &region = make_code_region(h);
   Entity &decorative = make_rendered(h, &region, false);
   bind_semantic_focus(decorative, code_row());
-  Entity &disabled = make_rendered(h, &region);
-  bind_semantic_focus(disabled, code_row());
+  Entity &disabled = make_code_row(h, region);
   disabled.addComponent<IsDisabled>();
   Entity &other_scope = make_rendered(h);
   SemanticFocusIdentity elsewhere = code_row();
@@ -186,8 +188,7 @@ TEST(closed_or_ineligible_item_falls_back_to_its_region) {
 TEST(a_gate_defers_the_exact_control_instead_of_taking_the_region) {
   ImmTestHarness h;
   Entity &region = make_code_region(h);
-  Entity &row = make_rendered(h, &region);
-  bind_semantic_focus(row, code_row());
+  Entity &row = make_code_row(h, region);
   Entity &overlay = make_rendered(h);
   h.begin_frame();
   h.context().set_focus(overlay.id);
@@ -224,8 +225,7 @@ TEST(a_request_can_precede_the_rebuild_and_a_dead_scope_drops_it) {
         SemanticFocusResult::Pending);
 
   Entity &region = make_code_region(h);
-  Entity &row = make_rendered(h, &region);
-  bind_semantic_focus(row, code_row());
+  Entity &row = make_code_row(h, region);
   h.begin_frame();
   CHECK(h.context().resolve_semantic_focus() == SemanticFocusResult::Exact);
   CHECK(h.context().focus_id == row.id);
@@ -277,8 +277,7 @@ TEST(semantic_identity_follows_a_proxy_to_its_field) {
 TEST(nested_returns_peel_one_overlay_at_a_time) {
   ImmTestHarness h;
   Entity &region = make_code_region(h);
-  Entity &row = make_rendered(h, &region);
-  bind_semantic_focus(row, code_row());
+  Entity &row = make_code_row(h, region);
   Entity &picker = make_rendered(h);
   bind_semantic_focus(picker,
                       {.scope = "repo-a", .region = "picker", .control = "query"});
@@ -292,7 +291,7 @@ TEST(nested_returns_peel_one_overlay_at_a_time) {
   h.context().set_focus(picker.id);
   h.context().push_focus_return("dialog");
   h.context().set_focus(dialog.id);
-  CHECK(h.context().focus_return_depth() == 2);
+  CHECK(h.context().focus_return_stack.size() == 2);
 
   CHECK(h.context().pop_focus_return("picker"));
   CHECK(!h.context().has_pending_semantic_focus());
@@ -305,8 +304,7 @@ TEST(nested_returns_peel_one_overlay_at_a_time) {
 TEST(an_overlay_replacing_a_closing_one_inherits_its_return) {
   ImmTestHarness h;
   Entity &region = make_code_region(h);
-  Entity &row = make_rendered(h, &region);
-  bind_semantic_focus(row, code_row());
+  Entity &row = make_code_row(h, region);
   Entity &menu = make_rendered(h);
   bind_semantic_focus(menu, {.scope = "repo-a", .region = "menu"});
   Entity &dialog = make_rendered(h);
@@ -327,8 +325,7 @@ TEST(an_overlay_replacing_a_closing_one_inherits_its_return) {
 TEST(outside_press_and_new_pointer_focus_do_not_get_stolen_back) {
   ImmTestHarness h;
   Entity &region = make_code_region(h);
-  Entity &row = make_rendered(h, &region);
-  bind_semantic_focus(row, code_row());
+  Entity &row = make_code_row(h, region);
   Entity &picker = make_rendered(h);
   Entity &clicked = make_rendered(h);
   h.begin_frame();
@@ -351,15 +348,14 @@ TEST(outside_press_and_new_pointer_focus_do_not_get_stolen_back) {
 TEST(reset_clears_semantic_focus_state) {
   ImmTestHarness h;
   Entity &region = make_code_region(h);
-  Entity &row = make_rendered(h, &region);
-  bind_semantic_focus(row, code_row());
+  Entity &row = make_code_row(h, region);
   h.begin_frame();
   h.context().set_focus(row.id);
   h.context().push_focus_return("picker");
   h.context().request_semantic_focus(code_row());
   h.context().reset();
   CHECK(!h.context().has_pending_semantic_focus());
-  CHECK(h.context().focus_return_depth() == 0);
+  CHECK(h.context().focus_return_stack.size() == 0);
 }
 
 int main() { return ui_test::run_registered_tests("focus_return"); }

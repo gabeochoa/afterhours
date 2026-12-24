@@ -1,37 +1,9 @@
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 
-#include <filesystem>
-#include <string>
-
 using namespace afterhours;
 using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
-
-namespace {
-ComponentConfig text(float x, float y, float w, const std::string &label,
-                     Color color, float size = 17.f) {
-  return ComponentConfig{}
-      .with_size({pixels(w), pixels(28)})
-      .with_absolute_position(x, y)
-      .with_skip_grid_snap(true)
-      .with_transparent_bg()
-      .with_label(label)
-      .with_font_size(pixels(size))
-      .with_text_inset(0.f)
-      .with_alignment(TextAlignment::Left)
-      .with_custom_text_color(color);
-}
-
-ComponentConfig panel(float x, float y, float w, float h, Color color) {
-  return ComponentConfig{}
-      .with_size({pixels(w), pixels(h)})
-      .with_absolute_position(x, y)
-      .with_skip_grid_snap(true)
-      .with_custom_background(color)
-      .with_corner_radius(12.f);
-}
-} // namespace
 
 TEST(focus_ring_returns_to_the_rebuilt_hunk) {
   ui_test::ImmTestHarness h;
@@ -47,30 +19,15 @@ TEST(focus_ring_returns_to_the_rebuilt_hunk) {
       .item = "src/ui/focus.h@hunk-3",
       .control = "expand-context"};
   const auto emit = [&](int row_slot) -> Entity & {
-    div(h.context(), mk(h.root(), 0),
-        panel(28, 28, 704, 384, Color{20, 26, 37, 255}));
-    div(h.context(), mk(h.root(), 1),
-        panel(48, 48, 168, 344, Color{27, 33, 45, 255}));
-    div(h.context(), mk(h.root(), 2),
-        text(68, 66, 130, "Changed files", Color{226, 232, 240, 255}, 18));
-    div(h.context(), mk(h.root(), 3),
-        text(68, 112, 130, "context.h", Color{148, 163, 184, 255}));
-    div(h.context(), mk(h.root(), 4),
-        text(68, 146, 130, "focus.h", Color{94, 234, 212, 255}));
-    div(h.context(), mk(h.root(), 5),
-        text(68, 180, 130, "systems.h", Color{148, 163, 184, 255}));
-
     auto region = div(h.context(), mk(h.root(), 6),
-                      panel(240, 48, 472, 344, Color{17, 22, 32, 255}));
+                      ComponentConfig{}
+                          .with_size({pixels(472), pixels(344)})
+                          .with_absolute_position(240, 48)
+                          .with_skip_grid_snap(true)
+                          .with_custom_background(Color{17, 22, 32, 255})
+                          .with_corner_radius(12.f));
     bind_semantic_focus_region(
         region.ent(), {.scope = "repo-a/document-7", .region = "code"});
-    div(h.context(), mk(h.root(), 7),
-        text(264, 66, 300, "src/ui/focus.h", Color{226, 232, 240, 255}, 19));
-    div(h.context(), mk(h.root(), 8),
-        text(620, 68, 70, "+31  -6", Color{94, 234, 212, 255}, 15));
-    div(h.context(), mk(h.root(), 9),
-        text(264, 116, 400, "  if (!state.pending) return;",
-             Color{203, 213, 225, 255}, 16));
     auto row = button(
         h.context(), mk(h.root(), row_slot),
         ComponentConfig{}
@@ -86,15 +43,6 @@ TEST(focus_ring_returns_to_the_rebuilt_hunk) {
             .with_custom_text_color(Color{226, 232, 240, 255})
             .with_debug_name("expand-context"));
     bind_semantic_focus(row.ent(), row_identity);
-    div(h.context(), mk(h.root(), 12),
-        text(264, 232, 420, "  resolve_semantic_focus();",
-             Color{134, 239, 172, 255}, 16));
-    div(h.context(), mk(h.root(), 13),
-        text(264, 266, 420, "  compute_visual_focus();",
-             Color{203, 213, 225, 255}, 16));
-    div(h.context(), mk(h.root(), 14),
-        text(264, 344, 430, "Picker closed - focus returned to rebuilt hunk",
-             Color{148, 163, 184, 255}, 15));
     return row.ent();
   };
 
@@ -144,12 +92,6 @@ TEST(focus_ring_returns_to_the_rebuilt_hunk) {
         ++ring;
     }
   CHECK(ring > 500);
-  raylib::Image img{const_cast<uint8_t *>(capture->pixels.data()),
-                    capture->width, capture->height, 1,
-                    raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-  CHECK(raylib::ExportImage(img, "/tmp/fh-082.png"));
-  CHECK(std::filesystem::exists("/tmp/fh-082.png"));
-  img.data = nullptr;
 }
 
 int main() {

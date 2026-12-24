@@ -138,9 +138,8 @@ inline void bind_semantic_focus_region(Entity &entity,
                                        SemanticFocusIdentity identity) {
   identity.item.clear();
   identity.control.clear();
-  auto &bound = entity.addComponentIfMissing<HasSemanticFocusIdentity>();
-  bound.identity = std::move(identity);
-  bound.region_fallback = true;
+  bind_semantic_focus(entity, std::move(identity));
+  entity.get<HasSemanticFocusIdentity>().region_fallback = true;
   entity.addComponentIfMissing<HasClickListener>([](Entity &) {});
   if (entity.has<HasColor>())
     entity.get<HasColor>().skip_hover_override = true;
@@ -504,15 +503,10 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   }
 
   [[nodiscard]] std::optional<SemanticFocusIdentity>
-  semantic_focus_identity(EntityID id) const {
-    const auto match = semantic_focus_match(id);
-    return match ? std::optional{match->identity} : std::nullopt;
-  }
-
-  [[nodiscard]] std::optional<SemanticFocusIdentity>
   capture_semantic_focus() const {
-    return focus_id == ROOT ? std::nullopt
-                            : semantic_focus_identity(focus_id);
+    const auto match =
+        focus_id == ROOT ? std::nullopt : semantic_focus_match(focus_id);
+    return match ? std::optional{match->identity} : std::nullopt;
   }
 
   void request_semantic_focus(SemanticFocusIdentity identity,
@@ -564,9 +558,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       return SemanticFocusResult::None;
     }
 
-    std::vector<EntityID> exact_bound;
-    std::vector<EntityID> exact_descendant;
-    std::vector<EntityID> fallback;
+    std::vector<EntityID> groups[3]; // exact bound, exact descendant, region
     for (const auto &entity :
          UICollectionHolder::get().collection.get_entities()) {
       if (!entity || !entity->has<UIComponent>() ||
@@ -588,19 +580,16 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       if (!target.has_value() || !is_semantic_focus_eligible(target.asE()))
         continue;
       if (exact)
-        (match->bound_id == entity->id ? exact_bound : exact_descendant)
-            .push_back(entity->id);
+        groups[match->bound_id == entity->id ? 0 : 1].push_back(entity->id);
       if (region)
-        fallback.push_back(entity->id);
+        groups[2].push_back(entity->id);
     }
 
-    const bool has_exact = !exact_bound.empty() || !exact_descendant.empty();
-    const std::vector<EntityID> *groups[] = {&exact_bound, &exact_descendant,
-                                              &fallback};
+    const bool has_exact = !groups[0].empty() || !groups[1].empty();
     for (size_t group = 0; group < 3; ++group) {
       if (group == 2 && has_exact)
         break;
-      for (EntityID id : *groups[group]) {
+      for (EntityID id : groups[group]) {
         const EntityID concrete = resolve_focus_target(id);
         if (!is_input_allowed(id) || !is_input_allowed(concrete))
           continue;
@@ -662,10 +651,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     if (top && dismissal == FocusReturnDismissal::Restore && point.request)
       pending_semantic_focus = std::move(point.request);
     return true;
-  }
-
-  [[nodiscard]] size_t focus_return_depth() const {
-    return focus_return_stack.size();
   }
 
   // :focus-visible: the ring exists for users who cannot see a pointer.
