@@ -749,7 +749,7 @@ struct ComputeVisualFocusId : System<UIContext<InputAction>> {
         ctx->set_focus(ctx->hot_id, FocusSource::Pointer);
     }
     ctx->visual_focus_id = ctx->ROOT;
-    if (!ctx->has_interacted)
+    if (!ctx->has_interacted && !ctx->show_initial_focus)
       return;
     // :focus-visible: pointer-given focus draws no ring. Exempt
     // FollowsMostRecentInput, where driving the ring with the mouse is the

@@ -1180,6 +1180,12 @@ struct ComponentConfig {
                                           float y) {
     return with_absolute_position(anchor, pixels(x), pixels(y));
   }
+  // Absolute parent pixels; clears any margin.
+  ComponentConfig &with_rect(RectangleType rect) {
+    margin = Margin{};
+    return with_size(ComponentSize{pixels(rect.width), pixels(rect.height)})
+        .with_absolute_position(rect.x, rect.y);
+  }
   ComponentConfig &with_internal(bool internal = true) {
     is_internal = internal;
     return *this;

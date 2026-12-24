@@ -106,6 +106,19 @@ own only when you want UI actions fused with your game bindings.
 | `children()` | Shrink-wrap to content |
 | `expand(weight)` / `flex_grow(weight)` | Fill remaining space proportionally |
 
+### Explicit rectangles and first-frame focus
+
+`with_rect({x, y, w, h})` places a control in immediate-parent pixels and
+clears its margin; composite controls arrange their own insides:
+
+```cpp
+slider(ctx, mk(root, 0), volume,
+       ComponentConfig{}.with_label("Volume").with_rect({80, 120, 420, 44}));
+```
+
+`ctx.show_initial_focus = true` rings the grabbed control on frame 1 without
+forcing `has_interacted`. Real input restores ordinary focus-visible rules.
+
 ## Composition and lifetime
 
 `vsplit`/`hsplit` return regions from a list of Sizes; the cross axis fills the
