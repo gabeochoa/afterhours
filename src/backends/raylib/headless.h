@@ -37,6 +37,7 @@ struct RaylibHeadless {
   int logical_h_ = 0;
   int render_scale_ = 1;
   double simulated_time = 0.0;
+  bool raylib_default_font_loaded = false;
 
   /// Initialize the headless backend with the given configuration.
   /// Creates a headless GL context, initializes rlgl, and sets up a render
@@ -109,8 +110,10 @@ struct RaylibHeadless {
         reinterpret_cast<void (*)()>(dlsym(handle, "LoadFontDefault"));
     if (gpu_ready)
       *gpu_ready = true;
-    if (load_font)
+    if (load_font) {
       load_font();
+      raylib_default_font_loaded = true;
+    }
     dlclose(handle);
 #elif defined(__linux__)
     // Linux: use dlsym with RTLD_DEFAULT
@@ -120,8 +123,10 @@ struct RaylibHeadless {
         reinterpret_cast<void (*)()>(dlsym(RTLD_DEFAULT, "LoadFontDefault"));
     if (gpu_ready)
       *gpu_ready = true;
-    if (load_font)
+    if (load_font) {
       load_font();
+      raylib_default_font_loaded = true;
+    }
 #elif defined(_WIN32)
     // Windows: a statically linked PE exports nothing, so GetProcAddress
     // cannot find raylib's symbols the way dlsym does. Also this header
@@ -137,6 +142,7 @@ struct RaylibHeadless {
     // text measuring/drawing.
     alignas(64) unsigned char font_sret[64]{};
     LoadFontDefault(font_sret);
+    raylib_default_font_loaded = true;
 #endif
   }
 

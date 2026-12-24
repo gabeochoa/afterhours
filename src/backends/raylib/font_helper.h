@@ -408,6 +408,11 @@ inline raylib::Font load_font_at_display_size(const char *file, int nominal = 32
   return load_font_from_file(file, display_scaled_size(nominal));
 }
 
+// Raw LoadFontEx headless loses the atlas; this reloads from file bytes.
+inline raylib::Font load_font_headless_safe(const char *file, int size = 0) {
+  return load_font_from_file(file, size);
+}
+
 inline raylib::Font load_font_from_memory(const unsigned char *data, int size,
                                           const char *name, int px = 0) {
   if (px <= 0)
@@ -747,6 +752,31 @@ inline bool font_is_usable(const raylib::Font font) {
   return font.texture.id != 0 && font.glyphCount > 0 && font.recs != nullptr;
 }
 
+enum class DefaultFontSource { Override, Bundled, RaylibBuiltin, None };
+
+// No raylib setter exists: raw DrawTextEx on a zero font stays unsafe.
+inline DefaultFontSource ensure_default_font() {
+  if (const auto &chosen = detail::default_font_override();
+      chosen && font_is_usable(*chosen))
+    return DefaultFontSource::Override;
+  if (const auto &bundled = detail::bundled_default_font();
+      bundled && font_is_usable(*bundled))
+    return DefaultFontSource::Bundled;
+  if (font_is_usable(raylib::GetFontDefault()))
+    return DefaultFontSource::RaylibBuiltin;
+  warn_once(0, "no usable default font: raylib's is window-only and the "
+               "bundled Roboto could not be loaded. Text estimates and "
+               "draws nothing until set_default_font() supplies a face.");
+  return DefaultFontSource::None;
+}
+
+inline raylib::Font usable_font_or_default(const raylib::Font font) {
+  if (font_is_usable(font))
+    return font;
+  const raylib::Font fallback = get_default_font();
+  return font_is_usable(fallback) ? fallback : font;
+}
+
 // Rough advance-per-pixel-of-height for proportional Latin text. Only used
 // when there is no atlas to measure against; tune if your headless layout
 // assertions sit close to a wrap boundary.
@@ -897,6 +927,9 @@ inline raylib::Vector2 measure_text(const raylib::Font font,
   if (!std::isfinite(size) || size <= 0.f || !std::isfinite(spacing))
     return raylib::Vector2{0, 0};
   if (!font_is_usable(font)) {
+    if (const raylib::Font fallback = usable_font_or_default(font);
+        font_is_usable(fallback))
+      return measure_text(fallback, content, size, spacing);
     // Glyphs loaded but no atlas yet (windowless): measure from advances
     // exactly like raylib 5.5's MeasureTextEx instead of estimating, so text
     // sizes hold without a GL context on either raylib version.

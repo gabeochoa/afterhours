@@ -61,6 +61,8 @@ inline bool raylib_init(const Config &cfg) {
   if (cfg.display == DisplayMode::Headless) {
     storage() = RaylibHeadless{};
     ok = std::get<RaylibHeadless>(storage()).init(cfg);
+    if (ok)
+      (void)ensure_default_font();
   } else {
     storage() = RaylibWindowed{};
     ok = std::get<RaylibWindowed>(storage()).init(cfg);

@@ -186,7 +186,7 @@ namespace afterhours {
 // Draw text with optional rotation support
 // When rotation is non-zero, uses DrawTextPro to rotate around (centerX,
 // centerY) When rotation is zero, uses standard DrawTextEx
-inline void draw_text_ex(const raylib::Font font, const char *content,
+inline void draw_text_ex(const raylib::Font requested, const char *content,
                          const Vector2Type position, const float font_size,
                          const float spacing, const Color color,
                          const float rotation = 0.0f,
@@ -196,9 +196,9 @@ inline void draw_text_ex(const raylib::Font font, const char *content,
   if (capture::enabled())
     capture::record("text", {position.x, position.y, 0.f, font_size}, color,
                     content);
-  if (!font.glyphs || !font.recs || font.glyphCount <= 0)
-    return;
-  if (font.texture.id == 0)
+  const raylib::Font font = usable_font_or_default(requested);
+  if (!font.glyphs || !font.recs || font.glyphCount <= 0 ||
+      font.texture.id == 0)
     return;
   warn_on_missing_glyphs(font, content);
   std::string shown;
