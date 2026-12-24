@@ -141,7 +141,6 @@ struct ComponentConfig {
   // Per-component ring thickness, overriding Theme::focus_ring_thickness.
   // Unset means the theme's value; 0 opts this component out of the ring.
   std::optional<float> focus_ring_thickness;
-  // Per-component dotted ring, overriding Theme::focus_ring_dotted.
   std::optional<bool> focus_ring_dotted;
   bool ignore_pointer_events = false; // invisible to hit-testing
   bool inert = false;

@@ -544,20 +544,7 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
   return {};
 }
 
-
-// The dotted ring as border strokes, for the painter #709 built: one
-// continuous run around the rounded outline, clipped by centreline arc
-// length, so a dot straddling a corner stays one dot. Lengths come from
-// border_dash_lengths, which makes a dotted ring and a dotted border of the
-// same thickness agree.
-//
-// Geometry is the solid stack's, translated. The solid ring inks 1px lines
-// outward from rect, while a border inks its thickness inward from the rect
-// it's given, so the main stroke starts thickness-1 out and lands on the
-// same band. A fractional thickness is where they part: the solid loop
-// rounds up to whole lines, and the dotted band is the thickness asked for.
-// The contrast hairlines get the same pattern, since solid lines either
-// side of the dots would read as a solid ring with a texture.
+// Border inks inward, solid ring outward: shift thickness-1 to share its band.
 template <typename Fn>
 void for_each_dotted_focus_stroke(const FocusRing &ring, Fn &&fn) {
   const auto pattern = [](float thickness) {

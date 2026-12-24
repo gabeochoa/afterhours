@@ -1,7 +1,3 @@
-// Wordproc FR05b: the focus ring exists, but only solid. A classic chrome
-// wants the dotted focus rect inside its buttons, and a dotted border
-// couldn't stand in for it because the ring follows visual focus, clipping
-// and rotation that a resting border knows nothing about.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 
@@ -54,8 +50,7 @@ struct Frame {
     return n;
   }
 };
-// A 200x80 button at (100,100), ring inset 6: the main band of a 2px ring
-// sits at y=105..106 across x=105..294, whatever its style.
+// 200x80 at (100,100), inset 6: a 2px ring's band is y=105..106.
 Frame render(bool batched, bool theme_dotted,
              std::optional<bool> config_dotted = {}, bool rounded = false,
              bool contrast = false, float thickness = 2.f,
@@ -109,13 +104,10 @@ TEST(dots_and_gaps_where_the_solid_ring_was) {
     CHECK(solid.count(105, 105, 295, 106, RING) == 190);
     const Frame dotted = render(batched, true);
     const int ink = dotted.count(105, 105, 295, 106, RING);
-    // 4 on, 4 off from a 2px thickness: about half the row, in runs.
     CHECK(ink > 80 && ink < 110);
     CHECK(std::abs(dotted.count(105, 106, 295, 107, RING) - ink) <= 4);
-    // The band didn't move: nothing above it, fill below it.
     CHECK(dotted.count(100, 100, 300, 105, RING) == 0);
     CHECK(dotted.count(120, 107, 280, 170, RING) == 0);
-    // All four sides carry dots, so this is a ring and not a top rule.
     CHECK(dotted.count(105, 105, 107, 175, RING) > 40);
     CHECK(dotted.count(293, 105, 295, 175, RING) > 40);
     CHECK(dotted.count(105, 173, 295, 175, RING) > 160);
@@ -128,8 +120,6 @@ TEST(rounded_ring_follows_its_corners) {
   std::vector<std::vector<unsigned char>> frames;
   for (bool batched : {false, true}) {
     const Frame f = render(batched, true, {}, true);
-    // The cut corner stays empty, and ink appears on the arc between the
-    // top run and the left one. Four straight runs would ink (105,105).
     CHECK(f.count(100, 100, 110, 110, RING) == 0);
     CHECK(f.count(105, 105, 130, 130, RING) > 10);
     const int ink = f.count(140, 105, 260, 106, RING);
@@ -142,8 +132,6 @@ TEST(rounded_ring_follows_its_corners) {
 TEST(contrast_edges_take_the_same_dots) {
   for (bool batched : {false, true}) {
     const Frame f = render(batched, true, {}, false, true);
-    // Outer hairline at y=104, inner at y=107. Solid hairlines would fence
-    // the dots in, so both rows must have gaps of bare fill.
     CHECK(f.count(120, 104, 280, 105, FILL) > 40);
     CHECK(f.count(120, 104, 280, 105, FILL) < 160);
     CHECK(f.count(120, 107, 280, 108, FILL) > 40);
@@ -159,7 +147,6 @@ TEST(component_overrides_theme_and_zero_still_opts_out) {
     CHECK(ink > 80 && ink < 110);
     CHECK(render(batched, true, {}, false, true, 0.f)
               .count(90, 90, 310, 190, RING) == 0);
-    // Rotation rides the same paint, so ink leaves the unrotated band.
     const Frame turned = render(batched, true, {}, false, false, 2.f, 20.f);
     CHECK(turned.count(60, 60, 340, 230, RING) > 200);
     CHECK(turned.count(100, 60, 300, 100, RING) > 20);
@@ -170,8 +157,7 @@ TEST(component_overrides_theme_and_zero_still_opts_out) {
 }
 
 TEST(screenshot) {
-  // One widget holds visual focus at a time, so each focused control below
-  // is its own real render with its own focus, composed into one capture.
+  // One focus at a time, so each control gets its own render.
   graphics::begin_frame();
   graphics::clear_background(Color{0, 128, 128, 255});
   const auto label = [](ImmTestHarness &h, int i, const char *text, float x,
