@@ -874,6 +874,20 @@ inline void take_screenshot(const ScreenshotFn &fn, PendingE2ECommand &cmd) {
     cmd.consume();
 }
 
+// `screenshot_optional name`: the explicit spelling for a stage that
+// cannot capture (a NONE logic run sharing scripts with the rendered
+// one). The capture is still attempted -- on a backend that can, the
+// file appears -- but a failure is a note, not a script error. Optional
+// is written in the script, never inferred from the backend, so nobody
+// has to guess whether a missing PNG was allowed.
+inline void take_screenshot_optional(const ScreenshotFn &fn,
+                                     PendingE2ECommand &cmd) {
+    if (fn && !cmd.args.empty() && !fn(cmd.args[0]))
+        log_info("e2e: optional screenshot '{}' did not capture",
+                 cmd.args[0]);
+    cmd.consume();
+}
+
 struct HandleScreenshotCommand : System<PendingE2ECommand> {
     template <typename F>
     explicit HandleScreenshotCommand(F fn)
@@ -883,11 +897,25 @@ struct HandleScreenshotCommand : System<PendingE2ECommand> {
         : screenshot_fn_(as_screenshot_fn(std::move(fn))),
           presented_screenshot_fn_(as_screenshot_fn(std::move(presented_fn))) {}
 
+    // A host whose capture is deferred (E2EApp queues the name for
+    // post_render) needs to know the request was optional when the
+    // failure finally happens, which a bool callback cannot say. Such a
+    // host registers a second callback here; everyone else gets the
+    // plain callback with its failure swallowed.
+    template <typename F> void on_optional(F fn) {
+        optional_screenshot_fn_ = as_screenshot_fn(std::move(fn));
+    }
+
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
         if (cmd.is_consumed()) return;
         if (cmd.is("screenshot")) {
             take_screenshot(screenshot_fn_, cmd);
+        } else if (cmd.is("screenshot_optional")) {
+            take_screenshot_optional(
+                optional_screenshot_fn_ ? optional_screenshot_fn_
+                                        : screenshot_fn_,
+                cmd);
         } else if (cmd.is("screenshot_fresh")) {
             if (!cmd.has_args(1) || cmd.args[0].empty()) {
                 cmd.fail("screenshot_fresh requires a name");
@@ -924,6 +952,7 @@ struct HandleScreenshotCommand : System<PendingE2ECommand> {
    private:
     ScreenshotFn screenshot_fn_;
     ScreenshotFn presented_screenshot_fn_;
+    ScreenshotFn optional_screenshot_fn_;
 };
 
 // Handle 'reset_test_state' command - resets test state between tests

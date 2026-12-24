@@ -303,6 +303,7 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             cmd.args.push_back(args.rest());
             cmd.wait_seconds = 1 * frame;
         } else if (cmd.name == "screenshot" ||
+                   cmd.name == "screenshot_optional" ||
                    cmd.name == "screenshot_fresh") {
             std::string name = args.next();
             cmd.args.push_back(name);
@@ -847,6 +848,39 @@ class E2ERunner {
 
     bool is_batch_mode() const { return !script_results_.empty(); }
 
+    /// Which script a command dispatched now belongs to. A host that
+    /// finishes a command later (E2EApp captures a screenshot in
+    /// post_render, a frame after the command consumed) records this
+    /// with the request, so the failure lands on the script that asked.
+    std::size_t current_script_index() const { return current_script_idx_; }
+
+    /// Charge a failure that happened outside a pending command to a
+    /// script. Without this, deferred work could only log: the command
+    /// had already consumed successfully, so the run reported PASS over
+    /// a screenshot that never existed (pumpkin gap A).
+    ///
+    /// The script may already be finalized -- a screenshot can be the
+    /// last command, and its capture happens after the runner closes
+    /// the script -- so a finalized result is amended in place rather
+    /// than charging the next script, or nothing.
+    void record_failure(const std::string &message,
+                        std::optional<std::size_t> script = std::nullopt) {
+        const std::size_t index = script.value_or(current_script_idx_);
+        log_warn("[E2E ERROR] {}", message);
+        failed_ = true;
+        if (script_results_.empty() || index >= script_results_.size()) {
+            current_script_errors_++;
+            return;
+        }
+        if (index == current_script_idx_ && !finished_) {
+            current_script_errors_++;
+            return;
+        }
+        auto &result = script_results_[index];
+        result.error_count++;
+        result.passed = !result.expected_to_pass;
+    }
+
     void skip_current_script() {
         cancel_all_pending_commands("script skipped");
         finalize_current_script();
@@ -912,6 +946,9 @@ class E2ERunner {
         // Handle screenshot if callback set
         if (cmd.name == "screenshot" && screenshot_fn_ && !cmd.args.empty())
             take_screenshot(screenshot_fn_, pending);
+        if (cmd.name == "screenshot_optional" && screenshot_fn_ &&
+            !cmd.args.empty())
+            take_screenshot_optional(screenshot_fn_, pending);
         if (cmd.name == "screenshot_fresh") {
             if (cmd.args.empty() || cmd.args[0].empty())
                 pending.fail("screenshot_fresh requires a name");
