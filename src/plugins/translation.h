@@ -291,11 +291,17 @@ struct translation_plugin : developer::Plugin {
     return std::string(magic_enum::enum_name(language));
   }
 
+  // Languages with strings actually registered, not every Language the
+  // enum knows about: adding Thai/Arabic to the enum must not advertise
+  // them in a game that never loaded a word of either.
   static std::vector<std::string> get_available_languages() {
     std::vector<std::string> languages;
-    auto enum_values = magic_enum::enum_values<Language>();
-    for (auto lang : enum_values) {
-      languages.push_back(std::string(magic_enum::enum_name(lang)));
+    auto *provides = EntityHelper::get_singleton_cmp<ProvidesTranslation>();
+    if (!provides) {
+      return languages;
+    }
+    for (const auto &entry : provides->translations) {
+      languages.push_back(std::string(magic_enum::enum_name(entry.first)));
     }
     return languages;
   }
