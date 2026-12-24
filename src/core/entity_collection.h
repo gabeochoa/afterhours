@@ -504,8 +504,7 @@ struct EntityCollection {
       assign_slot_to_entity(entity);
     }
     temp_entities.clear();
-    // A dropped temp may have owned (or been owned by) a survivor; unlink it
-    // now so no stale id is left for a recycled entity to inherit.
+    // Unlink dropped temps before ids recycle.
     if (dropped_cleanup)
       prune_ownership_to_live();
   }
@@ -613,9 +612,7 @@ struct EntityCollection {
     return singletonMap.contains(id);
   }
 
-  // Live means present in this collection (merged or still temp). The slot
-  // table answers in O(1); the scan is only for a stale/absent slot and
-  // breaks on the match.
+  // Merged or temp; slot first, scan only stale/absent mapping.
   [[nodiscard]] Entity *entity_ptr_for_id(EntityID id) const {
     if (id < 0)
       return nullptr;
@@ -639,9 +636,7 @@ struct EntityCollection {
     return entity_ptr_for_id(id) != nullptr;
   }
 
-  // Both ids must be live in this collection: a link recorded for a dead or
-  // nonexistent id would otherwise be inherited by whatever entity later
-  // recycles that id. Returns false (and links nothing) on rejection.
+  // Live only, or recycled id inherits dead link.
   bool declare_ownership(EntityID owner, EntityID owned) {
     if (owner < 0 || owned < 0 || owner == owned ||
         !is_live_entity_id(owner) || !is_live_entity_id(owned)) {
@@ -661,16 +656,14 @@ struct EntityCollection {
     return declare_ownership(owner.id, owned.id);
   }
 
-  // Undo declare_ownership for `owned`; returns whether one existed.
   bool release_ownership(EntityID owned) {
     auto it = owner_of_.find(owned);
     if (it == owner_of_.end())
       return false;
     auto kids = owned_by_owner_.find(it->second);
     if (kids != owned_by_owner_.end()) {
-      auto &v = kids->second;
-      v.erase(std::remove(v.begin(), v.end(), owned), v.end());
-      if (v.empty())
+      std::erase(kids->second, owned);
+      if (kids->second.empty())
         owned_by_owner_.erase(kids);
     }
     owner_of_.erase(it);
@@ -686,9 +679,6 @@ struct EntityCollection {
     return it == owned_by_owner_.end() ? std::vector<EntityID>{} : it->second;
   }
 
-  // Flag every owned descendant of a cleanup-flagged entity, cycle-safe.
-  // Kids resolve through the slot table, so this costs O(owned), not
-  // O(owned * entities).
   void expand_cleanup_to_owned() {
     if (owned_by_owner_.empty())
       return;
@@ -708,8 +698,7 @@ struct EntityCollection {
       for (EntityID kid : it->second) {
         if (!seen.insert(kid).second)
           continue;
-        // Queue even a kid that no longer resolves: its own owned list may
-        // still reach live descendants.
+        // Queue unresolved kids: descendants may live.
         queue.push_back(kid);
         if (Entity *kid_ptr = entity_ptr_for_id(kid))
           kid_ptr->cleanup = true;
@@ -728,24 +717,15 @@ struct EntityCollection {
     for (const auto &sp : temp_entities)
       if (sp)
         live.insert(sp->id);
-    for (auto it = owned_by_owner_.begin(); it != owned_by_owner_.end();) {
-      if (!live.count(it->first)) {
-        it = owned_by_owner_.erase(it);
-        continue;
-      }
-      auto &v = it->second;
-      v.erase(std::remove_if(v.begin(), v.end(),
-                             [&](EntityID id) { return !live.count(id); }),
-              v.end());
-      if (v.empty())
-        it = owned_by_owner_.erase(it);
-      else
-        ++it;
-    }
-    for (auto it = owner_of_.begin(); it != owner_of_.end();)
-      it = (live.count(it->first) && live.count(it->second))
-               ? std::next(it)
-               : owner_of_.erase(it);
+    std::erase_if(owned_by_owner_, [&](auto &kv) {
+      if (!live.count(kv.first))
+        return true;
+      std::erase_if(kv.second, [&](EntityID id) { return !live.count(id); });
+      return kv.second.empty();
+    });
+    std::erase_if(owner_of_, [&](const auto &kv) {
+      return !live.count(kv.first) || !live.count(kv.second);
+    });
   }
 
   void clear_ownership() {
@@ -753,9 +733,7 @@ struct EntityCollection {
     owner_of_.clear();
   }
 
-  // The ownership half of a contents swap: any swap_contents (staged
-  // restore) that swaps the entity/slot state must call this so the links
-  // travel with the entities they name instead of staying behind.
+  // Contents swaps must call this so links travel.
   void swap_ownership_maps(EntityCollection &other) {
     owned_by_owner_.swap(other.owned_by_owner_);
     owner_of_.swap(other.owner_of_);
@@ -956,8 +934,7 @@ struct EntityCollection {
         note_component_mutation(c);
       assign_slot_to_entity(sp);
     }
-    // The entity list may have been bulk-replaced behind our back: links
-    // naming entities that are no longer here must not survive the rebuild.
+    // Bulk replacement may strand links.
     prune_ownership_to_live();
   }
 
