@@ -1,10 +1,3 @@
-// deterministic_clock_test.cpp
-// The clock drives get_time(), fixed steps, runner waits, and both RNGs,
-// and it does none of that until someone asks. The centre case runs the
-// same seed and the same irregular frame script twice and compares every
-// tick's time, dt, and random numbers, because "deterministic" that
-// nobody compared twice is a hope.
-
 #define FMT_HEADER_ONLY
 #include <afterhours/src/ecs.h>
 #include <afterhours/src/graphics.h>
@@ -41,8 +34,6 @@ struct Tick {
   bool operator==(const Tick &) const = default;
 };
 
-// One replay: irregular raw frames through the accumulator, with a fixed
-// system recording what it was handed and what both RNGs said.
 static std::vector<Tick> replay(uint64_t seed) {
   clock_::reset();
   clock_::set_frozen(false);
@@ -57,7 +48,6 @@ static std::vector<Tick> replay(uint64_t seed) {
                      RandomEngine::get().get_int(0, 1000000),
                      raylib::GetRandomValue(0, 1000000)});
   });
-  // A second observer, to prove systems don't advance anything.
   int observed = 0;
   sm.register_fixed_update_system([&](float) { ++observed; });
   auto &entities = EntityHelper::get_entities_for_mod();
@@ -71,7 +61,6 @@ static std::vector<Tick> replay(uint64_t seed) {
 int main() {
   std::printf("=== deterministic clock ===\n\n");
 
-  // Nothing arms itself.
   clock_::disable();
   clock_::reset(12345.0);
   clock_::set_seed(7);
@@ -110,7 +99,6 @@ int main() {
   check(high_bits[0].engine != first[0].engine,
         "seeds differing only in high bits don't collide");
 
-  // Scaled dt: the accumulator counts raw time, each tick is worth more.
   {
     clock_::reset();
     clock_::set_time_scale(2.0);
@@ -137,7 +125,6 @@ int main() {
     clock_::set_time_scale(1.0);
   }
 
-  // Parallel worlds: a clock each, interleaved, no shared state.
   {
     clock_::Clock a, b;
     a.set_seed(11);
@@ -167,8 +154,6 @@ int main() {
           "an unseeded clock still says so");
   }
 
-  // Runner waits on simulation seconds. The host passes an absurd dt
-  // every tick; only the clock gets a vote.
   {
     const auto dir = std::filesystem::temp_directory_path() /
                      "afterhours-deterministic-clock-test";

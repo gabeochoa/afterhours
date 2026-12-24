@@ -213,10 +213,6 @@ inline int get_screen_width() { return PlatformAPI::get_screen_width(); }
 inline int get_screen_height() { return PlatformAPI::get_screen_height(); }
 inline float get_frame_time() { return PlatformAPI::get_frame_time(); }
 inline float get_fps() { return PlatformAPI::get_fps(); }
-// Simulation time when a deterministic clock has been enabled, and the
-// backend's time otherwise. Headless backends already answer with their
-// own simulated seconds, but those advance with presentation; the clock
-// advances with fixed steps, which is the count a replay can reproduce.
 inline double get_time() {
   if (deterministic_clock::enabled())
     return deterministic_clock::seconds();
@@ -227,16 +223,14 @@ namespace clock_detail {
 inline const std::chrono::steady_clock::time_point wall_start =
     std::chrono::steady_clock::now();
 inline const bool backend_seed_installed = [] {
-  deterministic_clock::detail::backend_seed_fn() = [](unsigned int seed) {
+  deterministic_clock::detail::backend_seed = [](unsigned int seed) {
     PlatformAPI::set_random_seed(seed);
   };
   return true;
 }();
 } // namespace clock_detail
 
-// Real monotonic seconds since the program started, under its own name
-// and whatever the simulation clock is doing. Frozen simulation time
-// must not be able to hang a timeout or a loading spinner.
+// Real monotonic time, even when simulation is frozen.
 inline double get_wall_time() {
   return std::chrono::duration<double>(std::chrono::steady_clock::now() -
                                        clock_detail::wall_start)

@@ -544,16 +544,7 @@ class E2ERunner {
 
     void set_timeout(float seconds) { timeout_seconds_ = seconds; }
 
-    // Measure sim waits on a deterministic clock. The runner only reads
-    // it: the fixed step owns advancing, and a second advancer is how a
-    // script and the simulation drift apart. Each tick's dt becomes the
-    // simulation seconds since the runner last looked, so a frozen
-    // clock holds `wait` still, a time scale shortens it in ticks, and
-    // the dt the host passes stops mattering for sim time. `wait_wall`
-    // and its deadline keep real time, and `wait_frames` still counts
-    // runner ticks. Attach the clock before the first tick; a clock
-    // reset mid-script reads as no elapsed time on that tick rather than
-    // negative time.
+    // Read-only here; wait_wall/wait_frames keep their meanings.
     void set_sim_clock(const deterministic_clock::Clock *clock) {
         sim_clock_ = clock;
         sim_clock_seen_ = clock ? clock->seconds() : 0.0;

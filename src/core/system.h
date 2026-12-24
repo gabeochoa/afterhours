@@ -690,22 +690,13 @@ struct SystemManager {
     int max_fixed_ticks = 0;
     float accumulator = 0.f;
 
-    // A clock the fixed step owns, or none. When one is attached, each
-    // fixed step advances it exactly once and systems receive the
-    // already-scaled dt, so no system has to remember sim_dt, advance,
-    // tick in that order, and none can advance a second time. The
-    // accumulator still counts raw time, which means a time scale
-    // changes what each tick is worth rather than how many ticks a
-    // frame produces. Variable update and render keep the caller's dt.
+    // Fixed step advances it once; parallel worlds need one clock each.
     deterministic_clock::Clock *sim_clock = nullptr;
 
     void set_sim_clock(deterministic_clock::Clock *clock) {
         sim_clock = clock;
     }
 
-    // Attach the global clock and point graphics::get_time() at it. Two
-    // managers must not share a clock for one world, because each would
-    // advance it for its own steps; give parallel worlds a Clock each.
     void use_deterministic_clock() {
         sim_clock = &deterministic_clock::enable();
     }
