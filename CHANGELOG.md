@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Theme files keep the optional overrides.** `border`, `border_muted`, `surface_raised` and `corner_radius` round-trip through `theme_io`, written as `none` when derived so a saved theme can clear a base that set one, while a partial file that never mentions them still leaves the base alone. A fraction theme no longer loses to the default base's 8px corner radius on load. Covered by `theme_io_test`.
+- **Theme files keep the optional overrides.** Border, raised surface, and corner radius round-trip, written as `none` when derived.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

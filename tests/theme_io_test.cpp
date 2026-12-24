@@ -189,7 +189,6 @@ TEST(marker_usages_are_not_serialized) {
   const std::string text = tio::to_string(theme);
   CHECK(text.find("custom =") == std::string::npos);
   CHECK(text.find("default =") == std::string::npos);
-  // `none` appears only as an optional's value, never as a usage key.
   CHECK(text.find("\nnone =") == std::string::npos);
 }
 
@@ -254,7 +253,6 @@ TEST(load_keeps_unclamped_field_ranges) {
   CHECK(theme.roundness == 0.5f);
 }
 
-// The optional overrides: derived colours and the pixel corner radius.
 TEST(optional_overrides_round_trip_set_and_unset) {
   Theme original;
   original.border = Color{1, 2, 3, 255};
@@ -263,8 +261,6 @@ TEST(optional_overrides_round_trip_set_and_unset) {
   original.corner_radius = 14.f;
   original.panel_corner_radius = 18.f;
 
-  // A base that disagrees everywhere, including setting what the original
-  // left derived: `border_muted = none` has to clear it, not skip it.
   Theme restored;
   restored.border = std::nullopt;
   restored.border_muted = Color{9, 9, 9, 255};
@@ -281,8 +277,6 @@ TEST(optional_overrides_round_trip_set_and_unset) {
 }
 
 TEST(a_fraction_theme_survives_a_default_base) {
-  // The bug this exists for: roundness saved, corner_radius = 8 still on the
-  // base, pixels win, file stops meaning what it said.
   Theme fraction;
   fraction.roundness = 0.4f;
   fraction.corner_radius = std::nullopt;
@@ -314,8 +308,6 @@ TEST(absent_is_not_none_and_bad_optionals_cost_one_line) {
   CHECK(theme.corner_radius && *theme.corner_radius == 8.f);
   CHECK(!theme.surface_raised.has_value());
 
-  // A theme holding both a fraction and pixels keeps both: the serializer
-  // is faithful, the Builder's either/or is the Builder's.
   Theme both;
   both.roundness = 0.25f;
   both.corner_radius = 6.f;
