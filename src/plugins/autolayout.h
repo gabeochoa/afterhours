@@ -21,19 +21,7 @@
 #include "../developer.h"
 #include "window_manager.h"
 
-// The solver is declared here and defined in autolayout_impl.h: inline in
-// header-only mode, once in the static library in compiled mode (see
-// docs/compiled_mode.md). What stays in this header is what a layout or
-// render loop calls per widget and would otherwise trade an inlined load
-// for a call without LTO -- cmp() and has_cmp(), the pixel, axis, stretch,
-// gap, baseline and inset predicates, the screen and grid accessors, the
-// three setters, and the static entity lookups validation walks trees
-// with -- plus SmallVector and the two spacing templates, which have to
-// stay. Everything that measures, solves or places is out of line, and
-// fmt goes with it: the five fmt::format calls in this subsystem are all
-// debug names inside those bodies. to_cmp() moves despite being short,
-// because a virtual call was never inlined through the vtable and it
-// gives AutoLayout a key function, so the vtable is emitted once.
+// Solver out of line; per-widget accessors stay (to_cmp moves: key function).
 
 namespace afterhours {
 

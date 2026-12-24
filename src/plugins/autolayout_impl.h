@@ -1,17 +1,6 @@
 #pragma once
 
-// The autolayout solver: measuring text, standalone, parent and child
-// expectations, constraints, the violation solver and relative positions.
-// Included by autolayout.h in header-only mode, and by
-// src/lib/autolayout.cpp in compiled mode. The bodies are the ones that
-// were in the header, in the same order, so a call the solver makes to
-// itself still sees the definition above it and the library object at -O2
-// inlines its own helpers the way a header-only unit did.
-//
-// fmt, warn_once and the text measure cache are included here because
-// only these bodies name them. The last two also arrive through
-// ui_core_components.h today, so fmt is the include a compiled consumer
-// actually stops paying for.
+// Same bodies/order, so -O2 library inlines its own helpers.
 
 #include "autolayout.h"
 

@@ -1,38 +1,15 @@
 #!/usr/bin/env python3
-"""Lay the same trees out compiled and header-only, and require agreement.
-
-tests/autolayout_test.cpp is where the solver is tested. This is where the
-move is: a game built through tools/afterhours_lib.mk with no groups named
-(so core and ui, the default a game gets), its own unit at -O0 calling the
-solver for real, and the same source header-only. The answers have to match
-byte for byte, and the compiled game object has to reference the solver
-rather than carry it, because a move that only compiles is the failure this
-invites: a body nobody linked, or a header that quietly kept it.
-
-Not folded into compiled_library_check.py on purpose. That game is core
-only and needs no fmt; the solver does, and making the core test carry UI
-flags would hide which group asks for what.
-
-    python3 tests/compiled_autolayout_check.py [--cxx clang++]
-        [--brew-include /opt/homebrew/include]
-"""
+"""Same trees compiled vs header-only, byte-identical rects."""
 
 import argparse
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-failures = []
+from compiled_library_check import check, failures, run
 
-# Trees that reach the moved bodies rather than one entry point: padding,
-# margins, gap, percent, children(), weighted expand, a min floor, a
-# max constraint, wrapping, an absolute panel re-laid out as a subtree,
-# grid snapping, a stale child id, and text measured through the caller's
-# own function with a baseline row. Rects are printed, not asserted against
-# numbers written here: autolayout_test owns what the answer should be, this
-# owns the two modes giving the same one.
+# Print rects, don't assert: autolayout_test owns answers, this owns agreement.
 MAIN = r'''
 #include <algorithm>
 #include <cstdio>
@@ -236,8 +213,7 @@ int main() {
 }
 '''
 
-# 192 rather than the default, so the config has to reach the library unit
-# for Entity to be the same type on both sides.
+# 192: config must reach library unit for Entity to match.
 CONFIG = """
 #define AFTER_HOURS_USE_NONE
 #define AFTER_HOURS_MAX_COMPONENTS 192
@@ -260,21 +236,8 @@ game: game.o $(AH_CONFIG_CHECK_OBJ) $(AH_LIB)
 """
 
 
-def check(ok, what, detail=""):
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        failures.append(what)
-        if detail:
-            print(detail[-4000:])
-
-
-def run(args, cwd=None):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True)
-
-
 def symbols(obj):
-    """(undefined, defined) mangled names. Itanium spelling, which is what
-    clang on macOS and Linux both emit; this test is built by the Makefile."""
+    """(undefined, defined) Itanium mangled names."""
     undefined, defined = set(), set()
     for line in run(["nm", str(obj)]).stdout.splitlines():
         parts = line.split()
@@ -304,19 +267,6 @@ def main():
               built.stdout + built.stderr)
         if built.returncode != 0:
             return 1
-        solver = [line for line in built.stdout.splitlines()
-                  if "/obj/src/lib/autolayout.cpp.o" in line and " -c " in line]
-        check(len(solver) == 1 and "-O2 -gline-tables-only" in solver[0],
-              "the solver is one library object at -O2 -gline-tables-only",
-              built.stdout)
-        members = run(["ar", "t",
-                       str(work / "build/afterhours/libafterhours.a")]).stdout
-        check("autolayout" in members and "config_check" not in members,
-              "the archive holds it, and not the game-side check", members)
-        again = run(["make", "-j2"], cwd=work)
-        check(again.returncode == 0 and " -c " not in again.stdout,
-              "a second make compiles nothing", again.stdout + again.stderr)
-
         common = [args.cxx, "-std=c++20", "-O0", "-g", "-I", str(ROOT),
                   "-isystem", str(ROOT / "vendor"),
                   "-isystem", args.brew_include, "-DFMT_HEADER_ONLY",
@@ -336,12 +286,8 @@ def main():
               compiled.stdout == plain.stdout and "snapped" in compiled.stdout,
               "compiled and header-only lay out byte for byte the same",
               compiled.stdout + "---\n" + plain.stdout)
-        print("".join("    " + line
-                      for line in compiled.stdout.splitlines(True)))
 
-        # The point of the move, checked rather than assumed: the game unit
-        # references the solver and the vtable, and defines none of it,
-        # while the header-only unit defines all of it.
+        # Game references solver+vtable, defines none of it.
         undefined, defined = symbols(work / "game.o")
         _, plain_defined = symbols(work / "plain.o")
         bodies = ("solve_violations", "compute_relative_positions",

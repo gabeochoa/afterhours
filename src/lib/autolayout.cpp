@@ -1,5 +1,3 @@
-// The autolayout solver. UI, not core, because a backend-only or ECS-only
-// game never lays a widget out and should not have to build the UI headers
-// to link a colour.
+// UI, not core: backend/ECS-only games never lay out.
 
 #include "../plugins/autolayout_impl.h"
