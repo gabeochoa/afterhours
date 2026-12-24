@@ -18,8 +18,8 @@
 #include <cmath>
 #include <deque>
 #include <filesystem>
-#include <limits>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -1029,22 +1029,8 @@ struct ModelLibrary {
 
   [[nodiscard]] size_t size() const { return impl.size(); }
 
-  // --- Deferred loads, pins, and a release grace period ---
-  //
-  //   models.load_deferred("tree.glb", "tree", lit_shader);
-  //   models.pump({.ms = 4.0});        // once a frame, on the render thread
-  //   models.pin("tree");              // a level needs it
-  //   models.release("tree");          // ...and then it doesn't
-  //   models.tick(dt);                 // evicts after the grace period
-  //
-  // The work is staged on the calling thread, deliberately. Raylib's
-  // LoadModel decodes and uploads to GL in one call and there's no
-  // from-memory entry point, so a jobs::Pool could only read bytes that
-  // then get read again. Instead pump() measures what each slice really
-  // cost and stops at the budget. Header bounds come from the existing
-  // glTF parser at queue time, so a pending model can still be placed;
-  // textures aren't shared here, because LoadModel owns that and the
-  // existing TextureRegistry never sees its bytes.
+  // Deferred loads run on the calling (render) thread: raylib LoadModel
+  // decodes and uploads in one call, so pump() budgets which files start.
 
   enum struct ModelState { UNKNOWN, PENDING, RESIDENT, FAILED, EVICTED };
 
@@ -1073,9 +1059,7 @@ struct ModelLibrary {
     return load_deferred(filename, name, std::optional(shader));
   }
 
-  // Progress always happens: a queue whose first file alone busts the
-  // budget loads that one file, or it would wait forever. Later files
-  // only start while every budget still has room.
+  // The first file always loads, or an oversize queue would wedge.
   PumpResult pump(PumpBudget budget) {
     const auto start = std::chrono::steady_clock::now();
     const auto elapsed = [&] {
@@ -1088,24 +1072,25 @@ struct ModelLibrary {
       const int done = result.loaded + result.failed;
       if (done > 0 &&
           (elapsed() >= budget.ms || done >= budget.max_models ||
-           result.bytes + queue.front().bytes > budget.bytes))
+           result.bytes + known[queue.front()].bytes > budget.bytes))
         break;
       if (done == 0 && budget.max_models <= 0) break;
-      Request request = std::move(queue.front());
+      const std::string name = std::move(queue.front());
       queue.pop_front();
-      result.bytes += request.bytes;
-      ModelType model = load_model(request.filename.c_str());
+      Known &entry = known[name];
+      result.bytes += entry.bytes;
+      ModelType model = load_model(entry.filename.c_str());
       if (!is_model_loaded(model)) {
-        log_error("ModelLibrary: deferred load of '{}' from {} failed",
-                  request.name, request.filename);
+        log_error("ModelLibrary: deferred load of '{}' from {} failed", name,
+                  entry.filename);
         unload_model(model);
-        known[request.name].failed = true;
+        entry.failed = true;
         result.failed++;
         continue;
       }
-      if (request.shader) set_model_shader(model, *request.shader);
-      (void)impl.add(request.name.c_str(), model);
-      known[request.name].failed = false;
+      if (entry.shader) set_model_shader(model, *entry.shader);
+      (void)impl.add(name.c_str(), model);
+      entry.failed = false;
       result.loaded++;
     }
     result.remaining = queue.size();
@@ -1115,17 +1100,12 @@ struct ModelLibrary {
 
   PumpResult pump(double budget_ms) { return pump(PumpBudget{.ms = budget_ms}); }
 
-  // Pinning a pending model just marks it wanted. Pinning an evicted one
-  // queues it again from where it came from, shader included. False when
-  // the name was never loaded or queued.
   bool pin(const std::string &name) {
     auto it = known.find(name);
     if (it == known.end()) return false;
     it->second.pins++;
     it->second.grace_left.reset();
-    if (state(name) == ModelState::EVICTED)
-      queue.push_back({name, it->second.filename, it->second.bytes,
-                       it->second.shader});
+    if (state(name) == ModelState::EVICTED) queue.push_back(name);
     return true;
   }
 
@@ -1138,9 +1118,6 @@ struct ModelLibrary {
     return true;
   }
 
-  // Advances release graces and evicts whatever ran out, returning how
-  // many models went. A pin inside the grace cancels it, which is the
-  // whole point: walking back into a valley shouldn't reload its trees.
   int tick(float dt) {
     int evicted = 0;
     for (auto &[name, entry] : known) {
@@ -1155,8 +1132,8 @@ struct ModelLibrary {
 
   [[nodiscard]] ModelState state(const std::string &name) const {
     if (impl.contains(name)) return ModelState::RESIDENT;
-    for (const Request &r : queue)
-      if (r.name == name) return ModelState::PENDING;
+    if (std::find(queue.begin(), queue.end(), name) != queue.end())
+      return ModelState::PENDING;
     auto it = known.find(name);
     if (it == known.end()) return ModelState::UNKNOWN;
     return it->second.failed ? ModelState::FAILED : ModelState::EVICTED;
@@ -1169,14 +1146,12 @@ struct ModelLibrary {
     return it == known.end() ? 0 : it->second.pins;
   }
 
-  // Header bounds for a glTF or GLB, known from queue time. Other formats
-  // answer nothing rather than a made-up box.
+  // glTF/GLB only; other formats answer nothing.
   [[nodiscard]] std::optional<Bounds> header_bounds(
       const std::string &name) const {
     auto it = known.find(name);
     return it == known.end() ? std::nullopt : it->second.bounds;
   }
-
 
   // Library::unload_all frees the models but keeps the entries; clearing them
   // means a later get() fails loudly instead of handing back freed GPU data.
@@ -1197,13 +1172,6 @@ private:
     void unload(ModelType model) override { unload_model(model); }
   } impl;
 
-  struct Request {
-    std::string name;
-    std::string filename;
-    size_t bytes = 0;
-    std::optional<graphics::ShaderType> shader;
-  };
-
   struct Known {
     std::string filename;
     size_t bytes = 0;
@@ -1214,7 +1182,7 @@ private:
     bool failed = false;
   };
 
-  std::deque<Request> queue;
+  std::deque<std::string> queue;
   std::unordered_map<std::string, Known> known;
 
   void remember(const std::string &name, const std::string &filename,
@@ -1232,16 +1200,15 @@ private:
 
   bool load_deferred(const char *filename, const char *name,
                      std::optional<graphics::ShaderType> shader) {
-    if (state(name) == ModelState::RESIDENT ||
-        state(name) == ModelState::PENDING) {
+    const ModelState current = state(name);
+    if (current == ModelState::RESIDENT || current == ModelState::PENDING) {
       log_warn("ModelLibrary: '{}' is already {}, ignoring {}", name,
-               state(name) == ModelState::RESIDENT ? "loaded" : "queued",
-               filename);
+               current == ModelState::RESIDENT ? "loaded" : "queued", filename);
       return false;
     }
     remember(name, filename, shader);
     known[name].failed = false;
-    queue.push_back({name, filename, known[name].bytes, shader});
+    queue.push_back(name);
     return true;
   }
 };
