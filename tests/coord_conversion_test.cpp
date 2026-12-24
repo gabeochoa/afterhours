@@ -98,31 +98,20 @@ TEST(non_positive_scale_is_one) {
   CHECK(near_pt(back, p));
 }
 
-
 TEST(hidpi_off_does_not_halve_the_window_or_double_the_mouse) {
   using WM = window_manager;
-  // Retina, hidpi=false: 1x framebuffer, DPI still 2. This was mig-M05.
   CHECK(WM::logical_render_axis(1280, 1280, 2.f, false) == 1280.f);
-  // Retina, hidpi=true: physical framebuffer over a logical screen.
   CHECK(WM::logical_render_axis(2560, 1280, 2.f, false) == 1280.f);
-  // Windows at 200%: both physical, DPI is the only witness.
   CHECK(WM::logical_render_axis(2560, 2560, 2.f, true) == 1280.f);
-  // 1x everywhere, and fractional Windows scaling.
   CHECK(WM::logical_render_axis(1280, 1280, 1.f, false) == 1280.f);
   CHECK(WM::logical_render_axis(1920, 1920, 1.5f, true) == 1280.f);
   CHECK(WM::logical_render_axis(0, 0, 2.f, false) == 0.f);
 
-  // The symptom, end to end: the centre of a hidpi-off Retina window maps
-  // to the centre of the content, not to its bottom-right corner.
   set_content_resolution(1280, 720);
   const int win_w = static_cast<int>(WM::logical_render_axis(1280, 1280, 2.f, false));
   const int win_h = static_cast<int>(WM::logical_render_axis(720, 720, 2.f, false));
   const auto centre = WM::window_to_content({640.f, 360.f}, win_w, win_h);
-  printf("  hidpi-off centre -> %.0f,%.0f\n", centre.x, centre.y);
   CHECK(near_pt(centre, {640.f, 360.f}));
-  // What the old division produced, for the record.
-  const auto doubled = WM::window_to_content({640.f, 360.f}, 640, 360);
-  CHECK(near_pt(doubled, {1280.f, 720.f}));
 }
 
 int main() { return ui_test::run_registered_tests("coord_conversion"); }

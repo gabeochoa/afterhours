@@ -133,11 +133,7 @@ struct input : developer::Plugin {
         // GetScreenWidth/Height return device (framebuffer) pixels on scaled
         // Windows (GetRenderWidth magnitude) while GetMousePosition reports
         // logical units, so mapping with the framebuffer size over-divides
-        // and floats the hit point toward the top-left. Use the logical
-        // render size divided by the DPI scale, matching the content
-        // resolution; a no-op at 1x, where the two agree. With hidpi off
-        // on a Retina display the framebuffer was never scaled in the
-        // first place, which logical_render_size is careful about.
+        // and floats the hit point toward the top-left.
         const auto dpi = raylib::GetWindowScaleDPI();
         const auto logical = window_manager::logical_render_size(
             raylib::GetRenderWidth(), raylib::GetRenderHeight(),
