@@ -53,11 +53,7 @@ inline volatile std::sig_atomic_t &reporting() {
 }
 
 #if defined(AFTER_HOURS_HAS_EMSCRIPTEN_STACK)
-// Modern Emscripten, since 4.x: int emscripten_get_callstack(flags, out,
-// maxbytes), returning bytes written. The zero-argument call this replaced
-// compiled only against our own simulated header, which declared the same
-// wrong signature, so CI agreed with itself while every real web build
-// failed and a game force-included a shim to get past it.
+// Emscripten has no no-argument emscripten_get_callstack().
 inline bool emscripten_stack(char *buffer, std::size_t size) {
   buffer[0] = '\0';
   const int written = emscripten_get_callstack(
