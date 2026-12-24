@@ -1,55 +1,18 @@
-// Synthetic input: the always-compiled injector below the e2e harness.
+// Synthetic input below e2e, runtime-armed.
+// Boundary: default off; no env/arg/file/socket/IPC/command arms it, only
+// a direct arm() call (exposing that remotely is the app's own surface).
+// Disarmed post() refuses and readers are hardware; armed is synthetic
+// ONLY, real input suppressed, disarm() drops held state. Exception:
+// e2e builds keep keys/gamepads additive.
+// Frame: arm(); per frame begin_frame(), post(...), systems; disarm().
+// begin_frame ages edges (unread survives one reset; press visible next
+// frame). Input thread only, not thread-safe.
 //
-// Hanabi #172. A soak driver in the binary a person runs could not drive a
-// wheel, a key or a click at all: every input reader consulted the injector
-// only under AFTER_HOURS_ENABLE_E2E_TESTING, so the choice was measuring a
-// different build or mutating scroll state by hand and skipping the input
-// handlers the bug report named. The state, the frame queue and the reader
-// wrappers therefore live here, below e2e; the scripting, assertions and
-// command runner stay behind the e2e macro.
 //
-// THE SHIPPING BOUNDARY, stated plainly because this code is in a shipping
-// binary now:
 //
-//   - Default off, and nothing in this header ever arms it. It reads no
-//     environment variable, argument, file, socket or IPC message, and it
-//     registers no command. The only way in is a direct in-process C++ call
-//     to arm() from code the app already runs with its own privileges, so
-//     this header creates no new external surface and arm() is not an
-//     authorization check. An app that exposes arm() to a remote or
-//     scriptable command has built that surface itself and owes its own
-//     policy for it.
-//   - While disarmed, post() refuses every event and the readers in
-//     input_system.h / graphics.h answer from hardware alone (one bool
-//     check). disarm() drops all pending and held synthetic state, so a
-//     soak cannot leave a button stuck for the person who takes over.
-//   - While armed, synthetic input is the ONLY input: real mouse, keys,
-//     wheel, text, pinch and gamepads are suppressed rather than merged.
-//     That is the e2e harness's long-standing test-mode bargain, it keeps a
-//     soak deterministic on a machine somebody is touching, and it means
-//     an app must disarm() before handing the window back.
-//   - The one compile-time exception is a build that defines
-//     AFTER_HOURS_ENABLE_E2E_TESTING, where injected keys and gamepads were
-//     always visible additively even outside test mode (graphics key tests
-//     push a key and never set it). That macro is the app opting into the
-//     test harness, CLI runner included; it is not a route this header opens
-//     in an ordinary build.
 //
-// Frame contract, the same one the e2e runner has always used:
 //
-//   synthetic_input::arm();
-//   each frame:  synthetic_input::begin_frame();
-//                synthetic_input::post(synthetic_input::MouseWheel{0, -1});
-//                systems.run(dt);
-//   synthetic_input::disarm();
 //
-// begin_frame() is what ages edges: a wheel read this frame is spent, an
-// unread wheel or press survives one reset for readers that run before the
-// driver (hanabi #407), and a key press posted this frame is visible on the
-// next. Call it once per frame, before posting, on the input thread; none
-// of this state is thread-safe, exactly like the backend input it replaces.
-// Window resize and other OS window events are not input and are not here:
-// an app already owns graphics::set_window_size and friends.
 #pragma once
 
 #include "../logging.h"
@@ -74,14 +37,12 @@
 namespace afterhours {
 namespace synthetic_input {
 
-/// Any type with x and y coordinate members.
 template <typename T>
 concept HasPosition = requires(T t) {
   { t.x } -> std::convertible_to<float>;
   { t.y } -> std::convertible_to<float>;
 };
 
-/// Simple position, so this header owes no backend a vector type.
 struct Position {
   float x = 0;
   float y = 0;
@@ -99,10 +60,7 @@ static_assert(HasPosition<Position>, "Position must satisfy HasPosition");
 namespace detail {
 inline bool armed_state = false;
 
-// Injected keys/gamepads may be consulted at all. Armed, or a build that
-// compiled the e2e harness in and kept its old additive spelling (see the
-// boundary note at the top). Mouse, wheel and text were never additive:
-// they are armed-only in every build.
+// Armed, or e2e build additive keys/gamepads; mouse/wheel/text armed-only.
 inline bool injected_keys_visible() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
   return true;
@@ -112,13 +70,9 @@ inline bool injected_keys_visible() {
 }
 } // namespace detail
 
-/// Whether synthetic input currently owns the readers.
 [[nodiscard]] inline bool armed() { return detail::armed_state; }
 
-// Low-level synthetic state. Shared with the e2e harness, which reaches it
-// as testing::input_injector; app code should post() events below instead
-// of writing this by hand, because post() is what refuses while disarmed
-// and validates what it is given.
+// Low level (e2e: testing::input_injector). Apps use post(): it validates.
 namespace injector {
 // TODO: support customization
 inline constexpr int GAMEPAD_COUNT = 8;
@@ -654,9 +608,7 @@ inline void reset_all() {
 
 } // namespace injector
 
-// The frame queue (text, click auto-release, read-survival) and the reader
-// wrappers input_system.h and graphics.h call. The e2e harness reaches it
-// as testing::test_input.
+// Frame queue + readers (e2e: testing::test_input).
 namespace queued {
 struct KeyPress {
   int key = 0;
@@ -667,10 +619,7 @@ struct KeyPress {
 namespace detail {
 inline bool e2e_running = false;
 inline std::queue<KeyPress> key_queue;
-// The e2e spelling of synthetic_input::detail::armed_state. One flag,
-// not two that can disagree: existing code assigning test_mode
-// directly keeps working, and arm()/disarm() are the shipping
-// spellings that also clear stale state on the transition.
+// Same flag as armed_state, not two that can disagree.
 inline bool &test_mode = synthetic_input::detail::armed_state;
 inline bool key_consumed = false;
 inline bool char_consumed = false;
@@ -1112,10 +1061,7 @@ inline float get_mouse_wheel_move(BackendFn backend_fn) {
 }
 } // namespace queued
 
-/// Take the input readers over, clearing anything stale first. A no-op when
-/// already armed, so a driver may say it every frame. See the boundary note
-/// at the top: direct in-process call only, real input suppressed until
-/// disarm().
+/// Clear stale, take readers; no-op if armed. Real input suppressed.
 inline void arm() {
   if (detail::armed_state)
     return;
@@ -1123,16 +1069,12 @@ inline void arm() {
   detail::armed_state = true;
 }
 
-/// Hand the readers back to hardware and drop every pending or held
-/// synthetic event with it.
 inline void disarm() {
   queued::reset_all();
   detail::armed_state = false;
 }
 
-/// Arms on construction and disarms on destruction, but only when this
-/// object is the one that armed: a nested soak must not hand the window
-/// back in the middle of the outer one.
+/// Only the scope that armed disarms.
 struct ScopedArm {
   ScopedArm() : owns_(!armed()) { arm(); }
   ~ScopedArm() {
@@ -1146,9 +1088,7 @@ private:
   bool owns_;
 };
 
-/// Age one frame of synthetic state. Once per frame, before posting that
-/// frame's events; false (and nothing aged) while disarmed, so a loop that
-/// calls it unconditionally costs one branch in a shipping binary.
+/// Once per frame before posting; false while disarmed.
 inline bool begin_frame() {
   if (!detail::armed_state)
     return false;
@@ -1156,21 +1096,16 @@ inline bool begin_frame() {
   return true;
 }
 
-// One event, in the units the readers already speak: mouse position in the
-// same content space as input::get_mouse_position(), wheel in backend
-// notches or precise deltas by kind, keys as afterhours::keys codes, pinch
-// in NSEvent.magnification units, gamepad axes in [-1, 1].
+// Reader units: content-space mouse, backend wheel, keys codes, pinch
+// magnification, gamepad axes [-1,1].
 struct MouseMove {
   float x = 0.f;
   float y = 0.f;
 };
-/// A held button transition (0 left, 1 right, 2 middle). Repeating the
-/// state a button is already in is not an edge.
 struct MouseButton {
   int button = 0;
   bool down = true;
 };
-/// Press at a position and release on the following frame, the e2e click.
 struct MouseClick {
   float x = 0.f;
   float y = 0.f;
@@ -1181,19 +1116,15 @@ struct MouseWheel {
   float y = 0.f;
   WheelDeltaKind kind = WheelDeltaKind::Notched;
 };
-/// A key transition. held_only holds the key without a press edge, which is
-/// what a modifier in a chord wants. A press is visible on the next frame,
-/// as it is in the e2e queue.
+/// held_only = no press edge; press visible next frame.
 struct Key {
   int key = 0;
   bool down = true;
   bool held_only = false;
 };
-/// Press and release: the press lands next frame, the release the one after.
 struct KeyTap {
   int key = 0;
 };
-/// One Unicode scalar for get_char_pressed(), in posting order.
 struct TextCodepoint {
   int codepoint = 0;
 };
@@ -1225,10 +1156,7 @@ inline bool finite(float a, float b) {
 }
 inline bool valid_key(int key) { return key > 0 && key < 512; }
 
-// Held transitions for the three buttons, with the press window the e2e
-// mouse_down command sets: press_frames = 1 lets an unread edge survive
-// one begin_frame() for a reader that runs before the driver, and
-// auto_release off because held means held until the matching up.
+// press_frames=1: unread edge survives one begin_frame().
 inline bool mouse_button(int button, bool down) {
   auto &m = injector::detail::mouse;
   bool *is_down = button == 0   ? &m.left_down
@@ -1267,11 +1195,7 @@ inline bool mouse_button(int button, bool down) {
 }
 } // namespace detail
 
-/// Post one synthetic event. False while disarmed, and false for an event
-/// no backend could have produced (a non-finite position, button 7, a
-/// surrogate codepoint, a gamepad that is not connected) -- refused rather
-/// than clamped into a gesture the driver did not ask for. The one clamp is
-/// a gamepad axis, where hardware saturates too.
+/// False disarmed or impossible event (refused, not clamped; axis clamps).
 inline bool post(const Event &event) {
   if (!detail::armed_state)
     return false;
@@ -1324,8 +1248,7 @@ inline bool post(const Event &event) {
             return false;
           injector::set_gamepad_available(e.id, e.connected);
         } else if constexpr (std::is_same_v<T, GamepadButton>) {
-          // The injector aborts on a disconnected pad, which is right for
-          // a script and wrong for a soak in a shipping binary.
+          // Injector aborts on disconnected pad; shipping soak must not.
           if (!injector::is_gamepad_available(e.id) ||
               !injector::is_valid_gamepad_button(e.button))
             return false;
@@ -1346,8 +1269,6 @@ inline bool post(const Event &event) {
       event);
 }
 
-/// Queue a UTF-8 string as text codepoints. False while disarmed or when
-/// the bytes are not valid UTF-8, with nothing queued either way.
 inline bool post_text(std::string_view text) {
   return detail::armed_state && queued::push_text(text);
 }

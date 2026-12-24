@@ -379,9 +379,6 @@ inline int get_key_pressed() {
   return synthetic_input::queued::get_key_pressed(
       [] { return PlatformAPI::get_key_pressed(); });
 }
-// Through the queue like every other reader here: this one used to go
-// straight to the backend, so synthetic text reached input:: and never
-// graphics::.
 inline int get_char_pressed() {
   return synthetic_input::queued::get_char_pressed(
       [] { return PlatformAPI::get_char_pressed(); });

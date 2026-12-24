@@ -1,12 +1,4 @@
-// Hanabi #172, the gesture the bug report named: a synthetic wheel driving
-// the library's own HandleScrollInput -- clamp, ease, natural direction,
-// shift-to-horizontal and all -- in a build with no e2e macro and no e2e
-// header. synthetic_input_test proves the readers; this proves the handler
-// a soak could not reach before, which is the whole point of the seam.
-//
-// The scaffolding is ui_test_harness.h's, deliberately not included: that
-// header pulls the e2e commands in, and a shipping proof that compiles the
-// harness proves less than it says.
+// Synthetic wheel through real HandleScrollInput, no e2e.
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 #error "this test is the non-e2e proof; do not compile it with the e2e macro"
 #endif
@@ -89,14 +81,11 @@ int main() {
   HandleScrollInput<DefaultAction> handler;
   handler.context = &ctx;
   const auto frame = [&] {
-    // What BeginUIContextManager does with the pointer, then the handler.
     ctx.mouse.pos = input::get_mouse_position();
     handler.for_each_with(view.ent(), view.ent().get<UIComponent>(), scroll,
                           1.f / 60.f);
   };
 
-  // Disarmed, the driver cannot even post, and the none backend has no
-  // wheel to offer the handler.
   CHECK(!synth::post(synth::MouseWheel{0.f, -1.f}));
   CHECK(scroll.scroll_target.y == 0.f);
 
@@ -107,13 +96,10 @@ int main() {
   frame();
   CHECK(scroll.scroll_target.y == 20.f); // one notch, natural direction
 
-  // Read once, spent: the next frame does not scroll again.
   CHECK(synth::begin_frame());
   frame();
   CHECK(scroll.scroll_target.y == 20.f);
 
-  // The soak loop the entry wanted -- up and down until it broke -- through
-  // the handler and its clamp, not by writing scroll_offset.
   for (int i = 0; i < 200; ++i) {
     synth::begin_frame();
     synth::post(synth::MouseWheel{0.f, -1.f});
@@ -127,7 +113,6 @@ int main() {
   }
   CHECK(scroll.scroll_target.y == 0.f);
 
-  // A held synthetic modifier reaches the handler's shift branch too.
   CHECK(synth::begin_frame());
   CHECK(synth::post(synth::Key{keys::LEFT_SHIFT, true, true}));
   CHECK(synth::post(synth::MouseWheel{0.f, -1.f}));
@@ -135,7 +120,6 @@ int main() {
   CHECK(scroll.scroll_target.x == 20.f);
   CHECK(scroll.scroll_target.y == 0.f);
 
-  // Outside the view, the handler's own hit rect refuses it.
   CHECK(synth::begin_frame());
   CHECK(synth::post(synth::Key{keys::LEFT_SHIFT, false}));
   CHECK(synth::post(synth::MouseMove{500.f, 500.f}));

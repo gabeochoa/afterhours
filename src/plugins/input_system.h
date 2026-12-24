@@ -26,9 +26,7 @@
 
 #include "synthetic_input.h"
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-// The readers below need only synthetic_input.h now, but this header used
-// to bring the harness spellings (testing::test_input) with it under the
-// macro, and downstream tests include it and use them.
+// Downstream tests expect harness spellings from this header.
 #include "e2e_testing/test_input.h"
 #endif
 
@@ -67,9 +65,7 @@ struct input : developer::Plugin {
     }
 
    private:
-    // What an edge sample reads. A backend with no mouse samples false
-    // rather than calling a stub that logs once per button -- unless
-    // synthetic input is armed, when it has a mouse after all.
+    // No-mouse backend: false, unless armed.
     static bool sample_mouse_button_down(const int button) {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
         return is_mouse_button_down(button);
@@ -112,8 +108,6 @@ struct input : developer::Plugin {
             button, [](int b) { return sample_mouse_button_down(b); });
     }
 
-    // Gamepad metadata while armed, so a synthetic pad does not report the
-    // real controller's name, axes or last button.
     static std::string synthetic_gamepad_name(const int id) {
         return synthetic_input::injector::is_gamepad_available(id)
                    ? "synthetic"
@@ -719,15 +713,11 @@ struct input : developer::Plugin {
         });
     }
 
-    // See the raylib arm: headless and synthetic runs never report focus.
     static bool is_window_focused() {
         if (synthetic_input::armed()) return false;
         return graphics::MetalPlatformAPI::is_window_focused();
     }
 
-    // No hardware gamepad on Metal: safe defaults silently, since the input
-    // system polls these every frame, and an armed synthetic pad if there
-    // is one.
     static bool is_gamepad_available(const GamepadID id) {
         return synthetic_input::queued::is_gamepad_available(
             id, [](int) { return false; });
@@ -800,10 +790,6 @@ struct input : developer::Plugin {
         bool operator==(const GamepadButton &) const = default;
     };
 
-    // No hardware, but the same readers: armed synthetic input is a whole
-    // mouse and keyboard here, which is what makes a headless soak on the
-    // none backend drive the real handlers. Unarmed, each stub logs and
-    // answers exactly what it always did.
     static MousePosition get_mouse_position() {
         return synthetic_input::queued::get_mouse_position<MousePosition>(
             []() -> MousePosition {

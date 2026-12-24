@@ -1,9 +1,4 @@
 // E2E Testing Framework - High-level Input Queue
-//
-// The queue and reader wrappers live in ../synthetic_input.h now (hanabi
-// #172), below this harness. test_input::detail::test_mode is the same flag
-// synthetic_input::arm() sets, so a script and a shipping soak cannot put
-// the readers in two modes at once.
 #pragma once
 
 #include "../synthetic_input.h"

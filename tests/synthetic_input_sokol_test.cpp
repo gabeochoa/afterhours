@@ -1,7 +1,3 @@
-// Hanabi #172, sokol arm: the Metal readers consult the same runtime-armed
-// injector as raylib, with no e2e macro and no window. The boundary itself
-// is proved against doubled hardware in synthetic_input_test; this one only
-// has to show this backend's readers are wired to it.
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 #error "this test is the non-e2e proof; do not compile it with the e2e macro"
 #endif
@@ -40,7 +36,6 @@ int main() {
   CHECK(input::is_mouse_button_down(0));
   CHECK(!input::is_mouse_button_up(0));
   CHECK(!input::is_window_focused());
-  // Metal has no gamepad of its own, so an armed pad is the only one.
   CHECK(synth::post(synth::GamepadConnection{0, true}));
   CHECK(synth::post(synth::GamepadAxis{0, 0, -0.5f}));
   CHECK(input::is_gamepad_available(0));

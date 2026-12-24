@@ -1,10 +1,4 @@
-// Hanabi #172: synthetic input in a build with NO e2e macro.
-//
-// The raylib functions below are doubles, as in mouse_press_edge_test, so
-// "hardware" can be put somewhere specific and the boundary proved both
-// ways: disarmed readers answer from it and post() refuses, armed readers
-// answer from the driver alone. A test that only ever saw false from a
-// windowless backend could not tell suppression from absence.
+// No e2e macro; doubled hardware proves boundary both ways.
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 #error "this test is the non-e2e proof; do not compile it with the e2e macro"
 #endif
@@ -32,8 +26,6 @@ static void check(bool cond, const char *expr, int line) {
 }
 #define CHECK(expr) check((expr), #expr, __LINE__)
 
-// The doubled hardware. Deliberately somewhere else, holding something
-// else, than every synthetic gesture below.
 namespace {
 struct Hardware {
   float x = 11.f, y = 13.f;
@@ -88,7 +80,6 @@ int main() {
   hw.key_down[keys::H] = true;
   input_test_window_focused() = true;
 
-  // --- Disarmed: hardware alone, and no way in but arm() -----------------
   CHECK(!synth::armed());
   CHECK(!synth::begin_frame());
   CHECK(!synth::post(synth::MouseWheel{0.f, -9.f}));
@@ -102,16 +93,12 @@ int main() {
   CHECK(graphics::get_char_pressed() == 'h');
   CHECK(input::get_gamepad_name(0) == "real controller");
 
-  // Even writing the low-level state by hand does not reach a reader in an
-  // ordinary build. The e2e build keeps that additive spelling; shipping
-  // does not, and arm() drops the stale state rather than firing it.
   synth::injector::set_key_down(keys::S);
   synth::injector::set_mouse_wheel(0.f, -9.f);
   synth::injector::reset_frame();
   CHECK(!input::is_key_pressed(keys::S));
   CHECK(input::get_mouse_wheel_move() == 3.f);
 
-  // --- Armed: the driver alone -------------------------------------------
   synth::arm();
   CHECK(synth::armed());
   CHECK(!input::is_key_pressed(keys::S)); // stale, cleared by arm()
@@ -131,7 +118,6 @@ int main() {
   CHECK(input::get_mouse_delta().y == -10.f);
   CHECK(input::get_mouse_delta().x == 12.f); // stable within the frame
 
-  // Wheel: precise kind, every reader in the frame, spent once read.
   CHECK(synth::post(
       synth::MouseWheel{0.f, -4.f, WheelDeltaKind::Precise}));
   CHECK(input::get_mouse_wheel_kind() == WheelDeltaKind::Precise);
@@ -140,8 +126,6 @@ int main() {
   CHECK(synth::begin_frame());
   CHECK(input::get_mouse_wheel_move() == 0.f);
 
-  // Hanabi #407: an unread wheel survives one reset, for a handler that
-  // runs before the driver, and only one.
   CHECK(synth::post(synth::MouseWheel{1.f, -2.f}));
   CHECK(synth::begin_frame());
   CHECK(input::get_mouse_wheel_move_v().x == 1.f);
@@ -152,7 +136,6 @@ int main() {
   CHECK(synth::begin_frame());
   CHECK(input::get_mouse_wheel_move() == 0.f); // never read, still dropped
 
-  // --- A held drag, off the element and back ------------------------------
   CHECK(synth::post(synth::MouseButton{0, true}));
   CHECK(input::is_mouse_button_pressed(0));
   CHECK(graphics::is_mouse_button_pressed(0)); // multi-reader edge
@@ -166,7 +149,6 @@ int main() {
   CHECK(input::is_mouse_button_released(0));
   CHECK(input::is_mouse_button_up(0));
 
-  // Right and middle carry their own edges.
   CHECK(synth::begin_frame());
   CHECK(synth::post(synth::MouseButton{1, true}));
   CHECK(synth::post(synth::MouseButton{2, true}));
@@ -178,7 +160,6 @@ int main() {
   CHECK(input::is_mouse_button_released(1));
   CHECK(input::is_mouse_button_released(2));
 
-  // A click presses and releases on the following frame.
   CHECK(synth::begin_frame());
   CHECK(synth::post(synth::MouseClick{50.f, 60.f, 0}));
   CHECK(input::get_mouse_position().x == 50.f);
@@ -187,7 +168,6 @@ int main() {
   CHECK(synth::begin_frame());
   CHECK(!input::is_mouse_button_down(0));
 
-  // --- Keys, chords and text ----------------------------------------------
   CHECK(synth::post(synth::Key{keys::LEFT_SHIFT, true, true}));
   CHECK(input::is_key_down(keys::LEFT_SHIFT));
   CHECK(!input::is_key_pressed(keys::LEFT_SHIFT)); // held is not a press
@@ -210,7 +190,6 @@ int main() {
   CHECK(input::get_char_pressed() == 'z');
   CHECK(input::get_char_pressed() == 0);
 
-  // --- Pinch and gamepad ----------------------------------------------------
   CHECK(synth::post(synth::Pinch{0.02f}));
   CHECK(input::is_pinching());
   CHECK(std::fabs(input::get_pinch_delta() - 0.02f) < 1e-6f);
@@ -235,7 +214,6 @@ int main() {
   CHECK(synth::post(synth::GamepadConnection{0, false}));
   CHECK(!input::is_gamepad_available(0));
 
-  // --- Gestures no backend could produce are refused ----------------------
   const float nan = std::numeric_limits<float>::quiet_NaN();
   CHECK(!synth::post(synth::MouseMove{nan, 0.f}));
   CHECK(!synth::post(synth::MouseWheel{0.f, nan}));
@@ -249,7 +227,6 @@ int main() {
   CHECK(!synth::post_text("\xff"));
   CHECK(input::get_mouse_position().x == 50.f); // nothing above landed
 
-  // --- Disarm leaves nothing held -------------------------------------------
   CHECK(synth::post(synth::MouseButton{0, true}));
   CHECK(synth::post(synth::Key{keys::S, true, true}));
   CHECK(synth::post(synth::MouseWheel{0.f, -5.f}));
@@ -263,7 +240,6 @@ int main() {
   CHECK(graphics::get_char_pressed() == 'h');
   CHECK(input::is_window_focused());
 
-  // A nested scope does not hand the window back early.
   {
     synth::ScopedArm outer;
     CHECK(synth::armed());

@@ -9,8 +9,6 @@
 namespace afterhours {
 namespace testing {
 
-// HasPosition and Position moved below e2e with the injector (hanabi #172);
-// these are the same types, not copies that could drift.
 using synthetic_input::HasPosition;
 using synthetic_input::Position;
 

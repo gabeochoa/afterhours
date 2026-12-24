@@ -1,8 +1,4 @@
 // E2E Testing Framework - Low-level Input Injector
-//
-// The state itself lives in ../synthetic_input.h now (hanabi #172), below
-// this harness, so a shipping binary can arm it at runtime without the e2e
-// macro. This header keeps the harness's spelling of it.
 #pragma once
 
 #include "../synthetic_input.h"
