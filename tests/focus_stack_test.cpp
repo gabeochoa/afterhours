@@ -26,18 +26,15 @@ TEST(pushed_gate_blocks_lower_layer_and_pop_restores) {
 
 TEST(nested_gates_are_lifo_and_named_gates_still_apply) {
   ui_test::ImmTestHarness h;
-  // Named gates allow 10 and 20; the stack narrows from there.
   h.context().add_input_gate(
       "legacy", [](EntityID id) { return id == 10 || id == 20; });
   h.context().push_input_gate("a", [](EntityID id) { return id == 10; });
   h.context().push_input_gate("b", [](EntityID id) { return id == 20; });
   CHECK(h.context().input_gate_depth() == 2);
   CHECK(h.context().top_input_gate_name() == "b");
-  // Top replaces the lower stack entry...
   CHECK(!h.context().is_input_allowed(10));
   CHECK(h.context().is_input_allowed(20));
   CHECK(!h.context().is_input_allowed(30));
-  // ...but a named gate still vetoes what the top gate allows.
   h.context().add_input_gate("modal",
                              [](EntityID id) { return id != 20; });
   CHECK(!h.context().is_input_allowed(20));
@@ -62,14 +59,11 @@ TEST(null_gate_is_rejected_and_gate_changes_bump_the_generation) {
   CHECK(!scoped);
   CHECK(ctx.input_gate_depth() == 0);
 
-  // A null named gate is skipped, not called.
   ctx.add_input_gate("null-named", Gate{});
   CHECK(ctx.is_input_allowed(10));
   ctx.remove_input_gate("null-named");
 
-  // Re-baseline: named-gate add/remove may also bump the generation
-  // (the focus-cache change counts them), so measure push/pop deltas
-  // from here.
+  // Named gates may bump generation; re-baseline deltas.
   const std::size_t gen_named = ctx.focus_gates_gen;
   const auto token =
       ctx.push_input_gate("a", [](EntityID) { return true; });
@@ -135,7 +129,6 @@ TEST(entity_gate_allows_only_its_subtree) {
 
 namespace {
 
-// A press at (x, y): mouse down, just pressed, not dragged.
 void press_at(UIContext<ui_test::TestInputAction> &ctx, float x, float y) {
   ctx.mouse.pos = input::MousePosition{x, y};
   ctx.mouse.left_down = true;
@@ -152,8 +145,7 @@ void release_mouse(UIContext<ui_test::TestInputAction> &ctx) {
   ctx.mouse.just_released = false;
 }
 
-// ResolveHitTarget then HandleClicks, contexts assigned directly: the
-// singleton registry cannot be re-registered per harness.
+// Direct contexts: singleton cannot re-register per harness.
 void run_clicks(ui_test::ImmTestHarness &h) {
   ResolveHitTarget<ui_test::TestInputAction> resolver;
   resolver.context = &h.context();
@@ -179,7 +171,7 @@ void run_tabbing(ui_test::ImmTestHarness &h,
   }
 }
 
-} // namespace
+}
 
 TEST(push_evicts_and_gated_out_widget_gets_no_click_tab_or_activation) {
   ui_test::ImmTestHarness h;
@@ -226,8 +218,6 @@ TEST(push_evicts_and_gated_out_widget_gets_no_click_tab_or_activation) {
   CHECK(ctx.focus_order ==
         std::vector<EntityID>({in1_id, in2_id, out_id}));
 
-  // Park focus, hot and active on the outside widget, then push the
-  // layer gate: all three are evicted immediately.
   ctx.set_focus(out_id);
   ctx.set_hot(out_id);
   ctx.set_active(out_id);
@@ -239,13 +229,11 @@ TEST(push_evicts_and_gated_out_widget_gets_no_click_tab_or_activation) {
   CHECK(ctx.hot_id == ctx.ROOT);
   CHECK(ctx.active_id == ctx.ROOT);
 
-  // Keyboard activation cannot reach the gated-out widget.
   ctx.last_action = ui_test::TestInputAction::WidgetPress;
   run_clicks(h);
   CHECK(!out_fired);
   ctx.last_action = ui_test::TestInputAction::None;
 
-  // Tab order is the layer only, wrapping inside it.
   run_tabbing(h, tabbing);
   CHECK(ctx.focus_order == std::vector<EntityID>({in1_id, in2_id}));
   CHECK(ctx.has_focus(in1_id));
@@ -256,14 +244,12 @@ TEST(push_evicts_and_gated_out_widget_gets_no_click_tab_or_activation) {
   run_tabbing(h, tabbing);
   CHECK(ctx.has_focus(in1_id));
 
-  // Keyboard activation fires inside the gate.
   ctx.set_focus(in2_id);
   ctx.last_action = ui_test::TestInputAction::WidgetPress;
   run_clicks(h);
   CHECK(in2_fired);
   ctx.last_action = ui_test::TestInputAction::None;
 
-  // A click on the gated-out widget hits nothing.
   const auto out_rect = out.ent().get<UIComponent>().rect();
   press_at(ctx, out_rect.x + out_rect.width * 0.5f,
            out_rect.y + out_rect.height * 0.5f);
@@ -273,7 +259,6 @@ TEST(push_evicts_and_gated_out_widget_gets_no_click_tab_or_activation) {
   CHECK(ctx.active_id == ctx.ROOT);
   release_mouse(ctx);
 
-  // A click inside fires and takes focus.
   const auto in1_rect = in1.ent().get<UIComponent>().rect();
   press_at(ctx, in1_rect.x + in1_rect.width * 0.5f,
            in1_rect.y + in1_rect.height * 0.5f);
@@ -282,7 +267,6 @@ TEST(push_evicts_and_gated_out_widget_gets_no_click_tab_or_activation) {
   CHECK(ctx.has_focus(in1_id));
   release_mouse(ctx);
 
-  // Popping restores the outside widget to Tab and clicks.
   const std::size_t gen_before_pop = ctx.focus_gates_gen;
   CHECK(ctx.pop_input_gate(token));
   CHECK(ctx.focus_gates_gen == gen_before_pop + 1);

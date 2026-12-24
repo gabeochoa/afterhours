@@ -138,9 +138,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   text_selection::Selection label_text_selection;
   int prev_focus_index = -1;
 
-  // Bumped whenever the input-gate set changes (push/pop/reset here;
-  // named-gate add/remove in the focus-cache change), so cached focus
-  // orders keyed on it invalidate.
+  // Gate-set generation for cached focus orders.
   std::size_t focus_gates_gen = 0;
 
   EntityID hot_id = ROOT;          // hot means the mouse is over this element
@@ -250,9 +248,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
         input_gates.end());
   }
 
-  // Check if all gates allow input for this entity. The top stack gate
-  // replaces the stack entries below it, but named gates (modal, input
-  // exclusivity) always apply on top of it.
+  // Top stack replaces lower entries; named gates always veto.
   [[nodiscard]] bool is_input_allowed(EntityID id) const {
     const bool named = std::all_of(
         input_gates.begin(), input_gates.end(), [id](const auto &pair) {
@@ -337,9 +333,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     explicit operator bool() const { return owner && token; }
   };
 
-  // Focus/hot/active outside the current gates cannot survive a gate
-  // change: drop them to ROOT, as modal sync_input does, so the next
-  // Tab/click lands inside the gate instead of acting outside it.
+  // Outside focus/hot/active cannot survive gate change.
   void evict_input_outside_gates() {
     if (focus_id != ROOT && focus_id != FAKE && !is_input_allowed(focus_id))
       set_focus(ROOT, FocusSource::Grab);
@@ -380,17 +374,13 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     if (it == input_gate_stack.end()) return false;
     input_gate_stack.erase(it);
     ++focus_gates_gen;
-    // The gate below the popped one may be narrower than it was.
     evict_input_outside_gates();
     return true;
   }
 
   bool pop_input_gate() {
-    if (input_gate_stack.empty()) return false;
-    input_gate_stack.pop_back();
-    ++focus_gates_gen;
-    evict_input_outside_gates();
-    return true;
+    return !input_gate_stack.empty() &&
+           pop_input_gate(input_gate_stack.back().token);
   }
 
   [[nodiscard]] size_t input_gate_depth() const {
