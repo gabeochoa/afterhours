@@ -1,13 +1,4 @@
-// The Windows half of crash_handler.h. Compile this one file on Windows and
-// link dbghelp (MSVC gets it from the pragma below; MinGW/zig want -ldbghelp).
-//
-// Signals are not how Windows crashes: an access violation is a structured
-// exception, so install also takes the unhandled-exception filter and walks
-// the faulting CONTEXT with StackWalk64. abort and std::terminate arrive
-// through the shared handlers and use CaptureStackBackTrace. Symbols are
-// initialized at install, never in the handler; a frame with no symbol still
-// reports its address, because an address plus the PDB is a stack and a
-// missing line is not.
+// Compile this file on Windows and link dbghelp (-ldbghelp on MinGW/zig).
 
 #ifdef _WIN32
 
@@ -21,9 +12,7 @@
 
 #include <dbghelp.h>
 
-#include <cstdint>
 #include <cstdio>
-#include <cstring>
 
 #include "crash_handler.h"
 
@@ -155,6 +144,7 @@ void windows_write_backtrace(std::FILE *out) {
 }
 
 void windows_install() {
+  // Symbols must be ready before a crash; the handler can't initialize them.
   SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES);
   symbols_ready =
       SymInitialize(GetCurrentProcess(), nullptr, TRUE) != FALSE;

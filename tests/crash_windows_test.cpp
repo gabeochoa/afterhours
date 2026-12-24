@@ -1,6 +1,3 @@
-// Windows crash stacks. On every other platform this is a skip, so the suite
-// list stays one list; the windows-crash CI job is where it runs for real,
-// crashing child copies of itself rather than calling the writer by hand.
 #include <cstdio>
 
 #ifndef _WIN32

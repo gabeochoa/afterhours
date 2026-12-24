@@ -53,9 +53,7 @@ inline volatile std::sig_atomic_t &reporting() {
 }
 
 #ifdef _WIN32
-// crash_handler_windows.cpp, so <windows.h> never enters a translation unit
-// that also includes raylib.h (wingdi.h's Rectangle collides). Windows
-// consumers compile that one file and link dbghelp.
+// crash_handler_windows.cpp: <windows.h> collides with raylib.h's Rectangle.
 void windows_write_backtrace(std::FILE *out);
 void windows_install();
 void windows_uninstall();
@@ -250,8 +248,7 @@ inline void install_handler() {
     return;
   detail::installed() = true;
 #ifdef _WIN32
-  // The CRT would translate an access violation into SIGSEGV first, losing
-  // the exception code and the faulting context the filter below walks.
+  // SIGSEGV would swallow the exception code and faulting context.
   std::signal(SIGABRT, detail::on_signal);
 #else
   for (int sig : detail::fatal_signals)
