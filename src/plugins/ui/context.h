@@ -84,30 +84,9 @@ static inline bool is_mouse_inside(const input::MousePosition &mouse_pos,
          mouse_pos.y >= rect.y && mouse_pos.y <= rect.y + rect.height;
 }
 
-// Every entity the UI library created for its own use, once each.
-//
-// "What is in the collection and who owns it" used to be answered by
-// exclusion -- live entities minus mk() records -- which cannot tell a
-// library entity from an app entity created outside mk, or either from one
-// a test spawned, and whose only assurance was that the number looked small
-// last time. The creation sites are enumerable, so they tag what they make:
-// the UI root (context, fonts, caches and drag state ride on it), a
-// dropdown's raw options, the drag spacer and overlay, the toast root and
-// each toast, and the dedicated tooltip / toast / modal singleton hosts
-// their enforce_singletons paths create.
-//
-// Not tagged: anything through mk(), whoever called it -- a composite's
-// children have records and retire with their parent, so they are already
-// enumerable -- a singleton host the app supplied or PluginContext shares
-// between plugins, and other plugins' entities (input, e2e commands).
-// So in the UI collection, records + these + whatever the app made raw is
-// the whole census, and a remainder is a bug with a name.
-//
-// Toasts and those singleton hosts live in the default collection, so both
-// are scanned and the aliased UI root is returned once. Temp entities are
-// merged first, so something created this frame is in its own census;
-// entities awaiting cleanup are still present, as they are in the
-// collection. A census, not a per-frame query: it allocates its answer.
+// Tagged library entities, once each. Not mk() (records), app/shared
+// singleton hosts, or other plugins. Both collections, temps merged;
+// census, allocates.
 inline RefEntities library_owned_entities() {
   EntityCollection &ui = UICollectionHolder::get().collection;
   EntityCollection &fallback = EntityHelper::get_default_collection();

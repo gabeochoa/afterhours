@@ -1,12 +1,3 @@
-// library_owned_test.cpp
-// hanabi #162: "what is in the UI collection and who owns it" was answered by
-// exclusion -- live minus mk() records -- which cannot tell a library entity
-// from an app entity made outside mk, or either from one a test spawned.
-//
-// One process, one scenario: the singletons here are permanent, and the
-// exact census at the end is the tripwire for a creation site that forgets
-// to tag what it makes.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/modal.h>
@@ -37,7 +28,6 @@ int times_present(EntityID id) {
   return n;
 }
 
-// A legacy dropdown holder whose options the update system makes raw.
 Entity &dropdown_holder(ImmTestHarness &h, EntityID slot,
                         std::vector<std::string> options) {
   auto holder = div(h.context(), mk(h.root(), slot),
@@ -66,8 +56,6 @@ TEST(library_owned_is_the_whole_remainder) {
   Entity &app_raw = h.coll.createEntity();
   app_raw.addComponent<UIComponent>(app_raw.id);
   h.coll.merge_entity_arrays();
-  // The harness's own root and context are raw too, and none of it is the
-  // library's.
   CHECK(library_owned_entities().empty());
 
   Entity &ui_root = init_ui_plugin<TestInputAction>();
@@ -83,7 +71,6 @@ TEST(library_owned_is_the_whole_remainder) {
       holder.get<HasChildrenComponent>().children;
   CHECK(options.size() == 3);
 
-  // The derived-children site: a dropdown inside a dropdown's children.
   Entity &outer = dropdown_holder(h, 2, {"outer"});
   auto inner = div(h.context(), mk(outer, 0),
                    ComponentConfig{}.with_size(
@@ -100,7 +87,6 @@ TEST(library_owned_is_the_whole_remainder) {
       inner.ent().get<HasChildrenComponent>().children;
   CHECK(grandchildren.size() == 2);
 
-  // The drag spacer and overlay, the two the gap named.
   auto group = div(h.context(), mk(h.root(), 3),
                    ComponentConfig{}.with_size(
                        ComponentSize{pixels(200), pixels(200)}));
@@ -123,7 +109,6 @@ TEST(library_owned_is_the_whole_remainder) {
 
   const std::set<EntityID> owned = owned_ids();
   CHECK(owned.contains(ui_root.id));
-  // Aliased into the default collection, still one entity in the census.
   CHECK(times_present(ui_root.id) == 1);
   CHECK(owned.contains(EntityHelper::get_singleton<TooltipState>().get().id));
   CHECK(owned.contains(EntityHelper::get_singleton<toast::ToastRoot>().get().id));
@@ -137,21 +122,14 @@ TEST(library_owned_is_the_whole_remainder) {
   CHECK(owned.contains(spacer.asE().id));
   CHECK(owned.contains(overlay.asE().id));
 
-  // And nothing else: not the app's mk() widget, not its raw entity, not a
-  // composite's children, not the harness.
   CHECK(!owned.contains(app_widget.ent().id));
   CHECK(!owned.contains(app_raw.id));
   CHECK(!owned.contains(h.root().id));
   CHECK(!owned.contains(holder.id));
   CHECK(!owned.contains(item.ent().id));
-  // root, tooltip, toast host + root + toast, modal host, 3 options,
-  // 2 grandchildren, spacer, overlay.
   CHECK(owned.size() == 13);
   CHECK(library_owned_entities().size() == 13);
 
-  // The census hanabi wanted: in the UI collection, mk() records plus
-  // library-owned plus what the app made raw is everything, so a remainder
-  // is a bug rather than a number that looked small last time.
   std::set<EntityID> recorded;
   for (const auto &[hash, record] : existing_ui_elements)
     recorded.insert(record.id);
@@ -159,7 +137,6 @@ TEST(library_owned_is_the_whole_remainder) {
   for (const auto &e : h.coll.get_entities())
     if (e && !recorded.contains(e->id) && !owned.contains(e->id))
       unexplained++;
-  // The harness root and context, and the app's raw entity.
   CHECK(unexplained == 3);
 }
 
