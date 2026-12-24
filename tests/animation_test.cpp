@@ -626,7 +626,6 @@ int main() {
   }
 
   {
-    // Easing as data (WM todo 513-518).
     const auto strong = motion::ease_out_strong();
     check(near(strong.at(0.f), 0.f) && near(strong.at(1.f), 1.f) &&
               strong.at(0.5f) > 0.85f,
@@ -646,15 +645,12 @@ int main() {
               near(st.at(1.f), 1.f) &&
               near(motion::steps(4, true).at(0.f), 0.25f),
           "steps(4) holds then jumps, jump_start jumps first");
-    // Per-keyframe: first segment stepped, second linear.
     const Timeline keys{.keys = {{0.f, 0.f, motion::steps(2)},
                                 {1.f, 10.f, motion::linear()},
                                 {2.f, 20.f}}};
     check(near(keys.at(0.4f), 0.f) && near(keys.at(0.6f), 5.f) &&
               near(keys.at(1.5f), 15.f),
           "a key's easing governs the segment it starts");
-    // Whole-duration: middle key is reached at the eased time, so an
-    // ease-out passes it early; per-segment would still be below it.
     Timeline whole{.keys = {{0.f, 0.f}, {1.f, 10.f}, {2.f, 20.f}},
                    .easing = strong, .curve_whole = true};
     Timeline per{.keys = {{0.f, 0.f}, {1.f, 10.f}, {2.f, 20.f}}, .easing = strong};
@@ -669,7 +665,6 @@ int main() {
   }
 
   {
-    // Overdamped, physics units, perceptual completion (WM todo 519-522).
     const Spring over{.response = 0.3f, .bounce = -1.f};
     const SpringState st{.x0 = 0.f, .v0 = 0.f, .target = 100.f};
     float peak = 0.f;

@@ -24,26 +24,17 @@ struct Spring {
   float bounce = 0.f;
   float rest_delta = 0.f;
   float rest_speed = 0.f;
-  // Finish when the move looks finished (within 1% of its travel) instead
-  // of waiting out the last invisible thousandth. A spring that settles
-  // perceptually still lands exactly on target; it just stops sooner, so
-  // on_complete and the next step are not held by motion nobody can see.
-  bool perceptual = false;
+  bool perceptual = false; // finish within 1% of travel, still exact
 
   static Spring smooth() { return {.response = 0.3f, .bounce = 0.f}; }
   static Spring snappy() { return {.response = 0.22f, .bounce = 0.15f}; }
   static Spring bouncy() { return {.response = 0.35f, .bounce = 0.35f}; }
   static Spring gentle() { return {.response = 0.5f, .bounce = 0.f}; }
-  // Named by the job, mapped onto the presets above so there is one set of
-  // numbers to tune. No default changed: callers opt in by name.
   static Spring move() { return smooth(); }
   static Spring drawer() { return {.response = 0.35f, .bounce = 0.05f}; }
   static Spring rotate() { return {.response = 0.35f, .bounce = 0.1f}; }
   static Spring press() { return snappy(); }
   static Spring playful() { return bouncy(); }
-  // Stiffness/damping/mass, for values copied from a physics tool or a
-  // design spec in those units. Damping past critical gives bounce < 0,
-  // which the solver now takes (overdamped: no overshoot, long tail).
   static Spring from_physics(float stiffness, float damping, float mass = 1.f) {
     mass = std::max(mass, 1e-6f);
     stiffness = std::max(stiffness, 1e-6f);
@@ -74,7 +65,6 @@ static float spring_omega(const Spring &s) {
   return 2.f * std::numbers::pi_v<float> / std::max(s.response, 1e-4f);
 }
 static float spring_zeta(const Spring &s) {
-  // bounce < 0 is overdamped (zeta > 1), not an error to clamp away.
   return 1.f - std::clamp(s.bounce, -4.f, 0.999f);
 }
 
@@ -158,9 +148,6 @@ static float spring_settle_time(const Spring &s, const SpringState &st) {
   return hi;
 }
 
-// How long the move looks like it takes, whether or not the spring is set
-// to finish there. For scheduling the thing after the spring (a readout, a
-// second panel) without waiting out the invisible tail.
 static float perceptual_duration(const Spring &s, const SpringState &st) {
   Spring p = s;
   p.perceptual = true;

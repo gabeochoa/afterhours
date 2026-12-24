@@ -20,11 +20,7 @@ inline float ease_in_out_quad(float u) {
 }
 } // namespace curves
 
-// A curve as data, so a timeline can be built from a config file, a theme or
-// an inspector instead of only from a function pointer the caller compiled.
-// `Timeline::curve` stays for the function-pointer callers; when `easing` is
-// set it wins, and a key's own easing wins over both for the segment that
-// key starts (the CSS keyframe rule).
+// Precedence: a key's easing, then the timeline's, then the curve pointer.
 struct Easing {
   enum struct Kind { None, Linear, CubicBezier, Steps };
   Kind kind = Kind::None;
@@ -48,8 +44,7 @@ struct Easing {
       return (jump_start ? k + 1.f : k) / float(n);
     }
     case Kind::CubicBezier: {
-      // CSS cubic-bezier: P0=(0,0), P3=(1,1), x controls clamped to [0,1]
-      // so x(t) stays monotonic and bisection is a correct solver.
+      // x controls clamped so x(t) stays monotonic for bisection.
       const float ax = std::clamp(x1, 0.f, 1.f), bx = std::clamp(x2, 0.f, 1.f);
       auto axis = [](float c1, float c2, float t) {
         const float r = 1.f - t;
@@ -65,7 +60,6 @@ struct Easing {
     }
     return u;
   }
-  // d(at)/du, for velocity handoff. Steps are flat between jumps.
   float slope(float u) const {
     if (kind == Kind::Steps)
       return 0.f;
@@ -83,15 +77,9 @@ inline Easing steps(int n, bool jump_start = false) {
   return {.kind = Easing::Kind::Steps, .step_count = std::max(n, 1),
           .jump_start = jump_start};
 }
-// The strong curves consumers keep copying out of web motion practice
-// (Emil Kowalski's set; drawer is Vaul's). The built-in CSS easings are too
-// weak to read at UI durations, which is the whole point of these.
 inline Easing ease_out_strong() { return cubic_bezier(0.23f, 1.f, 0.32f, 1.f); }
 inline Easing ease_in_out_strong() { return cubic_bezier(0.77f, 0.f, 0.175f, 1.f); }
 inline Easing ease_drawer() { return cubic_bezier(0.32f, 0.72f, 0.f, 1.f); }
-// Slow to commit, quick to arrive: most of the time is spent near the start,
-// so a reversal early in the move has little to undo. No source number came
-// with the gap row; this is opt-in and no default uses it.
 inline Easing ease_asymmetric() { return cubic_bezier(0.7f, 0.f, 0.2f, 1.f); }
 
 struct Timeline {
@@ -105,9 +93,6 @@ struct Timeline {
   Repeat repeat = Repeat::Once;
   float (*curve)(float) = nullptr;
   Easing easing{};
-  // Ease the whole duration once instead of every segment: a three-key
-  // move keeps its middle key at the eased time rather than restarting
-  // the curve there. Per-key easings are ignored while this is set.
   bool curve_whole = false;
 
   float length() const { return keys.empty() ? 0.f : keys.back().t; }
@@ -165,8 +150,6 @@ struct Timeline {
   }
 };
 
-// One call for the timeline everybody writes by hand: 0 -> 1 over
-// `seconds`, eased. Track::to(value, motion::ease(0.2f, ease_out_strong())).
 inline Timeline ease(float seconds, Easing easing = ease_out_strong()) {
   return {.keys = {{0.f, 0.f}, {std::max(seconds, 0.f), 1.f}}, .easing = easing};
 }
