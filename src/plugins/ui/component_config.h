@@ -1019,9 +1019,6 @@ struct ComponentConfig {
     return *this;
   }
 
-  /// Scroll physics, all opt-in and all off by default. Smoothing takes a
-  /// per-60fps-frame fraction (~0.25 glides); the time constant states the
-  /// same glide in seconds and wins when both are set.
   ComponentConfig &with_scroll_smoothing(float fraction) {
     scroll_options.smoothing = fraction;
     return *this;
@@ -1030,20 +1027,14 @@ struct ComponentConfig {
     scroll_options.time_constant_s = seconds;
     return *this;
   }
-  /// A notch gives the view a velocity that carries and decays, instead of
-  /// a target the offset merely lerps after.
   ComponentConfig &with_scroll_momentum(bool enabled = true) {
     scroll_options.momentum = enabled;
     return *this;
   }
-  /// A wheel at an end stretches past it with resistance and springs back.
-  /// The view absorbs that delta, so it no longer chains to its parent.
   ComponentConfig &with_rubber_band(bool enabled = true) {
     scroll_options.rubber_band = enabled;
     return *this;
   }
-  /// Precise trackpad deltas already arrive smoothed by the OS; land them
-  /// directly rather than easing them a second time.
   ComponentConfig &with_trackpad_bypassing_smoothing(bool enabled = true) {
     scroll_options.trackpad_bypasses_smoothing = enabled;
     return *this;

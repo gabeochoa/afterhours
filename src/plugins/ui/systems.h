@@ -2663,8 +2663,6 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
                             float extent) {
         if (!enabled || wheel == 0.f)
           return;
-        // The view says what it could not use, in pixels; rubber banding
-        // absorbs an edge, everything else chains the remainder outward.
         const float excess = scroll.apply_scroll_delta(
             offset, target, velocity, limit, extent,
             direction * wheel * speed, precise);

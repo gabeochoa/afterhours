@@ -115,8 +115,6 @@ inline void install_pinch_monitor() {
         constexpr unsigned long kCancelled = 1UL << 4;
         pinch_active.store(!(p & (kEnded | kCancelled)),
                            std::memory_order_relaxed);
-        // An on-demand loop is asleep for exactly this: nothing else about
-        // a pinch looks like input it already knows to wake for.
         frame_loop::request_frame();
 
         return event; // pass it on

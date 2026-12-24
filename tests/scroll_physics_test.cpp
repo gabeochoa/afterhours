@@ -1,11 +1,3 @@
-// Scroll physics (WMT:648-651, 656, 663): momentum, rubber banding, a
-// time constant, the trackpad bypass, glide_to and frame wakes.
-//
-// Wheel cases go through #714's real router on a real tree, because the
-// interesting claims are about what the route does with a delta -- a rubber
-// view absorbing an edge its parent would otherwise take, a precise delta
-// landing without a second easing. Only the clock cases drive ease_scroll
-// alone, and those are about the clock.
 
 #include "ui_test_harness.h"
 
@@ -83,7 +75,6 @@ TEST(a_view_that_asks_for_nothing_moves_as_it_did) {
   v.in().ease_scroll(FRAME);
   CHECK_APPROX(v.in().scroll_offset.y, 20.f); // snapped, no carry
   CHECK(v.in().scroll_velocity.y == 0.f);
-  // And an edge still chains, which is the behaviour rubber changes.
   v.in().scroll_to({0, 400});
   v.wheel(-1);
   CHECK_APPROX(v.out().scroll_target.y, 20.f);
@@ -96,7 +87,6 @@ TEST(momentum_carries_a_notch_and_then_decays) {
   v.wheel(-3);
   CHECK_APPROX(v.in().scroll_target.y, 60.f);
   CHECK(v.in().scroll_velocity.y > 0.f);
-  // The wheel alone did not teleport anything; the velocity does the work.
   CHECK_APPROX(v.in().scroll_offset.y, 0.f);
 
   float previous_speed = v.in().scroll_velocity.y;
@@ -138,10 +128,8 @@ TEST(a_time_constant_is_wall_clock_at_any_refresh_rate) {
   for (int i = 0; i < 6; ++i) slow.ease_scroll(1.f / 60.f);   // 0.1s
   for (int i = 0; i < 24; ++i) fast.ease_scroll(1.f / 240.f); // 0.1s
   CHECK(std::abs(slow.scroll_offset.y - fast.scroll_offset.y) < 1.f);
-  // One time constant is 63% of the way, which is what the name promises.
   CHECK(std::abs(slow.scroll_offset.y - 400.f * 0.632f) < 4.f);
 
-  // Momentum's spring is solved, not stepped, so a long frame agrees too.
   HasScrollView a = bare(), b = bare();
   a.scroll_momentum = b.scroll_momentum = true;
   a.glide_to({0, 400});
@@ -156,11 +144,9 @@ TEST(a_precise_delta_is_not_eased_twice) {
               .with_scroll_smoothing(0.1f)
               .with_trackpad_bypassing_smoothing()};
   v.wheel(-2, WheelDeltaKind::Precise);
-  // Landed on the offset in the same frame the OS delivered it.
   CHECK_APPROX(v.in().scroll_offset.y, 40.f);
   CHECK_APPROX(v.in().scroll_target.y, 40.f);
 
-  // The notched wheel beside it still gets the smoothing the view asked for.
   v.wheel(-2, WheelDeltaKind::Notched);
   CHECK_APPROX(v.in().scroll_target.y, 80.f);
   CHECK(v.in().scroll_offset.y < 60.f);
@@ -176,7 +162,6 @@ TEST(rubber_absorbs_the_edge_and_springs_back) {
   CHECK_APPROX(v.in().scroll_target.y, 400.f);
   CHECK_APPROX(v.out().scroll_target.y, 0.f); // absorbed, not chained
 
-  // The content measure clamps every frame; that must not eat the stretch.
   v.in().clamp_scroll();
   CHECK(v.in().scroll_offset.y > 400.f);
 
@@ -196,7 +181,6 @@ TEST(rubber_absorbs_the_edge_and_springs_back) {
   v.settle(v.in());
   CHECK(v.in().scroll_offset.y == 400.f);
 
-  // The top edge is the same story, and a jump still means where it says.
   v.in().scroll_to({0, 0});
   v.wheel(5);
   CHECK(v.in().scroll_offset.y < 0.f);
@@ -222,14 +206,12 @@ TEST(glide_to_animates_a_snapping_view_and_retargets) {
   for (int i = 0; i < 10; ++i) v.in().ease_scroll(FRAME);
   const float speed = v.in().scroll_velocity.y;
   CHECK(speed > 0.f);
-  // Changing your mind keeps the velocity, so the path bends.
   v.in().glide_to({0, 100});
   CHECK(v.in().scroll_velocity.y == speed);
   v.settle(v.in());
   CHECK(v.in().scroll_offset.y == 100.f);
   CHECK(!v.in().scroll_gliding);
 
-  // Past the end clamps rather than gliding somewhere unreachable.
   v.in().glide_to({0, 9999});
   CHECK_APPROX(v.in().scroll_target.y, 400.f);
 }
