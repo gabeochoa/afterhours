@@ -1,9 +1,6 @@
 const std = @import("std");
 const ah = @import("vendor/afterhours/tools/afterhours.zig");
 
-// A whole game build in Zig, with no source list to keep in step: adding a
-// .cpp under src/ is enough. Linking stays here, as tools/afterhours.zig
-// says, and this game has nothing to link beyond the library objects.
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});

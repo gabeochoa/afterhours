@@ -1,8 +1,4 @@
-// zig_sources_gate_test.cpp
-// Runs the half of tools/test_zig_sources.py that doesn't need Zig, because
-// CI doesn't have one. The half that builds real games is opt-in and says so;
-// this one must not be mistaken for it, and it checks the count so a run
-// that collected nothing can't pass.
+// Static half only; count prevents an empty pass, real Zig is opt-in.
 
 #include <array>
 #include <cstdio>

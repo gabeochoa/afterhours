@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for collectCpp in tools/afterhours.zig.
-
-CI has no Zig, and a test that quietly skips itself there would say the walk
-works when nothing ran it. So the two halves are separate on purpose:
-StaticTest checks the helper and its one consumer and runs anywhere, while
-ZigTest builds real games and fails outright when zig isn't installed.
-
-    python3 -m unittest test_zig_sources.StaticTest   # what CI runs
-    python3 -m unittest test_zig_sources              # needs zig 0.16
-"""
-
-from __future__ import annotations
+"""StaticTest runs in CI; ZigTest needs zig 0.16 and fails without it."""
 
 import os
 import shutil
@@ -141,8 +130,7 @@ class ZigTest(unittest.TestCase):
                         symlinks=True,
                         ignore=shutil.ignore_patterns(".zig-cache", "zig-out",
                                                       "build"))
-        # The committed symlink is relative to the checkout, so a copy
-        # elsewhere has to point it back.
+        # Relative committed symlink must point back from the copy.
         (work / "game/vendor/afterhours").unlink()
         (work / "game/vendor/afterhours").symlink_to(ROOT)
         result = self.build(work / "game")

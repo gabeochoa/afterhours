@@ -13,9 +13,6 @@
 //!         .debug = .modules,
 //!     });
 //!
-//! `ah.collectCpp(b, "src", .{})` walks a directory for the games whose
-//! sources don't need sorting into profiles by hand.
-//!
 //! Like the .mk, this does not package, sign, bundle or build for the web,
 //! and linking frameworks and raylib stays the game's. Tested with Zig
 //! 0.16; std.Build moves, and this file will need the same attention every
@@ -303,24 +300,11 @@ pub fn add(b: *std.Build, exe: *std.Build.Step.Compile, options: Options) void {
 
 pub const CollectOptions = struct {
     depth: enum { flat, recursive } = .recursive,
-    /// Paths or directory prefixes to leave out, spelled the way the
-    /// result spells them: `src/testing/` drops that whole directory.
+    /// Result-spelled paths or directory prefixes, e.g. `src/testing/`.
     exclude: []const []const u8 = &.{},
 };
 
-/// Every .cpp under a directory, sorted.
-///
-/// A game whose sources all want the same treatment shouldn't have to edit
-/// build.zig to add a file, which is how pharmasea's build already worked.
-/// Hand the result to whichever profile fits, and list the exceptions
-/// yourself:
-///
-///     .plain_sources = ah.collectCpp(b, "src", .{ .exclude = &.{"src/testing/"} }),
-///
-/// Walk order is filesystem order, so the result is sorted: otherwise the
-/// same tree keys Zig's cache differently on another machine. A directory
-/// that isn't there, or one holding no .cpp at all, stops the build by
-/// name rather than linking a game with no main in it.
+/// Sorted .cpp files; missing or empty directory stops the build by name.
 pub fn collectCpp(
     b: *std.Build,
     sub_path: []const u8,
