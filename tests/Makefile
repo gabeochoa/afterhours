@@ -752,10 +752,7 @@ $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
 $(OUT)/graphics_concepts_pedantic_test: CXXFLAGS_T += -Wpedantic -Werror
 $(OUT)/graphics_concepts_pedantic_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
-# #602: the core headers have to stay standard C++, not clang's dialect of
-# it. -I rather than -isystem, because -isystem suppresses the pedantic
-# diagnostics this test exists to hear. clang still does not diagnose an
-# in-class explicit specialization, so the ubuntu g++ job is the real gate.
+# -I not -isystem; ubuntu g++ is real gate (clang silent here).
 $(OUT)/gcc_conformance_test: CXXFLAGS_T += -Wpedantic -Werror -DAFTER_HOURS_USE_NONE
 $(OUT)/gcc_conformance_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor
 $(OUT)/sound_volume_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
@@ -1015,9 +1012,7 @@ win-vulkan: $(WIN_VULKAN_BINS)
 
 # Runs every test even when one fails, then reports. The old loop dropped each
 # exit code, so only the last test's status escaped and a red suite read green.
-# #602: the same syntax-only compile the ubuntu CI job runs. g++ on a Mac is
-# Apple clang wearing the name, so point GCC at a real one (GCC=g++-14) or
-# this only proves the command is spelled right.
+# Mac g++ is clang: point GCC at real one.
 GCC ?= g++
 gcc-syntax:
 	$(GCC) --version | head -1

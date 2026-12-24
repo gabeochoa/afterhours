@@ -224,34 +224,17 @@ struct System
     using ComponentsOnly = typename filter_components<Components...>::type;
     using ForEachBase = SystemForEachBase<ComponentsOnly>;
 
-    // The empty component list lives in an `if constexpr` inside each
-    // partial specialization below. The obvious spelling, an explicit
-    // specialization of a member template inside this class template, is
-    // ill-formed ("explicit specialization in non-namespace scope"):
-    // clang accepts it as an extension and GCC rejects the whole header,
-    // which made every TU reaching system.h Mac-only by toolchain. A
-    // primary-template `if constexpr` arm would not help either, because
-    // type_list<Cs...> is more specialized and wins for the empty list
-    // too, so that arm is never selected.
+    // Empty list in partial specs: in-class explicit specialization
+    // is ill-formed (clang extension, GCC rejects); primary arm loses.
     template<typename>
     struct HasAllComponents;
     template<typename... Cs>
     struct HasAllComponents<type_list<Cs...>> {
         static bool value(const Entity &entity) {
-            if constexpr (sizeof...(Cs) == 0) {
-                (void) entity;
-                return true;
-            } else {
-                return (check_component<Cs>(entity) && ...);
-            }
+            return (check_component<Cs>(entity) && ...); // empty: true
         }
         static bool value_child(const Entity &entity) {
-            if constexpr (sizeof...(Cs) == 0) {
-                (void) entity;
-                return true;
-            } else {
-                return (check_component_child<Cs>(entity) && ...);
-            }
+            return (check_component_child<Cs>(entity) && ...); // empty pack: true
         }
 
        private:
@@ -314,9 +297,6 @@ struct System
         template<typename Self>
         static void call(Self *self, Entity &entity, const float dt) {
             if constexpr (sizeof...(Cs) == 0) {
-                // No components to derive through, so a derived walk is
-                // just the plain one. System<> and tags-only systems
-                // override for_each_with and expect to hear it.
                 self->for_each_with(entity, dt);
             } else {
                 static_cast<ForEachBase *>(self)->for_each_with_derived(

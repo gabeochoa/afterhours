@@ -1,22 +1,3 @@
-// gcc_conformance_test.cpp
-// Regression test for hanabi #602: core/system.h used to spell the empty
-// component list as explicit specializations of HasAllComponents<>,
-// CallWithComponents<> and CallWithChildComponents<> inside the System
-// class template. That is ill-formed ("explicit specialization in
-// non-namespace scope"); clang accepts it as an extension, GCC 14 rejects
-// the whole header, so no TU reaching system.h compiled on Linux.
-//
-// This file is the TU the ubuntu CI job compiles with real g++
-// (-fsyntax-only -pedantic-errors, see .github/workflows/ci.yml, and
-// `make -C tests gcc-syntax` for the same command locally). It also runs
-// as an ordinary test, because the interesting failure is not only that
-// GCC says no. Deleting the specializations outright compiles fine and
-// quietly changes what an empty system hears on a derived walk, so the
-// cases below pin the dispatch the old clang build had.
-//
-// Deliberately std-only through <afterhours/ah.h>: no raylib, no Sokol, no
-// fmt, no window. That is what lets a bare g++ on ubuntu take it.
-
 #include <afterhours/ah.h>
 
 #include <cstdio>
@@ -42,16 +23,12 @@ struct Health : BaseComponent {
 struct Shield : BaseComponent {
   int hp = 5;
 };
-// Derived component, so the child path has something real to find.
 struct BigHealth : Health {};
 
 static void reset_world() {
   EntityHelper::delete_all_entities_NO_REALLY_I_MEAN_ALL();
 }
 
-// System<> matches every entity on both walks, and both walks call
-// for_each_with. The derived half is the one a naive deletion breaks: the
-// partial specialization on its own would call for_each_with_derived.
 void test_empty_system_dispatch() {
   reset_world();
   auto &e = EntityHelper::createEntity();
@@ -81,8 +58,6 @@ void test_empty_system_dispatch() {
   CHECK(system.derived_const == 0);
 }
 
-// A tags-only system has an empty component list too, so it takes the same
-// arms -- but the tag filter still gets its say first.
 void test_tags_only_system_dispatch() {
   reset_world();
   auto &enemy = EntityHelper::createEntity();
@@ -104,8 +79,6 @@ void test_tags_only_system_dispatch() {
   CHECK(system.derived == 0);
 }
 
-// The non-empty arms are unchanged: every requested component has to be
-// present, and the components arrive as themselves.
 void test_component_system_unchanged() {
   reset_world();
   auto &both = EntityHelper::createEntity();
@@ -141,8 +114,6 @@ void test_component_system_unchanged() {
 
 }
 
-// With components, a derived walk still goes to for_each_with_derived and
-// finds a subclass where the plain walk does not.
 void test_derived_walk_finds_subclass() {
   reset_world();
   auto &big = EntityHelper::createEntity();
