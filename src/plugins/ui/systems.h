@@ -337,10 +337,7 @@ struct ClearUIComponentChildren : System<UIComponent> {
   }
 };
 
-/// Kept for callers that already have the component to hand. This used to
-/// apply the element's own modifiers and stop there, which quietly gave the
-/// wrong answer for anything inside a scrolled or translated parent; it now
-/// asks final_rect, the one place that composes the whole chain.
+/// final_rect() for callers that already have the component.
 static RectangleType get_final_rect(const Entity &entity,
                                     const UIComponent &) {
   return final_rect(entity);
@@ -359,9 +356,6 @@ static void print_debug_autolayout_tree(Entity &entity, UIComponent &cmp,
   std::cout << "Rect(" << cmp.rect().x << "," << cmp.rect().y << " "
             << cmp.rect().width << "x" << cmp.rect().height << ") ";
 
-  // The solved rect is printed above; add where the pixels went whenever
-  // something moved them, including an ancestor this element knows nothing
-  // about.
   if (const auto final_r = get_final_rect(entity, cmp);
       detail::rects_differ(cmp.rect(), final_r)) {
     if (entity.has<HasUIModifiers>()) {

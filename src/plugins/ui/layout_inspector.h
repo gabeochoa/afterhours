@@ -168,11 +168,6 @@ struct LayoutInspector : SystemWithUIContext<> {
     draw_panel_line(y, "Entity ID:", std::to_string(selected_id),
                     context->theme.font);
 
-    // Both rects, always. Showing the final one only when it differs would
-    // make its absence mean either "nothing moved this" or "this panel
-    // doesn't know", and the second reading is how the old panel lost
-    // people's trust. The final rect is axis-aligned bounds, so a rotated
-    // element reports the box holding it rather than the box it was.
     const RectangleType layout_rect = cmp.rect();
     const RectangleType drawn_rect = final_rect(ent);
     const auto rect_text = [](RectangleType r) {
@@ -230,8 +225,7 @@ struct LayoutInspector : SystemWithUIContext<> {
     draw_panel_line(y, "Children:", std::to_string(cmp.children.size()),
                     context->theme.font);
 
-    // Check for overflow, on layout rects. Whether the solver contained the
-    // tree is a different question from where a translate put the pixels.
+    // Overflow stays on layout rects.
     bool has_overflow = false;
     Rectangle rect = cmp.rect();
     for (EntityID child_id : cmp.children) {
@@ -259,8 +253,6 @@ struct LayoutInspector : SystemWithUIContext<> {
                 context->theme.from_usage(Theme::Usage::Error));
     }
 
-    // The highlight goes on the pixels, with the solved box dashed behind it
-    // whenever the two parted company.
     if (detail::rects_differ(layout_rect, drawn_rect))
       detail::draw_layout_ghost(layout_rect, context->theme.font_muted);
     draw_rectangle_outline(drawn_rect, context->theme.primary, 3.f);
@@ -276,10 +268,7 @@ struct LayoutInspector : SystemWithUIContext<> {
     if (rect.width < 2.f || rect.height < 2.f)
       return;
 
-    // Pick through the hit test rather than through the final rect directly.
-    // That keeps rotation and scroll clipping honest, where an axis-aligned
-    // bounds check would select a turned element from a corner it doesn't
-    // occupy.
+    // Hit test, not bounds: keeps rotation and scroll clipping honest.
     bool is_hovered =
         detail::point_in_hit_rect(entity, cmp, context->mouse.pos);
     bool left_clicked = input::is_mouse_button_released(0);

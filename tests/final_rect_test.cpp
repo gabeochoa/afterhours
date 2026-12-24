@@ -1,12 +1,4 @@
-// final_rect_test.cpp
-//
-// One helper for where an element's pixels are, shared by the inspector, the
-// debug overlay and dump_ui. The cases that matter are the ones where the old
-// tools disagreed with the screen: a translated flow button, a child of a
-// translated parent, and a turned element whose rect can't carry its angle.
-//
-// Set AH_SHOT_PATH to also render the real LayoutInspector over a translated
-// button and write a PNG there. Unset, nothing is written.
+// final_rect where layout and pixels disagree. AH_SHOT_PATH renders a PNG.
 
 #include "ui_test_harness.h"
 
@@ -40,20 +32,20 @@ Entity &named(ImmTestHarness &h, const char *name) {
   return UICollectionHolder::getEntityForID(cmp->id).asE();
 }
 
-} // namespace
-
-TEST(translated_flow_element_reports_where_it_drew) {
-  ImmTestHarness h;
+void moved_button_scene(ImmTestHarness &h) {
   h.begin_frame();
   auto panel = div(h.context(), mk(h.root(), 0),
                    ComponentConfig{}
                        .with_size({pixels(400), pixels(300)})
                        .with_padding(Padding::all(pixels(20)))
                        .with_flex_direction(FlexDirection::Column)
-                       .with_gap(pixels(10)));
+                       .with_gap(pixels(10))
+                       .with_debug_name("panel"));
   button(h.context(), mk(panel.ent(), 0),
-         ComponentConfig{}.with_label("First").with_size(
-             {pixels(200), pixels(40)}));
+         ComponentConfig{}
+             .with_label("Still")
+             .with_size({pixels(200), pixels(40)})
+             .with_debug_name("still"));
   button(h.context(), mk(panel.ent(), 1),
          ComponentConfig{}
              .with_label("Moved")
@@ -61,15 +53,18 @@ TEST(translated_flow_element_reports_where_it_drew) {
              .with_translate(60.f, 25.f)
              .with_debug_name("moved"));
   h.layout_only();
+}
+
+} // namespace
+
+TEST(translated_flow_element_reports_where_it_drew) {
+  ImmTestHarness h;
+  moved_button_scene(h);
   Entity &ent = named(h, "moved");
-  // Layout never heard about the translate, which is the point of keeping it.
   check_rect(ent.get<UIComponent>().rect(), 20.f, 70.f, 200.f, 40.f);
   check_rect(final_rect(ent), 80.f, 95.f, 200.f, 40.f);
 }
 
-// An absolute offset became layout position during component init, so there's
-// no modifier left to apply. Applying it here as well is the duplicate
-// translate break-ross already paid for once.
 TEST(absolute_element_is_not_moved_twice) {
   ImmTestHarness h;
   h.begin_frame();
@@ -101,9 +96,6 @@ TEST(unmoved_element_keeps_its_layout_rect) {
   CHECK(!ui::detail::rects_differ(layout, drawn));
 }
 
-// The old get_final_rect stopped at the element's own modifiers, so a child
-// of a moved parent still pointed at empty space. Both spellings now compose
-// the chain the renderer composes.
 TEST(ancestor_transforms_reach_the_child) {
   ImmTestHarness h;
   h.begin_frame();
@@ -138,9 +130,6 @@ TEST(scale_grows_the_box_about_its_origin) {
   check_rect(final_rect(named(h, "scaled")), 50.f, 80.f, 200.f, 80.f);
 }
 
-// A rect can't carry an angle, so the promise is bounds. A quarter turn swaps
-// the extents about the same center, which is exactly the box the turned
-// element occupies.
 TEST(rotation_reports_the_bounds_holding_the_element) {
   ImmTestHarness h;
   h.begin_frame();
@@ -168,43 +157,20 @@ TEST(rotation_reports_the_bounds_holding_the_element) {
 
 TEST(dump_ui_carries_both_rects_only_when_something_moved) {
   ImmTestHarness h;
-  h.begin_frame();
-  auto panel = div(h.context(), mk(h.root(), 0),
-                   ComponentConfig{}
-                       .with_size({pixels(400), pixels(300)})
-                       .with_padding(Padding::all(pixels(20)))
-                       .with_flex_direction(FlexDirection::Column)
-                       .with_gap(pixels(10))
-                       .with_debug_name("panel"));
-  button(h.context(), mk(panel.ent(), 0),
-         ComponentConfig{}
-             .with_label("Still")
-             .with_size({pixels(200), pixels(40)})
-             .with_debug_name("still"));
-  button(h.context(), mk(panel.ent(), 1),
-         ComponentConfig{}
-             .with_label("Moved")
-             .with_size({pixels(200), pixels(40)})
-             .with_translate(60.f, 25.f)
-             .with_debug_name("moved"));
-  h.layout_only();
+  moved_button_scene(h);
 
   std::string xml;
   testing::ui_commands::dump_ui_node(xml, named(h, "panel"), 0);
-  printf("%s\n", xml.c_str());
   // x/y/w/h stay the screen rect every existing reader expects.
   CHECK(xml.find("name=\"moved\" x=\"80\" y=\"95\" w=\"200\" h=\"40\"") !=
         std::string::npos);
   CHECK(xml.find("layout_x=\"20\" layout_y=\"70\" layout_w=\"200\" "
                  "layout_h=\"40\"") != std::string::npos);
-  // One moved node, one set of layout attributes.
   const size_t first = xml.find("layout_x=");
   CHECK(first != std::string::npos);
   CHECK(xml.find("layout_x=", first + 1) == std::string::npos);
 }
 
-// The debug systems compile with their drawing paths instantiated, which is
-// the part no rect assertion reaches.
 TEST(debug_systems_instantiate) {
   LayoutInspector<TestInputAction> inspector(TestInputAction::None);
   LayoutDebugOverlay<TestInputAction> overlay(TestInputAction::None);
@@ -303,7 +269,6 @@ TEST(render_the_inspector_when_a_screenshot_is_requested) {
   graphics::clear_background(h.context().theme.background);
   RenderImm<TestInputAction>{}.for_each_with_derived(h.root(), h.context(),
                                                       fonts, 0.f);
-  // The inspector itself, not a drawing of what it ought to look like.
   LayoutInspector<TestInputAction> inspector(TestInputAction::None);
   inspector.enabled = true;
   inspector.selected_id = moved.id;

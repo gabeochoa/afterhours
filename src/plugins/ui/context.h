@@ -29,6 +29,7 @@
 #include "../../logging.h"
 #include "../../warn_once.h"
 #include "../input_system.h"
+#include "../polyline.h"
 #include "components.h"
 #include "mouse_pointer.h"
 #include "text_selection.h"
@@ -965,60 +966,20 @@ static inline bool rects_differ(RectangleType a, RectangleType b) {
          std::fabs(a.height - b.height) > eps;
 }
 
-// The solved box behind a box that moved. Dashes rather than a second solid
-// outline, because the inspector and the debug overlay draw both at once and
-// the reader has to tell at a glance which one the pixels are under.
 static inline void draw_layout_ghost(RectangleType rect, Color color) {
-  const float dash = 7.f;
-  const float gap = 5.f;
-  const auto edge = [&](Vector2Type from, Vector2Type to) {
-    const float length =
-        std::sqrt((to.x - from.x) * (to.x - from.x) +
-                  (to.y - from.y) * (to.y - from.y));
-    if (length <= 0.f)
-      return;
-    for (float at = 0.f; at < length; at += dash + gap) {
-      const float end = std::min(length, at + dash);
-      draw_line_ex({from.x + (to.x - from.x) * at / length,
-                    from.y + (to.y - from.y) * at / length},
-                   {from.x + (to.x - from.x) * end / length,
-                    from.y + (to.y - from.y) * end / length},
-                   2.f, color);
-    }
-  };
-  const Vector2Type tl{rect.x, rect.y};
-  const Vector2Type tr{rect.x + rect.width, rect.y};
-  const Vector2Type br{rect.x + rect.width, rect.y + rect.height};
-  const Vector2Type bl{rect.x, rect.y + rect.height};
-  edge(tl, tr);
-  edge(tr, br);
-  edge(br, bl);
-  edge(bl, tl);
+  const Vector2Type corners[] = {
+      {rect.x, rect.y},
+      {rect.x + rect.width, rect.y},
+      {rect.x + rect.width, rect.y + rect.height},
+      {rect.x, rect.y + rect.height}};
+  for (int i = 0; i < 4; ++i)
+    polyline::draw_dashed({corners[i], corners[(i + 1) % 4]}, 2.f, color, 7.f,
+                          5.f);
 }
 
 } // namespace detail
 
-// Where an element's pixels actually are, as an axis-aligned box.
-//
-// cmp.rect() is the solver's answer. A flow translate, a scale, a scroll
-// offset or anything an ancestor did moves the drawing without moving that
-// rect, so a debug tool that prints cmp.rect() alone points at empty space
-// and leaves the reader to work out the difference. This applies the
-// element's own modifiers and then resolves the ancestor chain through
-// detail::resolve_world_transform, which is the same composition the
-// renderer and hit testing use. Recomputing it here would have been shorter
-// and would have drifted the first time scroll or rotation changed.
-//
-// Rotation is why the promise is bounds rather than the box itself: a rect
-// can't carry an angle, so this returns the smallest axis-aligned box holding
-// the turned element. For an unrotated element that's exactly the drawn box.
-// Clipping isn't applied, so an element scissored out of a scroll viewport
-// still reports where it would have drawn; hit testing keeps its own clipped
-// rect, and the inspector picks through that one.
-//
-// An absolute element needs no special case. Its offset became layout
-// position during component init and its modifier translate was cleared, so
-// there's nothing here to apply twice.
+// Drawn pixels as axis-aligned bounds, unclipped; rotation grows the box.
 inline RectangleType final_rect(const Entity &entity) {
   if (!entity.has<UIComponent>())
     return {};

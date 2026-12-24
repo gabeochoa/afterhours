@@ -24,10 +24,7 @@ constexpr Color NOWRAP_BORDER = {255, 165, 0, 180};    // Orange for NoWrap
 /// - Colored borders based on FlexDirection (blue = Row, green = Column)
 /// - Orange border for NoWrap components
 /// - Red highlights for overflow situations
-/// Borders sit on the drawn pixels (final_rect). When a translate, a scale or
-/// an ancestor moved an element away from the box the solver gave it, that
-/// solved box stays behind as a dashed ghost, because the distance between
-/// the two is usually the bug you're looking at.
+/// - Dashed layout ghost when something moved an element's pixels
 template <typename InputAction>
 struct LayoutDebugOverlay : SystemWithUIContext<> {
   InputAction toggle_action;
@@ -134,10 +131,7 @@ struct LayoutDebugOverlay : SystemWithUIContext<> {
       border_color = debug_colors::NOWRAP_BORDER;
     }
 
-    // Check for overflow - if any child extends beyond this component. This
-    // one stays on layout rects: it's a question about whether the solver
-    // contained the tree, and a badge deliberately translated over a panel
-    // edge shouldn't turn the panel red.
+    // Overflow stays on layout rects: did the solver contain the tree?
     bool has_overflow = false;
     for (EntityID child_id : cmp.children) {
       Entity &child_ent = UICollectionHolder::getEntityForIDEnforce(child_id);
@@ -162,7 +156,6 @@ struct LayoutDebugOverlay : SystemWithUIContext<> {
       border_color = debug_colors::OVERFLOW_BORDER;
     }
 
-    // The ghost goes down first so the solid border wins where they cross.
     if (context && detail::rects_differ(layout, rect))
       detail::draw_layout_ghost(layout, context->theme.font_muted);
     draw_rectangle_outline(rect, border_color, 2.0f);

@@ -1468,9 +1468,7 @@ inline void dump_ui_node(std::string &out, const Entity &entity, int depth) {
   if (!cmp.was_rendered_to_screen) return;
 
   std::string indent(depth * 2, ' ');
-  // final_rect rather than get_screen_rect, which click resolution still
-  // wants unrotated. A dump is read by someone asking where a thing ended
-  // up, so a turned element reports the bounds holding it.
+  // Dumps report bounds; click resolution still uses get_screen_rect.
   RectangleType rect = ui::final_rect(entity);
   const RectangleType layout = cmp.rect();
 
@@ -1486,9 +1484,7 @@ inline void dump_ui_node(std::string &out, const Entity &entity, int depth) {
                      format_dim(rect.x), format_dim(rect.y),
                      format_dim(rect.width), format_dim(rect.height));
 
-  // Only when something moved it. Writing the solved box on every node would
-  // double the geometry in every dump anyone has a baseline for, to say
-  // "same place" over and over.
+  // Only moved nodes, so existing dump baselines stay comparable.
   if (ui::detail::rects_differ(layout, rect))
     out += std::format(
         " layout_x=\"{}\" layout_y=\"{}\" layout_w=\"{}\" layout_h=\"{}\"",
