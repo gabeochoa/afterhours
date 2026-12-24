@@ -35,9 +35,7 @@ struct PerfProvider {
     std::function<std::optional<float>()> get_p99_ms;
     // Return top profile entries (already sorted or unsorted; handler sorts).
     std::function<std::vector<PerfEntry>(int)> top_entries;
-    // The builtin collector's snapshot, when that is the provider. A custom
-    // provider leaves it empty rather than have the dump quote a stale
-    // collector next to somebody else's numbers.
+    // Builtin snapshot only; a custom provider leaves it empty.
     std::function<std::optional<profiling::Snapshot>()> snapshot;
 };
 
@@ -83,8 +81,7 @@ inline void enable() {
     };
     p.snapshot = []() -> std::optional<profiling::Snapshot> {
         auto snapshot = profiling::default_collector().snapshot();
-        if (!snapshot.frames) return std::nullopt;
-        return snapshot;
+        return snapshot.frames ? std::optional(snapshot) : std::nullopt;
     };
     set_provider(std::move(p));
 }

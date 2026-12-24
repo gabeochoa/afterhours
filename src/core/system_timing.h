@@ -19,9 +19,7 @@ inline void set_running_system(const char *name) {
 inline const char *running_system() { return detail::running_system(); }
 } // namespace crash
 
-// Separates a render cost from an update cost with the same name. It lives
-// here rather than in system.h so the graphics present path can open a
-// timing scope without including the ECS.
+// Here, not system.h, so graphics can time present without the ECS.
 enum struct SystemPhase { Update, FixedUpdate, Render };
 } // namespace afterhours
 
@@ -34,8 +32,6 @@ enum struct SystemPhase { Update, FixedUpdate, Render };
 namespace afterhours {
 namespace profiling::detail {
 using Clock = std::chrono::steady_clock;
-// Present is split from ordinary scopes because a swap wait is not work
-// the game did, and a frame that is mostly swap wants a different fix.
 enum struct TimingKind { Scope, Present };
 using Callback = void (*)(void *, std::string_view, SystemPhase, double, int,
                           TimingKind, int);
@@ -47,9 +43,7 @@ struct Observer {
 inline thread_local std::array<Observer, 8> observers{};
 inline thread_local std::uint64_t next_token = 1;
 inline thread_local std::size_t observer_count = 0;
-// Open timing scopes on this thread. Only depth 0 accounts for frame time:
-// a zone inside a system is already inside the system's milliseconds, and
-// summing the snapshot's systems would count it twice.
+// Only depth 0 accounts for frame time; nested zones would double-count.
 inline thread_local int scope_depth = 0;
 inline std::uint64_t subscribe(void *context, Callback callback) {
     for (auto &observer : observers) {

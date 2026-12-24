@@ -44,12 +44,8 @@ struct Spike {
     double frame_ms = 0;
     std::vector<SystemSample> systems;
 };
-// Where one frame went. systems_ms is outermost scopes only, minus
-// present: nested zones are in the systems list for reading, but their
-// milliseconds are already inside their parent's. outside_ms is what no
-// scope covered, which is where early frames hide their cost. It goes
-// negative only when end_frame(ms) is handed less wall time than the scopes
-// measured, and that is worth seeing rather than clamping away.
+// systems_ms = outermost scopes minus present. outside_ms isn't clamped:
+// negative means end_frame got less wall time than scopes measured.
 struct FrameBreakdown {
     double frame_ms = 0, systems_ms = 0, present_ms = 0, outside_ms = 0;
 };
@@ -74,6 +70,20 @@ struct Snapshot {
     std::optional<double> cpu_percent, resident_mb;
 };
 
+namespace detail {
+inline void average_breakdown(Snapshot &result) {
+    if (result.breakdown.empty()) return;
+    for (const auto &b : result.breakdown) {
+        result.average_systems_ms += b.systems_ms;
+        result.average_present_ms += b.present_ms;
+        result.average_outside_ms += b.outside_ms;
+    }
+    const auto n = static_cast<double>(result.breakdown.size());
+    result.average_systems_ms /= n;
+    result.average_present_ms /= n;
+    result.average_outside_ms /= n;
+}
+} // namespace detail
 
 inline Snapshot select_frames(const Snapshot &source, std::size_t first, std::size_t last) {
     Snapshot result;
@@ -87,14 +97,7 @@ inline Snapshot select_frames(const Snapshot &source, std::size_t first, std::si
     if (source.breakdown.size() == source.frame_ms.size()) {
         result.breakdown.assign(source.breakdown.begin() + first,
                                 source.breakdown.begin() + last + 1);
-        for (const auto &b : result.breakdown) {
-            result.average_systems_ms += b.systems_ms;
-            result.average_present_ms += b.present_ms;
-            result.average_outside_ms += b.outside_ms;
-        }
-        result.average_systems_ms /= static_cast<double>(count);
-        result.average_present_ms /= static_cast<double>(count);
-        result.average_outside_ms /= static_cast<double>(count);
+        detail::average_breakdown(result);
     }
     double total = 0;
     for (const auto ms : result.frame_ms) total += ms;
@@ -312,16 +315,9 @@ class Collector {
             const double ms = history_[i % history_.size()];
             result.frame_ms.push_back(ms);
             result.breakdown.push_back(breakdown_history_[i % history_.size()]);
-            result.average_systems_ms += result.breakdown.back().systems_ms;
-            result.average_present_ms += result.breakdown.back().present_ms;
-            result.average_outside_ms += result.breakdown.back().outside_ms;
             total += ms;
         }
-        if (count) {
-            result.average_systems_ms /= static_cast<double>(count);
-            result.average_present_ms /= static_cast<double>(count);
-            result.average_outside_ms /= static_cast<double>(count);
-        }
+        detail::average_breakdown(result);
         if (count == 0) return result;
         result.average_frame_ms = total / static_cast<double>(count);
         result.fps = total > 0 ? 1000. * static_cast<double>(count) / total : 0;
@@ -430,22 +426,20 @@ class ScopedZone {
 #endif
 };
 
-// For a host that presents outside graphics::end_drawing, which already
-// opens one of these. Anything else timed here is a claim that the wait
-// was the display's, so keep it to the swap.
+// For hosts presenting outside graphics::end_drawing (which opens one).
 class PresentScope {
  public:
 #if AFTERHOURS_ENABLE_PROFILING
     PresentScope()
         : timing_("present", SystemPhase::Render, detail::TimingKind::Present) {}
-    PresentScope(const PresentScope &) = delete;
-    PresentScope &operator=(const PresentScope &) = delete;
- private:
-    detail::TimingScope timing_;
 #else
     PresentScope() = default;
+#endif
     PresentScope(const PresentScope &) = delete;
     PresentScope &operator=(const PresentScope &) = delete;
+#if AFTERHOURS_ENABLE_PROFILING
+ private:
+    detail::TimingScope timing_;
 #endif
 };
 

@@ -1,6 +1,5 @@
 #define AFTERHOURS_ENABLE_PROFILING 1
-// Graphics first: end_drawing opens the present scope, and that path has to
-// compile with profiling on, not only in a game that turns it on later.
+// Graphics first, so end_drawing's present scope compiles here too.
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/e2e_testing/perf_commands.h>
 #include <afterhours/src/plugins/profiling.h>
@@ -56,15 +55,11 @@ int main() {
   check(snapshot.breakdown.size() == 2, "one breakdown per frame");
   const auto &b = snapshot.breakdown[0];
   double outer_ms = 0, inner_ms = 0;
-  for (const auto &sample : snapshot.systems) {
-    if (sample.name == "outer") outer_ms = sample.last_frame_ms;
-    if (sample.name == "inner") inner_ms = sample.last_frame_ms;
-    check(sample.name != "present", "present is not a system");
-  }
-  // last_frame_ms is the second, empty frame; totals carry the first.
+  // Totals, not last_frame_ms: the second frame was empty.
   for (const auto &sample : snapshot.systems) {
     if (sample.name == "outer") outer_ms = sample.total_ms;
     if (sample.name == "inner") inner_ms = sample.total_ms;
+    check(sample.name != "present", "present is not a system");
   }
   check(outer_ms >= 4 && inner_ms >= 2, "zones measured");
   check(b.systems_ms >= outer_ms - 0.5, "systems covers the outer scope");
@@ -87,9 +82,6 @@ int main() {
         "dump_profile --json carries the split");
 
   collector.stop();
-  std::printf("profiling_breakdown_test: %d/%d (frame %.1f systems %.1f "
-              "present %.1f outside %.1f)\n",
-              passed, run_count, b.frame_ms, b.systems_ms, b.present_ms,
-              b.outside_ms);
+  std::printf("profiling_breakdown_test: %d/%d\n", passed, run_count);
   return passed == run_count ? 0 : 1;
 }
