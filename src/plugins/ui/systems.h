@@ -105,6 +105,16 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
     pid = parent.get<UIComponent>().parent;
     ++guard;
   }
+  // A backend with no mask shader still has to clip something. The box
+  // round each inset is the honest version of that: hard-edged, and
+  // wider than the quad at the corners, but never the whole widget
+  // leaking through a reveal that was supposed to hide it.
+  if (!clip_masks_supported())
+    for (const ClipMask &mask : clip_masks(entity)) {
+      const RectangleType box = screen_bounds(entity, mask.rect);
+      result = found ? intersect_rects(result, box) : box;
+      found = true;
+    }
   return {found, result};
 }
 
@@ -197,9 +207,17 @@ static inline bool point_in_hit_rect(const Entity &entity,
     if (!inv)
       return false; // scaled to nothing: nothing to hit
     const auto local = inv->try_map({pos.x, pos.y});
-    return local &&
-           is_mouse_inside({local->x, local->y},
-                           expanded_hit_rect(entity, component));
+    if (!local ||
+        !is_mouse_inside({local->x, local->y},
+                         expanded_hit_rect(entity, component)))
+      return false;
+    // Exact, not the scissor's box: a clipped-away corner isn't clickable
+    // even where the bounding box covers it. The feather doesn't soften
+    // this, because a half-faded button is still a button.
+    for (const ClipMask &mask : clip_masks(entity))
+      if (!is_mouse_inside({local->x, local->y}, mask.rect))
+        return false;
+    return true;
   }
   RectangleType rect = component.rect();
   if (entity.has<HasUIModifiers>())
