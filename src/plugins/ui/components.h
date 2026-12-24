@@ -178,9 +178,6 @@ struct HasToggleSwitchState : BaseComponent {
   HasToggleSwitchState(bool b) : on(b), animation_progress(b ? 1.0f : 0.0f) {}
 };
 
-// What tab_container saw last, so a caller can tell which way the selection
-// moved without keeping a shadow copy of its own index. `previous_index` is
-// empty until the selection first changes, by click or by the caller.
 struct HasTabState : BaseComponent {
   size_t active_index = 0;
   std::optional<size_t> previous_index;

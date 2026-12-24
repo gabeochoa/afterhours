@@ -266,14 +266,8 @@ struct ComponentConfig {
   static constexpr const char *DEFAULT_DROPDOWN_OPEN = " ^";
   std::optional<std::string> dropdown_open_indicator;
   std::optional<std::string> dropdown_closed_indicator;
-  // Width of a dropdown's label child. Unset keeps the old even split with
-  // the trigger; set, the trigger takes whatever the label leaves.
   std::optional<Size> dropdown_label_width;
 
-  // The widget animates its own state changes (a dropdown tray's presence,
-  // a tab indicator's glide, and so on). Off by default: the capability
-  // lands first, and flipping what twenty vendoring projects see is its own
-  // reviewed change.
   bool widget_motion = false;
 
   // Text area (multiline) configuration
@@ -564,8 +558,6 @@ struct ComponentConfig {
     dropdown_label_width = width;
     return *this;
   }
-  /// Animate this widget's own state changes. Reduced motion still applies:
-  /// transforms land and opacity or colour keeps a short fade.
   ComponentConfig &with_widget_motion(bool on = true) {
     widget_motion = on;
     return *this;

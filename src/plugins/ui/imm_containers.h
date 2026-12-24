@@ -86,8 +86,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   ComponentSize trigger_size = config_size;
   if (has_label_child) {
     if (config.dropdown_label_width.has_value()) {
-      // The label takes the width the caller asked for and the trigger
-      // takes the rest, instead of both being halved whatever they hold.
       label_size.x_axis = *config.dropdown_label_width;
       trigger_size.x_axis = expand();
     } else {
@@ -119,7 +117,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     EntityID id = entity.get<UIComponent>().children[trigger_child_index];
     Entity &trigger = UICollectionHolder::getEntityForIDEnforce(id);
     if (trigger_label_id >= 0) {
-      // Animated triggers keep their text in a child beside the chevron.
       UICollectionHolder::getEntityForIDEnforce(trigger_label_id)
           .get<ui::HasLabel>()
           .label = std::string(options[opt]);
@@ -132,9 +129,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     ctx.set_focus(trigger.id);
   };
 
-  // Presence is two tracks, not one, because reduced motion treats the
-  // halves differently: the tray still fades, while its slide and the
-  // chevron's turn land where they are going.
   float presence_fade = dropdownState.on ? 1.f : 0.f;
   float presence_move = presence_fade;
   bool presence_active = false;
@@ -191,9 +185,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   }
   auto main_btn = button(ctx, mk(entity), trigger_config);
   if (animated) {
-    // Real children instead of a glyph glued to the label: the text can
-    // ellipsize on its own, and the chevron is a line-drawn entity the
-    // presence track can actually turn.
     auto text = div(ctx, mk(main_btn.ent(), 0),
                     ComponentConfig::inherit_from(config, "dropdown_value")
                         .with_size(ComponentSize{expand(), percent(1.f)})
@@ -228,9 +219,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   // Mark the main dropdown button as part of the cluster
   main_btn.ent().template addComponentIfMissing<InFocusCluster>();
 
-  // When open, show options in a tray for arrow-key navigation. An animated
-  // tray also stays mounted through its exit, inert, so closing has
-  // something to fade instead of vanishing on the click.
   const bool tray_exiting = animated && !dropdownState.on &&
                             (presence_active || presence_fade > 0.001f);
   if (dropdownState.on || tray_exiting) {
@@ -246,8 +234,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
         anchor, anchor.width, tray_h, ctx.screen_width, ctx.screen_height,
         overlay::Placement::Below);
 
-    // The tray comes from the trigger's edge: below it starts a little
-    // high, flipped above it starts a little low.
     const float slide =
         animated ? (1.f - presence_move) *
                        resolve_to_pixels(h720(8.f), ctx.screen_height) *
@@ -282,8 +268,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
                                             fmt::format("dropdown_opt_{}", i))
                   .with_size(ComponentSize{percent(1.0f), pixels(row_height)})
                   .with_label(std::string(options[i])))) {
-        // A stale click flag from the closing click is still set on the
-        // exiting tray; only an open tray takes a selection.
         if (dropdownState.on)
           on_option_click(entity, i);
       }
@@ -433,9 +417,6 @@ ElementResult navigation_bar(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 
-// The tab the selection came from, or nothing until it first changes. Pair
-// it with index_delta_slide(previous, active, distance) to bring the new
-// panel in from the side the user moved towards.
 inline std::optional<size_t> tab_previous_index(const Entity &tabs) {
   return tabs.has<HasTabState>() ? tabs.get<HasTabState>().previous_index
                                  : std::nullopt;
@@ -508,15 +489,10 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
     tab_state.active_index = active_tab;
     tab_state.primed = true;
   } else if (tab_state.active_index >= tab_labels.size()) {
-    // The tabs shrank past the selection. That is a new bar, not a move
-    // from a tab that no longer exists.
     tab_state.active_index = active_tab;
     tab_state.previous_index.reset();
   }
   const bool animated = config.widget_motion;
-  // Until a layout has given the tabs real rects there is nothing for the
-  // indicator to sit under, so the active tab keeps its own underline for
-  // that first frame instead of showing none.
   const bool indicator_primed =
       animated && entity.has<motion::HasTracks>() &&
       detail::widget_track<RectangleType>(entity, detail::WidgetTrack::TabIndicator)
@@ -534,8 +510,6 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
                   : afterhours::colors::darken(ctx.theme.background, 0.92f);
     Color tab_text = is_active ? ctx.theme.font : ctx.theme.font_muted;
 
-    // Active tab: bold accent underline (4px), unless the sliding
-    // indicator is drawing it as one entity for the whole bar
     // Inactive tab: subtle muted line to separate from content
     const bool own_underline = is_active && !indicator_primed;
     Color underline_color =
@@ -567,8 +541,6 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
     // Content-fit floor: never shrink a tab below its label width (+ padding).
     tab.ent().template get<UIComponent>().set_min_width(
         Size{Dim::Text, 0.f, 1.f});
-    // Last layout's rect: the tabs have just been rebuilt, and this frame's
-    // positions are not known until autolayout runs after the build.
     tab_rects.push_back(tab.cmp().rect());
     if (tab) {
       active_tab = i;
@@ -591,9 +563,6 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
                                tab.width, 4.f};
       auto &track = detail::widget_track<RectangleType>(
           entity, detail::WidgetTrack::TabIndicator);
-      // One Rect track, so a jump between uneven tabs glides and stretches
-      // in the same move. A resize is not a selection change, so an idle
-      // indicator snaps to its tab rather than chasing the window edge.
       if (!track.started() || motion::is_instant() || motion::is_reduced() ||
           (!selection_moved && !track.active()))
         track.from(goal);

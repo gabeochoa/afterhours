@@ -75,9 +75,6 @@ inline void register_ui_extension_system(UIExtensionSystemFactory factory) {
   ui_extension_system_factories().push_back(std::move(factory));
 }
 
-// Whoever gets there first installs the one system that advances entity
-// tracks in the UI tree. Several headers want it, and two copies would
-// advance every animation twice a frame.
 inline bool &track_advance_registered() {
   static bool v = false;
   return v;

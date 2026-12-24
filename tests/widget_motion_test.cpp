@@ -1,10 +1,3 @@
-// widget_motion_test.cpp
-// Opt-in motion the imm widgets own themselves: dropdown tray presence and
-// chevron, the tab indicator's single Rect track, and the index-slide helper.
-//
-// Every case builds the real widget for several frames and advances the
-// entity tracks the way AdvanceTracks does, then reads the tree the renderer
-// will draw. Nothing here re-implements a spring to check a spring.
 
 #include "ui_test_harness.h"
 
@@ -25,8 +18,6 @@ Entity *ent(ImmTestHarness &h, const std::string &name) {
   return nullptr;
 }
 
-// Mounted this frame, which find() alone cannot say: a widget nothing built
-// lately keeps its entity, it just stops being anyone's child.
 bool mounted(Entity &parent, const std::string &name) {
   for (EntityID id : parent.get<UIComponent>().children) {
     auto child = UICollectionHolder::getEntityForID(id);
@@ -43,7 +34,6 @@ void advance(ImmTestHarness &h, float dt) {
       e->get<motion::HasTracks>().advance(dt);
 }
 
-// One real pointer frame: hit resolution picks the target, then clicks fire.
 void click_at(ImmTestHarness &h, float x, float y) {
   auto &ctx = h.context();
   ctx.mouse.pos = input::MousePosition{x, y};
@@ -81,7 +71,6 @@ TEST(index_delta_slide_picks_a_side_and_wraps_only_when_asked) {
   const auto back = index_delta_slide(2, 0, 24.f);
   CHECK(back.delta == -2 && back.direction == -1 && back.from_x == -24.f);
   CHECK(index_delta_slide(1, 1, 24.f).from_x == 0.f);
-  // A stepper stepping past the end moved forward one, not back three.
   const auto wrapped = index_delta_slide(3, 0, 24.f, 4);
   CHECK(wrapped.delta == 1 && wrapped.from_x == 24.f);
   CHECK(index_delta_slide(0, 3, 24.f, 4).delta == -1);
@@ -278,7 +267,6 @@ TEST(the_tab_indicator_glides_and_stretches_as_one_rect) {
   h.layout_only();
   CHECK(tab_previous_index(holder.ent()) == std::optional<size_t>{0});
   CHECK_APPROX(indicator->rect().x, t0->rect().x); // still where it was
-  // The active tab no longer draws a second underline of its own.
   CHECK(ent(h, "tab_2")->get<HasBorder>().border.bottom.thickness.value == 1.f);
 
   advance(h, 0.07f);
@@ -297,8 +285,6 @@ TEST(the_tab_indicator_glides_and_stretches_as_one_rect) {
   CHECK_APPROX(indicator->rect().x, t2->rect().x);
   CHECK_APPROX(indicator->rect().width, t2->rect().width);
 
-  // A resize is not a selection change: the idle indicator snaps to its tab
-  // on the first build that can see the new rects.
   bar_w = 400.f;
   h.begin_frame();
   emit();

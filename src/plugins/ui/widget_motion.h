@@ -12,12 +12,6 @@ namespace afterhours {
 namespace ui {
 namespace imm {
 
-// Which way an indexed widget moved, and where its next label should come
-// from. Tabs do not wrap, so they leave `count` at 0; steppers and navigation
-// bars pass their count, which makes last -> first read as one step forward
-// instead of a long slide backwards. `from_x` is a cue of fixed length: a
-// step forward brings the next label in from the right, and the index delta
-// picks that side without flinging a three-tab jump three times as far.
 struct IndexSlide {
   int delta = 0;
   int direction = 0; // -1, 0 or +1
@@ -43,9 +37,7 @@ inline IndexSlide index_delta_slide(size_t previous, size_t current,
 
 namespace detail {
 
-// One key range for the tracks widgets own themselves. ui_motion's config
-// rules sit at 0.., modal presence at 900, and text units start at 1000, so
-// a widget that also carries a caller's on_hover rule cannot collide with it.
+// 910+: config rules 0.., modal 900, text units 1000+.
 enum struct WidgetTrack : size_t {
   DropdownFade = 910,
   DropdownMove,
@@ -62,10 +54,6 @@ inline motion::Mode widget_fade_mode() {
   return motion::ease(0.15f, motion::ease_out_strong());
 }
 
-// Aim a track a widget re-states every build, and read where it is now. The
-// first build snaps, because a widget appearing settled is not a state
-// change worth animating. Transforms land under reduced motion; fades and
-// colours keep the library's short fade, matching ui_motion.
 inline float aim_widget_transform(motion::Track<float> &track, float goal,
                                   motion::Mode mode) {
   track.reduced_fade(false);
@@ -100,9 +88,6 @@ inline ColorType aim_widget_colour(motion::Track<ColorType> &track,
   return track.value();
 }
 
-// A widget track nobody advances is a frozen widget, and the imm widgets do
-// not make the caller include ui_motion first. The shared flag keeps this to
-// one AdvanceTracks per UI tree however many headers ask for it.
 inline void ensure_widget_tracks_advance() {
   if (track_advance_registered())
     return;
