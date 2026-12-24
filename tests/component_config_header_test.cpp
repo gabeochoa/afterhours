@@ -1,6 +1,4 @@
-// Component config and styling defaults name layout types, components, and
-// inline text objects. Neither names the layout solver, so this TU uses
-// both without autolayout.h anywhere in its closure.
+// Config+styling without autolayout.h in the closure.
 
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
@@ -9,23 +7,14 @@
 #include <afterhours/src/plugins/ui/component_config.h>
 
 #include <cstdio>
-#include <string>
 
 using namespace afterhours;
 using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
 
-static int checks = 0;
-static int failures = 0;
-
-static void check(bool cond, const char *expr, int line) {
-  checks++;
-  if (!cond) {
-    failures++;
-    std::fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-  }
-}
-#define CHECK(expr) check((expr), #expr, __LINE__)
+static int checks = 0, failures = 0;
+#define CHECK(e) do { ++checks; if (!(e)) { ++failures; \
+  std::fprintf(stderr, "  FAIL: %s  (line %d)\n", #e, __LINE__); } } while (0)
 
 int main() {
   ComponentConfig config;
@@ -40,8 +29,6 @@ int main() {
   CHECK(config.label == "Click the [icon:coin]");
   CHECK(!config.size.is_default);
 
-  // The new inline-object code rides in component_config.h, so prove the
-  // cut kept it rather than only the older layout types.
   register_inline_object("icon:coin", InlineObjectEntry{1.f, "coin", {}, {}});
   const auto spans = parse_inline_text(config.label, {});
   CHECK(spans.size() == 2);
