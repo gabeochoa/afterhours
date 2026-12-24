@@ -930,8 +930,6 @@ class E2ERunner {
             if (presented_screenshot_fn_)
                 take_screenshot(presented_screenshot_fn_, pending);
             else
-                // Left pending for resolve_fresh_screenshots: capture goes
-                // on now, and the frame it can read is a later one.
                 graphics::enable_presented_capture(true);
         }
 

@@ -32,10 +32,6 @@ namespace raylib_backend {
 // Backend storage using std::variant for runtime selection
 using Backend = std::variant<std::monostate, RaylibWindowed, RaylibHeadless>;
 
-// Presented frames (graphics_common.h). Raylib has no presented handler to
-// register, so a frame is counted where it is finished and snapshot there
-// if capture is on: the headless target at end_frame, the screen buffer
-// before EndDrawing swaps it away.
 struct PresentedState {
   bool enabled = false;
   std::uint64_t count = 0;
@@ -158,8 +154,7 @@ inline void raylib_end_frame() {
         }
       },
       storage());
-  // A window presents at EndDrawing, not when its canvas closes; counting
-  // both would count every frame twice.
+  // A window presents at EndDrawing; counting both places would double it.
   if (std::holds_alternative<RaylibHeadless>(storage()))
     note_present(false);
 }
@@ -303,17 +298,12 @@ inline void note_present(bool windowed) {
     return;
   }
   raylib::ImageFormat(&image, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-  PresentedPixels pixels;
-  pixels.width = image.width;
-  pixels.height = image.height;
-  const auto *bytes = static_cast<const std::uint8_t *>(image.data);
-  pixels.rgba.assign(bytes, bytes + static_cast<size_t>(image.width) *
-                                        image.height * 4);
-  pixels.count = state.count;
-  pixels.presented_at = detail::presented_now();
-  pixels.windowed = windowed;
+  state.pixels = detail::make_presented(
+      image.width, image.height,
+      static_cast<const std::uint8_t *>(image.data),
+      static_cast<size_t>(image.width) * image.height * 4, state.count,
+      windowed);
   raylib::UnloadImage(image);
-  state.pixels = std::move(pixels);
 }
 
 inline bool raylib_enable_presented_capture(bool enabled) {
@@ -635,7 +625,7 @@ struct RaylibPlatformAPI {
   // ── Frame ──
   static void begin_drawing() { raylib::BeginDrawing(); }
   static void end_drawing() {
-    // Before the swap: afterwards the back buffer is somebody else's.
+    // Snapshot before the swap.
     if (raylib::IsWindowReady())
       raylib_backend::note_present(true);
     raylib::EndDrawing();

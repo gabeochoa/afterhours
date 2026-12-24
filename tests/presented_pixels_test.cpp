@@ -1,13 +1,5 @@
-// What the frame actually presented. Headless here, because a test suite
-// has no window: the target the backend presented to, snapshot at present
-// rather than read back on demand. The check that matters is the one in
-// the middle -- a second frame half drawn, and presented_pixels() still
-// answering with the first. A fresh render would say the new colour, and
-// a fresh render is what every other capture already gives you.
-
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 
@@ -76,7 +68,6 @@ int main() {
   check(near(at(*first, 8, 8).g, 40), "on the ground that was presented");
   check(near(at(*first, 60, 49).r, 235), "top row first, not flipped");
 
-  // Half a frame later, the answer is still the presented one.
   g::begin_frame();
   paint(Color{60, 18, 18, 255}, Color{170, 60, 40, 255});
   const auto during = g::presented_pixels();
@@ -102,7 +93,6 @@ int main() {
           "and is a PNG");
   }
 
-  // The runner's verbs, with no host callback anywhere.
   {
     EntityCollection coll;
     Entity &e = coll.createEntity();
@@ -134,14 +124,6 @@ int main() {
           "two presented frames release it");
   }
 
-  if (const char *shot = std::getenv("AH_SHOT_DIR")) {
-    std::filesystem::create_directories(shot);
-    g::begin_frame();
-    paint(Color{16, 22, 38, 255}, Color{28, 110, 104, 255});
-    draw_circle(168, 92, 16, Color{245, 180, 90, 255});
-    g::end_frame();
-    g::save_presented_png(std::filesystem::path(shot) / "presented.png");
-  }
 
   check(g::enable_presented_capture(false), "capture turns off");
   check(!g::presented_pixels(), "and lets the frame go");

@@ -875,12 +875,6 @@ inline void take_screenshot(const ScreenshotFn &fn, PendingE2ECommand &cmd) {
     cmd.consume();
 }
 
-// screenshot_presented with no host callback: the backend kept the
-// drawable, which is presumably what the command was for. Capture is
-// turned on here and the command retries until a frame has presented
-// since, because the drawable already handed out cannot be read back.
-// The name is a path; a name with no extension is a PNG beside the
-// working directory, which is where a host callback usually put it.
 inline void take_presented_screenshot(PendingE2ECommand &cmd) {
   if (!graphics::enable_presented_capture(true)) {
     cmd.fail("screenshot_presented: this backend cannot read back what it "
@@ -1118,9 +1112,6 @@ struct HandleWaitResizedCommand : System<PendingE2ECommand> {
     }
 };
 
-// `wait_presented [frames]`: frames that reached the screen, not ticks
-// the host happened to run. A resize or a dropped frame is exactly where
-// those two counts come apart.
 struct HandleWaitPresentedCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
@@ -1133,13 +1124,8 @@ struct HandleWaitPresentedCommand : System<PendingE2ECommand> {
         }
         const long long count =
             static_cast<long long>(graphics::presented_count());
-        if (cmd.seen_presented < 0) {
+        if (cmd.seen_presented < 0)
             cmd.seen_presented = count;
-            cmd.retry_with(std::format(
-                "wait_presented: {} presented, waiting for {} more", count,
-                frames));
-            return;
-        }
         if (count < cmd.seen_presented + frames) {
             cmd.retry_with(std::format(
                 "wait_presented: {} of {} frames presented",

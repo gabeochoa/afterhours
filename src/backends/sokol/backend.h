@@ -143,9 +143,6 @@ struct ShaderRecord {
 inline std::unordered_map<uint32_t, ShaderRecord> g_shaders;
 inline uint32_t g_active_shader_id = 0;
 
-// Presented frames (graphics_common.h). A window's count and drawable live
-// in capture_impl.h, where the presented handler does; headless presents
-// to a target, so its count and snapshot are here.
 inline bool g_presented_capture = false;
 inline std::uint64_t g_headless_presented = 0;
 inline std::optional<PresentedPixels> g_headless_presented_pixels;
@@ -692,10 +689,6 @@ inline void metal_shutdown();
 } // namespace metal_backend
 
 namespace metal_detail {
-// The headless present: count it, and snapshot it if anybody asked for
-// pixels. A snapshot at present rather than a readback on demand, because
-// on demand the next frame may already be half drawn into the same target
-// -- which is the fresh-render answer this API exists to stop giving.
 inline void note_headless_present() {
   ++g_headless_presented;
   if (!g_presented_capture || !g_headless_rt.color_img_id)
@@ -720,15 +713,10 @@ inline void note_headless_present() {
     g_headless_presented_pixels.reset();
     return;
   }
-  PresentedPixels pixels;
-  pixels.width = g_headless_rt.width;
-  pixels.height = g_headless_rt.height;
-  pixels.rgba.assign(data, data + size);
-  pixels.count = g_headless_presented;
-  pixels.presented_at = detail::presented_now();
-  pixels.windowed = false;
+  g_headless_presented_pixels = detail::make_presented(
+      g_headless_rt.width, g_headless_rt.height, data,
+      static_cast<size_t>(size), g_headless_presented, false);
   std::free(data);
-  g_headless_presented_pixels = std::move(pixels);
 }
 } // namespace metal_detail
 
@@ -1709,13 +1697,14 @@ inline std::optional<PresentedPixels> metal_presented_pixels_backend() {
     return metal_detail::g_headless_presented_pixels;
 #if defined(SOKOL_METAL)
   std::uint8_t *data = nullptr;
-  PresentedPixels pixels;
-  if (!metal_presented_pixels(&data, &pixels.width, &pixels.height,
-                              &pixels.count, &pixels.presented_at))
+  int width = 0, height = 0;
+  std::uint64_t count = 0;
+  double at = 0.0;
+  if (!metal_presented_pixels(&data, &width, &height, &count, &at))
     return std::nullopt;
-  pixels.rgba.assign(data, data + static_cast<size_t>(pixels.width) *
-                                      pixels.height * 4);
-  pixels.windowed = true;
+  const auto pixels = detail::make_presented(
+      width, height, data, static_cast<size_t>(width) * height * 4, count,
+      true, at);
   std::free(data);
   return pixels;
 #else

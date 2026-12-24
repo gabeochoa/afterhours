@@ -1,2 +1,2 @@
-// Sokol variant of presented_pixels_test. Touch this file after editing that one.
+// Sokol variant; touch after editing presented_pixels_test.cpp.
 #include "presented_pixels_test.cpp"

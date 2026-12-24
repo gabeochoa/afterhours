@@ -300,14 +300,6 @@ extern "C" int metal_capture_render_texture_png_to_memory(
   return 1;
 }
 
-// ── The last presented drawable ─────────────────────────────────────────
-//
-// The backend is the only party that knows when a frame reached the
-// screen, so it keeps the drawable instead of an app swizzling
-// CAMetalLayer and reaching for sokol's command queue. The handler is
-// registered on every drawable the backend is handed, capture or not, so
-// the count is always true; retaining one, and clearing framebufferOnly,
-// only happen while capture is on.
 namespace {
 struct PresentedState {
   std::mutex mutex;
@@ -336,8 +328,7 @@ id<CAMetalDrawable> retain_drawable(id<CAMetalDrawable> drawable) {
 #endif
 }
 CAMetalLayer *presented_layer() {
-  // sapp_macos_get_window asserts on an app that does not exist yet, which
-  // is exactly when a host turns capture on.
+  // sapp_macos_get_window asserts before the app exists.
   if (!sapp_isvalid())
     return nil;
   NSWindow *window = (__bridge NSWindow *)sapp_macos_get_window();
@@ -363,9 +354,7 @@ extern "C" void metal_presented_capture_enable(bool enabled) {
     layer.framebufferOnly = enabled ? NO : YES;
 }
 
-// Before the drawable is acquired: framebufferOnly decides what the
-// drawable's texture may be used for when the layer makes it, so clearing
-// it afterwards leaves the frame in hand unreadable.
+// Call before acquiring the drawable; framebufferOnly is fixed at creation.
 extern "C" void metal_presented_capture_prepare(void) {
   auto &state = presented_state();
   bool enabled;
@@ -430,8 +419,6 @@ extern "C" int metal_presented_pixels(std::uint8_t **out, int *width,
   id<MTLTexture> tex = [drawable texture];
   *width = static_cast<int>([tex width]);
   *height = static_cast<int>([tex height]);
-  // Blit to a shared texture and wait, the readback path every other
-  // capture takes. The drawable is BGRA; callers should not have to know.
   *out = metal_read_texture_pixels(tex);
   release_drawable(drawable);
   return *out ? 1 : 0;
