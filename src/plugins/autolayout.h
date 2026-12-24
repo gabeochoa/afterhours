@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 // Re-export layout types and core components for backwards compatibility
 #include "ui/components.h"
 #include "ui/layout_types.h"
@@ -95,9 +97,30 @@ struct AutoLayout {
   void prune_stale_children(UIComponent &widget) {
     std::erase_if(widget.children,
                   [this](EntityID id) { return !has_cmp(id); });
+    sort_children_by_order(widget);
     for (EntityID child : widget.children) {
       prune_stale_children(cmp(child));
     }
+  }
+
+  // ComponentConfig::with_order(), applied to the child list itself rather
+  // than taught to every consumer. Layout is only the first reader: paint,
+  // hit resolution, tab order, the inspector and the semantics tree all walk
+  // children, and a layout-only sort would leave a button clickable where it
+  // used to be and tabbed to in source order. Stable, so ties and the
+  // all-default case keep build order exactly, and skipped entirely when the
+  // list is already in order -- which is nearly every container, every frame.
+  void sort_children_by_order(UIComponent &widget) {
+    const auto order_of = [this](EntityID id) { return cmp(id).order; };
+    if (std::is_sorted(widget.children.begin(), widget.children.end(),
+                       [&](EntityID a, EntityID b) {
+                         return order_of(a) < order_of(b);
+                       }))
+      return;
+    std::stable_sort(widget.children.begin(), widget.children.end(),
+                     [&](EntityID a, EntityID b) {
+                       return order_of(a) < order_of(b);
+                     });
   }
 
   float resolve_pixels(float value, const UIComponent &widget) const {

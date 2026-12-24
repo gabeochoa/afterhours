@@ -298,6 +298,7 @@ inline void apply_layout(Entity &entity, const ComponentConfig &config) {
       .set_flex_direction(config.flex_direction);
   entity.get<UIComponent>().padding_is_default = config.padding_is_default;
   entity.get<UIComponent>().desired_gap = config.flex_gap;
+  cmp.order = config.order;
 
   if (config.is_absolute)
     entity.get<UIComponent>().make_absolute();
