@@ -265,10 +265,6 @@ struct window_manager : developer::Plugin {
     float scale = 1.f;    // content pixels per window pixel
   };
 
-  // The maths itself, over values. The singleton-reading overload below is
-  // a caller of this and so is State, because a letterbox that the plugin
-  // and a callback app compute separately is a hit test waiting to drift
-  // away from the pixels.
   static Viewport content_viewport(Resolution content, int window_w,
                                    int window_h) {
     Viewport vp;
@@ -291,8 +287,6 @@ struct window_manager : developer::Plugin {
     return vp;
   }
 
-  // Identity when there is no resolution to letterbox against, so a caller
-  // that does not use one is unaffected.
   static Viewport content_viewport(int window_w, int window_h) {
     const auto *pcr =
         EntityHelper::get_singleton_cmp<ProvidesCurrentResolution>();
@@ -330,20 +324,7 @@ struct window_manager : developer::Plugin {
     return content_to_window(p, content_viewport(window_w, window_h));
   }
 
-  // Resolution state a callback app can own (plant G3). The plugin keeps
-  // this in ProvidesCurrentResolution and refetches it from a system, which
-  // is no use to an app with neither, so plant couldn't letterbox or map a
-  // mouse at all. Here the logical size is yours, you say how big the
-  // window got, and everything else is the same arithmetic the plugin and
-  // present.h already use:
-  //
-  //   window_manager::State view{{1280, 720}};
-  //   view.set_window(graphics::get_screen_width(), ...);
-  //   present_render_texture(view.dest());
-  //   auto mouse = view.window_to_content(raw_mouse);
-  //
-  // A logical size of 0 means "whatever the window is", which gives the
-  // identity mapping rather than a divide by zero.
+  // Caller-owned logical/window size; logical 0 is identity.
   struct State {
     Resolution logical{};
     int window_w = 0;
@@ -358,9 +339,7 @@ struct window_manager : developer::Plugin {
       window_w = w;
       window_h = h;
     }
-    // Ask the backend, the way CollectCurrentResolution would have. The raw
-    // size, not the 16:9-fitted one: fitting is this struct's job, and
-    // fitting twice would lose the bars.
+    // Raw size: fitting twice would lose the bars.
     void refresh_window() {
       const Resolution raw = fetch_raw_window_size();
       set_window(raw.width, raw.height);
@@ -371,8 +350,6 @@ struct window_manager : developer::Plugin {
       return content_viewport(logical, window_w, window_h);
     }
     [[nodiscard]] RectangleType dest() const { return viewport().dest; }
-    // Content pixels per window pixel, matching Viewport::scale. Above 1
-    // means the logical scene is being shrunk into a smaller window.
     [[nodiscard]] float scale() const { return viewport().scale; }
     [[nodiscard]] float window_scale() const {
       const float s = scale();
@@ -393,9 +370,6 @@ struct window_manager : developer::Plugin {
     [[nodiscard]] Vector2Type window_to_content(Vector2Type p) const {
       return window_manager::window_to_content(p, viewport());
     }
-    // The same mapping for a caller that needs to know the cursor is over a
-    // bar, instead of being handed the raw point back and treating it as
-    // content. A click on a bar shouldn't land in the world.
     [[nodiscard]] std::optional<Vector2Type>
     try_window_to_content(Vector2Type p) const {
       if (!contains(p)) return std::nullopt;

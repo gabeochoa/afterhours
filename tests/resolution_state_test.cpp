@@ -1,10 +1,3 @@
-// plant G3(d): resolution state a callback app owns.
-//
-// The letterbox maths already existed and was already exposed. What wasn't
-// available without a singleton was anywhere to put the logical size, so
-// content_viewport() answered "identity" and a callback app stretched.
-// This drives window_manager::State with plain values, renders a logical
-// scene once, and presents it both ways into a taller window.
 #define FMT_HEADER_ONLY
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/plugins/window_manager.h>
@@ -34,8 +27,6 @@ void write_shot(const RGBACapture &c, const char *name) {
                     1, raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
   raylib::ExportImage(img, (std::filesystem::path(dir) / name).string().c_str());
 }
-// The bounding box of the red disc: a circle that stopped being one is the
-// whole complaint, so measure it rather than eyeballing it.
 RectangleType disc_box(const RGBACapture &c) {
   int x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
   for (int y = 0; y < c.height; ++y)
@@ -86,13 +77,10 @@ int main() {
   check(near(view.scale(), 1.f) && near(view.window_scale(), 1.f),
         "same width means no scaling");
 
-  // The maths is the plugin's, not a copy: the value overload and the state
-  // agree by construction, and viewport_test pins the singleton path.
   check(window_manager::content_viewport({LW, LH}, WW, WH).dest.y ==
             view.dest().y,
         "state runs through content_viewport");
 
-  // Mapping, including the bar.
   auto centre = view.content_to_window(Vector2Type{320, 180});
   check(near(centre.x, 320) && near(centre.y, 260), "content centre in window");
   auto back = view.window_to_content(centre);
@@ -107,7 +95,6 @@ int main() {
         "the plain mapping still returns bar points unchanged, as the "
         "plugin always has");
 
-  // Other shapes, and the degenerate ones.
   view.set_window(1000, 360);
   check(near(view.dest().x, 180) && near(view.dest().width, 640),
         "a wider window pillarboxes");
@@ -131,12 +118,10 @@ int main() {
         "a zero window doesn't invent a scale");
   view.set_window(WW, WH);
 
-  // Two states at once, which a singleton couldn't do.
   window_manager::State mini{{320, 320}, WW, WH};
   check(near(mini.dest().height, 520) && near(view.dest().height, 360),
         "two logical sizes coexist");
 
-  // Pixels: the same logical render, stretched the old way and letterboxed.
   auto scene = load_render_texture(LW, LH);
   begin_texture_mode(scene);
   draw_scene();
@@ -171,7 +156,6 @@ int main() {
         "bars are the clear colour, top and bottom");
   check(px(*before, 320, 20).r > 40 || px(*before, 10, 10).r > 40,
         "before had scene where the bar now is");
-  // The mapping and the pixels agree, which is the point of sharing it.
   const auto disc_window = view.content_to_window(Vector2Type{320, 170});
   check(px(*after, int(disc_window.x), int(disc_window.y)).r > 200,
         "content_to_window points at the disc it claims to");
