@@ -271,4 +271,6 @@ Cleanup merges pending entities, releases resources while the level still exists
 
 `pool.submit_keyed("thumb:" + path, work, deliver)` keeps one live job per key. A duplicate while the first is queued, running, or waiting in the mailbox returns the first id and drops its own work, so per-frame "make sure this is loading" calls stay cheap. The key frees just before delivery, which lets a delivery resubmit itself; cancel frees it, and a capacity refusal claims nothing. `has_key` asks without submitting.
 
+`pool.submit_replacing("pane:" + id, work, deliver)` is the other direction: latest wins. A superseded queued job never runs, a running one gets its stop token requested, and an undrained stale result is dropped, so A → B → A delivers only the last A. Both functions share one key table, so `submit_keyed` on a live replacing key returns that id and `submit_replacing` supersedes a live keyed job. A capacity refusal claims nothing and leaves the old job untouched. Call `pool.drain()` once in an update system to take deliveries on the owner thread.
+
 `afterhours::path_glob_matches(pattern, path)` (`src/plugins/path_glob.h`) is floatinghotel's glob without `fnmatch`: `**` crosses directories including none, while `*`, `?`, and `[a-z]` classes stay inside a segment. Matching is case-sensitive on every platform.

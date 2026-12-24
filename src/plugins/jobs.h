@@ -113,9 +113,20 @@ public:
   ~Pool() { shutdown(); }
 
 private:
+  // Under the mutex. A running job's stop token also keeps its result out
+  // of the mailbox, so no fence is needed when results are offered.
+  void drop(JobId id) {
+    for (auto *queue : {&foreground, &background})
+      std::erase_if(*queue, [id](const Job &job) { return job.id == id; });
+    for (auto &slot : running)
+      if (slot && slot->id == id) slot->stop.request_stop();
+    std::erase_if(mailbox, [id](const Done &done) { return done.id == id; });
+  }
+
   template <class Work, class Deliver>
   std::optional<JobId> submit_impl(std::string_view key, Work work,
-                                   Deliver deliver, Priority priority) {
+                                   Deliver deliver, Priority priority,
+                                   bool replacing = false) {
     using T = std::invoke_result_t<Work &, std::stop_token>;
     static_assert(!std::is_void_v<T>, "a job must return its result");
     Job::RunFn run = [work = std::move(work), deliver = std::move(deliver)](
@@ -126,19 +137,33 @@ private:
       };
     };
     std::lock_guard lock(mutex);
-    if (!key.empty()) {
-      if (const auto found = keyed.find(std::string(key)); found != keyed.end())
-        return found->second;
-    }
+    std::optional<JobId> superseded;
+    if (!key.empty())
+      if (const auto found = keyed.find(std::string(key));
+          found != keyed.end()) {
+        if (!replacing) return found->second;
+        superseded = found->second;
+      }
     const size_t queued = foreground.size() + background.size();
     const size_t limit = priority == Priority::Background
                              ? capacity - capacity / 4
                              : capacity;
-    if (stopping || queued >= limit) return std::nullopt;
+    // Decide refusal before touching the old job, so it claims nothing; a
+    // superseded queued job hands its slot to the replacement.
+    const bool queued_old =
+        superseded && [&] {
+          for (auto *q : {&foreground, &background})
+            for (const auto &job : *q)
+              if (job.id == *superseded) return true;
+          return false;
+        }();
+    if (stopping || queued - (queued_old ? 1 : 0) >= limit)
+      return std::nullopt;
+    if (superseded) drop(*superseded);
     const JobId id = next_id++;
     auto &queue = priority == Priority::Background ? background : foreground;
     queue.push_back({id, std::stop_source{}, std::move(run)});
-    if (!key.empty()) keyed.emplace(key, id);
+    if (!key.empty()) keyed[std::string(key)] = id;
     ready.notify_all();
     return id;
   }
@@ -167,6 +192,22 @@ public:
     return submit_impl(key, std::move(work), std::move(deliver), priority);
   }
 
+  // Latest wins for a key: the superseded job is dequeued, stopped, or its
+  // undrained result dropped, so A -> B -> A delivers only the last A.
+  // Shares submit_keyed's key table; a capacity refusal claims nothing.
+  template <class Work, class Deliver>
+  std::optional<JobId> submit_replacing(std::string_view key, Work work,
+                                        Deliver deliver,
+                                        Priority priority =
+                                            Priority::Foreground) {
+    if (key.empty()) {
+      log_error("jobs::Pool::submit_replacing needs a nonempty key");
+      return std::nullopt;
+    }
+    return submit_impl(key, std::move(work), std::move(deliver), priority,
+                       true);
+  }
+
   bool has_key(std::string_view key) {
     std::lock_guard lock(mutex);
     return keyed.contains(std::string(key));
@@ -174,11 +215,7 @@ public:
 
   void cancel(JobId id) {
     std::lock_guard lock(mutex);
-    for (auto *queue : {&foreground, &background})
-      std::erase_if(*queue, [id](const Job &job) { return job.id == id; });
-    for (auto &slot : running)
-      if (slot && slot->id == id) slot->stop.request_stop();
-    std::erase_if(mailbox, [id](const Done &done) { return done.id == id; });
+    drop(id);
     std::erase_if(keyed, [id](const auto &entry) { return entry.second == id; });
   }
 
