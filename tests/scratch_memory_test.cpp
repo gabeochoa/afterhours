@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <numeric>
 #include <string>
-#include <type_traits>
+#include <utility>
 
 using namespace afterhours::memory;
 static int run_count = 0, passed = 0;
@@ -15,6 +15,9 @@ static void check(bool c, const std::string &what) {
 }
 struct alignas(64) Wide { double v[8]; };
 struct alignas(8192) Huge { char v[8192]; };
+static bool aligned(const void *p, std::uintptr_t n) {
+  return reinterpret_cast<std::uintptr_t>(p) % n == 0;
+}
 
 int main() {
   {
@@ -22,12 +25,11 @@ int main() {
     check(std::accumulate(small.begin(), small.end(), 0) == 700, "small vector");
     ScratchVector<std::uint8_t> large(4 * 1024 * 1024);
     check(large.size() == 4u * 1024 * 1024, "large vector");
-    check(reinterpret_cast<std::uintptr_t>(large.data()) % 4096 == 0,
+    check(aligned(large.data(), 4096),
           "a mapped allocation is page aligned");
     large.front() = 1;
     large.back() = 2;
     check(large.front() + large.back() == 3, "both ends writable");
-    // Growth across the threshold, in both directions of the decision.
     ScratchVector<std::uint8_t> growing(1024, 3);
     growing.resize(2 * 1024 * 1024, 4);
     check(growing[0] == 3 && growing.back() == 4, "growth across the threshold");
@@ -37,14 +39,14 @@ int main() {
     check(growing.empty(), "and back down");
   }
   {
-    ScratchVector<Wide> wide(20000); // mapped, 64-byte aligned
-    check(reinterpret_cast<std::uintptr_t>(wide.data()) % 64 == 0,
+    ScratchVector<Wide> wide(20000);
+    check(aligned(wide.data(), 64),
           "over-aligned mapped type keeps its alignment");
     ScratchVector<Wide> few(4);
-    check(reinterpret_cast<std::uintptr_t>(few.data()) % 64 == 0,
+    check(aligned(few.data(), 64),
           "and under the threshold");
-    ScratchVector<Huge> huge(64); // past a small page: aligned new
-    check(reinterpret_cast<std::uintptr_t>(huge.data()) % 8192 == 0,
+    ScratchVector<Huge> huge(64);
+    check(aligned(huge.data(), 8192),
           "alignment past a page is honoured, not rounded down");
   }
   {

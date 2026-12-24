@@ -1,17 +1,7 @@
 #pragma once
 
-// Large temporary buffers that actually give their pages back. On macOS,
-// freeing a multi-megabyte load-time buffer (a heightmap, a scatter
-// vector, a decoded PNG) can leave dirty pages parked in "Malloc Large
-// (empty)" against phys_footprint indefinitely, so a demo that peaked
-// during load reports the peak forever. An anonymous mmap has no magazine
-// to park in: munmap returns the pages when the buffer dies.
-//
-// Under the threshold this is ordinary allocation, because a page mapping
-// per small vector is its own problem. Over it, a failed mapping throws
-// rather than falling back to the heap: deallocate decides by size, and a
-// fallback allocation would be munmapped by mistake. That bug was in the
-// game copy this came from.
+// Large buffers via anonymous mmap, so macOS returns the pages on free.
+// A failed mapping throws: deallocate decides by size, so no heap fallback.
 
 #include <cstddef>
 #include <limits>
@@ -42,8 +32,7 @@ inline constexpr std::size_t scratch_mmap_threshold = 256 * 1024;
 namespace detail {
 inline bool scratch_uses_mapping(std::size_t bytes, std::size_t alignment) {
 #if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
-  // A mapping is page aligned. A type aligned past a small page goes to
-  // aligned operator new at every size, so allocate and deallocate agree.
+  // Over-page alignment uses aligned new at every size.
   return bytes >= scratch_mmap_threshold && alignment <= 4096;
 #else
   (void)bytes;
@@ -122,10 +111,7 @@ template <typename T> struct ScratchAllocator {
 template <typename T>
 using ScratchVector = std::vector<T, ScratchAllocator<T>>;
 
-// Ask the allocator to hand empty magazines back, after a load or an
-// unload. True where the platform has such a call. This is the complement
-// to the scratch allocator, not a substitute: pressure relief did not
-// reclaim the large empty pages that motivated the mmap path.
+// Pressure relief where the platform has it; not a substitute for mmap.
 inline bool trim_heap() {
 #if defined(__APPLE__)
   malloc_zone_pressure_relief(nullptr, 0);
