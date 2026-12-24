@@ -266,3 +266,9 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Animated models
+
+Include `src/plugins/animated_model.h` (raylib only). `AnimatedModel::load(path)` loads a skinned model and its clips together and fails when either is missing, so a static prop can't pose as a character. Play by name with `play("wave", {.loop = false, .crossfade = 0.25f})`, call `update(dt)`, and `draw(pos, yaw_deg, scale)` inside your own 3D pass. `HasAnimatedModel` plus `AnimatedModelUpdateSystem` keep the clocks moving for entities; drawing stays yours, because only the game knows when its 3D pass is open.
+
+Raylib takes an integer frame and drops clip timing on load, so the header blends the frames around the current time itself and takes an fps at load (60 by default, what raylib's glTF loader resamples to). A crossfade is the same blend one level up, and the old clip keeps playing while it fades out. Skinning is CPU work in raylib, so each `AnimatedModel` owns its model: characters out of step with each other are separate loads, and instanced crowds aren't here yet.
