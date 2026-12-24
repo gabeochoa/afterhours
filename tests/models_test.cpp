@@ -6,7 +6,6 @@
 // Opens a hidden window: LoadModel uploads meshes and needs a GL context.
 
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 
 #include <afterhours/ah.h>
@@ -89,8 +88,6 @@ int main() {
   }
 
 
-  // Lazy registration: named at startup, paid for on first draw, and a
-  // missing file is a magenta cube rather than a hole.
   {
     check(models.register_lazy(AFTERHOURS_MODEL_FIXTURE, "lazy_tree"),
           "lazy model registers");
@@ -139,14 +136,7 @@ int main() {
         if (shot->pixels[i] > 150 && shot->pixels[i + 1] < 110 &&
             shot->pixels[i + 2] > 120)
           magenta++;
-      printf("  fallback magenta pixels: %d\n", magenta);
       check(magenta > 2000, "the missing model is visible, not a hole");
-      if (const char *path = std::getenv("AH_GAPS2_SHOT")) {
-        raylib::Image img{const_cast<unsigned char *>(shot->pixels.data()),
-                          shot->width, shot->height, 1,
-                          raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-        check(raylib::ExportImage(img, path), "screenshot written");
-      }
     }
   }
 

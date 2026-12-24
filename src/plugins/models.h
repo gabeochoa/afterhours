@@ -999,10 +999,6 @@ struct ModelLibrary {
 
   enum class State { Unknown, Registered, Loaded, Failed };
 
-  // Name a model now, pay for it when something first draws it. A game's
-  // whole furniture set can register at startup without a loading screen
-  // that loads all of it, and the loading screen can still walk the queue
-  // one model a frame with load_next_registered().
   bool register_lazy(const char *filename, const char *name) {
     if (impl.contains(name) || lazy_.contains(name))
       return false;
@@ -1019,13 +1015,7 @@ struct ModelLibrary {
       return State::Unknown;
     return it->second.failed ? State::Failed : State::Registered;
   }
-  [[nodiscard]] size_t registered_count() const { return lazy_.size(); }
 
-  // The model, loading it if this is the first ask. A missing file or an
-  // unknown name is the fallback cube and one log line, never an empty
-  // model that draws nothing and leaves a hole nobody can see in a
-  // screenshot. A failure is remembered: retrying a missing file every
-  // frame is a disk hit per draw.
   ModelType &get_and_load_if_needed(const std::string &name) {
     if (impl.contains(name))
       return impl.get(name);
@@ -1041,8 +1031,6 @@ struct ModelLibrary {
     return fallback_model();
   }
 
-  // One registered model, for a loading screen that must keep drawing.
-  // False when the queue is drained (failures count as drained).
   bool load_next_registered() {
     for (const std::string &name : lazy_order_) {
       if (state(name) != State::Registered)
@@ -1055,13 +1043,12 @@ struct ModelLibrary {
   [[nodiscard]] float load_progress() const {
     if (lazy_order_.empty())
       return 1.f;
-    size_t done = 0;
-    for (const std::string &name : lazy_order_)
-      done += state(name) != State::Registered;
+    const auto done = std::count_if(
+        lazy_order_.begin(), lazy_order_.end(),
+        [&](const std::string &n) { return state(n) != State::Registered; });
     return static_cast<float>(done) / static_cast<float>(lazy_order_.size());
   }
 
-  // Magenta, unit-sized, and impossible to mistake for art.
   ModelType &fallback_model() {
     if (!fallback_) {
 #ifdef AFTER_HOURS_USE_RAYLIB
