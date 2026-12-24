@@ -365,6 +365,7 @@ TEST(stepper_neighbor_style_reaches_only_the_neighbors) {
                 .with_size(ComponentSize{pixels(420), pixels(56)})
                 .with_font(UIComponent::DEFAULT_FONT, pixels(20))
                 .with_debug_name("st"),
+            3, style);
     h.layout_only();
     UIComponent *labels = h.find("stepper_labels");
     CHECK(labels != nullptr && labels->children.size() == 3);
