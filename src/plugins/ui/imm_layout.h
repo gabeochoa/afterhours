@@ -159,8 +159,6 @@ ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
                                 : ComponentSize{percent(1.f),
                                                 pixels(default_thickness)});
   config.with_cursor(moves_in_x ? CursorType::ResizeH : CursorType::ResizeV);
-  // Hit-testable through the config now (hanabi #287); a callback the
-  // caller put on it stays theirs.
   config.with_draggable();
 
   auto elem = div(ctx, ep_pair, config);

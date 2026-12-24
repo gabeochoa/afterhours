@@ -1,9 +1,3 @@
-// Hanabi #287: HasDragListener reachable from ComponentConfig, with a
-// per-widget threshold. The rig runs the real hit resolution, click, drag
-// and reorder systems in their registered order, and feeds the mouse the
-// way MousePointerState::update does (press anchor on the press, the
-// library-wide press_moved latched at 6px and forgotten on release), so a
-// 2px rail and a 20px row are told apart from the global threshold.
 #include "ui_test_harness.h"
 
 using namespace afterhours;
@@ -19,9 +13,6 @@ struct Rig {
   DragGroupState *groups = nullptr;
   bool run_groups = false;
 
-  // Only the reorder system looks its context up as a singleton, and a
-  // singleton registration cannot be replaced, so the one test that needs
-  // it runs first and says so.
   void register_singletons() {
     EntityHelper::registerSingleton<UIContext<TestInputAction>>(
         h.context_entity());
@@ -127,7 +118,6 @@ TEST(drag_listener_wins_over_reorder_and_plain_rows_still_reorder) {
     CHECK(r.groups->events.empty());
   }
   {
-    // Plain rows in a group, as before.
     const auto build = [&] {
       auto group = div(r.ctx(), mk(r.h.root(), 0),
                        ComponentConfig{}
@@ -351,8 +341,6 @@ TEST(config_owns_only_its_own_listener) {
   int first = 0, second = 0;
   ComponentConfig cfg;
   Entity *ent = nullptr;
-  // One call site: mk() hashes its source location, so a second div() on
-  // another line is another element, not a rebuild of this one.
   const auto build = [&] {
     h.begin_frame();
     ent = &div(ctx, mk(h.root(), 0), cfg).ent();
@@ -366,7 +354,6 @@ TEST(config_owns_only_its_own_listener) {
   ent->get<HasDragListener>().cb(*ent);
   CHECK(first == 1);
 
-  // Rebuilt with another callback and threshold: the config is the truth.
   cfg = rail_config(9.f);
   cfg.with_drag_listener([&](Entity &) { ++second; });
   build();
@@ -375,15 +362,12 @@ TEST(config_owns_only_its_own_listener) {
   CHECK(first == 1);
   CHECK(second == 1);
 
-  // A config that stops asking takes its listener away.
   cfg = ComponentConfig{}.with_size({pixels(24), pixels(300)});
   build();
   CHECK(!ent->has<HasDragListener>());
   CHECK(!ElementResult{*ent}.drag_down());
   CHECK(!ElementResult{*ent}.dragging());
 
-  // One added by hand is not the config's to remove, and a config that
-  // mentions dragging sets its threshold without stealing its callback.
   ent->addComponent<HasDragListener>([&](Entity &) { ++first; });
   build();
   CHECK(ent->has<HasDragListener>());
@@ -395,7 +379,6 @@ TEST(config_owns_only_its_own_listener) {
   CHECK(first == 2);
   CHECK(second == 1);
 
-  // Defaults and overrides carry it, and a nonsense threshold is 0.
   ComponentConfig merged =
       ComponentConfig{}.apply_overrides(rail_config(5.f));
   CHECK(merged.drag_listener);

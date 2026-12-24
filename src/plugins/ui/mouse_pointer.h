@@ -92,10 +92,7 @@ struct MousePointerState {
     return dx * dx + dy * dy > move_dead_zone_px * move_dead_zone_px;
   }
 
-  // Has this press travelled past `px`? press_moved is this at the
-  // library-wide threshold, latched and cleared on release; a widget with
-  // its own threshold asks directly, which also answers on the release
-  // frame press_moved has already forgotten.
+  // Direct ask also answers release frame (press_moved cleared).
   [[nodiscard]] bool moved_past_press(float px) const {
     const float dx = pos.x - press_pos.x;
     const float dy = pos.y - press_pos.y;

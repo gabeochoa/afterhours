@@ -137,9 +137,6 @@ static inline bool in_inert_subtree(const Entity &entity) {
   return false;
 }
 
-// A drag listener that may take a press. Disabled, hidden, inert and
-// draw-only elements keep the component -- the config is rebuilt every
-// frame and may ask again -- but none of them is a gesture.
 static inline bool can_drag(const Entity &entity) {
   return entity.has<HasDragListener>() && !is_disabled(entity) &&
          !entity.has<ShouldHide>() && !entity.has<IgnorePointerEvents>() &&
@@ -155,9 +152,7 @@ static inline float drag_threshold_px(EntityID id) {
 }
 
 // Nearest ancestor (not self) that can drag: it may claim a press that
-// started on a child once the pointer moves past ITS threshold, which is
-// the whole point of a per-widget one -- the library-wide press_moved
-// cannot answer for a rail that asked for 2px or a row that asked for 20.
+// started on a child past its own threshold.
 static inline EntityID nearest_drag_ancestor(EntityID id) {
   OptEntity cur = UICollectionHolder::getEntityForID(id);
   for (int depth = 0; cur.valid() && depth < 64; ++depth) {
@@ -171,21 +166,10 @@ static inline EntityID nearest_drag_ancestor(EntityID id) {
   return -1;
 }
 
-// Can a drag listener claim this press -- on the target or any ancestor?
-// Reorder precedence asks it: one press gets one drag, and an explicit
-// listener is a gesture somebody declared on an element, where a reorder
-// group is a container inferring one from a rect its children may not even
-// be hit-testable in.
 static inline bool press_has_drag_listener(EntityID id) {
-  EntityID cur = id;
-  for (int depth = 0; depth < 64 && cur >= 0; ++depth) {
-    OptEntity opt = UICollectionHolder::getEntityForID(cur);
-    if (!opt.valid()) return false;
-    if (can_drag(opt.asE())) return true;
-    if (!opt.asE().has<UIComponent>()) return false;
-    cur = opt.asE().get<UIComponent>().parent;
-  }
-  return false;
+  OptEntity opt = UICollectionHolder::getEntityForID(id);
+  return (opt.valid() && can_drag(opt.asE())) ||
+         nearest_drag_ancestor(id) != -1;
 }
 static inline RectangleType hit_rect(const Entity &entity,
                                      const UIComponent &component) {
@@ -936,11 +920,7 @@ struct ResolveHitTarget : SystemWithUIContext<> {
       visit(*e, winner, best_layer);
     }
 
-    // Past the ancestor's own drag threshold, it claims the press from
-    // its child, so the child keeps taps and the parent gets drags. The
-    // release frame counts too: a press that crosses the threshold and
-    // lets go between two frames is still the parent's drag, and calling
-    // it a tap on the child is how a fast flick used to click a mark.
+    // Ancestor claims past its threshold, release frame included (flick).
     if (context->mouse.left_down || context->mouse.just_released) {
       const EntityID drag_parent =
           detail::nearest_drag_ancestor(context->active_id);
@@ -1397,10 +1377,7 @@ struct HandleDrags : SystemWithUIContext<ui::HasDragListener> {
           hasDragListener.dragging ||
           context->mouse.moved_past_press(
               detail::drag_threshold_px(entity.id));
-      // down is held, not active: active persists through the release
-      // frame, and a divider polling it on the next build would move once
-      // more after the person let go. The callback still gets that frame,
-      // with dragging still latched, so the final position lands.
+      // down=held not active; cb gets release with dragging latched.
       hasDragListener.down = context->mouse.left_down;
       if (hasDragListener.cb)
         hasDragListener.cb(entity);
@@ -2274,9 +2251,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
             const RectangleType drawn =
                 detail::apply_ancestor_transform(child, child_cmp.rect());
 
-            // One press, one drag: a listener that can claim it already
-            // owns it, and arming here too reordered the row a slider
-            // inside it was being dragged in.
+            // One press, one drag: listener already owns it.
             if (detail::press_has_drag_listener(ctx->active_id))
               continue;
             if (detail::point_in_hit_rect(child, child_cmp, ctx->mouse.pos)) {

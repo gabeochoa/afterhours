@@ -136,24 +136,11 @@ struct DoesNotTakeFocus : BaseComponent {};
 struct Hoverable : BaseComponent {};
 
 struct HasDragListener : BaseComponent {
-  // Held right now, as of the last HandleDrags pass: what an imm widget
-  // polls on the next build. The callback also gets the release frame, so
-  // a slider applies the final position, but down is already false there.
+  // Held at last HandleDrags; false on release frame (cb still fires).
   bool down = false;
-  // This press has moved past threshold_px. Latched for the press, so
-  // sweeping back to the start does not turn a drag into a tap again.
-  // down is immediate on purpose -- a scrubber has no dead zone and a
-  // slider track click sets the value -- and the threshold is what
-  // arbitrates a press that started on a child, or answers "is this a
-  // drag yet" for a caller that wants the distinction.
+  // Past threshold, latched for press. down has no dead zone.
   bool dragging = false;
-  // Unset is MousePointerState::press_drag_threshold_px. A 583px rail
-  // standing for 12,000px of transcript wants a smaller one than a list
-  // row does (hanabi #287).
   std::optional<float> threshold_px;
-  // Put here by ComponentConfig::with_draggable, so a config that stops
-  // asking takes it away again. A listener a widget or the app added by
-  // hand is not the config's to remove.
   bool config_owned = false;
   std::function<void(Entity &)> cb;
   HasDragListener(const std::function<void(Entity &)> &callback)
