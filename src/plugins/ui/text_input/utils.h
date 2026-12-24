@@ -27,15 +27,11 @@ using afterhours::ui::is_valid_utf8;
 using afterhours::ui::sanitize_utf8;
 
 namespace detail {
-// The inner field both widgets build, from one call site. mk() hashes where
-// it was called, so text_input's mk(entity, 0) and text_area's were two
-// entities: a field that grew lost its focus to a child nobody was drawing
-// any more, and kept the other widget's listeners on the one that was.
+// Shared call site, so both widgets build the same inner field entity.
 inline ui::imm::EntityParent text_field_pair(Entity &entity) {
   return ui::imm::mk(entity, 0);
 }
 } // namespace detail
-
 
 // Get number of bytes in a UTF-8 character starting at pos
 // Find start of previous UTF-8 character
@@ -605,9 +601,6 @@ inline void insert_pasted_text(State &s, const std::string &clip) {
     }
     const bool is_break = cp == '\n' || cp == '\r';
     if constexpr (AnyTextAreaState<State>) {
-      // The type cannot answer this any more -- one state serves both widgets
-      // -- so the field does: a text_input that used to be a text_area maps
-      // breaks to spaces again, rather than pasting lines into one row.
       if (!s.multiline || s.area_config.single_line) {
         if (is_break || cp == '\t')
           insert_char(s, ' ');
@@ -860,12 +853,6 @@ inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
   return false;
 }
 
-/// Dispatch a command onto the text state an entity carries, whichever
-/// widget drew it. The line index is rebuilt after a mutation, as text_area
-/// does, so a field that grows next frame is not navigating last frame's
-/// rows. False when the entity has no text state, or the command did
-/// nothing. An app with a focused entity (ctx.focus_id) sends menu/toolbar
-/// edits through here.
 inline bool apply_edit_command_to_entity(Entity &entity, EditCommand cmd) {
   if (!entity.has<HasTextInputState>())
     return false;

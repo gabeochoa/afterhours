@@ -269,7 +269,7 @@ text_field(ctx, mk(parent), draft,
                .with_submit_on_enter());
 ```
 
-Use `text_field` rather than branching between `text_input()` and `text_area()` when a field can change shape. An imm entity's identity is its call site, so the branch is two fields however unified the state underneath is; one call site keeps the text, caret, selection, undo, focus and submit listener, line breaks included. The length cap follows the shape (256 bytes on one row, unlimited on several) unless you set your own, paste maps breaks to spaces only while the field is one row, and Escape in a text area still belongs to whatever encloses it. A state you build by hand and never draw starts single-line: `set_multiline(true)` if it is a document.
+Use `text_field` rather than branching between the widget names: an imm entity's identity is its call site, so the branch is two fields however unified the state is. The cap, paste and Escape follow the shape; a hand-built state starts single-line (`set_multiline(true)` for a document).
 
 ## Checkbox marks
 

@@ -23,10 +23,7 @@ concept AnyTextInputState = requires(T t, const T ct) {
   { ct.text_size() } -> std::convertible_to<size_t>;
 };
 
-/// A state that can be drawn multiline. HasTextInputStateT is one, so this
-/// no longer tells the two widgets apart and nothing may use it to try: which
-/// widget drew a field last is `multiline`, at runtime. What it still does is
-/// keep a caller's own single-line state type out of the row arithmetic.
+// Doesn't tell the widgets apart anymore; ask state.multiline.
 template <typename T>
 concept AnyTextAreaState = AnyTextInputState<T> && requires(T t, const T ct) {
   { t.multiline } -> std::convertible_to<bool>;

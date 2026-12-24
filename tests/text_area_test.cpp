@@ -1323,12 +1323,6 @@ TEST(shift_arrow_extends_the_selection) {
 
 // ---------------------------------------------------------------------------
 // Click-to-position, across frames
-//
-// The listener used to be installed once, so anything it closed over from
-// that frame's stack was long gone by the time a real click arrived; it is
-// refreshed every frame now, because the field may have been a text_input
-// last frame. These still run several frames before clicking: a same-frame
-// click reads a warm stack and passes either way.
 // ---------------------------------------------------------------------------
 
 namespace {

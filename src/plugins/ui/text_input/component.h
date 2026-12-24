@@ -479,10 +479,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_render_layer(config.render_layer + 10));
   }
 
-  // Click to focus, position cursor, handle multi-click and shift+click.
-  // Refreshed rather than installed once: this field may have been a text
-  // area last frame, on this very entity, and the first frame's listener
-  // would still be measuring rows.
+  // Refreshed each frame: the field may have been the other widget last frame.
   field_entity.template addComponentIfMissing<HasClickListener>(
                           [](Entity &) {})
       .cb = [&ctx](Entity &ent) {

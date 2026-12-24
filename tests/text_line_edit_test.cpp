@@ -216,7 +216,6 @@ static void test_command_respects_readonly() {
   CHECK(s.has_selection());
 }
 
-// ---- dispatch onto an entity carrying the state ----
 
 static void reset_world() {
   ui::UICollectionHolder::get().collection
@@ -331,8 +330,7 @@ static void test_command_paste_maps_breaks_for_single_line() {
   CHECK(a.text() == "x\ny\tz");
 }
 
-// External replacement (host normalization) clamps the caret, snaps it off a
-// codepoint middle, and clears selection and undo, in both shapes.
+// External replacement clamps the caret and clears selection and undo.
 static void test_external_replace_keeps_caret_and_clears_history() {
   auto f = field("xy", 1);
   f.push_undo_snapshot();

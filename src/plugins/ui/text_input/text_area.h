@@ -159,11 +159,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   state.copy_disabled = config.text_copy_disabled;
   state.cut_disabled = config.text_cut_disabled;
   state.paste_disabled = config.text_paste_disabled;
-  // Neither is this widget's to claim. Masking is text_input's, and Escape
-  // here has always belonged to whatever encloses the field: modal asks the
-  // state whether Escape blurs before it closes itself, and one state for
-  // both widgets would otherwise have a text area answer yes and swallow
-  // the press for good.
+  // Escape belongs to the enclosing modal; masking is text_input's.
   state.masked = false;
   state.escape_blurs = false;
 
@@ -314,10 +310,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   bool parent_has_focus = ctx.has_focus(entity.id);
   const bool gained_focus = !state.is_focused && (field_has_focus || parent_has_focus);
   state.is_focused = !state.disabled && (field_has_focus || parent_has_focus);
-  // text_input reads this to tell a focus it just gained from one it already
-  // had, and selects everything on the former. A field that was focused here
-  // and shrinks back to one row has not just gained anything.
-  state.was_focused = state.is_focused;
+  state.was_focused = state.is_focused; // or text_input selects all
 
   // The focus ring text_input has always had: a 2px accent border while
   // focused, over the 1px default border on the field config.
@@ -494,7 +487,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
 
   // Click to focus AND position the caret. Clicking used to only focus, so
   // there was no way to put the cursor anywhere but where typing left it.
-  // Refreshed, not installed once: see text_input's listener.
   field_entity.template addComponentIfMissing<HasClickListener>(
                           [](Entity &) {})
       .cb = [&ctx](Entity &ent) {
@@ -561,8 +553,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   field_entity.template addComponentIfMissing<HasDragListener>([](Entity &) {})
       .cb = [&ctx](Entity &ent) {
         HasTextAreaState *sp = state_for_field<HasTextAreaState>(ent);
-        // text_input installs no drag listener, so this one outlives a field
-        // that shrank back to one row and has to know to keep its hands off.
         if (!sp || !sp->multiline)
           return;
         auto &s = *sp;

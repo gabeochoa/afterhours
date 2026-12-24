@@ -590,11 +590,6 @@ struct ComponentConfig {
     text_area_single_line = enabled;
     return *this;
   }
-  // Which shape text_field() draws. A composer that grows flips this on the
-  // config it already has, at the call site it already has -- which matters
-  // beyond tidiness, because an imm entity's identity is its call site, so
-  // a branch between text_input() and text_area() is two fields however
-  // unified the state is.
   ComponentConfig &with_multiline(bool enabled = true) {
     text_multiline = enabled;
     return *this;

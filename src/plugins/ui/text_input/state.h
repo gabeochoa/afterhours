@@ -13,9 +13,6 @@
 namespace afterhours {
 namespace text_input {
 
-/// How a field behaves when it is showing more than one row. Refreshed from
-/// the widget config every frame, so it is the last text_area call's opinion
-/// rather than a second place to configure one.
 struct TextAreaConfig {
   float line_height = 20.f; // Pixels per line
   bool word_wrap = true;    // Enable word wrapping
@@ -23,23 +20,7 @@ struct TextAreaConfig {
   bool single_line = false; // Enter submits; pasted breaks become spaces
 };
 
-// The state of a text field, whichever widget is drawing it this frame --
-// templated on storage backend. Use HasTextInputState for default
-// std::string storage, HasTextInputStateT<YourStorage> for custom backends
-// (gap buffer, rope).
-//
-// There were two of these, HasTextInputState and a HasTextAreaState derived
-// from it, and the derivation bought nothing: an ECS component's identity is
-// its type, so a field that had been a text_input did not have the component
-// text_area looked for. Growing a composer from one line to several was a
-// rewrite of every integration point that touched the state -- the submit
-// listener, the history walk, set_field, Escape, refocus, the test hook --
-// and the app that did it anyway kept a shadow copy of one state beside the
-// other. So the multiline fields live here and `multiline` says which widget
-// last drew the field. That costs a single-line field 216 bytes of empty
-// vectors and caches (144 -> 360, no allocation until something wraps text)
-// and keeps every field spelling both widgets and their callers already use,
-// which a side component or an optional would have broken to save it.
+// One state for both widgets; multiline says which drew it last.
 template <TextStorage Storage = StringStorage>
 struct HasTextInputStateT : BaseComponent {
   Storage storage;
@@ -55,13 +36,7 @@ struct HasTextInputStateT : BaseComponent {
   bool paste_disabled = false;
   bool escape_blurs = true;
   size_t max_length = 256; // Maximum text length in bytes (0 = unlimited)
-  // Which widget drew this field last. Runtime, not a type, because that is
-  // the whole point: paste has to know whether a break is a break or a space
-  // this frame, and a concept cannot tell it.
   bool multiline = false;
-  // Whether max_length is still the one the widget gave it (256 single-line,
-  // unlimited multiline). A caller who set their own keeps it across a
-  // switch; see set_multiline.
   bool max_length_is_default = true;
   float cursor_blink_timer = 0.f;  // Current timer value
   float cursor_blink_rate = 0.53f; // Seconds per half-cycle (configurable)
@@ -78,9 +53,6 @@ struct HasTextInputStateT : BaseComponent {
   // Horizontal scroll offset for text that exceeds field width
   float scroll_offset_x = 0.f;
 
-  // The multiline half. Untouched by text_input beyond the line index an
-  // external replacement rebuilds, and still here when a field comes back
-  // to text_area, so its scroll and preferred column are where it left them.
   LineIndex line_index;         // Row/column mapping
   TextLayoutCache layout_cache; // Word wrap cache
   float scroll_offset_y = 0.f;
@@ -90,9 +62,7 @@ struct HasTextInputStateT : BaseComponent {
   uint64_t last_scroll_layout_version = 0;
   TextAreaConfig area_config;
 
-  // The font the field last rendered with. Listeners have to measure text to
-  // turn a click into an offset, and they run long after the frame that
-  // installed them -- so the measurement inputs live here, not in a capture.
+  // Listeners outlive the frame, so measurement inputs live here.
   std::string render_font_name;
   float render_font_size = 0.f;
 
@@ -155,17 +125,7 @@ struct HasTextInputStateT : BaseComponent {
     rebuild_line_index();
   }
 
-  // The other widget is drawing this field now. Text, caret, selection, undo
-  // and both scroll offsets are untouched -- a composer that grows keeps the
-  // draft and the selection in it, and one that shrinks back keeps the line
-  // breaks, which a single-line field clips rather than edits away.
-  //
-  // The length cap is the one thing that has to move: 256 bytes is a
-  // single-line field's default and no composer at all, so a state created
-  // by text_input would silently stop accepting typing the moment it grew.
-  // Only a cap still sitting at the old widget's default is swapped, so a
-  // caller who set their own -- including unlimited on a single-line field --
-  // keeps it.
+  // Only a default length cap swaps; a caller's own cap survives.
   void set_multiline(bool now_multiline) {
     if (multiline == now_multiline)
       return;
@@ -177,14 +137,10 @@ struct HasTextInputStateT : BaseComponent {
     multiline = now_multiline;
     if (multiline) {
       rebuild_line_index();
-      // The caret may be rows below where this field last scrolled to, or
-      // nowhere it has ever been: let the widget bring it into view rather
-      // than believing a scroll from the other shape of field.
       last_scroll_cursor_position.reset();
     }
   }
 
-  /// Rebuild line index from current text
   void rebuild_line_index() {
     line_index.rebuild(flattened());
     last_layout_version++;
@@ -194,25 +150,19 @@ struct HasTextInputStateT : BaseComponent {
     return last_layout_version != current_version;
   }
 
-  /// Get current row/column from cursor position
   LineIndex::Position cursor_position_rc() const {
     return line_index.offset_to_position(cursor_position);
   }
 
-  /// Get number of lines in the text
   size_t line_count() const { return line_index.line_count(); }
 
-  /// Get visible line count (for viewport calculations)
   size_t visible_lines(float viewport_height) const {
     if (area_config.line_height <= 0)
       return 1;
     return static_cast<size_t>(viewport_height / area_config.line_height);
   }
 
-  /// Ensure cursor is visible by adjusting scroll offset.
-  /// `row` is a VISUAL row and `total_rows` the wrapped line count: with
-  /// wrapping on, one source line can be several rows and scrolling by source
-  /// rows leaves the caret off-screen.
+  // row/total_rows are visual (wrapped), not source lines.
   void ensure_cursor_visible_at_row(size_t row, float viewport_height,
                                     size_t total_rows) {
     const float lh = area_config.line_height;
@@ -228,22 +178,9 @@ struct HasTextInputStateT : BaseComponent {
     scroll_offset_y = std::max(0.f, std::min(scroll_offset_y, max_scroll));
   }
 
-  /// Ensure cursor is visible by adjusting scroll offset
   void ensure_cursor_visible(float viewport_height) {
-    auto pos = cursor_position_rc();
-    float cursor_y = static_cast<float>(pos.row) * area_config.line_height;
-
-    if (cursor_y < scroll_offset_y)
-      scroll_offset_y = cursor_y;
-
-    float cursor_bottom = cursor_y + area_config.line_height;
-    if (cursor_bottom > scroll_offset_y + viewport_height)
-      scroll_offset_y = cursor_bottom - viewport_height;
-
-    float max_scroll = std::max(0.f, static_cast<float>(line_count()) *
-                                             area_config.line_height -
-                                         viewport_height);
-    scroll_offset_y = std::max(0.f, std::min(scroll_offset_y, max_scroll));
+    ensure_cursor_visible_at_row(cursor_position_rc().row, viewport_height,
+                                 line_count());
   }
 
   // A copy of the whole document. Prefer flattened() for a contiguous look
