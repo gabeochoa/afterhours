@@ -1,9 +1,3 @@
-// Hanabi gap #631: one circular radius for every rounded corner. A tab flush
-// against its card takes the card's 13 on the outside and its own 10 on the
-// inside, and no radius makes a circle sit where a continuous corner sits.
-//
-// Capture cannot prove geometry -- a drawn call is an op, a rect and a colour
-// -- so the outline is judged directly and the widgets in pixels.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 
@@ -39,8 +33,6 @@ void begin() {
 Frame scene(bool batched) {
   ui_test::ImmTestHarness h;
   h.begin_frame();
-  // The flush tab, with a border and a shadow, and a gradient card whose
-  // corners are four different numbers.
   div(h.context(), mk(h.root(), 0),
       ComponentConfig{}
           .with_size({pixels(220), pixels(90)})
@@ -83,7 +75,6 @@ Frame scene(bool batched) {
 
 TEST(each_radius_lands_on_its_own_corner) {
   const RectangleType rect{10, 20, 200, 120};
-  // Outline order is top-right, bottom-right, bottom-left, top-left.
   const auto o = rounded_outline(rect, CornerShape{CornerRadii{40, 10, 0, 0}}, 8);
   CHECK(o.count == 36);
   CHECK_APPROX(corner_point(o, 0, 0).x, 200.f);  // TR tangent, 10 in
@@ -92,12 +83,10 @@ TEST(each_radius_lands_on_its_own_corner) {
   CHECK_APPROX(corner_point(o, 1, 0).y, 140.f);
   CHECK_APPROX(corner_point(o, 3, 8).x, 50.f);   // TL tangent, 40 in
   CHECK_APPROX(corner_point(o, 3, 0).y, 60.f);
-  // The mask: 3 TL, 2 TR, 1 BL, 0 BR.
   const CornerRadii masked = CornerRadii{1, 2, 3, 4}.masked(std::bitset<4>(0b1000));
   CHECK(masked.tl == 1 && masked.tr == 0 && masked.br == 0 && masked.bl == 0);
   CHECK((CornerRadii{1, 2, 3, 4}.masked(std::bitset<4>(0b0001)).br == 3));
   CHECK((CornerRadii{1, 2, 3, 4}.masked(std::bitset<4>(0b0010)).bl == 4));
-  // A sharp corner stays sharp when a shadow grows the rect.
   CHECK(CornerRadii({13, 10, 0, 0}).offset(6).br == 0.f);
   CHECK(CornerRadii({13, 10, 0, 0}).offset(6).tl == 19.f);
 }
@@ -116,7 +105,6 @@ TEST(clamping_keeps_the_ratio) {
             .steps == 8);
   CHECK(rounded_outline({0, 0, 100, 50}, CornerShape{CornerRadii::all(10)}, 500)
             .steps == 64);
-  // An inner outline pairs point for point even when a thickness eats a radius.
   const auto outer = rounded_outline({0, 0, 100, 60}, CornerShape{{30, 4, 0, 0}}, 8);
   const auto inner = ::afterhours::detail::inner_outline(
       {0, 0, 100, 60}, CornerShape{{30, 4, 0, 0}}, 8, 10.f);
@@ -129,11 +117,8 @@ TEST(the_continuous_curve_hits_its_targets) {
       rect, CornerShape{CornerRadii::all(80), CornerCurve::Continuous}, 16);
   const auto circ = rounded_outline(rect, CornerShape{CornerRadii::all(80)}, 16);
   CHECK(std::abs(cont.extension - 1.6f) < 0.001f);
-  // It leaves the straight edge 60% earlier...
   CHECK_APPROX(corner_point(cont, 3, 16).x, 128.f);
   CHECK_APPROX(corner_point(circ, 3, 16).x, 80.f);
-  // ...and still sits outside the circle at the diagonal: 0.260r against
-  // 0.293r.
   const Vector2Type d = corner_point(cont, 3, 8);
   CHECK(std::abs(d.x - 80.f * 0.260f) < 0.5f);
   CHECK(std::abs(d.x - d.y) < 0.5f);
@@ -141,13 +126,11 @@ TEST(the_continuous_curve_hits_its_targets) {
   for (size_t i = 0; i < cont.count; ++i)
     CHECK(cont.points[i].x >= -0.01f && cont.points[i].x <= 300.01f &&
           cont.points[i].y >= -0.01f && cont.points[i].y <= 300.01f);
-  // A capsule has no budget, so it degrades into the circular one.
   const auto capsule = rounded_outline(
       {0, 0, 100, 20}, CornerShape{CornerRadii::all(10), CornerCurve::Continuous},
       8);
   CHECK(std::abs(capsule.extension - 1.f) < 0.001f);
   CHECK_APPROX(corner_point(capsule, 0, 8).y, corner_point(capsule, 1, 0).y);
-  // One multiplier for the whole shape, tight side and all.
   const auto tight = rounded_outline(
       {0, 0, 100, 300},
       CornerShape{CornerRadii{40, 40, 10, 10}, CornerCurve::Continuous}, 8);
@@ -163,7 +146,6 @@ TEST(legacy_spellings_resolve_to_nothing) {
   corners.set_corner_curve(CornerCurve::Continuous);
   const auto shape = resolve_corner_shape(corners, {0, 0, 200, 100});
   CHECK(shape && std::abs(shape->radii.tl - 25.f) < 0.01f);
-  // The three radius spellings clear each other, latest call wins.
   ComponentConfig config = ComponentConfig{}
                                .with_corner_radii({13, 10, 0, 0})
                                .with_corner_radius(8.f);
@@ -189,13 +171,10 @@ TEST(continuous_against_circular_in_pixels) {
                          24, Color{255, 255, 255, 255});
   Frame circ = grab();
   if (!cont.shot || !circ.shot) return;
-  // 22px in from the corner: inside the cubic (inset 20.8), outside the
-  // circle (23.4). No radius fixes both at once, which is the gap.
+  // 22px in: inside the cubic (inset 20.8), outside the circle (23.4).
   CHECK(cont.pixel(42, 42).r > 200);
   CHECK(circ.pixel(42, 42).r < 40);
   CHECK(cont.pixel(170, 21).r > 200 && circ.pixel(170, 21).r > 200);
-  // And it bends earlier: at 100px along the top the continuous corner has
-  // already left the edge where the circle is still on it.
   CHECK(circ.pixel(120, 21).r > 200);
 }
 

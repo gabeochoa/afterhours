@@ -605,8 +605,6 @@ struct Theme {
   // backdrop rounds by 180px without anyone asking for it.
   std::optional<float> corner_radius = 8.f;
   int segments = 8;       // Number of segments per rounded corner
-  // Which curve every corner is. Radii stay per widget: a theme with four of
-  // them would tangle every precedence rule and buy nothing.
   CornerCurve corner_curve = CornerCurve::Circular;
 
   // Deprecated: use font_sizing.get(Tier) instead
@@ -753,12 +751,11 @@ public:
     return *this;
   }
 
-  // Set corner segments
   Builder &with_corner_curve(CornerCurve curve) {
     theme_.corner_curve = curve;
     return *this;
   }
-
+  // Set corner segments
   Builder &with_segments(int s) {
     theme_.segments = s;
     return *this;

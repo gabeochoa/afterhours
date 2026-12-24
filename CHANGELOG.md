@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Four corner radii and a continuous curve** (`src/corner_geometry.h`, `with_corner_radii({13, 10, 0, 0})`, `with_corner_curve(CornerCurve::Continuous)`, `Theme::corner_curve`). Fills, borders, gradients, shadows, glow and the focus ring walk one outline, in both renderers and under rotation; radii clamp by the CSS rule so a tight pane keeps the ratio, and the continuous cubic leaves the edge 1.6 radii out and degrades into a circle on a capsule. A widget that names no radii and no curve keeps its exact backend calls. `draw_rectangle_corners`, `_lines` and `_gradient` are the raw forms. Hit testing and child clipping stay rectangular. Covered by `corner_geometry_test`.
+- **Four corner radii and a continuous curve** (`with_corner_radii({13, 10, 0, 0})`, `with_corner_curve(CornerCurve::Continuous)`, `Theme::corner_curve`). Fills, borders, gradients, shadows, glow and the focus ring share one outline in both renderers; widgets that name neither keep their exact legacy calls, and hit testing stays rectangular.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

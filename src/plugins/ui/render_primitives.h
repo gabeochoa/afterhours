@@ -697,6 +697,11 @@ private:
     return out;
   }
 
+  template <typename Data>
+  static void set_corners(Data &data, const CornerShape *shape) {
+    if (shape) { data.corner_shape = *shape; data.custom_corners = true; }
+  }
+
   void log_arena_exhausted(const char *what, size_t bytes) {
     static std::atomic<bool> logged{false};
     if (!logged.exchange(true, std::memory_order_relaxed))
@@ -745,10 +750,7 @@ public:
     auto command = RenderPrimitive::gradient_rectangle(
         rect, from, to, horizontal, layer, entity_id, rotation, rot_center_x,
         rot_center_y, roundness, segments, corners, copy, inner_stops.size());
-    if (shape) {
-      command.data.gradient.corner_shape = *shape;
-      command.data.gradient.custom_corners = true;
-    }
+    set_corners(command.data.gradient, shape);
     commands_.push_back(command);
   }
 
@@ -763,10 +765,7 @@ public:
     auto command = RenderPrimitive::rounded_rectangle(
         rect, fill, roundness, segments, corners, layer, entity_id, rotation,
         rot_center_x, rot_center_y);
-    if (shape) {
-      command.data.rectangle.corner_shape = *shape;
-      command.data.rectangle.custom_corners = true;
-    }
+    set_corners(command.data.rectangle, shape);
     commands_.push_back(command);
   }
 
@@ -780,10 +779,7 @@ public:
         rotation, rot_center_x, rot_center_y);
     command.type = RenderPrimitiveType::Border;
     command.data.outline.edge = edge;
-    if (shape) {
-      command.data.outline.corner_shape = *shape;
-      command.data.outline.custom_corners = true;
-    }
+    set_corners(command.data.outline, shape);
     commands_.push_back(command);
   }
 
@@ -809,10 +805,7 @@ public:
     auto command = RenderPrimitive::rounded_rectangle_outline(
         rect, color, roundness, segments, corners, layer, entity_id,
         thickness, rotation, rot_center_x, rot_center_y);
-    if (shape) {
-      command.data.outline.corner_shape = *shape;
-      command.data.outline.custom_corners = true;
-    }
+    set_corners(command.data.outline, shape);
     commands_.push_back(command);
   }
 

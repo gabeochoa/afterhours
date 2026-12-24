@@ -336,7 +336,6 @@ inline void draw_rectangle_rounded_gradient(const RectangleType rect,
                                       stops, horizontal);
 }
 
-
 namespace detail {
 inline std::string corner_detail(CornerShape shape, int segments) {
   return "radii=" + std::to_string(shape.radii.tl) + "," +
@@ -346,9 +345,7 @@ inline std::string corner_detail(CornerShape shape, int segments) {
          ";segments=" + std::to_string(segments);
 }
 
-// The triangles between two outlines, with the border ring's own ownership
-// rules: a lone edge owns the full arc at both of its ends. `only_edge` is a
-// BorderEdge value, or -1 for the whole ring.
+// A lone edge owns the full arc at both ends; `only_edge` is a BorderEdge or -1.
 template <typename Emit>
 void for_each_rounded_ring_triangle(const RoundedOutline &outer,
                                     const RoundedOutline &inner,
@@ -382,8 +379,7 @@ inline RoundedOutline inner_outline(RectangleType rect, CornerShape shape,
       {rect.x + width, rect.y + width, rect.width - width * 2.f,
        rect.height - width * 2.f},
       CornerShape{shape.radii.offset(-width), shape.curve}, segments);
-  // A lone stroke at a square end extends to the edge instead of leaving
-  // half of a miter unpainted, the fix the scalar border already carries.
+  // Extend a lone stroke at a square end, or half a miter stays unpainted.
   if (only_edge >= 0 && only_edge < 4) {
     const RoundedOutline outer = rounded_outline(rect, shape, segments);
     const std::array<float, 4> radii{outer.radii.tr, outer.radii.br,
@@ -405,19 +401,13 @@ inline RoundedOutline inner_outline(RectangleType rect, CornerShape shape,
 }
 } // namespace detail
 
-// A rect whose corners are four radii and a curve (src/corner_geometry.h).
-// The fan is from the centre: the shape is convex and the centre is inside
-// it, so it tiles without overlap, which matters for a translucent shadow.
-// Raylib's DrawRectangleCustom is not an option here -- its filler strips
-// size themselves from one corner while assuming the neighbour matches, so
-// unequal radii leave holes, and its overlapping strips double-blend.
+// Centre fan, so a translucent fill can't double-blend; raylib's
+// DrawRectangleCustom leaves holes under unequal radii.
 inline void draw_rectangle_corners(const RectangleType rect, CornerShape shape,
                                    const int segments, const Color color) {
   if (capture::enabled()) {
     const std::string text = detail::corner_detail(shape, segments);
     capture::record("rectangle_rounded", rect, color, text.c_str());
-  } else {
-    capture::record("rectangle_rounded", rect, color);
   }
   if (!(rect.width > 0.f) || !(rect.height > 0.f) || color.a == 0)
     return;
@@ -440,8 +430,7 @@ inline void draw_rectangle_corners(const RectangleType rect, CornerShape shape,
   detail::draw_vertex_colored_triangles(points.data(), colors.data(), count);
 }
 
-// A one-pixel ring inside the rect, deterministic across backends where a
-// line strip is not.
+// A one-pixel ring inside the rect; a line strip isn't backend-stable.
 inline void draw_rectangle_corners_lines(const RectangleType rect,
                                          CornerShape shape,
                                          const int segments,
@@ -449,8 +438,6 @@ inline void draw_rectangle_corners_lines(const RectangleType rect,
   if (capture::enabled()) {
     const std::string text = detail::corner_detail(shape, segments);
     capture::record("rectangle_rounded_lines", rect, color, text.c_str());
-  } else {
-    capture::record("rectangle_rounded_lines", rect, color);
   }
   if (!(rect.width > 0.f) || !(rect.height > 0.f) || color.a == 0)
     return;

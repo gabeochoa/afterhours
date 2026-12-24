@@ -544,7 +544,6 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
   } else if (entity.has<HasRoundedCorners>() &&
              (config.corner_radii.has_value() ||
               config.corner_curve.has_value())) {
-    // A restyle naming only the shape.
     auto &corners = entity.get<HasRoundedCorners>();
     if (config.corner_radii.has_value())
       corners.corner_radii = config.corner_radii;

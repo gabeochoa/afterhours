@@ -81,9 +81,6 @@ static inline Color resolve_image_tint(const Entity &entity, float opacity) {
   return colors::opacity_pct(tint, opacity);
 }
 
-// A widget's corners, resolved once for both renderers. `shape` is set only
-// when the widget named radii or a curve; everything else keeps the fraction
-// and the backend calls it always took.
 struct CornerState {
   std::bitset<4> corners;
   float roundness = 0.5f;
@@ -115,8 +112,7 @@ static inline std::optional<std::pair<BorderEdge, BorderSide>> border_stroke(
     bool shaped = false) {
   if (border.is_uniform() && border.top.style == BorderStyle::Solid)
     return std::pair{BorderEdge::All, border.top};
-  // A widget with explicit radii usually has a zero fraction, and its lone
-  // solid edge is still a rounded one.
+  // Explicit radii usually mean a zero fraction, but the edge is still rounded.
   if ((!shaped && roundness <= 0.f) || corners.none()) return {};
   std::optional<std::pair<BorderEdge, BorderSide>> edge;
   const std::array sides{border.top, border.right, border.bottom, border.left};

@@ -670,16 +670,14 @@ struct ComponentConfig {
     corner_radii.reset();
     return *this;
   }
-  /// Four radii in pixels, for a corner that takes its card's radius on one
-  /// side and its own on the other. The mask still gates.
+  /// Four radii in pixels; the corner mask still gates them.
   ComponentConfig &with_corner_radii(CornerRadii radii) {
     corner_radii = radii;
     roundness.reset();
     corner_radius.reset();
     return *this;
   }
-  /// Which curve those radii are. Independent of how the radius was spelled,
-  /// so a theme can make every corner continuous and a widget can opt out.
+  /// Independent of the radius spelling, so a widget can opt out of its theme.
   ComponentConfig &with_corner_curve(CornerCurve curve) {
     corner_curve = curve;
     return *this;
@@ -1463,8 +1461,7 @@ struct ComponentConfig {
 
     if (overrides.has_any_rounded_corners())
       merged.rounded_corners = overrides.rounded_corners;
-    // The radius spellings as a group: whichever the override named wins,
-    // and the others go, or a merged config carries two answers.
+    // One radius spelling wins the merge; the others go.
     if (overrides.corner_radii.has_value()) {
       merged.corner_radii = overrides.corner_radii;
       merged.corner_radius.reset();

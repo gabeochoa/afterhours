@@ -64,10 +64,6 @@ inline void draw_uniform_border(RectangleType rect, float roundness, int segment
   if (draws(0)) join(first_outer, first_inner);
 }
 
-// The same ring for four radii and a curve: the shared outline, an inner one
-// a thickness in with concentric radii, and the ownership rules above. A
-// true offset of a cubic is not a cubic in this family, and chasing one buys
-// sub-pixel accuracy at real complexity cost.
 inline void draw_uniform_border(RectangleType rect, CornerShape shape,
                                 int segments, float thickness, Color color,
                                 BorderEdge edge = BorderEdge::All) {

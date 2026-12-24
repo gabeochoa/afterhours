@@ -196,8 +196,7 @@ struct RenderTooltip : System<UIContext<InputAction>> {
     const auto background = context.theme.raised_surface();
     if (context.theme.corner_curve == CornerCurve::Continuous) {
       const CornerShape shape{
-          CornerRadii::all(std::clamp(roundness, 0.f, 1.f) *
-                           std::min(box.width, box.height) * .5f)
+          CornerRadii::from_roundness(box, roundness)
               .masked(context.theme.rounded_corners),
           context.theme.corner_curve};
       draw_rectangle_corners(box, shape, context.theme.segments, background);
