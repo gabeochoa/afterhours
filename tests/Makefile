@@ -241,6 +241,9 @@ ALL_TESTS := \
 	ui_idle_cost_test \
 	mk_cost_test \
 	cached_singleton_test \
+	core_hygiene_test \
+	core_hygiene_single_render_test \
+	effect_missing_shader_test \
 	press_delay_test \
 	graphics_key_injection_test \
 	e2e_gamepad_test \
@@ -666,6 +669,7 @@ RAYLIB_TESTS := \
 	raw_draw_test \
 	collision_queries_test \
 	effect_uniforms_test \
+	effect_missing_shader_test \
 	texture_raii_test \
 	cpu_image_test \
 	mesh3d_test \
@@ -749,6 +753,7 @@ $(OUT)/entity_mapping_test: ../examples/entity_mapping_test_helper.cpp
 $(OUT)/entity_mapping_test: INCLUDES_T += -I../examples
 $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
+$(OUT)/core_hygiene_single_render_test: CXXFLAGS_T += -DAFTERHOURS_SINGLE_RENDER_PASS
 $(OUT)/graphics_concepts_pedantic_test: CXXFLAGS_T += -Wpedantic -Werror
 $(OUT)/graphics_concepts_pedantic_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
 $(OUT)/sound_volume_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
@@ -940,6 +945,7 @@ $(OUT)/image_metal_test: image_test.cpp ../examples/web/sokol_impl.cc
 
 $(OUT)/blur_shader_test: ../src/plugins/files.cpp
 $(OUT)/effect_uniforms_test: ../src/plugins/files.cpp
+$(OUT)/effect_missing_shader_test: ../src/plugins/files.cpp
 $(OUT)/shader_fallback_test: ../src/plugins/files.cpp
 $(OUT)/sokol_shader_fallback_test: ../src/plugins/files.cpp
 $(OUT)/texture_raii_test: ../src/plugins/files.cpp

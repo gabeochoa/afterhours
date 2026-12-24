@@ -8,7 +8,7 @@
 #include "../../../../ah.h"
 #include "../../shared/vector.h"
 
-// System<Not<SkipMe>> visits every entity that does NOT have SkipMe
+// System<Exists, Not<SkipMe>> visits the entities with Exists and no SkipMe
 // (see the Not<> support in src/core/system.h).
 
 namespace afterhours {
@@ -18,8 +18,10 @@ struct SkipMe : public BaseComponent {};
 
 struct SkipsSkippable : System<Exists, Not<SkipMe>> {
   std::vector<int> visited;
+  // Not<SkipMe> filters, so it doesn't appear here; only the positive
+  // components do. This example used to recheck has<SkipMe>() by hand,
+  // which is how the filter doing nothing went unnoticed.
   void for_each_with(Entity &entity, Exists &, float) override {
-    if (entity.has<SkipMe>()) return;
     visited.push_back(entity.id);
     std::cout << "entity " << entity.id << std::endl;
   }

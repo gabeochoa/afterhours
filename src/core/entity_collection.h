@@ -141,6 +141,28 @@ struct EntityCollection {
     indexed_version = static_cast<std::size_t>(-1);
   }
 
+  // Change an indexed field and say so in the same breath. Invalidation
+  // stays manual -- nothing can intercept `ball.held_by = x` through a
+  // reference -- but it doesn't have to be a second line somebody forgets
+  // at one of the six throw sites. The rebuild is lazy, so a loop of these
+  // still costs one pass, on the next indexed query.
+  //
+  //   coll.mutate_indexed<Ball>(e, [](Ball &b) { b.held_by = hand; });
+  //
+  // A missing component logs and doesn't call the function, rather than
+  // dereferencing nothing.
+  template <typename C, typename Fn>
+  bool mutate_indexed(Entity &e, Fn &&fn) {
+    if (!e.has<C>()) {
+      log_error("mutate_indexed<{}>: entity {} doesn't have the component",
+                type_name<C>(), e.id);
+      return false;
+    }
+    fn(e.get<C>());
+    invalidate_indexes();
+    return true;
+  }
+
   bool indexes_are_fresh() const {
     return indexes.empty() || indexed_version == version;
   }
@@ -587,6 +609,11 @@ struct EntityCollection {
              type_name<Component>(), id);
   }
 
+  // One singleton, on its own new permanent entity. That last part is the
+  // bit worth knowing: a System<WorldState, StepTracker> only matches when
+  // both live on the same entity, so a game whose state shares an entity
+  // wants add_singleton_on or add_singleton_group below, not a pile of
+  // these that quietly stops its systems matching.
   template <typename Component, typename... Args>
   Component &add_singleton(Args &&...args) {
     Entity &ent = createPermanentEntity();
@@ -594,6 +621,30 @@ struct EntityCollection {
     registerSingleton<Component>(ent);
     merge_entity_arrays();
     return cmp;
+  }
+
+  // A singleton on an entity you already have, so several can share one.
+  // Merges like add_singleton does, which is what makes the entity visible
+  // to queries; call it while setting up, not from inside a system.
+  template <typename Component, typename... Args>
+  Component &add_singleton_on(Entity &ent, Args &&...args) {
+    Component &cmp = ent.addComponent<Component>(std::forward<Args>(args)...);
+    registerSingleton<Component>(ent);
+    merge_entity_arrays();
+    return cmp;
+  }
+
+  // Several default-constructed singletons on one new permanent entity,
+  // merged once at the end. Components that need constructor arguments go
+  // on afterwards with add_singleton_on(entity, args...).
+  template <typename... Components> Entity &add_singleton_group() {
+    static_assert(sizeof...(Components) > 0,
+                  "add_singleton_group<> needs at least one component type");
+    Entity &ent = createPermanentEntity();
+    (ent.addComponent<Components>(), ...);
+    (registerSingleton<Components>(ent), ...);
+    merge_entity_arrays();
+    return ent;
   }
 
   template <typename Component> RefEntity get_singleton() const {

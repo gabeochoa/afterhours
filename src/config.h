@@ -38,7 +38,9 @@
 //   AFTER_HOURS_USE_NONE             select none backend (records draw calls)
 //   AFTER_HOURS_ENABLE_E2E_TESTING   e2e input injection + commands
 //   AFTER_HOURS_UI_SINGLE_COLLECTION single UI entity collection
-//   AFTERHOURS_SINGLE_RENDER_PASS    one render pass
+//   AFTERHOURS_SINGLE_RENDER_PASS    render lists run the non-const pass
+//                                    only; const once/for_each overrides
+//                                    don't run (see SystemBase::once)
 //   AFTER_HOURS_DEBUG                debug tooling
 //   AFTER_HOURS_ENABLE_RANDOM        seedable RandomEngine (see below)
 // ---------------------------------------------------------------------------
