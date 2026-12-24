@@ -663,6 +663,11 @@ TEST(telemetry_plugin_installs_and_flushes) {
   int sent = 0;
   TelemetryPlugin plugin;
   plugin.config.enabled = true;
+  // Nothing collects or sends before consent, and the worker thread would
+  // make the count below a race.
+  plugin.config.consent = TelemetryConsent::Allowed;
+  plugin.config.background_flush = false;
+  plugin.config.flush_interval_ms = 0;
   plugin.config.endpoint = "http://example.invalid/telemetry";
   plugin.config.game_version = "plugin-test";
   plugin.provider_factory = [&sent] {
