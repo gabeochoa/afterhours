@@ -3,7 +3,6 @@
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/ui/form_screen.h>
 
-#include <cstdlib>
 #include <map>
 #include <string>
 #include <vector>
@@ -48,7 +47,7 @@ void render_frame(ImmTestHarness &h) {
       h.root(), h.context(), fonts, 0.f);
   graphics::end_frame();
 }
-} // namespace
+}
 
 TEST(screen_lays_out_title_body_and_footer) {
   ImmTestHarness h;
@@ -100,12 +99,10 @@ TEST(change_detection_reads_the_data) {
   auto r = emit();
   CHECK(d.players == 5);
   CHECK(r.changed);
-  CHECK(changes == 1); // the field's own on_change, once
+  CHECK(changes == 1);
   CHECK(!emit().changed);
-  // An external write is next frame's screen, not a change event.
   d.master = 0.2f;
   CHECK(!emit().changed);
-  // A shrunk option list clamps instead of indexing past it.
   d.language = 99;
   emit();
   CHECK(d.language == 2);
@@ -132,7 +129,7 @@ TEST(rows_keep_identity_through_a_leave) {
   emit();
   const auto before = seen;
   CHECK(before.size() == 3);
-  players.erase(players.begin() + 1); // Rosa leaves
+  players.erase(players.begin() + 1);
   emit();
   CHECK(seen.size() == 2);
   CHECK(seen[7] == before.at(7) && seen[12] == before.at(12));
@@ -177,14 +174,7 @@ TEST(screen_renders_pixels) {
     if (shot->pixels[i] > 70 || shot->pixels[i + 1] > 70 ||
         shot->pixels[i + 2] > 90)
       ink++;
-  printf("  settings screen ink pixels: %d\n", ink);
   CHECK(ink > 4000);
-  if (const char *path = std::getenv("AH_GAPS2_SHOT")) {
-    raylib::Image img{const_cast<unsigned char *>(shot->pixels.data()),
-                      shot->width, shot->height, 1,
-                      raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-    CHECK(raylib::ExportImage(img, path));
-  }
 }
 
 int main() {

@@ -1,31 +1,5 @@
 #pragma once
 
-// A table of bindings becomes a screen.
-//
-// The leaves already existed -- setting_row, dropdown, text_input, scroll
-// views -- but every game still hand-wrote the layer above them: split a
-// window into N rows, repeat the label/control block N times, wire each
-// field by hand, notice changes by hand. Pharmasea's settings layer is 551
-// lines of exactly that, and its lobby list advances a y cursor in a loop.
-//
-//   std::vector<form::Field> fields{
-//       form::field_section("Audio"),
-//       form::field_slider("Master volume", data.master_volume),
-//       form::field_dropdown("Language", languages, data.language),
-//       form::field_toggle("Fullscreen", data.fullscreen)
-//           .with_on_change([&] { apply_display(); }),
-//   };
-//   auto r = form::settings_screen(ctx, mk(root), {.title = "Settings"},
-//                                  fields);
-//   if (r.changed) save();
-//   if (r.back) leave();
-//
-// Fields are rebuilt every frame like everything else imm: the descriptor is
-// a table of pointers into the game's data, never a copy of it, so an
-// external write shows up next frame and a control edit lands in the data
-// the same frame. Labels arrive already translated -- the game owns its
-// string table, this owns the rows.
-
 #include <functional>
 #include <string>
 #include <utility>
@@ -65,41 +39,38 @@ struct Field {
 };
 
 inline Field field_section(std::string title) {
-  return {std::move(title), Field::Section{}, {}, {}};
+  return {std::move(title), Field::Section{}};
 }
 inline Field field_slider(std::string label, float &value) {
-  return {std::move(label), Field::Slider{&value}, {}, {}};
+  return {std::move(label), Field::Slider{&value}};
 }
 inline Field field_toggle(std::string label, bool &value) {
-  return {std::move(label), Field::Toggle{&value}, {}, {}};
+  return {std::move(label), Field::Toggle{&value}};
 }
 inline Field field_checkbox(std::string label, bool &value) {
-  return {std::move(label), Field::Checkbox{&value}, {}, {}};
+  return {std::move(label), Field::Checkbox{&value}};
 }
 inline Field field_integer(std::string label, int &value, int lo, int hi) {
-  return {std::move(label), Field::Integer{&value, lo, hi}, {}, {}};
+  return {std::move(label), Field::Integer{&value, lo, hi}};
 }
 inline Field field_dropdown(std::string label,
                             std::vector<std::string> options, size_t &index) {
   return {std::move(label),
-          Field::Options{&index, std::move(options), true}, {}, {}};
+          Field::Options{&index, std::move(options), true}};
 }
 inline Field field_stepper(std::string label,
                            std::vector<std::string> options, size_t &index) {
   return {std::move(label),
-          Field::Options{&index, std::move(options), false}, {}, {}};
+          Field::Options{&index, std::move(options), false}};
 }
 inline Field field_text(std::string label, std::string &value) {
-  return {std::move(label), Field::Text{&value}, {}, {}};
+  return {std::move(label), Field::Text{&value}};
 }
 inline Field field_display(std::string label, std::string value) {
-  return {std::move(label), Field::Display{std::move(value)}, {}, {}};
+  return {std::move(label), Field::Display{std::move(value)}};
 }
 
 namespace detail_screen {
-// The bound value, comparable across one render. Change detection lives here
-// once instead of in every screen: controls differ in whether they report a
-// change on the frame they make it, the data never lies.
 using Snapshot = std::variant<std::monostate, float, bool, int, size_t,
                               std::string>;
 inline Snapshot snapshot_of(const Field &f) {
@@ -118,8 +89,6 @@ inline Snapshot snapshot_of(const Field &f) {
 }
 } // namespace detail_screen
 
-// One field as one row. Returns whether the bound data changed this frame,
-// and runs the field's on_change when it did.
 inline bool render_field(HasUIContext auto &ctx, EntityParent ep_pair,
                          const Field &f) {
   const auto before = detail_screen::snapshot_of(f);
@@ -149,8 +118,6 @@ inline bool render_field(HasUIContext auto &ctx, EntityParent ep_pair,
                                    c.hi, f.icon, colors::soft_blue,
                                    ComponentConfig{}, row);
         } else if constexpr (std::is_same_v<T, Field::Options>) {
-          // An index past a shrunk option list (resolutions, languages)
-          // clamps here rather than in every caller.
           if (!c.options.empty() && *c.index >= c.options.size())
             *c.index = c.options.size() - 1;
           if (c.dropdown)
@@ -186,9 +153,6 @@ inline bool render_field(HasUIContext auto &ctx, EntityParent ep_pair,
   return changed;
 }
 
-// The fields as a column. Row identity is the field's position, which is
-// what a settings table wants: inserting a field mid-table in a later build
-// is a new screen, not a reorder to track.
 inline bool fields(HasUIContext auto &ctx, Entity &parent,
                    const std::vector<Field> &table) {
   bool changed = false;
@@ -214,9 +178,6 @@ struct ScreenResult {
   Entity *body = nullptr; // the scrolling column, for anything extra
 };
 
-// Title, scrolling body, footer. The body scrolls as a whole so a table that
-// outgrows the window needs no second layout, and the footer is outside the
-// scroll so Back is always reachable.
 inline ScreenResult settings_screen(HasUIContext auto &ctx,
                                     EntityParent ep_pair,
                                     const ScreenConfig &screen,
@@ -271,16 +232,6 @@ inline ScreenResult settings_screen(HasUIContext auto &ctx,
   return result;
 }
 
-// A vector as rows. The row function gets a Row to put cells in and the item;
-// identity follows the caller's key through an ImmScope, so a player leaving
-// the middle of a lobby does not hand their widget state to the next player.
-//
-//   form::rows(ctx, mk(root), players,
-//              [](const Player &p) { return p.id; },
-//              [](auto &row, Player &p) {
-//                row.text(p.name);
-//                row.muted(p.ready ? "ready" : "waiting");
-//              });
 template <typename Ctx> struct Row {
   Ctx &ctx;
   Entity &entity;
@@ -330,9 +281,6 @@ ElementResult rows(HasUIContext auto &ctx, EntityParent ep_pair, Items &items,
   return container;
 }
 
-// The migration bridge: one imm screen inside a rectangle a legacy layout
-// already carved. A game with its own rect-based UI moves screen by screen
-// instead of in one rewrite; the screen inside neither knows nor cares.
 template <typename Fn>
 ElementResult in_rect(HasUIContext auto &ctx, EntityParent ep_pair,
                       RectangleType rect, Fn &&fn) {
