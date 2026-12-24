@@ -1,6 +1,3 @@
-// Cards over a virtual list's culled rows, checked in pixels in both
-// renderers: rows clip to the card's interior, the border sits over them
-// and under the scrollbar, and a card nobody built costs no entity.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/ui/systems.h>
@@ -20,19 +17,6 @@ constexpr Color REMOVE{64, 30, 36, 255};
 constexpr Color HEADER{42, 48, 64, 255};
 constexpr Color ESCAPE{255, 0, 255, 255};
 
-constexpr std::array<const char *, 11> DIFF_LINES = {
-    "+  auto regions = cards_for(files);",
-    "-  paint_border_overlay(scroll, files);",
-    "   for (const auto &row : visible_rows) {",
-    "+    clip_to_card(row, regions);",
-    "-    nudge_glyphs_off_the_edge(row);",
-    "     render_line(row);",
-    "+  }",
-    "-  flush_spacers();",
-    "   update_scrollbar();",
-    "+  return regions.size();",
-    "-  return 0;"};
-
 struct Fixture {
   ImmTestHarness h;
   FontManager fonts;
@@ -46,7 +30,6 @@ struct Fixture {
     fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
   }
 
-  // 200 file cards of 12 rows each, 24px rows, a blank row between cards.
   static constexpr size_t CARDS = 200;
   static constexpr size_t ROWS_PER_CARD = 13;
 
@@ -84,20 +67,11 @@ struct Fixture {
                            : in_card % 3 == 1 ? ADD
                            : in_card % 3 == 2 ? REMOVE
                                               : CARD;
-          auto cfg = ComponentConfig{}
-                         .with_size(ComponentSize{percent(1.f), percent(1.f)})
-                         .with_label(in_card == 0
-                                         ? fmt::format("src/plugins/ui/file_{:03}.h",
-                                                       i / ROWS_PER_CARD)
-                                         : std::string(
-                                               DIFF_LINES[(in_card - 1) % 11]))
-                         .with_font_size(15.f)
-                         .with_alignment(TextAlignment::Left)
-                         .with_text_inset(28.f, 0.f)
-                         .with_custom_background(bg)
-                         .with_custom_text_color(Color{220, 226, 238, 255})
-                         .with_skip_tabbing(true);
-          div(h.context(), mk(row, 0), cfg);
+          div(h.context(), mk(row, 0),
+              ComponentConfig{}
+                  .with_size(ComponentSize{percent(1.f), percent(1.f)})
+                  .with_custom_background(bg)
+                  .with_skip_tabbing(true));
           if (escaping_row && in_card == 5)
             div(h.context(), mk(row, 1),
                 ComponentConfig{}
@@ -157,8 +131,6 @@ TEST(only_window_regions_are_built_and_none_is_an_entity) {
   f.build();
   f.build();
   const auto &state = f.list->get<HasVirtualRowRegions>();
-  printf("  built %d rows, %zu regions of %zu\n", f.built_rows,
-         state.built.size(), state.regions.size());
   CHECK(state.regions.size() == 200);
   CHECK(state.built.size() <= 3);
   CHECK(f.built_rows <= 32);
@@ -167,7 +139,6 @@ TEST(only_window_regions_are_built_and_none_is_an_entity) {
     if (e && e->has<UIComponent>() &&
         e->get<UIComponent>().parent == f.list->id)
       children++;
-  // Rows in the window, and nothing per card.
   CHECK(children <= f.built_rows + 1);
 }
 
@@ -180,8 +151,7 @@ TEST(rows_clip_to_the_card_and_the_border_paints_in_both_renderers) {
     const auto pixels = f.render(batched);
     if (pixels.empty())
       return;
-    // List at (80,80), card inset 16/28: the card runs x 96..692 and its
-    // first card y 80..368. The escaping row is card row 5, y 200..224.
+    // Card x 96..692, y 80..368; escaping row y 200..224.
     CHECK(is(px(pixels, 96, 210), EDGE));
     CHECK(is(px(pixels, 689, 210), ESCAPE));
     CHECK(is(px(pixels, 691, 210), EDGE));
@@ -190,11 +160,7 @@ TEST(rows_clip_to_the_card_and_the_border_paints_in_both_renderers) {
     CHECK(is(px(pixels, 300, 80), EDGE));
     CHECK(is(px(pixels, 300, 367), EDGE));
     CHECK(is(px(pixels, 300, 380), BACKDROP));
-    // A row background in the gap between cards would be a card that
-    // outgrew its rows.
     CHECK(count_color(pixels, EDGE) > 1000);
-    printf("  %s: edge %zu escaping %zu\n", batched ? "batched" : "immediate",
-           count_color(pixels, EDGE), count_color(pixels, ESCAPE));
   }
 }
 
@@ -207,8 +173,6 @@ TEST(partly_scrolled_card_has_no_border_across_the_viewport_top) {
     const auto pixels = f.render(batched);
     if (pixels.empty())
       return;
-    // The second card starts 312px into the content, so it is 112px below
-    // the viewport top; the first card's top and bottom are both outside.
     CHECK(!is(px(pixels, 300, 80), EDGE));
     CHECK(!is(px(pixels, 300, 81), EDGE));
     CHECK(is(px(pixels, 96, 120), EDGE));
@@ -293,38 +257,12 @@ TEST(measured_rows_and_gap_place_the_card) {
   CHECK(capture.has_value());
   if (!capture)
     return;
-  // Padding 12, rows 10+40, two gaps of 4: the card starts at 70 and covers
-  // 10+4+40+4+10, so its bottom border is at 137.
+  // Padding 12 + rows 10+40 + two 4px gaps puts the card at y 70..137.
   CHECK(is(px(capture->pixels, 150, 70), EDGE));
   CHECK(is(px(capture->pixels, 150, 137), EDGE));
   CHECK(!is(px(capture->pixels, 150, 66), EDGE));
 }
 
-TEST(showcase_png) {
-  Fixture f;
-  f.build();
-  f.scroll_y = 200.f;
-  f.build();
-  div(f.h.context(), mk(f.h.root(), 5),
-      ComponentConfig{}
-          .with_size(ComponentSize{pixels(560), pixels(30)})
-          .with_absolute_position(80, 34)
-          .with_skip_grid_snap(true)
-          .with_label("200 diff cards, first one scrolled half away")
-          .with_font_size(19.f)
-          .with_custom_text_color(Color{235, 238, 245, 255})
-          .with_custom_background(colors::transparent())
-          .with_alignment(TextAlignment::Left));
-  f.h.layout_only();
-  const auto pixels = f.render(false);
-  CHECK(!pixels.empty());
-  if (pixels.empty())
-    return;
-  raylib::Image img{const_cast<uint8_t *>(pixels.data()), 800, 600, 1,
-                    raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-  CHECK(raylib::ExportImage(img, "/tmp/fh-155.png"));
-  img.data = nullptr;
-}
 
 int main() {
   graphics::Config config;

@@ -83,10 +83,7 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
     found = true;
   }
 
-  // A virtual row's card clips the row and everything in it, through this
-  // same helper, so paint, culling and hit testing cannot disagree about
-  // where the card ends. The clip is the card's interior rectangle; rounding
-  // it needs an offscreen pass this code deliberately does not invent.
+  // Card interior as a rectangle: rounding it would need an offscreen pass.
   {
     const Entity *current = &entity;
     for (int depth = 0; current && depth < 64; depth++) {

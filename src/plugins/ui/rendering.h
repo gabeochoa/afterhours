@@ -623,9 +623,7 @@ struct RowRegionPaint {
   bool background;
 };
 
-// Card backgrounds go right after the list and borders after its last
-// same-layer descendant, so the border is over the rows it clips, under
-// anything the caller raised above them, and never an entity of its own.
+// Backgrounds after the list; borders after its last same-layer descendant.
 template <typename InputAction>
 inline std::vector<RowRegionPaint>
 prepare_row_region_paints(const UIContext<InputAction> &context) {
@@ -665,10 +663,7 @@ prepare_row_region_paints(const UIContext<InputAction> &context) {
 
 inline std::optional<RectangleType>
 row_region_viewport(const Entity &entity) {
-  RectangleType view = entity.get<UIComponent>().rect();
-  if (entity.has<HasUIModifiers>())
-    view = entity.get<HasUIModifiers>().apply_modifier(view);
-  view = apply_ancestor_transform(entity, view);
+  const RectangleType view = on_draw_rect(entity);
   const auto [has_clip, clip] = compute_intersected_clip_rect(entity);
   return has_clip ? intersect_rects(view, clip) : view;
 }

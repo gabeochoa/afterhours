@@ -415,11 +415,7 @@ ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
   return {true, entity};
 }
 
-/// Declare the cards over a virtual list's rows, before building it. Only
-/// regions that meet the built window are kept for paint, and no entity is
-/// created for a card whether it's in the window or not. Call it each frame
-/// the ranges may have changed; an empty span clears them. Regions are
-/// sorted here and shouldn't overlap.
+/// Call before building the list; regions shouldn't overlap, empty clears.
 inline void set_virtual_row_regions(
     Entity &list, std::span<const VirtualRowRegion> regions) {
   auto &state = list.template addComponentIfMissing<HasVirtualRowRegions>();

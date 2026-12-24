@@ -828,9 +828,7 @@ struct HasVirtualListIndex : BaseComponent {
   }
 };
 
-/// A card over rows [first, last) of a virtual list. The rows stay siblings
-/// and stay culled; no container entity exists for the card, in the window
-/// or out of it. Sizes are in the list's row units, like its row heights.
+/// A card over rows [first, last); sizes are in the list's row units.
 struct VirtualRowRegion {
   size_t first = 0;
   size_t last = 0;
@@ -843,8 +841,7 @@ struct VirtualRowRegion {
   std::optional<Color> background;
 };
 
-// Geometry is relative to a built row, the one rect layout is guaranteed to
-// have placed correctly whatever the list's padding, gap and spacer did.
+// Relative to a built row, so padding, gap and spacer can't drift it.
 struct VirtualRowRegionGeometry {
   EntityID anchor = -1;
   float top = 0.f;
