@@ -7,41 +7,20 @@
 
 namespace afterhours::ui::imm {
 
-// A chart over category labels ("Mon", "Tue"), bars or lines. It sits beside
-// line_chart rather than inside it because almost nothing the two plots mean
-// by x is shared: line_chart places a sample proportionally along a numeric
-// extent and answers hover by nearest x, while a category has an order and a
-// name but no distance from its neighbours, so domains, selection ranges and
-// nearest-sample lookup would all be dead weight in one branch or the other.
-// What they do share -- plot bounds, theme colours, the font -- comes from
-// line_chart.h, and the geometry worth testing lives in charts.h.
-//
-// Series never rely on colour alone. Bars stand side by side in series order
-// inside each category's band, lines after the first are dashed with a
-// pattern of their own, and line points alternate circles and squares, which
-// is what lets a reader who can't tell the palette apart still follow a
-// series across the plot.
+// Category labels, bars or lines. Never colour alone: bar order, dashes,
+// alternating point marks carry series identity.
 
 enum class CategoricalMark { Bar, Line };
 
-// The shape a line series marks its points with. Automatic alternates by
-// series, which is the point; naming one is for a chart whose series already
-// have meanings elsewhere in the app.
 enum class ChartPointMark { Automatic, Circle, Square, None };
 
 struct CategoricalSeries {
   std::string name;
-  // Aligned with the data's labels by index. A nonfinite value is a gap: no
-  // bar, and the line breaks there instead of interpolating across a sample
-  // nobody took. Values past the last label aren't drawn, and labels past
-  // the last value are gaps.
+  // By label index; nonfinite is a gap (line breaks).
   std::vector<double> values;
-  // Fully transparent means "pick from the palette", so a chart built from
-  // parsed data doesn't have to invent colours before it can draw.
+  // Transparent = palette.
   Color color{0, 0, 0, 0};
-  // Dash and gap lengths in pixels. Unset is automatic -- the first series
-  // solid, each later one dashed longer than the one before -- and {0, 0}
-  // asks for a solid line outright.
+  // Unset automatic; {0,0} solid.
   std::optional<std::pair<float, float>> dash;
   ChartPointMark point_mark = ChartPointMark::Automatic;
 };
@@ -56,9 +35,6 @@ struct CategoricalChartOptions {
   float label_font_size = 12;
   float stroke_width = 2;
   bool show_legend = true;
-  // Candidates before measured thinning. Eight is what the reference chart
-  // this was ported from uses; the placement pass drops more when the labels
-  // are long or the plot is narrow.
   std::size_t max_axis_labels = 8;
   std::optional<std::pair<double, double>> y_domain;
   std::optional<Color> grid_color;
@@ -68,9 +44,6 @@ struct CategoricalChartOptions {
 
 namespace categorical_chart_detail {
 
-// Distinguishable at a glance and in greyscale roughly ordered dark to
-// light, though the dashes, marks and bar positions are what actually
-// carry identity.
 inline Color palette_color(std::size_t series) {
   static constexpr Color colors[] = {
       {66, 133, 244, 255},  {219, 68, 55, 255},  {15, 157, 88, 255},
@@ -84,8 +57,6 @@ inline Color series_color(const CategoricalSeries &series, std::size_t index) {
   return series.color.a == 0 ? palette_color(index) : series.color;
 }
 
-// Zero dash means solid. The automatic patterns grow with the series index
-// so two dashed lines crossing each other don't read as one.
 inline std::pair<float, float> series_dash(const CategoricalSeries &series,
                                            std::size_t index) {
   if (series.dash)
@@ -113,14 +84,8 @@ inline void draw_point(Vector2Type at, float radius, Color color,
 
 } // namespace categorical_chart_detail
 
-// The data arrives shared and stays that way. A chart's series are content
-// -- up to a few hundred points that didn't change since last frame -- and
-// line_chart's habit of moving its series into the draw lambda means every
-// ComponentConfig clone on the way to the renderer copies them again. Here
-// the callback holds a shared pointer, so a clone costs a refcount. Build
-// the data once where it's parsed or computed, keep it beside whatever
-// produced it, and hand the same pointer over each frame; a null pointer
-// draws the empty text rather than dereferencing anything.
+// Shared data: config clones cost a refcount, not series copies. Null
+// draws empty text.
 inline ElementResult
 categorical_chart(HasUIContext auto &ctx, EntityParent parent,
                   std::shared_ptr<const CategoricalChartData> data,
@@ -145,8 +110,7 @@ categorical_chart(HasUIContext auto &ctx, EntityParent parent,
                                   float size, Color color) {
       draw_text_ex(font, text, {x, y}, size, 1, color);
     };
-    // The same spacing draw_text uses, or the axis gets placed for a
-    // narrower label than the one that lands on screen.
+    // Same spacing as draw_text, or placement measures wrong.
     const auto text_width = [font](const std::string &text, float size) {
       return measure_text(font, text.c_str(), size, 1).x;
     };
@@ -193,17 +157,11 @@ categorical_chart(HasUIContext auto &ctx, EntityParent parent,
       draw_text(text.c_str(), plot.x - 6 - text_width(text, label_size),
                 y - label_size * 0.5f, label_size, text_color);
     }
-    // Zero gets its own line when it falls inside the plot, because with
-    // negative values the baseline is the one grid line a reader measures
-    // everything else against.
     if (domain.low < 0 && domain.high > 0) {
       const float y = value_y(0);
       draw_line_ex({plot.x, y}, {plot.x + plot.width, y}, 1.5f, text_color);
     }
 
-    // Measured thinning: candidates by count first, then placement by the
-    // width these particular labels actually take in this font, so a narrow
-    // chart loses labels instead of overlapping them.
     std::vector<charts::AxisCandidate> candidates;
     for (const std::size_t i : charts::axis_label_indices(
              data->labels.size(), options.max_axis_labels))
@@ -235,8 +193,6 @@ categorical_chart(HasUIContext auto &ctx, EntityParent parent,
         if (bars) {
           draw_rectangle({x, middle - 5, sample, 10}, color);
         } else {
-          // The legend sample carries the dash and the mark as well as the
-          // colour, or the reader is back to matching swatches.
           const auto [dash, gap] = chart_detail::series_dash(series, si);
           const std::vector<Vector2Type> line{{x, middle}, {x + sample, middle}};
           if (dash > 0)
@@ -273,10 +229,7 @@ categorical_chart(HasUIContext auto &ctx, EntityParent parent,
         }
         continue;
       }
-      // One polyline per unbroken run. polyline::draw_dashed carries the
-      // pattern's phase across the joints inside a run, so a dash straddling
-      // a corner stays one dash; a gap in the data starts a fresh pattern,
-      // which is honest, since there's no line there to continue.
+      // Per unbroken run, so dash phase crosses joints, not gaps.
       const auto [dash, gap] = chart_detail::series_dash(series, si);
       std::vector<Vector2Type> run;
       const auto flush = [&] {
@@ -300,7 +253,6 @@ categorical_chart(HasUIContext auto &ctx, EntityParent parent,
         points.push_back(at);
       }
       flush();
-      // Marks last, so a line doesn't paint over the shape that identifies it.
       for (const Vector2Type at : points)
         chart_detail::draw_point(at, radius, color, chart_detail::point_mark(series, si));
     }

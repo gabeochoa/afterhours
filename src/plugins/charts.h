@@ -54,17 +54,10 @@ inline std::optional<std::size_t> nearest_x(std::span<const Point> points, doubl
     return result;
 }
 
-// ---------------------------------------------------------------------------
-// Categorical plots: the x axis is labels ("Mon", "Tue"), not numbers, so
-// position comes from which label a value sits under rather than from a
-// numeric extent. Everything here is pure geometry over fractions and
-// measured widths, which keeps it testable without a font or a backend;
-// ui/line_chart.h's sibling categorical_chart.h is the widget that draws it.
+// Categorical pure geometry (fractions/measured widths, no backend).
 
 struct ValueDomain { double low, high; };
 
-// Fold one value into a domain being built. Nonfinite values are gaps in the
-// data, not extremes of it, so they never widen the axis.
 inline void expand_value_domain(std::optional<ValueDomain> &domain, double value) {
     if (!std::isfinite(value)) return;
     if (!domain) { domain = ValueDomain{value, value}; return; }
@@ -72,11 +65,7 @@ inline void expand_value_domain(std::optional<ValueDomain> &domain, double value
     domain->high = std::max(domain->high, value);
 }
 
-// The domain a plot should actually use. Bars need zero on the axis because
-// their length is the value, and a bar cut off at an arbitrary floor reads as
-// a different number; lines don't, so they keep the data's own extent. A
-// constant series gets room around itself rather than a division by zero,
-// including at magnitudes where half a unit rounds away.
+// Bars include zero (length is value); constants get room, even huge.
 inline ValueDomain finish_value_domain(ValueDomain domain, bool include_zero) {
     if (!std::isfinite(domain.low) || !std::isfinite(domain.high)) return {0, 1};
     if (domain.low > domain.high) std::swap(domain.low, domain.high);
@@ -97,18 +86,12 @@ inline ValueDomain finish_value_domain(ValueDomain domain, bool include_zero) {
     return domain;
 }
 
-// Where a value sits between the domain's ends, clamped to the plot. A gap
-// has no position; callers skip nonfinite values, and 0.5 keeps a caller
-// that forgot from putting NaN into a draw call.
+// Gap -> 0.5, never NaN into a draw.
 inline double value_fraction(double value, ValueDomain domain) {
     if (!std::isfinite(value)) return 0.5;
     return fraction(value, domain.low, domain.high);
 }
 
-// The centre of one category, as a fraction of the plot width. Bars own a
-// band each, so their centres sit inside the plot and two categories centre
-// at a quarter and three quarters. Line points have no width to house, so
-// they spread edge to edge instead, with a lone category in the middle.
 inline double category_fraction(std::size_t index, std::size_t categories, bool banded) {
     if (categories == 0) return 0.5;
     index = std::min(index, categories - 1);
@@ -117,11 +100,6 @@ inline double category_fraction(std::size_t index, std::size_t categories, bool 
     return static_cast<double>(index) / static_cast<double>(categories - 1);
 }
 
-// One bar's slice of its category's band, as fractions of the plot width.
-// Series stand side by side in series order, so position inside the band
-// says which series a bar belongs to and colour isn't carrying it alone.
-// `band_fill` is how much of the band the group uses; the rest is the gap
-// that keeps neighbouring categories from reading as one block.
 struct BarSlot { double x = 0; double width = 0; };
 
 inline BarSlot bar_slot(std::size_t category, std::size_t categories,
@@ -138,10 +116,6 @@ inline BarSlot bar_slot(std::size_t category, std::size_t categories,
             width};
 }
 
-// At most `max_labels` axis candidates, spread evenly and always including
-// both ends. This is only the thinning by count; place_axis_labels below does
-// the thinning by measured width, because eight short labels fit where eight
-// long ones don't.
 inline std::vector<std::size_t> axis_label_indices(std::size_t categories,
                                                    std::size_t max_labels = 8) {
     std::vector<std::size_t> out;
@@ -169,13 +143,7 @@ struct AxisSpot {
     double x = 0; // centre it got
 };
 
-// Place measured axis labels so none overlap: each is centred on its mark and
-// slid inward to stay inside [lo, hi], the last and first are placed before
-// the middles (the ends are what a reader orientates by), and a middle label
-// only appears where it clears both neighbours by `gap`. A crowded axis
-// therefore loses labels instead of stacking them into a smear, which is the
-// failure every hand-rolled version of this ships first. A label wider than
-// the whole range can't be placed honestly, so it's dropped.
+// Ends first, middles only if they clear neighbours; too-wide dropped.
 inline std::vector<AxisSpot> place_axis_labels(std::span<const AxisCandidate> candidates,
                                                double lo, double hi, double gap) {
     struct Spot { std::size_t index; double x, l, h; };

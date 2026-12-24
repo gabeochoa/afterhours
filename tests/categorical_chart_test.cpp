@@ -1,11 +1,3 @@
-// categorical_chart_test.cpp
-// A chart over category labels: grouped bars, dashed lines with point
-// marks, and a label axis that drops labels rather than overlapping them.
-// The geometry is pinned as pure functions in charts.h first, because
-// "these labels don't overlap" is a claim about intervals, then the widget
-// is rendered for real against the none backend and its draw calls read
-// back.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/ui/categorical_chart.h>
@@ -78,9 +70,7 @@ std::vector<DrawCall> ops(ui_test::ImmTestHarness &h, const std::string &op,
   return out;
 }
 
-// The plot the widget actually used, read back off its grid lines rather
-// than recomputed here, so a test can't agree with itself while disagreeing
-// with the drawing.
+// Read plot off grid lines, not recomputed.
 RectangleType plot_of(ui_test::ImmTestHarness &h) {
   const auto grid = ops(h, "line", kGrid);
   if (grid.empty())
@@ -104,16 +94,12 @@ bool all_finite() {
 } // namespace
 
 TEST(bar_centres_sit_in_their_bands) {
-  // The gap's own acceptance case: labels {"a", "b"} put bar centres at a
-  // quarter and three quarters of the plot.
   const auto a = charts::bar_slot(0, 2, 0, 1);
   const auto b = charts::bar_slot(1, 2, 0, 1);
   CHECK_APPROX(static_cast<float>(a.x + a.width / 2), 0.25f);
   CHECK_APPROX(static_cast<float>(b.x + b.width / 2), 0.75f);
   CHECK(a.width > 0 && a.width < 0.5); // a gap between categories
 
-  // Grouped: series stand side by side in order, inside the band, without
-  // touching the next category's group.
   const auto first = charts::bar_slot(1, 3, 0, 3);
   const auto second = charts::bar_slot(1, 3, 1, 3);
   const auto third = charts::bar_slot(1, 3, 2, 3);
@@ -125,7 +111,6 @@ TEST(bar_centres_sit_in_their_bands) {
                static_cast<float>(third.x));
   CHECK(first.x < second.x && second.x < third.x);
 
-  // Nonsense in, nothing out.
   CHECK(charts::bar_slot(0, 0, 0, 1).width == 0);
   CHECK(charts::bar_slot(0, 2, 0, 0).width == 0);
   CHECK(charts::bar_slot(5, 2, 0, 1).width == 0);
@@ -155,7 +140,6 @@ TEST(value_domain_keeps_zero_for_bars_and_room_for_constants) {
   CHECK(bars.low == 0 && bars.high == 15);
   const auto lines = charts::finish_value_domain(*found, false);
   CHECK(lines.low == 5 && lines.high == 15);
-  // All negative still reaches zero, so the bars hang from the top.
   const auto negative = charts::finish_value_domain({-20, -4}, true);
   CHECK(negative.low == -20 && negative.high == 0);
 
@@ -183,8 +167,6 @@ TEST(axis_candidates_keep_the_ends) {
 }
 
 TEST(crowded_axis_drops_labels_instead_of_overlapping_them) {
-  // Forty long labels in a 300px plot. Whatever survives has to be inside
-  // the range and clear of its neighbours by the gap.
   std::vector<charts::AxisCandidate> candidates;
   for (std::size_t i = 0; i < 40; ++i)
     candidates.push_back({i, (static_cast<double>(i) + 0.5) / 40. * 300., 72.});
@@ -198,13 +180,11 @@ TEST(crowded_axis_drops_labels_instead_of_overlapping_them) {
       CHECK(placed[i].x - 36 >= placed[i - 1].x + 36 + 4 - 0.001);
   }
 
-  // Room for everyone means everyone.
   std::vector<charts::AxisCandidate> roomy;
   for (std::size_t i = 0; i < 5; ++i)
     roomy.push_back({i, 50. + static_cast<double>(i) * 100., 30.});
   CHECK(charts::place_axis_labels(roomy, 0, 500, 4).size() == 5);
 
-  // A label centred on the edge slides inside rather than hanging off it.
   const auto edge = charts::place_axis_labels(
       std::vector<charts::AxisCandidate>{{0, 0., 60.}, {1, 300., 60.}}, 0,
       300, 4);
@@ -213,7 +193,6 @@ TEST(crowded_axis_drops_labels_instead_of_overlapping_them) {
     CHECK_APPROX(static_cast<float>(edge[0].x), 30.f);
     CHECK_APPROX(static_cast<float>(edge[1].x), 270.f);
   }
-  // Wider than the whole axis isn't a label that can be placed.
   CHECK(charts::place_axis_labels(
             std::vector<charts::AxisCandidate>{{0, 50., 400.}}, 0, 300, 4)
             .empty());
@@ -239,15 +218,12 @@ TEST(grouped_bars_draw_side_by_side_from_the_zero_baseline) {
       CHECK(a[i].rect.x >= plot.x);
       CHECK(b[i].rect.x + b[i].rect.width <= plot.x + plot.width + 0.5f);
     }
-    // Domain -10..20, so zero sits a third of the way up: the positive bar
-    // ends there and the negative one starts there.
     const float zero = plot.y + (1.f - 10.f / 30.f) * plot.height;
     CHECK_APPROX(a[0].rect.y + a[0].rect.height, zero);
     CHECK_APPROX(a[1].rect.y, zero);
     CHECK_APPROX(a[1].rect.y + a[1].rect.height, plot.y + plot.height);
     CHECK_APPROX(a[2].rect.y, plot.y);
   }
-  // Category labels are the labels, not numbers.
   std::set<std::string> texts;
   for (const auto &call : ops(h, "text", kText))
     texts.insert(call.text);
@@ -295,7 +271,6 @@ TEST(gaps_break_the_line_and_skip_the_bar) {
     draw_chart(h, data_of({"a", "b", "c", "d", "e"},
                           {series_of("s", {1, 2, kNan, 4, 5}, kA)}),
                options_for(CategoricalMark::Line));
-    // Two runs of two points, and no segment reaching across the gap.
     CHECK(ops(h, "line", kA).size() == 2);
     CHECK(ops(h, "circle", kA).size() == 4);
     CHECK(all_finite());
@@ -332,14 +307,12 @@ TEST(empty_single_and_ragged_data_dont_crash_or_draw_nan) {
     CHECK(all_finite());
   }
   {
-    // Series present, but every value a gap.
     ui_test::ImmTestHarness h;
     draw_chart(h, data_of({"Mon"}, {series_of("s", {kNan}, kA)}), empty_options);
     CHECK(ops(h, "rectangle", kA).empty());
     CHECK(all_finite());
   }
   {
-    // One category, one bar, in the middle.
     ui_test::ImmTestHarness h;
     draw_chart(h, data_of({"Only"}, {series_of("s", {3}, kA)}), empty_options);
     const RectangleType plot = plot_of(h);
@@ -350,7 +323,6 @@ TEST(empty_single_and_ragged_data_dont_crash_or_draw_nan) {
                    plot.x + plot.width / 2);
   }
   {
-    // One point is a mark with no line to draw.
     ui_test::ImmTestHarness h;
     draw_chart(h, data_of({"Only"}, {series_of("s", {3}, kA)}),
                options_for(CategoricalMark::Line));
@@ -359,7 +331,6 @@ TEST(empty_single_and_ragged_data_dont_crash_or_draw_nan) {
     CHECK(all_finite());
   }
   {
-    // Ragged: one series short, one long, labels in the middle.
     ui_test::ImmTestHarness h;
     draw_chart(h,
                data_of({"a", "b", "c"},
@@ -371,7 +342,6 @@ TEST(empty_single_and_ragged_data_dont_crash_or_draw_nan) {
     CHECK(all_finite());
   }
   {
-    // Constant and zero series keep a plot rather than dividing by zero.
     ui_test::ImmTestHarness h;
     draw_chart(h, data_of({"a", "b"}, {series_of("s", {0, 0}, kA)}),
                empty_options);
@@ -381,9 +351,6 @@ TEST(empty_single_and_ragged_data_dont_crash_or_draw_nan) {
 }
 
 TEST(drawn_axis_labels_never_overlap) {
-  // The harness measures text at half the font size per character, so the
-  // test can rebuild the intervals the widget placed. Twenty-four long
-  // labels in a 340px chart is well past what fits.
   std::vector<std::string> labels;
   std::vector<double> values;
   for (int i = 0; i < 24; ++i) {
@@ -422,9 +389,6 @@ TEST(the_draw_callback_shares_the_data_rather_than_copying_it) {
                     ComponentConfig{}
                         .with_size({pixels(480), pixels(220)})
                         .with_transparent_bg());
-  // The caller drops its pointer before the frame renders. A copied series
-  // would still draw, so the assertion that matters is that the very same
-  // allocation is the one being kept alive.
   data.reset();
   const auto held = weak.lock();
   CHECK(held != nullptr);
@@ -447,7 +411,6 @@ TEST(the_legend_sample_carries_the_dash_and_the_mark) {
   for (const auto &call : ops(h, "text", kText))
     texts.insert(call.text);
   CHECK(texts.count("Read") && texts.count("Unread"));
-  // Two plot marks plus the one in the legend, for each series.
   CHECK(ops(h, "circle", kA).size() == 3);
   CHECK(ops(h, "rectangle", kB).size() == 3);
 }

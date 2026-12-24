@@ -279,22 +279,15 @@ inline RectangleType get_collision_rec(RectangleType a, RectangleType b) {
   const float y2 = std::min(a.y + a.height, b.y + b.height);
   return RectangleType{x1, y1, x2 - x1, y2 - y1};
 }
-// Recorded as the circle's bounding box, the way circle_lines already is:
-// a chart that marks its points with circles has nothing else for a test to
-// read, and logging an error per point made this backend noisy enough
-// that nobody would notice a real one.
-inline void draw_circle(int center_x, int center_y, float radius, Color color) {
-  capture::record("circle",
-                  RectangleType{static_cast<float>(center_x) - radius,
-                                static_cast<float>(center_y) - radius,
-                                2 * radius, 2 * radius},
-                  color, "");
-}
 inline void draw_circle_v(Vector2Type center, float radius, Color color) {
   capture::record("circle",
                   RectangleType{center.x - radius, center.y - radius,
                                 2 * radius, 2 * radius},
                   color, "");
+}
+inline void draw_circle(int center_x, int center_y, float radius, Color color) {
+  draw_circle_v({static_cast<float>(center_x), static_cast<float>(center_y)},
+                radius, color);
 }
 inline void draw_circle_lines(int, int, float, Color) {
   log_error("@notimplemented draw_circle_lines");
