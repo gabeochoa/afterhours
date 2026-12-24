@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Rounded rectangles take a radius in pixels** (`draw_rectangle_rounded_radius`, `draw_rectangle_rounded_lines_radius`, `draw_rectangle_rounded_rotated_radius` in `drawing_helpers.h`), beside the fraction spellings rather than instead of them, with a corner mask on all three. `roundness_for_px` also stops capping at 0.5: roundness is a fraction of half the short side, so that cap was a quarter of it and the existing `_px` helpers could not draw a capsule at all. A `_px` shape that asked for more than a quarter of its short side gets rounder, by the amount it was asking for. Covered by `rounded_radius_test`.
+- **Rounded rectangles take a radius in pixels**, with fill, outline and rotated forms accepting a corner mask. The existing `_px` helpers also use the correct cap now, so they can finally draw a capsule.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

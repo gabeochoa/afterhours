@@ -1,9 +1,4 @@
-// Hanabi gap #669: the rounded-rectangle primitive takes a radius in
-// pixels. Roundness is a fraction of half the short side, so a capsule is 1
-// and a 6px corner on a 22px track is 12/22; the pixel helpers that existed
-// capped that fraction at 0.5, a quarter of the short side, so they could
-// not draw a capsule at all. Judged in pixels on raylib, because the
-// recorded-call backends do not carry the corner.
+// Raylib pixels: recorded-call backends do not carry the corner.
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
 
@@ -32,9 +27,7 @@ struct Frame {
         (static_cast<size_t>(y) * shot->width + static_cast<size_t>(x)) * 4;
     return shot->pixels[i] > 128;
   }
-  // Raylib strokes a rounded outline outward from the rect and sokol
-  // inward, which predates this gap; a band asks whether the edge is there
-  // without pinning either backend's side of it.
+  // Band, not exact edge: raylib strokes outlines outward, sokol inward.
   bool any(int x0, int y0, int x1, int y1) const {
     for (int y = y0; y <= y1; ++y)
       for (int x = x0; x <= x1; ++x)
@@ -44,9 +37,8 @@ struct Frame {
   }
   int count() const {
     int n = 0;
-    for (int y = 0; y < shot->height; ++y)
-      for (int x = 0; x < shot->width; ++x)
-        n += painted(x, y) ? 1 : 0;
+    for (size_t i = 0; i < shot->pixels.size(); i += 4)
+      n += shot->pixels[i] > 128 ? 1 : 0;
     return n;
   }
 };
@@ -64,7 +56,6 @@ const Color kInk{255, 255, 255, 255};
 } // namespace
 
 int main() {
-  // The conversion itself, including the two spellings the gap shipped wrong.
   check(near(roundness_for_px({0, 0, 44, 26}, 13), 1.f),
         "a capsule is 1, not a half");
   check(near(roundness_for_px({0, 0, 120, 22}, 6), 12.f / 22.f),
@@ -89,8 +80,6 @@ int main() {
   if (!graphics::init(config))
     return 1;
 
-  // A capsule: the corner pixel the old cap painted is outside the end
-  // circle, and the end itself reaches the rect's edge at mid-height.
   Frame capsule = draw(
       [] { draw_rectangle_rounded_radius({20, 20, 160, 44}, 22, kInk, 16); });
   check(!capsule.painted(24, 24), "capsule corner is cut to the end circle");
@@ -98,13 +87,10 @@ int main() {
         "capsule ends reach both edges");
   check(capsule.painted(100, 21) && capsule.painted(100, 62),
         "capsule keeps its full height in the middle");
-  // Asking past the pill draws the pill, pixel for pixel.
   Frame over = draw(
       [] { draw_rectangle_rounded_radius({20, 20, 160, 44}, 500, kInk, 16); });
   check(over.count() == capsule.count(), "an over-large radius is the capsule");
 
-  // One radius, two heights: the cut at the corner is the same size, which
-  // is the whole point of saying pixels.
   Frame two = draw([] {
     draw_rectangle_rounded_radius({20, 20, 160, 22}, 6, kInk, 12);
     draw_rectangle_rounded_radius({20, 80, 300, 160}, 6, kInk, 12);
@@ -115,8 +101,6 @@ int main() {
     check(two.painted(40, top + 1), "the top edge is where the rect says");
   }
 
-  // The radius spelling is the fraction call with the arithmetic done: same
-  // pixels as handing the backend 26/50 by hand.
   Frame by_radius = draw(
       [] { draw_rectangle_rounded_radius({30, 30, 180, 50}, 13, kInk, 12); });
   Frame by_fraction = draw([] {
@@ -126,8 +110,6 @@ int main() {
   check(by_radius.count() == by_fraction.count(),
         "radius 13 paints what the hand conversion paints");
 
-  // Corner mask, fill and thick outline: top round, bottom sharp. The thick
-  // partial outline has no backend call, so it is the one worth pinning.
   const std::bitset<4> top_only(0b1100);
   Frame masked = draw([&] {
     draw_rectangle_rounded_radius({20, 20, 140, 80}, 20, kInk, 12, top_only);
@@ -145,7 +127,6 @@ int main() {
         "outline runs along the top");
   check(!outline.painted(90, 60), "an outline is not a fill");
 
-  // All-corners outline and the _px spellings still draw.
   Frame ring = draw([] {
     draw_rectangle_rounded_lines_radius({20, 20, 140, 80}, 20, 3, kInk, 12);
     draw_rectangle_rounded_px({200, 20, 100, 26}, 13, kInk, 12);
@@ -157,8 +138,6 @@ int main() {
         "draw_rectangle_rounded_px can draw a capsule now");
   check(ring.any(250, 77, 250, 82), "draw_rectangle_rounded_lines_px still draws");
 
-  // Rotated: a horizontal capsule turned a quarter turn is a vertical one,
-  // and nothing is left where the unrotated rect was.
   Frame turned = draw([] {
     draw_rectangle_rounded_rotated_radius({180, 130, 140, 40}, 20, kInk, 90,
                                           16);
