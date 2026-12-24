@@ -229,6 +229,44 @@ TEST(truncate_text_custom_limit) {
   CHECK(truncate_text("abcdefgh", 3) == "abc...");
 }
 
+TEST(dump_text_is_valid_utf8_whatever_the_label_held) {
+  const std::string replacement = "\xEF\xBF\xBD";
+  CHECK(xml_escape(std::string("a\xFF\xFEz", 4)) ==
+        "a" + replacement + replacement + "z");
+  CHECK(xml_escape(std::string("a\0b\x01" "c", 5)) ==
+        "a" + replacement + "b" + replacement + "c");
+  CHECK(xml_escape("a\tb\nc\rd") == "a&#9;b&#10;c&#13;d");
+  CHECK(is_valid_utf8(xml_escape(std::string("\xE0\x80\x80\xC3", 4))));
+  CHECK(xml_escape("caf\xC3\xA9") == "caf\xC3\xA9");
+}
+
+TEST(truncate_text_never_cuts_a_codepoint) {
+  std::string text(79, 'x');
+  text += "\xF0\x9F\x98\x80";
+  text += "tail";
+  CHECK(truncate_text(text) == std::string(79, 'x') + "...");
+  std::string fits(76, 'x');
+  fits += "\xF0\x9F\x98\x80";
+  fits += "tail";
+  CHECK(truncate_text(fits) == fits.substr(0, 80) + "...");
+  CHECK(is_valid_utf8(truncate_text(std::string(100, '\xFF'))));
+}
+
+TEST(dump_ui_survives_a_binary_label) {
+  ImmTestHarness h;
+  div(h.context(), mk(h.root(), 0),
+      ComponentConfig{}
+          .with_size({pixels(200), pixels(30)})
+          .with_label(std::string("bin\xFF\x00\x1B[31m\xC3", 11))
+          .with_debug_name("binary_row"));
+  h.layout_only();
+  const std::string xml = h.dump();
+  CHECK(is_valid_utf8(xml));
+  CHECK(xml.find('\0') == std::string::npos);
+  CHECK(xml.find("binary_row") != std::string::npos);
+  CHECK(xml.find("bin") != std::string::npos);
+}
+
 // ============================================================================
 // Tests: low-level dump_ui_node
 // ============================================================================
