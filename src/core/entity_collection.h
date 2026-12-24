@@ -967,16 +967,8 @@ public:
     return permanent_ids.contains(id);
   }
 
-  // Install a fully decoded world whose entities carry chosen ids, as a
-  // save or a peer supplied them. replace_all_entities alone isn't safe
-  // for this: a restored id can still sit in the process-wide free list
-  // or past the generator, so the next createEntity hands it out again,
-  // and a rebuilt slot table restarts generations at one, which lets an
-  // old handle resolve to whatever took its slot. This claims the ids,
-  // moves every slot generation past the old world's, and restores
-  // permanency. False leaves the collection untouched. No handle from
-  // before the restore survives it, and singleton registrations clear
-  // with the rest of the runtime state, so re-register afterwards.
+  // Claims ids from free list/generator and moves generations past old world.
+  // False leaves collection untouched; old handles and singletons do not survive.
   bool restore_entities(Entities new_entities,
                         const std::vector<EntityID> &permanent = {}) {
     std::unordered_set<EntityID> ids;

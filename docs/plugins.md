@@ -269,9 +269,7 @@ Cleanup merges pending entities, releases resources while the level still exists
 
 ## World blobs
 
-`src/plugins/world_blob.h` turns a whole entity collection into one byte blob and back, for save slots and network sync. Choose this only when you really want every runtime component. A game with a curated save shape still wants `snapshot.h` DTOs or its own JSON, because this blob's promise is the opposite one: the world comes back as it was.
-
-The component tuple is the schema, and each component says which fields travel:
+`src/plugins/world_blob.h` restores a whole collection as it was; curated saves still want `snapshot.h` DTOs or JSON. Tuple is schema:
 
 ```cpp
 struct Pos : BaseComponent {
@@ -287,8 +285,8 @@ auto result = Save::decode(world, *blob, options);
 if (!result) log_error("{}", result.message);
 ```
 
-Fields can be fixed-width integers, enums, `bool`, `float`, `double`, strings, vectors, arrays, optionals, pairs and bitsets, or structs of your own with the same `serialize_blob`. For a type you don't own, specialize `world_blob::Codec<T>`. Anything else won't compile, `EntityHandle` included: handles don't survive a restore because slots and generations are rebuilt, so store `EntityID`s and resolve them in the fixup, which runs after the restore for exactly that job.
+Supported fields: fixed-width integers, enums, bool, float/double, strings, vectors, arrays, optionals, pairs, bitsets, `serialize_blob` structs, or `world_blob::Codec<T>`. `EntityHandle` will not compile; store `EntityID`s and resolve in fixup.
 
-Entity ids, types, tags and permanency travel. Cleanup-flagged entities don't, components outside the tuple don't, and singleton registrations clear with the rest of the runtime state, so re-register them in the fixup. `encode_dynamic_only` leaves out whatever `is_static` claims and the decoder keeps its own copies, which is how a periodic sync avoids resending the walls. Decoding builds the whole world away from the live collection first, so any refusal leaves the live world untouched.
+Ids/types/tags/permanency travel; cleanup, out-of-tuple components, and singleton registrations do not. `encode_dynamic_only` preserves receiver statics. Decode builds away from live world, so refusals leave it untouched.
 
-Positional payloads can't cross a layout change, and this decoder won't pretend otherwise. The blob carries a checksum over the tuple's type names, so adding, removing, renaming or reordering a component gets a `SchemaMismatch` instead of a misread. It can't see inside a component, though, which is why you bump `schema_version` when fields change. Migrating an old save to a new schema is your envelope's job, not this decoder's.
+Tuple type-name checksum refuses component add/remove/rename/reorder as `SchemaMismatch`; bump `schema_version` for field changes. Migration is the game's envelope.

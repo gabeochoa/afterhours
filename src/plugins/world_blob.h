@@ -1,10 +1,6 @@
 #pragma once
 
-// A whole entity collection as one byte blob, for save slots and network
-// sync. The component tuple is the schema: the blob carries its checksum
-// and the game's schema version, and decode refuses a mismatch instead of
-// reading one layout as another. Migration between versions isn't here;
-// that envelope is a separate, game-owned decision.
+// Tuple checksum plus schema version; migration stays game-owned.
 
 #include <algorithm>
 #include <array>
@@ -28,14 +24,11 @@
 
 namespace afterhours::world_blob {
 
-// Non-intrusive codec for a type you can't add serialize_blob to. Games
-// specialize this; the primary template stays undefined on purpose.
+// Specialize for types you cannot add serialize_blob to.
 template <typename T> struct Codec;
 
 struct Options {
-  // Bump this whenever a component's fields change. The tuple checksum
-  // catches components appearing, vanishing or moving, and it can't see
-  // inside one.
+  // Bump when component fields change; checksum cannot see inside.
   std::uint32_t schema_version = 1;
   std::size_t max_payload_bytes = std::size_t{64} << 20;
   std::function<bool(const Entity &)> is_static;
@@ -128,9 +121,7 @@ struct is_pair<std::pair<A, B>> : std::true_type {};
 template <typename T> struct is_bitset : std::false_type {};
 template <std::size_t N> struct is_bitset<std::bitset<N>> : std::true_type {};
 
-// Little endian, always. A save written on one machine shouldn't depend
-// on that machine's byte order, and positional fields have no names to
-// recover from if it does.
+// Little endian always.
 template <typename Archive, typename T> bool serialize_unsigned(Archive &a, T &v) {
   if constexpr (Archive::READING) {
     auto bytes = a.take(sizeof(T));
@@ -223,9 +214,7 @@ bool serialize_value(Archive &a, T &v) {
     if (!serialize_count(a, n))
       return false;
     if constexpr (Archive::READING) {
-      // A count can't be trusted just because the payload hashed right,
-      // and elements that serialize to nothing aren't bounded by what's
-      // left to read.
+      // Zero-byte elements are not bounded by remaining payload.
       if (n > (std::size_t{1} << 24))
         return false;
       v.clear();
@@ -312,7 +301,7 @@ inline constexpr std::uint64_t checksum_append(std::uint64_t h,
   return (h ^ 0) * CORE_HASH_PRIME;
 }
 
-} // namespace detail
+}
 
 template <typename Components> struct World;
 
@@ -330,8 +319,6 @@ template <typename... Components> struct World<std::tuple<Components...>> {
   static constexpr std::size_t COUNT = sizeof...(Components);
   static constexpr std::size_t MASK_WORDS = (COUNT + 63) / 64;
 
-  // Type names in tuple order, so adding, deleting, renaming or reordering
-  // a component changes the checksum a peer sees.
   static consteval std::uint64_t checksum() {
     std::uint64_t h = CORE_HASH_OFFSET_BASIS;
     h = detail::checksum_append(h, "afterhours.world_blob.v1");
@@ -345,8 +332,6 @@ template <typename... Components> struct World<std::tuple<Components...>> {
     return encode_mode(collection, options, false);
   }
 
-  // Leaves out whatever is_static claims. The receiving side keeps its
-  // own static entities, which is how a periodic sync stays small.
   static std::optional<std::vector<std::uint8_t>>
   encode_dynamic_only(EntityCollection &collection,
                       const Options &options = {}) {
@@ -355,9 +340,7 @@ template <typename... Components> struct World<std::tuple<Components...>> {
     return encode_mode(collection, options, true);
   }
 
-  // Decodes the whole blob away from the live world first, so a corrupt
-  // final entity can't leave half a world behind. After the restore the
-  // fixup runs against the live collection, where ids resolve again.
+  // Decode away from live world; fixup after ids resolve.
   static DecodeResult decode(EntityCollection &collection,
                              std::span<const std::uint8_t> blob,
                              const Options &options = {}) {
@@ -460,8 +443,7 @@ template <typename... Components> struct World<std::tuple<Components...>> {
                       "world_blob: entity record version doesn't match");
       if (entity_flags & ~std::uint8_t{1})
         return refuse(DecodeError::Corrupt, "world_blob: unknown entity flags");
-      // The id indexes the collection's id table, so a wild one is an
-      // allocation, not just a number.
+      // Id indexes a table, so wild ids are allocations.
       if (id < 0 || id > (1 << 24) || !seen.insert(id).second)
         return refuse(DecodeError::Corrupt,
                       "world_blob: entity id is negative, duplicated or "
@@ -479,7 +461,7 @@ template <typename... Components> struct World<std::tuple<Components...>> {
           return refuse(DecodeError::Corrupt,
                         "world_blob: presence mask names a component the "
                         "tuple doesn't have");
-      if (!read_components(reader, *entity, mask,
+      if (!serialize_components(reader, *entity, mask,
                            std::index_sequence_for<Components...>{}))
         return refuse(DecodeError::Corrupt,
                       "world_blob: component payload didn't decode");
@@ -492,8 +474,7 @@ template <typename... Components> struct World<std::tuple<Components...>> {
                     "world_blob: bytes left over after the last entity");
 
     if (dynamic_only) {
-      // Merged and pending alike, without merging: a refusal here has to
-      // leave the live world exactly as it found it.
+      // Merged and pending, without merging before possible refusal.
       Entities preserved;
       const Entities *lists[] = {&collection.get_entities(),
                                  &collection.get_temp()};
@@ -509,8 +490,7 @@ template <typename... Components> struct World<std::tuple<Components...>> {
           preserved.push_back(sp);
         }
       for (const auto &sp : preserved) {
-        // The restored world belongs to no level load, preserved walls
-        // included. Their old stamp would let a dead load destroy them.
+        // Preserved entities belong to no dead level load.
         sp->level_scope_id = NO_LEVEL_SCOPE;
         if (collection.is_permanent(sp->id))
           permanent.push_back(sp->id);
@@ -536,26 +516,23 @@ private:
      ...);
   }
 
-  template <std::size_t... Is>
-  static bool write_components(Writer &writer, Entity &entity,
-                               const std::array<std::uint64_t, MASK_WORDS> &mask,
-                               std::index_sequence<Is...>) {
-    bool ok = true;
-    (((mask[Is / 64] >> (Is % 64)) & 1
-          ? ok = ok && detail::serialize_value(writer, entity.get<Components>())
-          : ok),
-     ...);
-    return ok;
+  template <typename Archive, typename C>
+  static C &component(Entity &entity) {
+    if constexpr (Archive::READING)
+      return entity.addComponent<C>();
+    else
+      return entity.get<C>();
   }
 
-  template <std::size_t... Is>
-  static bool read_components(Reader &reader, Entity &entity,
-                              const std::array<std::uint64_t, MASK_WORDS> &mask,
-                              std::index_sequence<Is...>) {
+  template <typename Archive, std::size_t... Is>
+  static bool serialize_components(
+      Archive &archive, Entity &entity,
+      const std::array<std::uint64_t, MASK_WORDS> &mask,
+      std::index_sequence<Is...>) {
     bool ok = true;
     (((mask[Is / 64] >> (Is % 64)) & 1
-          ? ok = ok &&
-                 detail::serialize_value(reader, entity.addComponent<Components>())
+          ? ok = ok && detail::serialize_value(
+                           archive, component<Archive, Components>(entity))
           : ok),
      ...);
     return ok;
@@ -593,7 +570,7 @@ private:
                         entity->tags);
       for (auto &word : mask)
         ok = ok && payload(word);
-      if (!ok || !write_components(payload, *entity, mask,
+      if (!ok || !serialize_components(payload, *entity, mask,
                                    std::index_sequence_for<Components...>{}))
         return std::nullopt;
       if (payload.bytes.size() > options.max_payload_bytes)
@@ -615,4 +592,4 @@ private:
   }
 };
 
-} // namespace afterhours::world_blob
+}

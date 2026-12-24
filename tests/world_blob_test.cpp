@@ -66,7 +66,6 @@ struct Marker : BaseComponent {
   static bool serialize_blob(auto &, Marker &) { return true; }
 };
 
-// Stands in for a library component the game can't add a method to.
 struct Foreign : BaseComponent {
   std::uint64_t stamp = 0;
 };
@@ -75,7 +74,7 @@ struct RuntimeOnly : BaseComponent {
   void *cache = nullptr;
 };
 
-} // namespace
+}
 
 template <> struct wb::Codec<Foreign> {
   static bool serialize(auto &a, Foreign &self) { return a(self.stamp); }
@@ -106,9 +105,7 @@ Entity *find(EntityCollection &c, EntityID id) {
   return found ? found.value() : nullptr;
 }
 
-// The header is fixed at 21 bytes, so a test can rewrap an edited payload
-// with a correct hash. A hash catches accidents, not a peer who means it,
-// and the decoder has to refuse those too.
+// Correct-hash crafted payloads: hash catches accidents, not peers.
 Bytes rewrap(const Bytes &payload, bool compressed = false) {
   Bytes blob = {'A', 'H', 'W', 'B'};
   wb::Writer writer;
@@ -136,7 +133,7 @@ void put32(Bytes &bytes, std::size_t at, std::uint32_t value) {
     bytes[at + i] = static_cast<std::uint8_t>(value >> (8 * i));
 }
 
-} // namespace
+}
 
 int main() {
   std::printf("Running world blob tests...\n\n");
@@ -224,8 +221,6 @@ int main() {
         find(target, pending_id)->get<HasName>().name() == "pending");
   CHECK(Save::encode(target) == blob); // a round trip, not an approximation
 
-  // Incompressible payloads go out raw, and a compressed one reads back
-  // whether or not this build's compressor would have chosen it.
   EntityCollection noisy;
   std::string noise;
   std::uint32_t r = 4242;
@@ -240,7 +235,6 @@ int main() {
   CHECK(Save::decode(inflated, rewrap(payload_of(*blob), true)).ok());
   CHECK(Save::encode(inflated) == blob);
 
-  // Dynamic-only keeps the client's walls exactly as they were.
   EntityCollection client;
   CHECK(Save::decode(client, *blob).ok());
   find(client, wall_id)->get<Pos>().x = 999.f;
@@ -260,7 +254,6 @@ int main() {
   CHECK(find(client, local_id) == nullptr);
   CHECK(client.is_permanent(settings_id));
 
-  // Every refusal leaves the live world byte for byte as it was.
   const auto before = Save::encode(client);
   auto untouched = [&] { return Save::encode(client) == before; };
   auto refused = [&](const Bytes &bad, const wb::Options &options = {}) {
@@ -290,7 +283,6 @@ int main() {
         wb::DecodeError::SchemaMismatch);
   CHECK(untouched());
 
-  // A reordered tuple, and crafted payloads with a correct hash.
   using Reordered =
       wb::World<std::tuple<HasName, Pos, Traits, Holder, Marker, Foreign>>;
   CHECK(Reordered::decode(client, *blob).error ==
@@ -323,8 +315,6 @@ int main() {
         wb::DecodeError::VersionMismatch);
   CHECK(untouched());
 
-  // A preserved wall and a decoded entity can't share an id. The wall
-  // loses its tag on the server, so the next sync carries it as dynamic.
   EntityCollection split;
   CHECK(Save::decode(split, *blob).ok());
   EntityCollection server;
@@ -335,8 +325,6 @@ int main() {
   CHECK(clashed && !Save::decode(split, *clashed, wall_options()).ok());
   CHECK(Save::encode(split) == split_before);
 
-  // Fixups run once ids resolve again, which is what makes a dangling
-  // held item and a cleared singleton registration repairable.
   EntityCollection dangling;
   CHECK(Save::decode(dangling, *blob).ok());
   find(dangling, customer_id)->get<Holder>().held = 424242;
@@ -352,7 +340,6 @@ int main() {
   CHECK(find(dangling, customer_id)->get<Holder>().held == -1);
   CHECK(!dangling.has_singleton<Marker>());
 
-  // Restored ids are claimed, so new entities don't recycle a live one.
   EntityCollection claimed_source;
   Entity &only = claimed_source.createEntity();
   only.addComponent<Pos>();
@@ -367,7 +354,6 @@ int main() {
   CHECK(fresh.id != claimed_id);
   CHECK(find(claimed, claimed_id) != nullptr);
 
-  // A peer whose ids ran ahead of this process gets the same treatment.
   EntityCollection ahead_source;
   Entity &ahead = ahead_source.createEntity();
   ahead.addComponent<Pos>();
