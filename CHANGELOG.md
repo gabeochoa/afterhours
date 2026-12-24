@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Headless raylib reports a frame time and FPS.** Both read zero from a window that never opened; they derive from the simulated step now, so `get_fps()` is frames per simulated second (30 at time scale 2) and a HUD or E2E expectation needs no second clock. Sokol headless keeps its fixed 1/60 step.
+- **Headless raylib reports a frame time and FPS,** derived from the simulated step; sokol headless keeps its fixed 1/60 step.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

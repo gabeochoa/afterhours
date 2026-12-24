@@ -579,9 +579,7 @@ struct RaylibPlatformAPI {
     return raylib::GetScreenHeight();
   }
   static float get_frame_time() {
-    // Headless never opened a window, so raylib's frame clock reads zero
-    // forever. The simulated step is the frame time there: it is what
-    // get_delta_time reports and what get_time advances by.
+    // Raylib's frame clock needs a window; headless uses its simulated step.
     if (raylib_backend::raylib_is_headless())
       return raylib_backend::raylib_get_delta_time();
     return raylib::GetFrameTime();
