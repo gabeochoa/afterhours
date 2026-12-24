@@ -2,7 +2,8 @@
 
 For the person bumping the submodule. Twenty projects vendor this, so anything
 that moves pixels or changes an API says what you will see and what to do.
-Started partway through the project's life, so it does not go all the way back.
+Started 16 August 2026. February to mid-August was backfilled at the end;
+anything earlier is not covered.
 
 ## Unreleased
 
@@ -579,3 +580,47 @@ The resolved layout tree is walkable (hanabi #74): `UIComponent::children` is em
 **Resizing, scaling, pillarbox / letterbox** (`docs/letterboxing.md`, linked from the README): the window manager already owned this — `window_manager::content_viewport` (dest + scale), `window_to_content` / `content_to_window`, and `get_mouse_position` already applying the mapping — and pong was re-deriving the present math. The guide documents the content/window model, the present snippet, input mapping, and the fixed non-16:9 opt-out (skip `CollectCurrentResolution`, set `ProvidesCurrentResolution` yourself). No API change.
 
 **Wire-versioning policy** (`docs/wire-versioning.md`, linked from the README): the library ships no transport, so the game owns its wire schema. The library protocol version moves only for transport-contract changes; any message-layout, enum-order, or semantic change bumps the game's wire label instead. Decoders stay strict (exact type, exhausted reader) until a message's decoders and tests stop requiring exhaustion, and mismatch reasons are distinct. pumpkin-beachball's label/protocol split is the model.
+
+## February to mid-August 2026, backfilled
+
+Reconstructed from git in December for a February pin: API, pixel, and behaviour changes you would feel, not every commit. April and May had no commits and June had two. The 15–16 August changes above are not repeated.
+
+### February
+
+- **Graphics backends.** Header-only raylib added windowed/headless rendering and capture (`graphics::init`, `Config`, render textures); sokol/Metal followed behind `PlatformBackend`, with backend-agnostic 3D, render textures, in-memory capture, and audio. `developer.h` derives raylib type macros. Sokol's native target was not built end to end until August.
+- **UI has its own collection.** Bridge systems run UI over `UICollectionHolder`; use `init_ui_plugin<InputAction>()` and look UI entities up through the holder, not `EntityHelper`. `AFTER_HOURS_UI_SINGLE_COLLECTION` keeps the old arrangement.
+- **Render systems may be non-const.** Both overloads run by default, non-const first, so overriding both draws twice. `AFTERHOURS_SINGLE_RENDER_PASS` drops the const pass.
+- **Widget API replacements.** `scroll_view()` → `div()` with `with_overflow(Overflow::Scroll, Axis::Y)`; `drag_group()` → `div().with_draggable_children()`; `checkbox_no_label()` → `primitive::toggle_button`; `ToggleSwitchStyle::Circle` removed. Internal helpers moved to `detail::`, `init_component()`/`init_state()` lost underscore prefixes, and `with_font_tier()` was deprecated for `with_font_size(FontSize::Small)`.
+- **Layout and type changed.** Base type 18→20 at 720p (minimum 14→16); percent children use the parent's content area; wrap height counts every row; absolute-rect margins changed meaning. Added `Dim::Expand`, min/max, flex gap, per-side borders, ellipsis, letter spacing, cursor-on-hover, and opt-in `Theme::ui_scale` (byte-identical in proportional mode). Backgroundless elements no longer keep stale colour. Re-baseline screenshots.
+- **Text input became an editor:** selection, clipboard, click-to-position, repeat, word operations, undo/redo, read-only/disabled, Ctrl/Cmd+A, and `KeyChord`. `consume_press` no longer gives a shared key's press to the wrong action.
+- **More widgets:** springs, rotation/scale, decorators, button variants, icon buttons, `tree_view`, `stepper`, `hstack`/`vstack`/`spacer`, and single-tab-stop `tray()`. Dropdowns block clicks through options and close on outside click.
+- **Entity ids are unique across translation units.** `ENTITY_ID_GEN` became inline instead of a per-file static counter.
+- **Web/e2e:** Emscripten virtual-filesystem save paths; unknown e2e commands and timeouts are errors; batch runs clear input gates and modal stacks between scripts.
+
+### March
+
+- **Entity ids are recycled; an `int` id is not identity.** The 1 March entity pool has an id free list, so a stored dead id can resolve to the next entity created in that collection. Store an `EntityHandle` (slot + generation) and resolve it when needed. Component destructors run on shell reuse, not death; `reserve_entities(count)` pays allocation up front. The free list was per collection until December.
+- **Margined elements render at the requested size.** Margins are no longer subtracted twice, so margined elements get bigger; remove size compensations.
+- **E2E UI assertions:** `assert_ui`, `assert_ui_text`, `double_click`, `expect_focused`, `shift_tab`, select-all-on-focus, and integer grid snap that never snaps to zero. `dump_ui` existed but was not registered yet.
+
+### April to June
+
+Nothing in April or May. June added a `key_codes.h` include, a key-repeat stub, and one UI test.
+
+### July
+
+- `take(n)` no longer returns n+1 (`EntityQuery::first()` returned two), sliders no longer report a change every frame, and the violation solver no longer decays a child's stated strictness. Remove workarounds tuned to these bugs.
+- Tag filtering works off Mac (`tags_ok` was always true elsewhere). Added streaming queries (`for_each_stream`), slot lookup for shared pointers, and index-based system iteration safe across mid-tick merges.
+- Sokol gained the WebGL2 `examples/web`, headless PNG rendering, and missing primitives (rings, sectors, ellipses, polygons, thick lines, textures, gradients). Raylib gained opt-in HiDPI supersampling in logical coordinates.
+- UI setup: `ui::DefaultAction`, ordered `ui::setup()`, name-matched `default_keymap()`, and `ui::run()`; the composed pieces remain public.
+- Added `virtual_list`, multi-colour styled labels, `with_font_weight`, overhauled dialogs (`confirm_danger`, `prompt`), Tab-like Up/Down focus, and scroll-viewport hit clipping. Toasts moved bottom-centre, shrank, and lost `[i]`/`[OK]` prefixes.
+- Layout fixes: percent children of expand parents, one-pass violation distribution, hover colour derivation, reachable min/max. Raylib `RectangleType` etc. became aliases; defaults moved to `config.h`; opt-in `RandomEngine` and telemetry arrived.
+
+### 1–15 August
+
+- **Sokol alpha blending was off** until the native build exposed it: transparent texels were black and `with_opacity` did nothing. Opaque drawing is bit-identical; translucency changes. The unchecked spritesheet singleton crash was also fixed.
+- Resource paths resolve from the executable (`tools/mk_bundle.sh` packages `.app`s). `write_string_atomic` syncs a sibling temp and renames; `read_string` returns nothing for a missing file. Themes can hot-reload from a text file.
+- `FlexWrap` defaults to `NoWrap` (`with_wrap()` opts in). One pass picks the topmost hit target, so only one nested widget fires; subtree hover and pointer-events opt-out followed.
+- `dropdown_menu`, `context_menu`, and `popover` share edge-flipping, clamped placement and dismissal. `text_area` gained real wrapping, word navigation, visual Home/End, selection, clipboard, click-to-position, and send-on-Enter. Backspace no longer types DEL on macOS.
+- Focus ring is visible in both renderers (`focus_ring_thickness = 0` disables it), hover no longer overwrites deliberate keyboard focus, and arrows behave. Eased scrolling is opt-in. Added `imm::divider`, `hsplit_pane`/`vsplit_pane`, rect-space `ctx.mouse.delta`, and a working drag `down` flag.
+- Remaining early-August commits are small text, scroll, Windows/Emscripten, and backend corrections, plus draw-call recording in `none`; July screenshot baselines may still differ where no item above explains a pixel.
