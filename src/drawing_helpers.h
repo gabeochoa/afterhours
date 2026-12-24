@@ -15,9 +15,6 @@
 // Rect geometry lives beside the draw calls that consume it.
 #include "rect.h"
 
-// Chord counts for curves, shared by the backends and readable by callers
-// tessellating their own arcs. Included here as well as in the backend
-// headers so the none and PSX backends, which draw no curves, still expose it.
 #include "arc_segments.h"
 
 #ifdef AFTER_HOURS_USE_RAYLIB

@@ -105,17 +105,8 @@ int main() {
     }
   }
 
-
-  // #78 residue: the chord count follows the radius. Judged on the pixels,
-  // not on the count function returning what the test expects -- a polygon
-  // sits inside its circle, so the area it fails to paint is the flat a
-  // reader sees, and comparing that against the same disc drawn at an
-  // explicit 32 through draw_circle_sector puts old and new in one frame, on
-  // one GPU, with no constant from this machine baked in.
   {
     namespace arc = afterhours::arc;
-    // Small curves are untouched. This is the promise that makes the change
-    // safe to take, so it gets pinned across the sizes UI actually draws.
     bool small_unchanged = true;
     for (const float r : {0.5f, 1.f, 3.7f, 4.f, 8.f, 16.f, 20.f, 32.f, 50.f})
       small_unchanged =
@@ -131,8 +122,6 @@ int main() {
               arc::segments_for_radius(-5.f) == 32 &&
               arc::segments_for_radius(0.f) == 32,
           "#78 a stray radius is clamped, not cast from a NaN");
-    // The quarter pixel is the criterion, so check the arithmetic holds at
-    // every radius below the ceiling rather than pinning a table of counts.
     bool within = true;
     for (float r = 1.f; r <= 3000.f; r *= 1.25f) {
       const int n = arc::segments_for_radius(r);
@@ -149,9 +138,6 @@ int main() {
               arc::segments_for_sweep(100.f, 0.f) == 4,
           "#78 a sweep gets its share of the whole turn");
 
-    // Pixels a shape leaves unpainted inside its true circle, and pixels it
-    // paints outside one. The second number is the guard against fixing the
-    // flats by simply drawing a bigger disc.
     auto deficit = [&](const std::vector<uint8_t> &px, float cx, float cy,
                        float r, long &outside) {
       long missing = 0;
@@ -159,17 +145,12 @@ int main() {
       for (int y = 0; y < H; y++)
         for (int x = 0; x < W; x++) {
           const double d = std::hypot(x + 0.5 - cx, y + 0.5 - cy);
-          // Half a pixel of slack either way: rasterisation owns the boundary
-          // pixels, and this test has no business pinning a tie-break rule.
           if (d <= r - 0.5 && !lit(px, x, y)) missing++;
           if (d >= r + 0.5 && lit(px, x, y)) outside++;
         }
       return missing;
     };
 
-    // Sections of big circles, since the target is 200x200 and the flats only
-    // matter past r=52. A disc centred off the corner puts a long stretch of
-    // rim across the frame at the radius under test.
     const float cx = -160.f, cy = -160.f, r = 330.f;
     long outside_new = 0, outside_old = 0;
     auto now = render([&] { afterhours::draw_circle_v({cx, cy}, r, WHITE); });
@@ -187,9 +168,6 @@ int main() {
           "#78 adaptive chords put the rim back on the circle");
     check(outside_new == 0, "#78 and don't paint outside it");
 
-    // A ring and a disc of one radius used to disagree, because the ring's
-    // copied heuristic asked for fewer chords than the disc's fixed 32. The
-    // ring that asks us to pick should now match the disc's rim exactly.
     auto ring = render([&] {
       afterhours::draw_ring_segment(cx, cy, 0.f, r, 0.f, 360.f, 0, WHITE);
     });
@@ -207,8 +185,6 @@ int main() {
     check(ring_differs == 0, "#78 a ring shares the disc's rim");
     check(sector_differs == 0, "#78 so does a sector");
 
-    // An explicit count is still the caller's polygon. Nothing here should
-    // round off a shape someone asked to be an octagon.
     auto octagon = render([&] {
       afterhours::draw_ring_segment(100.f, 100.f, 0.f, 90.f, 0.f, 360.f, 8,
                                     WHITE);
@@ -219,16 +195,12 @@ int main() {
            missing_oct);
     check(missing_oct > 500, "#78 an explicit count still draws that polygon");
 
-    // The dot hanabi filed #78 about: r=3.7 on a half pixel. Same 32 chords,
-    // so the centroid pin above still describes it and this says the small
-    // case didn't quietly get coarser to pay for the big one.
     auto dot = render(
         [] { afterhours::draw_circle_v(Vector2Type{15.5f, 15.5f}, 3.7f, WHITE); });
     long outside_dot = 0;
     check(deficit(dot, 15.5f, 15.5f, 3.7f, outside_dot) == 0 && outside_dot == 0,
           "#78 the 3.7px dot still covers its circle exactly");
 
-    // Outlines adapt too, and a gradient disc's rim moves with the fill's.
     auto outline = render(
         [&] { afterhours::draw_circle_lines_v({cx, cy}, r, WHITE); });
     long stray = 0, rim = 0;

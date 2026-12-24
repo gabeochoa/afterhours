@@ -402,8 +402,6 @@ inline void draw_rectangle_gradient_ex(const RectangleType rect, const Color tl,
 
 inline void draw_circle_gradient(int centerX, int centerY, float radius,
                                  Color inner, Color outer) {
-  // The rim moves with the disc's, so a gradient laid over a filled circle
-  // doesn't leave a crescent of the fill showing.
   const int SEGMENTS = arc::segments_for_radius(radius);
   const float cx = static_cast<float>(centerX);
   const float cy = static_cast<float>(centerY);
@@ -508,11 +506,7 @@ inline void draw_ring_segment(float centerX, float centerY, float innerRadius,
     endAngle = tmp;
   }
 
-  // "You pick" is segments < 4. The shared count replaces the raylib
-  // heuristic this used to copy, which divided its own answer by two and so
-  // gave a full ring 15 chords at r=100 and 31 at r=400 -- coarser than the
-  // 32 a filled circle got, so a disc and the ring around it disagreed about
-  // where the rim was. An explicit count still means exactly that count.
+  // segments<4: shared count. Explicit exact.
   if (segments < 4)
     segments = arc::segments_for_sweep(outerRadius, endAngle - startAngle);
 
@@ -888,9 +882,6 @@ inline RectangleType get_collision_rec(RectangleType a, RectangleType b) {
   return RectangleType{x1, y1, x2 - x1, y2 - y1};
 }
 
-// 32 chords up to about r=52, more past that: see arc_segments.h. A fixed 32
-// put the rim nearly a pixel inside the true circle at r=200 and two pixels
-// inside at r=400, which is a visible flat on any big disc.
 inline void draw_circle_filled(float cx, float cy, float radius,
                                Color color) {
   const int SEGMENTS = arc::segments_for_radius(radius);
@@ -965,15 +956,7 @@ inline void draw_circle_sector(Vector2Type center, float radius,
     endAngle = tmp;
   }
 
-  // Below one chord per quadrant the caller isn't asking for a polygon, so
-  // pick for them at the shared density. Raylib keeps that threshold and
-  // then uses its own coarser heuristic; sharing ours is what keeps a sector
-  // and a disc of the same radius on the same rim.
-  const int minSegments =
-      static_cast<int>(ceilf((endAngle - startAngle) / 90.0f));
-  if (segments < minSegments)
-    segments = std::max(minSegments,
-                        arc::segments_for_sweep(radius, endAngle - startAngle));
+  segments = arc::sector_segments(radius, endAngle - startAngle, segments);
 
   const float stepLength =
       (endAngle - startAngle) / static_cast<float>(segments);
@@ -1007,15 +990,7 @@ inline void draw_circle_sector_lines(Vector2Type center, float radius,
     endAngle = tmp;
   }
 
-  // Below one chord per quadrant the caller isn't asking for a polygon, so
-  // pick for them at the shared density. Raylib keeps that threshold and
-  // then uses its own coarser heuristic; sharing ours is what keeps a sector
-  // and a disc of the same radius on the same rim.
-  const int minSegments =
-      static_cast<int>(ceilf((endAngle - startAngle) / 90.0f));
-  if (segments < minSegments)
-    segments = std::max(minSegments,
-                        arc::segments_for_sweep(radius, endAngle - startAngle));
+  segments = arc::sector_segments(radius, endAngle - startAngle, segments);
 
   // Draw the cap lines to the center only when the sector is not a full
   // circle (matches raylib's showCapLines behaviour).

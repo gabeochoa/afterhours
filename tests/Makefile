@@ -978,7 +978,6 @@ $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 
-# Raylib pixels for the arc counts sokol_geometry_test covers on Metal.
 $(OUT)/circle_segments_raylib_test: circle_segments_raylib_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 

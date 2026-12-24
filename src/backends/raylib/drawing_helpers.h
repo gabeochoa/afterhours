@@ -365,10 +365,7 @@ inline void draw_rectangle_gradient_ex(const RectangleType rect, const Color tl,
   raylib::DrawRectangleGradientEx(rect, tl, bl, tr, br);
 }
 
-// Raylib takes no count here and its gradient fan is fixed, so a big gradient
-// disc keeps raylib's rim while the filled disc under it gets the shared one.
-// Sokol moves both together. Closing this means emitting the fan ourselves,
-// which is more than #78 asked for.
+// Raylib gradient fan fixed (no count); sokol adapts.
 inline void draw_circle_gradient(int centerX, int centerY, float radius,
                                  Color inner, Color outer) {
 #if RAYLIB_VERSION_MAJOR >= 6
@@ -429,12 +426,7 @@ inline void draw_texture_npatch(const raylib::Texture2D texture,
 }
 
 // Draw a ring segment (arc with thickness)
-//
-// Raylib reads segments < 4 as "you pick" and then picks badly: its heuristic
-// halves its own answer, landing on 15 chords for a full ring at r=100 and
-// 31 at r=400. Passing an explicit count is the way out, since raylib honours
-// one. Sokol shares arc::segments_for_sweep, so the two backends put the rim
-// in the same place. An explicit count still means exactly that count.
+// segments<4: shared count, not raylib halved heuristic. Explicit exact.
 inline void draw_ring_segment(float centerX, float centerY, float innerRadius,
                               float outerRadius, float startAngle,
                               float endAngle, int segments, Color color) {
@@ -698,19 +690,8 @@ inline RectangleType get_collision_rec(RectangleType a, RectangleType b) {
 }
 
 // Circle drawing primitives
-//
-// Raylib's own disc isn't radius-adaptive either, and it takes no count to
-// argue with: checked in 5.5, DrawCircle and DrawCircleV both call
-// DrawCircleSector(center, radius, 0, 360, 36, color), DrawCircleLinesV
-// steps 10 degrees at a time for the same 36, and DrawCircleGradient and
-// DrawEllipse are fixed too. So the filled disc goes through DrawCircleSector
-// directly, which is the call DrawCircleV was making anyway, with the shared
-// count in place of the 36. That drops small discs from 36 chords to sokol's
-// 32 -- a quarter of a pixel of sagitta doesn't arrive until r=52, so nothing
-// visible moves, and the backends finally agree. The outline has no such
-// escape: DrawCircleSectorLines draws the two radii unconditionally, so a
-// full turn through it would leave a line from the centre to the rim. Ours
-// emits the chords itself, as line pairs, since rlBegin has no strip.
+// Raylib discs fixed 36; sector call takes shared count. Outline
+// emitted here: DrawCircleSectorLines always draws radii.
 inline void draw_circle_v(Vector2Type center, float radius, Color color) {
   capture::record("circle", RectangleType{center.x - radius, center.y - radius, 2 * radius, 2 * radius}, color, "");
   raylib::DrawCircleSector(center, radius, 0.0f, 360.0f,
@@ -727,8 +708,7 @@ inline void draw_circle(int centerX, int centerY, float radius, Color color) {
 namespace detail_arc {
 inline void circle_lines(Vector2Type center, float radius, Color color) {
   const int segments = arc::segments_for_radius(radius);
-  // Shapes texture bound explicitly: bare rlBegin vertices otherwise sample
-  // whatever the last draw left bound.
+  // Bind shapes texture or vertices sample last draw.
   const raylib::Texture2D shapes = raylib::GetShapesTexture();
   const raylib::Rectangle rec = raylib::GetShapesTextureRectangle();
   const float u = (rec.x + rec.width * 0.5f) / static_cast<float>(shapes.width);
@@ -767,26 +747,12 @@ inline void draw_circle_lines(int centerX, int centerY, float radius,
       radius, color);
 }
 
-// Below one chord per quadrant raylib picks for itself, with the same halved
-// heuristic as rings. Substituting ours first keeps a sector and a disc of
-// the same radius on one rim, and leaves an explicit count alone.
-namespace detail_arc {
-inline int sector_segments(float radius, float startAngle, float endAngle,
-                           int segments) {
-  const float sweep = std::abs(endAngle - startAngle);
-  const int min_segments = static_cast<int>(std::ceil(sweep / 90.0f));
-  if (segments >= min_segments)
-    return segments;
-  return std::max(min_segments, arc::segments_for_sweep(radius, sweep));
-}
-} // namespace detail_arc
-
 inline void draw_circle_sector(Vector2Type center, float radius,
                                float startAngle, float endAngle, int segments,
                                Color color) {
   raylib::DrawCircleSector(
       center, radius, startAngle, endAngle,
-      detail_arc::sector_segments(radius, startAngle, endAngle, segments),
+      arc::sector_segments(radius, endAngle - startAngle, segments),
       color);
 }
 
@@ -795,12 +761,11 @@ inline void draw_circle_sector_lines(Vector2Type center, float radius,
                                      int segments, Color color) {
   raylib::DrawCircleSectorLines(
       center, radius, startAngle, endAngle,
-      detail_arc::sector_segments(radius, startAngle, endAngle, segments),
+      arc::sector_segments(radius, endAngle - startAngle, segments),
       color);
 }
 
-// Ellipse drawing primitives. Fixed inside raylib, like the gradient above:
-// no count to pass, so only sokol's ellipses adapt.
+// Ellipse: fixed inside raylib, no count.
 inline void draw_ellipse(int centerX, int centerY, float radiusH, float radiusV,
                          Color color) {
   raylib::DrawEllipse(centerX, centerY, radiusH, radiusV, color);
