@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for ah_pch.py's configuration and eligibility rules.
-
-No compiler runs here on purpose: what breaks silently is not clang, it is
-a configuration that hashes to the wrong file or a source file whose defines
-a PCH would pre-empt. The compile itself is exercised by building the test
-suite and the catalog.
-Run: python3 -m unittest test_ah_pch (in tools/).
-"""
+"""ah_pch.py rule tests, no compiler. Run: python3 -m unittest test_ah_pch"""
 
 from __future__ import annotations
 
@@ -114,9 +107,7 @@ class PathTests(unittest.TestCase):
         self.assertEqual(len({base, *cases}), 6)
 
     def test_sdk_changes_the_name(self):
-        # The SDK changes the target triple a PCH is compiled for, and clang
-        # rejects the old one. Measured on this machine, where the default
-        # SDK and Xcode's disagree.
+        # The SDK changes the triple; clang rejects the old PCH.
         header = ah_pch.generated_header("ecs", "raylib", [], [], warm=False)
         with mock.patch.dict(os.environ, {"SDKROOT": "/one.sdk"}):
             one = ah_pch.pch_path(self.args(), [], header, "clang")

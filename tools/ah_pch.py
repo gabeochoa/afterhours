@@ -1,32 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a per-configuration clang PCH for afterhours.
-
-The PCH is generated, never shipped. A prebuilt one cannot be honest here:
-backend, component limits, host types, logging mode, E2E, compiler, SDK,
-standard library and raylib all change what the headers mean, and clang
-rejects or (worse) misreads a PCH built for another configuration. So the
-file name carries a hash of everything the caller says the configuration is,
-the build is locked and atomic so parallel makes can share a directory, and
-a depfile beside it says which headers it was built from.
-
-    python3 tools/ah_pch.py build --out build/pch --backend raylib -- \\
-        -std=c++20 -O0 -g '-DFMT_HEADER_ONLY=' \\
-        -isystem vendor -isystem "$BREW/include" -I"$RAYLIB/include"
-    # prints build/pch/ui-raylib-<hash>.pch; compile game files with
-    # the same flags plus -include-pch <that path>
-
-`path` prints the same name without building, for makefiles that need the
-target name before the recipe runs. `check` answers whether one source file
-may use a PCH at all: a file that defines configuration macros in the source
-(the backend, REPLACE_LOGGING, an STB implementation, ...) would have those
-macros silently pre-empted by headers the PCH already parsed, so it must
-either move the defines to the command line or compile without a PCH.
-
-Clang-shaped on purpose. Apple clang, upstream clang and `zig c++` work;
-GCC precompiled headers and MSVC /Yc are different mechanisms with different
-rules, and this script refuses them instead of pretending. See
-docs/build-speed.md for the limits.
-"""
+"""Generate a per-configuration clang PCH for afterhours (docs/build-speed.md)."""
 
 from __future__ import annotations
 
@@ -50,9 +23,7 @@ BACKEND_DEFINES = {
     "psx": "AFTER_HOURS_USE_PSX",
 }
 
-# Spellings src/config.h accepts for one backend. A caller that already said
-# AFTER_HOURS_USE_VULKAN is building the sokol family and must not also be
-# handed AFTER_HOURS_USE_SOKOL as if that settled the API.
+# A VULKAN caller must not also be handed the SOKOL define.
 BACKEND_SPELLINGS = {
     "raylib": {"AFTER_HOURS_USE_RAYLIB"},
     "sokol": {"AFTER_HOURS_USE_SOKOL", "AFTER_HOURS_USE_METAL",
@@ -68,16 +39,10 @@ PROFILE_INCLUDES = {
            "afterhours/src/plugins/ui.h"],
 }
 
-# graphics.h says so itself: none and psx have no graphics API, and it
-# #errors. Their UI is the UI without it, which is what the test harness
-# has always compiled.
+# graphics.h #errors without a graphics API.
 NO_GRAPHICS_BACKENDS = {"none", "psx"}
 
-# The measured part. Including the UI parses it; this also instantiates the
-# DefaultAction setup and both render bridges, which is what main() and most
-# screens would otherwise instantiate again in every translation unit. A
-# game with its own action enum still gets the parse, and instantiates its
-# own enum as before.
+# Instantiate DefaultAction setup/render, not just parse the UI.
 WARM_UI = """
 namespace ah_pch_warm {
 inline void warm_default_action(afterhours::SystemManager &systems) {
@@ -95,9 +60,7 @@ LANGUAGES = {
     "objective-c++": "objective-c++-header",
 }
 
-# Flags that describe where one compile writes, not what the code means.
-# Makefiles hold one flag list for every compile, so these are dropped from
-# the configuration rather than refused.
+# Output/depfile flags: dropped, not refused (makefiles share one list).
 DROPPED_WITH_ARGUMENT = {"-o", "-MF", "-MT", "-MQ", "-MJ"}
 DROPPED = {"-c", "-MD", "-MMD", "-MP", "-M", "-MM", "-MG", "-S", "-E",
            "-fpch-instantiate-templates", "-fno-pch-timestamp"}
@@ -110,10 +73,7 @@ KEPT_WITH_ARGUMENT = {"-isystem", "-I", "-D", "-U", "-include", "-isysroot",
 RELEVANT_ENV = ("SDKROOT", "MACOSX_DEPLOYMENT_TARGET", "CPATH",
                 "CPLUS_INCLUDE_PATH", "C_INCLUDE_PATH")
 
-# Macros that change what the headers in a profile mean. Deliberately a
-# pattern, not the list in src/config.h today: a new AFTER_HOURS_ toggle
-# should fail safe (no PCH for files that define it in the source) instead
-# of silently compiling the old meaning.
+# A pattern, not today's list: new toggles fail safe.
 CONFIG_MACRO = re.compile(
     r"^(AFTER_?HOURS_|FMT_|SOKOL_|STB_|FONTSTASH_|DR_MP3_|PLATFORM_|"
     r"RAYLIB_|GL_SILENCE_|__EMSCRIPTEN__$|NDEBUG$)")
@@ -122,19 +82,13 @@ HOST_TYPE_MACROS = {
     "RectangleType", "TextureType", "ColorType", "FontType",
     "BoundingBoxType", "MeshType",
 }
-# Dead legacy gates (nothing in src/ reads them) and the example-helper
-# sections, which gate a header that is not in any profile. A caller who
-# puts example_helper.h in --include-after changes that and should put the
-# section defines on the command line too.
+# Nothing in src/ reads these; example sections gate non-profile headers.
 SAFE_MACROS = {
     "AFTER_HOURS_IMM_UI", "AFTER_HOURS_SYSTEM", "AFTER_HOURS_ENTITY_HELPER",
     "AFTER_HOURS_ENTITY_QUERY",
 }
 SAFE_MACRO_PREFIX = "AFTER_HOURS_EXAMPLE_"
-# Never safe from the source, even when the command line agrees: replaced
-# logging needs the host log_* macros visible inside the library headers,
-# and an implementation macro turns one translation unit's definitions into
-# every translation unit's.
+# Never source-safe: host log macros/one TU's definitions must not leak.
 ALWAYS_REFUSED = {
     "AFTER_HOURS_REPLACE_LOGGING", "AFTER_HOURS_REPLACE_VALIDATE",
     "SOKOL_IMPL", "log_trace", "log_info", "log_warn", "log_error",
@@ -224,9 +178,7 @@ def configuration_flags(backend: str, flags: list[str]) -> list[str]:
             f"{', '.join(sorted(present - mine))}")
     if present & mine:
         return flags
-    # Empty, not 1: sources and src/config.h mostly test defined(), and an
-    # unguarded `#define AFTER_HOURS_USE_NONE` in a consumer then redefines
-    # the macro identically instead of warning on every file.
+    # Empty, not 1, so unguarded source #defines match identically.
     return flags + [f"-D{BACKEND_DEFINES[backend]}="]
 
 
@@ -290,8 +242,7 @@ def depfile_dependencies(depfile: Path) -> list[Path] | None:
     if not depfile.is_file():
         return None
     text = depfile.read_text(errors="replace").replace("\\\n", " ")
-    # One rule, written by clang with -MT. Escaped spaces and hashes are the
-    # only quoting make depfiles have.
+    # Make depfiles quote only escaped spaces/hashes.
     _, sep, rest = text.partition(":")
     if not sep:
         return None
@@ -328,11 +279,7 @@ def build(args: argparse.Namespace, flags: list[str], header: str,
           pch: Path) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    # <afterhours/...> must name this checkout even when the directory is
-    # not called afterhours. The caller's own include path comes first in
-    # the flags and wins; this is the fallback that makes the script usable
-    # on its own. (It is not part of the hash: it always points at ROOT,
-    # which is.)
+    # <afterhours/...> must resolve to this checkout, whatever its name.
     include_root = out / ".include"
     include_root.mkdir(exist_ok=True)
     link = include_root / "afterhours"
@@ -342,8 +289,7 @@ def build(args: argparse.Namespace, flags: list[str], header: str,
         link.symlink_to(ROOT, target_is_directory=True)
 
     header_path = pch.with_suffix(".h")
-    # Catalog examples and test makes run in parallel processes against one
-    # output directory, so the lock is a file, not a make jobserver promise.
+    # Parallel makes share the directory, so lock a file.
     with open(str(pch) + ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         write_if_changed(header_path, header)
@@ -355,9 +301,7 @@ def build(args: argparse.Namespace, flags: list[str], header: str,
         command = shlex.split(args.cxx) + flags + [
             "-isystem", str(include_root),
             "-fpch-instantiate-templates",
-            # Reproducible, and the spelling ccache needs before it will
-            # cache a translation unit that includes this. Apple clang only
-            # accepts it as a cc1 flag.
+            # ccache needs this; Apple clang accepts it only as cc1.
             "-Xclang", "-fno-pch-timestamp",
             "-MD", "-MP", "-MF", str(temporary_dep), "-MT", str(pch),
             "-x", LANGUAGES[args.language], str(header_path),
@@ -368,8 +312,7 @@ def build(args: argparse.Namespace, flags: list[str], header: str,
             temporary.unlink(missing_ok=True)
             temporary_dep.unlink(missing_ok=True)
             return done.returncode
-        # Depfile first, PCH last: a reader that sees the new PCH by rename
-        # always sees a complete file, never a truncated one.
+        # Depfile first: a visible PCH is always complete.
         os.replace(temporary_dep, Path(str(pch) + ".d"))
         os.replace(temporary, pch)
     print(pch)
@@ -400,13 +343,7 @@ def logical_lines(text: str) -> list[tuple[int, str]]:
 
 
 def branch_is_dead(conditions: list[str], defines: dict[str, str]) -> bool:
-    """Only the shape the tree uses, not a preprocessor.
-
-    A conjunction that requires !defined(X) for an X on the command line
-    cannot run: that is ui_test_harness.h defaulting to the none backend,
-    and image_test.cpp picking none only when nobody picked anything.
-    Anything with || or a comparison is left alone and fails safe.
-    """
+    """True only for !defined(X) conjunctions with X defined; else fail safe."""
     for condition in conditions:
         if "||" in condition:
             continue
@@ -419,13 +356,7 @@ def branch_is_dead(conditions: list[str], defines: dict[str, str]) -> bool:
 
 def source_problems(path: Path, defines: dict[str, str],
                     seen: set[Path] | None = None) -> list[str]:
-    """Why this file may not use a PCH built with these command-line defines.
-
-    Follows quoted includes outside src/ and vendor/, because a wrapper
-    test that includes another .cpp, or a harness header, is where the
-    defines actually live. Library headers are not scanned: they are what
-    the PCH is.
-    """
+    """Why this file can't use the PCH; follows quoted includes outside src/vendor."""
     seen = set() if seen is None else seen
     path = path.resolve()
     if path in seen:
@@ -534,8 +465,7 @@ def main(argv: list[str]) -> int:
     check.add_argument("source", nargs="+",
                        help="sources, then -- and the consumer compile flags")
 
-    # `check a.cpp -- -D..`: argparse eats the -- and then cannot tell a
-    # flag from a file, so that one command is split by hand first.
+    # argparse eats --, so split `check` by hand first.
     checked_flags: list[str] = []
     if argv[:1] == ["check"] and "--" in argv:
         at = argv.index("--")

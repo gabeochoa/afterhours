@@ -1,16 +1,9 @@
 # Build speed
 
-Including the UI is most of a game file's compile. On an M1 Pro a typical
-89-line screen (four components, movement and combat, a HUD and a settings
-screen) took 5.8s of CPU at `-O0 -g`, and including the UI and writing
-nothing took 4.3s. That is not the standard library, raylib, or the linker:
-every stdlib header the hello example uses parses in 0.56s, `raylib.h` in
-0.024s, and hello links in 0.16s. It is afterhours' own header bodies plus
-the template instantiations they drag into every translation unit.
-
-A generated precompiled header is the step available today. The structural
-step, an optional compiled core, is later work and does not change anything
-here: whatever stays in headers still wants a PCH.
+Including the UI is most of a game file's compile: on an M1 Pro, 4.3s of a
+typical screen's 5.8s at `-O0 -g`. It is afterhours' header bodies and the
+template instantiations they drag into every translation unit, not the
+standard library, raylib, or the linker.
 
 ## The PCH
 
@@ -24,94 +17,48 @@ clang++ -std=c++20 -O0 -g '-DFMT_HEADER_ONLY=' -DAFTER_HOURS_USE_RAYLIB= \
     ... -include-pch "$PCH" -c src/hud.cpp -o build/hud.o
 ```
 
-Pass the flags the game files are compiled with. Output and depfile flags
-are dropped, so a makefile can hand over its one flag list; source files and
-an existing `-include-pch` are refused. The script generates the header,
-compiles it with `-fpch-instantiate-templates` and
-`-Xclang -fno-pch-timestamp`, and prints the path. `path` prints the same
-name without building, for a makefile that needs the target first.
+Pass the flags the game files are compiled with; output/depfile flags are
+dropped, source files and an existing `-include-pch` refused. `path` prints
+the name without building, for a makefile that needs the target first.
 
-Profiles are `ui` (the default), `graphics` and `ecs`. The UI profile also
+Profiles are `ui` (default), `graphics` and `ecs`. The UI profile also
 instantiates `ui::setup_with_resolution<>` and both `DefaultAction` render
-bridges, because parsing the UI is only half of it: `main()` and most
-screens would otherwise instantiate the same setup and rendering systems
-again in every file. A game with its own action enum still gets the parse
-and instantiates its own enum as before. `--include-before` puts a game
-config header in front of afterhours and `--include-after` adds a harness
-or a plugin the whole game includes.
-
+bridges; a custom action enum still gets the parse. `--include-before` puts
+a config header in front, `--include-after` adds a harness or plugin.
 Backends are `raylib`, `sokol`, `none` and `psx`, with `--language
-objective-c++` for sokol on macOS. None and psx get no `graphics.h`, because
-that header #errors without a graphics API; their UI is the UI without it.
+objective-c++` for sokol on macOS; none/psx get no `graphics.h`.
 
-One PCH per configuration, and the file name says which. It hashes the
-checkout, profile, backend, language, compiler and its version, SDK, every
-flag and the generated header, so a different `AFTER_HOURS_MAX_COMPONENTS`,
-`-gmodules`, C++23, a new compiler or a second clone is a different file
-rather than a stale one clang may or may not reject. The build takes a file
-lock and renames the result into place, so parallel makes sharing an output
-directory get one PCH, and a depfile beside it lists the headers it came
-from. Re-running the command is a no-op while those headers are unchanged.
+One PCH per configuration: the name hashes checkout, profile, backend,
+language, compiler and version, SDK, every flag and the generated header.
+The build is locked and atomic, with a depfile; re-running is a no-op while
+headers are unchanged. Expect 100-115 MB per UI configuration.
 
-Expect about 100 to 115 MB and a few seconds per UI configuration on disk.
-That is the trade: one configuration is cheap, a matrix of them is a
-gigabyte nobody should keep.
-
-## What it measured
-
-Same machine, same flags, Apple clang 17, `-std=c++20 -O0 -g`, raylib,
-interleaved rounds, CPU time from `wait4` rusage, n=5. The machine was
-busy with other work throughout (load 75 to 125 on 10 cores), so the
-absolute seconds are well above a quiet machine's and the paired delta
-inside each round is the number to read. A quieter audit of the same two
-files at catalog flags measured the screen at 5.64s without and 2.71s with
-a warmed, template-instantiated PCH, and UI tests about 3.1s faster each.
+Busy machine, Apple clang 17, `-O0 -g`, interleaved n=5; read the paired delta:
 
 | Translation unit | CPU median, no PCH | with PCH | paired delta |
 |---|---:|---:|---:|
 | 89-line game screen | 8.83s | 4.41s | -4.42s |
 | README hello | 11.65s | 7.04s | -4.60s |
 
-Object size barely moves (10.43 MB to 10.43 MB for the screen). A PCH
-removes parsing and instantiation, not the library code generation and
-debug info still emitted per file, which is what remains and why this is
-half the answer rather than all of it.
+A PCH removes parsing and instantiation, not per-file code generation.
 
-## Limits, stated plainly
+## Limits
 
-Clang only. Apple clang, upstream clang and `zig c++` work. GCC
-precompiled headers and MSVC `/Yc` are different mechanisms with different
-rules about what may precede them, so the script refuses a compiler that is
-not a clang instead of pretending one recipe covers them. Emscripten is
-clang and is not exercised here yet.
+Clang only (Apple, upstream, `zig c++`); GCC/MSVC are refused, and
+Emscripten is not exercised yet.
 
-Configuration must be on the command line. A PCH has already parsed the
-headers, so a source file that writes `#define AFTER_HOURS_USE_NONE`,
-`AFTER_HOURS_REPLACE_LOGGING`, a host `RectangleType`, or
-`AFTERHOURS_STB_IMAGE_IMPLEMENTATION` before its includes would compile the
-PCH's meaning and say nothing. That is the one silent failure in this whole
-arrangement, so it is checked rather than documented and hoped for:
+Configuration must be on the command line. A source `#define` the PCH has
+already parsed past would silently compile the PCH's meaning, so check:
 
 ```sh
 python3 vendor/afterhours/tools/ah_pch.py check src/*.cpp -- \
     '-DFMT_HEADER_ONLY=' -DAFTER_HOURS_USE_RAYLIB=
 ```
 
-It follows quoted includes outside `src/` and `vendor/`, because a harness
-header or a wrapper that includes another `.cpp` is where defines live. It
-knows the defaults the tree actually uses (a harness picking the none
-backend only when nobody picked anything is a dead branch once the command
-line has picked), and anything it cannot prove fails safe: no PCH for that
-file. Replaced logging and implementation macros never pass from the
-source, because the first needs the host `log_*` macros visible inside the
-library headers and the second would turn one file's definitions into every
-file's. Put those in a config header given to `--include-before`, or leave
-the file out.
+It follows quoted includes outside `src/` and `vendor/`, proves the dead
+defaults the tree uses, and fails safe on anything else. Replaced logging
+and implementation macros never pass from the source; put them in a config
+header given to `--include-before`, or leave the file out.
 
-Two more costs worth knowing. Editing an afterhours UI header rebuilds the
-PCH and then every file that includes it, so a PCH is a large win for game
-edits and a cliff for library edits; the depfile at least makes that
-correct rather than stale. And a file given a profile larger than it uses
-pays for headers it never asked for, and may acquire symbols it never
-linked, so match the profile to the file: ECS files get `ecs`, screens get
-`ui`, and a file that includes neither gets nothing.
+Editing a UI header rebuilds the PCH and everything downstream, and an
+oversized profile costs headers and possibly symbols. Match profile to file.
