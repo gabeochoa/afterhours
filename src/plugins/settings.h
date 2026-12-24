@@ -157,6 +157,16 @@ struct settings : developer::Plugin {
     return root_path() / fs::path(provider->settings_file);
   }
 
+  // A guard on a format with no stamp defined refuses rather than pretending.
+  template <typename SettingsData>
+  static bool guard_unsupported(ProvidesSettings<SettingsData> *provider,
+                                const char *format) {
+    if (!provider->schema_guard)
+      return false;
+    log_error("settings schema guard has no {} stamp; refusing", format);
+    return true;
+  }
+
   // Helper functions for loading/saving
 #if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON) || \
     (!defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY) && \
@@ -272,6 +282,7 @@ struct settings : developer::Plugin {
   static bool load_from_bitsery(ProvidesSettings<SettingsData> *provider,
                                 const fs::path &settings_path) {
     try {
+      if (guard_unsupported(provider, "bitsery")) return false;
       std::ifstream ifs(settings_path);
       if (!ifs.is_open()) {
         log_warn("Failed to open settings file: {}",
@@ -298,6 +309,7 @@ struct settings : developer::Plugin {
   static bool load_from_raw_string(ProvidesSettings<SettingsData> *provider,
                                    const fs::path &settings_path) {
     try {
+      if (guard_unsupported(provider, "raw-string")) return false;
       std::ifstream ifs(settings_path);
       if (!ifs.is_open()) {
         log_warn("Failed to open settings file: {}",
@@ -394,6 +406,7 @@ struct settings : developer::Plugin {
   static bool save_to_bitsery(ProvidesSettings<SettingsData> *provider,
                               const fs::path &settings_path) {
     try {
+      if (guard_unsupported(provider, "bitsery")) return false;
       BitsBuffer buffer;
       bitsery::quickSerialization<BitsOutputAdapter>(buffer, provider->data);
       if (!files::write_string_atomic(settings_path, buffer)) return false;
@@ -412,6 +425,7 @@ struct settings : developer::Plugin {
   static bool save_to_raw_string(ProvidesSettings<SettingsData> *provider,
                                  const fs::path &settings_path) {
     try {
+      if (guard_unsupported(provider, "raw-string")) return false;
       std::string content = provider->data.to_string();
       if (!files::write_string_atomic(settings_path, content)) return false;
       log_info("{} saved to raw string: {}", type_name<SettingsData>(),
