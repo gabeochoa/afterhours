@@ -737,12 +737,7 @@ struct ComponentConfig {
     render_layer = layer;
     return *this;
   }
-  // Put this panel in the world pass at `z`, through `camera`, instead of
-  // in the screen pass that runs after the whole world. Position and size
-  // become world units, so an absolute position is where the panel sits on
-  // the canvas. The screen renderers skip the subtree; a WorldQueue draws
-  // it beside the game's own world draws, which is what lets a node in
-  // front tuck it underneath. Hit testing uses the same camera.
+  // World units; screen renderers skip it, WorldQueue draws it at z.
   ComponentConfig &with_world_anchor(WorldCamera camera, float z = 0.f) {
     world_anchor = WorldAnchor{camera, z};
     skip_grid_snap = true;

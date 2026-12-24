@@ -152,8 +152,7 @@ static inline EntityID nearest_drag_ancestor(EntityID id) {
   return -1;
 }
 
-// The panel this entity belongs to, itself included. Ancestry rather than
-// a copied flag, so a reused imm entity cannot keep last frame's camera.
+// Ancestry, not a flag: reused entities can't keep last frame's camera.
 struct WorldPlacement {
   EntityID panel = -1;
   WorldAnchor anchor;
@@ -179,9 +178,6 @@ static inline WorldPlacement world_placement(const Entity &entity) {
 static inline bool in_world_panel(const Entity &entity) {
   return world_placement(entity).in_world();
 }
-// A screen pointer in the coordinates this entity was laid out in. Draw and
-// hit testing have to share this one conversion or they drift apart at
-// every zoom but 1.
 static inline Vector2Type pointer_in_entity_space(const Entity &entity,
                                                   Vector2Type screen) {
   const WorldPlacement place = world_placement(entity);
@@ -959,8 +955,7 @@ struct ResolveHitTarget : SystemWithUIContext<> {
       visit(*e, resolution);
     }
 
-    // Screen UI is chrome over the canvas, so it takes the pointer first
-    // however the layers read. Within the world, z decides.
+    // Screen chrome wins; z decides within the world.
     const EntityID winner =
         resolution.screen != context->ROOT ? resolution.screen
                                            : resolution.world;

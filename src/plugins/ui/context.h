@@ -811,9 +811,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     last_processed = id;
   }
 
-  // World rectangles the game drew itself, at the z it drew them. A panel
-  // tucked under one has to stop taking clicks there too, and only the
-  // game knows where its nodes are. Declared each frame, like the UI.
+  // Declared each frame; only the game knows its own nodes.
   struct WorldOccluder {
     WorldCamera camera;
     float z = 0.f;

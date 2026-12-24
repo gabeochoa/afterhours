@@ -1,4 +1,3 @@
-// Raylib half of the imm-in-world cases.
 #include "imm_world_cases.h"
 
 #include <cstdlib>

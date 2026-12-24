@@ -1,6 +1,3 @@
-// Imm panels in the world pass, shared by the raylib and sokol suites.
-// The picture that matters is a control tucked partly under a node in
-// front of it, at zooms where screen and world coordinates disagree.
 #pragma once
 
 #include "ui_test_harness.h"
@@ -8,7 +5,6 @@
 #include <afterhours/src/graphics.h>
 
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
@@ -41,12 +37,11 @@ inline WorldCamera camera_at(float zoom) {
 struct Built {
   EntityID panel = -1;
   EntityID button = -1;
-  EntityID screen_button = -1;
   float slider_value = 0.25f;
 };
 
 inline Built build(ui_test::ImmTestHarness &h, float zoom,
-                   bool showcase = false, bool screen_chrome = false) {
+                   bool showcase = false) {
   h.begin_frame();
   Built built;
   auto panel = div(h.context(), mk(h.root(), 0),
@@ -94,8 +89,8 @@ inline Built build(ui_test::ImmTestHarness &h, float zoom,
                .with_debug_name("mix"),
            SliderHandleValueLabelPosition::None);
   }
-  if (screen_chrome || showcase) {
-    auto chrome = button(h.context(), mk(h.root(), 1),
+  if (showcase) {
+    button(h.context(), mk(h.root(), 1),
                          ComponentConfig{}
                              .with_size({pixels(800), pixels(52)})
                              .with_absolute_position(0, 0)
@@ -108,7 +103,6 @@ inline Built build(ui_test::ImmTestHarness &h, float zoom,
                              .with_font(UIComponent::DEFAULT_FONT, pixels(22))
                              .with_custom_text_color(Color{30, 30, 46, 255})
                              .with_debug_name("chrome"));
-    built.screen_button = chrome.ent().id;
   }
   h.layout_only();
   return built;
@@ -133,7 +127,7 @@ inline std::optional<RGBACapture> render(float zoom, bool batched_screen,
   graphics::begin_frame();
   graphics::clear_background(BACKDROP);
   WorldQueue<ui_test::TestInputAction> queue(camera_at(zoom));
-  // Deliberately queued out of order: z decides, not submission.
+  // Out of order on purpose.
   queue.draw(10.f, [] { draw_node({360, 220, 260, 190}, FRONT, "OUTPUT"); });
   queue.panel(built.panel);
   queue.draw(1.f, [] { draw_node({60, 90, 260, 180}, BEHIND, "CAMERA"); });
@@ -187,19 +181,7 @@ TEST(panel_tucks_under_a_higher_z_node_at_every_zoom) {
       CHECK(cap.has_value());
       if (!cap)
         continue;
-      std::printf("    zoom %.1f batched %d control %d,%d,%d covered "
-                  "%d,%d,%d behind %d,%d,%d\n",
-                  zoom, batched, at_world(*cap, zoom, {260, 260}).r,
-                  at_world(*cap, zoom, {260, 260}).g,
-                  at_world(*cap, zoom, {260, 260}).b,
-                  at_world(*cap, zoom, {420, 260}).r,
-                  at_world(*cap, zoom, {420, 260}).g,
-                  at_world(*cap, zoom, {420, 260}).b,
-                  at_world(*cap, zoom, {100, 130}).r,
-                  at_world(*cap, zoom, {100, 130}).g,
-                  at_world(*cap, zoom, {100, 130}).b);
       CHECK(near(at_world(*cap, zoom, {260, 260}), CONTROL));
-      // The whole ask: partial overlap tucks, it does not hide or float.
       CHECK(near(at_world(*cap, zoom, {420, 260}), FRONT));
       CHECK(near(at_world(*cap, zoom, {100, 130}), BEHIND));
       CHECK(near(at_world(*cap, zoom, {205, 335}), PANEL));
@@ -208,9 +190,6 @@ TEST(panel_tucks_under_a_higher_z_node_at_every_zoom) {
 }
 
 TEST(clipping_follows_the_camera) {
-  // The button runs to the panel's edge in the scene above; here a child
-  // plainly overhangs, and a scissor left in screen coordinates would cut
-  // it in the wrong place at zoom 2.
   ui_test::ImmTestHarness h;
   FontManager fonts;
   fonts.load_font(UIComponent::DEFAULT_FONT, fixture_font());
@@ -257,7 +236,6 @@ TEST(click_uses_the_camera_it_was_drawn_with) {
     Built built = build(h, zoom);
     press(h, camera_at(zoom).world_to_screen({260, 260}));
     CHECK(h.context().hot_id == built.button);
-    // Just past the button in world units is just past it on screen too.
     press(h, camera_at(zoom).world_to_screen({260, 300}));
     CHECK(h.context().hot_id != built.button);
   }
@@ -269,7 +247,6 @@ TEST(covered_control_stops_taking_clicks) {
   h.context().add_world_occluder(camera_at(1.6f), 10.f, {360, 220, 260, 190});
   press(h, camera_at(1.6f).world_to_screen({420, 260}));
   CHECK(h.context().hot_id != built.button);
-  // The uncovered half still works, which the old hide hack could not do.
   press(h, camera_at(1.6f).world_to_screen({260, 260}));
   CHECK(h.context().hot_id == built.button);
 }
@@ -307,7 +284,7 @@ TEST(screen_chrome_wins_over_the_canvas) {
 TEST(higher_panel_wins_and_covers_the_lower_one) {
   ui_test::ImmTestHarness h;
   h.begin_frame();
-  EntityID lower = -1, upper_panel = -1;
+  EntityID lower = -1;
   for (int i = 0; i < 2; ++i) {
     auto panel = div(h.context(), mk(h.root(), i),
                      ComponentConfig{}
@@ -323,12 +300,8 @@ TEST(higher_panel_wins_and_covers_the_lower_one) {
                           .with_custom_background(CONTROL));
     if (i == 0)
       lower = btn.ent().id;
-    else
-      upper_panel = panel.ent().id;
-    (void)upper_panel;
   }
   h.layout_only();
-  // Inside the lower button and under the upper panel's plain body.
   press(h, camera_at(1.f).world_to_screen({300, 200}));
   CHECK(h.context().hot_id != lower);
   press(h, camera_at(1.f).world_to_screen({230, 260}));
@@ -366,8 +339,6 @@ TEST(slider_drag_maps_through_the_camera) {
   if (bg.has<HasUIModifiers>())
     rect = bg.get<HasUIModifiers>().apply_modifier(rect);
   rect = ::afterhours::ui::detail::resolve_world_transform(bg, rect).rect;
-  std::printf("    track %.0f,%.0f %.0fx%.0f\n", rect.x, rect.y, rect.width,
-              rect.height);
   const Vector2Type target{rect.x + rect.width * 0.625f,
                            rect.y + rect.height * 0.5f};
   press(h, camera_at(2.f).world_to_screen(target));
@@ -376,9 +347,6 @@ TEST(slider_drag_maps_through_the_camera) {
   if (bg.has<HasDragListener>())
     drags.for_each_with(bg, bg.get<UIComponent>(),
                         bg.get<HasDragListener>(), 0.f);
-  std::printf("    slider value %.3f hot %lld active %lld bg %lld\n", bg.get<HasSliderState>().value,
-              (long long)h.context().hot_id, (long long)h.context().active_id,
-              (long long)bg.id);
   CHECK(std::abs(bg.get<HasSliderState>().value - 0.6667f) < 0.03f);
 }
 

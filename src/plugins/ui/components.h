@@ -891,10 +891,7 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
 // Unlike HasScrollView, this only clips without scroll functionality
 struct HasClipChildren : BaseComponent {};
 
-// A pan-and-zoom camera in raylib's Camera2D terms, kept here as plain data
-// because the UI has to name one on backends that have no graphics API at
-// all. There is no rotation field: a scissor cannot follow a turned camera,
-// so this does not pretend to offer one.
+// Plain data for backends without graphics; no rotation (scissors can't).
 struct WorldCamera {
   Vector2Type offset{0.f, 0.f};
   Vector2Type target{0.f, 0.f};
@@ -909,15 +906,8 @@ struct WorldCamera {
     return {target.x + (p.x - offset.x) / z,
             target.y + (p.y - offset.y) / z};
   }
-  bool operator==(const WorldCamera &o) const {
-    return offset.x == o.offset.x && offset.y == o.offset.y &&
-           target.x == o.target.x && target.y == o.target.y && zoom == o.zoom;
-  }
 };
 
-// The root of a panel that lives in the world pass rather than the screen
-// one. Its position and size are world units, and everything under it
-// inherits the camera and the z by ancestry.
 struct WorldAnchor {
   WorldCamera camera;
   float z = 0.f;

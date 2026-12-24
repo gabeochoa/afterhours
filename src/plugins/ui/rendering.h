@@ -3555,11 +3555,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
   }
 };
 
-
 namespace detail {
-// The matrix moves ordinary draws and the recorded transform moves
-// scissors, which are device rectangles and cannot ride a matrix. Both
-// come from the one camera, so a clipped panel stays clipped at any zoom.
 struct WorldCameraScope {
   graphics::detail::ScissorTransform previous;
   explicit WorldCameraScope(const WorldCamera &camera)
@@ -3596,16 +3592,7 @@ static inline std::set<EntityID> subtree_ids(EntityID root) {
 }
 } // namespace detail
 
-// One queue for the world, fed by the game's own draws and by imm panels,
-// so the two sort against each other instead of the UI always landing on
-// top. Panels paint through the immediate renderer even when the screen
-// pass is batched, because painting at a z is the whole point and a buffer
-// executed later has already lost its place in the order.
-//
-// Text rides the camera like everything else. Zoomed in, glyphs come from
-// the same atlas and get softer; zoomed out, nothing holds a readable
-// floor or swaps in a placeholder. That policy belongs to the game, which
-// can hide a panel or rebuild it simpler below a zoom it chooses.
+// Panels paint immediately even in batched apps, or z order is lost.
 template <typename InputAction> struct WorldQueue {
   WorldCamera camera;
 
@@ -3613,7 +3600,7 @@ template <typename InputAction> struct WorldQueue {
 
   template <typename Fn> void draw(float z, Fn &&fn) {
     items_.push_back(
-        {z, items_.size(), std::function<void()>(std::forward<Fn>(fn)), -1});
+        {z, std::function<void()>(std::forward<Fn>(fn)), -1});
   }
   void panel(EntityID id) {
     auto opt = UICollectionHolder::getEntityForID(id);
@@ -3622,12 +3609,11 @@ template <typename InputAction> struct WorldQueue {
       return;
     }
     items_.push_back(
-        {opt->template get<HasWorldAnchor>().z, items_.size(), nullptr, id});
+        {opt->template get<HasWorldAnchor>().z, nullptr, id});
   }
   void panel(const Entity &entity) { panel(entity.id); }
 
-  // Call from the world pass, before the screen renderer runs and clears
-  // the frame's render commands.
+  // Before the screen renderer clears render commands.
   void flush(UIContext<InputAction> &context, FontManager &fonts) {
     std::stable_sort(items_.begin(), items_.end(),
                      [](const Item &a, const Item &b) { return a.z < b.z; });
@@ -3645,7 +3631,6 @@ template <typename InputAction> struct WorldQueue {
 private:
   struct Item {
     float z = 0.f;
-    size_t order = 0;
     std::function<void()> draw;
     EntityID panel = -1;
   };

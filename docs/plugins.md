@@ -253,7 +253,7 @@ Uniform UI borders draw inside the component bounds at their configured width, w
 
 ## Imm panels in the world pass
 
-A canvas that draws its nodes in z order can't use ordinary imm controls, because the screen pass runs after the whole world and every control floats on top. Anchor the panel instead, then queue it beside the game's own draws:
+Anchor a panel and queue it beside the game's draws, and it paints at its z instead of over the whole world:
 
 ```cpp
 ui::WorldCamera camera{{400, 300}, target, zoom};
@@ -273,9 +273,9 @@ queue.draw(front.z, [&] { draw_node(front); });
 queue.flush(ctx, fonts);
 ```
 
-Position and size are world units. The screen renderers skip the subtree, the queue paints it at its z through the immediate renderer, and hit testing maps the pointer through the same camera, so buttons, slider drags, scrollbar drags, and selectable text stay under the cursor at any zoom. Screen chrome takes the pointer first. Declare an occluder for each node the game drew itself, or a covered control will still take clicks; panels cover lower panels on their own.
+Position and size are world units. Hit testing uses the same camera for buttons, sliders, scrollbars, and selectable text, while screen chrome takes the pointer first. Declare occluders for nodes the game drew itself; panels cover lower panels on their own.
 
-The camera pans and zooms, and deliberately doesn't turn, since a scissor can't follow a turned camera. Text rides the zoom with no readable floor and no placeholder, which is the game's policy to make. Dropdowns, tooltips, menus, text inputs, and drag groups still read the screen pointer or open in screen space, so keep those out of world panels for now.
+The camera doesn't turn, and text rides the zoom with no readable floor. Keep dropdowns, tooltips, menus, text inputs, and drag groups out of world panels: they aren't world-aware yet.
 
 ## Level scopes
 

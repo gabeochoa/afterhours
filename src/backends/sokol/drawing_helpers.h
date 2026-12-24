@@ -764,20 +764,12 @@ inline void end_shader_mode() { graphics::end_shader_mode(); }
 
 inline void begin_scissor_mode(int x, int y, int w, int h) {
   // Scissor operates in framebuffer pixels; scale logical coords by DPI.
-  // A headless supersampled target reports dpi 1, so render_scale has to
-  // carry that factor or a 2x capture scissors to the top-left quarter.
+  // Headless reports dpi 1 even when supersampled.
   const float dpi = graphics::metal_detail::g_headless
                         ? static_cast<float>(graphics::render_scale())
                         : graphics::metal_detail::dpi_scale();
-  const auto t = graphics::detail::scissor_transform();
-  const float x0 = (x * t.scale + t.translate_x) * dpi;
-  const float y0 = (y * t.scale + t.translate_y) * dpi;
-  const float x1 = ((x + w) * t.scale + t.translate_x) * dpi;
-  const float y1 = ((y + h) * t.scale + t.translate_y) * dpi;
-  sgl_scissor_rect(static_cast<int>(std::floor(std::min(x0, x1))),
-                   static_cast<int>(std::floor(std::min(y0, y1))),
-                   static_cast<int>(std::ceil(std::abs(x1 - x0))),
-                   static_cast<int>(std::ceil(std::abs(y1 - y0))), true);
+  const auto r = graphics::detail::scissor_transform().apply(x, y, w, h, dpi);
+  sgl_scissor_rect(r.x, r.y, r.w, r.h, true);
 }
 
 inline void end_scissor_mode() {

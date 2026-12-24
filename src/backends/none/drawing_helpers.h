@@ -240,7 +240,6 @@ inline void push_rotation(float, float, float) {
 inline void pop_rotation() { log_error("@notimplemented pop_rotation"); }
 
 namespace detail {
-// No matrix to push: recorded draws keep their world coordinates.
 inline void push_world_transform(Vector2Type, Vector2Type, float) {}
 inline void pop_world_transform() {}
 } // namespace detail

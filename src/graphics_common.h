@@ -129,15 +129,23 @@ inline int &render_scale() {
 }
 
 namespace detail {
-// Scissors are device rectangles, so they cannot ride the matrix that moves
-// ordinary draws into an offscreen target or under a camera. Whoever pushes
-// such a matrix records the same axis-aligned part here (screen = logical *
-// scale + translate) and begin_scissor_mode applies it; rotation is not
-// representable and callers that rotate must clip another way.
+// Scissors can't ride a matrix; matrix pushers record scale+translate here.
 struct ScissorTransform {
   float scale = 1.f;
   float translate_x = 0.f;
   float translate_y = 0.f;
+  struct DeviceRect { int x, y, w, h; };
+  [[nodiscard]] DeviceRect apply(int x, int y, int w, int h,
+                                 float device) const {
+    const float x0 = (x * scale + translate_x) * device;
+    const float y0 = (y * scale + translate_y) * device;
+    const float x1 = ((x + w) * scale + translate_x) * device;
+    const float y1 = ((y + h) * scale + translate_y) * device;
+    return {int(std::floor(std::fmin(x0, x1))),
+            int(std::floor(std::fmin(y0, y1))),
+            int(std::ceil(std::fabs(x1 - x0))),
+            int(std::ceil(std::fabs(y1 - y0)))};
+  }
 };
 inline ScissorTransform &scissor_transform() {
   static ScissorTransform t;
