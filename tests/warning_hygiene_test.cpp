@@ -1,25 +1,3 @@
-// A downstream game translation unit under
-//   -std=c++20 -Wall -Wextra -Wshadow -Wconversion -Werror
-// with afterhours reached through -I, not -isystem. That last part is the
-// gate: the rest of tests/Makefile hands the library over as system
-// headers, where clang silences exactly the warnings tetr had to wrap in
-// pragmas, so a strict flag set over that spelling would prove nothing.
-// Raylib's own C headers and the vendored libraries stay -isystem, because
-// their warnings aren't ours to fix.
-//
-// The surface is the non-UI raylib game tetr and pong are: ECS, graphics,
-// drawing, input, window manager, camera, present, sound, animation,
-// timer, colour, and the macOS headless GL header. It is not the whole
-// library, and it doesn't claim to be. Adding plugins/ui.h to this list on
-// main brought 174 more warnings across 26 UI files, mostly pixel loops in
-// the text effects; that's its own pass, with its own review, and folding
-// it in here would have buried the four cited sites in churn.
-//
-// Templates only warn where they're instantiated, so this file uses the
-// library the way the game does rather than including headers and stopping.
-
-// What tetr's makefile passed on the command line. Including the headless
-// header used to redefine it.
 #define GL_SILENCE_DEPRECATION
 #define FMT_HEADER_ONLY
 
@@ -70,9 +48,6 @@ struct Gravity : System<Falling> {
   }
 };
 
-// The draw calls a frame makes. Nothing here runs without a window, so main
-// reaches it through a pointer it only compares; the compiler still has to
-// instantiate every line.
 static void draw_scene(float x, float y) {
   draw_rectangle(RectangleType{x, y, 32.f, 32.f}, colors::pacific_blue);
   draw_rectangle_rounded(RectangleType{x, y, 32.f, 32.f}, 0.25f, 8,
@@ -85,7 +60,6 @@ static void draw_scene(float x, float y) {
 }
 
 int main() {
-  // track.h: on_step's parameter shadowed the track's own step field.
   motion::Track<float> drop;
   std::vector<int> steps;
   drop.from(0.f).to(10.f, motion::Spring{}).on_step(
@@ -101,7 +75,6 @@ int main() {
   check(near(slide.value().x, 10.f) && near(slide.value().y, -20.f),
         "a vector track lands on both components");
 
-  // timer.h: the trigger system dropped a nodiscard result without saying so.
   EntityCollection collection;
   Entity &piece = collection.createEntity();
   Falling &falling_piece = piece.addComponent<Falling>();
@@ -128,7 +101,6 @@ int main() {
   check(deadline.has_value() && near(*deadline, 0.5f),
         "the next deadline is the trigger, not the timer");
 
-  // The conversion sites, exercised rather than merely parsed.
   const auto presented = graphics::presented_frame(640, 360, 1280, 1000);
   check(near(presented.dest_w, 1280.f) && near(presented.dest_h, 720.f) &&
             near(presented.scale, 0.5f),
@@ -147,8 +119,6 @@ int main() {
       RectangleType{0.f, 0.f, 100.f, 50.f}, 0.f, 8, std::bitset<4>{});
   check(sharp.count == 4, "a sharp gradient is four points exactly");
 
-  // Raylib truncated this threshold to an int, so a half-pixel margin was
-  // no margin here and a real one on sokol and none.
   check(check_collision_point_line({5.f, 0.25f}, {0.f, 0.f}, {10.f, 0.f}, 0.5f),
         "a half-pixel threshold admits a quarter-pixel miss");
   check(!check_collision_point_line({5.f, 0.5f}, {0.f, 0.f}, {10.f, 0.f}, 0.5f),

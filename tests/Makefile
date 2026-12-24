@@ -752,12 +752,7 @@ $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
 $(OUT)/graphics_concepts_pedantic_test: CXXFLAGS_T += -Wpedantic -Werror
 $(OUT)/graphics_concepts_pedantic_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
-# A downstream game TU the way tetr builds one. CXXFLAGS already carries
-# -std=c++20 -Wall -Wextra, so this target gets exactly
-# -Wall -Wextra -Wshadow -Wconversion -Werror, and afterhours arrives
-# through -I: over the usual -isystem spelling clang silences library
-# warnings and the gate would prove nothing. Raylib's C headers, the
-# vendored libraries and Homebrew stay -isystem.
+# -I, not -isystem, or clang silences the warnings being gated.
 $(OUT)/warning_hygiene_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -Wshadow -Wconversion -Werror
 $(OUT)/warning_hygiene_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(RAYLIB_INCLUDE) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
 $(OUT)/warning_hygiene_test: LDFLAGS_T = $(LDFLAGS_RAYLIB)

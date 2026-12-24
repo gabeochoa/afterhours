@@ -669,11 +669,7 @@ inline void draw_line_strip(Vector2Type *points, int point_count, Color color) {
 
 inline bool check_collision_point_line(Vector2Type point, Vector2Type p1,
                                        Vector2Type p2, float threshold) {
-  // Not raylib's own call: that one takes the threshold as an int, so a
-  // half-pixel margin truncated to no margin at all here while every other
-  // backend honoured it. Same projection as the sokol and none copies, and
-  // the strict < keeps raylib's boundary, which collision_queries_test
-  // checks against raylib directly.
+  // Not raylib's: it truncates the threshold to int.
   const float dx = p2.x - p1.x, dy = p2.y - p1.y;
   const float len_sq = dx * dx + dy * dy;
   float t = len_sq > 0.f

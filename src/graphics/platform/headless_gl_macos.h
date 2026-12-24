@@ -1,8 +1,6 @@
 #pragma once
 #ifdef __APPLE__
 
-// A game that already defined this, on its command line or before its own
-// GLFW include, shouldn't get a redefinition out of including us.
 #ifndef GL_SILENCE_DEPRECATION
 #define GL_SILENCE_DEPRECATION
 #endif
