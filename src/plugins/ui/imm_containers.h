@@ -36,10 +36,13 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
                        ComponentConfig config = ComponentConfig()) {
   auto [entity, parent] = deref(ep_pair);
 
-  if (options.empty())
-    return {false, entity};
-
-  detail::clamp_selection_index(option_index, options.size(), "dropdown");
+  const bool empty = options.empty();
+  if (empty) {
+    option_index = 0;
+    config.with_disabled(true);
+  } else {
+    detail::clamp_selection_index(option_index, options.size(), "dropdown");
+  }
 
   HasDropdownState &dropdownState = init_state<HasDropdownState>(
       entity,
@@ -54,6 +57,13 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
           ds.last_option_clicked = opt;
         }
       });
+
+  dropdownState.options.assign(options.begin(), options.end());
+  if (empty) {
+    dropdownState.on = false;
+    dropdownState.was_open_last_frame = false;
+    dropdownState.changed_since = false;
+  }
 
   if (config.size.is_default) {
     auto &styling_defaults = UIStylingDefaults::get();
@@ -113,7 +123,10 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     ctx.set_focus(trigger.id);
   };
 
-  auto current_option = std::string(options[dropdownState.last_option_clicked]);
+  auto current_option =
+      empty ? (config.placeholder.empty() ? std::string("No options")
+                                          : config.placeholder)
+            : std::string(options[dropdownState.last_option_clicked]);
   auto drop_closed = config.dropdown_closed_indicator.value_or(
       ComponentConfig::DEFAULT_DROPDOWN_CLOSED);
   auto drop_open = config.dropdown_open_indicator.value_or(
@@ -147,7 +160,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
       trigger_config.with_border(ctx.theme.control_border(ctx.theme.secondary), 1.f);
   }
   auto main_btn = button(ctx, mk(entity), trigger_config);
-  if (main_btn) {
+  if (main_btn && !empty) {
     dropdownState.on = !dropdownState.on;
   }
 
@@ -220,12 +233,12 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
       ctx.set_focus(trigger_id);
     }
 
-    // Close on focus loss (handles Tab-to-close and click-outside-to-close)
+    // Trigger focus still counts; dropped focus is reclaimed, not a close.
     if (dropdownState.was_open_last_frame && dropdownState.on) {
-      bool focus_in_dropdown = ctx.has_focus(options_tray.ent().id);
-      if (!focus_in_dropdown) {
+      if (ctx.focus_id == ctx.ROOT || ctx.focus_id == ctx.FAKE)
+        ctx.set_focus(options_tray.ent().id);
+      else if (!ctx.focus_in_subtree(entity.id))
         dropdownState.on = false;
-      }
     }
   }
 
