@@ -25,22 +25,12 @@ inline std::map<std::string, std::function<bool()>> &flags() {
     return f;
 }
 
-inline void clear_flags() { flags().clear(); }
-
-// Resets everything this header registered, flags included: a test harness
-// that rebuilds its world between scripts should not keep getters into the
-// old one.
 inline void clear_states() {
     states().clear();
-    clear_flags();
+    flags().clear();
 }
 
-// `register_expect_flag("expect_light", [] { return light.on; })` makes
-// `expect_light on` and `expect_light off` one command. Games kept writing
-// the pair by hand, differing only in a negation and the message, and the
-// copies drifted: some retried, some failed on the first frame. A flag
-// always retries through PendingE2ECommand::expect, so the runner's usual
-// timeout decides, and the mismatch names both sides.
+// One `name on|off` command; mismatches retry through expect().
 inline void register_expect_flag(std::string name, std::function<bool()> get) {
     flags()[std::move(name)] = std::move(get);
 }
@@ -123,14 +113,12 @@ struct HandleExpectFlagCommand : System<PendingE2ECommand> {
             cmd.fail(cmd.name + " requires: on|off");
             return;
         }
-        bool want;
-        if (cmd.args[0] == "on") want = true;
-        else if (cmd.args[0] == "off") want = false;
-        else {
+        if (cmd.args[0] != "on" && cmd.args[0] != "off") {
             cmd.fail(std::format("{}: expected on|off, got '{}'", cmd.name,
                                  cmd.args[0]));
             return;
         }
+        const bool want = cmd.args[0] == "on";
         const bool got = it->second();
         cmd.expect(got == want,
                    std::format("{}: is {}, expected {}", cmd.name,

@@ -43,8 +43,6 @@ int main() {
     check(c.is_retry(), "mismatch retries instead of failing");
     check(c.last_mismatch == "expect_light: is off, expected on",
           "mismatch names both sides: " + c.last_mismatch);
-    // The runner rearms a retry each frame; the same command must pass
-    // once the world changes, without re-registering anything.
     light = true;
     c.state = testing::CommandState::Ready;
     sc::HandleExpectFlagCommand{}.for_each_with(dummy, c, 0.f);
@@ -64,7 +62,6 @@ int main() {
     check(!c.is_consumed() && !c.is_retry(),
           "unregistered name is left for other handlers");
   }
-  // Re-registering replaces the getter, the way register_state does.
   sc::register_expect_flag("expect_light", [] { return false; });
   check(run("expect_light", {"off"}).succeeded(), "re-register replaces");
   sc::clear_states();
