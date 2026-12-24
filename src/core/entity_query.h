@@ -17,10 +17,7 @@
 #include "entity.h"
 #include "entity_helper.h"
 
-// Opt-in via config.h (AFTER_HOURS_ENABLE_RANDOM): seedable gen_random()
-// through RandomEngine. Off keeps <random> out of the build and uses a
-// small thread-local generator instead, which is still unbiased and can't
-// race another thread's picks the way rand() could.
+// RandomEngine is seedable; off uses a thread-local generator.
 #if AFTER_HOURS_RANDOM_ENABLED
 #include "../random_engine.h"
 #else
@@ -62,8 +59,7 @@ struct EntityQuery {
         virtual bool operator()(const Entity &) const = 0;
     };
 
-    // add_mod: accepts a heap-allocated Modification* and takes ownership of
-    // it. Custom EntityQuery subclasses should continue to use this.
+    // add_mod takes ownership of a heap-allocated Modification*.
     TReturn &add_mod(Modification *mod) {
         mods.push_back(
             Mod{.modification = std::shared_ptr<Modification>(mod)});
@@ -263,9 +259,7 @@ struct EntityQuery {
         }
     };
 
-    // Ties keep iteration order, so an ordered result is one particular
-    // list rather than whichever one the sort happened to produce, and
-    // orderByMin(k).gen_first() still agrees with gen_min_by(k).
+    // Ties keep iteration order; the comparison must be pure.
     TReturn &orderByLambda(const OrderByFn &sortfn) {
         if (orderby) {
             log_error(
@@ -343,9 +337,7 @@ struct EntityQuery {
         return static_cast<TReturn &>(*this);
     }
 
-    // Ties keep iteration order, so an ordered result is one particular
-    // list rather than whichever one the sort happened to produce, and
-    // orderByMin(k).gen_first() still agrees with gen_min_by(k).
+    // Ties keep iteration order; the comparison must be pure.
     TReturn &orderByLambda(const OrderByFn &sortfn) {
         if (orderby) {
             log_error(
@@ -756,10 +748,7 @@ struct EntityQuery {
     // sort.
     std::optional<size_t> orderby_index;
 
-    // One step of the chain, in chain order. A limit keeps its amount and
-    // counter here rather than inside a lambda, because recognising a
-    // terminal ordered take(n) means being able to see that a step is a
-    // limit at all; hidden in a capture, the pipeline could only run it.
+    // Limits stay visible here, unlike counters hidden in lambdas.
     struct Mod {
         FilterFn fn;
         std::shared_ptr<Modification> modification;
@@ -780,8 +769,7 @@ struct EntityQuery {
         for (size_t i = begin; i < end; i++) {
             const Mod &mod = mods[i];
             if (mod.limit) {
-                // >= so take(n) yields exactly n, and take(0) or less
-                // yields nothing.
+                // >= so take(n) yields exactly n.
                 if (mod.taken >= *mod.limit) return false;
                 mod.taken++;
             } else if (mod.modification) {
@@ -793,11 +781,7 @@ struct EntityQuery {
         return true;
     }
 
-    // How many the steps after the sort keep, when those steps are only
-    // limits. Any filter back there can reject the best candidates, and
-    // then the answer lives further down a list nobody has sorted yet, so
-    // that shape gets the full sort it always got. Several limits keep the
-    // fewest any of them allows, which is what running them in order does.
+    // Fewest kept by post-sort limits; nothing if a filter follows.
     [[nodiscard]] std::optional<size_t> terminal_limit(size_t pre_sort) const {
         if (pre_sort >= mods.size()) return std::nullopt;
         size_t keep = static_cast<size_t>(-1);
@@ -903,63 +887,38 @@ struct EntityQuery {
             if (passes(e, 0, pre_sort)) out.push_back(e);
         }
 
-        // An ordered take(n) only needs its first n in order. Sorting the
-        // tail as well was the entire cost of asking for the ten nearest of
-        // anything.
-        //
-        // Ties are what makes this need care. std::sort leaves equivalent
-        // elements wherever it likes, which was tolerable while the whole
-        // list came back and stops being tolerable at a take(n) boundary:
-        // which tied entities made the cut would depend on the algorithm,
-        // and gen_first() already disagreed with gen().front() about them.
-        // Ties now keep iteration order everywhere, which is the rule
-        // gen_min_by() always had. Sorting positions and letting the
-        // position settle a tie gives every path below the same list, and it
-        // costs far fewer comparisons than stable_sort does. Equivalence can
-        // only be seen by asking both ways, so a comparison may run twice;
-        // it already had to be a strict weak ordering, and now it also has
-        // to be pure.
-        //
-        // partial_sort only pays when the prefix is small. Asking it for
-        // half the list does more comparisons than sorting, so a large take
-        // sorts and truncates instead.
-        if (orderby && out.size() > 1) {
+        // Positions settle ties, keeping iteration order on every path.
+        if (orderby) {
             const auto keep = terminal_limit(pre_sort);
             const size_t n = keep ? std::min(*keep, out.size()) : out.size();
             if (n == 0) {
                 out.clear();
                 return;
             }
-            std::vector<size_t> positions(out.size());
-            for (size_t i = 0; i < out.size(); i++) positions[i] = i;
-            const auto before = [&](size_t i, size_t j) {
-                const Entity &a = out[i];
-                const Entity &b = out[j];
-                if ((*orderby)(a, b)) return true;
-                if ((*orderby)(b, a)) return false;
-                return i < j;
-            };
-            if (keep && n * 4 <= out.size()) {
-                std::partial_sort(positions.begin(),
-                                  positions.begin() + static_cast<long>(n),
-                                  positions.end(), before);
-            } else {
-                std::sort(positions.begin(), positions.end(), before);
+            if (out.size() > 1) {
+                std::vector<size_t> positions(out.size());
+                for (size_t i = 0; i < out.size(); i++) positions[i] = i;
+                const auto before = [&](size_t i, size_t j) {
+                    const Entity &a = out[i];
+                    const Entity &b = out[j];
+                    if ((*orderby)(a, b)) return true;
+                    if ((*orderby)(b, a)) return false;
+                    return i < j;
+                };
+                if (keep && n * 4 <= out.size()) {
+                    std::partial_sort(positions.begin(),
+                                      positions.begin() + static_cast<long>(n),
+                                      positions.end(), before);
+                } else {
+                    std::sort(positions.begin(), positions.end(), before);
+                }
+                RefEntities ordered;
+                ordered.reserve(n);
+                for (size_t i = 0; i < n; i++)
+                    ordered.push_back(out[positions[i]]);
+                out = std::move(ordered);
             }
-            RefEntities ordered;
-            ordered.reserve(n);
-            for (size_t i = 0; i < n; i++)
-                ordered.push_back(out[positions[i]]);
-            out = std::move(ordered);
-            // A terminal limit is satisfied by the prefix above. Running
-            // its counter as well would only spend it.
             if (keep) return;
-        } else if (orderby) {
-            // One candidate or none still has to respect take(0).
-            if (const auto keep = terminal_limit(pre_sort)) {
-                if (*keep == 0) out.clear();
-                return;
-            }
         }
 
         if (pre_sort < mods.size()) {
