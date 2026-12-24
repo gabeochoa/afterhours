@@ -65,24 +65,18 @@ struct TabReorder {
   std::string id;
 };
 
-// Somebody dragged a tab clear of the strip and let go. The rects are
-// screen space, so a host can put a window where the tab already looks
-// like it is rather than guessing at a cascade offset.
+// Screen-space rects, so a host can place its window where the tab was.
 struct TabDetachRequest {
   size_t index;
   std::string id;
   std::string label;
   bool dirty;
   RectangleType source_rect;
-  RectangleType release_rect; // where the floating tab was
+  RectangleType release_rect;
   Vector2Type release_pointer;
   Vector2Type release_velocity;
 };
 
-// What came of a detach, kept apart because the app answers each one
-// differently: Detached takes the document out of the strip, Refused is
-// the app's own policy (the last tab, an unsaved one), Unsupported means
-// nobody here can make a window, and Error means somebody tried.
 struct TabDetached {};
 struct TabDetachRefused { std::string reason; };
 struct TabDetachUnsupported { std::string reason; };
@@ -91,32 +85,18 @@ using TabDetachResult =
     std::variant<TabDetached, TabDetachRefused, TabDetachUnsupported,
                  TabDetachError>;
 
-// Whether the library itself can give a detached tab a window. Today it
-// can't, on any backend, and saying so is the point. sokol_app and raylib
-// are both single-window, and above them the UI keeps one collection, one
-// context and one pointer, so there's no second tree to lay a document
-// into. The floating panel in #715 (hanabi/620-nonactivating-panel, not
-// in this stack) is a real macOS panel, but it draws through the drawing
-// helpers and hands the app an input queue; it is not a UI root, and its
-// own docs/second_window.md prices that work in stages. Calling it a
-// detached tab would be a window that looks finished and eats the main
-// window's clicks.
-//
-// So the window belongs to the host, which may well have one: a native
-// window of its own, another process, or that panel for a surface it
-// draws itself. With no host, the drag still reports and the answer is
-// this.
+// No backend has a second UI root yet (#715); the window is the host's.
 inline TabDetachUnsupported tab_detach_backend_support() {
 #if defined(AFTER_HOURS_SOKOL)
-  return {"sokol has one window and the UI has one root, so the library "
-          "can't host a detached tab yet"};
+  constexpr const char *backend = "sokol has one window";
 #elif defined(AFTER_HOURS_USE_RAYLIB)
-  return {"raylib has one window and the UI has one root, so the library "
-          "can't host a detached tab yet"};
+  constexpr const char *backend = "raylib has one window";
 #else
-  return {"this backend has no second window and the UI has one root, so "
-          "the library can't host a detached tab yet"};
+  constexpr const char *backend = "this backend has no second window";
 #endif
+  return {std::string(backend) +
+          " and the UI has one root, so the library can't host a detached "
+          "tab yet"};
 }
 
 struct TabStripConfig {
@@ -130,17 +110,10 @@ struct TabStripConfig {
   // drag with nowhere to land would both be lying about what they do.
   std::function<void(const TabCloseRequest &)> on_close;
   std::function<void(const TabReorder &)> on_reorder;
-  // Dragging a tab this far clear of the bar and letting go asks for a
-  // detach. The distance matters: a reorder drag that wanders a few
-  // pixels below the strip is still a reorder that missed.
   bool detachable = false;
   float detach_distance = 28.f;
-  // The host makes the window, or says why it won't. Empty means the
-  // library's own answer above, which today is Unsupported everywhere.
   std::function<TabDetachResult(const TabDetachRequest &)> detach_host;
-  // Every attempt reports here, Detached included. That's where the app
-  // takes the document out of its model, since the strip can't edit a
-  // vector it doesn't own; leave it in and the tab is in two places.
+  // Every attempt reports here; on Detached the app removes the document.
   std::function<void(const TabDetachRequest &, const TabDetachResult &)>
       on_detach_result;
 };
@@ -177,9 +150,7 @@ struct HasTabStripState : BaseComponent {
   size_t last_visible = 0;
   std::string group_id;
   EntityID group = -1;
-  // The bar the drag left, and where the pointer was on the frame it let
-  // go. The drag event carries the preview's rect but not the pointer,
-  // and this build's pointer may already have moved on.
+  // Drag events carry rects but not the pointer at release.
   RectangleType last_strip_rect{};
   Vector2Type last_drag_pointer{};
 };
@@ -212,10 +183,12 @@ inline size_t tab_strip_capacity(float available, size_t count,
       1, static_cast<size_t>(std::floor(std::max(room, 0.f) / floor_w)));
 }
 
-inline float tab_point_rect_distance(Vector2Type p, const RectangleType &r) {
+inline bool tab_clear_of_strip(const HasTabStripState &state, float distance) {
+  const Vector2Type p = state.last_drag_pointer;
+  const RectangleType &r = state.last_strip_rect;
   const float dx = std::max({r.x - p.x, 0.f, p.x - (r.x + r.width)});
   const float dy = std::max({r.y - p.y, 0.f, p.y - (r.y + r.height)});
-  return std::sqrt(dx * dx + dy * dy);
+  return std::sqrt(dx * dx + dy * dy) >= std::max(distance, 0.f);
 }
 
 } // namespace detail
@@ -234,13 +207,9 @@ inline float tab_point_rect_distance(Vector2Type p, const RectangleType &r) {
 ///           ComponentConfig{}.with_size({percent(1.f), pixels(40)}));
 /// ```
 ///
-/// With `detachable` set, a tab dragged clear of the bar asks the host for
-/// a window and reports a typed result; the library has no second UI root
-/// to offer, so without a host that result is Unsupported rather than a
-/// window that isn't one. See tab_detach_backend_support().
-///
-/// Reorders and detach attempts are delivered before the strip builds, so a
-/// model the callback rearranges is what gets drawn. A close request arrives after it builds,
+/// With `detachable`, a tab clear of the bar asks the host for a window;
+/// without a host the typed result is Unsupported. Reorders and detach
+/// attempts run before the build, a close request after it builds,
 /// which means a document the callback erases disappears next frame
 /// rather than halfway through the row that is reading it. Drag motion
 /// comes from the caller's config: with_drag_motion() lifts tab previews
@@ -255,10 +224,7 @@ tab_strip(HasUIContext auto &ctx, EntityParent ep_pair,
   auto &state = entity.template addComponentIfMissing<HasTabStripState>();
 
   // A drop from last frame, translated against last frame's window. Only
-  // this strip's own drags are taken out of either queue, and they're taken
-  // out whether or not anybody is listening, so a strip without a reorder
-  // callback doesn't leave events piling up for a screen that never reads
-  // them. A card dropped in a list elsewhere still belongs to its owner.
+  // this strip's own drags leave either queue, listener or not.
   if (state.last_visible > 0) {
     if (auto *drags = EntityHelper::get_singleton_cmp<DragGroupState>()) {
       std::vector<TabReorder> moves;
@@ -287,11 +253,7 @@ tab_strip(HasUIContext auto &ctx, EntityParent ep_pair,
         if (!strip.detachable || e.source_index < 0 ||
             static_cast<size_t>(e.source_index) >= state.last_visible)
           return true;
-        // Letting go just under the bar is a reorder that missed, not a
-        // window nobody asked for.
-        if (detail::tab_point_rect_distance(state.last_drag_pointer,
-                                            state.last_strip_rect) <
-            std::max(strip.detach_distance, 0.f))
+        if (!detail::tab_clear_of_strip(state, strip.detach_distance))
           return true;
         const size_t index =
             state.last_first + static_cast<size_t>(e.source_index);
@@ -304,7 +266,6 @@ tab_strip(HasUIContext auto &ctx, EntityParent ep_pair,
         return true;
       });
       for (const auto &request : requests) {
-        // The host may have taken an earlier document out already.
         if (request.index >= tabs.size() || tabs[request.index].id != request.id)
           continue;
         TabDetachResult result;
@@ -585,14 +546,10 @@ tab_strip(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
-  // The tab is clear of the bar and still held, so say what letting go
-  // does. Without a host that's "nothing", and the card says so while
-  // there's still time to drag it back, rather than after the release.
+  // Say what letting go does while the tab can still be dragged back.
   if (strip.detachable && our_drag && drags->pointer_outside &&
       !drags->drop_blocked &&
-      detail::tab_point_rect_distance(state.last_drag_pointer,
-                                      state.last_strip_rect) >=
-          std::max(strip.detach_distance, 0.f) &&
+      detail::tab_clear_of_strip(state, strip.detach_distance) &&
       drags->drag_source_index >= 0 &&
       first + static_cast<size_t>(drags->drag_source_index) < tabs.size()) {
     const TabItem &held =
@@ -625,34 +582,32 @@ tab_strip(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_ignore_pointer_events()
             .with_skip_tabbing(true)
             .with_render_layer(config.render_layer + overlay::OVERLAY_BASE + 2));
-    div(ctx, mk(card.ent(), 0),
-        ComponentConfig::inherit_from(config, "tab_strip_detach_title")
-            .with_size(ComponentSize{expand(), pixels(24.f)})
-            .with_label(hosted ? fmt::format("Release to detach {}",
-                                             held.shown_label())
-                               : "Can't detach a tab here")
-            .with_alignment(TextAlignment::Left)
-            .with_custom_text_color(ctx.theme.font)
-            .with_text_overflow(TextOverflow::Ellipsis)
-            .with_no_wrap()
-            .without_border()
-            .with_transparent_bg()
-            .with_ignore_pointer_events()
-            .with_skip_tabbing(true)
-            .with_render_layer(config.render_layer + overlay::OVERLAY_BASE + 3));
-    div(ctx, mk(card.ent(), 1),
-        ComponentConfig::inherit_from(config, "tab_strip_detach_note")
-            .with_size(ComponentSize{expand(), pixels(20.f)})
-            .with_label(hosted ? "Your host opens the window"
-                               : "No second window on this host")
-            .with_alignment(TextAlignment::Left)
-            .with_custom_text_color(ctx.theme.font_muted)
-            .with_no_wrap()
-            .without_border()
-            .with_transparent_bg()
-            .with_ignore_pointer_events()
-            .with_skip_tabbing(true)
-            .with_render_layer(config.render_layer + overlay::OVERLAY_BASE + 3));
+    const auto line = [&](int slot, const char *name, float height,
+                          std::string label, Color color, bool ellipsis) {
+      auto cfg =
+          ComponentConfig::inherit_from(config, name)
+              .with_size(ComponentSize{expand(), pixels(height)})
+              .with_label(std::move(label))
+              .with_alignment(TextAlignment::Left)
+              .with_custom_text_color(color)
+              .with_no_wrap()
+              .without_border()
+              .with_transparent_bg()
+              .with_ignore_pointer_events()
+              .with_skip_tabbing(true)
+              .with_render_layer(config.render_layer + overlay::OVERLAY_BASE + 3);
+      if (ellipsis)
+        cfg.with_text_overflow(TextOverflow::Ellipsis);
+      div(ctx, mk(card.ent(), slot), cfg);
+    };
+    line(0, "tab_strip_detach_title", 24.f,
+         hosted ? fmt::format("Release to detach {}", held.shown_label())
+                : "Can't detach a tab here",
+         ctx.theme.font, true);
+    line(1, "tab_strip_detach_note", 20.f,
+         hosted ? "Your host opens the window"
+                : "No second window on this host",
+         ctx.theme.font_muted, false);
   }
 
   // After the build, on purpose: the callback may erase the document, and

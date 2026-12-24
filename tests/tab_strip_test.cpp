@@ -32,7 +32,7 @@ struct Env {
   bool labels_only = false, motion = false, chrome = false;
   float font_size = 0;
   bool detachable = false;
-  std::string host_mode; // empty = no host; accept, refuse, throw
+  std::string host_mode;
   std::vector<TabDetachRequest> host_calls;
   std::vector<std::pair<TabDetachRequest, TabDetachResult>> detach_results;
   std::vector<TabCloseRequest> closes;
@@ -572,7 +572,6 @@ TEST(a_host_takes_the_tab_the_user_dragged_out) {
   f.host_mode = "accept";
   f.idle(3);
   f.hold_tab_at("tab_strip_tab_1", 300, 260);
-  // The card is up while the tab is still held, not after the release.
   CHECK(f.h.find("tab_strip_detach_card") != nullptr);
   f.frame(300, 260, false, false, true);
   f.idle();
@@ -583,14 +582,13 @@ TEST(a_host_takes_the_tab_the_user_dragged_out) {
     CHECK(r.label == "chapter-1.rtf");
     CHECK_APPROX(r.release_pointer.x, 300.f);
     CHECK_APPROX(r.release_pointer.y, 260.f);
-    CHECK(r.release_rect.y > 150.f);   // the floating tab, not the bar
+    CHECK(r.release_rect.y > 150.f);
     CHECK(r.source_rect.y < 60.f);
     CHECK(r.release_rect.width > 80.f);
   }
   CHECK(f.detach_results.size() == 1);
   if (f.detach_results.size() == 1)
     CHECK(std::holds_alternative<TabDetached>(f.detach_results[0].second));
-  // The app took it out on Detached; the strip never edited the model.
   CHECK(f.ids() == std::vector<std::string>({"doc0", "doc2", "doc3"}));
   CHECK(f.state->drag_outs.empty());
 }
@@ -601,7 +599,7 @@ TEST(without_a_host_the_answer_is_unsupported_not_a_window) {
   f.detachable = true;
   f.idle(3);
   f.hold_tab_at("tab_strip_tab_1", 300, 260);
-  CHECK(f.h.find("tab_strip_detach_card") != nullptr); // "can't detach here"
+  CHECK(f.h.find("tab_strip_detach_card") != nullptr);
   f.frame(300, 260, false, false, true);
   f.idle();
   CHECK(f.host_calls.empty());
@@ -613,7 +611,7 @@ TEST(without_a_host_the_answer_is_unsupported_not_a_window) {
       CHECK(std::get<TabDetachUnsupported>(result).reason.find("one root") !=
             std::string::npos);
   }
-  CHECK(f.tabs.size() == 4); // nothing pretended to leave
+  CHECK(f.tabs.size() == 4);
   CHECK(tab_detach_backend_support().reason.find("one root") !=
         std::string::npos);
 }
@@ -652,7 +650,6 @@ TEST(letting_go_just_under_the_bar_is_not_a_detach) {
   f.detachable = true;
   f.host_mode = "accept";
   f.idle(3);
-  // The bar ends at y=60. Ten pixels below it is a reorder that missed.
   f.hold_tab_at("tab_strip_tab_1", 300, 70);
   CHECK(f.h.find("tab_strip_detach_card") == nullptr);
   f.frame(300, 70, false, false, true);
@@ -665,18 +662,17 @@ TEST(letting_go_just_under_the_bar_is_not_a_detach) {
 
 TEST(detach_names_the_model_tab_and_needs_no_reorder_callback) {
   Env &f = env();
-  f.reset(documents(8), 7); // window is doc4..doc7
+  f.reset(documents(8), 7);
   f.width = 620;
   f.detachable = true;
   f.host_mode = "accept";
-  f.can_reorder = false; // dragging still has somewhere to go
+  f.can_reorder = false;
   f.idle(3);
   f.drag_tab_to("tab_strip_tab_4", 300, 280);
   CHECK(f.host_calls.size() == 1);
   if (f.host_calls.size() == 1)
     CHECK(f.host_calls[0].index == 4 && f.host_calls[0].id == "doc4");
   CHECK(f.tabs.size() == 7);
-  // A drop inside the strip with nobody reordering leaves no queue behind.
   f.drag_tab_to("tab_strip_tab_5", 560, 40);
   CHECK(f.state->events.empty());
   CHECK(f.moves.empty());
@@ -717,7 +713,7 @@ TEST(render_a_tab_held_clear_of_the_strip) {
   for (int i = 0; i < 8; i++) f.frame(400, 302, true, false, false, true);
 
   const auto card = f.rect("tab_strip_detach_card");
-  CHECK(card.x >= 0 && card.y > 302); // under the tab it's describing
+  CHECK(card.x >= 0 && card.y > 302);
   CHECK(card.x + card.width <= 800.5f && card.y + card.height <= 600.5f);
   bool preview = false;
   for (const auto &e : f.h.coll.get_entities())
@@ -739,7 +735,6 @@ TEST(render_a_tab_held_clear_of_the_strip) {
   const auto pixel = [&](int px, int py, int c) {
     return capture->pixels[(static_cast<size_t>(py) * capture->width + px) * 4 + c];
   };
-  // The card's accent edge, and light strokes where the held tab floats.
   CHECK(pixel(static_cast<int>(card.x + card.width * 0.5f),
               static_cast<int>(card.y), 2) > 150);
   int light = 0;
@@ -757,7 +752,6 @@ TEST(render_a_tab_held_clear_of_the_strip) {
              static_cast<std::streamsize>(png->bytes.size()));
   file.close();
   CHECK(std::filesystem::file_size(out) > 100);
-  // Letting go from exactly here is what the card promised.
   f.frame(400, 302, false, false, true);
   f.idle();
   CHECK(f.host_calls.size() == 1 && f.host_calls[0].id == "ch4");
