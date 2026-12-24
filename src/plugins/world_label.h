@@ -18,9 +18,6 @@
 
 namespace afterhours {
 
-// What a label at the edge does. Cull is the old behaviour; Clamp keeps a
-// label whose anchor has just left the screen readable at the margin, which
-// is what an order bubble over a customer at the frame edge wants.
 enum class LabelEdge { Cull, Clamp };
 
 struct WorldLabel : public BaseComponent {
@@ -32,9 +29,6 @@ struct WorldLabel : public BaseComponent {
   float rise = 0.f; // world units above the anchor (a nameplate's head room)
   Color color{255, 255, 255, 255};
 
-  // An icon from a texture or one cell of an atlas, drawn left of the text.
-  // Zero source width is no icon; the game owns the texture and the atlas
-  // table, this only stops every label re-deriving the layout.
   TextureType icon{};
   RectangleType icon_source{0.f, 0.f, 0.f, 0.f};
   float icon_size = 0.f; // 0: the font size
@@ -50,8 +44,6 @@ struct WorldLabel : public BaseComponent {
   [[nodiscard]] bool has_icon() const {
     return icon_source.width > 0.f && icon_source.height > 0.f;
   }
-  // Components are move-only; a draw pass that adjusts alpha or anchor
-  // needs a copy that is not the entity's.
   [[nodiscard]] WorldLabel clone() const {
     WorldLabel out;
     out.text = text;
@@ -147,8 +139,6 @@ struct WorldLabelProjection {
   }
   out.screen = {(ndc_x * 0.5f + 0.5f) * viewport_w,
                 (0.5f - ndc_y * 0.5f) * viewport_h};
-  // Culling in pixels rather than NDC is what lets a margin mean the same
-  // thing at every resolution. A zero margin is the old exact-edge cull.
   const float slack = std::max(0.f, options.cull_margin);
   if (out.screen.x < -slack || out.screen.x > viewport_w + slack ||
       out.screen.y < -slack || out.screen.y > viewport_h + slack)
@@ -166,9 +156,6 @@ struct WorldLabelProjection {
   return out;
 }
 
-// Draws the label: bubble if asked, icon, then text. Returns false when
-// culled or fully faded, so the caller can skip its own pass for the same
-// anchor. An icon-only label (an order with no words yet) draws too.
 inline bool draw_world_label(const Font font, const Camera3D &cam,
                              const WorldLabel &label, float viewport_w,
                              float viewport_h) {
@@ -199,8 +186,6 @@ inline bool draw_world_label(const Font font, const Camera3D &cam,
   };
   if (label.bubble) {
     draw_rectangle_rounded_px(p.rect, 10.f, faded(label.bubble_color));
-    // The tail points at the anchor, not at the clamped box: a clamped
-    // bubble still says whose order it is.
     const float tail_x =
         std::clamp(p.screen.x, p.rect.x + 12.f, p.rect.x + p.rect.width - 12.f);
     draw_triangle({tail_x - 7.f, p.rect.y + p.rect.height - 1.f},
@@ -223,8 +208,6 @@ inline bool draw_world_label(const Font font, const Camera3D &cam,
 
 namespace world_labels {
 
-// Damage numbers, "+$12", a customer's patience tick: text that rises,
-// fades, and expires, owned in one list instead of an entity per number.
 struct Floater {
   WorldLabel label;
   float age = 0.f;
@@ -254,7 +237,7 @@ struct Floaters {
       f.age += dt;
       f.label.anchor.y += f.rise_per_second * dt;
     }
-    // Rebuilt by move: components have no move assignment to erase with.
+    // Move-rebuilt: components have no move assignment to erase with.
     std::vector<Floater> kept;
     kept.reserve(live.size());
     for (auto &f : live)
@@ -267,7 +250,6 @@ struct Floaters {
     int drawn = 0;
     for (const auto &f : live) {
       WorldLabel label = f.label.clone();
-      // Full strength for most of the life, gone at the end of it.
       const float t = f.lifetime > 0.f ? f.age / f.lifetime : 1.f;
       const float alpha = t < 0.65f ? 1.f : 1.f - (t - 0.65f) / 0.35f;
       label.color.a = static_cast<unsigned char>(
@@ -279,10 +261,6 @@ struct Floaters {
   }
 };
 
-// Every WorldLabel component, drawn. The camera and viewport come from
-// callbacks because they change every frame and the system should not own
-// either; anchor_of lets a game keep positions in its own transform instead
-// of copying them into the label.
 struct DrawWorldLabels : System<WorldLabel> {
   std::function<Camera3D()> camera;
   std::function<Font()> font;

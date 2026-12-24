@@ -5,7 +5,6 @@
 
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 
 using namespace afterhours;
 static int run = 0, passed = 0;
@@ -26,7 +25,6 @@ static Camera3D scene_cam() {
 }
 
 int main() {
-  // Margin and clamp, in pixels.
   {
     Camera3D cam{};
     cam.position = {0, 0, 0};
@@ -41,7 +39,7 @@ int main() {
         cam, just_off, 800, 600, {160, 40}, {LabelEdge::Clamp, 8.f, 96.f});
     CHECK(clamped.visible);
     CHECK(clamped.rect.x + clamped.rect.width <= 792.f + 0.01f);
-    CHECK(clamped.screen.x > 800.f); // the tail still knows the truth
+    CHECK(clamped.screen.x > 800.f);
     const Vector3Type far_off{edge * 1.6f, 0, -10};
     CHECK(!project_world_label(cam, far_off, 800, 600, {160, 40},
                                {LabelEdge::Clamp, 8.f, 96.f}).visible);
@@ -55,7 +53,6 @@ int main() {
   config.height = 500;
   if (!graphics::init(config)) return 1;
 
-  // A two-cell atlas, made here so the icon path draws real texture cells.
   auto atlas_target = load_render_texture(64, 32);
   begin_texture_mode(atlas_target);
   graphics::clear_background(Color{0, 0, 0, 0});
@@ -120,21 +117,13 @@ int main() {
     int ink = 0;
     for (size_t i = 0; i + 3 < shot->pixels.size(); i += 4)
       if (shot->pixels[i] > 90 || shot->pixels[i + 1] > 110) ink++;
-    printf("  scene ink pixels: %d\n", ink);
     CHECK(ink > 5000);
-    if (const char *path = std::getenv("AH_GAPS2_SHOT")) {
-      raylib::Image img{const_cast<unsigned char *>(shot->pixels.data()),
-                        shot->width, shot->height, 1,
-                        raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-      CHECK(raylib::ExportImage(img, path));
-    }
   }
   floaters.update(0.3f);
-  CHECK(floaters.live.size() == 1); // the short one expired
+  CHECK(floaters.live.size() == 1);
   floaters.update(2.f);
   CHECK(floaters.live.empty());
 
-  // Icon-only labels draw; empty ones do not.
   graphics::begin_frame();
   WorldLabel icon_only;
   icon_only.anchor = {0, 1, 0};
