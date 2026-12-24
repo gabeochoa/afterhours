@@ -574,6 +574,14 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
 
   if (config.draggable_children) {
     entity.enableTag(DragTag::Group);
+    auto &group = entity.addComponentIfMissing<HasDragGroup>();
+    group.id = config.drag_group_id;
+    group.accept_from = config.drag_accept_from;
+  } else if (!overlay) {
+    // A reused entity that stopped being a drag group used to keep the tag,
+    // so its children stayed draggable after the caller turned it off.
+    entity.disableTag(DragTag::Group);
+    entity.removeComponentIfExists<HasDragGroup>();
   }
 
   // An explicit size counts even with no font name: enable_font is the only
