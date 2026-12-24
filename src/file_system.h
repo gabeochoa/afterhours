@@ -1,36 +1,6 @@
 #pragma once
 
-// Paths, and the little of a filesystem the library asks for.
-//
-// afterhours::fs is std::filesystem ordinarily, so a game that hands a
-// files::get_save_path() to a std::filesystem::path keeps doing it. In the
-// lite runtime profile it is the subset below, over POSIX and the wide
-// Windows CRT and Win32 calls, which is why the call sites spell fs:: in
-// both profiles and only the type underneath changes. That change is the
-// profile's main interface break and it is meant to be visible: a lite
-// path is not a std::filesystem::path, and converting is path.string().
-//
-// Unicode is the reason this is a type and not a std::string. On Windows
-// the storage is UTF-16 and c_str() is what _wopen takes, so a path that
-// came from the operating system or a wide string survives exactly,
-// unpaired surrogates included. Narrow strings are UTF-8 in afterhours,
-// so they are decoded as UTF-8 here rather than through the ANSI code
-// page std::filesystem would use, which is also what sago's Windows
-// folders already return. On POSIX the bytes are kept as they are. A
-// string() of something that was never valid UTF-8 or UTF-16 has
-// replacement characters in it; the path itself does not.
-//
-// What is here is what ECS, UI, graphics, and files use: joining, parts,
-// filename and parent, lexical normalisation, absolute and canonical,
-// status, directories, remove, iteration, and a modification stamp.
-// Permissions, copies, hard links, space, relative paths, and the rest of
-// std::filesystem are not, and a lite game that needs them calls the
-// operating system. Errors report through std::error_code with the
-// meanings the callers already rely on: a missing path exists() is false
-// with no error, is_regular_file() is false with one, and a successful
-// call clears it. A directory's entries are read when it is opened, so
-// deleting a temp file while sweeping its directory cannot confuse the
-// walk; std::filesystem leaves that unspecified.
+// fs subset: UTF-16 Windows/bytes POSIX, error_code meanings preserved.
 
 #include <cstdint>
 #include <cstdio>
@@ -68,10 +38,7 @@ namespace fs = std::filesystem;
 #endif
 
 #ifdef _WIN32
-// Declared with the types windows.h declares them with, as files.h already
-// does for MoveFileExW, rather than included: that header collides with
-// raylib in the same unit, and a game may include either first. The layouts
-// behind the forward declarations are read through our own structs below.
+// Declared, not windows.h: it collides with raylib.
 struct _SECURITY_ATTRIBUTES;
 struct _BY_HANDLE_FILE_INFORMATION;
 struct _FILETIME;
@@ -99,10 +66,7 @@ namespace fs {
 
 namespace detail {
 
-// UTF-8 and UTF-16, written here rather than borrowed from windows.h so a
-// unit that only names a path does not parse the Windows headers, and so
-// the conversion can be tested on a machine with no Windows on it. A byte
-// or surrogate that names no codepoint becomes U+FFFD.
+// Own UTF conversion, testable off Windows; bad units = U+FFFD.
 inline void append_utf8(std::string &out, std::uint32_t cp) {
   if (cp < 0x80) {
     out += static_cast<char>(cp);
@@ -272,8 +236,7 @@ public:
 
   [[nodiscard]] bool is_absolute() const {
 #ifdef _WIN32
-    // A drive and a directory, or a share. \foo and C:foo are both
-    // relative to something the process decides.
+    // \foo and C:foo are relative to process state.
     return has_root_name() && has_root_directory();
 #else
     return has_root_directory();
@@ -339,9 +302,7 @@ public:
     return of(name.substr(0, name.size() - ext));
   }
 
-  // The parts std::filesystem iterates: a root name, a root directory, the
-  // names between separators, and an empty part for a trailing separator,
-  // which is what makes a/ and a different paths.
+  // Empty trailing part: a/ differs from a.
   [[nodiscard]] std::vector<path> parts() const {
     std::vector<path> out;
     if (text_.empty())
@@ -448,8 +409,7 @@ public:
       *this = other;
       return *this;
     }
-    // Not after a separator, and not after a bare root name: C: and a name
-    // is C:name, which is relative to that drive's own directory.
+    // Not bare root: C:name is drive-relative.
     if (!is_separator(text_.back()) && text_.size() > roots().name)
       text_ += preferred_separator;
     text_ += other.text_;
@@ -558,8 +518,7 @@ private:
 #ifdef _WIN32
     if (text_.size() >= 2 && is_separator(text_[0]) &&
         is_separator(text_[1])) {
-      // \\server\share is the root name, whole. Anything shorter is a
-      // directory with no name in front of it.
+      // \\server\share is root name, whole.
       std::size_t at = 2;
       const auto name = [&] {
         const std::size_t sep = text_.find_first_of(separators(), at);
@@ -667,8 +626,7 @@ inline bool status_of(const path &p, bool follow, Status &out,
   out.directory = (attributes & 0x10) != 0;
   out.regular = !out.directory;
   if (follow) {
-    // The attributes are the link's own, which is what makes a dangling
-    // one look present. The CRT walks to the target.
+    // Attributes are link's own; CRT walks to target.
     struct __stat64 found {};
     if (::_wstat64(p.c_str(), &found) != 0) {
       ec = errno_error();
@@ -764,15 +722,20 @@ inline bool make_directory(const path &p, std::error_code &ec) {
   return false;
 }
 
+// Missing is an answer, not an error.
+inline void clear_missing(std::error_code &ec) {
+  if (ec == std::errc::no_such_file_or_directory ||
+      ec == std::errc::not_a_directory)
+    ec.clear();
+}
+
 } // namespace detail
 
 inline bool exists(const path &p, std::error_code &ec) {
   detail::Status status;
   if (detail::status_of(p, true, status, ec))
     return true;
-  if (ec == std::errc::no_such_file_or_directory ||
-      ec == std::errc::not_a_directory)
-    ec.clear(); // missing is an answer, not an error
+  detail::clear_missing(ec);
   return false;
 }
 
@@ -798,8 +761,7 @@ inline bool is_symlink(const path &p, std::error_code &ec) {
 
 inline file_time_type last_write_time(const path &p, std::error_code &ec) {
 #ifdef _WIN32
-  // Through a handle, because the CRT's stat counts whole seconds and a
-  // theme edited twice in one of them would reload once.
+  // Handle: CRT stat seconds would miss second edit.
   ec.clear();
   void *handle = detail::open_handle(p);
   if (handle == reinterpret_cast<void *>(-1)) {
@@ -909,9 +871,7 @@ inline path canonical(const path &p, std::error_code &ec) {
 #endif
 }
 
-// The part that exists, with its links followed, and the rest put back on
-// lexically. A confined save path is checked against this, so the existing
-// part really has to be resolved and not merely tidied.
+// Existing part resolved, not tidied: confinement checks this.
 inline path weakly_canonical(const path &p, std::error_code &ec) {
   ec.clear();
   const path whole = absolute(p, ec);
@@ -944,8 +904,7 @@ inline bool equivalent(const path &a, const path &b, std::error_code &ec) {
   ec.clear();
   std::error_code probe;
   if (!exists(a, probe) || !exists(b, probe)) {
-    // Two paths that are not there are not the same file, and saying so is
-    // not a status error either.
+    // Missing paths aren't same file or status error.
     ec = std::make_error_code(std::errc::not_supported);
     return false;
   }
@@ -1032,9 +991,7 @@ inline bool remove(const path &p, std::error_code &ec) {
   ec.clear();
   detail::Status status;
   if (!detail::status_of(p, false, status, ec)) {
-    if (ec == std::errc::no_such_file_or_directory ||
-        ec == std::errc::not_a_directory)
-      ec.clear();
+    detail::clear_missing(ec);
     return false;
   }
   const bool gone =
@@ -1053,9 +1010,7 @@ inline std::uintmax_t remove_all(const path &p, std::error_code &ec) {
   ec.clear();
   detail::Status status;
   if (!detail::status_of(p, false, status, ec)) {
-    if (ec == std::errc::no_such_file_or_directory ||
-        ec == std::errc::not_a_directory)
-      ec.clear();
+    detail::clear_missing(ec);
     return 0;
   }
   std::uintmax_t count = 0;
@@ -1143,8 +1098,7 @@ struct Walk {
     return step(ec, false);
   }
 
-  // Move to the next entry. Descending happens on the way past a directory,
-  // so a directory is reported before its contents, as std::filesystem does.
+  // Directory before contents, as std::filesystem.
   bool step(std::error_code &ec, bool descend) {
     ec.clear();
     if (descend && recursive && !done) {
@@ -1257,8 +1211,7 @@ template <> struct hash<afterhours::fs::path> {
 
 namespace afterhours {
 
-// The C file behind a path, wide on Windows. For a library that wants the
-// FILE itself, as stb_image does when it only needs a header.
+// Wide on Windows, for stb-style FILE users.
 inline std::FILE *open_binary_file(const fs::path &p, bool writing = false) {
 #ifdef _WIN32
   return ::_wfopen(p.c_str(), writing ? L"wb" : L"rb");
@@ -1267,11 +1220,7 @@ inline std::FILE *open_binary_file(const fs::path &p, bool writing = false) {
 #endif
 }
 
-// A whole file, or nothing. C stdio in both profiles, so no stream header
-// is owed by a unit that reads a font, a theme, or a save, and the wide
-// spelling on Windows is the one the path already holds. A directory, a
-// short read, and a file that is not there are all nothing; an empty file
-// is an empty answer.
+// C stdio both profiles; empty file = empty, errors = nothing.
 inline std::optional<std::vector<std::uint8_t>>
 read_whole_file(const fs::path &p) {
   std::FILE *file = open_binary_file(p);
@@ -1296,8 +1245,7 @@ inline bool file_is_readable(const fs::path &p) {
   return true;
 }
 
-// Whole contents, truncating. files::write_string_atomic is the one a save
-// wants; this is for an image nobody will resume from.
+// Truncating; saves want write_string_atomic.
 inline bool write_whole_file(const fs::path &p,
                              const std::vector<std::uint8_t> &bytes) {
   std::FILE *file = open_binary_file(p, true);

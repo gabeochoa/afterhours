@@ -1,12 +1,4 @@
-// The catalog hello in the lite runtime profile, with both flags off.
-//
-// A button, ui::setup_with_resolution, theme I/O and the files plugin in
-// the include closure, and three headless raylib frames, compiled without
-// a stream, filesystem, format library, magic_enum, or <chrono> header.
-// The claim is the dependency file, which tests/Makefile hands to
-// lite_runtime_dep_check.py before this binary is linked; running it says
-// the profile is a runtime and not only a set of headers that parse.
-// docs/lite-profile.md has the scope.
+// Hello lite; .d is claim, running says it's a runtime.
 
 #include "lite_hello.h"
 #include "lite_runtime_check.h"

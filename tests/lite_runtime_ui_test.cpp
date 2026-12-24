@@ -1,14 +1,4 @@
-// The wider UI and graphics closure in the lite runtime profile.
-//
-// Hello proves ui.h. This is the headers a game reaches for next -- text
-// input, colour swatches, charts, menus, modals, validation, the profiler
-// with profiling actually on, image and font files -- built headless on
-// raylib with both flags off and audited from its dependency file. A game
-// action enum with holes in it and half the vocabulary missing is here
-// too, because DefaultAction would let a table that only works for the
-// library's own enum pass: known names are requires expressions, and the
-// count, the bit, and the runtime name come from the table the game
-// declared. docs/lite-profile.md has the scope.
+// Wider UI closure; sparse game enum, not just DefaultAction.
 
 #include "lite_runtime_check.h"
 
@@ -110,8 +100,7 @@ void a_games_own_actions() {
   CHECK(enum_from_name<DefaultAction>("TextWordRight") ==
         DefaultAction::TextWordRight);
 
-  // The systems that ask for an action by name, instantiated for an enum
-  // that does not carry it.
+  // Systems asking by name, enum lacking it.
   BeginUIContextManager<GameAction> begin;
   input::ActionDone done;
   done.action = static_cast<int>(GameAction::Jump);

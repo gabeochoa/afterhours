@@ -1,27 +1,5 @@
 #!/usr/bin/env python3
-"""The lite runtime profile's dependency audit.
-
-A profile whose whole claim is what consumer units do not include needs the
-compiler's own dependency files, not a grep: <chrono> pulled <format> and
-the streams back into hello through one steady_clock::now(), and no source
-search would have said so. tests/Makefile compiles each lite unit on its
-own and hands its .d here, because clang -MD over several sources writes
-only the last unit's dependencies.
-
-The banned names are the top-level headers the profile promises away, plus
-the vendored libraries. libc++ internals are not on the list on purpose:
-<string> alone reaches __format/range_format.h for a trait, and <vector>
-reaches <ios> and <streambuf> through locale, so banning those would be
-banning the containers the profile keeps. What is claimed is that no
-stream class, filesystem, format library, magic_enum, httplib, or
-<chrono> header is parsed.
-
---self-test is the negative control, run by make check-boundaries: a unit
-that really includes <filesystem> must be refused, an empty dependency
-file must be refused rather than passed quietly, the checked formatter
-must refuse the strings it says it refuses, and the enum tables that
-replaced reflection must still hold every enumerator.
-"""
+"""Dependency audit, not grep; --self-test is negative control."""
 
 import argparse
 import pathlib
@@ -53,8 +31,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 def dependencies(path):
     text = pathlib.Path(path).read_text()
-    # Continuations, then escaped spaces, which a checkout under a
-    # directory with a space in it has in every path.
+    # Continuations, then escaped spaces in checkout paths.
     text = text.replace("\\\n", " ").replace("\\ ", "\0")
     found = []
     for token in text.split():
@@ -106,8 +83,7 @@ def table_problems():
     ]:
         declared = enumerators(source, enum)
         tabled = table_entries(source, enum)
-        # AccessibleRole also has a list of the roles a script may name, so
-        # its table is the second spelling of some enumerators.
+        # AccessibleRole table is second spelling of some roles.
         if sorted(set(tabled)) != sorted(declared):
             problems.append(
                 f"{source}: {enum} is {declared} and its table holds "
@@ -160,9 +136,7 @@ def self_test(cxx):
                       '1.5f, 3); }\n')
     if not good:
         problems.append(f"a good format string was refused: {why}")
-    # Each of these is a build error in the ordinary profile too, except
-    # the last two, which are spellings the checked formatter names as
-    # outside itself rather than spelling wrongly.
+    # Last two: named outside formatter, not spelled wrongly.
     for label, body in [
         ("a missing argument", 'format_text("{} {}", 1)'),
         ("mixed indexes", 'format_text("{} {0}", 1)'),

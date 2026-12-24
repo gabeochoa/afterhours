@@ -76,10 +76,7 @@ enum struct DefaultAction {
 
 } // namespace ui
 
-// The library's own action table, so the lite profile needs no magic_enum
-// for the enum most games use. A game with its own declares the same thing
-// beside it; see enum_table.h. Adding an action above means adding it here,
-// and the lite dependency check holds the two lists against each other.
+// Adding action means adding here; dep check compares lists.
 template <> struct enum_table_for<ui::DefaultAction> {
   static constexpr enum_table::Entry<ui::DefaultAction> values[] = {
       {ui::DefaultAction::None, "None"},

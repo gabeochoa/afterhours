@@ -796,13 +796,7 @@ $(OUT)/no_exceptions_no_rtti_profile_test: no_rtti_profile_test.cpp
 $(OUT)/no_exceptions_no_rtti_hello_test: no_rtti_hello_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $(filter %.cpp %.cc %.o,$^) $(LDFLAGS_T) -o $@
 
-# The lite runtime profile, in the ordinary suite for the same reason. Its
-# claim is what the units do not include, so each one is compiled on its
-# own and its dependency file is audited before anything links: clang -MD
-# over several sources writes only the last unit's dependencies, which is
-# how files.cpp could have carried a stream header past a consumer audit.
-# -MT names the binary so a header edit still rebuilds it. The negative
-# control for the audit is in check-boundaries.
+# Audit each .d: multi-source -MD writes only last unit.
 LITE_RUNTIME_FLAGS := -DAFTER_HOURS_LITE_RUNTIME -fno-exceptions -fno-rtti
 $(OUT)/lite_runtime_hello_test: lite_runtime_hello_test.cpp lite_hello.h lite_runtime_check.h lite_runtime_dep_check.py
 	$(CXX) $(CXXFLAGS_RAYLIB) $(LITE_RUNTIME_FLAGS) -MD -MP -MF $@.d -MT $@ $(INCLUDES_RAYLIB) -c $< -o $@.o

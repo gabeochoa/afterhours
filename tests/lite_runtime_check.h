@@ -1,8 +1,6 @@
 #pragma once
 
-// Checks for the lite runtime binaries. The UI harness has a framework of
-// its own, but it also has fmt and the e2e commands, which is rather the
-// point of these tests.
+// Harness has fmt+e2e, rather the point.
 
 #include <cstdio>
 #include <string>

@@ -354,8 +354,7 @@ public:
   }
 
 #ifndef AFTER_HOURS_LITE_RUNTIME
-  // The stream spellings. A lite unit has the text already, from
-  // files::read_string or read_whole_file, and parses that.
+  // Lite units parse text they already have.
   static Json parse(std::istream &input, JsonParseOptions options) {
     std::stringstream buffer;
     buffer << input.rdbuf();

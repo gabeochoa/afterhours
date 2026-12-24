@@ -34,17 +34,9 @@ separate workflow:
   derived systems, exact queries, vtables, and `ComponentConfig`
   extensions through `std::any`.
 
-- `lite_runtime_hello_test` is that hello again in the lite runtime, and
-  `lite_runtime_ui_test` is the wider closure a game reaches for next:
-  every UI header, text input, colour swatches, charts, menus, modals,
-  validation, the profiler with profiling on, image and font files, and a
-  sparse game action enum with half the vocabulary missing, running a real
-  headless screen.
-- `lite_runtime_profile_test` is none-backend ECS, files with Unicode
-  names through an atomic write, a file-group journal, a directory walk, a
-  permission-denied directory, and a confined resolve with links in it,
-  JSON, the frame loop clock, and the formatter's spellings against
-  `std::format`'s. `files.cpp` is compiled as its own unit beside it.
+- `lite_runtime_hello_test`, `lite_runtime_ui_test` (wider UI closure,
+  real headless screen), and `lite_runtime_profile_test` (none ECS/files/
+  JSON/clock/formatter; `files.cpp` its own unit).
 
 Each source static-asserts that its flags really are off. Losing one in
 `tests/Makefile` fails the build instead of passing quietly. The lite
@@ -209,106 +201,51 @@ both, so neither passes types across that boundary.
 
 ## The lite runtime
 
-Define `AFTER_HOURS_LITE_RUNTIME` for the whole target. It composes with
-both compiler flags, and the tested binaries use all three, but neither
-flag is required by it. What a consumer unit in the tested closure does
-not parse is `<filesystem>`, `<format>`, `<fstream>`, `<sstream>`,
-`<iostream>`, `<istream>`, `<ostream>`, `<regex>`, `<iomanip>`, `<print>`,
-`<chrono>`, `<thread>`, `<future>`, fmt, magic_enum, or cpp-httplib.
-libc++ internals are not promised away: `<string>` reaches a `__format`
-trait and `<vector>` reaches `<ios>` and `<streambuf>` through locale, so
-banning those would be banning the containers this profile keeps.
+Define `AFTER_HOURS_LITE_RUNTIME` for the whole target; it composes with
+both compiler flags, neither required. Tested consumer units parse no
+`<filesystem> <format> <fstream> <sstream> <iostream> <istream> <ostream>
+<regex> <iomanip> <print> <chrono> <thread> <future>`, fmt, magic_enum, or
+cpp-httplib. libc++ internals behind `<string>`/`<vector>` are not promised
+away.
 
-Strings go through `afterhours::format_text`, which is `std::format`
-ordinarily and a checked `{}` formatter here. The format string is
-validated at compile time against the argument types, so a missing
-argument, mixed automatic and manual indexes, an unknown presentation, or
-a spec a type cannot take is a build error in both profiles. It speaks the
-subset the tree uses and the ordinary neighbours: indexes, `{{` and `}}`,
-fill and alignment, sign, `#` on integers, zero padding, width, precision,
-and `s d c b B o x X e E f F g G a A p`. Floats go through
-`std::to_chars`, so `{}` is the shortest round trip and `{:.3f}`, `{:.3g}`,
-`{:05.2f}`, infinities, and negative zero spell as `std::format` spells
-them; the profile test holds those expectations. Refused at compile time,
-rather than spelled wrongly, are locale, debug presentation, nested width
-or precision arguments, `#` on a float, a non-ASCII fill, and width or
-precision past 4096. Width counts bytes rather than columns, so padding a
-non-ASCII label to a width can differ. A game type joins with a
-`lite_formatter` specialization and takes `{}` with no spec, which is what
-`Dim`, `Size`, and `Axis` do. The UI no longer includes fmt in either
-profile. If your own code called `fmt::` through a UI header, include it
-yourself or use `format_text`; one unspecced float in a debug line now
-says `1e+06` where fmt said `1000000`.
+`afterhours::format_text` is `std::format` ordinarily, a compile-time-checked
+`{}` formatter here: indexes, braces, fill/align, sign, `#` on integers,
+zero pad, width, precision, `s d c b B o x X e E f F g G a A p`; floats via
+`std::to_chars`. Refused: locale, debug, nested width/precision, `#` on
+float, non-ASCII fill, width/precision past 4096. Width counts bytes. Game
+types join via `lite_formatter` (`{}` only). UI includes no fmt in either
+profile; unspecced float `1e+06` where fmt said `1000000`.
 
-Paths are `afterhours::fs::path`: `std::filesystem::path` ordinarily, and
-the subset in `src/file_system.h` here, over POSIX and the wide Windows
-CRT and Win32 calls. That is the main interface break. A lite path does
-not convert to a `std::filesystem::path`; `path.string()` is the way out,
-and a game function taking the standard type has to take `fs::path` or a
-string instead. Joining, parts, filename, parent, stem and extension,
-lexical normalisation, absolute, canonical and weakly canonical, status,
-directories, remove and remove-all, iteration including
-`skip_permission_denied`, equivalence, a modification stamp, and the
-temporary directory are there, with the `error_code` meanings the callers
-rely on. Permissions, copies, hard links, space, and relative paths are
-not, and a game that needs them calls the operating system. A directory's
-entries are read when it is opened, so deleting a temp file while sweeping
-its directory cannot confuse the walk.
+Paths are `afterhours::fs::path` — the main interface break: no conversion
+to `std::filesystem::path`, `string()` is the way out. Subset in
+`src/file_system.h` (join/parts/lexical/canonical/status/iteration with
+`skip_permission_denied`/equivalence/stamp/temp, `error_code` meanings kept);
+no permissions, copies, hard links, space, or relative paths. Directory
+entries are read on open, so sweeps can delete while walking.
 
-Unicode is why a path is a type and not a string. On Windows the storage
-is UTF-16 and `c_str()` is what `_wopen` takes, so a path from the
-operating system or a wide string survives exactly. Narrow strings are
-UTF-8 in afterhours and are decoded as UTF-8 rather than through the ANSI
-code page, which is also what sago's Windows folders return; the
-executable directory and the reveal command are wide for the same reason.
-On POSIX the bytes are kept as they are. Two limits stay: `string()` of a
-path that was never valid UTF-8 or UTF-16 has replacement characters in
-it, and a capture handed to raylib's narrow C API is raylib's limit on
-Windows. Files themselves are C stdio in both profiles, through
-`read_whole_file`, `write_whole_file`, and `open_binary_file`, so a font,
-a theme, an image, a journal, and a save owe no stream header. Sago's two
-Linux files are read the same way in the local patch.
+Unicode: Windows storage UTF-16, narrow strings decoded UTF-8 (not ANSI);
+POSIX bytes kept. Limits: `string()` of invalid UTF-8/16 has replacement
+characters; raylib narrow capture is raylib's Windows limit. Files are C
+stdio in both profiles.
 
-Enum names are written down. The library's own tables sit beside its
-enums and are read in both profiles. Whether a game's action enum carries
-`WidgetNext` is `requires { InputAction::WidgetNext; }`, so tabbing,
-menus, drags, modals, and colour swatches need no reflection at all. How
-many actions there are, which bit one is, and the action a runtime string
-names do need a table, so a lite game with its own action enum declares
-one `afterhours::enum_table_for<MyAction>` specialization beside it, as
-`src/enum_table.h` shows. `DefaultAction` declares its own, an undeclared
-enum is a compile error naming what to write, and ordinary builds keep
-answering with magic_enum, sparse and negative values included. Arbitrary
-enum introspection anywhere else is not in the profile.
+Enum names are written down; `requires` answers vocabulary, but count/bit/
+runtime-name need one `enum_table_for<MyAction>` beside a lite game's action
+enum (see `src/enum_table.h`). Undeclared is a compile error; ordinary builds
+keep magic_enum. Other introspection is out.
 
-`<chrono>` is the surprise. On Apple libc++ it includes the chrono
-formatter and stream operators, so the logger's throttle, the frame loop,
-and the profiler were each enough to put `<format>` back into hello.
-`steady_now_ns()` and `time_span` in `src/monotonic_clock.h` are what the
-library actually asks a clock. `log_once_per` still takes a
-`std::chrono` duration in a unit that includes that header itself, read by
-its count and period, or a `time_span` in one that does not. The condition
-variable still declares the duration it waits on. Calendar time is not
-this: `local_time.h` says what day it is and is not claimed. Profiling
-keeps `steady_clock` ordinarily, because a test may move a stamp an hour
-into the future, and counts nanoseconds here.
+`<chrono>`: `steady_now_ns()`/`time_span` (`src/monotonic_clock.h`) instead;
+`log_once_per` still takes a chrono duration if you included it, or a
+`time_span`. Calendar time not claimed. Profiling keeps `steady_clock`
+ordinarily, counts ns here.
 
-Stream operators are wrappers over name and `to_string` functions and are
-ordinary-profile only: `Dim`, `Size`, `ComponentSize`, `Axis`, `AxisArray`,
-`Resolution`, and JSON's stream parse and operators. `ui::to_string(Size)`
-keeps the stream's `{:g}` floats, so a debug tree and a theme file read as
-they did, while `{}` keeps the shortest round trip. An invalid `Dim` or
-`Axis` now says `Unknown` through a stream instead of nothing.
+Stream operators are ordinary-profile only (Dim/Size/ComponentSize/Axis/
+AxisArray/Resolution, JSON streams); `ui::to_string(Size)` keeps `{:g}`.
+Invalid Dim/Axis says `Unknown`.
 
-E2E, MCP, telemetry, translation, settings, and `capture_async` refuse
-the define with an error naming why, rather than quietly carrying their
-libraries back in. They are leaf work: keep them in an ordinary unit or
-target, or own the thread, sink, or serializer. `AFTER_HOURS_ENABLE_E2E_TESTING`
-with the define is an error in `config.h` for the same reason. A replaced
-logger is the game's own macros, so a lite game that replaces logging owes
-a `log_once_per` that takes a `time_span` and a formatter that is not
-`std::format`.
-
+E2E, MCP, telemetry, translation, settings, and `capture_async` refuse the
+define; `AFTER_HOURS_ENABLE_E2E_TESTING` with it errors in `config.h`. A
+replaced logger owes a `time_span` `log_once_per` and a non-`std::format`
+formatter.
 
 ## What is not claimed
 

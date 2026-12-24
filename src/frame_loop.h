@@ -3,10 +3,7 @@
 #ifndef AFTER_HOURS_LITE_RUNTIME
 #include <chrono>
 #endif
-// In the lite profile <chrono> itself stays out, because on Apple libc++
-// it brings the chrono formatter and streams with it. The condition
-// variable still declares the duration it waits on, which is the only
-// chrono type named here.
+// Apple <chrono> brings formatter+streams; CV declares duration.
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>

@@ -34,8 +34,7 @@ namespace afterhours {
 enum struct SystemPhase;
 namespace profiling::detail {
 #ifdef AFTER_HOURS_LITE_RUNTIME
-// A count of monotonic nanoseconds. Ordinary builds keep steady_clock, so
-// a test that moves a refreshed stamp an hour into the future still can.
+// Ordinary keeps steady_clock: tests move stamps.
 struct Clock {
     using time_point = std::int64_t;
     static time_point now() { return steady_now_ns(); }

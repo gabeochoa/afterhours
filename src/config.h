@@ -43,13 +43,7 @@
 //   AFTER_HOURS_ENABLE_RANDOM        seedable RandomEngine (see below)
 //   -fno-exceptions                  no-exceptions profile (exception_policy.h)
 //   -fno-rtti                        no-RTTI profile (type_token.h)
-//   AFTER_HOURS_LITE_RUNTIME         no streams, filesystem, format
-//                                    library, magic_enum, or <chrono> in
-//                                    ECS/UI/graphics/files units. Whole
-//                                    target, on the command line: it changes
-//                                    what afterhours::fs::path is, so units
-//                                    that disagree do not link honestly.
-//                                    See docs/lite-profile.md
+//   AFTER_HOURS_LITE_RUNTIME         whole target (docs/lite-profile.md)
 // ---------------------------------------------------------------------------
 
 // Derived: backend selection. Define your backend macro before including

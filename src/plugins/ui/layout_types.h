@@ -10,11 +10,7 @@
 #include "../../format_text.h"
 #include "../../logging.h" // defines AFTER_HOURS_HAS_FORMAT
 
-// The stream operators and std::formatter specializations below are
-// wrappers over the name and to_string functions beside the types, so the
-// lite profile can leave <ostream> and <format> out and still spell a Dim
-// the same way. On a toolchain with no <format> (gcc 11/12 etc.) the
-// checked formatter is the one in use, so it gets the specializations.
+// No-<format> toolchains use checked formatter specializations.
 #if AFTER_HOURS_HAS_FORMAT && !AFTER_HOURS_CHECKED_FORMAT
 #include <format>
 #endif
@@ -89,9 +85,7 @@ struct Size {
   std::optional<float> adaptive_pixels;
 };
 
-// {:g} because that is how the stream operator spelled these floats, and a
-// debug tree is read against yesterday's. {} through the formatter below is
-// the shortest round trip instead, as it always was.
+// {:g} as stream spelled; {} is shortest round trip.
 inline std::string to_string(const Size &size) {
   return format_text(
       "Size(dim: {}, value: {:g}, strictness: {:g}, screen_reference: {})",

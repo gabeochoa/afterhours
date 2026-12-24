@@ -1,13 +1,4 @@
-// The lite runtime profile without a window: ECS, files, and the strings.
-//
-// None backend, both flags off, and files.cpp compiled as its own unit so
-// the dependency audit sees the leaf as well as the consumer. The format
-// expectations are std::format's spellings, taken from it, because a
-// profile that quietly rounded a slider readout differently would be a
-// second library. The paths are the ones a narrow-string path would lose:
-// accents, Japanese, and an emoji, through an atomic write, a file group
-// journal, a directory walk, and a confined resolve with links in it.
-// docs/lite-profile.md has the scope.
+// std::format spellings; Unicode paths through journal/links.
 
 #include "lite_runtime_check.h"
 
@@ -68,7 +59,6 @@ void ecs_still_runs() {
 }
 
 void format_spellings() {
-  // The specs the tree uses, at the sites it uses them.
   CHECK_TEXT(format_text("{:03} (x{:05.2f} y{:05.2f}) w{:05.2f}xh{:05.2f} {}",
                          7, 3.1f, -3.1f, 100.f, 0.f, "thing"),
              "007 (x03.10 y-3.10) w100.00xh00.00 thing");
@@ -114,14 +104,12 @@ void format_spellings() {
   CHECK_TEXT(format_text("{} {}", std::numeric_limits<long long>::min(),
                          std::numeric_limits<unsigned long long>::max()),
              "-9223372036854775808 18446744073709551615");
-  // Files still has log lines with a %s and an argument behind it. The
-  // argument is checked and the line is the line, as std::format left it.
+  // %s log lines stay the line, as std::format left them.
   CHECK_TEXT(format_text("Created directory: %s", "unused"),
              "Created directory: %s");
   CHECK_TEXT(format_text("{:p} {}", reinterpret_cast<void *>(0x1234), nullptr),
              "0x1234 0x0");
 
-  // The library's own types, through lite_formatter and to_string.
   CHECK_TEXT(format_text("{}", ui::Dim::ScreenPercent), "ScreenPercent");
   CHECK_TEXT(format_text("{}", ui::Axis::X), "X-Axis");
   CHECK_TEXT(format_text("{}", ui::pixels(12.5f)),
@@ -185,9 +173,7 @@ void path_spellings() {
   CHECK_TEXT(parts, "</><a><b><>");
 #endif
 
-  // The conversion a Windows path is stored through, tested where there
-  // is no Windows. An emoji is a surrogate pair and bad bytes are not a
-  // path that quietly becomes another one.
+  // Windows conversion off Windows; emoji=surrogate pair.
   const std::string unicode = "café 😀 日本";
   const std::u16string wide = fs::detail::utf8_to_utf16(unicode);
   CHECK(wide.size() == 10);
@@ -234,8 +220,7 @@ void files_on_disk() {
   CHECK(files::write_string_atomic(file, "héllo again\n"));
   CHECK(fs::last_write_time(file, ec) > before);
 
-  // A journal holds its member paths as UTF-8, so a group is where a
-  // narrow-string path would come back as a different file.
+  // Journal UTF-8: narrow path would return different file.
   const fs::path journal = dir / "save.journal";
   CHECK(files::write_file_group(
       journal, {{dir / "one-😀.txt", "one"}, {dir / "日本.txt", "two"}}));
@@ -282,8 +267,7 @@ void files_on_disk() {
   chmod(closed.c_str(), 0755);
   ec.clear();
 
-  // Confinement is the caller that cannot be handed a tidied path where a
-  // resolved one was promised.
+  // Confinement needs resolved, not tidied.
   const fs::path outside = roots.root / "outside";
   CHECK(fs::create_directories(outside, ec));
   CHECK(::symlink(outside.c_str(), (dir / "escape").c_str()) == 0);
@@ -307,13 +291,11 @@ void files_on_disk() {
         std::optional<std::string>("from the pack"));
   files::set_load_file_text_callback(nullptr);
 
-  // A temp left by a process that is not there any more.
   const fs::path temp = dir / "save.txt.999999.0.afh-tmp";
   CHECK(write_whole_file(temp, {'x'}));
   CHECK(files::sweep_temp_files(roots.save) == 1);
   CHECK(!fs::exists(temp, ec));
 
-  // Resources through the provider, which is how a game reaches them.
   files::init("lite-runtime-test");
   files::ProvidesResourcePaths *provider = files::get_provider();
   CHECK(provider != nullptr);

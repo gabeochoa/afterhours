@@ -9,8 +9,7 @@
 //   roundness  = 0.5
 //   click_activation_mode = Press
 //
-// Colors are driven off Theme::USAGE_NAMES rather than a list in this file,
-// so a usage added there is serialized without touching this file. The
+// Colors use Theme::USAGE_NAMES; the
 // scalars use member-pointer tables for the same reason: the field list is
 // written once and both save and load read it.
 //
@@ -306,8 +305,7 @@ inline std::string to_string(const Theme &theme) {
   for (const auto &[name, member, lo, hi] : float_fields) {
     (void)lo;
     (void)hi;
-    // {:g} is the spelling the stream this replaced used, so a theme file
-    // written by either profile is the file the other one reads.
+    // {:g}: either profile reads the other's theme file.
     out += format_text("{} = {:g}\n", name, theme.*member);
   }
 

@@ -346,9 +346,7 @@ static RectangleType get_final_rect(const Entity &entity,
 
 static void print_debug_autolayout_tree(Entity &entity, UIComponent &cmp,
                                         size_t tab = 0) {
-  // Built as one string and written with stdio, in both profiles. This was
-  // the library's only <iostream>, and {:g} is how a stream spelled these
-  // floats, so the tree reads the way it did.
+  // Stdio both profiles; {:g} keeps tree spelling.
   std::string out(tab * 2, ' ');
   out += format_text("ID:{} ", cmp.id);
   if (entity.has<UIComponentDebug>())

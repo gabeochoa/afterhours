@@ -335,9 +335,7 @@ SOFTWARE.
 #include <stdexcept>
 
 // afterhours local patch: this vendored copy also builds with
-// -fno-exceptions, and reads its two Linux files with C stdio so the files
-// unit carries no stream headers in the lite runtime profile. A user with no
-// home directory, a relative XDG path, or
+// -fno-exceptions, C stdio Linux files. No home/XDG, or
 // a Windows known folder that will not resolve has no path to return, and
 // the files plugin constructor asking has no error channel, so without
 // exceptions it says what happened and aborts instead of inventing a

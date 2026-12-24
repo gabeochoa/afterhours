@@ -1,45 +1,12 @@
 #pragma once
 
-// The one formatter the library's own strings go through.
-//
-// Ordinarily this is std::format, and nothing below the switch is compiled.
-// The lite runtime profile (AFTER_HOURS_LITE_RUNTIME, docs/lite-profile.md)
-// and a toolchain with no <format> get a checked {} formatter instead: the
-// format string is validated at compile time against the argument types, so
-// a missing argument, a mixed automatic and manual index, an unknown
-// presentation type, or a spec a type cannot take is a build error rather
-// than a garbled log line. That checking is the point. A printf-style
-// fallback would have been shorter and would have given it up.
-//
-// What it speaks is the subset the tree uses, plus the ordinary neighbours:
-// automatic and manual indices, {{ and }}, fill and alignment, sign, # on
-// integers, zero padding, width, precision, and s d c b B o x X e E f F g G
-// a A p. Floats go through std::to_chars, which is what std::format's
-// spelling is built on, so {} is the shortest round trip and {:.3f} rounds
-// the same way in both profiles. What it refuses, at compile time, is what
-// it cannot spell honestly: locale (L), debug (?), nested width or
-// precision arguments, # on a float, a non-ASCII fill, and width or
-// precision past 4096. Width counts bytes, not columns, so padding a
-// non-ASCII label to a width is the one place the profiles can differ.
-//
-// A type of your own joins by specializing lite_formatter, which only exists
-// in the checked profile:
-//
-//   template <> struct afterhours::lite_formatter<MyType> {
-//     static std::string format(const MyType &value) { ... }
-//   };
-//
-// That type takes {} and no spec, which is also what the std::formatter
-// specializations in layout_types.h accept. Translation is not this: a
-// translator's string is untrusted and its arguments are named, so it stays
-// on fmt and outside the lite profile.
+// std::format, or checked {} subset; width=bytes. Own types: lite_formatter<T>.
 
 #include <version>
 
 #ifndef AFTER_HOURS_HAS_FORMAT
 #if defined(AFTER_HOURS_LITE_RUNTIME)
-// Not even probed: clang writes a __has_include into the dependency file,
-// and the lite audit reads that file.
+// Not probed: __has_include lands in .d audit reads.
 #define AFTER_HOURS_HAS_FORMAT 0
 #elif defined(__cpp_lib_format) && __has_include(<format>)
 #define AFTER_HOURS_HAS_FORMAT 1
@@ -93,9 +60,7 @@ template <typename T> struct lite_formatter;
 
 namespace format_detail {
 
-// Not constexpr on purpose: reaching it while a format string is being
-// checked is what makes the string a compile error, and the message is in
-// the diagnostic. At runtime only a value no spelling exists for reaches it.
+// Non-constexpr: checking reach = compile error with message.
 [[noreturn]] inline void format_error(const char *why) {
   std::fprintf(stderr, "afterhours: format error: %s\n", why);
   std::fflush(stderr);
@@ -163,8 +128,7 @@ constexpr bool one_of(char c, std::string_view set) {
   return false;
 }
 
-// The spec after a colon, up to the closing brace. False is a spelling this
-// formatter does not speak; the caller says so.
+// False = spelling not spoken; caller says so.
 constexpr bool parse_spec(std::string_view text, std::size_t &at, Spec &spec) {
   const auto peek = [&](std::size_t ahead = 0) -> char {
     return at + ahead < text.size() ? text[at + ahead] : '\0';
@@ -437,8 +401,7 @@ template <typename T> std::string float_text(T value, const Spec &spec) {
   const bool negative = digits.starts_with('-');
   if (negative)
     digits.erase(digits.begin());
-  // Zero padding an infinity would spell 00000inf, which std::format does
-  // not do either.
+  // No 00000inf, as std::format.
   return signed_text(spec, negative, "", digits, std::isfinite(value));
 }
 
@@ -511,8 +474,7 @@ using format_string = checked_format_string<std::type_identity_t<Args>...>;
 template <typename... Args>
 inline std::string format_text(format_string<Args...> fmt, Args &&...args) {
   using namespace format_detail;
-  // Erased to a function and a pointer per argument, so a manual index can
-  // reach any of them without a std::function per call.
+  // Function+pointer per arg, no std::function/call.
   const std::array<const void *, sizeof...(Args)> values{
       static_cast<const void *>(&args)...};
   const std::array<std::string (*)(const void *, const Spec &),

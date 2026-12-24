@@ -1,15 +1,6 @@
 #pragma once
 
-// The questions about a game's enum that a name cannot answer: how many
-// enumerators there are, which one a value is, and the value a runtime
-// string names.
-//
-// Ordinarily magic_enum answers them, as it always has, and a game owes the
-// library nothing. The lite runtime profile has no magic_enum, so it reads
-// the table the game declared in enum_table.h instead, and an enum with no
-// table is a compile error naming what to write rather than a bitset of the
-// wrong size. The library's own enums never come through here: their tables
-// sit beside them and are read directly in both profiles.
+// magic_enum ordinarily; lite reads declared table or compile-errors.
 
 #include <cstddef>
 #include <iterator>
@@ -31,14 +22,17 @@ namespace afterhours {
 namespace enum_detail {
 template <typename E>
 concept declared = requires { enum_table_for<E>::values; };
+template <typename E> consteval void require_table() {
+  static_assert(declared<E>,
+                "the lite runtime profile needs an "
+                "afterhours::enum_table_for<E> table beside this enum; see "
+                "src/enum_table.h");
+}
 } // namespace enum_detail
 
 template <typename E> constexpr std::size_t enum_count() {
 #ifdef AFTER_HOURS_LITE_RUNTIME
-  static_assert(enum_detail::declared<E>,
-                "the lite runtime profile needs an "
-                "afterhours::enum_table_for<E> table beside this enum; see "
-                "src/enum_table.h");
+  enum_detail::require_table<E>();
   return std::size(enum_table_for<E>::values);
 #else
   return magic_enum::enum_count<E>();
@@ -48,10 +42,7 @@ template <typename E> constexpr std::size_t enum_count() {
 template <typename E>
 constexpr std::optional<std::size_t> enum_index(E value) {
 #ifdef AFTER_HOURS_LITE_RUNTIME
-  static_assert(enum_detail::declared<E>,
-                "the lite runtime profile needs an "
-                "afterhours::enum_table_for<E> table beside this enum; see "
-                "src/enum_table.h");
+  enum_detail::require_table<E>();
   return enum_table::find_index(enum_table_for<E>::values, value);
 #else
   return magic_enum::enum_index<E>(value);
@@ -61,10 +52,7 @@ constexpr std::optional<std::size_t> enum_index(E value) {
 template <typename E>
 constexpr std::optional<E> enum_from_name(std::string_view name) {
 #ifdef AFTER_HOURS_LITE_RUNTIME
-  static_assert(enum_detail::declared<E>,
-                "the lite runtime profile needs an "
-                "afterhours::enum_table_for<E> table beside this enum; see "
-                "src/enum_table.h");
+  enum_detail::require_table<E>();
   return enum_table::from_name(enum_table_for<E>::values, name);
 #else
   return magic_enum::enum_cast<E>(name);
@@ -72,11 +60,7 @@ constexpr std::optional<E> enum_from_name(std::string_view name) {
 }
 
 template <typename E> constexpr bool enum_contains(std::string_view name) {
-#ifdef AFTER_HOURS_LITE_RUNTIME
   return enum_from_name<E>(name).has_value();
-#else
-  return magic_enum::enum_contains<E>(name);
-#endif
 }
 
 } // namespace afterhours

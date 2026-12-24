@@ -19,13 +19,10 @@
 //     fall back to no-op logging so afterhours builds out of the box. Log
 //     output isn't part of the library's behavioral contract.
 // Define AFTER_HOURS_REQUIRE_FORMAT to turn a missing <format> back into a hard
-// error instead of silently going lean. The lite runtime profile is neither:
-// it has a checked formatter of its own (format_text.h), so its log lines
-// are the same lines, and <format> and <chrono> both stay out.
+// error instead of lean. Lite has checked formatter; format/chrono stay out.
 #ifndef AFTER_HOURS_HAS_FORMAT
 #if defined(AFTER_HOURS_LITE_RUNTIME)
-// Not even probed: clang writes a __has_include into the dependency file,
-// and the lite audit reads that file.
+// Not probed: __has_include lands in .d audit reads.
 #define AFTER_HOURS_HAS_FORMAT 0
 #elif defined(__cpp_lib_format) && __has_include(<format>)
 #define AFTER_HOURS_HAS_FORMAT 1
@@ -112,8 +109,7 @@ inline void log_once_per(Duration, int, const char *, Args &&...) {}
 
 #include "format_text.h"
 
-// {} placeholders, checked at the call site in both profiles. Which
-// formatter is behind them is format_text.h's business.
+// Checked at call site both profiles.
 
 namespace afterhours {
 
@@ -214,10 +210,7 @@ template <typename... Args> struct once_format_string {
       : fmt(std::forward<T>(s)), loc(l) {}
 };
 
-// A throttle interval is a std::chrono duration ordinarily and a time_span
-// in a unit that may not include <chrono>. A chrono duration is read by its
-// count and period rather than by naming the header, so both spellings work
-// in both profiles and neither drags the chrono formatter in.
+// Chrono read by count/period, header never named.
 template <typename Duration> std::int64_t interval_ns(Duration interval) {
   if constexpr (std::is_same_v<Duration, afterhours::time_span>) {
     return interval.nanoseconds;

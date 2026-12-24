@@ -55,8 +55,7 @@ enum struct MotionProperty : size_t {
   CornerRadius,
   Blur
 };
-// Written down, not reflected: counting cost a magic_enum scan in every TU.
-// motion_config_test holds it against the enum.
+// Written down; motion_config_test checks it.
 constexpr size_t kMotionProperties = 7;
 
 enum struct MotionTrigger { Appear, State, Focus, Hover, Press, Change };

@@ -1,22 +1,11 @@
 #pragma once
 
-// How long ago something happened, without <chrono>.
-//
-// That header is the surprise in the lite runtime profile: on Apple libc++
-// it includes the chrono formatter and stream operators, so one
-// steady_clock::now() in the logger was enough to put <format>, <sstream>,
-// and <ostream> back into every consumer unit the profile had just taken
-// them out of. What the library actually asks a clock is narrower than
-// chrono, so it asks the operating system: a monotonic count of
-// nanoseconds, and a span to compare it against. Calendar time is not
-// this; local_time.h still says what day it is, and is not in the profile.
+// OS monotonic ns; Apple <chrono> drags format+streams.
 
 #include <cstdint>
 
 #ifdef _WIN32
-// Declared with the types windows.h declares them with, rather than
-// included: that header collides with raylib in the same unit, and a game
-// may include either first.
+// Declared, not windows.h (raylib collision).
 union _LARGE_INTEGER;
 extern "C" __declspec(dllimport) int __stdcall QueryPerformanceCounter(
     _LARGE_INTEGER *);

@@ -15,6 +15,7 @@
 #include "wheel_delta.h"
 #include "../core/system.h"
 #include "../developer.h"
+#include "../enum_table.h"
 #include "../drawing_helpers.h"
 #include "../gestures_macos.h"
 #include "window_manager.h"
@@ -342,50 +343,28 @@ struct input : developer::Plugin {
     }
 
    private:
-    // Raylib's own spellings, for the buttons below with no friendlier name
-    // or icon. A switch rather than a magic_enum scan of a C enum in every
-    // TU that includes input; a button raylib adds answers empty here and
-    // enum_table_test fails on it.
+    // Raylib spellings; a new button answers empty here.
     static std::string gamepad_button_name(const GamepadButton input) {
-        switch (input) {
-            case raylib::GAMEPAD_BUTTON_UNKNOWN:
-                return "GAMEPAD_BUTTON_UNKNOWN";
-            case raylib::GAMEPAD_BUTTON_LEFT_FACE_UP:
-                return "GAMEPAD_BUTTON_LEFT_FACE_UP";
-            case raylib::GAMEPAD_BUTTON_LEFT_FACE_RIGHT:
-                return "GAMEPAD_BUTTON_LEFT_FACE_RIGHT";
-            case raylib::GAMEPAD_BUTTON_LEFT_FACE_DOWN:
-                return "GAMEPAD_BUTTON_LEFT_FACE_DOWN";
-            case raylib::GAMEPAD_BUTTON_LEFT_FACE_LEFT:
-                return "GAMEPAD_BUTTON_LEFT_FACE_LEFT";
-            case raylib::GAMEPAD_BUTTON_RIGHT_FACE_UP:
-                return "GAMEPAD_BUTTON_RIGHT_FACE_UP";
-            case raylib::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT:
-                return "GAMEPAD_BUTTON_RIGHT_FACE_RIGHT";
-            case raylib::GAMEPAD_BUTTON_RIGHT_FACE_DOWN:
-                return "GAMEPAD_BUTTON_RIGHT_FACE_DOWN";
-            case raylib::GAMEPAD_BUTTON_RIGHT_FACE_LEFT:
-                return "GAMEPAD_BUTTON_RIGHT_FACE_LEFT";
-            case raylib::GAMEPAD_BUTTON_LEFT_TRIGGER_1:
-                return "GAMEPAD_BUTTON_LEFT_TRIGGER_1";
-            case raylib::GAMEPAD_BUTTON_LEFT_TRIGGER_2:
-                return "GAMEPAD_BUTTON_LEFT_TRIGGER_2";
-            case raylib::GAMEPAD_BUTTON_RIGHT_TRIGGER_1:
-                return "GAMEPAD_BUTTON_RIGHT_TRIGGER_1";
-            case raylib::GAMEPAD_BUTTON_RIGHT_TRIGGER_2:
-                return "GAMEPAD_BUTTON_RIGHT_TRIGGER_2";
-            case raylib::GAMEPAD_BUTTON_MIDDLE_LEFT:
-                return "GAMEPAD_BUTTON_MIDDLE_LEFT";
-            case raylib::GAMEPAD_BUTTON_MIDDLE:
-                return "GAMEPAD_BUTTON_MIDDLE";
-            case raylib::GAMEPAD_BUTTON_MIDDLE_RIGHT:
-                return "GAMEPAD_BUTTON_MIDDLE_RIGHT";
-            case raylib::GAMEPAD_BUTTON_LEFT_THUMB:
-                return "GAMEPAD_BUTTON_LEFT_THUMB";
-            case raylib::GAMEPAD_BUTTON_RIGHT_THUMB:
-                return "GAMEPAD_BUTTON_RIGHT_THUMB";
-        }
-        return "";
+        static constexpr enum_table::Entry<GamepadButton> table[] = {
+            {raylib::GAMEPAD_BUTTON_UNKNOWN, "GAMEPAD_BUTTON_UNKNOWN"},
+            {raylib::GAMEPAD_BUTTON_LEFT_FACE_UP, "GAMEPAD_BUTTON_LEFT_FACE_UP"},
+            {raylib::GAMEPAD_BUTTON_LEFT_FACE_RIGHT, "GAMEPAD_BUTTON_LEFT_FACE_RIGHT"},
+            {raylib::GAMEPAD_BUTTON_LEFT_FACE_DOWN, "GAMEPAD_BUTTON_LEFT_FACE_DOWN"},
+            {raylib::GAMEPAD_BUTTON_LEFT_FACE_LEFT, "GAMEPAD_BUTTON_LEFT_FACE_LEFT"},
+            {raylib::GAMEPAD_BUTTON_RIGHT_FACE_UP, "GAMEPAD_BUTTON_RIGHT_FACE_UP"},
+            {raylib::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT, "GAMEPAD_BUTTON_RIGHT_FACE_RIGHT"},
+            {raylib::GAMEPAD_BUTTON_RIGHT_FACE_DOWN, "GAMEPAD_BUTTON_RIGHT_FACE_DOWN"},
+            {raylib::GAMEPAD_BUTTON_RIGHT_FACE_LEFT, "GAMEPAD_BUTTON_RIGHT_FACE_LEFT"},
+            {raylib::GAMEPAD_BUTTON_LEFT_TRIGGER_1, "GAMEPAD_BUTTON_LEFT_TRIGGER_1"},
+            {raylib::GAMEPAD_BUTTON_LEFT_TRIGGER_2, "GAMEPAD_BUTTON_LEFT_TRIGGER_2"},
+            {raylib::GAMEPAD_BUTTON_RIGHT_TRIGGER_1, "GAMEPAD_BUTTON_RIGHT_TRIGGER_1"},
+            {raylib::GAMEPAD_BUTTON_RIGHT_TRIGGER_2, "GAMEPAD_BUTTON_RIGHT_TRIGGER_2"},
+            {raylib::GAMEPAD_BUTTON_MIDDLE_LEFT, "GAMEPAD_BUTTON_MIDDLE_LEFT"},
+            {raylib::GAMEPAD_BUTTON_MIDDLE, "GAMEPAD_BUTTON_MIDDLE"},
+            {raylib::GAMEPAD_BUTTON_MIDDLE_RIGHT, "GAMEPAD_BUTTON_MIDDLE_RIGHT"},
+            {raylib::GAMEPAD_BUTTON_LEFT_THUMB, "GAMEPAD_BUTTON_LEFT_THUMB"},
+            {raylib::GAMEPAD_BUTTON_RIGHT_THUMB, "GAMEPAD_BUTTON_RIGHT_THUMB"}};
+        return std::string(enum_table::name_of(table, input));
     }
 
    public:
