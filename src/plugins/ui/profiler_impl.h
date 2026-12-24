@@ -1,8 +1,6 @@
 #pragma once
 
-// The profiler panel. Included by profiler.h in header-only mode, and by
-// src/lib/ui_profiler.cpp in compiled mode, where it is empty without
-// profiling: the declarations are too.
+// Empty without profiling, declarations too.
 
 #include "profiler.h"
 

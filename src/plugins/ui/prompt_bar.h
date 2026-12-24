@@ -39,13 +39,6 @@ ElementResult prompt_bar_impl(UIContextCore &ctx, EntityParent ep_pair,
                               ComponentConfig keycap_config,
                               ComponentConfig label_config);
 
-inline ElementResult
-prompt_bar_impl(HasUIContext auto &ctx, EntityParent ep_pair,
-                std::span<const PromptItem> items, ComponentConfig config,
-                ComponentConfig keycap_config, ComponentConfig label_config) {
-  return prompt_bar_impl(ctx.core(), ep_pair, items, std::move(config),
-                         std::move(keycap_config), std::move(label_config));
-}
 } // namespace detail
 
 ElementResult prompt_bar(UIContextCore &ctx, EntityParent ep_pair,

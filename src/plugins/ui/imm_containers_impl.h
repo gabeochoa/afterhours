@@ -1,13 +1,6 @@
 #pragma once
 
-// Container widgets: dropdown, navigation bar, tabs, segmented control
-// and the decorative frame. Included by imm_containers.h in header-only
-// mode, and by src/lib/ui_imm_containers.cpp in compiled mode. See
-// docs/compiled_mode.md.
-//
-// The options arrive as a borrowed detail::StringList, so a game whose
-// options are a vector<string> and one whose are an array<string_view, 3>
-// link the same dropdown.
+// Borrowed StringList: container shape doesn't split dropdown.
 
 #include "imm_containers.h"
 
@@ -27,9 +20,7 @@ AH_DEF ElementResult dropdown(UIContextCore &ctx, UIActionPort actions,
 
   detail::clamp_selection_index(option_index, options.size(), "dropdown");
 
-  // State keeps its own copy of the options, made on the first build
-  // only: the list itself is borrowed and a copy per frame would be the
-  // allocation the view exists to avoid.
+  // State copy on first build only.
   if (entity.is_missing<HasDropdownState>())
     entity.addComponent<HasDropdownState>(
         options.to_strings(), nullptr, [&](size_t opt) {
@@ -198,10 +189,7 @@ AH_DEF ElementResult dropdown(UIContextCore &ctx, UIActionPort actions,
       ctx.set_focus(options_tray.ent().id);
     }
 
-    // Escape or an outside press closes without changing selection. The
-    // press is asked first and only here, inside the open tray, so a
-    // closed dropdown never eats the MenuBack a screen was waiting for
-    // and an open one spends it even when the press was also outside.
+    // Press asked first, only open: closed never eats MenuBack.
     const bool outside_press =
         dropdownState.was_open_last_frame && ctx.mouse.just_pressed &&
         !is_point_inside_entity_tree(entity.id, ctx.mouse.pos);

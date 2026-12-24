@@ -67,11 +67,6 @@ namespace detail {
 bool dismiss_menu(UIContextCore &ctx, UIActionPort actions,
                   HasMenuState &state, bool open);
 
-template <typename Ctx>
-bool dismiss_menu(Ctx &ctx, HasMenuState &state, bool open) {
-  return dismiss_menu(ctx.core(), ctx.action_port(), state, open);
-}
-
 // Focus anywhere in a subtree. A menu can use exact-id focus because focusing
 // an item means choosing it, but a popover holds arbitrary controls and must
 // survive focus landing on one of them.

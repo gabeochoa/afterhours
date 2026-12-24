@@ -56,7 +56,6 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
                 handle_label_position);
 }
 
-
 ElementResult pagination(UIContextCore &ctx, EntityParent ep_pair,
                          detail::StringList options, size_t &option_index,
                          ComponentConfig config = ComponentConfig());
@@ -68,7 +67,6 @@ ElementResult pagination(HasUIContext auto &ctx, EntityParent ep_pair,
   return pagination(ctx.core(), ep_pair, detail::string_list(options),
                     option_index, std::move(config));
 }
-
 
 // Progress bar display options
 enum class ProgressBarLabelStyle {
@@ -94,7 +92,6 @@ ElementResult progress_bar(
   return progress_bar(ctx.core(), ep_pair, value, std::move(config),
                       label_style, min_value, max_value);
 }
-
 
 // Circular/radial progress indicator - displays a value from 0.0 to 1.0 as an
 // arc Unlike progress_bar, this renders as a circular ring that fills clockwise
@@ -178,7 +175,6 @@ inline ElementResult delayed_busy(HasUIContext auto &ctx, EntityParent ep_pair,
   return delayed_busy(ctx.core(), ep_pair, busy, value, std::move(config));
 }
 
-
 /// Stepper — cycles through string options with < and > arrow buttons.
 ///
 /// Renders: [ < ] [ current value ] [ > ]
@@ -212,15 +208,6 @@ ElementResult stepper_count(UIContextCore &ctx, EntityParent ep_pair,
                             ComponentConfig config = ComponentConfig(),
                             size_t num_visible = 1);
 
-template <typename LabelFn>
-ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
-                            size_t count, size_t &option_index,
-                            LabelFn &&label_for,
-                            ComponentConfig config = ComponentConfig(),
-                            size_t num_visible = 1) {
-  return stepper_count(ctx.core(), ep_pair, count, option_index,
-                       label_source(label_for), std::move(config), num_visible);
-}
 } // namespace detail
 
 ElementResult stepper(UIContextCore &ctx, EntityParent ep_pair,
@@ -251,7 +238,6 @@ integer_stepper(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
                          std::move(config));
 }
 
-
 struct RatingOptions {
   RatingOptions() = default;
   RatingOptions(bool clear) : allow_clear(clear) {}
@@ -273,7 +259,6 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
   return rating(ctx.core(), ep_pair, value, max_value, std::move(config),
                 options);
 }
-
 
 } // namespace imm
 

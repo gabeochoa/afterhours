@@ -1,21 +1,10 @@
 #pragma once
 
-// Value widgets: slider, pagination, progress, stepper and rating.
-// Included by imm_value.h in header-only mode, and by
-// src/lib/ui_imm_value.cpp in compiled mode. See docs/compiled_mode.md.
-
 #include "imm_value.h"
 
-namespace afterhours {
+namespace afterhours::ui::imm {
 
-namespace ui {
-
-namespace imm {
-
-// The slider's own helpers, which were static in the public header. In an
-// impl header static would be a different function in every header-only
-// unit that included it, and an inline body calling one is an ODR
-// violation that usually works.
+// Not static: different function per header-only TU is ODR violation.
 namespace detail {
 
 // NaN/inf become 0; finite values clamp to [0,1] (clamp passes NaN).
@@ -85,18 +74,6 @@ AH_DEF float slider_size_px(const Size &sz, float track_w, float screen_w,
 }
 
 } // namespace detail
-
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
-
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
 
 AH_DEF ElementResult
 slider(UIContextCore &ctx, EntityParent ep_pair, float &owned_value,
@@ -270,8 +247,7 @@ slider(UIContextCore &ctx, EntityParent ep_pair, float &owned_value,
             draggable, (mouse_x - rect.x - sliderState.grab_offset) / travel);
       });
 
-  // Create handle - use bg_size (not original config) so handle stays within
-  // track
+  // bg_size, so handle stays within track.
   const auto dim = config.size.x_axis.dim;
   const float track_val = config.size.x_axis.value * (compact ? 1.f : .5f);
 
@@ -692,18 +668,6 @@ AH_DEF ElementResult delayed_busy(UIContextCore &ctx, EntityParent ep_pair,
                            std::move(config));
 }
 
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
-
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
-
 namespace detail {
 
 AH_DEF ElementResult stepper_count(UIContextCore &ctx, EntityParent ep_pair,
@@ -850,18 +814,6 @@ AH_DEF ElementResult stepper_count(UIContextCore &ctx, EntityParent ep_pair,
 }
 
 } // namespace detail
-
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
-
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
 
 AH_DEF ElementResult stepper(UIContextCore &ctx, EntityParent ep_pair,
                              detail::StringList options, size_t &option_index,
@@ -1037,8 +989,4 @@ AH_DEF ElementResult rating(UIContextCore &ctx, EntityParent ep_pair,
   return ElementResult{changed, entity, value};
 }
 
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
+} // namespace afterhours::ui::imm

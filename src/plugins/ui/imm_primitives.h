@@ -120,11 +120,6 @@ ElementResult label_impl(UIContextCore &ctx, EntityParent ep_pair,
                          const std::string &text, ComponentConfig config,
                          Theme::Usage usage);
 
-inline ElementResult label_impl(HasUIContext auto &ctx, EntityParent ep_pair,
-                                const std::string &text, ComponentConfig config,
-                                Theme::Usage usage) {
-  return label_impl(ctx.core(), ep_pair, text, std::move(config), usage);
-}
 } // namespace detail
 
 /// Static text label; ignores pointer events. Font/size fall back to
@@ -149,7 +144,6 @@ ElementResult label_muted(HasUIContext auto &ctx, EntityParent ep_pair,
                           ComponentConfig config = ComponentConfig()) {
   return label_muted(ctx.core(), ep_pair, text, std::move(config));
 }
-
 
 // A line across its own rect, endpoints normalized 0..1 in rect space.
 // With no explicit size, each axis any of the widget's lines spans fills
@@ -214,7 +208,6 @@ image_button(HasUIContext auto &ctx, EntityParent ep_pair,
   return image_button(ctx.core(), ep_pair, texture, source_rect,
                       std::move(config));
 }
-
 
 } // namespace imm
 

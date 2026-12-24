@@ -1,20 +1,10 @@
 #pragma once
 
-// Layout widgets: stacks, dividers, split panes, tray, alert, separator
-// and icon rows. Included by imm_layout.h in header-only mode, and by
-// src/lib/ui_imm_layout.cpp in compiled mode. See docs/compiled_mode.md.
-//
-// vsplit and hsplit stayed templates in the header. N is the
-// structured-binding return type, and what is left of them is a div per
-// region through the compiled div.
+// vsplit/hsplit templates stay: N is return type.
 
 #include "imm_layout.h"
 
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
+namespace afterhours::ui::imm {
 
 AH_DEF ElementResult hstack(UIContextCore &ctx, EntityParent ep_pair,
                             ComponentConfig config) {
@@ -135,18 +125,6 @@ AH_DEF ElementResult settings_row(UIContextCore &ctx, EntityParent ep_pair,
   return value;
 }
 
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
-
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
-
 namespace detail {
 
 AH_DEF std::array<ElementResult, 3>
@@ -194,18 +172,6 @@ split_pane_impl(UIContextCore &ctx, EntityParent ep_pair, FlexDirection dir,
 }
 
 } // namespace detail
-
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
-
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
 
 AH_DEF std::array<ElementResult, 3>
 hsplit_pane(UIContextCore &ctx, EntityParent ep_pair, float &ratio,
@@ -491,8 +457,4 @@ icon_row(UIContextCore &ctx, EntityParent ep_pair,
   return {false, row.ent()};
 }
 
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
+} // namespace afterhours::ui::imm

@@ -1,9 +1,6 @@
 #pragma once
 
-// The row, height and key callbacks are the caller's, so these stay
-// templates in the header with the action enum taken out: one body per
-// callback rather than one per callback and host enum. Erasing the
-// callbacks behind function references is its own move, with text.
+// Caller callbacks stay templates; enum taken out.
 
 #include <algorithm>
 #include <array>
@@ -133,7 +130,6 @@ void refresh_virtual_index(HasVirtualListIndex &idx, size_t count,
   idx.prefix_from = count;
 }
 } // namespace detail
-
 
 /// Windowed (virtualized) list. Builds only the rows that are on screen, while
 /// the scroll bar still spans the whole list.
@@ -371,16 +367,6 @@ ElementResult virtual_list_impl(UIContextCore &ctx, EntityParent ep_pair,
   return {true, entity};
 }
 
-template <typename RenderRow>
-ElementResult virtual_list_impl(HasUIContext auto &ctx, EntityParent ep_pair,
-                                detail::RowMetrics rows, RenderRow &&render_row,
-                                ComponentConfig config = ComponentConfig(),
-                                const std::vector<size_t> *keys = nullptr) {
-  return virtual_list_impl(ctx.core(), ep_pair, std::move(rows),
-                           std::forward<RenderRow>(render_row),
-                           std::move(config), keys);
-}
-
 /// Every row the same height.
 template <typename RenderRow>
 ElementResult virtual_list(UIContextCore &ctx, EntityParent ep_pair,
@@ -604,7 +590,6 @@ inline void scroll_to_item(Entity &list, size_t index) {
   auto &scroll = list.template get<HasScrollView>();
   scroll.scroll_to({scroll.scroll_offset.x, virtual_row_offset(list, target)});
 }
-
 
 } // namespace imm
 

@@ -1,15 +1,8 @@
 #pragma once
 
-// Keycaps and the prompt bar built from them. Included by prompt_bar.h in
-// header-only mode, and by src/lib/ui_prompt_bar.cpp in compiled mode.
-
 #include "prompt_bar.h"
 
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
+namespace afterhours::ui::imm {
 
 AH_DEF ElementResult keycap(UIContextCore &ctx, EntityParent ep_pair,
                             std::string_view key, ComponentConfig config) {
@@ -40,18 +33,6 @@ AH_DEF ElementResult keycap(UIContextCore &ctx, EntityParent ep_pair,
 
   return div(ctx, ep_pair, config);
 }
-
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
-
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
 
 namespace detail {
 
@@ -181,18 +162,6 @@ AH_DEF ElementResult prompt_bar_impl(UIContextCore &ctx, EntityParent ep_pair,
 
 } // namespace detail
 
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
-
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
-
 AH_DEF ElementResult prompt_bar(UIContextCore &ctx, EntityParent ep_pair,
                                 std::span<const PromptItem> items,
                                 ComponentConfig config,
@@ -212,8 +181,4 @@ AH_DEF ElementResult prompt_bar(UIContextCore &ctx, EntityParent ep_pair,
       config, keycap_config, label_config);
 }
 
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
+} // namespace afterhours::ui::imm

@@ -1,12 +1,6 @@
 #pragma once
 
-// Controls: button and its group, checkbox, radio group and toggle
-// switch. Included by imm_controls.h in header-only mode, and by
-// src/lib/ui_imm_controls.cpp in compiled mode. See docs/compiled_mode.md.
-//
-// checkbox_group stayed a template in the header: Size is the caller's
-// std::bitset and the data in the result, and its body is a loop over the
-// compiled checkbox.
+// checkbox_group template stays: Size is caller's bitset.
 
 #include "imm_controls.h"
 

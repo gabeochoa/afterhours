@@ -1,7 +1,5 @@
 #pragma once
 
-// The line chart. Included by line_chart.h in header-only mode, and by
-// src/lib/ui_line_chart.cpp in compiled mode.
 
 #include "line_chart.h"
 

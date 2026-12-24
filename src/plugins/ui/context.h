@@ -272,9 +272,7 @@ constexpr std::optional<InputAction> ui_action_value(UIAction action) {
   return std::nullopt;
 }
 
-// For a widget that named an enumerator directly and so did not compile
-// without it. A port answers no, which would turn that into a dropdown
-// Escape silently does not close.
+// Direct enumerator must not become port-answers-no.
 template <typename InputAction>
 constexpr bool has_ui_action(UIAction action) {
   return ui_action_value<InputAction>(action).has_value();

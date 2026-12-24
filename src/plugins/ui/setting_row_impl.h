@@ -1,14 +1,6 @@
 #pragma once
 
-// The named setting rows. Included by setting_row.h in header-only mode,
-// and by src/lib/ui_setting_row.cpp in compiled mode.
-//
-// setting_row itself stayed a template in the header: ValueT is which
-// control the row is, and three of its branches only exist for one type.
-// The convenience rows below instantiate it here, once per control, so a
-// game that calls those never instantiates the row at all. All of them
-// take the action port, because which control a row builds is a runtime
-// choice and one of them is a dropdown.
+// setting_row template stays (ValueT); convenience rows instantiate here.
 
 #include "setting_row.h"
 

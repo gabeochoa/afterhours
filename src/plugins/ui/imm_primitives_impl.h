@@ -1,16 +1,8 @@
 #pragma once
 
-// Primitives: div, label, line, image, sprite and the stateless toggle.
-// Included by imm_primitives.h in header-only mode, and by
-// src/lib/ui_imm_primitives.cpp in compiled mode. See docs/compiled_mode.md.
-
 #include "imm_primitives.h"
 
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
+namespace afterhours::ui::imm {
 
 namespace primitive {
 
@@ -50,18 +42,6 @@ AH_DEF ElementResult toggle_button(UIContextCore &ctx, EntityParent ep_pair,
 
 } // namespace primitive
 
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
-
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
-
 AH_DEF ElementResult div(UIContextCore &ctx, EntityParent ep_pair,
                          ComponentConfig config) {
   auto [entity, parent] = deref(ep_pair);
@@ -76,18 +56,6 @@ AH_DEF ElementResult div(UIContextCore &ctx, EntityParent ep_pair,
 
   return {true, entity};
 }
-
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
-
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
 
 namespace detail {
 
@@ -108,18 +76,6 @@ AH_DEF ElementResult label_impl(UIContextCore &ctx, EntityParent ep_pair,
 }
 
 } // namespace detail
-
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
-
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
 
 AH_DEF ElementResult label(UIContextCore &ctx, EntityParent ep_pair,
                            const std::string &text, ComponentConfig config) {
@@ -212,8 +168,4 @@ image_button(UIContextCore &ctx, EntityParent ep_pair,
   return ElementResult{entity.get<HasClickListener>().down, entity};
 }
 
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
+} // namespace afterhours::ui::imm

@@ -54,15 +54,7 @@ namespace afterhours::ui::imm {
 namespace color_swatch_detail {
 float row_height(UIContextCore &ctx, const ComponentConfig &config);
 
-inline float row_height(HasUIContext auto &ctx, const ComponentConfig &config) {
-  return row_height(ctx.core(), config);
-}
-
 float button_pad(UIContextCore &ctx, Axis axis);
-
-inline float button_pad(HasUIContext auto &ctx, Axis axis) {
-  return button_pad(ctx.core(), axis);
-}
 
 inline void draw_checker(RectangleType r, Color dark, Color light) {
   const float cell = std::max(2.f, r.height / 5.f);
@@ -83,21 +75,7 @@ bool channel_row(UIContextCore &ctx, EntityParent row_pair,
                  const std::string &readout, float &channel01,
                  const ComponentConfig &config, float item_h);
 
-bool channel_row(HasUIContext auto &ctx, EntityParent row_pair,
-                 const std::string &name, const std::string &letter,
-                 const std::string &readout, float &channel01,
-                 const ComponentConfig &config, float item_h) {
-  return channel_row(ctx.core(), row_pair, name, letter, readout, channel01,
-                     config, item_h);
-}
-
-
-// The hex field is a text_input, and text editing still resolves its own
-// action names in the typed path, where a missing enumerator falls back
-// to a default chord. So the compiled panels take it the way they take
-// input: one function pointer the shell fills in for the call, rather
-// than a second copy of every panel per host enum or a text core pulled
-// into this change.
+// Hex field stays typed (chord fallback); panels take function pointer.
 struct HexField {
   void *context = nullptr;
   bool (*build_fn)(void *, EntityParent, HasColorSwatchState &, Color &,
@@ -167,12 +145,6 @@ inline bool same_color(Color a, Color b) {
 bool popover_toggle(UIContextCore &ctx, HasColorSwatchState &state,
                     const RectangleType &anchor, bool clicked, bool open,
                     bool disabled);
-
-inline bool popover_toggle(HasUIContext auto &ctx, HasColorSwatchState &state,
-                           const RectangleType &anchor, bool clicked, bool open,
-                           bool disabled) {
-  return popover_toggle(ctx.core(), state, anchor, clicked, open, disabled);
-}
 
 inline void draw_sv_square(RectangleType r, float hue) {
   const Color pure = colors::from_hsv(colors::HSV{hue, 1.f, 1.f});
@@ -247,15 +219,6 @@ bool preset_panel(UIContextCore &ctx, HexField hex, EntityParent body_pair,
                   const ComponentConfig &config, float item_h, bool full_width,
                   bool &picked);
 
-inline bool preset_panel(HasUIContext auto &ctx, EntityParent body_pair,
-                         HasColorSwatchState &state, Color &value,
-                         std::span<const Color> presets,
-                         const PresetLayout &layout,
-                         const ComponentConfig &config, float item_h,
-                         bool full_width, bool &picked) {
-  return preset_panel(ctx.core(), hex_field_for(ctx), body_pair, state, value,
-                      presets, layout, config, item_h, full_width, picked);
-}
 struct EditorLayout {
   float pad, gap, width, height, square_h, strip_h;
 };
@@ -300,20 +263,9 @@ void attach_editor_surface(Entity &ent, EntityID state_id, EditorSurface kind);
 bool editor_vertical_keys(UIContextCore &ctx, UIActionPort actions,
                           HasColorSwatchState &state);
 
-inline bool editor_vertical_keys(HasUIContext auto &ctx,
-                                 HasColorSwatchState &state) {
-  return editor_vertical_keys(ctx.core(), ctx.action_port(), state);
-}
-
 void editor_compare_row(UIContextCore &ctx, EntityParent row_pair, Color before,
                         Color after, const ComponentConfig &config,
                         float item_h);
-
-inline void editor_compare_row(HasUIContext auto &ctx, EntityParent row_pair,
-                               Color before, Color after,
-                               const ComponentConfig &config, float item_h) {
-  editor_compare_row(ctx.core(), row_pair, before, after, config, item_h);
-}
 
 bool editor_panel(UIContextCore &ctx, UIActionPort actions, HexField hex,
                   EntityParent body_pair, EntityID state_id,
@@ -321,14 +273,6 @@ bool editor_panel(UIContextCore &ctx, UIActionPort actions, HexField hex,
                   const EditorLayout &layout, const ComponentConfig &config,
                   float item_h);
 
-inline bool editor_panel(HasUIContext auto &ctx, EntityParent body_pair,
-                         EntityID state_id, HasColorSwatchState &state,
-                         Color &value, const EditorLayout &layout,
-                         const ComponentConfig &config, float item_h) {
-  return editor_panel(ctx.core(), ctx.action_port(), hex_field_for(ctx),
-                      body_pair, state_id, state, value, layout, config,
-                      item_h);
-}
 } // namespace color_swatch_detail
 
 ElementResult color_swatch_button(UIContextCore &ctx, EntityParent ep_pair,

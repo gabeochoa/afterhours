@@ -1,21 +1,10 @@
 #pragma once
 
-// Component initialization: defaults, label, visuals, layout and the
-// config validation init_component runs. Included by component_init.h in
-// header-only mode, and by src/lib/ui_component_init.cpp in compiled mode.
-// See docs/compiled_mode.md.
-//
-// The one-line apply_* helpers stayed inline in the header, where the
-// compiled apply_visuals inlines them; UIStylingDefaults' own accessors
-// did too, because widgets ask for defaults per build.
+// One-line apply_* and defaults accessors stayed inline.
 
 #include "component_init.h"
 
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
+namespace afterhours::ui::imm {
 
 namespace detail {
 
@@ -742,18 +731,6 @@ AH_DEF void validate_config(const ComponentConfig &config,
 
 } // namespace detail
 
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
-
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
-
 AH_DEF bool init_component(UIContextCore &ctx, EntityParent ep_pair,
                            ComponentConfig &config,
                            ComponentType component_type, bool enable_color,
@@ -765,8 +742,4 @@ AH_DEF bool init_component(UIContextCore &ctx, EntityParent ep_pair,
                                         component_type);
 }
 
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
+} // namespace afterhours::ui::imm

@@ -1,13 +1,4 @@
-// Colour swatches over UIContextCore, on a game's own action enum.
-//
-// Separate from imm_core_test because the hex field is a text_input and
-// text_input includes graphics.h, which the none backend has no API for.
-// That is also why the panels take the hex field as a function pointer:
-// the arrows and the popover dismissal go through the action port, and
-// text editing keeps resolving its own names in the typed path.
-//
-// Compiled as itself here and again against the static library by
-// tests/compiled_ui_check.py.
+// Colour over core; separate because text_input needs graphics.h.
 
 #include "ui_test_harness.h"
 
@@ -101,8 +92,7 @@ TEST(editor_arrows_are_spent_only_while_the_square_holds_focus) {
   auto &state = result.ent().get<HasColorSwatchState>();
   CHECK(state.editor_square_id >= 0);
 
-  // Focus inside the panel but not on the square: the arrows are not the
-  // editor's, and asking would take them from whatever is focused.
+  // Focus off square: arrows aren't editor's.
   const UIComponent *panel = h.find("color_editor_popover");
   CHECK(panel != nullptr);
   ctx.set_focus(panel->id);
@@ -113,7 +103,6 @@ TEST(editor_arrows_are_spent_only_while_the_square_holds_focus) {
   CHECK(same(value, opening));
   CHECK(ctx.last_action == GameAction::WidgetUp);
 
-  // On the square, one press is one step up in value.
   ctx.set_focus(state.editor_square_id);
   h.begin_frame();
   emit();
@@ -134,7 +123,6 @@ TEST(editor_arrows_are_spent_only_while_the_square_holds_focus) {
   CHECK(!ctx.all_actions_repeat[action_index(GameAction::WidgetUp)]);
   CHECK(!ctx.all_actions_repeat[action_index(GameAction::WidgetDown)]);
 
-  // MenuBack dismisses through the popover, once.
   ctx.last_action = GameAction::MenuBack;
   h.begin_frame();
   emit();

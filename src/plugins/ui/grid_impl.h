@@ -1,7 +1,5 @@
 #pragma once
 
-// The explicit row and column grid. Included by grid.h in header-only
-// mode, and by src/lib/ui_grid.cpp in compiled mode.
 
 #include "grid.h"
 

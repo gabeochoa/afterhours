@@ -1,13 +1,4 @@
-// Immediate-mode widgets over UIContextCore.
-//
-// What can go wrong here is not a widget drawing differently, which their
-// own suites already pin. It is a signature that stopped deducing, a
-// default that moved, a container that used to be accepted and is not, a
-// callback that can no longer see the typed context it captured, and a
-// MenuBack consumed by a widget that was closed, or twice, or not at all.
-//
-// Compiled as itself here and again against the static library by
-// tests/compiled_ui_check.py, which requires the same output from both.
+// Deduction, defaults, containers, callbacks, MenuBack consumption.
 
 #include "ui_test_harness.h"
 
@@ -50,8 +41,7 @@ enum struct GameAction {
   Fire = 113,
 };
 
-// A second game, so one unit can show both shells reaching the same bodies
-// and neither seeing the other's focus.
+// Second shell: same bodies, separate focus.
 enum struct OtherAction {
   None,
   WidgetMod,
@@ -107,9 +97,7 @@ TEST(a_closed_dropdown_leaves_menu_back_and_an_open_one_spends_it) {
   h.layout_only();
   CHECK(holder.ent().get<HasDropdownState>().on);
 
-  // Escape and an outside press in the same frame. The
-  // press is asked first, so it is spent rather than left to close
-  // whatever is under the dropdown as well.
+  // Press asked first, spent not left to close what's under.
   h.begin_frame();
   ctx.mouse.pos = {1000.f, 700.f};
   ctx.mouse.just_pressed = true;
@@ -140,8 +128,7 @@ TEST(a_menu_only_spends_menu_back_from_inside) {
   CHECK(open);
   CHECK(h.find("menu_list") != nullptr);
 
-  // Focus genuinely elsewhere dismisses it, but the press was never the
-  // menu's and stays for whoever holds focus.
+  // Focus elsewhere dismisses; press stays for focus holder.
   ctx.set_focus(h.root().id);
   ctx.last_action = GameAction::MenuBack;
   h.begin_frame();
@@ -230,8 +217,7 @@ TEST(state_keeps_the_first_options_and_syncs_a_new_count) {
   options = {"Renamed", "Also renamed"};
   h.begin_frame();
   emit();
-  // The copy in state is the first build's, as it was when init_state made
-  // it. What the widget draws is the caller's list, borrowed.
+  // State copy is first build's; drawn list is caller's.
   CHECK(holder.ent().get<HasDropdownState>().options ==
         std::vector<std::string>({"First", "Second"}));
 
@@ -318,8 +304,7 @@ TEST(callbacks_still_see_the_typed_context_they_captured) {
   int keyed_rows = 0;
   int measured = 0;
 
-  // The row callback captures the shell and builds with it, which is the
-  // whole reason the virtual list is still a template.
+  // Row callback captures shell: why virtual list stays template.
   virtual_list(
       ctx, mk(h.root(), 0), 100, 26.f,
       [&](size_t i, Entity &row) {
@@ -467,8 +452,7 @@ TEST(explicit_templates_and_function_pointers) {
   ImmTestHarness h;
   auto ctx = screen_context<GameAction>();
   h.begin_frame();
-  // The invented context parameter is still there to name, and the typed
-  // spelling is still the one a function pointer finds.
+  // Invented context parameter and typed spelling remain.
   div<UIContext<GameAction>>(ctx, mk(h.root(), 0));
   ElementResult (*build)(UIContext<GameAction> &, EntityParent,
                          ComponentConfig) = &imm::div;

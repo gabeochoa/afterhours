@@ -129,16 +129,6 @@ void render_tree_node(UIContextCore &ctx, Entity &scroll_entity,
   }
 }
 
-template <typename T>
-void render_tree_node(HasUIContext auto &ctx, Entity &scroll_entity,
-                      const TreeNode<T> &node, HasTreeViewState &state,
-                      const TreeViewConfig<T> &view_config,
-                      const ComponentConfig &base_config, int depth,
-                      int &child_index) {
-  render_tree_node(ctx.core(), scroll_entity, node, state, view_config,
-                   base_config, depth, child_index);
-}
-
 } // namespace detail
 
 template <typename T>

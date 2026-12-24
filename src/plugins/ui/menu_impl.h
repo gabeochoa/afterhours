@@ -1,21 +1,10 @@
 #pragma once
 
-// Menus and the popover they share a dismissal with. Included by menu.h
-// in header-only mode, and by src/lib/ui_menu.cpp in compiled mode. See
-// docs/compiled_mode.md.
-//
-// Items arrive as a borrowed detail::ItemList<MenuItem>, so the list a
-// game builds in a vector and the one a test builds in a deque are the
-// same menu, and MenuBack is asked through the action port at the moment
-// dismissal decides.
+// Borrowed ItemList; MenuBack asked at dismissal moment.
 
 #include "menu.h"
 
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
+namespace afterhours::ui::imm {
 
 namespace detail {
 
@@ -27,8 +16,7 @@ AH_DEF bool dismiss_menu(UIContextCore &ctx, UIActionPort actions,
   const bool outside_press =
       ctx.mouse.just_pressed &&
       !is_point_inside_entity_tree(state.panel, ctx.mouse.pos);
-  // Only from inside, and only once the panel was open last frame: a
-  // MenuBack pressed somewhere else is that somewhere else's.
+  // Only inside, only if open last frame.
   const bool escape = inside && actions.pressed(UIAction::MenuBack);
   if (open && inside && !escape && !outside_press)
     return false;
@@ -42,18 +30,6 @@ AH_DEF bool dismiss_menu(UIContextCore &ctx, UIActionPort actions,
 }
 
 } // namespace detail
-
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
-
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
 
 AH_DEF int menu_list(UIContextCore &ctx, UIActionPort actions,
                      EntityParent ep_pair, detail::ItemList<MenuItem> items,
@@ -430,8 +406,4 @@ AH_DEF ElementResult popover(UIContextCore &ctx, UIActionPort actions,
   return ElementResult{true, panel.ent()};
 }
 
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
+} // namespace afterhours::ui::imm

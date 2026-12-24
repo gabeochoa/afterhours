@@ -1,21 +1,10 @@
 #pragma once
 
-// Colour swatches: preset panels, the popover editor and its surfaces.
-// Included by color_swatch.h in header-only mode, and by
-// src/lib/ui_color_swatch.cpp in compiled mode. See docs/compiled_mode.md.
-//
-// Arrow keys and popover dismissal go through the action port. The hex
-// field does not: it is a text_input, so it stays typed in the header and
-// arrives here as one function pointer. The draw helpers and layout
-// arithmetic stayed inline, where the draw callbacks use them.
+// Arrows/dismissal via port; hex field via function pointer.
 
 #include "color_swatch.h"
 
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
+namespace afterhours::ui::imm {
 
 namespace color_swatch_detail {
 
@@ -234,9 +223,7 @@ AH_DEF bool editor_vertical_keys(UIContextCore &ctx, UIActionPort actions,
                                  HasColorSwatchState &state) {
   if (state.editor_square_id < 0 || !ctx.has_focus(state.editor_square_id))
     return false;
-  // Both are asked, in this order, and only while the square holds
-  // focus: a repeat bit for each is a held pair cancelling out, not one
-  // of them left for tabbing to find.
+  // Both asked, in order, only focused: held pair cancels.
   float dv = 0.f;
   if (actions.pressed_or_repeat(UIAction::WidgetUp))
     dv += 0.01f;
@@ -409,18 +396,6 @@ AH_DEF bool editor_panel(UIContextCore &ctx, UIActionPort actions, HexField hex,
 }
 
 } // namespace color_swatch_detail
-
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
-
-namespace afterhours {
-
-namespace ui {
-
-namespace imm {
 
 AH_DEF ElementResult color_swatch_button(UIContextCore &ctx,
                                          EntityParent ep_pair, Color value,
@@ -663,8 +638,4 @@ AH_DEF ElementResult color_swatch_editor(UIContextCore &ctx,
   return ElementResult{changed, entity};
 }
 
-} // namespace imm
-
-} // namespace ui
-
-} // namespace afterhours
+} // namespace afterhours::ui::imm

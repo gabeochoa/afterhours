@@ -98,20 +98,7 @@ UIStylingDefaults::merge_with_defaults(ComponentType component_type,
 
 namespace detail {
 
-// Borrowed lists, so a widget over a caller's container compiles once.
-//
-// A dropdown's options arrive as a vector<string> in one game, an
-// array<string_view, 3> in the next and a deque in a test, and none of
-// that is the widget's business. Materialising a vector<string> or a
-// vector<string_view> to say so would allocate every frame for a list that
-// is already sitting there, so the shell hands over a count, the container
-// and one function pointer instead. Synchronous and borrowed, like
-// UIActionPort: the container outlives the call because the caller owns it
-// and is in the middle of building the widget.
-//
-// Indexing walks from begin(). That is O(1) for the containers these
-// widgets are actually given and O(n) for a list, whose labels a menu was
-// going to walk anyway; nothing here is a virtual list.
+// Borrowed count+container+pointer; no per-frame allocation. Index walks begin().
 struct StringList {
   size_t count = 0;
   const void *data = nullptr;
@@ -143,8 +130,7 @@ template <typename Container> StringList string_list(const Container &items) {
           }};
 }
 
-// The same thing where the element is not a string and copying one per row
-// would copy its strings with it: menu items and sprite frames.
+// Same, where copying an element would copy its strings.
 template <typename Item> struct ItemList {
   size_t count = 0;
   const void *data = nullptr;
@@ -170,9 +156,7 @@ ItemList<Item> item_list(const Container &items) {
                         }};
 }
 
-// A label per index, for the stepper whose options are a count rather than
-// a list. A function pointer rather than std::function: it is called a
-// few times in the middle of one widget and owns nothing.
+// Label per index; function pointer, owns nothing.
 struct LabelSource {
   void *context = nullptr;
   std::string (*call_fn)(void *, size_t) = nullptr;
@@ -198,12 +182,6 @@ void overwrite_defaults(UIContextCore &ctx, ComponentConfig &config,
                         ComponentType component_type,
                         bool enable_color = false);
 
-inline void overwrite_defaults(HasUIContext auto &ctx, ComponentConfig &config,
-                               ComponentType component_type,
-                               bool enable_color = false) {
-  overwrite_defaults(ctx.core(), config, component_type, enable_color);
-}
-
 AccessibleRole default_accessible_role(ComponentType type);
 
 void apply_accessibility(Entity &entity, const ComponentConfig &config,
@@ -221,20 +199,8 @@ void apply_layout(Entity &entity, const ComponentConfig &config);
 void resolve_scaling_mode(Entity &entity, const UIContextCore &ctx,
                           const ComponentConfig &config);
 
-template <typename InputAction>
-inline void resolve_scaling_mode(Entity &entity,
-                                 const UIContext<InputAction> &ctx,
-                                 const ComponentConfig &config) {
-  resolve_scaling_mode(entity, ctx.core(), config);
-}
-
 void apply_label(UIContextCore &ctx, Entity &entity,
                  const ComponentConfig &config);
-
-inline void apply_label(HasUIContext auto &ctx, Entity &entity,
-                        const ComponentConfig &config) {
-  apply_label(ctx.core(), entity, config);
-}
 
 struct ConfiguredTexture : BaseComponent {};
 
@@ -281,11 +247,6 @@ inline void apply_on_draw(Entity &entity, const ComponentConfig &config) {
 void apply_render_layer(UIContextCore &ctx, Entity &entity, Entity &parent,
                         const ComponentConfig &config);
 
-inline void apply_render_layer(HasUIContext auto &ctx, Entity &entity,
-                               Entity &parent, const ComponentConfig &config) {
-  apply_render_layer(ctx.core(), entity, parent, config);
-}
-
 inline void apply_nine_slice(Entity &entity, const ComponentConfig &config) {
   if (auto *hn =
           entity.toggleComponent<HasNineSliceBorder>(config.has_nine_slice()))
@@ -300,11 +261,6 @@ inline void apply_nine_slice(Entity &entity, const ComponentConfig &config) {
 void apply_visuals(UIContextCore &ctx, Entity &entity,
                    const ComponentConfig &config, bool overlay = false);
 
-inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
-                          const ComponentConfig &config, bool overlay = false) {
-  apply_visuals(ctx.core(), entity, config, overlay);
-}
-
 // Overlay a config onto an element that already exists: applies every field
 // apply_visuals can detect as explicitly set, leaves the rest alone. Layout
 // enums and plain bools have no "unset" value, so they are not restylable.
@@ -315,24 +271,10 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
 void apply_restyle(UIContextCore &ctx, Entity &entity,
                    const ComponentConfig &config);
 
-inline void apply_restyle(HasUIContext auto &ctx, Entity &entity,
-                          const ComponentConfig &config) {
-  apply_restyle(ctx.core(), entity, config);
-}
-
 bool add_missing_components(UIContextCore &ctx, Entity &entity, Entity &parent,
                             const ComponentConfig &config,
                             const std::string &debug_name = "",
                             ComponentType component_type = ComponentType::Div);
-
-inline bool
-add_missing_components(HasUIContext auto &ctx, Entity &entity, Entity &parent,
-                       const ComponentConfig &config,
-                       const std::string &debug_name = "",
-                       ComponentType component_type = ComponentType::Div) {
-  return add_missing_components(ctx.core(), entity, parent, config, debug_name,
-                                component_type);
-}
 
 // Validate ComponentConfig for common issues.
 // Only runs when validation mode is Warn or Strict.

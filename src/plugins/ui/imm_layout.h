@@ -104,12 +104,6 @@ split_impl(UIContextCore &ctx, EntityParent ep_pair, FlexDirection dir,
   }(std::make_index_sequence<N>{});
 }
 
-template <size_t N>
-std::array<ElementResult, N>
-split_impl(HasUIContext auto &ctx, EntityParent ep_pair, FlexDirection dir,
-           const Size (&sizes)[N], ComponentConfig config) {
-  return split_impl(ctx.core(), ep_pair, dir, sizes, std::move(config));
-}
 } // namespace detail
 
 /// Divide the parent into N stacked regions, returned all at once. N is
@@ -154,7 +148,6 @@ hsplit(HasUIContext auto &ctx, EntityParent ep_pair, const Size (&sizes)[N],
   return hsplit(ctx.core(), ep_pair, sizes, std::move(config));
 }
 
-
 /// A draggable separator bar. `axis` is the direction it MOVES in: Axis::X for
 /// a vertical bar between a left and right pane, Axis::Y for a horizontal one
 /// between a top and bottom. Sizes itself thin across that axis and full-length
@@ -176,7 +169,6 @@ ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
   return divider(ctx.core(), ep_pair, axis, std::move(config));
 }
 
-
 /// A static rule, the non-draggable sibling of divider(): `axis` is the
 /// direction the line runs, so Axis::X is a horizontal rule (full width,
 /// 1px tall) and Axis::Y a vertical one. Colour is the theme's subtle
@@ -190,7 +182,6 @@ ElementResult divider_line(HasUIContext auto &ctx, EntityParent ep_pair,
   return divider_line(ctx.core(), ep_pair, axis, std::move(config));
 }
 
-
 /// A small rounded readout chip, the value shown next to a slider or
 /// stepper. Sizes to its text with 12px of horizontal padding; 28px tall.
 /// Text is centred unless the caller picks an alignment.
@@ -203,7 +194,6 @@ ElementResult value_pill(HasUIContext auto &ctx, EntityParent ep_pair,
                          ComponentConfig config = ComponentConfig()) {
   return value_pill(ctx.core(), ep_pair, text, std::move(config));
 }
-
 
 /// A compact settings column: rows added with settings_row() stack with
 /// no gap; each row carries its own divider.
@@ -228,7 +218,6 @@ ElementResult settings_row(HasUIContext auto &ctx, EntityParent ep_pair,
   return settings_row(ctx.core(), ep_pair, label, std::move(config));
 }
 
-
 namespace detail {
 /// Shared body for hsplit_pane/vsplit_pane.
 std::array<ElementResult, 3> split_pane_impl(UIContextCore &ctx,
@@ -237,14 +226,6 @@ std::array<ElementResult, 3> split_pane_impl(UIContextCore &ctx,
                                              ComponentConfig config,
                                              float min_ratio, float max_ratio);
 
-std::array<ElementResult, 3> split_pane_impl(HasUIContext auto &ctx,
-                                             EntityParent ep_pair,
-                                             FlexDirection dir, float &ratio,
-                                             ComponentConfig config,
-                                             float min_ratio, float max_ratio) {
-  return split_pane_impl(ctx.core(), ep_pair, dir, ratio, std::move(config),
-                         min_ratio, max_ratio);
-}
 } // namespace detail
 
 /// hsplit's two-region form with a draggable divider between them. `ratio` is
@@ -288,7 +269,6 @@ vsplit_pane(HasUIContext auto &ctx, EntityParent ep_pair, float &ratio,
                      max_ratio);
 }
 
-
 /// Invisible flexible spacer — expands to fill remaining space in a flex
 /// container.  Useful for pushing siblings apart (e.g. a label on the left
 /// and a control flush-right).
@@ -314,7 +294,6 @@ ElementResult spacer(HasUIContext auto &ctx, EntityParent ep_pair,
                      ComponentConfig config = ComponentConfig()) {
   return spacer(ctx.core(), ep_pair, std::move(config));
 }
-
 
 /// A tray is a container that acts as a single tab stop.
 /// Arrow keys move a selection highlight among its focusable children;
@@ -385,7 +364,6 @@ ElementResult alert(HasUIContext auto &ctx, EntityParent ep_pair,
                dismissible);
 }
 
-
 /// Orientation for separator widgets
 enum struct SeparatorOrientation {
   Horizontal, // Thin horizontal line (default)
@@ -429,7 +407,6 @@ separator(HasUIContext auto &ctx, EntityParent ep_pair,
   return separator(ctx.core(), ep_pair, orientation, std::move(config));
 }
 
-
 ElementResult
 icon_row(UIContextCore &ctx, EntityParent ep_pair,
          afterhours::texture_manager::Texture spritesheet,
@@ -446,7 +423,6 @@ ElementResult icon_row(HasUIContext auto &ctx, EntityParent ep_pair,
       detail::item_list<afterhours::texture_manager::Rectangle>(frames),
       scale, std::move(config));
 }
-
 
 } // namespace imm
 
