@@ -297,8 +297,6 @@ template <typename T> struct Track {
     is_essential = on;
     return *this;
   }
-  bool essential() const { return is_essential; }
-  // This track keeps moving under reduced motion (opacity/colour fades).
   Track &reduced_fade(bool on = true) {
     fades_when_reduced = on;
     return *this;

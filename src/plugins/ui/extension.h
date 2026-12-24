@@ -26,10 +26,6 @@ inline void register_init_hook(InitHook hook) {
   init_hooks().push_back(std::move(hook));
 }
 
-// What a hook usually wants from the context, without knowing its
-// InputAction type. This is what lets a plugin header register its own
-// bridge instead of every consumer calling a templated register function
-// and frozen tracks being the price of forgetting.
 struct InitHookInputs {
   bool hot = false;
   bool active = false;

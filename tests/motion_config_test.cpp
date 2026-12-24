@@ -302,7 +302,6 @@ int main() {
   }
 
   {
-    // Rules: per-property, release, delay, focus, essential (WMT 541-549,562)
     check(bridge_registered(),
           "including ui_motion registers the bridge; tracks do not freeze");
     auto pop = on_appear({.scale = {0.3f, 1.f}, .opacity = {0.f, 1.f}},
@@ -370,7 +369,6 @@ int main() {
     check(apply_motion(ctx, e, rules).opacity == 1.f, "reduced fade finishes");
     motion::set_reduced(false);
 
-    // Essential runs under reduced; replay and appear keys re-enter.
     replay(e);
     rules[0].essential = true;
     motion::set_reduced(true);
@@ -398,7 +396,6 @@ int main() {
   }
 
   {
-    // Child stagger through the real hook: parent config, child indices.
     Entity &parent = EntityHelper::createEntity();
     EntityHelper::merge_entity_arrays();
     parent.addComponent<ui::UIComponent>(parent.id);

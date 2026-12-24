@@ -72,22 +72,12 @@ struct MotionRule {
   float delay = 0.f;
   bool state = false;
   size_t stamp = 0;
-  // Runs under instant and reduced motion: a spinner, a hold timer, the
-  // thing whose motion is the information.
   bool essential = false;
-  // How it goes back, when that is not how it came (press fast, release
-  // with a settle). Unset = mode.
   std::optional<motion::Mode> release{};
-  // State rules: the off direction. Unset = mode.
   std::optional<motion::Mode> exit_mode{};
-  // One property, its own mode: pop_in springs the scale and eases the
-  // opacity instead of one mode for both.
   std::array<std::optional<motion::Mode>, kMotionProperties> property_modes{};
   std::optional<motion::Mode> background_mode{};
-  // Appear rules: a new key is a new appearance (a recycled row, a reused
-  // dialog) even though the entity never went away.
-  size_t appear_key = 0;
-  bool has_appear_key = false;
+  std::optional<size_t> appear_key; // a new key is a new appearance
 
   MotionRule &with_mode(MotionProperty p, motion::Mode m) {
     property_modes[static_cast<size_t>(p)] = std::move(m);
@@ -103,8 +93,6 @@ struct MotionRule {
   }
 };
 
-// Opacity and colour do not overshoot, and a spring knows when a pixel
-// property is done in pixels rather than in thousandths of its travel.
 inline motion::Mode sanitise_mode(motion::Mode mode, size_t i) {
   if (auto *sp = std::get_if<motion::Spring>(&mode)) {
     const auto prop = static_cast<MotionProperty>(i);
@@ -218,7 +206,7 @@ inline MotionTargets resolve_motion(const std::vector<MotionRule> &rules,
   std::array<bool, kMotionProperties> mentioned{};
   bool first_frame = !st.appeared;
   for (const MotionRule &r : rules)
-    if (r.trigger == MotionTrigger::Appear && r.has_appear_key) {
+    if (r.trigger == MotionTrigger::Appear && r.appear_key) {
       if (st.appear_key != r.appear_key)
         first_frame = true;
       st.appear_key = r.appear_key;
@@ -378,7 +366,6 @@ inline MotionValues apply_motion_inputs(MotionInputs in, Entity &entity,
   auto &tracks = entity.template addComponentIfMissing<motion::HasTracks>();
   st.rest[static_cast<size_t>(MotionProperty::CornerRadius)] = rests.corner_radius;
   if (entity.has<ui::ShouldHide>()) {
-    // Hidden is not appeared: showing it again plays the entrance.
     st.appeared = false;
     st.appear_key.reset();
     return out;
@@ -477,7 +464,6 @@ inline MotionValues apply_motion(Ctx &ctx, Entity &entity,
       entity, rules, rests);
 }
 
-// Play it again: the next build is a first appearance.
 inline void replay(Entity &entity) {
   if (entity.has<HasMotionState>()) {
     auto &st = entity.get<HasMotionState>();
@@ -517,7 +503,6 @@ inline MotionExt on_appear_keyed(size_t key, MotionProps props,
                                  float delay = 0.f) {
   MotionExt e = on_appear(props, std::move(mode), delay);
   e.rule.appear_key = key;
-  e.rule.has_appear_key = true;
   return e;
 }
 inline MotionExt on_hover(MotionProps props,
@@ -530,10 +515,6 @@ inline MotionExt on_press(MotionProps props,
                           float delay = 0.f) {
   return {{MotionTrigger::Press, props, std::move(mode), delay}};
 }
-// Focus is a ring and a tint, not a move: a transform on focus shifts the
-// thing the user is about to act on, and tabbing down a form makes it swim.
-// The builder strips transforms and says so; a raw MotionRule is the escape
-// hatch for the one screen that really means it.
 inline MotionExt on_focus(MotionProps props,
                           motion::Mode mode = motion::Spring::snappy(),
                           float delay = 0.f) {
@@ -569,9 +550,6 @@ inline MotionExt on_change(size_t stamp, MotionProps props,
   return {r};
 }
 
-// Parent says how its children arrive: .with(with_child_stagger(0.04f)) on
-// the container, an ordinary on_appear on each child. Forward needs no
-// count; Reverse/CenterOut/Random rank against a total, so pass it.
 struct ChildStaggerExt {
   float step = 0.04f;
   motion::StaggerOrder order = motion::StaggerOrder::Forward;
@@ -677,9 +655,7 @@ inline void ensure_bridge() {
   ui::imm::register_ui_extension_system(
       [] { return std::make_unique<motion::AdvanceTracks>(); });
 }
-// Including this header is the registration. Before, a consumer that used
-// on_hover without calling register_bridge<TheirContext>() got tracks that
-// never advanced and no word about why.
+// Including this header is the registration.
 inline const bool kMotionBridgeAutoRegistered = [] {
   ensure_bridge();
   return true;
