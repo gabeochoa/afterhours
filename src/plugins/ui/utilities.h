@@ -461,6 +461,11 @@ static Entity &setup_with_resolution(SystemManager &sm,
 ///
 /// Defaults InputAction to DefaultAction. Returns the UI root. The pieces this
 /// composes stay public for custom ordering.
+///
+/// setup() registers update systems only. Pair it with
+/// register_render_systems() for the default unbatched render pass, or
+/// register_batched_render_systems() to opt into the command buffer; the
+/// comment on the former explains the difference.
 template<typename InputAction = DefaultAction, typename... UserSystems>
 static Entity &setup(SystemManager &sm, UserSystems &&...user_systems) {
     return setup_with_resolution<InputAction>(
@@ -468,6 +473,34 @@ static Entity &setup(SystemManager &sm, UserSystems &&...user_systems) {
         std::forward<UserSystems>(user_systems)...);
 }
 
+/// Register the UI render pass. This is the unbatched renderer, and that's
+/// the default everywhere: here, in register_render_systems_after_ui(), and
+/// in ui::run(), which calls this.
+///
+/// RenderImm walks the queued entities in paint order and draws each one
+/// where it stands. register_batched_render_systems() below swaps in
+/// RenderBatched, which first collects the whole frame into an arena-backed
+/// command buffer and then executes it. That buys it three things — it can
+/// drop redundant scissor, shader and blend transitions between neighbours,
+/// it can group adjacent primitives of one type and layer, and with
+/// UIStylingDefaults::sort_draws_by_layer it can stable-sort primitives by
+/// layer — at the cost of building the buffer. It doesn't merge geometry:
+/// a rectangle batch still issues one draw per rectangle, and both paths
+/// already sort the queued entities by layer before they start.
+///
+/// The default isn't an oversight, and it shouldn't flip quietly. A
+/// representative settings screen renders byte-identically both ways today
+/// (tests/render_parity_test.cpp: 0 of 480,000 pixels differ), but one
+/// screen isn't twenty games, and the timing there didn't favour either
+/// side. So the choice stays the app's, made where it can be measured:
+///
+///     ui::setup<>(systems, std::make_unique<MyUI>());
+///     ui::register_batched_render_systems<DefaultAction>(systems);
+///
+/// ui::run() has no knob for this. An app that wants the batched path owns
+/// its loop and registers the pieces itself, as examples/example_helper.h
+/// does. Register one or the other, never both: each drains
+/// context.render_cmds, so the second pass finds an empty queue.
 template<typename InputAction>
 static void register_render_systems(
     SystemManager &sm, InputAction toggle_debug = InputAction::None) {
@@ -477,6 +510,8 @@ static void register_render_systems(
     sm.register_render_system(std::make_unique<ui::RenderTooltip<InputAction>>());
 }
 
+/// The batched alternative to register_render_systems(), which says what
+/// the two paths do differently and why unbatched stays the default.
 template<typename InputAction>
 static void register_batched_render_systems(
     SystemManager &sm, InputAction toggle_debug = InputAction::None) {

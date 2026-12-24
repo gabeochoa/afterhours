@@ -30,8 +30,13 @@ int main() {
 ```
 
 `ui::run()` owns window setup, the default keymap, system registration, the
-frame loop and teardown. See `examples/catalog/ui/hello`; the catalog has ~50
-runnable examples.
+frame loop and teardown. That includes the render pass, and the one it
+registers is the unbatched renderer — the default everywhere, including
+`ui::register_render_systems()`. The batched command-buffer path is opt-in
+through `ui::register_batched_render_systems()`, which means owning your loop
+rather than calling `ui::run()`; `src/plugins/ui/README.md` says what the two
+do differently and why the default stayed put. See
+`examples/catalog/ui/hello`; the catalog has ~50 runnable examples.
 
 ## Compiler options
 

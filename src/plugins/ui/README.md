@@ -35,6 +35,44 @@ already registered `ProvidesCurrentResolution`, setup defers to it.
 For finer control the pieces are still public. `init_ui_plugin()`,
 `register_before_ui_updates()`, `register_after_ui_updates()`.
 
+### Which renderer you get
+
+The unbatched one, unless you ask otherwise. `ui::register_render_systems()`
+passes `use_batched=false`, `register_render_systems_after_ui()` goes through
+it, and `ui::run()` calls it, so every convenience path lands on `RenderImm`.
+
+`RenderImm` walks the queued entities in paint order and draws each one where
+it stands. The batched path collects the whole frame into an arena-backed
+command buffer first, which lets it drop redundant scissor, shader and blend
+transitions between neighbours, group adjacent primitives of one type and
+layer, and — with `UIStylingDefaults::sort_draws_by_layer` — stable-sort
+primitives by layer. It doesn't merge geometry, though: a rectangle batch
+still issues one draw per rectangle, and both paths sort the queued entities
+by layer before they start. Expect less state churn on a screen that switches
+clip or blend constantly, not a different number of GPU submissions.
+
+`ui::setup()` registers update systems only, so the choice is one call:
+
+```cpp
+ui::setup<>(systems, std::make_unique<MyUI>());
+ui::register_batched_render_systems<DefaultAction>(systems); // or the default
+```
+
+`ui::run()` has no knob for this. Wanting the batched path means owning your
+loop and registering the pieces, the way `examples/example_helper.h` does.
+Register one or the other, never both: each pass drains
+`context.render_cmds`, so the second one finds an empty queue and draws
+nothing.
+
+We didn't flip the default, and `tests/render_parity_test.cpp` is the evidence
+either way. A settings screen with sliders, a dropdown, a clipped scroll
+list, a texture, a gradient, a shadow, a glow, wrapped and ellipsized text
+and a translucent overlay on a higher layer renders byte-identically both
+ways — 0 of 480,000 pixels differ — while the timing favoured neither side
+consistently. That's reassuring about parity and no argument at all for
+moving every game that never chose. Measure your own screen before opting in,
+and re-check its screenshots afterwards.
+
 ### Input actions
 
 Every widget system is templated on an `InputAction` enum and looks its actions
