@@ -38,6 +38,10 @@ struct E2EArgs {
   int capture_interval = 0;
   std::string results_json;
   int capture_scale = 1;
+  // Fixed-dt steps per browser frame, and the wall budget for them.
+  // 1 is the old behaviour everywhere.
+  int fast_forward_steps = 1;
+  double fast_forward_budget_ms = 12.0;
 
   // For RunConfig::display, so a consumer need not map the bool themselves.
   graphics::DisplayMode display_mode() const {
@@ -115,6 +119,12 @@ inline E2EArgs parse_e2e_args(int argc, char *argv[]) {
       args.time_scale = std::stof(value());
     } else if (key == "--capture-interval") {
       args.capture_interval = std::stoi(value());
+    } else if (key == "--fast-forward") {
+      // Bare --fast-forward is the browser default; a number is a cap.
+      args.fast_forward_steps =
+          eq == std::string::npos ? 60 : std::max(1, std::stoi(value()));
+    } else if (key == "--fast-forward-budget-ms") {
+      args.fast_forward_budget_ms = std::stod(value());
     } else if (key == "--capture-scale") {
       const int scale = std::stoi(value());
       args.capture_scale = scale > 1 ? scale : 1;

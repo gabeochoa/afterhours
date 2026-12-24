@@ -11,6 +11,7 @@
 #include "../../graphics.h"
 #include "../../random_engine.h"
 #include "e2e_testing.h"
+#include "fast_forward.h"
 #include "harness.h"
 #include "platform_test_input.h"
 #include "runner.h"
@@ -95,9 +96,24 @@ struct E2EApp {
         graphics::request_quit();
         return;
       }
-      app->tick(dt);
-      if (frame)
-        frame();
+      // One browser frame, many fixed steps. The game frame draws as it
+      // goes; the browser presents the last one when the loop yields.
+      run_fast_forward(
+          {.max_steps = app->args.fast_forward_steps,
+           .budget_ms = app->args.fast_forward_budget_ms},
+          {.update =
+               [app, frame, dt] {
+                 app->tick(dt);
+                 if (frame)
+                   frame();
+                 // In the step that asked, not after fast-forwarding
+                 // past the state the script wanted a picture of.
+                 if (app->screenshot_source) {
+                   if (const auto *rt = app->screenshot_source())
+                     app->post_render(*rt);
+                 }
+               },
+           .finished = [app] { return app->finished(); }});
     };
     cfg.cleanup = [app, cleanup = cfg.cleanup] {
       if (cleanup)
