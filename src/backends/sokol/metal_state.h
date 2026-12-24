@@ -63,6 +63,10 @@ inline std::map<int, std::vector<std::pair<uint32_t, uint32_t>>>
 inline bool g_initialized = false;
 
 inline bool g_in_texture_mode = false;
+// The active render texture's logical size, so a clear covers the canvas a
+// game is drawing rather than the window behind it.
+inline int g_active_rt_logical_w = 0;
+inline int g_active_rt_logical_h = 0;
 inline bool g_pass_active = false;
 inline uint32_t g_active_rt_color_view_id = 0;
 inline unsigned int g_window_state_flags = 0;

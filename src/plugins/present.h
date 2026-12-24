@@ -9,6 +9,12 @@
 // Render textures are stored bottom-up, so the source rect carries the
 // negative height flip that present already needs. On backends with no
 // render texture (none/psx) presenting is a no-op.
+//
+// A game that doesn't want to own this call at all sets
+// RunConfig::present to PresentMode::Letterbox and the loop does the blit
+// and the swap. This stays for manual loops, and for the shader argument:
+// the loop presents unshaded, because a screenshot it writes from the render
+// texture wouldn't have the shader in it.
 
 #include "../drawing_helpers.h"
 #include "../graphics.h"
