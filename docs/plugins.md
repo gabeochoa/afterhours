@@ -205,9 +205,7 @@ run_fixed_steps(systems, entities, cfg, dt);    // step_count() fixed_ticks
 
 ## Translation fallback and completeness
 
-Lookup falls back per key, so a locale that's nine keys translated out of twenty-three shows those nine and English for the rest, rather than `MISSING_TRANSLATION`. The marker now only means English doesn't have the key either. Lookup keeps no state, so switching languages can't leave the previous one in place for the keys the new map lacks.
-
-Fallback alone would let a partial locale stay partial quietly, so check completeness in a test. `completeness_problems` walks every key the enum declares in every language you ship and names what's missing or empty.
+Lookup falls back per key to English, statelessly; `MISSING_TRANSLATION` means English lacks it too. Test `completeness_problems`, which names every missing/empty enum key in shipped languages.
 
 ```cpp
 const auto problems = Plugin::completeness_problems(translations);

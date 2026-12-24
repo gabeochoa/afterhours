@@ -178,8 +178,6 @@ int main() {
   }
 
 
-  // A partial map falls back per key, the way chef's Korean and Japanese
-  // maps need it to: 9 of 23 keys translated, the rest English.
   {
     Plugin::ProvidesTranslation p;
     p.translations = {
@@ -193,8 +191,6 @@ int main() {
     CHECK(p.get_string(Key::Items) == "{count} items");
     CHECK(p.get_translatable_string(Key::Items).get_text() == "{count} items");
 
-    // Switching languages doesn't leave the previous one behind, which
-    // is pharmasea's mirror-image loader bug.
     p.current_language = Language::Japanese;
     CHECK(p.get_string(Key::Items) == "ja-items");
     CHECK(p.get_string(Key::Hello) == "Hello");

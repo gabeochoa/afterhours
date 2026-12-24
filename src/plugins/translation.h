@@ -169,20 +169,14 @@ struct translation_plugin : developer::Plugin {
       return empty;
     }
 
-    // Per key, not per language: a partial map falls back to English
-    // instead of rendering the marker, and lookup holds no state, so a
-    // language switch can't leave the previous language in place.
+    // Stateless per-key fallback, so switches cannot leave previous language.
     const TranslatableStringType *find(StringKeyEnum key) const {
-      const auto language = translations.find(current_language);
-      if (language != translations.end()) {
+      for (const Language wanted : {current_language, Language::English}) {
+        const auto language = translations.find(wanted);
+        if (language == translations.end())
+          continue;
         const auto it = language->second.find(key);
         if (it != language->second.end())
-          return &it->second;
-      }
-      const auto english = translations.find(Language::English);
-      if (english != translations.end()) {
-        const auto it = english->second.find(key);
-        if (it != english->second.end())
           return &it->second;
       }
       return nullptr;
@@ -225,9 +219,7 @@ struct translation_plugin : developer::Plugin {
 
   static void register_update_systems(SystemManager &) {}
 
-  // Every key the enum declares, in every language the game ships.
-  // Run it in a test: fallback keeps a partial locale playable, and this
-  // is what stops partial from quietly staying that way.
+  // Test this: fallback must not let partial locales stay quiet.
   static std::vector<std::string>
   completeness_problems(const LanguageMap &translations) {
     if (translations.empty())
@@ -238,14 +230,11 @@ struct translation_plugin : developer::Plugin {
     for (const auto &[language, strings] : translations)
       for (const auto key : magic_enum::enum_values<StringKeyEnum>()) {
         const auto it = strings.find(key);
-        if (it == strings.end())
-          out.push_back(fmt::format("{} {}: missing",
-                                    magic_enum::enum_name(language),
-                                    magic_enum::enum_name(key)));
-        else if (it->second.empty())
-          out.push_back(fmt::format("{} {}: empty",
-                                    magic_enum::enum_name(language),
-                                    magic_enum::enum_name(key)));
+        if (it == strings.end() || it->second.empty())
+          out.push_back(fmt::format(
+              "{} {}: {}", magic_enum::enum_name(language),
+              magic_enum::enum_name(key),
+              it == strings.end() ? "missing" : "empty"));
       }
     return out;
   }
