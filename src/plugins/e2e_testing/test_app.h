@@ -37,8 +37,7 @@ struct Wait {
 };
 
 struct TestPromise {
-  // Not an aggregate: otherwise a helper's first string argument would
-  // initialize error, and every type_text() would fail with its own text.
+  // Non-aggregate: helper string arguments must not initialize error.
   TestPromise() = default;
   std::string error;
   bool done = false;
@@ -70,7 +69,7 @@ inline int current_frame_of(const TestPromise &promise) {
   return *promise.frame;
 }
 
-} // namespace test_app_detail
+}
 
 struct TestApp {
   using promise_type = test_app_detail::TestPromise;
@@ -103,9 +102,7 @@ struct TestApp {
     return handle ? handle.promise().error : std::string{};
   }
 
-  // A TestApp is its own awaitable, so a helper such as type_text() or a
-  // game's launch_game() composes with co_await instead of becoming a second
-  // mechanism the runner has to know about.
+  // Own awaitable: TestApp helpers compose directly.
   bool await_ready() const { return !handle; }
   void await_suspend(std::coroutine_handle<promise_type> parent_handle) {
     auto &parent_promise = parent_handle.promise();
@@ -181,7 +178,7 @@ template <typename T> struct ReadPromise {
   T await_resume() { return *value; }
 };
 
-} // namespace test_app_detail
+}
 
 inline auto wait_for_frames(int frames) {
   return test_app_detail::WaitFrames{frames};
@@ -207,8 +204,7 @@ inline auto test_pacing() {
       std::nullopt};
 }
 
-// The injector shows a press one frame after it was injected. This resumes
-// after the game has had that frame, so the next line may assert.
+// Injector delay is one frame; resume after game handles press.
 inline TestApp press_key(int key) {
   test_input::push_key(key);
   co_await wait_for_frames(2);
@@ -293,7 +289,7 @@ struct TestRegistrar {
     }
   }
 };
-} // namespace test_app_detail
+}
 
 inline std::string test_list_text() {
   std::string out = "Available tests:\n";
@@ -348,8 +344,7 @@ struct CoroutineTestRunner {
   bool running() const { return current.has_value() && !complete; }
   bool passed() const { return complete && error.empty(); }
 
-  // Owns test_input::reset_frame(): don't also tick the e2e script app, or a
-  // press matures and expires in the same frame.
+  // Owns reset_frame(): script app beside it expires presses early.
   void tick() {
     if (!running())
       return;
@@ -400,7 +395,6 @@ private:
     try {
       drive_inner();
     } catch (const std::exception &e) {
-      error = e.what();
       finish(e.what());
     }
   }
@@ -497,7 +491,7 @@ inline TestAppArgs parse_test_app_args(int argc, char *argv[]) {
   return args;
 }
 
-} // namespace afterhours::testing
+}
 
 #ifndef AFTERHOURS_TEST_APP_NO_TEST_MACRO
 #define TEST(name)                                                             \
