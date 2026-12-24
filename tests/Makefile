@@ -399,6 +399,7 @@ lighting_zones_test \
 	hover_focus_name_test \
 	inert_test \
 	menu_test \
+	popover_anchor_test \
 	color_swatch_test \
 	overlay_placement_test \
 	tooltip_test \
@@ -640,6 +641,7 @@ RAYLIB_TESTS := \
 	text_input_on_submit_test \
 	focus_select_on_focus_test \
 	color_swatch_test \
+	popover_anchor_test \
 	editing_capability_test \
 	label_inset_test \
 	fit_content_test \
