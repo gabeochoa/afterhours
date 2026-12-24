@@ -1,22 +1,9 @@
-// scene_lights_16_test.cpp
-// Two halves of one complaint: a town has more than four lights, and the
-// lighting code lives in four shaders because GLSL can't include.
-//
-// The resolver checks are pure text in and text out, including the failures,
-// because a missing include that silently expands to nothing is worse than
-// one that stops the build. The town then compiles a shader that really does
-// #include the scene-lights chunk from another directory, so #line
-// directives from a resolver nobody ran would show up here as a driver
-// error. A copied four-light chunk gets fed twelve lights too.
-//
-// --shot <path> writes the town with all twelve lanterns lit.
-
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <functional>
 #include <string>
 #include <vector>
 
@@ -39,11 +26,7 @@ static void write_file(const fs::path &path, const std::string &text) {
   std::ofstream(path) << text;
 }
 
-int main(int argc, char **argv) {
-  std::string shot;
-  for (int i = 1; i + 1 < argc; i++)
-    if (!std::strcmp(argv[i], "--shot")) shot = argv[i + 1];
-
+int main() {
   const fs::path dir = fs::temp_directory_path() / "ah_scene_lights_16";
   fs::remove_all(dir);
   write_file(dir / "common/lighting.glsl",
@@ -71,7 +54,6 @@ int main(int argc, char **argv) {
   check(town.source.find("ahPointPos[16]") != std::string::npos &&
             town.source.find("not_real") != std::string::npos,
         "the chunk arrived and the comment stayed a comment");
-  // The include was on line 7, so what follows it is line 8 of source 0.
   check(town.source.find("#line 8 0\nvoid main()") != std::string::npos,
         "numbering picks up where the include left off");
 
@@ -145,8 +127,6 @@ void main() {
   effect.loaded = graphics::is_shader_valid(effect.shader);
   check(effect.ok(), "the included town shader compiles, #line and all");
 
-  // A street of houses with lanterns down both sides. Twelve lights, of
-  // which the old chunk could have shown four.
   const raylib::Color lantern_colors[] = {
       {255, 180, 90, 255}, {120, 200, 255, 255}, {255, 110, 160, 255},
       {140, 255, 170, 255}, {255, 220, 120, 255}, {180, 140, 255, 255}};
@@ -157,7 +137,7 @@ void main() {
                         lantern_colors[i % 6], 9.f});
   }
   effects::SceneLights lights;
-  lights.sun = {30, 40, 80, 255}; // moonlight, and not much of it
+  lights.sun = {30, 40, 80, 255};
   lights.ambient = {26, 32, 52, 255};
   lights.sun_direction = {-.4f, -1.f, -.3f};
   check(lights.select_nearest(lanterns, {0.f, 3.f, 14.f}) == 12,
@@ -184,7 +164,7 @@ void main() {
   cam.projection = raylib::CAMERA_PERSPECTIVE;
   lights.camera_pos = cam.position;
 
-  const auto render_town = [&](int point_count, bool label) {
+  const auto render_town = [&](int point_count) {
     lights.point_count = point_count;
     lights.apply_to(effect);
     raylib::RenderTexture2D rt = raylib::LoadRenderTexture(960, 540);
@@ -209,12 +189,6 @@ void main() {
     }
     raylib::EndShaderMode();
     raylib::EndMode3D();
-    if (label) {
-      raylib::DrawRectangle(0, 0, 960, 34, {12, 16, 28, 235});
-      raylib::DrawText("12 coloured lanterns in one SceneLights (cap 16), "
-                       "lighting #included",
-                       14, 8, 20, raylib::WHITE);
-    }
     raylib::EndTextureMode();
     raylib::Image img = raylib::LoadImageFromTexture(rt.texture);
     raylib::ImageFlipVertical(&img);
@@ -223,32 +197,26 @@ void main() {
     return img;
   };
 
-  raylib::Image four = render_town(4, false);
-  raylib::Image twelve = render_town(12, true);
+  raylib::Image four = render_town(4);
+  raylib::Image twelve = render_town(12);
   const auto *a = static_cast<const raylib::Color *>(four.data);
   const auto *b = static_cast<const raylib::Color *>(twelve.data);
   long brighter = 0, colourful = 0;
   double luma_a = 0, luma_b = 0;
-  for (int y = 40; y < 540; y++)
+  for (int y = 0; y < 540; y++)
     for (int x = 0; x < 960; x++) {
       const size_t i = static_cast<size_t>(y) * 960 + x;
       luma_a += a[i].r + a[i].g + a[i].b;
       luma_b += b[i].r + b[i].g + b[i].b;
       if (b[i].r + b[i].g + b[i].b > a[i].r + a[i].g + a[i].b + 30) brighter++;
-      // Pink or green pools: colours lanterns past the fourth put there.
       if ((b[i].r > b[i].g + 40 && b[i].b > b[i].g + 10) ||
           b[i].g > b[i].r + 40)
         colourful++;
     }
-  printf("  town luma 4 lights %.0f, 12 lights %.0f, brighter px %ld, "
-         "coloured px %ld\n",
-         luma_a, luma_b, brighter, colourful);
   check(luma_b > luma_a * 1.08, "lights past the fourth actually light");
   check(brighter > 20000, "and they cover the far end of the street");
   check(colourful > 2000, "in their own colours");
 
-  // The chunk as main shipped it, copied into a game shader the way games
-  // do. Feeding it twelve lights must still light its first four.
   {
     std::string old = effects::SCENE_LIGHTS_GLSL;
     for (const char *from : {"[16]", "i < 16"}) {
@@ -270,7 +238,7 @@ void main() {
     legacy.loaded = graphics::is_shader_valid(legacy.shader);
     check(legacy.ok(), "a copied four-light chunk still compiles");
     lights.point_count = 12;
-    lights.apply_to(legacy); // uniforms it doesn't declare are dropped
+    lights.apply_to(legacy);
     raylib::RenderTexture2D rt = raylib::LoadRenderTexture(64, 64);
     raylib::BeginTextureMode(rt);
     raylib::ClearBackground({0, 0, 0, 255});
@@ -291,7 +259,6 @@ void main() {
     raylib::UnloadRenderTexture(rt);
   }
 
-  if (!shot.empty()) check(raylib::ExportImage(twelve, shot.c_str()), "shot");
   raylib::UnloadImage(four);
   raylib::UnloadImage(twelve);
   afterhours::graphics::shutdown();

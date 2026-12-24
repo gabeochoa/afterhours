@@ -3,10 +3,10 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
-#include <span>
-#include <string_view>
 #include <filesystem>
+#include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -54,19 +54,7 @@ struct ShaderFiles {
   std::string fragment_path;
 };
 
-// ---------------------------------------------------------------------------
-// Shader #include
-//
-// GLSL has no include, so every game ends up with the same lighting code
-// pasted into each fragment shader, and then with four versions of it. The
-// resolver expands `#include "lighting.glsl"` on its own line, relative to
-// the file doing the including, as deep as eight levels.
-//
-// Line numbers survive it. The output carries #line directives whose source
-// numbers index into `files`, so a driver error naming source 2, line 17
-// means files[2] at line 17 rather than a line in a file nobody wrote. A
-// #version line stays first, where GLSL wants it, and the numbering starts
-// after it.
+// Shader #include, relative to the including file, with #line kept true.
 struct ShaderSource {
   bool ok = false;
   std::string source;
@@ -78,14 +66,11 @@ struct ShaderSource {
 
 namespace detail {
 inline std::string shader_path_key(std::string_view path) {
-  // Normalised, not made absolute: files::read_string can be answering from
-  // an asset pack, and a path it knows shouldn't become one it doesn't.
+  // Normalised, not absolute: the path may live in an asset pack.
   return std::filesystem::path(path).lexically_normal().string();
 }
 
-// The path in `#include "x"`, "" for a line that isn't an include, and
-// nullopt for one that's trying to be and isn't. A commented-out include is
-// just a comment.
+// Include path, "" for other lines, nullopt for malformed includes.
 inline std::optional<std::string> include_target(std::string_view line) {
   size_t i = 0;
   while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i])))
@@ -113,13 +98,11 @@ inline bool resolve_into(const std::string &path, const std::string &text,
   if (id == static_cast<int>(out.files.size())) out.files.push_back(path);
 
   std::vector<std::string_view> lines;
-  for (size_t pos = 0; pos <= text.size();) {
+  for (size_t pos = 0; pos < text.size();) {
     const size_t eol = text.find('\n', pos);
-    if (eol == std::string::npos) {
-      if (pos < text.size()) lines.push_back(std::string_view(text).substr(pos));
-      break;
-    }
-    lines.push_back(std::string_view(text).substr(pos, eol - pos));
+    lines.push_back(std::string_view(text).substr(
+        pos, eol == std::string::npos ? eol : eol - pos));
+    if (eol == std::string::npos) break;
     pos = eol + 1;
   }
 
@@ -166,11 +149,16 @@ inline bool resolve_into(const std::string &path, const std::string &text,
   }
   return true;
 }
+
+inline ShaderSource resolve(const std::string &key, const std::string &text) {
+  ShaderSource out;
+  std::vector<std::string> stack{key};
+  out.ok = resolve_into(key, text, false, out, stack);
+  if (!out.ok) out.source.clear();
+  return out;
+}
 } // namespace detail
 
-// Reads `path` and expands its includes. On failure `error` names the file
-// and line that caused it, which for a missing include is the line asking
-// for it, not the file that isn't there.
 inline ShaderSource resolve_shader_includes(std::string_view path) {
   ShaderSource out;
   const std::string key = detail::shader_path_key(path);
@@ -180,28 +168,18 @@ inline ShaderSource resolve_shader_includes(std::string_view path) {
     out.error = std::format("{}: can't read shader file", key);
     return out;
   }
-  std::vector<std::string> stack{key};
-  out.ok = detail::resolve_into(key, *text, false, out, stack);
-  if (!out.ok) out.source.clear();
-  return out;
+  return detail::resolve(key, *text);
 }
 
-// The same for a shader the game holds in memory, whose includes are relative
-// to `base_directory`. `name` is what errors and `files` call it.
 inline ShaderSource resolve_shader_includes_from(std::string_view source,
                                                  std::string_view base_directory,
                                                  std::string_view name = "<memory>") {
-  ShaderSource out;
   const std::string key =
       (std::filesystem::path(detail::shader_path_key(base_directory)) /
        std::filesystem::path(name).filename())
           .string();
-  std::vector<std::string> stack{key};
-  out.ok = detail::resolve_into(key, std::string(source), false, out, stack);
-  if (!out.ok) out.source.clear();
-  return out;
+  return detail::resolve(key, std::string(source));
 }
-
 
 struct Effect {
   std::string name;
@@ -295,8 +273,7 @@ struct Effect {
     return *this;
   }
 
-  // The resolver above, in the shape this used to have. Kept because games
-  // call it; `stack` is the resolver's business now.
+  // Kept for games that call it; the resolver owns the stack now.
   static bool expand_includes(const std::string &file_path, std::string &out,
                               std::vector<std::string> &stack) {
     (void)stack;
@@ -342,11 +319,9 @@ struct Effect {
         graphics::record_shader_failure(name, vs_path, path, error);
         return;
       }
-      const std::string &fs_code = fs.source;
-      const std::string &vs_code = vs.source;
       shader = graphics::load_shader_from_memory_named(
-          name, vs_code.empty() ? nullptr : vs_code.c_str(),
-          fs_code.c_str());
+          name, vs.source.empty() ? nullptr : vs.source.c_str(),
+          fs.source.c_str());
 #endif
     }
     // Not `shader.id != 0`: raylib's fallback program has an id, and an
@@ -637,11 +612,7 @@ struct BlurPass {
   }
 };
 
-// Sixteen point lights, because a street has more than four lanterns and a
-// town at night is mostly the ones you can see. The uniform names and the
-// helper didn't move: a shader still carrying a copied four-light chunk
-// reads the first four and ignores the rest, since GLSL drops uniforms a
-// program doesn't declare.
+// Uniform names unchanged, so copied four-light chunks still work.
 inline constexpr const char *SCENE_LIGHTS_GLSL = R"(
 uniform vec3 ahSunDirection;
 uniform vec3 ahSunColor;
@@ -687,19 +658,12 @@ struct SceneLights {
   Point points[MAX_POINTS]{};
   int point_count = 0;
 
-  // Fills `points` with the lights nearest `from`, nearest first, and
-  // returns how many landed. A town can hold hundreds of lanterns and a
-  // shader can hold sixteen, so something has to choose; distance to the
-  // camera is the choice that doesn't pop as you walk. Ties keep the order
-  // you passed in, so the same town always selects the same lights.
+  // Nearest first; ties keep input order.
   int select_nearest(std::span<const Point> all, Vector3Type from) {
     std::vector<size_t> order(all.size());
     for (size_t i = 0; i < all.size(); i++) order[i] = i;
     const auto distance2 = [&](size_t i) {
       const Vector3Type p = all[i].position;
-      // A light out of its own range of the camera still lights a wall the
-      // camera can see, so rank by distance alone and let range do its own
-      // work in the shader.
       const float x = p.x - from.x, y = p.y - from.y, z = p.z - from.z;
       return x * x + y * y + z * z;
     };
@@ -722,8 +686,6 @@ struct SceneLights {
     e.set("ahCameraPos", camera_pos);
     const int count = std::clamp(point_count, 0, MAX_POINTS);
     e.set("ahPointCount", static_cast<float>(count));
-    // Only the live lights. The shader stops at the count, so uploading the
-    // other twelve would be work nobody reads.
     for (int i = 0; i < count; i++) {
       e.set(std::format("ahPointPos[{}]", i).c_str(), points[i].position);
       e.set(std::format("ahPointColor[{}]", i).c_str(), rgb(points[i].color));
