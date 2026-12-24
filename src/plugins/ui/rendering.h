@@ -578,6 +578,20 @@ inline WorldTransform on_draw_world(const Entity &entity) {
   return resolve_world_transform(entity, r);
 }
 
+// Fold an element shader's clip mask into the scissor the renderer was
+// going to open anyway. A second, nested scissor is not an option: the
+// batched renderer holds one active clip and an end clears it, so the
+// mask's end would drop the ancestor's clip for whatever drew next.
+inline std::pair<bool, RectangleType>
+fold_shader_clip(const Entity &entity, bool has_clip, RectangleType clip) {
+  if (!entity.has<HasShader>() || !entity.get<HasShader>().effect ||
+      !entity.get<HasShader>().effect->clip)
+    return {has_clip, clip};
+  const RectangleType mask =
+      entity.get<HasShader>().effect->clip->resolve(on_draw_world(entity).rect);
+  return {true, has_clip ? intersect_rects(clip, mask) : mask};
+}
+
 inline void draw_over_paint(const OverPaint &paint) {
   auto opt = UICollectionHolder::getEntityForID(paint.entity_id);
   if (!opt.valid() || !opt->template has<HasOnDraw>() ||
@@ -2459,6 +2473,10 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     bool needs_scissor = false;
     auto [has_clip, clip_rect] =
         detail::compute_intersected_clip_rect(entity);
+    std::tie(has_clip, clip_rect) =
+        detail::fold_shader_clip(entity, has_clip, clip_rect);
+    if (has_clip && (clip_rect.width <= 0.f || clip_rect.height <= 0.f))
+      return; // the mask closed over the element
     if (has_clip) {
       // Off-screen cull: if this entity is entirely outside its clip
       // viewport, skip drawing it. Scrolled-away rows (e.g. the thousands of
@@ -2495,6 +2513,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         context.visual_focus_id == entity.id) {
       const bool shaded = entity.has<HasShader>() && entity.get<HasShader>().shader &&
                           entity.get<HasShader>().shader->id != 0;
+      if (shaded && entity.get<HasShader>().effect)
+        entity.get<HasShader>().effect->apply();
       if (shaded)
         ::afterhours::begin_shader_mode(*entity.get<HasShader>().shader);
       std::optional<blend_scope> blend;
@@ -3424,6 +3444,10 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     bool needs_scissor = false;
     auto [has_clip, clip_rect] =
         detail::compute_intersected_clip_rect(entity);
+    std::tie(has_clip, clip_rect) =
+        detail::fold_shader_clip(entity, has_clip, clip_rect);
+    if (has_clip && (clip_rect.width <= 0.f || clip_rect.height <= 0.f))
+      return; // the mask closed over the element
     if (has_clip) {
       buffer.add_scissor_start(
           static_cast<int>(clip_rect.x), static_cast<int>(clip_rect.y),
@@ -3444,7 +3468,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         context.visual_focus_id == entity.id) {
       const bool shaded = entity.has<HasShader>() && entity.get<HasShader>().shader;
       if (shaded)
-        buffer.add_shader_start(entity.get<HasShader>().shader, layer, entity.id);
+        buffer.add_shader_start(entity.get<HasShader>().shader, layer, entity.id,
+                                entity.get<HasShader>().effect.get());
       const bool blended = entity.has<HasBlend>();
       if (blended)
         buffer.add_blend_start(entity.get<HasBlend>().mode, layer, entity.id);

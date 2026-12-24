@@ -271,6 +271,9 @@ struct RenderPrimitive {
 
     struct {
       graphics::ShaderType *shader;
+      // The element's uniforms/progress, or null for a plain with_shader.
+      // Owned by the widget's HasShader, which outlives the pass.
+      const ElementShader *effect;
     } shader;
 
     struct {
@@ -474,9 +477,11 @@ public:
   }
 
   static RenderPrimitive shader_start(graphics::ShaderType *shader, int layer,
-                                      EntityID entity_id = -1) {
+                                      EntityID entity_id = -1,
+                                      const ElementShader *effect = nullptr) {
     RenderPrimitive cmd(RenderPrimitiveType::ShaderStart, layer, entity_id);
     cmd.data.shader.shader = shader;
+    cmd.data.shader.effect = effect;
     return cmd;
   }
 
@@ -940,8 +945,9 @@ public:
     commands_.push_back(RenderPrimitive::scissor_end(layer, entity_id));
   }
 
-  void add_shader_start(graphics::ShaderType *shader, int layer, EntityID entity_id = -1) {
-    commands_.push_back(RenderPrimitive::shader_start(shader, layer, entity_id));
+  void add_shader_start(graphics::ShaderType *shader, int layer, EntityID entity_id = -1,
+                        const ElementShader *effect = nullptr) {
+    commands_.push_back(RenderPrimitive::shader_start(shader, layer, entity_id, effect));
   }
 
   void add_shader_end(int layer, EntityID entity_id = -1) {
@@ -1191,11 +1197,19 @@ public:
 
       case RenderPrimitiveType::ShaderStart: {
         auto *shader = cmd.data.shader.shader;
+        const ElementShader *effect = cmd.data.shader.effect;
+        const bool uploads = effect && effect->uploads_anything();
         if (!shader || shader->id == 0 ||
-            (active_shader && active_shader->id == shader->id)) {
+            (active_shader && active_shader->id == shader->id && !uploads)) {
           i++;
           break;
         }
+        // The same program with another element's values is a new start,
+        // not a redundant one. Uploads go before begin_shader_mode:
+        // raylib's SetShaderValue binds the program itself, and what it
+        // leaves bound afterwards is not ours to rely on.
+        if (active_shader) ::afterhours::end_shader_mode();
+        if (uploads) effect->apply();
         active_shader = *shader;
         ::afterhours::begin_shader_mode(*shader);
         statistics.shader_operations++;
@@ -1207,7 +1221,9 @@ public:
         if (active_shader && i + 1 < commands.size() &&
             commands[i + 1].type == RenderPrimitiveType::ShaderStart &&
             commands[i + 1].data.shader.shader &&
-            commands[i + 1].data.shader.shader->id == active_shader->id) {
+            commands[i + 1].data.shader.shader->id == active_shader->id &&
+            !(commands[i + 1].data.shader.effect &&
+              commands[i + 1].data.shader.effect->uploads_anything())) {
           i += 2;
           break;
         }

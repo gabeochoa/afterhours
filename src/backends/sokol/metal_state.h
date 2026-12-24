@@ -5,10 +5,12 @@
 
 #ifdef AFTER_HOURS_SOKOL
 
+#include <array>
 #include <cstdint>
 #include <fontstash/fontstash.h>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -78,6 +80,48 @@ struct ShaderRuntimeState {
   float resolution[2] = {0.0f, 0.0f};
 };
 inline ShaderRuntimeState g_shader_runtime;
+
+// What the active pass is drawing into. A draw the library issues itself,
+// outside sokol_gl -- a user fragment quad, a blur quad -- needs the target's
+// logical size to place itself and its formats to build a pipeline sokol will
+// accept, and sokol_gl answers neither question. Set where each pass begins.
+struct ActivePass {
+  float logical_w = 0.f;
+  float logical_h = 0.f;
+  int physical_w = 0;
+  int physical_h = 0;
+  sg_pixel_format color_format = SG_PIXELFORMAT_BGRA8;
+  sg_pixel_format depth_format = SG_PIXELFORMAT_DEPTH_STENCIL;
+  int sample_count = 1;
+  std::uint32_t sgl_ctx_id = 0;
+  bool valid = false;
+};
+inline ActivePass g_active_pass;
+// The scissor in force, in framebuffer pixels, or none for the whole target.
+// sokol_gl records a scissor as a command in its own list, so a draw issued
+// beside that list has to be told.
+inline std::optional<std::array<int, 4>> g_pass_scissor;
+
+// Draws issued outside sokol_gl, in paint order.
+//
+// sokol_gl records and draws at pass end, uploads its vertices once per
+// sg_commit, and redraws the whole list if asked twice -- so flushing it
+// mid-pass to make room for a direct draw would paint everything before the
+// draw again at pass end, and drop everything recorded after it, whose
+// vertices never reached the GPU. Its render layers are the supported way
+// to interleave: record everything first, then draw layer, direct draw,
+// layer. Queueing a direct draw closes the current layer and opens the next,
+// and the pass flush walks them in order. The layer counter runs across
+// passes until a commit rewinds sokol_gl, so a second pass on a shared
+// context does not repaint the first pass's layer.
+inline int g_sgl_layer = 0;
+inline int g_pass_first_layer = 0;
+struct PendingDirectDraw {
+  std::uint32_t sgl_ctx_id = 0;
+  int after_layer = 0;
+  std::function<void()> draw;
+};
+inline std::vector<PendingDirectDraw> g_pending_direct_draws;
 
 struct BlurPipelineState {
   sg_pipeline pip{};
