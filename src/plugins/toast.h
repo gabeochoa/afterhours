@@ -35,13 +35,6 @@ struct toast : developer::Plugin {
     // TODO: let apps configure MAX_VISIBLE like WIDTH/HEIGHT/position
     static inline int MAX_VISIBLE = 3;
 
-    // Opt-in presence motion. The library default is still the lifetime
-    // fade every existing caller gets; setting toast::MOTION (app-wide) or
-    // Options::motion (one toast) is what turns this on, so a later default
-    // flip is its own decision. Durations are the ones already in the
-    // library: fade_in's 250ms in, reveal's 200ms out, and the 24px slide
-    // the lifetime fade has always used. No source gave swipe numbers, so
-    // those two are plain fields rather than constants buried in layout.
     struct Motion {
         float enter_seconds = 0.25f;
         float exit_seconds = 0.20f;
@@ -51,8 +44,6 @@ struct toast : developer::Plugin {
     };
     static inline std::optional<Motion> MOTION;
 
-    // Per-toast choices for send(). Duration <= 0 takes the level's usual
-    // one; length scaling only ever stretches that floor.
     struct Options {
         float duration = 0.f;
         bool pinned = false;          // stays until dismissed or swiped
@@ -102,9 +93,6 @@ struct toast : developer::Plugin {
         enum struct Phase { Entering, Visible, Exiting, Finished };
         Phase phase = Phase::Visible;
         std::optional<Motion> motion_cfg;
-        // Presence is the enter/exit track and only that: dwell time lives
-        // in elapsed, so a 3s and a 10s toast leave in the same 200ms
-        // instead of the long one fading for most of its life.
         motion::Track<float> presence_track;
         motion::Track<float> slot_track;
         motion::Track<float> swipe_track;
@@ -124,9 +112,7 @@ struct toast : developer::Plugin {
             return 1.0f - std::clamp(elapsed / duration, 0.0f, 1.0f);
         }
 
-        // Finished, not merely leaving: an exiting toast still has pixels
-        // on screen, still counts against the visible cap, and can be
-        // revived by sending the same message again.
+        // Finished, not merely exiting: an exiting toast can be revived.
         [[nodiscard]] bool is_expired() const {
             if (motion_cfg) return phase == Phase::Finished;
             return dismissed || (!pinned && elapsed >= duration);
@@ -139,8 +125,6 @@ struct toast : developer::Plugin {
         }
 
         static motion::Mode fade_mode(float seconds) {
-            // Reduced motion keeps the fade and drops the travel (layout
-            // zeroes the slide); 150ms is ui_motion's substitute duration.
             if (motion::is_reduced()) seconds = std::min(seconds, 0.15f);
             return motion::ease(std::max(seconds, 0.f),
                                 motion::ease_out_strong());
@@ -183,8 +167,6 @@ struct toast : developer::Plugin {
                 if (!presence_track.active()) phase = Phase::Finished;
                 return;
             }
-            // Hover pauses the dwell, not the arrival: a toast hovered
-            // mid-enter should still finish arriving.
             if (!hovered && !dragging) elapsed += dt;
             presence_track.advance(dt);
             slot_track.advance(dt);
@@ -255,14 +237,14 @@ struct toast : developer::Plugin {
             t.pinned = t.pinned || opts.pinned;
             t.swipe_dismiss = t.swipe_dismiss || opts.swipe_dismiss;
             if (opts.motion) t.motion_cfg = opts.motion;
-            // A swipe that vanishes on release is not a swipe.
             if (t.swipe_dismiss && !t.motion_cfg) t.motion_cfg = Motion{};
         }
 
         static ui::imm::ElementResult create_simple_toast(
             ui::imm::HasUIContext auto &ctx, const std::string &msg,
             Level level, float duration,
-            Color custom_color, Options opts) {
+            Color custom_color = {100, 100, 100, 255},
+            Options opts = Options{}) {
             // Set the label with icon and message (no prefix for info/success).
             std::string icon = icon_for_level(level);
             const std::string label =
@@ -282,8 +264,6 @@ struct toast : developer::Plugin {
                     existing.duration = duration;
                     existing.dismissed = false;
                     apply_options(existing, opts);
-                    // Sending it again mid-exit brings it back from where
-                    // the fade had got to, rather than restarting it.
                     if (existing.is_exiting()) {
                         existing.begin_enter();
                         existing.swipe_track.to(0.f, motion::Spring::move());
@@ -419,25 +399,25 @@ struct toast : developer::Plugin {
     static ui::imm::ElementResult send_info(ui::imm::HasUIContext auto &ctx,
                                             const std::string &msg,
                                             float duration = 3.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Info, duration, {100, 100, 100, 255}, Options{});
+        return detail::create_simple_toast(ctx, msg, Level::Info, duration);
     }
 
     static ui::imm::ElementResult send_success(ui::imm::HasUIContext auto &ctx,
                                                const std::string &msg,
                                                float duration = 3.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Success, duration, {100, 100, 100, 255}, Options{});
+        return detail::create_simple_toast(ctx, msg, Level::Success, duration);
     }
 
     static ui::imm::ElementResult send_warning(ui::imm::HasUIContext auto &ctx,
                                                const std::string &msg,
                                                float duration = 5.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Warning, duration, {100, 100, 100, 255}, Options{});
+        return detail::create_simple_toast(ctx, msg, Level::Warning, duration);
     }
 
     static ui::imm::ElementResult send_error(ui::imm::HasUIContext auto &ctx,
                                              const std::string &msg,
                                              float duration = 7.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Error, duration, {100, 100, 100, 255}, Options{});
+        return detail::create_simple_toast(ctx, msg, Level::Error, duration);
     }
 
     static ui::imm::ElementResult send_custom(ui::imm::HasUIContext auto &ctx,
@@ -445,15 +425,12 @@ struct toast : developer::Plugin {
                                               Color color,
                                               float duration = 3.0f) {
         return detail::create_simple_toast(ctx, msg, Level::Custom, duration,
-                                           color, Options{});
+                                           color);
     }
 
-    // One toast with its own choices: pinned, swipeable, longer for a
-    // longer message, or carrying motion while the rest of the app has not
-    // opted in yet.
     static ui::imm::ElementResult send(ui::imm::HasUIContext auto &ctx,
                                        Level level, const std::string &msg,
-                                       Options opts) {
+                                       Options opts = Options{}) {
         const float usual = level == Level::Warning ? 5.f
                             : level == Level::Error ? 7.f
                                                     : 3.f;
@@ -462,17 +439,8 @@ struct toast : developer::Plugin {
             opts.custom_color, opts);
     }
 
-    static ui::imm::ElementResult send(ui::imm::HasUIContext auto &ctx,
-                                       Level level, const std::string &msg) {
-        return send(ctx, level, msg, Options{});
-    }
-
     struct ToastUpdateSystem : System<Toast> {
         void for_each_with(Entity &entity, Toast &t, float dt) override {
-            // Motion time, not raw time: pausing the game used to leave
-            // toasts expiring behind the pause menu, and time_scale moved
-            // every track except this one. scaled_dt's hitch ceiling comes
-            // with it, so a debugger stop does not clear the stack either.
             t.advance(motion::scaled_dt(dt));
             if (t.is_expired()) entity.cleanup = true;
         }
@@ -543,10 +511,6 @@ struct toast : developer::Plugin {
                     x_pos = static_cast<float>(screen_w) - padding_px - toast_width;
 
                 const bool instant = motion::is_instant();
-                // A slot is a target, not an assignment. An exiting toast
-                // gives its slot up at once and keeps the y it had, so the
-                // ones above it glide into the gap while it fades rather
-                // than waiting for it to vanish and then jumping.
                 if (t.motion_cfg) {
                     if (!t.slot_placed) {
                         t.slot_track.from(y_pos);
@@ -583,9 +547,6 @@ struct toast : developer::Plugin {
                                              toast_height};
                     t.hovered = ui::is_mouse_inside(mouse.pos, rect);
                     if (t.swipe_dismiss && !t.is_exiting()) {
-                        // The press cannot dismiss here: it might be the
-                        // start of a swipe. A press that goes nowhere still
-                        // counts as the click it always was, on release.
                         if (t.hovered && mouse.just_pressed) {
                             t.dragging = true;
                             t.drag_start_x = mouse.pos.x;
@@ -627,8 +588,6 @@ struct toast : developer::Plugin {
                         t.dismiss();
                     }
                 }
-                // Direct manipulation follows the hand even under reduced
-                // motion; everything the library moves on its own does not.
                 if (t.motion_cfg &&
                     (!motion::is_reduced() || t.dragging))
                     x_pos += t.swipe_track.value_or(0.f);

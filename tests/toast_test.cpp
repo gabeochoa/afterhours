@@ -64,8 +64,6 @@ TEST(scheduled_toast_fades_over_its_lifetime) {
     toast::ToastUpdateSystem update;
     layout.once(0.f);
     CHECK(std::fabs(notice.ent().get<HasOpacity>().value - 1.0f) < 0.001f);
-    // In frame-sized steps: scaled_dt's hitch ceiling is part of the
-    // behaviour now, and one 1s step is a debugger stop, not a frame.
     for (int i = 0; i < 10; i++)
       update.for_each_with(notice.ent(), notice.ent().get<toast::Toast>(),
                            0.1f);
@@ -135,8 +133,6 @@ struct ToastMotionGuard {
     motion::set_instant(false);
   }
 };
-// Fixed 60Hz steps through the real update system, the way a frame loop
-// would deliver them.
 void step_toast(Entity &e, float seconds) {
   toast::ToastUpdateSystem update;
   for (float done = 0.f; done < seconds - 1e-6f;) {
@@ -242,7 +238,6 @@ TEST(enter_and_exit_take_the_same_time_whatever_the_dwell) {
   step_toast(brief.ent(), 0.2f);
   step_toast(long_lived.ent(), 0.2f);
   CHECK(brief.ent().get<toast::Toast>().phase == toast::Toast::Phase::Visible);
-  // Both dwells run out; count the frames each exit then takes.
   brief.ent().get<toast::Toast>().elapsed = 3.f;
   long_lived.ent().get<toast::Toast>().elapsed = 10.f;
   auto exit_frames = [](Entity &e) {
@@ -411,7 +406,6 @@ TEST(pause_freezes_a_toast_and_time_scale_moves_it) {
   step_toast(notice.ent(), 0.1f);
   CHECK(std::fabs(notice.ent().get<toast::Toast>().elapsed - 0.2f) < 0.01f);
   motion::set_time_scale(1.f);
-  // Raw-dt callers get the same clock; this is the bug fix, not the opt-in.
   toast::MOTION.reset();
   auto plain = toast::send_info(h.context(), "Plain", 30.f);
   motion::pause(true);
