@@ -380,7 +380,9 @@ inline void draw_circle_gradient(int centerX, int centerY, float radius,
 // The rectangle rotates around its center
 inline void draw_rectangle_rounded_rotated(
     const RectangleType rect, const float roundness, const int segments,
-    const Color color, const std::bitset<4> corners, const float rotation) {
+    const Color color,
+    const std::bitset<4> corners = std::bitset<4>().set(),
+    const float rotation = 0.f) {
   // Skip rotation if angle is effectively zero
   if (std::abs(rotation) < 0.001f) {
     draw_rectangle_rounded(rect, roundness, segments, color, corners);

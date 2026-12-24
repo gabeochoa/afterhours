@@ -247,8 +247,8 @@ inline void draw_rectangle_rounded(
 inline void
 draw_rectangle_rounded_rotated(const RectangleType rect, const float roundness,
                                const int segments, const Color color,
-                               const std::bitset<4> corners,
-                               const float rotation) {
+                               const std::bitset<4> corners = std::bitset<4>().set(),
+                               const float rotation = 0.f) {
   if (std::abs(rotation) >= 0.001f) {
     const float centerX = rect.x + rect.width * 0.5f;
     const float centerY = rect.y + rect.height * 0.5f;
