@@ -2386,10 +2386,6 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
         return;
       const float extent = vertical ? view.height : view.width;
       const float len = vertical ? g.thumb.height : g.thumb.width;
-      // The track's length and origin, not the view's: a track shortened
-      // past a header travels less than the view is tall, and inverting
-      // against the view would put the thumb somewhere the cursor is not,
-      // by exactly the inset.
       const float travel = (vertical ? g.track.height : g.track.width) - len;
       const float content = vertical ? scroll.content_size.y : scroll.content_size.x;
       const float max_scroll = std::max(0.f, content - extent);

@@ -1014,15 +1014,12 @@ struct ComponentConfig {
     return *this;
   }
 
+  // Unset leaves the component alone on rebuild.
   ComponentConfig &with_scrollbar_gutter(bool enabled = true) {
     scrollbar_gutter = enabled;
     return *this;
   }
 
-  // The bar this view draws: thickness, minimum thumb, both colours, where
-  // the track sits and how far the thumb stands inside it. Unset leaves the
-  // component alone, so a rebuild with no opinion does not reset a bar the
-  // app set on the entity itself.
   ComponentConfig &with_scrollbar(const ScrollbarStyle &style) {
     scrollbar_style = style;
     return *this;

@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **`ComponentConfig::with_scrollbar(ScrollbarStyle)`**: thickness, minimum thumb, both colours, track insets (begin, end and in from the edge) and a thumb inset, so a preset can state a bar instead of building a panel and poking it afterwards, and a track can start past a header with a narrow thumb in a wide slot. The drag inverts the track that was drawn rather than the view, and a reserved gutter includes the edge inset. Visibility timing is not here. Covered by `scrollbar_style_test`.
+- **`ComponentConfig::with_scrollbar(ScrollbarStyle)`** states thickness, colours, and track/thumb insets; drag inverts the track it drew, and the gutter includes the edge inset.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

@@ -795,22 +795,13 @@ struct HasScrollView : BaseComponent {
   Theme::Usage scrollbar_thumb_usage = Theme::Usage::FontMuted;
   std::optional<ColorType> scrollbar_track_color;
   std::optional<ColorType> scrollbar_thumb_color;
-  // Where the track sits in the view, and how far the thumb stands inside
-  // the track. Axis-agnostic: begin/end run along the bar (past a header, or
-  // short of a footer), edge is in from the view's own edge, and the thumb
-  // inset is across the bar, which is what makes a wide slot with a narrow
-  // thumb in it.
   Size scrollbar_track_inset_begin = pixels(0.f);
   Size scrollbar_track_inset_end = pixels(0.f);
   Size scrollbar_track_inset_edge = pixels(0.f);
   Size scrollbar_thumb_inset = pixels(0.f);
 };
 
-// A scrollbar a preset can state, instead of a panel built first and poked
-// afterwards. Sizes rather than pixels, like the fields they land on, so a
-// bar authored at 720p keeps its weight on a 1440p window. Visibility timing
-// is not here: that is gap #94's ScrollbarVisibility, and two enums meaning
-// "show the bar" would be worse than the bool.
+// Axis-agnostic: begin/end run along the bar, edge is in from the view, thumb inset is across it. Visibility timing lives elsewhere.
 struct ScrollbarStyle {
   Size thickness = h720(6.f);
   Size min_thumb = h720(24.f);
@@ -873,9 +864,7 @@ struct ScrollbarGeometry {
   RectangleType thumb{};
 };
 
-/// A bar's sizes, resolved to pixels. Both the draw and the drag need these,
-/// and a scrollbar you cannot grab where you can see it is exactly what two
-/// copies of this arithmetic would produce.
+// Draw and drag share these resolved pixels so the thumb can be grabbed where it draws.
 struct ScrollbarMetrics {
   float thickness = 0.f;
   float min_thumb = 0.f;
@@ -897,9 +886,7 @@ inline ScrollbarMetrics scrollbar_metrics(const HasScrollView &scroll,
           px(scroll.scrollbar_thumb_inset)};
 }
 
-/// `view` is the scroll view's on-screen rect, `vertical` picks the axis, and
-/// the sizes arrive already resolved to pixels -- the caller has the screen
-/// dimensions, and keeping them out of here keeps this a pure function.
+/// Sizes arrive resolved to pixels, keeping this geometry pure.
 inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
                                             const RectangleType &view,
                                             bool vertical,
@@ -920,12 +907,9 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
   const float edge = std::max(0.f, m.track_inset_edge);
   const float track_len = extent - begin - end;
   if (track_len <= 0.f)
-    return g; // insets that leave no track leave no bar
+    return g;
 
-  // The thumb is the visible fraction OF THE TRACK, floored to stay
-  // grabbable, which is why travel below is (track_len - len) and not the
-  // plain ratio -- the ratio parks it short of the end on long content, and
-  // a shortened track would park it shorter still.
+  // Thumb and travel read the track, not the view, or a shortened track parks it short.
   const float len = std::min(
       track_len, std::max(m.min_thumb, track_len * (extent / content)));
   const float max_scroll = std::max(0.f, content - extent);
@@ -950,9 +934,7 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
   return g;
 }
 
-// Thickness and minimum thumb alone, for a caller that has only those two
-// resolved. The insets need a screen height to resolve, so they are zero
-// here rather than guessed; scrollbar_metrics is the door that carries them.
+// Legacy caller form: insets need a screen height, so they stay zero here.
 inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
                                             const RectangleType &view,
                                             bool vertical, float thickness_px,
