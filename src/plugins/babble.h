@@ -1,7 +1,6 @@
 #pragma once
 
-// Dialogue babble as mono samples plus a typewriter reveal plan; playback
-// belongs to the sound library (load_sound_from_samples / add_samples).
+// Mono samples plus reveal plan; sound library owns playback.
 
 #include <algorithm>
 #include <array>
@@ -64,61 +63,37 @@ struct Preset {
 };
 
 inline const std::vector<Preset> &presets() {
-  static const std::vector<Preset> list = [] {
-    std::vector<Preset> p;
-    p.push_back({"Villager", Person{}});
-    Person guard;
-    guard.pitch_hz = 85.f;
-    guard.tract = 0.9f;
-    guard.intonation = 2.f;
-    guard.chars_per_sec = 24.f;
-    p.push_back({"Guard", guard});
-    Person woman;
-    woman.pitch_hz = 210.f;
-    woman.tract = 1.17f;
-    p.push_back({"Woman", woman});
-    Person child;
-    child.pitch_hz = 290.f;
-    child.tract = 1.35f;
-    child.intonation = 4.f;
-    child.chars_per_sec = 36.f;
-    p.push_back({"Child", child});
-    Person pirate;
-    pirate.pitch_hz = 100.f;
-    pirate.mouth = 0.35f;
-    pirate.nudge = 1.f;
-    p.push_back({"Pirate", pirate});
-    Person old_man;
-    old_man.pitch_hz = 110.f;
-    old_man.wobble_hz = 2.f;
-    old_man.wobble_depth = 0.8f;
-    old_man.chars_per_sec = 20.f;
-    p.push_back({"Old man", old_man});
-    Person old_woman = old_man;
-    old_woman.pitch_hz = 190.f;
-    old_woman.tract = 1.12f;
-    p.push_back({"Old woman", old_woman});
-
-    p.push_back({"Teacher", Person{.pitch_hz = 150.f, .tract = 1.1f,
-                                   .intonation = 6.f, .chars_per_sec = 22.f}});
-
-    auto villager = [&](const char *name, float pitch, float tract,
-                        float speed, float intonation) -> Person & {
-      p.push_back({name, Person{.pitch_hz = pitch, .tract = tract,
-                                .intonation = intonation,
-                                .chars_per_sec = speed}});
-      return p.back().person;
-    };
-    villager("Normal", 260.f, 1.25f, 30.f, 3.f);
-    villager("Peppy", 330.f, 1.35f, 38.f, 6.f).nudge = 1.5f;
-    villager("Snooty", 230.f, 1.2f, 26.f, 2.f);
-    villager("Sisterly", 200.f, 1.15f, 30.f, 3.f).jitter = 0.05f;
-    villager("Lazy", 140.f, 1.0f, 20.f, 2.f).mouth = 0.7f;
-    villager("Jock", 160.f, 1.0f, 34.f, 5.f);
-    villager("Cranky", 95.f, 0.9f, 22.f, 1.5f).jitter = 0.06f;
-    villager("Smug", 150.f, 1.05f, 26.f, 3.f);
-    return p;
-  }();
+  static const std::vector<Preset> list = {
+      {"Villager", Person{}},
+      {"Guard", {.pitch_hz = 85.f, .tract = 0.9f, .intonation = 2.f,
+                 .chars_per_sec = 24.f}},
+      {"Woman", {.pitch_hz = 210.f, .tract = 1.17f}},
+      {"Child", {.pitch_hz = 290.f, .tract = 1.35f, .intonation = 4.f,
+                 .chars_per_sec = 36.f}},
+      {"Pirate", {.pitch_hz = 100.f, .mouth = 0.35f, .nudge = 1.f}},
+      {"Old man", {.pitch_hz = 110.f, .wobble_hz = 2.f,
+                   .wobble_depth = 0.8f, .chars_per_sec = 20.f}},
+      {"Old woman", {.pitch_hz = 190.f, .tract = 1.12f, .wobble_hz = 2.f,
+                     .wobble_depth = 0.8f, .chars_per_sec = 20.f}},
+      {"Teacher", {.pitch_hz = 150.f, .tract = 1.1f, .intonation = 6.f,
+                   .chars_per_sec = 22.f}},
+      {"Normal", {.pitch_hz = 260.f, .tract = 1.25f, .intonation = 3.f,
+                  .chars_per_sec = 30.f}},
+      {"Peppy", {.pitch_hz = 330.f, .tract = 1.35f, .nudge = 1.5f,
+                 .intonation = 6.f, .chars_per_sec = 38.f}},
+      {"Snooty", {.pitch_hz = 230.f, .tract = 1.2f, .intonation = 2.f,
+                  .chars_per_sec = 26.f}},
+      {"Sisterly", {.pitch_hz = 200.f, .tract = 1.15f, .jitter = 0.05f,
+                    .intonation = 3.f, .chars_per_sec = 30.f}},
+      {"Lazy", {.pitch_hz = 140.f, .mouth = 0.7f, .intonation = 2.f,
+                .chars_per_sec = 20.f}},
+      {"Jock", {.pitch_hz = 160.f, .intonation = 5.f,
+                .chars_per_sec = 34.f}},
+      {"Cranky", {.pitch_hz = 95.f, .tract = 0.9f, .jitter = 0.06f,
+                  .intonation = 1.5f, .chars_per_sec = 22.f}},
+      {"Smug", {.pitch_hz = 150.f, .tract = 1.05f, .intonation = 3.f,
+                .chars_per_sec = 26.f}},
+  };
   return list;
 }
 
@@ -359,9 +334,7 @@ inline std::uint32_t decode_codepoint(std::string_view s, size_t i) {
   return 0xFFFD;
 }
 
-// One analysis char per grapheme. Latin accents fold to their base letter,
-// CJK/kana/hangul are one syllable each, everything else non-ASCII is a
-// silent reveal step. This is babble, not pronunciation.
+// Latin folds; CJK/kana/hangul syllabic; other non-ASCII silent.
 inline char fold_codepoint(std::uint32_t cp, bool &syllabic) {
   syllabic = false;
   if (cp < 0x80)
@@ -409,8 +382,7 @@ inline Plan plan(std::string_view original, const Voice &v) {
   Plan out;
   if (original.empty())
     return out;
-  // The donor's phonetics run on one char per grapheme, so byte offsets
-  // never land inside a UTF-8 sequence.
+  // One char per grapheme keeps offsets on UTF-8 boundaries.
   std::vector<ui::UnitSpan> units;
   ui::split_graphemes(original, units);
   std::string text;
@@ -787,4 +759,4 @@ inline std::vector<float> render(const Plan &p, const Voice &v) {
   return out;
 }
 
-}  // namespace afterhours::babble
+}

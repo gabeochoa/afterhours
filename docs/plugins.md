@@ -269,7 +269,7 @@ Cleanup merges pending entities, releases resources while the level still exists
 
 ## Dialogue babble
 
-Include `src/plugins/babble.h` for dialogue babble without an audio device. `babble::plan` turns a line into a typewriter reveal plan, one step per grapheme with longer pauses at punctuation, and `babble::render` turns that plan into mono float samples at `SAMPLE_RATE`. Playback stays with the sound library, and `bytes_visible` says how much text to show at a given elapsed time, so the text and the voice can't drift apart.
+`babble::plan` makes grapheme reveal steps with punctuation pauses; `render` makes mono samples at `SAMPLE_RATE`. Sound library owns playback, `bytes_visible` prevents drift.
 
 ```cpp
 afterhours::babble::Voice voice;
@@ -281,4 +281,4 @@ lib.add_samples("line", samples, afterhours::babble::SAMPLE_RATE);
 // Each frame: text.substr(0, afterhours::babble::bytes_visible(line, elapsed))
 ```
 
-Three styles ship: Mumble, Animalese (one blip per letter), and WahWah. The same text and `seed` always render identical samples. Reveal offsets never land inside a UTF-8 sequence, Latin accents fold to base letters, and CJK, kana, and hangul get one syllable per character. Other scripts and emoji reveal silently, since this is babble rather than pronunciation.
+Mumble, Animalese (blip/letter), WahWah. Text+seed deterministic. Offsets stay on UTF-8 boundaries; Latin folds, CJK/kana/hangul one syllable each, other scripts/emoji silent.

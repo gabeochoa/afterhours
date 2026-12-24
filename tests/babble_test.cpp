@@ -40,7 +40,6 @@ static bool all_finite(const std::vector<float> &a) {
 }
 
 int main() {
-  // Donor analysis checks, from voice_ah src/voice_test.cpp.
   check(vowels("Sister Agnes") == std::vector<Vowel>{EE, EH, AH, EH},
         "Sister Agnes vowel groups");
   check(vowels("moon") == std::vector<Vowel>{OO}, "moon is one OO");
@@ -172,7 +171,6 @@ int main() {
           "extreme knobs stay finite and normalized");
   }
 
-  // Determinism, including the seed.
   Voice seeded;
   seeded.seed = 7;
   std::vector<float> one = render(plan("Hello there, traveler!", seeded), seeded);
@@ -188,7 +186,6 @@ int main() {
   check(peak_of(render(plan("Hello!", loud), loud)) <= 1.f + 1e-4f,
         "volume past 1 clamps instead of clipping");
 
-  // Reveal offsets: grapheme boundaries that cover the whole string.
   const std::string cjk = "\xE4\xBD\xA0\xE5\xA5\xBD\xE4\xB8\x96\xE7\x95\x8C";
   const std::string mixed = "caf\xC3\xA9 " + cjk +
                             " \xF0\x9F\x90\xB1\xF0\x9F\x87\xAF\xF0\x9F\x87"
@@ -212,8 +209,7 @@ int main() {
   check(bytes_visible(mp, 100.f) == mixed.size(), "everything visible late");
   check(bytes_visible(mp, mp.reveal[3].time) == mp.reveal[3].byte_end,
         "bytes_visible matches a step");
-  // The emoji, the flag, and e+combining-acute are one step each:
-  // "café" 4, space, 4 CJK, space, cat, flag, space, é, ! = 15.
+  // Emoji, flag, combining acute: one step each.
   check(mp.reveal.size() == 15, "one reveal step per grapheme");
 
   Plan punct = plan("ab,cd.ef", Voice{});
@@ -233,7 +229,6 @@ int main() {
                 (cjk_punct.reveal[1].time - cjk_punct.reveal[0].time) * 2.5f,
         "ideographic period pauses");
 
-  // Empty, emoji-only, and invalid input.
   Plan empty = plan("", Voice{});
   check(empty.reveal.empty() && empty.events.empty() && empty.duration == 0.f &&
             render(empty, Voice{}).empty(),
