@@ -81,17 +81,11 @@ TEST_CASE("AutoLayoutCalculateStandaloneWithPercent", "[AutoLayout]") {
     UIComponent cmp(1);
     cmp.desired[Axis::X] = Size{Dim::Percent, 0.5f};
     cmp.desired[Axis::Y] = Size{Dim::Pixels, 200.f};
-    // Last frame's answer. The frame entry point resets before it measures,
-    // so a percent axis it cannot resolve yet must not keep this.
     cmp.computed[Axis::X] = 37.f;
 
     al.reset_and_calculate_standalone(cmp);
 
-    // A percent has nothing to be a percent of until the parent pass, so the
-    // standalone pass leaves the unresolved sentinel -- not zero, which would
-    // be a real width the children and violation passes could believe, and
-    // not the stale 37. The commented-out assertion this replaces expected
-    // 0 and would have failed; pinning -1 is the point.
+    // Percent is unresolved (-1), not zero, until the parent pass.
     REQUIRE(cmp.computed[Axis::X] == -1.f);
     REQUIRE(cmp.computed[Axis::Y] == 200.f);
 }
@@ -99,15 +93,8 @@ TEST_CASE("AutoLayoutCalculateStandaloneWithPercent", "[AutoLayout]") {
 TEST_CASE("AutoLayoutCalculateStandaloneWithText", "[AutoLayout]") {
     EntityHelper::delete_all_entities_NO_REALLY_I_MEAN_ALL();
 
-    // Dim::Text measures the entity's HasLabel, so unlike the percent case
-    // above this one needs a real entity in the mapping. The measure fn is
-    // the same stub autolayout_test uses -- half the font size a character,
-    // one font size tall -- so the numbers below are arithmetic, not a face
-    // this machine happens to have.
     Entity &ent = EntityHelper::createEntity();
     auto &cmp = ent.addComponent<UIComponent>(ent.id);
-    // 100 is what the commented-out case expected back. The Size value is
-    // ignored for Dim::Text; the label is the size.
     cmp.desired[Axis::X] = Size{Dim::Text, 100.f};
     cmp.desired[Axis::Y] = Size{Dim::Text, 100.f};
     cmp.font_size = pixels(20.f);
@@ -122,19 +109,15 @@ TEST_CASE("AutoLayoutCalculateStandaloneWithText", "[AutoLayout]") {
                               float font_size, float) -> Vector2Type {
         return {static_cast<float>(s.size()) * font_size * 0.5f, font_size};
     });
-    // The inset the renderer will reserve inside the box, a side.
     al.text_inset_x = 8.f;
     al.build_cmp_cache();
 
     al.reset_and_calculate_standalone(cmp);
 
-    // Seven characters at 10px, plus both insets: a box sized to the bare
-    // glyphs would hand the renderer a label that no longer fits.
+    // 7 chars at 10px plus both 8px insets.
     REQUIRE(cmp.computed[Axis::X] == Approx(86.f));
     REQUIRE(cmp.computed[Axis::Y] == Approx(20.f));
 
-    // A longer label is a wider box, which is the part a returned Size value
-    // could never say.
     ent.get<HasLabel>().label = "Save as a copy";
     al.reset_and_calculate_standalone(cmp);
     REQUIRE(cmp.computed[Axis::X] == Approx(156.f));
@@ -143,8 +126,6 @@ TEST_CASE("AutoLayoutCalculateStandaloneWithText", "[AutoLayout]") {
 TEST_CASE("AutoLayoutCalculateThoseWithParents", "[AutoLayout]") {
     EntityHelper::delete_all_entities_NO_REALLY_I_MEAN_ALL();
 
-    // No mock: the mapping is a vector of entities, so the real one is less
-    // code than trompeloeil was. That mock was the only user of the header.
     Entity &parent_ent = EntityHelper::createEntity();
     auto &parent = parent_ent.addComponent<UIComponent>(parent_ent.id);
     parent.desired[Axis::X] = Size{Dim::Pixels, 1000.f};
@@ -171,9 +152,6 @@ TEST_CASE("AutoLayoutCalculateThoseWithParents", "[AutoLayout]") {
 
     al.calculate_those_with_parents(parent);
 
-    // Half the parent's content area, not half the parent: 1000 less 50 of
-    // padding a side. The pixel axis came from the standalone pass and the
-    // parent pass leaves it alone.
     REQUIRE(child.computed[Axis::X] == Approx(450.f));
     REQUIRE(child.computed[Axis::Y] == Approx(80.f));
 }
