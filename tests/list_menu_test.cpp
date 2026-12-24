@@ -88,8 +88,6 @@ int main() {
     check(s.selected == 9, "clamped page down stops at last row");
   }
   {
-    // Simultaneous inputs apply sequentially: home, end, up, down,
-    // page_up, page_down — the later input wins.
     State s; s.selected = 3; s.page_size = 3;
     Input home_end; home_end.home = true; home_end.end = true;
     list_menu::update_list_menu(s, 10, home_end);
@@ -104,7 +102,6 @@ int main() {
     check(s.selected == 4, "down+page_down apply sequentially");
   }
   {
-    // Page moves wrap when wrap=true.
     State s; s.page_size = 3; s.selected = 9;
     list_menu::update_list_menu(s, 10, key(&Input::page_down));
     check(s.selected == 2, "page down wraps past last row");
