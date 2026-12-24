@@ -905,7 +905,7 @@ struct RenderOverlay : System<UIContext<InputAction>> {
 
 // Register validation update systems
 // Call this after register_after_ui_updates()
-static void register_update_systems(SystemManager &sm) {
+inline void register_update_systems(SystemManager &sm) {
   // Clear previous frame's violations first
   sm.register_update_system(std::make_unique<ClearViolations>());
   sm.register_update_system(std::make_unique<ValidateMinTouchTarget>());

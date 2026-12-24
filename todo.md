@@ -114,7 +114,7 @@ and the installed Emscripten header.
   Record pending fires for the game to consume, preserve overshoot, keep
   manual use from seeing a fire twice, and assert timing in both
   `tests/timer_test.cpp` and the catalog example.
-- [ ] Clean up consumer-facing warnings. Rename the shadowing `step`
+- [x] Clean up consumer-facing warnings. Rename the shadowing `step`
   parameter in `src/plugins/animation/track.h`, and make non-template helpers
   in public headers `inline` rather than `static`, starting with
   `src/plugins/color.h` and `src/plugins/texture_manager.h`. Single-unit

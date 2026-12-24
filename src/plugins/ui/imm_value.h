@@ -35,12 +35,12 @@ namespace imm {
 namespace detail {
 
 // NaN/inf become 0; finite values clamp to [0,1] (clamp passes NaN).
-static float sanitize_fraction(float v) {
+inline float sanitize_fraction(float v) {
   return std::isfinite(v) ? std::clamp(v, 0.f, 1.f) : 0.f;
 }
 
 // Helper function to generate label text based on position and value
-static std::string
+inline std::string
 generate_label_text(const std::string &original_label, float value,
                     SliderHandleValueLabelPosition position) {
   switch (position) {
@@ -58,14 +58,14 @@ generate_label_text(const std::string &original_label, float value,
 }
 
 // Helper function to update label entity
-static void update_label_entity(Entity &entity, const std::string &new_text) {
+inline void update_label_entity(Entity &entity, const std::string &new_text) {
   if (entity.has<ui::HasLabel>()) {
     entity.get<ui::HasLabel>().set_label(new_text);
   }
 }
 
 // Helper function to find and update handle label
-static void update_handle_label(Entity &handle_entity, float value) {
+inline void update_handle_label(Entity &handle_entity, float value) {
   UIComponent &handle_cmp = handle_entity.get<UIComponent>();
   for (EntityID child_id : handle_cmp.children) {
     Entity &child_entity = UICollectionHolder::getEntityForIDEnforce(child_id);
@@ -78,7 +78,7 @@ static void update_handle_label(Entity &handle_entity, float value) {
 }
 
 // Helper function to find and update main label
-static void update_main_label(Entity &slider_entity,
+inline void update_main_label(Entity &slider_entity,
                               const std::string &original_label, float value,
                               SliderHandleValueLabelPosition position) {
   UIComponent &slider_cmp = slider_entity.get<UIComponent>();
@@ -91,7 +91,7 @@ static void update_main_label(Entity &slider_entity,
   }
 }
 
-static float slider_size_px(const Size &sz, float track_w, float screen_w,
+inline float slider_size_px(const Size &sz, float track_w, float screen_w,
                             float screen_h) {
   if (sz.dim == Dim::Percent)
     return sz.value * track_w;
