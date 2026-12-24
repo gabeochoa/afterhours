@@ -400,8 +400,6 @@ ElementResult navigation_bar(HasUIContext auto &ctx, EntityParent ep_pair,
   }
 
   if (config.widget_motion) {
-    // The box stays where it is and only the text moves: sliding the whole
-    // primary block would open a gap beside one arrow and cover the other.
     auto box = div(ctx, mk(entity),
                    ComponentConfig::inherit_from(config, "center_label_box")
                        .with_size(ComponentSize{percent(label_ratio),

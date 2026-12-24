@@ -110,16 +110,10 @@ inline ColorType aim_widget_colour(motion::Track<ColorType> &track,
   return track.value();
 }
 
-// Which index a label last showed. The widget checks it while building the
-// label, which is what makes a right-arrow click (after the label) and a
-// left-arrow click (before it) both slide exactly once.
 struct HasIndexSlide : BaseComponent {
   std::optional<size_t> last_index;
 };
 
-// The translate and opacity a stepper or navigation label should carry this
-// build. A change restarts the cue from the side the selection moved
-// towards; reduced motion drops the travel and keeps the fade.
 inline std::pair<float, float> index_slide_values(Entity &labels,
                                                   size_t current, size_t count,
                                                   float distance) {

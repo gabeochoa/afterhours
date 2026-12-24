@@ -181,10 +181,6 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   Entity &slider_bg = elem.ent();
   slider_bg.template addComponentIfMissing<InFocusCluster>();
 
-  // A fixed thumb rides the styled path, which already maps the value over
-  // the track minus the knob and draws a track and fill under it. That path
-  // is why the knob-compression residue was only ever the default handle: a
-  // quarter of the track, whatever the track happens to measure.
   const bool styled =
       config.slider_style.has_value() || config.slider_fixed_thumb.has_value();
   SliderStyle slider_style = config.slider_style.value_or(SliderStyle{});
@@ -264,9 +260,6 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   };
 
-  // The listeners are restated every build rather than installed once: they
-  // capture the knob size and styling, so a slider that gains a fixed thumb
-  // (or a style) would otherwise keep dragging by the old arithmetic.
   slider_bg.addComponentIfMissing<ui::HasDragListener>([](Entity &) {}).cb =
       [apply_slider_value, &sliderState, &ctx, styled, knob_size](Entity &draggable) {
         UIComponent &cmp = draggable.get<UIComponent>();
@@ -364,9 +357,6 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
 
   if (config.widget_motion && handle.ent().template has<HasColor>() &&
       handle.ent().template get<HasColor>().color().a > 0) {
-    // Only the colour is animated. The handle's position still comes
-    // straight from the value the drag just set, because a slider whose
-    // knob trails the pointer feels broken however nice the spring is.
     const bool grabbed = ctx.was_active(slider_bg.id) ||
                          slider_bg.get<ui::HasDragListener>().down;
     auto &colour = handle.ent().template get<HasColor>();
@@ -933,8 +923,6 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
   // labels don't run together — the container sizes to children(), so
   // SpaceAround has no free space to distribute on its own.
   auto labels_pair = mk(entity);
-  // The whole label row slides, not just the centre value, so prev and next
-  // stay in step with it when several are visible.
   float slide_x = 0.f, slide_fade = 1.f;
   if (config.widget_motion)
     std::tie(slide_x, slide_fade) = detail::index_slide_values(

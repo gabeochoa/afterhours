@@ -720,8 +720,6 @@ TEST(a_fixed_slider_thumb_keeps_its_size_on_any_track) {
     CHECK_APPROX(handle->rect().x - bg->rect().x,
                  0.5f * (bg->rect().width - thumb));
   }
-  // The default handle is still a quarter of its track, which is the
-  // compression a defaults change would have to answer for.
   ImmTestHarness h;
   float value = 0.5f;
   slider(h.context(), mk(h.root(), 0), value,
@@ -750,13 +748,11 @@ TEST(a_fixed_thumb_drag_maps_over_the_track_minus_the_thumb) {
   Entity *bg = ent(h, "slider_background");
   const Rectangle r = bg->get<UIComponent>().rect();
   CHECK_APPROX(h.find("slider_handle")->rect().x, r.x);
-  // A track press centres the thumb, so this x means a quarter of the travel.
   h.context().mouse.pos = {r.x + thumb * 0.5f + 0.25f * (r.width - thumb),
                            r.y + r.height * 0.5f};
   h.context().mouse.just_pressed = true;
   bg->get<HasDragListener>().cb(*bg);
   CHECK(std::fabs(bg->get<HasSliderState>().value - 0.25f) < 0.01f);
-  // Position is not animated: the next build already has the knob there.
   h.context().mouse.just_pressed = false;
   h.begin_frame();
   emit();
@@ -891,7 +887,6 @@ TEST(stepper_labels_slide_the_way_the_selection_went) {
   advance(h, 1.f);
   h.begin_frame();
   emit();
-  // Stepping back past the first option is one step back, not three forward.
   index = 3;
   h.begin_frame();
   emit();
@@ -961,14 +956,10 @@ TEST(an_arrow_click_slides_the_stepper_exactly_once) {
   emit();
   h.layout_only();
   CHECK(index == 1);
-  // A real frame runs HandleClicks again, which clears the press. Without
-  // that the stale flag steps the stepper on every build.
   for (const auto &e : h.coll.get_entities())
     if (e && e->has<HasClickListener>())
       e->get<HasClickListener>().down = false;
   Entity *labels = ent(h, "stepper_labels");
-  // The right arrow sits after the labels, so the cue starts on the frame
-  // the new label actually appears.
   h.begin_frame();
   emit();
   h.layout_only();
@@ -977,8 +968,6 @@ TEST(an_arrow_click_slides_the_stepper_exactly_once) {
   h.begin_frame();
   emit();
   h.layout_only();
-  // It has settled, and a second build of the same index does not start it
-  // again.
   CHECK_APPROX(slide_x_of(*labels), 0.f);
   CHECK(opacity_of(*labels) == 1.f);
   h.begin_frame();

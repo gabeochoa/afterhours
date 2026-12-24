@@ -282,9 +282,6 @@ struct ComponentConfig {
   // not an animation.
   bool toggle_row_target = false;
 
-  // A slider thumb of this size whatever the track width is, with the row
-  // standing at least 44px tall for the drag. Unset keeps the old handle,
-  // which is a quarter of the track and compresses as the track narrows.
   std::optional<Size> slider_fixed_thumb;
 
   // Text area (multiline) configuration
@@ -546,11 +543,6 @@ struct ComponentConfig {
     slider_style = style;
     return *this;
   }
-  /// A thumb that stays this size on any track, instead of a quarter of
-  /// whatever width it was given. The value maps over the track minus the
-  /// thumb, and the row stands at least 44px tall so the drag has room.
-  /// A screen-percent size is read against the screen height, or the thumb
-  /// would be an ellipse: layout resolves x against the width.
   ComponentConfig &with_fixed_slider_thumb(Size thumb = h720(20.0f)) {
     if (thumb.dim == Dim::ScreenPercent)
       thumb.screen_reference = ScreenReference::Height;
