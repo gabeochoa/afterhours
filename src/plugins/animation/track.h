@@ -297,6 +297,17 @@ template <typename T> struct Track {
     is_essential = on;
     return *this;
   }
+  bool essential() const { return is_essential; }
+  // This track keeps moving under reduced motion (opacity/colour fades).
+  Track &reduced_fade(bool on = true) {
+    fades_when_reduced = on;
+    return *this;
+  }
+  Track &cancel() {
+    is_active = false;
+    queue.clear();
+    return *this;
+  }
 
   Track &on_complete(std::function<void()> fn) {
     complete_cb = std::move(fn);
@@ -360,7 +371,8 @@ template <typename T> struct Track {
     if (!is_active || track_paused)
       return;
     total_time += std::max(dt, 0.f);
-    if (instant_flag() && !is_essential) {
+    if ((instant_flag() || (reduced_flag() && !fades_when_reduced)) &&
+        !is_essential) {
       while (!queue.empty()) {
         start_pos = step.target;
         step = queue.front();
@@ -581,6 +593,7 @@ private:
   bool has_started = false;
   bool has_step = false;
   bool is_essential = false;
+  bool fades_when_reduced = false;
   bool track_paused = false;
   bool alternate = false;
   bool forward_cycle = true;
