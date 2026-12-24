@@ -26,37 +26,18 @@
 #endif
 namespace afterhours {
 
-// Query state and execution, with no template parameter of its own.
-//
-// EntityQuery<Derived> below is only the fluent spelling: it keeps CRTP
-// return types and the adapters that name a component, a field, a key, or a
-// caller lambda. Everything a query does once it is built lives here, so a
-// custom query type no longer re-instantiates the engine, and the engine has
-// one non-template body to move into a compiled ECS object later. Callable
-// and component terminals are still member templates, but they no longer
-// multiply by Derived.
-//
-// Not a polymorphic handle: nothing here is virtual, and a query is owned as
-// the EntityQuery it was built as.
+// Query engine, no template parameter, nothing virtual.
 struct EntityQueryCore {
     using FilterFn = std::function<bool(const Entity &)>;
     using OrderByFn = std::function<bool(const Entity &, const Entity &)>;
 
-    // The custom-filter base. Custom EntityQuery subclasses (e.g.
-    // examples/catalog/core/custom_queries) define their own Modification
-    // subclasses and register them via add_mod(), which still works: a custom
-    // mod becomes the one kind of ordered mod that carries a FilterFn.
+    // Custom mods still register via add_mod() as FilterFn mod.
     struct Modification {
         virtual ~Modification() = default;
         virtual bool operator()(const Entity &) const = 0;
     };
 
-    // Built-in Modification subclasses, kept as public spellings for code
-    // that names them or hands one to add_mod(). The query itself no longer
-    // builds them: where*() records ordered data instead of a heap object, a
-    // shared_ptr, and a std::function per filter. There is one path now, so
-    // SKIP_ENTITY_QUERY_MODIFICATIONS is accepted and does nothing, and
-    // whereIndexed() exists whether or not it is defined.
+    // Public spellings; query records data. SKIP_... accepted, does nothing.
     struct Not : Modification {
         std::unique_ptr<Modification> mod;
         explicit Not(Modification *m) : mod(m) {}
@@ -347,9 +328,7 @@ struct EntityQueryCore {
         return results[random_index];
     }
 
-    // The defaults are spelled out: a non-template class cannot use a
-    // nested struct's member initializers in a default argument while
-    // it is still incomplete. The template it came from deferred that.
+    // Defaults spelled out: nested struct incomplete here.
     EntityQueryCore(const QueryOptions &options = {false, false}
 #if defined(AFTER_HOURS_DEBUG)
                 ,
@@ -411,15 +390,7 @@ struct EntityQueryCore {
     explicit EntityQueryCore(const Entities &entsIn) : entities(entsIn) {}
 
    protected:
-    // One built-in filter, as data, at its position in the chain.
-    //
-    // A component pack becomes one of these per component, adjacent, which
-    // short-circuits exactly as the pack did and keeps take() and the orderby
-    // where the caller put them. Only Filter carries a std::function: a
-    // caller lambda, an index predicate, a field or component predicate, or
-    // a custom Modification. Limit state lives in the mod, so re-running a
-    // query still sees a spent take(), as it always has; copying a query now
-    // copies the count instead of sharing it through a shared_ptr.
+    // Ordered data; limit in mod, copies copy count not share it.
     struct Mod {
         enum struct Kind : std::uint8_t {
             Limit,
@@ -447,9 +418,7 @@ struct EntityQueryCore {
             bool result = false;
             switch (kind) {
                 case Kind::Limit:
-                    // >= so take(n) yields exactly n entities, and
-                    // first()==take(1) yields 1. With > this let through
-                    // n+1.
+                    // >= so take(n) yields n, not n+1.
                     if (taken >= value) return false;
                     taken++;
                     return true;
@@ -460,8 +429,7 @@ struct EntityQueryCore {
                     result = entity.cleanup;
                     break;
                 case Kind::Component:
-                    // What has<T>() asks, by id. The AFTER_HOURS_DEBUG traces
-                    // inside has<T>() do not fire per entity per query.
+                    // has<T>() by id; debug traces don't fire per entity.
                     result = entity.componentSet.test(component_id);
                     break;
                 case Kind::Tag:
@@ -519,8 +487,6 @@ struct EntityQueryCore {
 
     void set_seed(Entities candidates) { seed = std::move(candidates); }
 
-    // Seeds the candidate set from the O(1) id lookup instead of scanning
-    // every id.
     void seed_from_id(const int id) {
         if (!can_seed()) return;
         seed.emplace();
@@ -582,8 +548,7 @@ struct EntityQueryCore {
     // How many mods were registered before the orderby; they run before the
     // sort.
     std::optional<size_t> orderby_index;
-    // Chain order, always. take() and the orderby only mean what they
-    // meant at the position the caller wrote them.
+    // Chain order: take/orderby mean their position.
     std::vector<Mod> mods;
     mutable RefEntities ents;
     mutable bool ran_query = false;
@@ -719,34 +684,11 @@ struct EntityQueryCore {
     }
 };
 
-// The fluent spelling. CRTP only so a custom query keeps its own type through
-// a chain; the state and the engine are EntityQueryCore's.
+// CRTP spelling only; engine is core's.
 template<typename Derived = void>  //
 struct EntityQuery : EntityQueryCore {
     using TReturn =
         std::conditional_t<std::is_same_v<Derived, void>, EntityQuery, Derived>;
-
-    // The core's public names, spelled where callers have always found them.
-    // These are the same types for every Derived, so a Modification written
-    // against one query type registers on another.
-    using FilterFn = EntityQueryCore::FilterFn;
-    using OrderByFn = EntityQueryCore::OrderByFn;
-    using Modification = EntityQueryCore::Modification;
-    using Not = EntityQueryCore::Not;
-    using Limit = EntityQueryCore::Limit;
-    using WhereID = EntityQueryCore::WhereID;
-    using WhereMarkedForCleanup = EntityQueryCore::WhereMarkedForCleanup;
-    template<typename... Ts>
-    using WhereHasComponent = EntityQueryCore::WhereHasComponent<Ts...>;
-    using WhereLambda = EntityQueryCore::WhereLambda;
-    using WhereHasTag = EntityQueryCore::WhereHasTag;
-    using WhereHasAllTags = EntityQueryCore::WhereHasAllTags;
-    using WhereHasAnyTag = EntityQueryCore::WhereHasAnyTag;
-    using WhereHasNoTags = EntityQueryCore::WhereHasNoTags;
-    using OrderBy = EntityQueryCore::OrderBy;
-    using OrderByLambda = EntityQueryCore::OrderByLambda;
-    using UnderlyingOptions = EntityQueryCore::UnderlyingOptions;
-    using QueryOptions = EntityQueryCore::QueryOptions;
 
     // Public before the split, so public still.
     using EntityQueryCore::seed_from_id;
@@ -784,8 +726,7 @@ struct EntityQuery : EntityQueryCore {
 
     explicit EntityQuery(const Entities &entsIn) : EntityQueryCore(entsIn) {}
 
-    // add_mod: a heap-allocated Modification*, owned by the query from here.
-    // Custom EntityQuery subclasses should continue to use this.
+    // Heap Modification*, owned by query from here.
     TReturn &add_mod(Modification *mod) {
         push_custom_mod(mod);
         return self();

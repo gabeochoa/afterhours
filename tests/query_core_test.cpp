@@ -1,15 +1,4 @@
-// EntityQueryCore plus built-in mods as ordered data.
-//
-// What can break here is position and compatibility. A filter list that
-// quietly reorders itself still returns plausible entities, and take() is
-// where that shows: take-then-filter and filter-then-take are different
-// questions, as are take-then-sort and sort-then-take. The rest pins the
-// public nested mod spellings, a CRTP custom query with its own Modification,
-// and whereIndexed.
-//
-// SKIP_ENTITY_QUERY_MODIFICATIONS is defined on purpose. It used to select a
-// second, duplicated implementation that had no whereIndexed at all; now it
-// is accepted and does nothing, so everything below must work with it set.
+// Position+compatibility; SKIP_ENTITY_QUERY_MODIFICATIONS must work.
 
 #define SKIP_ENTITY_QUERY_MODIFICATIONS
 #define FMT_HEADER_ONLY
@@ -42,8 +31,6 @@ struct Alpha : BaseComponent {
 struct Bravo : BaseComponent {};
 struct Charlie : BaseComponent {};
 
-// The custom_queries example shape, plus inherited constructors so a test can
-// point it at its own collection.
 struct CustomQuery : EntityQuery<CustomQuery> {
   using EntityQuery<CustomQuery>::EntityQuery;
 
@@ -90,9 +77,7 @@ static std::vector<int> scores_of(const RefEntities &entities) {
 }
 
 int main() {
-  // take() position, against a tag filter. A component filter would not show
-  // it: membership seeding narrows the pool before any mod runs, which was
-  // already true before the core split.
+  // Tag filter: membership seeding would hide take position.
   {
     EntityCollection ec;
     for (int i = 0; i < 6; i++) {
@@ -112,7 +97,6 @@ int main() {
     CHECK(EntityQuery(ec).take(-1).gen().empty());
     CHECK(EntityQuery(ec).first().gen().size() == 1);
 
-    // The same question either side of a sort.
     auto by_score_desc = [](const Entity &a, const Entity &b) {
       return a.get<Alpha>().score > b.get<Alpha>().score;
     };
@@ -120,7 +104,6 @@ int main() {
            std::vector<int>{1, 0}));
     CHECK((scores_of(EntityQuery(ec).orderByLambda(by_score_desc).take(2).gen()) ==
            std::vector<int>{5, 4}));
-    // A post-sort filter after a post-sort take.
     CHECK((scores_of(EntityQuery(ec)
                          .orderByLambda(by_score_desc)
                          .take(3)
@@ -132,15 +115,13 @@ int main() {
     CHECK(spent.gen().size() == 2);
     CHECK(spent.values_ignore_cache({}).empty());
 
-    // A copy taken before the run has its own count now. It used to share the
-    // Limit through a shared_ptr, so the second query came back empty.
+    // Copy has own count; shared_ptr used to empty it.
     auto original = EntityQuery(ec).take(2);
     auto copy = original;
     CHECK(original.gen().size() == 2);
     CHECK(copy.gen().size() == 2);
   }
 
-  // Every built-in kind, and the lambdas that stay lambdas.
   {
     EntityCollection ec;
     std::vector<EntityID> ids;
@@ -197,7 +178,6 @@ int main() {
               .size() == 2);
     CHECK(EntityQuery(ec).whereFieldHasValue(&Alpha::group, 1).gen().size() == 2);
 
-    // Terminals that moved to the core with the state.
     CHECK(EntityQuery(ec).whereHasComponent<Bravo>().gen_count() == 3);
     CHECK(EntityQuery(ec).whereHasComponent<Bravo>().has_values());
     CHECK(EntityQuery(ec).whereID(999999).is_empty());
@@ -210,16 +190,14 @@ int main() {
         [&streamed](Entity &) { streamed++; });
     CHECK(streamed == 3);
 
-    // whereIndexed under SKIP_ENTITY_QUERY_MODIFICATIONS, which used to not
-    // compile at all.
+    // whereIndexed under SKIP_..., formerly uncompilable.
     ec.add_index<Alpha>([](const Alpha &a) { return a.group; });
     CHECK(EntityQuery(ec).whereIndexed<Alpha>(1).gen().size() == 2);
     CHECK(EntityQuery(ec).whereIndexed<Alpha>(1).take(1).gen().size() == 1);
     CHECK(EntityQuery(ec).whereIndexed<Alpha>(7).gen().empty());
   }
 
-  // The public nested spellings still build and still register, including a
-  // mod written against one query type used on another.
+  // Nested spellings register, even cross query type.
   {
     EntityCollection ec;
     std::vector<EntityID> ids;
@@ -270,7 +248,6 @@ int main() {
     CHECK(by_score(*ec.get_entities()[0], *ec.get_entities()[1]));
     CHECK(!by_score(*ec.get_entities()[1], *ec.get_entities()[0]));
 
-    // CRTP: the custom mod in a chain with built-ins either side of it.
     CHECK((scores_of(CustomQuery(ec).score_at_least(1).take(2).gen()) ==
            std::vector<int>{1, 2}));
     CHECK((scores_of(CustomQuery(ec).take(2).score_at_least(1).gen()) ==
