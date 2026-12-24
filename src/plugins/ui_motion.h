@@ -845,8 +845,13 @@ inline void ensure_bridge() {
     const auto in = ui::imm::current_init_inputs();
     apply_motion_hook_inputs({in.hot, in.active, in.focus}, entity, config);
   });
-  ui::imm::register_ui_extension_system(
-      [] { return std::make_unique<motion::AdvanceTracks>(); });
+  // The imm widgets may already have installed it; two copies would advance
+  // every track twice a frame.
+  if (!ui::imm::track_advance_registered()) {
+    ui::imm::track_advance_registered() = true;
+    ui::imm::register_ui_extension_system(
+        [] { return std::make_unique<motion::AdvanceTracks>(); });
+  }
 }
 // Including this header is the registration. Before, a consumer that used
 // on_hover without calling register_bridge<TheirContext>() got tracks that

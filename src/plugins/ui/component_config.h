@@ -266,6 +266,15 @@ struct ComponentConfig {
   static constexpr const char *DEFAULT_DROPDOWN_OPEN = " ^";
   std::optional<std::string> dropdown_open_indicator;
   std::optional<std::string> dropdown_closed_indicator;
+  // Width of a dropdown's label child. Unset keeps the old even split with
+  // the trigger; set, the trigger takes whatever the label leaves.
+  std::optional<Size> dropdown_label_width;
+
+  // The widget animates its own state changes (a dropdown tray's presence,
+  // a tab indicator's glide, and so on). Off by default: the capability
+  // lands first, and flipping what twenty vendoring projects see is its own
+  // reviewed change.
+  bool widget_motion = false;
 
   // Text area (multiline) configuration
   std::optional<Size> text_area_line_height; // Line height (default: 20px)
@@ -549,6 +558,16 @@ struct ComponentConfig {
                                             const std::string &open) {
     dropdown_closed_indicator = closed;
     dropdown_open_indicator = open;
+    return *this;
+  }
+  ComponentConfig &with_dropdown_label_width(Size width) {
+    dropdown_label_width = width;
+    return *this;
+  }
+  /// Animate this widget's own state changes. Reduced motion still applies:
+  /// transforms land and opacity or colour keeps a short fade.
+  ComponentConfig &with_widget_motion(bool on = true) {
+    widget_motion = on;
     return *this;
   }
 
@@ -1697,6 +1716,10 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       if (merged.dropdown_open_indicator != overrides.dropdown_open_indicator) merged.dropdown_open_indicator = overrides.dropdown_open_indicator;
     if (overrides.dropdown_closed_indicator.has_value())
       if (merged.dropdown_closed_indicator != overrides.dropdown_closed_indicator) merged.dropdown_closed_indicator = overrides.dropdown_closed_indicator;
+    if (overrides.dropdown_label_width.has_value())
+      merged.dropdown_label_width = overrides.dropdown_label_width;
+    if (overrides.widget_motion)
+      merged.widget_motion = true;
 
     // Button and icon
     if (overrides.button_variant != ButtonVariant::Filled)
