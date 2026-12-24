@@ -168,16 +168,11 @@ int main() {
     check(saw_world, "text records draw_text content");
   }
 
-  // The public call a game makes. It used to reference an undefined
-  // metal_take_screenshot, so this binary did not link at all.
+  // Public take_screenshot: this binary did not link before it was defined.
   {
     const auto path = std::filesystem::temp_directory_path() /
                       "afterhours-sokol-take-screenshot.png";
     std::filesystem::remove(path);
-    const auto font_path = std::filesystem::path(AFTERHOURS_TEST_FIXTURES) /
-                           "AtkinsonHyperlegible-Regular.ttf";
-    const afterhours::Font font =
-        afterhours::load_font_from_file(font_path.c_str());
     g::begin_drawing();
     g::clear_background(Color{24, 28, 38, 255});
     afterhours::draw_rectangle_rounded(RectangleType{120, 110, 560, 380},
@@ -190,11 +185,6 @@ int main() {
     afterhours::draw_rectangle_rounded(RectangleType{310, 282, 300, 116},
                                        0.18f, 12, Color{52, 84, 150, 255},
                                        std::bitset<4>().set());
-    afterhours::draw_text_ex(font, "take_screenshot", Vector2Type{156, 138},
-                             34, 0, Color{255, 255, 255, 255});
-    afterhours::draw_text_ex(font, "headless sokol canvas",
-                             Vector2Type{156, 224}, 24, 0,
-                             Color{40, 46, 60, 255});
     g::end_drawing();
 
     g::take_screenshot(path.string().c_str());

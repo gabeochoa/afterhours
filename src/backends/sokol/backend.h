@@ -1026,8 +1026,6 @@ struct MetalPlatformAPI {
   }
 
   // ── Screenshots ──
-  // Headless, the offscreen canvas; windowed, an honest refusal. Defined
-  // at the bottom of this header, beside the capture it uses.
   static void take_screenshot(const char *filename);
   static void set_render_texture_filter(RenderTextureType &rt, int filter) {
     const bool point = (filter == TEXTURE_FILTER_POINT);
@@ -1645,11 +1643,7 @@ inline AutoRegister auto_register{};
 
 } // namespace afterhours::graphics
 
-// This used to declare an extern "C" metal_take_screenshot that no
-// translation unit defined, so calling the public
-// graphics::take_screenshot failed to link on sokol. Headless capture
-// already knew how to read the offscreen canvas; this is that, under the
-// name consumers call.
+// Headless capture under the public name; windowed refuses below.
 inline void
 afterhours::graphics::MetalPlatformAPI::take_screenshot(const char *filename) {
   namespace detail_state = afterhours::graphics::metal_detail;
@@ -1662,8 +1656,7 @@ afterhours::graphics::MetalPlatformAPI::take_screenshot(const char *filename) {
     return;
   }
   if (!detail_state::g_headless) {
-    // The windowed swapchain drawable is not kept, and a fresh offscreen
-    // render dressed as the window would be a lie a test could pass on.
+    // The swapchain drawable is not kept; an offscreen stand-in would lie.
     log_error(
         "@notimplemented take_screenshot on a windowed sokol swapchain; "
         "render to a render texture and capture that instead");
