@@ -1,12 +1,3 @@
-// key_queue_expiry_test.cpp
-// Unread key FIFO entries die with their frame, so a long run costs the
-// keys in flight rather than the keys it has ever pushed. The scale case
-// is rockbottom's number, 381,000 keys, and it asserts queue sizes rather
-// than wall clock so CI can't flake it; the milliseconds are printed for
-// the reader. Timing note: on main a press matures one reset after it's
-// injected, so an entry is visible in that next frame and expires at the
-// reset ending it.
-
 #include <afterhours/src/plugins/e2e_testing/test_input.h>
 
 #include <chrono>
@@ -31,7 +22,6 @@ int main() {
   std::printf("=== key queue expiry ===\n\n");
   test_input::detail::test_mode = true;
 
-  // One frame at a time, with nobody popping.
   test_input::reset_all();
   inj::set_key_down(keys::A);
   inj::set_key_down(keys::B);
@@ -46,7 +36,6 @@ int main() {
   check(inj::queued_key_presses() == 0 && inj::pop_key_pressed() == 0,
         "unread entries expire instead of waiting for a later screen");
 
-  // Order, partial drains, and new entries behind old ones.
   test_input::reset_all();
   inj::set_key_down(keys::A);
   inj::set_key_down(keys::B);
@@ -62,7 +51,6 @@ int main() {
   check(inj::pop_key_pressed() == keys::D, "D is readable in its own frame");
   check(inj::pop_key_pressed() == 0, "then nothing");
 
-  // A held key is a level, not a queued edge.
   test_input::reset_all();
   inj::set_key_down(keys::SPACE);
   for (int i = 0; i < 300; ++i) test_input::reset_frame();
@@ -74,16 +62,12 @@ int main() {
   test_input::reset_frame();
   check(!inj::is_key_down(keys::SPACE), "and it still releases normally");
 
-  // Popping doesn't eat the action edge, and reading the edge doesn't
-  // keep the queue alive. Both doors stay independent.
   test_input::reset_all();
   inj::set_key_down(keys::E);
   test_input::reset_frame();
   check(inj::consume_press(keys::E), "the action edge reads");
   check(inj::pop_key_pressed() == keys::E, "the FIFO entry was still there");
 
-  // Rockbottom scale. The game reads action edges every frame and never
-  // touches the FIFO, which is the shape that timed out after two hours.
   test_input::reset_all();
   constexpr int kFrames = 38100;
   constexpr int kPerFrame = 10;
@@ -110,7 +94,6 @@ int main() {
   test_input::reset_frame();
   check(inj::queued_key_presses() == 0, "the run leaves nothing behind");
 
-  // reset_all starts the frame count over with the queue.
   test_input::reset_all();
   inj::set_key_down(keys::A);
   test_input::reset_frame();

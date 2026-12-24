@@ -111,16 +111,7 @@ struct KeyHold {
   float remaining = 0.0f;
 };
 // Drained destructively by pop_key_pressed, like GetKeyPressed.
-//
-// An entry carries the frame it's visible in and dies at the reset after
-// that frame, read or not. That bounds the queue by the keys in flight
-// rather than the keys a run has ever pushed: reset_frame used to rebuild
-// the whole queue to tick delays, so rockbottom's full-clear route, which
-// pushes hundreds of thousands of keys and reads only action edges, timed
-// out after two hours until the game learned to drain a queue it never
-// wanted. A frame stamp also means expiry only ever looks at the front,
-// because entries arrive in frame order. Held keys aren't entries and
-// don't expire with them, and characters aren't touched here at all.
+// Entries die at the reset after their visible frame, read or not.
 inline uint64_t frame_index = 0;
 struct QueuedPress {
   int key = 0;
@@ -210,8 +201,6 @@ inline bool consume_press(int key) {
 }
 
 /// Pop the next mature injected key press, or 0 when none is ready.
-/// Entries nobody popped expire at the reset that ends their frame, so
-/// this never hands back a key from an earlier screen.
 inline int pop_key_pressed() {
   auto &q = detail::key_press_queue;
   if (q.empty() || q.front().visible_frame > detail::frame_index)
@@ -221,8 +210,6 @@ inline int pop_key_pressed() {
   return key;
 }
 
-/// How many key entries are in flight. A long run can assert this stays
-/// bounded by a frame's keys instead of growing with the run.
 inline std::size_t queued_key_presses() { return detail::key_press_queue.size(); }
 
 inline bool consume_release(int key) {
@@ -533,9 +520,6 @@ inline void reset_frame() {
         pad.down[b] = false;
     }
   }
-  // Expire the entries whose frame just ended. Only the front can be
-  // stale, so the cost is the entries that died, never the queue's size
-  // and never the run's history.
   ++detail::frame_index;
   while (!detail::key_press_queue.empty() &&
          detail::key_press_queue.front().visible_frame < detail::frame_index)
