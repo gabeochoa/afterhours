@@ -206,8 +206,6 @@ struct EntityHelper {
     return get_default_collection().get_unique<Components...>();
   }
 
-  // The one entity carrying all of these components, cached on the
-  // default collection. See EntityCollection::get_unique_entity.
   template <typename... Components> static OptEntity get_unique_entity() {
     return get_default_collection().get_unique_entity<Components...>();
   }

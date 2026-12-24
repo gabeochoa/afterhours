@@ -539,7 +539,6 @@ ALL_TESTS += sokol_mouse_pre_init_test
 ALL_TESTS += sokol_startup_order_test
 ALL_TESTS += staging_texture_leak_test
 endif
-
 ALL_TESTS += unique_entity_test
 
 RAYLIB_TESTS := \

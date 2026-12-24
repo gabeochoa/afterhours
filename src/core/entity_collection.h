@@ -653,31 +653,14 @@ struct EntityCollection {
     return {get_singleton_cmp<Components>()...};
   }
 
-  // The one entity carrying all of these components: the player, the
-  // camera rig, the thing a game wrote a two-component query for thirty
-  // times before writing its own helper. get_unique above is a tuple of
-  // registered singletons and cannot answer this, because neither
-  // component is a singleton on its own.
-  //
-  // Cached on the collection, never process-wide, as a handle: a shared_ptr
-  // would keep a deleted player alive and hand it back. The entry is fresh
-  // while the collection version and every named component's generation
-  // stand still. Component generations are process-wide, so another
-  // collection adding a Camera costs one rescan here; that is the safe
-  // direction. Marking the cached entity for cleanup bumps neither, so a
-  // resolved entry is also checked for cleanup before it is believed.
-  //
-  // Merged entities only, cleanup skipped, first in entity order when
-  // several match. Several matching is a game bug the library cannot fix,
-  // so a rescan that finds them says so once per rescan instead of
-  // picking silently. Un-marking a cleanup entity by hand bumps nothing
-  // either, so a cached "none" stands until a real change; resurrection
-  // was never a supported move.
+  // The one merged entity with all these components, cached as a handle
+  // (a shared_ptr would keep a deleted player alive); several matches warn
+  // and return the first. Cleanup marking and un-marking bump no counter,
+  // so a hit is rechecked and a cached "none" stands until a real change.
   struct UniqueEntityEntry {
     std::size_t version = static_cast<std::size_t>(-1);
     std::vector<std::size_t> generations;
     EntityHandle handle = EntityHandle::invalid();
-    bool scanned = false;
   };
   mutable std::map<std::vector<ComponentID>, UniqueEntityEntry>
       unique_entities_;
@@ -693,17 +676,16 @@ struct EntityCollection {
     generations.reserve(key.size());
     for (const ComponentID id : key)
       generations.push_back(component_mutation_gen(id));
-    if (entry.scanned && entry.version == version &&
+    if (entry.version == version &&
         entry.generations == generations) {
       if (entry.handle.is_invalid())
         return {};
       if (const OptEntity cached = resolve(entry.handle);
           cached && !cached.asE().cleanup)
         return cached;
-      // Deleted or marked since the scan: fall through and look again.
     }
     ++stats().unique_entity_scans;
-    entry = {version, generations, EntityHandle::invalid(), true};
+    entry = {version, generations, EntityHandle::invalid()};
     std::size_t matches = 0;
     for (const auto &sp : entities_DO_NOT_USE) {
       if (!sp || sp->cleanup || !sp->has<Components...>())

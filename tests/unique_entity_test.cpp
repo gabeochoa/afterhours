@@ -37,7 +37,6 @@ int main() {
   for (int i = 0; i < 100; ++i) (void)coll.get_unique_entity<Camera, Controlled>();
   check(stats.unique_entity_scans == 1, "a hundred reads, one scan");
 
-  // An unrelated component does not invalidate; a named one does.
   camera_only.addComponent<Prop>();
   (void)coll.get_unique_entity<Camera, Controlled>();
   check(stats.unique_entity_scans == 1, "unrelated component keeps the cache");
@@ -48,20 +47,16 @@ int main() {
   check(coll.get_unique_entity<Camera, Controlled>().asE().id == player.id,
         "re-adding is seen");
 
-  // Cleanup marking bumps no generation, so the entry itself is checked.
   player.cleanup = true;
   check(!coll.get_unique_entity<Camera, Controlled>(),
         "marked for cleanup is not handed back");
   player.cleanup = false;
-  // The rescan above cached "none" at this version/generation; un-marking
-  // by hand is not a supported resurrection, so prove the supported path:
-  // a component change makes it visible again.
+  // A component change, not the un-marking, makes it visible again.
   player.removeComponent<Controlled>();
   player.addComponent<Controlled>();
   check(coll.get_unique_entity<Camera, Controlled>().asE().id == player.id,
         "visible again after a real change");
 
-  // Several matches: first in entity order, said out loud in the log.
   Entity &second = coll.createEntity();
   second.addComponent<Camera>();
   second.addComponent<Controlled>();
@@ -73,7 +68,6 @@ int main() {
   check(coll.get_unique_entity<Camera, Controlled>().asE().id == second.id,
         "deleting the first finds the next, not a kept-alive corpse");
 
-  // Collections do not share an answer.
   EntityCollection other;
   Entity &elsewhere = other.createEntity();
   elsewhere.addComponent<Camera>();
