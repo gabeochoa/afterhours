@@ -116,7 +116,11 @@ struct timer : developer::Plugin {
   struct TriggerUpdateSystem : System<TriggerOnDt> {
     virtual void for_each_with(Entity &, TriggerOnDt &trigger,
                                float delta) override {
-      trigger.test(delta);
+      // test() is what advances the trigger, and this system owns the
+      // advancing rather than the answer. Whether it fired is the caller's
+      // own test() to make, which is why the result is nodiscard there
+      // and dropped on purpose here.
+      (void)trigger.test(delta);
     }
   };
 

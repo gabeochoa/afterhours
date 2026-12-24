@@ -282,22 +282,22 @@ struct RenderAnimation : System<HasAnimation> {
   }
 };
 
-static void add_singleton_components(Entity &entity,
+inline void add_singleton_components(Entity &entity,
                                      const Texture &spriteSheet) {
   entity.addComponent<HasSpritesheet>(spriteSheet);
   EntityHelper::registerSingleton<HasSpritesheet>(entity);
 }
 
-static void enforce_singletons(SystemManager &sm) {
+inline void enforce_singletons(SystemManager &sm) {
   sm.register_update_system(
       std::make_unique<developer::EnforceSingleton<HasSpritesheet>>());
 }
 
-static void register_update_systems(SystemManager &sm) {
+inline void register_update_systems(SystemManager &sm) {
   sm.register_update_system(std::make_unique<AnimationUpdateCurrentFrame>());
 }
 
-static void register_render_systems(SystemManager &sm) {
+inline void register_render_systems(SystemManager &sm) {
   sm.register_render_system(std::make_unique<RenderSprites>());
   sm.register_render_system(std::make_unique<RenderAnimation>());
 }

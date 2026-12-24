@@ -46,14 +46,14 @@ struct SpringSample {
   float v = 0.f;
 };
 
-static float spring_omega(const Spring &s) {
+inline float spring_omega(const Spring &s) {
   return 2.f * PI / std::max(s.response, 1e-4f);
 }
-static float spring_zeta(const Spring &s) {
+inline float spring_zeta(const Spring &s) {
   return 1.f - std::clamp(s.bounce, 0.f, 0.999f);
 }
 
-static SpringSample spring_solve(const Spring &s, const SpringState &st,
+inline SpringSample spring_solve(const Spring &s, const SpringState &st,
                                  float t) {
   t = std::max(t, 0.f);
   const float w = spring_omega(s);
@@ -77,7 +77,7 @@ static SpringSample spring_solve(const Spring &s, const SpringState &st,
   return {st.target + d, v};
 }
 
-static float spring_settle_time(const Spring &s, const SpringState &st) {
+inline float spring_settle_time(const Spring &s, const SpringState &st) {
   const float w = spring_omega(s);
   const float z = spring_zeta(s);
   const float d0 = st.x0 - st.target;

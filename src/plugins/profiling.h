@@ -64,14 +64,14 @@ inline Snapshot select_frames(const Snapshot &source, std::size_t first, std::si
     if (first > last) std::swap(first, last);
     const auto count = last - first + 1;
     result.frames = source.frames - source.frame_ms.size() + last + 1;
-    result.frame_ms.assign(source.frame_ms.begin() + first, source.frame_ms.begin() + last + 1);
+    result.frame_ms.assign(source.frame_ms.begin() + static_cast<std::ptrdiff_t>(first), source.frame_ms.begin() + static_cast<std::ptrdiff_t>(last) + 1);
     double total = 0;
     for (const auto ms : result.frame_ms) total += ms;
     result.average_frame_ms = total / static_cast<double>(count);
     result.fps = total > 0 ? 1000. * static_cast<double>(count) / total : 0;
     auto sorted = result.frame_ms;
     std::sort(sorted.begin(), sorted.end());
-    const auto percentile = [&](double p) { return sorted[static_cast<std::size_t>(std::ceil(p * count)) - 1]; };
+    const auto percentile = [&](double p) { return sorted[static_cast<std::size_t>(std::ceil(p * static_cast<double>(count))) - 1]; };
     result.p50_ms = percentile(.5);
     result.p95_ms = percentile(.95);
     result.p99_ms = percentile(.99);
@@ -282,7 +282,7 @@ class Collector {
         result.fps = total > 0 ? 1000. * static_cast<double>(count) / total : 0;
         auto sorted = result.frame_ms;
         std::sort(sorted.begin(), sorted.end());
-        auto percentile = [&](double p) { return sorted[static_cast<std::size_t>(std::ceil(p * count)) - 1]; };
+        auto percentile = [&](double p) { return sorted[static_cast<std::size_t>(std::ceil(p * static_cast<double>(count))) - 1]; };
         result.p50_ms = percentile(.50);
         result.p95_ms = percentile(.95);
         result.p99_ms = percentile(.99);

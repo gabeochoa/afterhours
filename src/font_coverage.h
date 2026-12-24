@@ -66,14 +66,14 @@ inline bool parse_subtable(const unsigned char *d, size_t n, size_t off,
       for (uint32_t cp = first; cp <= last; cp++) {
         uint32_t glyph = 0;
         if (range_offset == 0) {
-          glyph = (cp + delta) & 0xFFFF;
+          glyph = (cp + static_cast<uint32_t>(delta)) & 0xFFFF;
         } else {
           const size_t glyph_off =
               range_off + 2 * s + range_offset + 2 * (cp - first);
           if (glyph_off + 2 <= n)
             glyph = u16(d + glyph_off);
           if (glyph != 0)
-            glyph = (glyph + delta) & 0xFFFF;
+            glyph = (glyph + static_cast<uint32_t>(delta)) & 0xFFFF;
         }
         if (glyph == 0)
           continue;

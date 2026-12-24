@@ -216,11 +216,13 @@ template <typename T> struct Track {
                                 std::move(cb)});
     return *this;
   }
-  Track &on_step(float step, std::function<void(int)> cb)
+  Track &on_step(float step_size, std::function<void(int)> cb)
     requires(N == 1)
   {
     return on_change(
-        [step](float v) { return static_cast<int>(std::floor(v / step)); },
+        [step_size](float v) {
+          return static_cast<int>(std::floor(v / step_size));
+        },
         std::move(cb));
   }
 

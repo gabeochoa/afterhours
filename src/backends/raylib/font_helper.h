@@ -646,14 +646,14 @@ inline int *remove_duplicate_codepoints(int *codepoints, int codepointCount,
 
   int codepointsNoDupsCount = codepointCount;
   int *codepointsNoDups =
-      static_cast<int *>(calloc(codepointCount, sizeof(int)));
+      static_cast<int *>(calloc(static_cast<size_t>(codepointCount), sizeof(int)));
   if (!codepointsNoDups) {
     log_error("Failed to allocate memory for codepoint deduplication");
     *codepointsResultCount = 0;
     return nullptr;
   }
 
-  memcpy(codepointsNoDups, codepoints, codepointCount * sizeof(int));
+  memcpy(codepointsNoDups, codepoints, static_cast<size_t>(codepointCount) * sizeof(int));
 
   // Remove duplicates
   for (int i = 0; i < codepointsNoDupsCount; i++) {
@@ -790,9 +790,10 @@ inline raylib::Vector2 measure_text_from_advances(const raylib::Font font,
     if (codepoint != '\n') {
       if (index >= 0 && index < font.glyphCount) {
         if (font.glyphs[index].advanceX > 0)
-          text_width += font.glyphs[index].advanceX;
+          text_width += static_cast<float>(font.glyphs[index].advanceX);
         else if (font.recs)
-          text_width += font.recs[index].width + font.glyphs[index].offsetX;
+          text_width += font.recs[index].width +
+                        static_cast<float>(font.glyphs[index].offsetX);
       }
     } else {
       longest_width = std::max(longest_width, text_width);
@@ -849,8 +850,9 @@ inline raylib::Vector2 measure_text_marked(const raylib::Font font,
     const int index = raylib::GetGlyphIndex(font, cp);
     if (index >= 0 && index < font.glyphCount)
       width += font.glyphs[index].advanceX > 0
-                   ? font.glyphs[index].advanceX
-                   : font.recs[index].width + font.glyphs[index].offsetX;
+                   ? static_cast<float>(font.glyphs[index].advanceX)
+                   : font.recs[index].width +
+                         static_cast<float>(font.glyphs[index].offsetX);
     longest_chars = std::max(longest_chars, chars);
   }
   longest = std::max(longest, width);
@@ -884,8 +886,9 @@ inline void draw_text_marked(const raylib::Font font, const char *content,
         {0, 0}, 0.f, color);
     if (!mark)
       x += (font.glyphs[index].advanceX > 0
-                ? font.glyphs[index].advanceX
-                : font.recs[index].width + font.glyphs[index].offsetX) *
+                ? static_cast<float>(font.glyphs[index].advanceX)
+                : font.recs[index].width +
+                      static_cast<float>(font.glyphs[index].offsetX)) *
                scale +
            spacing;
   }
