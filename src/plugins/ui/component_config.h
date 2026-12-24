@@ -88,6 +88,9 @@ struct ComponentConfig {
   bool clip_children = false;   // Enable scissor clipping for children
   bool draggable_children =
       false; // Enable drag-and-drop reordering of children
+  std::string drag_group_id;
+  // Unset takes drops from every group; see HasDragGroup.
+  std::optional<std::vector<std::string>> drag_accept_from;
 
   // Per-component scaling mode override.
   // If set, overrides the screen/app-level scaling mode for this component.
@@ -1025,6 +1028,32 @@ struct ComponentConfig {
     return *this;
   }
 
+  /// Name this drag group. Drops carry the name, and accept lists match on
+  /// it. Naming a group makes it one, so this also enables draggable
+  /// children.
+  ComponentConfig &with_drag_group_id(std::string id) {
+    drag_group_id = std::move(id);
+    draggable_children = true;
+    return *this;
+  }
+
+  /// Only take drops from these named groups. The list is exact: include
+  /// this group's own name if it should still reorder its own children, and
+  /// pass an empty list to take nothing. A group that will not take the item
+  /// shows no spacer and the drop cancels, instead of the screen having to
+  /// undo a drop it never wanted.
+  ComponentConfig &
+  with_drag_accept_from(std::initializer_list<std::string_view> names) {
+    drag_accept_from = std::vector<std::string>(names.begin(), names.end());
+    draggable_children = true;
+    return *this;
+  }
+  ComponentConfig &with_drag_accept_from(std::vector<std::string> names) {
+    drag_accept_from = std::move(names);
+    draggable_children = true;
+    return *this;
+  }
+
   /// Override the scaling mode for this specific component.
   /// Proportional: pixels() = fixed hardware pixels (ignores ui_scale).
   /// Adaptive: pixels() = logical pixels * ui_scale (web-like zoom).
@@ -1592,6 +1621,10 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.clip_children = true;
     if (overrides.draggable_children)
       merged.draggable_children = true;
+    if (!overrides.drag_group_id.empty())
+      merged.drag_group_id = overrides.drag_group_id;
+    if (overrides.drag_accept_from.has_value())
+      merged.drag_accept_from = overrides.drag_accept_from;
     if (overrides.scaling_mode.has_value())
       merged.scaling_mode = overrides.scaling_mode;
     if (overrides.overflow_x != Overflow::Visible)

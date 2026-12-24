@@ -1962,8 +1962,15 @@ inline void create_or_update_drag_overlay(DragGroupState &state, float mouse_x,
 /// always discoverable via getEntityForID.
 inline void create_or_update_drag_spacer(DragGroupState &state) {
   auto hover_opt = find_drag_tagged(DragTag::HoverGroup);
-  if (!hover_opt || !hover_opt.asE().has<UIComponent>())
+  if (!hover_opt || !hover_opt.asE().has<UIComponent>()) {
+    // No hover (a refused drop): no gap anywhere. The children lists were rebuilt
+    // this frame, so not inserting is enough, but hide the entity too so a
+    // stale rect is never read as a landing place.
+    if (auto stale = find_drag_tagged(DragTag::Spacer);
+        stale && stale.asE().has<UIComponent>())
+      stale.asE().get<UIComponent>().should_hide = true;
     return;
+  }
 
   auto dragged_opt = find_drag_tagged(DragTag::DraggedItem);
   EntityID dragged_id = dragged_opt ? dragged_opt.asE().id : (EntityID)-1;
@@ -1976,6 +1983,7 @@ inline void create_or_update_drag_spacer(DragGroupState &state) {
   if (existing && existing.asE().has<UIComponent>()) {
     spacer_ptr = &existing.asE();
     auto &spacer_cmp = spacer_ptr->get<UIComponent>();
+    spacer_cmp.should_hide = false;
     spacer_cmp.set_parent(hover_opt.asE().id);
     spacer_cmp.set_desired_width(pixels(state.dragged_width));
     spacer_cmp.set_desired_height(pixels(state.dragged_height));
@@ -2224,6 +2232,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
               state->dragged_height = drawn.height;
               state->grab_offset_x = ctx->mouse.pos.x - drawn.x;
               state->grab_offset_y = ctx->mouse.pos.y - drawn.y;
+              state->drag_source_rect = drawn;
               break;
             }
           }
@@ -2238,8 +2247,31 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     if (!ctx->mouse.left_down) {
       auto source_opt = find_drag_tagged(DragTag::SourceGroup);
       auto hover_opt = find_drag_tagged(DragTag::HoverGroup);
+      const RectangleType release_rect{ctx->mouse.pos.x - state->grab_offset_x,
+                                       ctx->mouse.pos.y - state->grab_offset_y,
+                                       state->dragged_width,
+                                       state->dragged_height};
+      // The gap layout reserved this frame is the landing place. Without a
+      // spacer (released the frame the drag started) the item goes home.
+      RectangleType target_rect = state->drag_source_rect;
+      if (auto spacer = find_drag_tagged(DragTag::Spacer);
+          spacer && spacer.asE().has<UIComponent>() &&
+          !spacer.asE().get<UIComponent>().should_hide)
+        target_rect = detail::apply_ancestor_transform(
+            spacer.asE(), spacer.asE().get<UIComponent>().rect());
 
-      if (source_opt && hover_opt) {
+      if (source_opt && state->pointer_outside && !state->drop_blocked) {
+        state->drag_outs.push_back(DragGroupState::Event{
+            .source_group = source_opt.asE().id,
+            .source_index = state->drag_source_index,
+            .target_group = -1,
+            .target_index = -1,
+            .source_group_id = drag_group_id_of(source_opt.asE()),
+            .source_rect = state->drag_source_rect,
+            .release_rect = release_rect,
+            .target_rect = state->drag_source_rect,
+        });
+      } else if (source_opt && hover_opt && !state->drop_blocked) {
         EntityID source_id = source_opt.asE().id;
         EntityID hover_id = hover_opt.asE().id;
         if (hover_id != source_id ||
@@ -2249,6 +2281,11 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
               .source_index = state->drag_source_index,
               .target_group = hover_id,
               .target_index = state->hover_index,
+              .source_group_id = drag_group_id_of(source_opt.asE()),
+              .target_group_id = drag_group_id_of(hover_opt.asE()),
+              .source_rect = state->drag_source_rect,
+              .release_rect = release_rect,
+              .target_rect = target_rect,
           });
         }
       }
@@ -2272,10 +2309,15 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
 
     EntityID dragged_id = dragged_opt.asE().id;
 
-    // Default hover back to source group
+    // Default hover back to source group, when the source takes its own
+    // item back. A pointer over a group that refuses it clears the hover
+    // instead: that is the difference between "nowhere in particular" and
+    // "not here", and only the first should keep a gap open at home.
     auto source_opt = find_drag_tagged(DragTag::SourceGroup);
     untag_all(DragTag::HoverGroup);
-    if (source_opt) {
+    state->drop_blocked = false;
+    state->pointer_outside = true;
+    if (source_opt && drag_group_accepts(source_opt.asE(), source_opt.asE())) {
       source_opt.asE().enableTag(DragTag::HoverGroup);
       state->hover_index = state->drag_source_index;
     }
@@ -2284,6 +2326,12 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
       auto &group_cmp = group.get<UIComponent>();
       if (!detail::point_in_hit_rect(group, group_cmp, ctx->mouse.pos))
         continue;
+      state->pointer_outside = false;
+      if (!source_opt || !drag_group_accepts(source_opt.asE(), group)) {
+        untag_all(DragTag::HoverGroup);
+        state->drop_blocked = true;
+        break;
+      }
 
       // Move hover tag to this group
       untag_all(DragTag::HoverGroup);
