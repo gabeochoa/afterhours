@@ -1,17 +1,5 @@
 #pragma once
 
-// What a font is, which codepoints it is asked for, and a font that does not
-// exist on purpose.
-//
-// WM kept all three locally (font_config.h: a FontDef table, Korean/Japanese
-// and inline-prompt codepoint generators, aliases and mock fonts), and
-// translation.h still hand-collects codepoints out of its own tables. What
-// is NOT here: families and nearest-face resolution, which is the font
-// manager's job, or raw named font libraries for drawing. This is the
-// declaration layer under both -- one table a screen, a test and a packer can
-// read -- plus deterministic measurement for tests that must not depend on
-// which faces a machine happens to have.
-
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
@@ -31,8 +19,6 @@ namespace afterhours {
 namespace ui {
 namespace fonts {
 
-// A named set of codepoints, as ranges because that is how scripts come.
-// Expand at load, not in a table somebody has to read.
 struct CodepointPack {
   std::string name;
   std::vector<std::pair<int, int>> ranges; // inclusive
@@ -54,7 +40,6 @@ struct CodepointPack {
 };
 
 namespace packs {
-// Printable ASCII plus the ellipsis and dashes UI copy actually uses.
 inline CodepointPack ascii() {
   return {"ascii", {{0x20, 0x7E}}, {0x2026, 0x2013, 0x2014, 0x2018, 0x2019,
                                      0x201C, 0x201D, 0x00A0, 0xFFFD}};
@@ -72,8 +57,6 @@ inline CodepointPack hebrew() {
   return {"hebrew", {{0x590, 0x5FF}, {0xFB1D, 0xFB4F}}, {}};
 }
 inline CodepointPack arabic() {
-  // Presentation forms included: shaping emits them, so a pack without them
-  // loads a face that cannot draw its own shaped text.
   return {"arabic",
           {{0x600, 0x6FF}, {0x750, 0x77F}, {0xFB50, 0xFDFF}, {0xFE70, 0xFEFF}},
           {}};
@@ -85,16 +68,12 @@ inline CodepointPack japanese_kana() {
            {0x31F0, 0x31FF}, {0xFF65, 0xFF9F}},
           {}};
 }
-// The whole blocks, named for what they cost: Hangul syllables alone are
-// 11,172 glyphs, so most apps want from_text() over their own strings and
-// these only when user text can be anything.
 inline CodepointPack korean() {
   return {"korean", {{0x1100, 0x11FF}, {0x3130, 0x318F}, {0xAC00, 0xD7AF}}, {}};
 }
 inline CodepointPack cjk() {
   return {"cjk", {{0x4E00, 0x9FFF}, {0x3400, 0x4DBF}, {0xF900, 0xFAFF}}, {}};
 }
-// Arrows, shapes, dingbats and the keys a prompt bar draws.
 inline CodepointPack symbols() {
   return {"symbols",
           {{0x2190, 0x21FF}, {0x2300, 0x23FF}, {0x25A0, 0x25FF},
@@ -102,9 +81,6 @@ inline CodepointPack symbols() {
           {0x2318, 0x2325, 0x2326, 0x23CE, 0x21E7, 0x23E3}};
 }
 
-// Exactly the codepoints some text uses: a translation table, a credits
-// screen, a name list. The cheap answer for CJK in a game that knows its
-// strings.
 inline CodepointPack from_text(std::string_view text,
                                std::string name = "text") {
   CodepointPack pack;
@@ -120,9 +96,6 @@ inline CodepointPack from_text(std::string_view text,
 }
 } // namespace packs
 
-// Sorted, deduplicated codepoints for load_font_with_codepoints. Sorted
-// because atlas packing that depends on declaration order makes two builds
-// of the same table differ.
 inline std::vector<int> expand(const std::vector<CodepointPack> &packs_) {
   std::set<int> all;
   for (const CodepointPack &pack : packs_) {
@@ -140,20 +113,15 @@ struct FontDef {
   std::string path;
   std::vector<CodepointPack> packs;
   int load_size = 0; // 0: the backend's own
-  // Other names this face answers to. An alias is the same face, not a
-  // second load, so unloading one name does not free the other.
   std::vector<std::string> aliases;
 };
 
 struct RegistryReport {
   std::vector<std::string> loaded;
-  // Name and reason, because "a font failed" at startup is not actionable.
   std::vector<std::pair<std::string, std::string>> failed;
   bool ok() const { return failed.empty(); }
 };
 
-// The table. Registration is declaration only -- nothing loads until load()
-// -- so a test can read the same definitions a game ships without a GPU.
 struct FontRegistry {
   std::vector<FontDef> defs;
 
@@ -171,8 +139,6 @@ struct FontRegistry {
     }
     return nullptr;
   }
-  // Declaration mistakes, before any file is touched: a name claimed twice
-  // would otherwise be whichever load ran last.
   std::vector<std::string> problems() const {
     std::vector<std::string> out;
     std::map<std::string, int> claims;
@@ -223,15 +189,6 @@ struct FontRegistry {
   }
 };
 
-// ---------------------------------------------------------------------------
-// A deterministic mock font.
-//
-// Height-per-byte stubs make CJK a third of its real width, combining marks
-// take room, and a flag emoji measure like a word, so layout tests pass on
-// text no face would set that way. This is one shared answer with known
-// advances by class: no machine fonts, no GPU, same numbers everywhere, and
-// the classes a layout bug actually hides in.
-// ---------------------------------------------------------------------------
 struct MockFont {
   float advance_em = 0.5f;      // ordinary letters
   float narrow_em = 0.25f;      // i l j punctuation
@@ -255,8 +212,6 @@ struct MockFont {
       return cjk_em;
     if (cp >= 0x1F300 || (cp >= 0x2600 && cp <= 0x27BF))
       return emoji_em;
-    if (cp == 0x3000)
-      return cjk_em;
     switch (cp) {
     case 'i': case 'l': case 'j': case 'f': case 't': case 'r':
     case '.': case ',': case ':': case ';': case '!': case '|':
@@ -269,8 +224,6 @@ struct MockFont {
     }
   }
 
-  // Spacing is pixels between codepoints, as the backends take it (1 is
-  // raylib's own gap). Height is the line, not the ink.
   Vector2Type measure(std::string_view text, float size,
                       float spacing = 1.f) const {
     if (size <= 0.f)
@@ -290,10 +243,6 @@ struct MockFont {
   }
 };
 
-// Install the mock as the measure cache's face for every name, and drop what
-// was measured against whatever came before. On the none backend the
-// renderer measures through its own hook, so install there too or layout and
-// draw disagree -- the exact split the test harness had to learn.
 inline void install_mock_font(TextMeasureCache &cache, MockFont mock = {}) {
   cache.clear();
   cache.set_measure_function(
