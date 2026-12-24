@@ -15,24 +15,19 @@ struct Scene {
   Entity *wide = nullptr;
 
   Scene() {
-    auto made = div(h.context(), mk(h.root(), 0),
-                    ComponentConfig{}
-                        .with_size({pixels(120), pixels(30)})
-                        .with_label("a really quite long parent path")
-                        .with_font_size(pixels(20))
-                        .with_text_inset(12.f, 4.f)
-                        .with_text_overflow(TextOverflow::Ellipsis)
-                        .with_debug_name("tab"));
-    tab = &made.ent();
-    auto other = div(h.context(), mk(h.root(), 1),
-                     ComponentConfig{}
-                         .with_size({pixels(400), pixels(30)})
-                         .with_label("short")
-                         .with_font_size(pixels(20))
-                         .with_text_inset(12.f, 4.f)
-                         .with_text_overflow(TextOverflow::Ellipsis)
-                         .with_debug_name("wide"));
-    wide = &other.ent();
+    auto make = [&](int slot, float w, const char *text, const char *name) {
+      return &div(h.context(), mk(h.root(), slot),
+                  ComponentConfig{}
+                      .with_size({pixels(w), pixels(30)})
+                      .with_label(text)
+                      .with_font_size(pixels(20))
+                      .with_text_inset(12.f, 4.f)
+                      .with_text_overflow(TextOverflow::Ellipsis)
+                      .with_debug_name(name))
+                  .ent();
+    };
+    tab = make(0, 120, "a really quite long parent path", "tab");
+    wide = make(1, 400, "short", "wide");
   }
 };
 
@@ -48,16 +43,14 @@ void check_scene(Scene &s) {
 
   std::string xml;
   dump_ui_node(xml, *s.tab, 0);
-  CHECK(xml.find("truncated=\"true\"") != std::string::npos);
-  CHECK(xml.find("text_width=\"310\"") != std::string::npos);
-  CHECK(xml.find("font_size=\"20\"") != std::string::npos);
-  CHECK(xml.find("text_inset_x=\"12\"") != std::string::npos);
-  CHECK(xml.find("text_inset_y=\"4\"") != std::string::npos);
-
-  CHECK(check_ui_property(*s.tab, "truncated", "true").empty());
-  CHECK(check_ui_property(*s.tab, "text_width", "310").empty());
-  CHECK(check_ui_property(*s.tab, "font_size", "20").empty());
-  CHECK(check_ui_property(*s.tab, "text_inset_x", "12").empty());
+  for (const char *attr : {"truncated=\"true\"", "text_width=\"310\"",
+                           "font_size=\"20\"", "text_inset_x=\"12\"",
+                           "text_inset_y=\"4\""})
+    CHECK(xml.find(attr) != std::string::npos);
+  for (auto [prop, value] : {std::pair{"truncated", "true"},
+                             {"text_width", "310"}, {"font_size", "20"},
+                             {"text_inset_x", "12"}})
+    CHECK(check_ui_property(*s.tab, prop, value).empty());
   CHECK(check_ui_property(*s.wide, "truncated", "false").empty());
   const std::string failure = check_ui_property(*s.tab, "truncated", "false");
   CHECK(failure.find("text_width=310") != std::string::npos);
@@ -83,8 +76,8 @@ TEST(fit_properties_name_a_missing_label) {
   auto plain = div(h.context(), mk(h.root(), 0),
                    ComponentConfig{}.with_size({pixels(80), pixels(20)}));
   h.layout_only();
-  CHECK(check_ui_property(plain.ent(), "truncated", "false")
-            .find("no label") != std::string::npos);
-  CHECK(check_ui_property(plain.ent(), "text_width", "0")
-            .find("no label") != std::string::npos);
+  for (auto [prop, value] :
+       {std::pair{"truncated", "false"}, {"text_width", "0"}})
+    CHECK(check_ui_property(plain.ent(), prop, value).find("no label") !=
+          std::string::npos);
 }

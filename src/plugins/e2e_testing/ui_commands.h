@@ -1665,26 +1665,24 @@ inline std::string check_ui_property(const Entity &entity,
       return std::format("{}=\"{}\" but got \"{}\"", prop, expected, actual);
     return "";
   }
-  else if (prop == "truncated") {
-    if (!entity.has<ui::HasLabel>())
-      return std::format("truncated={} but element has no label", expected);
-    const std::string actual =
-        entity.get<ui::HasLabel>().truncated ? "true" : "false";
-    if (actual != expected)
-      return std::format("truncated={} but got {} (text_width={} w={})",
-                         expected, actual,
-                         format_dim(entity.get<ui::HasLabel>().measured_text_width),
-                         format_dim(rect.width));
-    return "";
-  }
-  else if (prop == "text_width" || prop == "font_size" ||
-           prop == "text_inset_x" || prop == "text_inset_y") {
+  else if (prop == "truncated" || prop == "text_width" ||
+           prop == "font_size" || prop == "text_inset_x" ||
+           prop == "text_inset_y") {
     if (!entity.has<ui::HasLabel>())
       return std::format("{}={} but element has no label", prop, expected);
     const auto &label = entity.get<ui::HasLabel>();
-    actual_float = prop == "text_width"      ? label.measured_text_width
-                   : prop == "font_size"     ? label.measured_font_size
-                   : prop == "text_inset_x"  ? label.measured_text_inset.x
+    if (prop == "truncated") {
+      const std::string actual = label.truncated ? "true" : "false";
+      return actual == expected
+                 ? ""
+                 : std::format("truncated={} but got {} (text_width={} w={})",
+                               expected, actual,
+                               format_dim(label.measured_text_width),
+                               format_dim(rect.width));
+    }
+    actual_float = prop == "text_width"     ? label.measured_text_width
+                   : prop == "font_size"    ? label.measured_font_size
+                   : prop == "text_inset_x" ? label.measured_text_inset.x
                                              : label.measured_text_inset.y;
     actual_int = std::lroundf(actual_float);
   }
