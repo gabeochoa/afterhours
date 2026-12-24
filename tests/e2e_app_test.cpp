@@ -113,9 +113,6 @@ int main() {
           "wrapped frames run the game and the script to a passing exit");
   }
   {
-    // A mistyped script path used to leave the display windowed, so a
-    // --headless run opened a window and, on sokol, NSApp swallowed the
-    // failing exit code.
     char a0[] = "game", a1[] = "--headless", a2[] = "--test-script",
          a3[] = "/nonexistent.e2e";
     char *argv[] = {a0, a1, a2, a3};

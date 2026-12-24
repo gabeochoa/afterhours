@@ -15,94 +15,23 @@
 //   register_unknown_handler(system_manager);
 //   register_cleanup(system_manager);
 //
-// That registers the commands, which is the easy half. Hosting a runner in
-// a real app is the section below, and the worked version of it is
-// examples/catalog/plugins/e2e_host_loop: a window, three widgets, and
-// counter.e2e, which CI builds and runs headless. Copy that rather than
-// reconstructing it from here.
-//
-// HOST LOOP
-//
-//   #define AFTER_HOURS_ENABLE_E2E_TESTING   // before any afterhours header
-//   #include <afterhours/src/plugins/e2e_testing/app.h>
-//   #include <afterhours/src/plugins/e2e_testing/ui_commands.h>
-//
-//   graphics::RunConfig config;   // init and frame exactly as the app has them
-//   auto test = E2EApp::attach(config, argc, argv,
-//                              [](SystemManager &handlers) {
-//     ui_commands::register_ui_commands<MyInputAction>(handlers);
-//   });
-//   if (test)
-//     test->screenshot_source = [] { return &graphics::get_render_texture(); };
-//   graphics::run(config);
-//   return test ? test->exit_code : 0;
-//
-// Run that binary plainly and it's the app. Run it with `--headless
-// --test-script counter.e2e` and the same binary drives its own UI and exits
-// non-zero when an assertion fails. attach() returns nullptr when the
-// arguments don't ask for a script, and it leaves config exactly as it found
-// it, which is why this is safe to ship. A script path that doesn't exist
-// doesn't quietly open the game either: attach() records a failing exit code,
-// keeps --headless, and quits during init.
-//
-// Five things are worth knowing, because each of them used to cost someone
-// an evening.
-//
-//  1. AFTER_HOURS_ENABLE_E2E_TESTING is the switch, and it goes before the
-//     first afterhours include. The input system compiles its injection
-//     branches out without it, so a synthetic click goes to the real
-//     platform and the script clicks nothing at all. Nothing warns you: the
-//     script runs, the commands are consumed, and the assertions are the only
-//     thing that notice.
-//  2. The per-frame input reset isn't your job anymore. E2EApp::tick() calls
-//     test_input::reset_frame() first, so a synthetic press can't stay pressed
-//     and swallow the script's second click. That failure used to look like a
-//     bug in the button. It only comes back if you drive E2ERunner directly,
-//     in which case reset_frame() is yours to call once a frame.
-//  3. Order still matters, and attach() gets it right for you. It ticks the
-//     runner and the handlers ahead of config.frame, so input a script
-//     injects this frame is read by the input and UI systems this frame,
-//     rather than landing a frame late and racing the assertions. Inside the
-//     handlers the order is the built-ins, then screenshot and reset, then
-//     whatever your callback registered, then the unknown-command warning and
-//     cleanup. A hand-written loop using E2EApp::create() has to preserve
-//     the first half itself: tick the app before you run the game's systems.
-//  4. Screen size comes from window_manager::ProvidesCurrentResolution.
-//     ui::setup_with_resolution() registers it at the size the app really runs
-//     at, so most apps already have it. Without it, percentage coordinates in
-//     a script silently resolve against 1280x720, and `click 50% 50%` lands
-//     somewhere nobody intended.
-//  5. Let the app settle before the script starts touching it. Data loads
-//     asynchronously in real apps, and `click_ui` on a widget that hasn't
-//     appeared yet fails on the spot rather than waiting for it. Assertions
-//     do retry, so the honest way to wait is to assert on the thing you're
-//     waiting for: `wait_until 5 expect_text Count 0`. A fixed wait_frames
-//     works right up until the load gets slower.
-//
-// Two smaller pieces complete the loop. screenshot_source says where
-// `screenshot <name>` gets its pixels, and leaving it unset makes the command
-// queue its name and write nothing, which looks exactly like a capture that
-// worked. The exit code comes from cleanup, so return test->exit_code from
-// main; a script that only prints its failures is one CI passes forever.
-// Run scripted work headless, too. A windowed sokol run hands the process to
-// NSApp, which never returns, so the exit code has nowhere to go even though
-// cleanup still prints the results.
-//
-// The example is sokol because that's the RunConfig backend whose headless
-// run creates an offscreen target and renders into it. Raylib's run() opens a
-// window or does nothing, and it never sets up the render texture
-// graphics::init() does, so a raylib app that wants a headless script should
-// call graphics::init() with a headless Config itself and drive
-// E2EApp::create(), tick() and post_render() from its own loop.
-//
+// HOST LOOP: copy examples/catalog/plugins/e2e_host_loop.
+//   #define AFTER_HOURS_ENABLE_E2E_TESTING  // before any afterhours header
+//   auto test = E2EApp::attach(config, argc, argv, register packs);
+//   if (test) test->screenshot_source = ...;
+//   graphics::run(config); return test ? test->exit_code : 0;
+// Traps: macro first; tick resets input (direct runner: yours); attach
+// ticks before frame; register real resolution or % is 1280x720; wait via
+// wait_until assertion, not fixed frames. Missing script fails headless.
+// Headless scripted work (windowed sokol NSApp never returns); raylib
+// headless needs own init+create/tick/post_render loop.
 // Architecture:
 //   input_injector  - Low-level synthetic key/mouse state
 //   test_input      - High-level input queue with frame awareness
 //   VisibleTextRegistry - Track rendered text for assertions
 //   PendingE2ECommand   - ECS component for command dispatch
 //   E2ERunner           - Script DSL parser that creates command entities
-//   E2EApp (app.h)      - The host loop: arguments, handlers, fixed step,
-//                         screenshots and the exit code
+//   E2EApp (app.h)      - host loop, screenshots, exit code
 //
 // Custom commands: Create systems that handle PendingE2ECommand
 // Semantic actions: Use 'action WidgetLeft' instead of 'key LEFT' (via

@@ -6,10 +6,6 @@ LDFLAGS     = -framework Metal -framework MetalKit -framework Cocoa \
 
 include ../../common.mk
 
-# Sokol because it's the RunConfig backend that renders without a window, so
-# CI runs the same binary a person opens. The screenshot goes to output/
-# rather than here, and the test insists it exists, since a screenshot
-# command with no source queues its name and quietly writes nothing.
 .DEFAULT_GOAL := e2e
 .PHONY: e2e
 e2e: $(EXE)

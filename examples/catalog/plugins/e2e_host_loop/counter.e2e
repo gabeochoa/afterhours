@@ -1,11 +1,5 @@
-# The counter loads its data ten frames in, so the first job is waiting for
-# the real screen rather than guessing at a frame count. wait_until retries
-# the assertion, which means this keeps working when the load gets slower.
 wait_until 5 expect_text Count 0
 
-# Two clicks in a row. This is worth more than it looks: if nothing reset the
-# injected input each frame, the first press would stay pressed and the
-# second click would never register, which reads like a bug in the button.
 click_ui add
 expect_text Count 1
 click_ui add
@@ -16,7 +10,5 @@ expect_checkbox double_taps true
 click_ui add
 expect_text Count 4
 
-# expect_text says the words were drawn somewhere. assert_ui pins them to the
-# widget that's supposed to hold them, at the size it resolved to.
 assert_ui count "text=Count 4" w=240 h=40 hidden=false
 screenshot counter

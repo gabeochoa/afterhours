@@ -76,10 +76,7 @@ struct E2EApp {
     if (!app) {
       app = std::make_shared<E2EApp>();
       app->exit_code = 1;
-      // Honour --headless even here. Without it a mistyped script path opens
-      // a window on the machine that asked for none, and on sokol NSApp then
-      // terminates the process itself, so the failing exit code below never
-      // reaches whoever ran it.
+      // Keep --headless: window would swallow exit code on sokol.
       cfg.display = parse_e2e_args(argc, argv).display_mode();
       cfg.init = [init = cfg.init] {
         if (init)
