@@ -91,9 +91,6 @@ static void letter_spacing() {
     const float b = afterhours::measure_text(afterhours::Font{0}, text, size, 3.f).x;
     CHECK(b > a);
     CHECK(afterhours::measure_text(afterhours::Font{0}, text, size, 1.f).x == a);
-    // Em tracking drops the constant in the way this backend needs:
-    // sokol subtracts 1 back off, so 0em is the natural advance and
-    // 0.1em at 32px is 3.2px a gap, five gaps over.
     using afterhours::ui::tracking_em;
     afterhours::measure_memo::clear();
     CHECK_NEAR(afterhours::measure_text(afterhours::Font{0}, text, size, tracking_em(size, 0.f)).x, base, 1e-4f);

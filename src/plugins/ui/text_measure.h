@@ -34,8 +34,6 @@ inline Vector2Type measure_text_line(const std::string &text,
                           spacing);
     return Vector2Type{0.f, 0.f};
   };
-  // The cache stays untabular and shared, the way it stays unsqueezed:
-  // digits widen to their cell on top of whatever the face measured.
   Vector2Type measured =
       detail::measure_with_tabular(text, tabular_numbers, one);
   measured.x *= effects.scale_x();

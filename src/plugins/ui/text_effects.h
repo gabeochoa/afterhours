@@ -890,10 +890,6 @@ inline int draw_layers(Font font, const std::string &text, Vector2Type position,
 #endif
 }
 
-// One line with tabular digits, for both renderers. Digits draw alone,
-// centred in their cell; the rest draws in runs through draw_layers, so
-// effects, stroke and rotation behave as they do on a plain line. A
-// gradient is sliced per token rather than restarted at every digit.
 inline int draw_line(Font font, const std::string &text, Vector2Type position,
                      float size, float spacing, Color color,
                      const std::optional<TextStroke> &stroke,

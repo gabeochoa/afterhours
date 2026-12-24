@@ -1472,8 +1472,6 @@ private:
         cmd.data.text.shadow_offset_y);
 
     Vector2Type startPos = {cmd.data.text.rect.x, cmd.data.text.rect.y};
-    // Alignment sees the tabular advance too, or a right-aligned column
-    // of numbers would line up with itself and miss its own edge.
     Vector2Type textSize = detail::measure_with_tabular(
         cmd.data.text.text, cmd.data.text.tabular_numbers,
         [&](const std::string &s) {

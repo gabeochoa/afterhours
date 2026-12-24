@@ -129,8 +129,6 @@ struct ComponentConfig {
   TextAlignment label_alignment = TextAlignment::None;
   TextOverflow text_overflow = TextOverflow::Clip;
   std::optional<float> letter_spacing;
-  // Tracking in ems, and digits on a shared cell (text_advance.h).
-  // Optional so an override can say 0em, or turn tabular back off.
   std::optional<float> letter_spacing_em;
   std::optional<bool> tabular_numbers;
   // Per-side space between this label and its own box, overriding
@@ -623,19 +621,11 @@ struct ComponentConfig {
     letter_spacing_em.reset(); // last spelling wins, never both
     return *this;
   }
-  // Tracking as a fraction of the font size: 0.05 is the same visual
-  // tracking at every size, where a pixel amount is loose on small text
-  // and invisible on display text. Opt-in, and it drops the historical
-  // +1px constant for this label -- 0 means the face's own advances.
   ComponentConfig &with_letter_spacing_em(float em) {
     letter_spacing_em = em;
     letter_spacing.reset();
     return *this;
   }
-  // Every ASCII digit takes the widest digit's advance, centred in it,
-  // so columns of numbers line up and a changing value stops shifting
-  // what follows it. Measurement and both renderers agree; the face
-  // doesn't need tabular figures of its own.
   ComponentConfig &with_tabular_numbers(bool enabled = true) {
     tabular_numbers = enabled;
     return *this;
@@ -1160,13 +1150,6 @@ struct ComponentConfig {
     return *this;
   }
 
-  /// Take a whole tier of type: the theme's size for it plus its weight,
-  /// em tracking and leading, all from Theme::font_tiers. Resolved at
-  /// call time, the way with_font_size(FontSize) already resolves size,
-  /// so restyling the theme restyles configs built after it. A later
-  /// with_font_weight/with_letter_spacing/with_line_height still wins
-  /// for the one thing it names.
-  /// Example: .with_font_tier(FontSize::Large)
   ComponentConfig &with_font_tier(FontSizing::Tier tier) {
     with_font_size(tier);
     const FontTier &style =
@@ -1175,8 +1158,6 @@ struct ComponentConfig {
     if (style.tracking_em.has_value())
       with_letter_spacing_em(*style.tracking_em);
     if (style.leading > 0.f && std::isfinite(style.leading)) {
-      // The line height is the font's own Size scaled, so it follows
-      // the same scaling mode and zoom the glyphs do.
       Size line = font_size;
       line.value *= style.leading;
       if (line.adaptive_pixels.has_value())

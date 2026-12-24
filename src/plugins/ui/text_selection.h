@@ -129,8 +129,6 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
     mix(c);
   mix(static_cast<std::uint64_t>(max_width * 64.f));
   mix(static_cast<std::uint64_t>(font_size * 64.f));
-  // Signed: em tracking can tighten past zero, and a negative spacing
-  // cast straight to unsigned isn't a key, it's undefined territory.
   mix(static_cast<std::uint64_t>(static_cast<std::int64_t>(spacing * 64.f)));
   mix(static_cast<std::uint64_t>(horizontal_scale * 4096.f));
   mix(tabular_numbers ? 0x7ab1ull : 0x9a1ull); // digits widen, breaks move

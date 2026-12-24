@@ -1411,8 +1411,6 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
     const float screen_h =
         context->screen_height > 0.f ? context->screen_height : 720.f;
     const float ui_scale = imm::ThemeDefaults::get().theme.ui_scale;
-    // Hit-testing follows the drawn scale, or a scaled label's caret
-    // lands where its glyphs used to be.
     const float visual_scale = detail::modifier_scale(entity);
     const float font_size =
         resolve_to_pixels(component.font_size, screen_h,

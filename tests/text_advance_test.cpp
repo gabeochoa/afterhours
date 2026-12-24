@@ -1,8 +1,3 @@
-// Em tracking, font tiers, tabular digits, scaled labels and the
-// auto-fit floor. The measure stub here has real opinions -- a narrow 1,
-// a wide 8, and spacing charged per gap the way raylib charges it --
-// because the harness default ignores spacing entirely and would let
-// every one of these pass while doing nothing.
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/ui/measure_config.h>
 
@@ -57,7 +52,6 @@ static ComponentConfig box(const std::string &text, float size = 20.f) {
       .with_alignment(TextAlignment::Right);
 }
 
-// Everything recorded as text, in paint order.
 static std::vector<DrawCall> drawn_text(bool batched, ComponentConfig config) {
   ui_test::ImmTestHarness h;
   install_face(h);
@@ -71,16 +65,13 @@ static std::vector<DrawCall> drawn_text(bool batched, ComponentConfig config) {
 }
 
 TEST(em_tracking_has_no_constant_in_it) {
-  // The none backend takes raylib's convention: the argument is the gap.
   CHECK_APPROX(tracking_em(20.f, 0.05f), 1.f);
   CHECK_APPROX(tracking_em(40.f, 0.05f), 2.f);
   CHECK_APPROX(tracking_em(20.f, 0.f), 0.f); // the face's own advances
   CHECK_APPROX(tracking_em(20.f, -0.02f), -0.4f);
-  // Nobody who didn't ask moves: the default is still 1 + pixels.
   CHECK_APPROX(TextAdvance{}.spacing(20.f, 0.f), 1.f);
   CHECK_APPROX(TextAdvance{}.spacing(20.f, 3.f), 4.f);
   CHECK_APPROX((TextAdvance{0.1f, false}.spacing(20.f, 3.f)), 2.f);
-  // A broken size falls back to the historical constant.
   CHECK_APPROX(tracking_em(0.f, 0.1f), 1.f);
 }
 
@@ -92,12 +83,10 @@ TEST(em_tracking_moves_measure_and_both_renderers_the_same) {
     CHECK(plain.size() == 1 && em.size() == 1 && zero.size() == 1);
     if (plain.empty() || em.empty() || zero.empty())
       continue;
-    // Right-aligned in 400: 4*10 glyphs + 3 gaps.
     CHECK_APPROX(plain[0].rect.x, 400.f - 43.f); // 1px constant
     CHECK_APPROX(em[0].rect.x, 400.f - 46.f);    // 0.1em of 20 = 2 a gap
     CHECK_APPROX(zero[0].rect.x, 400.f - 40.f);  // constant gone
   }
-  // The same em at double the size is double the gap, in layout too.
   ui_test::ImmTestHarness h;
   install_face(h);
   const auto small = ComponentConfig{}.with_label("ABCD").with_text_inset(0)
@@ -117,7 +106,6 @@ TEST(tabular_digits_line_up_in_measure_and_draw) {
         .with_size({Size{.dim = Dim::Text}, Size{.dim = Dim::Text}})
         .with_font_size(pixels(20)).with_tabular_numbers(tabular);
   };
-  // Proportional 1s really are narrower here, or the rest proves nothing.
   CHECK(measure_config(config("x111x", false), 500).size.x <
         measure_config(config("x888x", false), 500).size.x - 10.f);
   CHECK_APPROX(measure_config(config("x111x", true), 500).size.x,
@@ -131,10 +119,8 @@ TEST(tabular_digits_line_up_in_measure_and_draw) {
     CHECK(ones.size() == 5 && eights.size() == 5); // x, digit, digit, digit, x
     if (ones.size() != 5 || eights.size() != 5)
       continue;
-    // The letters around the number cannot tell which digits they hold.
     CHECK_APPROX(ones.front().rect.x, eights.front().rect.x);
     CHECK_APPROX(ones.back().rect.x, eights.back().rect.x);
-    // A 1 sits centred in its cell rather than hugging the left of it.
     CHECK(ones[1].rect.x > eights[1].rect.x + 2.f);
     CHECK_APPROX(ones[1].rect.x - eights[1].rect.x, 3.f); // (12-6)/2
   }
@@ -157,7 +143,6 @@ TEST(tabular_and_em_survive_styled_runs_and_wrapping) {
     CHECK_APPROX(ones.front().rect.x, eights.front().rect.x);
     CHECK_APPROX(ones.back().rect.x, eights.back().rect.x);
   }
-  // Wider digits wrap sooner; a cached plain wrap must not answer here.
   ui_test::ImmTestHarness h;
   install_face(h);
   const float spacing = 1.f;
@@ -185,21 +170,17 @@ TEST(a_font_tier_applies_weight_tracking_and_leading) {
   ui_test::ImmTestHarness h;
   install_face(h);
   const float size_px = theme.font_sizing.get(FontSize::Large) * 600.f / 720.f;
-  // Two rows at leading 2, not two rows at the face's own line.
   CHECK_APPROX(measure_config(config, 500).size.y, 2.f * 2.f * size_px);
-  // Size-only tiering keeps its old meaning.
   const auto sized = ComponentConfig{}.with_font_size(FontSize::Large);
   CHECK(!sized.letter_spacing_em.has_value());
   CHECK(!sized.text_area_line_height.has_value());
   CHECK(sized.font_weight == colors::FontWeight::Regular);
-  // A later builder still wins for the one thing it names.
   auto overridden = config;
   overridden.with_font_weight(colors::FontWeight::Light).with_letter_spacing(3.f);
   CHECK(overridden.font_weight == colors::FontWeight::Light);
   CHECK(!overridden.letter_spacing_em.has_value());
   theme.font_tiers = old;
 
-  // The rows the renderer draws stack at the leading, both renderers.
   theme.font_tiers.medium = FontTier{colors::FontWeight::Regular, 0.f, 2.f};
   for (bool batched : {false, true}) {
     auto c = box("One\nTwo");
@@ -225,7 +206,6 @@ TEST(overrides_can_say_zero_em_and_not_tabular) {
   const auto back = merged.apply_overrides(ComponentConfig{}.with_letter_spacing(2.f));
   CHECK(!back.letter_spacing_em.has_value());
   CHECK_APPROX(back.letter_spacing.value_or(0.f), 2.f);
-  // An untouched override changes nothing.
   const auto kept = base.apply_overrides(ComponentConfig{});
   CHECK(kept.tabular_numbers.value_or(false));
   CHECK_APPROX(kept.letter_spacing.value_or(0.f), 4.f);
@@ -262,7 +242,6 @@ TEST(a_scaled_label_scales_its_type_and_its_rows) {
       CHECK(lines.size() == 2);
       if (lines.size() != 2)
         continue;
-      // The box doubled; pinned type and its row height follow it.
       CHECK_APPROX(lines[0].rect.height, 40.f);
       CHECK_APPROX(lines[1].rect.y - lines[0].rect.y, 50.f);
     }
@@ -280,7 +259,6 @@ TEST(the_auto_fit_floor_follows_the_zoom_only_when_asked) {
   auto &theme = ThemeDefaults::get().theme;
   const Theme old = theme;
   const auto fitted = [&] {
-    // Far too small for the text, so auto-fit sits on its floor.
     return position_text_ex(*fonts, "a long label that cannot fit",
                             RectangleType{0, 0, 60, 20}, TextAlignment::Left,
                             Vector2Type{0, 0})
@@ -315,7 +293,6 @@ TEST(auto_fit_sees_em_tracking_at_the_size_it_tries) {
   const float plain = fitted({});
   const float loose = fitted(TextAdvance{0.2f, false});
   CHECK(plain > 20.f);
-  // 0.2em a gap is real width, so the fit has to come down for it.
   CHECK(loose < plain * 0.85f);
 }
 

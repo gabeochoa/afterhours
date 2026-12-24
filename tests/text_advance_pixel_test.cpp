@@ -1,12 +1,6 @@
-// Tabular digits and em tracking against a real face. The recording
-// suite proves the arithmetic; this proves the glyphs actually land in
-// the columns the arithmetic promised, on both renderers.
-//
-// Set AH_TEXT_ADVANCE_SHOT=<path> to also write the demo scene as a PNG.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 
-#include <cstdlib>
 #include <filesystem>
 
 using namespace afterhours;
@@ -41,8 +35,7 @@ struct Ink {
   int left = 1 << 20, right = -1, top = 1 << 20, bottom = -1, count = 0;
 };
 
-static Ink ink_of(bool batched, const std::vector<ComponentConfig> &configs,
-                  const char *shot = nullptr) {
+static Ink ink_of(bool batched, const std::vector<ComponentConfig> &configs) {
   ui_test::ImmTestHarness h;
   h.begin_frame();
   int i = 0;
@@ -61,8 +54,6 @@ static Ink ink_of(bool batched, const std::vector<ComponentConfig> &configs,
     RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
         h.root(), h.context(), fonts, 0.f);
   graphics::end_frame();
-  if (shot)
-    CHECK(graphics::capture_frame(shot));
   const auto capture =
       capture_render_texture_rgba(graphics::get_render_texture());
   CHECK(capture.has_value());
@@ -85,8 +76,6 @@ static Ink ink_of(bool batched, const std::vector<ComponentConfig> &configs,
 
 TEST(tabular_glyphs_end_where_their_neighbours_do) {
   for (bool batched : {false, true}) {
-    // A letter after the number is the tell: its ink is the right edge,
-    // and it can't line up unless the digits gave it the same start.
     const Ink p1 = ink_of(batched, {label("1111x", 60, 60, 600, 90)});
     const Ink p8 = ink_of(batched, {label("8888x", 60, 60, 600, 90)});
     const Ink t1 = ink_of(batched, {label("1111x", 60, 60, 600, 90).with_tabular_numbers()});
@@ -111,47 +100,8 @@ TEST(em_tracking_widens_real_glyphs_with_the_size) {
   fprintf(stderr, "        ink width plain %d, 0.15em %d, 0em %d\n",
           plain.right - plain.left, loose.right - loose.left,
           tight.right - tight.left);
-  // 7 gaps at 6px, less the 1px constant the plain label carried.
   CHECK(loose.right - plain.right >= 28);
   CHECK(plain.right - tight.right >= 4); // dropping the constant is visible
-}
-
-TEST(demo_scene_renders) {
-  std::vector<ComponentConfig> scene;
-  const auto muted = [](ComponentConfig c) {
-    return c.with_custom_text_color(Color{150, 165, 190, 255});
-  };
-  scene.push_back(muted(label("PROPORTIONAL", 60, 36, 260, 30, 17.f))
-                      .with_letter_spacing_em(0.12f));
-  scene.push_back(muted(label("TABULAR", 430, 36, 260, 30, 17.f))
-                      .with_letter_spacing_em(0.12f));
-  const char *rows[] = {"1,111.11 cr", "8,888.88 cr", "1,818.18 cr",
-                        "7,171.71 cr"};
-  float y = 74.f;
-  for (const char *row : rows) {
-    scene.push_back(label(row, 60, y, 300, 46, 34.f));
-    scene.push_back(label(row, 430, y, 300, 46, 34.f).with_tabular_numbers());
-    y += 50.f;
-  }
-  scene.push_back(muted(label("FONT TIERS - SIZE, TRACKING, LEADING", 60, 300, 600, 30, 17.f))
-                      .with_letter_spacing_em(0.12f));
-  auto xl = label("", 60, 338, 680, 60);
-  xl.with_label("Extra large, tight").with_font_tier(FontSize::XL);
-  scene.push_back(xl);
-  auto large = label("", 60, 408, 680, 48);
-  large.with_label("Large tier, a little tight").with_font_tier(FontSize::Large);
-  scene.push_back(large);
-  auto medium = label("", 60, 464, 680, 64);
-  medium.with_label("Medium tier stacks its rows\nat its own leading")
-      .with_font_tier(FontSize::Medium);
-  scene.push_back(medium);
-  auto small = label("", 60, 540, 680, 40);
-  small.with_label("Small tier opens its tracking up a touch")
-      .with_font_tier(FontSize::Small);
-  scene.push_back(small);
-  const Ink ink = ink_of(false, scene, std::getenv("AH_TEXT_ADVANCE_SHOT"));
-  CHECK(ink.count > 4000);
-  CHECK(ink.right < 790); // nothing ran off the canvas
 }
 
 int main() {

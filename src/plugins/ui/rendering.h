@@ -636,9 +636,6 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
 #endif
 constexpr float MIN_FONT_SIZE = AFTERHOURS_MIN_FONT_SIZE;
 
-// Auto-fit's floor for a theme: its runtime value when it set one, the
-// compile-time constant otherwise, following the zoom only when the
-// theme asked for that. See Theme::min_font_size.
 inline float resolved_min_font_size(const Theme &theme) {
   const float base = theme.min_font_size > 0.f && std::isfinite(theme.min_font_size)
                          ? theme.min_font_size
@@ -746,8 +743,6 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
                  // caller copies from a mock.
                  float line_height_px = 0.f,
                  const TextEffects &effects = {},
-                 // Em tracking resolves against each size the auto-fit
-                 // search tries, which is why it travels unresolved.
                  TextAdvance advance = {}) {
   const float font_floor = resolved_min_font_size();
   // Early return for empty text - prevents infinite loop in font size
@@ -1115,8 +1110,6 @@ inline float resolved_line_height(const HasLabel &label, const UIComponent &cmp,
   if (!label.line_height.has_value())
     return 0.f;
   const auto &theme = imm::ThemeDefaults::get().theme;
-  // The row follows the visual scale with the glyphs; a scaled label
-  // whose rows stayed put would stack its lines through each other.
   return resolve_font_size(*label.line_height, screen_height,
                            cmp.resolved_scaling_mode, theme.ui_scale,
                            theme.text_scale) *
@@ -1197,9 +1190,6 @@ resolved_text_origin(const Entity &entity,
     return std::nullopt;
   const HasLabel &hasLabel = entity.get<HasLabel>();
   const UIComponent &cmp = entity.get<UIComponent>();
-  // Where the renderer puts it, modifiers and ancestors included, or
-  // the origin wouldn't match the glyphs for a scaled label.
-  // laid_out_rect below still reports the layout-space box.
   const float visual_scale = detail::modifier_scale(entity);
   float explicit_fs = 0.f;
   if (cmp.font_size_explicitly_set) {
@@ -1526,8 +1516,6 @@ static inline bool draw_runs_in_rect(
     return fm.get_font(fm.resolve_weighted(base_font, w));
   };
   const auto weighted_width = [&](const std::string &s, colors::FontWeight w) {
-    // A run's digits take that run's face's cell: a bold digit in a
-    // regular column is the caller's mix, not something to flatten.
     return detail::measure_with_tabular(
                s, advance.tabular_numbers,
                [&](const std::string &one) {
@@ -3387,8 +3375,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           instances.reserve(units.spans.size());
           float prefix_w = 0.f;
           size_t prev_end = 0;
-          // Units advance by tabular cells too, or an animated number
-          // would shuffle its neighbours on every digit change.
           const auto unit_measure = [&](const std::string &one) {
             return measure_text(font, one.c_str(), font_size, spacing);
           };
