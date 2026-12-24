@@ -693,24 +693,7 @@ image_from_texture(TextureType texture,
   return Image{shot->width, shot->height, std::move(shot->pixels)};
 }
 
-// ---------------------------------------------------------------------------
-// Ink extent: where a sprite's pixels actually are inside its atlas cell.
-//
-// An atlas rect is mostly padding -- a pin, a chevron, a glyph with room to
-// breathe -- so "draw this 32px cell at 16px" says nothing about how big the
-// mark came out, and sizing an 8px mark was build, measure, repeat (hanabi
-// friction #114, two builds for one mark). Measure the alpha once, keep the
-// SpriteInk, and both questions become arithmetic: where will the ink land
-// for a given destination, and what destination makes the ink the size I
-// asked for.
-// ---------------------------------------------------------------------------
 
-// Tight bounds of texels with alpha above `alpha_above`, in image
-// coordinates, clipped to `region` (the whole image when unset). Nullopt
-// when the region is empty or fully transparent -- a sprite with no ink has
-// no extent, and inventing a zero rect at the origin would size it happily.
-// The threshold exists for atlases with a faint halo or a baked shadow the
-// caller does not count as the mark; 0 counts every texel that paints.
 inline std::optional<RectangleType>
 ink_bounds(const Image &image,
            std::optional<RectangleType> region = std::nullopt,
@@ -720,8 +703,6 @@ ink_bounds(const Image &image,
   const RectangleType r =
       region.value_or(RectangleType{0.f, 0.f, static_cast<float>(image.width),
                                     static_cast<float>(image.height)});
-  // Texels the region touches, so a fractional atlas rect measures the
-  // pixels a draw would sample rather than rounding one edge away.
   const int x0 = std::clamp(static_cast<int>(std::floor(r.x)), 0, image.width);
   const int y0 =
       std::clamp(static_cast<int>(std::floor(r.y)), 0, image.height);
@@ -750,15 +731,10 @@ ink_bounds(const Image &image,
                        static_cast<float>(max_y - min_y + 1)};
 }
 
-// One sprite's measured ink. This struct is the cache: measuring scans the
-// cell, and nothing here re-scans, so keep one per sprite beside the atlas
-// table instead of asking per frame.
 struct SpriteInk {
   RectangleType source{}; // the atlas cell, image coordinates
   RectangleType ink{};    // tight alpha bounds inside it, image coordinates
 
-  // Where the ink lands when the whole cell is drawn into `dest`, by the
-  // same per-axis scale the draw uses.
   RectangleType rendered_ink(RectangleType dest) const {
     if (source.width == 0.f || source.height == 0.f)
       return {dest.x, dest.y, 0.f, 0.f};
@@ -769,9 +745,6 @@ struct SpriteInk {
             ink.height * sy};
   }
 
-  // The destination that puts the ink exactly in `wanted`. Non-uniform when
-  // `wanted` is not the ink's aspect -- that is what asking for a rect means;
-  // the height/width spellings below keep the aspect.
   RectangleType dest_for_ink(RectangleType wanted) const {
     if (ink.width == 0.f || ink.height == 0.f)
       return wanted;
@@ -782,7 +755,6 @@ struct SpriteInk {
             source.height * sy};
   }
 
-  // An 8px mark, centred there, in one build.
   RectangleType dest_for_ink_height(float ink_height, Vector2Type center) const {
     const float scale = ink.height == 0.f ? 0.f : ink_height / ink.height;
     return dest_for_ink({center.x - ink.width * scale / 2.f,
@@ -806,10 +778,6 @@ sprite_ink(const Image &image, RectangleType source,
   return SpriteInk{source, *ink};
 }
 
-// The same measurement for a texture nobody kept the CPU pixels for, through
-// the backend readback. Nullopt where the backend cannot read back, rather
-// than a guess. This waits on the GPU: measure at load, not per frame, and
-// not inside a draw pass.
 inline std::optional<SpriteInk>
 sprite_ink(TextureType texture, RectangleType source,
            std::uint8_t alpha_above = 0) {
