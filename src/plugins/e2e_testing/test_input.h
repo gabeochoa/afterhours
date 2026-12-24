@@ -231,8 +231,6 @@ inline void reset_frame() {
   }
 }
 
-// The injector half of input::drain_keyboard(): queued chars and keys,
-// plus the injector's press edges.
 inline void drain_keyboard() {
   clear_queue();
   detail::key_consumed = false;

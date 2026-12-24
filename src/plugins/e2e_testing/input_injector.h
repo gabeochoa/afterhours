@@ -533,13 +533,7 @@ inline std::vector<std::string> take_unread_presses() {
   return out;
 }
 
-// Drop keyboard edges and queued presses, keeping what's physically held.
-// A native tracker owned the keyboard for a while, and the script's echo
-// of the arrows and Escape that drove the tracker must not replay into
-// the UI when it closes. Held state stays because a key still down after
-// the tracker closes really is still down -- it just never pressed as far
-// as the app is concerned. Nothing here counts as an unread press: the
-// tracker read them.
+// Drop edges/queued, keep held; tracker keys must not replay/unread.
 inline void drain_keyboard() {
   detail::synthetic_press_count.fill(0);
   detail::synthetic_press_delay.fill(0);
@@ -550,32 +544,18 @@ inline void drain_keyboard() {
   detail::key_hold = {};
 }
 
-// A button release an external tracker consumed. Returns whether the
-// injector thought the button was down, so the caller can tell a real
-// stuck button from a report about nothing.
 inline bool release_consumed_mouse_button(int button) {
   auto &m = detail::mouse;
-  if (button == 0 && m.left_down) {
-    m.left_down = false;
-    m.just_pressed = false;
-    m.just_released = true;
-    return true;
-  }
-  if (button == 1 && m.right_down) {
-    m.right_down = false;
-    m.right_just_pressed = false;
-    m.right_just_released = true;
-    return true;
-  }
-  if (button == 2 && m.middle_down) {
-    m.middle_down = false;
-    m.middle_just_pressed = false;
-    m.middle_just_released = true;
-    return true;
-  }
-  return false;
+  bool *fields[][3] = {{&m.left_down, &m.just_pressed, &m.just_released},
+                       {&m.right_down, &m.right_just_pressed,
+                        &m.right_just_released},
+                       {&m.middle_down, &m.middle_just_pressed,
+                        &m.middle_just_released}};
+  if (button < 0 || button > 2 || !*fields[button][0]) return false;
+  *fields[button][0] = *fields[button][1] = false;
+  *fields[button][2] = true;
+  return true;
 }
-
 /// Clear all synthetic input state
 inline void reset_all() {
   detail::synthetic_keys.fill(false);

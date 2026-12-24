@@ -1,18 +1,3 @@
-// external_input_test.cpp
-// A native tracker (an NSMenu) owns the pointer AND the keyboard.
-//
-// pointer_owner_test covers hover and clicks. This one covers the half that
-// was missing: the arrows, Return and Escape that drive a native menu must
-// not reach the UI underneath, and they must not replay when the menu
-// closes. Queues outlive frames, so suppression on its own would pass the
-// first half and fail the second -- every case here checks both, and each
-// has a control showing the same input does land when nothing owns it.
-//
-// The keyboard arrives through the e2e injector, which is a real queue with
-// the same shape as sokol's, and the readers are the real ones: the
-// InputCollector the UI actions come from, and a text field, which reads
-// input:: directly and never sees a UI context.
-
 #define AFTERHOURS_NO_IMM_TEXT_INPUT
 
 #include <cstdio>
@@ -37,8 +22,6 @@ static void check(bool cond, const std::string &what) {
 
 namespace {
 
-// A context plus the collector singleton BeginUIContextManager reads, and
-// the resolution singleton it needs for screen size.
 struct Fixture {
   Entity *ctx_entity = nullptr;
   ui::UIContext<Action> *ctx = nullptr;
@@ -72,14 +55,10 @@ struct Fixture {
     collector->inputs_pressed.clear();
     collector->inputs_pressed_repeat.clear();
   }
-  // One frame's worth of the real begin system.
   void begin_frame() {
     ui::BeginUIContextManager<Action> sys;
     sys.for_each_with(*ctx_entity, *ctx, 0.016f);
   }
-  // What InputSystem would have collected for a pressed Down arrow. The
-  // collector is filled by a system that runs before the UI, which is why
-  // a tracker opening mid-frame finds actions already sitting there.
   void collect_widget_down() {
     collector->inputs.push_back(input::ActionDone{
         input::DeviceMedium::Keyboard, 0, static_cast<int>(Action::WidgetDown),
@@ -97,7 +76,6 @@ void press_key(int key) {
 } // namespace
 
 int main() {
-  // --- control: a field really does take this input ---------------------
   {
     Fixture f;
     text_input::RawTextEdit field{"ab"};
@@ -109,15 +87,12 @@ int main() {
     check(field.text() == "abx", "control: backspace lands when nothing owns input");
   }
 
-  // --- the keyboard doesn't reach a field, and doesn't replay -----------
   {
     Fixture f;
     text_input::RawTextEdit field{"ab"};
     f.ctx->claim_pointer_ownership();
     check(external_input::owned(), "claiming the pointer claims input");
 
-    // The menu's own keys, echoed to the toolkit exactly as an app that
-    // also has a drawn menu would see them.
     testing::test_input::push_text("xy");
     press_key(keys::BACKSPACE);
     check(input::get_char_pressed() == 0, "typed chars are suppressed while owned");
@@ -130,7 +105,6 @@ int main() {
     text_input::update_raw_text_edit(field, 0.016f);
     check(field.text() == "ab", "a field underneath the tracker doesn't change");
 
-    // Frames keep running underneath, and more keys arrive.
     f.begin_frame();
     testing::test_input::push_text("zz");
     press_key(keys::ENTER);
@@ -147,13 +121,11 @@ int main() {
     text_input::update_raw_text_edit(field, 0.016f);
     check(field.text() == "ab", "the field is untouched the frame the menu closed");
 
-    // And the next real key works.
     testing::test_input::push_text("c");
     text_input::update_raw_text_edit(field, 0.016f);
     check(field.text() == "abc", "typing works again after the tracker closes");
   }
 
-  // --- actions already collected don't survive either -------------------
   {
     Fixture f;
     f.collect_widget_down();
@@ -182,11 +154,9 @@ int main() {
     check(f.ctx->last_action == Action::WidgetDown, "actions work again after close");
   }
 
-  // --- a release the tracker consumed ------------------------------------
   {
     Fixture f;
     auto &m = testing::input_injector::detail::mouse;
-    // The right-down that opened the menu; AppKit ate the matching up.
     m.active = true;
     m.right_down = true;
     m.right_just_pressed = true;
@@ -204,15 +174,12 @@ int main() {
           "a button that was never down reports nothing");
     f.ctx->release_pointer_ownership();
 
-    // The next press is an edge again, which is the whole point: a stuck
-    // button made the second right-click open nothing.
     m.right_down = true;
     const bool prev = f.ctx->mouse.right_down;
     f.ctx->mouse.right_down = input::is_mouse_button_down(1);
     check(!prev && f.ctx->mouse.right_down, "the next right-down is a press edge");
   }
 
-  // --- counting ----------------------------------------------------------
   {
     Fixture f;
     Entity &other_entity = EntityHelper::createEntity();

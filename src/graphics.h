@@ -478,19 +478,8 @@ inline void end_mode_2d() { PlatformAPI::end_mode_2d(); }
 
 inline void request_quit() { PlatformAPI::request_quit(); }
 
-// Run one app frame right now, from a run-loop mode the backend doesn't
-// service -- an NSTimer in NSEventTrackingRunLoopMode while an NSMenu
-// tracks is the case this exists for, because AppKit doesn't tick the
-// display link there and the app otherwise freezes for the menu's
-// lifetime. Main thread only, never from inside a frame.
-//
-// macOS sokol issues the same synchronous view draw the live-resize path
-// uses, and the frame is admitted whatever the cadence would have said:
-// the caller already chose the rate when it scheduled the timer, and an
-// on-demand app would otherwise get no frames at all because nothing
-// requested one. Everywhere else the answer says so -- NoWindow headless,
-// Unsupported on raylib and non-Metal sokol -- rather than pretending a
-// frame ran.
+// One frame now from foreign run-loop mode (menu tracking). Main thread,
+// never in frame; macOS sokol admits regardless cadence, others say so.
 inline DriveFrameResult drive_one_frame() {
   return PlatformAPI::drive_one_frame();
 }

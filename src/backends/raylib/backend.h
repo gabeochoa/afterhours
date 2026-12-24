@@ -720,11 +720,7 @@ struct RaylibPlatformAPI {
 
   static void request_quit() { quit_flag() = true; }
 
-  // Raylib's loop is the app's own while loop, and EndDrawing both swaps
-  // buffers and polls events. Calling the frame from inside a native
-  // tracker's nested run loop would pump that tracker's events from under
-  // it, so this says no rather than doing something re-entrant and
-  // calling it a frame.
+  // EndDrawing polls; nested tracker would be pumped from under itself.
   static DriveFrameResult drive_one_frame() {
     return DriveFrameResult::Unsupported;
   }

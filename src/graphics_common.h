@@ -14,11 +14,6 @@
 namespace afterhours::graphics {
 enum class DisplayMode { Windowed, Headless };
 
-// What drive_one_frame() managed to do. An enum because "false" can't tell
-// a caller whether to try again next tick or stop asking: a headless run
-// and a raylib build will never drive a frame this way, while
-// AlreadyInFrame means the tick landed inside a frame and the next one
-// won't.
 enum class DriveFrameResult {
   Ran,            // the app's frame callback ran to completion
   NoWindow,       // headless, or no live window/view yet

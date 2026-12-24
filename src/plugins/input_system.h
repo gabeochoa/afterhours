@@ -1039,20 +1039,8 @@ struct input : developer::Plugin {
         return gestures::gesture_availability();
     }
 
-    // ---- An external tracker owns input (see external_input.h) ----
-    //
-    // While one does, every keyboard reader above answers as if nothing
-    // was pressed or typed. That covers the UI's actions and a text field
-    // alike, because both come through here; graphics::is_key_pressed is
-    // the raw backend and stays raw on purpose, for an app that really
-    // wants to watch the hardware under its own tracker.
-    //
-    // Suppression alone isn't enough, because queues outlive frames.
-    // Sokol clears key edges each callback but keeps typed chars, and the
-    // e2e injector keeps both, so Escape and the arrows that drove a
-    // native menu would replay into the UI the frame it closed. The UI
-    // context drains on every owned frame and again when it hands input
-    // back; this is the drain itself.
+    // Owned: keyboard readers silent (graphics:: stays raw). Queues outlive
+    // frames, so context drains every owned frame and on release.
     static void drain_keyboard() {
 #ifdef AFTER_HOURS_SOKOL
         auto &s = graphics::metal_detail::input_state();
@@ -1062,9 +1050,6 @@ struct input : developer::Plugin {
         s.key_queue_len = 0;
         s.key_queue_read = 0;
 #elif defined(AFTER_HOURS_USE_RAYLIB)
-        // Raylib owns its queues and only hands them out destructively.
-        // No window, no queues -- and asking anyway is what a headless
-        // test would do on every owned frame.
         if (raylib::IsWindowReady()) {
             while (raylib::GetCharPressed() > 0) {}
             while (raylib::GetKeyPressed() > 0) {}
@@ -1075,17 +1060,8 @@ struct input : developer::Plugin {
 #endif
     }
 
-    // The release that ended a native tracker's gesture never reached the
-    // view: AppKit consumed the right-up inside the menu, so the backend
-    // still thinks the button is down and the next right-down is no press
-    // edge at all (hanabi measured exactly that -- a second right-click
-    // opened nothing). Report the release here and the button unsticks,
-    // with one release edge for whoever polls the backend.
-    //
-    // Returns whether anything thought the button was down. Prefer
-    // ui::UIContext::report_externally_consumed_release when a context is
-    // in reach: it also settles the context's own mouse state, so the
-    // consumed release can't read as a click on whatever was underneath.
+    // AppKit consumed release; unstick button with one backend edge.
+    // Prefer UIContext form when in reach.
     static bool report_externally_consumed_mouse_release(int button) {
         bool was_down = false;
 #ifdef AFTER_HOURS_SOKOL
@@ -1098,8 +1074,6 @@ struct input : developer::Plugin {
             was_down = true;
         }
 #endif
-        // Raylib polls GLFW's button state itself, and GLFW does see the
-        // release, so there's no stuck state here to correct.
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         was_down = testing::input_injector::release_consumed_mouse_button(button) ||
                    was_down;

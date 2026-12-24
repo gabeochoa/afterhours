@@ -1,20 +1,3 @@
-// sokol_drive_frame_test.cpp
-// graphics::drive_one_frame(): one app frame from a run-loop mode the
-// display link doesn't service, which is what keeps an app painting while
-// an NSMenu tracks.
-//
-// Two halves, because CI has no window and a test that needs one would
-// either hang or quietly prove nothing:
-//
-//   * Headless (always): the refusal is honest, a driven callback is
-//     admitted whatever cadence would have said, and a frame can't run
-//     inside a frame. Those are the rules that break silently -- a driven
-//     tick dropped by the fps cap looks exactly like a slow timer.
-//   * Windowed (AFTERHOURS_WINDOWED_TEST=1): a real NSMenu, a real timer
-//     in NSRunLoopCommonModes, real frames counted and pixels read back
-//     while AppKit tracks. Opt-in because it puts a window and a menu on
-//     somebody's screen; bounded by a watchdog either way.
-
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
 #endif
@@ -61,10 +44,6 @@ static void headless_rules() {
   check(g::drive_one_frame() == g::DriveFrameResult::NoWindow,
         "before init it says NoWindow too");
 
-  // Cadence. A 60 Hz tracking timer under a 60 fps cap loses about half
-  // its ticks to the cap, and an on-demand app loses all of them because
-  // nothing requested a frame. A driven callback is admitted either way:
-  // whoever scheduled the timer already chose the rate.
   md::g_cadence.configure(afterhours::frame_loop::Mode::Continuous, 60);
   md::g_on_demand = false;
   md::g_target_fps = 60;
@@ -87,9 +66,6 @@ static void headless_rules() {
   check(frames_run == idle + 1, "a driven callback runs an on-demand app's frame");
   check(!md::g_drive_frame_pending, "the mark doesn't outlive its callback");
 
-  // A frame can't run inside a frame. A window zoom animates in a nested
-  // run loop and its resize notifications ask for a synchronous draw,
-  // which lands back here with a pass already open.
   int nested = -1;
   g::DriveFrameResult inside = g::DriveFrameResult::Ran;
   md::g_on_demand = false;
@@ -112,8 +88,6 @@ static void headless_rules() {
         "drive_one_frame inside a frame says AlreadyInFrame");
   check(!md::g_in_frame_callback, "the in-frame mark clears");
 
-  // The consumed release, backend half: sokol never saw the right-up, so
-  // its button state is the stuck one.
   auto &s = md::input_state();
   s.mouse_down[1] = true;
   s.mouse_pressed[1] = true;
@@ -127,8 +101,6 @@ static void headless_rules() {
   check(!afterhours::input::report_externally_consumed_mouse_release(99),
         "an out-of-range button reports nothing");
 
-  // Sokol's char queue is the one that outlives a frame, so it's the one
-  // that would replay Escape into a field when the menu closes.
   md::push_char('x');
   md::push_char('y');
   s.key_pressed[65] = true;
@@ -153,9 +125,6 @@ bool menu_done = false;
 bool rt_ready = false;
 g::RenderTextureType rt;
 
-// A bar that grows with the tracking frame count, so a pixel read back
-// mid-menu says which frame painted it rather than merely that something
-// did.
 void paint() {
   afterhours::draw_rectangle(RectangleType{0, 0, 480, 320},
                              afterhours::Color{24, 26, 34, 255});
@@ -171,8 +140,6 @@ int green_at(int x, int y) {
 } // namespace
 
 static void windowed_menu() {
-  // A menu that never closes must not wedge the run. The timer cancels it
-  // after 24 ticks; this is for the case where the timer never fires.
   alarm(20);
   g::RunConfig cfg;
   cfg.width = 480;
@@ -197,7 +164,6 @@ static void windowed_menu() {
     if (windowed_frames == 8 && !menu_done) {
       menu_done = true;
       green_before = green_at(160, 100);
-      // Never inside a frame: the nested loop starts on the next turn.
       dispatch_async(dispatch_get_main_queue(), ^{
         NSWindow *window = (__bridge NSWindow *)sapp_macos_get_window();
         check(window != nil && [window isVisible], "a real window is up");
@@ -231,10 +197,7 @@ static void windowed_menu() {
     if (windowed_frames > 900)
       g::request_quit();
   };
-  // [NSApp run] never returns on macOS, so g::run() doesn't either.
-  // Assertions after it are dead code that looks like a test, which is
-  // how this one first shipped: the checking belongs in cleanup, which
-  // applicationWillTerminate calls, and it sets the exit code there.
+  // NSApp run never returns: assertions in cleanup, exit code there.
   cfg.cleanup = [] {
   alarm(0);
   check(tracking_frames >= 12, "frames kept running while AppKit tracked the menu");

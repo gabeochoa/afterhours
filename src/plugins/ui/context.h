@@ -189,16 +189,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   bool pointer_owned_externally = false;
 
-  // A native tracker (an NSMenu, say) has the pointer, and the keyboard
-  // with it. Nothing underneath is hot or active, hit-testing and scroll
-  // stand down, and input:: stops reporting keys and typed chars until
-  // the tracker closes -- text fields read the keyboard directly, so a
-  // flag only this context could see would let Escape type.
-  //
-  // Frames usually keep running underneath, driven from a timer in the
-  // tracker's run-loop mode through graphics::drive_one_frame(). Claim
-  // before the tracker opens and release after it returns; claiming
-  // twice from one context doesn't count twice.
+  // Tracker has pointer+keyboard; claim before, release after.
   void claim_pointer_ownership() {
     if (!pointer_owned_externally)
       external_input::claim();
@@ -213,9 +204,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     if (!pointer_owned_externally)
       return;
     pointer_owned_externally = false;
-    // Drain before handing input back, not after: chars and injected
-    // presses queued while the tracker was up would otherwise replay
-    // into this frame, and a reader between the two calls would see them.
+    // Drain before handing back.
     input::drain_keyboard();
     external_input::release();
     last_action = InputAction::None;
@@ -224,13 +213,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     all_actions_repeat.reset();
   }
 
-  // The tracker ate this button's release, so the backend still thinks
-  // it's down and the next press is no edge. Call this after the tracker
-  // returns and before release_pointer_ownership(). The context's own
-  // mouse state settles at the same time -- down cleared, no release
-  // edge left over -- because a release AppKit consumed is not a click
-  // on whatever happened to be underneath the menu. Returns whether
-  // anything thought the button was down.
+  // After tracker, before release; consumed release is not a click.
   bool report_externally_consumed_release(int button) {
     const bool was_down =
         input::report_externally_consumed_mouse_release(button);
@@ -579,8 +562,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     hot_id = ROOT;
     active_id = ROOT;
     clear_text_selection();
-    // Through the release, so the input gate doesn't stay claimed by a
-    // context that no longer remembers claiming it.
     release_pointer_ownership();
     // Pristine, not just unfocused: has_interacted/focus_modality left set
     // would draw (or suppress) a ring the fresh context would not.

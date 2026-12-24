@@ -75,12 +75,7 @@ extern "C" void metal_set_window_min_size(int width, int height);
 extern "C" bool metal_window_resize_pending(void);
 extern "C" void metal_install_live_resize_draw(void);
 #endif
-// SOKOL_METAL rather than AFTER_HOURS_USE_METAL: config.h derives the
-// first from the platform, while the second is a legacy alias an app may
-// never define. Gating on the alias is how metal_install_live_resize_draw
-// below quietly doesn't run in a -DAFTER_HOURS_USE_SOKOL build.
-// 1 when a synchronous view draw was issued, 0 when there is no live
-// MTKView to draw (or the caller isn't on the main thread).
+// SOKOL_METAL, not legacy alias. 1 if synchronous draw issued.
 #if defined(SOKOL_METAL) && defined(__APPLE__)
 extern "C" int metal_drive_one_frame(void);
 #endif
@@ -503,16 +498,9 @@ inline void sokol_init_cb() {
 }
 
 inline void sokol_frame_cb() {
-  // A frame can't run inside a frame, whoever asked for the draw. Nothing
-  // is lost by refusing: the outer frame finishes the pass it opened, and
-  // the next callback draws the size the window actually has. Clearing
-  // edge input is the outer frame's job too, so this returns before it.
   if (g_in_frame_callback)
     return;
-  // drive_one_frame() already picked its rate when it scheduled whatever
-  // timer called it. Letting cadence vote again drops about half the
-  // ticks of a 60 Hz tracking timer under a 60 fps cap (measured), and an
-  // on-demand app gets none, because nothing requested a frame.
+  // Driven: caller chose rate; cadence would drop half / all on-demand.
   const bool driven = g_drive_frame_pending;
   g_drive_frame_pending = false;
   const bool requested =
@@ -521,8 +509,6 @@ inline void sokol_frame_cb() {
       sapp_frame_duration(), requested || driven,
       g_on_demand ? frame_loop::Mode::OnDemand : frame_loop::Mode::Continuous,
       g_target_fps);
-  // Continuous mode still applies its fps cap to a driven callback, which
-  // is the half-the-ticks case above.
   const bool admitted = driven || decision.admitted;
   frame_loop::note_frame(admitted);
   if (!admitted)
@@ -1361,9 +1347,6 @@ struct MetalPlatformAPI {
 
   static DriveFrameResult drive_one_frame() {
 #if !defined(SOKOL_METAL) || !defined(__APPLE__)
-    // No MTKView to draw synchronously. The headless loop and the other
-    // sokol platforms own their cadence outright, so there's no foreign
-    // run loop to rescue a frame from.
     return DriveFrameResult::Unsupported;
 #else
     if (metal_detail::g_headless || !metal_detail::g_initialized)
@@ -1373,8 +1356,7 @@ struct MetalPlatformAPI {
     const std::uint64_t before = metal_detail::g_frame_callbacks_run;
     metal_detail::g_drive_frame_pending = true;
     const bool drew = ::metal_drive_one_frame() != 0;
-    // Never leave the mark set: a refused draw would otherwise make the
-    // next ordinary display-link callback skip cadence for no reason.
+    // Never leave mark set for ordinary callback.
     metal_detail::g_drive_frame_pending = false;
     if (metal_detail::g_frame_callbacks_run != before)
       return DriveFrameResult::Ran;
