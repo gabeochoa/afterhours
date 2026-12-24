@@ -56,23 +56,11 @@ config, linked into one executable.
 
 ## The library and the glue
 
-`tools/afterhours_lib_sources.txt` is the list of units, one
-`<group> <source>` per line. Make reads it and Zig embeds it, so a
-subsystem adds one line there rather than teaching two build systems
-about itself. There is no condition column: a unit that only applies to
-one backend or feature guards itself with the config macro and compiles
-to nothing elsewhere, so the glue never has to read a config file it does
-not own. Language is the extension. `.c` gets C flags, `.mm` is
-Objective-C++ and is skipped where the target is not Apple.
-
-A group is what a game can leave out, so it follows dependencies rather
-than folders. `core` is not optional, because the fingerprint is in it.
-The other names subsystems are moving into are `ui`, `backend`, `input`,
-`files`, `audio` and `e2e`. A game that asks for no groups gets every
-group in the list, which means a game that wants only the ECS should say
-`core` now rather than discover the UI at the next submodule bump.
-
-Make:
+`tools/afterhours_lib_sources.txt`: one `<group> <source>` per line, read by
+Make, embedded by Zig. No condition column; units self-guard. `.c` gets C
+flags, `.mm` is skipped off Apple. Groups follow dependencies; `core` is
+not optional, and no groups means every group (say `core` if that is all
+you want).
 
 ```make
 AH_CONFIG       := afterhours_config.h
@@ -89,29 +77,14 @@ game: game.o $(AH_CONFIG_CHECK_OBJ) $(AH_LIB)
 	$(CXX) $^ -o $@
 ```
 
-Zig is `tools/afterhours_lib.zig`, with the same shape: one `Options`
-value given to `addLibrary` and to `configureGame`, so include paths,
-defines and config are written once. Library objects get
-`-O2 -gline-tables-only` on top of the game's mode, which is passed
-through only so its defines agree, and Zig's C instrumentation is turned
-off for the library module.
+Zig: one `Options` to `addLibrary` and `configureGame`. Library objects get
+`-O2 -gline-tables-only`; the game's mode only keeps defines agreeing.
 
-Both are the library half of the build glue only. PCH, cache, debug
-profiles and a game's own objects are `tools/afterhours.mk` and
-`tools/afterhours.zig`, and the two halves compose: put `-DAH_COMPILED=1`
-and the user config in that glue's defines so its PCH sees them, include
-it first, and the Make library adopts its `AH_COMPILE_FLAGS` and cached
-compiler, with the library's optimisation after the game's where clang
-takes the last one. The Zig options use the same root and include strings
-and flag names. Nothing here compiles a game unit either way.
+Library half only. PCH/cache/debug/game objects are `tools/afterhours.mk`
+and `.zig`: put `-DAH_COMPILED=1` and the config in that glue's defines,
+include it first, and the library adopts its flags and compiler.
 
 ### What is in it today
-
-Enough to prove the mode end to end, and deliberately none of the
-subsystems with moves of their own planned. This change establishes the
-library; autolayout, drawing, graphics, input, files and theme I/O, JSON
-and settings, audio and capture, the ECS non-template half,
-`ComponentConfig` and rendering move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -120,15 +93,8 @@ and settings, audio and capture, the ECS non-template half,
 | `hash` | the `core_hash` loop | the two constants |
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
 
-All four are `core`. Colour lives under `plugins/` and is core anyway,
-because the drawing helpers call it and a backend-only game should not
-have to build the UI to get a colour. Logging is not here: moving it out
-of the core template path is its own change, with its own sink design.
-
-`examples/catalog/utility/compiled_hello` builds hello both ways from one
-source and one config, runs both, and times a clean build against a
-touched unit. With modules this small the touched unit is expected to
-move little. That is the baseline the larger moves are measured against.
+All `core` (drawing calls colour). `examples/catalog/utility/compiled_hello`
+builds hello both ways and times clean vs touched.
 
 ## The fingerprint
 

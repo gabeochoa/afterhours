@@ -1,9 +1,6 @@
 #pragma once
 
-// The colour bodies that touch pow, fmod, strings or a search. Channel
-// arithmetic stays inline in color.h, where a render loop can have it
-// without a call; these are the ones that were being parsed and generated
-// in every unit that included a theme.
+// Pow/fmod/string/search bodies; channel arithmetic stays inline.
 
 #include "color.h"
 

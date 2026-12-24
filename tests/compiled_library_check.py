@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-"""Build one game both ways and hold the library to the same answers.
-
-The game is written into a temp directory and built through
-tools/afterhours_lib.mk exactly as a downstream game would: its own
-afterhours_config.h, library objects at -O2 -gline-tables-only, its own
-unit at -O0. Then the same source is built header-only and the output is
-compared byte for byte. compiled_library_test.cpp runs this in the suite.
-
-    python3 tests/compiled_library_check.py [--cxx clang++] [--zig]
-
---zig also builds the same game through tools/afterhours_lib.zig. It is
-not in the suite because CI has no Zig, and a test that skips itself
-where it matters is worse than one you run on purpose.
-"""
+"""Build one game both ways, same answers. --zig adds Zig glue."""
 
 import argparse
 import os
@@ -25,9 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 failures = []
 
-# Every body the library holds today, called for real. A subsystem that
-# moves should add its own line here or in its own test: compiling is not
-# the failure a move invites, an unlinked body is.
+# Call every library body: unlinked, not uncompiled, is the failure.
 MAIN = r'''
 #include <chrono>
 #include <cstdint>
@@ -189,7 +174,6 @@ def make_game(work, cxx):
 
     compiled = game_output(work / "game")
 
-    # Same source, same config, no AH_COMPILED and nothing to link.
     header_only = run([
         cxx, "-std=c++20", "-O0", "-g", "-I", str(ROOT),
         "-isystem", str(ROOT / "vendor"), "-I", str(work),
@@ -201,10 +185,8 @@ def make_game(work, cxx):
           compiled.stdout == plain.stdout and "deflate" in compiled.stdout,
           "compiled and header-only answer byte for byte the same",
           header_only.stderr + compiled.stdout + "---\n" + plain.stdout)
-    print("".join("    " + line for line in compiled.stdout.splitlines(True)))
 
-    # Editing the config must rebuild both sides rather than leave an
-    # archive the fingerprint then refuses.
+    # Config edit must rebuild both sides.
     (work / "afterhours_config.h").write_text(
         CONFIG.replace("192", "200"))
     rebuilt = run(["make", "-j2"], cwd=work)
@@ -221,9 +203,7 @@ def make_game(work, cxx):
     check(core.returncode != 0,
           "leaving core out is refused", core.stdout + core.stderr)
 
-    # C units and the Objective-C++ skip, as a dry run: no subsystem has
-    # either yet, and the glue should not be the thing that discovers it
-    # cannot when one does.
+    # Dry-run C/.mm skip before a subsystem needs it.
     manifest = work / "sources.txt"
     manifest.write_text(
         "core src/lib/config_fingerprint.cpp\n"
@@ -246,7 +226,6 @@ def zig_game(work, expected):
     (work / "vendor").mkdir(parents=True, exist_ok=True)
     (work / "vendor/afterhours").symlink_to(ROOT)
     (work / "afterhours_config.h").write_text(CONFIG)
-    # The same game, spelled the way a vendoring game includes it.
     (work / "main.cpp").write_text(
         MAIN.replace('"src/', '<afterhours/src/').replace('.h"', '.h>'))
     (work / "build.zig").write_text('''

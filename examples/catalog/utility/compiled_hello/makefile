@@ -1,10 +1,4 @@
-# Hello header-only and hello against the static library, from one source
-# and one config file. `make test` runs both headless and requires the
-# same output; `make compare` times a clean build and a touched unit in
-# each mode. docs/compiled_mode.md explains the pieces.
-#
-# This does not use ../../common.mk, because common.mk compiles and links
-# an example in one command and the thing being shown is objects.
+# make test compares outputs, make compare times. Not common.mk (objects).
 
 ROOT := $(abspath ../../../..)
 OUT := $(ROOT)/output/compiled_hello
@@ -19,14 +13,11 @@ ifeq ($(strip $(BREW_PREFIX)),)
     BREW_PREFIX := /opt/homebrew
 endif
 
-# Pin <afterhours/...> to this checkout, as common.mk does. A bare
-# -isystem $(ROOT)/.. only works in a directory literally named afterhours
-# and otherwise picks up a sibling clone.
+# Pin <afterhours/...> to this checkout, not a sibling.
 INCLUDE_ROOT := $(OUT)/include
 $(shell mkdir -p $(INCLUDE_ROOT) && ln -sfn $(ROOT) $(INCLUDE_ROOT)/afterhours)
 
-# Written once, given to the library and to both hello builds. No -O and
-# no -g in here: those are the difference between the modes.
+# Shared flags; no -O/-g, those differ by mode.
 AH_ROOT := $(ROOT)
 AH_CONFIG := afterhours_config.h
 AH_BUILD_DIR := $(OUT)/afterhours

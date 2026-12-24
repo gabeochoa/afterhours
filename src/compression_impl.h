@@ -1,9 +1,6 @@
 #pragma once
 
-// The inflater. BitReader and Huffman are impl-only types, so a compiled
-// consumer does not parse them at all; in header-only mode they are the
-// same named types in every unit, which an anonymous namespace would not
-// be.
+// Named types, not anonymous: same entity in every header-only TU.
 
 #include "compression.h"
 

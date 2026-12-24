@@ -1,28 +1,4 @@
-# Every unit in the optional static library, one per line:
-#
-#   <group> <source, relative to the afterhours root>
-#
-# This file is the list. Make reads it, Zig embeds it, and a subsystem
-# that moves its bodies adds one line here rather than teaching two build
-# systems about itself. See docs/compiled_mode.md.
-#
-# A group is what a game can leave out, so it follows dependencies rather
-# than folders: something the backend calls belongs in core even if it
-# lives under plugins, or a backend-only game has to build the UI to link.
-# Groups in use and the ones subsystems are moving into: core, ui,
-# backend, input, files, audio, e2e. A game that asks for no groups gets
-# every group in this file.
-#
-# There is no condition column on purpose. A unit that only applies to one
-# backend or feature guards itself with the config macro and compiles to
-# nothing elsewhere, so the glue never has to read a config file it does
-# not own or be told the backend a second time. Language is the extension:
-# .c is C, .cpp and .cc are C++, .mm is Objective-C++ and is skipped
-# where the target is not Apple, which is how a sokol subsystem ships a
-# .mm unit beside a .cpp unit that guards Apple out.
-#
-# src/lib/config_check.cpp is deliberately absent: it is compiled with
-# the game's flags and linked as a plain object, not archived.
+# <group> <source>; units self-guard, .mm skipped off Apple. No config_check.
 
 core src/lib/config_fingerprint.cpp
 core src/lib/color.cpp

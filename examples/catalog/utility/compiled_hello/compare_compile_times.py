@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""Time hello header-only against hello with the library.
-
-Serial builds, interleaved repetitions, CPU and wall both reported, and
-the load printed because a busy machine moves wall time by more than the
-library does. Two numbers matter and they disagree at first: a clean
-compiled build also builds the library, and a touched game unit is the
-loop a person actually sits in.
-
-The library holds a few small modules today, so the touched unit is
-expected to move little. That is the honest baseline the subsystems that
-move next are measured against, not a number to round up.
-"""
+"""Time hello header-only vs library; interleaved, CPU+wall+load."""
 
 import argparse
 import os
@@ -89,8 +78,7 @@ def main():
         ("compiled", OUT / "hello_compiled.o", OUT / "hello_compiled"),
     ]
     for rep in range(args.reps):
-        # Alternating, so whichever runs first does not always pay for a
-        # cold cache or a machine that got busier.
+        # Alternate order: cold cache/busier machine must not pick a side.
         for name, obj, exe in (modes if rep % 2 == 0 else modes[::-1]):
             remove(obj, exe)
             touched[name].append(make(exe))
