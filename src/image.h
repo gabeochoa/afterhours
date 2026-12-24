@@ -693,6 +693,137 @@ image_from_texture(TextureType texture,
   return Image{shot->width, shot->height, std::move(shot->pixels)};
 }
 
+// ---------------------------------------------------------------------------
+// Ink extent: where a sprite's pixels actually are inside its atlas cell.
+//
+// An atlas rect is mostly padding -- a pin, a chevron, a glyph with room to
+// breathe -- so "draw this 32px cell at 16px" says nothing about how big the
+// mark came out, and sizing an 8px mark was build, measure, repeat (hanabi
+// friction #114, two builds for one mark). Measure the alpha once, keep the
+// SpriteInk, and both questions become arithmetic: where will the ink land
+// for a given destination, and what destination makes the ink the size I
+// asked for.
+// ---------------------------------------------------------------------------
+
+// Tight bounds of texels with alpha above `alpha_above`, in image
+// coordinates, clipped to `region` (the whole image when unset). Nullopt
+// when the region is empty or fully transparent -- a sprite with no ink has
+// no extent, and inventing a zero rect at the origin would size it happily.
+// The threshold exists for atlases with a faint halo or a baked shadow the
+// caller does not count as the mark; 0 counts every texel that paints.
+inline std::optional<RectangleType>
+ink_bounds(const Image &image,
+           std::optional<RectangleType> region = std::nullopt,
+           std::uint8_t alpha_above = 0) {
+  if (!image_valid(image))
+    return std::nullopt;
+  const RectangleType r =
+      region.value_or(RectangleType{0.f, 0.f, static_cast<float>(image.width),
+                                    static_cast<float>(image.height)});
+  // Texels the region touches, so a fractional atlas rect measures the
+  // pixels a draw would sample rather than rounding one edge away.
+  const int x0 = std::clamp(static_cast<int>(std::floor(r.x)), 0, image.width);
+  const int y0 =
+      std::clamp(static_cast<int>(std::floor(r.y)), 0, image.height);
+  const int x1 = std::clamp(static_cast<int>(std::ceil(r.x + r.width)), 0,
+                            image.width);
+  const int y1 = std::clamp(static_cast<int>(std::ceil(r.y + r.height)), 0,
+                            image.height);
+  int min_x = x1, min_y = y1, max_x = x0 - 1, max_y = y0 - 1;
+  for (int y = y0; y < y1; y++) {
+    const std::uint8_t *row =
+        image.rgba.data() + static_cast<std::size_t>(y) *
+                                static_cast<std::size_t>(image.width) * 4;
+    for (int x = x0; x < x1; x++) {
+      if (row[static_cast<std::size_t>(x) * 4 + 3] <= alpha_above)
+        continue;
+      min_x = std::min(min_x, x);
+      max_x = std::max(max_x, x);
+      min_y = std::min(min_y, y);
+      max_y = std::max(max_y, y);
+    }
+  }
+  if (max_x < min_x || max_y < min_y)
+    return std::nullopt;
+  return RectangleType{static_cast<float>(min_x), static_cast<float>(min_y),
+                       static_cast<float>(max_x - min_x + 1),
+                       static_cast<float>(max_y - min_y + 1)};
+}
+
+// One sprite's measured ink. This struct is the cache: measuring scans the
+// cell, and nothing here re-scans, so keep one per sprite beside the atlas
+// table instead of asking per frame.
+struct SpriteInk {
+  RectangleType source{}; // the atlas cell, image coordinates
+  RectangleType ink{};    // tight alpha bounds inside it, image coordinates
+
+  // Where the ink lands when the whole cell is drawn into `dest`, by the
+  // same per-axis scale the draw uses.
+  RectangleType rendered_ink(RectangleType dest) const {
+    if (source.width == 0.f || source.height == 0.f)
+      return {dest.x, dest.y, 0.f, 0.f};
+    const float sx = dest.width / source.width;
+    const float sy = dest.height / source.height;
+    return {dest.x + (ink.x - source.x) * sx,
+            dest.y + (ink.y - source.y) * sy, ink.width * sx,
+            ink.height * sy};
+  }
+
+  // The destination that puts the ink exactly in `wanted`. Non-uniform when
+  // `wanted` is not the ink's aspect -- that is what asking for a rect means;
+  // the height/width spellings below keep the aspect.
+  RectangleType dest_for_ink(RectangleType wanted) const {
+    if (ink.width == 0.f || ink.height == 0.f)
+      return wanted;
+    const float sx = wanted.width / ink.width;
+    const float sy = wanted.height / ink.height;
+    return {wanted.x - (ink.x - source.x) * sx,
+            wanted.y - (ink.y - source.y) * sy, source.width * sx,
+            source.height * sy};
+  }
+
+  // An 8px mark, centred there, in one build.
+  RectangleType dest_for_ink_height(float ink_height, Vector2Type center) const {
+    const float scale = ink.height == 0.f ? 0.f : ink_height / ink.height;
+    return dest_for_ink({center.x - ink.width * scale / 2.f,
+                         center.y - ink_height / 2.f, ink.width * scale,
+                         ink_height});
+  }
+  RectangleType dest_for_ink_width(float ink_width, Vector2Type center) const {
+    const float scale = ink.width == 0.f ? 0.f : ink_width / ink.width;
+    return dest_for_ink({center.x - ink_width / 2.f,
+                         center.y - ink.height * scale / 2.f, ink_width,
+                         ink.height * scale});
+  }
+};
+
+inline std::optional<SpriteInk>
+sprite_ink(const Image &image, RectangleType source,
+           std::uint8_t alpha_above = 0) {
+  auto ink = ink_bounds(image, source, alpha_above);
+  if (!ink)
+    return std::nullopt;
+  return SpriteInk{source, *ink};
+}
+
+// The same measurement for a texture nobody kept the CPU pixels for, through
+// the backend readback. Nullopt where the backend cannot read back, rather
+// than a guess. This waits on the GPU: measure at load, not per frame, and
+// not inside a draw pass.
+inline std::optional<SpriteInk>
+sprite_ink(TextureType texture, RectangleType source,
+           std::uint8_t alpha_above = 0) {
+  auto cell = image_from_texture(texture, source);
+  if (!cell)
+    return std::nullopt;
+  auto ink = ink_bounds(*cell, std::nullopt, alpha_above);
+  if (!ink)
+    return std::nullopt;
+  ink->x += source.x;
+  ink->y += source.y;
+  return SpriteInk{source, *ink};
+}
+
 // Capture the last presented frame. Call after end_drawing: the
 // readback waits for GPU completion of committed work.
 inline std::optional<Image> image_from_screen() {
