@@ -187,10 +187,7 @@ static Entity &init_ui_plugin() {
     default_coll.permanent_ids.insert(ui_root.id);
 #endif
 
-    // The root is temp in the UI collection and, in split mode, temp again in
-    // the default one. Both merges have to happen here or the first frame's
-    // queries miss every singleton init just made, in whichever collection
-    // the caller happens to ask.
+    // Temp in both collections in split mode.
     EntityHelper::merge_entity_arrays_for(ui_root);
 
     return ui_root;
@@ -412,9 +409,7 @@ static void register_layout_systems(SystemManager &sm) {
         std::make_unique<ui::UIPluginLayoutBridge<InputAction>>());
 }
 
-// Both registration paths below need a TooltipState and neither can assume
-// the other ran. One helper, so the merge can't land in one and not the
-// other -- which is how this bug survived in the first place.
+// One helper so neither registration path can miss the merge.
 static inline void ensure_tooltip_state() {
     if (EntityHelper::has_singleton<ui::TooltipState>()) return;
     Entity &e = EntityHelper::createPermanentEntity();
@@ -459,10 +454,7 @@ static Entity &setup_with_resolution(SystemManager &sm,
     // Fold: one register_update_system() call per system, in argument order.
     (sm.register_update_system(std::forward<UserSystems>(user_systems)), ...);
     register_after_ui_updates<InputAction>(sm);
-    // Everything above merges what it makes, including the resolution
-    // singletons when they land on the root. This last one covers a user
-    // system constructor that created entities of its own, which setup
-    // accepted and shouldn't hand back still pending.
+    // Also covers entities a user system constructor created.
     EntityHelper::merge_entity_arrays_for(ui_root);
     return ui_root;
 }

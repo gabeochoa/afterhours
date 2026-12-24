@@ -1,11 +1,4 @@
-// setup_merge_custom_loop_test.cpp
-// The piecemeal setup path merges too. init_ui_plugin(), the custom-loop
-// registration helpers and the layered input singletons each had the same
-// hole as setup_with_resolution(), and a game ordering its own systems
-// shouldn't have to know which one merge it still owes.
-//
-// Separate binary from setup_merge_singletons_test because setup creates
-// permanent singletons and can only run once per process.
+// Separate binary: permanent singletons, setup once per process.
 
 #ifndef AFTER_HOURS_USE_NONE
 #define AFTER_HOURS_USE_NONE 1
@@ -45,10 +38,7 @@ enum struct Layer { Game };
 int main() {
   printf("=== piecemeal setup merges its singletons ===\n\n");
 
-  // A UI entity pending before init runs, the way a screen built during
-  // startup would be. Init's merge promotes it rather than losing it, and
-  // one already marked for cleanup is dropped exactly as any later merge
-  // would drop it.
+  // Pending survives; cleanup-marked drops as any merge would.
   auto &ui_coll = ui::UICollectionHolder::get().collection;
   Entity &pending_ui = ui_coll.createEntity();
   pending_ui.addComponent<ui::UIComponentDebug>("pending");
@@ -72,14 +62,12 @@ int main() {
   CHECK(ui::UICollectionHolder::getEntityForID(pending_id).valid());
   CHECK(root.has<ui::DefaultUIContext>());
 
-  // register_post_layout_systems makes the TooltipState on this path.
   SystemManager systems;
   ui::register_layout_systems<ui::DefaultAction>(systems);
   ui::register_post_layout_systems<ui::DefaultAction>(systems);
   CHECK(in_default<ui::TooltipState>() == 1);
   CHECK(EntityHelper::get_temp().empty());
 
-  // The bare overloads, on entities of their own.
   window_manager::add_singleton_components(
       EntityHelper::createPermanentEntity());
   CHECK(in_default<window_manager::ProvidesCurrentResolution>() == 1);
