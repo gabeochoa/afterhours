@@ -107,9 +107,6 @@ int main() {
   check(near(pose_z.pitch, -std::atan(0.5f * PI_F / 2.f), 1e-4f), "pitch follows Z slope");
   check(near(pose_z.roll, 0.f), "roll stays 0 on Z slope");
 
-  // The floating helpers accept any height/normal sampler, not just the
-  // built-in sine WaterSurface: a tilted plane (not a sine sum) with a
-  // stateful gain, shaped like a game's own weather-driven sea.
   struct TiltedSea {
     float slope_x = 0.25f;
     float slope_z = -0.5f;

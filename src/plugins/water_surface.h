@@ -1,6 +1,5 @@
 #pragma once
 
-// Water surface evaluation: pure math, no rendering or physics coupling.
 
 #include <cmath>
 #include <concepts>
@@ -95,12 +94,7 @@ struct FloatingPose {
   float roll = 0.f;
 };
 
-// A floating sampler is any surface with sample_height(x, z, t); floating_up
-// and floating_pose also need sample_normal(x, z, t). WaterSurface above is
-// the built-in sum-of-sines sampler, but a game with its own height source
-// (a weather-driven sea, a heightmap, bounded water bodies) can pass a small
-// adapter struct instead and reuse the floating
-// math without adopting the sine model.
+// Any height/normal sampler can reuse floating math.
 template <typename Surface>
 concept FloatingHeightSampler =
     requires(const Surface &s, float x, float z, float t) {
@@ -148,12 +142,7 @@ template <FloatingNormalSampler Surface>
   return {sum.x * inv, sum.y * inv, sum.z * inv};
 }
 
-// pitch rotates about +X (atan2(up.z, up.y): a +Z upslope tilts negative),
-// roll rotates about +Z (atan2(-up.x, up.y): a +X upslope tilts positive).
-// Each derives independently from the averaged up vector; no Euler order is
-// composed. center.y is ignored: position.y is the sampled surface height
-// plus height_offset (negative sinks the centre like a draft, positive lifts
-// it like freeboard).
+// Independent pitch +X / roll +Z, no Euler composition; center.y ignored.
 template <FloatingNormalSampler Surface>
 [[nodiscard]] FloatingPose floating_pose(const Surface &water,
                                          Vector3Type center, float t,
