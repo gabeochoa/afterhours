@@ -112,7 +112,9 @@ static void test_clear_destroys_rather_than_orphans() {
 // One call site on purpose: the source location is part of a widget's
 // identity, so calling mk_keyed from four lines would be four slots.
 static EntityID build_slot(Entity &parent, size_t key, bool *changed) {
-  return imm::mk_keyed(parent, 0, key, changed).first.get().id;
+  const EntityID id = imm::mk_keyed(parent, 0, key, changed).first.get().id;
+  imm::ui_build_frame++; // each call here is a frame
+  return id;
 }
 
 static void test_keyed_slot_recycles_and_reports() {
@@ -277,6 +279,47 @@ static void test_stale_records_do_not_kill_reused_ids() {
   CHECK(alive(fresh.id));
 }
 
+// One record built twice in a frame is two widgets sharing an identity:
+// the second silently overwrites the first. WM found exactly one real bug
+// this way across 177 screens (RB overwriting LB).
+static std::string captured_log;
+static void capture_log(const char *, const char *message) {
+  captured_log += message;
+  captured_log += '\n';
+}
+
+static void test_mk_collision_warns_once_per_call_site() {
+  reset_world();
+  imm::ui_retire_grace_frames = 90;
+  Entity &root = UICollectionHolder::get().collection.createEntity();
+  UICollectionHolder::get().collection.merge_entity_arrays();
+  captured_log.clear();
+  const auto previous = log_sink_fn;
+  log_sink_fn = capture_log;
+
+  build_child(root, 7);
+  build_child(root, 8); // a distinct id is a distinct widget
+  CHECK(captured_log.find("mk() collision") == std::string::npos);
+
+  build_child(root, 7); // same call site, same id, same frame
+  CHECK(captured_log.find("mk() collision") != std::string::npos);
+  CHECK(captured_log.find("widget_retirement_test.cpp:") !=
+        std::string::npos);
+  const std::string once = captured_log;
+  build_child(root, 7);
+  imm::ui_build_frame++;
+  build_child(root, 7);
+  build_child(root, 7); // colliding again next frame still says it once
+  CHECK(captured_log == once);
+
+  // A rebuild next frame is the ordinary case and says nothing.
+  captured_log.clear();
+  imm::ui_build_frame++;
+  build_child(root, 8);
+  CHECK(captured_log.find("mk() collision") == std::string::npos);
+  log_sink_fn = previous;
+}
+
 int main() {
   printf("Running widget retirement tests...\n\n");
   printf("  keyed_slot_recycles_and_reports\n");
@@ -299,6 +342,8 @@ int main() {
   test_clear_destroys_rather_than_orphans();
   printf("  stale_records_do_not_kill_reused_ids\n");
   test_stale_records_do_not_kill_reused_ids();
+  printf("  mk_collision_warns_once_per_call_site\n");
+  test_mk_collision_warns_once_per_call_site();
 
   printf("\n%d/%d tests passed.\n", tests_passed, tests_run);
   if (tests_passed != tests_run) {

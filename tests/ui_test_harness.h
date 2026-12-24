@@ -211,6 +211,10 @@ struct ImmTestHarness {
   // once per duplicate -- positions then grow every frame. Call this at the top
   // of each frame in any multi-frame test.
   void begin_frame() {
+    // A real app's retire sweep bumps the build frame once per frame; the
+    // harness runs no sweep, so without this every frame is frame zero and
+    // mk() cannot tell a rebuild from a collision.
+    imm::ui_build_frame++;
     coll.merge_entity_arrays();
     for (const auto &e : coll.get_entities())
       if (e && e->has<UIComponent>())
