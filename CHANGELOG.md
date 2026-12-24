@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Disabled controls are shields, not Tab stops.** Tab skipped disabled tray children but not disabled controls themselves, so keyboard users landed on things that could not act; disabling the focused control now hands focus to whoever followed it instead of stranding Tab with nobody to ask. The click listener stays on purpose -- it is what stops a press reaching whatever is underneath. Covered by `tab_order_test`.
+- **Disabled controls are shields, not Tab stops.** Tab skips them (click listener stays, blocking presses underneath); disabling the focused control hands focus to whoever followed.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

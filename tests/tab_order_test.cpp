@@ -197,8 +197,6 @@ TEST(disabled_controls_are_shields_not_tab_stops) {
   auto c = button(ctx, mk(h.root(), 2), ComponentConfig{});
   h.layout_only();
 
-  // The listener stays: it is what stops a press reaching what is under a
-  // disabled control. Tab is what must not land there.
   CHECK(off.ent().has<HasClickListener>());
   CHECK(!ctx.is_tab_focusable(off.ent()));
   const auto order = ctx.build_tab_order();
@@ -212,7 +210,6 @@ TEST(disabling_the_focused_control_hands_focus_on) {
   using namespace imm;
   ImmTestHarness h;
   auto &ctx = h.context();
-  // An earlier test registered its own context and emplace keeps the first.
   EntityHelper::get_default_collection().singletonMap.erase(
       components::get_type_id<UIContext<ui_test::TestInputAction>>());
   EntityHelper::registerSingleton<UIContext<ui_test::TestInputAction>>(
@@ -236,7 +233,6 @@ TEST(disabling_the_focused_control_hands_focus_on) {
 
   build(true);
   tabbing.once(0.f);
-  // Whoever followed it, not the top of the screen and not nobody.
   CHECK(ctx.has_focus(ids[2]));
 
   ctx.set_focus(ids[1]);
@@ -262,7 +258,6 @@ TEST(a_skip_tabbing_focus_is_not_evicted) {
   ctx.set_focus(quiet.ent().id, FocusSource::Pointer);
   HandleTabbing<ui_test::TestInputAction> tabbing;
   tabbing.once(0.f);
-  // Absent from the order on purpose is not disabled.
   CHECK(ctx.has_focus(quiet.ent().id));
   (void)a;
   EntityHelper::get_default_collection().singletonMap.erase(

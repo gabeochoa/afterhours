@@ -1176,13 +1176,9 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
         EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
     if (!context)
       return;
+    // Only disabled evicts focus; skip-tabbing absence is legitimate.
     const std::vector<EntityID> previous_order = context->focus_order;
     context->focus_order = context->build_tab_order();
-    // A control disabled while it held focus would keep it forever:
-    // process_tabbing only runs for focusable entities, so Tab had nobody
-    // to ask. Hand focus to whoever followed it, or drop it when nothing
-    // can take it. Only disabled evicts -- a pointer-focused skip-tabbing
-    // element is legitimately absent from the order.
     if (auto focused = UICollectionHolder::getEntityForID(context->focus_id);
         focused.valid() && is_disabled(focused.asE())) {
       EntityID next = context->ROOT;
