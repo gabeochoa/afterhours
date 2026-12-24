@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../backend_capabilities.h"
 #include "../developer.h"
 #ifdef AFTER_HOURS_SOKOL
 #include <sokol/sokol_audio.h>
@@ -1159,5 +1160,25 @@ inline SoundType beep(float freq, float seconds) {
 }
 
 } // namespace synth
+
+namespace audio_capability_detail {
+// The graphics backend doesn't always know about the audio device: sokol's
+// run() ignores RunConfig::audio entirely, and this header is where its
+// device really lives. Registering a probe is what keeps capabilities()
+// from guessing.
+inline const bool probe_registered = [] {
+  graphics::capability_detail::audio_device_probe() =
+      []() -> graphics::Capability {
+    if (IsAudioDeviceReady())
+      return graphics::Capability::yes("an audio device is open");
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
+    return graphics::Capability::no("no audio device is open");
+#else
+    return graphics::Capability::no("this backend has no audio device");
+#endif
+  };
+  return true;
+}();
+} // namespace audio_capability_detail
 
 } // namespace afterhours

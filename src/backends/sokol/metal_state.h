@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../config.h"
+#include "../../backend_capabilities.h"
 #include "../../frame_loop.h"
 
 #ifdef AFTER_HOURS_SOKOL
@@ -38,6 +39,11 @@ inline int screen_h() { return g_headless ? g_headless_h : sapp_height(); }
 inline std::function<void()> g_init_fn;
 inline std::function<void()> g_frame_fn;
 inline std::function<void()> g_cleanup_fn;
+// Windowed requirements have to wait for sokol's init callback, which is
+// the first moment a device and a window both exist to ask about.
+inline BackendRequirements g_requirements;
+inline std::function<void(const InitFailure &)> g_on_init_failure;
+inline bool g_run_refused = false;
 inline int g_target_fps = 0;
 inline frame_loop::CadenceDriver g_cadence;
 inline uint64_t g_last_frame_tick = 0;
