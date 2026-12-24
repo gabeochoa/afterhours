@@ -145,6 +145,7 @@ struct HasDividerDragState : BaseComponent {
 /// between a top and bottom. Sizes itself thin across that axis and full-length
 /// along the other, and sets the matching resize cursor.
 ///
+/// Truthy while away from where the cursor holds it; `.as<float>()` is that distance.
 ///
 /// ```cpp
 /// if (auto d = divider(ctx, mk(row.ent(), 1), Axis::X))
