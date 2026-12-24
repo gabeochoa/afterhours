@@ -296,15 +296,10 @@ struct sound_system : developer::Plugin {
             apply_volume(name);
             return true;
         }
-        // Take ownership. A duplicate name used to leak: add() dropped
-        // the bare SoundType on the floor without unloading it. Here the
-        // rejected sound still belongs to the parameter, so its destructor
-        // unloads it on the way out.
+        // A rejected duplicate still belongs to the parameter, so it unloads.
         bool add(const std::string &name, OwnedSound sound,
                  const std::string &bus = "effects") {
-            // An empty sound still registers, as add_samples() always
-            // did for a failed load: contains() answering yes for a name
-            // the game asked for is worth more than tidiness here.
+            // An empty sound still registers, as failed loads always did.
             if (contains(name)) {
                 log_warn("SoundLibrary::add: '{}' is already registered",
                          name.c_str());
@@ -320,8 +315,6 @@ struct sound_system : developer::Plugin {
                        OwnedSound::from_samples(samples, sample_rate, channels),
                        bus);
         }
-        // The synth path pong actually wanted: a beep by name, with nobody
-        // holding a raw handle in between.
         bool add_beep(const std::string &name, float freq, float seconds,
                       const std::string &bus = "effects") {
             return add(name, OwnedSound::beep(freq, seconds), bus);
@@ -549,9 +542,7 @@ struct sound_system : developer::Plugin {
         void unload_all() {
             retire_voices_of_kind(VoiceKind::Sound);
             impl.unload_all();
-            // Library::unload_all frees the sounds but keeps the entries,
-            // so a second unload_all freed them again and contains() kept
-            // saying yes. ModelLibrary already clears for this reason.
+            // unload_all keeps entries; without this a second call frees again.
             impl.storage.clear();
             impl.reset_handles();
             bus_by_name.clear();
@@ -654,11 +645,7 @@ struct sound_system : developer::Plugin {
 #endif
             }
             virtual void unload(SoundType sound) override {
-                // Every backend, not just raylib: sounds added by name on
-                // sokol are decoded samples in the engine's map, and this
-                // used to leave them there. The stub's UnloadSound is empty.
-                // OwnedSound carries the shutdown-order rule, so reuse it
-                // rather than repeating the device check here.
+                // OwnedSound carries the shutdown-order rule for every backend.
                 OwnedSound{sound}.reset();
             }
         } impl;

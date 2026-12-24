@@ -1,3 +1,2 @@
-// Raylib variant; the cases live in a header because a .d file naming
-// an included .cpp would link it twice on the next build.
+// Cases are a header: a .d naming an included .cpp would link it twice.
 #include "owned_sound_cases.h"

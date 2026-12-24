@@ -1,7 +1,4 @@
-// OwnedSound on both real backends (sokol_owned_sound_test includes this).
-// Nothing plays: creating, moving and unloading sounds is silent, and the
-// sokol half can count the engine's map to prove an unload really happened
-// and a rejected duplicate didn't leak.
+// Nothing plays; sokol can count the engine map to prove unloads.
 #include <afterhours/src/plugins/sound_system.h>
 
 #include <cmath>
@@ -65,7 +62,6 @@ int main() {
     OwnedSound assigned;
     assigned = std::move(moved);
     check(!moved.valid() && assigned.valid(), "move assignment too");
-    // Self-move, and a second reset: neither may unload twice.
     OwnedSound &same = assigned;
     assigned = std::move(same);
     check(assigned.valid(), "self move-assignment keeps the sound");
@@ -100,7 +96,6 @@ int main() {
   }
   check_count(0, "scope exit unloads the rest");
 
-  // A file, through the same wrapper.
   const auto wav = std::filesystem::temp_directory_path() / "ah_owned_sound.wav";
   check(afterhours::export_wav(wav.string().c_str(), tone, 44100, 1),
         "export_wav writes");
@@ -113,7 +108,6 @@ int main() {
         "a missing file is an empty sound");
   std::filesystem::remove(wav);
 
-  // The library takes ownership, and a duplicate name doesn't leak.
   auto &sounds = sound_system::SoundLibrary::get();
   check(sounds.add_beep("blip", 880.f, 0.05f), "add_beep registers a synth sound");
   check(sounds.contains("blip"), "by name");
@@ -129,8 +123,6 @@ int main() {
   sounds.unload_all();
   check(true, "unload_all twice doesn't free anything twice");
 
-  // Shutdown order: a sound that outlives the device, which is what a
-  // static or a singleton member does.
   OwnedSound survivor = OwnedSound::beep(330.f, 0.05f);
   check(survivor.valid(), "one more beep");
   afterhours::CloseAudioDevice();

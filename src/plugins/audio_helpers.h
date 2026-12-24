@@ -1160,17 +1160,8 @@ inline SoundType beep(float freq, float seconds) {
 
 } // namespace synth
 
-
-// Move-only owning sound, the audio twin of OwnedTexture. synth::beep and
-// load_sound_from_samples hand back a bare SoundType, which is a plain
-// struct: copy it into a container, let both copies unload, and raylib
-// frees the same buffer twice. This unloads once, on destruction or
-// reset(), and a moved-from sound holds nothing.
-//
-// An alias shares the source's samples and needs UnloadSoundAlias rather
-// than UnloadSound, so the wrapper remembers which it holds. That
-// distinction is invisible in SoundType itself, which is exactly how it
-// gets lost.
+// Move-only owning sound: a copied bare SoundType would unload twice.
+// An alias needs UnloadSoundAlias, a distinction SoundType itself loses.
 struct OwnedSound {
   SoundType handle{};
   bool alias = false;
@@ -1206,8 +1197,7 @@ struct OwnedSound {
   static OwnedSound beep(float freq, float seconds) {
     return OwnedSound{synth::beep(freq, seconds)};
   }
-  // A second voice over the same samples. The source has to outlive it,
-  // which is raylib's rule and not one this can enforce.
+  // The source must outlive the alias; raylib's rule, unenforceable here.
   static OwnedSound alias_of(const OwnedSound &source) {
     OwnedSound out{::afterhours::LoadSoundAlias(source.handle)};
     out.alias = true;
@@ -1216,9 +1206,7 @@ struct OwnedSound {
 
   bool valid() const {
 #ifdef AFTER_HOURS_USE_RAYLIB
-    // Not IsSoundValid(): after CloseAudioDevice the buffer pointer is
-    // dangling, and asking whether we still hold something shouldn't
-    // dereference it.
+    // Not IsSoundValid(): the buffer pointer dangles after device close.
     return handle.stream.buffer != nullptr;
 #elif defined(AFTER_HOURS_SOKOL)
     return handle.id != 0;
@@ -1230,12 +1218,7 @@ struct OwnedSound {
   void reset() {
     if (valid()) {
 #ifdef AFTER_HOURS_USE_RAYLIB
-      // Post-shutdown, the same case sokol's unload_texture handles for an
-      // OwnedTexture that outlives graphics::shutdown(): the device took
-      // its buffers with it, so clear the handle instead of freeing into
-      // a closed miniaudio context. Sokol's sounds are a map of decoded
-      // samples that outlives the device, so there the unload is real work
-      // and still has to happen.
+      // A closed raylib device took its buffers; sokol's sample map outlives it.
       if (::afterhours::IsAudioDeviceReady())
         alias ? ::afterhours::UnloadSoundAlias(handle) : ::afterhours::UnloadSound(handle);
 #else
@@ -1245,8 +1228,6 @@ struct OwnedSound {
     handle = SoundType{};
     alias = false;
   }
-  // Hand the raw sound to something that will unload it itself, such as
-  // SoundLibrary. This holds nothing afterwards.
   SoundType release() {
     SoundType out = handle;
     handle = SoundType{};
