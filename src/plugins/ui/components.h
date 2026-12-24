@@ -191,6 +191,10 @@ struct FocusProxy : BaseComponent {
   EntityID target = -1;
 };
 
+struct HasInheritedFont : BaseComponent {
+  std::string font_name;
+};
+
 struct HasRatingState : BaseComponent {
   std::vector<EntityID> star_ids;
   int hover_value = -1; // value the pointer would choose, -1 when away

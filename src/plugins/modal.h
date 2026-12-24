@@ -82,8 +82,6 @@ struct ModalConfig {
     std::optional<ui::imm::ComponentConfig> panel_overrides;
     std::optional<ui::imm::ComponentConfig> header_config;
     std::optional<ui::imm::ComponentConfig> title_config;
-    // Face for the title and close button. Sizes stay the chrome's, because a
-    // font name is not a request to resize the header.
     std::optional<std::string> font_name;
     // Two stacked modals otherwise both own "modal_title".
     std::string debug_name_prefix;
@@ -581,6 +579,10 @@ struct modal : developer::Plugin {
             // Initialize Modal component if needed
             Modal &m = entity.template addComponentIfMissing<Modal>();
 
+            if (auto *inherited = entity.template toggleComponent<HasInheritedFont>(
+                    config.font_name.has_value()))
+                inherited->font_name = *config.font_name;
+
             // Check if a system requested this modal to close
             if (m.pending_close) {
                 if (!m.exiting()) m.result = m.pending_close_result;
@@ -757,6 +759,9 @@ struct modal : developer::Plugin {
                     pin_part(panel_config, "", config.part_name("modal"), config.render_layer);
                 }
             }
+            if (config.font_name &&
+                panel_config.font_name == UIComponent::UNSET_FONT)
+                panel_config.font_name = *config.font_name;
             panel_config.with_render_layer(config.render_layer);
             panel_config.render_layer_offset = 0;
             init_component(ctx, EntityParent{entity, config.panel ? parent : overlay_root},

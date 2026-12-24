@@ -103,6 +103,29 @@ inline bool rtl_mirroring(const ComponentConfig &config) {
          UIStylingDefaults::get().pseudo_locale == PseudoLocale::RtlWords;
 }
 
+// Before defaults merge, while an explicit app default is still a choice.
+inline void apply_inherited_font(Entity &parent, ComponentConfig &config) {
+  if (config.font_name != UIComponent::UNSET_FONT)
+    return;
+  Entity *current = &parent;
+  for (int depth = 0; current && depth < 64; ++depth) {
+    if (current->has<HasInheritedFont>()) {
+      const std::string &name = current->get<HasInheritedFont>().font_name;
+      if (!name.empty() && name != UIComponent::UNSET_FONT) {
+        config.font_name = name;
+        return;
+      }
+    }
+    if (!current->has<UIComponent>())
+      return;
+    const EntityID parent_id = current->get<UIComponent>().parent;
+    if (parent_id < 0)
+      return;
+    auto next = UICollectionHolder::getEntityForID(parent_id);
+    current = next.has_value() ? &next.asE() : nullptr;
+  }
+}
+
 inline void overwrite_defaults(HasUIContext auto &ctx,
                                ComponentConfig &config,
                                ComponentType component_type,
@@ -881,6 +904,7 @@ inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
                            bool enable_color = false,
                            const std::string &debug_name = "") {
   auto [entity, parent] = ep_pair;
+  detail::apply_inherited_font(parent, config);
   detail::overwrite_defaults(ctx, config, component_type, enable_color);
   detail::validate_config(config, debug_name);
   return detail::add_missing_components(ctx, entity, parent, config,
