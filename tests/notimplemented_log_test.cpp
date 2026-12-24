@@ -126,8 +126,6 @@ int main() {
       },
       "texture_manager::draw_texture_pro");
 
-  // The camera keeps real state on the none backend now; only bracketing a
-  // draw has nothing to do here.
   {
     afterhours::camera::HasCamera cam;
     cam.set_position(1.f, 2.f);

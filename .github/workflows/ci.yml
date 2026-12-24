@@ -99,8 +99,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install dependencies
         run: brew install raylib fmt
-      # The examples in backend_sweep.txt, built and run on none, raylib
-      # and sokol. Each leaf makefile picks one backend, so without this a
-      # change that breaks the other two shows up in a game first.
       - name: Sweep the backend-neutral examples
         run: JOBS=4 bash examples/backend_sweep.sh

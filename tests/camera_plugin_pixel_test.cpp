@@ -1,10 +1,3 @@
-// The camera plugin through the whole stack: PluginContext installs it,
-// the begin system brackets the render stage, and the pixels say whether
-// the transform happened. Sokol is the backend that matters most here,
-// since it used to get warn-once stubs while graphics::begin_mode_2d sat
-// there working; the same source builds for raylib in
-// examples/backend_sweep.sh, and collision's vector is checked on the
-// way past because it now names the backend's own type.
 
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/drawing_helpers.h>
@@ -32,15 +25,11 @@ static void check(bool cond, const char *what) {
 static constexpr int W = 200;
 static constexpr int H = 200;
 
-struct World : System<> {
-  void once(float) const override {
-    draw_rectangle(RectangleType{0, 0, 20, 20}, Color{255, 0, 0, 255});
-  }
-};
-struct Hud : System<> {
-  void once(float) const override {
-    draw_rectangle(RectangleType{0, 0, 8, 8}, Color{0, 255, 0, 255});
-  }
+struct DrawRect : System<> {
+  RectangleType rect;
+  Color color;
+  DrawRect(RectangleType r, Color c) : rect(r), color(c) {}
+  void once(float) const override { draw_rectangle(rect, color); }
 };
 
 static std::vector<unsigned char> render(SystemManager &systems) {
@@ -78,23 +67,21 @@ int main() {
                        .rotation = 0.f,
                        .zoom = 2.f,
                        .with_begin_end = true});
-  ctx.add_system(Stage::Render, std::make_unique<World>());
-  ctx.add_system(Stage::OverlayRender, std::make_unique<Hud>());
+  ctx.add_system(Stage::Render, std::make_unique<DrawRect>(
+                     RectangleType{0, 0, 20, 20}, Color{255, 0, 0, 255}));
+  ctx.add_system(Stage::OverlayRender, std::make_unique<DrawRect>(
+                     RectangleType{0, 0, 8, 8}, Color{0, 255, 0, 255}));
 
   auto &cam = EntityHelper::get_singleton_cmp_enforce<camera::HasCamera>();
   check(cam.camera.zoom == 2.f && cam.camera.offset.x == 100.f,
         "the plugin config lands in the component on this backend");
 
-  // World (0,0,20,20) at zoom 2 about an offset of (100,100) covers
-  // screen 100..140. Without a working camera it sits at the origin.
   auto px = render(systems);
   check(is(px, 120, 120, 255, 0, 0), "the world rect moves and scales");
   check(is(px, 30, 30, 0, 0, 255), "and leaves the origin to the backdrop");
   check(is(px, 4, 4, 0, 255, 0),
         "the overlay after the bracket draws in screen space again");
 
-  // Moving the target by hand moves the world the other way: target
-  // (20,20) at zoom 2 puts that same rect at screen 60..100.
   cam.set_position(20.f, 20.f);
   px = render(systems);
   check(is(px, 80, 80, 255, 0, 0), "set_position pans the world");

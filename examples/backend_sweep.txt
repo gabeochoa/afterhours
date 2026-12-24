@@ -1,7 +1,4 @@
-# Catalog examples proven to build and run on none, raylib and sokol.
-# backend_sweep.sh builds every line here three ways. Add a line only
-# after it passes all three; an example that needs a backend stays out
-# and the census in docs/backend-agnostic.md says why most still do.
+# Examples proven on none, raylib and sokol; see docs/backend-agnostic.md.
 catalog/ui/alert
 catalog/ui/controlled_widgets
 catalog/ui/disclosure

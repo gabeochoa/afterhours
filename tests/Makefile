@@ -808,7 +808,6 @@ $(OUT)/sokol_capture_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/camera_plugin_pixel_test: ../examples/web/sokol_impl.cc
 $(OUT)/camera_plugin_pixel_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/camera_plugin_pixel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
-$(OUT)/camera_plugin_pixel_test: ../src/plugins/camera.h ../src/plugins/collision.h
 $(OUT)/sokol_geometry_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_geometry_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_geometry_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)

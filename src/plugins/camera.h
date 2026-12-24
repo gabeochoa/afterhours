@@ -1,16 +1,6 @@
 #pragma once
 
-// A 2D camera as a singleton component, with systems that bracket the
-// render stage in its transform.
-//
-// The state here is ours rather than a backend's, which is the whole
-// point: this plugin used to hold a raylib::Camera2D and hand every other
-// backend warn-once stubs, even though graphics::Camera2D and
-// begin_mode_2d had existed on sokol for ages. A game that moved to sokol
-// lost its camera silently. Now the fields are the same everywhere and
-// the begin system converts at the last moment, so the none and PSX
-// backends keep real state too and only the drawing bracket has nothing
-// to bracket.
+// 2D camera singleton; state is backend-neutral, only the bracket differs.
 
 #include "../config.h"
 #include "../core/base_component.h"
@@ -25,9 +15,7 @@
 
 namespace afterhours {
 
-// Field order and meaning match graphics::Camera2D on both backends:
-// screen = translate(offset) * rotate(rotation) * scale(zoom) *
-// translate(-target) * world.
+// Same fields and order as graphics::Camera2D.
 struct Camera2DState {
   Vector2Type offset{0.f, 0.f};
   Vector2Type target{0.f, 0.f};
@@ -112,12 +100,8 @@ struct CameraPlugin {
   void install(PluginContext &ctx) const {
     const bool existed = ctx.collection.has_singleton<camera::HasCamera>();
     auto &cam = ctx.ensure_singleton<camera::HasCamera>();
-    if (!existed) {
-      cam.camera.target = target;
-      cam.camera.offset = offset;
-      cam.camera.rotation = rotation;
-      cam.camera.zoom = zoom;
-    }
+    if (!existed)
+      cam.camera = {offset, target, rotation, zoom};
     if (with_begin_end) {
       ctx.add_system(Stage::PreRender,
                      std::make_unique<camera::BeginCameraMode>());

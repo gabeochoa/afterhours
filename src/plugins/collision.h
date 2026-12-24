@@ -9,9 +9,6 @@
 #include "../developer.h"
 #include "../ecs.h"
 
-// The backend's own vector, so a transform built for drawing needs no
-// conversion on its way through collision. This used to forward-declare
-// raylib's Vector2 and invent a second struct everywhere else.
 using vec2 = Vector2Type;
 
 namespace afterhours {
