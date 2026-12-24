@@ -1,12 +1,3 @@
-// common_components_test.cpp
-// The logic in src/plugins/common_components.h, with the emphasis on where
-// kart's versions went wrong: a full palette handing out a colour somebody
-// already owned, and rotating in a full lobby doing the same. Wrap edges get
-// tested exactly on the boundary, since "partly off-screen" is the whole
-// reason padding exists.
-//
-// Build (from tests/):  make common_components_test
-
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
 
@@ -54,25 +45,22 @@ void test_colors_are_unique_until_the_palette_runs_out() {
   }
   CHECK(handed_out.size() == 4);
   CHECK(colors.available_count() == 0 && !colors.any_available());
-  // Kart returned colors[0] here and recorded a second owner for it.
   CHECK(!colors.claim(99).has_value());
   CHECK(!colors.peek_next().has_value());
   CHECK(!colors.color_for(99).has_value());
-  // And the four owners still hold what they had.
   CHECK(same(colors.color_for(0), Color{10, 0, 0, 255}));
 }
 
 void test_claiming_twice_and_releasing() {
   auto colors = four();
   CHECK(same(colors.claim(7), Color{10, 0, 0, 255}));
-  CHECK(same(colors.claim(7), Color{10, 0, 0, 255})); // not a second colour
+  CHECK(same(colors.claim(7), Color{10, 0, 0, 255}));
   CHECK(colors.available_count() == 3);
   CHECK(same(colors.claim(8), Color{20, 0, 0, 255}));
 
   CHECK(colors.release(7));
-  CHECK(!colors.release(7)); // already gone
+  CHECK(!colors.release(7));
   CHECK(colors.available_count() == 3);
-  // The freed colour is the next one out, and 8 keeps its own.
   CHECK(same(colors.claim(9), Color{10, 0, 0, 255}));
   CHECK(same(colors.color_for(8), Color{20, 0, 0, 255}));
 
@@ -84,26 +72,21 @@ void test_claim_from_a_start_wraps_around_the_palette() {
   auto colors = four();
   CHECK(same(colors.claim(0, 2), Color{30, 0, 0, 255}));
   CHECK(same(colors.claim(1, 2), Color{40, 0, 0, 255}));
-  CHECK(same(colors.claim(2, 2), Color{10, 0, 0, 255})); // wrapped
-  // A slot number past the end is fine.
+  CHECK(same(colors.claim(2, 2), Color{10, 0, 0, 255}));
   CHECK(same(colors.peek_next(17), Color{20, 0, 0, 255}));
-  CHECK(colors.available_count() == 1); // peeking takes nothing
+  CHECK(colors.available_count() == 1);
 }
 
 void test_rotating_colours() {
   auto colors = four();
-  colors.claim(0); // 10
-  colors.claim(1); // 20
-  // Skips the taken colour and never comes back with the same one.
+  colors.claim(0);
+  colors.claim(1);
   CHECK(same(colors.claim_next(0), Color{30, 0, 0, 255}));
-  CHECK(colors.available_count() == 2); // 10 freed, 30 taken
+  CHECK(colors.available_count() == 2);
   CHECK(same(colors.claim_next(0), Color{40, 0, 0, 255}));
-  CHECK(same(colors.claim_next(0), Color{10, 0, 0, 255})); // wrapped past 20
-  // Rotating with nothing claimed just claims.
+  CHECK(same(colors.claim_next(0), Color{10, 0, 0, 255}));
   CHECK(same(colors.claim_next(5), Color{30, 0, 0, 255}));
 
-  // A full lobby: everybody keeps their own colour. Kart handed the
-  // rotating player colors[0], which someone else was wearing.
   colors.claim(6);
   CHECK(!colors.any_available());
   for (std::size_t owner : {0u, 1u, 5u, 6u}) {
@@ -114,7 +97,7 @@ void test_rotating_colours() {
   for (std::size_t owner : {0u, 1u, 5u, 6u})
     worn.insert(colors.color_for(owner)->r);
   CHECK(worn.size() == 4);
-  CHECK(!colors.claim_next(99).has_value()); // full, and no colour to keep
+  CHECK(!colors.claim_next(99).has_value());
 }
 
 void test_default_palette_and_empty_one() {
@@ -135,7 +118,6 @@ void test_wrap_edges() {
   const RectangleType screen{0, 0, 1280, 720};
   const CanWrapAround wrap(50.f);
 
-  // Inside, and exactly on each padded edge, nothing moves.
   for (Vector2Type p : {Vector2Type{640, 360}, Vector2Type{0, 0},
                         Vector2Type{1280, 720}, Vector2Type{1330, 360},
                         Vector2Type{-50, 360}, Vector2Type{640, 770},
@@ -144,37 +126,31 @@ void test_wrap_edges() {
     CHECK(out.x == p.x && out.y == p.y);
     CHECK(!wrap.is_outside(p, screen));
   }
-  // A hair past, and it lands a padding beyond the opposite edge.
   CHECK(wrap.wrap({1330.5f, 360}, screen).x == -50.f);
   CHECK(wrap.wrap({-50.5f, 360}, screen).x == 1330.f);
   CHECK(wrap.wrap({640, 770.5f}, screen).y == -50.f);
   CHECK(wrap.wrap({640, -50.5f}, screen).y == 770.f);
   CHECK(wrap.is_outside({1330.5f, 360}, screen));
-  // The other axis is left alone.
   const Vector2Type corner = wrap.wrap({2000, -500}, screen);
   CHECK(corner.x == -50.f && corner.y == 770.f);
   CHECK(wrap.wrap({2000, 123}, screen).y == 123.f);
-  // Ten screens away wraps once, not modulo.
   CHECK(wrap.wrap({12800, 360}, screen).x == -50.f);
 }
 
 void test_wrap_bounds_that_are_not_the_screen() {
-  // A camera viewport in world coordinates, which is kart's real case.
   const RectangleType world{1000, -400, 640, 360};
   const CanWrapAround wrap(20.f);
-  CHECK(wrap.wrap({1661, -200}, world).x == 980.f); // 1000 - 20
+  CHECK(wrap.wrap({1661, -200}, world).x == 980.f);
   CHECK(wrap.wrap({979, -200}, world).x == 1660.f);
   CHECK(wrap.wrap({1200, -19}, world).y == -420.f);
   CHECK(wrap.wrap({1200, -421}, world).y == -20.f);
   const Vector2Type inside = wrap.wrap({1000, -400}, world);
   CHECK(inside.x == 1000 && inside.y == -400);
 
-  // No padding, negative padding, and a rectangle with no area.
   CHECK(CanWrapAround(0).wrap({1281, 0}, {0, 0, 1280, 720}).x == 0.f);
   CHECK(CanWrapAround(-10).wrap({1281, 0}, {0, 0, 1280, 720}).x == 0.f);
   const Vector2Type untouched = wrap.wrap({99, 99}, {0, 0, 0, 0});
   CHECK(untouched.x == 99 && untouched.y == 99);
-  // One axis can have area while the other doesn't.
   const Vector2Type flat = wrap.wrap({2000, 99}, {0, 0, 1280, 0});
   CHECK(flat.x == -20.f && flat.y == 99.f);
   CHECK(CanWrapAround{}.padding == 50.f);
@@ -185,7 +161,6 @@ void test_teams() {
   CHECK(a.has_team() && !none.has_team() && none.team_id == -1);
   CHECK(a.same_team(also_a) && !a.same_team(b));
   CHECK(a.opposing(b) && b.opposing(a) && !a.opposing(also_a));
-  // The case a bare == gets wrong.
   CHECK(!none.same_team(also_none));
   CHECK(!none.opposing(a) && !a.opposing(none));
 }
