@@ -1,17 +1,10 @@
 #!/usr/bin/env python3
 """Diff two dump_profile --json snapshots, worst regression first.
 
-    dump_profile --json before.json      (in the game, or --json and keep
-                                          the log line: this reads either)
-    tools/profile_diff.py before.json after.json
     tools/profile_diff.py before.json after.json --fail-over-ms 0.5
 
-Systems are compared by average milliseconds per frame, not per call: a
-zone that got cheaper and runs three times as often is a regression, and
-per-call means hide exactly that. Added and removed systems count at full
-weight. Percentages ride along for reading, but sorting and the failure
-threshold are absolute milliseconds, because 400% of 0.01 ms is noise
-and 4% of 12 ms is the frame.
+Systems compare by average ms per frame, not per call, so a cheaper zone
+running more often still shows. A log file holding the dump also reads.
 """
 
 from __future__ import annotations
@@ -28,9 +21,7 @@ def load_snapshot(path: str) -> dict:
         data = json.loads(text)
     except json.JSONDecodeError:
         data = None
-        # A log file: dump_profile --json without a path logs one JSON
-        # object on its own line, behind whatever prefix the logger adds.
-        # The last such line wins, because that is the dump the run ended on.
+        # Log file: last JSON dump line wins.
         for line in text.splitlines():
             start = line.find('{"frames"')
             if start < 0:
@@ -83,12 +74,10 @@ def diff(before: dict, after: dict) -> dict:
             "delta": (new["value"] - old["value"]) if old and new else None,
         })
 
-    frame = {}
-    for field in ("frames", "fps", "average_frame_ms", "p50_ms", "p95_ms",
-                  "p99_ms", "average_systems_ms", "average_present_ms",
-                  "average_outside_ms"):
-        if field in before or field in after:
-            frame[field] = {"before": before.get(field), "after": after.get(field)}
+    frame = {f: {"before": before.get(f), "after": after.get(f)}
+             for f in ("frames", "fps", "average_frame_ms", "p50_ms", "p95_ms",
+                       "p99_ms", "average_systems_ms", "average_present_ms",
+                       "average_outside_ms") if f in before or f in after}
     return {"frame": frame, "systems": systems, "counters": counters}
 
 

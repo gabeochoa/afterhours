@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 """Tests for profile_diff. Run: python3 -m unittest test_profile_diff (in tools/)."""
-from __future__ import annotations
-
 import json
 import subprocess
 import sys
@@ -19,9 +17,7 @@ def snapshot(systems, frame=16.0, counters=()):
         "frames": 600, "fps": 62.5, "average_frame_ms": frame,
         "p50_ms": frame, "p95_ms": frame + 2, "p99_ms": frame + 4,
         "systems": [
-            {"name": n, "phase": p, "mean_ms": ms, "average_frame_ms": ms,
-             "recent_average_frame_ms": ms, "peak_frame_ms": ms,
-             "last_frame_ms": ms, "calls": c}
+            {"name": n, "phase": p, "average_frame_ms": ms, "calls": c}
             for n, p, ms, c in systems],
         "counters": [{"name": n, "unit": u, "value": v} for n, u, v in counters],
     }
@@ -38,12 +34,10 @@ AFTER = snapshot([("grass", "render", 6.0, 1800), ("ai", "update", 0.05, 600),
 class ProfileDiff(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
         self.root = Path(self.dir.name)
         (self.root / "before.json").write_text(json.dumps(BEFORE))
         (self.root / "after.json").write_text(json.dumps(AFTER))
-
-    def tearDown(self):
-        self.dir.cleanup()
 
     def run_tool(self, *args):
         return subprocess.run(
@@ -54,7 +48,6 @@ class ProfileDiff(unittest.TestCase):
     def test_sorted_by_absolute_regression(self):
         result = profile_diff.diff(BEFORE, AFTER)
         names = [s["name"] for s in result["systems"]]
-        # grass +2.0, new +0.5, ai +0.04 (400% and still noise), gone -1.0
         self.assertEqual(names, ["grass", "new", "ai", "gone"])
         self.assertEqual(result["systems"][1]["status"], "added")
         self.assertEqual(result["systems"][3]["status"], "removed")

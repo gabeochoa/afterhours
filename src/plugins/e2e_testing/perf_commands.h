@@ -157,8 +157,6 @@ struct HandleDumpProfileCommand : System<PendingE2ECommand> {
             const std::string &arg = cmd.args[i];
             if (arg == "--json") {
                 want_json = true;
-                // dump_profile --json PATH: the path is the next word when
-                // it is not a flag. Without one the JSON is logged, as before.
                 if (i + 1 < cmd.args.size() &&
                     !cmd.args[i + 1].starts_with("--"))
                     json_path = cmd.args[++i];
@@ -200,13 +198,9 @@ struct HandleDumpProfileCommand : System<PendingE2ECommand> {
                 if (path.has_parent_path())
                     std::filesystem::create_directories(path.parent_path(), ec);
                 std::ofstream out(path);
-                if (!out) {
-                    cmd.fail("dump_profile --json: cannot write '" + json_path + "'");
-                    return;
-                }
                 out << text << '\n';
                 if (!out) {
-                    cmd.fail("dump_profile --json: write failed for '" + json_path + "'");
+                    cmd.fail("dump_profile --json: cannot write '" + json_path + "'");
                     return;
                 }
                 log_info("dump_profile: wrote {}", json_path);
