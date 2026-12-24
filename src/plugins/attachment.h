@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -10,6 +11,7 @@
 #include "../core/base_component.h"
 #include "../developer.h"
 #include "../ecs.h"
+#include "math3d.h"
 
 namespace afterhours {
 
@@ -24,10 +26,33 @@ struct HasPose2D : BaseComponent {
   HasPose2D(float x, float y, float a = 0.f) : pose{x, y, a} {}
 };
 
+struct Pose3D {
+  Vec3 position{0.f, 0.f, 0.f};
+  Quat rotation{0.f, 0.f, 0.f, 1.f};
+  Vec3 scale{1.f, 1.f, 1.f};
+};
+
+struct HasPose3D : BaseComponent {
+  Pose3D pose;
+  HasPose3D() = default;
+  explicit HasPose3D(Pose3D p) : pose(p) {}
+};
+
+struct HasVelocity3D : BaseComponent {
+  Vec3 linear{0.f, 0.f, 0.f};
+  Vec3 angular{0.f, 0.f, 0.f}; // radians a second, world axes
+};
+
+struct HasSockets : BaseComponent {
+  std::map<std::string, Pose3D> sockets;
+  std::map<std::string, Pose2D> sockets_2d;
+};
+
 struct AttachedTo : BaseComponent {
   EntityID parent = -1;
   std::string socket;
   Pose2D local;
+  std::optional<Pose3D> local_3d;
   [[nodiscard]] bool attached() const { return parent >= 0; }
 };
 
@@ -63,6 +88,7 @@ inline bool attach(Entity &child, Entity &parent, Pose2D local = {},
   rel.parent = parent.id;
   rel.socket = std::move(socket);
   rel.local = local;
+  rel.local_3d.reset();
   return true;
 }
 
@@ -108,6 +134,114 @@ inline std::optional<Pose2D> world_pose(const EntityCollection &ec,
   }
   if (e.has<HasPose2D>()) return e.get<HasPose2D>().pose;
   return std::nullopt;
+}
+
+
+inline Pose3D compose(const Pose3D &parent, const Pose3D &local) {
+  const Vec3 moved = vector3_rotate_by_quaternion(
+      vector3_multiply(local.position, parent.scale), parent.rotation);
+  return {vector3_add(parent.position, moved),
+          quaternion_normalize(
+              quaternion_multiply(parent.rotation, local.rotation)),
+          vector3_multiply(parent.scale, local.scale)};
+}
+
+inline bool attach_3d(EntityCollection &ec, Entity &child, Entity &parent,
+                      Pose3D local = {}, std::string socket = "",
+                      const Filter &filter = nullptr) {
+  if (!attach(ec, child, parent, {}, std::move(socket), filter))
+    return false;
+  child.get<AttachedTo>().local_3d = local;
+  return true;
+}
+
+inline std::optional<EntityID> held_in_socket(const EntityCollection &ec,
+                                              EntityID parent,
+                                              const std::string &socket) {
+  for (auto &sp : ec.get_entities())
+    if (sp && is_attached(*sp) && sp->get<AttachedTo>().parent == parent &&
+        sp->get<AttachedTo>().socket == socket)
+      return sp->id;
+  return std::nullopt;
+}
+
+template <typename T>
+std::optional<EntityID> held_by(const EntityCollection &ec, EntityID parent) {
+  for (EntityID child : children_of(ec, parent)) {
+    const OptEntity e = find(ec, child);
+    if (e && e->has<T>())
+      return child;
+  }
+  return std::nullopt;
+}
+
+inline bool attach_to_socket(EntityCollection &ec, Entity &child,
+                             Entity &parent, const std::string &socket,
+                             const Filter &filter = nullptr) {
+  if (!parent.has<HasSockets>())
+    return false;
+  const auto &sockets = parent.get<HasSockets>();
+  if (const auto held = held_in_socket(ec, parent.id, socket);
+      held && *held != child.id)
+    return false;
+  if (const auto it = sockets.sockets.find(socket);
+      it != sockets.sockets.end())
+    return attach_3d(ec, child, parent, it->second, socket, filter);
+  if (const auto it = sockets.sockets_2d.find(socket);
+      it != sockets.sockets_2d.end())
+    return attach(ec, child, parent, it->second, socket, filter);
+  return false;
+}
+
+inline std::optional<Pose3D> world_pose_3d(const EntityCollection &ec,
+                                           const Entity &e, int depth = 0) {
+  if (depth > 64) return std::nullopt;
+  if (is_attached(e) && e.get<AttachedTo>().local_3d) {
+    const OptEntity p = find(ec, e.get<AttachedTo>().parent);
+    if (!p) return std::nullopt;
+    auto pw = world_pose_3d(ec, p.asE(), depth + 1);
+    if (!pw) return std::nullopt;
+    return compose(*pw, *e.get<AttachedTo>().local_3d);
+  }
+  if (e.has<HasPose3D>()) return e.get<HasPose3D>().pose;
+  return std::nullopt;
+}
+
+struct Velocity3D {
+  Vec3 linear{0.f, 0.f, 0.f};
+  Vec3 angular{0.f, 0.f, 0.f};
+};
+
+inline Velocity3D world_velocity(const EntityCollection &ec, const Entity &e,
+                                 int depth = 0) {
+  if (depth <= 64 && is_attached(e) && e.get<AttachedTo>().local_3d) {
+    if (const OptEntity p = find(ec, e.get<AttachedTo>().parent)) {
+      Velocity3D v = world_velocity(ec, p.asE(), depth + 1);
+      const auto mine = world_pose_3d(ec, e);
+      const auto theirs = world_pose_3d(ec, p.asE());
+      if (mine && theirs) {
+        const Vec3 r = vector3_subtract(mine->position, theirs->position);
+        v.linear = vector3_add(v.linear, vector3_cross_product(v.angular, r));
+      }
+      return v;
+    }
+  }
+  if (e.has<HasVelocity3D>())
+    return {e.get<HasVelocity3D>().linear, e.get<HasVelocity3D>().angular};
+  return {};
+}
+
+inline bool detach_inheriting(EntityCollection &ec, Entity &child) {
+  const auto pose = world_pose_3d(ec, child);
+  if (!pose || !is_attached(child))
+    return false;
+  const Velocity3D velocity = world_velocity(ec, child);
+  child.addComponentIfMissing<HasPose3D>().pose = *pose;
+  auto &v = child.addComponentIfMissing<HasVelocity3D>();
+  v.linear = velocity.linear;
+  v.angular = velocity.angular;
+  detach(child);
+  return true;
 }
 
 inline int prune(EntityCollection &ec) {

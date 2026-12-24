@@ -362,6 +362,7 @@ lighting_zones_test \
 	focus_cache_test \
 	cleanup_order_test \
 	attachment_test \
+	attachment_3d_test \
 	canonical_snapshot_test \
 	event_phases_test \
 	draw_only_test \
@@ -600,6 +601,7 @@ RAYLIB_TESTS := \
 	headless_fallback_test \
 	raylib_fallback_test \
 	models_test \
+	attachment_3d_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
