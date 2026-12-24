@@ -5,6 +5,7 @@
 #include <bitset>
 #include <chrono>
 #include <fstream>
+#include <map>
 #include <string>
 #include <utility>
 
@@ -404,11 +405,25 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
 
   config.flex_direction = FlexDirection::Row;
   config.with_color_usage(Theme::Usage::None);
+  if (config.draggable_tabs) {
+    // The strip is a drag group of its own, so a list item cannot be dropped
+    // into it and become a tab. A caller who wants tabs to move between
+    // strips names both strips and lists them in with_drag_accept_from.
+    if (config.drag_group_id.empty())
+      config.drag_group_id = fmt::format("tabs:{}", entity.id);
+    if (!config.drag_accept_from)
+      config.drag_accept_from = std::vector<std::string>{config.drag_group_id};
+    config.with_draggable_children();
+  }
   init_component(ctx, ep_pair, config, ComponentType::TabContainer, false,
                  "tab_container");
 
   bool changed = false;
 
+  // A draggable tab keeps its entity across a reorder, so the flying preview
+  // is that tab and not whichever one took its index. Duplicate labels get
+  // an occurrence number, which is the best identity a label list can offer.
+  std::map<std::string, int> tab_seen;
   size_t i = 0;
   for (const auto &label : tab_labels) {
     bool is_active = (i == active_tab);
@@ -447,7 +462,15 @@ ElementResult tab_container(HasUIContext auto &ctx, EntityParent ep_pair,
     if (is_active)
       tab_config.apply_overrides_from(active_config);
 
-    auto tab = button(ctx, mk(entity, i), tab_config);
+    // A click still switches tabs: is_mouse_click already requires that the
+    // press did not move, so a drag cannot also select where it started.
+    auto tab = button(
+        ctx,
+        config.draggable_tabs
+            ? mk_item(entity, fmt::format("{}#{}", label,
+                                          tab_seen[std::string(label)]++))
+            : mk(entity, static_cast<EntityID>(i)),
+        tab_config);
     // Content-fit floor: never shrink a tab below its label width (+ padding).
     tab.ent().template get<UIComponent>().set_min_width(
         Size{Dim::Text, 0.f, 1.f});

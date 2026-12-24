@@ -197,8 +197,23 @@ void draw_drag_preview(Entity &overlay, Draw draw) {
   const EntityID parent = root.parent;
   const bool had_opacity = source.asE().has<HasOpacity>();
   const float original_opacity = had_opacity ? source.asE().get<HasOpacity>().value : 1.f;
+  const auto &preview = overlay.get<HasDragPreview>();
+  // A settling drop hides the landed item, so put its own opacity back for
+  // the effective walk rather than painting an invisible preview.
+  if (preview.source_opacity >= 0.f)
+    source.asE().addComponentIfMissing<HasOpacity>().value = preview.source_opacity;
   const float opacity = compute_effective_opacity(source.asE());
   source.asE().addComponentIfMissing<HasOpacity>().value = opacity;
+  const bool had_mods = source.asE().has<HasUIModifiers>();
+  const float original_scale = had_mods ? source.asE().get<HasUIModifiers>().scale : 1.f;
+  const float original_rotation = had_mods ? source.asE().get<HasUIModifiers>().rotation : 0.f;
+  if (preview.scale != 1.f || preview.rotation != 0.f) {
+    auto &mods = source.asE().addComponentIfMissing<HasUIModifiers>();
+    mods.scale *= preview.scale;
+    mods.rotation += preview.rotation;
+  }
+  const bool added_shadow = preview.shadow && !source.asE().has<HasShadow>();
+  if (added_shadow) source.asE().addComponent<HasShadow>(Shadow::soft());
   root.parent = -1;
   const auto visit = [&](auto &&self, Entity &entity, bool first) -> void {
     auto &cmp = entity.get<UIComponent>();
@@ -218,6 +233,12 @@ void draw_drag_preview(Entity &overlay, Draw draw) {
   };
   visit(visit, source.asE(), true);
   root.parent = parent;
+  if (added_shadow) source.asE().removeComponent<HasShadow>();
+  if (had_mods) {
+    source.asE().get<HasUIModifiers>().scale = original_scale;
+    source.asE().get<HasUIModifiers>().rotation = original_rotation;
+  }
+  else source.asE().removeComponentIfExists<HasUIModifiers>();
   if (had_opacity) source.asE().get<HasOpacity>().value = original_opacity;
   else source.asE().removeComponent<HasOpacity>();
 }

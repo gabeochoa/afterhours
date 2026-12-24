@@ -200,8 +200,9 @@ inline UI_UUID hash_call_site(EntityID parent_id, EntityID otherID,
 // built, and report whether the slot changed item.
 inline EntityParent mk_impl(Entity &parent, EntityID otherID, size_t key,
                             bool has_key, bool *key_changed_out,
-                            const std::source_location &location) {
-  UI_UUID hash = hash_call_site(parent.id, otherID, location);
+                            const std::source_location &location);
+inline EntityParent mk_impl_hash(Entity &parent, UI_UUID hash, size_t key,
+                                 bool has_key, bool *key_changed_out) {
 
   if (key_changed_out)
     *key_changed_out = false;
@@ -216,6 +217,13 @@ inline EntityParent mk_impl(Entity &parent, EntityID otherID, size_t key,
           *key_changed_out = true;
         record.key = key;
         ui_element_keys[record.id] = key;
+      }
+      if (record.parent_id != parent.id) {
+        // mk_item() moved it. Retirement should follow the new parent, or
+        // retiring the old list would take a card that now lives elsewhere.
+        unlink_ui_child(record.parent_id, record.id);
+        record.parent_id = parent.id;
+        link_ui_child(parent.id, record.id);
       }
       log_trace("Reusing element {} for {}", hash, record.id);
       return {*sp, parent};
@@ -238,10 +246,35 @@ inline EntityParent mk_impl(Entity &parent, EntityID otherID, size_t key,
   return {entity, parent};
 }
 
+inline EntityParent mk_impl(Entity &parent, EntityID otherID, size_t key,
+                            bool has_key, bool *key_changed_out,
+                            const std::source_location &location) {
+  return mk_impl_hash(parent, hash_call_site(parent.id, otherID, location),
+                      key, has_key, key_changed_out);
+}
+
 inline EntityParent
 mk(Entity &parent, EntityID otherID,
    const std::source_location location) {
   return mk_impl(parent, otherID, 0, false, nullptr, location);
+}
+
+// An element that belongs to an item rather than a place in the tree. mk()
+// hashes the parent in, so a card dropped into another list came back as a
+// different entity: the drag preview pointed at a subtree nobody built any
+// more and painted a blank card next to the real one. mk_item() hashes the
+// call site and the item key only, and re-links retirement when the parent
+// changes. Keys need to be unique at that call site, and stable for the item.
+inline EntityParent
+mk_item(Entity &parent, std::string_view item_key,
+        const std::source_location location = std::source_location::current()) {
+  UI_UUID hash = hash_call_site(-777, -777, location);
+  for (char c : item_key) {
+    hash ^= static_cast<unsigned char>(c);
+    hash *= 1099511628211ull;
+  }
+  return mk_impl_hash(parent, hash, std::hash<std::string_view>{}(item_key),
+                      true, nullptr);
 }
 
 inline EntityParent mk_instance(Entity &parent, EntityID instance_key,
