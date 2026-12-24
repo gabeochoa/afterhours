@@ -55,13 +55,6 @@ struct toast : developer::Plugin {
         }
     }
 
-    // How one toast looks, decided when it is sent. Toasts are not rebuilt
-    // every frame, so before this a caller who wanted a wider toast, their
-    // own face, or no [!] prefix reached into the returned entity and edited
-    // components the layout system also writes -- and the next screen's
-    // defaults could still be the ones it measured with. Every field is
-    // optional: unset means the level, theme and defaults answer, exactly
-    // as they did.
     struct ToastStyle {
         std::optional<Color> background;
         std::optional<Color> text;
@@ -70,9 +63,7 @@ struct toast : developer::Plugin {
         std::optional<ui::Size> font_size;
         std::optional<ui::Size> width;
         std::optional<float> corner_radius;
-        // The text prefix. Unset keeps the level's; an empty string is how
-        // a warning stops saying [!].
-        std::optional<std::string> icon;
+        std::optional<std::string> icon; // empty drops the level prefix
         std::optional<int> render_layer;
         std::optional<std::string> debug_name;
     };
@@ -160,8 +151,6 @@ struct toast : developer::Plugin {
                 entity.get<HasColor>().fetch_fn = nullptr;
                 entity.get<HasColor>().set(*style.background);
                 entity.get<Toast>().custom_color = *style.background;
-                // Text was contrasted against the level colour; a new fill
-                // without a new ink gets contrasted again.
                 if (!style.text && entity.has<HasLabel>())
                     entity.get<HasLabel>().explicit_text_color =
                         colors::auto_text_color(*style.background, ctx.theme.font,
@@ -208,9 +197,6 @@ struct toast : developer::Plugin {
                       existing.custom_color.b == custom_color.b && existing.custom_color.a == custom_color.a))) {
                     existing.elapsed = 0.f;
                     existing.duration = duration;
-                    // The same toast sent again in new clothes wears them:
-                    // dedupe is about not stacking duplicates, not about
-                    // ignoring the second call.
                     apply_style(ctx, entity, style);
                     return {true, entity};
                 }

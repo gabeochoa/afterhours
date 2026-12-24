@@ -3,8 +3,6 @@
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/toast.h>
 
-#include <filesystem>
-#include <fstream>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -30,6 +28,7 @@ struct CtxSingleton {
 TEST(a_toast_is_styled_when_it_is_sent) {
   ImmTestHarness h;
   const Color fill{24, 28, 40, 255};
+  toast::position = toast::Position::BottomCenter;
   auto notice = toast::send_warning(
       h.context(), "Disk almost full", 30.f,
       {.background = fill,
@@ -49,8 +48,6 @@ TEST(a_toast_is_styled_when_it_is_sent) {
   CHECK_APPROX(*notice.ent().get<HasRoundedCorners>().radius_px, 16.f);
   CHECK(notice.ent().get<toast::Toast>().render_layer == 7);
   CHECK(notice.ent().get<UIComponentDebug>().name() == "disk_toast");
-  // A new fill without a new ink gets contrasted again, not left with the
-  // ink the warning colour needed.
   const auto ink = notice.ent().get<HasLabel>().explicit_text_color;
   CHECK(ink.has_value() && colors::contrast_ratio(*ink, fill) >= 4.5f);
 }
@@ -91,65 +88,35 @@ TEST(styled_width_survives_layout_and_wrapping) {
   CHECK(wide.cmp().rect().width > toast::resolve_size(toast::WIDTH, 800, 600));
 }
 
-TEST(render_styled_toasts_to_png) {
+TEST(styled_toast_pixels_carry_the_fill) {
   ImmTestHarness h;
   CtxSingleton guard(h);
   h.begin_frame();
-  div(h.context(), mk(h.root(), 0),
-      ComponentConfig{}
-          .with_size(ComponentSize{pixels(800.f), pixels(600.f)})
-          .with_custom_background(Color{16, 19, 26, 255})
-          .with_debug_name("shot_root"));
-  div(h.context(), mk(h.root(), 1),
-      ComponentConfig{}
-          .with_label("Toasts, styled at send")
-          .with_size(ComponentSize{pixels(460.f), pixels(32.f)})
-          .with_absolute_position(40, 36)
-          .with_custom_text_color(Color{238, 242, 250, 255})
-          .with_font_size(pixels(26.f)));
-  // Toasts live in the default collection and outlive a harness.
   for (Entity &e : EntityQuery().whereHasComponent<toast::Toast>().gen())
     e.cleanup = true;
   EntityHelper::merge_entity_arrays();
-  toast::position = toast::Position::BottomCenter;
-  toast::send_success(h.context(), "Saved", 30.f);
-  toast::send_warning(h.context(), "Disk almost full", 30.f,
-                      {.background = Color{24, 28, 40, 255},
-                       .border = Color{240, 180, 60, 255},
-                       .font_size = pixels(19.f),
-                       .width = pixels(460.f),
-                       .corner_radius = 16.f,
-                       .icon = std::string("")});
-  toast::send(h.context(), "Deploy finished in 4m 12s", toast::Level::Custom,
-              30.f,
-              {.background = Color{52, 110, 240, 255},
-               .width = pixels(520.f),
-               .corner_radius = 24.f,
-               .icon = std::string("OK")});
+  auto notice = toast::send(h.context(), "Deploy finished", toast::Level::Custom,
+                            30.f, {.background = Color{52, 110, 240, 255},
+                                   .width = pixels(520.f)});
   EntityHelper::merge_entity_arrays();
   h.layout_only();
-  toast::ToastLayoutSystem<ui_test::TestInputAction> layout;
-  layout.once(0.f);
-
+  toast::ToastLayoutSystem<ui_test::TestInputAction>{}.once(0.f);
   FontManager fonts;
   fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
   fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
   graphics::begin_frame();
-  graphics::clear_background(Color{16, 19, 26, 255});
+  graphics::clear_background(Color{0, 0, 0, 255});
   RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
       h.root(), h.context(), fonts, 0.f);
   graphics::end_frame();
-  auto png = capture_render_texture_png(graphics::get_render_texture());
-  CHECK(png.has_value());
-  if (!png)
-    return;
-  std::filesystem::create_directories("/tmp/ah-wm-ui-shots");
-  const std::filesystem::path out = "/tmp/ah-wm-ui-shots/wm-toast-style.png";
-  std::ofstream file(out, std::ios::binary);
-  file.write(reinterpret_cast<const char *>(png->bytes.data()),
-             static_cast<std::streamsize>(png->bytes.size()));
-  file.close();
-  CHECK(std::filesystem::file_size(out) > 1000);
+  auto capture = capture_render_texture_rgba(graphics::get_render_texture());
+  CHECK(capture.has_value());
+  if (!capture) return;
+  int blue = 0;
+  for (size_t i = 0; i + 2 < capture->pixels.size(); i += 4)
+    blue += capture->pixels[i + 2] > 200 && capture->pixels[i] < 100;
+  CHECK(blue > 5000);
+  CHECK_APPROX(notice.cmp().rect().width, 520.f);
 }
 
 int main() {
