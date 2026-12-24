@@ -1,7 +1,6 @@
 #pragma once
 
 #include <algorithm>
-#include <cmath>
 #include <optional>
 #include <string>
 
@@ -12,17 +11,12 @@
 #include "imm_components.h"
 
 namespace afterhours {
-
 namespace ui {
-
 namespace imm {
 
 enum struct DockEdge { Left, Right, Top, Bottom };
 
-/// What the caller keeps between frames, and probably in a settings file.
-/// `size` is the panel's preferred width or height in pixels() units; a
-/// container too small for it shows less without forgetting the preference,
-/// and collapsing doesn't touch it at all.
+// Caller-owned; size is preferred, so a squeeze does not forget it.
 struct DockPanelState {
   float size = 240.f;
   bool collapsed = false;
@@ -32,18 +26,13 @@ struct DockPanelConfig {
   DockEdge edge = DockEdge::Left;
   std::string title;
   float min_size = 120.f;
-  // Zero means no cap beyond what the container can spare.
-  float max_size = 0.f;
-  // Room the drag has to leave the main content. Zero lets a panel take
-  // everything the divider doesn't.
+  float max_size = 0.f; // 0: only the container caps it
   float min_content_size = 0.f;
   float collapsed_size = 32.f;
   float header_height = 36.f;
   float divider_thickness = 4.f;
   bool collapsible = true;
   bool resizable = true;
-  // Unset means the theme's surface. The container's own background stays
-  // the container's, so styling the editor doesn't repaint its panels.
   std::optional<Color> panel_color;
 };
 
@@ -52,37 +41,13 @@ struct DockPanelResult {
   bool toggled = false;
   bool resized = false;
   bool collapsed = false;
-  // What the panel actually got this frame, which a small container can
-  // make less than the state asked for.
-  float size = 0.f;
+  float size = 0.f; // what the panel actually got
 
   operator bool() const { return toggled || resized; }
   Entity &ent() const { return element.ent(); }
 };
 
-/// A panel docked to one edge of its container, with the rest of the room
-/// going to the main content.
-///
-/// ```cpp
-/// dock_panel(ctx, mk(root), state.outline,
-///            DockPanelConfig{.edge = DockEdge::Left, .title = "Outline"},
-///            [&](Entity &body) { /* outline rows */ },
-///            [&](Entity &content) { /* the document */ });
-/// ```
-///
-/// This is the small helper over `divider()` that apps kept re-deriving:
-/// which way a drag grows the panel on each edge, where the minima stop it,
-/// and what collapse does to the layout. It isn't a workspace -- panels
-/// don't move between edges, tab together, or float, and nesting calls is
-/// how you get a left panel with a bottom one inside the remaining room.
-///
-/// The panel clips its body, because a panel dragged narrow shouldn't paint
-/// rows over the document. The main content doesn't clip: it usually owns
-/// its own scrolling, and overlays hung off it would be the first casualty.
-/// A collapsed panel doesn't run its body callback at all and leaves no
-/// divider behind, only a strip with the way back in it. The config's debug
-/// name prefixes every part, which is how nested docks stay tellable apart
-/// in a layout dump.
+// Dock a clipped panel to one edge; collapsed skips its body callback.
 template <typename PanelBody, typename MainBody>
 DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
                            DockPanelState &state,
@@ -103,9 +68,7 @@ DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
   const std::string prefix =
       config.debug_name.empty() ? "dock_panel" : config.debug_name;
 
-  // Last frame's box, read before init overwrites anything. The drag clamp
-  // needs the container's extent and layout hasn't run yet; split_pane lives
-  // with the same lag, and a first frame simply has no container cap.
+  // Last frame's box: layout has not run, so a resize lags a frame.
   float extent = 0.f;
   if (entity.template has<UIComponent>()) {
     const Rectangle box = entity.template get<UIComponent>().rect();
@@ -120,11 +83,7 @@ DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
   init_component(ctx, ep_pair, config, ComponentType::Div, false,
                  "dock_panel");
 
-  // Reserving pairs doesn't touch layout order, so the panel, header and
-  // toggle can be known before anything builds. That matters on the right
-  // and bottom edges, where the content goes first: a collapse press read
-  // only when the panel finally builds would leave a divider standing for
-  // a frame.
+  // Reserve pairs first, so a right/bottom toggle lands this frame.
   auto panel_pair = mk(entity, 0);
   auto divider_pair = mk(entity, 1);
   auto content_pair = mk(entity, 2);
@@ -138,8 +97,7 @@ DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
   if (dock.collapsible && !config.disabled &&
       toggle_entity.template has<HasClickListener>() &&
       toggle_entity.template get<HasClickListener>().down) {
-    // Consumed here so the button below, which reads the same flag, can't
-    // flip it back.
+    // Consume the press so the button below cannot flip it back.
     toggle_entity.template get<HasClickListener>().down = false;
     state.collapsed = !state.collapsed;
     toggled = true;
@@ -162,19 +120,22 @@ DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
                     : ComponentSize{percent(1.f), pixels(size)};
   };
 
+  const auto part = [&](const char *suffix, ComponentSize size) {
+    return ComponentConfig::inherit_from(config, prefix + suffix)
+        .without_border()
+        .disable_rounded_corners()
+        .with_size(size)
+        .with_scaling_mode(mode);
+  };
+
   auto build_panel = [&] {
     auto panel =
         div(ctx, panel_pair,
-            ComponentConfig::inherit_from(config, prefix + "_panel")
-                .without_border()
-                .disable_rounded_corners()
-                .with_size(panel_size(shown))
-                .with_scaling_mode(mode)
+            part("_panel", panel_size(shown))
                 .with_flex_direction(FlexDirection::Column)
                 .with_overflow(Overflow::Hidden)
                 .with_custom_background(
-                    dock.panel_color.value_or(ctx.theme.surface))
-                .with_debug_name(prefix + "_panel"));
+                    dock.panel_color.value_or(ctx.theme.surface)));
     panel_built = &panel.ent();
 
     if (!dock.title.empty() || dock.collapsible) {
@@ -182,57 +143,29 @@ DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
           collapsed && !vertical ? shown : dock.header_height;
       auto header = div(
           ctx, header_pair,
-          ComponentConfig::inherit_from(config, prefix + "_header")
-              .without_border()
-              .disable_rounded_corners()
-              .with_size(ComponentSize{percent(1.f), pixels(header_h)})
-              .with_scaling_mode(mode)
+          part("_header", ComponentSize{percent(1.f), pixels(header_h)})
               .with_flex_direction(FlexDirection::Row)
               .with_align_items(AlignItems::Center)
-              .with_transparent_bg()
-              .with_debug_name(prefix + "_header"));
-      // A vertical strip has no room for a title it wouldn't clip to a
-      // letter or two; a horizontal one keeps it.
+              .with_transparent_bg());
       if (!dock.title.empty() && (!collapsed || !vertical))
         div(ctx, mk(header.ent(), 0),
-            ComponentConfig::inherit_from(config, prefix + "_title")
-                .without_border()
-                .disable_rounded_corners()
-                .with_size(ComponentSize{expand(), percent(1.f)})
-                .with_scaling_mode(mode)
+            part("_title", ComponentSize{expand(), percent(1.f)})
                 .with_transparent_bg()
                 .with_label(dock.title)
                 .with_alignment(TextAlignment::Left)
                 .with_text_inset(12.f, 0.f)
                 .with_ignore_pointer_events()
-                .with_skip_tabbing(true)
-                .with_debug_name(prefix + "_title"));
+                .with_skip_tabbing(true));
       if (dock.collapsible) {
-        // Toward the edge to put the panel away, away from it to bring it
-        // back.
-        const auto toward = dock.edge == DockEdge::Left
-                                ? polyline::ChevronDirection::Left
-                            : dock.edge == DockEdge::Right
-                                ? polyline::ChevronDirection::Right
-                            : dock.edge == DockEdge::Top
-                                ? polyline::ChevronDirection::Up
-                                : polyline::ChevronDirection::Down;
-        const auto away = dock.edge == DockEdge::Left
-                              ? polyline::ChevronDirection::Right
-                          : dock.edge == DockEdge::Right
-                              ? polyline::ChevronDirection::Left
-                          : dock.edge == DockEdge::Top
-                              ? polyline::ChevronDirection::Down
-                              : polyline::ChevronDirection::Up;
-        const auto direction = collapsed ? away : toward;
+        using Dir = polyline::ChevronDirection;
+        constexpr Dir toward[] = {Dir::Left, Dir::Right, Dir::Up, Dir::Down};
+        constexpr Dir away[] = {Dir::Right, Dir::Left, Dir::Down, Dir::Up};
+        const auto direction =
+            (collapsed ? away : toward)[static_cast<size_t>(dock.edge)];
         const Color chevron = config.custom_text_color.value_or(ctx.theme.font);
         button(
             ctx, toggle_pair,
-            ComponentConfig::inherit_from(config, prefix + "_toggle")
-                .without_border()
-                .disable_rounded_corners()
-                .with_size(ComponentSize{pixels(32.f), percent(1.f)})
-                .with_scaling_mode(mode)
+            part("_toggle", ComponentSize{pixels(32.f), percent(1.f)})
                 .with_transparent_bg()
                 .with_label("")
                 .with_accessible(AccessibleRole::Button,
@@ -240,7 +173,6 @@ DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
                                                                 : "Collapse",
                                              dock.title.empty() ? "panel"
                                                                 : dock.title))
-                .with_debug_name(prefix + "_toggle")
                 .with_on_draw_fg([direction, chevron](RectangleType r) {
                   const float size = std::min(r.width, r.height) * 0.42f;
                   polyline::draw_chevron_in_rect(
@@ -254,15 +186,10 @@ DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
     if (!collapsed) {
       auto body =
           div(ctx, mk(panel.ent(), 1),
-              ComponentConfig::inherit_from(config, prefix + "_body")
-                  .without_border()
-                  .disable_rounded_corners()
-                  .with_size(ComponentSize{percent(1.f), expand()})
-                  .with_scaling_mode(mode)
+              part("_body", ComponentSize{percent(1.f), expand()})
                   .with_flex_direction(FlexDirection::Column)
                   .with_overflow(Overflow::Hidden)
-                  .with_transparent_bg()
-                  .with_debug_name(prefix + "_body"));
+                  .with_transparent_bg());
       panel_body(body.ent());
     }
   };
@@ -271,16 +198,12 @@ DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
   auto build_divider = [&] {
     if (collapsed)
       return;
-    auto bar_config = ComponentConfig{}
-                          .with_size(vertical
-                                         ? ComponentSize{pixels(dock.divider_thickness),
-                                                         percent(1.f)}
-                                         : ComponentSize{percent(1.f),
-                                                         pixels(dock.divider_thickness)})
-                          .with_scaling_mode(mode)
-                          .with_custom_background(ctx.theme.subtle_border())
-                          .disable_rounded_corners()
-                          .with_debug_name(prefix + "_divider");
+    auto bar_config =
+        ComponentConfig{}.with_size(panel_size(dock.divider_thickness))
+            .with_scaling_mode(mode)
+            .with_custom_background(ctx.theme.subtle_border())
+            .disable_rounded_corners()
+            .with_debug_name(prefix + "_divider");
     if (!dock.resizable || config.disabled) {
       div(ctx, divider_pair, bar_config.with_skip_tabbing(true));
       return;
@@ -289,20 +212,15 @@ DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
         divider(ctx, divider_pair, vertical ? Axis::X : Axis::Y, bar_config);
     if (!bar)
       return;
-    // Mouse delta is resolved pixels; the state lives in pixels() units.
-    // A right or bottom panel grows as the bar moves the other way, which
-    // is the sign every hand-rolled copy eventually gets backwards once.
+    // Right/bottom panels grow as the bar moves the other way.
     const float delta = bar.template as<float>() / scale;
     const float wanted =
         std::clamp(shown + (panel_first ? delta : -delta), min_size, cap);
     resized = wanted != shown;
-    // The drag starts from what the panel actually got, so a container that
-    // was squeezing it doesn't leave the first stretch of the drag dead.
     state.size = wanted;
     shown = wanted;
+    // Left/top panels built already; resize in place to track the cursor.
     if (panel_built) {
-      // The panel built before the bar on the left and top edges; resize it
-      // in place so the bar tracks the cursor this frame, not the next.
       UIComponent &cmp = panel_built->template get<UIComponent>();
       if (vertical)
         cmp.set_desired_width(pixels(shown));
@@ -311,17 +229,13 @@ DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   };
 
+  // Content does not clip: it owns its scrolling and overlays.
   auto build_content = [&] {
     auto content =
         div(ctx, content_pair,
-            ComponentConfig::inherit_from(config, prefix + "_content")
-                .without_border()
-                .disable_rounded_corners()
-                .with_size(ComponentSize{expand(), expand()})
-                .with_scaling_mode(mode)
+            part("_content", ComponentSize{expand(), expand()})
                 .with_flex_direction(FlexDirection::Column)
-                .with_transparent_bg()
-                .with_debug_name(prefix + "_content"));
+                .with_transparent_bg());
     main_body(content.ent());
   };
 
@@ -339,8 +253,6 @@ DockPanelResult dock_panel(HasUIContext auto &ctx, EntityParent ep_pair,
                          resized, collapsed, shown};
 }
 
-}
-
-}
-
-}
+} // namespace imm
+} // namespace ui
+} // namespace afterhours

@@ -1,11 +1,3 @@
-// dock_panel_test.cpp
-// The four edges are where hand-rolled docks go wrong, usually the sign of
-// a right or bottom drag, so every edge gets its geometry and its drag
-// checked rather than one edge standing in for the rest. Collapse goes
-// through ResolveHitTarget and HandleClicks, clipping through real pixels
-// in both renderers, and the screenshot at the end is a nested editor whose
-// panels were actually dragged before it rendered.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/graphics.h>
@@ -21,6 +13,17 @@ using ui_test::ImmTestHarness;
 
 namespace {
 
+template <typename Renderer>
+void render_frame(ImmTestHarness &h, Color clear) {
+  FontManager fonts;
+  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
+  graphics::begin_frame();
+  graphics::clear_background(clear);
+  Renderer{}.for_each_with_derived(h.root(), h.context(), fonts, 0.f);
+  graphics::end_frame();
+}
+
 Entity &entity_for(UIComponent *cmp) {
   return UICollectionHolder::getEntityForID(cmp->id).asE();
 }
@@ -35,8 +38,7 @@ struct Fixture {
       ComponentSize{pixels(600.f), pixels(400.f)});
   int body_builds = 0;
 
-  // One call site for every frame: mk() hashes the source location, so a
-  // dock written on two lines is two docks and drags wouldn't carry over.
+  // One call site: mk() hashes location, so drags carry over.
   DockPanelResult frame() {
     auto result = dock_panel(
         h.context(), mk(h.root(), 0), state, cfg,
@@ -158,10 +160,10 @@ TEST(drags_grow_the_panel_the_way_the_edge_says) {
   {
     Fixture f;
     f.frame();
-    auto r = f.drag(60.f, 999.f); // vertical travel isn't this bar's business
+    auto r = f.drag(60.f, 999.f);
     CHECK(r.resized);
     CHECK_APPROX(f.state.size, 260.f);
-    CHECK_APPROX(f.panel().width, 260.f); // same frame, not the next
+    CHECK_APPROX(f.panel().width, 260.f);
     CHECK_APPROX(f.bar().x, 260.f);
   }
   {
@@ -200,7 +202,6 @@ TEST(minima_and_maxima_stop_the_drag) {
   f.drag(-1000.f, 0.f);
   CHECK_APPROX(f.state.size, 140.f);
   CHECK_APPROX(f.panel().width, 140.f);
-  // 600 of container, less the bar and the content's floor.
   f.drag(10000.f, 0.f);
   CHECK_APPROX(f.state.size, 496.f);
   CHECK_APPROX(f.content().width, 100.f);
@@ -209,7 +210,7 @@ TEST(minima_and_maxima_stop_the_drag) {
   }
   Fixture g;
   g.cfg.max_size = 240.f;
-  g.state.size = 20.f; // a stale setting below the floor
+  g.state.size = 20.f;
   g.frame();
   CHECK_APPROX(g.state.size, 140.f);
   g.drag(1000.f, 0.f);
@@ -225,9 +226,9 @@ TEST(collapse_and_expand_by_clicking_the_chevron) {
   CHECK(r.toggled && r.collapsed && r);
   CHECK_APPROX(f.panel().width, 32.f);
   CHECK_APPROX(f.content().x, 32.f);
-  CHECK_APPROX(f.content().width, 568.f); // no divider left standing
+  CHECK_APPROX(f.content().width, 568.f);
   CHECK(f.h.find("dock_panel")->children.size() == 2);
-  CHECK(f.body_builds == 1); // the body callback never ran collapsed
+  CHECK(f.body_builds == 1);
   CHECK_APPROX(f.state.size, 200.f);
 
   press_toggle(f);
@@ -236,8 +237,6 @@ TEST(collapse_and_expand_by_clicking_the_chevron) {
   CHECK_APPROX(f.panel().width, 200.f);
   CHECK(f.body_builds == 2);
   }
-  // A bottom strip keeps its title, and a press there still lands the same
-  // frame even though the content builds before the panel.
   Fixture g;
   g.cfg.edge = DockEdge::Bottom;
   g.cfg.title = "Problems";
@@ -258,11 +257,11 @@ TEST(a_small_container_squeezes_without_forgetting) {
   f.state.size = 240.f;
   f.frame();
   f.config.with_size(ComponentSize{pixels(300.f), pixels(400.f)});
-  f.again();            // extent is last frame's, like split_pane
+  f.again();
   auto squeezed = f.again();
   CHECK_APPROX(squeezed.size, 196.f);
   CHECK_APPROX(f.panel().width, 196.f);
-  CHECK_APPROX(f.state.size, 240.f); // preference survives the squeeze
+  CHECK_APPROX(f.state.size, 240.f);
   f.config.with_size(ComponentSize{pixels(600.f), pixels(400.f)});
   f.again();
   auto restored = f.again();
@@ -275,7 +274,7 @@ TEST(fixed_panels_have_no_header_or_drag) {
   f.cfg.title = "";
   f.cfg.collapsible = false;
   f.cfg.resizable = false;
-  f.state.collapsed = true; // nothing to collapse with, so it doesn't
+  f.state.collapsed = true;
   auto r = f.frame();
   CHECK(!r.collapsed);
   CHECK(f.body_builds == 1);
@@ -307,39 +306,27 @@ TEST(panel_content_clips_in_both_renderers) {
     h.layout_only();
   };
   frame();
-  FontManager fonts;
-  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
-  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
   auto sample = [](const auto &rgba, float x, float y) {
     const size_t i =
         (static_cast<size_t>(y) * rgba.width + static_cast<size_t>(x)) * 4;
     return Color{rgba.pixels[i], rgba.pixels[i + 1], rgba.pixels[i + 2],
                  rgba.pixels[i + 3]};
   };
-  auto check_pixels = [&](const char *) {
+  auto check_pixels = [&] {
     auto rgba = capture_render_texture_rgba(graphics::get_render_texture());
     CHECK(rgba.has_value());
     if (!rgba)
       return;
-    // Inside the panel the wide row paints; past the divider it doesn't.
     CHECK(sample(*rgba, 60.f, 56.f).r > 180);
     Color outside = sample(*rgba, 260.f, 56.f);
     CHECK(outside.r == editor.r && outside.g == editor.g);
   };
-  graphics::begin_frame();
-  graphics::clear_background(editor);
-  RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
-      h.root(), h.context(), fonts, 0.f);
-  graphics::end_frame();
-  check_pixels("imm");
+  render_frame<RenderImm<ui_test::TestInputAction>>(h, editor);
+  check_pixels();
   h.begin_frame();
   frame();
-  graphics::begin_frame();
-  graphics::clear_background(editor);
-  RenderBatched<ui_test::TestInputAction>{}.for_each_with_derived(
-      h.root(), h.context(), fonts, 0.f);
-  graphics::end_frame();
-  check_pixels("batched");
+  render_frame<RenderBatched<ui_test::TestInputAction>>(h, editor);
+  check_pixels();
 }
 
 TEST(render_left_and_bottom_docks_to_png) {
@@ -384,7 +371,6 @@ TEST(render_left_and_bottom_docks_to_png) {
             .with_custom_text_color(ink)
             .with_font_size(pixels(23.f)));
 
-    // An editor with its outline pulled wider and Problems put away.
     static const char *outline_rows[] = {
         "The harbour office", "  November", "  The frozen ink",
         "  A letter arrives", "  What the tide took", "December"};
@@ -427,7 +413,6 @@ TEST(render_left_and_bottom_docks_to_png) {
             .with_border(Color{58, 70, 92, 255}, pixels(1.f))
             .with_debug_name("outline"));
 
-    // The same helper on the bottom edge, opened taller than it started.
     static const char *short_doc[] = {"A gutter that scrolls with the page",
                                       "is a small thing."};
     static const char *console_rows[] = {
@@ -471,14 +456,7 @@ TEST(render_left_and_bottom_docks_to_png) {
   CHECK_APPROX(h.find("problems_panel")->rect().height, 32.f);
   CHECK_APPROX(h.find("console_panel")->rect().height, 112.f);
 
-  FontManager fonts;
-  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
-  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
-  graphics::begin_frame();
-  graphics::clear_background(bg);
-  RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
-      h.root(), h.context(), fonts, 0.f);
-  graphics::end_frame();
+  render_frame<RenderImm<ui_test::TestInputAction>>(h, bg);
   auto png = capture_render_texture_png(graphics::get_render_texture());
   CHECK(png.has_value());
   if (png) {
