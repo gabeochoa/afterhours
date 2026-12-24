@@ -390,7 +390,6 @@ fs::path files::get_documents_path() {
   log_error("@notimplemented files::get_documents_path on Emscripten");
   return {};
 #else
-  // platform_folders.h has non-inline defs: include only here.
   return fs::path(sago::getDocumentsFolder());
 #endif
 }
