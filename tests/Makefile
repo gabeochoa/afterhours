@@ -495,6 +495,8 @@ lighting_zones_test \
 	padding_empty_test \
 	mouse_pre_event_test
 
+ALL_TESTS += scene_lights_16_test
+
 # .app packaging is macOS-only, and the test shells out to plutil.
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += bundle_test
@@ -545,6 +547,8 @@ ALL_TESTS += opaque_present_test
 
 RAYLIB_TESTS := \
 	vao_test
+
+RAYLIB_TESTS += scene_lights_16_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
