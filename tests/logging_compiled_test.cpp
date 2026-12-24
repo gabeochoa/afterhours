@@ -1,15 +1,8 @@
-// logging_compiled_test.cpp
-// AFTER_HOURS_COMPILED_LOGGING, with src/logging.cpp and a second TU in the
-// target (see tests/Makefile).
-//
-// Moving the sink out of the header is only worth anything if the TUs still
-// share one logger: one level, one sink, one throttle map, and arguments
-// formatted by the TU that never saw their types. A custom formatter is the
-// case that would break if the erasure were wrong, and a formatter that
-// counts its calls shows a suppressed or throttled log never formats.
+// Compiled logging must still share level, sink and throttle map across TUs.
 
 #include <afterhours/src/logging.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <format>
@@ -39,20 +32,10 @@ void capture_sink(const char *level, const char *message) {
   captured.emplace_back(std::string(level) + " " + message);
 }
 
-bool captured_has(const std::string &line) {
-  for (const auto &l : captured)
-    if (l == line)
-      return true;
-  return false;
-}
-
 int captured_count(const std::string &line) {
-  int count = 0;
-  for (const auto &l : captured)
-    if (l == line)
-      count++;
-  return count;
+  return static_cast<int>(std::count(captured.begin(), captured.end(), line));
 }
+bool captured_has(const std::string &line) { return captured_count(line) != 0; }
 
 int formats = 0;
 
@@ -97,7 +80,6 @@ int main() {
   log_v(LogSeverity::LOG_WARN, std::string_view{"already formatted"});
   check(captured_has("[WARN] already formatted"), "log_v takes a message as it is");
 
-  // One level for the target, set here and obeyed over there.
   set_log_level(LogSeverity::LOG_ERROR);
   captured.clear();
   logging_compiled_probe_log();

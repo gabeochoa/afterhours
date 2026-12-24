@@ -96,22 +96,7 @@ inline void log_once_per(Duration, int, const char *, Args &&...) {}
 #include <string_view>
 #include <type_traits>
 
-// C++20 format-based logging with {} placeholders.
-//
-// The templates here do the part that has to happen at the call site:
-// compile-time format checking, the level test, and building the format
-// arguments. Formatting, the stream, the sink, and the throttle map are
-// behind type-erased functions, so a TU's log calls do not each instantiate
-// std::format's core and log_once_per does not get a map per argument pack.
-//
-// Those functions are inline by default, so header-only keeps working with
-// nothing to link. Define AFTER_HOURS_COMPILED_LOGGING for the whole target
-// and compile src/logging.cpp once to move them out of every other TU
-// instead. The define belongs on the command line, not in a source file:
-// a TU that sees it and a TU that does not disagree about whether these
-// functions are inline. <format> stays either way, because the call site
-// checking is the point of the API; AFTER_HOURS_LEAN_LOGGING is still the
-// way to give that up.
+// AFTER_HOURS_COMPILED_LOGGING (command line, target-wide) moves sink to logging.cpp.
 #if defined(AFTER_HOURS_LOGGING_IMPLEMENTATION)
 #define AFTER_HOURS_LOG_DEF
 #define AFTER_HOURS_LOG_BODIES 1
@@ -148,9 +133,7 @@ AFTER_HOURS_LOG_DEF void log_v(LogSeverity level, std::string_view message);
 
 namespace detail {
 
-// The sink. `args` points into the caller's frame, so these format before
-// they return and store nothing of it. A throttled log_once_per never
-// formats at all.
+// args points into caller's frame: format before returning, store nothing.
 AFTER_HOURS_LOG_DEF void log_erased(LogSeverity level, std::string_view fmt,
                                     std::format_args args);
 AFTER_HOURS_LOG_DEF void log_once_erased(LogSeverity level,
@@ -281,8 +264,7 @@ template <typename... Args> struct once_format_string {
 
 // The int is a VENDOR_LOG_* level. Throttling keys on the call site and
 // the format text, so two warnings never share a window just because
-// they share a level. The map behind it is one map now, not one per
-// duration and argument pack.
+// they share a level.
 template <typename Duration, typename... Args>
 inline void log_once_per(
     Duration interval, int vendor_level,

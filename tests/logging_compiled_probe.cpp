@@ -1,5 +1,4 @@
-// The other TU in logging_compiled_test. It includes logging.h and nothing
-// else of the library, which is the shape of a game file that only logs.
+// Second TU: logging.h only, like a game file that only logs.
 
 #include <afterhours/src/logging.h>
 
