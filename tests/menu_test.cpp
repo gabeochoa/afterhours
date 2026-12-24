@@ -1211,4 +1211,200 @@ TEST(short_menu_needs_no_scroll_view) {
                  __LINE__);
 }
 
+
+namespace {
+Entity *named_entity(ImmTestHarness &h, const std::string &name) {
+  h.coll.merge_entity_arrays();
+  for (auto &e : h.coll.get_entities())
+    if (e && e->has<UIComponentDebug>() &&
+        e->get<UIComponentDebug>().name() == name)
+      return e.get();
+  return nullptr;
+}
+MenuMotion slow_menu() { return {.enter_seconds = 0.6f, .exit_seconds = 0.45f, .from_scale = 0.8f}; }
+} // namespace
+
+TEST(menu_grows_from_its_anchor_even_when_clamped_and_flipped) {
+  ImmTestHarness h;
+  h.context().dt = 1.f / 60.f;
+  bool open = true;
+  auto emit = [&] {
+    return menu_list(h.context(), mk(h.root(), 0), sample(),
+                     RectangleType{680, 100, 100, 30}, open,
+                     overlay::Placement::Below,
+                     ComponentConfig{}.with_size(
+                         ComponentSize{pixels(180), pixels(28)}),
+                     slow_menu());
+  };
+  h.begin_frame(); emit(); h.layout_only();
+  Entity *panel = named_entity(h, "menu_list");
+  CHECK(panel != nullptr);
+  if (!panel) return;
+  CHECK_APPROX(panel->get<HasOpacity>().value, 0.f);
+  CHECK(std::fabs(panel->get<HasUIModifiers>().scale - 0.8f) < 0.01f);
+  // Clamped to x=620, anchor centre 730: the origin follows the button,
+  // not the middle of the panel's top edge.
+  CHECK(std::fabs(panel->get<HasUIModifiers>().origin_x - 110.f / 180.f) < 0.02f);
+  CHECK_APPROX(panel->get<HasUIModifiers>().origin_y, 0.f);
+  for (int i = 0; i < 9; i++) { h.begin_frame(); emit(); h.layout_only(); }
+  CHECK(panel->get<HasOpacity>().value > 0.1f);
+  CHECK(panel->get<HasOpacity>().value < 1.f);
+  CHECK(panel->get<HasUIModifiers>().scale > 0.8f);
+  for (int i = 0; i < 40; i++) { h.begin_frame(); emit(); h.layout_only(); }
+  CHECK_APPROX(panel->get<HasOpacity>().value, 1.f);
+  CHECK_APPROX(panel->get<HasUIModifiers>().scale, 1.f);
+
+  ImmTestHarness h2;
+  h2.context().dt = 1.f / 60.f;
+  bool flipped = true;
+  h2.begin_frame();
+  menu_list(h2.context(), mk(h2.root(), 0), sample(),
+            RectangleType{100, 550, 120, 30}, flipped,
+            overlay::Placement::Below,
+            ComponentConfig{}.with_size(ComponentSize{pixels(180), pixels(28)}),
+            slow_menu());
+  h2.layout_only();
+  Entity *above = named_entity(h2, "menu_list");
+  CHECK(above != nullptr);
+  if (above) CHECK_APPROX(above->get<HasUIModifiers>().origin_y, 1.f);
+}
+
+TEST(outside_dismissal_fades_but_choosing_a_row_is_instant) {
+  ImmTestHarness h;
+  h.context().dt = 1.f / 60.f;
+  bool open = true;
+  auto emit = [&] {
+    return context_menu(h.context(), mk(h.root(), 0), sample(),
+                        Vector2Type{100, 100}, open,
+                        ComponentConfig{}.with_size(
+                            ComponentSize{pixels(180), pixels(28)}),
+                        slow_menu());
+  };
+  for (int i = 0; i < 45; i++) { h.begin_frame(); emit(); h.layout_only(); }
+  Entity *panel = named_entity(h, "menu_list");
+  CHECK(panel && !panel->has<ShouldHide>());
+  h.context().set_focus(h.root().id);
+  h.begin_frame(); CHECK(emit() == kNoMenuSelection); h.layout_only();
+  CHECK(!open);
+  CHECK(!panel->has<ShouldHide>()); // still there, on its way out
+  for (int i = 0; i < 8; i++) {
+    h.begin_frame(); CHECK(emit() == kNoMenuSelection); h.layout_only();
+  }
+  CHECK(panel->get<HasOpacity>().value > 0.f);
+  CHECK(panel->get<HasOpacity>().value < 0.9f);
+  CHECK_APPROX(panel->get<HasUIModifiers>().scale, 1.f); // fade only
+  const float mid_exit = panel->get<HasOpacity>().value;
+  for (int i = 0; i < 35; i++) { h.begin_frame(); emit(); h.layout_only(); }
+  CHECK(panel->has<ShouldHide>());
+  CHECK(mid_exit < 1.f);
+
+  ImmTestHarness h2;
+  h2.context().dt = 1.f / 60.f;
+  bool open2 = true;
+  std::vector<MenuItem> items{MenuItem{"Open", "Cmd+O", false, false},
+                              MenuItem{"Quit", "", false, true}};
+  auto emit2 = [&] {
+    return context_menu(h2.context(), mk(h2.root(), 0), items,
+                        Vector2Type{100, 100}, open2,
+                        ComponentConfig{}.with_size(
+                            ComponentSize{pixels(180), pixels(28)}),
+                        slow_menu());
+  };
+  for (int i = 0; i < 45; i++) { h2.begin_frame(); emit2(); h2.layout_only(); }
+  menu_press_at(h2.context(), 190.f, 114.f);
+  menu_run_clicks(h2);
+  h2.begin_frame();
+  CHECK(emit2() == 0);
+  h2.layout_only();
+  Entity *chosen_panel = named_entity(h2, "menu_list");
+  CHECK(!open2);
+  CHECK(chosen_panel && chosen_panel->has<ShouldHide>());
+}
+
+TEST(reopening_mid_exit_resumes_and_popover_content_draws_through_its_fade) {
+  ImmTestHarness h;
+  h.context().dt = 1.f / 60.f;
+  bool open = true;
+  int body_runs = 0;
+  auto emit = [&] {
+    auto pop = popover(h.context(), mk(h.root(), 0),
+                       RectangleType{100, 100, 120, 30}, open,
+                       overlay::Placement::Below,
+                       ComponentConfig{}.with_size(
+                           ComponentSize{pixels(200), pixels(120)}),
+                       slow_menu());
+    if (pop) {
+      body_runs++;
+      button(h.context(), mk(pop.ent(), 0),
+             ComponentConfig{}.with_label("Apply")
+                 .with_debug_name("popover_button"));
+    }
+    return pop;
+  };
+  for (int i = 0; i < 45; i++) { h.begin_frame(); emit(); h.layout_only(); }
+  Entity *panel = named_entity(h, "popover_panel");
+  CHECK(panel != nullptr);
+  if (!panel) return;
+  const int settled_runs = body_runs;
+  open = false;
+  for (int i = 0; i < 8; i++) { h.begin_frame(); emit(); h.layout_only(); }
+  CHECK(body_runs > settled_runs + 4); // caller content is the exit
+  CHECK(named_entity(h, "popover_button") != nullptr);
+  const float mid = panel->get<HasOpacity>().value;
+  CHECK(mid > 0.f && mid < 0.9f);
+  open = true;
+  h.begin_frame(); emit(); h.layout_only();
+  CHECK(std::fabs(panel->get<HasOpacity>().value - mid) < 0.15f);
+  for (int i = 0; i < 45; i++) { h.begin_frame(); emit(); h.layout_only(); }
+  CHECK_APPROX(panel->get<HasOpacity>().value, 1.f);
+}
+
+TEST(reduced_motion_menus_fade_quickly_without_growing) {
+  motion::set_reduced(true);
+  ImmTestHarness h;
+  h.context().dt = 1.f / 60.f;
+  bool open = true;
+  auto emit = [&] {
+    return context_menu(h.context(), mk(h.root(), 0), sample(),
+                        Vector2Type{100, 100}, open,
+                        ComponentConfig{}.with_size(
+                            ComponentSize{pixels(180), pixels(28)}),
+                        slow_menu());
+  };
+  h.begin_frame(); emit(); h.layout_only();
+  Entity *panel = named_entity(h, "menu_list");
+  for (int i = 0; i < 4; i++) { h.begin_frame(); emit(); h.layout_only(); }
+  CHECK(panel != nullptr);
+  if (panel) {
+    CHECK_APPROX(panel->get<HasUIModifiers>().scale, 1.f);
+    CHECK(panel->get<HasOpacity>().value > 0.f);
+    CHECK(panel->get<HasOpacity>().value < 1.f);
+    for (int i = 0; i < 8; i++) { h.begin_frame(); emit(); h.layout_only(); }
+    CHECK_APPROX(panel->get<HasOpacity>().value, 1.f); // 150ms, not 600
+  }
+  motion::set_reduced(false);
+}
+
+TEST(without_motion_a_menu_still_pops_and_vanishes) {
+  ImmTestHarness h;
+  h.context().dt = 1.f / 60.f;
+  bool open = true;
+  auto emit = [&] {
+    return context_menu(h.context(), mk(h.root(), 0), sample(),
+                        Vector2Type{100, 100}, open,
+                        ComponentConfig{}.with_size(
+                            ComponentSize{pixels(180), pixels(28)}));
+  };
+  h.begin_frame(); emit(); h.layout_only();
+  Entity *panel = named_entity(h, "menu_list");
+  CHECK(panel != nullptr);
+  if (!panel) return;
+  CHECK_APPROX(panel->get<HasOpacity>().value, 1.f);
+  h.begin_frame(); emit(); h.layout_only();
+  h.context().set_focus(h.root().id);
+  h.begin_frame(); emit(); h.layout_only();
+  CHECK(!open);
+  CHECK(panel->has<ShouldHide>());
+}
+
 int main() { return ui_test::run_registered_tests("menu"); }
