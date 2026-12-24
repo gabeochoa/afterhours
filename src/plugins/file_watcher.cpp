@@ -73,15 +73,11 @@ struct Watcher::Impl {
 
     bool start_native(const std::vector<std::filesystem::path> &roots,
                       double latency) {
-        std::vector<CFStringRef> strings;
         std::vector<const void *> values;
-        for (const auto &root : roots) {
-            CFStringRef value = CFStringCreateWithCString(
-                kCFAllocatorDefault, root.c_str(), kCFStringEncodingUTF8);
-            if (!value) continue;
-            strings.push_back(value);
-            values.push_back(value);
-        }
+        for (const auto &root : roots)
+            if (auto *value = CFStringCreateWithCString(
+                    kCFAllocatorDefault, root.c_str(), kCFStringEncodingUTF8))
+                values.push_back(value);
         if (values.empty()) return false;
         CFArrayRef paths = CFArrayCreate(kCFAllocatorDefault, values.data(),
                                          static_cast<CFIndex>(values.size()),
@@ -96,7 +92,7 @@ struct Watcher::Impl {
                 kFSEventStreamCreateFlagFileEvents |
                 kFSEventStreamCreateFlagWatchRoot);
         CFRelease(paths);
-        for (auto *value : strings) CFRelease(value);
+        for (const auto *value : values) CFRelease(value);
         if (!stream) {
             context.reset();
             return false;
