@@ -1025,6 +1025,28 @@ inline void with_primitive_rotation(RectangleType rect, float rotation,
   pop_rotation();
 }
 
+// Text is the one batched primitive whose rotation route differs by
+// backend. Raylib turns glyphs through the draw itself, so draw_layers
+// gets the angle. Sokol's draw_text_ex ignores the angle and takes the
+// sgl matrix instead -- which the immediate renderer pushes around the
+// whole widget and this renderer never pushed at all, so batched sokol
+// text stayed level inside a turned panel while its fill, border and
+// image all turned.
+template <typename Fn>
+inline void with_batched_text_rotation(RectangleType rect, float rotation,
+                                       float rot_center_x, float rot_center_y,
+                                       Fn &&fn) {
+#if defined(AFTER_HOURS_SOKOL)
+  with_primitive_rotation(rect, rotation, rot_center_x, rot_center_y, fn);
+#else
+  (void)rect;
+  (void)rotation;
+  (void)rot_center_x;
+  (void)rot_center_y;
+  fn();
+#endif
+}
+
 // Batched renderer that executes render commands
 class BatchedRenderer {
 public:
@@ -1491,10 +1513,15 @@ private:
             ? std::optional<TextStroke>(TextStroke{cmd.data.text.stroke_color,
                                                    cmd.data.text.stroke_thickness})
             : std::nullopt;
-    const int layers = text_effect::draw_layers(
-        font, cmd.data.text.text, startPos, fontSize, spacing,
-        cmd.data.text.color, stroke, effects, cmd.data.text.rotation,
-        cmd.data.text.rot_center_x, cmd.data.text.rot_center_y);
+    int layers = 0;
+    with_batched_text_rotation(
+        cmd.data.text.rect, cmd.data.text.rotation,
+        cmd.data.text.rot_center_x, cmd.data.text.rot_center_y, [&] {
+          layers = text_effect::draw_layers(
+              font, cmd.data.text.text, startPos, fontSize, spacing,
+              cmd.data.text.color, stroke, effects, cmd.data.text.rotation,
+              cmd.data.text.rot_center_x, cmd.data.text.rot_center_y);
+        });
     for (int i = 0; i < layers; ++i)
       note_draw(true);
   }
@@ -1528,9 +1555,14 @@ private:
       if (u.has_gradient)
         unit.gradient =
             TextGradient{u.gradient_from, u.gradient_to, u.gradient_horizontal};
-      const int layers = text_effect::draw_layers(
-          font, u.text, pos, u.font_size, spacing, u.color, stroke, unit,
-          rotation, center_x, center_y);
+      int layers = 0;
+      with_batched_text_rotation(
+          RectangleType{pos.x, pos.y, size.x, size.y}, rotation, center_x,
+          center_y, [&] {
+            layers = text_effect::draw_layers(
+                font, u.text, pos, u.font_size, spacing, u.color, stroke,
+                unit, rotation, center_x, center_y);
+          });
       for (int n = 0; n < layers; ++n)
         note_draw(true);
     }

@@ -283,6 +283,41 @@ inline void check_renderer_agreement() {
   }
 }
 
+// Batched sokol text stayed level inside a turned panel: the fill,
+// border and image commands pushed the matrix and the text commands
+// handed an angle to a draw that ignores it. A quarter turn is the
+// cheapest picture that cannot pass level.
+inline void check_batched_rotation() {
+  const auto turned = [](TextEffects effects) {
+    return ComponentConfig{}
+        .with_size(ComponentSize{pixels(320), pixels(64)})
+        .with_absolute_position(240, 268)
+        .with_corner_radius(0)
+        .with_skip_grid_snap(true)
+        .with_transparent_bg()
+        .with_label("ROTATED")
+        .with_font(UIComponent::DEFAULT_FONT, pixels(48))
+        .with_alignment(TextAlignment::Center)
+        .with_custom_text_color(Color{255, 255, 255, 255})
+        .with_text_effects(effects)
+        .with_rotation(90.f);
+  };
+  const Ink plain = lit(render_label(true, turned(TextEffects{})));
+  fprintf(stderr, "        batched quarter turn plain %dx%d at %d,%d\n",
+          plain.width(), plain.height(), plain.left, plain.top);
+  CHECK(plain.count > 500);
+  CHECK(plain.height() > plain.width() * 2);
+  const Ink effected = lit(render_label(
+      true, turned(TextEffects{}.with_gradient(Color{255, 80, 80, 255},
+                                                Color{80, 160, 255, 255}))));
+  CHECK(effected.count > 500);
+  CHECK(effected.height() > effected.width() * 2);
+  // Same place as plain: the effect follows the text, not its own idea
+  // of where the turn put it.
+  CHECK(std::abs(effected.top - plain.top) <= 3);
+  CHECK(std::abs(effected.bottom - plain.bottom) <= 3);
+}
+
 } // namespace text_effect_pixels
 
 TEST(imm_squeeze_pixels) { text_effect_pixels::check_squeeze(false); }
@@ -306,4 +341,8 @@ TEST(batched_repeat_render_pixels) {
 
 TEST(renderers_place_effected_text_together) {
   text_effect_pixels::check_renderer_agreement();
+}
+
+TEST(batched_text_rotation_pixels) {
+  text_effect_pixels::check_batched_rotation();
 }
