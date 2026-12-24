@@ -1,9 +1,3 @@
-// container_pointer_test.cpp
-// A div can be asked clicked() / pressed_inside() /
-// pointer_inside_non_consuming(), and the answers come from the same hit walk
-// that picks click targets. These tests drive whole press sequences and read
-// each answer on the next build, the way a screen does, rather than peeking
-// at the component the resolver wrote.
 #include "ui_test_harness.h"
 
 using namespace afterhours;
@@ -18,9 +12,6 @@ struct Mouse {
   bool down = false, pressed = false, released = false, moved = false;
 };
 
-// The post-layout systems that matter here, in app order, plus the active
-// bookkeeping EndUIContextManager does (a press in empty space claims a fake
-// target, a release lets go).
 void run_systems(ImmTestHarness &h, Mouse m) {
   auto &ctx = h.context();
   ctx.mouse.pos = {m.x, m.y};
@@ -49,6 +40,11 @@ ComponentConfig box(float x, float y, float w = 200, float h = 80) {
       .with_absolute_position(x, y);
 }
 
+template <typename Emit>
+void run_frame(ImmTestHarness &h, Emit &&emit, Mouse m) {
+  h.begin_frame(); emit(); h.layout_only(); run_systems(h, m);
+  h.begin_frame(); emit();
+}
 } // namespace
 
 TEST(a_card_clicks_and_a_button_inside_it_still_wins_its_area) {
@@ -65,16 +61,12 @@ TEST(a_card_clicks_and_a_button_inside_it_still_wins_its_area) {
                       box(10, 10, 60, 30).with_label("Go"));
     btn.ent().get<HasClickListener>().cb = [&](Entity &) { ++button_fired; };
   };
-  auto frame = [&](Mouse m) {
-    h.begin_frame(); emit(); h.layout_only(); run_systems(h, m);
-    h.begin_frame(); emit(); // read what the resolution published
-  };
+  auto frame = [&](Mouse m) { run_frame(h, emit, m); };
 
   frame({150, 40, true, true});
   CHECK(card_clicked);
   CHECK(card_pressed);
   CHECK(button_fired == 0);
-  // Not a Tab stop and not a focus thief: button() is the keyboard door.
   CHECK(!h.context().is_tab_focusable(
       UICollectionHolder::getEntityForID(card_id).asE()));
   CHECK(!h.context().has_focus(card_id));
@@ -102,10 +94,7 @@ TEST(an_unqueried_div_blocks_nothing_and_a_stale_query_expires) {
     if (ask)
       cover_clicked = cover.clicked();
   };
-  auto frame = [&](Mouse m) {
-    h.begin_frame(); emit(); h.layout_only(); run_systems(h, m);
-    h.begin_frame(); emit();
-  };
+  auto frame = [&](Mouse m) { run_frame(h, emit, m); };
   frame({50, 20, true, true});
   CHECK(button_fired == 1); // decorative cover, nobody asked it anything
   frame({50, 20, false, false, true});
@@ -114,9 +103,6 @@ TEST(an_unqueried_div_blocks_nothing_and_a_stale_query_expires) {
   frame({50, 20, true, true});
   CHECK(cover_clicked);
   CHECK(button_fired == 1); // asked about, so now it really is on top
-  // The screen stops asking from here on; the query must not linger. (The
-  // release frame also settles the request this test's read-back build made,
-  // which a real app's single build per frame wouldn't leave behind.)
   ask = false;
   frame({50, 20, false, false, true});
   frame({50, 20, true, true});
@@ -129,7 +115,6 @@ TEST(layer_modal_gate_clip_and_hidden_all_hold) {
        hidden = false;
   EntityID gated_id = -100;
   auto emit = [&] {
-    // Higher layer but visited first: paint order alone would pick low.
     auto hi = div(h.context(), mk(h.root(), 0),
                   box(0, 0, 100, 60).with_render_layer(5));
     high = hi.clicked();
@@ -146,10 +131,7 @@ TEST(layer_modal_gate_clip_and_hidden_all_hold) {
                    box(500, 0, 100, 60).with_hidden(true));
     hidden = hid.clicked();
   };
-  auto frame = [&](Mouse m) {
-    h.begin_frame(); emit(); h.layout_only(); run_systems(h, m);
-    h.begin_frame(); emit();
-  };
+  auto frame = [&](Mouse m) { run_frame(h, emit, m); };
   h.begin_frame(); emit(); // learn the gated id before installing the gate
   h.context().add_input_gate("modal", [gated_id](EntityID id) {
     return id != gated_id;
@@ -183,10 +165,7 @@ TEST(release_mode_matches_a_button_through_the_whole_gesture) {
     pressed = card.pressed_inside();
     div(h.context(), mk(h.root(), 1), box(300, 0, 50, 50));
   };
-  auto frame = [&](Mouse m) {
-    h.begin_frame(); emit(); h.layout_only(); run_systems(h, m);
-    h.begin_frame(); emit();
-  };
+  auto frame = [&](Mouse m) { run_frame(h, emit, m); };
   frame({100, 40, true, true});
   CHECK(!clicked);
   CHECK(pressed);
@@ -224,10 +203,7 @@ TEST(a_disabled_card_blocks_like_a_disabled_button_but_can_be_inspected) {
     pressed = card.pressed_inside();
     inspected = card.pointer_inside_non_consuming();
   };
-  auto frame = [&](Mouse m) {
-    h.begin_frame(); emit(); h.layout_only(); run_systems(h, m);
-    h.begin_frame(); emit();
-  };
+  auto frame = [&](Mouse m) { run_frame(h, emit, m); };
   frame({50, 20, true, true});
   CHECK(!clicked);
   CHECK(!pressed);
@@ -253,10 +229,7 @@ TEST(the_inspector_question_eats_no_click_and_picks_the_topmost) {
     gated_id = g.ent().id;
     gated = g.pointer_inside_non_consuming();
   };
-  auto frame = [&](Mouse m) {
-    h.begin_frame(); emit(); h.layout_only(); run_systems(h, m);
-    h.begin_frame(); emit();
-  };
+  auto frame = [&](Mouse m) { run_frame(h, emit, m); };
   h.begin_frame(); emit();
   h.context().add_input_gate("modal",
                              [gated_id](EntityID id) { return id != gated_id; });
@@ -280,10 +253,7 @@ TEST(a_tap_under_a_draggable_parent_clicks_on_release_only) {
     auto card = div(h.context(), mk(parent.ent(), 0), box(10, 10, 100, 60));
     clicked = card.clicked();
   };
-  auto frame = [&](Mouse m) {
-    h.begin_frame(); emit(); h.layout_only(); run_systems(h, m);
-    h.begin_frame(); emit();
-  };
+  auto frame = [&](Mouse m) { run_frame(h, emit, m); };
   frame({50, 40, true, true});
   CHECK(!clicked); // it may still become the parent's drag
   frame({50, 40, false, false, true});
@@ -304,8 +274,6 @@ TEST(a_probe_resolution_does_not_erase_the_frames_answers) {
   };
   h.begin_frame(); emit(); h.layout_only();
   run_systems(h, {100, 40, true, true});
-  // e2e's click_label shape: move the mouse, resolve to see what covers a
-  // point, put it back. The real click has to survive that.
   h.context().mouse.pos = {700, 500};
   ResolveHitTarget<ui_test::TestInputAction> probe;
   probe.context = &h.context();

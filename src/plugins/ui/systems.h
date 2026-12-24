@@ -859,12 +859,6 @@ template <typename... Components>
 struct SystemWithUIContext : System<UIComponent, Components...> {};
 
 namespace detail {
-// Did the mouse just activate this element, under the same rule a button
-// fires by? mouse_activates honours the theme's (or the element's own)
-// press/release mode; the carve-out is a draggable ancestor, where a press
-// may still become the parent's drag, so only a release that stayed a tap
-// counts. One helper, because HandleClicks firing a listener and
-// ResolveHitTarget answering clicked() for a div must not drift apart.
 template <typename Ctx> bool mouse_click_fires(Ctx &ctx, const Entity &e) {
   const bool under_drag_parent = nearest_drag_ancestor(e.id) != ctx.ROOT;
   if (!under_drag_parent)
@@ -894,11 +888,6 @@ struct ResolveHitTarget : SystemWithUIContext<> {
 
   // Separate from once() so it can be driven with a context assigned directly,
   // without a registered singleton -- which is how the tests reach it.
-  // `answer_pointer_queries` is false for a probe -- e2e's click_label moves
-  // the mouse to a target's centre and resolves there to see what covers it.
-  // That walk must see the same candidates (a queried card really can cover
-  // the label), but it must not overwrite the answers the real frame just
-  // published, or a click would vanish before the screen read it.
   void resolve(bool answer_pointer_queries = true) {
     if (!context)
       return;
@@ -957,9 +946,6 @@ struct ResolveHitTarget : SystemWithUIContext<> {
   }
 
 private:
-  // Where an element sits in the walk's ordering. Layer first, then paint
-  // order, which is the >= rule the winner always used, written down so the
-  // inspector's answer can be compared against the winner after the walk.
   struct At {
     int layer = std::numeric_limits<int>::min();
     int order = -1;
@@ -975,13 +961,9 @@ private:
     EntityID winner = -1; // resolve() sets this to context->ROOT
     At winner_at;
     int order = 0;
-    // Queried elements the pointer is inside, for the inspector answer.
-    // Only ever as long as the elements stacked at one point.
     std::vector<Inspected> inspected;
   };
 
-  // The guards every hit question shares: opted out of hit-testing, not
-  // rendered, hidden, or outside a modal's input gate.
   bool hit_eligible(const Entity &e, const UIComponent &cmp) const {
     // Opted out of hit-testing entirely: the element behind it wins instead.
     if (e.has<IgnorePointerEvents>() || e.hasTag(UITag::DrawOnly) ||
@@ -994,10 +976,6 @@ private:
     return context->is_input_allowed(e.id);
   }
 
-  // Every guard HandleClicks applies before it would fire, so resolution and
-  // firing agree on who is eligible. A div somebody asked clicked() about is
-  // a candidate for that frame; one nobody asked about is not, which is what
-  // keeps decorative containers from eating clicks.
   bool is_candidate(const Entity &e, const UIComponent &cmp) const {
     const bool queried = e.has<HasPointerQuery>() &&
                          e.get<HasPointerQuery>().consuming_requested;
@@ -1010,9 +988,6 @@ private:
   void visit(Entity &entity, Walk &walk) {
     UIComponent &cmp = entity.get<UIComponent>();
     const At at{cmp.render_layer, walk.order++};
-    // Both questions share one clipped hit test, and only an element one of
-    // them is asked about pays for it -- the walk used to skip plain divs
-    // entirely and still does.
     const bool candidate = is_candidate(entity, cmp);
     const bool inspecting = entity.has<HasPointerQuery>() &&
                             entity.get<HasPointerQuery>().inspector_requested &&
@@ -1034,16 +1009,8 @@ private:
     }
   }
 
-  // Answer every pointer question this frame asked, then clear the requests.
-  // The walk already decided the one consuming winner and which inspected
-  // elements the pointer is inside, clipped rects included, so nothing here
-  // re-tests geometry except pressed_inside's still-inside check -- hot is
-  // locked to the pressed element while the button is held, so hot cannot
-  // say whether the pointer stayed in.
   void publish_pointer_queries(EntityID winner, At winner_at,
                                const std::vector<Inspected> &inspected) {
-    // The topmost inspected element, and whether anything consuming is
-    // painted above it. Equality means the same element is both.
     const Inspected *top = nullptr;
     for (const Inspected &i : inspected)
       if (!top || i.at >= top->at)
@@ -1060,8 +1027,6 @@ private:
         q.press_began_inside = e->id == winner && q.consuming_requested;
       if (q.consuming_requested && e->has<UIComponent>() &&
           !is_disabled(*e)) {
-        // Press mode needs no press_began_inside check (the press is this
-        // frame), release mode does: see the field.
         q.clicked = detail::mouse_click_fires(*context, *e) &&
                     (!context->mouse.just_released || q.press_began_inside);
         q.pressed_inside =

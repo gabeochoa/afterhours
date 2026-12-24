@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **A div can answer pointer questions without borrowing a click listener.** `card.clicked()` and `card.pressed_inside()` come from the same hit walk that picks click targets, so render layers, modal gates, and clips all hold, a button inside the card still wins its own area, and a disabled card blocks what is under it without firing. Asking is what opts an element in for that frame, so decorative containers still block nothing, and neither question makes the element a Tab stop. `pointer_inside_non_consuming()` is the inspector's version: it names the topmost element under the pointer and eats no click. Covered by `container_pointer_test`.
+- **A div can answer pointer questions without a click listener.** `clicked()`/`pressed_inside()` use the real hit walk (layers, gates, clips; asking opts in that frame, no Tab stop); `pointer_inside_non_consuming()` names the topmost inspected element and eats nothing.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

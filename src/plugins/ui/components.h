@@ -135,23 +135,12 @@ struct DoesNotTakeFocus : BaseComponent {};
 
 struct Hoverable : BaseComponent {};
 
-// A div (or anything else) somebody asked ElementResult::clicked() /
-// pressed_inside() / pointer_inside_non_consuming() about. Asking is the
-// opt-in: the requests below are what ResolveHitTarget reads, and it clears
-// them once it has answered, so an element nobody asks about this frame is
-// not a hit candidate and cannot block a click meant for a button under it.
-// The answers stay put until the next resolution, which is the same timing
-// HasClickListener::down gives button() -- a screen reads last frame's
-// click while it rebuilds.
 struct HasPointerQuery : BaseComponent {
   bool consuming_requested = false;
   bool inspector_requested = false;
   bool clicked = false;
   bool pressed_inside = false;
   bool pointer_inside_non_consuming = false;
-  // A release only clicks what the press landed on, even when the press
-  // began in empty space near enough that dragging in never tripped the
-  // press_moved threshold.
   bool press_began_inside = false;
 };
 
