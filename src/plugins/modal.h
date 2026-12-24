@@ -68,14 +68,23 @@ constexpr int MODAL_LAYER_STRIDE = 10;
 
 constexpr size_t kPresenceTrack = 900;
 
-// TODO eventually it would be nice to use ComponentConfig
-// Modal configuration
+// Modal configuration. `panel` replaces the panel outright (the caller then
+// owns its size and position); `panel_overrides`, `header_config` and
+// `title_config` merge over the defaults the modal builds, so centring and
+// the stack's render layer stay the library's. DialogConfig below is the
+// convenience-dialog spelling of the same parts.
 struct ModalConfig {
     ui::Size width = ui::h720(400);
     ui::Size height = ui::h720(200);
     std::string title;
     ModalAnchor anchor = ModalAnchor::Center;
     std::optional<ui::imm::ComponentConfig> panel;
+    std::optional<ui::imm::ComponentConfig> panel_overrides;
+    std::optional<ui::imm::ComponentConfig> header_config;
+    std::optional<ui::imm::ComponentConfig> title_config;
+    // Face for the title and close button. Sizes stay the chrome's, because a
+    // font name is not a request to resize the header.
+    std::optional<std::string> font_name;
     ClosedBy closed_by = ClosedBy::CloseRequest;
     bool show_close_button = true;
     Color backdrop_color = {0, 0, 0, 128};
@@ -97,6 +106,26 @@ struct ModalConfig {
 
     ModalConfig &with_panel(ui::imm::ComponentConfig value) {
         panel = std::move(value);
+        return *this;
+    }
+
+    ModalConfig &with_panel_overrides(ui::imm::ComponentConfig value) {
+        panel_overrides = std::move(value);
+        return *this;
+    }
+
+    ModalConfig &with_header_config(ui::imm::ComponentConfig value) {
+        header_config = std::move(value);
+        return *this;
+    }
+
+    ModalConfig &with_title_config(ui::imm::ComponentConfig value) {
+        title_config = std::move(value);
+        return *this;
+    }
+
+    ModalConfig &with_font(const std::string &name) {
+        font_name = name;
         return *this;
     }
 
@@ -127,6 +156,177 @@ struct ModalConfig {
 
     ModalConfig &with_anchor(ModalAnchor a) {
         anchor = a;
+        return *this;
+    }
+};
+
+// Presentation for the convenience dialogs (confirm, confirm_danger, fyi,
+// info, prompt), so a screen no longer walks the returned descendants and
+// restyles them by internal name and order.
+//
+// Omitting it, or passing DialogConfig{}, builds exactly what the dialogs
+// built before it existed: each preset keeps its own default size, and every
+// field here is an absence until the caller names it.
+//
+// The parts are the semantic pieces a dialog is made of, not a mirror of
+// today's entity tree. A part config merges over that part's defaults with
+// ComponentConfig::apply_overrides_from, the same door setting_row and
+// prompt_bar use, so it only has to say what changes. The library re-pins
+// what it owns afterwards: the label text, the debug name, the render layer
+// the modal stack assigned, and -- for the panel -- the size and anchored
+// position with_size asked for. Everything else about how a part looks is
+// the caller's, including hiding it or disabling an action.
+//
+// Precedence, where two spellings can name the same thing: with_padding and
+// with_border win over the panel config, with_actions_justify and
+// with_action_gap win over the action configs, and a part's own font wins
+// over with_font. The dialog-level fields exist where an override cannot say
+// it at all -- apply_overrides_from reads a zero margin or JustifyContent::
+// FlexStart as "unset", so neither a flush button row nor a left-aligned one
+// is expressible as a part config alone.
+//
+// Native modal behaviour is not up for configuration here. The input gate,
+// focus trap and restore, Escape handling, backdrop and stacking run exactly
+// as they do for a bare modal; closed_by, show_close_button, anchor and the
+// backdrop colour are the caller choices ModalConfig already offered and the
+// presets used to hardcode.
+struct DialogConfig {
+    std::optional<ui::Size> width;
+    std::optional<ui::Size> height;
+    // Face for the title, body, actions and prompt field. Sizes stay each
+    // part's own -- naming a font shouldn't flatten the type scale -- so a
+    // caller who wants different sizes sets them on the parts.
+    std::optional<std::string> font_name;
+    std::optional<ui::Padding> padding;
+    // An empty Border here is a setting, not an absence: it's how
+    // without_border() removes the panel's default edge.
+    std::optional<ui::Border> border;
+    std::optional<ui::JustifyContent> actions_justify;
+    std::optional<ui::Size> action_gap;
+
+    std::optional<ClosedBy> closed_by;
+    std::optional<bool> show_close_button;
+    std::optional<Color> backdrop_color;
+    std::optional<ModalAnchor> anchor;
+
+    // Named parts. `action_config` covers every button; the per-emphasis
+    // configs merge over it, so a screen can size all its actions once and
+    // still recolour only the destructive one.
+    std::optional<ui::imm::ComponentConfig> panel_config;
+    std::optional<ui::imm::ComponentConfig> header_config;
+    std::optional<ui::imm::ComponentConfig> title_config;
+    std::optional<ui::imm::ComponentConfig> body_config;
+    std::optional<ui::imm::ComponentConfig> actions_config;
+    std::optional<ui::imm::ComponentConfig> action_config;
+    std::optional<ui::imm::ComponentConfig> primary_action_config;
+    std::optional<ui::imm::ComponentConfig> neutral_action_config;
+    std::optional<ui::imm::ComponentConfig> danger_action_config;
+    std::optional<ui::imm::ComponentConfig> tertiary_action_config;
+    // The prompt's text field. Ignored by the dialogs that don't have one.
+    std::optional<ui::imm::ComponentConfig> input_config;
+
+    DialogConfig &with_size(ui::Size w, ui::Size h) {
+        width = w;
+        height = h;
+        return *this;
+    }
+    DialogConfig &with_width(ui::Size w) {
+        width = w;
+        return *this;
+    }
+    DialogConfig &with_height(ui::Size h) {
+        height = h;
+        return *this;
+    }
+    DialogConfig &with_font(const std::string &name) {
+        font_name = name;
+        return *this;
+    }
+    DialogConfig &with_padding(ui::Padding value) {
+        padding = value;
+        return *this;
+    }
+    DialogConfig &with_border(Color color, ui::Size thickness,
+                              ui::BorderStyle style = ui::BorderStyle::Solid) {
+        border = ui::Border::all(color, thickness, style);
+        return *this;
+    }
+    DialogConfig &with_border(Color color, float thickness = 1.f,
+                              ui::BorderStyle style = ui::BorderStyle::Solid) {
+        return with_border(color, ui::pixels(thickness), style);
+    }
+    DialogConfig &without_border() {
+        border = ui::Border{};
+        return *this;
+    }
+    DialogConfig &with_actions_justify(ui::JustifyContent value) {
+        actions_justify = value;
+        return *this;
+    }
+    DialogConfig &with_action_gap(ui::Size value) {
+        action_gap = value;
+        return *this;
+    }
+    DialogConfig &with_closed_by(ClosedBy value) {
+        closed_by = value;
+        return *this;
+    }
+    DialogConfig &with_show_close_button(bool show) {
+        show_close_button = show;
+        return *this;
+    }
+    DialogConfig &with_backdrop_color(Color value) {
+        backdrop_color = value;
+        return *this;
+    }
+    DialogConfig &with_anchor(ModalAnchor value) {
+        anchor = value;
+        return *this;
+    }
+
+    DialogConfig &with_panel_config(ui::imm::ComponentConfig value) {
+        panel_config = std::move(value);
+        return *this;
+    }
+    DialogConfig &with_header_config(ui::imm::ComponentConfig value) {
+        header_config = std::move(value);
+        return *this;
+    }
+    DialogConfig &with_title_config(ui::imm::ComponentConfig value) {
+        title_config = std::move(value);
+        return *this;
+    }
+    DialogConfig &with_body_config(ui::imm::ComponentConfig value) {
+        body_config = std::move(value);
+        return *this;
+    }
+    DialogConfig &with_actions_config(ui::imm::ComponentConfig value) {
+        actions_config = std::move(value);
+        return *this;
+    }
+    DialogConfig &with_action_config(ui::imm::ComponentConfig value) {
+        action_config = std::move(value);
+        return *this;
+    }
+    DialogConfig &with_primary_action_config(ui::imm::ComponentConfig value) {
+        primary_action_config = std::move(value);
+        return *this;
+    }
+    DialogConfig &with_neutral_action_config(ui::imm::ComponentConfig value) {
+        neutral_action_config = std::move(value);
+        return *this;
+    }
+    DialogConfig &with_danger_action_config(ui::imm::ComponentConfig value) {
+        danger_action_config = std::move(value);
+        return *this;
+    }
+    DialogConfig &
+    with_tertiary_action_config(ui::imm::ComponentConfig value) {
+        tertiary_action_config = std::move(value);
+        return *this;
+    }
+    DialogConfig &with_input_config(ui::imm::ComponentConfig value) {
+        input_config = std::move(value);
         return *this;
     }
 };
@@ -322,6 +522,35 @@ struct modal : developer::Plugin {
             return base_layer + depth * MODAL_LAYER_STRIDE;
         }
 
+        // One named part: the defaults the library builds, the dialog's
+        // font, then the caller's config for that part. Labels, debug names
+        // and layers are re-pinned by each caller afterwards, because those
+        // are the library's -- a part config that renamed the body or lifted
+        // a button off the modal's layer would break the inspection and
+        // stacking the config exists to stop callers depending on.
+        static ui::imm::ComponentConfig part_config(
+            ui::imm::ComponentConfig base,
+            const std::optional<std::string> &font_name,
+            const std::optional<ui::imm::ComponentConfig> &slot) {
+            if (font_name) base.font_name = *font_name;
+            if (slot) base.apply_overrides_from(*slot);
+            return base;
+        }
+
+        // Re-pin a part's identity after its config merged. A styled or rich
+        // label in the slot goes too: the text is the argument the caller
+        // already passed to the dialog, and two sources for it would only
+        // disagree.
+        static void pin_part(ui::imm::ComponentConfig &cfg,
+                             const std::string &label, const char *debug_name,
+                             int render_layer) {
+            cfg.styled_label.clear();
+            cfg.with_label(label)
+                .with_debug_name(debug_name)
+                .with_render_layer(render_layer);
+            cfg.render_layer_offset = 0;
+        }
+
         // Internal implementation for creating a modal
         static ui::imm::ElementResult modal_impl(
             ui::imm::HasUIContext auto &ctx, ui::imm::EntityParent ep_pair,
@@ -492,15 +721,33 @@ struct modal : developer::Plugin {
                     .with_border(ctx.theme.subtle_border(), 1.f)
                     .with_padding(Padding::all(chrome_size(24)))
                     .with_debug_name("modal"));
+            if (config.panel_overrides) {
+                panel_config.apply_overrides_from(*config.panel_overrides);
+                // Overrides restyle the panel; they don't move it. A caller
+                // who wants its own geometry already has with_panel, and a
+                // dialog's size belongs to with_size, where the anchoring
+                // above can see it.
+                if (!config.panel) {
+                    panel_config.margin = Margin{};
+                    panel_config.absolute_anchor = AbsoluteAnchor::LeadingTop;
+                    panel_config
+                        .with_size(
+                            ComponentSize{pixels(width_px), pixels(height_px)})
+                        .with_absolute_position(x_pos, y_pos)
+                        .with_flex_direction(FlexDirection::Column)
+                        .with_no_wrap();
+                    pin_part(panel_config, "", "modal", config.render_layer);
+                }
+            }
             panel_config.with_render_layer(config.render_layer);
+            panel_config.render_layer_offset = 0;
             init_component(ctx, EntityParent{entity, config.panel ? parent : overlay_root},
                            panel_config, ComponentType::Div);
             entity.template addComponentIfMissing<HasOpacity>().value *= presence_value;
 
             // Add title if specified
             if (!config.title.empty()) {
-                auto header = div(
-                    ctx, mk(entity, 0),
+                auto header_cfg = part_config(
                     ComponentConfig{}
                         .with_size(ComponentSize{percent(1.0f), chrome_size(36)})
                         .with_flex_direction(FlexDirection::Row)
@@ -510,9 +757,15 @@ struct modal : developer::Plugin {
                         // it and the panel edge.
                         .with_margin(Margin{.bottom = chrome_size(8)})
                         .with_render_layer(config.render_layer)
-                        .with_debug_name("modal_header"));
+                        .with_debug_name("modal_header"),
+                    // The header holds no text of its own, so the dialog font
+                    // belongs on the title and close button inside it.
+                    std::nullopt, config.header_config);
+                header_cfg.with_flex_direction(FlexDirection::Row);
+                pin_part(header_cfg, "", "modal_header", config.render_layer);
+                auto header = div(ctx, mk(entity, 0), header_cfg);
 
-                div(ctx, mk(header.ent(), 0),
+                auto title_cfg = part_config(
                     ComponentConfig{}
                         .with_label(config.title)
                         .with_size(ComponentSize{expand(), percent(1.0f)})
@@ -522,20 +775,26 @@ struct modal : developer::Plugin {
                         .with_font_weight(colors::FontWeight::Bold)
                         .with_auto_text_color(true)
                         .with_render_layer(config.render_layer)
-                        .with_debug_name("modal_title"));
+                        .with_debug_name("modal_title"),
+                    config.font_name, config.title_config);
+                pin_part(title_cfg, config.title, "modal_title",
+                         config.render_layer);
+                div(ctx, mk(header.ent(), 0), title_cfg);
 
                 if (config.show_close_button) {
-                    if (button(ctx, mk(header.ent(), 1),
-                               ComponentConfig{}
-                                   .with_label("X")
-                                   .with_size(ComponentSize{chrome_size(36), chrome_size(36)})
-                                   .with_padding(Padding::all(pixels(0)))
-                                   .with_custom_background(colors::transparent())
-                                   .with_custom_text_color(colors::auto_text_color(
-                                       ctx.theme.surface, ctx.theme.font, ctx.theme.darkfont))
-                                   .with_corner_radius(ctx.theme.corner_radius.value_or(8.f))
-                                   .with_render_layer(config.render_layer)
-                                   .with_debug_name("modal_close"))) {
+                    auto close_cfg = part_config(
+                        ComponentConfig{}
+                            .with_label("X")
+                            .with_size(ComponentSize{chrome_size(36), chrome_size(36)})
+                            .with_padding(Padding::all(pixels(0)))
+                            .with_custom_background(colors::transparent())
+                            .with_custom_text_color(colors::auto_text_color(
+                                ctx.theme.surface, ctx.theme.font, ctx.theme.darkfont))
+                            .with_corner_radius(ctx.theme.corner_radius.value_or(8.f))
+                            .with_render_layer(config.render_layer)
+                            .with_debug_name("modal_close"),
+                        config.font_name, std::nullopt);
+                    if (button(ctx, mk(header.ent(), 1), close_cfg)) {
                         m.result = DialogResult::Dismissed;
                         open = false;
                     }
@@ -556,6 +815,38 @@ struct modal : developer::Plugin {
         // Tertiary has its own look; as Neutral it matched the dismiss beside it.
         enum class DialogButton { Neutral, Primary, Danger, Tertiary };
 
+        // A preset's ModalConfig: its own default size unless the caller
+        // named one, plus whatever DialogConfig carries into the modal
+        // itself. Padding and border fold into the panel overrides here,
+        // after the panel config, which is what makes the dialog-level
+        // spellings win -- and an empty Border survives the fold, so
+        // without_border() really does remove the edge.
+        static ModalConfig dialog_modal_config(const std::string &title,
+                                               ui::Size default_width,
+                                               ui::Size default_height,
+                                               const DialogConfig &dialog) {
+            ModalConfig config;
+            config.with_size(dialog.width.value_or(default_width),
+                             dialog.height.value_or(default_height))
+                .with_title(title)
+                .with_show_close_button(dialog.show_close_button.value_or(false));
+            if (dialog.closed_by) config.with_closed_by(*dialog.closed_by);
+            if (dialog.backdrop_color)
+                config.with_backdrop_color(*dialog.backdrop_color);
+            if (dialog.anchor) config.with_anchor(*dialog.anchor);
+            config.font_name = dialog.font_name;
+            config.header_config = dialog.header_config;
+            config.title_config = dialog.title_config;
+            if (dialog.panel_config || dialog.padding || dialog.border) {
+                auto panel = dialog.panel_config.value_or(
+                    ui::imm::ComponentConfig{});
+                if (dialog.padding) panel.with_padding(*dialog.padding);
+                if (dialog.border) panel.border_config = *dialog.border;
+                config.panel_overrides = std::move(panel);
+            }
+            return config;
+        }
+
         // Wrapping, comfortably-padded message body. Uses a fixed height (not
         // expand()) so it never eats the button row's space (expand is greedy
         // and would overlap a fixed-height sibling). Explicit font size is
@@ -567,10 +858,24 @@ struct modal : developer::Plugin {
         static void dialog_message(ui::imm::HasUIContext auto &ctx,
                                    ui::imm::EntityParent ep_pair,
                                    const std::string &message,
-                                   int content_layer) {
+                                   int content_layer,
+                                   const DialogConfig &dialog,
+                                   ui::imm::ComponentConfig base) {
+            auto cfg = part_config(std::move(base), dialog.font_name,
+                                   dialog.body_config);
+            pin_part(cfg, message, "dialog_message", content_layer);
+            ui::imm::div(ctx, ep_pair, cfg);
+        }
+
+        static void dialog_message(ui::imm::HasUIContext auto &ctx,
+                                   ui::imm::EntityParent ep_pair,
+                                   const std::string &message,
+                                   int content_layer,
+                                   const DialogConfig &dialog) {
             using namespace ui;
             using namespace ui::imm;
-            div(ctx, ep_pair,
+            dialog_message(
+                ctx, ep_pair, message, content_layer, dialog,
                 ComponentConfig{}
                     .with_label(message)
                     .with_size(ComponentSize{percent(1.0f), h720(96)})
@@ -584,19 +889,27 @@ struct modal : developer::Plugin {
         // Right-aligned action row (STYLE_GUIDE §3: actions trail, right-aligned).
         static ui::imm::ElementResult dialog_button_row(
             ui::imm::HasUIContext auto &ctx, ui::imm::EntityParent ep_pair,
-            int content_layer) {
+            int content_layer, const DialogConfig &dialog) {
             using namespace ui;
             using namespace ui::imm;
-            return div(ctx, ep_pair,
-                       ComponentConfig{}
-                           .with_size(ComponentSize{percent(1.0f), h720(56)})
-                           .with_flex_direction(FlexDirection::Row)
-                           .with_justify_content(JustifyContent::FlexEnd)
-                           .with_align_items(AlignItems::Center)
-                           .with_flex_wrap(FlexWrap::NoWrap)
-                           .with_padding(Padding{.right = DefaultSpacing::medium()})
-                           .with_render_layer(content_layer)
-                           .with_debug_name("dialog_buttons"));
+            auto cfg = part_config(
+                ComponentConfig{}
+                    .with_size(ComponentSize{percent(1.0f), h720(56)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_justify_content(JustifyContent::FlexEnd)
+                    .with_align_items(AlignItems::Center)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_padding(Padding{.right = DefaultSpacing::medium()})
+                    .with_render_layer(content_layer)
+                    .with_debug_name("dialog_buttons"),
+                std::nullopt, dialog.actions_config);
+            cfg.with_flex_direction(FlexDirection::Row);
+            // After the part config, because FlexStart reads as unset there
+            // and a left-aligned row has to be sayable somewhere.
+            if (dialog.actions_justify)
+                cfg.with_justify_content(*dialog.actions_justify);
+            pin_part(cfg, "", "dialog_buttons", content_layer);
+            return div(ctx, ep_pair, cfg);
         }
 
         // One dialog action button: fixed width (children()+padding renders
@@ -606,7 +919,8 @@ struct modal : developer::Plugin {
         static bool dialog_button(ui::imm::HasUIContext auto &ctx,
                                   ui::imm::EntityParent ep_pair,
                                   const std::string &label, DialogButton kind,
-                                  int content_layer) {
+                                  int content_layer,
+                                  const DialogConfig &dialog) {
             using namespace ui;
             using namespace ui::imm;
             auto cfg =
@@ -627,6 +941,25 @@ struct modal : developer::Plugin {
             else
                 cfg.with_custom_background(ctx.theme.raised_surface())
                     .with_border(ctx.theme.control_border(ctx.theme.raised_surface()), 1.f);
+            if (dialog.font_name) cfg.font_name = *dialog.font_name;
+            if (dialog.action_config)
+                cfg.apply_overrides_from(*dialog.action_config);
+            const auto &emphasis =
+                kind == DialogButton::Primary    ? dialog.primary_action_config
+                : kind == DialogButton::Danger   ? dialog.danger_action_config
+                : kind == DialogButton::Tertiary ? dialog.tertiary_action_config
+                                                 : dialog.neutral_action_config;
+            if (emphasis) cfg.apply_overrides_from(*emphasis);
+            // The gap is a leading margin, and a zero margin reads as unset
+            // in an override, so the dialog-level spelling lands last. Only
+            // the left side moves; a part config's other margins stand.
+            if (dialog.action_gap) cfg.margin.left = *dialog.action_gap;
+            pin_part(cfg, label,
+                     kind == DialogButton::Primary    ? "dialog_action_primary"
+                     : kind == DialogButton::Danger   ? "dialog_action_danger"
+                     : kind == DialogButton::Tertiary ? "dialog_action_tertiary"
+                                                      : "dialog_action_neutral",
+                     content_layer);
             return button(ctx, ep_pair, cfg);
         }
 
@@ -642,23 +975,23 @@ struct modal : developer::Plugin {
         static ui::imm::ElementResult create_info_content(
             ui::imm::HasUIContext auto &ctx, ui::imm::EntityParent ep_pair,
             bool &open, const std::string &title, const std::string &message,
-            const std::string &button_label) {
+            const std::string &button_label,
+            const DialogConfig &dialog) {
             using namespace ui;
             using namespace ui::imm;
 
-            auto result = modal_impl(ctx, ep_pair, open,
-                                     ModalConfig{}
-                                         .with_size(h720(420), h720(280))
-                                         .with_title(title)
-                                         .with_show_close_button(false));
+            auto result = modal_impl(
+                ctx, ep_pair, open,
+                dialog_modal_config(title, h720(420), h720(280), dialog));
 
             if (result) {
                 int content_layer = content_layer_of(result);
-                dialog_message(ctx, mk(result.ent(), 0), message, content_layer);
+                dialog_message(ctx, mk(result.ent(), 0), message, content_layer,
+                               dialog);
                 auto button_row =
-                    dialog_button_row(ctx, mk(result.ent(), 1), content_layer);
+                    dialog_button_row(ctx, mk(result.ent(), 1), content_layer, dialog);
                 if (dialog_button(ctx, mk(button_row.ent(), 0), button_label,
-                                  DialogButton::Primary, content_layer)) {
+                                  DialogButton::Primary, content_layer, dialog)) {
                     open = false;
                 }
             }
@@ -673,35 +1006,34 @@ struct modal : developer::Plugin {
             ui::imm::HasUIContext auto &ctx, ui::imm::EntityParent ep_pair,
             bool &open, const std::string &title, const std::string &message,
             const std::string &confirm_label, const std::string &cancel_label,
-            bool danger = false) {
+            const DialogConfig &dialog, bool danger = false) {
             using namespace ui;
             using namespace ui::imm;
 
             DialogResult dialog_result = DialogResult::Pending;
 
-            auto result = modal_impl(ctx, ep_pair, open,
-                                     ModalConfig{}
-                                         .with_size(h720(540), h720(280))
-                                         .with_title(title)
-                                         .with_show_close_button(false));
+            auto result = modal_impl(
+                ctx, ep_pair, open,
+                dialog_modal_config(title, h720(540), h720(280), dialog));
 
             if (result) {
                 int content_layer = content_layer_of(result);
-                dialog_message(ctx, mk(result.ent(), 0), message, content_layer);
+                dialog_message(ctx, mk(result.ent(), 0), message, content_layer,
+                               dialog);
                 auto row =
-                    dialog_button_row(ctx, mk(result.ent(), 1), content_layer);
+                    dialog_button_row(ctx, mk(result.ent(), 1), content_layer, dialog);
 
                 // Cancel first (leftmost of the right-aligned cluster) = calm
                 // default; confirm/destructive action trails on the right.
                 if (dialog_button(ctx, mk(row.ent(), 0), cancel_label,
-                                  DialogButton::Neutral, content_layer)) {
+                                  DialogButton::Neutral, content_layer, dialog)) {
                     dialog_result = DialogResult::Cancelled;
                     open = false;
                 }
                 if (dialog_button(ctx, mk(row.ent(), 1), confirm_label,
                                   danger ? DialogButton::Danger
                                          : DialogButton::Primary,
-                                  content_layer)) {
+                                  content_layer, dialog)) {
                     dialog_result = DialogResult::Confirmed;
                     open = false;
                 }
@@ -723,40 +1055,41 @@ struct modal : developer::Plugin {
             ui::imm::HasUIContext auto &ctx, ui::imm::EntityParent ep_pair,
             bool &open, const std::string &title, const std::string &message,
             const std::string &primary_label, const std::string &dismiss_label,
-            const std::string &tertiary_label) {
+            const std::string &tertiary_label,
+            const DialogConfig &dialog) {
             using namespace ui;
             using namespace ui::imm;
 
             DialogResult dialog_result = DialogResult::Pending;
 
-            auto result = modal_impl(ctx, ep_pair, open,
-                                     ModalConfig{}
-                                         .with_size(h720(640), h720(280))
-                                         .with_title(title)
-                                         .with_show_close_button(false));
+            auto result = modal_impl(
+                ctx, ep_pair, open,
+                dialog_modal_config(title, h720(640), h720(280), dialog));
 
             if (result) {
                 int content_layer = content_layer_of(result);
-                dialog_message(ctx, mk(result.ent(), 0), message, content_layer);
+                dialog_message(ctx, mk(result.ent(), 0), message, content_layer,
+                               dialog);
                 auto row =
-                    dialog_button_row(ctx, mk(result.ent(), 1), content_layer);
+                    dialog_button_row(ctx, mk(result.ent(), 1), content_layer, dialog);
 
                 // Left-to-right: tertiary (if any), dismiss, primary (emphasis,
                 // rightmost).
                 if (!tertiary_label.empty()) {
                     if (dialog_button(ctx, mk(row.ent(), 0), tertiary_label,
-                                      DialogButton::Tertiary, content_layer)) {
+                                      DialogButton::Tertiary, content_layer,
+                                      dialog)) {
                         dialog_result = DialogResult::Custom;
                         open = false;
                     }
                 }
                 if (dialog_button(ctx, mk(row.ent(), 1), dismiss_label,
-                                  DialogButton::Neutral, content_layer)) {
+                                  DialogButton::Neutral, content_layer, dialog)) {
                     dialog_result = DialogResult::Cancelled;
                     open = false;
                 }
                 if (dialog_button(ctx, mk(row.ent(), 2), primary_label,
-                                  DialogButton::Primary, content_layer)) {
+                                  DialogButton::Primary, content_layer, dialog)) {
                     dialog_result = DialogResult::Confirmed;
                     open = false;
                 }
@@ -779,23 +1112,22 @@ struct modal : developer::Plugin {
             ui::imm::HasUIContext auto &ctx, ui::imm::EntityParent ep_pair,
             bool &open, std::string &value, const std::string &title,
             const std::string &message, const std::string &ok_label,
-            const std::string &cancel_label) {
+            const std::string &cancel_label, const DialogConfig &dialog) {
             using namespace ui;
             using namespace ui::imm;
 
             DialogResult dialog_result = DialogResult::Pending;
 
-            auto result = modal_impl(ctx, ep_pair, open,
-                                     ModalConfig{}
-                                         .with_size(h720(540), h720(300))
-                                         .with_title(title)
-                                         .with_show_close_button(false));
+            auto result = modal_impl(
+                ctx, ep_pair, open,
+                dialog_modal_config(title, h720(540), h720(300), dialog));
 
             if (result) {
                 int content_layer = content_layer_of(result);
 
                 // Prompt message: fixed height so the field + buttons fit.
-                div(ctx, mk(result.ent(), 0),
+                dialog_message(
+                    ctx, mk(result.ent(), 0), message, content_layer, dialog,
                     ComponentConfig{}
                         .with_label(message)
                         .with_size(ComponentSize{percent(1.0f), h720(56)})
@@ -804,8 +1136,7 @@ struct modal : developer::Plugin {
                         .with_text_overflow(TextOverflow::Wrap)
                         .with_render_layer(content_layer));
 
-                imm::text_input(
-                    ctx, mk(result.ent(), 1), value,
+                auto input_cfg = part_config(
                     ComponentConfig{}
                         // expand(), not percent: percent ignores the margins
                         // and the field ran past the dialog's right edge.
@@ -817,17 +1148,23 @@ struct modal : developer::Plugin {
                         .with_rounded_corners(RoundedCorners().all_round())
                         .with_corner_radius(ctx.theme.corner_radius.value_or(8.f))
                         .with_escape_blurs(false)
-                        .with_render_layer(content_layer));
+                        .with_render_layer(content_layer),
+                    dialog.font_name, dialog.input_config);
+                // Escape belongs to the modal, not the field: a prompt that
+                // blurred first would need two Escapes to cancel.
+                input_cfg.with_escape_blurs(false);
+                pin_part(input_cfg, "", "dialog_input", content_layer);
+                imm::text_input(ctx, mk(result.ent(), 1), value, input_cfg);
 
                 auto row =
-                    dialog_button_row(ctx, mk(result.ent(), 2), content_layer);
+                    dialog_button_row(ctx, mk(result.ent(), 2), content_layer, dialog);
                 if (dialog_button(ctx, mk(row.ent(), 0), cancel_label,
-                                  DialogButton::Neutral, content_layer)) {
+                                  DialogButton::Neutral, content_layer, dialog)) {
                     dialog_result = DialogResult::Cancelled;
                     open = false;
                 }
                 if (dialog_button(ctx, mk(row.ent(), 1), ok_label,
-                                  DialogButton::Primary, content_layer)) {
+                                  DialogButton::Primary, content_layer, dialog)) {
                     dialog_result = DialogResult::Confirmed;
                     open = false;
                 }
@@ -1061,14 +1398,26 @@ struct modal : developer::Plugin {
     // Convenience Helpers (Public)
     // ============================================================
 
+    // Every preset takes a DialogConfig last, and the ones whose labels
+    // have defaults also take it in the labels' place, so restyling a plain
+    // confirm doesn't mean restating "OK" and "Cancel" to reach it.
+
     // modal::info - Single button acknowledgment
     static ui::imm::ElementResult info(ui::imm::HasUIContext auto &ctx,
                                        ui::imm::EntityParent ep_pair,
                                        bool &open, const std::string &title,
                                        const std::string &message,
-                                       const std::string &button_label = "OK") {
+                                       const std::string &button_label = "OK",
+                                       const DialogConfig &dialog = {}) {
         return detail::create_info_content(ctx, ep_pair, open, title, message,
-                                           button_label);
+                                           button_label, dialog);
+    }
+    static ui::imm::ElementResult info(ui::imm::HasUIContext auto &ctx,
+                                       ui::imm::EntityParent ep_pair,
+                                       bool &open, const std::string &title,
+                                       const std::string &message,
+                                       const DialogConfig &dialog) {
+        return info(ctx, ep_pair, open, title, message, "OK", dialog);
     }
 
     // modal::confirm - Two button confirmation
@@ -1078,9 +1427,19 @@ struct modal : developer::Plugin {
                                const std::string &title,
                                const std::string &message,
                                const std::string &confirm_label = "OK",
-                               const std::string &cancel_label = "Cancel") {
-        return detail::create_confirm_content(
-            ctx, ep_pair, open, title, message, confirm_label, cancel_label);
+                               const std::string &cancel_label = "Cancel",
+                               const DialogConfig &dialog = {}) {
+        return detail::create_confirm_content(ctx, ep_pair, open, title,
+                                              message, confirm_label,
+                                              cancel_label, dialog);
+    }
+    static ModalResult confirm(ui::imm::HasUIContext auto &ctx,
+                               ui::imm::EntityParent ep_pair, bool &open,
+                               const std::string &title,
+                               const std::string &message,
+                               const DialogConfig &dialog) {
+        return confirm(ctx, ep_pair, open, title, message, "OK", "Cancel",
+                       dialog);
     }
 
     // modal::confirm_danger - Two button confirm for destructive actions.
@@ -1090,10 +1449,20 @@ struct modal : developer::Plugin {
         ui::imm::HasUIContext auto &ctx, ui::imm::EntityParent ep_pair,
         bool &open, const std::string &title, const std::string &message,
         const std::string &confirm_label = "Delete",
-        const std::string &cancel_label = "Cancel") {
-        return detail::create_confirm_content(ctx, ep_pair, open, title, message,
-                                              confirm_label, cancel_label,
+        const std::string &cancel_label = "Cancel",
+        const DialogConfig &dialog = {}) {
+        return detail::create_confirm_content(ctx, ep_pair, open, title,
+                                              message, confirm_label,
+                                              cancel_label, dialog,
                                               /*danger=*/true);
+    }
+    static ModalResult confirm_danger(ui::imm::HasUIContext auto &ctx,
+                                      ui::imm::EntityParent ep_pair,
+                                      bool &open, const std::string &title,
+                                      const std::string &message,
+                                      const DialogConfig &dialog) {
+        return confirm_danger(ctx, ep_pair, open, title, message, "Delete",
+                              "Cancel", dialog);
     }
 
     // modal::prompt - Text input dialog. On OK, `value` holds the entered text
@@ -1103,9 +1472,19 @@ struct modal : developer::Plugin {
                               std::string &value, const std::string &title,
                               const std::string &message,
                               const std::string &ok_label = "OK",
-                              const std::string &cancel_label = "Cancel") {
+                              const std::string &cancel_label = "Cancel",
+                              const DialogConfig &dialog = {}) {
         return detail::create_prompt_content(ctx, ep_pair, open, value, title,
-                                             message, ok_label, cancel_label);
+                                             message, ok_label, cancel_label,
+                                             dialog);
+    }
+    static ModalResult prompt(ui::imm::HasUIContext auto &ctx,
+                              ui::imm::EntityParent ep_pair, bool &open,
+                              std::string &value, const std::string &title,
+                              const std::string &message,
+                              const DialogConfig &dialog) {
+        return prompt(ctx, ep_pair, open, value, title, message, "OK",
+                      "Cancel", dialog);
     }
 
     // modal::fyi - Three button with tertiary option
@@ -1116,10 +1495,11 @@ struct modal : developer::Plugin {
                            const std::string &title, const std::string &message,
                            const std::string &primary_label,
                            const std::string &dismiss_label,
-                           const std::string &tertiary_label = "") {
+                           const std::string &tertiary_label = "",
+                           const DialogConfig &dialog = {}) {
         return detail::create_fyi_content(ctx, ep_pair, open, title, message,
                                           primary_label, dismiss_label,
-                                          tertiary_label);
+                                          tertiary_label, dialog);
     }
 };
 
