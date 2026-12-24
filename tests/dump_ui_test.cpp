@@ -241,14 +241,11 @@ TEST(dump_text_is_valid_utf8_whatever_the_label_held) {
 }
 
 TEST(truncate_text_never_cuts_a_codepoint) {
-  std::string text(79, 'x');
-  text += "\xF0\x9F\x98\x80";
-  text += "tail";
-  CHECK(truncate_text(text) == std::string(79, 'x') + "...");
-  std::string fits(76, 'x');
-  fits += "\xF0\x9F\x98\x80";
-  fits += "tail";
-  CHECK(truncate_text(fits) == fits.substr(0, 80) + "...");
+  const auto emoji_at = [](size_t n) {
+    return std::string(n, 'x') + "\xF0\x9F\x98\x80" "tail";
+  };
+  CHECK(truncate_text(emoji_at(79)) == std::string(79, 'x') + "...");
+  CHECK(truncate_text(emoji_at(76)) == emoji_at(76).substr(0, 80) + "...");
   CHECK(is_valid_utf8(truncate_text(std::string(100, '\xFF'))));
 }
 
