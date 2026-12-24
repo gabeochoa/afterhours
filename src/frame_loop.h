@@ -185,9 +185,6 @@ struct FixedStepStats {
   uint64_t frames = 0;
   uint64_t steps = 0;
   uint64_t dropped_steps = 0;
-  // Simulated time the clamp refused, in seconds. This is the number a
-  // game logs when a hitch made the world run behind the wall clock,
-  // instead of discovering it from a replay that no longer matches.
   double dropped_seconds = 0.0;
   double remainder_seconds = 0.0;
   int last_steps = 0;
@@ -195,15 +192,7 @@ struct FixedStepStats {
   float alpha = 0.f;
 };
 
-// Wall time in, whole fixed steps out (pumpkin gap N).
-//
-// RunConfig::fixed_dt used to substitute dt at a constant step count, so
-// a 120 Hz window, a headless spin, and a dedicated server simulated at
-// three different speeds from the same config. This owns the part every
-// loop otherwise re-derives: keep the remainder, clamp a hitch instead
-// of spiralling, and account for the time the clamp dropped. Dropped
-// time is not kept as debt -- the remainder after a clamp is only the
-// sub-step fraction, or the next frame tries to repay the hitch too.
+// Dropped time is not debt; only the sub-step remainder survives a clamp.
 class FixedTimestep {
 public:
   FixedTimestep() = default;
@@ -216,8 +205,7 @@ public:
                 ? step_seconds
                 : 0.0;
     max_steps_ = std::max(1, max_steps);
-    accumulator_ = 0.0;
-    stats_ = {};
+    reset();
   }
 
   void reset() {
@@ -225,17 +213,13 @@ public:
     stats_ = {};
   }
 
-  // Advance by one presented frame's wall time. Returns how many fixed
-  // steps to run now: zero is a real answer on a fast display, and the
-  // caller still draws once.
   int advance(double wall_dt) {
     stats_.frames++;
     stats_.last_steps = 0;
     if (step_ <= 0.0 || !std::isfinite(wall_dt) || wall_dt <= 0.0)
       return 0;
     accumulator_ += wall_dt;
-    // The epsilon is for 0.3 / 0.1 style sums landing a hair under a
-    // whole step; it is far below any real frame time.
+    // Epsilon for sums landing a hair under a whole step.
     const auto wanted = static_cast<uint64_t>(
         std::floor((accumulator_ + 1e-9) / step_));
     if (wanted == 0) {

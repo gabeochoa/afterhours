@@ -488,9 +488,6 @@ inline void run(const RunConfig &cfg) {
     return;
   }
   if (cfg.fixed_dt <= 0.f) {
-    // Refusing beats guessing a rate: a fixed_update that never runs
-    // looks like a frozen game, one at an invented rate looks like a
-    // tuning bug.
     log_error("graphics::run: fixed_update is set but fixed_dt is {}; "
               "set fixed_dt to the step in seconds",
               cfg.fixed_dt);
@@ -498,12 +495,7 @@ inline void run(const RunConfig &cfg) {
     return;
   }
 
-  // The accumulator lives here, not in a backend, so raylib, sokol,
-  // headless, and a dedicated loop step identically. Backends still own
-  // when a frame is presented; this owns how much simulation that frame
-  // is worth. sim_steps is a time multiplier on this path (e2e speed),
-  // and the clamp scales with it or 4x would drop three quarters of
-  // every frame.
+  // Above backends; sim_steps multiplies time and clamp.
   const int multiplier = std::max(1, cfg.sim_steps);
   struct State {
     frame_loop::FixedTimestep timestep;
@@ -522,8 +514,7 @@ inline void run(const RunConfig &cfg) {
             : std::chrono::duration<double>(
                   std::chrono::steady_clock::now().time_since_epoch())
                   .count();
-    // The first presented frame has no predecessor. Charging it the
-    // time since process start would open every game with a clamp.
+    // First frame has no predecessor.
     const double wall_dt = state->started ? now - state->last : 0.0;
     state->started = true;
     state->last = now;

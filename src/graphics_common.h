@@ -328,16 +328,10 @@ struct RunConfig {
 
   float fixed_dt = 0.f;
   int sim_steps = 1;
-  // The accumulator clamp when fixed_update is set: at most this many
-  // fixed steps per presented frame (times sim_steps, which is the time
-  // multiplier then), with the rest accounted as dropped rather than
-  // repaid next frame. Five is a 83 ms hitch at 60 Hz.
   int max_fixed_steps = 5;
-  // Written after every frame when set. Owned by the caller, because a
-  // run that has returned should still be able to say what it dropped.
+  // Caller-owned, written after every frame.
   frame_loop::FixedStepStats *fixed_step_stats = nullptr;
-  // Monotonic seconds, for a dedicated loop with its own clock or a test
-  // that cannot sleep through a hitch. Empty means steady_clock.
+  // Monotonic seconds; empty means steady_clock.
   std::function<double()> fixed_now = nullptr;
 
   int capture_scale = 1;
@@ -350,12 +344,7 @@ struct RunConfig {
   }
 
   std::function<void()> init = nullptr;
-  // Opt-in fixed timestep (pumpkin gap N). When this and fixed_dt are
-  // set, graphics::run owns an accumulator: fixed_update(fixed_dt) runs
-  // zero or more whole steps per backend frame, then frame() draws
-  // exactly once. Without it nothing changes -- frame() is called as
-  // before and step_dt/step_count keep their constant-count meaning for
-  // hosts that step themselves, e2e included.
+  // Zero or more whole steps, then frame once; absent keeps constant-count hosts unchanged.
   std::function<void(float)> fixed_update = nullptr;
   std::function<void()> frame = nullptr;
   std::function<void()> cleanup = nullptr;
