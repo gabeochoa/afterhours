@@ -530,9 +530,6 @@ static input::ProvidesInputMapping::GameMapping default_keymap() {
     bind("WidgetLeft", {keys::LEFT});
     bind("WidgetRight", {keys::RIGHT});
     bind("MenuBack", {keys::ESCAPE});
-    // HOME/END are double-bound with TextHome/TextEnd below, the way
-    // BACKSPACE is: a focused field consumes directional input, and the
-    // scroll system leaves the keys alone while one has focus.
     bind("ScrollPageUp", {keys::PAGE_UP});
     bind("ScrollPageDown", {keys::PAGE_DOWN});
     bind("ScrollHome", {keys::HOME});

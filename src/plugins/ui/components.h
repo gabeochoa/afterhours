@@ -682,33 +682,20 @@ struct HasScrollView : BaseComponent {
   // momentum tail. Opt in and precise deltas land directly, while notched
   // wheels keep the smoothing or momentum the view asked for.
   bool trackpad_bypasses_smoothing = false;
-  // PageUp/PageDown/Home/End, when focus is in here or the pointer is over
-  // it. Opt-in, because those keys belong to whatever the app already
-  // bound them to until a view asks.
   bool keyboard_scroll = false;
-  // A gradient into this colour at each edge that still hides content.
-  // Zero (the default) draws nothing; no colour means the theme background.
   Size scroll_edge_fade = pixels(0.f);
   std::optional<ColorType> scroll_edge_fade_color;
-  // The bar you grab need not be the bar you see, and the bar you see may
-  // widen while the pointer is on it. Unset keeps both at the drawn size.
   std::optional<Size> scrollbar_hit_thickness;
   std::optional<Size> scrollbar_hover_thickness;
   bool scrollbar_hovered_vertical = false;
   bool scrollbar_hovered_horizontal = false;
-  // A Size speed, when the caller states one, wins over the float fields.
   std::optional<Size> scroll_speed_size;
   std::optional<Size> scroll_speed_precise_size;
-  // Hooks, fired by the scroll system after the ease, never during layout.
-  // on_enter_viewport hears about direct children only: a grandchild
-  // entering is its own parent's business.
   std::function<void(EntityID)> on_enter_viewport;
   std::function<void(Vector2Type)> on_scroll_progress;
   std::vector<EntityID> viewport_children;
   Vector2Type last_scroll_progress = {-1.f, -1.f};
 
-  // 0 at the start, 1 at the end, 0 where nothing overflows. The offset,
-  // not the target: a progress bar should move with what is on screen.
   [[nodiscard]] Vector2Type scroll_progress() const {
     const auto axis = [](float offset, float limit) {
       return limit > 0.f ? std::clamp(offset / limit, 0.f, 1.f) : 0.f;
@@ -1083,7 +1070,6 @@ struct ScrollbarGeometry {
   bool visible = false;
   RectangleType track{};
   RectangleType thumb{};
-  // What the pointer gets, anchored on the same edge and growing inward.
   RectangleType hit_track{};
 };
 

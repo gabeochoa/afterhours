@@ -47,8 +47,6 @@ static void check_layers(bool batched) {
 TEST(immediate_scrollbars_stay_below_higher_layers) { check_layers(false); }
 TEST(batched_scrollbars_stay_below_higher_layers) { check_layers(true); }
 
-// Edge fade (WMT:654) and hover widen (WMT:657), in both renderers,
-// because the pass is shared but the gradient submission is not.
 static std::vector<DrawCall> render_fade(bool batched, float offset,
                                          bool hovered = false) {
   ui_test::ImmTestHarness h;

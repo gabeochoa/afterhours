@@ -1,10 +1,3 @@
-// Scroll controls and hooks (WMT:653-655, 657, 659-660, WM:1505, D23):
-// Page/Home/End, progress and viewport hooks, a grabbable bar, pointer
-// release velocity, the invert and sync config doors, a Size speed.
-//
-// Everything runs the real systems on a real tree. The bar cases press the
-// pointer where the bar is drawn, because a hit thickness that only exists
-// in a geometry function is not a bar anyone can grab.
 
 #include "ui_test_harness.h"
 
@@ -115,7 +108,6 @@ TEST(page_home_and_end_move_the_view_under_the_pointer) {
 }
 
 TEST(the_keys_stay_with_the_app_or_the_focused_field) {
-  // Not opted in: nothing happens and the action is not consumed.
   Scene plain;
   plain.h.context().last_action = ui_test::TestInputAction::ScrollPageDown;
   plain.frame();
@@ -124,14 +116,12 @@ TEST(the_keys_stay_with_the_app_or_the_focused_field) {
         ui_test::TestInputAction::ScrollPageDown);
 
   Scene s{ComponentConfig{}.with_keyboard_scroll()};
-  // Focus in a field inside the view: Home means line start, not scroll.
   Entity &field = UICollectionHolder::getEntityForID(s.rows[0]).asE();
   field.addComponentIfMissing<ConsumesDirectionalInput>();
   s.h.context().focus_id = field.id;
   s.key(ui_test::TestInputAction::ScrollEnd);
   CHECK_APPROX(s.sv().scroll_target.y, 0.f);
 
-  // Focus on an ordinary row chooses its scroll ancestor, pointer elsewhere.
   field.removeComponentIfExists<ConsumesDirectionalInput>();
   s.h.context().mouse.pos = {700, 500};
   s.key(ui_test::TestInputAction::ScrollPageDown);
@@ -146,7 +136,6 @@ TEST(progress_and_entering_rows_report_what_is_on_screen) {
                   [&](EntityID id) { entered.push_back(id); })
               .with_on_scroll_progress(
                   [&](Vector2Type p) { progress.push_back(p.y); })};
-  // Rows are 50 tall in a 100 viewport.
   CHECK(entered.size() == 2);
   CHECK(!progress.empty() && progress.back() == 0.f);
   s.frame();
@@ -162,7 +151,6 @@ TEST(progress_and_entering_rows_report_what_is_on_screen) {
   s.sv().scroll_to({0, 400});
   s.frame();
   CHECK(progress.back() == 1.f);
-  // A jump does not announce the rows it flew past.
   CHECK(std::find(entered.begin(), entered.end(), s.rows[5]) == entered.end());
 }
 
@@ -170,7 +158,6 @@ TEST(the_hit_margin_grabs_the_thumb_and_hover_is_known) {
   Scene s{ComponentConfig{}
               .with_scrollbar_hit_thickness(pixels(16))
               .with_scrollbar_hover_thickness(pixels(10))};
-  // Drawn 6-ish at the right edge; 12px in is margin, not bar.
   s.h.context().mouse.pos = {188, 10};
   s.scrollbar_frame();
   CHECK(s.sv().scrollbar_hovered_vertical);
@@ -184,7 +171,6 @@ TEST(the_hit_margin_grabs_the_thumb_and_hover_is_known) {
   s.scrollbar_frame();
   CHECK(s.sv().scroll_offset.y > 100.f); // and the drag really scrolls
 
-  // Without the margin that same press is content, as it was.
   Scene plain;
   plain.h.context().mouse.pos = {188, 10};
   plain.h.context().mouse.just_pressed = true;
@@ -213,7 +199,6 @@ TEST(a_throw_has_a_release_velocity_and_a_held_still_drag_does_not) {
   CHECK(m.release_velocity.x > 400.f); // ~600px/s of actual movement
   CHECK(m.release_velocity.y > 200.f);
 
-  // Move fast, hold still past the window, let go: no throw.
   inj::detail::mouse.left_down = true;
   inj::set_mouse_position(200, 35);
   m.update(FRAME, -1);
@@ -231,7 +216,6 @@ TEST(invert_sync_and_a_size_speed_have_config_doors) {
   inverted.frame(-1);
   CHECK_APPROX(inverted.sv().scroll_target.y, 80.f);
 
-  // Screen is 600 tall here, so h720(24) is 20 and h720(48) is 40.
   Scene sized{ComponentConfig{}.with_scroll_speed(h720(48))};
   sized.frame(-1);
   CHECK_APPROX(sized.sv().scroll_target.y, 40.f);
@@ -241,7 +225,6 @@ TEST(invert_sync_and_a_size_speed_have_config_doors) {
   synced.frame(-5);
   CHECK_APPROX(synced.sv().scroll_target.y, 100.f);
   CHECK_APPROX(synced.other->get<HasScrollView>().scroll_target.y, 100.f);
-  // The follower still clamps to its own shorter content.
   synced.sv().scroll_to({0, 400});
   synced.frame();
   CHECK_APPROX(synced.other->get<HasScrollView>().scroll_target.y, 200.f);

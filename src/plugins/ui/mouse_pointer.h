@@ -37,10 +37,6 @@ struct MousePointerState {
   bool middle_just_pressed = false;
   bool middle_just_released = false;
 
-  // Where the pointer has been for the last 100ms, and how fast it was
-  // moving when the left button came up. A drag that wants a throw needs
-  // the second one, and deriving it from this frame's delta alone reads a
-  // single jittery frame as the whole gesture.
   struct PointerSample {
     input::MousePosition pos;
     float time_s = 0.f;
@@ -140,7 +136,6 @@ struct MousePointerState {
     middle_just_released = prev_middle_down && !middle_down;
 
     clock_s += dt;
-    // A press starts a new gesture: movement before it is not a throw.
     if (just_pressed) {
       pointer_history.clear();
       release_velocity = {};

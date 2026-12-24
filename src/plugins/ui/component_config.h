@@ -1049,25 +1049,18 @@ struct ComponentConfig {
     return *this;
   }
 
-  /// PageUp/PageDown/Home/End scroll this view while focus is in it, or
-  /// while the pointer is over it. A focused field keeps its own keys.
   ComponentConfig &with_keyboard_scroll(bool enabled = true) {
     scroll_options.keyboard_scroll = enabled;
     return *this;
   }
-  /// Invert the wheel for this view. The field has existed for a while;
-  /// this is the config door it never got.
   ComponentConfig &with_invert_scroll(bool enabled = true) {
     scroll_options.invert_scroll = enabled;
     return *this;
   }
-  /// Views sharing a non-zero id scroll together, each still clamped to its
-  /// own content and written only on its enabled axes.
   ComponentConfig &with_scroll_sync_group(size_t group) {
     scroll_options.sync_group = group;
     return *this;
   }
-  /// Wheel speed as a Size, so h720(20) is the same notch on any window.
   ComponentConfig &with_scroll_speed(Size speed) {
     scroll_options.speed = speed;
     return *this;
@@ -1076,8 +1069,6 @@ struct ComponentConfig {
     scroll_options.speed_precise = speed;
     return *this;
   }
-  /// Fade into `color` (the theme background by default) at each edge that
-  /// still hides content. An edge you have reached does not fade.
   ComponentConfig &with_scroll_edge_fade(Size extent) {
     scroll_options.edge_fade = extent;
     return *this;
@@ -1087,22 +1078,18 @@ struct ComponentConfig {
     scroll_options.edge_fade_color = color;
     return *this;
   }
-  /// Grab more than you see: a hit thickness growing inward from the edge.
   ComponentConfig &with_scrollbar_hit_thickness(Size thickness) {
     scroll_options.scrollbar_hit_thickness = thickness;
     return *this;
   }
-  /// Draw the bar this thick while the pointer is on it or dragging it.
   ComponentConfig &with_scrollbar_hover_thickness(Size thickness) {
     scroll_options.scrollbar_hover_thickness = thickness;
     return *this;
   }
-  /// A direct child just became visible in the viewport.
   ComponentConfig &with_on_enter_viewport(std::function<void(EntityID)> fn) {
     scroll_options.on_enter_viewport = std::move(fn);
     return *this;
   }
-  /// scroll_progress() changed; {0,0} at the start, {1,1} at the end.
   ComponentConfig &with_on_scroll_progress(
       std::function<void(Vector2Type)> fn) {
     scroll_options.on_scroll_progress = std::move(fn);

@@ -1666,10 +1666,6 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
         scroll, cmp.resolved_scaling_mode, context.screen_height);
     const auto [has_clip, clip] = detail::compute_intersected_clip_rect(entity);
     const float opacity = detail::compute_effective_opacity(entity);
-    // The fade goes under the bar and over the content, which is why it
-    // lives in this pass: it is the only one that runs after a layer's
-    // children. Only an edge still hiding something fades, so reaching the
-    // bottom removes the bottom gradient instead of dimming the last row.
     {
       const float fade = resolve_to_pixels(scroll.scroll_edge_fade,
                                            context.screen_height,

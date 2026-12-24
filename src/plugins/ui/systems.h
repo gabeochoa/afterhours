@@ -2413,8 +2413,7 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
       scroll.clamp_scroll(true);
     };
 
-    // Hover is read off the hit track, which does not move when the drawn
-    // bar widens -- reading it off the drawn bar would make the edge flicker.
+    // Hover from the hit track, which does not move when the bar widens.
     const auto hovered = [&](bool vertical) {
       const auto g = scrollbar_geometry(scroll, view, vertical, m.thickness,
                                         m.min_thumb, m.hit_thickness);
@@ -2450,9 +2449,6 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
         return false;
 
       const float len = vertical ? g.thumb.height : g.thumb.width;
-      // Along the bar decides thumb-or-track. A press in the hit margin
-      // beside the thumb means the thumb; jumping would punish exactly the
-      // imprecise aim the margin exists for.
       const float along = vertical ? my : mx;
       const float thumb_begin = vertical ? g.thumb.y : g.thumb.x;
       if (along >= thumb_begin && along <= thumb_begin + len) {
@@ -2563,8 +2559,6 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
   };
   std::vector<Candidate> candidates;
   std::vector<Candidate> keyboard_candidates;
-  // Hooks wait until after(): a callback that rebuilds or scrolls something
-  // else shouldn't run in the middle of the entity walk.
   std::vector<std::function<void()>> pending_hooks;
 
   static void innermost_first(std::vector<Candidate> &views) {
@@ -2585,10 +2579,6 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
     pending_hooks.clear();
   }
 
-  // What changed about what is on screen. Direct children intersecting the
-  // viewport, compared with last frame's set, so a row that stays visible
-  // is announced once and a row scrolled past entirely is not announced at
-  // all -- it never was on a frame anyone saw.
   void collect_hooks(Entity &entity, UIComponent &cmp, HasScrollView &sv) {
     if (sv.on_scroll_progress) {
       const Vector2Type progress = sv.scroll_progress();
@@ -2625,10 +2615,6 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
     sv.viewport_children = std::move(visible);
   }
 
-  // PageUp/PageDown/Home/End for one view: the nearest opted-in ancestor of
-  // the focus, else the innermost opted-in view under the pointer. A focused
-  // widget that consumes directional input -- a field, a slider, a tray --
-  // keeps the keys, because Home in a text field is not a scroll.
   void handle_keyboard() {
     if constexpr (magic_enum::enum_contains<InputAction>("ScrollPageDown") &&
                   magic_enum::enum_contains<InputAction>("ScrollPageUp") &&
