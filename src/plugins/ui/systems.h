@@ -902,9 +902,8 @@ struct ResolveHitTarget : SystemWithUIContext<> {
       visit(*e, winner, best_layer, best_is_drag_band);
     }
 
-    // Past the drag threshold, a draggable ancestor claims the press from
-    // its child, so the child keeps taps and the parent gets drags. A child
-    // that drags itself keeps the press: it is not a tap waiting to happen.
+    // Past the drag threshold a draggable ancestor claims the press, unless
+    // the child drags itself.
     if (context->mouse.left_down && context->mouse.press_moved) {
       const OptEntity held =
           UICollectionHolder::getEntityForID(context->active_id);
@@ -959,10 +958,8 @@ private:
              bool &best_is_drag_band) {
     UIComponent &cmp = entity.get<UIComponent>();
 
-    // An expanded drag band overlaps the panes on both sides, and the pane
-    // below is painted later. Within a layer the band wins, or half of a
-    // 1px divider's grip belongs to whatever button sits under it; a menu
-    // or modal above it still wins on layer alone.
+    // Within a layer an expanded drag band beats the later-painted pane
+    // under it; higher layers still win.
     const bool drag_band =
         entity.has<HasHitExpand>() && entity.has<HasDragListener>();
     if (is_candidate(entity, cmp) &&
@@ -1362,9 +1359,7 @@ struct HandleDrags : SystemWithUIContext<ui::HasDragListener> {
     if (context->is_active(entity.id)) {
       if (entity.is_missing<DoesNotTakeFocus>())
         context->set_focus(entity.id, FocusSource::Pointer);
-      // The callback still runs on release, so a slider gets the final
-      // position. `down` must not, or the next build reads a fresh mouse
-      // delta as a drag nobody is holding.
+      // The callback runs on release (final slider position); `down` mustn't.
       hasDragListener.down = context->mouse.left_down;
       hasDragListener.cb(entity);
     }

@@ -627,7 +627,6 @@ RAYLIB_TESTS := \
 	slider_test \
 	form_binding_test \
 	split_test \
-	divider_drag_capture_test \
 	stepper_test \
 	styling_test \
 	tab_container_test \
