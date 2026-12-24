@@ -997,11 +997,6 @@ struct input : developer::Plugin {
     }
 #endif
 
-    // ── Pointer transitions ────────────────────────────────────────────────
-    // Outside the backend arms: the queue is one, and only the letterbox
-    // differs. See src/pointer_edges.h for why a level beside a position
-    // was not enough.
-
     using PointerEdge = pointer::Edge;
     using ScrollEvent = pointer::Scroll;
 
@@ -1017,65 +1012,38 @@ struct input : developer::Plugin {
         return {mapped.x, mapped.y};
     }
 
-    /// Transitions still waiting, in content space, without taking them:
-    /// the UI presents from the same queue, and a reader that drained it to
-    /// look would take the click away.
+    template <typename E> static void pointer_to_content(E &e) {
+        const auto at = pointer_point_to_content(e.x, e.y, e.content_space);
+        e.x = at.x;
+        e.y = at.y;
+        e.content_space = true;
+    }
+    template <typename E>
+    static std::vector<E> pointer_to_content(std::vector<E> events) {
+        for (auto &e : events)
+            pointer_to_content(e);
+        return events;
+    }
+    // Looking doesn't take: the UI presents from the same queue.
     static std::vector<PointerEdge> pointer_edges() {
-        auto edges = pointer::pending_edges();
-        for (auto &e : edges) {
-            const auto at = pointer_point_to_content(e.x, e.y, e.content_space);
-            e.x = at.x;
-            e.y = at.y;
-            e.content_space = true;
-        }
-        return edges;
+        return pointer_to_content(pointer::pending_edges());
     }
-
-    /// Every waiting transition, for an app with no UI presenting them.
     static std::vector<PointerEdge> take_pointer_edges() {
-        auto edges = pointer::take_edges();
-        for (auto &e : edges) {
-            const auto at = pointer_point_to_content(e.x, e.y, e.content_space);
-            e.x = at.x;
-            e.y = at.y;
-            e.content_space = true;
-        }
-        return edges;
+        return pointer_to_content(pointer::take_edges());
     }
-
-    /// This frame's scroll events, each at the point it started over. The
-    /// accumulated delta beside this is unchanged; routing a wheel to the
-    /// view under its own point is what these are for.
     static std::vector<ScrollEvent> scroll_events() {
-        auto scrolls = pointer::pending_scrolls();
-        for (auto &e : scrolls) {
-            const auto at = pointer_point_to_content(e.x, e.y, e.content_space);
-            e.x = at.x;
-            e.y = at.y;
-            e.content_space = true;
-        }
-        return scrolls;
+        return pointer_to_content(pointer::pending_scrolls());
     }
-
-    /// One transition per button for a frame that will render, points in
-    /// content space. The UI's call; an app presenting its own pointer can
-    /// make it instead, but not as well as.
+    // The UI's call; an app can make it instead, but not as well as.
     static pointer::Presented present_pointer_edges(
         const std::array<bool, pointer::kButtons> &presented_down,
         const std::array<bool, pointer::kButtons> &physical) {
         auto out = pointer::present(presented_down, physical);
-        const auto convert = [](std::optional<PointerEdge> &e) {
-            if (!e)
-                return;
-            const auto at =
-                pointer_point_to_content(e->x, e->y, e->content_space);
-            e->x = at.x;
-            e->y = at.y;
-            e->content_space = true;
-        };
         for (auto &e : out.edge)
-            convert(e);
-        convert(out.point);
+            if (e)
+                pointer_to_content(*e);
+        if (out.point)
+            pointer_to_content(*out.point);
         return out;
     }
 

@@ -39,11 +39,7 @@ struct MousePointerState {
   bool middle_just_pressed = false;
   bool middle_just_released = false;
 
-  // The transition this frame presented, if one was queued: its point is
-  // pos, and its modifiers are the ones the event carried rather than the
-  // ones still held. A reader that cares whether a click was a Shift-click
-  // should ask here, not the keyboard.
-  std::optional<pointer::Edge> presented_edge;
+  std::optional<pointer::Edge> presented_edge; // modifiers the event carried
 
   int click_count = 0;
   float clock_s = 0.f;
@@ -105,11 +101,6 @@ struct MousePointerState {
     const auto prev_pos = pos;
     const std::array<bool, pointer::kButtons> was{left_down, right_down,
                                                    middle_down};
-    // One queued transition per button, at its own point, and the live
-    // levels for a button with nothing queued. This is what makes a tap
-    // between frames a press frame and then a release frame, and a press
-    // during a slow frame land on the tab it pressed rather than wherever
-    // the hand dragged to while the frame was running.
     const auto presented = input::present_pointer_edges(
         was, {input::is_mouse_button_down(0), input::is_mouse_button_down(1),
               input::is_mouse_button_down(2)});
@@ -119,9 +110,7 @@ struct MousePointerState {
     } else {
       pos = input::get_mouse_position();
     }
-    // A transition still waiting is a frame somebody has to render. On
-    // demand, the release of a tap would otherwise sit in the queue with
-    // the button reading down until unrelated input asked for a frame.
+    // Don't strand a queued release on demand.
     if (presented.more_pending)
       frame_loop::request_frame();
     // A backend with no cursor yet (pre-init sokol) can report NaN; pin
@@ -150,10 +139,7 @@ struct MousePointerState {
     middle_just_pressed = !was[2] && middle_down;
     middle_just_released = was[2] && !middle_down;
 
-    // The release judges its own distance. A gesture that began and ended
-    // between frames had no held frame to notice the hand travelling, and
-    // the press frame showed the press point, so press_moved is still false
-    // here however far away the release happened.
+    // A tap between frames had no held frame to notice the travel.
     if (just_released && !press_moved) {
       const float dx = pos.x - press_pos.x;
       const float dy = pos.y - press_pos.y;

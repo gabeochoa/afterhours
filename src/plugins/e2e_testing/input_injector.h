@@ -420,14 +420,6 @@ inline bool is_mouse_middle_button_released() {
   return detail::mouse.active && detail::mouse.middle_just_released;
 }
 
-/// Queue one real transition at its own point, as a backend event does.
-///
-/// The levels beside this cannot state a tap that began and ended between
-/// frames, or a press whose hand has since dragged elsewhere, which is why
-/// scripted input could never show either bug: an injected click holds the
-/// button across frames on purpose. Points are content space, like every
-/// other injected position. The levels are moved too, so a reader asking
-/// where the hand is now gets the end of the gesture and not its start.
 inline void queue_pointer_edge(int button, bool down, float x, float y,
                                std::uint8_t modifiers = 0) {
   auto &m = detail::mouse;
@@ -448,15 +440,10 @@ inline void queue_pointer_edge(int button, bool down, float x, float y,
                       .content_space = true});
 }
 
-/// A whole tap between frames, optionally ending somewhere else.
 inline void queue_pointer_tap(int button, float x, float y, float up_x,
                               float up_y, std::uint8_t modifiers = 0) {
   queue_pointer_edge(button, true, x, y, modifiers);
   queue_pointer_edge(button, false, up_x, up_y, modifiers);
-}
-inline void queue_pointer_tap(int button, float x, float y,
-                              std::uint8_t modifiers = 0) {
-  queue_pointer_tap(button, x, y, x, y, modifiers);
 }
 
 /// Set scroll wheel delta for the current frame
@@ -469,8 +456,6 @@ inline void set_mouse_wheel(float dx, float dy,
   detail::wheel_read = false;
   // Wheel injection should be observable even if no prior mouse move occurred.
   detail::mouse.active = true;
-  // And as an event at the point it was injected over, so a script can
-  // state a wheel that started over one pane and then move the pointer.
   pointer::push_scroll({.dx = dx,
                         .dy = dy,
                         .x = detail::mouse.pos.x,

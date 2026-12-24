@@ -411,9 +411,7 @@ inline void input_begin_frame() {
   s.scroll_x = 0.f;
   s.scroll_y = 0.f;
   s.scroll_precise = false;
-  // Scroll is this frame's; button transitions are not, which is the point
-  // of queueing them.
-  pointer::clear_scrolls();
+  pointer::clear_scrolls(); // scroll expires; transitions don't
   s.key_queue_len = 0;
   s.key_queue_read = 0;
 }
@@ -623,12 +621,6 @@ inline void sokol_event_cb(const sapp_event *ev) {
     }
     s.mouse_x = ev->mouse_x;
     s.mouse_y = ev->mouse_y;
-    // The event's own point and modifiers, kept with the transition. The
-    // flags above say a button went down and mouse_x says where the hand
-    // is now, and a slow frame is exactly when those stop describing the
-    // same moment. Logical pixels, the divide get_mouse_position does, so
-    // a queued point and a live one are in one space. Sokol's modifier
-    // bits are KeyChord's for the low four.
     float dpi = sapp_dpi_scale();
     if (!(dpi > 0.f))
       dpi = 1.f;
@@ -649,8 +641,6 @@ inline void sokol_event_cb(const sapp_event *ev) {
     s.scroll_x += ev->scroll_x;
     s.scroll_y += ev->scroll_y;
     s.scroll_precise = ev->scroll_precise;
-    // Where the wheel was, not where the pointer is when a frame reads the
-    // accumulated delta.
     float dpi = sapp_dpi_scale();
     if (!(dpi > 0.f))
       dpi = 1.f;

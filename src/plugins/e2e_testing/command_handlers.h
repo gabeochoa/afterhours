@@ -604,12 +604,7 @@ struct HandleScrollWheelCommand : System<PendingE2ECommand> {
     }
 };
 
-// 'pointer_edge <left|right|middle> <down|up> x y' and
-// 'pointer_tap <button> x y [up_x up_y]': transitions queued at their own
-// points, the way a backend event arrives. Every other mouse verb here
-// holds a button across frames on purpose, so none of them can state a tap
-// that began and ended between frames or a press whose hand has since
-// dragged elsewhere -- which is why those bugs shipped.
+// pointer_edge <button> <down|up> x y; pointer_tap <button> x y [up_x up_y]
 struct HandlePointerEdgeCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {

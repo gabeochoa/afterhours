@@ -1,9 +1,3 @@
-// Gaps #655 and #637: pointer transitions as a queue, at their own points.
-//
-// Driven through sokol's real event callback into the real UI pointer,
-// because the bug was between those two: the callback recorded a flag and
-// a position separately, and the pointer read a level. A queue tested on
-// its own would pass a version no backend pushed to.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -63,9 +57,6 @@ static void move(float x, float y) {
 }
 
 #if defined(__APPLE__) && defined(__OBJC__)
-// The same thing through AppKit: a press and a release posted to a real
-// window, with the hand somewhere else by the time a frame runs. Opt-in,
-// because it opens a window.
 static void check_windowed() {
   namespace drive = macos_windowed_drive;
   reset();
@@ -91,8 +82,6 @@ static void check_windowed() {
       drive::place(window, 480, 360);
       const NSRect frame = [window frame];
       const CGFloat content_h = [[window contentView] frame].size.height;
-      // Screen points for 100,80 and 320,220 down from the content's
-      // top-left: NS y grows upward from the window's bottom.
       const NSPoint press =
           NSMakePoint(frame.origin.x + 100, frame.origin.y + content_h - 80);
       const NSPoint release =
@@ -118,7 +107,6 @@ static void check_windowed() {
       ++frames_after_release;
     if (frames_after_release > 5 ||
         std::chrono::steady_clock::now() > deadline) {
-      // sapp_run never returns on macOS, so the verdict is reached here.
       std::printf("windowed: press %s release %s\n",
                   pressed_at ? "seen" : "missing",
                   released_at ? "seen" : "missing");
@@ -145,8 +133,6 @@ static void check_windowed() {
 #endif
 
 int main() {
-  // A press during a slow frame, the hand long gone by the time a frame
-  // runs. This is the tab drag that dragged air.
   {
     reset();
     ui::MousePointerState mouse;
@@ -164,8 +150,6 @@ int main() {
           "with the modifiers the event carried");
     check(mouse.presented_edge && mouse.presented_edge->time_s > 0.0,
           "and when it arrived");
-    // The next frame reads the live pointer, which is what makes the same
-    // gesture a drag rather than a click at a stale point.
     mouse.update(1.f / 60.f, -1);
     check(mouse.pos.x == 430 && mouse.left_down && mouse.press_moved,
           "then the live pointer, and it is a drag");
@@ -176,7 +160,6 @@ int main() {
           "a drag released far away is not a click");
   }
 
-  // #637: a tap that starts and ends between rendered frames.
   {
     reset();
     ui::MousePointerState mouse;
@@ -196,7 +179,6 @@ int main() {
     check(!mouse.just_pressed && !mouse.just_released, "then nothing");
   }
 
-  // Two taps in one slow frame are two clicks, four frames of them.
   {
     reset();
     ui::MousePointerState mouse;
@@ -216,7 +198,6 @@ int main() {
     check(mouse.click_count == 2, "and read as a double click");
   }
 
-  // A gesture that travelled between frames: no held frame saw it move.
   {
     reset();
     ui::MousePointerState mouse;
@@ -230,7 +211,6 @@ int main() {
           "and judges its own distance, so it is not a click");
   }
 
-  // Buttons are independent, and the left edge owns the point.
   {
     reset();
     ui::MousePointerState mouse;
@@ -244,8 +224,6 @@ int main() {
     check(mouse.pos.x == 100, "at the left button's point");
   }
 
-  // Nothing queued: the live levels, as a backend with no event queue and
-  // an injected click both need.
   {
     reset();
     ui::MousePointerState mouse;
@@ -259,7 +237,6 @@ int main() {
     check(mouse.just_released, "including a release nobody queued");
   }
 
-  // Scroll carries its point, and expires with its frame.
   {
     reset();
     sapp_event ev{};
@@ -284,7 +261,6 @@ int main() {
     check(input::pointer_edges().size() == 1, "a transition does");
   }
 
-  // The bound is counted, not silent.
   {
     reset();
     const auto before = pointer::dropped_edges();
@@ -298,7 +274,6 @@ int main() {
     check(input::pointer_edges().empty(), "which drains it");
   }
 
-  // Injector parity, through the script verb.
   {
     reset();
     testing::test_input::detail::test_mode = true;

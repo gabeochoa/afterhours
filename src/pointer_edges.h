@@ -1,35 +1,8 @@
 #pragma once
 
-// Pointer transitions as a queue, each at the point it happened.
-//
-// The backend used to record that a button went down and where the pointer
-// is now, and by the time a frame read those two facts they did not
-// describe the same moment. A press that landed during a slow frame was
-// hit-tested wherever the hand had already dragged to, hundreds of points
-// from the tab it pressed, so nothing recorded a candidate and the gesture
-// dragged air -- worse exactly when dragging already feels worst. A tap
-// that started and ended between rendered frames was worse still: the UI
-// derives its edges from the button's level, the level never read down, and
-// the button did nothing. Scroll had the same shape, deltas accumulating
-// with no point, so a wheel that started over one pane was delivered
-// wherever the pointer was when the frame ran.
-//
-// One queue closes all of it, since a tap between frames is just two
-// entries. It lives below the backends, the input plugin and the UI because
-// all three need it and none of them may include the others: a backend
-// pushes the event it was handed, input:: converts points into content
-// space, and the UI presents at most one transition per button per rendered
-// frame, at that transition's point.
-//
-// Points here are the producer's: logical window space from a backend,
-// content space from the test injector, which is why each entry says which.
-// Converting at push time would need the letterbox, and a backend cannot
-// see it.
-//
-// Bounded, because a queue an app never drains must not be a leak. The bound
-// is generous and counted: dropping a transition silently would recreate
-// the bug this exists to fix, in a form nobody could see.
-
+// Bounded pointer/scroll queues below backends, input and UI. Points carry
+// their own space; input:: applies the letterbox. Drops are counted.
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -49,10 +22,7 @@ struct Edge {
   bool down = false;
   float x = 0.f;
   float y = 0.f;
-  // input::KeyChord's bits: shift 1, ctrl 2, alt 4, super 8. The modifiers
-  // the event carried, not the ones held when a frame finally reads it --
-  // a Shift-click whose Shift was let go during a slow frame is still one.
-  std::uint8_t modifiers = 0;
+  std::uint8_t modifiers = 0; // KeyChord bits, as the event carried them
   double time_s = 0.0; // steady clock, when the event arrived
   bool content_space = false;
 };
@@ -116,8 +86,6 @@ inline void push_scroll(Scroll scroll) {
   s.scrolls.push_back(scroll);
 }
 
-/// What is waiting, without taking it. The UI presents from the same queue,
-/// so a reader that drained it to look would take the click away.
 inline std::vector<Edge> pending_edges() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
@@ -129,7 +97,6 @@ inline std::vector<Scroll> pending_scrolls() {
   return {s.scrolls.begin(), s.scrolls.end()};
 }
 
-/// Every waiting transition, for an app with no UI presenting them.
 inline std::vector<Edge> take_edges() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
@@ -138,15 +105,8 @@ inline std::vector<Edge> take_edges() {
   return out;
 }
 
-inline bool has_pending_edges() {
-  auto &s = detail::state();
-  std::lock_guard lock(s.mutex);
-  return !s.edges.empty();
-}
 
-/// Scroll is a frame's, like the accumulated delta it sits beside: a wheel
-/// nobody read this frame is not delivered next frame at a point the hand
-/// has left. Edges are not cleared here, which is the whole point of them.
+// Scroll expires with its frame; edges don't.
 inline void clear_scrolls() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
@@ -174,24 +134,11 @@ inline std::uint64_t dropped_scrolls() {
 struct Presented {
   std::array<bool, kButtons> down{};
   std::array<std::optional<Edge>, kButtons> edge{};
-  // The transition whose point this frame shows. One pointer can only be in
-  // one place, and the left button's edge is the one a drag is made of, so
-  // it wins where two land together.
-  std::optional<Edge> point;
+  std::optional<Edge> point; // left edge wins: a drag is made of it
   bool more_pending = false;
 };
 
-/// Release at most one transition per button into a frame that is going to
-/// render.
-///
-/// A tap becomes a press frame followed by a release frame, an ordinary
-/// click is unchanged because its one transition presents in the frame it
-/// arrived in, and a drag keeps every level it had. `physical` is the
-/// fallback for a button with nothing queued: a backend with no event queue
-/// (raylib, whose GLFW callbacks it does not expose), injected levels, and
-/// a release a menu took so the backend never saw it. A queued transition
-/// that repeats the level already presented is not a transition and is
-/// stepped over rather than spending a frame on it.
+// At most one transition per button; physical levels fill an empty queue.
 inline Presented present(const std::array<bool, kButtons> &presented_down,
                          const std::array<bool, kButtons> &physical) {
   auto &s = detail::state();
@@ -201,9 +148,8 @@ inline Presented present(const std::array<bool, kButtons> &presented_down,
   for (int button = 0; button < kButtons; ++button) {
     bool took = false;
     while (true) {
-      auto it = s.edges.begin();
-      while (it != s.edges.end() && it->button != button)
-        ++it;
+      auto it = std::find_if(s.edges.begin(), s.edges.end(),
+                             [&](const Edge &e) { return e.button == button; });
       if (it == s.edges.end())
         break;
       const Edge next = *it;
