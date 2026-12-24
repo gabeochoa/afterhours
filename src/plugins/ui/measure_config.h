@@ -67,8 +67,6 @@ inline float measure_edge(const Size &s, float available, float screen_dim,
 
 /// The size `config` would resolve to inside `available_w` x `available_h`.
 ///
-/// Answers the dimensions that need no tree: Pixels, ScreenPercent, Design,
-/// NativePixels, Percent of
 /// what you pass in, and Text measured from the config's own label. Children
 /// and Expand are answers about siblings that do not exist yet, so they come
 /// back as 0 -- measure those by measuring what goes in them.

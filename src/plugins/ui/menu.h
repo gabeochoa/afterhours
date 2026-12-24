@@ -63,10 +63,6 @@ struct HasMenuState : BaseComponent {
 };
 
 namespace detail {
-// A menu measures itself before layout, so it has to resolve the caller's
-// size rather than read its number: h720(28) carries 28/720, and
-// design_px(28) means 28 only on a full-size stage. Logical, because the
-// result goes back in as pixels().
 inline float menu_px(HasUIContext auto &ctx, const ComponentConfig &config,
                      const Size &size, float fallback) {
   if (!resolves_without_tree(size.dim) || size.value <= 0.f)

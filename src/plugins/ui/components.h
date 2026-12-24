@@ -504,8 +504,6 @@ struct Border {
            top.thickness.value == right.thickness.value &&
            right.thickness.value == bottom.thickness.value &&
            bottom.thickness.value == left.thickness.value &&
-           // 2 design units and 2 screen pixels share a number and nothing
-           // else, so a border mixing them is not uniform.
            top.thickness.dim == right.thickness.dim &&
            right.thickness.dim == bottom.thickness.dim &&
            bottom.thickness.dim == left.thickness.dim;

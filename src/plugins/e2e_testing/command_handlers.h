@@ -1271,10 +1271,6 @@ struct HandleAssertNoOverflowCommand : System<PendingE2ECommand> {
                     }
                     if (font_mgr->fonts.contains(fname)) {
                         Font font = font_mgr->fonts.at(fname);
-                        // Resolved, not the raw number: an h720 or design
-                        // font would otherwise be measured at a size it is
-                        // never drawn at, and this check would pass or fail
-                        // for the wrong reason.
                         const auto [screen_w, screen_h] = e2e_screen_size();
                         const auto &theme =
                             ui::imm::ThemeDefaults::get().theme;

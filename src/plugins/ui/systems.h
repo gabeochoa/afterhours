@@ -1729,7 +1729,6 @@ struct UpdateDropdownOptions
               .dim = ui::Dim::Percent,
               .value = 1.f,
           })
-          // The Size itself, not its number re-tagged as pixels.
           .set_desired_height(component.desired[Axis::Y])
           .set_parent(entity.id);
       child.addComponent<ui::HasLabel>(options[i], false);

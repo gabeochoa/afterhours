@@ -529,8 +529,6 @@ ElementResult segmented_control(HasUIContext auto &ctx, EntityParent ep_pair,
   config.with_color_usage(Theme::Usage::Secondary);
   const bool user_padding = config.padding_explicitly_set;
   constexpr float TRACK_PAD = 3.f;
-  // The track padding takes the height's unit, or a design-height control
-  // would keep a screen-pixel inset that grows as the stage shrinks.
   const Size track_pad = is_exact_size(config.size.y_axis.dim)
                              ? with_value(config.size.y_axis, TRACK_PAD)
                              : pixels(TRACK_PAD);

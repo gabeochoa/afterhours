@@ -356,9 +356,6 @@ struct ValidateMinFontSize : System<UIComponent, HasLabel> {
 };
 
 // Validates that UI components use resolution-relative sizing (screen_pct,
-// h720, design_px, percent) instead of fixed pixels. native_px() is not
-// flagged: it already says the size is pinned to device pixels on purpose.
-// Components using Dim::Pixels for
 // their size, padding, margin, or font size won't scale correctly across
 // different screen resolutions.
 struct ValidateResolutionIndependence : System<AutoLayoutRoot, UIComponent> {

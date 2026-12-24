@@ -1,15 +1,3 @@
-// Letterboxed design units: one scale, everywhere a Size can turn up.
-//
-// The claim worth testing is not "850 * 0.8 is 680". It is that layout, grid
-// snapping, hit testing and on_draw all answer from that one number, because
-// a partial version is two unit systems and the screens that asked for this
-// would keep their hand-written pixels(v * s) preamble. So this builds the
-// same screen at four aspect ratios with snapping on, clicks it where the
-// arithmetic says the button is rather than where rect() says, and reads the
-// rect both renderers hand a painter.
-//
-// AH_DESIGN_UNITS_SHOT=/path.png also writes that screen at two aspect
-// ratios, rendered for real into their own targets.
 
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
@@ -17,7 +5,6 @@
 
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <optional>
 #include <string>
 #include <vector>
@@ -37,10 +24,6 @@ void check_near(float got, float want, const char *what) {
     std::fprintf(stderr, "        %s: got %.3f vs %.3f\n", what, got, want);
 }
 
-// The harness lays out at 800x600 and registers that resolution. A design
-// screen has to be told the real one in all three places a real app would:
-// the singleton layout and measure_config read, the context rendering reads,
-// and the root itself.
 void put_on_screen(ImmTestHarness &h, int w, int height, float ui_scale = 1.f) {
   if (auto *res = EntityHelper::get_singleton_cmp<
           window_manager::ProvidesCurrentResolution>())
@@ -56,7 +39,6 @@ void put_on_screen(ImmTestHarness &h, int w, int height, float ui_scale = 1.f) {
 }
 
 void lay_out(ImmTestHarness &h, int w, int height, float ui_scale = 1.f) {
-  // Snapping on: apps ship with it on, and it is half of what this is about.
   h.layout_only(true, {w, height}, ui_scale);
 }
 
@@ -67,8 +49,6 @@ const Color kAccent{94, 234, 212, 255};
 const Color kInk{235, 240, 250, 255};
 const Color kMuted{150, 162, 184, 255};
 
-// One screen, written once in design units. 850 is deliberate: it is the
-// number the census found snapping to 852.
 struct Screen {
   EntityID stage = -1;
   EntityID panel = -1;
@@ -207,7 +187,6 @@ void render(ImmTestHarness &h, bool batched) {
   graphics::end_frame();
 }
 
-// A press, through the same two systems a real app runs.
 bool press_fires(ImmTestHarness &h, EntityID id, float x, float y) {
   auto &ctx = h.context();
   ctx.mouse.pos = input::MousePosition{x, y};
@@ -241,13 +220,11 @@ TEST(one_scale_for_both_axes_and_the_old_helpers_keep_theirs) {
   check_near(design_scale(720, 1280), 0.5625f, "tall scale");
   check_near(design_scale(0, 0), 1.f, "degenerate screen does not collapse");
 
-  // Same answer on either axis, which is the entire difference from w1280.
   const float as_width = resolve_to_pixels(design_px(850), 1024, 768, 1024);
   const float as_height = resolve_to_pixels(design_px(850), 768, 768, 1024);
   check_near(as_width, 680.f, "850 design units at 4:3");
   check_near(as_height, as_width, "the axis does not change the answer");
 
-  // w1280/h720 are untouched, including the shape-changing part.
   check_near(resolve_to_pixels(w1280(850), 1024, 768, 1024), 680.f,
              "w1280 still follows width");
   check_near(resolve_to_pixels(h720(100), 768, 768, 1024), 100.f * 768 / 720,
@@ -257,8 +234,6 @@ TEST(one_scale_for_both_axes_and_the_old_helpers_keep_theirs) {
   CHECK(w1280(850).dim == Dim::ScreenPercent);
   CHECK(h720(100).dim == Dim::ScreenPercent);
 
-  // Adaptive says the window does not size elements, so a design unit is a
-  // logical pixel there. Native pixels answer to nobody.
   check_near(resolve_to_pixels(design_px(100), 768, ScalingMode::Adaptive,
                                2.f, 768, 1024),
              200.f, "design in Adaptive is a logical pixel");
@@ -271,7 +246,6 @@ TEST(one_scale_for_both_axes_and_the_old_helpers_keep_theirs) {
   check_near(resolve_to_pixels(pixels(100), 768, ScalingMode::Adaptive, 2.f,
                                768, 1024),
              200.f, "pixels in Adaptive still zooms");
-  // A widget handing the result back as pixels() must not zoom it twice.
   check_near(resolve_to_logical_pixels(design_px(100), 768,
                                        ScalingMode::Adaptive, 768, 1024),
              100.f, "logical design in Adaptive");
@@ -321,7 +295,6 @@ TEST(the_same_screen_keeps_its_shape_at_four_aspect_ratios) {
     check_near(stage_rect.y, stage.y, "stage y");
     check_near(stage_rect.width, 1280 * s, "stage width");
     check_near(stage_rect.height, 720 * s, "stage height");
-    // It fits, with bars on at most one axis.
     CHECK(stage_rect.x >= 0 && stage_rect.y >= 0);
     CHECK(stage_rect.x + stage_rect.width <= c.w + 0.01f);
     CHECK(stage_rect.y + stage_rect.height <= c.height + 0.01f);
@@ -329,7 +302,6 @@ TEST(the_same_screen_keeps_its_shape_at_four_aspect_ratios) {
     const auto panel = rect_of(screen.panel);
     check_near(panel.x, stage.x + 68 * s, "panel x");
     check_near(panel.y, stage.y + 96 * s, "panel y");
-    // Not 852, at any size, with grid snapping on.
     check_near(panel.width, 850 * s, "850 stays 850");
     check_near(panel.height, 520 * s, "panel height");
     check_near(UICollectionHolder::getEntityForIDEnforce(screen.panel)
@@ -342,8 +314,6 @@ TEST(the_same_screen_keeps_its_shape_at_four_aspect_ratios) {
     check_near(btn.y, stage.y + 640 * s, "button y");
     check_near(btn.width, 220 * s, "button width");
     check_near(btn.height, 56 * s, "button height");
-    // Everything the screen drew is inside the stage. w1280/h720 could not
-    // promise that at 4:3, which is why this exists.
     CHECK(btn.x + btn.width <= stage.x + stage.width + 0.01f);
     CHECK(panel.y + panel.height <= stage.y + stage.height + 0.01f);
     std::printf("    %s %dx%d scale %.4f panel %.1fx%.1f at %.1f,%.1f\n",
@@ -383,8 +353,6 @@ TEST(flow_children_gaps_and_constraints_use_the_same_scale) {
                            .with_min_width(design_px(333))
                            .with_absolute_position(design_px(40),
                                                    design_px(280)));
-    // A share of something still snaps to the screen grid. Design units did
-    // not turn snapping off for everybody else.
     auto share = div(h.context(), mk(stage.ent(), 3),
                      ComponentConfig{}
                          .with_size(ComponentSize{percent(0.5f), design_px(40)})
@@ -394,7 +362,6 @@ TEST(flow_children_gaps_and_constraints_use_the_same_scale) {
     const auto a = first.cmp().rect();
     const auto b = second.cmp().rect();
     check_near(a.width, 850 * s, "flow child width");
-    // 40 + 850 + 10 of gap + 20 of margin, unsnapped at every size.
     check_near(b.x, stage.geometry.x + 920 * s,
                "the child after an 850-wide one lands where it should");
     check_near(capped.cmp().rect().width, 850 * s, "design max width");
@@ -402,9 +369,6 @@ TEST(flow_children_gaps_and_constraints_use_the_same_scale) {
     CHECK(share.cmp().rect().width > 0.f);
   }
 
-  // At 720p the grid is 4px, and 850 in a share-based unit is what used to
-  // come back 852. Pinning both sides keeps this test honest about which one
-  // changed.
   ImmTestHarness h;
   put_on_screen(h, 1280, 720);
   auto legacy = div(h.context(), mk(h.root(), 0),
@@ -427,17 +391,12 @@ TEST(a_click_lands_where_the_design_says_and_nowhere_else) {
                                  static_cast<float>(height));
     const auto stage = design_stage_geometry(static_cast<float>(w),
                                              static_cast<float>(height));
-    // Derived from the design numbers, not from rect(): asking rect() where
-    // to click would pass even if layout and hit testing disagreed with the
-    // screen in exactly the same way.
     const float cx = stage.x + (698 + 110) * s;
     const float cy = stage.y + (640 + 28) * s;
     CHECK(press_fires(h, screen.button, cx, cy));
-    // A design unit inside each edge, and a few outside.
     CHECK(press_fires(h, screen.button, stage.x + 699 * s, cy));
     CHECK(!press_fires(h, screen.button, stage.x + 690 * s, cy));
     CHECK(!press_fires(h, screen.button, cx, stage.y + 630 * s));
-    // The bars are not part of the screen.
     if (stage.y > 4.f)
       CHECK(!press_fires(h, screen.button, cx, stage.y / 2.f));
     if (stage.x > 4.f)
@@ -457,15 +416,12 @@ TEST(both_renderers_hand_on_draw_the_box_that_was_laid_out) {
     CHECK(seen[i].has_value());
     if (!seen[i])
       continue;
-    // Size exactly; the origin is rounded to a screen pixel, which is what
-    // every widget in this library gets and not a design-unit conversion.
     check_near(seen[i]->rect.width, laid_out.width, "on_draw width");
     check_near(seen[i]->rect.height, laid_out.height, "on_draw height");
     CHECK(std::fabs(seen[i]->rect.x - laid_out.x) <= 0.5f);
     CHECK(std::fabs(seen[i]->rect.y - laid_out.y) <= 0.5f);
     check_near(seen[i]->design_scale, 0.8f, "on_draw design scale");
     check_near(seen[i]->scale, 1.f, "Proportional scale stays 1");
-    // A painter's 12-unit inset lands inside the box it was given.
     CHECK(seen[i]->rect.x + 12 * seen[i]->design_scale <
           seen[i]->rect.x + seen[i]->rect.width);
   }
@@ -488,9 +444,6 @@ TEST(text_borders_and_measurement_follow_the_stage) {
                         .with_size(ComponentSize{Size{.dim = Dim::Text},
                                                  Size{.dim = Dim::Text}})
                         .with_font_size(design_px(20))
-                        // A Text box is a share of its measurement, so it
-                        // still snaps up to the grid; this case is about the
-                        // font, so it says so.
                         .with_skip_grid_snap(true)
                         .with_absolute_position(design_px(40), design_px(40))
                         .with_debug_name("text"));
@@ -503,12 +456,9 @@ TEST(text_borders_and_measurement_follow_the_stage) {
                        .with_corner_radius(0)
                        .with_debug_name("boxed"));
   lay_out(h, 640, 720);
-  // The harness measures a glyph at half the font size, so five characters
-  // of design 20 on a half-size stage are 25 screen pixels.
   check_near(text.cmp().rect().width, 25.f, "text sized by a design font");
   check_near(text.cmp().rect().height, 10.f, "design font height");
 
-  // measure_config has to answer what layout answered, margin included.
   const auto measured = measure_config(
       ComponentConfig{}.with_design_size(850, 100)
           .with_margin(Margin{.top = design_px(10), .left = design_px(20)}),
@@ -529,7 +479,6 @@ TEST(text_borders_and_measurement_follow_the_stage) {
                               capture->pixels[o + 2]};
   };
   const int mid = static_cast<int>(rect.y + rect.height / 2);
-  // A 10-unit border is 5 screen pixels here: red at 2 in, panel at 12 in.
   const auto edge = px(static_cast<int>(rect.x) + 2, mid);
   const auto inside = px(static_cast<int>(rect.x) + 12, mid);
   CHECK(edge[0] > 180 && edge[1] < 80);
@@ -581,8 +530,6 @@ TEST(the_opt_outs_are_arguments_not_another_helper) {
     check_near(stage.scale(), 1.f, "native has no scale");
   }
   {
-    // One component can still opt out on its own, inside a letterboxed
-    // screen, without the stage changing.
     ImmTestHarness h;
     put_on_screen(h, 640, 720, 2.f);
     auto stage = design_stage(h.context(), mk(h.root(), 0));
@@ -618,7 +565,6 @@ TEST(composites_keep_the_unit_they_were_given) {
   const auto &children = group.cmp().children;
   CHECK(children.size() == 3);
   if (children.size() == 3) {
-    // 900 design units shared three ways on a half-size stage.
     for (EntityID child : children)
       check_near(rect_of(child).width, 150.f, "button group share");
   }
@@ -627,8 +573,6 @@ TEST(composites_keep_the_unit_they_were_given) {
 }
 
 TEST(a_stored_config_resizes_instead_of_carrying_a_scale) {
-  // The point of a lazy unit over pixels(v * s): a config built once, or one
-  // sitting in styling defaults, is right after a resize it never heard of.
   const ComponentConfig config = ComponentConfig{}.with_design_size(850, 100)
                                      .with_font_size(design_px(20))
                                      .with_padding(Padding::all(design_px(12)));
@@ -644,66 +588,6 @@ TEST(a_stored_config_resizes_instead_of_carrying_a_scale) {
   }
 }
 
-namespace {
-
-void write_shot(const char *path) {
-  struct Shot {
-    int w, height;
-    const char *caption;
-  };
-  const Shot shots[] = {{1024, 768, "1024 x 768   bars top and bottom"},
-                        {720, 1280, "720 x 1280   the same screen, taller"}};
-  graphics::RenderTextureType targets[2];
-  for (int i = 0; i < 2; i++) {
-    ImmTestHarness h;
-    put_on_screen(h, shots[i].w, shots[i].height);
-    build_screen(h);
-    lay_out(h, shots[i].w, shots[i].height);
-    FontManager fonts;
-    fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
-    fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
-    targets[i] = load_render_texture(shots[i].w, shots[i].height);
-    begin_texture_mode(targets[i]);
-    graphics::clear_background(Color{8, 10, 14, 255});
-    RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
-        h.root(), h.context(), fonts, 0.f);
-    end_texture_mode();
-  }
-  // Side by side at a common height, captions outside the screens.
-  constexpr float kHeight = 860.f;
-  const float widths[2] = {1024.f * kHeight / 768.f, 720.f * kHeight / 1280.f};
-  graphics::begin_frame();
-  graphics::clear_background(Color{8, 10, 14, 255});
-  float x = 24.f;
-  for (int i = 0; i < 2; i++) {
-    draw_texture_pro(
-        targets[i].texture,
-        {0, 0, static_cast<float>(shots[i].w),
-         -static_cast<float>(shots[i].height)},
-        {x, 56.f, widths[i], kHeight}, {0, 0}, 0.f, Color{255, 255, 255, 255},
-        -1);
-    raylib::DrawText(shots[i].caption, static_cast<int>(x), 20, 20,
-                     raylib::Color{190, 200, 218, 255});
-    x += widths[i] + 28.f;
-  }
-  graphics::end_frame();
-  const auto capture =
-      capture_render_texture_rgba(graphics::get_render_texture());
-  if (!capture) {
-    std::fprintf(stderr, "shot capture failed\n");
-    return;
-  }
-  raylib::Image img{const_cast<uint8_t *>(capture->pixels.data()),
-                    capture->width, capture->height, 1,
-                    raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-  if (!raylib::ExportImage(img, path))
-    std::fprintf(stderr, "shot export failed: %s\n", path);
-  img.data = nullptr;
-  for (auto &target : targets)
-    unload_render_texture(target);
-}
-
-} // namespace
 
 int main() {
   graphics::Config config;
@@ -713,8 +597,6 @@ int main() {
   if (!graphics::init(config))
     return 1;
   const int result = ui_test::run_registered_tests("design units");
-  if (const char *shot = std::getenv("AH_DESIGN_UNITS_SHOT"))
-    write_shot(shot);
   graphics::shutdown();
   return result;
 }

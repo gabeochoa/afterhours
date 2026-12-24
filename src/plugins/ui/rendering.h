@@ -50,8 +50,6 @@ static inline RectangleType snap_origin(RectangleType rect,
   return rect;
 }
 
-// One place builds what on_draw sees, so the immediate and batched
-// renderers cannot hand a painter different units for the same box.
 static inline RenderPrimitive::DrawContext
 draw_context(RectangleType rect, const UIComponent &cmp, float ui_scale,
              float screen_width, float screen_height) {

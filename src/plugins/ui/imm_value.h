@@ -91,10 +91,6 @@ static void update_main_label(Entity &slider_entity,
   }
 }
 
-// Screen pixels, because every caller compares it with a laid-out rect or a
-// pointer. The mode matters for the same reason: an Adaptive knob on screen
-// is bigger than its logical number, and travel measured from the logical
-// one would put the handle somewhere the cursor is not.
 static float slider_size_px(const Size &sz, float track_w, float screen_w,
                             float screen_h, ScalingMode mode, float ui_scale) {
   if (sz.dim == Dim::Percent)
@@ -217,8 +213,6 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
       UIComponent &child_cmp = child.get<UIComponent>();
       if (styled) {
         const Rectangle r = cmp.rect();
-        // The screen this slider was built on, not 1280x720: a knob in
-        // screen_pct or design units is a different size everywhere else.
         const float hw = detail::slider_size_px(
             knob_size, r.width, slider_screen_w, slider_screen_h,
             slider_scaling, slider_ui_scale);
@@ -1040,7 +1034,6 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
 
   if (config.flex_gap.value == 0.f)
     config.with_gap(pixels(STAR_GAP));
-  // Logical throughout: the star size derived here goes back in as pixels().
   const ScalingMode rating_scaling =
       config.scaling_mode.value_or(
           ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode));

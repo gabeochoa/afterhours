@@ -136,13 +136,8 @@ struct RenderPrimitive {
   using CustomDrawFn = std::function<void(RectangleType)>;
 
   struct DrawContext {
-    // Screen pixels, the rect layout computed and hit testing uses. A
-    // design-unit widget does not get design units back here, because then
-    // the painter and the pointer would be looking at different boxes.
     RectangleType rect;
     float scale = 1.f; // Adaptive ui_scale, 1 otherwise
-    // Screen pixels per design unit for this widget, so a painter's own
-    // insets can stay in the units the box was written in.
     float design_scale = 1.f;
   };
   using CustomDrawContextFn = std::function<void(const DrawContext &)>;

@@ -107,11 +107,6 @@ struct AutoLayout {
     return value;
   }
 
-  // Every size this pass resolves goes through here, so design units get
-  // both screen axes and the component's own scaling mode wherever they
-  // turn up -- box, padding, margin, gap, constraint, font. A second copy
-  // of that arithmetic is what makes snapping, hit testing and on_draw
-  // disagree later.
   float resolve_size(const Size &size, Axis axis,
                      const UIComponent &widget) {
     return resolve_to_pixels(size, fetch_screen_value_(axis),
@@ -732,10 +727,6 @@ struct AutoLayout {
   // placing one has to ask for the size it will end up with. Reading
   // computed directly is how a row came out 60 wide around content that
   // drew 74.
-  // Design and native sizes are exact in a space the screen grid knows
-  // nothing about, so the grid may not move them or where they land.
-  // pixels() keeps its older bargain -- exact size, snapped running total --
-  // because changing that would move every screen already built on it.
   static bool placed_exactly(const UIComponent &child, Axis axis) {
     const Dim dim = child.desired[axis].dim;
     return dim == Dim::Design || dim == Dim::NativePixels;
@@ -1691,12 +1682,6 @@ struct AutoLayout {
     }
 
     if (enable_grid_snapping && !widget.skip_grid_snap) {
-      // Skip grid snapping for exact dimensions. When a developer
-      // specifies pixels(150) they expect exactly 150px, and design_px(850)
-      // is the same promise in design space -- snapping it to 852 is what
-      // sent screens back to hand-written scale arithmetic. Only snap shares
-      // of something (percents, screen_pct, expand, children), where grid
-      // alignment improves consistency.
       // Expand fills what is left, so it may only round down; Children holds
       // its content, so it may only round up. Rounding either to nearest
       // breaks the very thing the dimension is for.

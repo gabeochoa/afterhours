@@ -187,9 +187,6 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
                                 is_exact_size(config.size.y_axis.dim);
   float row_h =
       caller_sized_row ? config.size.y_axis.value : row_config.row_height;
-  // Children derive their heights from the row, so they take its unit too.
-  // Handing them pixels() put a 44 screen-pixel label in a design row half
-  // that tall on a small stage.
   const auto row_px = [&](float value) {
     return caller_sized_row ? with_value(config.size.y_axis, value)
                             : pixels(value);

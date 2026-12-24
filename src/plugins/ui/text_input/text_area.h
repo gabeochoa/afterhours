@@ -234,8 +234,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   // Auto-grow already fixed the height for THIS frame, so use it rather than
   // last frame's computed value: that one is a row behind, and a viewport a
   // row too short scrolls a field that fits its content perfectly.
-  // Screen pixels, like computed[]: the raw number is a fraction for h720
-  // and a full-size-stage number for design units.
   const auto configured = [&](const Size &size, float dimension) {
     return resolves_without_tree(size.dim)
                ? resolve_to_pixels(size, dimension,

@@ -65,8 +65,6 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
 
     float icon_w = config.icon_source_rect->width;
     float icon_h = config.icon_source_rect->height;
-    // Logical, because the sprite below is handed pixels() and layout scales
-    // those itself.
     const auto icon_px = [&](const Size &size) {
       const float screen_h = detail::measure_screen_dim(Axis::Y);
       return resolve_to_logical_pixels(
@@ -130,8 +128,6 @@ ElementResult button_group(HasUIContext auto &ctx, EntityParent ep_pair,
   if (config.flex_direction == FlexDirection::Row) {
     if (is_exact_size(max_width.dim) || max_width.dim == Dim::Percent ||
         max_width.dim == Dim::ScreenPercent) {
-      // Dividing the number keeps the unit, which is the whole point: a
-      // design-width group stays design-width however many buttons it holds.
       config.size.x_axis =
           with_value(max_width, max_width.value / labels.size());
     } else {
