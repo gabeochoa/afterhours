@@ -74,8 +74,7 @@ def plain_reason(flags: list[str], defines: dict[str, str],
                  allow_optimised: bool = False) -> str | None:
     if any(flag.startswith("-Werror") for flag in flags):
         return "a -Werror test exists to parse the headers"
-    # The last -O wins, which is how a dev web profile puts -O1 after the
-    # -O2 a game copied into its flag list years ago.
+    # Last -O wins (dev -O1 after a copied -O2).
     optimisation = [f for f in flags if f.startswith("-O")]
     if not allow_optimised and optimisation \
             and optimisation[-1] in ("-O2", "-O3", "-Os", "-O4"):
@@ -318,9 +317,7 @@ def pch_flags(flags: list[str], added: dict[str, str]) -> list[str]:
         i += 1
     # Defines sorted at the end, wherever the makefile or this wrapper put
     # them: a promoted E2E and a target-specific E2E are one configuration,
-    # not two PCHs that differ by argument order. Undefines are applied in
-    # order first, because sorting -DNDEBUG after a dev profile's -UNDEBUG
-    # builds a PCH clang then refuses to use with the original flags.
+    # not two PCHs by argument order; undefines apply first.
     defines = {}
     undefines = set()
     rest = []

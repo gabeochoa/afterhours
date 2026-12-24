@@ -193,13 +193,7 @@ include vendor/afterhours/tools/web.mk
 Prerequisites: Emscripten SDK on PATH (or at `EMSDK`, default `F:/emsdk` with
 MSYS path fix), and a raylib **source** checkout for `make web-raylib`.
 
-Objects carry depfiles, each configuration gets a PCH, and the link is a file
-target, so a header edit rebuilds what includes it and a make where nothing
-changed does nothing. `WEB_PROFILE=dev` is `-O1` with line tables in its own
-output directory, `WEB_LOOP=callback` drops Asyncify for a game that does not
-block, `WEB_CACHE=ccache` turns the cache on and `WEB_PCH=0` turns the PCH
-off. See [docs/build-speed.md](docs/build-speed.md) and
-`tools/fixtures/web-game`.
+`WEB_PROFILE=dev`, `WEB_LOOP=callback`, `WEB_CACHE=ccache`, `WEB_PCH=0`: see [docs/build-speed.md](docs/build-speed.md).
 
 Gotchas encoded in the flags (re-test audio if you change them):
 
@@ -207,9 +201,7 @@ Gotchas encoded in the flags (re-test audio if you change them):
   `HEAPF32` views; growth detaches them and crashes `onaudioprocess`.
 - **Export `HEAPF32`** (and `ccall`) via `EXPORTED_RUNTIME_METHODS`.
 - **`ASYNCIFY`** so a normal `while (!WindowShouldClose())` main loop works.
-  It dominates the link, so a callback loop should say `WEB_LOOP=callback`
-  and not pay for it in either profile; a blocking loop keeps it in dev too,
-  because a dev build that hangs the tab is not faster.
+  Callback loops say `WEB_LOOP=callback`; blocking keeps it in dev too.
 - **Fullscreen** needs a user gesture. Prefer
   `graphics::web_request_fullscreen_now()` from a click handler, or
   `graphics::web_apply_fullscreen(want)` which arms `Module.pendingFullscreen`

@@ -22,31 +22,7 @@
 #   - EXPORTED_RUNTIME_METHODS includes HEAPF32
 #   - ASYNCIFY for a blocking main loop
 #   - tools/web/shell.html (fullscreen gesture + full-bleed canvas)
-#
-# Objects with depfiles, a per-configuration PCH and an optional cache, the
-# same arrangement as the native glue. This file used to have objects and
-# none of the rest: no .d, so a header edit rebuilt nothing and the browser
-# ran the old game, and a phony link, so every make paid Asyncify again
-# whether anything had changed or not.
-#
-#   WEB_PROFILE   release | dev                 (release)
-#   WEB_LOOP      blocking | callback           (blocking)
-#   WEB_ASYNCIFY  auto | 0 | 1                  (auto)
-#   WEB_PCH       0 compiles everything plain   (1)
-#   WEB_CACHE     none | ccache                 (none)
-#
-# dev is -O1 with line tables in its own output directory, so switching
-# profiles never reads the other one's objects. Its flags come after
-# WEB_CXXFLAGS, because the last -O wins and a game that copied the old -O2
-# list years ago should still get a dev build. Release adds nothing: the
-# flags a game already states are its release flags.
-#
-# Asyncify dominates the link and a blocking loop cannot run without it, so
-# "only in release where possible" is a property of the loop, not the
-# profile. A callback game (emscripten_set_main_loop, sokol) gets no
-# Asyncify in either profile. A blocking raylib loop keeps it in both, at
-# -O1 in dev, because a dev build that hangs the tab is not faster.
-# WEB_ASYNCIFY=0 says the game knows better.
+# Asyncify follows the loop, not profile; dev flags last (last -O wins).
 
 # Directory of this file (…/afterhours/tools/), even when included from a game.
 AH_WEB_MK_DIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
@@ -111,8 +87,7 @@ WEB_INITIAL_MEMORY ?= 536870912
 
 # Release keeps the path it always had, zip included.
 WEB_OUT := $(OBJ_DIR)/web$(if $(filter dev,$(WEB_PROFILE)),-dev)
-# Objects and PCHs beside the output, not in it: web zips the output
-# directory, and a 100 MB PCH is not a game.
+# Beside output, not in it: the zip must not contain a PCH.
 WEB_BUILD_DIR := $(WEB_OUT)-build
 WEB_OBJ := $(WEB_BUILD_DIR)/obj
 WEB_RES := $(WEB_OUT)/resources
@@ -127,10 +102,7 @@ endif
 ifneq ($(strip $(filter-out %.cpp %.cc %.c,$(WEB_SRCS))),)
 $(error WEB_SRCS has sources this cannot compile: $(filter-out %.cpp %.cc %.c,$(WEB_SRCS)))
 endif
-# The extension stays in the object name, so src/x.cpp and src/x.c are two
-# objects. Sources are relative to the game makefile and objects mirror
-# them; paths with spaces are not supported, here or anywhere else in these
-# makefiles.
+# Extension stays: src/x.cpp and src/x.c are two objects.
 WEB_OBJS := $(addprefix $(WEB_OBJ)/,$(addsuffix .o,$(WEB_SRCS)))
 
 WEB_INCLUDES ?= -isystem vendor/ -Isrc/ -I$(RAYLIB_WEB_SRC)/src
@@ -149,10 +121,7 @@ else
 WEB_PROFILE_FLAGS ?=
 endif
 
-# ccache wraps the clang inside em++, not em++ itself, which is what
-# EM_COMPILER_WRAPPER is for. The sloppiness is the PCH contract from
-# tools/afterhours.mk: without pch_defines,time_macros ccache will not cache
-# a translation unit that includes a PCH at all.
+# EM_COMPILER_WRAPPER: ccache wraps em++'s clang, not em++.
 ifeq ($(WEB_CACHE),ccache)
 export EM_COMPILER_WRAPPER := ccache
 CCACHE_SLOPPINESS ?= pch_defines,time_macros,include_file_mtime,include_file_ctime
@@ -169,12 +138,7 @@ endif
 WEB_ASYNCIFY_FLAGS := $(if $(filter 1,$(WEB_USE_ASYNCIFY)),\
 	-sASYNCIFY -sASYNCIFY_STACK_SIZE=1048576)
 
-# ah_compile.py reads each compile and decides whether a PCH is honest for
-# it, so files.cpp, an STB implementation and replaced logging stay plain
-# without the game listing its sources twice. --allow-optimised because the
-# web is -O2 everywhere, and that is a game rather than a benchmark
-# singleton. -MD, not -MMD: afterhours arrives through -isystem, and -MMD
-# omits system headers by definition.
+# --allow-optimised (web is -O2); -MD, not -MMD (-isystem).
 WEB_COMPILE_PREFIX :=
 ifneq ($(WEB_PCH),0)
 WEB_COMPILE_PREFIX := $(PYTHON3) $(AH_WEB_MK_DIR)ah_compile.py \
@@ -222,10 +186,7 @@ web-raylib:
 	$(MAKE) -C $(RAYLIB_WEB_SRC)/src PLATFORM=PLATFORM_WEB RAYLIB_LIBTYPE=STATIC
 	@test -f $(RAYLIB_WEB_A) || { echo "expected $(RAYLIB_WEB_A)"; exit 1; }
 
-# File targets, so a make where nothing changed does nothing. Staging used
-# to rm -rf and copy on every build, and the link was phony, which together
-# meant Asyncify ran again for no edit at all. Directories are prerequisites
-# as well as files, because deleting a resource changes no remaining file.
+# Directories are prereqs too: deleting a resource changes no file.
 WEB_RESOURCE_FILES := $(shell find $(WEB_RESOURCES_DIR) \( -type f -o -type d \) 2>/dev/null)
 WEB_RES_STAMP := $(WEB_OUT)/.resources.stamp
 
@@ -283,12 +244,5 @@ web-serve: web-build
 
 web-clean:
 	rm -rf $(OBJ_DIR)/web $(OBJ_DIR)/web-dev $(OBJ_DIR)/web-build $(OBJ_DIR)/web-dev-build $(WEB_ZIP)
-
-.PHONY: web-print
-web-print:
-	@echo "profile=$(WEB_PROFILE) loop=$(WEB_LOOP) asyncify=$(WEB_USE_ASYNCIFY) pch=$(WEB_PCH) cache=$(WEB_CACHE)"
-	@echo "out: $(WEB_OUT)"
-	@echo "objects: $(WEB_OBJS)"
-	@echo "flags: $(WEB_CXXFLAGS) $(WEB_PROFILE_FLAGS)"
 
 -include $(addsuffix .d,$(WEB_OBJS))

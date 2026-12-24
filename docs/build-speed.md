@@ -83,7 +83,7 @@ Clang only. Apple clang, upstream clang and `zig c++` work. GCC
 precompiled headers and MSVC `/Yc` are different mechanisms with different
 rules about what may precede them, so the script refuses a compiler that is
 not a clang instead of pretending one recipe covers them. Emscripten is
-clang too, and the web section below is it exercised.
+clang too; see the web section.
 
 Configuration must be on the command line. A PCH has already parsed the
 headers, so a source file that writes `#define AFTER_HOURS_USE_NONE`,
@@ -226,54 +226,18 @@ downstream of them, which no arrangement of flags fixes.
 
 ## The web
 
-`tools/web.mk` had objects and none of the rest. No depfiles, so a header
-edit rebuilt nothing and the browser ran the old game; no PCH and no cache;
-and a phony link behind a staging step that deleted and recopied the
-resources, so every make paid Asyncify again for no edit at all. The sokol
-example was one invocation for both files, so editing `main.cpp` recompiled
-sokol, fontstash, stb and dr_mp3 too. Downstream it was worse in the usual
-ways: `-MMD` beside `-isystem`, and one `em++` for every source.
+Objects with `-MD` depfiles, per-configuration PCH through `ah_compile.py`
+(`--allow-optimised`: an `-O2` game is the clean build a PCH is for), file
+targets, and `WEB_CACHE=ccache` (wrapping em++'s clang). Objects/PCHs live
+beside the output, not in the zip.
 
-Both have objects with `-MD` depfiles, a per-configuration PCH through
-`ah_compile.py`, file targets for the shell, the staged resources and the
-link, and `WEB_CACHE=ccache`. The wrapper reads each compile, so `files.cpp`,
-an STB implementation and replaced logging stay plain without a game listing
-its sources twice, and C sources such as yyjson compile as C with
-dependencies. `--allow-optimised` is new and is the point: an `-O2` benchmark
-singleton is not worth a PCH, and an `-O2` game is exactly the clean build
-one is for. ccache wraps the clang inside `em++` through
-`EM_COMPILER_WRAPPER`, with the sloppiness that lets it cache a PCH
-translation unit at all. Objects and PCHs live beside the output directory,
-not in it, because `make web` zips the output and a 100 MB PCH is not a game.
+Profiles are directories. Release keeps `output/web` and stated flags; dev
+is `-O1`, line tables, `NDEBUG` off in `output/web-dev`, flags last (last
+`-O` wins; undefines applied in order).
 
-Profiles are directories, so switching never reads the other one's objects.
-Release keeps `output/web` and the flags a game already states. Dev is `-O1`
-with line tables and `NDEBUG` off in `output/web-dev`, and its flags come
-after `WEB_CXXFLAGS` because the last `-O` wins and a game that copied the
-old `-O2` list years ago should still get a dev build. That found a real bug:
-`ah_compile.py` sorted defines to the end of the PCH flags, which put
-`-DNDEBUG` after dev's `-UNDEBUG` and built a PCH clang refused to use with
-the original flags. Undefines are applied in order now.
+Asyncify follows the loop: `WEB_LOOP=callback` pays in neither profile,
+blocking keeps it in both, `WEB_ASYNCIFY=0` overrides. Sokol has none.
 
-Asyncify is a property of the loop, not the profile. It dominates the link
-and a blocking `while (!WindowShouldClose())` cannot run without it, so
-"only in release where possible" means a callback game pays for it in neither
-profile and a blocking game keeps it in both, at `-O1` in dev.
-`WEB_LOOP=callback` says which game this is and `WEB_ASYNCIFY=0` says the game
-knows better. Sokol drives requestAnimationFrame, so the example has no
-Asyncify at all.
-
-`tools/fixtures/web-game` is a raylib consumer with four UI files, JSON in C,
-`files.cpp` and a resource. On Boulder with Emscripten 7.0.3 and raylib 5.5,
-at `-j2` with other work running throughout (load 44 to 78 on 10 cores), one
-clean round each: release with a PCH was 32.4s wall and 53.2 CPU-seconds
-against 39.3 and 63.9 without, dev was 24.5s, and a second make was 0.6s and
-did nothing. The link alone, same dev objects, was 6.0 and 5.4s with
-Asyncify against 1.0 and 0.8 without, for a 16.7 MB wasm against 11.7. A
-header edit rebuilt the five C++ files that include it and the link, not
-`files.cpp` or yyjson. With ccache, deleting the output and rebuilding hit
-9 of 9 calls, both PCHs included, and took 7.7s against 30.9 cold, most of
-what remains being the Asyncify link no object cache can help. The sokol
-example built dev in 6.7s and release in 6.9s. None of that is a browser:
-the wasm validates, and audio, fullscreen and the shell still want a person
-with a tab open.
+`tools/fixtures/web-game`, Emscripten 7.0.3: release 32.4s wall with PCH vs
+39.3 without, second make did nothing, ccache rebuild hit 9/9. Not a
+browser: audio/fullscreen/shell still want a tab.

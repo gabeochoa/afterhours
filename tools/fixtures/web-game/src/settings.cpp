@@ -17,18 +17,11 @@ struct Settings : System<DefaultUIContext> {
                           .with_flex_direction(FlexDirection::Column)
                           .with_gap(pixels(8))
                           .with_debug_name("settings"));
-    button(ctx, mk(column.ent(), 0),
-           ComponentConfig{}
-               .with_label("Volume")
-               .with_size(ComponentSize{pixels(340), pixels(36)}));
-    button(ctx, mk(column.ent(), 1),
-           ComponentConfig{}
-               .with_label("Brightness")
-               .with_size(ComponentSize{pixels(340), pixels(36)}));
-    button(ctx, mk(column.ent(), 2),
-           ComponentConfig{}
-               .with_label("Back")
-               .with_size(ComponentSize{pixels(340), pixels(36)}));
+    int i = 0;
+    for (const char *label : {"Volume", "Brightness", "Back"})
+      button(ctx, mk(column.ent(), i++),
+          ComponentConfig{}.with_label(label)
+              .with_size(ComponentSize{pixels(340), pixels(36)}));
   }
 };
 

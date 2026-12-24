@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for tools/web.mk with a fake em++.
-
-What breaks silently is the graph: a header edit that rebuilds nothing, a
-phony link that pays Asyncify for no edit, a dev build reading release
-objects, or a zip with a PCH in it. Real Emscripten builds are
-tools/fixtures/web-game and examples/web, which need an SDK CI may not have.
-Run: python3 -m unittest test_ah_web (in tools/).
-"""
+"""web.mk tests with fake em++. Run: python3 -m unittest test_ah_web"""
 
 from __future__ import annotations
 
@@ -71,12 +64,13 @@ class WebMkTests(unittest.TestCase):
             ".DEFAULT_GOAL := web-build\n"
             f"include {ROOT}/tools/web.mk\n")
 
-    def make(self, *args):
+    def make(self, *args, check=True):
         env = dict(os.environ)
         env["FAKE_LOG"] = str(self.log)
         done = subprocess.run(["make", "-C", str(self.game), *args],
                               capture_output=True, text=True, env=env)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        if check:
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done
 
     def commands(self):
@@ -99,8 +93,7 @@ class WebMkTests(unittest.TestCase):
         self.make()
         self.log.write_text("")
         header = self.game / "src" / "screens.h"
-        # The make macOS ships reads timestamps in seconds, and a fake
-        # build is faster than one.
+        # macOS make reads timestamps in seconds.
         for path in self.game.rglob("*"):
             if path.is_file():
                 old = path.stat().st_mtime - 10
@@ -120,8 +113,7 @@ class WebMkTests(unittest.TestCase):
         self.assertTrue((self.game / "output" / "web-dev"
                          / "index.wasm").is_file())
         compile = next(c for c in self.commands() if " -c src/main.cpp" in c)
-        # The copied release list first, the dev profile after it: last -O
-        # wins, and NDEBUG is off.
+        # Dev profile after copied list: last -O wins, NDEBUG off.
         self.assertLess(compile.index("-O2"), compile.index("-O1"))
         self.assertIn("-UNDEBUG", compile)
         self.assertNotIn("ASYNCIFY", self.commands()[-1])
@@ -138,10 +130,7 @@ class WebMkTests(unittest.TestCase):
     def test_bad_spellings_are_refused(self):
         for args in (("WEB_PROFILE=fast",), ("WEB_LOOP=sometimes",),
                      ("WEB_CACHE=magic",)):
-            env = dict(os.environ)
-            env["FAKE_LOG"] = str(self.log)
-            done = subprocess.run(["make", "-C", str(self.game), *args],
-                                  capture_output=True, text=True, env=env)
+            done = self.make(*args, check=False)
             self.assertNotEqual(done.returncode, 0, args)
 
 

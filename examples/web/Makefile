@@ -6,12 +6,7 @@
 #   make serve  - build web, then serve it on :8000
 #   make clean  - remove build artifacts
 #
-# Sokol targets WebGL natively and needs nothing but the Emscripten SDK (see
-# README). It used to be one invocation for both files, so editing main.cpp
-# recompiled sokol, fontstash, stb and dr_mp3 too, and editing a header
-# rebuilt nothing anybody could point at. Now it is objects with depfiles and
-# a PCH, like the native glue. No Asyncify in either profile: sokol_app drives
-# requestAnimationFrame, so there is no blocking loop to transform.
+# Objects+depfiles+PCH; no Asyncify (sokol drives requestAnimationFrame).
 
 # <afterhours/...> lives under vendor/ ; <sokol/...>,<fontstash/...> under
 # vendor/afterhours/vendor/.
@@ -49,13 +44,11 @@ else
 WEB_PROFILE_FLAGS ?= -O2 -DNDEBUG
 endif
 
-# Configuration on the command line, where a PCH can see it. main.cpp also
-# spells the render pass in the source, empty, so the two agree.
+# Config on command line, where a PCH can see it.
 WEB_FLAGS := $(CXXFLAGS) -DAFTER_HOURS_USE_SOKOL= \
 	-DAFTERHOURS_SINGLE_RENDER_PASS= $(INCLUDES) $(WEB_PROFILE_FLAGS)
 
-# ccache wraps the clang inside em++, and the sloppiness is what lets it cache
-# a translation unit that includes a PCH. See tools/web.mk.
+# ccache wraps em++'s clang; sloppiness lets it cache PCH TUs.
 ifeq ($(WEB_CACHE),ccache)
 export EM_COMPILER_WRAPPER := ccache
 CCACHE_SLOPPINESS ?= pch_defines,time_macros,include_file_mtime,include_file_ctime
@@ -72,14 +65,10 @@ endif
 
 WEB_OBJECTS := $(WEB_BUILD)/main.o $(WEB_BUILD)/sokol_impl.o
 
-# ah_compile.py gives main.cpp the graphics PCH and leaves sokol_impl.cc plain:
-# it defines SOKOL_IMPL, and no profile should be handed that. -MD, not -MMD,
-# because afterhours arrives through -isystem.
+# sokol_impl.cc stays plain (SOKOL_IMPL); -MD, not -MMD (-isystem).
 $(WEB_BUILD)/main.o: main.cpp
-	@mkdir -p $(dir $@)
-	$(WEB_COMPILE_PREFIX) em++ $(WEB_FLAGS) -MD -MP -MF $@.d -c $< -o $@
-
 $(WEB_BUILD)/sokol_impl.o: sokol_impl.cc
+$(WEB_OBJECTS):
 	@mkdir -p $(dir $@)
 	$(WEB_COMPILE_PREFIX) em++ $(WEB_FLAGS) -MD -MP -MF $@.d -c $< -o $@
 

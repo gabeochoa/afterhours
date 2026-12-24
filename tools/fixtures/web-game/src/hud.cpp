@@ -17,18 +17,11 @@ struct Hud : System<DefaultUIContext> {
                           .with_flex_direction(FlexDirection::Column)
                           .with_gap(pixels(8))
                           .with_debug_name("hud"));
-    button(ctx, mk(column.ent(), 0),
-           ComponentConfig{}
-               .with_label("Health")
-               .with_size(ComponentSize{pixels(300), pixels(40)}));
-    button(ctx, mk(column.ent(), 1),
-           ComponentConfig{}
-               .with_label("Stamina")
-               .with_size(ComponentSize{pixels(300), pixels(40)}));
-    button(ctx, mk(column.ent(), 2),
-           ComponentConfig{}
-               .with_label("Map")
-               .with_size(ComponentSize{pixels(300), pixels(40)}));
+    int i = 0;
+    for (const char *label : {"Health", "Stamina", "Map"})
+      button(ctx, mk(column.ent(), i++),
+          ComponentConfig{}.with_label(label)
+              .with_size(ComponentSize{pixels(300), pixels(40)}));
   }
 };
 
