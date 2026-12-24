@@ -250,6 +250,76 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   // Delta time for animation updates (set each frame)
   float dt = 0.0f;
 
+  enum struct DismissalKind { App, Menu, Popover, Modal };
+  struct DismissalLayer {
+    EntityID owner = -1;
+    EntityID panel = -1;
+    DismissalKind kind = DismissalKind::App;
+  };
+  std::vector<DismissalLayer> dismissal_layers;
+  bool dismissal_press_claimed = false;
+
+  void begin_dismissal_frame() { dismissal_press_claimed = false; }
+
+  void prune_dismissal_layers() {
+    std::erase_if(dismissal_layers, [](const DismissalLayer &layer) {
+      return !UICollectionHolder::getEntityForID(layer.owner).valid();
+    });
+  }
+
+  void push_dismissal_layer(EntityID owner, EntityID panel,
+                            DismissalKind kind = DismissalKind::App) {
+    if (owner < 0)
+      return;
+    prune_dismissal_layers();
+    for (auto &layer : dismissal_layers)
+      if (layer.owner == owner) {
+        layer.panel = panel;
+        layer.kind = kind;
+        return;
+      }
+    dismissal_layers.push_back({owner, panel, kind});
+  }
+
+  void remove_dismissal_layer(EntityID owner) {
+    std::erase_if(dismissal_layers, [owner](const DismissalLayer &layer) {
+      return layer.owner == owner;
+    });
+  }
+
+  [[nodiscard]] std::optional<DismissalLayer> dismissal_top() {
+    prune_dismissal_layers();
+    if (dismissal_layers.empty())
+      return std::nullopt;
+    return dismissal_layers.back();
+  }
+
+  [[nodiscard]] bool is_dismissal_top(EntityID owner) {
+    const auto top = dismissal_top();
+    return !top || top->owner == owner;
+  }
+
+  bool dismissal_escape(EntityID owner) {
+    if (!is_dismissal_top(owner))
+      return false;
+    if constexpr (magic_enum::enum_contains<InputAction>("MenuBack")) {
+      return pressed(InputAction::MenuBack);
+    } else {
+      return false;
+    }
+  }
+
+  bool dismissal_outside_press(EntityID owner, bool press_inside) {
+    if (!mouse.just_pressed) {
+      dismissal_press_claimed = false;
+      return false;
+    }
+    if (press_inside || dismissal_press_claimed || !is_dismissal_top(owner))
+      return false;
+    dismissal_press_claimed = true;
+    return true;
+  }
+
   // Input gates - systems can register functions that control whether
   // an entity should receive input. All gates must return true for input
   // to be allowed. Use add_input_gate/remove_input_gate to manage.
@@ -536,6 +606,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     prev_focus_index = -1;
     render_cmds.clear();
     input_gates.clear();
+    dismissal_layers.clear();
+    dismissal_press_claimed = false;
     last_action = InputAction::None;
     last_action_modifiers = 0;
     all_actions.reset();
