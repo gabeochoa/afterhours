@@ -1,23 +1,12 @@
 #pragma once
 
-// CPU heightfield horizon culling: frustum culling still submits every
-// chunk and prop hidden behind a ridge, and GPU occlusion queries answer
-// frames late with a readback. This builds an azimuth elevation horizon
-// from a height callback once a frame and tests boxes against it.
-//
-// Fail-open everywhere it is unsure: no horizon, a box outside the angular
-// span, a bin the terrain did not cover, a camera under the ground, a box
-// closer than the ridge. The horizon takes the minimum elevation across
-// each bin's samples, lowers every terrain sample by a margin, raises a
-// box top by a safety height, and wants distance past the ridge besides.
-//
-// That is conservative for terrain whose features are wider than the sample
-// spacing, and the spacing is the honest limit: a saddle narrower than the
-// azimuth samples at that range, or a spike between rings, is terrain this
-// did not see. Tighten bins/rings or raise the margins for such a map
-// rather than believing the word conservative harder.
+// CPU horizon culling from a height callback. Fail-open everywhere it
+// is unsure (holes, edges, camera under the slope). Conservative only
+// for terrain wider than the sample spacing: a narrower saddle or a
+// spike between rings is terrain this did not see.
 
 #include "../developer.h"
+#include "math_helpers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -32,7 +21,7 @@ namespace afterhours {
 struct HorizonOptions {
   int bins = 128;
   int samples_per_bin = 2;
-  float fov_half_radians = 65.f * 3.14159265f / 180.f;
+  float fov_half_radians = 65.f * PI / 180.f;
   float near_metres = 12.f;
   float far_metres = 550.f;
   float safety_top_metres = 2.5f;
@@ -43,18 +32,13 @@ struct HorizonOptions {
 
 class HorizonCuller {
  public:
-  // Height at a world x/z, or nothing outside the terrain. Nothing is a
-  // hole the horizon must not paper over, not low ground.
+  // Nothing outside the terrain: a hole, not low ground.
   using HeightSampler = std::function<std::optional<float>(float, float)>;
 
   explicit HorizonCuller(HorizonOptions options = {}) : options_(options) {}
 
   bool valid() const { return valid_; }
-  const HorizonOptions &options() const { return options_; }
-  Vector3Type camera() const { return camera_; }
-  float forward_azimuth() const { return forward_; }
-  // For a debug view: elevation radians and ridge distance per bin,
-  // infinities where the terrain said nothing.
+  // Debug view: infinities where the terrain said nothing.
   const std::vector<float> &bin_elevations() const { return elevations_; }
   const std::vector<float> &bin_distances() const { return distances_; }
   std::uint64_t occluders_rasterized() const { return occluders_; }
@@ -72,7 +56,7 @@ class HorizonCuller {
     if (!valid_) return;
     if (const auto ground = height(camera.x, camera.z);
         ground && camera.y < *ground - 0.25f) {
-      valid_ = false; // under the slope, the ground would hide the world
+      valid_ = false;
       return;
     }
     const int per_bin = std::max(1, options_.samples_per_bin);
@@ -98,8 +82,7 @@ class HorizonCuller {
         ++ring_seen[bin];
       }
       for (int b = 0; b < bins; ++b) {
-        // A bin only partly over the terrain contributes nothing at this
-        // ring: the unseen half could be the gap everything shows through.
+        // Partly covered bin contributes nothing: the gap may be the unseen half.
         if (ring_seen[b] != per_bin) continue;
         if (ring_min[b] > elevations_[b]) {
           elevations_[b] = ring_min[b];
@@ -109,10 +92,7 @@ class HorizonCuller {
     }
   }
 
-  // A large solid structure as an occluder, shrunk on every side first so
-  // the raised horizon sits inside the real silhouette. Which boxes are
-  // solid enough is the game's call; a hand-inflated placement box will
-  // swallow rooflines, so pass measured bounds.
+  // Measured bounds only, shrunk first; an inflated box swallows rooflines.
   void rasterize_occluder(Vector3Type min, Vector3Type max) {
     if (!valid_) return;
     const float s = options_.structure_shrink_metres;
@@ -154,12 +134,6 @@ class HorizonCuller {
   }
 
  private:
-  static float wrap_pi(float a) {
-    constexpr float pi = 3.14159265f;
-    while (a > pi) a -= 2.f * pi;
-    while (a < -pi) a += 2.f * pi;
-    return a;
-  }
   int bin_for(float offset) const {
     const float width = options_.fov_half_radians * 2.f /
                         float(std::max(1, options_.bins));
@@ -179,7 +153,7 @@ class HorizonCuller {
     for (const auto [x, z] : {std::pair{min.x, min.z}, {min.x, max.z},
                               {max.x, min.z}, {max.x, max.z}}) {
       const float offset =
-          wrap_pi(std::atan2(x - camera_.x, z - camera_.z) - forward_);
+          math::wrap_angle(std::atan2(x - camera_.x, z - camera_.z) - forward_);
       if (std::abs(offset) > options_.fov_half_radians) return false;
       az_min = std::min(az_min, offset);
       az_max = std::max(az_max, offset);

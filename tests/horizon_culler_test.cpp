@@ -58,8 +58,7 @@ int main() {
   check(!culler.is_occluded({-500, 0, 200}, {500, 5, 210}),
         "a box wider than the horizon is kept");
 
-  // Seeded sweep against dense rays over the same terrain.
-  int culled = 0, false_culls = 0, tested = 0;
+  int culled = 0, false_culls = 0;
   unsigned seed = 1337;
   auto next = [&] {
     seed = seed * 1664525u + 1013904223u;
@@ -70,16 +69,13 @@ int main() {
     const float z = 40.f + next() * 360.f;
     const float top = 2.f + next() * 50.f;
     const float half = 2.f + next() * 8.f;
-    ++tested;
     if (!box(culler, x, z, top, half)) continue;
     ++culled;
     if (really_visible(x, z, top, half)) ++false_culls;
   }
   check(culled > 20, "the sweep actually culls a useful number");
   check(false_culls == 0, "and never one a dense ray can see");
-  std::printf("  sweep: %d/%d culled, %d false\n", culled, tested, false_culls);
 
-  // A hole in the terrain is a hole in the horizon.
   HorizonCuller holed;
   holed.build([](float x, float z) -> std::optional<float> {
     if (x > -35 && x < 35 && z > 55 && z < 155) return std::nullopt;
@@ -91,7 +87,6 @@ int main() {
   under.build(terrain, {0, -20, 100}, 0.f);
   check(!under.valid(), "a camera under the slope fails open");
 
-  // Structures: a measured wall occludes, a sliver does not.
   HorizonCuller flat;
   flat.build([](float, float) -> std::optional<float> { return 0.f; },
              {0, 8, 0}, 0.f);
