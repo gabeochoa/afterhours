@@ -7,8 +7,9 @@
 // keeps a function pointer and this keeps the buffer and its includes.
 //
 // The path isn't known until files::init runs, so lines are buffered until
-// then. Only default-path logging reaches the sink: under
-// AFTER_HOURS_REPLACE_LOGGING the host's own macros own the output.
+// then. A host that replaced the logging macros reaches this too, by
+// including src/log_sink.h first and forwarding each formatted line; the
+// sink doesn't care which logger produced it.
 
 #include <cstdio>
 #include <mutex>
