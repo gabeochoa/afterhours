@@ -27,6 +27,10 @@
 
 #include <fcntl.h>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #ifdef _WIN32
 #include <io.h>
 #include <process.h>
@@ -126,6 +130,242 @@ inline bool process_alive(long pid) {
   return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno != ESRCH;
 }
 #endif
+
+#ifdef __EMSCRIPTEN__
+// The browser half of write_string_atomic / read_bytes. Emscripten's default
+// filesystem lives in memory, so a save written the ordinary way is gone at
+// the next reload and every web game ended up hand-rolling its own
+// localStorage bridge for settings. Instead, the two functions every caller
+// already goes through mirror the file into localStorage and read it back.
+//
+// Keys carry the whole normalized path, and the default web roots already
+// contain the game name (/save/<game>/, /config/<game>/), so two games on
+// one origin don't collide as long as they initialized the files plugin or
+// chose their own root honestly. Text stays text, because a settings file
+// you can read in devtools is worth something; anything that isn't valid
+// UTF-8, or that carries a NUL, is base64 under a different prefix.
+//
+// localStorage is small (roughly 5 MB an origin, shared with everything
+// else on it) and synchronous. That's the right shape for settings and
+// small saves, and the wrong one for screenshots or asset caches. A write
+// that doesn't fit returns false rather than reporting a save that won't be
+// there after a reload.
+
+// The two JavaScript calls, and nothing else. Encoding, keys, and error
+// handling live in C++ below, so the simulated build in tests/web_sim can
+// supply a fake localStorage and still exercise the real code path. A real
+// Emscripten build never defines AFTERHOURS_WEB_SIM.
+#if defined(AFTERHOURS_WEB_SIM)
+int web_local_storage_set(const char *key, const char *value);
+int web_local_storage_get(const char *key, char *out, int capacity);
+#else
+// 1 when the value is stored, 0 when localStorage refused it (quota, or a
+// browser mode that doesn't allow it at all).
+inline int web_local_storage_set(const char *key, const char *value) {
+  return EM_ASM_INT(
+      {
+        try {
+          localStorage.setItem(UTF8ToString($0), UTF8ToString($1));
+          return 1;
+        } catch (e) {
+          return 0;
+        }
+      },
+      key, value);
+}
+// The value's length in UTF-8 bytes, or -1 when the key isn't there. Copies
+// at most `capacity` bytes into `out`, so calling it with no buffer first
+// sizes the string exactly, multi-byte characters included.
+inline int web_local_storage_get(const char *key, char *out, int capacity) {
+  return EM_ASM_INT(
+      {
+        var stored;
+        try {
+          stored = localStorage.getItem(UTF8ToString($0));
+        } catch (e) {
+          return -1;
+        }
+        if (stored === null)
+          return -1;
+        var bytes = new TextEncoder().encode(stored);
+        if ($1 && $2 > 0)
+          HEAPU8.set(bytes.subarray(0, Math.min(bytes.length, $2)), $1);
+        return bytes.length;
+      },
+      key, out, capacity);
+}
+#endif
+
+inline std::string web_storage_key(const fs::path &path) {
+  std::error_code ec;
+  const fs::path absolute = fs::absolute(path, ec);
+  return "afterhours:" +
+         (ec ? path : absolute.lexically_normal()).generic_string();
+}
+
+// Strict UTF-8: overlong forms, surrogates, and anything past U+10FFFF are
+// binary as far as storage is concerned, because JavaScript would quietly
+// replace them and hand back a different file.
+inline bool web_storage_is_text(std::string_view bytes) {
+  std::size_t i = 0;
+  while (i < bytes.size()) {
+    const auto c = static_cast<unsigned char>(bytes[i]);
+    if (c == 0)
+      return false;
+    if (c < 0x80) {
+      i++;
+      continue;
+    }
+    std::size_t length = 0;
+    std::uint32_t value = 0;
+    if ((c & 0xE0) == 0xC0) {
+      length = 2;
+      value = c & 0x1F;
+    } else if ((c & 0xF0) == 0xE0) {
+      length = 3;
+      value = c & 0x0F;
+    } else if ((c & 0xF8) == 0xF0) {
+      length = 4;
+      value = c & 0x07;
+    } else {
+      return false;
+    }
+    if (bytes.size() - i < length)
+      return false;
+    for (std::size_t j = 1; j < length; j++) {
+      const auto next = static_cast<unsigned char>(bytes[i + j]);
+      if ((next & 0xC0) != 0x80)
+        return false;
+      value = (value << 6) | (next & 0x3F);
+    }
+    const std::uint32_t floor =
+        length == 2 ? 0x80u : length == 3 ? 0x800u : 0x10000u;
+    if (value < floor || value > 0x10FFFF ||
+        (value >= 0xD800 && value <= 0xDFFF))
+      return false;
+    i += length;
+  }
+  return true;
+}
+
+inline constexpr char WEB_STORAGE_BASE64[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+inline std::string web_storage_encode(std::string_view bytes) {
+  if (web_storage_is_text(bytes))
+    return "afterhours/v1/text:" + std::string(bytes);
+  std::string out = "afterhours/v1/base64:";
+  out.reserve(out.size() + (bytes.size() + 2) / 3 * 4);
+  for (std::size_t i = 0; i < bytes.size(); i += 3) {
+    const std::size_t left = std::min<std::size_t>(3, bytes.size() - i);
+    std::uint32_t group = 0;
+    for (std::size_t j = 0; j < 3; j++)
+      group = (group << 8) |
+              (j < left ? static_cast<unsigned char>(bytes[i + j]) : 0u);
+    for (int j = 0; j < 4; j++)
+      out.push_back(j <= static_cast<int>(left)
+                        ? WEB_STORAGE_BASE64[(group >> (18 - 6 * j)) & 0x3F]
+                        : '=');
+  }
+  return out;
+}
+
+inline std::optional<std::string> web_storage_decode(std::string_view stored) {
+  constexpr std::string_view text_prefix = "afterhours/v1/text:";
+  constexpr std::string_view base64_prefix = "afterhours/v1/base64:";
+  if (stored.starts_with(text_prefix))
+    return std::string(stored.substr(text_prefix.size()));
+  if (!stored.starts_with(base64_prefix))
+    return std::nullopt;
+  const std::string_view encoded = stored.substr(base64_prefix.size());
+  if (encoded.size() % 4 != 0)
+    return std::nullopt;
+  std::string out;
+  out.reserve(encoded.size() / 4 * 3);
+  for (std::size_t i = 0; i < encoded.size(); i += 4) {
+    std::uint32_t group = 0;
+    int padding = 0;
+    for (std::size_t j = 0; j < 4; j++) {
+      const char c = encoded[i + j];
+      if (c == '=') {
+        if (++padding > 2 || j < 2)
+          return std::nullopt;
+        group <<= 6;
+        continue;
+      }
+      if (padding)
+        return std::nullopt;
+      const char *found = std::strchr(WEB_STORAGE_BASE64, c);
+      if (!found)
+        return std::nullopt;
+      group = (group << 6) |
+              static_cast<std::uint32_t>(found - WEB_STORAGE_BASE64);
+    }
+    if (padding && i + 4 != encoded.size())
+      return std::nullopt;
+    for (int j = 0; j < 3 - padding; j++)
+      out.push_back(static_cast<char>((group >> (16 - 8 * j)) & 0xFF));
+  }
+  return out;
+}
+
+// File groups deliberately aren't mirrored. See the web paragraph on
+// write_file_group: persisting members one at a time, with a journal that
+// only exists in memory, would turn "a reload loses the group" into "a
+// reload can keep half of one".
+inline thread_local int web_storage_suppressed = 0;
+struct WebStorageSuppression {
+  WebStorageSuppression() { ++web_storage_suppressed; }
+  ~WebStorageSuppression() { --web_storage_suppressed; }
+  WebStorageSuppression(const WebStorageSuppression &) = delete;
+  WebStorageSuppression &operator=(const WebStorageSuppression &) = delete;
+};
+
+inline bool web_storage_write(const fs::path &path, std::string_view content) {
+  if (web_storage_suppressed > 0)
+    return true;
+  const std::string key = web_storage_key(path);
+  const std::string value = web_storage_encode(content);
+  if (web_local_storage_set(key.c_str(), value.c_str()) == 1)
+    return true;
+  log_warn("write_string_atomic: localStorage refused {} ({} bytes). The "
+           "file exists for this session only, so the save didn't count",
+           path.string(), content.size());
+  return false;
+}
+
+inline std::optional<std::string> web_storage_read(const fs::path &path) {
+  if (web_storage_suppressed > 0)
+    return std::nullopt;
+  const std::string key = web_storage_key(path);
+  // Another tab on the same origin can rewrite the key between sizing and
+  // copying. A couple of retries cover that without looping on a tab that's
+  // writing in a tight cycle.
+  for (int attempt = 0; attempt < 3; attempt++) {
+    const int length = web_local_storage_get(key.c_str(), nullptr, 0);
+    if (length < 0)
+      return std::nullopt;
+    std::string stored(static_cast<std::size_t>(length), '\0');
+    const int copied = web_local_storage_get(key.c_str(), stored.data(),
+                                             length);
+    if (copied < 0)
+      return std::nullopt;
+    if (copied > length)
+      continue;
+    stored.resize(static_cast<std::size_t>(copied));
+    std::optional<std::string> decoded = web_storage_decode(stored);
+    if (!decoded)
+      log_warn("read_bytes: the localStorage value for {} isn't one this "
+               "library wrote, so it wasn't trusted",
+               path.string());
+    return decoded;
+  }
+  log_warn("read_bytes: {} kept changing in localStorage while it was "
+           "being read",
+           path.string());
+  return std::nullopt;
+}
+#endif // __EMSCRIPTEN__
 }
 
 struct files : developer::Plugin {
@@ -302,6 +542,13 @@ struct files : developer::Plugin {
     return cur;
   }
 
+  // Replace a whole file, or leave the old one alone. On the web this also
+  // mirrors the contents into localStorage under the full path and only
+  // reports success when the browser kept them, because the in-memory
+  // filesystem underneath doesn't survive a reload. read_bytes,
+  // read_string, and file_exists know about the mirror, so settings and
+  // small saves round-trip without a game writing its own JavaScript.
+  // File groups are the exception, for the reason the group comment gives.
   static bool write_string_atomic(const fs::path &path,
                                   std::string_view content) {
     namespace sys = files_plugin_internal;
@@ -362,6 +609,11 @@ struct files : developer::Plugin {
     if (std::string why = sys::sync_dir(dir); !why.empty())
       log_warn("write_string_atomic: wrote {} but fsync of {} failed: {}",
                path.string(), dir.string(), why);
+#ifdef __EMSCRIPTEN__
+    // Last, so localStorage never holds contents the filesystem refused.
+    if (!sys::web_storage_write(path, content))
+      return false;
+#endif
     return true;
   }
 
@@ -392,6 +644,10 @@ struct files : developer::Plugin {
       return true;
     if (auto &cb = load_text_callback(); cb && cb(path))
       return true;
+#ifdef __EMSCRIPTEN__
+    if (files_plugin_internal::web_storage_read(path))
+      return true;
+#endif
     std::error_code ec;
     return fs::is_regular_file(path, ec);
   }
@@ -407,6 +663,16 @@ struct files : developer::Plugin {
       if (auto served = cb(path))
         return served;
     }
+#ifdef __EMSCRIPTEN__
+    // Before the filesystem: after a reload the save directories are empty
+    // and only the mirror has the file, while preloaded resources were
+    // never written through write_string_atomic and fall through to the
+    // preload below. A game that writes over a resource path gets its own
+    // copy back from then on, which is the same thing that happens natively
+    // when the installed files are writable.
+    if (auto stored = files_plugin_internal::web_storage_read(path))
+      return std::vector<std::uint8_t>(stored->begin(), stored->end());
+#endif
     std::ifstream in(path, std::ios::binary);
     if (!in)
       return std::nullopt;
@@ -486,13 +752,19 @@ struct files : developer::Plugin {
   // a group isn't expressible. The journal holds a copy of every member in
   // memory and on disk until the group finishes.
   //
-  // The web gets the same protocol and a weaker promise. Nothing here
-  // mounts persistent storage, and the default save and config directories
-  // live in memory, so a reload loses journal and members alike rather than
-  // recovering either. A host that mounts its own persistent filesystem
-  // still owns when that filesystem syncs, which this code can't see or
-  // wait for. Within a session a failed group recovers as it does natively;
-  // across reloads there's no atomicity to claim.
+  // The web gets the same protocol and a weaker promise, and the
+  // localStorage mirror behind write_string_atomic deliberately doesn't
+  // change it. Groups aren't mirrored at all: writing members into
+  // localStorage one at a time while the journal lives only in memory
+  // would turn "a reload loses journal and members alike" into "a reload
+  // can keep half a group with nothing left to explain it", which is the
+  // one outcome this whole protocol exists to prevent. The default save
+  // and config directories still live in memory there, and a host that
+  // mounts its own persistent filesystem still owns when that filesystem
+  // syncs, which this code can't see or wait for. Within a session a
+  // failed group recovers as it does natively; across reloads there's no
+  // atomicity to claim. A web save that needs to survive a reload should
+  // be one blob through write_string_atomic, which does persist.
   struct FileGroupWrite {
     fs::path path;
     std::string content; // whole new contents, binary-safe
@@ -524,6 +796,9 @@ struct files : developer::Plugin {
   static bool write_file_group(const fs::path &journal_path,
                                const std::vector<FileGroupWrite> &writes) {
     std::lock_guard<std::mutex> lock(file_group_mutex());
+#ifdef __EMSCRIPTEN__
+    const files_plugin_internal::WebStorageSuppression no_mirror;
+#endif
     const auto journal = file_group_normalize(journal_path);
     if (!journal) {
       log_warn("write_file_group: {} is not a usable journal path",
@@ -597,6 +872,9 @@ struct files : developer::Plugin {
 
   static FileGroupRecovery recover_file_group(const fs::path &journal_path) {
     std::lock_guard<std::mutex> lock(file_group_mutex());
+#ifdef __EMSCRIPTEN__
+    const files_plugin_internal::WebStorageSuppression no_mirror;
+#endif
     const auto journal = file_group_normalize(journal_path);
     if (!journal) {
       log_warn("recover_file_group: {} is not a usable journal path",
