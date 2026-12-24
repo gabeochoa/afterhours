@@ -224,9 +224,7 @@ struct DialogConfig {
     std::optional<ui::imm::ComponentConfig> tertiary_action_config;
     // The prompt's text field. Ignored by the dialogs that don't have one.
     std::optional<ui::imm::ComponentConfig> input_config;
-    // Visible lines in the prompt's field. Absent is today's single line;
-    // present swaps the field for the real text area, so Enter breaks a line
-    // and long text wraps and scrolls instead of sliding sideways.
+    // Visible lines in the prompt's field; absent keeps the single line.
     std::optional<int> input_lines;
 
     DialogConfig &with_size(ui::Size w, ui::Size h) {
@@ -333,15 +331,10 @@ struct DialogConfig {
         input_config = std::move(value);
         return *this;
     }
-    // A multiline prompt. The field shows this many lines and, unless the
-    // caller named a dialog height, the dialog grows by what the extra lines
-    // cost, so asking for six lines doesn't mean also doing the arithmetic.
-    // Text-area options (max lines, word wrap, submit on enter, line height,
-    // placeholder) ride input_config; a size there wins over the line count,
-    // and with_single_line there doesn't, because this is the caller saying
-    // the field is multiline.
+    // The dialog grows by the extra lines unless the caller named a height.
+    // Text-area options ride input_config, but its with_single_line loses.
     DialogConfig &with_multiline_input(int lines = 4) {
-        input_lines = lines < 1 ? 1 : lines;
+        input_lines = std::max(1, lines);
         return *this;
     }
 };
@@ -1133,9 +1126,8 @@ struct modal : developer::Plugin {
 
             DialogResult dialog_result = DialogResult::Pending;
 
-            // Field and dialog heights in h720 like every box here, and the
-            // text area's line height below matches, or a 600px screen would
-            // shrink the box around fixed-pixel rows and clip the last one.
+            // h720 for the box and its line height alike, or a shorter
+            // screen shrinks the box around fixed rows and clips the last.
             const float field_h =
                 dialog.input_lines
                     ? 8.f + 22.f * static_cast<float>(*dialog.input_lines)
@@ -1174,15 +1166,11 @@ struct modal : developer::Plugin {
                         .with_render_layer(content_layer),
                     dialog.font_name, dialog.input_config);
                 // Escape belongs to the modal, not the field: a prompt that
-                // blurred first would need two Escapes to cancel. The text
-                // area never blurs on Escape at all, so both fields leave
-                // the press where the close watcher can see it.
+                // blurred first would need two Escapes to cancel.
                 input_cfg.with_escape_blurs(false);
                 pin_part(input_cfg, "", "dialog_input", content_layer);
                 if (dialog.input_lines) {
-                    // Multiline wins over a single_line in input_config, and
-                    // the line height only fills an absence: a caller who
-                    // named one in input_config keeps it.
+                    // A caller-named line height in input_config keeps it.
                     input_cfg.text_area_single_line = false;
                     if (!input_cfg.text_area_line_height)
                         input_cfg.with_line_height(h720(22.f));

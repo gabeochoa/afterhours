@@ -503,9 +503,6 @@ static void check_both_renderers(bool batched) {
 TEST(immediate_renderer_draws_the_configured_dialog) { check_both_renderers(false); }
 TEST(batched_renderer_draws_the_configured_dialog) { check_both_renderers(true); }
 
-// WP-J13b, the half #856 didn't cover. DialogConfig already sizes the
-// prompt; what it couldn't say is that the field holds more than one line,
-// which is the whole ask for a word processor's note or comment prompt.
 static int count_named(ImmTestHarness &h, const std::string &name) {
   int n = 0;
   for (const auto &e : h.coll.get_entities())
@@ -516,8 +513,7 @@ static int count_named(ImmTestHarness &h, const std::string &name) {
 }
 static void prompt_frames(ImmTestHarness &h,
                           const std::function<void()> &emit, int frames = 3) {
-  // The text area wraps from the previous frame's computed width, so one
-  // frame would test the estimate rather than the layout.
+  // The text area wraps from last frame's width, so let it settle.
   for (int i = 0; i < frames; i++) {
     h.begin_frame();
     emit();
@@ -568,7 +564,6 @@ TEST(multiline_prompt_grows_the_dialog_and_holds_its_lines) {
   CHECK_APPROX(panel->rect().height, 356.f * 600.f / 720.f);
   CHECK(count_named(h, "text_area_line") >= 3);
   CHECK(input->render_layer == 1000);
-  // Nothing escapes the panel, and the actions sit below the field.
   CHECK(buttons->rect().y >= input->rect().y + input->rect().height - 1.f);
   CHECK(buttons->rect().y + buttons->rect().height <=
         panel->rect().y + panel->rect().height + 1.f);
@@ -600,13 +595,13 @@ TEST(multiline_prompt_takes_the_size_and_field_the_caller_named) {
   auto *ent = find_ent(h, "dialog_input");
   CHECK(panel && ent);
   if (!panel || !ent) return;
-  CHECK_APPROX(panel->rect().width, 420.f);  // #856's size, untouched
+  CHECK_APPROX(panel->rect().width, 420.f);
   CHECK_APPROX(panel->rect().height, 460.f);
   CHECK(ent->has<text_input::HasTextAreaState>());
   const auto &state = ent->get<text_input::HasTextAreaState>();
   CHECK(!state.area_config.single_line);
   CHECK(state.area_config.max_lines == 12);
-  CHECK(count_named(h, "text_area_line") > 1); // it wrapped
+  CHECK(count_named(h, "text_area_line") > 1);
 }
 
 TEST(enter_breaks_a_line_in_a_multiline_prompt) {
@@ -629,8 +624,6 @@ TEST(enter_breaks_a_line_in_a_multiline_prompt) {
   h.begin_frame();
   emit();
   h.layout_only();
-  // The newline landed in the caller's string and the dialog stayed open:
-  // Enter is editing here, not confirming.
   CHECK(value == "ab\ncd");
   CHECK(open);
 }
@@ -681,7 +674,6 @@ TEST(multiline_prompt_screenshot) {
   file.close();
   CHECK(std::filesystem::file_size(out) > 1000);
 }
-
 
 int main() {
   // modal.h pulls in the text input, so this suite is a raylib one like
