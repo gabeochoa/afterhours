@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -1181,9 +1182,37 @@ resolved_text_origin(const Entity &entity,
   };
 }
 
+// Draw the first `t` of a polyline, measured along its length rather than
+// per segment, so a check mark's long arm takes longer than its short one.
+// Both renderers pass their own line sink, exactly as they do for HasLine.
+template <typename DrawLine>
+void draw_partial(std::span<const Vector2Type> path, float t, float thickness,
+                  Color color, DrawLine draw) {
+  if (path.size() < 2 || t <= 0.f)
+    return;
+  float total = 0.f;
+  for (size_t i = 1; i < path.size(); ++i)
+    total += std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+  float left = total * std::clamp(t, 0.f, 1.f);
+  for (size_t i = 1; i < path.size() && left > 0.f; ++i) {
+    const float length =
+        std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+    if (length <= 0.f)
+      continue;
+    const float take = std::min(left, length);
+    const float u = take / length;
+    draw(path[i - 1],
+         Vector2Type{path[i - 1].x + (path[i].x - path[i - 1].x) * u,
+                     path[i - 1].y + (path[i].y - path[i - 1].y) * u},
+         thickness, color);
+    left -= take;
+  }
+}
+
 template <typename DrawLine>
 void render_checkbox_mark(RectangleType rect, const HasLabel &style,
-                          const Theme &theme, float opacity, DrawLine draw) {
+                          const Theme &theme, float opacity, float progress,
+                          DrawLine draw) {
   const auto inset = resolve_text_inset(theme, style.text_inset);
   const float size = std::max(0.f, std::min({rect.width * .5f, rect.height * .5f,
                                           rect.width - 2.f * inset.x,
@@ -1197,8 +1226,8 @@ void render_checkbox_mark(RectangleType rect, const HasLabel &style,
   const Vector2Type start{x + size * .20f, y + size * .50f};
   const Vector2Type joint{x + size * .43f, y + size * .73f};
   const Vector2Type end{x + size * .82f, y + size * .25f};
-  draw(start, joint, size / 11.f, color);
-  draw(joint, end, size / 11.f, color);
+  const Vector2Type path[] = {start, joint, end};
+  draw_partial(path, progress, size / 11.f, color, draw);
 }
 
 // For the free draw helpers, which are not handed a context. ThemeDefaults is
@@ -2279,7 +2308,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 
     if (entity.has<HasCheckboxMark>()) {
       render_checkbox_mark(draw_rect, entity.get<HasLabel>(), detail::theme_for(entity, context.theme),
-                           effective_opacity, draw_line_ex);
+                           effective_opacity, entity.get<HasCheckboxMark>().progress, draw_line_ex);
     } else if (entity.has<HasLabel>()) {
       const HasLabel &hasLabel = entity.get<HasLabel>();
       warn_ignored_label_padding(entity, cmp);
@@ -2987,7 +3016,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     // Label/text
     if (entity.has<HasCheckboxMark>()) {
       render_checkbox_mark(draw_rect, entity.get<HasLabel>(), detail::theme_for(entity, context.theme),
-                           effective_opacity,
+                           effective_opacity, entity.get<HasCheckboxMark>().progress,
                            [&](Vector2Type start, Vector2Type end, float thickness, Color color) {
         const Vector2Type pivot{world_center_x, world_center_y};
         buffer.add_line(detail::rotate_point_around(start, pivot, rotation),

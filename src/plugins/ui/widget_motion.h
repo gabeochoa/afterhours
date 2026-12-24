@@ -50,6 +50,11 @@ enum struct WidgetTrack : size_t {
   DropdownFade = 910,
   DropdownMove,
   TabIndicator,
+  CheckboxMark,
+  CheckboxBackground,
+  RadioScale,
+  RadioFade,
+  ToggleKnobWidth,
 };
 
 template <typename T>

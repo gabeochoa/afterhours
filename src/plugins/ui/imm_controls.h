@@ -21,6 +21,7 @@
 #include "rendering.h"
 #include "rounded_corners.h"
 
+#include "widget_motion.h"
 #include "imm_primitives.h"
 #include "imm_layout.h"
 
@@ -288,9 +289,43 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
   indicator.template addComponentIfMissing<InFocusCluster>();
   const auto &text = state.on ? config.checkbox_checked_indicator
                               : config.checkbox_unchecked_indicator;
-  indicator.template get<HasLabel>().set_label(text.value_or(""));
-  indicator.template toggleComponent<HasCheckboxMark>(
-      state.on && !text.has_value());
+  if (config.widget_motion) {
+    // The mark draws itself in over the ~150ms the catalog asks for, and
+    // the box crossfades in 120. There was no on/off colour to fade between
+    // before -- the box was primary either way -- so the opt-in also gives
+    // the unchecked box the surface colour, which is what makes the fade
+    // say anything.
+    const float mark = detail::aim_widget_transform(
+        detail::widget_track<float>(indicator, detail::WidgetTrack::CheckboxMark),
+        state.on ? 1.f : 0.f, motion::ease(0.15f, motion::ease_out_strong()));
+    const bool native = !config.checkbox_checked_indicator.has_value();
+    auto *drawn = indicator.template toggleComponent<HasCheckboxMark>(
+        native && mark > 0.001f);
+    if (drawn)
+      drawn->progress = std::clamp(mark, 0.f, 1.f);
+    indicator.template get<HasLabel>().set_label(
+        drawn ? "" : text.value_or(""));
+    if (indicator.template has<HasColor>() &&
+        indicator.template get<HasColor>().color().a > 0) {
+      auto &colour = indicator.template get<HasColor>();
+      const Color on_colour = colour.color();
+      const Color off_colour = config.disabled
+                                   ? ctx.theme.disabled_variant(ctx.theme.surface)
+                                   : ctx.theme.surface;
+      colour.set(detail::aim_widget_colour(
+          detail::widget_track<ColorType>(
+              indicator, detail::WidgetTrack::CheckboxBackground),
+          state.on ? on_colour : off_colour,
+          motion::ease(0.12f, motion::ease_out_strong())));
+      // The hover variant would paint over the crossfade.
+      colour.skip_hover_override = true;
+    }
+  } else {
+    indicator.template get<HasLabel>().set_label(text.value_or(""));
+    if (auto *drawn = indicator.template toggleComponent<HasCheckboxMark>(
+            state.on && !text.has_value()))
+      drawn->progress = 1.f;
+  }
 
   if (toggle_result || label_clicked) {
     state.changed_since = true;
@@ -425,33 +460,55 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                         .with_skip_tabbing(true)
                         .with_debug_name(fmt::format("radio_ring_{}", i)));
 
-    // Inner filled dot when selected
-    if (is_selected) {
-      float offset = (visual_circle_sz - dot_sz) / 2.0f;
-      div(ctx, mk(ring.ent(), 0),
-          ComponentConfig{}
-              .with_size(ComponentSize{pixels(dot_sz), pixels(dot_sz)})
-              .with_absolute_position()
-              .with_translate(offset, offset)
-              .with_custom_background(ctx.theme.accent)
-              .with_rounded_corners(RoundedCorners().all_round())
-              .with_roundness(1.0f)
-              .with_skip_tabbing(true)
-              .with_debug_name(fmt::format("radio_dot_{}", i)));
-    } else {
+    const auto dot_config = [&](float scale, float opacity) {
+      const float offset = (visual_circle_sz - dot_sz) / 2.0f;
+      return ComponentConfig{}
+          .with_size(ComponentSize{pixels(dot_sz), pixels(dot_sz)})
+          .with_absolute_position()
+          .with_translate(offset, offset)
+          .with_custom_background(ctx.theme.accent)
+          .with_rounded_corners(RoundedCorners().all_round())
+          .with_roundness(1.0f)
+          .with_scale(scale)
+          .with_opacity(opacity)
+          .with_skip_tabbing(true)
+          .with_debug_name(fmt::format("radio_dot_{}", i));
+    };
+    const auto dash_config = [&](float scale, float opacity) {
       // Subtle dash for unselected state (non-color differentiation)
-      float dash_w = visual_circle_sz * 0.4f;
-      float dash_h = 2.0f;
-      float dash_x = (visual_circle_sz - dash_w) / 2.0f;
-      float dash_y = (visual_circle_sz - dash_h) / 2.0f;
+      const float dash_w = visual_circle_sz * 0.4f;
+      const float dash_h = 2.0f;
+      return ComponentConfig{}
+          .with_size(ComponentSize{pixels(dash_w), pixels(dash_h)})
+          .with_absolute_position()
+          .with_translate((visual_circle_sz - dash_w) / 2.0f,
+                          (visual_circle_sz - dash_h) / 2.0f)
+          .with_custom_background(ctx.theme.font_muted)
+          .with_scale(scale)
+          .with_opacity(opacity)
+          .with_skip_tabbing(true)
+          .with_debug_name(fmt::format("radio_dash_{}", i));
+    };
+    if (config.widget_motion) {
+      // Both marks stay mounted, on their own entities: the dot pops in
+      // while the dash shrinks away, instead of one child being rebuilt as
+      // the other. Scale and fade are separate tracks for the usual reduced
+      // motion reason -- the sizes land, the crossfade keeps 150ms.
+      const float goal = is_selected ? 1.f : 0.f;
+      const float scale = detail::aim_widget_transform(
+          detail::widget_track<float>(ring.ent(), detail::WidgetTrack::RadioScale),
+          goal, motion::Spring::press());
+      const float fade = detail::aim_widget_fade(
+          detail::widget_track<float>(ring.ent(), detail::WidgetTrack::RadioFade),
+          goal, motion::ease(0.15f, motion::ease_out_strong()));
       div(ctx, mk(ring.ent(), 0),
-          ComponentConfig{}
-              .with_size(ComponentSize{pixels(dash_w), pixels(dash_h)})
-              .with_absolute_position()
-              .with_translate(dash_x, dash_y)
-              .with_custom_background(ctx.theme.font_muted)
-              .with_skip_tabbing(true)
-              .with_debug_name(fmt::format("radio_dash_{}", i)));
+          dot_config(std::max(0.f, scale), fade));
+      div(ctx, mk(ring.ent(), 1),
+          dash_config(std::clamp(1.f - scale, 0.f, 1.f), 1.f - fade));
+    } else if (is_selected) {
+      div(ctx, mk(ring.ent(), 0), dot_config(1.f, 1.f));
+    } else {
+      div(ctx, mk(ring.ent(), 0), dash_config(1.f, 1.f));
     }
 
     // Label - positioned after circle
@@ -494,6 +551,9 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   }
   config.with_align_items(AlignItems::Center);
   config.with_justify_content(JustifyContent::FlexStart);
+  const bool row_target = config.toggle_row_target;
+  if (row_target && config.min_height.dim == Dim::None)
+    config.with_min_height(pixels(MIN_TOUCH_TARGET));
   init_component(ctx, ep_pair, config, ComponentType::ToggleSwitch, false,
                  "toggle_switch_row");
 
@@ -504,8 +564,22 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
       init_state<HasToggleSwitchState>(entity, [&](auto &) {}, value);
   state.on = value;
 
+  // The label and the empty space beside the track are part of the switch,
+  // not decoration near it. The row is only a pointer target -- the track
+  // stays the tab stop, so focus order does not gain a second stop.
+  bool row_clicked = false;
+  if (row_target) {
+    entity.template addComponentIfMissing<SkipWhenTabbing>();
+    if (auto *listener = entity.template toggleComponent<HasClickListener>(
+            !config.disabled, [](Entity &) {})) {
+      row_clicked = listener->down;
+      if (row_clicked)
+        state.on = !state.on;
+    }
+  }
+
   float target = state.on ? 1.0f : 0.0f;
-  if (motion::is_instant()) {
+  if (motion::is_instant() || (config.widget_motion && motion::is_reduced())) {
     state.animation_progress = target;
   } else {
     const float dt = ctx.dt > 0.f ? ctx.dt : (1.f / 60.f);
@@ -517,11 +591,17 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
 
   const Theme &theme = ctx.theme;
 
-  // Dimensions — declared early so label width can reference track_w
-  constexpr float track_w = 52.0f, track_h = 28.0f;
-  constexpr float pad = 4.0f;
-  constexpr float knob_sz = track_h - pad * 2.0f;          // 20px
-  constexpr float travel = track_w - knob_sz - pad * 2.0f; // 24px
+  // Dimensions, declared early so label width can reference track_w. The
+  // row-target form sizes the track in h720 units, resolved against the
+  // screen height here rather than handed to layout as a screen percent,
+  // which would read the x axis against the width and stretch the pill.
+  const auto design = [&](float v) {
+    return row_target ? resolve_to_pixels(h720(v), ctx.screen_height) : v;
+  };
+  const float track_w = design(52.0f), track_h = design(28.0f);
+  const float pad = design(4.0f);
+  const float knob_sz = track_h - pad * 2.0f;          // 20 at 720p
+  const float travel = track_w - knob_sz - pad * 2.0f; // 24 at 720p
 
   // The label takes whatever the track leaves. This used to be computed by
   // hand as parent_width - track_w - padding, to dodge expand() resolving
@@ -550,6 +630,8 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   Color track_on = theme.accent;
   Color track_color =
       colors::lerp(track_off, track_on, state.animation_progress);
+  if (row_target && !config.disabled && ctx.mouse_was_in_subtree(entity.id))
+    track_color = colors::lighten(track_color, 0.15f);
 
   // Track toggle — skip_hover_override keeps correct color on hover
   // Explicit zero padding prevents default Spacing::sm button padding
@@ -569,7 +651,7 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
       state.on);
   track_btn.ent().template addComponentIfMissing<InFocusCluster>();
   track_btn.ent().template get<HasColor>().skip_hover_override = true;
-  bool clicked = track_btn;
+  bool clicked = track_btn || row_clicked;
 
   // Opt-in: the knob's position already carries state.
   if (config.toggle_on_indicator.has_value())
@@ -600,12 +682,26 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_alignment(TextAlignment::Center)
             .with_skip_tabbing(true));
 
-  // Knob — white circle with subtle dark border for visibility
-  float knob_x = pad + travel * state.animation_progress;
-  div(ctx, mk(track_btn.ent()),
+  // Knob, a white circle with a subtle dark border. Held down, an animated
+  // knob widens 20 to 24 towards the middle of the track: the outer edge
+  // stays where it was, so the knob reads as stretching rather than sliding.
+  auto knob_pair = mk(track_btn.ent());
+  float knob_w = knob_sz;
+  if (config.widget_motion) {
+    const bool pressed = !config.disabled &&
+                         ctx.contains_in_subtree(entity.id, ctx.prev_active_id);
+    knob_w = detail::aim_widget_transform(
+        detail::widget_track<float>(deref(knob_pair).first,
+                                    detail::WidgetTrack::ToggleKnobWidth),
+        knob_sz + (pressed ? design(4.0f) : 0.f), motion::Spring::press());
+    knob_w = std::max(knob_sz * 0.5f, knob_w);
+  }
+  float knob_x = pad + travel * state.animation_progress -
+                 (knob_w - knob_sz) * state.animation_progress;
+  div(ctx, knob_pair,
       ComponentConfig{}
           .with_debug_name("toggle_knob")
-          .with_size(ComponentSize{pixels(knob_sz), pixels(knob_sz)})
+          .with_size(ComponentSize{pixels(knob_w), pixels(knob_sz)})
           .with_absolute_position()
           .with_translate(pixels(knob_x), pixels(pad))
           .with_custom_background(Color{255, 255, 255, 255})
