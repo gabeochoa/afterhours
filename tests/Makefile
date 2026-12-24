@@ -165,6 +165,7 @@ ALL_TESTS := \
 	mcp_server_test \
 	settings_save_test \
 	settings_comment_test \
+	settings_schema_guard_test \
 	storage_codec_test \
 	settings_path_test \
 	settings_table_test \
@@ -764,6 +765,7 @@ $(OUT)/audio_stream_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/json_test: $(YYJSON_OBJ)
 $(OUT)/mcp_server_test: $(YYJSON_OBJ)
 $(OUT)/settings_comment_test: $(YYJSON_OBJ)
+$(OUT)/settings_schema_guard_test: $(YYJSON_OBJ)
 $(OUT)/settings_table_test: $(YYJSON_OBJ)
 $(OUT)/plugin_context_test: ../src/plugins/files.cpp ../src/plugins/settings.cpp $(YYJSON_OBJ)
 $(OUT)/files_atomic_write_test: ../src/plugins/files.cpp
