@@ -1,8 +1,4 @@
 #pragma once
-// A stand-in for a game's rules header. The Makefile compiles
-// plain_component_rules.cpp with no afterhours include path at all, which is
-// the point of the test: this file must not need the library, and the build
-// would fail rather than quietly pass if someone included it here.
 
 namespace rules {
 
@@ -31,8 +27,6 @@ inline void advance(Run &run, Hand &hand, float dt) {
   }
 }
 
-// Defined in the translation unit that cannot see afterhours, so the ECS
-// test linking against it proves both sides agree on the same struct.
 int score_after_a_second();
 int score(const Run &run);
 

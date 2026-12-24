@@ -69,23 +69,11 @@ struct is_tag_type<tags::Any<Es...>> : std::true_type {};
 template<auto... Es>
 struct is_tag_type<tags::None<Es...>> : std::true_type {};
 
-// A System<...> pack is components, tags:: wrappers, and Not<> wrappers.
-// Everything else that is a class type is a component, whether or not it
-// inherits BaseComponent, so a plain struct from a game's rules header
-// works here without a registration macro to forget. The Enable parameter
-// stays because downstream code may spell is_component<T, void>.
-//
-// This does change one quiet behaviour: a non-tag class in the pack used to
-// be dropped without a word, and now it is a requirement. That entry was
-// already a bug. Scalars and enums still aren't components, because the
-// type would not say what the state is. See base_component.h.
 template<typename T, typename Enable = void>
 struct is_component
     : std::bool_constant<std::is_class_v<T> && !is_tag_type<T>::value &&
                          !is_not_component<T>::value> {};
 
-// Not<T> is about a component when T is one. filter_components still keeps
-// it out of the positive pack, exactly as before.
 template<typename T>
 struct is_component<Not<T>> : is_component<T> {};
 

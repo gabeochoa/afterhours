@@ -177,9 +177,6 @@ struct Entity {
     if (componentSet.test(components::get_type_id<T>()))
       return true;
 
-    // A plain component is boxed, so the stored object cannot say whether
-    // it derives from T. Exact type is the honest answer here; the note in
-    // base_component.h says why and where declared ancestry would go.
     if constexpr (components::internal::stored_boxed_v<T>)
       return false;
 
@@ -254,8 +251,6 @@ struct Entity {
     }
 #endif
 
-    // A BaseComponent is stored as itself; a plain struct goes in the
-    // internal box, which is the library's business and not the game's.
     auto component =
         components::internal::make_component<T>(std::forward<TArgs>(args)...);
     const ComponentID component_id = components::get_type_id<T>();
@@ -319,7 +314,6 @@ struct Entity {
               components::get_type_id<T>(), type_name<T>(), id);
 #endif
     if constexpr (components::internal::stored_boxed_v<T>) {
-      // Exact type only for a plain component. See base_component.h.
       return get<T>();
     } else {
       for (size_t i = componentSet.next_set(0); i < max_num_components;

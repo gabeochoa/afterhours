@@ -746,10 +746,7 @@ $(OUT)/ui_update_lifecycle_single_test: ui_update_lifecycle_single_test.cpp
 $(OUT)/touch_target_single_test: touch_target_single_test.cpp
 	$(CXX) $(CXXFLAGS_T) $(DEPFLAGS) $(INCLUDES_T) $< $(LDFLAGS_T) -o $@
 
-# The rules half of plain_component_test gets no include path at all, so an
-# afterhours include in the rules header fails the build instead of passing
-# on a technicality. The test itself is the translation unit that may see
-# both sides.
+# No afterhours include path: that is the test.
 $(OUT)/plain_component_rules.o: plain_component_rules.cpp plain_component_rules.h
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 $(OUT)/plain_component_test: $(OUT)/plain_component_rules.o

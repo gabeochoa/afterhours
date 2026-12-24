@@ -1,6 +1,3 @@
-// No afterhours include, and the Makefile gives this file no include path
-// that could find one. If the rules ever grow a dependency on the library,
-// this stops compiling instead of letting the test pass on a technicality.
 #include "plain_component_rules.h"
 
 namespace rules {

@@ -1,14 +1,3 @@
-// plain_component_test.cpp
-// Rockbottom Odin 8: a game's rules shouldn't need afterhours just because
-// one system does.
-//
-// plain_component_rules.h defines Run and Hand as ordinary structs, and the
-// Makefile compiles plain_component_rules.cpp without the afterhours include
-// path. This file is the other side: it includes the same header plus the
-// ECS, and uses those structs as components everywhere the library asks for
-// one. Nothing registers them first, because a registration step is exactly
-// the thing a game would forget in one place and remember in another.
-
 #include <cstdio>
 #include <memory>
 #include <type_traits>
@@ -33,7 +22,6 @@ static void check(bool cond, const char *what) {
     fprintf(stderr, "  FAIL: %s\n", what);
 }
 
-// The compile-time half of the contract.
 static_assert(!std::is_base_of_v<BaseComponent, Run>);
 static_assert(std::is_aggregate_v<Run>);
 static_assert(is_component<Run>::value);
@@ -44,15 +32,12 @@ enum class PlainTag : TagId { Shore = 3 };
 static_assert(!is_component<tags::All<PlainTag::Shore>>::value,
               "a tag wrapper in the pack is still a tag, not a component");
 
-// A component the old way, and a subclass of it, so the test can show that
-// existing games keep both storage and child discovery.
 struct Legacy : BaseComponent {
   int value = 1;
 };
 struct LegacyChild : Legacy {
   int extra = 2;
 };
-// The plain version of that hierarchy, which is the documented boundary.
 struct LongerRun : Run {
   int bonus = 5;
 };
@@ -108,11 +93,9 @@ struct DerivedLegacy : System<Legacy> {
 int main() {
   printf("Running plain component tests...\n");
 
-  // The rules, run by the translation unit that cannot see afterhours.
   check(rules::score_after_a_second() == 9,
         "the rules TU scores a second of play on its own");
 
-  // --- add, get, and every small verb on Entity ----------------------------
   {
     Entity e;
     check(!e.has<Run>(), "a fresh entity has no plain component");
@@ -155,7 +138,6 @@ int main() {
           "the rules TU's function scores the ECS's copy of the struct");
   }
 
-  // --- shapes boxing could plausibly have broken -----------------------------
   {
     Entity e;
     check(e.addComponent<NeedsArguments>(3, 0.5f).a == 3,
@@ -180,7 +162,6 @@ int main() {
           "and clears the bits");
   }
 
-  // --- systems, tags, and the const pass ------------------------------------
   {
     EntityCollection coll;
     Entity &playing = coll.createEntity();
@@ -222,7 +203,6 @@ int main() {
     read_only.for_each(static_cast<const Entity &>(no_run), 0.f);
     check(read_only.stones_seen == 1, "the const for_each sees plain state");
 
-    // --- queries and indexes -------------------------------------------------
     check(EntityQuery(coll).whereHasComponent<Run>().gen_count() == 2,
           "whereHasComponent counts plain holders");
     check(EntityQuery(coll).whereHasComponent<Run, Hand>().gen_count() == 1,
@@ -240,7 +220,6 @@ int main() {
           "and a query can seed itself from it");
   }
 
-  // --- singletons -------------------------------------------------------------
   {
     EntityCollection coll;
     Run &run = coll.add_singleton<Run>(5, 1, 0.f, false);
@@ -258,7 +237,6 @@ int main() {
           "the singleton iteration shortcut covers plain components");
   }
 
-  // --- the boundary, asserted rather than hoped for --------------------------
   {
     EntityCollection coll;
     Entity &legacy = coll.createEntity();
@@ -286,7 +264,6 @@ int main() {
           "include_derived_children still reaches the legacy subclass");
   }
 
-  // --- snapshot, the one plugin that asserted the base class -----------------
   {
     Entity &e = EntityHelper::createEntity();
     e.addComponent<Run>(12, 3, 0.f, false);

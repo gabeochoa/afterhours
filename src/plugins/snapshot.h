@@ -67,7 +67,6 @@ take_components(Converter &&convert, const Options &opt = {}) {
   static_assert_pointer_free_types<Serializable>();
   static_assert(std::is_copy_constructible_v<Serializable>,
                 "snapshot serializables must be CopyConstructible");
-  // Plain structs count: has/get already look through the internal box.
   static_assert(std::is_class_v<Component>,
                 "Component must be a struct or class");
 
