@@ -1,47 +1,10 @@
-//! Compile-speed glue for a game built with Zig: PCH, objects, dependencies,
-//! debug level, cache and the implementation objects, in one place. The Make
-//! half is tools/afterhours.mk and the two make the same promises.
-//!
-//!     const ah = @import("vendor/afterhours/tools/afterhours.zig");
-//!     ah.add(b, exe, .{
-//!         .root = "vendor/afterhours",
-//!         .backend = .raylib,
-//!         .ui_sources = &.{ "src/main.cpp", "src/hud.cpp" },
-//!         .ecs_sources = &.{"src/sim.cpp"},
-//!         .plain_sources = &.{"src/stb_impl.cpp"},
-//!         .impl = .{ .files = true, .settings = true, .yyjson = true },
-//!         .debug = .modules,
-//!     });
-//!
-//! Like the .mk, this does not package, sign, bundle or build for the web,
-//! and linking frameworks and raylib stays the game's. Tested with Zig
-//! 0.16; std.Build moves, and this file will need the same attention every
-//! other build.zig does.
-//!
-//! Two things are different under Zig and worth knowing before trusting it.
-//! The cache is Zig's own content cache, not ccache: objects and their
-//! depfiles are already keyed by what went into them, so there is no second
-//! cache to configure and no sloppiness to get wrong. And std.Build has no
-//! PCH concept, no way to name a generated file in a C source's flags, and
-//! does not show the clang arguments it adds itself. So the PCH is built by
-//! a Run step at a path this file chooses, with `zig c++` and the flags
-//! below, and the sources name it in their flags. That is measured working
-//! for a native macOS build; a cross build hands the PCH the module's
-//! triple, and if Zig's own arguments ever disagree with it clang says so
-//! rather than compiling something else. `pch = false` is the escape hatch.
-//!
-//! The PCH Run step has no declared outputs, which Zig reads as side
-//! effects, so it runs every build. tools/ah_pch.py is a no-op while the
-//! headers in its depfile are unchanged, and that is cheaper and more
-//! correct than teaching the graph to hash a few hundred headers itself.
+//! Game compile glue for Zig; same promises as afterhours.mk. See docs/build-speed.md.
 
 const std = @import("std");
 
 pub const Backend = enum { raylib, sokol, none, psx };
 
-/// Same profiles and same trades as tools/afterhours.mk: full puts every
-/// type in every object, modules puts them once in the PCH, line keeps
-/// backtraces without locals, none is for CI.
+/// Same debug profiles as tools/afterhours.mk.
 pub const Debug = enum { full, modules, line, none };
 
 pub const Impl = struct {
@@ -60,8 +23,7 @@ pub const Options = struct {
     ui_sources: []const []const u8 = &.{},
     graphics_sources: []const []const u8 = &.{},
     ecs_sources: []const []const u8 = &.{},
-    /// No PCH: implementation files, replaced logging, anything
-    /// ah_pch.py check refuses.
+    /// No PCH: impl files, replaced logging, anything ah_pch.py check refuses.
     plain_sources: []const []const u8 = &.{},
     impl: Impl = .{},
     debug: Debug = .full,
@@ -74,8 +36,7 @@ pub const Options = struct {
     pch_before: []const []const u8 = &.{},
     pch_after: []const []const u8 = &.{},
     cxxflags: []const []const u8 = &.{ "-std=c++20", "-Wall", "-Wextra" },
-    /// The compiler that builds the PCH. It has to be the clang Zig compiles
-    /// with, which is why this is not the system clang++.
+    /// Must be the clang Zig compiles with, not system clang++.
     cxx: []const u8 = "zig c++",
     python: []const u8 = "python3",
     brew_prefix: ?[]const u8 = null,
@@ -107,8 +68,7 @@ fn backendDefine(backend: Backend) []const u8 {
 }
 
 fn optimizeFlag(optimize: ?std.builtin.OptimizeMode) []const u8 {
-    // Only the PCH is told. Zig owns the objects' optimisation, and a PCH
-    // instantiated at another level is a PCH for another configuration.
+    // A PCH instantiated at another level is another configuration.
     return switch (optimize orelse .Debug) {
         .Debug => "-O0",
         .ReleaseSafe => "-O2",
@@ -177,9 +137,7 @@ const Glue = struct {
                 build.setName(b.fmt("afterhours {s} PCH", .{name}));
                 self.exe.step.dependOn(&build.step);
 
-                // The same check the Make recipe runs, once for the group:
-                // a define in a source file would compile the PCH's meaning
-                // and say nothing.
+                // A source define would silently compile the PCH's meaning.
                 var check: Strings = .empty;
                 append(b, &check, &.{
                     self.options.python,
@@ -206,8 +164,7 @@ const Glue = struct {
     }
 
     fn implSource(self: Glue, sub_path: []const u8) void {
-        // Never with a PCH: these define the sentinels that say they were
-        // compiled, or SOKOL_IMPL.
+        // Never with a PCH: these define compiled sentinels or SOKOL_IMPL.
         self.exe.root_module.addCSourceFile(.{
             .file = .{ .cwd_relative = self.b.fmt("{s}/{s}", .{ self.root, sub_path }) },
             .flags = self.flags,
@@ -222,9 +179,7 @@ pub fn add(b: *std.Build, exe: *std.Build.Step.Compile, options: Options) void {
     const target = module.resolved_target orelse b.graph.host;
     const objective = options.backend == .sokol and target.result.os.tag == .macos;
 
-    // <afterhours/...> must name this checkout whatever its directory is
-    // called, exactly as the makefiles pin it. A bare include of the parent
-    // silently picks up a sibling clone.
+    // Pin <afterhours/...> to this checkout, not a sibling clone.
     const include_root = b.fmt("{s}/.afh-include", .{b.pathFromRoot(options.pch_dir)});
     _ = b.run(&.{
         "sh",                                                                                             "-c",

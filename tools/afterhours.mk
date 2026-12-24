@@ -1,49 +1,4 @@
-# Compile-speed glue for a game: PCH, objects, dependencies, debug level,
-# cache and the implementation objects, in one place.
-#
-#   AH_BACKEND   := raylib
-#   AH_SRCS      := src/main.cpp src/hud.cpp       # full-UI PCH
-#   AH_ECS_SRCS  := src/sim.cpp                    # ECS PCH
-#   AH_NO_PCH_SRCS := src/stb_impl.cpp             # defines an implementation
-#   AH_IMPL      := files settings yyjson
-#   AH_DEBUG     := modules
-#   AH_CACHE     := ccache
-#   include vendor/afterhours/tools/afterhours.mk
-#
-#   game: $(AH_OBJECTS)
-#   	$(CXX) $^ $(LDFLAGS) -o $@
-#
-# That is the whole contract. This file does not package, sign, bundle, zip
-# for itch or build for the web: shared release scaffolding is separate work
-# with different donors, and mixing the two is how every game ended up with a
-# Makefile family nobody could change in one place. Linking stays the game's,
-# because frameworks and raylib spellings are the game's to know.
-#
-# Knobs, all optional and all set before the include:
-#   AH_BACKEND     raylib | sokol | none | psx          (raylib)
-#   AH_SRCS        sources given the UI profile
-#   AH_GRAPHICS_SRCS / AH_ECS_SRCS / AH_NO_PCH_SRCS
-#   AH_IMPL        files settings yyjson file_watcher sokol
-#                  (files, plus sokol on the sokol backend)
-#   AH_BUILD_DIR   objects, depfiles and PCHs           (build/afterhours)
-#   AH_DEBUG       full | modules | line | none          (full)
-#   AH_CACHE       none | ccache                         (none)
-#   AH_PCH         0 compiles everything plain           (1)
-#   AH_OPT         optimisation flag                     (-O0)
-#   AH_CXXFLAGS    replaces the default language and warning flags
-#   AH_DEFINES     extra -D, on the command line where a PCH can see them
-#   AH_INCLUDES    extra -I/-isystem
-#   AH_PCH_BEFORE / AH_PCH_AFTER   config and harness headers for the PCH
-#   AH_LANGUAGE    c++ | objective-c++  (objective-c++ for sokol on macOS)
-#   CXX, CC, PYTHON3, RAYLIB_PREFIX, BREW_PREFIX
-#
-# Sources are paths relative to the makefile that includes this, and objects
-# mirror them, so src/a/x.cpp and src/b/x.cpp do not collide. Paths with
-# spaces are not supported, here or anywhere else in these makefiles.
-# Configuration belongs in AH_DEFINES or AH_PCH_BEFORE, not in a source file:
-# a PCH has already parsed the headers, so the compile recipe checks each
-# PCH source first and says which define would have been pre-empted. See
-# docs/build-speed.md.
+# Game compile glue: PCH, objects, deps, debug, cache, impl. See docs/build-speed.md.
 
 AH_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))..)
 AH_TOOLS := $(AH_ROOT)/tools
@@ -56,8 +11,7 @@ AH_PCH ?= 1
 AH_OPT ?= -O0
 PYTHON3 ?= python3
 
-# Make's built-in CXX is c++ and ?= will not replace a default, which is a
-# quiet way to build a PCH with one compiler and use it with another.
+# Make's default CXX is c++; ?= would not replace it.
 ifeq ($(origin CXX),default)
 CXX := clang++
 endif
@@ -95,13 +49,7 @@ else
 $(error AH_BACKEND is "$(AH_BACKEND)"; use raylib, sokol, none or psx)
 endif
 
-# Debug level is a profile with a stated trade, not a flag somebody remembers.
-#   full     -g                  every type in every object
-#   modules  -gmodules           types once, in the PCH; files without a PCH
-#                                compile as full, which is what clang does
-#                                with -gmodules and nothing to reference
-#   line     -gline-tables-only  backtraces and profiling, no locals or types
-#   none     -g0                 CI, where nobody attaches a debugger
+# full: types per object. modules: types in PCH. line: backtraces. none: CI.
 ifeq ($(AH_DEBUG),full)
 AH_DEBUG_FLAGS := -g
 else ifeq ($(AH_DEBUG),modules)
@@ -116,13 +64,7 @@ endif
 # yyjson is C and has no PCH to put types in.
 AH_C_DEBUG_FLAGS := $(if $(filter modules,$(AH_DEBUG)),-g,$(AH_DEBUG_FLAGS))
 
-# ccache will not cache a translation unit that includes a PCH at all unless
-# it is told to be sloppy about defines and time macros: measured with
-# ccache 4.8, two calls, both "Could not use precompiled header". The
-# include_file pair is the newly-created-header race, which explicit
-# prerequisites and an atomically renamed PCH are what make safe here.
-# hash_dir is left alone on purpose: turning it off shares objects across
-# clones by putting the wrong working directory in their debug info.
+# ccache refuses PCH TUs without this sloppiness; hash_dir stays (debug paths).
 AH_CXX := $(CXX)
 AH_CC := $(CC)
 ifeq ($(AH_CACHE),ccache)
@@ -135,8 +77,7 @@ else ifneq ($(AH_CACHE),none)
 $(error AH_CACHE is "$(AH_CACHE)"; use none or ccache)
 endif
 
-# Pin <afterhours/...> to this checkout whatever its directory is called. A
-# bare -isystem on the parent silently picks up a sibling clone.
+# Pin <afterhours/...> to this checkout, not a sibling clone.
 AH_INCLUDE_ROOT := $(abspath $(AH_BUILD_DIR))/.afh-include
 $(shell mkdir -p $(AH_INCLUDE_ROOT) && ln -sfn $(AH_ROOT) $(AH_INCLUDE_ROOT)/afterhours)
 
@@ -150,9 +91,7 @@ AH_COMPILE_FLAGS += -I$(RAYLIB_PREFIX)/include
 endif
 AH_LANGUAGE_FLAG := $(if $(filter objective-c++,$(AH_LANGUAGE)),-x objective-c++)
 
-# -MD, not -MMD: afterhours arrives through -isystem, and -MMD omits system
-# headers by definition, so dependency tracking would cover nothing. This is
-# the stale-object bug in at least two downstream web builds.
+# -MD, not -MMD: -isystem headers are omitted by -MMD.
 AH_DEPFLAGS = -MD -MP -MF $@.d
 
 AH_IMPL ?= files $(if $(filter sokol,$(AH_BACKEND)),sokol)
@@ -166,8 +105,7 @@ AH_PLAIN_OBJECTS := $(call ah_objects,$(AH_NO_PCH_SRCS))
 AH_OBJECTS := $(AH_UI_OBJECTS) $(AH_GRAPHICS_OBJECTS) $(AH_ECS_OBJECTS) \
     $(AH_PLAIN_OBJECTS) $(AH_IMPL_OBJECTS)
 
-# One PCH per profile actually used. Computing a path runs the compiler's
-# --version, so an unused profile costs nothing and a used one costs that.
+# Computing a PCH path runs --version; skip unused profiles.
 AH_PCH_DIR := $(AH_BUILD_DIR)/pch
 AH_PCH_ARGS = --out $(AH_PCH_DIR) --backend $(AH_BACKEND) \
     --cxx "$(CXX)" --language $(AH_LANGUAGE) \
@@ -199,8 +137,7 @@ endif
 endif
 endif
 
-# Target-specific, so one pattern rule compiles every source and the profile
-# rides on the object list it came from.
+# Target-specific: one pattern rule, profile rides on the object list.
 AH_PCH_FOR =
 $(AH_UI_OBJECTS): AH_PCH_FOR = $(AH_PCH_UI)
 $(AH_GRAPHICS_OBJECTS): AH_PCH_FOR = $(AH_PCH_GRAPHICS)
@@ -217,8 +154,7 @@ $(AH_PCHS):
 	$(PYTHON3) $(AH_TOOLS)/ah_pch.py build --profile $(AH_PCH_PROFILE) \
 	    $(AH_PCH_ARGS) -- $(AH_COMPILE_FLAGS) > /dev/null
 
-# The check is a Python start per compile and worth it: the alternative is a
-# file that compiles the wrong backend and says nothing.
+# Check per compile: the alternative is silently compiling the wrong backend.
 define AH_COMPILE
 	@mkdir -p $(dir $@)
 	$(if $(AH_PCH_FOR),$(PYTHON3) $(AH_TOOLS)/ah_pch.py check $< -- $(AH_COMPILE_FLAGS))
@@ -232,20 +168,12 @@ $(AH_BUILD_DIR)/obj/%.o: %.cpp
 $(AH_BUILD_DIR)/obj/%.o: %.cc
 	$(AH_COMPILE)
 
-# Implementation objects, compiled once in this configuration and never with
-# a PCH: files.cpp and settings.cpp define the sentinels that say they were
-# compiled, and sokol_impl.cc defines SOKOL_IMPL, so each is exactly the file
-# ah_pch.py check refuses. The canonical sokol TU is the web example's; there
-# is no second copy to keep in step.
+# Never PCH these: they define compiled sentinels or SOKOL_IMPL.
 $(AH_BUILD_DIR)/impl/files.o: $(AH_ROOT)/src/plugins/files.cpp
-	@mkdir -p $(dir $@)
-	$(AH_CXX) $(AH_COMPILE_FLAGS) $(AH_LANGUAGE_FLAG) $(AH_DEPFLAGS) -c $< -o $@
-
 $(AH_BUILD_DIR)/impl/settings.o: $(AH_ROOT)/src/plugins/settings.cpp
-	@mkdir -p $(dir $@)
-	$(AH_CXX) $(AH_COMPILE_FLAGS) $(AH_LANGUAGE_FLAG) $(AH_DEPFLAGS) -c $< -o $@
-
 $(AH_BUILD_DIR)/impl/file_watcher.o: $(AH_ROOT)/src/plugins/file_watcher.cpp
+$(AH_BUILD_DIR)/impl/sokol.o: $(AH_ROOT)/examples/web/sokol_impl.cc
+$(addprefix $(AH_BUILD_DIR)/impl/,files.o settings.o file_watcher.o sokol.o):
 	@mkdir -p $(dir $@)
 	$(AH_CXX) $(AH_COMPILE_FLAGS) $(AH_LANGUAGE_FLAG) $(AH_DEPFLAGS) -c $< -o $@
 
@@ -253,10 +181,6 @@ $(AH_BUILD_DIR)/impl/yyjson.o: $(AH_ROOT)/vendor/yyjson/yyjson.c
 	@mkdir -p $(dir $@)
 	$(AH_CC) -std=c99 -Wall -Wextra $(AH_OPT) $(AH_C_DEBUG_FLAGS) \
 	    $(AH_DEPFLAGS) -c $< -o $@
-
-$(AH_BUILD_DIR)/impl/sokol.o: $(AH_ROOT)/examples/web/sokol_impl.cc
-	@mkdir -p $(dir $@)
-	$(AH_CXX) $(AH_COMPILE_FLAGS) $(AH_LANGUAGE_FLAG) $(AH_DEPFLAGS) -c $< -o $@
 
 .PHONY: ah-clean ah-print
 ah-clean:
