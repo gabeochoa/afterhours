@@ -172,6 +172,7 @@ ALL_TESTS := \
 	files_e2e_temp_roots_test \
 	files_e2e_tmpdir_env_test \
 	clipboard_test \
+	clipboard_web_sim_test \
 	native_dialogs_test \
 	native_dialogs_async_test \
 	input_binding_codec_test \
@@ -703,6 +704,9 @@ $(RAYLIB_BINS): LDFLAGS_T  = $(LDFLAGS_RAYLIB)
 
 $(OUT)/crash_handler_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__
 $(OUT)/crash_handler_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
+$(OUT)/clipboard_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__ -DAFTERHOURS_TEST_ROOT=\"$(AFTERHOURS_ROOT)\"
+$(OUT)/clipboard_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
+$(OUT)/clipboard_web_sim_test: web_sim/emscripten.h web_sim/clipboard_js_probe.mjs
 
 # Shift+Enter is a raw is_key_down check, and the key injector is only wired in
 # behind this macro. Without it the backend is asked directly and answers false
