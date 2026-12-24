@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **A text area with wrapping off can reach the end of a long line.** The field scrolls sideways to follow the caret while you type or press Home and End, a horizontal wheel or Shift+wheel moves the view without moving the caret, and clicks and selection bands agree with what is painted. Wrapping on is unchanged, and a caret the wheel leaves behind hides instead of sitting pinned to the edge.
+- **A text area with wrapping off can reach the end of a long line.** Caret follow, horizontal and Shift+wheel scrolling, and clicks that agree with the scroll.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

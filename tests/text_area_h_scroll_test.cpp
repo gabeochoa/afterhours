@@ -1,14 +1,3 @@
-// text_area_h_scroll_test.cpp
-// With wrapping off a long line used to run under the field's clip with no
-// way to reach its end: no sideways scroll, a caret clamped to the right
-// edge wherever it really was, and clicks that mapped to the unscrolled
-// text. The single-line field had scroll_offset_x all along; this is the
-// text_area remainder.
-//
-// Real font, real renderers, headless raylib: the state cases read the
-// geometry the widget built, and the pixel cases check that the text the
-// scroll reveals is actually painted inside the clip and nowhere else.
-// AH_TEXT_AREA_SHOT=<path> dumps the end-of-line scene as a PNG.
 
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
@@ -16,7 +5,6 @@
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/ui/text_input/text_area.h>
 
-#include <cstdlib>
 #include <string>
 
 using namespace afterhours;
@@ -43,28 +31,15 @@ ComponentConfig area_config(bool wrap = false) {
       .with_custom_text_color(kInk);
 }
 
-// One field, rebuilt each frame the way an app rebuilds it. The caption
-// only exists so the dumped PNG explains itself.
 struct Scene {
   ImmTestHarness h;
   std::string text;
   Entity *area = nullptr;
   bool wrap = false;
-  const char *caption = "";
 
   explicit Scene(std::string t) : text(std::move(t)) {}
   void frame() {
     h.begin_frame();
-    if (*caption)
-      div(h.context(), mk(h.root(), 9),
-          ComponentConfig{}
-              .with_size(ComponentSize{pixels(560), pixels(28)})
-              .with_absolute_position(40, 48)
-              .with_transparent_bg()
-              .with_label(caption)
-              .with_font(UIComponent::DEFAULT_FONT, pixels(20))
-              .with_custom_text_color(kInk)
-              .with_alignment(TextAlignment::Left));
     area = &text_area(h.context(), mk(h.root(), 0), text, area_config(wrap))
                 .ent();
     h.layout_only();
@@ -79,8 +54,6 @@ struct Scene {
                : nullptr;
   }
   Entity *named(const std::string &name) {
-    // Last match: rows are rebuilt per line index and stale entities from
-    // a taller frame can linger in the collection.
     Entity *found = nullptr;
     for (const auto &e : h.coll.get_entities())
       if (e && e->has<UIComponentDebug>() &&
@@ -92,7 +65,6 @@ struct Scene {
     if (Entity *f = named("text_area_field"))
       h.context().focus_id = f->id;
   }
-  // Park the pointer in the field and turn the wheel for one frame.
   void wheel(float dx, float dy, bool shift = false) {
     Entity *f = named("text_area_field");
     if (!f)
@@ -135,32 +107,11 @@ int dark_in(const RGBACapture &c, int x0, int y0, int x1, int y1) {
   return n;
 }
 
-void dump_shot(const RGBACapture &c) {
-  const char *path = std::getenv("AH_TEXT_AREA_SHOT");
-  if (!path || c.width == 0)
-    return;
-  RGBACapture out;
-  out.width = 500;
-  out.height = 260;
-  out.pixels.resize(static_cast<size_t>(out.width) * out.height * 4);
-  for (int y = 0; y < out.height; y++)
-    for (int x = 0; x < out.width; x++)
-      for (int k = 0; k < 4; k++)
-        out.pixels[(static_cast<size_t>(y) * out.width + x) * 4 + k] =
-            c.pixels[(static_cast<size_t>(y) * c.width + x) * 4 + k];
-  raylib::Image img{out.pixels.data(), out.width, out.height, 1,
-                    raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-  raylib::ExportImage(img, path);
 }
-} // namespace
 
-// The gap in one test, painted: caret at the end of a line far wider than
-// the field. Before, the scroll stayed 0 and the tail of the line never
-// reached the screen in either renderer.
 TEST(the_view_follows_the_caret_to_the_end_of_a_long_line) {
   for (bool batched : {false, true}) {
     Scene s(kLong + "\nsecond line, also unwrapped, it scrolls together with the first one here");
-    s.caption = "wrap off, caret at the end of line 1";
     s.frames();
     auto *st = s.state();
     CHECK(st != nullptr);
@@ -177,12 +128,9 @@ TEST(the_view_follows_the_caret_to_the_end_of_a_long_line) {
     if (!field || !caret)
       return;
     const RectangleType fr = field->get<UIComponent>().rect();
-    CHECK(st->scroll_offset_x > 200.f); // the line is ~3 fields wide
-    // The caret sits inside the field, at the end of the visible text --
-    // not clamped to the edge from somewhere off screen.
+    CHECK(st->scroll_offset_x > 200.f);
     const RectangleType cr = caret->get<UIComponent>().rect();
     CHECK(cr.x >= fr.x && cr.x + cr.width <= fr.x + fr.width);
-    // The rows carry the same offset the state claims.
     Entity *row = s.named("text_area_line");
     CHECK(row != nullptr && row->has<HasLabel>());
     if (row && row->has<HasLabel>())
@@ -196,19 +144,13 @@ TEST(the_view_follows_the_caret_to_the_end_of_a_long_line) {
                               int(fr.x + fr.width) + 120, int(fr.y + fr.height));
     const int left = dark_in(img, int(fr.x) - 38, int(fr.y), int(fr.x) - 2,
                              int(fr.y + fr.height));
-    printf("    %s: scroll %.0f, ink inside %d, right %d, left %d\n",
-           batched ? "batched" : "immediate", st->scroll_offset_x, inside,
-           right, left);
-    CHECK(inside > 300); // a full row of real text, not a blank field
+
+    CHECK(inside > 300);
     CHECK(right == 0);   // and the clip still owns the edges
     CHECK(left == 0);
-    if (!batched)
-      dump_shot(img);
   }
 }
 
-// Home brings the start back, End goes out again, and an idle frame
-// doesn't fight either position.
 TEST(home_and_end_carry_the_view_with_them) {
   Scene s(kLong);
   s.frames();
@@ -235,8 +177,6 @@ TEST(home_and_end_carry_the_view_with_them) {
   CHECK_APPROX(st->scroll_offset_x, 0.f);
 }
 
-// Typing past the right edge keeps the new character and the caret on
-// screen, in the same frame the key lands.
 TEST(typing_past_the_edge_scrolls_with_the_caret) {
   Scene s(kLong);
   s.frames();
@@ -268,21 +208,21 @@ TEST(the_wheel_scrolls_sideways_and_shift_wheel_agrees) {
     return;
   st->cursor_position = 0;
   s.frames();
-  s.wheel(-2.f, 0.f); // horizontal axis, two notches
-  CHECK_APPROX(st->scroll_offset_x, 48.f); // line height per notch
+  s.wheel(-2.f, 0.f);
+  CHECK_APPROX(st->scroll_offset_x, 48.f);
   CHECK_APPROX(st->scroll_offset_y, 0.f);
-  s.frames(3); // idle frames must not drag it back to the caret
+  s.frames(3);
   CHECK_APPROX(st->scroll_offset_x, 48.f);
 
-  s.wheel(0.f, -1.f, true); // Shift+wheel: sideways, not down
+  s.wheel(0.f, -1.f, true);
   CHECK_APPROX(st->scroll_offset_x, 72.f);
   CHECK_APPROX(st->scroll_offset_y, 0.f);
 
-  s.wheel(0.f, -1.f); // plain wheel still scrolls rows
+  s.wheel(0.f, -1.f);
   CHECK_APPROX(st->scroll_offset_x, 72.f);
   CHECK(st->scroll_offset_y > 0.f);
 
-  s.wheel(-999.f, 0.f); // clamped to the widest row, not past it
+  s.wheel(-999.f, 0.f);
   const float maxed = st->scroll_offset_x;
   CHECK(maxed > 72.f);
   s.wheel(-999.f, 0.f);
@@ -291,9 +231,6 @@ TEST(the_wheel_scrolls_sideways_and_shift_wheel_agrees) {
   CHECK_APPROX(st->scroll_offset_x, 0.f);
 }
 
-// Clicks and selection bands read the same offset the text was painted
-// with. Clicking the left edge of a scrolled field must land deep in the
-// line, not at byte 0.
 TEST(clicks_and_selection_agree_with_the_scroll) {
   Scene s(kLong);
   s.frames();
@@ -315,7 +252,6 @@ TEST(clicks_and_selection_agree_with_the_scroll) {
   CHECK(st->cursor_position > 40);
   CHECK(st->cursor_position < kLong.size());
 
-  // A selection across the visible tail paints its band inside the field.
   st->selection_anchor = kLong.size() - 24;
   st->cursor_position = kLong.size();
   s.frames();
@@ -326,15 +262,11 @@ TEST(clicks_and_selection_agree_with_the_scroll) {
     CHECK(br.x >= fr.x - 1.f && br.x + br.width <= fr.x + fr.width + 1.f);
     CHECK(br.width > 100.f);
   }
-  // Select-all keeps the band too: the part under the clip is clipped,
-  // and the visible row still gets one rather than being skipped whole.
   st->selection_anchor = 0;
   s.frames();
   CHECK(s.named("text_area_selection") != nullptr);
 }
 
-// The caret hides when the wheel leaves it behind, instead of pinning a
-// lying caret to the right edge the way the old clamp did.
 TEST(a_caret_scrolled_out_of_view_is_not_painted_at_the_edge) {
   Scene s(kLong);
   s.frames();
@@ -361,8 +293,6 @@ TEST(a_caret_scrolled_out_of_view_is_not_painted_at_the_edge) {
   CHECK(!caret_in_tree);
 }
 
-// Wrapping on is untouched: no sideways offset however the caret moves or
-// the wheel turns, and turning wrapping on clears a leftover offset.
 TEST(wrapping_on_never_scrolls_sideways) {
   Scene s(kLong);
   s.wrap = true;
@@ -387,8 +317,6 @@ TEST(wrapping_on_never_scrolls_sideways) {
   CHECK_APPROX(st->scroll_offset_x, 0.f);
 }
 
-// Content that shrinks under a scrolled view pulls the offset back with
-// it, and a short line never scrolls at all.
 TEST(shrinking_text_clamps_the_offset) {
   Scene s(kLong);
   s.frames();
@@ -414,8 +342,6 @@ int main() {
   config.height = 600;
   if (!graphics::init(config))
     return 1;
-  // The real font, registered the way init_ui_plugin does it, before any
-  // harness can install its measuring stub.
   auto &fonts_entity = EntityHelper::createPermanentEntity();
   auto &fonts = fonts_entity.addComponent<FontManager>();
   fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());

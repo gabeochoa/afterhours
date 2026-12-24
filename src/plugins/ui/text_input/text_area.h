@@ -62,9 +62,7 @@ inline Vector2Type field_local_point(const UIComponent &cmp,
 /// - Up/Down arrows move by VISUAL row, Left/Right by character
 /// - Alt/Ctrl+Left/Right move by word; Alt/Ctrl+Backspace/Delete erase a word
 /// - Home/End go to the ends of the visual row, not the source line
-/// - Mouse wheel scrolls when the content overflows; with wrapping off
-///   a horizontal wheel (or Shift+wheel) scrolls sideways, and the
-///   view follows the caret along a long line
+/// - Mouse wheel scrolls; unwrapped, horizontal/Shift+wheel follows the line
 /// - Click positions the caret; drag, double-click (word) and triple-click
 ///   (visual row) select; Shift+click and Shift+any movement extend
 /// - Cut/copy/paste, select-all and undo/redo
@@ -316,14 +314,9 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         Border::all(ctx.theme.accent, pixels(2.0f));
   }
 
-  // Sideways scrolling exists only with wrapping off (single-line mode
-  // included): a wrapped row fits by construction, and an offset left
-  // over from before wrapping was turned on must not strand the text.
   const bool horizontal_scroll = wrap_width == 0.f;
   if (!horizontal_scroll)
     state.scroll_offset_x = 0.f;
-  // Where the caret sits in its row, in content pixels. The follow, the
-  // caret div and the visibility test below all read this one answer.
   const auto caret_content_x = [&]() {
     const std::string row_text = state.layout_cache.line_text(
         state.text(),
@@ -367,8 +360,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                          ctx.mouse.pos.y <= fr.y + fr.height;
     if ((max_scroll > 0.f || max_scroll_x > 0.f) && hovered && !state.disabled && ctx.is_input_allowed(field_entity.id)) {
       Vector2Type wheel = input::get_mouse_wheel_move_v();
-      // The same Shift+wheel spelling scroll views use, for a mouse
-      // without a horizontal wheel or trackpad axis.
       if (wheel.x == 0.f && max_scroll_x > 0.f &&
           (input::get_current_modifiers() & input::KeyChord::MOD_SHIFT))
         wheel = {wheel.y, 0.f};
@@ -424,11 +415,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                                         : config.custom_text_color.value_or(
                                               ctx.theme.font))
             .with_alignment(TextAlignment::Left)
-            // The text moves, the row's box does not: both renderers
-            // scissor a label to its own box intersected with the
-            // field's clip, so a shifted box would clip the very text
-            // the scroll was meant to reveal. text_input does the same.
-            .with_text_offset(-state.scroll_offset_x, 0.f)
+            .with_text_offset(-state.scroll_offset_x, 0.f) // text moves, box clip does not
             .with_translate(0.f, -std::fmod(state.scroll_offset_y, line_height))
             .with_skip_tabbing(true)
             .with_render_layer(config.render_layer + 2)
@@ -493,10 +480,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         (line_height - cursor_height) / 2.f;
 
     constexpr float CURSOR_WIDTH = 2.0f;
-    // No clamp to the right edge any more. The caret follow keeps it on
-    // screen while you type or navigate, and a wheel scroll away from it
-    // should hide it, not pin a lying caret to the edge -- the same rule
-    // the vertical row test already applies.
     // Only render cursor if visible in viewport
     if (cursor_row >= first_visible_line &&
         cursor_row < first_visible_line + visible_line_count &&
