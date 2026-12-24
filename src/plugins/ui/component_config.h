@@ -1029,9 +1029,7 @@ struct ComponentConfig {
     return *this;
   }
 
-  // Search hits, errors and bookmarks in the track, in content pixels.
-  // Stating marks replaces them, an empty vector clears them, and not
-  // stating them leaves whatever the app set on HasScrollView.
+  // Replaces the marks; empty clears, unstated keeps what the app set.
   ComponentConfig &with_scroll_marks(std::vector<ScrollMark> marks) {
     scroll_marks = std::move(marks);
     return *this;

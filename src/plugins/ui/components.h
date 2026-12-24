@@ -629,11 +629,7 @@ struct HasCircularProgressState : BaseComponent {
 //             When content fits, behaves like Visible (no clipping, no scroll).
 enum class Overflow { Visible, Hidden, Scroll, Auto };
 
-// A decoration in a scrollbar's track: a search hit, an error, a bookmark.
-// Offset and extent are content pixels on `axis`, because the caller knows
-// where its lines are and shouldn't have to know how tall the track ended
-// up. Colour is the caller's, alpha included -- marks paint last, so a
-// translucent colour is how you keep the thumb readable under them.
+// A track decoration in content pixels; alpha is the caller's.
 struct ScrollMark {
   float offset = 0.f;
   float extent = 0.f; // 0: the two-pixel floor
@@ -835,8 +831,6 @@ struct HasScrollView : BaseComponent {
   bool scrollbar_arrow_vertical = true;
   float scrollbar_arrow_hold_seconds = 0.f;
   float scrollbar_arrow_repeat_seconds = 0.f;
-  // Replaced wholesale when a config states marks; a rebuild with no
-  // opinion leaves them, like the scrollbar style.
   std::vector<ScrollMark> scroll_marks;
 };
 
@@ -1034,10 +1028,7 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
       ScrollbarMetrics{.thickness = thickness_px, .min_thumb = min_thumb_px});
 }
 
-// Where one mark goes in a track, or nothing when it doesn't belong there.
-// Proportional to the content, not to thumb travel: the track is a map of
-// the document, and a minimum-size thumb must not bend that map. Pure for
-// the same reason scrollbar_geometry is.
+// Proportional to content, not thumb travel, or a minimum thumb bends the map.
 inline std::optional<RectangleType>
 scroll_mark_rect(const ScrollMark &mark, const HasScrollView &scroll,
                  bool vertical, const ScrollbarGeometry &geometry) {
@@ -1053,8 +1044,8 @@ scroll_mark_rect(const ScrollMark &mark, const HasScrollView &scroll,
   if (mark.offset + extent < 0.f || mark.offset > content)
     return std::nullopt; // entirely past an end, not clamped into a lie
   const float scale = track_len / content;
-  float len = std::clamp(extent * scale, 2.f, track_len);
-  float along = std::clamp(mark.offset * scale, 0.f, track_len - len);
+  const float len = std::clamp(extent * scale, 2.f, track_len);
+  const float along = std::clamp(mark.offset * scale, 0.f, track_len - len);
   if (vertical)
     return RectangleType{geometry.track.x, geometry.track.y + along,
                          geometry.track.width, len};

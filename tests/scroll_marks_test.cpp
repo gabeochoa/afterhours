@@ -1,7 +1,3 @@
-// Wordproc P11: a scrollbar painted track and thumb only, so search hits
-// and errors had nowhere to live. Marks are stated in content pixels and
-// the track -- including one shortened by FR11b's arrow buttons -- is the
-// map they land on.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/graphics.h>
@@ -19,23 +15,19 @@ namespace {
 const Color kHit{250, 200, 40, 255};
 const Color kError{230, 50, 60, 255};
 
-ComponentConfig view_config(ScrollbarStyle style, float w = 200,
-                            float h = 200) {
+ComponentConfig placed(float w, float h, float x, float y) {
   return ComponentConfig{}
       .with_size({pixels(w), pixels(h)})
-      .with_absolute_position(10, 20)
-      .with_skip_grid_snap(true)
+      .with_absolute_position(x, y)
+      .with_skip_grid_snap(true);
+}
+
+ComponentConfig view_config(ScrollbarStyle style) {
+  return placed(200, 200, 10, 20)
       .disable_rounded_corners()
       .with_custom_background(Color{30, 34, 42, 255})
       .with_overflow(Overflow::Scroll, Axis::Y)
       .with_scrollbar(style);
-}
-
-void finish(Entity &e, float offset = 100) {
-  auto &s = e.get<HasScrollView>();
-  s.viewport_size = {200, 200};
-  s.content_size = {200, 800};
-  s.scroll_offset = s.scroll_target = {0, offset};
 }
 
 void render(ImmTestHarness &h, bool batched) {
@@ -79,21 +71,18 @@ TEST(the_track_is_a_map_of_the_content) {
   CHECK_APPROX(r->width, 14.f);
   r = scroll_mark_rect({800, 0, kHit, Axis::Y}, s, true, g);
   CHECK(r && r->y + r->height == 220.f);
-  // Entirely past an end is dropped, never clamped into a mark that lies.
   CHECK(!scroll_mark_rect({900, 0, kHit, Axis::Y}, s, true, g));
   CHECK(!scroll_mark_rect({-50, 10, kHit, Axis::Y}, s, true, g));
   CHECK(!scroll_mark_rect(
       {std::numeric_limits<float>::quiet_NaN(), 0, kHit, Axis::Y}, s, true,
       g));
   CHECK(!scroll_mark_rect({400, 0, kHit, Axis::X}, s, true, g));
-  // A minimum-size thumb does not bend the map.
   s.content_size.y = 100000;
   const auto huge = scrollbar_geometry(s, {10, 20, 200, 200}, true, plain);
   CHECK_APPROX(huge.thumb.height, 24.f);
   r = scroll_mark_rect({50000, 0, kHit, Axis::Y}, s, true, huge);
   CHECK(r.has_value());
   CHECK_APPROX(r->y, 120.f);
-  // FR11b's buttons already shortened the track, so marks stay inside it.
   s.content_size.y = 800;
   const ScrollbarMetrics classic{.thickness = 16, .min_thumb = 24,
                                  .arrow_buttons = true};
@@ -102,7 +91,6 @@ TEST(the_track_is_a_map_of_the_content) {
   CHECK(r && r->y == cg.track.y);
   r = scroll_mark_rect({800, 0, kHit, Axis::Y}, s, true, cg);
   CHECK(r && r->y + r->height == cg.track.y + cg.track.height);
-  // Horizontal, same story.
   const auto hg = scrollbar_geometry(s, {10, 20, 200, 200}, false, plain);
   r = scroll_mark_rect({400, 80, kHit, Axis::X}, s, false, hg);
   CHECK(r.has_value());
@@ -134,11 +122,13 @@ void rendered(bool batched, bool classic) {
   div(h.context(), mk(view.ent(), 0),
       ComponentConfig{}.with_size({pixels(200), pixels(800)}));
   h.layout_only();
-  finish(view.ent());
+  auto &scroll = view.ent().get<HasScrollView>();
+  scroll.viewport_size = {200, 200};
+  scroll.content_size = {200, 800};
+  scroll.scroll_offset = scroll.scroll_target = {0, 100};
   render(h, batched);
   CHECK(rects(kHit).size() == 2);
   CHECK(rects(kError).size() == 2);
-  // The error at 400 paints after the hit it sits on.
   int hit_at = -1, error_at = -1, i = 0;
   for (auto &c : capture::calls()) {
     if (c.op == "rectangle" && c.color.r == kHit.r && c.rect.height > 10)
@@ -163,8 +153,6 @@ TEST(stating_marks_replaces_and_silence_keeps) {
   auto view = div(h.context(), mk(h.root(), 0),
                   view_config({}).with_scroll_marks({{10, 0, kHit, Axis::Y}}));
   CHECK(view.ent().get<HasScrollView>().scroll_marks.size() == 1);
-  // The harness hands out a fresh entity per frame, so drive the apply
-  // step a rebuild runs, on the entity that already has marks.
   imm::detail::apply_visuals(h.context(), view.ent(), view_config({}));
   CHECK(view.ent().get<HasScrollView>().scroll_marks.size() == 1);
   imm::detail::apply_visuals(h.context(), view.ent(),
@@ -183,10 +171,7 @@ TEST(render_search_and_errors_to_png) {
                         .with_size({pixels(800), pixels(600)})
                         .with_custom_background(Color{18, 20, 26, 255}));
   div(h.context(), mk(screen.ent(), 1),
-      ComponentConfig{}
-          .with_size({pixels(520), pixels(36)})
-          .with_absolute_position(36, 30)
-          .with_skip_grid_snap(true)
+      placed(520, 36, 36, 30)
           .disable_rounded_corners()
           .with_label("notes.md      7 matches      3 errors")
           .with_custom_text_color(Color{225, 230, 240, 255})
@@ -200,10 +185,7 @@ TEST(render_search_and_errors_to_png) {
     marks.push_back({line * 34.f, 34, kError, Axis::Y});
   marks.push_back({11 * 34.f, 34, Color{80, 170, 255, 255}, Axis::Y});
   auto doc = div(h.context(), mk(screen.ent(), 2),
-                 ComponentConfig{}
-                     .with_size({pixels(520), pixels(470)})
-                     .with_absolute_position(36, 78)
-                     .with_skip_grid_snap(true)
+                 placed(520, 470, 36, 78)
                      .disable_rounded_corners()
                      .with_custom_background(Color{28, 31, 40, 255})
                      .with_overflow(Overflow::Scroll, Axis::Y)
@@ -229,7 +211,6 @@ TEST(render_search_and_errors_to_png) {
                                           : Color{190, 196, 210, 255})
             .with_font_size(pixels(18)));
   }
-  // Legend, then the same marks on classic chrome.
   const std::vector<std::pair<Color, const char *>> legend{
       {kHit, "search match"}, {kError, "spelling error"},
       {Color{80, 170, 255, 255}, "bookmark"}};
@@ -251,18 +232,12 @@ TEST(render_search_and_errors_to_png) {
             .with_font_size(pixels(18)));
   }
   div(h.context(), mk(screen.ent(), 20),
-      ComponentConfig{}
-          .with_size({pixels(180), pixels(30)})
-          .with_absolute_position(592, 220)
-          .with_skip_grid_snap(true)
+      placed(180, 30, 592, 220)
           .with_label("On classic chrome")
           .with_custom_text_color(Color{220, 225, 235, 255})
           .with_font_size(pixels(18)));
   auto small = div(h.context(), mk(screen.ent(), 21),
-                   ComponentConfig{}
-                       .with_size({pixels(180), pixels(300)})
-                       .with_absolute_position(592, 258)
-                       .with_skip_grid_snap(true)
+                   placed(180, 300, 592, 258)
                        .disable_rounded_corners()
                        .with_custom_background(Color{245, 245, 245, 255})
                        .with_overflow(Overflow::Scroll, Axis::Y)
