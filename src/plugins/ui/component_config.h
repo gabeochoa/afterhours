@@ -377,8 +377,6 @@ struct ComponentConfig {
     border_config = Border::all(color, thickness, style);
     return *this;
   }
-  // A stated on/off pattern, drawn as one run around the rounded outline:
-  // with_border(c, pixels(1), BorderDashPattern{{3, 3}}).
   ComponentConfig &with_border(Color color, Size thickness,
                                BorderDashPattern dash) {
     border_config = Border::all(color, thickness, dash);
@@ -405,9 +403,8 @@ struct ComponentConfig {
   }
   ComponentConfig &with_border_top(Color color, Size thickness,
                                      BorderDashPattern dash) {
-    if (!border_config.has_value())
-      border_config = Border{};
-    border_config->top = BorderSide{color, thickness, BorderStyle::Dashed, dash};
+    with_border_top(color, thickness, BorderStyle::Dashed);
+    border_config->top.dash = dash;
     return *this;
   }
   ComponentConfig &with_border_right(Color color, Size thickness = pixels(1.0f),
@@ -419,9 +416,8 @@ struct ComponentConfig {
   }
   ComponentConfig &with_border_right(Color color, Size thickness,
                                      BorderDashPattern dash) {
-    if (!border_config.has_value())
-      border_config = Border{};
-    border_config->right = BorderSide{color, thickness, BorderStyle::Dashed, dash};
+    with_border_right(color, thickness, BorderStyle::Dashed);
+    border_config->right.dash = dash;
     return *this;
   }
   ComponentConfig &with_border_bottom(Color color,
@@ -434,9 +430,8 @@ struct ComponentConfig {
   }
   ComponentConfig &with_border_bottom(Color color, Size thickness,
                                      BorderDashPattern dash) {
-    if (!border_config.has_value())
-      border_config = Border{};
-    border_config->bottom = BorderSide{color, thickness, BorderStyle::Dashed, dash};
+    with_border_bottom(color, thickness, BorderStyle::Dashed);
+    border_config->bottom.dash = dash;
     return *this;
   }
   ComponentConfig &with_border_left(Color color, Size thickness = pixels(1.0f),
@@ -448,9 +443,8 @@ struct ComponentConfig {
   }
   ComponentConfig &with_border_left(Color color, Size thickness,
                                      BorderDashPattern dash) {
-    if (!border_config.has_value())
-      border_config = Border{};
-    border_config->left = BorderSide{color, thickness, BorderStyle::Dashed, dash};
+    with_border_left(color, thickness, BorderStyle::Dashed);
+    border_config->left.dash = dash;
     return *this;
   }
   ComponentConfig &with_bevel(const BevelBorder &bevel) {

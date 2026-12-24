@@ -1,7 +1,3 @@
-// Hanabi gap #640: a dashed border could not follow a rounded corner or
-// state its pattern. Four straight runs restarted at each side over corners
-// that were round everywhere else, and dash and gap were both twice the
-// thickness.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/polyline.h>
@@ -111,15 +107,11 @@ TEST(one_run_around_the_rounded_outline) {
   const RectangleType rect{10, 10, 200, 120};
   const auto qs = quads(rect, 56.f / 120.f, 4, {16, 10});
   CHECK(!qs.empty());
-  // Phase zero is the top-left tangent, clockwise: x = 10 + 28, on the top.
   CHECK(std::abs(qs.front()[0].x - 38.f) < 0.5f);
   CHECK(std::abs(qs.front()[0].y - 10.f) < 0.5f);
-  // Nothing outside the rect, which a centreline stroke cannot say.
   for (const auto &q : qs)
     for (Vector2Type p : q)
       CHECK(p.x >= 9.9f && p.x <= 210.1f && p.y >= 9.9f && p.y <= 130.1f);
-  // A dash through a corner is adjoining quads sharing an edge, not a run
-  // that restarted at the side.
   bool shared = false, in_corner = false;
   for (size_t i = 1; i < qs.size(); ++i)
     if (qs[i][0].x == qs[i - 1][3].x && qs[i][0].y == qs[i - 1][3].y)
@@ -129,8 +121,7 @@ TEST(one_run_around_the_rounded_outline) {
       in_corner = true;
   CHECK(shared);
   CHECK(in_corner);
-  // Ink measured on the centreline: a 100x100 square at thickness 2 has a
-  // 392px centreline, and 10/10 over it inks 200.
+  // 392px centreline; 10/10 over it inks 200.
   double centreline = 0;
   for (const auto &q : quads({0, 0, 100, 100}, 0.f, 2, {10, 10})) {
     const Vector2Type a{(q[0].x + q[1].x) / 2, (q[0].y + q[1].y) / 2};
@@ -139,7 +130,6 @@ TEST(one_run_around_the_rounded_outline) {
                              static_cast<double>(b.y) - a.y);
   }
   CHECK(std::abs(centreline - 200) < 0.01);
-  // A pattern that inks everything is the solid ring, area and all.
   double dashed = 0;
   for (const auto &q : quads(rect, 56.f / 120.f, 4, {100000, 1}))
     dashed += quad_area(q);
@@ -152,7 +142,6 @@ TEST(one_run_around_the_rounded_outline) {
     solid += quad_area({a.outer, a.inner, b.inner, b.outer});
   }
   CHECK(std::abs(dashed - solid) < 0.01);
-  // Square corners miter, and a thickness at the clamp emits no NaN.
   for (const auto &q : quads({0, 0, 60, 40}, 0.f, 40, {7, 5}))
     for (Vector2Type p : q)
       CHECK(std::isfinite(p.x) && std::isfinite(p.y));
@@ -167,7 +156,6 @@ TEST(classification) {
   CHECK(uniform.is_uniform());
   uniform.left.dash = BorderDashPattern{{6, 4}};
   CHECK(!uniform.is_uniform());
-  // Dotted keeps its old lengths.
   BorderSide dotted{Color{255, 255, 255, 255}, pixels(3), BorderStyle::Dotted};
   const auto lengths = afterhours::ui::detail::border_dash_lengths(dotted);
   CHECK(lengths.size() == 2 && lengths[0] == 6.f && lengths[1] == 6.f);
@@ -187,7 +175,6 @@ TEST(dashed_rounded_card_pixels_both_renderers) {
     CHECK(f->pixel(58, 221).r < 60);
     CHECK(f->pixel(41, 221).r > 200); // corners included
   }
-  // One geometry under both: the frames agree exactly.
   CHECK(imm.shot->pixels == bat.shot->pixels);
 }
 

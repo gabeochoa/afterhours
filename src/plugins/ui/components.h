@@ -472,12 +472,7 @@ struct HasGlow : BaseComponent {
 // Border line style
 enum struct BorderStyle { Solid, Dotted, Dashed };
 
-// On, off, on, off... in logical pixels, for a border that states its own
-// pattern: [3,3] on a queued bubble, [6,4] and [1,3] on element cards,
-// [6,3,1,3] for dash-dot, none of which a thickness can be talked into.
-// A fixed array rather than a vector, because a Border is four of these and
-// a ComponentConfig carrying one is copied constantly; four pairs is more
-// than any of those need, and a longer list keeps its first four.
+// Logical pixels, at most four pairs; fixed-size because configs copy constantly.
 struct BorderDashPattern {
   static constexpr size_t MAX = 8;
   std::array<float, MAX> lengths{};
@@ -492,7 +487,6 @@ struct BorderDashPattern {
     }
   }
   std::span<const float> span() const { return {lengths.data(), count}; }
-  // Something on and something off, reading an odd count the way SVG does.
   bool usable() const {
     if (count == 0)
       return false;
@@ -548,9 +542,6 @@ struct Border {
            top.thickness.value == right.thickness.value &&
            right.thickness.value == bottom.thickness.value &&
            bottom.thickness.value == left.thickness.value &&
-           // Style and pattern too: a dotted top with three solid sides of
-           // the same weight read as uniform and took the solid ring path,
-           // so the dots the caller asked for never appeared.
            top.style == right.style && right.style == bottom.style &&
            bottom.style == left.style && top.dash == right.dash &&
            right.dash == bottom.dash && bottom.dash == left.dash;

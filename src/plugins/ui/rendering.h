@@ -81,11 +81,6 @@ static inline Color resolve_image_tint(const Entity &entity, float opacity) {
   return colors::opacity_pct(tint, opacity);
 }
 
-// The pattern a side inks, empty for a solid one. Dotted keeps the lengths
-// it always derived from the thickness, resolved here so there is one dash
-// path below this point; a stated pattern with nothing on or nothing off is
-// solid, since a border that vanished over {0,0} is harder to debug than one
-// that is merely wrong.
 static inline std::vector<float> border_dash_lengths(const BorderSide &side) {
   if (side.style == BorderStyle::Dotted) {
     const float dash = std::max(1.0f, side.thickness.value * 2.0f);
@@ -96,9 +91,6 @@ static inline std::vector<float> border_dash_lengths(const BorderSide &side) {
   return {};
 }
 
-// Thickness and pattern in the pixels this frame draws in. A pattern is
-// logical pixels like the thickness beside it, so a [3,3] bubble at 2x zoom
-// is 6 and 6 rather than a dash that shrinks against its own border.
 static inline Border resolve_border(Border border, float screen_height,
                                     ScalingMode mode, float ui_scale) {
   for (auto *side : {&border.top, &border.right, &border.bottom, &border.left}) {
@@ -111,10 +103,6 @@ static inline Border resolve_border(Border border, float screen_height,
   return border;
 }
 
-// Per-side borders as rects: a lone side keeps its straight run across the
-// full width, corners included, because a single side has no corner to
-// follow, and mixed sides keep their insets so adjacent dashes start their
-// own phase. Only a uniform border is one continuous run.
 template <typename Fn>
 void for_each_per_side_border(const Border &border, RectangleType rect,
                               float effective_opacity, Fn &&fn) {
@@ -149,8 +137,6 @@ void for_each_per_side_border(const Border &border, RectangleType rect,
              rect.height - tt - bt);
 }
 
-// Mixed-side borders use the per-side renderer below; a uniform one is one
-// ring whatever its style.
 static inline std::optional<std::pair<BorderEdge, BorderSide>> border_stroke(
     const Border &border, float roundness, std::bitset<4> corners) {
   if (border.is_uniform())

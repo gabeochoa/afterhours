@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **A dashed border states its pattern and follows its corners** (`BorderDashPattern{{3, 3}}`, `{{6, 3, 1, 3}}` for dash-dot, through `with_border` and each per-side method). A uniform border is one run around the rounded ring the solid border draws, clipped by centreline arc length from the top-left tangent, in both renderers and with the widget's clip, opacity and rotation; per-side borders keep their straight runs. `Dotted` keeps its old lengths, so a uniform dotted border changes where it was wrong — corners round off and the phase stops restarting at each side. `Border::is_uniform` compares style and pattern too, so a dotted top with solid sides no longer takes the solid path. `ComponentConfig` grows by four fixed patterns. Covered by `dashed_border_test`.
+- **Dashed borders state their pattern and follow corners** (`BorderDashPattern{{3, 3}}`, dash-dot included). A uniform border is one run around the rounded ring in both renderers, per-side borders keep straight runs, and `is_uniform` now compares style and pattern.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

@@ -189,10 +189,7 @@ struct RenderPrimitive {
       std::bitset<4> corners;
       BorderEdge edge;
       float thickness; // Line thickness for outline (0 = default thin line)
-      // An on/off pattern in arena memory; null is solid. Eight floats
-      // inline would grow the union past the text arm, so every rectangle in
-      // the frame would pay for a decoration almost none of them have.
-      const float *dash;
+      const float *dash; // arena memory, null is solid
       size_t dash_count;
       float rotation;
       float rot_center_x;

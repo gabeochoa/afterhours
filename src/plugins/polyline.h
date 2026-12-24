@@ -223,13 +223,7 @@ inline void draw_dashed(const std::vector<Vector2Type> &pts, float thickness,
   }
 }
 
-// The on-intervals of an on/off pattern over [0, total], for a caller whose
-// geometry is not a polyline of points -- a border ring, a side rect. One
-// dash and one gap cannot state dash-dot, which is why this takes the list.
-// An odd count repeats doubled, the way SVG reads it, zero and negative
-// entries advance the state without inking, and a pattern with nothing on
-// or nothing off inks the whole run: {0,0} was a mistake, and a solid line
-// is easier to debug than a vanished one.
+// Odd counts double (SVG); a pattern with nothing on or off inks everything.
 template <typename Fn>
 void for_each_pattern_run(double total, std::span<const float> pattern,
                           Fn &&fn) {
@@ -247,9 +241,6 @@ void for_each_pattern_run(double total, std::span<const float> pattern,
     fn(0.0, total);
     return;
   }
-  // In double, with a guard: draw_dashed above carries the comment about a
-  // boundary run below the ulp of both accumulators hanging the march, and a
-  // pattern of 8 / 5.6 over a long perimeter is the same trap.
   double at = 0.0;
   size_t index = 0;
   size_t guard = 0;

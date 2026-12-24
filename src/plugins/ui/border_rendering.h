@@ -13,13 +13,7 @@ namespace afterhours::ui {
 
 enum class BorderEdge { Top, Right, Bottom, Left, All };
 
-// One station of the border ring: the outer point on the rect and the inner
-// point a thickness in from it. The solid border joins consecutive stations
-// with two triangles; a dashed one clips that same strip by arc length, so
-// a dash is the border the widget would have drawn, with pieces missing --
-// not a centreline stroke, which spills half its thickness outside the rect,
-// leaves wedge gaps on the outside of every arc vertex, and stops mitering
-// square corners.
+// Dashes clip the solid border strip, so miters and rect bounds stay put.
 struct BorderStation {
   Vector2Type outer;
   Vector2Type inner;
@@ -101,12 +95,7 @@ inline void draw_uniform_border(RectangleType rect, float roundness, int segment
                         stations.front().outer, stations.front().inner, color);
 }
 
-// The quads an on/off pattern inks around the whole ring, as
-// {outer, inner, inner, outer}. Length runs along the ring's centreline,
-// which is where SVG and CSS measure a stroke, from the top-left tangent
-// and clockwise -- a [3,3] bubble is only reproducible if the origin is the
-// one a designer expects, and the station list starts at the top-right
-// because that is where the corner loop happens to begin.
+// Centreline length from the top-left tangent, clockwise; quads are {outer, inner, inner, outer}.
 template <typename Fn>
 void for_each_dashed_border_quad(RectangleType rect, float roundness,
                                  int segments, std::bitset<4> corners,
@@ -116,8 +105,7 @@ void for_each_dashed_border_quad(RectangleType rect, float roundness,
       border_stations(rect, roundness, segments, corners, thickness);
   if (stations.size() < 2)
     return;
-  // The last station is the top-left tangent, where the top edge begins.
-  std::rotate(stations.begin(), stations.end() - 1, stations.end());
+  std::rotate(stations.begin(), stations.end() - 1, stations.end()); // last is TL tangent
   stations.push_back(stations.front());
 
   const auto centre = [](const BorderStation &s) {
