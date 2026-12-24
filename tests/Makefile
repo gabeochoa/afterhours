@@ -398,6 +398,7 @@ lighting_zones_test \
 	hover_focus_name_test \
 	inert_test \
 	menu_test \
+	menu_items_pixel_test \
 	color_swatch_test \
 	overlay_placement_test \
 	tooltip_test \
@@ -541,6 +542,7 @@ ALL_TESTS += staging_texture_leak_test
 endif
 
 RAYLIB_TESTS := \
+	menu_items_pixel_test \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
