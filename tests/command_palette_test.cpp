@@ -1,9 +1,3 @@
-// command_palette_test.cpp
-// WP-P06b: the palette overlay a document app can use without a Console.
-// Ranking still comes from Picker, so these cases are about what the
-// overlay adds -- grouping that doesn't repeat a header, a keyboard that
-// walks what's on screen, the preview pane, and focus coming back.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/graphics.h>
@@ -30,12 +24,9 @@ struct Fixture {
   bool ran = false;
   EntityID trigger = -1;
 
-  // A trigger button first, so the palette's holder sits below a real
-  // widget instead of at the origin, then the palette the way an app
-  // calls it: every frame, open or not.
   bool frame() {
     h.begin_frame();
-    h.context().render_cmds.clear();  // BeginUIContextManager, in an app
+    h.context().render_cmds.clear();
     auto button_result = button(
         h.context(), mk(h.root(), 0),
         ComponentConfig{}
@@ -52,8 +43,6 @@ struct Fixture {
       scroll.viewport_size = {list->get<UIComponent>().rect().width,
                               list->get<UIComponent>().rect().height};
     }
-    // HandleClicks does this in an app; without it a press would still be
-    // down on every later frame.
     for (const auto &e : h.coll.get_entities())
       if (e && e->has<HasClickListener>())
         e->get<HasClickListener>().down = false;
@@ -67,15 +56,14 @@ struct Fixture {
   }
 
   void open_palette() {
-    frame();  // closed, so the holder has a rect and the trigger exists
+    frame();
     h.context().set_focus(trigger);
     open = true;
     frame();
     frame();
   }
 
-  // Reachable this frame, not merely still in the collection: a recycled
-  // virtual row keeps its old debug name long after it stops being built.
+  // Reachable this frame: recycled virtual rows keep old debug names.
   void walk(Entity &e, std::vector<Entity *> &out) {
     out.push_back(&e);
     if (!e.has<UIComponent>())
@@ -125,12 +113,25 @@ struct Fixture {
 
 using Item = command_picker::PaletteItem;
 
-// Empty-query rank is category then label, so this draws Edit, File, View
-// with a disabled Export between two headers and Save.
-std::vector<Item> commands(std::vector<std::string> &calls) {
-  auto record = [&calls](const char *id) {
+auto recorder(std::vector<std::string> &calls) {
+  return [&calls](const char *id) {
     return [&calls, id] { calls.emplace_back(id); };
   };
+}
+
+template <typename Renderer> auto render_png(ImmTestHarness &h, Color clear) {
+  FontManager fonts;
+  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
+  graphics::begin_frame();
+  graphics::clear_background(clear);
+  Renderer{}.for_each_with_derived(h.root(), h.context(), fonts, 0.f);
+  graphics::end_frame();
+  return capture_render_texture_png(graphics::get_render_texture());
+}
+
+std::vector<Item> commands(std::vector<std::string> &calls) {
+  auto record = recorder(calls);
   return {
       {.id = "save", .label = "Save", .category = "File",
        .shortcut = "Ctrl+S", .description = "Write the document",
@@ -196,12 +197,11 @@ TEST(opening_centres_the_panel_groups_rows_and_previews_the_selection) {
 
   CHECK(f.label("command_palette_header_0") == "Edit");
   CHECK(f.label("command_palette_header_1") == "File");
-  CHECK(f.find("command_palette_row_3") != nullptr);  // Find
-  CHECK(f.find("command_palette_row_0") != nullptr);  // Save
+  CHECK(f.find("command_palette_row_3") != nullptr);
+  CHECK(f.find("command_palette_row_0") != nullptr);
   CHECK(f.palette.selected_item() == std::optional<size_t>(3));
   CHECK(f.label("command_palette_preview_title") == "Find");
   CHECK(f.label("command_palette_preview_text").find("Highlights") == 0);
-  // The pane sits beside the list rather than over it.
   const auto list = f.rect("command_palette_list");
   const auto pane = f.rect("command_palette_preview");
   CHECK(pane.x >= list.x + list.width - 0.5f);
@@ -218,9 +218,8 @@ TEST(keyboard_crosses_headers_skips_disabled_and_wraps) {
   f.open_palette();
 
   f.press(Action::WidgetDown);
-  CHECK(f.palette.selected_item() == std::optional<size_t>(4));  // Replace
+  CHECK(f.palette.selected_item() == std::optional<size_t>(4));
   f.press(Action::WidgetDown);
-  // Past the File header and the disabled Export, onto Save.
   CHECK(f.palette.selected_item() == std::optional<size_t>(0));
   CHECK(f.label("command_palette_preview_title") == "Save");
   f.press(Action::WidgetUp);
@@ -228,7 +227,7 @@ TEST(keyboard_crosses_headers_skips_disabled_and_wraps) {
   f.press(Action::WidgetUp);
   CHECK(f.palette.selected_item() == std::optional<size_t>(3));
   f.press(Action::WidgetUp);
-  CHECK(f.palette.selected_item() == std::optional<size_t>(5));  // Zoom, wrapped
+  CHECK(f.palette.selected_item() == std::optional<size_t>(5));
   CHECK(calls.empty());
   CHECK(f.open);
 }
@@ -246,7 +245,6 @@ TEST(enter_runs_the_callback_without_a_console_and_restores_focus) {
   CHECK(!f.open);
   CHECK(f.h.context().focus_id == f.trigger);
   CHECK(f.find("command_palette") == nullptr);
-  // A second Enter belongs to the document now.
   f.press(Action::WidgetPress);
   CHECK(calls.size() == 1);
 }
@@ -274,7 +272,6 @@ TEST(escape_outside_press_and_focus_loss_all_close_without_running) {
   f.frame();
   CHECK(!f.open);
 
-  // And the app closing it itself gets focus back too.
   f.open_palette();
   f.open = false;
   f.frame();
@@ -285,9 +282,7 @@ TEST(escape_outside_press_and_focus_loss_all_close_without_running) {
 TEST(a_query_keeps_one_header_per_category_and_the_best_match_first) {
   Fixture f;
   std::vector<std::string> calls;
-  auto record = [&](const char *id) {
-    return [&calls, id] { calls.emplace_back(id); };
-  };
+  auto record = recorder(calls);
   f.palette.set_items({
       {.id = "folder", .label = "Folder", .category = "File",
        .on_activate = record("folder")},
@@ -299,22 +294,19 @@ TEST(a_query_keeps_one_header_per_category_and_the_best_match_first) {
        .on_activate = record("send")},
   });
   f.open_palette();
-  // Flat rank interleaves Edit, File, Edit for "fo".
   f.palette.query() = "fo";
   f.frame();
   f.frame();
   CHECK(f.label("command_palette_header_0") == "Edit");
   CHECK(f.label("command_palette_header_1") == "File");
   CHECK(f.named_prefix("command_palette_header_").size() == 2);
-  CHECK(f.palette.selected_item() == std::optional<size_t>(1));  // Format
-  // Arrows follow the grouped screen: Format, Find in document, Folder.
+  CHECK(f.palette.selected_item() == std::optional<size_t>(1));
   f.press(Action::WidgetDown);
   CHECK(f.palette.selected_item() == std::optional<size_t>(2));
   f.press(Action::WidgetDown);
   CHECK(f.palette.selected_item() == std::optional<size_t>(0));
-  CHECK(f.find("command_palette_row_3") == nullptr);  // Send didn't match
+  CHECK(f.find("command_palette_row_3") == nullptr);
 
-  // The id is searchable even when the label isn't the word you typed.
   f.palette.query() = "find-doc";
   f.frame();
   CHECK(f.palette.selected_item() == std::optional<size_t>(2));
@@ -343,7 +335,7 @@ TEST(empty_and_all_disabled_states_have_nothing_for_enter_to_run) {
   g.palette.set_items({
       {.id = "a", .label = "Archive", .category = "File",
        .on_activate = [] {}, .enabled = false},
-      {.id = "b", .label = "Backup", .category = "File"},  // no callback
+      {.id = "b", .label = "Backup", .category = "File"},
   });
   g.open_palette();
   CHECK(g.find("command_palette_row_0") != nullptr);
@@ -359,10 +351,10 @@ TEST(clicking_runs_a_row_and_a_disabled_row_does_nothing) {
   std::vector<std::string> calls;
   f.palette.set_items(commands(calls));
   f.open_palette();
-  CHECK(!f.click("command_palette_row_2"));  // disabled Export
+  CHECK(!f.click("command_palette_row_2"));
   CHECK(f.open);
   CHECK(calls.empty());
-  CHECK(f.click("command_palette_row_1"));  // Save As
+  CHECK(f.click("command_palette_row_1"));
   CHECK(calls == std::vector<std::string>{"save-as"});
   CHECK(!f.open);
   CHECK(f.h.context().focus_id == f.trigger);
@@ -398,7 +390,7 @@ TEST(a_long_list_reveals_the_wrapped_selection) {
   }
   f.palette.set_items(std::move(items));
   f.open_palette();
-  f.press(Action::WidgetUp);  // wraps to the last command
+  f.press(Action::WidgetUp);
   f.frame();
   CHECK(f.palette.selected_item() == std::optional<size_t>(79));
   Entity *list = f.find("command_palette_list");
@@ -542,19 +534,11 @@ TEST(render_grouped_palette_to_png) {
   h.context().last_action = Action::WidgetDown;
   frame();
   h.context().last_action = Action::WidgetDown;
-  frame();  // Find -> Replace -> Save, so the pane has something to say
+  frame();
   frame();
   CHECK(palette.selected_item() == std::optional<size_t>(0));
 
-  FontManager fonts;
-  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
-  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
-  graphics::begin_frame();
-  graphics::clear_background(Color{238, 240, 244, 255});
-  RenderImm<Action>{}.for_each_with_derived(h.root(), h.context(), fonts, 0.f);
-  graphics::end_frame();
-
-  auto png = capture_render_texture_png(graphics::get_render_texture());
+  auto png = render_png<RenderImm<Action>>(h, Color{238, 240, 244, 255});
   CHECK(png.has_value());
   if (!png) return;
   const std::filesystem::path out = "/tmp/wordproc-wp-p06b-palette-overlay.png";
@@ -564,14 +548,8 @@ TEST(render_grouped_palette_to_png) {
   file.close();
   CHECK(std::filesystem::file_size(out) > 1000);
 
-  // The palette paints no primitives of its own, but an app may well run
-  // the batched renderer, so the same frame has to survive that path too.
   frame();
-  graphics::begin_frame();
-  graphics::clear_background(Color{238, 240, 244, 255});
-  RenderBatched<Action>{}.for_each_with_derived(h.root(), h.context(), fonts, 0.f);
-  graphics::end_frame();
-  auto batched = capture_render_texture_png(graphics::get_render_texture());
+  auto batched = render_png<RenderBatched<Action>>(h, Color{238, 240, 244, 255});
   CHECK(batched.has_value());
   if (batched) {
     CHECK(batched->bytes.size() > 1000);

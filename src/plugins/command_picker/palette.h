@@ -1,21 +1,9 @@
 #pragma once
 
-// A centred command palette over the Picker's ranking, for apps whose
-// commands are callbacks rather than lines in a terminal::Console.
-//
-// panel() in ui.h remains the right thing inside a terminal: it executes a
-// command line and shows the console's result. A document app usually has
-// no console at all, and what it wants is the familiar overlay -- type,
-// see the matches grouped by where they live, read what the selected one
-// does, press Enter. This file adds that without touching Picker, so the
-// ranking the panel uses is the ranking here, including whatever replaces
-// its private matcher later.
-
 #include <algorithm>
 #include <functional>
 #include <optional>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -24,30 +12,22 @@
 
 namespace afterhours::command_picker {
 
+// id, label and category are searched; disabled items stay visible.
 struct PaletteItem {
-  // Searched along with the label and category, so "save-as" finds
-  // "Save As..." even when the label is localised. It does not need to be
-  // unique, although a stable id is what makes a rebind screen possible.
   std::string id;
-  std::string label;     // falls back to id
-  std::string category;  // empty items gather without a header
-  std::string shortcut;  // display only; the app binds its own keys
-  std::string description;  // the row's second line
-  std::string preview;      // the pane; description stands in when empty
+  std::string label;
+  std::string category;
+  std::string shortcut;
+  std::string description;
+  std::string preview;
   std::function<void()> on_activate;
-  // Disabled commands stay visible, because a palette is where people
-  // learn that a command exists. The keyboard steps over them and Enter
-  // cannot reach them; a missing callback is treated the same way rather
-  // than closing the palette on nothing.
   bool enabled = true;
 };
 
-// One line of what is on screen, header or command. Headers exist only in
-// this list, which is why selection can never land on one.
 struct PaletteRow {
   bool header = false;
   std::string category;
-  size_t item = 0;   // into Palette::items(), meaningless for a header
+  size_t item = 0;
   size_t group = 0;
 };
 
@@ -58,22 +38,16 @@ class Palette {
     set_items(std::move(items));
   }
 
-  // Call this when the app's commands change, or just before opening if
-  // enabled/preview depend on live state. It is cheap enough for a command
-  // table; it is not meant to run every frame over a file index.
   void set_items(std::vector<PaletteItem> items) {
     items_ = std::move(items);
     entries_.clear();
-    by_entry_.clear();
     entries_.reserve(items_.size());
-    for (size_t i = 0; i < items_.size(); ++i) {
-      const auto &item = items_[i];
+    for (const auto &item : items_) {
       Entry entry{.command = item.id,
                   .label = item.label.empty() ? item.id : item.label,
                   .category = item.category,
                   .shortcut = item.shortcut};
       if (entry.label.empty()) entry.label = "(unnamed)";
-      by_entry_[key(entry)].push_back(i);
       entries_.push_back(std::move(entry));
     }
     picker_.set_entries(entries_);
@@ -96,27 +70,26 @@ class Palette {
            static_cast<bool>(items_[item].on_activate);
   }
 
-  // Rank with the Picker, then group. A category takes the position of
-  // its best match and the commands inside it keep their ranked order, so
-  // the best match overall is still first and no header ever repeats --
-  // sorting the groups alphabetically would bury it, and heading every
-  // run would print "File" three times for one query.
+  // Categories take their best match's position; rows keep ranked order.
   bool refresh() {
     if (!picker_.refresh()) return false;
 
     std::vector<size_t> matched;
     matched.reserve(picker_.count());
-    std::unordered_map<std::string, size_t> taken;
+    // Identical entries match together, so take the next unused item.
+    std::vector<bool> taken(items_.size(), false);
     for (size_t i = 0; i < picker_.count(); ++i) {
-      // Picker hands back entries, and identical entries always match or
-      // miss together, so the n-th match with a given entry is the n-th
-      // item that produced it. Encoding an index into the command would
-      // have made the index searchable.
-      const std::string entry_key = key(picker_.entry(i));
-      const auto found = by_entry_.find(entry_key);
-      if (found == by_entry_.end()) continue;
-      size_t &next = taken[entry_key];
-      if (next < found->second.size()) matched.push_back(found->second[next++]);
+      const Entry &entry = picker_.entry(i);
+      for (size_t j = 0; j < entries_.size(); ++j) {
+        if (taken[j] || entries_[j].command != entry.command ||
+            entries_[j].label != entry.label ||
+            entries_[j].category != entry.category ||
+            entries_[j].shortcut != entry.shortcut)
+          continue;
+        taken[j] = true;
+        matched.push_back(j);
+        break;
+      }
     }
 
     std::vector<std::string> categories;
@@ -150,8 +123,6 @@ class Palette {
       }
   }
 
-  // Only a command that's on screen and can run can be selected, so a
-  // stale index from before a query change doesn't leave Enter armed.
   bool select_item(size_t item) {
     if (!activatable(item)) return false;
     for (const auto &row : rows_)
@@ -162,9 +133,7 @@ class Palette {
     return false;
   }
 
-  // Walks what's on screen, not the Picker's flat order: after grouping
-  // those differ, and an arrow that jumps over the row under the cursor
-  // feels broken however good the ranking was. Wraps, like Picker::move.
+  // Walk visible rows, not flat rank, skipping headers and disabled.
   void move(bool next) {
     std::vector<size_t> choices;
     for (const auto &row : rows_)
@@ -184,53 +153,32 @@ class Palette {
                               : (i + choices.size() - 1) % choices.size()];
   }
 
-  // The label the row shows, with the fallbacks applied.
   std::string_view label_of(size_t item) const {
     return item < entries_.size() ? std::string_view(entries_[item].label)
                                   : std::string_view{};
   }
 
  private:
-  static std::string key(const Entry &entry) {
-    std::string out;
-    for (std::string_view field :
-         {std::string_view(entry.command), std::string_view(entry.label),
-          std::string_view(entry.category), std::string_view(entry.shortcut)}) {
-      out += std::to_string(field.size());
-      out += ':';
-      out += field;
-    }
-    return out;
-  }
-
   std::vector<PaletteItem> items_;
   std::vector<Entry> entries_;
-  std::unordered_map<std::string, std::vector<size_t>> by_entry_;
   std::vector<PaletteRow> rows_;
   std::optional<size_t> selected_;
   Picker picker_;
 };
 
 struct PaletteConfig {
-  // Surface, border, corner, shadow, font, size, render layer and debug
-  // name come from here; the palette owns its own chrome, so layout fields
-  // on it don't survive. A Percent size is a percent of the screen, since
-  // the holder an overlay hangs from has no size to be a percent of, and
-  // Children/Expand fall back to the default for that axis.
+  // Panel percent is of the screen; children/expand uses the default.
   ui::imm::ComponentConfig panel;
-  Style style;  // search/row/selected_row/detail, as in panel()
+  Style style;
   ui::imm::ComponentConfig header;
   ui::imm::ComponentConfig preview;
   Color backdrop = {0, 0, 0, 128};
   std::string placeholder = "Type a command...";
   std::string empty_text = "No matching commands";
-  float preview_fraction = 0.38f;  // 0 hides the pane
+  float preview_fraction = 0.38f; // 0 hides the pane
   bool clear_query_on_open = true;
   bool close_on_activate = true;
-  // Draw the pane yourself -- a file's first page, a colour, a snippet.
-  // The entity is the pane, already sized and layered; capture the context
-  // in the lambda the way tree_view's render_row does. It isn't called
-  // when nothing is selected, so the empty state stays the palette's job.
+  // Custom pane drawing; not called when nothing is selected.
   std::function<void(Entity &, const PaletteItem &)> render_preview;
 };
 
@@ -240,18 +188,13 @@ struct PaletteState : BaseComponent {
   bool was_open = false;
   bool focus_requested = false;
   EntityID panel = -1;
-  EntityID search = -1;
   EntityID field = -1;
   EntityHandle restore_focus = EntityHandle::invalid();
-  // Row heights the virtual list was last told about. Measured lists keep
-  // their prefix index until a row is invalidated, and typing one letter
-  // moves a header onto an index that used to hold a command.
+  // Measured lists cache heights; typing moves headers between indexes.
   std::vector<float> row_heights;
 };
 
-// Overlay geometry is computed in screen pixels, then spelled as a screen
-// fraction. pixels() would get ui_scale applied a second time in Adaptive
-// mode and the panel would sit off-centre by exactly that factor.
+// Screen fractions avoid applying ui_scale twice in Adaptive mode.
 inline ui::Size screen_px(float px, float screen) {
   return ui::Size{.dim = ui::Dim::ScreenPercent,
                   .value = screen > 0.f ? px / screen : 0.f,
@@ -260,36 +203,14 @@ inline ui::Size screen_px(float px, float screen) {
 
 inline float palette_axis(const ui::Size &size, float screen, float screen_h,
                           ui::ScalingMode mode, float ui_scale, float fallback) {
-  using namespace ui;
-  switch (size.dim) {
-  case Dim::Pixels:
-  case Dim::ScreenPercent:
-    return resolve_to_pixels(size, screen, mode, ui_scale, screen_h);
-  case Dim::Percent:
-    return size.value * screen;
-  case Dim::Text:
-  case Dim::Children:
-  case Dim::Expand:
-  case Dim::None:
-    return fallback;
-  }
-  return fallback;
+  if (size.dim == ui::Dim::Pixels || size.dim == ui::Dim::ScreenPercent)
+    return ui::resolve_to_pixels(size, screen, mode, ui_scale, screen_h);
+  return size.dim == ui::Dim::Percent ? size.value * screen : fallback;
 }
 
 }  // namespace detail
 
-// Draw the palette when `open`, and call it every frame either way: the
-// closed call is what gives the holder a laid-out rect, so the first open
-// lands in the middle of the screen instead of a parent offset away from
-// it (the same reason menu_root is built while closed).
-//
-// Returns true on the frame a callback ran. Enter or a click runs the
-// selected command and closes, Escape, a press outside and focus leaving
-// all close without running anything, and every one of those puts focus
-// back where it was when the palette opened. It isn't a modal -- there's
-// no singleton to install and no input gate, so an app that wants the
-// world to keep running behind it can, and one that doesn't should pause
-// itself while `open` is true.
+// Call every frame, open or not, so the holder has a laid-out rect.
 inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
                             ui::imm::EntityParent parent, Palette &palette,
                             bool &open, PaletteConfig config = {}) {
@@ -314,19 +235,21 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
                      .with_debug_name(name + "_root"),
                  ComponentType::Div, false, "command_palette_root");
 
-  const auto hide = [&](EntityID id) {
-    auto found = UICollectionHolder::getEntityForID(id);
-    if (found.valid()) found.asE().template addComponentIfMissing<ShouldHide>();
-  };
-  // Closing restores focus before any callback runs, so a command that
-  // opens a dialog or focuses a field gets the last word.
   const auto finish_close = [&] {
     open = false;
     state.was_open = false;
     state.focus_requested = false;
     if (ctx.focus_id == ctx.ROOT || ctx.focus_in_subtree(state.panel))
       ctx.restore_focus(state.restore_focus);
-    hide(state.panel);
+    auto panel = UICollectionHolder::getEntityForID(state.panel);
+    if (panel.valid())
+      panel.asE().template addComponentIfMissing<ShouldHide>();
+  };
+  // The callback is a copy: it may rebuild the table it came from.
+  const auto activate = [&](std::function<void()> run) {
+    if (config.close_on_activate) finish_close();
+    run();
+    if (!config.close_on_activate) palette.refresh();
   };
 
   if (!open) {
@@ -347,37 +270,21 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
     const bool inside = ctx.focus_in_subtree(state.panel);
     const bool outside_press = ctx.mouse.just_pressed &&
         !is_point_inside_entity_tree(state.panel, ctx.mouse.pos);
-    if (inside && ctx.pressed(Action::MenuBack)) {
+    // focus_requested: a field we could not focus yet has not lost focus.
+    if ((inside && ctx.pressed(Action::MenuBack)) || outside_press ||
+        (!inside && !state.focus_requested)) {
       finish_close();
       return false;
     }
-    // A palette whose field an input gate wouldn't let us focus hasn't
-    // lost focus yet, so don't dismiss it for that on the next frame.
-    if (outside_press || (!inside && !state.focus_requested)) {
-      finish_close();
-      return false;
-    }
-    reveal = palette.refresh() || reveal;
+    reveal = palette.refresh();
+    // Keys before the field builds: the text input consumes Enter.
     if (inside) {
-      // Before the field is built: the text input consumes Enter as a
-      // submit and would otherwise leave the palette looking at a press
-      // that already happened.
       if (ctx.pressed(Action::WidgetUp)) { palette.move(false); reveal = true; }
       if (ctx.pressed(Action::WidgetDown)) { palette.move(true); reveal = true; }
       if (ctx.pressed(Action::WidgetPress) && palette.selected()) {
-        // Copied, because the callback may rebuild the command table it
-        // came from, and closing first leaves it a screen that's already
-        // its own again.
-        auto run = palette.selected()->on_activate;
-        if (config.close_on_activate) {
-          finish_close();
-          run();
-          return true;
-        }
-        run();
-        ran = true;
-        palette.refresh();
-        reveal = true;
+        activate(palette.selected()->on_activate);
+        if (config.close_on_activate) return true;
+        ran = reveal = true;
       }
     }
   }
@@ -403,9 +310,6 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
   }
   panel_w = std::clamp(panel_w, std::min(280.f * unit, screen_w), screen_w);
   panel_h = std::clamp(panel_h, std::min(220.f * unit, screen_h), screen_h);
-  // Near the top rather than dead centre: the list grows downward from the
-  // field your eyes are already on, and a centred panel moves that field
-  // every time the window changes height.
   const float panel_x = (screen_w - panel_w) * 0.5f;
   const float panel_y = std::clamp(screen_h * 0.12f, 0.f, screen_h - panel_h);
 
@@ -416,8 +320,6 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
   const float body_h = std::max(40.f * unit,
                                 panel_h - pad * 2.f - search_h - footer_h - gap * 2.f);
   const float fraction = std::clamp(config.preview_fraction, 0.f, 0.75f);
-  // Below this the pane would take the labels' room to show a paragraph
-  // nobody can read, so the list gets the whole panel.
   const bool show_preview = fraction > 0.f && panel_w >= 480.f * unit;
   const float inner_w = panel_w - pad * 2.f;
   const float preview_w = show_preview ? inner_w * fraction : 0.f;
@@ -437,8 +339,7 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
                           .with_skip_tabbing(true)
                           .with_render_layer(layer - 1)
                           .with_debug_name(name + "_backdrop"));
-  // Above everything behind it, so a press that dismisses the palette
-  // isn't also the press that hit a button underneath.
+  // Swallow presses so dismissing does not click what is underneath.
   backdrop.ent().template addComponentIfMissing<HasClickListener>([](Entity &) {});
 
   ComponentConfig panel_config = config.panel;
@@ -490,7 +391,6 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
           .with_escape_blurs(false)
           .apply_overrides(config.style.search)
           .with_debug_name(name + "_search"));
-  state.search = field.ent().id;
   for (auto id : field.cmp().children) {
     auto found = UICollectionHolder::getEntityForID(id);
     if (!found || !found.asE().template has<InFocusCluster>()) continue;
@@ -501,8 +401,6 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
     ctx.set_focus(state.field);
     state.focus_requested = false;
   }
-  // Typing happened inside the field, so rank again before drawing rows
-  // that are one letter behind the query.
   reveal = palette.refresh() || reveal;
 
   auto body = div(ctx, mk(panel.ent(), 1),
@@ -526,8 +424,6 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
   else
     for (const auto &row : palette.rows())
       heights.push_back(row.header ? header_h : row_h);
-  // The list scales row heights itself in Adaptive mode, so hand it the
-  // number before that multiplication rather than after.
   const float list_scale = adaptive ? ui_scale : 1.f;
 
   auto list_parent = mk(body.ent(), 0);
@@ -637,26 +533,17 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
         }
         if (!item.shortcut.empty())
           div(ctx, mk(option.ent(), 1),
-              ComponentConfig{}
+              text_at(row_h, 16.f * unit)
                   .with_size({sx(shortcut_w), sy(row_h)})
-                  .with_font(panel_config.font_name, sy(16.f * unit))
                   .with_label(item.shortcut)
                   .with_alignment(TextAlignment::Right)
-                  .with_text_overflow(TextOverflow::Ellipsis)
-                  .with_custom_text_color(ctx.theme.font_muted)
-                  .with_transparent_bg()
-                  .without_border()
-                  .with_ignore_pointer_events()
-                  .with_skip_tabbing(true)
-                  .with_render_layer(layer));
+                  .with_custom_text_color(ctx.theme.font_muted));
         if (option && can_run) clicked = entry.item;
       },
       list_config.with_size({sx(list_w), sy(body_h)})
           .with_scrollbar_gutter()
           .with_debug_name(name + "_list"));
 
-  // A click is a selection too, so the pane describes the command that's
-  // about to run rather than the one the keyboard left behind.
   if (clicked) palette.select_item(*clicked);
 
   if (show_preview) {
@@ -726,10 +613,7 @@ inline bool palette_overlay(ui::imm::HasUIContext auto &ctx,
           .with_debug_name(name + "_footer"));
 
   if (!clicked) return ran;
-  auto run = palette.items()[*clicked].on_activate;
-  if (config.close_on_activate) finish_close();
-  run();
-  if (!config.close_on_activate) palette.refresh();
+  activate(palette.items()[*clicked].on_activate);
   return true;
 }
 
