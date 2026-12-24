@@ -696,6 +696,10 @@ struct RaylibPlatformAPI {
     auto p = raylib::GetMousePosition();
     return {p.x, p.y};
   }
+  static Vec2 get_mouse_delta() {
+    auto d = raylib::GetMouseDelta();
+    return {d.x, d.y};
+  }
   static Vec2 get_screen_to_world_2d(const Vec2 &position,
                                      const Camera2D &camera) {
     const auto world = raylib::GetScreenToWorld2D({position.x, position.y}, camera);

@@ -440,6 +440,16 @@ inline auto get_mouse_position() {
       decltype(PlatformAPI::get_mouse_position())>(
       [] { return PlatformAPI::get_mouse_position(); });
 }
+
+// This frame's cursor movement, captured or not. Test mode routes it
+// through the injector like every other query here, so a script's
+// `mouse_delta` reaches code that used to read raylib::GetMouseDelta()
+// raw and guard itself off in tests.
+inline auto get_mouse_delta() {
+  return testing::test_input::get_mouse_delta<
+      decltype(PlatformAPI::get_mouse_delta())>(
+      [] { return PlatformAPI::get_mouse_delta(); });
+}
 #else
 inline bool is_mouse_button_pressed(int btn) {
   return detail::mouse_button_pressed(btn);
@@ -462,6 +472,8 @@ inline float get_mouse_wheel_move() {
 }
 
 inline auto get_mouse_position() { return PlatformAPI::get_mouse_position(); }
+
+inline auto get_mouse_delta() { return PlatformAPI::get_mouse_delta(); }
 #endif
 inline auto get_screen_to_world_2d(const PlatformAPI::Vec2 &position,
                                    const PlatformAPI::Camera2D &camera) {
