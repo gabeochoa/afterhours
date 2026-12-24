@@ -40,6 +40,30 @@ enum class ClickActivationMode {
 //     drives the ring to the hovered widget; keyboard nav keeps it until the
 //     mouse moves again; the separate hover fill is suppressed so both inputs
 //     render identically.
+/// The parts of a focus ring a desk of tilted objects needs and a plain
+/// form never asked for: a spread halo like CSS `box-shadow: 0 0 0 13px`,
+/// an offset the ring moves to while the pointer is also over the widget, a
+/// brightness lift on the widget itself, and a transition between states.
+/// Every field is optional and resolves component, then theme, then off, so
+/// an empty style draws the ring this library always drew.
+struct FocusRingStyle {
+  // Pixels of halo beyond the ring stack. 0 or unset draws none.
+  std::optional<float> halo_spread;
+  // Unset tints the halo with the focus colour at low alpha.
+  std::optional<Color> halo_color;
+  // The focus_ring_offset spelling: positive insets, negative outsets. A
+  // desk object resting at -5 and opening to -12 on hover sets
+  // with_focus_ring_offset(-5) and hover_offset here.
+  std::optional<float> hover_offset;
+  // 0..1 white lift over the widget while its ring shows.
+  std::optional<float> brightness;
+  // Seconds for the ring to arrive and for hover to move it. The renderer
+  // advances this by UIContext::dt, the same injected delta the rest of the
+  // UI uses, so a test sets dt and a frame index rather than sleeping.
+  // motion::set_instant(true) -- reduced motion, e2e -- snaps both.
+  std::optional<float> transition_seconds;
+};
+
 enum class HighlightMode {
   Split,
   FollowsMostRecentInput,
@@ -477,6 +501,7 @@ struct Theme {
       4.0f; // Distance from element edge to focus ring. Positive insets (ring
             // inside bounds); negative outsets, for a halo around small
             // controls. Set focus_ring_thickness to 0 to disable the ring.
+  FocusRingStyle focus_ring_style;
 
   ClickActivationMode click_activation_mode = ClickActivationMode::Press;
 
