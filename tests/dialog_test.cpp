@@ -484,4 +484,293 @@ TEST(modal_gate_releases_when_closed_from_another_call_site) {
       components::get_type_id<UIContext<ui_test::TestInputAction>>());
 }
 
+
+namespace {
+void fresh_modals() {
+  ensure_modal_singleton();
+  modal::detail::get_modal_root().modal_stack.clear();
+}
+void advance_modal_tracks(ImmTestHarness &h, float seconds) {
+  h.coll.merge_entity_arrays();
+  for (float done = 0.f; done < seconds - 1e-6f;) {
+    const float dt = std::min(1.f / 60.f, seconds - done);
+    for (auto &e : h.coll.get_entities())
+      if (e && e->has<motion::HasTracks>())
+        e->get<motion::HasTracks>().advance(dt);
+    done += dt;
+  }
+}
+std::vector<float> backdrop_opacities(ImmTestHarness &h) {
+  h.coll.merge_entity_arrays();
+  std::vector<float> out;
+  for (auto &e : h.coll.get_entities())
+    if (e && e->has<UIComponentDebug>() &&
+        e->get<UIComponentDebug>().name() == "modal_backdrop" &&
+        !e->has<ShouldHide>())
+      out.push_back(e->has<HasOpacity>() ? e->get<HasOpacity>().value : 1.f);
+  return out;
+}
+ModalConfig slow_overlay(ModalAnchor anchor) {
+  return ModalConfig{}
+      .with_size(pixels(280), pixels(300))
+      .with_anchor(anchor)
+      .with_show_close_button(false)
+      .with_motion(motion::ease(0.6f, motion::ease_drawer()),
+                   motion::ease(0.6f, motion::ease_drawer()))
+      .with_overlay_motion();
+}
+struct ReducedGuard {
+  explicit ReducedGuard(bool on) { motion::set_reduced(on); }
+  ~ReducedGuard() { motion::set_reduced(false); }
+};
+} // namespace
+
+TEST(edge_modals_slide_in_opaque_and_centred_ones_scale) {
+  for (auto anchor : {ModalAnchor::Right, ModalAnchor::Bottom,
+                      ModalAnchor::Left, ModalAnchor::Top}) {
+    ImmTestHarness h;
+    fresh_modals();
+    bool open = true;
+    auto config = slow_overlay(anchor);
+    auto emit = [&] { return afterhours::modal(h.context(), mk(h.root(), 0), open, config); };
+    auto panel = emit();
+    advance_modal_tracks(h, 0.15f);
+    h.begin_frame(); emit(); h.layout_only();
+    const auto &mods = panel.ent().get<HasUIModifiers>();
+    const float travel = (anchor == ModalAnchor::Left ||
+                          anchor == ModalAnchor::Right) ? mods.translate_x
+                                                         : mods.translate_y;
+    const float way = (anchor == ModalAnchor::Left ||
+                       anchor == ModalAnchor::Top) ? -1.f : 1.f;
+    CHECK(way * travel > 20.f);          // still out towards its edge
+    CHECK(way * travel < 300.f);
+    CHECK_APPROX(panel.ent().get<HasOpacity>().value, 1.f);
+    advance_modal_tracks(h, 0.6f);
+    h.begin_frame(); emit();
+    CHECK(std::fabs(panel.ent().get<HasUIModifiers>().translate_x) < 1.f);
+    CHECK(std::fabs(panel.ent().get<HasUIModifiers>().translate_y) < 1.f);
+  }
+  ImmTestHarness h;
+  fresh_modals();
+  bool open = true;
+  auto config = slow_overlay(ModalAnchor::Center);
+  auto emit = [&] { return afterhours::modal(h.context(), mk(h.root(), 0), open, config); };
+  auto panel = emit();
+  advance_modal_tracks(h, 0.15f);
+  h.begin_frame(); emit();
+  CHECK(panel.ent().get<HasUIModifiers>().scale < 1.f);
+  CHECK(panel.ent().get<HasUIModifiers>().scale >= 0.96f);
+  CHECK(panel.ent().get<HasOpacity>().value > 0.f);
+  CHECK(panel.ent().get<HasOpacity>().value < 1.f);
+}
+
+TEST(backdrop_leaves_before_the_panel_does) {
+  ImmTestHarness h;
+  fresh_modals();
+  bool open = true;
+  auto config = slow_overlay(ModalAnchor::Right);
+  auto emit = [&] { return afterhours::modal(h.context(), mk(h.root(), 0), open, config); };
+  auto panel = emit();
+  advance_modal_tracks(h, 0.8f);
+  h.begin_frame(); emit();
+  open = false;
+  h.begin_frame(); emit();
+  advance_modal_tracks(h, 0.17f);
+  h.begin_frame(); emit();
+  const auto dims = backdrop_opacities(h);
+  CHECK(dims.size() == 1);
+  CHECK(dims.front() < 0.01f);
+  CHECK(panel.ent().get<modal::Modal>().exiting());
+  CHECK(panel.ent().get<HasUIModifiers>().translate_x < 280.f);
+}
+
+TEST(stacked_and_swapped_modals_share_one_held_backdrop) {
+  ImmTestHarness h;
+  fresh_modals();
+  bool a_open = true, b_open = false;
+  auto a_config = slow_overlay(ModalAnchor::Center);
+  auto b_config = slow_overlay(ModalAnchor::Right);
+  auto emit = [&] {
+    afterhours::modal(h.context(), mk(h.root(), 0), a_open, a_config);
+    if (b_open || modal::detail::get_modal_root().modal_stack.size() > 1 ||
+        backdrop_opacities(h).size() > 1)
+      afterhours::modal(h.context(), mk(h.root(), 1), b_open, b_config);
+  };
+  emit();
+  advance_modal_tracks(h, 0.8f);
+  h.begin_frame(); emit();
+  b_open = true; // stacked: two panels, still one dim between them
+  h.begin_frame(); emit();
+  auto dims = backdrop_opacities(h);
+  CHECK(dims.size() == 2);
+  CHECK(std::count_if(dims.begin(), dims.end(),
+                      [](float v) { return v > 0.01f; }) == 1);
+  CHECK_APPROX(*std::max_element(dims.begin(), dims.end()), 1.f);
+  a_open = false;
+  for (int i = 0; i < 8; i++) {
+    h.begin_frame(); emit();
+    dims = backdrop_opacities(h);
+    CHECK(std::count_if(dims.begin(), dims.end(),
+                        [](float v) { return v > 0.01f; }) <= 1);
+    CHECK(*std::max_element(dims.begin(), dims.end()) > 0.98f);
+    advance_modal_tracks(h, 0.05f);
+  }
+}
+
+TEST(covered_modal_recedes_and_comes_back) {
+  ImmTestHarness h;
+  fresh_modals();
+  bool a_open = true, b_open = false;
+  auto config = slow_overlay(ModalAnchor::Center);
+  Entity *a = nullptr;
+  auto emit = [&] {
+    a = &afterhours::modal(h.context(), mk(h.root(), 0), a_open, config).ent();
+    afterhours::modal(h.context(), mk(h.root(), 1), b_open, config);
+  };
+  emit();
+  advance_modal_tracks(h, 0.8f);
+  b_open = true;
+  h.begin_frame(); emit();
+  h.begin_frame(); emit(); // next frame the lower modal can see it's covered
+  advance_modal_tracks(h, 1.2f);
+  h.begin_frame(); emit();
+  CHECK(std::fabs(a->get<HasUIModifiers>().scale - 0.96f) < 0.005f);
+  CHECK(std::fabs(a->get<HasOpacity>().value - 0.75f) < 0.02f);
+  b_open = false;
+  h.begin_frame(); emit();
+  h.begin_frame(); emit();
+  advance_modal_tracks(h, 1.5f);
+  h.begin_frame(); emit();
+  CHECK(std::fabs(a->get<HasUIModifiers>().scale - 1.f) < 0.005f);
+  CHECK_APPROX(a->get<HasOpacity>().value, 1.f);
+}
+
+TEST(an_exiting_modal_hands_clicks_back_and_finishes_early) {
+  ImmTestHarness h;
+  fresh_modals();
+  bool open = true;
+  auto config = ModalConfig{}
+      .with_size(pixels(300), pixels(200))
+      .with_show_close_button(false)
+      .with_motion(motion::ease(0.2f, motion::ease_out_strong()),
+                   motion::ease(2.f, motion::ease_out_strong()));
+  EntityID trigger_id = -1;
+  auto emit = [&] {
+    trigger_id = button(h.context(), mk(h.root(), 9),
+                        ComponentConfig{}.with_label("Open")).ent().id;
+    return afterhours::modal(h.context(), mk(h.root(), 0), open, config);
+  };
+  emit();
+  advance_modal_tracks(h, 0.3f);
+  h.begin_frame(); emit(); h.layout_only();
+  CHECK(!h.context().is_input_allowed(trigger_id));
+  open = false;
+  h.begin_frame(); emit();
+  CHECK(modal::detail::get_modal_root().modal_stack.size() == 1);
+  CHECK(h.context().is_input_allowed(trigger_id)); // clicks pass at once
+  advance_modal_tracks(h, 1.f);
+  h.begin_frame(); emit();
+  CHECK(modal::detail::get_modal_root().modal_stack.size() == 1);
+  advance_modal_tracks(h, 0.7f); // presence under .02, track had .3s left
+  h.begin_frame(); emit();
+  CHECK(modal::detail::get_modal_root().modal_stack.empty());
+}
+
+TEST(drawer_rubber_bands_then_springs_back_or_leaves_with_the_throw) {
+  ImmTestHarness h;
+  fresh_modals();
+  h.context().dt = 1.f / 60.f;
+  bool open = true;
+  auto config = slow_overlay(ModalAnchor::Right);
+  config.overlay_motion->drag_to_close = true;
+  Entity *panel = nullptr;
+  auto emit = [&] {
+    panel = &afterhours::modal(h.context(), mk(h.root(), 0), open, config).ent();
+    button(h.context(), mk(*panel, 3), ComponentConfig{}.with_label("Inside"));
+    h.layout_only();
+  };
+  emit();
+  advance_modal_tracks(h, 0.8f);
+  h.begin_frame(); emit();
+  auto &mouse = h.context().mouse;
+  const auto button_id = panel->get<UIComponent>().children.back();
+  h.context().hot_id = button_id;
+  mouse.pos = {660, 300}; mouse.just_pressed = true; mouse.left_down = true;
+  h.begin_frame(); emit();
+  CHECK(!panel->get<modal::Modal>().dragging);
+  mouse.just_pressed = false; mouse.left_down = false;
+  h.context().hot_id = h.context().ROOT;
+  auto drag = [&](float dx, int frames) {
+    mouse.pos = {660, 300}; mouse.just_pressed = true; mouse.left_down = true;
+    h.begin_frame(); emit();
+    mouse.just_pressed = false;
+    for (int i = 0; i < frames; i++) {
+      mouse.pos.x += dx / float(frames);
+      h.begin_frame(); emit();
+    }
+  };
+  drag(-200.f, 30); // far against the edge, slowly
+  const float rubber = panel->get<HasUIModifiers>().translate_x;
+  CHECK(rubber < -20.f);
+  CHECK(rubber > -120.f); // compressed, not 200 and not dead
+  mouse.left_down = false; mouse.just_released = true;
+  h.begin_frame(); emit();
+  mouse.just_released = false;
+  CHECK(open);
+  advance_modal_tracks(h, 1.2f);
+  h.begin_frame(); emit();
+  CHECK(std::fabs(panel->get<HasUIModifiers>().translate_x) < 2.f);
+
+  drag(50.f, 2); // short, but thrown
+  mouse.left_down = false; mouse.just_released = true;
+  h.begin_frame(); emit();
+  mouse.just_released = false;
+  CHECK(!open);
+  CHECK(panel->get<modal::Modal>().exit_from_drag);
+  h.begin_frame(); emit();
+  CHECK(panel->get<modal::Modal>().exiting());
+  const float before = panel->get<HasUIModifiers>().translate_x;
+  advance_modal_tracks(h, 0.1f);
+  h.begin_frame(); emit();
+  CHECK(panel->get<HasUIModifiers>().translate_x > before + 10.f);
+}
+
+TEST(reduced_motion_fades_a_drawer_without_sliding_it) {
+  ReducedGuard reduced(true);
+  ImmTestHarness h;
+  fresh_modals();
+  bool open = true;
+  auto config = slow_overlay(ModalAnchor::Right);
+  auto emit = [&] { return afterhours::modal(h.context(), mk(h.root(), 0), open, config); };
+  auto panel = emit();
+  advance_modal_tracks(h, 0.05f);
+  h.begin_frame(); emit();
+  CHECK(std::fabs(panel.ent().get<HasUIModifiers>().translate_x) < 1.f);
+  CHECK(panel.ent().get<HasOpacity>().value > 0.f);
+  CHECK(panel.ent().get<HasOpacity>().value < 1.f);
+  advance_modal_tracks(h, 0.12f); // 150ms, not the 600ms the caller asked for
+  h.begin_frame(); emit();
+  CHECK_APPROX(panel.ent().get<HasOpacity>().value, 1.f);
+}
+
+TEST(without_the_opt_in_a_modal_still_only_fades) {
+  ImmTestHarness h;
+  fresh_modals();
+  bool open = true;
+  auto config = ModalConfig{}
+      .with_size(pixels(280), pixels(300)).with_anchor(ModalAnchor::Right)
+      .with_show_close_button(false)
+      .with_motion(motion::ease(0.6f, motion::ease_drawer()),
+                   motion::ease(0.6f, motion::ease_drawer()));
+  auto emit = [&] { return afterhours::modal(h.context(), mk(h.root(), 0), open, config); };
+  auto panel = emit();
+  advance_modal_tracks(h, 0.15f);
+  h.begin_frame(); emit();
+  CHECK(!panel.ent().has<HasUIModifiers>() ||
+        panel.ent().get<HasUIModifiers>().translate_x == 0.f);
+  CHECK(panel.ent().get<HasOpacity>().value < 1.f);
+  const auto dims = backdrop_opacities(h);
+  CHECK_APPROX(dims.front(), panel.ent().get<HasOpacity>().value);
+}
+
 int main() { return ui_test::run_registered_tests("dialog tests"); }
