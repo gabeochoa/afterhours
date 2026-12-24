@@ -493,12 +493,7 @@ struct Theme {
   //  4. Focus can still move to disabled elements (for accessibility)
   //     but they won't activate
   float disabled_opacity = 0.3f;
-  // How far disabled TEXT darkens. A second number on purpose, now that both
-  // are named: disabled_opacity mixes a fill toward the background and drops
-  // its alpha to a third, which on text is not a muted label but an
-  // unreadable one, and the 0.5 this replaces was a literal in the renderer
-  // that no theme could reach. A widget with filed tokens states its own
-  // colours instead (with_disabled_background / with_disabled_text_color).
+  // Separate from disabled_opacity, which would make text unreadable.
   float disabled_text_darken = 0.5f;
 
   // ===== UI Scale =====

@@ -1,7 +1,3 @@
-// Hanabi gap #663: disabled was a meaning and a paint, coupled. A button
-// that took the reference's 35% fill and 55% label lost another half in the
-// library, so the app stopped telling the library it was disabled and
-// refused the press itself -- focusable, hoverable and announced as live.
 #include "ui_test_harness.h"
 
 using namespace afterhours;
@@ -42,7 +38,6 @@ void token_button(bool batched, bool disabled) {
   CHECK(b.ent().has<IsDisabled>() == disabled);
   const auto &calls = batched ? h.render_batched() : h.render();
   if (disabled) {
-    // Exactly as filed: no variant, no darkening on top.
     CHECK(painted(calls, kDisabledFill) >= 1);
     CHECK(painted(calls, kDisabledInk, "text") >= 1);
     CHECK(painted(calls, kFill) == 0);
@@ -80,13 +75,10 @@ TEST(the_theme_look_is_still_the_default_and_applied_once) {
              theme.disabled_variant(kFill)));
   CHECK(same(afterhours::ui::detail::resolve_label_color(custom.ent().get<HasLabel>(), theme),
              colors::darken(Color{200, 200, 200, 255}, 0.5f)));
-  // A usage-coloured label used to arrive already through disabled_variant
-  // and then be darkened: twice, where a custom one was dimmed once.
   CHECK(same(usage.ent().get<HasLabel>().explicit_text_color.value(),
              theme.font));
   CHECK(same(afterhours::ui::detail::resolve_label_color(usage.ent().get<HasLabel>(), theme),
              theme.disabled_text_variant(theme.font)));
-  // And the number is the theme's now.
   Theme gentle = theme;
   gentle.disabled_text_darken = 0.8f;
   CHECK(same(afterhours::ui::detail::resolve_label_color(custom.ent().get<HasLabel>(), gentle),
@@ -118,7 +110,6 @@ TEST(spans_and_gradients_stop_looking_live) {
           .with_disabled_text_color(kDisabledInk));
   CHECK(same(token.ent().get<HasLabel>().spans[0].color, kDisabledInk));
 
-  // A gradient ignored disabled outright; a stated background replaces it.
   ImmTestHarness g;
   g.begin_frame();
   div(g.context(), mk(g.root(), 0),
@@ -159,7 +150,6 @@ TEST(overrides_and_composites_carry_the_ink) {
       "child");
   CHECK(child.disabled_text_color.has_value());
   CHECK(!child.disabled_background.has_value());
-  // resolve_background_color agrees with the live path.
   Theme theme;
   CHECK(same(ComponentConfig{}
                  .with_custom_background(kFill)

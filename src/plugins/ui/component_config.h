@@ -496,10 +496,7 @@ struct ComponentConfig {
     return *this;
   }
 
-  // What disabled looks like, when the caller has tokens for it. Applied
-  // exactly as stated -- no variant, no darkening on top -- while
-  // with_disabled(true) keeps meaning no activation, no hover and the right
-  // accessibility state. Unset keeps the theme's disabled look.
+  // Applied exactly as stated; unset keeps the theme's disabled look.
   ComponentConfig &with_disabled_background(Color color) {
     disabled_background = color;
     return *this;
@@ -1797,8 +1794,7 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     }
     if (parent.placeholder_color.has_value())
       placeholder_color = parent.placeholder_color;
-    // Text only: a composite's label should take the caller's disabled ink,
-    // while its children each have their own fill to answer for.
+    // Text only; each child owns its fill.
     if (parent.disabled_text_color.has_value())
       disabled_text_color = parent.disabled_text_color;
     // Same rule: a composite dropped the caller's edge and corner silently.

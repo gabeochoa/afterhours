@@ -366,10 +366,7 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
       config.custom_text_color.has_value()) {
     lbl.set_explicit_text_color(config.custom_text_color.value());
   } else if (Theme::is_valid(config.text_color_usage)) {
-    // Undimmed: resolve_label_color applies the disabled look once, and this
-    // used to hand it a colour that had already been through
-    // disabled_variant, so a usage-coloured label was dimmed twice and a
-    // custom-coloured one once.
+    // Undimmed; resolve_label_color applies disabled once.
     lbl.set_explicit_text_color(ctx.theme.from_usage(config.text_color_usage));
   } else {
     lbl.clear_explicit_text_color();
@@ -401,8 +398,6 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
   }
 
   lbl.disabled_text_color = config.disabled_text_color;
-  // Styled runs carry their own colours and used to keep them at full
-  // strength on a disabled widget, which is a label that looks live.
   if (config.disabled)
     for (auto &span : lbl.spans)
       span.color = config.disabled_text_color.value_or(
@@ -495,8 +490,6 @@ inline void apply_bevel(Entity &entity, const ComponentConfig &config) {
 }
 
 inline void apply_gradient_line(Entity &entity, const ComponentConfig &config) {
-  // A stated disabled background is the fill, so the gradient stands down
-  // for it the way it stands down for nothing else.
   if (auto *g = entity.toggleComponent<HasGradient>(
           config.gradient.has_value() &&
           !(config.disabled && config.disabled_background.has_value())))
@@ -604,8 +597,6 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
   }
 
   if (config.disabled && config.disabled_background.has_value()) {
-    // Exactly as stated, whatever the usage says: the caller filed this
-    // opacity already.
     entity.addComponentIfMissing<HasColor>(config.disabled_background.value());
     entity.get<HasColor>().set(config.disabled_background.value());
   } else if (Theme::is_valid(config.color_usage)) {

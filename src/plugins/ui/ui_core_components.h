@@ -654,10 +654,6 @@ struct HasLabel : BaseComponent {
   // Explicit text color override (set via with_text_color())
   // When set, this color is used instead of theme font color or auto-contrast.
   std::optional<Color> explicit_text_color;
-  // The colour this label takes when disabled, stated by the caller. The
-  // state and its paint are separate: a design system with filed disabled
-  // opacities has already applied them, and darkening again is what made
-  // apps stop telling the library the control was disabled at all.
   std::optional<Color> disabled_text_color;
 
   // Text stroke/outline configuration

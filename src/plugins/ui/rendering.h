@@ -125,27 +125,19 @@ gradient_fill_for(const UIContext<InputAction> &context, const Entity &entity,
   if (!entity.has<HasGradient>())
     return {};
   GradientFill fill = entity.get<HasGradient>();
-  // A gradient used to ignore disabled outright, so a disabled primary
-  // button with a gradient was the brightest thing on the card.
-  if (entity.has<IsDisabled>()) {
-    const Theme &theme = theme_for(entity, context.theme);
-    fill.from = theme.disabled_variant(fill.from);
-    fill.to = theme.disabled_variant(fill.to);
+  const auto map_stops = [&fill](auto fn) {
+    fill.from = fn(fill.from);
+    fill.to = fn(fill.to);
     for (auto &stop : fill.inner_stops)
-      stop.color = theme.disabled_variant(stop.color);
-    if (effective_opacity < 1.0f) {
-      fill.from = colors::opacity_pct(fill.from, effective_opacity);
-      fill.to = colors::opacity_pct(fill.to, effective_opacity);
-      for (auto &stop : fill.inner_stops)
-        stop.color = colors::opacity_pct(stop.color, effective_opacity);
-    }
-    return fill.any_visible_stop() ? std::optional<GradientFill>(fill)
-                                   : std::nullopt;
-  }
+      stop.color = fn(stop.color);
+  };
   const bool skip_hover = entity.has<HasColor>() &&
                           entity.get<HasColor>().skip_hover_override;
-  if (context.theme.highlight_mode == HighlightMode::Split &&
-      context.is_hot(entity.id) && !skip_hover) {
+  if (entity.has<IsDisabled>()) {
+    const Theme &theme = theme_for(entity, context.theme);
+    map_stops([&theme](Color c) { return theme.disabled_variant(c); });
+  } else if (context.theme.highlight_mode == HighlightMode::Split &&
+             context.is_hot(entity.id) && !skip_hover) {
     const std::optional<Color> hover_color =
         entity.has<HasColor>() ? entity.get<HasColor>().hover_color
                                : std::nullopt;
@@ -153,18 +145,11 @@ gradient_fill_for(const UIContext<InputAction> &context, const Entity &entity,
       fill.from = fill.to = *hover_color;
       fill.inner_stops.clear();
     } else {
-      fill.from = colors::hover_variant(fill.from);
-      fill.to = colors::hover_variant(fill.to);
-      for (auto &stop : fill.inner_stops)
-        stop.color = colors::hover_variant(stop.color);
+      map_stops([](Color c) { return colors::hover_variant(c); });
     }
   }
-  if (effective_opacity < 1.0f) {
-    fill.from = colors::opacity_pct(fill.from, effective_opacity);
-    fill.to = colors::opacity_pct(fill.to, effective_opacity);
-    for (auto &stop : fill.inner_stops)
-      stop.color = colors::opacity_pct(stop.color, effective_opacity);
-  }
+  if (effective_opacity < 1.0f)
+    map_stops([&](Color c) { return colors::opacity_pct(c, effective_opacity); });
   if (!fill.any_visible_stop())
     return {};
   return fill;
@@ -1034,10 +1019,7 @@ inline void register_label_for_testing(const Entity &entity,
 }
 #endif
 
-// A stated disabled colour first, then explicit override, auto-contrast and
-// theme font, with the theme's disabled text look applied once to whichever
-// of those answered. Shared by RenderImm and RenderBatched, which had
-// identical copies.
+// A stated disabled colour wins; any other colour is dimmed once.
 inline Color resolve_label_color(const HasLabel &hasLabel, const Theme &theme) {
   if (hasLabel.is_disabled && hasLabel.disabled_text_color.has_value())
     return hasLabel.disabled_text_color.value();
