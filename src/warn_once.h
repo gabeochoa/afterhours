@@ -29,9 +29,6 @@ template <typename Key> inline bool warn_gate(const void *site, Key key) {
   return seen.insert({site, std::move(key)}).second;
 }
 
-// A key from parts, hashed in place: the frame-path callers were building
-// "category#123" and "child in parent: reason" strings every frame to ask
-// a set whether they had already said it.
 inline std::uint64_t warn_hash(std::uint64_t h, std::string_view text) {
   for (unsigned char c : text) {
     h ^= c;
@@ -54,8 +51,6 @@ template <typename... Parts> inline std::uint64_t warn_key(Parts... parts) {
 // via AFTER_HOURS_REPLACE_LOGGING.
 #if (defined(AFTER_HOURS_LEAN_LOGGING) || !AFTER_HOURS_HAS_FORMAT) && \
     !defined(AFTER_HOURS_REPLACE_LOGGING)
-// Lean logging prints nothing, so the gate, the set and the key expression
-// are all compiled out -- a per-frame warn_once costs literally nothing.
 #define warn_once(key, ...)                                                    \
   do {                                                                         \
   } while (0)
@@ -69,8 +64,6 @@ template <typename... Parts> inline std::uint64_t warn_key(Parts... parts) {
     if (::log_detail::warn_gate(&afterhours_warn_site, (key)))                 \
       log_warn(__VA_ARGS__);                                                   \
   } while (0)
-// warn_once_parts((category, entity_id), "...", ...) -- parts are
-// string_views or integers, hashed without allocating.
 #define warn_once_parts(parts, ...)                                            \
   do {                                                                         \
     static const char afterhours_warn_site = 0;                                \

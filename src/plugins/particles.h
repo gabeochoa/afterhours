@@ -34,9 +34,6 @@ template <size_t Capacity = 512> struct Emitter {
   float drag = 0.f;
   std::optional<float> floor_y;
   float restitution = 0.6f;
-  // Reduced motion: particles still appear and fade where they spawned,
-  // they just do not travel or spin. Deleting the effect entirely loses
-  // the feedback; flying debris is the part that was the problem.
   bool reduced_motion = false;
 
   Particle &spawn() {

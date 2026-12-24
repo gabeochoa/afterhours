@@ -11,8 +11,6 @@
 namespace afterhours {
 namespace clipboard {
 
-// Cut to at most max_bytes without splitting a codepoint: a paste field
-// with a byte budget should not be handed half an emoji.
 inline std::string truncate_utf8(std::string text, size_t max_bytes) {
   if (text.size() <= max_bytes)
     return text;
@@ -145,10 +143,6 @@ inline std::string get_text() {
   return detail::provider ? detail::provider->get_text() : detail::get_text();
 }
 
-// At most max_bytes, on a codepoint boundary, through whichever layer is
-// actually holding the clipboard. Raylib and sokol hand back a whole C
-// string, so the backend copy still happens; what this saves is every
-// copy after it, and the invalid UTF-8 a byte cut would make.
 inline std::string get_text(size_t max_bytes) {
   return detail::provider ? detail::provider->get_text(max_bytes)
                           : truncate_utf8(detail::get_text(), max_bytes);

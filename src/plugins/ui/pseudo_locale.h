@@ -63,11 +63,6 @@ inline std::string pseudo_localize_line(std::string_view line,
     return std::string(line) + " " + std::string(line);
   }
   if (mode == PseudoLocale::Accented) {
-    // Every letter gains a diacritic and vowels stretch, bracketed so a
-    // clipped end is visible. Latin-1 only: S-caron is missing from the
-    // bundled face, and a pseudo-locale that renders tofu in the default
-    // font teaches nothing about layout. This is the mode that finds the missing
-    // glyph, the byte-counted truncation and the box sized for ASCII.
     if (line.empty())
       return {};
     std::string out = "[";
@@ -135,7 +130,6 @@ pseudo_localize_spans(const std::vector<TextSpan> &spans, PseudoLocale mode) {
     std::vector<TextSpan> out = spans;
     for (auto &span : out) {
       std::string accented = pseudo_localize(span.text, mode);
-      // One pair of brackets for the label, not one per run.
       if (accented.size() >= 2)
         accented = accented.substr(1, accented.size() - 2);
       span.text = accented;

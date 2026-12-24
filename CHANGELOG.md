@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Clipboard budgets, free warnings, accented pseudo-locale, calmer particles.** `clipboard::get_text(max_bytes)` never splits a codepoint, `warn_once` compiles out entirely under lean logging and `warn_once_parts` hashes frame-path keys without allocating, `PseudoLocale::Accented` stresses glyphs and length, and `Emitter::reduced_motion` fades particles where they spawned. Covered by `clipboard_test`, `pseudo_locale_test`, `particles_test`.
+- **Clipboard budgets, free warnings, accented pseudo-locale, calmer particles.**
 - **The OS answers on Windows and Linux too.** Appearance, reduced motion, reduce transparency and increase contrast are read from NSWorkspace, SystemParametersInfo/Personalize, or GNOME gsettings, with `*_known()` forms so a desktop without the key says unknown instead of false, plus `refresh_accessibility_on_focus`. `Theme::apply_accessibility` makes the switches real: opaque colours and measured contrast. Covered by `appearance_test` and `reduced_motion_test`, Windows/Linux cross-compiled.
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 
