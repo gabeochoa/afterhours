@@ -23,7 +23,7 @@ void put(const fs::path &path, const std::string &text) {
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   out << text;
 }
-} // namespace
+}
 
 int main() {
   std::error_code ec;

@@ -19,8 +19,7 @@
 
 namespace afterhours::documents {
 
-// Dirty comes from the buffer's own version, so an edit site has nothing
-// to remember to set. A recovered document has no saved version at all.
+// A recovered document has no saved version, so it's dirty at every version.
 struct SavedVersion {
   explicit SavedVersion(std::uint64_t version = 0) : saved(version) {}
   [[nodiscard]] bool dirty(std::uint64_t version) const {
@@ -63,9 +62,7 @@ inline std::string document_sanitize(std::string_view name) {
              : out;
 }
 
-// "20261219-235959" plus an optional same-second "-n". Sorting parses
-// both halves, because lexical order puts the plain name after "-1" and
-// "-10" before "-2".
+// Sorting must parse the "-n" suffix: lexical order puts "-10" before "-2".
 struct SnapshotName {
   std::string stamp;
   int suffix = 0;
@@ -115,7 +112,7 @@ document_scan_snapshots(const std::filesystem::path &dir) {
   });
   return out;
 }
-} // namespace detail
+}
 
 // Newest first, duplicates moved to the front rather than repeated.
 class RecentFiles {
@@ -155,14 +152,12 @@ public:
     return files::write_string_atomic(file, text);
   }
 
-  // A missing file is an empty list. Malformed lines are dropped one by
-  // one; recent files aren't worth refusing a launch over.
+  // Missing file = empty list; malformed lines drop individually.
   static RecentFiles load(const std::filesystem::path &file,
                           std::size_t keep = 10) {
     RecentFiles recent(keep);
     std::ifstream in(file, std::ios::binary);
     std::string line;
-    std::vector<std::filesystem::path> loaded;
     while (std::getline(in, line)) {
       if (!line.empty() && line.back() == '\r')
         line.pop_back();
@@ -170,12 +165,12 @@ public:
         continue;
       const std::filesystem::path absolute =
           detail::document_absolute(line);
-      if (std::find(loaded.begin(), loaded.end(), absolute) == loaded.end())
-        loaded.push_back(absolute);
+      auto &entries = recent.entries;
+      if (std::find(entries.begin(), entries.end(), absolute) == entries.end())
+        entries.push_back(absolute);
     }
-    if (loaded.size() > keep)
-      loaded.resize(keep);
-    recent.entries = std::move(loaded);
+    if (recent.entries.size() > keep)
+      recent.entries.resize(keep);
     return recent;
   }
 
@@ -185,14 +180,13 @@ private:
 };
 
 struct DocumentSnapshot {
-  std::string label; // the filename stem, for the game to format
+  std::string label;
   std::filesystem::path path;
   std::size_t bytes = 0;
   std::size_t words = 0;
 };
 
-// The hashed suffix keeps two notes.txt in different folders apart, which
-// a sanitized name alone can't do. document_id is usually the full path.
+// The hash of document_id (usually the full path) keeps same-named files apart.
 inline std::filesystem::path snapshot_dir(const std::filesystem::path &base,
                                           std::string_view document_id) {
   const std::string name = document_id.empty()
@@ -208,8 +202,7 @@ inline std::filesystem::path snapshot_dir(const std::filesystem::path &base,
                      static_cast<std::uint32_t>(hash ^ (hash >> 32)));
 }
 
-// Timestamped in local time, never overwriting an earlier snapshot from
-// the same second, then pruned to keep (0 keeps everything).
+// Local-time stamp, same-second suffix instead of overwriting; keep=0 keeps all.
 inline std::optional<std::filesystem::path>
 write_snapshot(const std::filesystem::path &base,
                std::string_view document_id, std::string_view text,
@@ -249,8 +242,7 @@ write_snapshot(const std::filesystem::path &base,
   return path;
 }
 
-// Newest first. The directory is the source of truth, so there's no index
-// to disagree with what's actually there.
+// Newest first, straight from the directory; there's no index.
 inline std::vector<DocumentSnapshot>
 list_snapshots(const std::filesystem::path &base,
                std::string_view document_id) {
@@ -264,12 +256,8 @@ list_snapshots(const std::filesystem::path &base,
                               text.size(), 0};
     bool in_word = false;
     for (unsigned char c : text) {
-      if (detail::document_is_word_byte(c)) {
-        snapshot.words += in_word ? 0 : 1;
-        in_word = true;
-      } else {
-        in_word = false;
-      }
+      snapshot.words += detail::document_is_word_byte(c) && !in_word;
+      in_word = detail::document_is_word_byte(c);
     }
     out.push_back(std::move(snapshot));
   }
@@ -291,9 +279,7 @@ inline bool write_recovery(const std::filesystem::path &path,
   return files::write_string_atomic(path, content);
 }
 
-// Offered only when the recovery is newer than the real save. An untitled
-// document has no save to beat, so any recovery counts; equal times don't,
-// because a real save clears its recovery and shouldn't resurrect one.
+// Strictly newer than the save (equal shouldn't resurrect one); untitled always counts.
 inline std::optional<std::filesystem::path>
 recovery_candidate(const std::filesystem::path &save_path,
                    const std::filesystem::path &recovery_path) {
@@ -320,4 +306,4 @@ inline bool clear_recovery(const std::filesystem::path &path) {
   return !std::filesystem::exists(path, ec);
 }
 
-} // namespace afterhours::documents
+}

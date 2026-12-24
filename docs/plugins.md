@@ -269,18 +269,6 @@ Cleanup merges pending entities, releases resources while the level still exists
 
 ## Document lifecycle
 
-Include `src/plugins/document_lifecycle.h` for the editor plumbing around a document: recent files, timestamped version snapshots, launch recovery, and dirty state. Menus and dialogs stay yours.
+Include `src/plugins/document_lifecycle.h` for recent files, timestamped snapshots, launch recovery, and dirty state; menus and dialogs stay yours. `documents::SavedVersion` derives dirty from the buffer's version (`mark_saved()` after a save succeeds, `mark_unsaved()` for a recovery with no saved version). `write_recovery()` / `recovery_candidate()` / `clear_recovery()` offer recovery only when it's strictly newer than the real save, though an untitled document has no save to beat.
 
-```cpp
-documents::SavedVersion saved(buffer.version());
-if (saved.dirty(buffer.version())) documents::write_recovery(recovery_path, text);
-// after a real save succeeds, not before:
-saved.mark_saved(buffer.version());
-documents::clear_recovery(recovery_path);
-documents::write_snapshot(history_dir, doc_path, text, epoch_seconds_now);
-recent.add(doc_path);
-```
-
-Dirty is `saved_version != version`, so no edit site sets a flag by hand, and `mark_unsaved()` covers a recovered document that has no saved version. Recovery is offered only when it's newer than the real save. An untitled document has no save to beat, while equal times don't count, because a real save clears its recovery and shouldn't resurrect one.
-
-Snapshots land in local-time timestamped files, never overwriting an earlier save from the same second, and ordering parses the suffix rather than trusting lexical order. The directory is the source of truth, so there's no index to disagree with it, and a hashed suffix keeps two `notes.txt` in different folders apart. Pruning and the recent-files cap both take a count, and `RecentFiles::prune_missing()` is explicit, since a file on an unmounted disk isn't gone for good.
+`write_snapshot()`, `list_snapshots()`, and `read_snapshot()` use local-time timestamped files in a hash-suffixed directory (no index), never overwriting an earlier save from the same second and ordering by the parsed suffix, not lexical order. `RecentFiles` and snapshot pruning both take a count; `RecentFiles::prune_missing()` is explicit, since a file on an unmounted disk isn't gone for good.
