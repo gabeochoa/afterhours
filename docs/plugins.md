@@ -94,16 +94,8 @@ Calls serialize within a process, but there's no cross-process lock, so one proc
 
 Include `src/plugins/progress_store.h` when a game needs flags, counters, bests, badges, and unlocks to survive without owning a file format, and `src/plugins/save_envelope.h` alone when it already has a payload. Neither header touches the filesystem or a backend.
 
-```cpp
-saves::ProgressStore progress;
-progress.set_counter("ledger.left", ledger.left);
-progress.record_best("ledger.best", ledger.best);
-if (progress.earn_badge("splash")) show_notice();
-const std::string text = progress.encode(epoch_seconds_now);
-files::write_string_atomic(save_path, text); // or put text on the clipboard
-```
 
-A key keeps one kind, bests only improve (pass `BestDirection::Lower` for times, in milliseconds), and badges and unlocks report only the first time. `ProgressStore::decode` takes the whole store or nothing, so keep the live store until it returns one. Stable string keys matter here: renaming one retires what was saved under it.
+`set_counter`/`record_best`/`earn_badge`/`unlock` write it and `encode(now)` returns the save text. A key keeps one kind, bests only improve (pass `BestDirection::Lower` for times, in milliseconds), and badges and unlocks report only the first time. `ProgressStore::decode` takes the whole store or nothing, so keep the live store until it returns one. Stable string keys matter here: renaming one retires what was saved under it.
 
 The envelope is one copy-pasteable line holding a written-at stamp, a checksum, and base64 payload bytes. That makes the same string serve a save file, an export/import panel, and a share code. `base64_encode` and `base64_decode` are public on their own, and `clamped_elapsed_seconds(written_at, now, max)` bounds offline time without deciding what an hour away is worth.
 

@@ -151,7 +151,7 @@ inline std::string_view trim(std::string_view text) {
     text.remove_suffix(1);
   return text;
 }
-} // namespace detail
+}
 
 // One copy-pasteable line: afterhours-save/1 <written-at> <checksum> <base64>
 // The checksum covers the stamp too, so editing either half is refused.
@@ -211,10 +211,7 @@ enum class RestoreStatus {
   WriteFailed
 };
 
-// decode builds and validates the replacement; write_local runs only after
-// it succeeds, so a bad import can't replace the save already on disk.
-// write_local is the caller's because local means a file natively and a
-// storage key on the web.
+// write_local runs only after decode succeeds; the caller owns storage.
 template <typename Decode, typename WriteLocal>
 RestoreStatus restore_envelope(std::string_view text, Decode &&decode,
                                WriteLocal &&write_local) {
@@ -231,9 +228,7 @@ RestoreStatus restore_envelope(std::string_view text, Decode &&decode,
                                        : RestoreStatus::WriteFailed;
 }
 
-// Elapsed seconds for offline progress, clamped to [0, max_seconds]. An
-// unknown stamp, a clock that moved backwards, or no allowance all give 0;
-// what an hour away is worth stays the game's call.
+// Unknown/backwards clocks give 0; the game's call what an hour is worth.
 inline std::int64_t clamped_elapsed_seconds(std::int64_t written_at,
                                             std::int64_t now,
                                             std::int64_t max_seconds) {
@@ -245,4 +240,4 @@ inline std::int64_t clamped_elapsed_seconds(std::int64_t written_at,
       std::min(elapsed, static_cast<std::uint64_t>(max_seconds)));
 }
 
-} // namespace afterhours::saves
+}

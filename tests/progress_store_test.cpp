@@ -16,11 +16,7 @@ void check(bool ok, const char *what) {
   }
 }
 
-// rockbottom src/game.h:9-61 as of 2026-12-19: a 1,000-stone pile
-// (stage_count(0) in src/site.h:30), 21 badges, and the Ledger below.
-// The stable badge ids are src/save.h:69-91, which that game wrote for
-// itself after gaps.md was drafted. gaps.md says fourteen badges and no
-// save at all; the game moved, and this fixture uses what it has now.
+// Rockbottom's current ledger and stable badge ids, checked 2026-12-19.
 constexpr std::array<std::string_view, 21> BADGES = {
     "splash", "upgrade", "shelf",   "no-bounce", "five",     "exact",
     "fifty-one", "sixty-five", "eighty-eight", "eighty-nine", "long",
@@ -35,7 +31,6 @@ struct Ledger {
   bool operator==(const Ledger &) const = default;
 };
 
-// The whole adoption: name the fields. No format, checksum, or file code.
 ProgressStore store_of(const Ledger &l) {
   ProgressStore store;
   store.set_counter("ledger.left", l.left);
@@ -67,7 +62,7 @@ Ledger ledger_of(const ProgressStore &store) {
     l.badges.set(i, store.has_badge(BADGES[i]));
   return l;
 }
-} // namespace
+}
 
 int main() {
   Ledger want;

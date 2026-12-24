@@ -15,11 +15,7 @@ enum class BestDirection { Higher, Lower };
 
 struct ProgressResult;
 
-// Flags, counters, bests, badges, and unlocks under stable string keys, so
-// a small game persists progress without owning a file format. Values are
-// integers; store a time in milliseconds or a distance in centimetres.
-// A key has one kind for its whole life, and a call for another kind
-// refuses rather than reinterpreting what was saved.
+// Integers only (milliseconds, centimetres); a key keeps one kind.
 class ProgressStore {
 public:
   bool set_flag(std::string_view key, bool value) {
@@ -38,7 +34,6 @@ public:
     const Entry *entry = find(key, Kind::Counter);
     return entry ? entry->value : fallback;
   }
-  // Returns the new value, or nullopt when the key isn't a counter.
   std::optional<std::int64_t> add_counter(std::string_view key,
                                           std::int64_t delta = 1) {
     if (!contains(key) && !set_counter(key, 0))
@@ -102,8 +97,6 @@ public:
   }
   bool operator==(const ProgressStore &) const = default;
 
-  // A checksummed save envelope; write it with files::write_string_atomic
-  // natively, or hand it to whatever storage the web host provides.
   [[nodiscard]] std::string encode(std::int64_t written_at) const {
     std::string payload = "afterhours-progress/1\n";
     for (const auto &[key, entry] : entries) {
@@ -246,4 +239,4 @@ inline ProgressResult ProgressStore::decode(const Envelope &envelope) {
   return {EnvelopeStatus::Ok, store, envelope.written_at};
 }
 
-} // namespace afterhours::saves
+}
