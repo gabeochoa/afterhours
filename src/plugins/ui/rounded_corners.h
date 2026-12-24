@@ -8,10 +8,14 @@ namespace ui {
 
 namespace imm {
 
-// Corner positions in the bitset. This layout is the one both backends
-// read (raylib's DrawRectangleCustom order, the sokol fan) and every UI
-// bitset reaches them unchanged, so the names must match it: bit 3 is
-// top-left, not bit 0.
+// Corner positions in the bitset: 3 top-left, 2 top-right, 1 bottom-left,
+// 0 bottom-right, on every backend and every path that reads the bits --
+// fills, outlines, uniform borders and gradient polygons. That was worth
+// doubting once (the raylib custom rectangle takes its corners
+// bottom-right first, and assuming the comments matched produced detached
+// corners), so rounded_outline_mask_test now asks all sixteen masks on
+// both backends instead of top-left alone. A caller who compensated for a
+// backend by swapping bits should stop: the names below are the mapping.
 enum CornerPosition {
   TOP_LEFT = 3,
   TOP_RIGHT = 2,
