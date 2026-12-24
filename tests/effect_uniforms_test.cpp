@@ -61,7 +61,6 @@ int main() {
   if (std::filesystem::exists("../resources/shaders/blur.fs"))
     std::filesystem::current_path("..");
 
-  // Matrix compose utilities: pure CPU checks, backend-independent.
   {
     auto near = [](float a, float b) { return std::fabs(a - b) < 1e-4f; };
     MatrixType id = matrix_identity();
