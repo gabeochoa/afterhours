@@ -121,6 +121,18 @@ Use stable `mk` identities and public component APIs. Distinguish logical Size v
 from resolved pixels, and label wrapping from flex wrapping. Default flex is NoWrap.
 Explicit font sizes, actual font variants and insets must agree between layout and paint.
 
+A UI hosted in its own `EntityHelper::ScopedCollection` lends that collection
+to everything built inside it, including game code in a button's `if`. World
+teardown or startup there (`delete_all_entities()`, starting a server) acts on
+the UI collection and can delete the UI's own singletons. Send it outside:
+
+```cpp
+if (button(ctx, mk(root, 0), "Start"))
+  ctx.defer_outside_scope([] { Server::start(); });
+```
+
+`ctx.defer()` is not this: it runs next UI frame, still inside the scope.
+
 Display type takes one `TextEffects` config for horizontal squeeze, blurred
 shadow, gradient fill and chromatic fringing. See
 [text effects](../../../docs/text-effects.md), which also covers pinned line
