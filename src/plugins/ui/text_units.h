@@ -32,7 +32,6 @@ inline bool is_extend(uint32_t cp) { return unicode::is_extend(cp); }
 inline bool is_regional(uint32_t cp) { return unicode::is_regional(cp); }
 inline bool is_space(uint32_t cp) { return unicode::is_space(cp); }
 
-// Hangul jamo classes, for the syllable rules.
 enum class Jamo { None, L, V, T, LV, LVT };
 inline Jamo jamo_of(uint32_t cp) {
   if ((cp >= 0x1100 && cp <= 0x115F) || (cp >= 0xA960 && cp <= 0xA97C))
@@ -143,8 +142,6 @@ inline size_t next_grapheme_end(std::string_view text, size_t i) {
   if (i >= text.size())
     return text.size();
   uint32_t cp = decode(text, i);
-  // CRLF is one grapheme, and other controls stand alone: backspace at
-  // the start of a line shouldn't eat the line above it.
   if (cp == '\r') {
     if (i < text.size() && text[i] == '\n')
       ++i;
@@ -169,8 +166,6 @@ inline size_t next_grapheme_end(std::string_view text, size_t i) {
     const Jamo next_jamo = jamo_of(next);
     if (joined || is_extend(next) || next == 0x200D ||
         jamo_joins(jamo, next_jamo)) {
-      // A ZWJ and a virama both reach forward: the emoji or consonant
-      // after them is part of what the reader sees as one character.
       joined = next == 0x200D || unicode::is_linker(next) || is_prepend(next);
       i = peek;
       cp = next;
@@ -231,11 +226,6 @@ std::string ellipsize_text(std::string_view text, float max_width,
   return std::string(text.substr(0, fit_text_prefix(text, room, width))) + tail;
 }
 
-// Word segments over whole graphemes, spaces and punctuation included, so
-// word motion, double-click selection and per-word animation can't drift
-// apart. `identifier` keeps underscores inside a word; `path` keeps every
-// non-space together, because a path with a CJK directory in it is still
-// one path.
 struct WordSegment {
   size_t begin = 0;
   size_t end = 0;
@@ -267,8 +257,6 @@ split_word_segments(std::string_view text, bool identifier = false,
       return Kind::Emoji;
     return Kind::Other;
   };
-  // A connector joins only what it's actually inside: don't, a Catalan middle dot,
-  // 3.14, 1,000, 12:30. A trailing full stop stays punctuation.
   const auto connector = [&](size_t i) {
     if (i == 0 || i + 1 >= graphemes.size())
       return false;
@@ -299,12 +287,7 @@ split_word_segments(std::string_view text, bool identifier = false,
               (connector(j) && j + 1 < graphemes.size() &&
                kind_of(cp_of(j + 1)) == Kind::Alnum)))
         ++j;
-      // The connector test looked one past itself, so a word never ends
-      // on one.
     }
-    // Ideographs, emoji and punctuation stand alone: without a dictionary
-    // one ideograph is the honest word stop, and it's where Alt+arrow
-    // should land in a Chinese sentence.
     out.push_back({begin, graphemes[j - 1].end,
                    path ? kind != Kind::Space
                         : kind != Kind::Space && kind != Kind::Other});
@@ -315,8 +298,6 @@ split_word_segments(std::string_view text, bool identifier = false,
 
 inline void split_words(std::string_view text, std::vector<UnitSpan> &out) {
   out.clear();
-  // Animation units keep their punctuation: "Hello," staggers as one
-  // word, and an opening bracket rides with the word it opens.
   size_t pending = std::string_view::npos;
   for (const WordSegment &seg : split_word_segments(text)) {
     if (!seg.word && seg.begin < seg.end &&

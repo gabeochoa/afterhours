@@ -139,10 +139,6 @@ inline bool is_control_codepoint(int codepoint) {
          (codepoint >= 0x80 && codepoint <= 0x9F);
 }
 
-// Is the field full, in codepoints? Bytes answer it cheaply most of the
-// time -- a text with fewer bytes than the limit can't have more
-// codepoints -- so pasting into a large field doesn't recount it per
-// character until it's actually near the limit.
 inline bool at_max_length(AnyTextInputState auto &s) {
   if (s.max_length == 0 || s.text_size() < s.max_length)
     return false;
@@ -181,8 +177,6 @@ inline void replace_text_externally(State &s, const std::string &text) {
   s.storage.insert(0, sanitize_utf8(text));
   s.cursor_position = std::min(s.cursor_position, s.text_size());
   const std::string stored = s.text();
-  // Snapped to a grapheme, not just a codepoint: a host that shortens
-  // the text under a flag emoji shouldn't leave the caret inside it.
   if (s.cursor_position > 0 && s.cursor_position < stored.size() &&
       ui::next_grapheme_end(stored, ui::prev_grapheme_start(
                                         stored, s.cursor_position)) >
@@ -245,8 +239,6 @@ inline void reset_blink(AnyTextInputState auto &s) {
   s.cursor_blink_timer = 0.0f;
 }
 
-// Does this text contain CJK? The old version said yes to any three-byte
-// UTF-8 sequence, which made most of the world's scripts CJK.
 inline bool contains_cjk(const std::string &text) {
   for (size_t i = 0; i < text.size();) {
     const auto d = ui::unicode::decode(text, i);
@@ -364,7 +356,6 @@ inline bool insert_newline(AnyTextAreaState auto &s) {
       s.line_count() >= s.area_config.max_lines) {
     return false;
   }
-  // A newline is a codepoint too. It used to walk straight past the limit.
   if (at_max_length(s))
     return false;
 
@@ -451,8 +442,6 @@ inline void move_cursor_visual_row(AnyTextAreaState auto &s, int delta,
   size_t best = 0;
   float best_dist = std::abs(want_x);
   for (size_t i = 0; i < dst.size();) {
-    // Graphemes, or Up can park the caret inside a conjunct the
-    // left/right arrows would never have stopped in.
     const size_t next = ui::next_grapheme_end(dst, i);
     const float dist =
         std::abs(want_x - measure(std::string_view(dst).substr(0, next)));

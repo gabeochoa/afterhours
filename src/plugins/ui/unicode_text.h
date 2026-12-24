@@ -1,25 +1,5 @@
 #pragma once
 
-// The Unicode answers text editing keeps needing: what a codepoint is,
-// where a word stops, and where a line may break.
-//
-// One helper on purpose. The grapheme splitter had its own combining
-// list, word motion called every non-ASCII byte a word character, and
-// wrapping only knew the ASCII space, so the same Japanese sentence was
-// one word to Alt+arrow, per-character to the emergency wrap, and
-// something else again to backspace. Everything here now reads the same
-// classes.
-//
-// Scope, honestly: this is not ICU and it isn't all of UAX #14 or #29.
-// Letters, marks and decimal digits are the full Unicode 16.0 general
-// categories, because guessing at those is how Indic vowel signs went
-// missing. The algorithms on top are the subset an editor can defend
-// without a dictionary -- ideographs stop word motion one at a time,
-// kana runs stay together, apostrophes and decimal points join what
-// they're inside, and line breaks follow the usual CJK prohibitions.
-// Thai without spaces needs a dictionary to find its words, so Thai line
-// breaks come from U+200B and the emergency wrap, and a Thai run is one
-// word to Alt+arrow. Nobody here should pretend otherwise.
 
 #include <algorithm>
 #include <cstddef>
@@ -29,15 +9,13 @@
 namespace afterhours {
 namespace ui {
 namespace unicode {
+// Not ICU/UAX-complete; unspaced Thai has no dictionary here (U+200B or emergency wrap).
 
 struct Decoded {
   uint32_t cp = 0;
   size_t length = 1;
 };
 
-// Tolerant UTF-8 decode: a truncated tail stays inside the string and an
-// invalid lead is one byte, which is what the grapheme splitter has
-// always done with text a host handed it mid-edit.
 inline Decoded decode(std::string_view s, size_t i) {
   if (i >= s.size())
     return {0, 0};
@@ -79,7 +57,7 @@ inline bool in_ranges(const Range (&ranges)[N], uint32_t cp) {
       [](uint32_t value, const Range &r) { return value < r.first; });
   return it != ranges && cp <= (it - 1)->last;
 }
-// Unicode 16.0 general categories L*, M* and Nd, as ranges.
+// Unicode 16.0 L*, M*, Nd ranges.
 inline constexpr Range kLetters[] = {
     {0x41, 0x5A}, {0x61, 0x7A}, {0xAA, 0xAA}, {0xB5, 0xB5}, {0xBA, 0xBA}, {0xC0, 0xD6},
     {0xD8, 0xF6}, {0xF8, 0x2C1}, {0x2C6, 0x2D1}, {0x2E0, 0x2E4}, {0x2EC, 0x2EC},
@@ -330,19 +308,12 @@ inline bool is_letter(uint32_t cp) { return detail::in_ranges(detail::kLetters, 
 inline bool is_mark(uint32_t cp) { return detail::in_ranges(detail::kMarks, cp); }
 inline bool is_digit(uint32_t cp) { return detail::in_ranges(detail::kDigits, cp); }
 
-// Everything that attaches to the grapheme before it: marks (Indic and
-// Thai vowel signs included, because the table is the real category),
-// ZWNJ, emoji skin tones, variation selectors, and the tag characters a
-// subdivision flag is spelled with.
 inline bool is_extend(uint32_t cp) {
   return is_mark(cp) || cp == 0x200C || (cp >= 0x1F3FB && cp <= 0x1F3FF) ||
          (cp >= 0xE0020 && cp <= 0xE007F) || (cp >= 0xE0100 && cp <= 0xE01EF);
 }
 inline bool is_regional(uint32_t cp) { return cp >= 0x1F1E6 && cp <= 0x1F1FF; }
 
-// A virama or its relatives: the consonant after one belongs to the same
-// grapheme, or backspace leaves half a conjunct behind. The Indic set
-// plus Khmer coeng, Myanmar virama and Tibetan subjoined stacks' linker.
 inline bool is_linker(uint32_t cp) {
   switch (cp) {
   case 0x094D: case 0x09CD: case 0x0A4D: case 0x0ACD: case 0x0B4D:
@@ -365,8 +336,6 @@ inline bool is_space(uint32_t cp) {
          (cp >= 0x2000 && cp <= 0x200A) || cp == 0x2028 || cp == 0x2029 ||
          cp == 0x202F || cp == 0x205F || cp == 0x3000;
 }
-// Spaces a line may break at. NBSP and the narrow one are in the name:
-// they hold "10 km" together, so they aren't here.
 inline bool is_breakable_space(uint32_t cp) {
   return is_space(cp) && cp != 0x00A0 && cp != 0x202F && cp != '\n' &&
          cp != '\r';
@@ -375,7 +344,6 @@ inline bool is_no_break(uint32_t cp) {
   return cp == 0x00A0 || cp == 0x202F || cp == 0x2060 || cp == 0xFEFF;
 }
 
-// Han, including the extensions and compatibility ideographs.
 inline bool is_ideograph(uint32_t cp) {
   return (cp >= 0x3400 && cp <= 0x4DBF) || (cp >= 0x4E00 && cp <= 0x9FFF) ||
          (cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0x20000 && cp <= 0x2FA1F) ||
@@ -395,7 +363,6 @@ inline bool is_hangul(uint32_t cp) {
          (cp >= 0xA960 && cp <= 0xA97F) || (cp >= 0xAC00 && cp <= 0xD7AF) ||
          (cp >= 0xD7B0 && cp <= 0xD7FF);
 }
-// Scripts a line may break inside without a space or a dictionary.
 inline bool is_cjk(uint32_t cp) {
   return is_ideograph(cp) || is_hiragana(cp) || is_katakana(cp) ||
          is_hangul(cp) || (cp >= 0x3100 && cp <= 0x312F) || // Bopomofo
@@ -406,10 +373,6 @@ inline bool is_emoji(uint32_t cp) {
          (cp >= 0x2300 && cp <= 0x23FF) || cp == 0x203C || cp == 0x2049;
 }
 
-// Closing punctuation, small kana and friends: a break before one of
-// these strands it at the start of a line, which is the classic kinsoku
-// mistake. The UAX #14 CL, CP, EX, NS and IS sets, in the sizes an
-// editor actually meets.
 inline bool no_break_before(uint32_t cp) {
   if (cp < 0x80)
     return cp == ')' || cp == ']' || cp == '}' || cp == '!' || cp == '?' ||
@@ -421,7 +384,6 @@ inline bool no_break_before(uint32_t cp) {
          (cp >= 0x3009 && cp <= 0x3011 && (cp & 1)) || cp == 0x3015 ||
          cp == 0x3017 || cp == 0x3019 || cp == 0x301B ||
          (cp >= 0x301E && cp <= 0x301F) ||
-         // Small kana, the prolonged sound mark and iteration marks.
          cp == 0x3041 || cp == 0x3043 || cp == 0x3045 || cp == 0x3047 ||
          cp == 0x3049 || cp == 0x3063 || cp == 0x3083 || cp == 0x3085 ||
          cp == 0x3087 || cp == 0x308E || cp == 0x3095 || cp == 0x3096 ||
@@ -436,7 +398,6 @@ inline bool no_break_before(uint32_t cp) {
          (cp >= 0xFE50 && cp <= 0xFE57) || cp == 0xFE5A || cp == 0xFE5C ||
          cp == 0xFE5E;
 }
-// Opening punctuation holds onto what follows it.
 inline bool no_break_after(uint32_t cp) {
   if (cp < 0x80)
     return cp == '(' || cp == '[' || cp == '{' || cp == '$' || cp == '#';
@@ -448,11 +409,6 @@ inline bool no_break_after(uint32_t cp) {
          cp == 0xFF62;
 }
 
-// May a line break between these two codepoints, ignoring spaces and
-// explicit opportunities, which the wrapper handles with their own
-// consuming rules? CJK breaks next to almost anything once the
-// prohibitions have had their say; a hyphen or slash breaks after
-// itself; Latin words don't break at all.
 inline bool may_break_between(uint32_t before, uint32_t after) {
   if (before == 0 || after == 0 || is_no_break(before) || is_no_break(after))
     return false;
@@ -463,8 +419,6 @@ inline bool may_break_between(uint32_t before, uint32_t after) {
     return !is_space(after);
   if (is_cjk(before) || is_cjk(after))
     return true;
-  // Halfwidth/fullwidth punctuation next to CJK is covered above; emoji
-  // sequences can break between pictures.
   return is_emoji(before) && is_emoji(after);
 }
 

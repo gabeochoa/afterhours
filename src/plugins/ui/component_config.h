@@ -230,9 +230,6 @@ struct ComponentConfig {
   // Text input: character to display instead of actual text (for passwords)
   std::optional<char> mask_char;
 
-  // Text input/area: most codepoints the field will accept by typing or
-  // paste, 0 for unlimited. Unset keeps the widget's own default (256 for
-  // a field, unlimited for an area).
   std::optional<size_t> max_length;
 
   // Text input: readonly mode (focusable, selectable, but not editable)
@@ -507,10 +504,6 @@ struct ComponentConfig {
     mask_char = c;
     return *this;
   }
-  // Codepoints, not bytes: a 10-character name field holds ten Japanese
-  // characters, where the old byte count stopped it at three and a bit.
-  // Host text longer than the limit isn't truncated -- the field just
-  // won't take more -- because silently eating a bound string is worse.
   ComponentConfig &with_max_length(size_t codepoints) {
     max_length = codepoints;
     return *this;

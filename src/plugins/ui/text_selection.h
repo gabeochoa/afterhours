@@ -181,23 +181,11 @@ struct WrappedLine {
   float width = 0.f;
 };
 
-// A place a line may end, and where the next one starts. They differ when
-// the break consumes something: the spaces it broke on, or a zero-width
-// space, which has done its job by being broken at.
 struct BreakOpportunity {
   size_t line_end;
   size_t next_begin;
 };
 
-// Break opportunities inside one source line, in order.
-//
-// Spaces are the familiar one, and they now include the ideographic space
-// and the rest of Zs rather than only ' '. U+200B is how Thai text carries
-// its own breaks, since Thai doesn't use spaces and this library doesn't
-// carry a dictionary. A hyphen or slash breaks after itself. CJK breaks
-// between characters, with the prohibitions in unicode_text.h keeping
-// closing punctuation and small kana off the start of a line and opening
-// punctuation off the end of one. NBSP holds its neighbours together.
 inline std::vector<BreakOpportunity>
 break_opportunities(std::string_view text, size_t begin, size_t end) {
   std::vector<UnitSpan> graphemes;
@@ -259,8 +247,6 @@ wrap_ranges(const std::string &text, float max_width,
           lines.push_back({begin, source_end});
           break;
         }
-        // The furthest real break that fits. Width only grows as the line
-        // does, so this is a binary search rather than a measure per word.
         size_t first = 0;
         while (first < breaks.size() &&
                (breaks[first].line_end <= begin ||
@@ -279,9 +265,6 @@ wrap_ranges(const std::string &text, float max_width,
           begin = breaks[lo - 1].next_begin;
           continue;
         }
-        // Nothing real fits: one very long word, Thai without zero-width
-        // spaces, or a box narrower than a glyph. Break between graphemes
-        // so the text still makes progress, and never inside one.
         std::vector<UnitSpan> graphemes;
         split_graphemes(
             std::string_view(text).substr(begin, source_end - begin),
@@ -303,9 +286,6 @@ wrap_ranges(const std::string &text, float max_width,
             std::string_view(text).substr(begin, line_end - begin).find_first_not_of(" \t") ==
             std::string_view::npos;
         begin = line_end;
-        // Spaces at the emergency break are still separators, not
-        // indentation for the line after them -- unless spaces are all
-        // this line had, in which case eating the rest loses source bytes.
         while (!only_spaces && begin < source_end &&
                unicode::is_breakable_space(
                    unicode::codepoint_at(text, begin)))
@@ -607,10 +587,6 @@ inline bool is_word_char(char c, WordPolicy policy = WordPolicy::Prose) {
   return false;
 }
 
-// Word motion reads the shared segments in text_units.h. The old version
-// walked bytes and called every non-ASCII one a word character, so a
-// Chinese sentence was a single word, ideographic punctuation joined
-// whatever it touched, and a caret could stop inside a grapheme.
 namespace detail_sel_words {
 inline std::vector<WordSegment> segments(std::string_view text,
                                          WordPolicy policy) {
@@ -652,8 +628,6 @@ select_word_at(std::string_view text, size_t pos,
       continue;
     if (seg.word)
       return {seg.begin, seg.end};
-    // A click on a separator selects that grapheme, never a byte of it
-    // and never the whole run of spaces around it.
     size_t at = seg.begin;
     while (at < seg.end && next_grapheme_end(text, at) <= pos)
       at = next_grapheme_end(text, at);
@@ -816,8 +790,6 @@ inline int register_click(ClickStreak &streak, float now, size_t pos) {
 }
 
 inline Range word_range_at(const std::string &text, size_t pos) {
-  // One answer for double-click everywhere; a second byte-walking copy
-  // here is exactly how the label and the field disagreed about Japanese.
   const auto [start, end] = select_word_at(text, pos);
   return Range{start, end};
 }

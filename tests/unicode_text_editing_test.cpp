@@ -1,7 +1,3 @@
-// Codepoint limits, grapheme editing, Unicode words and CJK/Thai line
-// breaks. Widths are arithmetic here -- ten pixels a grapheme -- so a
-// break either lands where the rules say or the test shows the line it
-// actually made.
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/ui/text_input/component.h>
 #include <afterhours/src/plugins/ui/text_input/text_area.h>
@@ -37,21 +33,17 @@ static ti::HasTextInputState field(const std::string &text, size_t cursor) {
 }
 
 TEST(graphemes_cover_the_scripts_that_were_missing) {
-  // What already worked, so a regression in it is visible here too.
   CHECK(graphemes("🇺🇸") == 1);
   CHECK(graphemes("🇺🇸🇫🇷") == 2);
   CHECK(graphemes("👨‍👩‍👧") == 1);
   CHECK(graphemes("é") == 1);
   CHECK(graphemes("👍🏽") == 1);
   CHECK(graphemes("1️⃣") == 1);
-  // Indic vowel signs and conjuncts: the old combining list had no
-  // Devanagari in it at all, so these came apart under the caret.
   CHECK(graphemes("कि") == 1);
   CHECK(graphemes("क्ष") == 1);
   CHECK(graphemes("नमस्ते") == 3);
   CHECK(graphemes("தமிழ்") == 3);
   CHECK(graphemes("ಕನ್ನಡ") == 3);
-  // Thai, Lao, Khmer coeng, Tibetan, a tag flag, jamo, CRLF.
   CHECK(graphemes("กิ่") == 1);
   CHECK(graphemes("ក្ក") == 1);
     CHECK(graphemes("\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F") == 1);
@@ -59,7 +51,6 @@ TEST(graphemes_cover_the_scripts_that_were_missing) {
   CHECK(graphemes("각") == 1);
   CHECK(graphemes("a\r\nb") == 3);
   CHECK(graphemes("a\nb") == 3);
-  // Controls don't swallow their neighbours.
   CHECK(graphemes("a\x01" "b") == 3);
 }
 
@@ -87,7 +78,6 @@ TEST(the_caret_and_delete_move_by_grapheme) {
 TEST(max_length_counts_codepoints_not_bytes) {
   ti::HasTextInputState s;
   s.max_length = 3;
-  // Three Japanese characters are nine bytes. The old byte count took one.
   CHECK(ti::insert_char(s, 0x8A2D)); // 設
   CHECK(ti::insert_char(s, 0x5B9A)); // 定
   CHECK(ti::insert_char(s, 0x753B)); // 画
@@ -95,7 +85,6 @@ TEST(max_length_counts_codepoints_not_bytes) {
   CHECK(s.text() == "設定画");
   CHECK(s.text_size() == 9);
 
-  // Paste stops at the same line, and a four-byte emoji is one.
   ti::HasTextInputState p;
   p.max_length = 4;
   ti::insert_pasted_text(p, "a🇺🇸bcdef"); // flag is two codepoints
@@ -107,7 +96,6 @@ TEST(max_length_counts_codepoints_not_bytes) {
   ti::insert_pasted_text(unlimited, std::string(500, 'x'));
   CHECK(unlimited.text_size() == 500);
 
-  // A newline is a codepoint too; it used to walk past the limit.
   ti::HasTextAreaState area;
   area.max_length = 2;
   CHECK(ti::insert_char(area, 'a'));
@@ -126,8 +114,6 @@ TEST(with_max_length_reaches_both_widgets_and_keeps_host_text) {
       ComponentConfig{}.with_size({pixels(220), pixels(40)}).with_max_length(3));
   auto &state = result.ent().get<ti::HasTextInputState>();
   CHECK(state.max_length == 3);
-  // The bound string isn't truncated under the host; the field just
-  // won't accept more.
   CHECK(state.text() == text);
   state.cursor_position = state.text_size();
   CHECK(!ti::insert_char(state, 'x'));
@@ -139,7 +125,6 @@ TEST(with_max_length_reaches_both_widgets_and_keeps_host_text) {
       h.context(), mk(h.root(), 1), area_text,
       ComponentConfig{}.with_size({pixels(220), pixels(100)}).with_max_length(5));
   CHECK(area.ent().get<ti::HasTextAreaState>().max_length == 5);
-  // Unset keeps each widget's own default.
   h.begin_frame();
   std::string plain;
   auto plain_r = imm::text_input(h.context(), mk(h.root(), 2), plain,
@@ -152,7 +137,6 @@ TEST(with_max_length_reaches_both_widgets_and_keeps_host_text) {
 
 TEST(alt_arrow_stops_at_ideographs) {
   const std::string text = "設定の画面";
-  // Each ideograph is a stop, in both directions.
   std::vector<size_t> ends;
   for (size_t p = 0; p < text.size();) {
     p = ts::find_word_end(text, p);
@@ -162,8 +146,6 @@ TEST(alt_arrow_stops_at_ideographs) {
   CHECK(ts::find_word_start(text, text.size()) == text.size() - 3);
   CHECK(ts::select_word_at(text, 4) == std::make_pair(size_t{3}, size_t{6}));
 
-  // Kana runs stay together, Hangul words are words, and a Latin word
-  // next to CJK doesn't absorb it.
   const std::string kana = "カタカナとひらがな";
   CHECK(ts::find_word_end(kana, 0) == std::string("カタカナ").size());
   CHECK(ts::find_word_end(kana, std::string("カタカナ").size()) == kana.size());
@@ -182,22 +164,18 @@ TEST(words_keep_what_they_are_inside) {
   CHECK(ts::find_word_end("done. Next", 0) == 4); // trailing stop isn't the word
   CHECK(ts::select_word_at("abc123 x", 2) == std::make_pair(size_t{0}, size_t{6}));
   CHECK(ts::select_word_at("café λ", 2).second == std::string("café").size());
-  // Devanagari and Arabic are words, marks and all.
   const std::string hindi = "नमस्ते दुनिया";
   CHECK(ts::find_word_end(hindi, 0) == std::string("नमस्ते").size());
   const std::string arabic = "مرحبا بالعالم";
   CHECK(ts::find_word_end(arabic, 0) == std::string("مرحبا").size());
-  // Policies still mean what they meant.
   CHECK(ts::select_word_at("alpha_beta", 7, ts::WordPolicy::Identifier) ==
         std::make_pair(size_t{0}, size_t{10}));
   CHECK(ts::select_word_at("src/設定/bar.cpp x", 5, ts::WordPolicy::Path) ==
         std::make_pair(size_t{0}, std::string("src/設定/bar.cpp").size()));
-  // A click inside a grapheme selects the grapheme, never a byte of it.
   const std::string flag = "a 🇺🇸 b";
   CHECK(ts::select_word_at(flag, 4) ==
         std::make_pair(size_t{2}, size_t{2} + std::string("🇺🇸").size()));
   CHECK(ts::word_range_at("設定", 1).end == 3);
-  // Ideographic space separates words.
   CHECK(ts::find_word_end("設定　画面", 6) == std::string("設定　画").size());
 }
 
@@ -217,7 +195,6 @@ TEST(word_units_split_cjk_and_keep_punctuation) {
 }
 
 TEST(cjk_wraps_between_characters_with_the_prohibitions) {
-  // Five characters a line, no spaces anywhere.
   const auto lines = wrap("これはテストのための文章です", 50.f);
   CHECK(lines.size() >= 3);
   for (const auto &line : lines)
@@ -227,8 +204,6 @@ TEST(cjk_wraps_between_characters_with_the_prohibitions) {
     joined += line;
   CHECK(joined == "これはテストのための文章です");
 
-  // Closing punctuation never starts a line: the wrapper pulls the
-  // previous character down with it rather than stranding the 。
   const auto punct = wrap("あいうえ。かきくけ", 40.f);
   for (const auto &line : punct) {
     CHECK(!line.starts_with("。"));
@@ -238,8 +213,6 @@ TEST(cjk_wraps_between_characters_with_the_prohibitions) {
   CHECK(punct[0] == "あいう");
   CHECK(punct[1] == "え。かき");
 
-  // Small kana and the prolonged sound mark don't start one either, and
-  // an opening bracket doesn't end one.
   const auto small = wrap("きょうはいい", 20.f);
   for (const auto &line : small)
     CHECK(!line.starts_with("ょ"));
@@ -251,15 +224,12 @@ TEST(cjk_wraps_between_characters_with_the_prohibitions) {
     CHECK(!line.ends_with("「"));
     CHECK(!line.starts_with("」"));
   }
-  // Korean breaks between syllables, Chinese between ideographs.
   CHECK(wrap("안녕하세요세계", 30.f).size() == 3);
   CHECK(wrap("你好世界这是一个测试", 40.f).size() == 3);
 }
 
 TEST(thai_and_the_explicit_opportunities) {
   const std::string zwsp = "\xE2\x80\x8B";
-  // Thai carries its breaks as zero-width spaces. The wrapper takes them
-  // and eats the mark it broke at.
   const std::string thai = "สวัสดี" + zwsp + "ชาวโลก" + zwsp + "วันนี้";
   const auto lines = wrap(thai, 60.f);
   CHECK(lines.size() == 3);
@@ -267,25 +237,20 @@ TEST(thai_and_the_explicit_opportunities) {
     CHECK(lines[0] == "สวัสดี");
     CHECK(lines[1].find(zwsp) == std::string::npos);
   }
-  // Without them there's no dictionary to consult, so the emergency
-  // wrap still makes progress between graphemes.
   const auto bare = wrap("สวัสดีชาวโลกวันนี้อากาศดี", 40.f);
   CHECK(bare.size() > 2);
   for (const auto &line : bare)
     CHECK(ten_a_grapheme(line) <= 40.f);
 
-  // Hyphens and slashes break after themselves.
   const auto hyph = wrap("well-known thing", 60.f);
   CHECK(hyph.size() >= 2);
   CHECK(hyph[0] == "well-");
   const auto slash = wrap("src/plugins/ui", 50.f);
   CHECK(slash[0] == "src/");
-  // NBSP holds "10 km" together even when a break there would fit better.
   const std::string nbsp = "go 10\xC2\xA0km now please";
   for (const auto &line : wrap(nbsp, 70.f))
     CHECK(line.find("10") == std::string::npos ||
           line.find("km") != std::string::npos);
-  // The ideographic space is a separator the break consumes.
   const auto ideo = wrap("設定　画面　です", 50.f);
   for (const auto &line : ideo)
     CHECK(!line.starts_with("　"));
@@ -299,11 +264,9 @@ TEST(ascii_wrapping_did_not_move) {
   CHECK(wrap("    indented", 1000.f)[0] == "    indented");
   CHECK(wrap("trailing   ", 1000.f)[0] == "trailing   ");
   CHECK(wrap("a\n\nb", 1000.f).size() == 3);
-  // A line of nothing but spaces still covers its source bytes.
   const auto spaces = ui::detail::wrap_lines("          ", 30.f, ten_a_grapheme);
   CHECK(!spaces.empty());
   CHECK(spaces.back().end == 10);
-  // Editor ranges: a soft CJK break consumes nothing, so the ranges tile.
   const auto ranges = ui::detail::wrap_lines("設定の画面です", 30.f, ten_a_grapheme);
   CHECK(ranges.size() == 3);
   if (ranges.size() == 3) {
