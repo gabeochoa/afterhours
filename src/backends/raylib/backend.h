@@ -727,9 +727,7 @@ struct RaylibPlatformAPI {
     const bool headless = cfg.display == DisplayMode::Headless;
     if (!headless) {
       unsigned int flags = cfg.flags;
-      // A hint, and only 4x: raylib has no spelling for 2 or 8, and no way
-      // to read back what the driver granted. Only added, never cleared, so
-      // an app that already spells the hint in flags keeps it.
+      // 4x hint only, added never cleared.
       if (normalize_msaa_samples(cfg.msaa_samples) > 1)
         flags |= raylib::FLAG_MSAA_4X_HINT;
       if (flags)

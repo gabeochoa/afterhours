@@ -1,31 +1,11 @@
-// sokol_msaa_run_test.cpp
-// Hanabi #92, the windowed half: RunConfig::msaa_samples reaches the thing
-// run() presents, and the pipelines cached along the way know which sample
-// count they were made for.
-//
-// No arguments (what CI runs): the headless run at 4x -- coverage pixels in
-// the capture, a plain render texture still 1x, the same blend state in a
-// 4x and a 1x pass, and a blur written into both shapes of destination.
-// Metal aborts on a pipeline whose sample count is not the pass's, so the
-// last two are the check and not a formality.
-//
-//   sokol_msaa_run_test --windowed <samples> <dir>
-//
-// opens a real window, draws the marks #92 is about, read the presented
-// drawable back, resizes and read it again, writing window.ppm and
-// resized.ppm plus a status file for each. The view is told its drawable is
-// not framebuffer-only first, which is the test's doing and not the
-// library's: that costs tile memory in an app that never photographs
-// itself. What comes back is MTKView's resolve, so coverage pixels in it
-// are the swapchain's and nobody else's.
+// No args: headless 4x (CI). --windowed <samples> <dir>: real window,
+// presented drawable readback (test clears framebuffer-only).
 
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
 #endif
 #if defined(__APPLE__) && !defined(AFTER_HOURS_USE_METAL)
-// The macOS window helpers (set_window_size, live-resize draw) hang off this
-// spelling, not USE_SOKOL.
 #define AFTER_HOURS_USE_METAL
 #endif
 
@@ -61,10 +41,6 @@ static void check(bool cond, const char *what) {
 static const Color BLACK{0, 0, 0, 255};
 static const Color WHITE{255, 255, 255, 255};
 
-// Small ink at the sizes the gap measured -- a radio ring, dots, a bang, a
-// chevron, an open arc -- plus diagonals long enough to count coverage on.
-// Black and white only, so any intermediate pixel in a capture is coverage
-// and nothing else.
 static void draw_marks(float w, float h) {
   afterhours::draw_rectangle(RectangleType{0, 0, w, h}, BLACK);
   for (int i = 0; i < 9; i++) {
@@ -103,8 +79,6 @@ static int intermediate(const std::vector<uint8_t> &px) {
   return n;
 }
 
-// One additive quad in whatever pass is open, back to Alpha before leaving so
-// the next pass really does ask for the state again.
 static void additive_quad() {
   afterhours::set_blend_mode(afterhours::blend::Mode::Additive);
   afterhours::draw_rectangle(RectangleType{4, 4, 24, 24},
@@ -159,8 +133,6 @@ static int headless_run() {
     check(afterhours::load_render_texture_with_samples(8, 8, 3).sample_count == 4,
           "a target's count snaps the same way");
 
-    // The same blend state, 1x after 4x and 4x after 1x. The additive quad
-    // is itself intermediate grey, so the counts are compared, not pinned.
     int coverage[3] = {-1, -1, -1};
     int pass = 0;
     for (auto *rt : {&plain, &msaa, &plain}) {
@@ -183,8 +155,6 @@ static int headless_run() {
     check(coverage[2] == coverage[0],
           "coming back to 1x draws exactly what 1x drew before");
 
-    // A blur into 1x scratch and back into 4x, in that order: the pipeline
-    // the first destination made is not the second one's.
     afterhours::begin_texture_mode(plain);
     check(afterhours::blur_render_texture(msaa, plain, 0.01f, 0.f),
           "blur into a 1x destination");
@@ -197,8 +167,6 @@ static int headless_run() {
     check(blurred.has_value() && intermediate(blurred->pixels) > 0,
           "the blurred 4x target reads back through its resolve image");
 
-    // Resize keeps the count: the replacement target is made from the old
-    // one's, and the capture follows it.
     check(g::resize_render_target(96, 80, 1), "headless resize applies");
     g::begin_frame();
     afterhours::draw_rectangle(RectangleType{0, 0, 96, 80}, BLACK);
@@ -227,8 +195,6 @@ struct DrawableShot {
   long view_samples = 0;
 };
 
-// The presented drawable, copied to shared memory on sokol's own queue so
-// the blit is ordered after the frame that filled it.
 static DrawableShot capture_drawable(const std::filesystem::path &path) {
   DrawableShot shot;
 #if defined(__APPLE__)
@@ -331,9 +297,6 @@ static int windowed_run(int samples, const std::filesystem::path &dir) {
             "the swapchain got the count run() was asked for");
       check(plain_samples == 1,
             "a plain render texture stays 1x beside that swapchain");
-      // Drawn before the first presented frame, in the other shape of pass,
-      // so a pipeline borrowed across sample counts aborts here and not in
-      // an app.
       afterhours::begin_texture_mode(plain);
       afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, BLACK);
       additive_quad();
@@ -370,8 +333,7 @@ static int windowed_run(int samples, const std::filesystem::path &dir) {
       stage = 2;
     }
     if (stage == 2) {
-      // NSApp terminate exits 0 whatever happened in here, so the verdict
-      // is said -- and failed -- before asking it to quit.
+      // NSApp terminate exits 0: fail before quit.
       std::printf("%d/%d checks passed (%d frames)\n", checks - failures,
                   checks, frames);
       std::fflush(stdout);

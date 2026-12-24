@@ -145,10 +145,6 @@ concept ColorLike = requires(C c) {
 
 namespace afterhours::graphics {
 
-// The sample counts a swapchain or render target can actually be made
-// with. A request in between rounds up (3 is a person asking for more than
-// 2), anything at or below 1 is off, and 8 is the cap -- whether 8 exists
-// at all is the device's to say, 4 is the count every backend here offers.
 inline int normalize_msaa_samples(int samples) {
   if (samples <= 1)
     return 1;
@@ -168,8 +164,6 @@ struct Config {
   bool uncapped_fps = false;
   int target_fps = 60;
   unsigned int config_flags = 0;
-  // raylib windowed only: FLAG_MSAA_4X_HINT, which is a hint and only ever
-  // 4x. The sokol count below is the exact spelling.
   bool enable_msaa = true;
   int msaa_samples = 1;
   bool audio = false;
@@ -347,16 +341,8 @@ struct RunConfig {
 
   int capture_scale = 1;
 
-  // MSAA for the thing run() presents: the sokol swapchain (and the default
-  // sgl context that draws into it), the sokol headless target, or raylib's
-  // 4x hint when this is above 1. Snapped by normalize_msaa_samples.
-  // Default 1, as Config::msaa_samples already was: turning it on moves
-  // every diagonal in every capture a consumer has baselined, so the app
-  // that wants coverage says 4. Plain load_render_texture stays 1x either
-  // way; load_msaa_render_texture is how a target asks. Raylib cannot say
-  // 2 or 8 (the hint is 4x or nothing, and a hint the driver may refuse),
-  // its headless target stays 1x, and an MSAA hint spelled in `flags`
-  // still applies -- this field only ever adds it.
+  // Sokol swapchain/headless exact, raylib 4x hint if >1. Default 1:
+  // enabling moves baselined diagonals. Plain render texture stays 1x.
   int msaa_samples = 1;
 
   float step_dt(float wall_dt, float time_scale = 1.f) const {

@@ -248,8 +248,7 @@ inline std::string separate_key(const blend::Separate &separate) {
   const auto e = [](blend::Equation equation) {
     return static_cast<int>(equation);
   };
-  // Pure before setup and after shutdown, when sgl would assert: no context
-  // is context 0, and nothing can make a pipeline then anyway.
+  // No context before setup/after shutdown: 0, sgl would assert.
   return std::to_string(g_sgl_ready ? sgl_get_context().id : 0) + ";" +
          std::to_string(f(separate.src_rgb)) + "," +
          std::to_string(f(separate.dst_rgb)) + "," +
@@ -286,12 +285,7 @@ inline void ensure_sokol_gl_and_fonts() {
   sgl_desc_t sgl_desc{};
   sgl_desc.max_vertices = 1 << 18; // 262144 vertices
   sgl_desc.max_commands = 1 << 16; // 65536 commands
-  // Said out loud rather than left at 0 for sokol_gfx to default: the
-  // default context is the swapchain's (windowed, where the environment
-  // carries RunConfig::msaa_samples) and a render texture draws through a
-  // context keyed on its own formats and count. Headless the environment
-  // stays 1x, because the target -- not the swapchain that isn't there --
-  // is what Config::msaa_samples sizes.
+  // Explicit: default context is swapchain; headless env stays 1x.
   const auto &defaults = sg_query_desc().environment.defaults;
   sgl_desc.color_format = defaults.color_format;
   sgl_desc.depth_format = defaults.depth_format;
@@ -491,13 +485,6 @@ inline void sokol_init_cb() {
   sg_desc desc{};
   desc.environment = sglue_environment();
   desc.logger.func = slog_func;
-  // sgl sample_count: the default sgl context matches the swapchain, at
-  // whatever RunConfig::msaa_samples asked for (1 unless the app said
-  // otherwise -- this comment claimed 4x for as long as the count was
-  // hardcoded to 1); an offscreen render texture draws through a context
-  // keyed on its format and sample count, shared by every texture with the
-  // same ones (see sgl_context_for in drawing_helpers.h), so each pass draws
-  // with a pipeline whose sample_count matches its target.
   apply_pool_sizes(desc);
   sg_setup(&desc);
   stm_setup();
@@ -1406,10 +1393,6 @@ struct MetalPlatformAPI {
     // works in logical (CSS) pixels; the ortho projection and input layer
     // handle the DPI conversion transparently.
     desc.high_dpi = true;
-    // MTKView owns the multisample attachment and its resolve, and remakes
-    // both at the new size, so a resize (live resize included, which just
-    // draws again) needs nothing from here. What does need care is every
-    // pipeline cached without a sample count in its key.
     desc.sample_count = normalize_msaa_samples(cfg.msaa_samples);
     if (desc.sample_count != cfg.msaa_samples)
       log_warn("RunConfig::msaa_samples {} is not a sample count; using {}",
@@ -1442,8 +1425,6 @@ struct MetalPlatformAPI {
     headless.height = cfg.height;
     headless.hidpi = cfg.capture_scale > 1;
     headless.hidpi_scale = cfg.capture_scale;
-    // The capture is the window without the window: same count, so a
-    // diagonal does not change its edges between the two.
     headless.msaa_samples = cfg.msaa_samples;
     if (!metal_backend::metal_init(headless)) {
       log_error("sokol run: headless initialisation failed");

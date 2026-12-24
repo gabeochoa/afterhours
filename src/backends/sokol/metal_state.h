@@ -80,9 +80,6 @@ struct ShaderRuntimeState {
 inline ShaderRuntimeState g_shader_runtime;
 
 struct BlurPipelineState {
-  // One pipeline per (colour format, sample count) a destination has had.
-  // A blur reads a multisampled frame into 1x scratch and writes it back,
-  // so the first destination seen is not the only shape there is.
   std::map<std::pair<int, int>, sg_pipeline> pips;
   sg_shader shader{};
   bool ready = false;

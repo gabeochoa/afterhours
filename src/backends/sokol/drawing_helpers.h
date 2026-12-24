@@ -1286,11 +1286,7 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
   sg_pixel_format depth_fmt = env.depth_format;
   if (depth_fmt == _SG_PIXELFORMAT_DEFAULT)
     depth_fmt = SG_PIXELFORMAT_DEPTH_STENCIL;
-  // 0 means "whatever presents", 1 means 1. Those used to be the same
-  // branch, which was invisible while the swapchain was hardcoded 1x and
-  // would have made every plain render texture multisampled -- with a
-  // resolve image and the bandwidth to match -- the moment an app asked
-  // for a 4x window.
+  // 0=whatever presents, 1=1 (plain textures must stay 1x).
   int sc = samples == 0 ? env.sample_count
                         : graphics::normalize_msaa_samples(samples);
   if (sc <= 0)
@@ -1540,9 +1536,6 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
 
   sgl_defaults();
   {
-    // sokol checks sample counts, so the blend pipeline belongs to this
-    // context, not to the swapchain. A 1x target used to borrow g_blend_pip,
-    // which was only the same pipeline while the window was 1x too.
     static std::unordered_map<uint32_t, uint32_t> blend_pips;
     auto it = blend_pips.find(rt.sgl_ctx_id);
     if (it == blend_pips.end()) {
