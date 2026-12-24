@@ -76,12 +76,7 @@ struct FONSquad
 {
 	float x0,y0,s0,t0;
 	float x1,y1,s1,t1;
-	// afterhours: the atlas refused this glyph, so the quad is the box that
-	// stands in for it rather than a glyph image. Its UVs name the reserved
-	// white texel, which makes it a solid block to a reader that does not
-	// look; one that does draws the outline. Zero for a real glyph, and for
-	// a refused space, which has an advance and no ink either way.
-	int substitute;
+	int substitute; // afterhours: UVs name the white texel; readers draw the outline
 };
 typedef struct FONSquad FONSquad;
 
@@ -1252,21 +1247,7 @@ static void fons__getQuad(FONScontext* stash, FONSfont* font,
 	q->substitute = 0;
 }
 
-// afterhours: a glyph the atlas refused.
-//
-// fons__getGlyph returning NULL used to mean no quad and no advance, so the
-// character was absent and everything after it moved up to close the gap --
-// indistinguishable from text that was never there, and disagreeing with the
-// width fonsTextAdvance measured for the same string. Every other typographic
-// system draws a substitute for exactly this reason.
-//
-// The box is not in the atlas and cannot be: the atlas being full is the
-// condition, and a reserved .notdef at one size is the wrong size at every
-// other. It is drawn from the white rect fons__addWhiteRect puts at 0,0 before
-// any glyph, so it costs no atlas space at all. Advance, kerning and spacing
-// are the ones fons__getQuad would have applied, read from the font the way
-// fonsTextAdvance reads them, so drawn and measured widths agree at the cap
-// as they do below it.
+// afterhours: a refused glyph keeps its real advance and draws a box from the reserved white rect, so it needs no atlas space.
 static int fons__invisible(unsigned int codepoint)
 {
 	return codepoint <= 0x20 || codepoint == 0x7f || codepoint == 0xa0 ||
@@ -1313,8 +1294,7 @@ static int fons__substituteQuad(FONScontext* stash, FONSfont* font,
 		float adv = fons__tt_getGlyphKernAdvance(&font->font, prevGlyphIndex, g) * scale;
 		*x += (int)(adv + spacing + 0.5f);
 	}
-	// The cached glyph's own quantisation, so this is the advance the glyph
-	// would have had and not a nearby one.
+	// Match the cached glyph quantisation exactly.
 	advance_px = (int)((short)(render_scale * advance * 10.0f) / 10.0f + 0.5f);
 	left = *x;
 	*x += advance_px;
@@ -1322,7 +1302,6 @@ static int fons__substituteQuad(FONScontext* stash, FONSfont* font,
 		q->x0 = q->x1 = left;
 		return 0;
 	}
-	// A combining mark advances nothing and still has to be seen.
 	width = advance_px > 2 ? (float)(advance_px - 2) : size * 0.35f;
 	if (width < 2.0f) width = 2.0f;
 	height = font->ascender * size * 0.85f;
@@ -1383,8 +1362,7 @@ static void fons__drawQuad(FONScontext* stash, const FONSquad* q, unsigned int c
 	fons__vertex(stash, q->x1, q->y1, q->s1, q->t1, color);
 }
 
-// The substitute as an outline rather than the solid block its UVs would give:
-// a box is the recognisable failure, a filled rectangle is a redaction.
+// Four bars, not the solid block the white UVs would give.
 static void fons__drawSubstitute(FONScontext* stash, const FONSquad* q, unsigned int color)
 {
 	float top = q->y0 < q->y1 ? q->y0 : q->y1;
@@ -1556,9 +1534,6 @@ FONS_DEF int fonsTextIterNext(FONScontext* stash, FONStextIter* iter, FONSquad* 
 			fons__getQuad(stash, iter->font, iter->prevGlyphIndex, glyph, iter->scale, iter->spacing, &iter->nextx, &iter->nexty, quad);
 			iter->prevGlyphIndex = glyph->index;
 		} else {
-			// A quad with substitute set, and the advance the glyph would have
-			// had. Returning the previous quad unchanged, which is what this
-			// did, handed every CPU reader a stale glyph to copy.
 			fons__substituteQuad(stash, iter->font, iter->prevGlyphIndex,
 								 iter->codepoint, iter->isize, iter->scale,
 								 iter->spacing, &iter->nextx, &iter->nexty, quad,

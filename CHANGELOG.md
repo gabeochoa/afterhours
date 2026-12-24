@@ -56,7 +56,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ### Behaviour
 
-- **A glyph the sokol font atlas refused draws as a box.** At the 4096 cap it used to emit no quad and no advance, so the character was absent and the line closed up over room measurement had reserved. Fontstash now stands an outlined substitute in, drawn from the reserved white texel so it costs no atlas space, with the glyph's own advance, kerning and spacing; a refused space keeps its advance and no ink. The iterator hands CPU readers the box instead of the previous quad unchanged, so text effects, strokes, CPU images and glyph data show it too, and right/centre alignment measures advances rather than the short bounds. Covered by `sokol_atlas_tofu_test`.
+- **A glyph the sokol font atlas refused draws as a box** at its own advance, and CPU text readers synthesize the same hollow outline instead of copying a stale quad.
 
 - **Bundled default font reloads across GL context shutdown.** `bundled_default_font()` is invalidated via `graphics::context_epoch()` on raylib shutdown/close, and `font_display_scale()` only applies DPI scale with `FLAG_WINDOW_HIGHDPI`. Covered by `default_font_test` and `font_display_size_test`.
 - **E2E mouse-down polls mark injected presses read.** Raylib `input::is_mouse_button_down` and `test_input::is_mouse_button_down` now delegate through `input_injector`, so polling button-down no longer leaves an injected press unread. Covered by `e2e_unread_press_test`.

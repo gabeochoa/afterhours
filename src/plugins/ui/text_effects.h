@@ -340,8 +340,6 @@ inline std::optional<Collected> collect_glyphs(Font font,
     const int h = static_cast<int>(std::lround(quad.y1 - quad.y0));
     if (w <= 0 || h <= 0)
       continue;
-    // A refused glyph is a box, not atlas pixels: an effected line shows the
-    // failure the plain path shows instead of quietly losing the character.
     if (!quad.substitute &&
         (!atlas || sx < 0 || sy < 0 || sx + w > atlas_w || sy + h > atlas_h)) {
       complete = false;

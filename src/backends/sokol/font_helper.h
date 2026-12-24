@@ -234,11 +234,7 @@ inline std::size_t font_atlas_bytes() {
   return font_atlas_bytes(graphics::metal_detail::g_fons_ctx);
 }
 
-// The box fontstash stands in for a glyph the atlas refused, for the readers
-// that copy glyphs out of the atlas on the CPU. Those quads carry the reserved
-// white texel, so copying one the usual way -- quad width bytes from the quad's
-// UV -- reads whatever glyphs sit beside the white rect, and at the atlas edge
-// reads past it. Same outline and same thickness as fons__drawSubstitute.
+// CPU readers must synthesize this outline instead of copying beside the reserved white texel.
 inline bool glyph_substitute_ink(int x, int y, int width, int height) {
   if (width <= 0 || height <= 0 || x < 0 || y < 0 || x >= width || y >= height)
     return false;

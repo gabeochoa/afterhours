@@ -1,10 +1,4 @@
-// A glyph the atlas refused draws a box (hanabi #353).
-//
-// Before this it drew nothing and advanced nothing, so the character was
-// absent and the rest of the line closed up over the gap -- while measurement,
-// which reads font advances, had reserved room for it. The atlas here is 16x16
-// with the expanding callback replaced, which is the 4096 cap at a size a test
-// can reach: no 32px glyph fits in it at all.
+// Headless Metal with a 16x16 atlas, so the cap is reachable in a test.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -63,6 +57,13 @@ static float advance(FONScontext *ctx, int font, const char *text, float size,
   return fonsTextAdvance(ctx, text, nullptr);
 }
 
+static int boxes(const std::vector<Step> &steps) {
+  int count = 0;
+  for (const auto &step : steps)
+    count += step.quad.substitute ? 1 : 0;
+  return count;
+}
+
 static bool ink(const afterhours::RGBACapture &shot, int x, int y) {
   if (x < 0 || y < 0 || x >= shot.width || y >= shot.height)
     return false;
@@ -92,10 +93,7 @@ int main() {
   const auto roomy = walk(ctx, font.id, text, 32.f);
   check(!roomy.empty() && roomy.back().to == measured,
         "a roomy atlas draws the width it measures");
-  bool any_substitute = false;
-  for (const auto &step : roomy)
-    any_substitute = any_substitute || step.quad.substitute;
-  check(!any_substitute, "and no box stands in for a glyph that fitted");
+  check(boxes(roomy) == 0, "and no box stands in for a glyph that fitted");
 
   check(fonsResetAtlas(ctx, 16, 16) != 0, "atlas resets to nothing");
   int refused = 0;
@@ -112,15 +110,11 @@ int main() {
   check(full.size() == roomy.size(), "every codepoint still yields a step");
   check(!full.empty() && full.back().to == measured,
         "drawn width at the cap is the measured width, gap included");
-  int boxes = 0;
-  for (const auto &step : full)
-    boxes += step.quad.substitute ? 1 : 0;
-  std::printf("%d of %zu codepoints drew as boxes\n", boxes, full.size());
-  check(boxes == static_cast<int>(full.size()) - 2,
+  const int box_count = boxes(full);
+  std::printf("%d of %zu codepoints drew as boxes\n", box_count, full.size());
+  check(box_count == static_cast<int>(full.size()) - 2,
         "every refused letter is a box and the two spaces are not");
 
-  // A space is four transparent pixels and fits an atlas no letter does, so
-  // fill what is left with small glyphs before asking about one.
   for (float size = 5.f; size <= 20.f; size += 1.f)
     walk(ctx, font.id, "abcdefghijklmnopqrstuvwxyz", size);
   const auto spaced = walk(ctx, font.id, "A B", 33.f, 5.f);
@@ -142,7 +136,6 @@ int main() {
   check(!right.empty() && right.back().to == 200.f,
         "right alignment lands on its edge instead of the short bounds");
 
-  // Pixels: an outline where the letters should be, hollow in the middle.
   const auto boxes_at = walk(ctx, font.id, "HI", 40.f, 0.f,
                              FONS_ALIGN_LEFT | FONS_ALIGN_TOP, 10.f, 10.f);
   g::begin_frame();
@@ -170,7 +163,6 @@ int main() {
     check(lit > 100, "a refused string is visible at all");
   }
 
-  // The CPU readers, which used to be handed the previous quad unchanged.
   auto image = afterhours::make_image(120, 64, Color{0, 0, 0, 255});
   check(image.has_value() &&
             afterhours::draw_text_ex(*image, font, "HI", Vector2Type{10, 10},
@@ -195,10 +187,7 @@ int main() {
 
   check(fonsResetAtlas(ctx, 2048, 2048) != 0, "atlas restores");
   const auto again = walk(ctx, font.id, text, 32.f);
-  bool boxes_left = false;
-  for (const auto &step : again)
-    boxes_left = boxes_left || step.quad.substitute;
-  check(!boxes_left && again.back().to == measured,
+  check(boxes(again) == 0 && again.back().to == measured,
         "room again means real glyphs again, at the same width");
 
   g::shutdown();

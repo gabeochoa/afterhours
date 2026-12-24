@@ -330,11 +330,7 @@ inline void ensure_sokol_gl_and_fonts() {
     return;
   }
 
-  // Fontstash drops glyph images that cannot fit, then retries the
-  // failed glyph after the error callback. Expanding here makes the
-  // retry succeed and the glyph draw; a full-at-cap atlas draws the box
-  // fontstash stands in for a refused glyph. Measurement reads font advances separately, so
-  // exhaustion never shortened layout even before this recovery.
+  // Fontstash retries the failed glyph after this callback expands the atlas; at the cap it draws a box.
   fonsSetErrorCallback(
       g_fons_ctx,
       [](void *, int error, int) {

@@ -48,9 +48,7 @@ per-codepoint run splitting for fallback, and which has no dynamic atlas to
 recover. Direct Fontstash bounds/drawing APIs and the Sokol spacing argument
 retain their existing behavior.
 
-A glyph the atlas itself refused -- the cap, or fragmentation below it -- draws
-an outlined box at the glyph's own advance (hanabi #353). It is not an atlas
-glyph, because a full atlas is the condition: the box comes from the white rect
-reserved before any glyph, and `FONSquad::substitute` says so to the CPU readers
-that copy glyphs out of the atlas. Direct `fonsTextBounds` still answers for the
-atlas alone; measurement and alignment go through advances.
+A glyph the atlas refused draws an outlined box at its own advance, using the
+reserved white rect rather than atlas space. `FONSquad::substitute` tells CPU
+readers to synthesize it. Direct `fonsTextBounds` still answers for the atlas
+alone; measurement and alignment use advances.
