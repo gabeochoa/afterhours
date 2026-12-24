@@ -106,6 +106,28 @@ own only when you want UI actions fused with your game bindings.
 | `children()` | Shrink-wrap to content |
 | `expand(weight)` / `flex_grow(weight)` | Fill remaining space proportionally |
 
+### Explicit rectangles and first-frame focus
+
+A screen whose geometry already exists -- an SVG export, a legacy absolute
+layout -- does not need to be re-expressed as flex. `with_rect({x, y, w, h})`
+places a control in immediate-parent pixels (screen pixels under the UI root),
+clears any margin that would offset it, and lets composite controls arrange
+their own insides:
+
+```cpp
+slider(ctx, mk(root, 0), volume,
+       ComponentConfig{}.with_label("Volume").with_rect({80, 120, 420, 44}));
+checkbox(ctx, mk(root, 1), fullscreen,
+         ComponentConfig{}.with_label("Fullscreen").with_rect({80, 190, 420, 44}));
+dropdown(ctx, mk(root, 2), languages, language,
+         ComponentConfig{}.with_label("Language").with_rect({80, 260, 420, 44}));
+```
+
+Keyboard/gamepad-first screens set `ctx.show_initial_focus = true` so the
+grabbed control wears its ring on frame 1. Do not force `has_interacted`: no
+interaction happened, and other systems read that bit literally. After real
+input arrives the ordinary focus-visible rules take over.
+
 ## Composition and lifetime
 
 `vsplit`/`hsplit` return regions from a list of Sizes; the cross axis fills the
