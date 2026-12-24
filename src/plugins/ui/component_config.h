@@ -826,12 +826,6 @@ struct ComponentConfig {
     focus_scope = scope;
     return *this;
   }
-  /// One Tab stop for the focusable descendants: arrows along this
-  /// container's flex direction move real focus between them, Tab moves
-  /// between groups and ordinary controls, and clicking a member still
-  /// focuses that member. The group root itself is not a stop, in the same
-  /// way a toolbar is not a button. Unlike a tray, no child is stamped
-  /// SkipWhenTabbing; membership is worked out from the tree each frame.
   ComponentConfig &with_focus_group(bool group = true) {
     focus_group = group;
     return *this;

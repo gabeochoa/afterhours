@@ -703,13 +703,6 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
       context.set_active(context.ROOT);
     }
     if (!context.focused_ids.contains(context.focus_id)) {
-      // A tray's child or a group root can hold focus from a click without
-      // being focusable in its own right. Land on the stop it belongs to,
-      // rather than on whatever held focus last frame -- clicking a
-      // segment used to hand focus back to the button before it.
-      // The tray itself when it's an eligible control, since a group's
-      // order may still name the member that was remembered before the
-      // click; the stop it belongs to otherwise.
       EntityID target = context.focus_owner(context.focus_id);
       if (!context.focused_ids.contains(target))
         target = context.tab_stop_for(context.focus_id, context.focus_order);
@@ -722,10 +715,6 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
       }
       context.set_focus(target, FocusSource::Grab);
     }
-    // A clicked group member isn't the stop the order was built with, so
-    // the slot has to come from its group. Without that, removing the
-    // clicked control next frame dropped focus instead of landing beside
-    // where it had been.
     const EntityID stop =
         context.tab_stop_for(context.focus_id, context.focus_order);
     const auto it = std::find(context.focus_order.begin(),
@@ -1178,9 +1167,7 @@ struct CloseDropdownOnClickOutside : System<HasDropdownState, UIComponent> {
 // Single source of truth for "can this widget take focus?" - shared by
 // HandleTabbing and the FollowsMostRecentInput hover arbitration so the two can
 // never drift. Focusable <=> has a click, drag or left/right listener, not SkipWhenTabbing,
-// not ShouldHide, was rendered this frame, and input is allowed. Every focus
-// group member qualifies, which is what keeps hover and clicks working on
-// them; a tray's children and a group root don't.
+// not ShouldHide, rendered, input allowed; group members yes, tray children/root no.
 template <typename InputAction>
 bool can_be_focused(UIContext<InputAction> &ctx, const Entity &e) {
   return !e.hasTag(UITag::DrawOnly) && ctx.is_tab_focusable(e);
@@ -1206,17 +1193,11 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
   virtual void for_each_with(Entity &entity, UIComponent &,
                              float) override {
     if (!can_be_focused(*context, entity)) {
-      // Whoever holds focus still gets asked about Tab. A control that was
-      // disabled into a group, made skip-tabbing, or gated behind a modal
-      // otherwise leaves nobody to move focus off it, and Tab does nothing
-      // until something else is clicked.
       if (context->has_focus(entity.id))
         context->process_tabbing(entity.id);
       return;
     }
 
-    // Valid things to tab to, group members included, so focused_ids holds
-    // the clicked member and the frame end doesn't evict it.
     context->try_to_grab(entity.id);
     context->process_tabbing(entity.id);
   }
@@ -1251,15 +1232,6 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
       if (!child_opt.has_value())
         continue;
       Entity &child = child_opt.asE();
-      // Nothing is stamped on the child. Being a tray's child is already
-      // what keeps it out of the Tab list (is_tab_focusable asks the
-      // parent), so the tray doesn't need a tag that outlives it.
-      //
-      // with_skip_tabbing(true) is the caller's word and it wins here too:
-      // a control the app took off the keyboard isn't somewhere arrows or
-      // Enter should still reach. The manual SkipWhenTabbing component is
-      // deliberately not that signal, since segmented control and rating
-      // put it on their own segments and stars.
       if (child.has<HasClickListener>() && child.has<UIComponent>() &&
           child.get<UIComponent>().was_rendered_to_screen &&
           !child.get<UIComponent>().skip_when_tabbing &&
@@ -1279,9 +1251,7 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
     int count = (int)tray.navigable_children.size();
     tray.selection_index = std::clamp(tray.selection_index, 0, count - 1);
 
-    // Follow the mouse. Tray children aren't focusable in their own right,
-    // so the usual hover focus path cannot reach them -- without this, clicking or
-    // hovering an item leaves selection_index on the previous one and the next
+    // Follow the mouse, or hovering an item leaves selection_index on the previous one and the next
     // arrow press jumps somewhere unrelated.
     for (int i = 0; i < count; i++) {
       const EntityID cid = tray.navigable_children[(size_t)i];

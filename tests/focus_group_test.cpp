@@ -1,10 +1,3 @@
-// Focus groups and visual tab order (WM Top25 #8's remainder, D38).
-//
-// The behaviour under test is sequences, so nearly every case drives the
-// real action path and checks where focus is afterwards rather than reading
-// a list and hoping. Trays get their own cases at the end: D38 was partly
-// about their structural skipping, and segmented control and rating are the
-// composites that must not break.
 
 #include "ui_test_harness.h"
 
@@ -12,9 +5,6 @@
 #include <afterhours/src/plugins/ui/text_input/component.h>
 
 #include <array>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -40,7 +30,6 @@ Entity *by_name(ImmTestHarness &h, const char *name) {
   return cmp ? &UICollectionHolder::getEntityForID(cmp->id).asE() : nullptr;
 }
 
-// HandleTabbing without the singleton, in the order the real pass runs it.
 void run_tabbing(ImmTestHarness &h) {
   auto &ctx = h.context();
   HandleTabbing<Action> tabbing;
@@ -73,8 +62,6 @@ struct Screen {
   std::vector<EntityID> items;
 };
 
-// Before, a row toolbar, after. `build` is the source order of the toolbar's
-// mk indices, so a case can reorder the tree without changing identity.
 Screen build_screen(ImmTestHarness &h, std::vector<int> build = {0, 1, 2},
                     int skip = -1, int disabled = -1) {
   auto &ctx = h.context();
@@ -124,7 +111,6 @@ TEST(a_group_is_one_stop_and_arrows_walk_it) {
   key(ctx, Action::WidgetLeft);
   CHECK(ctx.has_focus(s.items[2]));
 
-  // Tab leaves from wherever the arrows got to, and comes back there.
   tab(ctx);
   CHECK(ctx.has_focus(s.after));
   CHECK(ctx.build_tab_order() ==
@@ -134,8 +120,6 @@ TEST(a_group_is_one_stop_and_arrows_walk_it) {
   shift_tab(ctx);
   CHECK(ctx.has_focus(s.before));
 
-  // Down crosses a row rather than walking it, since arrows_tab still owns
-  // the axis the group didn't ask for.
   ctx.set_focus(s.items[1]);
   key(ctx, Action::WidgetDown);
   CHECK(ctx.has_focus(s.after));
@@ -156,8 +140,6 @@ TEST(a_column_group_keeps_up_and_down_and_ignores_arrows_tab) {
   auto after = button(ctx, mk(h.root(), 2), box());
   h.layout_only();
 
-  // An app that took the arrows over wholesale still gets the arrows it
-  // asked this group for, exactly as it would from a tray.
   ctx.theme.arrows_tab = false;
   ctx.set_focus(before.ent().id);
   key(ctx, Action::WidgetDown);
@@ -184,15 +166,12 @@ TEST(a_held_arrow_steps_once_per_frame) {
   auto &ctx = h.context();
   const Screen s = build_screen(h);
   ctx.set_focus(s.items[0]);
-  // A real held key arrives as the press and the repeat together, and
-  // HandleTabbing goes on to visit the control focus moved to.
   ctx.last_action = Action::WidgetRight;
   ctx.all_actions_repeat[magic_enum::enum_index<Action>(Action::WidgetRight)
                              .value()] = true;
   run_tabbing(h);
   CHECK(ctx.has_focus(s.items[1]));
 
-  // The repeat alone still walks, so holding the arrow isn't dead.
   ctx.focused_ids.clear();
   ctx.all_actions_repeat[magic_enum::enum_index<Action>(Action::WidgetRight)
                              .value()] = true;
@@ -224,9 +203,6 @@ TEST(clicking_a_member_focuses_it_and_the_frame_end_keeps_it) {
 
   EndUIContextManager<Action>{}.for_each_with(h.context_entity(), ctx, .016f);
   CHECK(ctx.has_focus(s.items[1]));
-  // The order was built before the click, so it named the first member. The
-  // slot still has to be the group's, or removing this control next frame
-  // would drop focus instead of landing beside it.
   CHECK(ctx.prev_focus_index == 1);
   CHECK(ctx.build_tab_order() ==
         std::vector<EntityID>({s.before, s.items[1], s.after}));
@@ -255,15 +231,12 @@ TEST(the_memory_is_identity_not_an_index) {
   ctx.set_focus(s.items[1]);
   ctx.set_focus(s.before);
 
-  // Same four controls, built backwards. An index would now name item 2.
   s = build_screen(h, {3, 2, 1, 0});
   CHECK(ctx.focus_group_members(s.group) ==
         std::vector<EntityID>({s.items[3], s.items[2], s.items[1], s.items[0]}));
   tab(ctx);
   CHECK(ctx.has_focus(s.items[1]));
 
-  // A memory that stopped being a member falls back to the first, and a
-  // reset forgets it altogether.
   ctx.set_focus(s.before);
   s = build_screen(h, {3, 2, 1, 0}, /*skip=*/1);
   CHECK(ctx.build_tab_order() ==
@@ -286,9 +259,6 @@ TEST(skip_tabbing_and_disabled_members_are_not_reachable) {
   key(ctx, Action::WidgetRight);
   CHECK(ctx.has_focus(s.items[3]));
 
-  // Focus parked on a member that has since been disabled: Tab moves
-  // relative to the group rather than to the front of the screen, and an
-  // arrow repairs to the stop instead of stepping from nowhere.
   s = build_screen(h, {0, 1, 2, 3});
   ctx.set_focus(s.items[2]);
   s = build_screen(h, {0, 1, 2, 3}, -1, /*disabled=*/2);
@@ -302,8 +272,6 @@ TEST(skip_tabbing_and_disabled_members_are_not_reachable) {
   key(ctx, Action::WidgetRight);
   CHECK(ctx.has_focus(s.items[0]));
 
-  // Skip-tabbing takes the control out of can_be_focused entirely, which
-  // used to mean nobody was left to ask about Tab.
   s = build_screen(h, {0, 1, 2, 3});
   ctx.set_focus(s.items[1]);
   s = build_screen(h, {0, 1, 2, 3}, /*skip=*/1);
@@ -362,8 +330,6 @@ TEST(a_scope_inside_a_group_gets_its_own_stop) {
   auto after = button(ctx, mk(h.root(), 2), box());
   h.layout_only();
 
-  // One stop for the group's outside members and one for the scope's, or
-  // whichever slice didn't hold the memory would be unreachable.
   CHECK(ctx.build_tab_order() == std::vector<EntityID>({before.ent().id, a.ent().id,
                                                         b.ent().id, after.ent().id}));
   ctx.set_focus(b.ent().id);
@@ -459,8 +425,6 @@ TEST(a_segmented_control_in_a_toolbar_keeps_its_arrows) {
   auto after = button(ctx, mk(h.root(), 1), box());
   h.layout_only();
 
-  // One stop for the toolbar, and the segmented control is a member of it
-  // rather than three segments loose in the order.
   CHECK(ctx.focus_group_members(group.ent().id) ==
         std::vector<EntityID>({first.ent().id, seg.ent().id, last.ent().id}));
   CHECK(ctx.build_tab_order() ==
@@ -469,8 +433,6 @@ TEST(a_segmented_control_in_a_toolbar_keeps_its_arrows) {
   ctx.set_focus(first.ent().id);
   key(ctx, Action::WidgetRight);
   CHECK(ctx.has_focus(seg.ent().id));
-  // This Right belongs to the segmented control, so it has to still be
-  // there when the tray system runs.
   key(ctx, Action::WidgetRight);
   CHECK(ctx.has_focus(seg.ent().id));
   CHECK(ctx.last_action == Action::WidgetRight);
@@ -553,8 +515,6 @@ TEST(config_overrides_carry_the_group_and_inheritance_does_not) {
   ComponentConfig base;
   base.apply_overrides_from(ComponentConfig{}.with_focus_group());
   CHECK(base.is_focus_group());
-  // A composite shouldn't hand its own group down to its internals, for the
-  // same reason a focus scope isn't inherited.
   CHECK(!ComponentConfig::inherit_from(base).is_focus_group());
 }
 
@@ -578,7 +538,6 @@ TEST(initial_focus_lands_on_the_first_stop) {
   CHECK(ctx.has_focus(first.ent().id));
   CHECK(!ctx.has_interacted); // a grab still isn't an interaction
 
-  // And with no initial focus asked for, Tab is what starts it.
   ImmTestHarness h2;
   auto &ctx2 = h2.context();
   ctx2.grab_initial_focus = false;
@@ -595,8 +554,6 @@ TEST(visual_order_reads_rows_and_tree_stays_the_default) {
   ImmTestHarness h;
   auto &ctx = h.context();
   h.begin_frame();
-  // Built bottom-right, top-right, bottom-left, top-left, with the top
-  // right a few pixels lower than its neighbour.
   auto br = button(ctx, mk(h.root(), 0),
                    box(120.f, 36.f).with_absolute_position(300.f, 120.f));
   auto tr = button(ctx, mk(h.root(), 1),
@@ -636,7 +593,6 @@ TEST(a_tall_control_does_not_bridge_the_rows_beside_it) {
                   box(110.f, 34.f).with_absolute_position(170.f, 158.f));
   h.layout_only();
   ctx.tab_order_mode = TabOrderMode::Visual;
-  // One row spanning the card would put d before c, since they share an x.
   CHECK(ctx.build_tab_order() ==
         std::vector<EntityID>({tall.ent().id, a.ent().id, b.ent().id,
                                c.ent().id, d.ent().id}));
@@ -648,7 +604,6 @@ TEST(visual_order_believes_transforms_and_the_tree_breaks_ties) {
   h.begin_frame();
   auto high = button(ctx, mk(h.root(), 0),
                      box(110.f, 34.f).with_absolute_position(60.f, 40.f));
-  // Laid out beside `high`, drawn two rows lower.
   auto panel = div(ctx, mk(h.root(), 1),
                    box(200.f, 60.f)
                        .with_absolute_position(240.f, 40.f)
@@ -656,7 +611,6 @@ TEST(visual_order_believes_transforms_and_the_tree_breaks_ties) {
   auto moved = button(ctx, mk(panel.ent(), 0), box(110.f, 34.f));
   auto middle = button(ctx, mk(h.root(), 2),
                        box(110.f, 34.f).with_absolute_position(60.f, 100.f));
-  // Exactly on top of each other: position can't answer, so the tree does.
   auto tie_first = button(ctx, mk(h.root(), 3),
                           box(110.f, 34.f).with_absolute_position(60.f, 250.f));
   auto tie_second = button(ctx, mk(h.root(), 4),
@@ -679,7 +633,6 @@ TEST(visual_order_walks_a_group_the_way_it_looks) {
                        .with_absolute_position(60.f, 110.f)
                        .with_flex_direction(FlexDirection::Row)
                        .with_focus_group());
-  // Absolute members, built right to left.
   std::vector<EntityID> items(3, -1);
   for (int i = 0; i < 3; ++i)
     items[static_cast<std::size_t>(i)] =
@@ -722,8 +675,6 @@ TEST(a_tray_is_one_stop_on_its_first_frame_and_stamps_nothing) {
   auto after = button(ctx, mk(h.root(), 1), box());
   h.layout_only();
 
-  // HandleTrayNavigation hasn't run yet. When it was the system stamping
-  // SkipWhenTabbing, this first frame offered all three children.
   CHECK(ctx.build_tab_order() ==
         std::vector<EntityID>({t.ent().id, after.ent().id}));
 
@@ -735,8 +686,6 @@ TEST(a_tray_is_one_stop_on_its_first_frame_and_stamps_nothing) {
   for (EntityID id : items)
     CHECK(UICollectionHolder::getEntityForID(id).asE().is_missing<SkipWhenTabbing>());
 
-  // Nothing persists, so a container that stops being a tray gives its
-  // children back to the Tab list their configs asked for.
   t.ent().removeComponentIfExists<HasTray>();
   CHECK(ctx.build_tab_order().size() == 5);
   for (EntityID id : items)
@@ -809,8 +758,6 @@ TEST(clicking_a_segment_lands_on_the_segmented_control) {
   nav.for_each_with(seg.ent(), seg.ent().get<UIComponent>(),
                     seg.ent().get<HasTray>(), .016f);
   EndUIContextManager<Action>{}.for_each_with(h.context_entity(), ctx, .016f);
-  // The tray, not the button that held focus before the click, and the
-  // toolbar remembers the control rather than the segment inside it.
   CHECK(ctx.has_focus(seg.ent().id));
   CHECK(seg.ent().get<HasTray>().selection_index == 2);
   CHECK(ctx.build_tab_order() ==
@@ -876,9 +823,6 @@ TEST(a_mirrored_row_arrows_the_way_it_looks) {
 
 namespace {
 
-// The scene the PR picture comes from, so the pixels below and the picture
-// can't describe different things. Tab goes through the toolbar, Right
-// moves to Link, Tab leaves for Share, and Shift+Tab comes back to Link.
 struct Shot {
   EntityID ringed;
   RectangleType rect;
@@ -888,26 +832,6 @@ Shot build_shot(ImmTestHarness &h) {
   auto &ctx = h.context();
   ctx.theme.focus = Color{96, 180, 255, 255};
   h.begin_frame();
-  div(ctx, mk(h.root(), 0),
-      ComponentConfig{}
-          .with_size(ComponentSize{pixels(800.f), pixels(600.f)})
-          .with_absolute_position(0.f, 0.f)
-          .with_custom_background(Color{17, 21, 30, 255})
-          .disable_rounded_corners());
-  label(ctx, mk(h.root(), 1), "Focus groups",
-        ComponentConfig{}
-            .with_size(ComponentSize{pixels(400.f), pixels(44.f)})
-            .with_absolute_position(56.f, 72.f)
-            .with_font_size(pixels(34.f))
-            .with_custom_text_color(Color{238, 242, 250, 255}));
-  label(ctx, mk(h.root(), 2),
-        "Tab reaches the toolbar once. Arrows move inside it.",
-        ComponentConfig{}
-            .with_size(ComponentSize{pixels(650.f), pixels(30.f)})
-            .with_absolute_position(56.f, 128.f)
-            .with_font_size(pixels(19.f))
-            .with_custom_text_color(Color{158, 170, 188, 255}));
-
   const auto plain = [](const char *text, float x) {
     return ComponentConfig{}
         .with_size(ComponentSize{pixels(104.f), pixels(52.f)})
@@ -945,13 +869,6 @@ Shot build_shot(ImmTestHarness &h) {
             .id);
   }
   auto share = button(ctx, mk(h.root(), 5), plain("Share", 640.f));
-  label(ctx, mk(h.root(), 6),
-        "Tab, Right three times, Tab to Share, Shift+Tab: Link again.",
-        ComponentConfig{}
-            .with_size(ComponentSize{pixels(650.f), pixels(30.f)})
-            .with_absolute_position(56.f, 350.f)
-            .with_font_size(pixels(19.f))
-            .with_custom_text_color(Color{158, 170, 188, 255}));
   h.layout_only();
 
   ctx.set_focus(open.ent().id);
@@ -989,8 +906,6 @@ void check_shot_pixels(bool batched) {
   CHECK(capture.has_value());
   if (!capture)
     return;
-  // The ring is inset by the theme offset. Look along the top of the
-  // remembered button for its blue, and along a neighbour's top for none.
   const auto ring_pixels = [&](float x0, float y) {
     int found = 0;
     for (int x = static_cast<int>(x0) + 10; x < static_cast<int>(x0) + 80; ++x)
@@ -1007,19 +922,6 @@ void check_shot_pixels(bool batched) {
   CHECK(ring_pixels(shot.rect.x, shot.rect.y + 4.f) > 20);
   CHECK(ring_pixels(shot.rect.x - 104.f, shot.rect.y + 4.f) == 0);
 
-  if (!batched) {
-    if (const char *out = std::getenv("AH_FOCUS_GROUP_PNG")) {
-      auto png = capture_render_texture_png(graphics::get_render_texture());
-      CHECK(png.has_value());
-      if (png) {
-        std::filesystem::create_directories(
-            std::filesystem::path(out).parent_path());
-        std::ofstream file(out, std::ios::binary);
-        file.write(reinterpret_cast<const char *>(png->bytes.data()),
-                   static_cast<std::streamsize>(png->bytes.size()));
-      }
-    }
-  }
 }
 
 } // namespace

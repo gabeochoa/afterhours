@@ -247,8 +247,6 @@ inline void apply_flags(Entity &entity, const ComponentConfig &config) {
   if (config.consumes_directional_input)
     entity.addComponentIfMissing<ConsumesDirectionalInput>();
   entity.toggleComponent<FocusScope>(config.focus_scope);
-  // toggleComponent keeps a live HasFocusGroup, which is where the
-  // remembered member survives the rebuild.
   entity.toggleComponent<HasFocusGroup>(config.focus_group);
   entity.toggleComponent<IgnorePointerEvents>(config.ignore_pointer_events);
   entity.toggleComponent<Inert>(config.inert);
