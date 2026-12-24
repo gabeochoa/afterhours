@@ -39,8 +39,6 @@ int main() {
   CHECK(EntityQuery(ec).whereHasComponent<Tag>().gen().size() == 5);
   CHECK(EntityQuery(ec).whereHasComponent<Tag>().take(2).gen().size() == 2);
 
-  // The direct-lambda path reruns like the virtual one: a stored limit gets
-  // a fresh counter, and membership changes show up.
   auto stored = EntityQuery(ec).whereHasComponent<Tag>().take(2);
   CHECK(stored.gen().size() == 2);
   CHECK(stored.has_values());

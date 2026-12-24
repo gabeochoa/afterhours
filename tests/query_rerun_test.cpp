@@ -1,9 +1,3 @@
-// A stored EntityQuery used to answer from the first result it ever
-// materialized. These cases each change the world between terminal calls
-// and require the next call to see that change. The field-edit case is the
-// one that rules out a version stamp: get<T>() hands out a mutable
-// reference, so no generation counter in the ECS can see the write.
-
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
 
@@ -51,12 +45,9 @@ static std::vector<int> ids_of(const RefEntities &ents) {
 }
 
 int main() {
-  // The cache plumbing is not public any more, while the terminals people
-  // actually call still spell the same way (checked by using them below).
   static_assert(!HasCachePlumbing<EntityQuery<>>);
   static_assert(!NamesOptions<EntityQuery<>>);
 
-  // Create, merge, mark for cleanup, delete.
   {
     EntityCollection ec;
     Entity &a = ec.createEntity();
@@ -69,15 +60,11 @@ int main() {
 
     Entity &b = ec.createEntity();
     b.addComponent<Pos>(2);
-    // Pending temp entities stay invisible, exactly as a fresh query
-    // would see them; the shortcut must stand down rather than leak one.
     CHECK(q.gen().size() == 1);
     ec.merge_entity_arrays();
     CHECK(q.gen().size() == 2);
     CHECK(q.has_values());
 
-    // Only the cleanup boolean changes here. No version or mutation
-    // generation moves when markIDForCleanup sets it.
     auto live = EntityQuery(ec).whereNotMarkedForCleanup();
     CHECK(live.gen().size() == 2);
     ec.markIDForCleanup(b.id);
@@ -93,7 +80,6 @@ int main() {
     CHECK(!q.gen_first().has_value());
   }
 
-  // Component and tag membership, in both directions.
   {
     EntityCollection ec;
     Entity &a = ec.createEntity();
@@ -102,8 +88,6 @@ int main() {
     ec.cleanup();
 
     auto pos = EntityQuery(ec).whereHasComponent<Pos>();
-    // Two required components take the membership-candidates seed, which
-    // had its own cached list beside the result cache.
     auto both = EntityQuery(ec).whereHasComponent<Pos, Vel>();
     auto tagged = EntityQuery(ec).whereHasTag(TagId{3});
     CHECK(pos.gen().size() == 1);
@@ -125,8 +109,6 @@ int main() {
     CHECK(tagged.gen().empty());
   }
 
-  // A field edit under a predicate. Nothing in the ECS observes this
-  // write, and the entity must be able to enter as well as leave.
   {
     EntityCollection ec;
     Entity &a = ec.createEntity();
@@ -148,8 +130,6 @@ int main() {
     CHECK(far.gen_count() == 1);
   }
 
-  // Singletons are ordinary merged entities to a query, and adding one
-  // after the first run must show up.
   {
     EntityCollection ec;
     ec.cleanup();
@@ -159,10 +139,6 @@ int main() {
     CHECK(q.gen().size() == 1);
   }
 
-  // Limits are stateful filters. A rerun gets a fresh counter, and an
-  // earlier terminal must not spend the limit the next one needs; on the
-  // old code has_values() ran the pipeline directly and gen() then came
-  // back short.
   {
     EntityCollection ec;
     for (int i = 0; i < 5; ++i)
@@ -189,12 +165,9 @@ int main() {
                        })
                        .take(2);
     CHECK(ids_of(ordered.gen()) == ids_of(ordered.gen()));
-    // Editing the sort key reorders the next run too.
     ec.get_entities()[0]->get<Pos>().x = 99;
     CHECK(ordered.gen()[0].get().id == ec.get_entities()[0]->id);
 
-    // The public Limit modification keeps working through add_mod, and a
-    // custom stateful modification can clear itself in reset().
     EntityQuery<> limited(ec);
     limited.add_mod(new EntityQuery<>::Limit(1));
     CHECK(limited.gen().size() == 1);
@@ -216,9 +189,6 @@ int main() {
     CHECK(custom.gen().size() == 1);
   }
 
-  // Seeds are captured narrowing, so they need the same fresh look as the
-  // scan. A whereID seed holding a shared_ptr would otherwise keep a
-  // deleted entity looking alive.
   {
     EntityCollection ec;
     Entity &a = ec.createEntity();
@@ -233,9 +203,6 @@ int main() {
     CHECK(q.gen().empty());
   }
 
-  // Indexed seeds follow the index contract: entity entry is automatic,
-  // and a write to the indexed field needs invalidate_indexes(), after
-  // which the next run must pick the change up.
   {
     EntityCollection ec;
     ec.add_index<Child>([](const Child &c) { return c.parent; });
@@ -261,9 +228,6 @@ int main() {
     CHECK(got[0] != a.id && got[1] != a.id);
   }
 
-  // Filters added after a run apply to the next one, a result vector the
-  // caller kept is the snapshot spelling, and gen_with_options still
-  // compiles and means what its option says every time.
   {
     EntityCollection ec;
     for (int i = 0; i < 4; ++i)
@@ -289,7 +253,6 @@ int main() {
     ec.get_entities()[2]->get<Pos>().x = 0;
     CHECK(q.gen_into(scratch).size() == 3);
 
-    // Streaming and extreme terminals share the fresh-run rule.
     int seen = 0;
     q.for_each_stream([&](const Entity &) { ++seen; });
     CHECK(seen == 3);
