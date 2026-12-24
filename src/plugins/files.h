@@ -129,9 +129,41 @@ inline bool process_alive(long pid) {
 }
 
 struct files : developer::Plugin {
+  // Where a game keeps its four kinds of files. A path left empty keeps the
+  // platform default for that one root, so a portable install can move saves
+  // and config without having to know where the cache would have gone.
+  //
+  // Roots arrive before anything touches the disk. The provider resolves all
+  // four first and only then creates the save folder (plus config and cache
+  // on the web), and init sweeps leftover temps in the roots it resolved, so
+  // a default a caller replaced is never created on the way past.
+  struct Roots {
+    fs::path resource;
+    fs::path save;
+    fs::path config;
+    fs::path cache;
+
+    [[nodiscard]] Roots with_overrides(const Roots &overrides) const {
+      Roots out = *this;
+      if (!overrides.resource.empty())
+        out.resource = overrides.resource;
+      if (!overrides.save.empty())
+        out.save = overrides.save;
+      if (!overrides.config.empty())
+        out.config = overrides.config;
+      if (!overrides.cache.empty())
+        out.cache = overrides.cache;
+      return out;
+    }
+  };
+
   struct ProvidesResourcePaths : BaseComponent {
     std::string game_name;
     std::string root_folder = "resources";
+    // The roots this provider resolved at construction. A TestRoots scope
+    // overlays them in the getters rather than rewriting these fields, since
+    // one shared provider can't hold two threads' scopes at once. Read the
+    // getters (or get_roots()) for the path a write should use.
     fs::path resource_folder_path;
     fs::path save_folder_path;
     fs::path config_folder_path;
@@ -142,20 +174,29 @@ struct files : developer::Plugin {
     // platform_folders.h in header
     ProvidesResourcePaths(const std::string &game_name,
                           const std::string &root_folder);
+    // root_folder still names the resource folder the platform search looks
+    // for when roots.resource is empty.
+    ProvidesResourcePaths(const std::string &game_name, const Roots &roots,
+                          const std::string &root_folder = "resources");
 
-    // Inline getters (trivial)
+    [[nodiscard]] Roots get_roots() const {
+      return Roots{resource_folder_path, save_folder_path, config_folder_path,
+                   cache_folder_path}
+          .with_overrides(scoped_roots());
+    }
+
     [[nodiscard]] fs::path get_resource_path(const std::string &group,
                                              const std::string &name) const {
-      return resource_folder_path / fs::path(group) / fs::path(name);
+      return get_roots().resource / fs::path(group) / fs::path(name);
     }
 
-    [[nodiscard]] fs::path get_save_path() const { return save_folder_path; }
+    [[nodiscard]] fs::path get_save_path() const { return get_roots().save; }
 
     [[nodiscard]] fs::path get_config_path() const {
-      return config_folder_path;
+      return get_roots().config;
     }
 
-    [[nodiscard]] fs::path get_cache_path() const { return cache_folder_path; }
+    [[nodiscard]] fs::path get_cache_path() const { return get_roots().cache; }
 
     // Implementation in files.cpp
     void for_resources_in_group(
@@ -170,22 +211,62 @@ struct files : developer::Plugin {
     bool ensure_directory_exists(const fs::path &path);
   };
 
+  // Scoped roots for tests. The scope redirects save, config, and cache --
+  // cache used to stay in the real one, so a test could still write where the
+  // player lives. Resources keep pointing at the real folder, because a test
+  // that can't find its own art isn't isolated, it's just broken.
+  //
+  // A scope belongs to the thread that made it, so threads can each hold one
+  // and write the same filenames without meeting. Nested scopes inherit the
+  // roots they don't replace. Roots installed for an e2e run are the
+  // exception: those cover the whole process, or a job thread spawned after
+  // startup would fall back to the player's folders. Path resolution is what's
+  // safe to run concurrently here. Init is not, since it creates a singleton
+  // in a collection, so install the provider before spawning workers.
   struct TestRoots {
-    fs::path root;
+    fs::path root; // empty for borrowed caller roots, which we never delete
     fs::path save;
     fs::path config;
+    fs::path cache;
     fs::path temp;
 
     TestRoots();
+    // Borrowed roots, for a fixture that lays out its own directories (and
+    // the one way to scope the resource folder too). Empty fields don't
+    // redirect, writable folders are created, and the destructor deletes
+    // nothing: the caller named these paths, so the caller owns them.
+    explicit TestRoots(const Roots &roots);
     ~TestRoots();
     TestRoots(const TestRoots &) = delete;
     TestRoots &operator=(const TestRoots &) = delete;
 
+    // This scope over the one it nested inside.
+    [[nodiscard]] Roots get_roots() const {
+      const Roots under = previous ? previous->get_roots() : Roots{};
+      return under.with_overrides(scoped);
+    }
+
   private:
     TestRoots *previous = nullptr;
-    std::optional<std::pair<fs::path, fs::path>> provider_paths;
+    Roots scoped;
+    bool owned = false;
   };
-  inline static TestRoots *active_test_roots = nullptr;
+  inline static thread_local TestRoots *active_test_roots = nullptr;
+
+private:
+  // Process-wide e2e roots, under whatever scope a thread made for itself.
+  inline static std::atomic<TestRoots *> installed_test_roots{nullptr};
+
+  static Roots scoped_roots() {
+    Roots out;
+    if (TestRoots *installed = installed_test_roots.load())
+      out = out.with_overrides(installed->get_roots());
+    if (active_test_roots)
+      out = out.with_overrides(active_test_roots->get_roots());
+    return out;
+  }
+
+public:
 
   static bool maybe_install_e2e_test_roots(int argc, char *argv[]);
 
@@ -200,6 +281,10 @@ struct files : developer::Plugin {
   static void
   add_singleton_components(Entity &entity, const std::string &game_name,
                            const std::string &root_folder = "resources");
+  static void add_singleton_components(Entity &entity,
+                                       const std::string &game_name,
+                                       const Roots &roots,
+                                       const std::string &root_folder = "resources");
 
   static void enforce_singletons(SystemManager &sm);
 
@@ -210,6 +295,11 @@ struct files : developer::Plugin {
 
   static void init(const std::string &game_name,
                    const std::string &root_folder = "resources");
+  static void init(const std::string &game_name, const Roots &roots,
+                   const std::string &root_folder = "resources");
+
+  // All four roots as they resolve right now, scope included.
+  static Roots get_roots();
 
   static fs::path get_resource_path(const std::string &group,
                                     const std::string &name);
@@ -1041,9 +1131,12 @@ static_assert(developer::PluginCore<files>,
 struct FilesPlugin {
   std::string game_name{};
   std::string root_folder = "resources";
+  // Empty fields keep the platform default, so existing installs don't move.
+  files::Roots roots{};
 
   void install(PluginContext &ctx) const {
-    ctx.ensure_singleton<files::ProvidesResourcePaths>(game_name, root_folder);
+    ctx.ensure_singleton<files::ProvidesResourcePaths>(game_name, roots,
+                                                        root_folder);
   }
 };
 static_assert(InstallablePlugin<FilesPlugin>);
