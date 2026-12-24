@@ -1,30 +1,14 @@
 #!/usr/bin/env python3
 """Survey a game at named points, then rank what actually changed.
 
-    python3 tools/visual_baseline.py capture --manifest survey.json \
-        --out baselines/before --jobs 4
-    python3 tools/visual_baseline.py capture --manifest survey.json \
-        --out baselines/after --jobs 4
-    python3 tools/visual_baseline.py diff baselines/before baselines/after \
-        --out baselines/report
+    python3 tools/visual_baseline.py capture --manifest survey.json --out before --jobs 4
+    python3 tools/visual_baseline.py diff before after --out report --fail-over-pct 0
 
-The manifest is the game's: named points, a seed, and a command template
-that renders one point deterministically.
-
-    {"seed": 1337,
-     "command": "./game --survey {point} --seed {seed} --frozen --shot {out}",
-     "points": [{"name": "valley/ridge-north", "args": {"time": "dusk"}},
-                "valley/lake"]}
-
-Capture is resumable, because a dense survey is thousands of points and
-the machine doing it has other work. Diff ranks by percent of pixels
-changed and writes BEFORE | AFTER | PIXEL DIFF for the changed ones, so a
-refactor that claims zero drift has to show 0.000% and a fix that moved
-something shows the worst point first.
-
-Standard library only, PNG included: the game copy needed numpy and Pillow
-on whichever machine had them. 8-bit RGB/RGBA/grey, non-interlaced, which
-is what screenshot encoders write; anything else is named, not guessed at.
+Manifest: {"seed": 1337,
+  "command": "./game --survey {point} --seed {seed} --frozen --shot {out}",
+  "points": [{"name": "valley/ridge", "args": {"time": "dusk"}}, "valley/lake"]}
+Capture resumes by skipping points already present. PNGs must be 8-bit
+non-interlaced RGB/RGBA/grey; anything else is reported, not guessed at.
 """
 
 from __future__ import annotations
@@ -42,7 +26,6 @@ import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
-# --------------------------------------------------------------------- png
 
 @dataclass
 class Image:
@@ -107,12 +90,8 @@ def read_png(path: Path) -> Image:
     rgba = bytearray(width * height * 4)
     for i in range(width * height):
         src = out[i * channels:(i + 1) * channels]
-        if channels == 3:
-            rgba[i * 4:i * 4 + 4] = src + b"\xff"
-        elif channels == 1:
-            rgba[i * 4:i * 4 + 4] = src * 3 + b"\xff"
-        else:
-            rgba[i * 4:i * 4 + 4] = src[:1] * 3 + src[1:]
+        rgba[i * 4:i * 4 + 4] = (src + b"\xff" if channels == 3 else
+                                  src[:1] * 3 + (src[1:] or b"\xff"))
     return Image(width, height, bytes(rgba))
 
 
@@ -132,8 +111,6 @@ def write_png(path: Path, image: Image) -> None:
         + chunk(b"IDAT", zlib.compress(raw, 6))
         + chunk(b"IEND", b""))
 
-
-# ------------------------------------------------------------------- diff
 
 @dataclass
 class PointDiff:
@@ -202,21 +179,22 @@ def diff_dirs(before: Path, after: Path, out: Path, tolerance: int,
     for result in results:
         if result.status in ("changed", "size"):
             for label, root in (("before", before), ("after", after)):
-                source = root / f"{result.name}.png"
-                if source.exists():
-                    target = out / "assets" / result.name / f"{label}.png"
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(source, target)
+                target = out / "assets" / result.name / f"{label}.png"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(root / f"{result.name}.png", target)
     order = {"changed": 0, "size": 1, "missing": 2, "extra": 3,
              "error": 4, "same": 5}
     return sorted(results, key=lambda r: (order[r.status], -r.percent, r.name))
 
 
+def drift_percent(results: list[PointDiff]) -> float:
+    total = sum(r.total_pixels for r in results)
+    return 100.0 * sum(r.changed_pixels for r in results) / total if total else 0.0
+
+
 def render_report(results: list[PointDiff], tolerance: int) -> str:
     changed = [r for r in results if r.status == "changed"]
-    total_changed = sum(r.changed_pixels for r in results)
-    total_pixels = sum(r.total_pixels for r in results)
-    drift = 100.0 * total_changed / total_pixels if total_pixels else 0.0
+    drift = drift_percent(results)
     other = [r for r in results if r.status not in ("changed", "same")]
     cards = []
     for r in changed:
@@ -255,8 +233,6 @@ li{{color:#c8d0de}}</style>
 """
 
 
-# ---------------------------------------------------------------- capture
-
 def load_manifest(path: Path) -> dict:
     manifest = json.loads(path.read_text())
     points = []
@@ -283,8 +259,7 @@ def capture(args) -> int:
     seed = args.seed if args.seed is not None else manifest.get("seed", 1337)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    # The manifest travels with the baseline, so an after run can be checked
-    # against what before actually asked for rather than today's file.
+    # Record what this baseline asked for, not today's manifest file.
     (out / "manifest.json").write_text(json.dumps(
         {**manifest, "seed": seed, "command": command,
          "captured": time.strftime("%Y-%m-%dT%H:%M:%S")}, indent=2) + "\n")
@@ -349,9 +324,7 @@ def main(argv: list[str] | None = None) -> int:
     results = diff_dirs(Path(args.before), Path(args.after), out,
                         args.tolerance, args.jobs)
     (out / "index.html").write_text(render_report(results, args.tolerance))
-    total = sum(r.total_pixels for r in results)
-    drift = (100.0 * sum(r.changed_pixels for r in results) / total
-             if total else 0.0)
+    drift = drift_percent(results)
     for r in results:
         if r.status != "same":
             print(f"{r.status.upper():<8} {r.name:<36} {r.percent:8.3f}%  "
@@ -359,11 +332,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"visual baseline: {len(results)} points, {drift:.3f}% drift, "
           f"report {out / 'index.html'}")
     bad = any(r.status in ("missing", "size", "error") for r in results)
-    if bad:
-        return 1
-    if args.fail_over_pct is not None and drift > args.fail_over_pct:
-        return 1
-    return 0
+    return int(bad or (args.fail_over_pct is not None
+                       and drift > args.fail_over_pct))
 
 
 if __name__ == "__main__":

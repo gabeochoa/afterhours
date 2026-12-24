@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""visual_baseline: PNG, capture resume, ranked diff.
-
-Run: python3 -m unittest test_visual_baseline (in tools/).
-"""
+"""Tests for visual_baseline: python3 -m unittest test_visual_baseline."""
 import json
 import struct
 import sys
@@ -28,17 +25,14 @@ def solid(width, height, colour, patch=None):
 class Baseline(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def test_png_roundtrip_and_filters(self):
         image = solid(17, 9, (10, 40, 90, 255), (3, 2, 12, 7, (250, 200, 30, 128)))
         path = self.root / "a.png"
         vb.write_png(path, image)
         self.assertEqual(vb.read_png(path), image)
-        # A Paeth-filtered file, the way real encoders write them.
         stride = image.width * 4
         raw, previous = b"", bytes(stride)
         for y in range(image.height):
@@ -83,8 +77,9 @@ class Baseline(unittest.TestCase):
         self.assertEqual(vb.main(["diff", str(before), str(before),
                                   "--out", str(self.root / "clean"),
                                   "--fail-over-pct", "0"]), 0)
-        self.assertIn("0.000%", (self.root / "clean/index.html").read_text())
-        self.assertIn("Zero drift", (self.root / "clean/index.html").read_text())
+        clean = (self.root / "clean/index.html").read_text()
+        self.assertIn("0.000%", clean)
+        self.assertIn("Zero drift", clean)
 
     def test_tolerance_and_size(self):
         a = solid(10, 10, (100, 100, 100, 255))
