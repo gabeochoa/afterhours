@@ -619,7 +619,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
     // Enter. A chat composer wants Enter to send and Shift+Enter to break the
     // line; a plain text area wants Enter to break. Off by default, so the
     // long-standing behaviour is what you get unless you ask otherwise.
-    if (ctx.pressed(InputAction::WidgetPress)) {
+    if (ctx.pressed_named("WidgetPress")) {
       const bool shift = input::is_key_down(keys::LEFT_SHIFT) ||
                          input::is_key_down(keys::RIGHT_SHIFT);
       const bool wants_newline = !config.text_area_single_line &&
@@ -742,7 +742,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
 
     // Left/Right. Unshifted with a selection, they collapse to its near edge
     // rather than stepping one character from the caret.
-    if (ctx.pressed_or_repeat(InputAction::WidgetLeft))
+    if (ctx.pressed_or_repeat_named("WidgetLeft"))
       navigate([&] {
         if (!shift_held && state.has_selection())
           state.cursor_position = state.selection_start();
@@ -750,7 +750,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
           move_cursor_left(state);
         reset_preferred_column(state);
       });
-    if (ctx.pressed_or_repeat(InputAction::WidgetRight))
+    if (ctx.pressed_or_repeat_named("WidgetRight"))
       navigate([&] {
         if (!shift_held && state.has_selection())
           state.cursor_position = state.selection_end();
@@ -761,9 +761,9 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
 
     // Up/Down move by VISUAL line: on a wrapped paragraph, moving by source
     // line would jump the whole paragraph at once.
-    if (ctx.pressed_or_repeat(InputAction::WidgetUp))
+    if (ctx.pressed_or_repeat_named("WidgetUp"))
       navigate([&] { move_cursor_visual_row(state, -1, line_width); });
-    if (ctx.pressed_or_repeat(InputAction::WidgetDown))
+    if (ctx.pressed_or_repeat_named("WidgetDown"))
       navigate([&] { move_cursor_visual_row(state, +1, line_width); });
 
     // Ensure cursor stays visible after any input
