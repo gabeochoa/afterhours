@@ -924,25 +924,13 @@ ah_result ah_graphics_capture_frame_to_file(const char *path);
 ah_result ah_render_texture_capture_to_file(const ah_render_texture *texture,
                                             const char *path);
 
-/* ------------------------------------------------------------------ */
-/* Assets, draw state, and cameras                                    */
-/* ------------------------------------------------------------------ */
-
-/* Every handle here remembers the context epoch it was made in.
- * Shutdown bumps the epoch, so a handle from the last session is
- * refused by operations and only freed by its destroy call. That's
- * the question lazily loaded meshes and shaders couldn't ask, and
- * each handle can report its own epoch for callers that cache. */
-
+/* Handles carry context epoch; stale ones refuse, destroy only frees. */
 typedef struct ah_vec3 {
   float x;
   float y;
   float z;
 } ah_vec3;
 
-/* Column-major, m[0..3] the first column, matching the library's
- * matrix layout. The builders go through the library's math, so a
- * transform made here means what a C++ transform means. */
 typedef struct ah_mat4 {
   float m[16];
 } ah_mat4;
@@ -950,32 +938,20 @@ typedef struct ah_mat4 {
 ah_mat4 ah_mat4_identity(void);
 ah_mat4 ah_mat4_translate(float x, float y, float z);
 ah_mat4 ah_mat4_scale(float x, float y, float z);
-/* Angle in degrees, axis normalized by the library. */
 ah_mat4 ah_mat4_rotate(ah_vec3 axis, float degrees);
-/* left * right: right applies first. */
 ah_mat4 ah_mat4_multiply(ah_mat4 left, ah_mat4 right);
 
 typedef struct ah_font ah_font;
 
-/* The loader is the library's, so widened codepoints, atlas
- * rebuilding in a headless context, mipmaps, coverage registration,
- * missing-glyph warnings, fallback runs, and memoized measurement
- * come with it. A missing file is NULL with AH_ERROR_NOT_FOUND,
- * rather than the default font wearing the name you asked for. */
 ah_font *ah_font_load(const char *path, int32_t pixel_size);
-/* Bytes are read during the call and don't need to outlive it. name
- * is for diagnostics and may be NULL. */
 ah_font *ah_font_load_memory(const void *bytes, size_t length,
                              const char *name, int32_t pixel_size);
-/* The bundled default. The handle is yours; the face isn't, so
- * destroying the handle doesn't unload what the library owns. */
 ah_font *ah_font_default(void);
 void ah_font_destroy(ah_font *font);
 uint64_t ah_font_context_epoch(const ah_font *font);
 ah_result ah_font_info(const ah_font *font, int32_t *out_base_size,
                        int32_t *out_glyph_count);
 ah_bool ah_font_has_glyph(const ah_font *font, int32_t codepoint);
-/* Text is UTF-8. Measurement needs no open target; drawing does. */
 ah_result ah_font_measure(const ah_font *font, const char *text, float size,
                           float spacing, ah_vec2 *out_size);
 ah_result ah_draw_text(const ah_font *font, const char *text, ah_vec2 position,
@@ -995,10 +971,6 @@ typedef enum ah_texture_wrap {
 
 typedef struct ah_texture ah_texture;
 
-/* Yours, until ah_texture_destroy. A missing file is NULL with
- * AH_ERROR_NOT_FOUND. RGBA upload copies the bytes during the call:
- * four bytes per pixel, top row first, exactly width*height*4 of
- * them. */
 ah_texture *ah_texture_load(const char *path);
 ah_texture *ah_texture_from_rgba(const unsigned char *pixels, size_t length,
                                  int32_t width, int32_t height);
@@ -1009,21 +981,14 @@ ah_result ah_texture_size(const ah_texture *texture, int32_t *out_width,
 ah_result ah_texture_set_filter(ah_texture *texture, ah_texture_filter filter);
 ah_result ah_texture_set_wrap(ah_texture *texture, ah_texture_wrap wrap);
 ah_result ah_texture_gen_mipmaps(ah_texture *texture);
-/* Replaces the whole texture. Sub-rectangle updates don't cross yet. */
 ah_result ah_texture_update_rgba(ah_texture *texture,
                                  const unsigned char *pixels, size_t length);
-/* An ordinary texture hasn't been rendered into, so its readback
- * comes back in the order it was uploaded: top row first, the same
- * contract capture has. The test reads back an asymmetric texture
- * rather than assuming that. */
 ah_result ah_texture_read_rgba(const ah_texture *texture, ah_image *out_image);
 
 ah_result ah_draw_texture(const ah_texture *texture, ah_vec2 position,
                           ah_color tint);
 ah_result ah_draw_texture_rec(const ah_texture *texture, ah_rect source,
                               ah_vec2 position, ah_color tint);
-/* Rotation is degrees around origin, which is measured from the
- * destination's top-left. */
 ah_result ah_draw_texture_pro(const ah_texture *texture, ah_rect source,
                               ah_rect dest, ah_vec2 origin, float rotation,
                               ah_color tint);
@@ -1041,12 +1006,7 @@ typedef struct ah_mesh_desc {
   size_t index_count; /* a multiple of three, and required */
 } ah_mesh_desc;
 
-/* This crosses CpuMesh as main has it: vertices, normals, texcoords,
- * and indices, with no vertex colours and no non-indexed mesh. A
- * non-indexed coloured mesh is the C++ mesh-colours row, and
- * inventing colours here would fork the geometry type. Upload narrows
- * indices to 16 bits in the library, so this call refuses an index it
- * would silently truncate. Arrays are copied. */
+/* Indexed only, indices <=65535; arrays copied. */
 ah_mesh *ah_mesh_create(const ah_mesh_desc *desc);
 ah_mesh *ah_mesh_cube(float width, float height, float length);
 ah_mesh *ah_mesh_plane(float width, float length, int32_t res_x,
@@ -1058,23 +1018,14 @@ ah_result ah_mesh_counts(const ah_mesh *mesh, int32_t *out_vertices,
                          int32_t *out_triangles);
 ah_result ah_mesh_bounds(const ah_mesh *mesh, ah_vec3 *out_min,
                          ah_vec3 *out_max);
-/* Shrinks or restores how much of the mesh draws, which is what
- * rockbottom's piles need as a pile goes down. The geometry doesn't
- * move; the uploaded mesh's triangle count does. */
 ah_result ah_mesh_set_draw_triangles(ah_mesh *mesh, int32_t triangles);
 int32_t ah_mesh_draw_triangles(const ah_mesh *mesh);
 
-/* The default material, with a diffuse colour and an optional diffuse
- * texture. The texture stays yours: destroying the material clears
- * its slots first, because raylib's unload would otherwise take your
- * texture with it. Second maps, shaders, and uniform arrays don't
- * cross yet, and the header says so instead of offering a map index
- * that only handles one value. */
+/* Diffuse only; texture stays caller-owned. */
 ah_material *ah_material_create(void);
 void ah_material_destroy(ah_material *material);
 uint64_t ah_material_context_epoch(const ah_material *material);
 ah_result ah_material_set_diffuse_color(ah_material *material, ah_color color);
-/* NULL clears the texture. */
 ah_result ah_material_set_diffuse_texture(ah_material *material,
                                           const ah_texture *texture);
 
@@ -1098,9 +1049,6 @@ typedef struct ah_camera3d {
   int32_t projection; /* ah_projection */
 } ah_camera3d;
 
-/* Cameras need an open target, one at a time, and ending a frame with
- * a camera still open is refused. The 3D begin goes through the
- * library's own, so its clip and batch bookkeeping sees the pass. */
 ah_result ah_draw_begin_2d(ah_camera2d camera);
 ah_result ah_draw_end_2d(void);
 ah_result ah_draw_begin_3d(ah_camera3d camera);
@@ -1110,7 +1058,6 @@ ah_result ah_camera2d_screen_to_world(ah_camera2d camera, ah_vec2 screen,
 ah_result ah_camera2d_world_to_screen(ah_camera2d camera, ah_vec2 world,
                                       ah_vec2 *out_screen);
 
-/* 3D draws need an open 3D camera. */
 ah_result ah_draw_mesh(const ah_mesh *mesh, const ah_material *material,
                        ah_mat4 transform);
 ah_result ah_draw_mesh_tinted(const ah_mesh *mesh, ah_mat4 transform,
@@ -1126,19 +1073,12 @@ typedef enum ah_blend_mode {
   AH_BLEND_ADDITIVE = 1,
   AH_BLEND_MULTIPLIED = 2,
   AH_BLEND_ALPHA_PREMULTIPLY = 3,
-  /* Reported when C++ set separate factors. This boundary can't set
-   * them yet, and asking it to is unsupported. */
   AH_BLEND_CUSTOM_SEPARATE = 4
 } ah_blend_mode;
 
-/* Draw state goes through the library's low-level layer, not rlgl
- * directly, so its clip and batch bookkeeping sees what C draws.
- * State isn't scoped: what you set stays set, including across
- * targets, and a session starts from the backend's defaults rather
- * than from anything this facade remembers. */
+/* Draw state is unscoped and stays set across targets. */
 ah_result ah_draw_set_blend_mode(ah_blend_mode mode);
 ah_blend_mode ah_draw_blend_mode(void);
-/* Logical pixels; the library scales them for the render target. */
 ah_result ah_draw_begin_scissor(int32_t x, int32_t y, int32_t width,
                                 int32_t height);
 ah_result ah_draw_end_scissor(void);
@@ -1158,8 +1098,6 @@ typedef enum ah_draw_mode {
   AH_DRAW_QUADS = 5
 } ah_draw_mode;
 
-/* Immediate batches. Colour and texcoord apply to the vertices that
- * follow them. Ending a target with a batch open is refused. */
 ah_result ah_draw_begin(ah_draw_mode mode);
 ah_result ah_draw_end(void);
 ah_result ah_draw_vertex(ah_vec3 position);

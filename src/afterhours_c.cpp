@@ -2318,8 +2318,6 @@ ah_result ah_render_texture_capture_to_file(const ah_render_texture *texture,
 
 } // extern "C"
 
-/* Assets, draw state, and cameras */
-
 struct ah_font {
   Font font{};
   uint64_t epoch = 0;
@@ -2607,20 +2605,12 @@ ah_result ah_texture_set_filter(ah_texture *texture,
   return guarded([&]() -> ah_result {
     if (const ah_result r = check_asset(texture, "texture"); r != AH_OK)
       return r;
-    int value;
-    switch (filter) {
-    case AH_TEXTURE_POINT:
-      value = raylib::TEXTURE_FILTER_POINT;
-      break;
-    case AH_TEXTURE_BILINEAR:
-      value = TEXTURE_FILTER_BILINEAR;
-      break;
-    case AH_TEXTURE_TRILINEAR:
-      value = TEXTURE_FILTER_TRILINEAR;
-      break;
-    default:
+    static constexpr int values[] = {raylib::TEXTURE_FILTER_POINT,
+                                     TEXTURE_FILTER_BILINEAR,
+                                     TEXTURE_FILTER_TRILINEAR};
+    if (filter < 0 || static_cast<size_t>(filter) >= std::size(values))
       return invalid("unknown texture filter");
-    }
+    const int value = values[filter];
     set_texture_filter(texture->texture, value);
     return AH_OK;
   });
@@ -2630,20 +2620,11 @@ ah_result ah_texture_set_wrap(ah_texture *texture, ah_texture_wrap wrap) {
   return guarded([&]() -> ah_result {
     if (const ah_result r = check_asset(texture, "texture"); r != AH_OK)
       return r;
-    int value;
-    switch (wrap) {
-    case AH_TEXTURE_REPEAT:
-      value = TEXTURE_WRAP_REPEAT;
-      break;
-    case AH_TEXTURE_CLAMP:
-      value = TEXTURE_WRAP_CLAMP;
-      break;
-    case AH_TEXTURE_MIRROR_REPEAT:
-      value = TEXTURE_WRAP_MIRROR_REPEAT;
-      break;
-    default:
+    static constexpr int values[] = {TEXTURE_WRAP_REPEAT, TEXTURE_WRAP_CLAMP,
+                                     TEXTURE_WRAP_MIRROR_REPEAT};
+    if (wrap < 0 || static_cast<size_t>(wrap) >= std::size(values))
       return invalid("unknown texture wrap");
-    }
+    const int value = values[wrap];
     set_texture_wrap(texture->texture, value);
     return AH_OK;
   });
@@ -2886,9 +2867,6 @@ void ah_material_destroy(ah_material *material) {
   last_error = {};
   if (gfx.initialized && material->epoch == graphics::context_epoch() &&
       material->material.maps) {
-    // Raylib's unload takes the maps' textures with it, and those
-    // belong to the caller. Clearing the slots is the difference
-    // between freeing a material and freeing somebody's texture.
     material->material.maps[raylib::MATERIAL_MAP_DIFFUSE].texture = {};
     unload_material(material->material);
   }
@@ -3024,7 +3002,6 @@ ah_result ah_draw_mesh(const ah_mesh *mesh, const ah_material *material,
       return r;
     if (const ah_result r = need_3d(); r != AH_OK)
       return r;
-    // The library's draw takes mutable references it doesn't mutate.
     MeshType &uploaded = const_cast<MeshType &>(mesh->mesh);
     MaterialType &surface = const_cast<MaterialType &>(material->material);
     draw_mesh_material(uploaded, surface, matrix_of(transform));
@@ -3239,17 +3216,12 @@ ah_result ah_draw_begin(ah_draw_mode mode) {
       return r;
     if (gfx.batch)
       return bad_state("an immediate batch is already open");
-    DrawMode value;
-    switch (mode) {
-    case AH_DRAW_POINTS: value = DrawMode::Points; break;
-    case AH_DRAW_LINES: value = DrawMode::Lines; break;
-    case AH_DRAW_LINE_STRIP: value = DrawMode::LineStrip; break;
-    case AH_DRAW_TRIANGLES: value = DrawMode::Triangles; break;
-    case AH_DRAW_TRIANGLE_STRIP: value = DrawMode::TriangleStrip; break;
-    case AH_DRAW_QUADS: value = DrawMode::Quads; break;
-    default:
+    static constexpr DrawMode values[] = {
+        DrawMode::Points, DrawMode::Lines, DrawMode::LineStrip,
+        DrawMode::Triangles, DrawMode::TriangleStrip, DrawMode::Quads};
+    if (mode < 0 || static_cast<size_t>(mode) >= std::size(values))
       return invalid("unknown draw mode");
-    }
+    const DrawMode value = values[mode];
     begin_draw(value);
     gfx.batch = true;
     return AH_OK;

@@ -1,5 +1,3 @@
-// The scene lives in c_api_assets_consumer.c. This file finds the
-// fixture font and the shot directory, wherever it was launched from.
 #include "../src/afterhours_c.h"
 
 #include <cstdio>

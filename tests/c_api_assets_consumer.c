@@ -1,4 +1,3 @@
-/* Text, a texture, and a 3D mesh, all from C. */
 #include "../src/afterhours_c.h"
 
 #include <stdio.h>
@@ -85,7 +84,6 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
         small.x > 0);
   ah_font_destroy(fallback);
 
-  /* A 4x4 texture whose corners can't be confused. */
   unsigned char pixels[4 * 4 * 4];
   for (int y = 0; y < 4; y++)
     for (int x = 0; x < 4; x++) {
@@ -114,7 +112,6 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
   CHECK(near_pixel(&read, 3, 3, 30, 60, 225, 3));
   ah_image_free(&read);
 
-  /* Custom geometry, and the index this backend would truncate. */
   float vertices[] = {-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0};
   float texcoords[] = {0, 1, 1, 1, 1, 0, 0, 0};
   uint32_t indices[] = {0, 1, 2, 0, 2, 3};
@@ -144,7 +141,6 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
   CHECK(material != NULL);
   CHECK(ah_material_set_diffuse_color(material, rgb(36, 150, 140)) == AH_OK);
 
-  /* The 3D pass, into its own square target. */
   ah_render_texture *view = ah_render_texture_create(280, 280);
   ah_camera3d camera = {{4, 3, 6}, {0, 0, 0}, {0, 1, 0}, 45, AH_PERSPECTIVE};
   CHECK(ah_draw_set_clip_planes(0.05f, 100) == AH_OK);
@@ -181,7 +177,6 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
   CHECK(!near_pixel(&view_image, 140, 140, 16, 22, 38, 10));
   ah_image_free(&view_image);
 
-  /* A draw range of zero is a pile that's gone, not a freed mesh. */
   CHECK(ah_mesh_set_draw_triangles(cube, 0) == AH_OK);
   CHECK(ah_mesh_draw_triangles(cube) == 0);
   CHECK(ah_render_texture_begin(view) == AH_OK);
@@ -194,7 +189,6 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
   CHECK(count_not(&view_image, 0, 0, 280, 280, 16, 22, 38) == 0);
   ah_image_free(&view_image);
   CHECK(ah_mesh_set_draw_triangles(cube, 12) == AH_OK);
-  /* Redraw the real view for the shot. */
   ah_render_texture_begin(view);
   ah_draw_clear(rgb(16, 22, 38));
   ah_draw_begin_3d(camera);
@@ -205,7 +199,6 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
   ah_draw_end_3d();
   ah_render_texture_end();
 
-  /* Before: the composition with shapes only. */
   ah_graphics_begin_frame();
   ah_draw_clear(rgb(22, 28, 46));
   ah_draw_rectangle((ah_rect){28, 28, 300, 304}, rgb(238, 236, 228));
@@ -213,7 +206,6 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
   ah_graphics_end_frame();
   shot(shot_dir, "before.png");
 
-  /* After: real text, the texture, and the 3D view. */
   ah_graphics_begin_frame();
   ah_draw_clear(rgb(22, 28, 46));
   ah_draw_rectangle((ah_rect){28, 28, 300, 304}, rgb(238, 236, 228));
@@ -224,7 +216,6 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
   CHECK(ah_draw_texture_pro(checker, (ah_rect){0, 0, 4, 4},
                             (ah_rect){48, 150, 160, 160}, (ah_vec2){0, 0}, 0,
                             rgb(255, 255, 255)) == AH_OK);
-  /* A scissored strip proves the state, and stays inside its box. */
   CHECK(ah_draw_begin_scissor(228, 150, 40, 160) == AH_OK);
   ah_draw_rectangle((ah_rect){180, 150, 160, 160}, rgb(200, 70, 60));
   CHECK(ah_draw_end_scissor() == AH_OK);
@@ -244,7 +235,6 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
   CHECK(!near_pixel(&frame, 484, 180, 16, 22, 38, 10));
   ah_image_free(&frame);
 
-  /* 2D camera math and an immediate batch. */
   ah_camera2d cam2 = {{100, 50}, {0, 0}, 0, 2};
   ah_vec2 world, screen;
   CHECK(ah_camera2d_screen_to_world(cam2, (ah_vec2){300, 250}, &world) == AH_OK);
@@ -274,7 +264,6 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
   CHECK(near_pixel(&frame, 450, 280, 255, 0, 0, 6));
   ah_image_free(&frame);
 
-  /* A texture loaded from a file this test just wrote. */
   char path[1024];
   snprintf(path, sizeof(path), "%s/view.png", tmp_dir);
   CHECK(ah_render_texture_capture_to_file(view, path) == AH_OK);
@@ -286,7 +275,6 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
   CHECK(ah_texture_load("/nope.png") == NULL &&
         ah_last_error() == AH_ERROR_NOT_FOUND);
 
-  /* Destroying a material mustn't take the caller's texture. */
   CHECK(ah_material_set_diffuse_texture(material, checker) == AH_OK);
   ah_material_destroy(material);
   memset(&read, 0, sizeof(read));
@@ -298,7 +286,6 @@ int ah_c_assets_scenario(const char *shot_dir, const char *font_path,
   ah_mesh_destroy(sphere);
   ah_render_texture_destroy(view);
   CHECK(ah_graphics_shutdown() == AH_OK);
-  /* Stale handles are refused, and still free cleanly. */
   CHECK(ah_font_measure(font, "x", 20, 1, &small) == AH_ERROR_INVALID_STATE);
   ah_font_destroy(font);
   ah_texture_destroy(checker);
