@@ -31,8 +31,6 @@ int main() {
   push_dropped_files({});
   check(take_dropped_files().empty(), "empty drop queues nothing");
 
-  // Events: the sequence a destination sends, and what a frame that was
-  // busy does to it.
   check(support() == Support::PathsOnly,
         "no destination installed is said, not discovered");
   check(events().size() == 2,
@@ -68,7 +66,6 @@ int main() {
         "a performed event feeds the path queue an older app reads");
   check(events().size() == 1, "and is still there for the app reading events");
 
-  // An app that never drains must not accumulate a session of image bytes.
   for (int i = 0; i < 100; i++) {
     Event gesture;
     gesture.type = EventType::Cancelled;

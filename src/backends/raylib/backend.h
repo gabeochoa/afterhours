@@ -748,9 +748,6 @@ struct RaylibPlatformAPI {
       if (file_drop::enabled() && raylib::IsWindowReady() &&
           raylib::IsFileDropped()) {
         raylib::FilePathList dropped = raylib::LoadDroppedFiles();
-        // Paths only, and support() says so: GLFW hands over a finished drop
-        // with no entered, no types and no pixels. The pointer is at least
-        // where the person let go.
         file_drop::Event event;
         event.type = file_drop::EventType::Performed;
         const raylib::Vector2 mouse = raylib::GetMousePosition();

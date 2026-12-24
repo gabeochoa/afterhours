@@ -1,19 +1,3 @@
-// sokol_file_drop_test.cpp
-// The AppKit half of the drop destination, against the classes an app really
-// runs: sokol's own window and view from the SOKOL_IMPL TU, the library's
-// real install, a real NSPasteboard, and the NSDraggingDestination sequence
-// AppKit sends.
-//
-// This cannot move a pointer. A system drag needs the window server, a
-// visible window and the machine's one cursor, and a test suite that grabs
-// the cursor fights everything else on the box -- so the destination is
-// resolved the way AppKit resolves it (hit-test, then walk up to the first
-// view registered for a type the pasteboard carries) and everything from
-// there on is production code. The cross-process drag was driven by hand for
-// the PR that added this; what stays here are the pasteboard spellings a
-// cursor cannot state as clearly, which are also the ones that were broken:
-// a lazy source refused at entered, a filenames list, pixels with no file.
-
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -87,12 +71,7 @@ static void check(bool cond, const char *what) {
 - (NSDragOperation)_lastDragDestinationOperation { return self.lastOperation; }
 @end
 
-// Sokol's window as sokol builds it: its own subclass, which registers
-// ITSELF for file URLs in init, and its own MTKView. Off every screen, so a
-// suite run never flashes a window at whoever is using the machine, and
-// small enough for a CI display: AppKit constrains a taller window to the
-// screen it has, which moves every point below for reasons that have
-// nothing to do with the destination.
+// Offscreen and small enough AppKit will not constrain it to a CI display.
 static NSWindow *make_sokol_window() {
   Class window_class = NSClassFromString(@"_sapp_macos_window");
   Class view_class = NSClassFromString(@"_sapp_macos_view");
@@ -168,8 +147,6 @@ static Drag begin_drag(NSWindow *window, NSPasteboard *board,
   drag.destination = destination_for(window, board, location);
   return drag;
 }
-// AppKit's whole sequence. A destination that answers None to entered is
-// never asked again, which is the point of several cases below.
 static bool deliver(const Drag &drag) {
   if (drag.destination == nil)
     return false;
@@ -188,30 +165,14 @@ static bool deliver(const Drag &drag) {
   return performed;
 }
 
-static std::vector<fd::Event> drain() {
-  auto out = fd::events();
-  return out;
-}
-static const fd::Event *first_of(const std::vector<fd::Event> &events,
-                                 fd::EventType type) {
+static const fd::Event *performed(const std::vector<fd::Event> &events) {
   for (const auto &e : events)
-    if (e.type == type)
+    if (e.type == fd::EventType::Performed)
       return &e;
   return nullptr;
 }
 
-
-// ---------------------------------------------------------------------------
-// --windowed <dir>: the app half of a real cross-process drag.
-//
-// Two panes, the one under the pointer lit while a drag hovers, the one it
-// was let go over green afterwards, every event appended to <dir>/events.txt
-// and the presented drawable read back at both moments. On-demand, because
-// a destination that does not wake an idle loop is a highlight that lights
-// when something else happens to draw. The source is another process and
-// the cursor is the machine's, so neither is in here: a suite that grabs
-// the cursor fights everything else on the box.
-// ---------------------------------------------------------------------------
+// --windowed <dir> only: real cross-process drag app, never the default.
 namespace {
 namespace g = afterhours::graphics;
 using afterhours::Color;
@@ -345,7 +306,6 @@ int windowed(const std::filesystem::path &dir) {
         afterhours::draw_rectangle(
             RectangleType{rect.x + rect.width - 4, rect.y, 4, rect.height}, edge);
       }
-      // One bar a file, so the picture says how many arrived.
       if (inside(landed))
         for (size_t i = 0; i < landed->paths.size() + landed->images.size(); i++)
           afterhours::draw_rectangle(
@@ -365,7 +325,6 @@ int windowed(const std::filesystem::path &dir) {
     if (since_performed >= 0 && ++since_performed > 5) {
       capture_drawable(dir / "performed.ppm");
       log << "frames=" << frames << "\n" << std::flush;
-      // NSApp terminate exits 0 whatever happened, so say it first.
       std::printf("windowed: %zu path(s) %zu image(s) at %.0f,%.0f in %d frames\n",
                   landed->paths.size(), landed->images.size(), landed->x,
                   landed->y, frames);
@@ -404,15 +363,9 @@ int main(int argc, char **argv) {
               containsObject:@"public.png"],
           "pixels are registered for, not only files");
 
-    // The sequence, the point and the order. The drag sits 110 from the
-    // bottom, so content space is the bounds height less 110: get the flip
-    // wrong and every drop routes to a tab strip. Read off the bounds AppKit
-    // actually gave, not the size asked for.
     {
       const NSRect bounds = [[window contentView] bounds];
-      std::printf("  content bounds %.0fx%.0f\n", bounds.size.width,
-                  bounds.size.height);
-      const std::vector<std::string> files = {"/tmp/a.png", "/tmp/b.zip",
+        const std::vector<std::string> files = {"/tmp/a.png", "/tmp/b.zip",
                                               "/tmp/c.md"};
       Drag drag = begin_drag(window, board_with_files(files));
       check(drag.destination == [window contentView],
@@ -432,10 +385,10 @@ int main(int argc, char **argv) {
       [drag.destination draggingUpdated:drag.info];
       check([drag.destination performDragOperation:drag.info], "it performs");
       [drag.destination draggingEnded:drag.info];
-      const auto events = drain();
+      const auto events = fd::events();
       check(events.size() == 3,
             "entered, one coalesced move, performed -- no cancellation after");
-      const auto *done = first_of(events, fd::EventType::Performed);
+      const auto *done = performed(events);
       check(done != nullptr && done->paths == files,
             "every file, in order, the zip included for the app to explain");
       check(done != nullptr && done->x == 740.f &&
@@ -448,8 +401,6 @@ int main(int argc, char **argv) {
             "the path queue an older app reads still works");
     }
 
-    // A lazy source declares the type before it writes the files. None at
-    // entered is final, however real they are by the time the person lets go.
     {
       NSPasteboard *board = fresh_board();
       [board declareTypes:@[ NSPasteboardTypeFileURL ] owner:nil];
@@ -460,23 +411,22 @@ int main(int argc, char **argv) {
       [board writeObjects:@[ [NSURL fileURLWithPath:@"/tmp/lazy.txt"] ]];
       check([drag.destination performDragOperation:drag.info],
             "perform reads what arrived meanwhile");
-      const auto events = drain();
-      const auto *done = first_of(events, fd::EventType::Performed);
+      const auto events = fd::events();
+      const auto *done = performed(events);
       check(done != nullptr && done->paths.size() == 1 &&
                 done->paths[0] == "/tmp/lazy.txt",
             "and the file is the lazy one");
       (void)fd::take_dropped_files();
     }
 
-    // The other spellings behind a file-URL type.
     {
       NSPasteboard *board = fresh_board();
       [board declareTypes:@[ @"NSFilenamesPboardType" ] owner:nil];
       [board setPropertyList:@[ @"/tmp/one.txt", @"/tmp/two.txt" ]
                      forType:@"NSFilenamesPboardType"];
       check(deliver(begin_drag(window, board)), "a filenames list performs");
-      auto events = drain();
-      const auto *done = first_of(events, fd::EventType::Performed);
+      auto events = fd::events();
+      const auto *done = performed(events);
       check(done != nullptr && done->paths.size() == 2 &&
                 done->count == 2,
             "with both names, counted from the list");
@@ -489,24 +439,22 @@ int main(int argc, char **argv) {
       [strings writeObjects:@[ item ]];
       check(deliver(begin_drag(window, strings)),
             "a URL string on an item performs");
-      events = drain();
-      done = first_of(events, fd::EventType::Performed);
+      events = fd::events();
+      done = performed(events);
       check(done != nullptr && done->paths.size() == 1 &&
                 done->paths[0] == "/tmp/stringy.txt",
             "and is a path, not a URL");
       (void)fd::take_dropped_files();
     }
 
-    // Pixels dragged out of a browser: bytes, no file written for you, and a
-    // TIFF-only source converted rather than handed over unreadable.
     {
       NSPasteboard *board = fresh_board();
       [board declareTypes:@[ NSPasteboardTypePNG ] owner:nil];
       [board setData:picture(NSBitmapImageFileTypePNG)
              forType:NSPasteboardTypePNG];
       check(deliver(begin_drag(window, board)), "a PNG with no file performs");
-      auto events = drain();
-      const auto *done = first_of(events, fd::EventType::Performed);
+      auto events = fd::events();
+      const auto *done = performed(events);
       check(done != nullptr && done->paths.empty() && done->images.size() == 1,
             "as image bytes, not a temp file");
       check(done != nullptr && done->images[0].type == "public.png" &&
@@ -519,21 +467,19 @@ int main(int argc, char **argv) {
       [tiff setData:picture(NSBitmapImageFileTypeTIFF)
             forType:NSPasteboardTypeTIFF];
       check(deliver(begin_drag(window, tiff)), "a TIFF performs");
-      events = drain();
-      done = first_of(events, fd::EventType::Performed);
+      events = fd::events();
+      done = performed(events);
       check(done != nullptr && done->images.size() == 1 &&
                 done->images[0].type == "public.png",
             "converted to something a decoder reads");
     }
 
-    // Leaving, and ending without performing, are different things and a
-    // highlight has to hear both.
     {
       Drag drag = begin_drag(window, board_with_files({"/tmp/a.txt"}));
       [drag.destination draggingEntered:drag.info];
       [drag.destination draggingExited:drag.info];
       [drag.destination draggingEnded:drag.info];
-      auto events = drain();
+      auto events = fd::events();
       check(events.size() == 2 && events[1].type == fd::EventType::Exited,
             "leaving is exited, and not also cancelled");
       check(!fd::hover().has_value(), "the highlight is out");
@@ -541,13 +487,11 @@ int main(int argc, char **argv) {
       Drag again = begin_drag(window, board_with_files({"/tmp/a.txt"}));
       [again.destination draggingEntered:again.info];
       [again.destination draggingEnded:again.info];
-      events = drain();
+      events = fd::events();
       check(events.size() == 2 && events[1].type == fd::EventType::Cancelled,
             "ending over the window without performing is cancelled");
     }
 
-    // Data that never became readable still arrives, empty, so the app can
-    // say so instead of the drop looking like it never happened.
     {
       NSPasteboard *board = fresh_board();
       [board declareTypes:@[ NSPasteboardTypeFileURL ] owner:nil];
@@ -555,21 +499,20 @@ int main(int argc, char **argv) {
       [drag.destination draggingEntered:drag.info];
       check(![drag.destination performDragOperation:drag.info],
             "AppKit is told nothing was taken");
-      const auto events = drain();
-      const auto *done = first_of(events, fd::EventType::Performed);
+      const auto events = fd::events();
+      const auto *done = performed(events);
       check(done != nullptr && done->paths.empty() && done->images.empty(),
             "and the app still hears about it");
     }
 
-    // More than sokol's old buffer held.
     {
       std::vector<std::string> many;
       for (int i = 0; i < 40; i++)
         many.push_back("/tmp/shot-" + std::to_string(i) + ".png");
       check(deliver(begin_drag(window, board_with_files(many))),
             "forty files perform");
-      const auto events = drain();
-      const auto *done = first_of(events, fd::EventType::Performed);
+      const auto events = fd::events();
+      const auto *done = performed(events);
       check(done != nullptr && done->paths == many, "all forty, not eight");
       (void)fd::take_dropped_files();
     }

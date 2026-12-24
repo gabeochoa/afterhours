@@ -323,10 +323,6 @@ struct RunConfig {
 
   bool audio = false;
 
-  // Files (and, on macOS, image bytes) dragged in from another app, read
-  // through afterhours::file_drop::events(). Sokol/Metal installs a real
-  // destination -- hover, point, declared types; the other backends deliver
-  // finished paths and file_drop::support() says which you have.
   bool enable_file_drop = false;
   bool macos_forward_cmd_chords = false;
 

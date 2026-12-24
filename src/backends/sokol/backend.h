@@ -491,10 +491,7 @@ inline void sokol_init_cb() {
   g_pass_action.colors[0].clear_value = {0.0f, 0.0f, 0.0f, 1.0f};
 
 #if defined(SOKOL_METAL)
-  // The window exists by now and did not when run() was called. Sokol's own
-  // dragndrop stays enabled underneath: installing unregisters its window,
-  // so a destination that cannot be installed leaves the path queue working
-  // rather than no drops at all.
+  // Sokol dragndrop stays underneath, so failed install leaves path queue.
   if (file_drop::enabled() && !metal_install_file_drop_destination(nullptr))
     log_warn("file drop: no destination could be installed on the content "
              "view, so drops arrive as bare paths with no hover");
@@ -664,10 +661,6 @@ inline void sokol_event_cb(const sapp_event *ev) {
     g_window_hidden = false;
     break;
   case SAPP_EVENTTYPE_FILES_DROPPED: {
-    // The path-only backends, and Metal if no destination could be
-    // installed. Sokol says where the pointer was and nothing else: no
-    // hover preceded this, no types were declared to us, and pixels with no
-    // file behind them never arrive.
     file_drop::Event event;
     event.type = file_drop::EventType::Performed;
     const float dpi = sapp_dpi_scale() > 0.f ? sapp_dpi_scale() : 1.f;
@@ -1414,9 +1407,6 @@ struct MetalPlatformAPI {
     file_drop::set_enabled(cfg.enable_file_drop);
     desc.enable_dragndrop = cfg.enable_file_drop;
     if (cfg.enable_file_drop)
-      // Sokol's buffer, for the backends still on it. Eight was a cap nobody
-      // chose and a folder of screenshots is more than that; the macOS
-      // destination has no cap of its own.
       desc.max_dropped_files = 64;
     desc.macos.forward_cmd_chords = cfg.macos_forward_cmd_chords;
 
