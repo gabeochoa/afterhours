@@ -1,18 +1,11 @@
 #pragma once
 
-// Desktop GLSL 330/410 into GLSL ES 300, for the shaders a game already
-// has. Every web port wrote this as ifdefs around each shader, or a string
-// replace that also rewrote the word noperspective inside a comment.
-//
-// The subset is the shaders raylib games write: in/out, uniforms, texture(),
-// layout locations, one fragment output. It changes the version line, adds
-// the precision ES requires, and drops the interpolation and precision
-// qualifiers ES has no spelling for. Things ES 300 cannot do at all are
-// named in `problems` and left in the source, so the compile error points
-// at the real line instead of at a silent rewrite. This is not a GLSL
-// compiler and does not fix desktop habits ES rejects, like implicit
-// int-to-float conversion.
+// Desktop GLSL 330/410 into ES 300, for raylib-style shaders. What ES
+// cannot do is named in problems and left in place, so the compiler
+// points at the real line. Not a GLSL compiler: implicit int-to-float
+// and other desktop habits stay the game's to fix.
 
+#include <algorithm>
 #include <cctype>
 #include <string>
 #include <string_view>
@@ -33,19 +26,25 @@ inline bool ident(char c) {
   return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
 }
 
-// Calls fn(token) for identifiers outside comments, rebuilding the source
-// from what fn returns. Comments pass through byte for byte.
+// End of the comment at i (newline excluded), or i if there is none.
+inline std::size_t comment_end(std::string_view in, std::size_t i) {
+  if (in.substr(i, 2) == "//") {
+    const auto end = in.find('\n', i);
+    return end == std::string_view::npos ? in.size() : end;
+  }
+  if (in.substr(i, 2) == "/*") {
+    const auto end = in.find("*/", i + 2);
+    return end == std::string_view::npos ? in.size() : end + 2;
+  }
+  return i;
+}
+
+// Identifiers outside comments; comments pass through byte for byte.
 template <typename Fn> std::string map_tokens(std::string_view in, Fn fn) {
   std::string out;
   out.reserve(in.size());
   for (std::size_t i = 0; i < in.size();) {
-    if (in.substr(i, 2) == "//") {
-      const auto end = in.find('\n', i);
-      out += in.substr(i, (end == std::string_view::npos ? in.size() : end) - i);
-      i = end == std::string_view::npos ? in.size() : end;
-    } else if (in.substr(i, 2) == "/*") {
-      const auto end = in.find("*/", i + 2);
-      const auto stop = end == std::string_view::npos ? in.size() : end + 2;
+    if (const auto stop = comment_end(in, i); stop != i) {
       out += in.substr(i, stop - i);
       i = stop;
     } else if (std::isalpha(static_cast<unsigned char>(in[i])) || in[i] == '_') {
@@ -71,23 +70,15 @@ inline std::string_view trim(std::string_view s) {
 
 inline Transformed to_es300(std::string_view source, Stage stage) {
   Transformed result{std::string(source), false, {}};
-  // The version directive has to be first in ES, and desktop shaders that
-  // compile already put it there. Leading blank lines are the one liberty
-  // taken, because a raw string literal often starts with one.
+  // Leading blanks and comments forgiven; ES wants #version first.
   std::size_t at = 0;
   for (;;) {
     while (at < source.size() &&
            std::isspace(static_cast<unsigned char>(source[at])))
       ++at;
-    if (source.substr(at, 2) == "//") {
-      const auto end = source.find('\n', at);
-      at = end == std::string_view::npos ? source.size() : end + 1;
-    } else if (source.substr(at, 2) == "/*") {
-      const auto end = source.find("*/", at + 2);
-      at = end == std::string_view::npos ? source.size() : end + 2;
-    } else {
-      break;
-    }
+    const auto stop = detail::comment_end(source, at);
+    if (stop == at) break;
+    at = stop;
   }
   if (!source.substr(at).starts_with("#version")) return result;
   const auto line_end = source.find('\n', at);
@@ -96,7 +87,7 @@ inline Transformed to_es300(std::string_view source, Stage stage) {
                                                              : line_end) - at));
   if (line.find(" es") != std::string_view::npos ||
       line == "#version 100")
-    return result; // already ES: not ours to touch
+    return result;
   int version = 0;
   {
     std::string_view rest = detail::trim(line.substr(8));
@@ -115,7 +106,6 @@ inline Transformed to_es300(std::string_view source, Stage stage) {
                               ? std::string_view{}
                               : source.substr(line_end + 1);
   bool has_precision = false;
-  std::vector<std::string> dropped_extensions;
   std::string kept;
   for (std::size_t i = 0; i < body.size();) {
     const auto end = body.find('\n', i);
@@ -123,18 +113,13 @@ inline Transformed to_es300(std::string_view source, Stage stage) {
     const std::string_view raw = body.substr(i, stop - i);
     const std::string_view text = detail::trim(raw);
     if (text.starts_with("#extension")) {
-      // Desktop extension names do not exist in ES. Dropping the line is
-      // right for the common ones (the feature is core or absent) and the
-      // problem list says which went.
-      dropped_extensions.emplace_back(text);
+      result.problems.push_back("dropped " + std::string(text));
     } else {
       if (text.starts_with("precision ")) has_precision = true;
       kept += raw;
     }
     i = stop;
   }
-  for (const auto &extension : dropped_extensions)
-    result.problems.push_back("dropped " + extension);
 
   std::vector<std::string> unsupported;
   const std::string mapped = detail::map_tokens(kept, [&](std::string_view token) {
@@ -145,9 +130,9 @@ inline Transformed to_es300(std::string_view source, Stage stage) {
         token == "dvec4" || token == "dmat4" || token == "gl_ClipDistance" ||
         token == "image2D" || token == "subroutine" || token == "buffer") {
       const std::string name(token);
-      bool seen = false;
-      for (const auto &u : unsupported) seen |= u == name;
-      if (!seen) unsupported.push_back(name);
+      if (std::find(unsupported.begin(), unsupported.end(), name) ==
+          unsupported.end())
+        unsupported.push_back(name);
     }
     return std::string(token);
   });

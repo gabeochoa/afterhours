@@ -287,9 +287,7 @@ inline void note_load(const std::string &name, const std::string &vertex,
             "(link failed or a source was missing; see backend log)");
 }
 #if defined(__EMSCRIPTEN__) && defined(AFTER_HOURS_USE_RAYLIB)
-// Desktop shaders, rewritten for WebGL2 at the one place they all load.
-// Problems are logged and the source still goes to the compiler, so the
-// error names a line in the game's shader rather than in a rewrite.
+// Problems logged, source still compiled: the error names the game line.
 inline std::string web_stage(const char *code, glsl::Stage stage,
                              const std::string &name) {
   if (!code) return {};
