@@ -302,6 +302,7 @@ lighting_zones_test \
 	autolayout_test \
 	origin_rounding_test \
 	trailing_anchor_test \
+	nested_shop_layout_test \
 	dialog_test \
 	escape_owner_test \
 	modal_centering_test \
@@ -610,6 +611,7 @@ RAYLIB_TESTS := \
 	dialog_test \
 	escape_owner_test \
 	modal_centering_test \
+	nested_shop_layout_test \
 	plugin_context_test \
 	dump_ui_test \
 	scroll_anchor_test \
