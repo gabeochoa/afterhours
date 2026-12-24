@@ -337,13 +337,15 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
           !config.tooltip_text.empty(),
           pseudo_localize(config.tooltip_text, pseudo), config.tooltip_delay,
           config.tooltip_placement, config.tooltip_font_size,
-          config.tooltip_padding, config.tooltip_gap)) {
+          config.tooltip_padding, config.tooltip_gap,
+          config.tooltip_style)) {
     tip->text = pseudo_localize(config.tooltip_text, pseudo);
     tip->delay = config.tooltip_delay;
     tip->placement = config.tooltip_placement;
     tip->font_size = config.tooltip_font_size;
     tip->padding = config.tooltip_padding;
     tip->gap = config.tooltip_gap;
+    tip->style = config.tooltip_style;
   }
 
   if (config.label.empty() && !entity.has<ui::HasLabel>())

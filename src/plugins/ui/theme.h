@@ -335,6 +335,31 @@ struct FontSizing {
 
 using FontSize = FontSizing::Tier;
 
+// How a tooltip is painted. Every field is optional and resolves on its
+// own, so setting only a background keeps the automatic text colour, the
+// subtle border and the theme corners. An empty style is exactly the
+// tooltip the library drew before this existed.
+//
+// A word processor with square, pale-yellow tooltips sets all four on its
+// theme once; a widget that needs to differ sets its own through
+// ComponentConfig::with_tooltip_style, and fields it leaves alone still
+// come from the theme.
+struct TooltipStyle {
+  std::optional<Color> background;
+  // Unset picks readable text against the resolved background, rather than
+  // assuming the background is still the theme's raised surface.
+  std::optional<Color> foreground;
+  std::optional<Color> border;
+  // Pixels, not a fraction. 0 is square; setting it also takes over the
+  // corner mask, so a theme with rounded corners turned off cannot quietly
+  // veto a radius someone asked for here.
+  std::optional<float> corner_radius;
+
+  bool empty() const {
+    return !background && !foreground && !border && !corner_radius;
+  }
+};
+
 struct Theme {
   enum struct Usage {
     Font,
@@ -400,6 +425,9 @@ struct Theme {
   std::optional<Color> border_muted;
   std::optional<Color> surface_raised;
   float panel_corner_radius = 12.f;
+  // Empty by default: tooltips keep the raised surface, automatic text,
+  // subtle border and theme corners they have always had.
+  TooltipStyle tooltip_style;
 
   float divider_min_hit_thickness = 12.f;
 
@@ -746,6 +774,13 @@ public:
   Builder &with_roundness(float r) {
     theme_.roundness = r;
     theme_.corner_radius.reset();
+    return *this;
+  }
+
+  // Tooltip paint for the whole theme. Fields left unset keep resolving
+  // the way they did before TooltipStyle existed.
+  Builder &with_tooltip_style(const TooltipStyle &style) {
+    theme_.tooltip_style = style;
     return *this;
   }
 

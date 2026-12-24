@@ -186,6 +186,9 @@ struct ComponentConfig {
   std::optional<Size> tooltip_font_size;
   float tooltip_padding = 8.f;
   float tooltip_gap = 4.f;
+  // This widget's tooltip paint, over Theme::tooltip_style field by field.
+  // Unset is the common case and costs the theme nothing.
+  std::optional<TooltipStyle> tooltip_style;
   RenderPrimitive::DrawCallback on_draw_bg;
   RenderPrimitive::DrawCallback on_draw_fg;
   RenderPrimitive::CustomDrawFn on_draw_over;
@@ -727,6 +730,12 @@ struct ComponentConfig {
   }
   ComponentConfig &with_tooltip_gap(float gap) {
     tooltip_gap = gap;
+    return *this;
+  }
+  // Background, text, border and corner radius for this widget's tooltip.
+  // Each field stands alone: one you don't set still comes from the theme.
+  ComponentConfig &with_tooltip_style(const TooltipStyle &style) {
+    tooltip_style = style;
     return *this;
   }
   // Hit rule for overlaps: highest layer wins; on a tie the element later
@@ -1520,6 +1529,10 @@ struct ComponentConfig {
       merged.tooltip_padding = overrides.tooltip_padding;
       merged.tooltip_gap = overrides.tooltip_gap;
     }
+    // Outside the text block on purpose: a style-only override is the
+    // usual way to restyle a config that already carries its tooltip.
+    if (overrides.tooltip_style.has_value())
+      merged.tooltip_style = overrides.tooltip_style;
     if (!overrides.debug_name.empty())
 if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.debug_name;
     if (overrides.has_accessible_override())
