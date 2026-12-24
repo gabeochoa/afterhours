@@ -1,6 +1,3 @@
-// Derived<T> limits the subclass search to the component that needs it.
-// Exact components can then seed membership candidates, and one exact
-// registered singleton bounds a system to one possible entity.
 #include "ui_test_harness.h"
 #include <afterhours/src/plugin.h>
 
@@ -238,32 +235,21 @@ std::pair<int, std::vector<std::string>> pose_renderer(bool legacy,
 }
 } // namespace
 
-TEST(renderers_visit_the_singleton_and_draw_the_same) {
+template <typename Renderer> void check_renderer(const char *name) {
   std::size_t total = 0;
-  const auto imm_before =
-      pose_renderer<RenderImm<ui_test::TestInputAction>>(true, total);
-  std::size_t imm_total = 0;
-  const auto imm_after =
-      pose_renderer<RenderImm<ui_test::TestInputAction>>(false, imm_total);
-  printf("    RenderImm: %d -> %d visited of %zu, %zu draws\n",
-         imm_before.first, imm_after.first, imm_total,
-         imm_after.second.size());
-  CHECK(imm_before.first == static_cast<int>(total));
-  CHECK(imm_after.first == 1);
-  CHECK(!imm_after.second.empty());
-  CHECK(imm_before.second == imm_after.second);
+  const auto before = pose_renderer<Renderer>(true, total);
+  const auto after = pose_renderer<Renderer>(false, total);
+  printf("    %s: %d -> %d visited of %zu, %zu draws\n", name, before.first,
+         after.first, total, after.second.size());
+  CHECK(before.first == static_cast<int>(total));
+  CHECK(after.first == 1);
+  CHECK(!after.second.empty());
+  CHECK(before.second == after.second);
+}
 
-  const auto batched_before =
-      pose_renderer<RenderBatched<ui_test::TestInputAction>>(true, total);
-  const auto batched_after =
-      pose_renderer<RenderBatched<ui_test::TestInputAction>>(false, total);
-  printf("    RenderBatched: %d -> %d visited of %zu, %zu draws\n",
-         batched_before.first, batched_after.first, total,
-         batched_after.second.size());
-  CHECK(batched_before.first == static_cast<int>(total));
-  CHECK(batched_after.first == 1);
-  CHECK(!batched_after.second.empty());
-  CHECK(batched_before.second == batched_after.second);
+TEST(renderers_visit_the_singleton_and_draw_the_same) {
+  check_renderer<RenderImm<ui_test::TestInputAction>>("RenderImm");
+  check_renderer<RenderBatched<ui_test::TestInputAction>>("RenderBatched");
 }
 
 int main() { return ui_test::run_registered_tests("derived components"); }

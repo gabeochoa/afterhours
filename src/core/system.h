@@ -34,8 +34,7 @@ namespace afterhours {
 template<typename T>
 struct Not {};
 
-// This component in a system may be a subclass; unmarked components stay
-// exact, and the callback still receives T&.
+// This component may be a subclass; the callback still receives T&.
 template<typename T>
 struct Derived {
     static_assert(std::is_base_of_v<BaseComponent, T>,
@@ -89,13 +88,9 @@ struct is_derived_component : std::false_type {};
 template<typename T>
 struct is_derived_component<Derived<T>> : std::true_type {};
 template<typename T>
-struct unwrap_derived {
-    using type = T;
-};
+struct unwrap_derived : std::type_identity<T> {};
 template<typename T>
-struct unwrap_derived<Derived<T>> {
-    using type = T;
-};
+struct unwrap_derived<Derived<T>> : std::type_identity<T> {};
 
 template<typename T>
 struct is_tag_type : std::false_type {};
@@ -320,16 +315,8 @@ struct System
     };
 #endif
 
-    template<typename C>
-    static auto &component_for(Entity &entity) {
-        if constexpr (is_derived_component<C>::value)
-            return entity
-                .template get_with_child<typename unwrap_derived<C>::type>();
-        else
-            return entity.template get<C>();
-    }
-    template<typename C>
-    static const auto &component_for(const Entity &entity) {
+    template<typename C, typename E>
+    static auto &component_for(E &entity) {
         if constexpr (is_derived_component<C>::value)
             return entity
                 .template get_with_child<typename unwrap_derived<C>::type>();
@@ -548,16 +535,14 @@ struct System
         }
     }
 
-    // One exact registered singleton is enough: its holder is the only
-    // entity that can also satisfy the derived and plain requirements.
+    // One exact singleton holder is the only entity that can match.
     template<typename>
     struct OnlySingletons;
     template<typename... Cs>
     struct OnlySingletons<type_list<Cs...>> {
         static OptEntity find(const EntityCollection &coll) {
             OptEntity match;
-            const bool found = (one<Cs>(coll, match) || ...);
-            (void)found;
+            (one<Cs>(coll, match) || ...);
             return match;
         }
 
@@ -578,8 +563,7 @@ struct System
     };
 
     OptEntity only_possible_match(const EntityCollection &coll) const override {
-        // The legacy flag makes every component derived, so no exact
-        // singleton holder can bound the scan.
+        // The legacy flag leaves no exact singleton to bound the scan.
         if (include_derived_children) return {};
         return OnlySingletons<QueryComponents>::find(coll);
     }
