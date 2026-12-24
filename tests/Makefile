@@ -62,6 +62,7 @@ $(shell mkdir -p $(OUT))
 
 ALL_TESTS := \
 	stepper_clamp_pixel_test \
+	menu_panel_shadow_pixel_test \
 	prompt_bar_test \
 	subtree_rotation_test \
 	window_events_test \
@@ -544,6 +545,7 @@ endif
 
 RAYLIB_TESTS := \
 	stepper_clamp_pixel_test \
+	menu_panel_shadow_pixel_test \
 	text_input_no_host_enum_test \
 	auto_text_color_test \
 	e2e_app_test \
