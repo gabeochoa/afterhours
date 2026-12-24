@@ -32,7 +32,6 @@ int main() {
   check(image && image->pixel(300, 200).b > 150, "right half is the blue");
   check(image && image->pixel(472, 40).r > 200 && image->pixel(472, 40).g > 180,
         "a circle near the far corner survived the size");
-  // Top and bottom are not swapped: the circle is up, not down.
   check(image && image->pixel(472, 220).b > 150, "readback is not flipped");
 
   check(!capture_view(0, 100, [] {}), "no width, no capture");
@@ -59,16 +58,12 @@ int main() {
   check(thumb && thumb->pixel(10, 32).r > 150, "and the colours");
   check(thumbnail(*thumb, 512, 512)->width == 128, "never enlarged");
   {
-    // Half opaque white, half transparent black: alpha weighting keeps
-    // the white white instead of averaging in the black nobody can see.
     auto split = make_image(64, 64, Color{0, 0, 0, 0});
     for (int y = 0; y < 64; ++y)
       for (int x = 0; x < 32; ++x) draw_pixel(*split, x, y, Color{255,255,255,255});
     const auto small = thumbnail(*split, 1, 1);
     check(small && small->pixel(0,0).r == 255 && small->pixel(0,0).a == 128,
           "transparent black does not grey the thumbnail");
-    // Checkerboard at pixel scale: a box filter sees grey, bilinear
-    // would pick a colour.
     auto checks_img = gen_image_checked(64, 64, 64, 64, Color{0,0,0,255},
                                         Color{255,255,255,255});
     const auto grey = thumbnail(*checks_img, 4, 4);
