@@ -80,8 +80,6 @@ $(shell mkdir -p $(OUT))
 PYTHON3 ?= python3
 AH_COMPILE := $(PYTHON3) $(AFTERHOURS_ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
 include $(AFTERHOURS_ROOT)/tools/cache.mk
-AH_CXX := $(AH_CACHE_PREFIX) $(CXX)
-AH_CC := $(AH_CACHE_PREFIX) $(CC)
 OBJ := $(OUT)/obj/tests
 IMPL := $(OUT)/obj/tests-impl
 

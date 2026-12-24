@@ -72,7 +72,6 @@ $(shell mkdir -p $(OUT))
 PYTHON3 ?= python3
 AH_COMPILE := $(PYTHON3) $(AFTERHOURS_ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
 include $(AFTERHOURS_ROOT)/tools/cache.mk
-AH_CXX := $(AH_CACHE_PREFIX) $(CXX)
 OBJ := $(OUT)/obj/examples
 CXXFLAGS_T = $(CXXFLAGS)
 INCLUDES_T = $(INCLUDES)

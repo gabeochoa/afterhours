@@ -226,38 +226,14 @@ downstream of them, which no arrangement of flags fixes.
 
 ## Cache
 
-`AH_CACHE=ccache` in any of the makefiles, and in CI. The settings live in
-`tools/cache.mk` because they are the whole job: without
-`sloppiness=pch_defines,time_macros` ccache will not cache a translation
-unit that includes a PCH at all, which is measured, two calls and both
-"Could not use precompiled header", and is the state downstream builds were
-in. A cold miss costs a few tenths of a second on a 17 MB object and a warm
-hit is about 0.05s, so this buys branch switches, repeat clean builds and
-CI, and nothing for the file you just edited.
+`AH_CACHE=ccache`, settings in `tools/cache.mk`. Without
+`sloppiness=pch_defines,time_macros` ccache will not cache a PCH translation
+unit at all. This buys branch switches, repeat clean builds and CI, nothing
+for the file you just edited.
 
-What shares was measured too, and it is less than the audit hoped. A PCH
-rebuilt in the same checkout is byte-identical, so a branch switch and CI,
-whose workspace path is stable, hit. Across clones nothing shares, for two
-separate reasons. A PCH translation unit cannot: clang stores absolute
-header paths in the PCH whatever prefix maps say, two clones' PCHs differ,
-and ccache hashes the PCH. Plain objects could, with `CCACHE_BASEDIR` and a
-debug prefix map, and that is what this first shipped with and what CI
-caught. `base_dir` does not only change the hash. It rewrites the include
-paths it recognises to be relative to the compile directory before running
-the compiler, and the bundled Roboto is found from `__FILE__` in
-`src/backends/raylib/font_helper.h`, so `default_font_test` compiled in
-`tests/`, baked in `../output/.afh-include/...`, ran from the repo root and
-found no font, cold and warm alike. The debug prefix map was innocent; it
-only touches DWARF. Sharing the small plain objects across clones is not
-worth a special-case font path in every makefile, or the next `__FILE__`
-asset breaking the same way, so neither setting is here. Turning
-`hash_dir` off would share more by putting the wrong directory in debug
-info, so it stays on too.
+Across clones nothing shares: clang stores absolute paths in a PCH, and
+`CCACHE_BASEDIR` rewrites include paths, which broke the bundled font found
+from `__FILE__`. `hash_dir` stays on too (debug paths).
 
-CI restores objects, not PCHs. A restored PCH is older than the checkout
-that just happened and would be rebuilt anyway; the objects that include
-the rebuilt, byte-identical one hit. Statistics are printed on every run,
-because a cache nobody reads the statistics of is how this started. The
-harness PCH names its header by absolute path for the same reason: ccache
-preprocesses the generated header in place of the PCH, from the consumer's
-flags, and a bare `ui_test_harness.h` in `output/pch` finds nothing.
+CI restores objects, not PCHs (a restored PCH is older than the checkout),
+and prints statistics every run.

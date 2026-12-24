@@ -77,8 +77,6 @@ FLAGS = $(AH_BASE_FLAGS) -MD -MP $(EXTRA_FLAGS)
 PYTHON3 ?= python3
 AH_COMPILE := $(PYTHON3) $(ROOT)/tools/ah_compile.py --pch-dir $(OUT)/pch
 include $(ROOT)/tools/cache.mk
-AH_CXX := $(AH_CACHE_PREFIX) $(CXX)
-AH_CC := $(AH_CACHE_PREFIX) $(CC)
 AH_OBJDIR := $(OUT)/obj/catalog/$(NAME)
 AH_IMPLDIR := $(OUT)/obj/catalog-impl
 

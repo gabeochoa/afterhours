@@ -15,8 +15,6 @@ jobs:
     env:
       AH_CACHE: ccache
       CCACHE_DIR: ${{ github.workspace }}/.ccache
-      # A runner is not a developer machine with fifty gigabytes to spare,
-      # and the repository cache is shared. Objects compress well.
       CCACHE_MAXSIZE: 2G
     steps:
       - uses: actions/checkout@v4
@@ -24,11 +22,7 @@ jobs:
       - name: Install dependencies
         run: brew install raylib fmt ccache
 
-      # Objects, not PCHs. A restored PCH is older than the checkout that
-      # just happened, so tools/ah_pch.py would rebuild it anyway; a rebuilt
-      # one in the same workspace is byte-identical, which is what lets the
-      # objects that include it hit. The key carries the commit so each run
-      # saves what it learned, and the restore key finds the last one.
+      # Objects, not PCHs: a restored PCH is older than the checkout.
       - name: Restore ccache
         uses: actions/cache@v4
         with:
@@ -87,8 +81,7 @@ jobs:
             make -C examples all
           fi
 
-      # Always, because a cache nobody reads the statistics of is the
-      # downstream story this replaces: switched on, caching nothing.
+      # Always: an unread cache may be caching nothing.
       - name: ccache statistics
         if: always()
         run: ccache --show-stats
