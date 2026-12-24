@@ -608,18 +608,56 @@ struct InlineObject {
 // parallel index space.
 inline constexpr const char *kInlineObjectText = "\xEF\xBF\xBC";
 
+// Where a run sits against the line's baseline. A script run is real
+// smaller text, not a full-size glyph nudged up: measurement, wrapping and
+// ellipsis all ask for its width at the size it draws at, so H2O takes the
+// room H2O takes.
+enum struct TextBaseline {
+  Normal,
+  Superscript,
+  Subscript,
+};
+
+inline constexpr float kTextScriptScale = 0.7f;
+
+inline float text_span_font_size(TextBaseline baseline, float font_size) {
+  return baseline == TextBaseline::Normal ? font_size
+                                           : font_size * kTextScriptScale;
+}
+
 struct TextSpan {
   std::string text;
   Color color;
   colors::FontWeight weight = colors::FontWeight::Regular;
-  std::optional<InlineObject> object;
+  std::optional<InlineObject> object = std::nullopt;
+  // Painted rules, so a link doesn't need the caller to re-derive the
+  // rectangle the label already knew, and a struck price stays one span.
+  // Both may be set. The rule covers the run's advance on its laid-out
+  // line, spaces the caller put inside the run included; an inline object
+  // is a box rather than text, so it takes neither.
+  bool underline = false;
+  bool strikethrough = false;
+  // Unset means the run's own colour. A separate colour is what lets a
+  // link keep readable text over an accent rule.
+  std::optional<Color> decoration_color = std::nullopt;
+  TextBaseline baseline = TextBaseline::Normal;
+
+  [[nodiscard]] bool decorated() const {
+    return underline || strikethrough;
+  }
 };
 
 inline bool operator==(const TextSpan &a, const TextSpan &b) {
-  return a.text == b.text && a.color.r == b.color.r &&
-         a.color.g == b.color.g && a.color.b == b.color.b &&
-         a.color.a == b.color.a && a.weight == b.weight &&
-         a.object == b.object;
+  const auto same_color = [](Color x, Color y) {
+    return x.r == y.r && x.g == y.g && x.b == y.b && x.a == y.a;
+  };
+  return a.text == b.text && same_color(a.color, b.color) &&
+         a.weight == b.weight && a.object == b.object &&
+         a.underline == b.underline && a.strikethrough == b.strikethrough &&
+         a.baseline == b.baseline &&
+         a.decoration_color.has_value() == b.decoration_color.has_value() &&
+         (!a.decoration_color ||
+          same_color(*a.decoration_color, *b.decoration_color));
 }
 
 struct HasThemeSnapshot : BaseComponent {
