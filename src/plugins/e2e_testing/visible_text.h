@@ -24,10 +24,62 @@ public:
   void clear() {
     std::lock_guard<std::mutex> lock(mutex_);
     entries_.clear();
+    clear_armed_ = false;
     generation_++;
   }
 
-  /// Bumped by clear(), which runs once per render pass. An assertion that
+  // Who clears, stated once. A runner arms a clear on every tick, and
+  // the first render after that tick spends it: SystemManager::render
+  // calls the boundary the runner installed, so a hand-drawn HUD gets
+  // the same fresh registry the UI plugin always had. Arming rather
+  // than clearing in the tick itself matters, because the tick runs
+  // before the handlers that judge the previous render, and a clear
+  // there would wipe the evidence they came for. A second manager
+  // rendering in the same frame finds nothing armed and leaves the
+  // first one's text alone. Renders that go through no manager at all
+  // call E2ERunner::begin_render(), which clears outright.
+  void arm_render_clear() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    boundary_owned_ = true;
+    clear_armed_ = true;
+  }
+
+  void mark_render_boundary_owned() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    boundary_owned_ = true;
+  }
+
+  // Spend an armed clear. Returns whether this render was the one that
+  // cleared, which is also whether the generation moved.
+  bool begin_render_if_armed() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!clear_armed_)
+      return false;
+    entries_.clear();
+    clear_armed_ = false;
+    generation_++;
+    return true;
+  }
+
+  // What a render pass that used to clear unconditionally calls now.
+  // Without a runner nobody owns the boundary, so the UI bridge keeps
+  // its old behaviour; with one, the manager's boundary already cleared
+  // (or this pass arrived first and spends the armed clear itself), and
+  // a HUD drawn before the UI keeps its text.
+  void clear_for_render_pass() {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (!boundary_owned_) {
+        entries_.clear();
+        generation_++;
+        return;
+      }
+    }
+    begin_render_if_armed();
+  }
+
+  /// Bumped by clear(), which runs once per rendered frame (see
+  /// arm_render_clear for who owns that boundary). An assertion that
   /// needs fresh data waits for this to change rather than counting frames:
   /// an app is free to tick many times per rendered frame, and only a render
   /// refills the registry.
@@ -177,6 +229,8 @@ private:
   mutable std::mutex mutex_;
   std::vector<TextEntry> entries_;
   size_t generation_ = 0;
+  bool boundary_owned_ = false;
+  bool clear_armed_ = false;
 };
 
 } // namespace testing

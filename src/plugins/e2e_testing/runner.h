@@ -138,6 +138,21 @@ constexpr std::array<std::string_view, 9> no_arg_commands = {
 };
 // clang-format on
 
+// Install the visible-text clear at SystemManager's render boundary,
+// chaining whatever hook was there first. Once per process: several
+// runners in a row arm the same registry, and stacking the clear would
+// only make the later copies find nothing armed.
+inline void install_render_boundary() {
+    static bool installed = false;
+    if (installed) return;
+    installed = true;
+    auto previous = SystemManager::render_boundary_hook();
+    SystemManager::set_render_boundary_hook([previous] {
+        if (previous) previous();
+        VisibleTextRegistry::instance().begin_render_if_armed();
+    });
+}
+
 }  // namespace detail
 
 inline std::vector<ParsedCommand> parse_script(const std::string &path) {
@@ -423,10 +438,31 @@ class E2ERunner {
                           std::filesystem::path(script_path_).stem().string()};
     }
 
+    // Injection is the runner's own mechanism, not a game choice, so
+    // loading calls this and tick() keeps it true. It stays public for
+    // a host that dispatches commands by hand before any load, and for
+    // anyone who wants the wiring visible at their own call site.
+    void enable_test_input() {
+        test_input::detail::test_mode = true;
+        VisibleTextRegistry::instance().mark_render_boundary_owned();
+        detail::install_render_boundary();
+    }
+
+    // The render boundary for a loop that renders through no
+    // SystemManager. Call it immediately before drawing: it clears the
+    // visible-text registry outright and moves the generation the text
+    // assertions wait on. A loop that renders through a manager does
+    // not need it, and calling it anyway is harmless, because the
+    // manager then finds no armed clear left to spend.
+    void begin_render() { VisibleTextRegistry::instance().clear(); }
+
     void load_script(const std::string &path) {
         commands_ = parse_script(path);
         script_path_ = path;
+        script_results_.clear();
         reset();
+        enable_test_input();
+        last_input_reset_ = test_input::detail::reset_frame_count;
         test_input::detail::e2e_running = true;
         if (commands_.empty()) {
             log_error("[E2E] {} has no commands or cannot be read", path);
@@ -438,7 +474,10 @@ class E2ERunner {
     void load_scripts_from_directory(const std::string &dir) {
         commands_.clear();
         script_results_.clear();
+        script_path_.clear();
         reset();
+        enable_test_input();
+        last_input_reset_ = test_input::detail::reset_frame_count;
         test_input::detail::e2e_running = true;
 
         std::vector<std::string> scripts;
@@ -566,6 +605,7 @@ class E2ERunner {
     /// Call each frame with delta time (preferred)
     void tick(float dt) {
         if (finished_ || commands_.empty()) return;
+        begin_frame();
         resolve_fresh_screenshots();
 
         // Handle wait between commands - don't count explicit wait time
@@ -863,6 +903,29 @@ class E2ERunner {
     void printResults() const { print_results(); }
 
    private:
+    // The two boundaries a frame owes the runner. The input reset ages
+    // injected presses, including through a wait, which is why it runs
+    // before the wait early-out rather than beside dispatch. A host
+    // that still calls test_input::reset_frame() itself is detected by
+    // the count and left alone, so adopting this runner cannot age a
+    // press twice. The text clear is only armed here; the render spends
+    // it (see VisibleTextRegistry::arm_render_clear).
+    void begin_frame() {
+        if (!test_input::detail::test_mode) {
+            if (!warned_test_mode_off_) {
+                warned_test_mode_off_ = true;
+                log_warn("[E2E] test input was turned off while a script "
+                         "is running, so injected input would be invisible; "
+                         "the runner turned it back on");
+            }
+            enable_test_input();
+        }
+        if (test_input::detail::reset_frame_count == last_input_reset_)
+            test_input::reset_frame();
+        last_input_reset_ = test_input::detail::reset_frame_count;
+        VisibleTextRegistry::instance().arm_render_clear();
+    }
+
     void dispatch_command(const ParsedCommand &cmd) {
         last_dispatched_line = cmd.line_number;
         wall_deadline.reset();
@@ -1118,6 +1181,8 @@ class E2ERunner {
     float slow_delay_ = 0.5f;  // Delay in seconds when slow mode is on
     bool draining_pending_ =
         false;  // Waiting for pending commands before next script
+    std::uint64_t last_input_reset_ = test_input::detail::reset_frame_count;
+    bool warned_test_mode_off_ = false;
     bool finished_ = false;
     bool failed_ = false;
     bool timed_out_ = false;

@@ -22,6 +22,13 @@
 //   PendingE2ECommand   - ECS component for command dispatch
 //   E2ERunner           - Script DSL parser that creates command entities
 //
+// The runner owns its frame boundaries: loading enables test input,
+// tick() pumps the input reset (unless the host already did), and the
+// first SystemManager render after a tick clears the visible text
+// registry, so a game with no UI plugin needs no wiring of its own. A
+// loop that renders through no manager calls runner.begin_render()
+// before drawing.
+//
 // Custom commands: Create systems that handle PendingE2ECommand
 // Semantic actions: Use 'action WidgetLeft' instead of 'key LEFT' (via
 // ui_commands.h)

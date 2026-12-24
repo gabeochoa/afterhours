@@ -638,6 +638,19 @@ struct SystemManager {
         profile_hook() = std::move(hook);
     }
 
+    // Called once at the start of render(), before any render list, and
+    // only when this manager has render systems at all. Core knows where
+    // a render begins but not what a plugin wants done there, so the
+    // e2e runner installs its visible-text clear here instead of core
+    // including a plugin header to do it itself.
+    static std::function<void()> &render_boundary_hook() {
+        static std::function<void()> hook;
+        return hook;
+    }
+    static void set_render_boundary_hook(std::function<void()> hook) {
+        render_boundary_hook() = std::move(hook);
+    }
+
     // Frame identity for once-per-frame sampling (input mouse edges).
     // The clock lives in mouse_edges.h because the graphics API reads
     // it too. run() opens a frame before any system ticks; once an app
@@ -872,6 +885,10 @@ struct SystemManager {
     }
 
     void render(Entities &entities, const float dt) {
+        if (pre_render_systems.empty() && render_systems_.empty() &&
+            overlay_render_systems.empty())
+            return;
+        if (render_boundary_hook()) render_boundary_hook()();
         run_render_list(pre_render_systems, entities, dt);
         run_render_list(render_systems_, entities, dt);
         run_render_list(overlay_render_systems, entities, dt);

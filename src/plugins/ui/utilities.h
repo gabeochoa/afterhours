@@ -367,9 +367,11 @@ struct UIPluginRenderBridge : System<> {
     virtual void once(float dt) override {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
         // Clear the visible text registry before each render pass so
-        // expect_text only matches text drawn in the current frame.
+        // expect_text only matches text drawn in the current frame. When
+        // a runner owns the boundary this is a no-op in the usual order,
+        // because SystemManager::render already cleared for the frame.
         if (testing::test_input::detail::test_mode) {
-            testing::VisibleTextRegistry::instance().clear();
+            testing::VisibleTextRegistry::instance().clear_for_render_pass();
         }
 #endif
         run_systems_on_ui_entities(systems, dt, /*is_render=*/true);
