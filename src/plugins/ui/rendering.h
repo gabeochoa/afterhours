@@ -153,6 +153,106 @@ gradient_fill_for(const UIContext<InputAction> &context, const Entity &entity,
   return fill;
 }
 
+// Which edge a widget wears this frame, resolved once so the two renderers
+// can't disagree about the state. Pressed wins per edge over hover, hover
+// over the resting edge, and a set-but-empty slot takes the edge away in
+// that state rather than falling through (see StateEdges).
+//
+// The states are the ones the fill already reads, with two deliberate
+// differences. Hover is Split-only like the fill, because the ring is the
+// only highlight in FollowsMostRecentInput, but skip_hover_override doesn't
+// reach here: it names the fill, and an edge that rises without a colour
+// change is the toolbar case this exists for. Pressed paints in either mode
+// -- a press is the most recent input by definition -- and it needs active
+// AND hot, so a future hysteresis that clears hot on a drag away un-presses
+// the button visually instead of leaving it sunken. A disabled widget
+// doesn't react at all, even though the hit resolver still lets it be hot.
+template <typename InputAction>
+static inline std::pair<bool, bool>
+edge_states(const UIContext<InputAction> &context, const Entity &entity) {
+  if (is_disabled(entity))
+    return {false, false};
+  const bool hot = context.is_hot(entity.id);
+  const bool pressed =
+      hot && context.is_active(entity.id) && context.mouse.left_down;
+  const bool hovered =
+      hot && context.theme.highlight_mode == HighlightMode::Split;
+  return {hovered, pressed};
+}
+
+template <typename InputAction>
+static inline std::optional<Border>
+border_for(const UIContext<InputAction> &context, const Entity &entity) {
+  if (entity.has<HasStateEdges>()) {
+    const auto &[hovered, pressed] = edge_states(context, entity);
+    const StateEdges &edges = entity.get<HasStateEdges>().edges;
+    if (pressed && edges.pressed_border)
+      return *edges.pressed_border;
+    if (hovered && edges.hover_border)
+      return *edges.hover_border;
+  }
+  if (entity.has<HasBorder>())
+    return entity.get<HasBorder>().border;
+  return {};
+}
+
+template <typename InputAction>
+static inline std::optional<BevelBorder>
+bevel_for(const UIContext<InputAction> &context, const Entity &entity) {
+  if (entity.has<HasStateEdges>()) {
+    const auto &[hovered, pressed] = edge_states(context, entity);
+    const StateEdges &edges = entity.get<HasStateEdges>().edges;
+    if (pressed && edges.pressed_bevel)
+      return *edges.pressed_bevel;
+    if (hovered && edges.hover_bevel)
+      return *edges.hover_bevel;
+  }
+  if (entity.has<HasBevelBorder>())
+    return entity.get<HasBevelBorder>().bevel;
+  return {};
+}
+
+// Every rect a bevel inks, outer layer first. The renderers each carried
+// this loop, which was fine while a bevel couldn't change with the state and
+// is exactly how the two would drift now that it can.
+template <typename Fn>
+void for_each_bevel_rect(const Entity &entity, const BevelBorder &bevel,
+                         RectangleType draw_rect, float effective_opacity,
+                         Fn &&fn) {
+  if (!bevel.has_bevel())
+    return;
+  Color light = bevel.light_color;
+  Color dark = bevel.dark_color;
+  Color base_fill =
+      entity.has<HasColor>() ? entity.get<HasColor>().color() : colors::UI_WHITE;
+  if (effective_opacity < 1.0f) {
+    light = colors::opacity_pct(light, effective_opacity);
+    dark = colors::opacity_pct(dark, effective_opacity);
+    base_fill = colors::opacity_pct(base_fill, effective_opacity);
+  }
+  const bool raised = bevel.style == BevelStyle::Raised;
+  const Color mid_light = colors::lighten(base_fill, 0.35f);
+  const Color mid_dark = colors::darken(base_fill, 0.35f);
+  const int layers = std::max(1, static_cast<int>(std::ceil(bevel.thickness)));
+  for (int i = 0; i < layers; ++i) {
+    const Color top_left = raised ? (i > 0 ? mid_light : light)
+                                  : (i > 0 ? mid_dark : dark);
+    const Color bottom_right = raised ? (i > 0 ? mid_dark : dark)
+                                      : (i > 0 ? mid_light : light);
+    const float inset = static_cast<float>(i);
+    const float w = draw_rect.width - inset * 2.0f;
+    const float h = draw_rect.height - inset * 2.0f;
+    if (w <= 0.0f || h <= 0.0f)
+      break;
+    fn(RectangleType{draw_rect.x + inset, draw_rect.y + inset, w, 1.0f}, top_left);
+    fn(RectangleType{draw_rect.x + inset, draw_rect.y + inset, 1.0f, h}, top_left);
+    fn(RectangleType{draw_rect.x + inset, draw_rect.y + inset + h - 1.0f, w, 1.0f},
+       bottom_right);
+    fn(RectangleType{draw_rect.x + inset + w - 1.0f, draw_rect.y + inset, 1.0f, h},
+       bottom_right);
+  }
+}
+
 // Every visible line on a widget, in the order it was given them. Callers
 // only choose the sink, so opacity and the alpha/thickness gate can't drift
 // between the renderers.
@@ -2056,68 +2156,15 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     }
   }
 
-  void render_bevel(const Entity &entity, RectangleType draw_rect,
-                    float effective_opacity) {
-    if (!entity.has<HasBevelBorder>())
+  void render_bevel(UIContext<InputAction> &context, const Entity &entity,
+                    RectangleType draw_rect, float effective_opacity) {
+    const auto bevel = detail::bevel_for(context, entity);
+    if (!bevel)
       return;
-
-    const BevelBorder &bevel = entity.get<HasBevelBorder>().bevel;
-    if (!bevel.has_bevel())
-      return;
-
-    Color light = bevel.light_color;
-    Color dark = bevel.dark_color;
-    if (effective_opacity < 1.0f) {
-      light = colors::opacity_pct(light, effective_opacity);
-      dark = colors::opacity_pct(dark, effective_opacity);
-    }
-
-    Color base_fill = colors::UI_WHITE;
-    if (entity.has<HasColor>()) {
-      base_fill = entity.get<HasColor>().color();
-    }
-    if (effective_opacity < 1.0f) {
-      base_fill = colors::opacity_pct(base_fill, effective_opacity);
-    }
-
-    const Color strong_light = light;
-    const Color strong_dark = dark;
-    const Color mid_light = colors::lighten(base_fill, 0.35f);
-    const Color mid_dark = colors::darken(base_fill, 0.35f);
-
-    const Color base_top_left =
-        bevel.style == BevelStyle::Raised ? strong_light : strong_dark;
-    const Color base_bottom_right =
-        bevel.style == BevelStyle::Raised ? strong_dark : strong_light;
-    const Color inner_top_left =
-        bevel.style == BevelStyle::Raised ? mid_light : mid_dark;
-    const Color inner_bottom_right =
-        bevel.style == BevelStyle::Raised ? mid_dark : mid_light;
-
-    int layers = std::max(1, static_cast<int>(std::ceil(bevel.thickness)));
-    for (int i = 0; i < layers; ++i) {
-      bool inner = i > 0;
-      Color top_left = inner ? inner_top_left : base_top_left;
-      Color bottom_right = inner ? inner_bottom_right : base_bottom_right;
-
-      float inset = static_cast<float>(i);
-      float w = draw_rect.width - (inset * 2.0f);
-      float h = draw_rect.height - (inset * 2.0f);
-      if (w <= 0.0f || h <= 0.0f)
-        break;
-
-      RectangleType top = {draw_rect.x + inset, draw_rect.y + inset, w, 1.0f};
-      RectangleType left = {draw_rect.x + inset, draw_rect.y + inset, 1.0f, h};
-      RectangleType bottom = {draw_rect.x + inset,
-                              draw_rect.y + inset + h - 1.0f, w, 1.0f};
-      RectangleType right = {draw_rect.x + inset + w - 1.0f,
-                             draw_rect.y + inset, 1.0f, h};
-
-      draw_rectangle(top, top_left);
-      draw_rectangle(left, top_left);
-      draw_rectangle(bottom, bottom_right);
-      draw_rectangle(right, bottom_right);
-    }
+    detail::for_each_bevel_rect(entity, *bevel, draw_rect, effective_opacity,
+                                [](RectangleType r, Color c) {
+                                  draw_rectangle(r, c);
+                                });
   }
 
   void render_me(UIContext<InputAction> &context, FontManager &font_manager,
@@ -2213,14 +2260,14 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       render_nine_slice(entity, draw_rect, effective_opacity);
     }
 
-    render_bevel(entity, draw_rect, effective_opacity);
+    render_bevel(context, entity, draw_rect, effective_opacity);
 
     // Render circular progress if present (uses ring primitives instead of
     // rectangles)
     render_circular_progress(entity, draw_rect, effective_opacity);
 
-    if (entity.has<HasBorder>()) {
-      Border border = entity.template get<HasBorder>().border;
+    if (auto resolved = detail::border_for(context, entity)) {
+      Border border = *resolved;
       for (auto *side : {&border.top, &border.right, &border.bottom, &border.left}) {
         side->thickness = pixels(resolve_to_pixels(side->thickness, context.screen_height,
             cmp.resolved_scaling_mode, context.theme.ui_scale));
@@ -2489,7 +2536,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     }
 
     if (entity.has_any<HasColor, HasGradient, HasLine, HasLabel, HasBorder,
-                       HasNineSliceBorder, HasBevelBorder, ui::HasImage,
+                       HasNineSliceBorder, HasBevelBorder, HasStateEdges, ui::HasImage,
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
                        HasCircularProgressState, HasScrollView>() ||
         context.visual_focus_id == entity.id) {
@@ -2741,74 +2788,20 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     }
   }
 
-  void collect_bevel(RenderCommandBuffer &buffer, const Entity &entity,
+  void collect_bevel(RenderCommandBuffer &buffer,
+                     UIContext<InputAction> &context, const Entity &entity,
                      RectangleType draw_rect, float effective_opacity,
                      int layer, float rotation = 0.f,
                      Vector2Type rot_center = {}) {
-    if (!entity.has<HasBevelBorder>())
+    const auto bevel = detail::bevel_for(context, entity);
+    if (!bevel)
       return;
-
-    const BevelBorder &bevel = entity.get<HasBevelBorder>().bevel;
-    if (!bevel.has_bevel())
-      return;
-
-    Color light = bevel.light_color;
-    Color dark = bevel.dark_color;
-    if (effective_opacity < 1.0f) {
-      light = colors::opacity_pct(light, effective_opacity);
-      dark = colors::opacity_pct(dark, effective_opacity);
-    }
-
-    Color base_fill = colors::UI_WHITE;
-    if (entity.has<HasColor>()) {
-      base_fill = entity.get<HasColor>().color();
-    }
-    if (effective_opacity < 1.0f) {
-      base_fill = colors::opacity_pct(base_fill, effective_opacity);
-    }
-
-    const Color strong_light = light;
-    const Color strong_dark = dark;
-    const Color mid_light = colors::lighten(base_fill, 0.35f);
-    const Color mid_dark = colors::darken(base_fill, 0.35f);
-
-    const Color base_top_left =
-        bevel.style == BevelStyle::Raised ? strong_light : strong_dark;
-    const Color base_bottom_right =
-        bevel.style == BevelStyle::Raised ? strong_dark : strong_light;
-    const Color inner_top_left =
-        bevel.style == BevelStyle::Raised ? mid_light : mid_dark;
-    const Color inner_bottom_right =
-        bevel.style == BevelStyle::Raised ? mid_dark : mid_light;
-
-    int layers = std::max(1, static_cast<int>(std::ceil(bevel.thickness)));
-    for (int i = 0; i < layers; ++i) {
-      bool inner = i > 0;
-      Color top_left = inner ? inner_top_left : base_top_left;
-      Color bottom_right = inner ? inner_bottom_right : base_bottom_right;
-
-      float inset = static_cast<float>(i);
-      float w = draw_rect.width - (inset * 2.0f);
-      float h = draw_rect.height - (inset * 2.0f);
-      if (w <= 0.0f || h <= 0.0f)
-        break;
-
-      RectangleType top = {draw_rect.x + inset, draw_rect.y + inset, w, 1.0f};
-      RectangleType left = {draw_rect.x + inset, draw_rect.y + inset, 1.0f, h};
-      RectangleType bottom = {draw_rect.x + inset,
-                              draw_rect.y + inset + h - 1.0f, w, 1.0f};
-      RectangleType right = {draw_rect.x + inset + w - 1.0f,
-                             draw_rect.y + inset, 1.0f, h};
-
-      buffer.add_rectangle(top, top_left, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-      buffer.add_rectangle(left, top_left, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-      buffer.add_rectangle(bottom, bottom_right, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-      buffer.add_rectangle(right, bottom_right, layer, entity.id, rotation,
-                           rot_center.x, rot_center.y);
-    }
+    detail::for_each_bevel_rect(
+        entity, *bevel, draw_rect, effective_opacity,
+        [&](RectangleType r, Color c) {
+          buffer.add_rectangle(r, c, layer, entity.id, rotation, rot_center.x,
+                               rot_center.y);
+        });
   }
 
   void collect_me(RenderCommandBuffer &buffer, UIContext<InputAction> &context,
@@ -2912,7 +2905,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     }
 
     // Bevel border
-    collect_bevel(buffer, entity, draw_rect, effective_opacity, layer,
+    collect_bevel(buffer, context, entity, draw_rect, effective_opacity, layer,
                   rotation, world.rot_center);
 
     // Circular progress
@@ -2920,8 +2913,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                               layer, rotation);
 
     // Border
-    if (entity.has<HasBorder>()) {
-      Border border = entity.template get<HasBorder>().border;
+    if (auto resolved = detail::border_for(context, entity)) {
+      Border border = *resolved;
       for (auto *side : {&border.top, &border.right, &border.bottom, &border.left}) {
         side->thickness = pixels(resolve_to_pixels(side->thickness, context.screen_height,
             cmp.resolved_scaling_mode, context.theme.ui_scale));
@@ -3438,7 +3431,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     }
 
     if (entity.has_any<HasColor, HasGradient, HasLine, HasLabel, HasBorder,
-                       HasNineSliceBorder, HasBevelBorder, ui::HasImage,
+                       HasNineSliceBorder, HasBevelBorder, HasStateEdges, ui::HasImage,
                        texture_manager::HasTexture, FocusClusterRoot, HasOnDraw,
                        HasCircularProgressState, HasScrollView>() ||
         context.visual_focus_id == entity.id) {
