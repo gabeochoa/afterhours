@@ -242,10 +242,7 @@ inline bool overlaps(RectangleType a, RectangleType b) {
 
 } // namespace rect
 
-// The same algebra, fluent. Every method delegates to the rect:: function of
-// the same name, so there is one geometry implementation and two spellings;
-// conversions both ways are implicit so a Rect can be handed to anything
-// that takes a RectangleType.
+// Fluent spelling of rect::; converts implicitly to/from RectangleType.
 struct Rect {
   float x = 0.f;
   float y = 0.f;
