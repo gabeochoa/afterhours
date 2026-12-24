@@ -1,7 +1,6 @@
 #include <afterhours/ah.h>
 
 #include <chrono>
-#include <cstdint>
 #include <cstdio>
 #include <string>
 
@@ -24,8 +23,6 @@ struct Health : BaseComponent {
   explicit Health(int h) : hp(h) {}
 };
 
-// How long a call actually took. Only ever compared against the deadline
-// the call was given, never against a duration a shared machine owes us.
 template <typename Fn> static auto timed(Fn &&fn) {
   const auto start = std::chrono::steady_clock::now();
   const bool result = fn();
@@ -33,16 +30,13 @@ template <typename Fn> static auto timed(Fn &&fn) {
 }
 
 int main() {
-  // Unfinished deferred work blocks success, and the driver keeps ticking
-  // until it drains rather than latching the moment done() first held.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     int ticks = 0;
     int jobs = 7;
     sim.systems.register_update_system([&](float) {
       ++ticks;
-      if (jobs > 0) --jobs; // one deferred job lands per tick
+      if (jobs > 0) --jobs;
     });
     sim.begin();
     CHECK(!sim.run_until([&] { return ticks >= 3; }, 5,
@@ -53,11 +47,8 @@ int main() {
     CHECK(ticks == 7 && sim.finished());
   }
 
-  // Both answers have to hold at the same check. A target that passes
-  // while work is outstanding isn't remembered for later.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     int ticks = 0;
     sim.systems.register_update_system([&](float) { ++ticks; });
     sim.begin();
@@ -66,11 +57,8 @@ int main() {
     CHECK(ticks == 10 && !sim.finished() && sim.running());
   }
 
-  // The drained predicate isn't asked until done() holds, so an expensive
-  // readiness question doesn't run every tick.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     int ticks = 0, asked = 0;
     sim.systems.register_update_system([&](float) { ++ticks; });
     sim.begin();
@@ -81,11 +69,8 @@ int main() {
     CHECK(ticks == 4 && asked == 1);
   }
 
-  // Paused, tick-bounded: deferred work still outstanding means the
-  // already-true predicate doesn't finish the run, and no ticks are spent.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     bool drained = false;
     sim.begin();
     sim.pause();
@@ -97,11 +82,8 @@ int main() {
     CHECK(sim.finished());
   }
 
-  // The deferred predicate reads the owned world through the binding, the
-  // same as done() does.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     sim.collection().createEntity().addComponent<Health>(3);
     sim.systems.register_update_system([](float) {
       for (const auto &sp : EntityHelper::get_entities())
@@ -116,11 +98,8 @@ int main() {
     CHECK(sim.tick_count() == 3);
   }
 
-  // Failure mid-step stops the batch where it stands, keeps its reason,
-  // and the call's own sweep still runs.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     int ticks = 0;
     sim.systems.register_update_system([&](float) {
       if (++ticks == 2) {
@@ -137,10 +116,8 @@ int main() {
     CHECK(sim.collection().get_entities().empty());
   }
 
-  // Failure outranks a predicate the same tick satisfied.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     int ticks = 0;
     sim.systems.register_update_system([&](float) {
       if (++ticks == 3) sim.fail("the pantry emptied");
@@ -151,12 +128,8 @@ int main() {
     CHECK(sim.failure_reason() == "the pantry emptied");
   }
 
-  // Terminal until reset: every state call and every driver call leaves a
-  // failed driver alone, the first reason wins, and the wall bound returns
-  // at once rather than waiting its timeout out.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     int ticks = 0;
     sim.systems.register_update_system([&](float) { ++ticks; });
     sim.begin();
@@ -182,9 +155,6 @@ int main() {
     CHECK(sim.step(1) == 1 && ticks == 3);
   }
 
-  // Setup can fail before begin(), which is where a replay usually finds
-  // out its world won't build. An empty reason still says something, and a
-  // finished run keeps its ending.
   {
     SimulationDriver sim;
     sim.fail("save won't load");
@@ -195,18 +165,14 @@ int main() {
     sim.fail("");
     CHECK(sim.failure_reason() == "unspecified failure");
     sim.reset();
-    sim.set_fixed_step(0.1f);
     sim.begin();
     sim.finish();
     sim.fail("too late");
     CHECK(sim.finished() && sim.failure_reason().empty());
   }
 
-  // Failing a paused driver from outside sweeps the removals the pause had
-  // frozen, as finish() does.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     sim.systems.register_update_system([&](float) {
       for (const auto &sp : EntityHelper::get_entities())
         if (sp) sp->cleanup = true;
@@ -220,11 +186,8 @@ int main() {
     CHECK(sim.collection().get_entities().empty());
   }
 
-  // A paused driver still times out on the wall clock. It spends the whole
-  // timeout, runs no ticks, and comes back paused with its cleanup frozen.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     int ticks = 0;
     sim.systems.register_update_system([&](float) { ++ticks; });
     sim.collection().createEntity().addComponent<Health>(1);
@@ -241,12 +204,8 @@ int main() {
     CHECK(sim.collection().get_entities().size() == 1);
   }
 
-  // Paused, but the deferred work lands: polling is what lets it finish a
-  // simulation that isn't ticking. The predicate counts its own polls, so
-  // there's no thread and no timing to race here.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     sim.collection().createEntity().addComponent<Health>(1);
     sim.begin();
     sim.pause();
@@ -257,14 +216,11 @@ int main() {
                              [&] { return ++polls >= 4; }));
     CHECK(polls == 4 && sim.tick_count() == 0);
     CHECK(sim.finished());
-    // Success sweeps even though no tick ran.
     CHECK(sim.collection().get_entities().empty());
   }
 
-  // A system pausing in the middle of a wall call doesn't end the wait.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     int ticks = 0, polls = 0;
     sim.systems.register_update_system([&](float) {
       if (++ticks == 2) sim.pause();
@@ -275,11 +231,8 @@ int main() {
     CHECK(ticks == 2 && sim.finished());
   }
 
-  // And if the work never lands, the timeout leaves that pause exactly as
-  // step() would have, pending cleanup included.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     int ticks = 0;
     sim.systems.register_update_system([&](float) {
       if (++ticks > 1) return;
@@ -300,11 +253,8 @@ int main() {
     CHECK(sim.collection().get_entities().empty());
   }
 
-  // Running: the wall bound ticks until the deadline, and a timeout isn't
-  // a failure or an ending.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     int ticks = 0;
     sim.systems.register_update_system([&](float) { ++ticks; });
     sim.begin();
@@ -315,7 +265,6 @@ int main() {
   }
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     int ticks = 0, jobs = 9;
     sim.systems.register_update_system([&](float) {
       ++ticks;
@@ -327,11 +276,8 @@ int main() {
     CHECK(ticks == 9 && sim.finished());
   }
 
-  // Bounds that can't be spent: an unbegun driver returns at once, and a
-  // zero timeout answers for a driver that's already there without ticking.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     int ticks = 0;
     sim.systems.register_update_system([&](float) { ++ticks; });
     const auto [idle, idle_took] =
@@ -346,11 +292,8 @@ int main() {
     CHECK(ticks == 0 && sim.finished());
   }
 
-  // A system ending the run itself returns from the wall bound instead of
-  // waiting it out, whether it finished or failed.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     sim.systems.register_update_system([&](float) { sim.finish(); });
     sim.begin();
     const auto [result, took] = timed(
@@ -359,7 +302,6 @@ int main() {
   }
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     int ticks = 0;
     sim.systems.register_update_system([&](float) {
       ++ticks;
@@ -373,17 +315,14 @@ int main() {
     CHECK(sim.failure_reason() == "the bot walked off the map");
   }
 
-  // Driver calls from inside a system stay ignored, wall bound included,
-  // and failing the driver from a system is not one of those calls.
   {
     SimulationDriver sim;
-    sim.set_fixed_step(0.1f);
     int ticks = 0;
     bool inner = true;
     sim.systems.register_update_system([&](float) {
       ++ticks;
       inner = sim.run_until_wall([] { return true; }, 5s);
-      sim.reset(); // also ignored mid-call
+      sim.reset();
     });
     sim.begin();
     CHECK(sim.step(2) == 2);

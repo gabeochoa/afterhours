@@ -39,13 +39,6 @@ namespace afterhours {
 // already holds succeeds. Driver calls (and reset()) made from inside a
 // system on the same driver are ignored.
 //
-// fail(reason) ends a run that went wrong rather than one that finished,
-// and it outranks a predicate that happens to hold on the same tick.
-// run_until() also takes an optional deferred-drained predicate, because a
-// world can reach its target while the app still has jobs or loads in
-// flight, and run_until_wall() bounds the wait by the clock on the wall
-// instead of by ticks, which a paused driver would otherwise never spend.
-//
 // reset() restarts the owned world via reset_for_new_session(): ids
 // restart at 0, so rebuilding the same world in the same order reproduces
 // it identically. The id restart is process-wide, so do not keep using
@@ -64,8 +57,7 @@ struct SimulationDriver {
     bool running() const { return sim_state == State::Running; }
     bool finished() const { return sim_state == State::Finished; }
     bool failed() const { return sim_state == State::Failed; }
-    // Empty unless the driver failed. The first reason wins, so this reads
-    // as what actually went wrong rather than as whatever noticed later.
+    // Empty unless the driver failed; the first reason wins.
     const std::string &failure_reason() const { return failure; }
     uint64_t tick_count() const { return tick_count_; }
     float fixed_step() const { return systems.fixed_tick_rate; }
@@ -92,16 +84,7 @@ struct SimulationDriver {
         // can be swept now. Mid-call, the call's own sweep handles it.
         if (sim_state == State::Finished && !driving) sweep_cleanup();
     }
-    // Terminal until reset(), as Finished is: begin, pause, resume, finish
-    // and every driver call leave a failed driver alone, and run_until
-    // won't report success for one however true its predicate is. Idle can
-    // fail too, unlike finish(), because setup is where a bot or a replay
-    // most often discovers its world won't build, and that reason shouldn't
-    // vanish for want of a begin(). A finished run keeps its ending.
-    //
-    // Cleanup follows finish(): mid-call the call's own sweep handles the
-    // pending removals, and outside a call they're swept now, so failing a
-    // paused driver doesn't leave its removals frozen forever.
+    // Terminal until reset(), Idle included; a finished run keeps its ending.
     void fail(std::string reason) {
         if (sim_state == State::Finished || sim_state == State::Failed)
             return;
@@ -166,45 +149,14 @@ struct SimulationDriver {
         return done;
     }
 
-    // Steps one tick at a time until done() holds and any deferred work
-    // has drained, or max_ticks ticks ran. Both predicates are evaluated
-    // under the owned collection's binding, once before the first tick and
-    // after every tick -- before any running() check, so an
-    // already-satisfied driver succeeds even while paused. An unbegun
-    // (Idle) or failed driver never reports success. On success the
-    // simulation is finished. The cleanup sweep runs once, when the call
-    // ends, as in step().
-    //
-    // deferred_drained is the app's own readiness question -- an empty job
-    // queue, no load still in flight -- and the driver doesn't guess at
-    // it. Success needs both answers at the same check, so a target reached
-    // while work is outstanding keeps ticking, and the drained predicate
-    // isn't asked until done() holds. It's per call rather than stored on
-    // the driver, because a stored capture would outlive whatever queue it
-    // was reading.
+    // Both predicates must hold at one check, under the world binding.
     bool run_until(const std::function<bool()> &done, int max_ticks,
                    const std::function<bool()> &deferred_drained = {}) {
         return run_until_bounded(done, deferred_drained, max_ticks,
                                  std::nullopt);
     }
 
-    // run_until bounded by steady_clock instead of by ticks, for waits a
-    // tick count can't express: a paused driver spends no ticks at all, and
-    // deferred work on another thread drains in real time whatever the
-    // fixed step says. A running driver ticks as fast as it can until the
-    // deadline, so this is a timeout rather than a pacing tool, and one
-    // tick that runs long overruns it by that tick.
-    //
-    // Pausing doesn't stop the clock. The call keeps asking until the
-    // deadline -- that's what lets async work finish
-    // a paused simulation -- and then returns false with the driver still
-    // paused and its pending cleanup still frozen, as step() leaves it. A
-    // terminal state returns at once instead of waiting the timeout out,
-    // and so does an unbegun driver, which can never succeed anyway. A
-    // timeout of zero or less still answers for a driver that's already
-    // there, and runs no ticks.
-    // The driver still isn't thread-safe: another thread may publish the
-    // deferred answer (an atomic queue depth, say), not call into it.
+    // Pausing doesn't stop the clock, and the driver isn't thread-safe.
     bool run_until_wall(const std::function<bool()> &done,
                         std::chrono::steady_clock::duration timeout,
                         const std::function<bool()> &deferred_drained = {}) {
@@ -228,18 +180,14 @@ struct SimulationDriver {
                systems.fixed_tick_rate > 0.f;
     }
 
-    // The one loop behind both bounds. Exactly one of them is set: ticks
-    // for run_until, a deadline for run_until_wall. Keeping them together
-    // is what stops the success, cleanup and terminal rules from drifting
-    // apart between the two spellings.
+    // Exactly one bound is set.
     bool run_until_bounded(
         const std::function<bool()> &done,
         const std::function<bool()> &deferred_drained,
         std::optional<int> max_ticks,
         std::optional<std::chrono::steady_clock::time_point> deadline) {
         if (driving) return false;
-        // Asked before the predicates: a failed run stays failed even when
-        // the world happens to look finished.
+        // Failure outranks a satisfied predicate.
         if (sim_state == State::Failed) return false;
         EntityHelper::ScopedCollection bind(world);
         DrivingGuard guard(*this);
@@ -263,9 +211,6 @@ struct SimulationDriver {
         bool reached = false;
         while (true) {
             if (max_ticks && completed >= *max_ticks) break;
-            // A tick-spending bound has nothing left to spend once a system
-            // pauses or ends the run. A wall bound only stops for a
-            // terminal state, because waiting out a pause is its job.
             if (sim_state == State::Finished || sim_state == State::Failed)
                 break;
             if (max_ticks && !running()) break;
@@ -274,26 +219,18 @@ struct SimulationDriver {
             if (running()) {
                 tick_once();
                 ++completed;
-                // Failure outranks a predicate the same tick satisfied.
-                if (sim_state == State::Failed) break;
-                if (satisfied()) {
-                    reached = true;
-                    break;
-                }
             } else {
                 std::this_thread::sleep_until(std::min(
                     *deadline, std::chrono::steady_clock::now() +
                                    std::chrono::milliseconds(1)));
-                if (satisfied()) {
-                    reached = true;
-                    break;
-                }
+            }
+            if (sim_state == State::Failed) break;
+            if (satisfied()) {
+                reached = true;
+                break;
             }
         }
         if (reached) {
-            // Swept even when no tick ran, as the already-satisfied path
-            // above does: a paused wait can succeed on deferred work alone
-            // with removals still outstanding.
             sim_state = State::Finished;
             sweep_cleanup();
             return true;
