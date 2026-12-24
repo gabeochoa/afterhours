@@ -88,30 +88,25 @@ struct E2EApp {
     if (cfg.fixed_dt <= 0.f)
       cfg.fixed_dt = 1.f / 60.f;
     cfg.frame = [app, frame = cfg.frame, dt = cfg.fixed_dt] {
-      if (app->screenshot_source) {
-        if (const auto *rt = app->screenshot_source())
-          app->post_render(*rt);
-      }
+      auto capture = [app] {
+        if (app->screenshot_source)
+          if (const auto *rt = app->screenshot_source())
+            app->post_render(*rt);
+      };
+      capture();
       if (app->finished()) {
         graphics::request_quit();
         return;
       }
-      // One browser frame, many fixed steps. The game frame draws as it
-      // goes; the browser presents the last one when the loop yields.
       run_fast_forward(
           {.max_steps = app->args.fast_forward_steps,
            .budget_ms = app->args.fast_forward_budget_ms},
           {.update =
-               [app, frame, dt] {
+               [app, frame, dt, capture] {
                  app->tick(dt);
                  if (frame)
                    frame();
-                 // In the step that asked, not after fast-forwarding
-                 // past the state the script wanted a picture of.
-                 if (app->screenshot_source) {
-                   if (const auto *rt = app->screenshot_source())
-                     app->post_render(*rt);
-                 }
+                 capture(); // in the step that asked for the screenshot
                },
            .finished = [app] { return app->finished(); }});
     };

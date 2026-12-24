@@ -1,16 +1,7 @@
 #pragma once
 
-// A browser suite at real time is a suite nobody runs. Native headless
-// steps fixed dt as fast as the CPU allows; on the web the loop yields to
-// requestAnimationFrame once a frame (raylib sleeps in WindowShouldClose),
-// so two hundred scripts take real minutes and background throttling makes
-// valid waits time out.
-//
-// This runs many fixed-dt steps inside one browser frame, bounded by a
-// step cap and a wall budget, and renders once at the end plus whenever a
-// command is waiting on a render. The budget is the important bound: a
-// slice that runs for a second is a frozen tab Chrome may kill, and the
-// harness cannot poll the exit hook while it runs.
+// Many fixed-dt steps per browser frame, bounded by a step cap and
+// a wall budget so a slice cannot freeze the tab.
 
 #include <chrono>
 #include <functional>
@@ -30,14 +21,11 @@ struct FastForwardResult {
 };
 
 struct FastForwardLoop {
-    // One fixed-dt step: runner, systems, whatever the host ticks.
     std::function<void()> update;
-    // May be empty when update already draws, which is the shape a
-    // RunConfig frame callback has. Then every step renders into the
-    // canvas and the browser presents the last one at the yield.
+    // May be empty when update already draws.
     std::function<void()> render;
     std::function<bool()> finished;
-    // A screenshot_fresh or a UI lookup waiting on a render checkpoint.
+    // A command waiting on a render checkpoint.
     std::function<bool()> needs_render;
 };
 
@@ -52,8 +40,7 @@ inline FastForwardResult run_fast_forward(const FastForwardOptions &options,
     bool rendered_last = false;
     while (result.steps < cap) {
         if (loop.finished && loop.finished()) break;
-        // One step always runs: a step longer than the budget would
-        // otherwise never run, and the suite would sit at running forever.
+        // One step always runs, however long it takes.
         if (result.steps && options.budget_ms > 0 &&
             (now_seconds() - started) * 1000.0 >= options.budget_ms) {
             result.budget_spent = true;

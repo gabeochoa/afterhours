@@ -59,22 +59,18 @@ int main() {
           "no update, no steps, no crash");
   }
   {
-    std::vector<char *> argv;
-    std::vector<std::string> words = {"game", "--e2e", "--fast-forward"};
-    for (auto &w : words) argv.push_back(w.data());
-    check(parse_e2e_args(3, argv.data()).fast_forward_steps == 60,
+    auto parse = [](std::vector<std::string> words) {
+      std::vector<char *> argv;
+      for (auto &w : words) argv.push_back(w.data());
+      return parse_e2e_args(static_cast<int>(argv.size()), argv.data());
+    };
+    check(parse({"game", "--e2e", "--fast-forward"}).fast_forward_steps == 60,
           "bare --fast-forward is the browser default");
-    words = {"game", "--fast-forward=240", "--fast-forward-budget-ms=8"};
-    argv.clear();
-    for (auto &w : words) argv.push_back(w.data());
-    const auto args = parse_e2e_args(3, argv.data());
+    const auto args =
+        parse({"game", "--fast-forward=240", "--fast-forward-budget-ms=8"});
     check(args.fast_forward_steps == 240 && args.fast_forward_budget_ms == 8,
           "and both numbers are the caller's");
-    words = {"game", "--e2e"};
-    argv.clear();
-    for (auto &w : words) argv.push_back(w.data());
-    check(parse_e2e_args(2, argv.data()).fast_forward_steps == 1,
-          "off unless asked");
+    check(parse({"game", "--e2e"}).fast_forward_steps == 1, "off unless asked");
   }
   std::printf("e2e_fast_forward_test: %d/%d\n", passed, run_count);
   return passed == run_count ? 0 : 1;
