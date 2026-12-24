@@ -1,9 +1,3 @@
-// Editor tab strips, driven the way an app drives them: rebuild each
-// frame, run the real hit, click and drag systems in their real order,
-// and let the callbacks edit the model. Poking the state directly would
-// miss the parts most likely to break, which are a close box nested in a
-// draggable tab and a drop that has to be translated against the window
-// it was dropped in.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/graphics.h>
@@ -140,8 +134,6 @@ struct Env {
     tab_strip(h.context(), mk(h.root(), 0), tabs, active, strip, cfg);
   }
 
-  // Input edges first, then the build that reads them, then the systems
-  // in the order utilities.h runs them.
   void frame(float mx, float my, bool down = false, bool just = false,
              bool released = false, bool moved = false) {
     px = mx; py = my;
@@ -195,8 +187,7 @@ struct Env {
     const auto r = rect(name);
     click(r.x + r.width * 0.5f, r.y + r.height * 0.5f);
   }
-  // What's actually in the row this frame. Retired entities linger in the
-  // collection, so a debug-name lookup alone can't say a tab is gone.
+  // Retired entities linger, so read the row children directly.
   std::vector<std::string> row_names() {
     std::vector<std::string> out;
     UIComponent *row = h.find("tab_strip_row");
@@ -207,6 +198,16 @@ struct Env {
         out.push_back(e.asE().get<UIComponentDebug>().name());
     }
     return out;
+  }
+  template <typename Renderer> auto render_capture() {
+    FontManager fonts;
+    fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+    fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
+    graphics::begin_frame();
+    graphics::clear_background(Color{13, 18, 26, 255});
+    Renderer{}.for_each_with_derived(h.root(), h.context(), fonts, 0.f);
+    graphics::end_frame();
+    return capture_render_texture_rgba(graphics::get_render_texture());
   }
   std::vector<std::string> ids() {
     std::vector<std::string> out;
@@ -250,14 +251,11 @@ TEST(tabs_that_fit_show_every_document_and_no_menu) {
   f.idle();
   CHECK(f.row_names().size() == 3);
   CHECK(f.h.find("tab_strip_overflow") == nullptr);
-  // Two documents' worth of room doesn't stretch three tabs to fill it.
   CHECK_APPROX(f.rect("tab_strip_tab_0").width, 196.f);
-  // The dirty column is reserved either way, so typing can't move a label.
   CHECK_APPROX(f.rect("tab_strip_label_0").x - f.rect("tab_strip_tab_0").x,
                f.rect("tab_strip_label_1").x - f.rect("tab_strip_tab_1").x);
   CHECK(f.h.find("tab_strip_close_0") != nullptr);
-  CHECK(f.h.find("tab_strip_close_2") == nullptr); // not closable
-  // Selecting still works through the children the tab now carries.
+  CHECK(f.h.find("tab_strip_close_2") == nullptr);
   f.click_named("tab_strip_label_1");
   CHECK(f.active == 1);
   CHECK(f.closes.empty());
@@ -281,16 +279,15 @@ TEST(closing_is_a_request_and_does_not_select) {
   Env &f = env();
   f.reset(documents(4), 0);
   f.idle();
-  f.click_named("tab_strip_close_1"); // dirty, inactive
+  f.click_named("tab_strip_close_1");
   CHECK(f.closes.size() == 1);
   if (f.closes.size() == 1) {
     CHECK(f.closes[0].index == 1);
     CHECK(f.closes[0].id == "doc1");
     CHECK(f.closes[0].dirty);
   }
-  CHECK(f.tabs.size() == 4); // the app decides, the strip only asked
+  CHECK(f.tabs.size() == 4);
   CHECK(f.active == 0);
-  // And when the app does erase, the next frame is the smaller strip.
   f.erase_on_close = true;
   f.click_named("tab_strip_close_1");
   f.idle();
@@ -323,15 +320,14 @@ TEST(overflow_hides_the_rest_and_the_menu_brings_one_back) {
 
   f.click_named("tab_strip_overflow");
   f.idle(2);
-  // Four hidden documents, listed under the button.
   for (int i = 0; i < 4; i++)
     CHECK(f.h.find(fmt::format("menu_item_{}", i)) != nullptr);
-  f.click_named("menu_item_3"); // doc7
+  f.click_named("menu_item_3");
   f.idle(2);
   CHECK(f.active == 7);
   row = f.row_names();
   CHECK(row.size() == 4);
-  CHECK(has(row, "tab_strip_tab_7")); // the window slid to show it
+  CHECK(has(row, "tab_strip_tab_7"));
   CHECK(has(row, "tab_strip_tab_4"));
   CHECK(!has(row, "tab_strip_tab_0"));
 }
@@ -344,7 +340,7 @@ TEST(an_active_tab_starts_in_view_and_a_narrow_bar_still_works) {
   CHECK(has(f.row_names(), "tab_strip_tab_7"));
 
   f.reset(documents(5), 2);
-  f.width = 140; // less than one floor-width tab plus the menu
+  f.width = 140;
   f.idle(3);
   CHECK(f.row_names().size() == 1);
   CHECK(has(f.row_names(), "tab_strip_tab_2"));
@@ -370,12 +366,12 @@ TEST(dragging_a_tab_reorders_the_model_and_active_follows) {
           f.moves[0].id == "doc0");
   CHECK(f.ids() == std::vector<std::string>({"doc1", "doc2", "doc3", "doc0"}));
   CHECK(f.active == 3);
-  CHECK(f.state->events.empty()); // consumed, not left for the screen
+  CHECK(f.state->events.empty());
 }
 
 TEST(a_drop_in_the_overflow_window_names_model_indices) {
   Env &f = env();
-  f.reset(documents(8), 7); // window is doc4..doc7
+  f.reset(documents(8), 7);
   f.width = 620;
   f.idle(3);
   const auto first = f.rect("tab_strip_tab_4");
@@ -411,8 +407,6 @@ TEST(drag_motion_reaches_the_tab_preview) {
     CHECK(preview->scale > 1.01f);
     CHECK(preview->shadow);
   }
-  // The held tab keeps its insides: layout gives a hidden subtree no
-  // space to expand into, which collapsed the preview's label once.
   CHECK(f.rect("tab_strip_label_0").width > 60.f);
   CHECK(f.rect("tab_strip_close_0").x >
         f.rect("tab_strip_tab_0").x + f.rect("tab_strip_tab_0").width - 34.f);
@@ -433,7 +427,6 @@ TEST(empty_stale_and_refused_reorders) {
   size_t active = 0;
   CHECK(!apply_tab_reorder(tabs, active, {9, 0, "x"}));
   CHECK(tabs.size() == 3 && tabs[0].id == "doc0");
-  // Active keeps its document when another tab steps over it.
   active = 1;
   CHECK(apply_tab_reorder(tabs, active, {0, 2, "doc0"}));
   CHECK(tabs[active].id == "doc1");
@@ -445,21 +438,12 @@ TEST(the_batched_renderer_paints_the_same_strip) {
   Env &f = env();
   f.reset(documents(3));
   f.idle(3);
-  FontManager fonts;
-  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
-  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
-  graphics::begin_frame();
-  graphics::clear_background(Color{13, 18, 26, 255});
-  RenderBatched<TestInputAction>{}.for_each_with_derived(
-      f.h.root(), f.h.context(), fonts, 0.f);
-  graphics::end_frame();
-  auto capture = capture_render_texture_rgba(graphics::get_render_texture());
+  auto capture = f.render_capture<RenderBatched<TestInputAction>>();
   CHECK(capture.has_value());
   if (!capture) return;
   const auto dot = f.rect("tab_strip_dirty_1");
   const int dx = static_cast<int>(dot.x + dot.width * 0.5f + 2);
   const int dy = static_cast<int>(dot.y + dot.height * 0.5f);
-  // Accent blue at the dirty dot, through the other painter.
   CHECK(capture->pixels[(static_cast<size_t>(dy) * capture->width + dx) * 4 + 2] > 180);
 }
 
@@ -482,37 +466,25 @@ TEST(render_many_documents_with_the_overflow_menu_open) {
   f.click_named("tab_strip_overflow");
   f.idle(3);
 
-  FontManager fonts;
-  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
-  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
-  graphics::begin_frame();
-  graphics::clear_background(Color{13, 18, 26, 255});
-  RenderImm<TestInputAction>{}.for_each_with_derived(f.h.root(), f.h.context(),
-                                                     fonts, 0.f);
-  graphics::end_frame();
-  auto capture = capture_render_texture_rgba(graphics::get_render_texture());
+  auto capture = f.render_capture<RenderImm<TestInputAction>>();
   CHECK(capture.has_value());
   if (!capture) return;
   const auto pixel = [&](int px, int py, int c) {
     return capture->pixels[(static_cast<size_t>(py) * capture->width + px) * 4 + c];
   };
-  // The dirty dot on the active tab paints accent blue, not the tab fill.
   const auto dot = f.rect("tab_strip_dirty_2");
   const int dx = static_cast<int>(dot.x + dot.width * 0.5f + 2);
   const int dy = static_cast<int>(dot.y + dot.height * 0.5f);
   CHECK(pixel(dx, dy, 2) > 180 && pixel(dx, dy, 0) > 90);
-  // A clean tab's reserved column stays the tab's own colour.
   const auto clean = f.rect("tab_strip_dirty_0");
   CHECK(pixel(static_cast<int>(clean.x + clean.width * 0.5f + 2),
               static_cast<int>(clean.y + clean.height * 0.5f), 2) < 80);
-  // The close box draws light strokes somewhere in its square.
   const auto close = f.rect("tab_strip_close_2");
   int light = 0;
   for (int py = static_cast<int>(close.y); py < close.y + close.height; py++)
     for (int px = static_cast<int>(close.x); px < close.x + close.width; px++)
       if (pixel(px, py, 0) > 140) light++;
   CHECK(light > 8);
-  // The menu is a panel over the page, with rows in it.
   const auto menu = f.rect("menu_list");
   CHECK(menu.width > 150 && menu.height > 80);
   CHECK(menu.x + menu.width <= 800.5f);
