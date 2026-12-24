@@ -1,8 +1,4 @@
-// unified_run_test.cpp
-// graphics::run() owning init, the render texture and the letterbox, on
-// raylib's headless GL. The game below draws a canvas and nothing else: it
-// never calls init, begin_frame, present or capture, and the PNGs it asks
-// the loop for are what the pixels here come out of.
+// The game draws only; pixels come out of PNGs the loop wrote.
 
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
@@ -57,7 +53,6 @@ struct Png {
 };
 
 int main() {
-  // Defaults first: nobody gets a render texture they didn't ask for.
   const g::RunConfig defaults;
   check(defaults.present == g::PresentMode::Manual,
         "run() still presents nothing by default");
@@ -83,8 +78,6 @@ int main() {
             cfg.target_fps == 30 && cfg.hidpi && cfg.hidpi_scale == 3,
         "graphics_config carries window, canvas and capture scale into Config");
 
-  // The PNGs land beside the binary when asked, so a person can look at the
-  // same pixels the checks do.
   const char *keep = std::getenv("AFTERHOURS_UNIFIED_RUN_SHOTS");
   const auto dir = keep ? std::filesystem::path(keep)
                         : std::filesystem::temp_directory_path() / "afh-unified-run";
@@ -106,13 +99,13 @@ int main() {
   g::RunConfig run;
   run.display = g::DisplayMode::Headless;
   run.present = g::PresentMode::Letterbox;
-  run.width = 640;           // 16:9 window
+  run.width = 640;
   run.height = 360;
-  run.logical_width = 320;   // 4:3 canvas, so the bars go on the sides
+  run.logical_width = 320;
   run.logical_height = 240;
   run.title = "unified run test";
   run.max_frames = 5;
-  run.capture_scale = 2; // the canvas supersamples, drawing stays logical
+  run.capture_scale = 2;
   run.init = [&] {
     inits++;
     texture_in_init = g::get_render_texture().id != 0 && g::is_headless();
@@ -121,9 +114,6 @@ int main() {
   };
   run.frame = [&] {
     frames++;
-    // A pong-ish canvas: green field, white centre line, orange paddle on
-    // the left and a blue block in the far corner, all in logical
-    // coordinates the game never has to scale.
     const int w = g::runner_state().logical_width;
     const int h = g::runner_state().logical_height;
     g::clear_background(Color{24, 90, 60, 255});
@@ -141,7 +131,6 @@ int main() {
       reported = window_manager::fetch_current_resolution();
       const auto vp = window_manager::content_viewport(640, 360);
       mapped_dest = vp.dest;
-      // The centre of the window is the centre of the canvas, bars or not.
       mapped_centre = window_manager::window_to_content({320, 180}, 640, 360);
       screenshot_taken = g::request_presented_screenshot(plain);
       second_screenshot_refused =
@@ -152,8 +141,7 @@ int main() {
       g::request_presented_screenshot(overlay);
     }
     if (frames == 3)
-      // A taller window and a wider canvas at once, so the bars move from
-      // the sides to the top and bottom.
+      // Bars move from the sides to top and bottom.
       resize_taken = g::request_run_resize(400, 400, 400, 200);
     if (frames == 4)
       g::request_presented_screenshot(resized);
@@ -195,10 +183,8 @@ int main() {
             a.is(636, 180, 0, 0, 0),
         "both pillarbox bars are black, right up to the dest");
   check(a.is(84, 180, 24, 90, 60), "the field starts where the dest does");
-  // Canvas (23,120) is the paddle; 80 + 23*1.5 = 114.
   check(a.is(114, 180, 255, 128, 0), "the paddle landed through the letterbox");
   check(a.is(320, 180, 240, 240, 230), "the centre line is centred");
-  // Canvas (290,30) -> (515,45); canvas (209,189) -> (393,283).
   check(a.is(515, 45, 40, 90, 255) && a.is(393, 283, 255, 220, 60),
         "corner and ball keep their places, so nothing is flipped");
 

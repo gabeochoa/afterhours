@@ -1,11 +1,4 @@
-// sokol_unified_run_test.cpp
-// The letterboxed loop on sokol's headless Metal device, which is also the
-// first presented capture this backend has had: capture_presented_frame
-// wasn't registered, so it answered false however good the texture was.
-//
-// One run only, because the Metal backend refuses a second graphics session
-// in a process. The overlay toggles mid-run and the resize rides the same
-// loop, so nothing here needs another session.
+// One run only: Metal refuses a second graphics session in a process.
 
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -62,8 +55,6 @@ struct Png {
 };
 
 int main() {
-  // Minimising is an event on sokol and there is no poll, so the events have
-  // to be the answer. They weren't: only a mobile SUSPENDED counted.
   sapp_event iconified{};
   iconified.type = SAPP_EVENTTYPE_ICONIFIED;
   g::metal_detail::sokol_event_cb(&iconified);
@@ -102,8 +93,7 @@ int main() {
     texture_in_init = g::get_render_texture().color_img_id != 0 &&
                       g::get_render_texture().width == 320 &&
                       g::get_render_texture().height == 240;
-    // Sokol text needs a font the game loaded, so the panel gets one here
-    // the way a game would give it one.
+    // Sokol text needs a game-loaded font.
     afterhours::load_font_from_file(
         AFTERHOURS_TEST_FIXTURES "/AtkinsonHyperlegible-Regular.ttf");
   };

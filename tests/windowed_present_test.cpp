@@ -1,15 +1,6 @@
-// windowed_present_test.cpp
-// A real window: hidden, where the loop has to render the canvas and skip
-// the swap, or visible, where it has to swap. Headless pixels can't prove
-// either, and this file doesn't pretend they can.
-//
-// Off in the suite. CI has no display on Linux and a visible window on a
-// developer's Mac is nobody's idea of a unit test, so it runs when somebody
-// asks for it, one window per process because raylib keeps the first
-// window's hidden state for the second one:
-//
-//   AFTERHOURS_WINDOW_TEST=hidden ./output/windowed_present_test
-//   AFTERHOURS_WINDOW_TEST=visible ./output/windowed_present_test
+// A real window, off in the suite; one per process (raylib keeps the first
+// window's hidden state):
+//   AFTERHOURS_WINDOW_TEST=hidden|visible ./output/windowed_present_test
 
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
@@ -56,9 +47,7 @@ static g::RunState one_run(unsigned int flags, const char *title,
       g::request_presented_screenshot(shot);
   };
   run.cleanup = [&] {
-    // The window still exists here. Whatever the compositor kept from the
-    // last swap is the only evidence a test can get that the blit landed,
-    // and a hidden window has nothing to give, which is the point.
+    // The compositor's last swap is the only evidence the blit landed.
     if (!screen.empty()) {
       raylib::Image img = raylib::LoadImageFromScreen();
       if (img.data) {
@@ -111,8 +100,6 @@ int main() {
   if (hidden_mode) {
     check(state.frames == 12 && state.swaps == 0 && state.skipped_swaps == 12,
           "a hidden window renders every frame and swaps none of them");
-    // The swap is the thing that stalls on a hidden macOS window, and the
-    // capture is the reason the window is hidden. Both have to hold.
     check(png_is_letterboxed(shot),
           "and its presented screenshot still has the bars and the frame");
   } else {
@@ -120,7 +107,6 @@ int main() {
           "a visible window gets a letterbox blit and a swap every frame");
     check(png_is_letterboxed(shot),
           "its presented screenshot matches what it blitted");
-    // The framebuffer itself, at whatever scale the display kept it.
     raylib::Image img = raylib::LoadImage(screen.string().c_str());
     check(img.data != nullptr && img.width >= 640, "the window kept a frame");
     if (img.data) {

@@ -89,16 +89,13 @@ struct E2EApp {
     if (cfg.fixed_dt <= 0.f)
       cfg.fixed_dt = 1.f / 60.f;
     cfg.frame = [app, frame = cfg.frame, dt = cfg.fixed_dt] {
-      // Manual presentation only. The game's own render texture has to be
-      // captured at the start of the next frame, because nothing here knows
-      // when the game finished drawing into it.
+      // Manual only: nothing here knows when the game finished drawing.
       if (!app->loop_presents() && app->screenshot_source) {
         if (const auto *rt = app->screenshot_source())
           app->post_render(*rt);
       }
       if (app->finished()) {
-        // A screenshot the loop refused last frame still gets this one,
-        // which presents the canvas as the game left it.
+        // A refused screenshot still gets this last frame.
         if (app->loop_presents())
           app->request_presented_screenshot();
         graphics::request_quit();
@@ -107,13 +104,7 @@ struct E2EApp {
       app->tick(dt);
       if (frame)
         frame();
-      // The seam, and it's deliberately just this: a letterboxed loop
-      // already owns the render texture and the moment the frame is done,
-      // so a script's screenshot becomes a request to it instead of the
-      // game setting screenshot_source and this capturing a stale texture
-      // a frame later. The PNG is the presented frame, bars included.
-      // Driving injection or clearing the visible text registry for a
-      // bare E2ERunner is the runner-boundaries work, not this.
+      // A letterboxed loop knows when the frame is done, so ask it; bars included.
       if (app->loop_presents())
         app->request_presented_screenshot();
     };

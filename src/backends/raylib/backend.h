@@ -728,15 +728,12 @@ struct RaylibPlatformAPI {
 
   static void request_quit() { quit_flag() = true; }
 
-  // One letterboxed frame: the game draws in logical coordinates and the
-  // loop does everything around it.
   static void run_letterboxed_frame(const RunConfig &cfg, bool headless) {
     auto &state = detail::run_bookkeeping().state;
     if (const auto resize = detail::take_pending_run_resize()) {
       if (!headless)
         raylib::SetWindowSize(resize->window_w, resize->window_h);
-      // The screen size is left alone this frame: raylib reports a resize
-      // once it has polled, and reading it back now would undo the request.
+      // Raylib reports a resize after polling; reading it back would undo this.
       if (!detail::note_run_resize(*resize))
         log_error("run: the render texture would not resize to {}x{}, so the "
                   "canvas stays {}x{}",
@@ -764,22 +761,16 @@ struct RaylibPlatformAPI {
     graphics::end_frame();
 
     if (!headless && (raylib::IsWindowHidden() || raylib::IsWindowMinimized())) {
-      // The frame above still rendered, which is the point of a hidden
-      // capture window. Only the swap goes: EndDrawing waits on a vsync a
-      // hidden window never gets. Raylib's pacing lives in there too, so a
-      // hidden run isn't frame-capped, and polling is ours to do.
+      // Only the swap goes: EndDrawing would wait on a vsync a hidden window never gets.
       raylib::PollInputEvents();
       state.skipped_swaps++;
     } else if (!headless) {
-      // begin_frame/end_frame only bind and unbind the render texture.
-      // Without this blit nothing reaches the window, GetFrameTime stays 0
-      // and no input arrives, which is the trap every game hit by hand.
+      // Without this blit nothing reaches the window and no input arrives.
       raylib::BeginDrawing();
       raylib::ClearBackground(raylib::BLACK);
       RenderTextureType &rt = graphics::get_render_texture();
       const PresentedFrame &pf = state.presented;
-      // Negative source height flips it: render textures are bottom-up. The
-      // dest is the viewport the window manager maps the mouse through.
+      // Negative source height: render textures are bottom-up.
       raylib::DrawTexturePro(
           rt.texture,
           raylib::Rectangle{0.f, 0.f, static_cast<float>(rt.texture.width),
@@ -803,9 +794,7 @@ struct RaylibPlatformAPI {
     const bool headless = cfg.display == DisplayMode::Headless;
     const bool letterboxed = cfg.present == PresentMode::Letterbox;
     if (letterboxed) {
-      // The whole point: the loop initialises graphics the way a game used
-      // to by hand, HeadlessGL and render texture included. Manual headless
-      // still initialises nothing, because its callers own that choice.
+      // Manual headless still initialises nothing; its callers own that.
       if (!graphics::init(cfg.graphics_config())) {
         log_error("run: graphics::init failed, so there is no render "
                   "texture to present");

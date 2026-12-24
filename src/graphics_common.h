@@ -18,21 +18,10 @@
 namespace afterhours::graphics {
 enum class DisplayMode { Windowed, Headless };
 
-// Who owns the render texture and the swap in graphics::run().
-//
-// Manual is what run() has always done: the frame callback brackets its own
-// drawing and presents (or doesn't) itself. Nothing about that path changes.
-//
-// Letterbox is the opt-in unified path. The loop initialises graphics from
-// the same config init(Config) takes, brackets the frame callback with the
-// engine render texture at a fixed logical size, and presents that texture
-// into the window at its own aspect, so a game doesn't hand-wire init, the
-// render texture, the Y-flipped blit and the hidden-window special case.
-// Headless there is no swapchain to present to; the loop still owns the
-// render texture and the letterbox geometry, and a screenshot requested
-// during a frame composites the real render-texture pixels into the
-// configured window size with black bars. That composite is not a swap, and
-// the code doesn't call it one.
+// Manual: the callback brackets and presents itself, as always.
+// Letterbox: the loop owns init, the render texture at the logical size, the
+// blit and the swap. Headless it owns the texture and geometry, and a
+// screenshot composites real pixels into the window size with black bars.
 enum class PresentMode { Manual, Letterbox };
 
 enum class CursorMode { Free, Hidden, Captured };
@@ -184,10 +173,7 @@ struct Config {
   // Supersample factor used when hidpi is set and there is no display to query
   // (headless capture). 2 matches a typical Retina window.
   int hidpi_scale = 2;
-  // The render texture's logical size, when it isn't the window's. Zero on
-  // either axis means "the window size", which is what every existing caller
-  // gets. A fixed 320x240 canvas in a 640x360 window is logical 320x240 and
-  // width/height 640x360; drawing coordinates stay in the logical size.
+  // Render-texture size; zero on an axis means the window size.
   int logical_width = 0;
   int logical_height = 0;
 
@@ -363,36 +349,19 @@ struct RunConfig {
 
   int capture_scale = 1;
 
-  // The unified path, off unless asked for. With Letterbox, width/height are
-  // the window (or, headless, the size a presented screenshot composites
-  // into), logical_width/height are the render texture the frame callback
-  // draws in, and the loop owns begin_frame/end_frame, the letterbox blit and
-  // the swap. The callback must not bracket or present itself; a game moving
-  // over deletes that wiring rather than keeping both.
-  //
-  // Windowed raylib goes through init(Config), so it inherits that path's
-  // resizable window and enable_msaa, which manual run() never asked for.
-  // Sokol's window belongs to sapp_run, so the loop creates the same render
-  // texture inside the init callback instead; init(Config) windowed still
-  // isn't a thing there.
+  // Letterbox: width/height are the window, logical_* the canvas the callback
+  // draws in, and the callback must not bracket or present itself. Windowed
+  // raylib inherits init(Config)'s resizable window and MSAA; sokol's window
+  // belongs to sapp_run, so its texture is made in the init callback.
   PresentMode present = PresentMode::Manual;
   int logical_width = 0;  // 0 means width
   int logical_height = 0; // 0 means height
-  // An FPS panel in the render texture's top-left, drawn after the frame
-  // callback. It lands in canvas captures as well as presented ones, and it
-  // scales with the letterbox. Headless it reports the simulated rate the
-  // backend hands the game, not how fast the machine ran the frames.
+  // In the canvas, so captures carry it; headless reports the simulated rate.
   bool fps_overlay = false;
-  // Stop after this many frame callbacks. 0 runs until the window closes or
-  // the game requests quit, as before. A counted run is what a screenshot
-  // job wants and it works in manual mode too.
+  // 0 runs until close or quit. Works in manual mode too.
   int max_frames = 0;
 
-  // The rest of Config, so the loop can hand init() the whole thing instead
-  // of each backend inventing defaults for the fields RunConfig lacked.
-  // Config::uncapped_fps stays out: no backend honours it, and copying a
-  // dead flag here would only make it look alive. target_fps <= 0 is the
-  // uncapped spelling that works.
+  // The rest of Config, minus dead uncapped_fps: target_fps <= 0 is uncapped.
   float time_scale = 1.0f;
   bool enable_msaa = true;
   int msaa_samples = 1;
@@ -404,9 +373,7 @@ struct RunConfig {
     return logical_height > 0 ? logical_height : height;
   }
 
-  // The Config the loop initialises graphics with. capture_scale over 1
-  // keeps winning over hidpi, because sokol's headless run already read it
-  // that way and e2e --capture-scale rides on it.
+  // capture_scale over 1 wins over hidpi; e2e --capture-scale rides on it.
   Config graphics_config() const {
     Config cfg;
     cfg.display = display;
@@ -483,10 +450,7 @@ inline PresentedFrame presented_frame(int canvas_w, int canvas_h, int window_w,
   return pf;
 }
 
-// What the loop in run() is doing, or did on the run that just finished.
-// The window manager reads the logical size from here while a letterboxed
-// run is active, which is what keeps mouse mapping on the same viewport as
-// the blit without the game registering a resolution singleton to match.
+// The window manager reads the logical size here, keeping mouse mapping on the blit.
 struct RunState {
   bool active = false;
   PresentMode present = PresentMode::Manual;
@@ -549,8 +513,7 @@ inline void begin_run(const RunConfig &cfg) {
   refresh_presented();
 }
 
-// The finished run stays readable, because "how many frames, and did any of
-// them swap" is a question a test asks after run() returns.
+// The finished run stays readable after run() returns.
 inline void end_run() {
   auto &book = run_bookkeeping();
   book.state.active = false;
@@ -588,8 +551,6 @@ inline FpsPanel fps_panel() {
     panel.r = panel.g = panel.b = 200;
     return panel;
   }
-  // draw_fps' own thresholds and colours, so the panel doesn't invent a
-  // second idea of what a bad frame rate looks like.
   char text[16];
   std::snprintf(text, sizeof(text), "%2i FPS",
                 static_cast<int>(std::lround(fps)));
@@ -608,9 +569,7 @@ inline FpsPanel fps_panel() {
   return panel;
 }
 
-// Black bars, and the canvas bilinearly scaled into the dest presented_frame
-// picked. Raylib composites with its own ImageResize; sokol had no presented
-// capture at all, so it reads the texture back and comes through here.
+// Black bars plus a bilinear scale; raylib composites with ImageResize instead.
 inline std::vector<std::uint8_t>
 composite_presented_rgba(const std::uint8_t *src, int src_w, int src_h,
                          int window_w, int window_h) {
@@ -658,11 +617,10 @@ composite_presented_rgba(const std::uint8_t *src, int src_w, int src_h,
   return out;
 }
 
-} // namespace detail
+}
 
 inline RunState runner_state() { return detail::run_bookkeeping().state; }
 
-// Toggle the panel mid-run, which is how a game binds it to a debug key.
 // False when no letterboxed run owns the render texture.
 inline bool set_fps_overlay(bool on) {
   auto &state = detail::run_bookkeeping().state;
@@ -672,14 +630,8 @@ inline bool set_fps_overlay(bool on) {
   return true;
 }
 
-// Ask the loop for a PNG of the frame being drawn, as presented: the
-// letterbox bars are in it and the size is the window's. The loop writes it
-// after the blit (or, headless and when the window is hidden, after it
-// decides there is nothing to swap), so nobody captures a half-drawn texture
-// from inside the callback or a stale one at the start of the next frame.
-// One request per frame; a second one returns false rather than dropping the
-// first quietly. False too when the loop doesn't own presentation, where
-// capture_frame/capture_presented_frame are still the caller's to make.
+// PNG of this frame as presented, written by the loop once the frame is done.
+// One request per frame; false when the loop does not own presentation.
 inline bool request_presented_screenshot(const std::filesystem::path &path) {
   auto &book = detail::run_bookkeeping();
   if (!book.state.active || !book.state.letterboxed() || path.empty() ||
@@ -689,11 +641,8 @@ inline bool request_presented_screenshot(const std::filesystem::path &path) {
   return true;
 }
 
-// Change the window size, and optionally the logical size, between frames.
-// A render texture can't be replaced while a pass is drawing into it, which
-// is why this is a request and not a setter. Zero logical sizes keep the
-// canvas. Headless the window size is the size presented screenshots and
-// the viewport use, so a resize still means something without a display.
+// Applied between frames: a texture cannot be replaced mid-pass. Zero logical
+// sizes keep the canvas; headless, the window size still drives screenshots.
 inline bool request_run_resize(int window_width, int window_height,
                                int logical_width = 0, int logical_height = 0) {
   auto &book = detail::run_bookkeeping();
@@ -886,9 +835,7 @@ inline bool resize_render_target(int logical_w, int logical_h, int scale = 0) {
 
 namespace detail {
 
-// The loop's half of request_presented_screenshot(). Backends call this once
-// the frame is complete and any swap has happened, and log the failure
-// themselves, because this header has no logging.
+// Called once the frame is complete; backends log, this header cannot.
 inline std::optional<bool> fulfill_presented_screenshot() {
   auto &book = run_bookkeeping();
   if (book.pending_screenshot.empty())
@@ -911,9 +858,7 @@ inline std::optional<RunBookkeeping::Resize> take_pending_run_resize() {
   return resize;
 }
 
-// Record a resize the backend has already applied to its window. The render
-// texture only moves when the request named a logical size, and a backend
-// that refuses it leaves the state on the size the texture really has.
+// A refused texture resize leaves the state on the size the texture has.
 inline bool note_run_resize(const RunBookkeeping::Resize &resize) {
   auto &state = run_bookkeeping().state;
   state.window_width = resize.window_w;
@@ -942,6 +887,6 @@ inline void note_run_window_size(int width, int height) {
   refresh_presented();
 }
 
-} // namespace detail
+}
 
 } // namespace afterhours::graphics

@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include <algorithm>
@@ -67,11 +66,7 @@ struct window_manager : developer::Plugin {
   inline static Resolution headless_resolution{1280, 720};
 
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
-  // The canvas a letterboxed graphics::run() is presenting, while it's
-  // running. The loop owns the render texture, so it's the only thing that
-  // knows this size; asking the window would give back a 16:9 fit of the
-  // window and the mouse would drift away from the pixels. A game on that
-  // path doesn't register a resolution singleton to match the blit.
+  // Only the loop knows the canvas size; the window would give a 16:9 fit.
   static std::optional<Resolution> presented_canvas() {
     const auto state = graphics::runner_state();
     if (!state.active || !state.letterboxed() || state.logical_width <= 0 ||
@@ -171,8 +166,7 @@ struct window_manager : developer::Plugin {
   }
 
   static void set_window_size(const int width, const int height) {
-    // A letterboxed loop applies this between frames, which is also what
-    // makes an e2e `resize` mean something headless.
+    // Between frames, which is what makes an e2e resize mean something headless.
     if (queue_presented_resize(width, height))
       return;
     // Widths are LOGICAL (setting units). raylib takes physical pixels on a
@@ -305,9 +299,7 @@ struct window_manager : developer::Plugin {
                             static_cast<float>(window_h)};
     if (window_w <= 0 || window_h <= 0)
       return vp;
-    // A letterboxed run wins over a singleton, because the loop is the thing
-    // blitting and a stale resolution here is exactly the drift the shared
-    // viewport exists to prevent.
+    // The blitting loop wins over a possibly stale singleton.
     const auto canvas = presented_canvas();
     const auto *pcr =
         canvas ? nullptr

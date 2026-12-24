@@ -1,8 +1,4 @@
-// e2e_presented_run_test.cpp
-// A script's `screenshot` through the letterboxed loop. The game here sets
-// no screenshot_source and captures nothing: the loop owns the render
-// texture, so it's the loop that knows when the frame is finished, and the
-// PNG comes out as presented rather than as a canvas grabbed a frame late.
+// No screenshot_source: the loop knows when the frame is finished.
 
 #include <afterhours/src/plugins/e2e_testing/app.h>
 

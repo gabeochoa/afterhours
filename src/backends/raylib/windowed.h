@@ -28,9 +28,7 @@ struct RaylibWindowed {
   /// texture creation failed.
   bool init(const Config &cfg) {
     // Validate config parameters
-    // target_fps <= 0 leaves the loop uncapped, which is how a vsync-paced
-    // game asks raylib not to sleep on top of the display. This used to
-    // refuse the whole config.
+    // target_fps <= 0 is uncapped (vsync-paced), not invalid.
     if (cfg.width <= 0 || cfg.height <= 0) {
       return false;
     }

@@ -10,11 +10,8 @@
 // negative height flip that present already needs. On backends with no
 // render texture (none/psx) presenting is a no-op.
 //
-// A game that doesn't want to own this call at all sets
-// RunConfig::present to PresentMode::Letterbox and the loop does the blit
-// and the swap. This stays for manual loops, and for the shader argument:
-// the loop presents unshaded, because a screenshot it writes from the render
-// texture wouldn't have the shader in it.
+// RunConfig::present = Letterbox hands this to the loop, unshaded: a screenshot
+// written from the render texture would not carry a shader. Manual loops keep this.
 
 #include "../drawing_helpers.h"
 #include "../graphics.h"

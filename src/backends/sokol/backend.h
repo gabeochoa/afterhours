@@ -68,8 +68,7 @@ graphics::RenderTextureType load_msaa_render_texture(int w, int h, int samples);
 void unload_render_texture(graphics::RenderTextureType &rt);
 void begin_texture_mode(graphics::RenderTextureType &rt);
 void end_texture_mode();
-// The letterboxed loop's blit and FPS panel. ColorType is what color.h calls
-// Color on this backend, and that header sits above this one.
+// For the letterboxed loop; color.h sits above this header.
 void draw_rectangle(RectangleType rect, ColorType color);
 void draw_text(const char *content, float x, float y, float font_size,
                ColorType color);
@@ -663,9 +662,7 @@ inline void sokol_event_cb(const sapp_event *ev) {
     break;
   case SAPP_EVENTTYPE_SUSPENDED:
   case SAPP_EVENTTYPE_ICONIFIED:
-    // Sokol has no hidden poll, so the events are the whole answer.
-    // Minimising used to leave is_window_hidden() false on desktop, where
-    // SUSPENDED never arrives.
+    // Sokol has no hidden poll; SUSPENDED never arrives on desktop.
     g_window_hidden = true;
     break;
   case SAPP_EVENTTYPE_RESUMED:
@@ -835,9 +832,7 @@ struct MetalPlatformAPI {
   }
   static void set_window_size(int w, int h) {
     if (metal_detail::g_headless) {
-      // Headless this normally resizes the offscreen target. In a
-      // letterboxed run the window and the canvas are different sizes, and
-      // the caller named the window.
+      // The caller named the window, not the canvas.
       const auto state = runner_state();
       if (state.active && state.letterboxed())
         request_run_resize(w, h);
@@ -1005,8 +1000,7 @@ struct MetalPlatformAPI {
     float h = static_cast<float>(metal_detail::screen_h()) / dpi_bg;
     if (metal_detail::g_in_texture_mode &&
         metal_detail::g_active_rt_logical_w > 0) {
-      // A canvas larger than the window would keep an uncleared border if
-      // the quad stopped at the window's edge.
+      // Cover a canvas larger than the window.
       w = static_cast<float>(metal_detail::g_active_rt_logical_w);
       h = static_cast<float>(metal_detail::g_active_rt_logical_h);
     }
@@ -1366,10 +1360,7 @@ struct MetalPlatformAPI {
       sapp_request_quit();
   }
 
-  // The same letterboxed frame raylib runs, over passes instead of FBO
-  // binds. Headless the render texture is the one metal_init made; windowed
-  // the loop makes it in the init callback, because sapp owns the window and
-  // graphics::init() can't.
+  // Windowed, the loop makes the render texture in sapp's init callback.
   static void run_letterboxed_frame(const RunConfig &cfg, bool headless) {
     auto &state = detail::run_bookkeeping().state;
     if (metal_detail::g_headless_rt.color_img_id == 0) {
@@ -1400,8 +1391,7 @@ struct MetalPlatformAPI {
                         static_cast<float>(detail::FpsPanel::width),
                         static_cast<float>(detail::FpsPanel::height)},
           ColorType{16, 18, 22, 255});
-      // Sokol text needs a font the game loaded; with none the panel still
-      // shows where the overlay went, and the text simply isn't there.
+      // Sokol text needs a game-loaded font; with none, only the panel shows.
       ::afterhours::draw_text(panel.text.c_str(), detail::FpsPanel::x + 8.f,
                               detail::FpsPanel::y + 4.f, 20.f,
                               ColorType{panel.r, panel.g, panel.b, 255});
@@ -1409,9 +1399,7 @@ struct MetalPlatformAPI {
     graphics::end_frame();
 
     if (!headless && is_window_hidden()) {
-      // The canvas rendered; the swapchain is what's skipped. Sokol reports
-      // minimising by event and offers no poll, so this is as honest as the
-      // backend gets: a window hidden without an event still presents.
+      // Hidden is event-only here: a window hidden without an event presents.
       sg_commit();
       metal_detail::g_frame_dirty = false;
       state.skipped_swaps++;
@@ -1469,9 +1457,7 @@ struct MetalPlatformAPI {
     metal_detail::g_frame_fn = cfg.frame;
     metal_detail::g_cleanup_fn = cfg.cleanup;
     if (letterboxed && cfg.display != DisplayMode::Headless) {
-      // sapp creates the device, so the render texture can only appear
-      // inside its init callback. The game still sees it ready in its own
-      // init, which is the part of the contract that matters.
+      // sapp owns the device, so the texture appears in its init callback.
       metal_detail::g_init_fn = [&cfg] {
         const Config gfx = cfg.graphics_config();
         const int scale =
@@ -1503,8 +1489,6 @@ struct MetalPlatformAPI {
         metal_detail::g_headless_rt = RenderTextureType{};
       };
     } else if (cfg.display != DisplayMode::Headless) {
-      // Manual drawing, counted. max_frames shouldn't only work on the new
-      // path.
       metal_detail::g_frame_fn = [&cfg] {
         if (cfg.frame)
           cfg.frame();
@@ -1569,8 +1553,6 @@ struct MetalPlatformAPI {
 
   static void run_headless(const RunConfig &cfg) {
     file_drop::clear();
-    // The whole Config now, where this used to copy width, height and the
-    // capture scale and leave the backend defaults for everything else.
     Config headless = cfg.graphics_config();
     headless.display = DisplayMode::Headless;
     headless.audio = false; // run() already warned about it
@@ -1625,8 +1607,7 @@ inline bool metal_init(const Config &cfg) {
     metal_detail::g_pending_headless_scale = 0;
     metal_detail::g_headless_min_size.reset();
     metal_detail::g_headless = true;
-    // The canvas, not the window a presented screenshot composites into:
-    // screen_w() feeds drawing and text, and those work in logical pixels.
+    // The canvas: screen_w() feeds drawing in logical pixels.
     metal_detail::g_headless_w = cfg.canvas_width();
     metal_detail::g_headless_h = cfg.canvas_height();
 
@@ -1721,9 +1702,7 @@ inline void metal_shutdown() {
   metal_detail::g_simulated_time = 0.0;
 }
 
-// During a letterboxed windowed run the frame belongs to the render
-// texture. begin_drawing would open the swapchain instead, and the game
-// would draw straight past the canvas the loop is about to present.
+// A letterboxed windowed frame belongs to the render texture, not the swapchain.
 inline void metal_begin_frame() {
   const auto state = runner_state();
   if (state.active && state.letterboxed() && !metal_detail::g_headless &&
@@ -1739,8 +1718,7 @@ inline void metal_end_frame() {
   const auto state = runner_state();
   if (state.active && state.letterboxed() && !metal_detail::g_headless &&
       metal_detail::g_headless_rt.color_img_id != 0) {
-    // No commit yet: the loop's blit goes in the same frame, and its
-    // end_drawing commits both passes together.
+    // No commit yet: the loop's blit joins this frame.
     end_texture_mode();
     return;
   }
@@ -1766,17 +1744,13 @@ inline bool metal_capture_frame(const std::filesystem::path &path) {
 #endif
 }
 
-// Sokol never registered this, so capture_presented_frame() answered false
-// on the backend whose headless runs most need a presented screenshot. The
-// texture readback is the backend's; the bars and the scaling are shared.
 inline bool metal_capture_presented_frame(const std::filesystem::path &path,
                                           int window_w, int window_h) {
   auto &rt = metal_detail::g_headless_rt;
   if (rt.color_img_id == 0 || metal_detail::g_pass_active || window_w <= 0 ||
       window_h <= 0)
     return false;
-  // The readback blit waits on the GPU, and pass work only reaches it at
-  // sg_commit, so an uncommitted frame would deadlock the wait.
+  // Pass work reaches the GPU at sg_commit; an uncommitted readback deadlocks.
   if (metal_detail::g_frame_dirty) {
     sg_commit();
     metal_detail::g_frame_dirty = false;
@@ -1835,9 +1809,7 @@ inline bool metal_resize_render_target(int logical_w, int logical_h,
   if (logical_w > limit || logical_h > limit)
     return false;
   if (!metal_detail::g_headless) {
-    // A windowed run only has an engine render texture when the loop made
-    // one. There's no pending-size queue on this side because the caller
-    // has already established that no pass is open.
+    // Only a loop-made render texture exists windowed; no pass is open.
     auto &rt = metal_detail::g_headless_rt;
     if (rt.color_img_id == 0)
       return false;

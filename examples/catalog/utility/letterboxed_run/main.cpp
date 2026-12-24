@@ -1,13 +1,5 @@
-// A fixed 320x240 canvas in a wider window, with the loop doing the wiring.
-//
-// The frame draws and nothing else. graphics::run() initialises graphics,
-// brackets the render texture, letterboxes it into the window and swaps,
-// which replaces the init(Config) call, the render texture the game used to
-// carry, the Y-flipped blit and the hidden-window special case. Take
-// `present` out and this is the manual run() it always was.
-//
-// Headless here so `make test` can run it; DisplayMode::Windowed is the only
-// change a game makes, and the screenshot request works the same either way.
+// Fixed 320x240 canvas in a wider window; the loop does the wiring.
+// Headless so `make test` can run it.
 
 #include <cstdio>
 #include <filesystem>
