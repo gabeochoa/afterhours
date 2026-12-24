@@ -1,13 +1,3 @@
-// dialog_config_test.cpp
-// DialogConfig for the convenience dialogs, plus the modal parts it rides on.
-//
-// The load-bearing cases are the ones a field-existence test would miss: an
-// empty config must lay out exactly like no config, a configured dialog must
-// still be centred and gated like a modal, and a part config must not be able
-// to rename, relabel or lift the part off the modal's render layer. Left
-// alignment and a zero action gap get their own case because neither is
-// expressible as a ComponentConfig override -- apply_overrides_from reads
-// both as unset.
 
 #include "ui_test_harness.h"
 
@@ -76,9 +66,6 @@ TEST(empty_config_lays_out_exactly_like_no_config) {
     CHECK(a[i].x == b[i].x && a[i].y == b[i].y);
     CHECK(a[i].width == b[i].width && a[i].height == b[i].height);
   }
-  // The preset's own default size, resolved at 800x600: h720(540) by
-  // h720(280), centred. A config that quietly became the new default would
-  // move these.
   CHECK_APPROX(seen[0].panel.width, 450.f);
   CHECK_APPROX(seen[0].panel.height, 280.f * 600.f / 720.f);
   CHECK_APPROX(seen[0].panel.x, 175.f);
@@ -100,7 +87,6 @@ TEST(configured_confirm_keeps_centring_padding_border_and_panel) {
           .with_panel_config(ComponentConfig{}
                                  .with_custom_background(ink)
                                  .with_corner_radius(6)
-                                 // The dialog-level border wins over this one.
                                  .with_border(Color{1, 2, 3, 255}, 9.f)
                                  .with_padding(Padding::all(pixels(4)))));
   h.layout_only();
@@ -130,7 +116,6 @@ TEST(without_border_removes_the_default_edge) {
                             "The harbour is on disk.",
                             DialogConfig{}.without_border());
   h.layout_only();
-  // HasBorder may still be attached; what matters is that no side draws.
   CHECK(!result.ent().has<HasBorder>() ||
         !result.ent().get<HasBorder>().border.has_border());
   CHECK(h.find("dialog_action_primary") != nullptr);
@@ -145,7 +130,6 @@ TEST(dialog_font_reaches_every_text_part_without_flattening_sizes) {
                  DialogConfig{}
                      .with_font("narrow")
                      .with_show_close_button(true)
-                     // A part's own font wins over the dialog's.
                      .with_body_config(ComponentConfig{}.with_font(
                          "serif", h720(18.f))));
   h.layout_only();
@@ -161,7 +145,6 @@ TEST(dialog_font_reaches_every_text_part_without_flattening_sizes) {
   CHECK(primary->font_name == "narrow");
   CHECK(neutral->font_name == "narrow");
   CHECK(body->font_name == "serif");
-  // Title stays a step above the buttons; the font name didn't resize anyone.
   auto size_of = [](const UIComponent *c) {
     return c->font_size.dim == Dim::ScreenPercent ? c->font_size.value * 600.f
                                                   : c->font_size.value;
@@ -203,14 +186,11 @@ TEST(parts_size_and_recolour_and_emphasis_merges_over_actions) {
   CHECK_APPROX(title->font_size.value, 32.f);
   CHECK_APPROX(body->rect().height, 84.f);
   CHECK_APPROX(body->font_size.value, 20.f);
-  // Both actions take the shared size; only the destructive one takes the
-  // danger colour, because emphasis merges over the shared config.
   CHECK_APPROX(neutral->rect().width, 170.f);
   CHECK_APPROX(danger_cmp->rect().width, 170.f);
   CHECK_APPROX(danger_cmp->rect().height, 50.f);
   CHECK(same(find_ent(h, "dialog_action_neutral")->get<HasColor>().color(), shared));
   CHECK(same(find_ent(h, "dialog_action_danger")->get<HasColor>().color(), danger));
-  // Short overload: default labels survive a config in their place.
   CHECK(label_of(find_ent(h, "dialog_action_danger")) == "Delete");
   CHECK(label_of(find_ent(h, "dialog_action_neutral")) == "Cancel");
 }
@@ -276,10 +256,6 @@ TEST(part_configs_cannot_rename_relabel_or_move_parts_off_the_layer) {
 }
 
 TEST(modal_children_inherit_the_layer_without_repeating_it) {
-  // Item 5 of the todo asks for this; it already happens in
-  // apply_render_layer (max of child and parent), so this pins it rather
-  // than building it again. A child that asks for a lower layer than its
-  // modal doesn't get one, and a grandchild inherits through its parent.
   ImmTestHarness h;
   ensure_modal_singleton();
   bool open = true;
@@ -343,7 +319,6 @@ TEST(every_preset_takes_a_config) {
       CHECK(input->font_name == "narrow");
       CHECK(body->font_name == "narrow");
       CHECK(input->render_layer == 1000);
-      // The field stays inside the panel it was sized against.
       auto *panel = h.find("modal");
       CHECK(input->rect().x + input->rect().width <=
             panel->rect().x + panel->rect().width + 1.f);
@@ -357,7 +332,6 @@ TEST(every_preset_takes_a_config) {
     modal::info(h.context(), mk(h.root(), 0), open, "Saved", "On disk.",
                 DialogConfig{}.with_width(pixels(360)));
     h.layout_only();
-    // Width alone: the preset's default height stands.
     CHECK_APPROX(h.find("modal")->rect().width, 360.f);
     CHECK_APPROX(h.find("modal")->rect().height, 280.f * 600.f / 720.f);
   }
@@ -392,7 +366,6 @@ TEST(configured_dialog_is_still_a_modal) {
   CHECK(backdrop != nullptr);
   if (backdrop)
     CHECK(same(backdrop->get<HasColor>().color(), Color{8, 6, 4, 170}));
-  // Escape still cancels through the watcher, and focus goes back.
   h.context().last_action = ui_test::TestInputAction::MenuBack;
   watcher.once(0);
   CHECK(panel.ent().get<modal::Modal>().pending_close);
@@ -481,10 +454,6 @@ static void check_both_renderers(bool batched) {
   auto capture = capture_render_texture_rgba(graphics::get_render_texture());
   CHECK(capture.has_value());
   if (!capture) return;
-  // Real pixels, counted rather than sampled at a guessed point: the panel
-  // is a large fill, the danger button a smaller one, the border a thin
-  // ring. A part config that never reached a renderer leaves one of these
-  // at zero, which is the failure worth catching.
   auto pixels_of = [&](Color c) {
     long n = 0;
     for (size_t i = 0; i + 3 < capture->pixels.size(); i += 4)
@@ -501,8 +470,6 @@ TEST(immediate_renderer_draws_the_configured_dialog) { check_both_renderers(fals
 TEST(batched_renderer_draws_the_configured_dialog) { check_both_renderers(true); }
 
 int main() {
-  // modal.h pulls in the text input, so this suite is a raylib one like
-  // dialog_test; headless, and the layout cases never touch the GPU.
   graphics::Config config;
   config.display = graphics::DisplayMode::Headless;
   config.width = 800;

@@ -68,11 +68,6 @@ constexpr int MODAL_LAYER_STRIDE = 10;
 
 constexpr size_t kPresenceTrack = 900;
 
-// Modal configuration. `panel` replaces the panel outright (the caller then
-// owns its size and position); `panel_overrides`, `header_config` and
-// `title_config` merge over the defaults the modal builds, so centring and
-// the stack's render layer stay the library's. DialogConfig below is the
-// convenience-dialog spelling of the same parts.
 struct ModalConfig {
     ui::Size width = ui::h720(400);
     ui::Size height = ui::h720(200);
@@ -82,8 +77,6 @@ struct ModalConfig {
     std::optional<ui::imm::ComponentConfig> panel_overrides;
     std::optional<ui::imm::ComponentConfig> header_config;
     std::optional<ui::imm::ComponentConfig> title_config;
-    // Face for the title and close button. Sizes stay the chrome's, because a
-    // font name is not a request to resize the header.
     std::optional<std::string> font_name;
     ClosedBy closed_by = ClosedBy::CloseRequest;
     bool show_close_button = true;
@@ -160,46 +153,14 @@ struct ModalConfig {
     }
 };
 
-// Presentation for the convenience dialogs (confirm, confirm_danger, fyi,
-// info, prompt), so a screen no longer walks the returned descendants and
-// restyles them by internal name and order.
-//
-// Omitting it, or passing DialogConfig{}, builds exactly what the dialogs
-// built before it existed: each preset keeps its own default size, and every
-// field here is an absence until the caller names it.
-//
-// The parts are the semantic pieces a dialog is made of, not a mirror of
-// today's entity tree. A part config merges over that part's defaults with
-// ComponentConfig::apply_overrides_from, the same door setting_row and
-// prompt_bar use, so it only has to say what changes. The library re-pins
-// what it owns afterwards: the label text, the debug name, the render layer
-// the modal stack assigned, and -- for the panel -- the size and anchored
-// position with_size asked for. Everything else about how a part looks is
-// the caller's, including hiding it or disabling an action.
-//
-// Precedence, where two spellings can name the same thing: with_padding and
-// with_border win over the panel config, with_actions_justify and
-// with_action_gap win over the action configs, and a part's own font wins
-// over with_font. The dialog-level fields exist where an override cannot say
-// it at all -- apply_overrides_from reads a zero margin or JustifyContent::
-// FlexStart as "unset", so neither a flush button row nor a left-aligned one
-// is expressible as a part config alone.
-//
-// Native modal behaviour is not up for configuration here. The input gate,
-// focus trap and restore, Escape handling, backdrop and stacking run exactly
-// as they do for a bare modal; closed_by, show_close_button, anchor and the
-// backdrop colour are the caller choices ModalConfig already offered and the
-// presets used to hardcode.
+// Part configs merge over defaults; library re-pins labels, names, layers
+// and panel geometry. Dialog-level padding/border/justify/gap win over parts
+// (overrides read zero/FlexStart as unset); a part's font wins over with_font.
 struct DialogConfig {
     std::optional<ui::Size> width;
     std::optional<ui::Size> height;
-    // Face for the title, body, actions and prompt field. Sizes stay each
-    // part's own -- naming a font shouldn't flatten the type scale -- so a
-    // caller who wants different sizes sets them on the parts.
     std::optional<std::string> font_name;
     std::optional<ui::Padding> padding;
-    // An empty Border here is a setting, not an absence: it's how
-    // without_border() removes the panel's default edge.
     std::optional<ui::Border> border;
     std::optional<ui::JustifyContent> actions_justify;
     std::optional<ui::Size> action_gap;
@@ -209,9 +170,6 @@ struct DialogConfig {
     std::optional<Color> backdrop_color;
     std::optional<ModalAnchor> anchor;
 
-    // Named parts. `action_config` covers every button; the per-emphasis
-    // configs merge over it, so a screen can size all its actions once and
-    // still recolour only the destructive one.
     std::optional<ui::imm::ComponentConfig> panel_config;
     std::optional<ui::imm::ComponentConfig> header_config;
     std::optional<ui::imm::ComponentConfig> title_config;
@@ -222,7 +180,6 @@ struct DialogConfig {
     std::optional<ui::imm::ComponentConfig> neutral_action_config;
     std::optional<ui::imm::ComponentConfig> danger_action_config;
     std::optional<ui::imm::ComponentConfig> tertiary_action_config;
-    // The prompt's text field. Ignored by the dialogs that don't have one.
     std::optional<ui::imm::ComponentConfig> input_config;
 
     DialogConfig &with_size(ui::Size w, ui::Size h) {
@@ -522,12 +479,6 @@ struct modal : developer::Plugin {
             return base_layer + depth * MODAL_LAYER_STRIDE;
         }
 
-        // One named part: the defaults the library builds, the dialog's
-        // font, then the caller's config for that part. Labels, debug names
-        // and layers are re-pinned by each caller afterwards, because those
-        // are the library's -- a part config that renamed the body or lifted
-        // a button off the modal's layer would break the inspection and
-        // stacking the config exists to stop callers depending on.
         static ui::imm::ComponentConfig part_config(
             ui::imm::ComponentConfig base,
             const std::optional<std::string> &font_name,
@@ -537,10 +488,6 @@ struct modal : developer::Plugin {
             return base;
         }
 
-        // Re-pin a part's identity after its config merged. A styled or rich
-        // label in the slot goes too: the text is the argument the caller
-        // already passed to the dialog, and two sources for it would only
-        // disagree.
         static void pin_part(ui::imm::ComponentConfig &cfg,
                              const std::string &label, const char *debug_name,
                              int render_layer) {
@@ -723,10 +670,6 @@ struct modal : developer::Plugin {
                     .with_debug_name("modal"));
             if (config.panel_overrides) {
                 panel_config.apply_overrides_from(*config.panel_overrides);
-                // Overrides restyle the panel; they don't move it. A caller
-                // who wants its own geometry already has with_panel, and a
-                // dialog's size belongs to with_size, where the anchoring
-                // above can see it.
                 if (!config.panel) {
                     panel_config.margin = Margin{};
                     panel_config.absolute_anchor = AbsoluteAnchor::LeadingTop;
@@ -758,8 +701,6 @@ struct modal : developer::Plugin {
                         .with_margin(Margin{.bottom = chrome_size(8)})
                         .with_render_layer(config.render_layer)
                         .with_debug_name("modal_header"),
-                    // The header holds no text of its own, so the dialog font
-                    // belongs on the title and close button inside it.
                     std::nullopt, config.header_config);
                 header_cfg.with_flex_direction(FlexDirection::Row);
                 pin_part(header_cfg, "", "modal_header", config.render_layer);
@@ -815,12 +756,6 @@ struct modal : developer::Plugin {
         // Tertiary has its own look; as Neutral it matched the dismiss beside it.
         enum class DialogButton { Neutral, Primary, Danger, Tertiary };
 
-        // A preset's ModalConfig: its own default size unless the caller
-        // named one, plus whatever DialogConfig carries into the modal
-        // itself. Padding and border fold into the panel overrides here,
-        // after the panel config, which is what makes the dialog-level
-        // spellings win -- and an empty Border survives the fold, so
-        // without_border() really does remove the edge.
         static ModalConfig dialog_modal_config(const std::string &title,
                                                ui::Size default_width,
                                                ui::Size default_height,
@@ -904,8 +839,6 @@ struct modal : developer::Plugin {
                     .with_debug_name("dialog_buttons"),
                 std::nullopt, dialog.actions_config);
             cfg.with_flex_direction(FlexDirection::Row);
-            // After the part config, because FlexStart reads as unset there
-            // and a left-aligned row has to be sayable somewhere.
             if (dialog.actions_justify)
                 cfg.with_justify_content(*dialog.actions_justify);
             pin_part(cfg, "", "dialog_buttons", content_layer);
@@ -950,9 +883,6 @@ struct modal : developer::Plugin {
                 : kind == DialogButton::Tertiary ? dialog.tertiary_action_config
                                                  : dialog.neutral_action_config;
             if (emphasis) cfg.apply_overrides_from(*emphasis);
-            // The gap is a leading margin, and a zero margin reads as unset
-            // in an override, so the dialog-level spelling lands last. Only
-            // the left side moves; a part config's other margins stand.
             if (dialog.action_gap) cfg.margin.left = *dialog.action_gap;
             pin_part(cfg, label,
                      kind == DialogButton::Primary    ? "dialog_action_primary"
@@ -1150,8 +1080,6 @@ struct modal : developer::Plugin {
                         .with_escape_blurs(false)
                         .with_render_layer(content_layer),
                     dialog.font_name, dialog.input_config);
-                // Escape belongs to the modal, not the field: a prompt that
-                // blurred first would need two Escapes to cancel.
                 input_cfg.with_escape_blurs(false);
                 pin_part(input_cfg, "", "dialog_input", content_layer);
                 imm::text_input(ctx, mk(result.ent(), 1), value, input_cfg);
@@ -1398,9 +1326,6 @@ struct modal : developer::Plugin {
     // Convenience Helpers (Public)
     // ============================================================
 
-    // Every preset takes a DialogConfig last, and the ones whose labels
-    // have defaults also take it in the labels' place, so restyling a plain
-    // confirm doesn't mean restating "OK" and "Cancel" to reach it.
 
     // modal::info - Single button acknowledgment
     static ui::imm::ElementResult info(ui::imm::HasUIContext auto &ctx,
