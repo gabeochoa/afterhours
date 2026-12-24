@@ -620,6 +620,59 @@ struct HasCircularProgressState : BaseComponent {
   }
 };
 
+// The painted sub-parts of a compound widget: a progress fill, a slider
+// track and knob, a switch knob, a radio ring and dot.
+//
+// These used to be child entities, four to seven per widget, and every one
+// of them paid for the whole pipeline every frame -- build, children and
+// visibility clears, entity mapping, layout, tab order, hit resolution, a
+// render command -- to produce one rounded rectangle whose geometry is a
+// function of its owner's rect and a value the owner already holds. A
+// scrollbar and a checkbox mark never worked that way; now these don't
+// either. HasCircularProgressState above is the same idea for a ring.
+//
+// Only boxes live here. Text that needs measuring keeps an entity (a
+// slider's on-handle value), and so does anything a person can click,
+// focus or tab to. The value is the one the widget built with, not the
+// live one: layout has already run when a drag changes it, so the child
+// entities this replaces also moved on the next frame.
+struct WidgetPartStyle {
+  Color color{0, 0, 0, 0};
+  std::bitset<4> corners;
+  float roundness = 0.5f;
+  std::optional<float> radius_px;
+  int segments = 8;
+  // inherit_from() copies a caller's border onto every part, so a bordered
+  // slider really did draw a border around its knob. Keeping it here is
+  // what makes the pixels match rather than merely look tidier.
+  std::optional<Border> border;
+};
+
+struct HasWidgetParts : BaseComponent {
+  enum class Kind { ProgressBar, Slider, ToggleKnob, RadioMark };
+  Kind kind = Kind::ProgressBar;
+  float value = 0.f; // fraction, slider value, or switch animation
+  bool styled = false;
+  bool selected = false;
+  bool has_fill = false;
+  Size knob_size = pixels(16.f);
+  Size track_thickness = pixels(8.f);
+  WidgetPartStyle track;
+  WidgetPartStyle fill;
+  WidgetPartStyle handle;
+
+  // A widget can change kind or style between frames, and stale parts from
+  // the last one must not survive it.
+  void reset(Kind k) {
+    kind = k;
+    value = 0.f;
+    styled = selected = has_fill = false;
+    knob_size = pixels(16.f);
+    track_thickness = pixels(8.f);
+    track = fill = handle = WidgetPartStyle{};
+  }
+};
+
 // Overflow behavior for a UI box on a given axis.
 //   Visible — children can overflow; no clipping (default).
 //   Hidden  — children are clipped to the box bounds.
