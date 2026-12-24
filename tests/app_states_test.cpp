@@ -152,6 +152,92 @@ int main() {
     CHECK(has_state->state.is(App::Game));
   }
 
+  {
+    enum class Screen { Menu, Options, Controls, About, Game };
+    app_states::State<Screen> state{Screen::Menu};
+    std::vector<Screen> entered, exited;
+    state.on_enter([&](Screen s) { entered.push_back(s); });
+    state.on_exit([&](Screen s) { exited.push_back(s); });
+
+    CHECK(!state.pop("back_at_root"));
+    CHECK(state.is(Screen::Menu));
+    CHECK(state.transition_count() == 0);
+    CHECK(state.last_reason().empty());
+    CHECK(!state.previous().has_value());
+
+    CHECK(state.push(Screen::Options, "menu_options"));
+    CHECK(state.push(Screen::Controls, "options_controls"));
+    CHECK(state.stack_depth() == 2);
+    CHECK((state.stack() == std::vector<Screen>{Screen::Menu, Screen::Options}));
+    CHECK(!state.push(Screen::Controls, "again"));
+    CHECK(state.stack_depth() == 2);
+    CHECK(state.last_reason() == "options_controls");
+    CHECK(state.previous() == Screen::Options);
+
+    CHECK(state.replace(Screen::About, "controls_about"));
+    CHECK(state.stack_depth() == 2);
+    CHECK(state.pop("about_back"));
+    CHECK(state.is(Screen::Options));
+    CHECK(state.last_reason() == "about_back");
+    CHECK(state.pop());
+    CHECK(state.is(Screen::Menu));
+    CHECK(!state.pop());
+    CHECK((entered == std::vector<Screen>{Screen::Options, Screen::Controls,
+                                          Screen::About, Screen::Options,
+                                          Screen::Menu}));
+    CHECK((exited == std::vector<Screen>{Screen::Menu, Screen::Options,
+                                         Screen::Controls, Screen::About,
+                                         Screen::Options}));
+    CHECK(state.transition_count() == 5);
+
+    state.on_enter([&](Screen s) {
+      if (s == Screen::Game) state.queue_push(Screen::Options, "hook_queued");
+    });
+    state.queue_set(Screen::Game, "start");
+    state.queue_pop("premature_back");
+    CHECK(state.is(Screen::Menu));
+    CHECK(state.pending_count() == 2);
+    CHECK(state.apply_pending() == 1);
+    CHECK(state.is(Screen::Game));
+    CHECK(state.last_reason() == "start");
+    CHECK(state.pending_count() == 1);
+    CHECK(state.apply_pending() == 1);
+    CHECK(state.is(Screen::Options));
+    CHECK(state.last_reason() == "hook_queued");
+    CHECK(state.stack_depth() == 1);
+
+    state.queue_set(Screen::About, "stale");
+    CHECK(state.reset(Screen::Menu, "quit_to_menu"));
+    CHECK(state.stack_depth() == 0);
+    CHECK(state.pending_count() == 0);
+    CHECK(state.last_reason() == "quit_to_menu");
+  }
+
+  {
+    enum class Screen { Menu, Game };
+    EntityCollection coll;
+    EntityHelper::ScopedCollection scope(coll);
+    SystemManager sm;
+    PluginContext(sm, coll).use(AppStatesPlugin<Screen>{.initial = Screen::Menu});
+    auto &state = coll.get_singleton_cmp_enforce<app_states::HasState<Screen>>().state;
+    bool queued = false;
+    Screen seen_after_queue = Screen::Menu;
+    sm.register_system(Stage::Update, [&](float) {
+      if (!queued) {
+        queued = true;
+        state.queue_push(Screen::Game, "start_pressed");
+        seen_after_queue = state.current();
+      }
+    });
+    sm.tick(coll.get_entities_for_mod(), 0.016f);
+    CHECK(seen_after_queue == Screen::Menu);
+    CHECK(state.is(Screen::Menu));
+    sm.tick(coll.get_entities_for_mod(), 0.016f);
+    CHECK(state.is(Screen::Game));
+    CHECK(state.last_reason() == "start_pressed");
+    CHECK(state.stack_depth() == 1);
+  }
+
   std::printf("app_states_test: %d/%d checks passed\n", checks - failures,
               checks);
   return failures ? 1 : 0;
