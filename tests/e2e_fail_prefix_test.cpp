@@ -1,7 +1,3 @@
-// `fail_` means the script is expected to fail, however it was loaded.
-// Batch mode always knew that; a single script didn't, so a parallel
-// runner with one process per script reported expected failures as real
-// ones and, worse, an expected failure that started passing as green.
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/e2e_testing/harness.h>
 

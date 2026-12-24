@@ -138,10 +138,7 @@ constexpr std::array<std::string_view, 9> no_arg_commands = {
 };
 // clang-format on
 
-// The one spelling of the convention, so every load path agrees about
-// it. Only the prefix counts: `fail`, `fails_x` and `FAIL_x` are
-// ordinary scripts, because guessing further would turn a script
-// somebody named for its subject into one expected to break.
+// Only the exact fail_ prefix counts.
 inline bool expected_to_pass(const std::string &script_name) {
     return !script_name.starts_with("fail_");
 }
@@ -442,7 +439,7 @@ class E2ERunner {
         test_input::detail::e2e_running = true;
         if (commands_.empty()) {
             log_error("[E2E] {} has no commands or cannot be read", path);
-            // A script that never ran hasn't failed the way fail_ means.
+            // A script that never ran is not an expected failure.
             load_failed_ = true;
             failed_ = true;
             finished_ = true;
@@ -710,8 +707,7 @@ class E2ERunner {
         }
         // Single-script mode has no ScriptResult for finalize to tally into,
         // so ask the handlers directly -- otherwise a failed assertion here
-        // exits 0. A fail_ script inverts that, but only once it has
-        // finished: halfway through, "no errors yet" isn't a pass.
+        // exits 0. fail_ inverts it only once finished.
         const bool raw_failed = failed_ || get_command_error_count() > 0;
         if (expected_to_pass_) return raw_failed;
         return finished_ && !raw_failed;
@@ -848,9 +844,6 @@ class E2ERunner {
                 log_info("--------------------------------------------");
                 log_warn("Failed scripts:");
                 for (const auto *sr : failures) {
-                    // "0 errors" beside a failure reads like a runner bug
-                    // until the summary says the script was supposed to
-                    // break and didn't.
                     if (!sr->expected_to_pass && sr->error_count == 0)
                         log_warn("  {}: expected to fail, but it passed",
                                  sr->name);
@@ -1162,8 +1155,6 @@ class E2ERunner {
         false;  // Waiting for pending commands before next script
     bool finished_ = false;
     bool failed_ = false;
-    // Single-script expectation, and whether the load itself failed.
-    // Batch scripts carry their own expectation in script_results_.
     bool expected_to_pass_ = true;
     bool load_failed_ = false;
     bool timed_out_ = false;
