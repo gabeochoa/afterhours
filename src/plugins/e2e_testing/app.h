@@ -144,7 +144,9 @@ struct E2EApp {
 
   int finish() const {
     runner.print_results();
-    return runner.is_finished() && !runner.has_failed() ? 0 : 1;
+    // Native tests that never ran and a mode the caller didn't ask for
+    // count here too; is_finished() only knows about the scripts.
+    return runner.exit_code();
   }
 };
 
