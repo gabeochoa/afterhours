@@ -10,14 +10,7 @@
 
 namespace afterhours::markdown {
 
-// Blocks and inline spans, and nothing about how they look. There's no colour,
-// font, width or bullet glyph in here, because two apps already disagree about
-// all of that and neither disagreement belongs in a parser.
-//
-// The donor's scope is the scope: headings, paragraphs, bullet items, fenced
-// code, images, tables and blanks, one block per source line. Quotes, ordered
-// lists, horizontal rules and nested emphasis aren't in it, so they come back
-// as paragraph text rather than as a guess.
+// Quotes, ordered lists, rules and nested emphasis come back as paragraph text.
 
 enum class Kind { Heading, Paragraph, ListItem, Code, Image, Table, Blank };
 
@@ -71,7 +64,7 @@ inline int column_at_byte(std::string_view text, size_t byte) {
   return column;
 }
 
-} // namespace detail
+}
 
 inline bool is_markdown_path(std::string_view path) {
   std::string ext = std::filesystem::path(path).extension().string();
@@ -80,9 +73,7 @@ inline bool is_markdown_path(std::string_view path) {
   return ext == ".md" || ext == ".markdown";
 }
 
-// Visible text with the markers removed, plus the spans they described.
-// Unclosed code or emphasis stays literal, and an underscore inside a word
-// is a snake_case identifier rather than italics.
+// Unclosed markers stay literal; snake_case underscores aren't italics.
 inline std::string inline_spans(std::string_view text, std::vector<Span> &spans,
                                 size_t offset = 0) {
   std::string out;
@@ -121,8 +112,7 @@ inline std::string inline_spans(std::string_view text, std::vector<Span> &spans,
               std::string_view::npos) {
         std::string target = detail::link_target(text, close + 2, end);
         const std::string_view label = text.substr(i + 1, close - i - 1);
-        // Every target survives, web ones included. Whether to open it is the
-        // app's decision, and the donor dropping it here made that call early.
+        // Web targets survive too; opening one is the app's call.
         if (target.empty())
           out += label;
         else
@@ -210,7 +200,7 @@ inline std::vector<std::string> table_cells(std::string_view row) {
   }
 }
 
-} // namespace detail
+}
 
 inline std::vector<Block> parse(std::string_view text) {
   std::vector<Block> blocks;
@@ -265,7 +255,6 @@ inline std::vector<Block> parse(std::string_view text) {
                         {}, std::move(cells)});
     } else if (stripped.starts_with("- ") || stripped.starts_with("* ")) {
       std::vector<Span> spans;
-      // No bullet in the text: which glyph a list gets is the app's business.
       blocks.push_back({Kind::ListItem,
                         inline_spans(stripped.substr(2), spans), 0, 1, 1,
                         std::move(spans)});
@@ -291,4 +280,4 @@ inline std::vector<Block> parse(std::string_view text) {
   return blocks;
 }
 
-} // namespace afterhours::markdown
+}

@@ -51,19 +51,7 @@ Search matches command lines, labels and categories using case-insensitive ASCII
 
 ## Markdown and code tokens
 
-Include `src/plugins/markdown.h` and `src/plugins/code_lexer.h` (both std only). Neither knows what anything looks like, so your palette, fonts and bullet glyph stay yours:
-
-```cpp
-for (const auto &block : afterhours::markdown::parse(text)) {
-  if (block.kind == afterhours::markdown::Kind::Code) {
-    auto tokens = afterhours::code_lexer::tokenize_line(
-        block.text, afterhours::code_lexer::language_from_tag(block.language), state);
-    draw_tokens(tokens, my_palette);   // kinds in, colours yours
-  } else {
-    draw(block.text, block.spans);     // spans index the visible text
-  }
-}
-```
+Include `src/plugins/markdown.h` and `src/plugins/code_lexer.h` (both std only). Neither knows what anything looks like, so your palette, fonts and bullet glyph stay yours. `markdown::parse(text)` gives blocks; `code_lexer::tokenize_line(block.text, language_from_tag(block.language), state)` gives code tokens.
 
 Blocks come one per source line: headings, paragraphs, bullet items, fenced code with its tag, images, tables with cells, and blanks. Quotes, ordered lists and rules aren't in the donor, so they return as paragraph text instead of a guess, and unclosed emphasis stays literal. The lexer is a scanner over comment and string dialects, with keywords and numbers inside what's left; its `State` is a copyable value, so you can cache one per line and re-lex only from the first line whose incoming state changed. Tokens always concatenate back to the source.
 

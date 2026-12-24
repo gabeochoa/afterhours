@@ -9,10 +9,7 @@
 
 namespace afterhours::code_lexer {
 
-// A scanner rather than a parser: comment and string dialects, then keywords
-// and numbers inside what's left. Code in a transcript or a diff is usually a
-// fragment with no valid parse, and a scanner degrades into mostly right
-// where a parser degrades into nothing. Tokens carry a kind, never a colour.
+// A scanner, not a parser: fragments degrade to mostly right, not nothing.
 
 enum class Language { Plain, C, Cpp, Python, JavaScript, Json, Hash, Sql, Slash };
 enum class Mode { Code, LineComment, BlockComment, Single, Double, Template, TripleSingle, TripleDouble, Raw };
@@ -64,8 +61,7 @@ inline Language language(std::string_view path) {
   return Language::Plain;
 }
 
-// A fence tag, in any case. An unknown tag is Plain, which is an honest "I
-// don't know this one" rather than another language's keywords over it.
+// An unknown tag is Plain, never another language's keywords.
 inline Language language_from_tag(std::string_view tag) {
   std::string lower(tag);
   for (char &c : lower)
@@ -95,9 +91,7 @@ inline Language language_from_tag(std::string_view tag) {
   return Language::Plain;
 }
 
-// What a line inherits from the line above it. Copyable and comparable, so a
-// caller can cache one per line and re-lex only from the first line whose
-// incoming state changed.
+// Cache one per line and re-lex only from the first changed incoming state.
 struct State {
   Mode mode = Mode::Code;
   unsigned char skip = 0;
@@ -261,8 +255,7 @@ struct Token {
   TokenKind kind = TokenKind::Plain;
 };
 
-// Tokens always concatenate back to the input exactly, so a renderer can lay
-// them out without a second copy of the source to check against.
+// Tokens always concatenate back to the input exactly.
 inline std::vector<Token> tokenize(std::string_view text, Language lang,
                                    State &state) {
   if (text.empty())
@@ -338,8 +331,7 @@ inline std::vector<Token> tokenize(std::string_view text, Language lang,
   return out;
 }
 
-// One line without its newline, carrying `state` into the next. The newline
-// still has to reach the scanner, or a line comment would never end.
+// The newline must still reach the scanner, or a line comment never ends.
 inline std::vector<Token> tokenize_line(std::string_view text, Language lang,
                                         State &state, bool newline = true) {
   std::vector<Token> tokens = tokenize(text, lang, state);
@@ -354,4 +346,4 @@ inline std::vector<Token> tokenize(std::string_view text,
   return tokenize(text, language(path), state);
 }
 
-} // namespace afterhours::code_lexer
+}
