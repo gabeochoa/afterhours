@@ -98,12 +98,6 @@ TEST(a_live_focus_is_never_moved_by_the_fallback) {
   CHECK(ctx.has_focus(same[2]->id));
 }
 
-// The gate that used to be at the top of EndUIContextManager was meant for
-// the fallback above, but it returned before the pointer, the focus set and
-// the text cache too. A disabled widget wins hit testing and claims
-// active_id without taking focus, so with nothing focused its release never
-// retired the pointer and every later click was a no-op until something took
-// focus by keyboard. ROOT and FAKE both, because both returned.
 namespace {
 void unfocused_frame_is_still_retired(bool fake) {
   ImmTestHarness h;
@@ -124,8 +118,6 @@ void unfocused_frame_is_still_retired(bool fake) {
   CHECK(ctx.focused_ids.empty());
   CHECK(ctx.prev_focus_index == -1);
   CHECK(cache && cache->generation() == generation + 1);
-  // Cleanup is not a focus grab: the fallback is still the gated half, so a
-  // frame nobody focused does not acquire a focused row on the way out.
   CHECK(ctx.focus_id == (fake ? ctx.FAKE : ctx.ROOT));
 }
 } // namespace
@@ -138,10 +130,6 @@ TEST(fake_focus_still_retires_the_pointer_and_the_focus_set) {
   unfocused_frame_is_still_retired(true);
 }
 
-// While the button is down the same cleanup has the other half to do: an
-// unclaimed press becomes FAKE, so a press that began on empty space is not
-// claimed by a widget the pointer reaches later. A widget that did claim it
-// keeps it until release.
 TEST(unfocused_press_is_fake_and_a_claimed_one_is_kept) {
   ImmTestHarness h;
   auto &ctx = h.context();

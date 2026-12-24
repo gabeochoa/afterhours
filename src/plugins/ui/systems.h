@@ -692,11 +692,8 @@ template <typename InputAction>
 struct EndUIContextManager : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &, UIContext<InputAction> &context,
                              float) override {
-    // Only the focus fallback below needs a real focused widget. Returning
-    // here for ROOT/FAKE also skipped the pointer, the focus set and the
-    // text cache, and a disabled widget still wins hit testing and claims
-    // active_id without taking focus -- so releasing it left the pointer
-    // claimed and every later click failed hit testing's is_active(ROOT).
+    // Only fallback needs focused widget; pointer/cache cleanup always
+    // (disabled widget claims active without focus).
     if (context.mouse.left_down) {
       if (context.is_active(context.ROOT)) {
         context.set_active(context.FAKE);
