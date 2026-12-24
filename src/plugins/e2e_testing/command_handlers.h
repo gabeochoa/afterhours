@@ -108,10 +108,7 @@ struct HandleKeyReleaseSystem : System<> {
         if (release_countdown == 0) return;
         if (--release_countdown > 0) return;
 
-        // Release all pending keys. Not a modifier the script is holding
-        // with hold_modifier, though: `key CTRL+A` between a hold and its
-        // release would otherwise end the hold two frames later, and the
-        // click the script was setting up would land bare.
+        // Release pending keys, except script-held modifiers.
         const auto release = [](int key) {
             if (!input_injector::modifier_is_script_held(key))
                 input_injector::set_key_up(key);
@@ -187,18 +184,9 @@ struct HandleHoldKeyCommand : System<PendingE2ECommand> {
     }
 };
 
-// 'hold_modifier ctrl' / 'release_modifier ctrl' (shift, alt, super, and
-// their chord aliases; several may be named at once). `key` holds a chord's
-// modifiers for two frames and the click commands take no modifiers at all,
-// so without these a rule that reads the modifier state when its click
-// listener fires -- Cmd+click opens the web page, Shift-click extends a
-// selection -- cannot be driven from a script.
-//
-// hold_key CTRL looks close and isn't: it emits a press, so an app mapping
-// the modifier to an action fires it (and the runner reports an unread press
-// when nothing does), and a `key` chord in between releases it. These hold
-// without pressing, survive taps, and the runner lets go at the end of the
-// script whether or not the script remembered to.
+// hold_modifier/release_modifier ctrl|shift|alt|super (aliases, several
+// at once): held without a press, unlike hold_key, and taps in between
+// do not end the hold.
 struct HandleHoldModifierCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
@@ -210,8 +198,7 @@ struct HandleHoldModifierCommand : System<PendingE2ECommand> {
                      " needs a modifier: ctrl, shift, alt or super");
             return;
         }
-        // Every name first, so a typo in the second one doesn't leave the
-        // first held down behind a failed command.
+        // Validate all names first: a typo must not strand the first.
         std::vector<int> codes;
         for (const std::string &arg : cmd.args) {
             const int code = modifier_from_name(arg);
@@ -227,7 +214,7 @@ struct HandleHoldModifierCommand : System<PendingE2ECommand> {
             if (cmd.is("hold_modifier"))
                 input_injector::hold_modifier(code);
             else
-                input_injector::release_modifier(code);
+                input_injector::set_key_up(code);
         }
         cmd.consume();
     }

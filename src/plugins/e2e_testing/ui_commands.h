@@ -492,8 +492,6 @@ struct HandleShiftTabRelease : System<> {
       release_countdown--;
       if (release_countdown == 0 &&
           !input_injector::modifier_is_script_held(keys::LEFT_SHIFT)) {
-        // Same bargain as the `key` chord release: shift_tab borrows Shift
-        // for three frames, it doesn't end a hold_modifier shift.
         input_injector::set_key_up(keys::LEFT_SHIFT);
       }
     }

@@ -646,10 +646,6 @@ class E2ERunner {
 
         if (index_ >= commands_.size()) {
             if (has_pending_commands()) return;
-            // The one ending that doesn't reset_all(): a batch boundary,
-            // a skip and a timeout all wipe input, a single script running
-            // out of lines doesn't. A forgotten release_modifier would
-            // leave Ctrl down for whatever the host does next.
             input_injector::release_held_modifiers();
             finalize_current_script();
             finished_ = true;

@@ -38,11 +38,7 @@ inline std::array<int, 512> synthetic_press_delay{};
 inline std::array<int, 512> synthetic_release_count{};
 inline std::array<int, 512> synthetic_release_delay{};
 inline std::array<bool, 512> synthetic_press_read{};
-// Modifiers a script is holding on purpose (hold_modifier). Tracked here
-// rather than in the command handlers so every reset_all() -- the batch
-// boundary, skip, timeout, reset_test_state -- forgets them along with the
-// keys themselves. A set kept elsewhere goes stale the first time one of
-// those paths clears the keys under it.
+// Script-held modifiers; here so every reset_all() forgets them.
 inline std::array<bool, 512> script_held_modifiers{};
 inline std::vector<std::string> unread_presses;
 
@@ -167,9 +163,6 @@ inline void set_key_held(int key) {
 /// Release a synthetically held key
 inline void set_key_up(int key) {
   if (key >= 0 && key < 512) {
-    // An explicit release wins over a script hold. The taps that mustn't
-    // end a hold (a `key` chord, shift_tab) check modifier_is_script_held
-    // before they get here.
     detail::script_held_modifiers[key] = false;
     if (detail::synthetic_keys[key]) {
       detail::synthetic_release_count[key]++;
@@ -180,13 +173,7 @@ inline void set_key_up(int key) {
   }
 }
 
-/// Hold a modifier down for as many commands as the script likes.
-///
-/// set_key_held, not set_key_down: a modifier held across a click shouldn't
-/// also arrive as a press, or an app that maps LEFT_SHIFT to an action
-/// fires it, and the runner fails the script for an unread press when
-/// nothing does. release_held_modifiers() at the end of a script is what
-/// makes a forgotten release harmless.
+/// set_key_held, not down: a hold must not arrive as a press.
 inline void hold_modifier(int key) {
   if (key < 0 || key >= 512)
     return;
@@ -194,18 +181,11 @@ inline void hold_modifier(int key) {
   set_key_held(key);
 }
 
-/// Release one script-held modifier. Releasing one that isn't held is fine.
-inline void release_modifier(int key) { set_key_up(key); }
-
-/// True while a script is holding this key as a modifier.
 inline bool modifier_is_script_held(int key) {
   return key >= 0 && key < 512 && detail::script_held_modifiers[key];
 }
 
-/// Let go of every script-held modifier, and nothing else. The natural end
-/// of a single script doesn't reset_all() -- the host may still be looking
-/// at the mouse position -- but a forgotten Ctrl must not stay down into
-/// whatever runs next.
+/// Natural script end does not reset_all(); this must not leak Ctrl.
 inline void release_held_modifiers() {
   for (int key = 0; key < 512; key++)
     if (detail::script_held_modifiers[key])

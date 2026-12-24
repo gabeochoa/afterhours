@@ -1,15 +1,3 @@
-// e2e_hold_modifier_test.cpp
-// Hanabi #610: a scripted click couldn't carry a modifier. `key` holds a
-// chord's modifiers for two frames, the click commands take none, and
-// `hold_key CTRL` emits a press -- so an app mapping the modifier to an
-// action fires it, a `key` chord in between releases it, and nothing let go
-// when a single script simply ran out of lines.
-//
-// These run real scripts through the runner and the registered handlers,
-// with a click listener that records what the modifier state was at the
-// moment the click landed. That's the upstream acceptance test the gap
-// asked for, plus the leak cases.
-
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/e2e_testing/e2e_testing.h>
@@ -28,9 +16,6 @@ constexpr std::array<int, 4> kModifiers = {keys::LEFT_CONTROL,
                                            keys::LEFT_SHIFT, keys::LEFT_ALT,
                                            keys::LEFT_SUPER};
 
-// The app side of Cmd+click: it doesn't poll modifiers on a schedule, it
-// reads them when its click listener fires. It also reads A, so a script
-// that taps a chord in the middle isn't failed for an unread press.
 struct ClickListener : System<> {
   std::vector<std::array<bool, 4>> clicks;
   bool should_iterate() const override { return false; }
@@ -101,7 +86,6 @@ struct RunnerFixture {
   }
 };
 
-// The gap's acceptance test, in script form.
 TEST(modified_click_sees_the_modifier_and_a_bare_one_does_not) {
   RunnerFixture f;
   f.load("hold_modifier ctrl\n"
@@ -121,7 +105,6 @@ TEST(modified_click_sees_the_modifier_and_a_bare_one_does_not) {
   CHECK(f.all_up());
 }
 
-// Every modifier, the chord aliases, and several named at once.
 TEST(all_four_modifiers_and_their_aliases) {
   RunnerFixture f;
   f.load("hold_modifier shift alt\n"
@@ -145,9 +128,6 @@ TEST(all_four_modifiers_and_their_aliases) {
   }
 }
 
-// Holding isn't pressing. This is what hold_key CTRL couldn't offer: an
-// app that maps LEFT_SHIFT to an action would see it fire, and a script
-// where nothing reads the press would be failed for leaving it unread.
 TEST(a_held_modifier_is_not_a_press) {
   RunnerFixture f;
   f.load("hold_modifier shift\n"
@@ -159,7 +139,6 @@ TEST(a_held_modifier_is_not_a_press) {
   CHECK(!f.runner.has_failed()); // no unread press to report
   CHECK(f.listener->clicks.size() == 1);
 
-  // And directly, since the script above only shows it by absence.
   test_input::reset_all();
   EntityCollection coll;
   Entity &e = coll.createEntity();
@@ -176,8 +155,6 @@ TEST(a_held_modifier_is_not_a_press) {
   test_input::reset_all();
 }
 
-// A chord borrows the modifier; it doesn't own it. Before this, the release
-// two frames after `key CTRL+A` ended any hold around it.
 TEST(a_key_chord_inside_a_hold_does_not_end_it) {
   RunnerFixture f;
   f.load("hold_modifier ctrl\n"
@@ -214,9 +191,6 @@ TEST(shift_tab_inside_a_shift_hold_does_not_end_it) {
   shift_tab_detail::reset();
 }
 
-// The leak case. A batch boundary, a skip and a timeout all wipe input; a
-// single script running out of lines didn't, so a forgotten release left
-// Ctrl down for whatever the host did next.
 TEST(a_forgotten_release_does_not_outlive_the_script) {
   RunnerFixture f;
   f.load("hold_modifier ctrl shift\n"
@@ -226,7 +200,6 @@ TEST(a_forgotten_release_does_not_outlive_the_script) {
   CHECK(!f.runner.has_failed());
   CHECK(f.all_up());
 
-  // The next script gets a bare click, which is the part a user would see.
   f.load("click 10 10\n");
   f.frames();
   CHECK(f.runner.is_finished());
@@ -257,7 +230,6 @@ TEST(reset_skip_and_reset_test_state_let_go) {
   for (int action = 0; action < 3; ++action) {
     RunnerFixture f;
     f.load("hold_modifier super\nwait_frames 30\nclick 10 10\n");
-    // Run until the hold has landed, then interrupt the script.
     const float dt = 1.f / 60.f;
     for (int i = 0; i < 20 && !inj::peek_key_down(keys::LEFT_SUPER); ++i) {
       f.runner.tick(dt);
@@ -295,10 +267,8 @@ TEST(bad_names_fail_without_holding_anything) {
   const auto ordinary = run("hold_modifier", {"w"});
   CHECK(!ordinary.succeeded());
   CHECK(ordinary.error_message.find("hold_key") != std::string::npos);
-  // Atomic: a typo in the second name shouldn't strand the first.
   CHECK(!run("hold_modifier", {"ctrl", "nope"}).succeeded());
   CHECK(!inj::peek_key_down(keys::LEFT_CONTROL));
-  // Releasing something nobody held is not an error.
   CHECK(run("release_modifier", {"ctrl"}).succeeded());
   CHECK(run("hold_modifier", {"Control"}).succeeded());
   CHECK(inj::peek_key_down(keys::LEFT_CONTROL));

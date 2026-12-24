@@ -334,11 +334,7 @@ inline std::string key_to_name(int key) {
   return "KEY " + std::to_string(key);
 }
 
-// Map a modifier name to its (left) key code, case-insensitively, or 0
-// when the name isn't a modifier. The aliases match parse_key_combo's, so a
-// script can spell Cmd the same way in `key CMD+A` and `hold_modifier cmd`.
-// Left variants only: a chord matcher reads either side, and a script that
-// cares which physical key it is has hold_key RIGHT_CONTROL.
+// Left modifier code for a name/alias (case-insensitive), or 0.
 inline int modifier_from_name(const std::string &name) {
   static constexpr std::array<std::pair<std::string_view, int>, 11> names = {{
       {"CTRL", keys::LEFT_CONTROL},
