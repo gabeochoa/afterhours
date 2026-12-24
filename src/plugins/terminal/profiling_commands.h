@@ -1,12 +1,5 @@
 #pragma once
 
-// profile_start / _stop / _report / _export for a terminal console, over a
-// profiling::Collector. The E2E dump_profile command answers a script; this
-// answers the person sitting in the game wondering where the frame went.
-// Opt-in like everything here: nothing registers itself, and without
-// AFTERHOURS_ENABLE_PROFILING the commands say so instead of reporting an
-// empty profile as a fast one.
-
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -42,6 +35,7 @@ inline std::string profile_report(const profiling::Snapshot &snapshot,
   return out;
 }
 
+// Commands capture collector by reference; it must outlive the console.
 inline bool register_profiling_commands(
     Console &console,
     profiling::Collector &collector = profiling::default_collector()) {
