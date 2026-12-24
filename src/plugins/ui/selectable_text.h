@@ -21,6 +21,7 @@ struct HasSelectableText : BaseComponent {
   float cached_font_size = -1.f;
   float cached_line_height = -1.f;
   float cached_horizontal_scale = 1.f;
+  TextDirection cached_direction = TextDirection::Auto;
   text_selection::ClickStreak clicks;
 };
 
@@ -44,14 +45,17 @@ template <typename MeasureFn>
 inline bool refresh_layout(HasSelectableText &sel, const std::string &text,
                            float wrap_width, float font_size,
                            float line_height, float horizontal_scale,
-                           MeasureFn &&measure) {
+                           MeasureFn &&measure,
+                           TextDirection direction = TextDirection::Auto) {
   if (sel.cached_text == text && sel.cached_wrap_width == wrap_width &&
       sel.cached_font_size == font_size &&
       sel.cached_line_height == line_height &&
-      sel.cached_horizontal_scale == horizontal_scale)
+      sel.cached_horizontal_scale == horizontal_scale &&
+      sel.cached_direction == direction)
     return false;
   sel.layout.rebuild(text, wrap_width, line_height,
-                     std::forward<MeasureFn>(measure));
+                     std::forward<MeasureFn>(measure), 0, direction);
+  sel.cached_direction = direction;
   sel.cached_text = text;
   sel.cached_wrap_width = wrap_width;
   sel.cached_font_size = font_size;
@@ -68,12 +72,10 @@ inline size_t offset_at(const text_input::TextLayoutCache &cache,
   if (cache.line_count() == 0 || line_height <= 0.f)
     return 0;
   const size_t row = cache.line_at_y(local.y, line_height);
-  const text_input::VisualLine &line = cache.line(row);
-  const std::string text = cache.line_text(source, row);
-  const float shift = line_shift(alignment, avail_width, line.width);
-  const size_t within = text_selection::detail_sel::offset_nearest_x(
-      text, local.x - shift, std::forward<MeasureFn>(measure));
-  return line.source_offset + within;
+  const float shift =
+      line_shift(alignment, avail_width, cache.line(row).width);
+  return bidi::offset_at_x(cache.bidi_line(source, row), local.x - shift,
+                           std::forward<MeasureFn>(measure));
 }
 
 template <typename MeasureFn>
@@ -90,20 +92,13 @@ selection_rects(const text_input::TextLayoutCache &cache,
     const text_input::VisualLine &line = cache.line(row);
     if (line.end_offset() <= range.start || line.source_offset >= range.end)
       continue;
-    const std::string text = cache.line_text(source, row);
-    const size_t from =
-        range.start > line.source_offset ? range.start - line.source_offset : 0;
-    const size_t to =
-        range.end < line.end_offset() ? range.end - line.source_offset
-                                      : text.size();
-    if (to <= from || from > text.size())
-      continue;
-    const float x0 = measure(text.substr(0, from));
-    const float x1 = measure(text.substr(0, to));
     const float shift = line_shift(alignment, avail_width, line.width);
-    rects.push_back(RectangleType{origin.x + shift + x0,
-                                  origin.y + line_height * static_cast<float>(row),
-                                  x1 - x0, line_height});
+    auto bands = bidi::selection_rects(
+        cache.bidi_line(source, row), range.start, range.end,
+        Vector2Type{origin.x + shift,
+                    origin.y + line_height * static_cast<float>(row)},
+        line_height, measure);
+    rects.insert(rects.end(), bands.begin(), bands.end());
   }
   return rects;
 }

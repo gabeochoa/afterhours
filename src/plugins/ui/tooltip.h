@@ -29,6 +29,7 @@ struct HasTooltip : BaseComponent {
   std::optional<Size> font_size;
   float padding = 8.f;
   float gap = 4.f;
+  TextDirection direction = TextDirection::Auto;
 
   HasTooltip() = default;
   HasTooltip(std::string t, float d, overlay::Placement p,
@@ -51,6 +52,7 @@ struct TooltipState : BaseComponent {
   std::optional<Size> font_size;
   float padding = 8.f;
   float gap = 4.f;
+  TextDirection direction = TextDirection::Auto;
 
   bool is_showing() const { return showing != -1 && !text.empty(); }
 };
@@ -73,6 +75,7 @@ struct UpdateTooltips : System<UIContext<InputAction>> {
     std::optional<Size> font_size;
     float padding = 8.f;
     float gap = 4.f;
+    TextDirection direction = TextDirection::Auto;
 
     auto find_owner = [&](EntityID start) {
       for (int id = start; id >= 0;) {
@@ -93,6 +96,7 @@ struct UpdateTooltips : System<UIContext<InputAction>> {
           font_size = e.get<HasTooltip>().font_size;
           padding = e.get<HasTooltip>().padding;
           gap = e.get<HasTooltip>().gap;
+          direction = e.get<HasTooltip>().direction;
           return;
         }
         if (!e.has<UIComponent>())
@@ -138,6 +142,7 @@ struct UpdateTooltips : System<UIContext<InputAction>> {
     state->font_size = font_size;
     state->padding = padding;
     state->gap = gap;
+    state->direction = direction;
   }
 };
 
@@ -178,7 +183,7 @@ struct RenderTooltip : System<UIContext<InputAction>> {
       return measure_text(font, text.c_str(), font_size, 1.f).x;
     };
     const auto lines = detail::wrap_text_to_width(
-        state->text, max_width - padding * 2.f, measure);
+        state->text, max_width - padding * 2.f, measure, state->direction);
     float width = 0.f;
     for (const auto &line : lines)
       width = std::max(width, measure(line));

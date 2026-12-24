@@ -724,7 +724,8 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
                  // font size is pinned too, which is the CSS line box a
                  // caller copies from a mock.
                  float line_height_px = 0.f,
-                 const TextEffects &effects = {}) {
+                 const TextEffects &effects = {},
+                 TextDirection direction = TextDirection::Auto) {
   // Early return for empty text - prevents infinite loop in font size
   // calculation
   if (text.empty()) {
@@ -790,7 +791,8 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   // still sizes the font against the face's own line, because a row height
   // on its own says nothing about how large the glyphs in it should be.
   const auto measure_laid_out = [&](float size, bool pinned = false) {
-    const auto measured = [&](const std::string &s) {
+    const auto measured = [&](const std::string &raw) {
+      const std::string s = shape_arabic_logical(raw);
       Vector2Type v = measure_text(font, s.c_str(), size, 1.f + extra_spacing);
       v.x *= effects.scale_x();
       return v;
@@ -801,7 +803,8 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
         v.y = line_height_px;
       return v;
     }
-    const auto m = detail::measure_wrapped(text, max_text_size.x, measured);
+    const auto m =
+        detail::measure_wrapped(text, max_text_size.x, measured, direction);
     return Vector2Type{m.width, pinned && line_height_px > 0.f
                                     ? line_height_px *
                                           static_cast<float>(std::max(1, m.line_count))
@@ -917,8 +920,9 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   // Measure with final font size for accurate positioning. The height
   // stays the face's own even under a pinned row: glyphs centre in the box
   // by where they actually are, while the row says what they occupy.
+  const std::string shaped = shape_arabic_logical(text);
   Vector2Type text_size =
-      measure_text(font, text.c_str(), font_size, 1.f + extra_spacing);
+      measure_text(font, shaped.c_str(), font_size, 1.f + extra_spacing);
   text_size.x *= effects.scale_x();
 
   // Calculate the text position based on the alignment and margins
@@ -1044,13 +1048,17 @@ using WrappedTextMetrics = detail::WrappedTextMetrics;
 measure_text_wrapped(TextMeasureCache &cache, std::string_view text,
                      std::string_view font_name, float font_size,
                      float max_width, float spacing = 1.0f,
-                     const TextEffects &effects = {}) {
+                     const TextEffects &effects = {},
+                     TextDirection direction = TextDirection::Auto) {
   return detail::measure_wrapped(
-      std::string(text), max_width, [&](const std::string &s) {
-        Vector2Type v = cache.measure(s, font_name, font_size, spacing);
+      std::string(text), max_width,
+      [&](const std::string &s) {
+        Vector2Type v =
+            cache.measure(shape_arabic_logical(s), font_name, font_size, spacing);
         v.x *= effects.scale_x();
         return v;
-      });
+      },
+      direction);
 }
 
 // Space reserved between a label and its own box, per side. A widget's own
@@ -1171,7 +1179,7 @@ resolved_text_origin(const Entity &entity,
       fm, hasLabel.label.c_str(), label_rect, hasLabel.alignment, inset,
       explicit_fs, hasLabel.letter_spacing, hasLabel.text_overflow, false,
       detail::resolved_line_height(hasLabel, cmp, screen_height),
-      hasLabel.effects());
+      hasLabel.effects(), hasLabel.text_direction);
   return ResolvedTextOrigin{
       .origin = Vector2Type{pos.rect.x, pos.rect.y},
       .font_size = pos.rect.height,
@@ -1229,7 +1237,7 @@ inline void paint_label_text_selection(UIContext<InputAction> &context,
   };
   selectable_text::refresh_layout(sel, hasLabel.label, wrap_width, font_size,
                                   line_height, hasLabel.text_effects.scale_x(),
-                                  measure);
+                                  measure, hasLabel.text_direction);
   const Vector2Type origin{
       block_left,
       block_top + std::max(0.f, (block_height - sel.layout.total_height()) *
@@ -1258,7 +1266,11 @@ static inline bool draw_text_in_rect(
     bool register_text = true,
     // Pinned row height; 0 means the measured one. It stacks the multiline
     // split and, with a pinned font size, decides whether the text fits.
-    float line_height_px = 0.0f, TextEffects effects = {}) {
+    float line_height_px = 0.0f, TextEffects effects = {},
+    TextDirection direction = TextDirection::Auto,
+    // True when layout already ordered this row, which is the per-line and
+    // per-run calls below. Ordering a visual row again would reverse it.
+    bool already_visual = false) {
   if (!effects.shadow.has_value())
     effects.shadow = shadow;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -1286,7 +1298,8 @@ static inline bool draw_text_in_rect(
   const bool has_hard_break = text.find('\n') != std::string::npos;
   const bool soft_wraps =
       text_overflow == TextOverflow::Wrap && explicit_font_size > 0.f;
-  if ((has_hard_break || soft_wraps) && !text.empty() && rect.width > 0.f) {
+  if (!already_visual && (has_hard_break || soft_wraps) && !text.empty() &&
+      rect.width > 0.f) {
     Font font = fm.get_active_font();
     float spacing = 1.f + letter_spacing;
     // No pinned size: auto-fit as the single-line path would, then shrink so
@@ -1297,7 +1310,7 @@ static inline bool draw_text_in_rect(
       parent = position_text_ex(fm, text, rect, alignment, inset,
                                 explicit_font_size, letter_spacing,
                                 text_overflow, report_overflow,
-                                line_height_px, effects);
+                                line_height_px, effects, direction);
       font_size = parent->rect.height;
     }
     // Only soft-wrap when asked; otherwise break on '\n' alone.
@@ -1310,7 +1323,7 @@ static inline bool draw_text_in_rect(
 
     // Greedy word wrap. Words wider than max_width break between graphemes.
     std::vector<std::string> lines =
-        detail::wrap_text_to_width(text, max_width, line_width);
+        detail::wrap_text_to_width(text, max_width, line_width, direction);
 
     if (lines.size() > 1) {
       float line_h = line_height_px > 0.f
@@ -1336,7 +1349,7 @@ static inline bool draw_text_in_rect(
         parent = position_text_ex(fm, text, rect, alignment, inset,
                                   explicit_font_size, letter_spacing,
                                   text_overflow, report_overflow,
-                                  line_height_px, effects);
+                                  line_height_px, effects, direction);
       if (show_debug_indicator && !parent->text_fits)
         detail::draw_text_overflow_debug(rect);
       // Vertically center the block within the rect.
@@ -1352,7 +1365,7 @@ static inline bool draw_text_in_rect(
                             rotation, rot_center_x, rot_center_y,
                             TextOverflow::Clip, letter_spacing, font_size,
                             /*report_overflow=*/false, inset, false, line_h,
-                            effects);
+                            effects, direction, /*already_visual=*/true);
         } else {
           truncated = true;
         }
@@ -1365,7 +1378,7 @@ static inline bool draw_text_in_rect(
 
   const TextPositionResult result = position_text_ex(
       fm, text, rect, alignment, inset, explicit_font_size, letter_spacing,
-      text_overflow, report_overflow, line_height_px, effects);
+      text_overflow, report_overflow, line_height_px, effects, direction);
   if (show_debug_indicator && !result.text_fits)
     detail::draw_text_overflow_debug(rect);
 
@@ -1390,7 +1403,8 @@ static inline bool draw_text_in_rect(
       return text;
 
     truncated_text =
-        ellipsize_text(text, max_width, [&](const std::string &s) {
+        ellipsize_text(text, max_width, [&](const std::string &raw) {
+          const std::string s = shape_arabic_logical(raw);
           return measure_text(font, s.c_str(), font_size, spacing).x *
                  effects.scale_x();
         });
@@ -1407,7 +1421,11 @@ static inline bool draw_text_in_rect(
   const float center_y = (rot_center_x != 0.f || rot_center_y != 0.f)
                              ? rot_center_y
                              : rect.y + rect.height / 2.f;
-  text_effect::draw_layers(fm.get_active_font(), render_text,
+  // One row, so ordering it here is ordering the line. The ellipsis went on
+  // in logical text first, which is what puts its dots at the reading end.
+  const std::string visual =
+      already_visual ? render_text : bidi::visual_text(render_text, direction);
+  text_effect::draw_layers(fm.get_active_font(), visual,
                            {sizing.x, sizing.y}, sizing.height,
                            1.f + letter_spacing, color, stroke, effects,
                            rotation, center_x, center_y);
@@ -1432,7 +1450,8 @@ static inline bool draw_runs_in_rect(
     Vector2Type inset = default_text_inset(),
     bool register_text = true,
     // Pinned row height; 0 means the measured one.
-    float line_height_px = 0.0f, TextEffects effects = {}) {
+    float line_height_px = 0.0f, TextEffects effects = {},
+    TextDirection direction = TextDirection::Auto) {
   if (runs.empty() || rect.width <= 0.f)
     return false;
   if (!effects.shadow.has_value())
@@ -1447,7 +1466,7 @@ static inline bool draw_runs_in_rect(
                      : std::optional<TextPositionResult>(position_text_ex(
                            fm, joined, rect, alignment, inset,
                            explicit_font_size, letter_spacing, text_overflow,
-                           true, line_height_px, effects));
+                           true, line_height_px, effects, direction));
   if (font_size <= 0.f)
     font_size = parent ? parent->rect.height : MIN_FONT_SIZE;
   if (show_debug_indicator && parent && !parent->text_fits)
@@ -1486,7 +1505,7 @@ static inline bool draw_runs_in_rect(
   // Memoised: this runs every frame, usually on text that hasn't changed.
   const std::uint64_t wrap_key = detail::wrap_memo::key_for(
       *runs_ptr, wrap_width, font_size, spacing, base_font,
-      effects.scale_x());
+      effects.scale_x(), direction);
   const std::vector<detail::TextRunLine> *cached =
       detail::wrap_memo::lookup(wrap_key);
   const std::vector<detail::TextRunLine> &lines =
@@ -1494,7 +1513,8 @@ static inline bool draw_runs_in_rect(
              : detail::wrap_memo::store(
                    wrap_key,
                    detail::wrap_runs_to_width(*runs_ptr, wrap_width,
-                                              weighted_width, font_size));
+                                              weighted_width, font_size,
+                                              direction));
   float line_h = line_height_px > 0.f
                      ? line_height_px
                      : measure_text(font, "Ag", font_size, spacing).y;
@@ -1569,7 +1589,8 @@ static inline bool draw_runs_in_rect(
               rot_center_x, rot_center_y, TextOverflow::Clip, letter_spacing,
               font_size, false, Vector2Type{0.f, 0.f}, register_text, line_h,
               detail::effects_for_part(effects, offsets[ri],
-                                       offsets[ri] + w, line_w)) ||
+                                       offsets[ri] + w, line_w),
+              direction, /*already_visual=*/true) ||
           truncated;
       if (swap)
         fm.set_active(base_font);
@@ -2350,7 +2371,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                                    hasLabel.alignment, immediate_inset,
                                    explicit_fs, hasLabel.letter_spacing,
                                    hasLabel.text_overflow, false, label_line_h,
-                                   effects)
+                                   effects, hasLabel.text_direction)
                       .rect.height;
         const float sel_lh =
             label_line_h > 0.f
@@ -2376,13 +2397,14 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
             SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation, centerX,
             centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
             explicit_fs, hasLabel.label, immediate_inset, false, label_line_h,
-            effects);
+            effects, hasLabel.text_direction);
       } else {
         entity.get<HasLabel>().truncated = draw_text_in_rect(
             font_manager, hasLabel.label.c_str(), label_rect, hasLabel.alignment,
             font_col, SHOW_TEXT_OVERFLOW_DEBUG, stroke, std::nullopt, rotation,
             centerX, centerY, hasLabel.text_overflow, hasLabel.letter_spacing,
-            explicit_fs, true, immediate_inset, false, label_line_h, effects);
+            explicit_fs, true, immediate_inset, false, label_line_h, effects,
+            hasLabel.text_direction);
       }
       if (clip_label) {
         if (ancestor_clip)
@@ -3040,7 +3062,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           hasLabel.text_overflow,
           // An element that clips on purpose has already answered the question
           // the overflow warning asks.
-          !entity.template has<HasClipChildren>(), label_line_h, effects);
+          !entity.template has<HasClipChildren>(), label_line_h, effects,
+          hasLabel.text_direction);
 
       // Clip is the documented default ("text is clipped at container
       // boundary"), but nothing scissored a label to its own box, so an
@@ -3095,7 +3118,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           float max_width = text_rect.width - 2.f * label_inset.x;
           if (max_width > 0.f)
             display_text = ellipsize_text(
-                hasLabel.label, max_width, [&](const std::string &s) {
+                hasLabel.label, max_width, [&](const std::string &raw) {
+                  const std::string s = shape_arabic_logical(raw);
                   return measure_text(font, s.c_str(), font_size, spacing).x *
                          effects.scale_x();
                 });
@@ -3189,7 +3213,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
             // Memoised, same as the immediate path.
             const std::uint64_t wrap_key = detail::wrap_memo::key_for(
                 runs, wrap_width, font_size, spacing, cmp.font_name,
-                effects.scale_x());
+                effects.scale_x(), hasLabel.text_direction);
             const std::vector<detail::TextRunLine> *cached =
                 detail::wrap_memo::lookup(wrap_key);
             const std::vector<detail::TextRunLine> &lines =
@@ -3197,7 +3221,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                        : detail::wrap_memo::store(
                              wrap_key, detail::wrap_runs_to_width(
                                            runs, wrap_width, weighted_width,
-                                           font_size));
+                                           font_size, hasLabel.text_direction));
 
             // A single colourless line is what the path below already draws.
             if (lines.size() > 1 || has_spans) {
@@ -3267,14 +3291,22 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           }
         }
 
-        if (wrapped && entity.template has<HasTextUnitMotion>()) {
+        // Units still index the logical string and march left to right, so a
+        // line layout had to reorder would animate its letters in reading
+        // order across the wrong places. Skip the motion, as wrapped text
+        // already does, rather than draw the sentence backwards.
+        const bool reordered =
+            bidi::needs_ordering(hasLabel.label, hasLabel.text_direction);
+        if ((wrapped || reordered) && entity.template has<HasTextUnitMotion>()) {
           static std::atomic_bool warned_unit_motion_wrapped{false};
           if (!warned_unit_motion_wrapped.exchange(true))
-            log_warn("per-unit text motion is skipped for wrapped text "
-                     "(entity {}); the label draws without unit animation",
+            log_warn("per-unit text motion is skipped for wrapped or "
+                     "mixed-direction text (entity {}); the label draws "
+                     "without unit animation",
                      entity.id);
         }
-        const bool per_unit = !wrapped && entity.template has<HasTextUnitMotion>() &&
+        const bool per_unit = !wrapped && !reordered &&
+                              entity.template has<HasTextUnitMotion>() &&
                               hasLabel.alignment == TextAlignment::Left &&
                               display_text == hasLabel.label &&
                               hasLabel.label.find('\n') == std::string::npos;
@@ -3325,7 +3357,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                                   hasLabel.letter_spacing, effects);
         } else if (!wrapped) {
           buffer.add_text(
-              label_rect, display_text,
+              label_rect,
+              bidi::visual_text(display_text, hasLabel.text_direction),
               font_manager.resolve_weighted(cmp.font_name, cmp.font_weight),
               result.rect.height, font_col, hasLabel.alignment, layer, entity.id,
               stroke, std::nullopt, rotation, centerX, centerY,

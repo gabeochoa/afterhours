@@ -112,7 +112,8 @@ inline MeasuredConfig measure_config(const ComponentConfig &config,
         const float max_w = wraps ? available_w - inset_x : 1e9f;
         const auto m = ui::measure_text_wrapped(
             config.label, max_w, config.font_name, font_px,
-            1.f + config.letter_spacing.value_or(0.f), config.text_effects());
+            1.f + config.letter_spacing.value_or(0.f), config.text_effects(),
+            config.text_direction);
         if (is_x)
           return m.width + inset_x;
         return line_px > 0.f

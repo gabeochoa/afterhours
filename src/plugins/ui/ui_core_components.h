@@ -585,6 +585,21 @@ enum struct TextOverflow {
   Wrap,     // Text wraps to multiple lines to fit the container width
 };
 
+// Paragraph direction for mixed-direction text. Auto takes the first strong
+// character of each paragraph, the way UAX #9 P2/P3 does, with no strong
+// character meaning left to right. The other two are the caller's override
+// for text whose direction the app already knows -- a Hebrew field that
+// happens to start with a number shouldn't flip because of the number.
+//
+// Direction isn't alignment. An RTL paragraph in a left-aligned label reads
+// in the right order and still starts at the left inset; use
+// TextAlignment::Right when the box should hug the other side too.
+enum struct TextDirection {
+  Auto,
+  LeftToRight,
+  RightToLeft,
+};
+
 // One styled run of text within a styled label.
 //
 // `weight` resolves against the FontManager as base + "@bold" etc., falling
@@ -613,8 +628,30 @@ struct TextSpan {
   Color color;
   colors::FontWeight weight = colors::FontWeight::Regular;
   std::optional<InlineObject> object;
+
+  // Layout output, filled in on the runs of a laid-out line and empty on
+  // runs a caller hands in. `text` there is what draws, in visual order
+  // with Arabic already shaped and brackets already mirrored, so it can't
+  // also say where the run came from. These do: the byte range in the
+  // joined logical text, the embedding level UAX #9 gave it, and the
+  // direction its paragraph resolved to. `logical_text` is only populated
+  // when it differs from `text`, which keeps a plain English label from
+  // carrying its string twice through the wrap memo.
+  size_t logical_begin = std::string::npos;
+  size_t logical_end = std::string::npos;
+  std::string logical_text;
+  int bidi_level = 0;
+  TextDirection paragraph_direction = TextDirection::Auto;
+
+  [[nodiscard]] const std::string &logical() const {
+    return logical_text.empty() ? text : logical_text;
+  }
+  [[nodiscard]] bool right_to_left() const { return (bidi_level & 1) != 0; }
 };
 
+// Style and content, not where layout put it. Two runs holding the same
+// text in the same colour are the same run even if only one of them has
+// been through a line yet.
 inline bool operator==(const TextSpan &a, const TextSpan &b) {
   return a.text == b.text && a.color.r == b.color.r &&
          a.color.g == b.color.g && a.color.b == b.color.b &&
@@ -631,6 +668,7 @@ struct HasCheckboxMark : BaseComponent {};
 struct HasLabel : BaseComponent {
   TextAlignment alignment = TextAlignment::None;
   TextOverflow text_overflow = TextOverflow::Clip;
+  TextDirection text_direction = TextDirection::Auto;
   bool truncated = false;
   float letter_spacing = 0.f; // Additional spacing between characters (pixels)
   // Per-side space between this label and its box; unset means Theme's value.
@@ -689,6 +727,11 @@ struct HasLabel : BaseComponent {
 
   auto &set_text_overflow(TextOverflow overflow) {
     text_overflow = overflow;
+    return *this;
+  }
+
+  auto &set_text_direction(TextDirection direction) {
+    text_direction = direction;
     return *this;
   }
 
