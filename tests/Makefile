@@ -485,6 +485,7 @@ lighting_zones_test \
 	text_input_controller_test \
 	find_bar_test \
 	toast_test \
+	toast_style_test \
 	text_wrap_test \
 	inline_objects_test \
 	label_word_wrap_test \
@@ -570,6 +571,7 @@ RAYLIB_TESTS := \
 	load_font_size_test \
 	glyph_packing_test \
 	prompt_bar_test \
+	toast_style_test \
 	subtree_rotation_test \
 	font_unload_manager_test \
 	border_width_test \
