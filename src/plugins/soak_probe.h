@@ -75,8 +75,6 @@ struct Options {
   std::optional<double> cpu_ms_per_1k = 0.5;
 };
 
-// Call end_frame() once per presented frame. Caller metrics go in with
-// add_metric(): heap blocks, entities, GPU bytes, whatever the scene leaks.
 class Probe {
 public:
   explicit Probe(Options options = {}) : options(options) {
@@ -136,7 +134,6 @@ public:
       inconclusive |= row.status == Status::Inconclusive;
       measured |= row.status == Status::Pass || row.status == Status::Fail;
     }
-    // Nothing gated got measured, so this run can't pass.
     result.status = failed     ? Status::Fail
                     : inconclusive || !measured ? Status::Inconclusive
                                                 : Status::Pass;
@@ -208,4 +205,4 @@ inline std::string format_verdict(const Verdict &verdict) {
   return out;
 }
 
-} // namespace afterhours::soak
+}

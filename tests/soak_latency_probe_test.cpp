@@ -34,8 +34,6 @@ static void test_trend() {
   check(near(leak.per_1k, 500) && near(leak.rising, 1),
         "a steady leak reads its own rate");
 
-  // One bucket faults in a mountain and gives it back. The median of
-  // pairwise slopes shouldn't care, and a two-point delta would.
   const auto spiked = trend::theil_sen(series({100, 100, 5100, 100, 100, 100}));
   check(near(spiked.per_1k, 0), "one spiked bucket doesn't move the verdict");
 
@@ -60,7 +58,6 @@ static void test_judge() {
   const auto leak =
       soak::judge("heap", "KB", series({0, 125, 250, 375, 500, 625}), 256.0, 0);
   check(leak.status == soak::Status::Fail, "leaking fails");
-  // Growth that stops at the warm-up is lazy init, not a leak.
   check(soak::judge("heap", "KB", series({0, 900, 900, 900, 900, 900}), 256.0,
                     500)
                 .status == soak::Status::Pass,
@@ -118,7 +115,6 @@ static void test_soak_probe() {
   check(ungated.verdict().status == soak::Status::Inconclusive,
         "report-only rows alone can't pass a run");
 
-  // The built-in readings sample without a window.
   soak::Probe real;
   for (int i = 0; i < 500; ++i)
     real.end_frame();
@@ -175,8 +171,7 @@ static void test_latency() {
           "disappearance needs ink lost");
   }
   {
-    // Ink lands on one frame, the outcome shows up on the next with no
-    // paint of its own. A baseline difference would still see the ink.
+    // A baseline difference would still see the earlier ink.
     auto probe = armed(latency::Outcome::UIAppears, false, false);
     probe.presented(frame_with(true), 2000, 0,
                     [](const latency::Watch &) { return false; });

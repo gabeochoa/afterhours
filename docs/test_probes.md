@@ -14,24 +14,7 @@ than flat.
 
 `soak_probe.h` samples buckets past a warm-up stated in frames and gates
 resident size and thread CPU time per frame. Caller metrics cover whatever
-the scene actually leaks:
-
-```cpp
-#include <afterhours/src/plugins/soak_probe.h>
-
-afterhours::soak::Probe probe;
-probe.add_metric("heap blocks", "", 1000.0, [] { return live_blocks(); });
-probe.add_metric("entities", "", 25.0,
-                 [] { return double(EntityHelper::get_entities().size()); });
-for (int frame = 0; frame < 2000; ++frame) {
-  run_scene(frame);   // scroll, switch tabs, open the picker
-  probe.end_frame();
-}
-probe.finish();
-const auto verdict = probe.verdict();
-std::fputs(afterhours::soak::format_verdict(verdict).c_str(), stdout);
-return verdict.exit_code();
-```
+the scene actually leaks: register with `add_metric(name, unit, budget, read)`, call `end_frame()` per presented frame, then `finish()`, `verdict()`, `format_verdict()`, `exit_code()`.
 
 Budgets are growth per 1000 frames, and the tight ones belong beside the run
 that measured them. Hanabi's soak gate sits at 512 KB of RSS and 1000 heap
@@ -53,22 +36,7 @@ gap between the two is what says the box was busy.
 ## Event to ink
 
 `latency_probe.h` associates an input event with the first ink it actually
-painted. The project owns capture and the outcome predicate:
-
-```cpp
-#include <afterhours/src/plugins/latency_probe.h>
-
-afterhours::latency::Probe latency;
-if (auto refusal = latency.arm("submit", Outcome::TextAppears, "sent", false))
-  fail(*refusal);
-// present once for the baseline, then:
-latency.event_queued(event_time_us);
-queue_the_gesture();
-latency.input_delivered();
-// after every present while needs_probe():
-latency.presented(capture_luma(), now_us(), probe_us,
-                  [&](const Watch &w) { return visible(w.target); });
-```
+painted. The project owns capture and the outcome predicate: `arm(label, outcome, target, present)`, present a baseline, `event_queued()`, queue the gesture, `input_delivered()`, then `presented(frame, now, probe_us, predicate)` after every present while `needs_probe()`.
 
 Three refusals do most of the work. The comparison basis is the immediately
 preceding frame, never the pre-event baseline, because a baseline difference

@@ -33,8 +33,7 @@ inline double median_of(std::vector<double> &values) {
   return (lo + hi) / 2;
 }
 
-// Theil-Sen, the median of every pairwise slope, because resident size
-// arrives in whole pages and one spiked bucket shouldn't move the verdict.
+// One spiked bucket shouldn't move the verdict.
 inline Trend theil_sen(const std::vector<Point> &points) {
   Trend result;
   result.points = static_cast<int>(points.size());
@@ -66,4 +65,4 @@ inline Trend theil_sen(const std::vector<Point> &points) {
   return result;
 }
 
-} // namespace afterhours::trend
+}

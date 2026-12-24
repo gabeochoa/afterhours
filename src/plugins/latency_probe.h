@@ -30,8 +30,7 @@ enum class Phase { AwaitingBaseline, AwaitingEvent, AwaitingInk, Settled, Failed
 inline constexpr int INK_TOLERANCE = 24;
 inline constexpr int INK_FLOOR = 40;
 inline constexpr long DEADLINE_FRAMES = 600;
-// The outcome reads what the render pass produced and the pixels come from
-// that same present, so any lag here would credit unrelated ink.
+// Any lag would credit unrelated ink: outcome and pixels share a present.
 inline constexpr long RENDER_LAG_FRAMES = 0;
 
 struct Frame {
@@ -226,8 +225,7 @@ inline std::string unresolved_reason(const Watch &watch) {
   return "the measurement did not settle";
 }
 
-// One live watch at a time. The project owns capture and the outcome
-// predicate; this owns the association between an event and its ink.
+// One live watch; the project owns capture and the outcome predicate.
 class Probe {
 public:
   const Watch *find(std::string_view label) const {
@@ -240,7 +238,6 @@ public:
     return const_cast<Watch *>(std::as_const(*this).find(label));
   }
 
-  // Returns the refusal, or nothing when the watch armed.
   std::optional<std::string> arm(std::string label, Outcome outcome,
                                  std::string target, bool target_present) {
     if (find(label) != nullptr)
@@ -291,8 +288,7 @@ public:
           frames_presented + 1 + std::max(0, effect_lag_frames);
   }
 
-  // True on every presented frame a watch lives through, since the frame
-  // before the first candidate can't be read back after the fact.
+  // Every frame: the one before the candidate can't be read back later.
   bool needs_probe() const {
     const Watch *watch = active();
     return watch != nullptr && (watch->phase == Phase::AwaitingBaseline ||
@@ -338,8 +334,7 @@ public:
         fail(*watch, "first-ink pixel probe was unreadable");
         return;
       }
-      // The basis is the immediately preceding frame, never the baseline:
-      // a baseline difference carries every unrelated repaint forever.
+      // Never the baseline: it carries every unrelated repaint forever.
       if (watch->previous_frame != frames_presented - 1) {
         fail(*watch, "the frame before the first-ink probe was never read");
         return;
@@ -427,4 +422,4 @@ private:
   }
 };
 
-} // namespace afterhours::latency
+}

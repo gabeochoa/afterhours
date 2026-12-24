@@ -31,9 +31,7 @@ inline ProcessMetrics process_metrics() {
     return result;
 }
 
-// CPU this thread was actually given, so being descheduled costs nothing
-// and a neighbour's build can't move the reading. Wall clock keeps the
-// other meaning: what a person waits through.
+// Descheduling costs nothing here, unlike wall clock.
 inline std::optional<double> thread_cpu_seconds() {
 #if defined(__APPLE__) || defined(__linux__)
     timespec ts{};
