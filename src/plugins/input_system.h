@@ -1341,6 +1341,27 @@ struct input : developer::Plugin {
             is_key_down);
     }
 
+    // Keys and mouse axes belong to the machine, gamepad bindings to a
+    // pad. The collecting systems poll the shared half once and the
+    // gamepad half per pad: polling everything per pad gave a keyboard
+    // entry one copy per pad, and whichever binding tied for strongest
+    // took the entry's medium, so a pad button pressed in the same frame
+    // as its action's key simply vanished from the collector. Per-player
+    // accessors can't recover information the collector already threw
+    // away, so the split lives here rather than in them.
+    struct SplitBindings {
+        ValidInputs shared;
+        ValidInputs gamepad;
+    };
+    static SplitBindings split_bindings(const ValidInputs &vis) {
+        SplitBindings out;
+        for (const auto &binding : vis)
+            (binding.index() == 1 || binding.index() == 2 ? out.gamepad
+                                                           : out.shared)
+                .push_back(binding);
+        return out;
+    }
+
     // When an exclusive chord matches a key, suppress permissive (bare-key)
     // actions that matched the same physical key. E.g., if Shift+LEFT fires
     // TextSelectLeft (exclusive), don't also fire WidgetLeft (permissive LEFT).
@@ -1448,6 +1469,10 @@ struct input : developer::Plugin {
         // clears the list and leaves it empty.
         std::vector<input::ActionDone> inputs_cancelled;
         float since_last_input = 0.f;
+        // The blunt gate behind input::set_actions_enabled. It lives on
+        // the collector rather than in a global so two worlds collecting
+        // through their own collectors don't switch each other off.
+        bool actions_enabled = true;
 
         void note_activity_frame() {
             ++activity.frame;
@@ -1579,6 +1604,147 @@ struct input : developer::Plugin {
                });
     }
 
+    // How far an action is held this frame: the strongest amount among
+    // the bindings that collected, or 0 when none did. This is the held
+    // list, not the pressed one, so a key tapped and released between
+    // collections reports 0 here while is_pressed still sees its edge,
+    // and an axis reports the collector's own per-axis amount (0 inside
+    // ProvidesInputConfig::gamepad_deadzone, the raw magnitude outside
+    // it). Games that need a vector below that deadzone want stick().
+    template <typename Action>
+        requires std::is_enum_v<Action>
+    static float amount(Action action) {
+        auto collector = get_input_collector();
+        if (!collector.has_value()) return 0.f;
+        float strongest = 0.f;
+        for (const ActionDone &done : collector.inputs())
+            if (done.action == static_cast<int>(action))
+                strongest = std::max(strongest, done.amount_pressed);
+        return strongest;
+    }
+
+    // Whether this frame's press edge came through one medium. A press
+    // collected from several bindings keeps one entry per gamepad id the
+    // system polled, with the strongest binding's medium on it, so this
+    // answers "did the keyboard do it" for the common one-keyboard case
+    // without the caller walking inputs_pressed() again.
+    template <typename Action>
+        requires std::is_enum_v<Action>
+    static bool is_pressed(Action action, DeviceMedium medium) {
+        auto collector = get_input_collector();
+        return collector.has_value() &&
+               std::ranges::any_of(collector.inputs_pressed(), [&](const ActionDone &done) {
+                   return done.action == static_cast<int>(action) &&
+                          done.medium == medium;
+               });
+    }
+
+   private:
+    // Per-player means gamepad entries only. The collector polls the
+    // keyboard (and the mouse axes) once per gamepad id, so a keyboard
+    // entry's id says which poll found it, not which player pressed it.
+    // Counting those here would hand player two every key player one
+    // touched, which is exactly the local-multiplayer bug these
+    // accessors exist to prevent. Keyboard press edges belong to
+    // is_pressed(action, DeviceMedium::Keyboard).
+    static bool action_done_by(const ActionDone &done, int action,
+                               GamepadID id) {
+        return done.action == action && done.id == id &&
+               (done.medium == DeviceMedium::GamepadButton ||
+                done.medium == DeviceMedium::GamepadAxis);
+    }
+
+   public:
+    template <typename Action>
+        requires std::is_enum_v<Action>
+    static bool is_held(Action action, GamepadID id) {
+        auto collector = get_input_collector();
+        return collector.has_value() &&
+               std::ranges::any_of(collector.inputs(), [&](const ActionDone &done) {
+                   return action_done_by(done, static_cast<int>(action), id);
+               });
+    }
+
+    template <typename Action>
+        requires std::is_enum_v<Action>
+    static bool is_pressed(Action action, GamepadID id) {
+        auto collector = get_input_collector();
+        return collector.has_value() &&
+               std::ranges::any_of(collector.inputs_pressed(), [&](const ActionDone &done) {
+                   return action_done_by(done, static_cast<int>(action), id);
+               });
+    }
+
+    // Suspend action collection without adopting the UI plugin or a
+    // layered mapping: a debug console can take the keyboard while WASD
+    // stops moving the game. Both collecting systems still clear their
+    // lists and still sample axis and mouse-button edges while the gate
+    // is shut, so nothing held through the suspension arrives as a fresh
+    // press when it opens; held levels simply resume, because this is a
+    // gate rather than an overlay's suppress-until-release. Direct reads
+    // (is_key_pressed, get_char_pressed, stick) are not gated, which is
+    // what lets the console itself read typing. A call made before the
+    // collector exists has nowhere to land and does nothing.
+    static void set_actions_enabled(bool enabled) {
+        if (auto *collector = EntityHelper::get_singleton_cmp<InputCollector>())
+            collector->actions_enabled = enabled;
+    }
+
+    static bool actions_enabled() {
+        const auto *collector =
+            EntityHelper::get_singleton_cmp<InputCollector>();
+        return collector == nullptr || collector->actions_enabled;
+    }
+
+    enum struct StickSide { Left, Right };
+
+    // A stick exactly as the backend (or the e2e injector, which
+    // get_gamepad_axis_mvt already routes through) reports it: no
+    // deadzone, no rescaling, no clamping. Flick and release detection
+    // needs the travel below any gameplay deadzone, and a disconnected
+    // pad is the zero vector rather than whatever its axes last said.
+    static Vector2Type stick_raw(GamepadID id, StickSide side) {
+        if (!is_gamepad_available(id)) return {0.f, 0.f};
+        const int x_axis = side == StickSide::Left ? gamepad_axes::LEFT_X
+                                                   : gamepad_axes::RIGHT_X;
+        const int y_axis = side == StickSide::Left ? gamepad_axes::LEFT_Y
+                                                   : gamepad_axes::RIGHT_Y;
+        return {get_gamepad_axis_mvt(id, static_cast<GamepadAxis>(x_axis)),
+                get_gamepad_axis_mvt(id, static_cast<GamepadAxis>(y_axis))};
+    }
+
+    // Radial deadzone: the vector's magnitude decides, never each axis
+    // alone, so a diagonal push isn't eaten corner-first the way the
+    // collector's per-axis check eats it. Outside the deadzone the
+    // remaining travel rescales onto [0, 1] with the direction kept, and
+    // a magnitude past 1 (a square-gated stick in a corner) clamps to 1
+    // first, so a corner is full tilt rather than 41% more than full.
+    // A deadzone at or past 1 leaves nothing usable and answers zero.
+    static Vector2Type apply_radial_deadzone(Vector2Type v, float deadzone) {
+        const float zone = std::max(0.f, deadzone);
+        if (zone >= 1.f) return {0.f, 0.f};
+        const float magnitude = std::sqrt(v.x * v.x + v.y * v.y);
+        if (!std::isfinite(magnitude) || magnitude <= zone)
+            return {0.f, 0.f};
+        const float scaled =
+            (std::min(magnitude, 1.f) - zone) / (1.f - zone);
+        const float factor = scaled / magnitude;
+        return {v.x * factor, v.y * factor};
+    }
+
+    static Vector2Type stick(GamepadID id, StickSide side, float deadzone) {
+        return apply_radial_deadzone(stick_raw(id, side), deadzone);
+    }
+
+    // The stick under ProvidesInputConfig::gamepad_deadzone, read as a
+    // radius here where the collector reads it per axis.
+    static Vector2Type stick(GamepadID id, StickSide side) {
+        float deadzone = DEADZONE;
+        if (const auto *cfg = EntityHelper::get_singleton_cmp<ProvidesInputConfig>())
+            deadzone = cfg->gamepad_deadzone;
+        return stick(id, side, deadzone);
+    }
+
     static bool is_gamepad_axis_pressed(GamepadID id, GamepadAxis axis, int dir) {
         const auto *ic = EntityHelper::get_singleton_cmp<InputCollector>();
         VALIDATE(ic != nullptr, "is_gamepad_axis_pressed needs the input plugin's InputCollector");
@@ -1623,19 +1789,23 @@ struct input : developer::Plugin {
             };
 
             for (const auto &kv : input_mapper.mapping) {
+                if (!collector.actions_enabled) break;
                 const int action = kv.first;
-                const ValidInputs &vis = kv.second;
-
-                int i = 0;
-                do {
-                    collect(check_single_action_down, collector.inputs, i, action, vis);
-                    collect(check_single_action_pressed, collector.inputs_pressed, i, action, vis);
-                    collect(check_single_action_pressed_repeat, collector.inputs_pressed_repeat, i, action, vis);
-                    i++;
-                } while (i <= mxGamepadID.max_gamepad_available);
+                const SplitBindings split = split_bindings(kv.second);
+                auto collect_all = [&](int gid, const ValidInputs &vis) {
+                    if (vis.empty()) return;
+                    collect(check_single_action_down, collector.inputs, gid, action, vis);
+                    collect(check_single_action_pressed, collector.inputs_pressed, gid, action, vis);
+                    collect(check_single_action_pressed_repeat, collector.inputs_pressed_repeat, gid, action, vis);
+                };
+                collect_all(0, split.shared);
+                for (int i = 0; i <= mxGamepadID.max_gamepad_available; i++)
+                    collect_all(i, split.gamepad);
             }
 
-            collector.device_activity.end_frame(is_mouse_button_down(0) || is_mouse_button_down(1));
+            collector.device_activity.end_frame(
+                collector.actions_enabled &&
+                (is_mouse_button_down(0) || is_mouse_button_down(1)));
             suppress_permissive_duplicates(collector.inputs);
             suppress_permissive_duplicates(collector.inputs_pressed);
             suppress_permissive_duplicates(collector.inputs_pressed_repeat);
@@ -2210,21 +2380,23 @@ struct LayeredInputSystem
         };
 
         std::map<std::pair<int, int>, std::vector<Control>> held_by_action;
-        if (!state.unfocused) {
+        if (!state.unfocused && collector.actions_enabled) {
             const uint8_t modifiers = input::get_current_modifiers();
             for (const auto &[action, valid_inputs] : effective) {
-                for (int gamepad_id = 0;
-                     gamepad_id <= maxGamepad.max_gamepad_available; gamepad_id++) {
+                const auto split = input::split_bindings(valid_inputs);
+                auto collect_one = [&](int gamepad_id,
+                                       const input::ValidInputs &bindings) {
                     input::ValidInputs filtered;
-                    const input::ValidInputs *vis = &valid_inputs;
+                    const input::ValidInputs *vis = &bindings;
                     if (!state.suppressed.empty()) {
-                        for (const auto &binding : valid_inputs)
+                        for (const auto &binding : bindings)
                             if (!contains(state.suppressed,
                                           instance_of(control_of(binding), gamepad_id)))
                                 filtered.push_back(binding);
-                        if (filtered.empty()) continue;
+                        if (filtered.empty()) return;
                         vis = &filtered;
                     }
+                    if (vis->empty()) return;
                     if (collect(input::check_single_action_down, collector.inputs, gamepad_id, action, *vis))
                         for (const auto &binding : *vis)
                             if (binding_held(binding, gamepad_id, modifiers))
@@ -2232,12 +2404,16 @@ struct LayeredInputSystem
                                            control_of(binding));
                     collect(input::check_single_action_pressed, collector.inputs_pressed, gamepad_id, action, *vis);
                     collect(input::check_single_action_pressed_repeat, collector.inputs_pressed_repeat, gamepad_id, action, *vis);
-                }
+                };
+                collect_one(0, split.shared);
+                for (int gamepad_id = 0;
+                     gamepad_id <= maxGamepad.max_gamepad_available; gamepad_id++)
+                    collect_one(gamepad_id, split.gamepad);
             }
         }
 
         collector.device_activity.end_frame(
-            !state.unfocused &&
+            !state.unfocused && collector.actions_enabled &&
             (input::is_mouse_button_down(0) || input::is_mouse_button_down(1)));
         input::suppress_permissive_duplicates(collector.inputs);
         input::suppress_permissive_duplicates(collector.inputs_pressed);
