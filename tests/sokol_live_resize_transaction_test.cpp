@@ -1,33 +1,7 @@
-// Gap #635: a live-resize frame presents with the window's transaction.
-//
-// Nothing here can be checked headless except the control switch and that
-// the sequence is a no-op with no window, because the thing on trial is
-// AppKit's tracking loop, a CAMetalLayer and sokol's command buffer. So
-// the real half is opt-in and opens a window:
-//
-//   AFTERHOURS_WINDOWED_TEST=1 ./sokol_live_resize_transaction_test
-//   AFTERHOURS_WINDOWED_TEST=1 AFTERHOURS_LIVE_RESIZE_TRANSACTION=0 \
-//       ./sokol_live_resize_transaction_test
-//
-// The second arm is the planted control. Each arm drags the real corner
-// and asserts what the layer was doing while it did: transaction
-// presentation on every live frame and a completed sequence with a command
-// buffer waited on for each, asynchronous again once the drag is over --
-// or, in the control, none of that on the same drag.
-//
-// It does not re-measure the presented-size lag the gap was filed about.
-// That measurement needs a drawable timeline and a quiet display -- a
-// presented handler's arrival on a busy shared rig is not when the
-// drawable reached the screen -- and hanabi's resize gate already makes
-// it, now with the same planted control this test's second arm uses. What
-// is asserted here is the sequence itself, whole, on every live frame,
-// and that the drag does not wedge.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
 #endif
-// The same-step draw installs under AFTER_HOURS_USE_METAL, which is how
-// the consumer this gap came from builds.
 #ifndef AFTER_HOURS_USE_METAL
 #define AFTER_HOURS_USE_METAL
 #endif
@@ -81,7 +55,6 @@ static void check_without_a_window() {
   setenv("AFTERHOURS_LIVE_RESIZE_TRANSACTION", "1", 1);
   check(metal_live_resize_transaction_enabled(), "and taken back out");
 
-  // Headless and pre-window frames go through begin_drawing too.
   metal_live_resize_frame_begin();
   metal_live_resize_frame_capture();
   metal_live_resize_frame_end();
@@ -98,6 +71,11 @@ static void check_without_a_window() {
 }
 
 #if defined(__APPLE__) && defined(__OBJC__)
+static bool presenting_with_transaction(NSWindow *window) {
+  CALayer *layer = window ? [[window contentView] layer] : nil;
+  return [layer isKindOfClass:[CAMetalLayer class]] &&
+         [(CAMetalLayer *)layer presentsWithTransaction];
+}
 static void check_windowed() {
   namespace drive = macos_windowed_drive;
   const bool expect_transaction = metal_live_resize_transaction_enabled();
@@ -113,7 +91,6 @@ static void check_windowed() {
   const auto started = std::chrono::steady_clock::now();
   const auto deadline = started + std::chrono::seconds(20);
 
-  // sapp_run never returns on macOS, so the verdict is reached in a frame.
   auto finish = [&] {
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() -
@@ -154,9 +131,6 @@ static void check_windowed() {
                 live_frames_presenting_with_transaction == 0,
             "the control arm runs the same drag with no transaction at all");
     }
-    // The wedge this sequence is careful about is one-second stalls on
-    // sokol's in-flight semaphore; a drag that took this long is that bug,
-    // not a slow machine.
     check(seconds < 10.0, "the drag did not wedge");
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     std::fflush(stdout);
@@ -169,10 +143,6 @@ static void check_windowed() {
   cfg.height = 320;
   cfg.title = "afterhours live resize transaction test";
   cfg.target_fps = 0;
-  // On demand, as the app this was measured in runs: a frame per resize
-  // step, not a continuous flood of frames at sizes nobody is waiting
-  // for. The lag number means nothing if most live frames are redraws of
-  // a step already drawn.
   cfg.frame_mode = afterhours::frame_loop::Mode::OnDemand;
   cfg.frame = [&] {
     ++frames;
@@ -180,11 +150,7 @@ static void check_windowed() {
     if (window && frames == 3) {
       drive::place(window, 480, 360);
       start_size = [[window contentView] frame].size;
-      // 10 pt a step, the drag the gap was measured on.
       drag.start(window, 300, 180, 30, 8);
-      // The mouse-up is consumed by AppKit's tracking loop, so nothing
-      // asks for the frame that would notice the drag is over. Ask from
-      // outside it, once it is.
       std::thread([&drag] {
         while (!drag.done.load())
           std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -196,8 +162,6 @@ static void check_windowed() {
     }
     if (window)
       end_size = [[window contentView] frame].size;
-    // Keep frames coming until the drag is under way, and again once it
-    // is over; during it, the resize events are what ask.
     if (!drag.started.load() || drag.done.load())
       afterhours::frame_loop::request_frame();
     const bool live = window && [window inLiveResize];
@@ -207,9 +171,7 @@ static void check_windowed() {
       ++live_frames;
       if (metal_live_resize_transaction_active())
         ++live_frames_with_transaction;
-      CALayer *layer = [[window contentView] layer];
-      if ([layer isKindOfClass:[CAMetalLayer class]] &&
-          [(CAMetalLayer *)layer presentsWithTransaction])
+      if (presenting_with_transaction(window))
         ++live_frames_presenting_with_transaction;
     }
     g::clear_background(ColorType{160, 70, 30, 255});
@@ -217,11 +179,8 @@ static void check_windowed() {
 
     if (drag.done.load()) {
       ++frames_after_drag;
-      CALayer *layer = window ? [[window contentView] layer] : nil;
-      flag_after_drag = [layer isKindOfClass:[CAMetalLayer class]] &&
-                        [(CAMetalLayer *)layer presentsWithTransaction];
+      flag_after_drag = presenting_with_transaction(window);
     }
-    // Frames enough for the first post-drag frame to restore the flag.
     if (frames_after_drag > 40 ||
         std::chrono::steady_clock::now() > deadline) {
       finish();
@@ -232,6 +191,7 @@ static void check_windowed() {
 }
 #endif
 
+// Lag itself stays with Hanabi's gate; here only the sequence, whole.
 int main() {
   check_without_a_window();
 #if defined(__APPLE__) && defined(__OBJC__)
