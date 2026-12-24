@@ -29,11 +29,7 @@ inline bool &input_test_window_focused() {
   return focused;
 }
 
-// These tests double the hardware as if a window were open, so the window
-// has to read as ready: input queries guard on it now, and a false here
-// would make every doubled key and pad silently answer "nothing pressed".
-// The real no-window state is input_headless_guard_test's job, against the
-// real libraylib.
+// Doubles pretend a window is open; real no-window has its own test.
 inline bool &input_test_window_ready() {
   static bool ready = true;
   return ready;

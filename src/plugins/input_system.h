@@ -1,4 +1,3 @@
-
 #pragma once
 #include <algorithm>
 #include <array>
@@ -119,17 +118,8 @@ struct input : developer::Plugin {
     using GamepadButton = raylib::GamepadButton;
 
    private:
-    // Whether GLFW has a window to answer input queries with. The headless
-    // backend makes a GL context and never calls InitWindow, so its window
-    // pointer stays null; mailboy segfaulted polling input there, and even
-    // where raylib survives the call it doesn't tell the truth --
-    // IsWindowFocused() answers true with no window, which latches the
-    // layered collector's "seen focus" for a run that never had any.
-    //
-    // Every hardware query below goes through this, and only the hardware
-    // call: the E2E injector answers first in each function, so injected
-    // keys, pads and mouse still work headless. That ordering is the whole
-    // point, since headless is where scripts run.
+    // Headless GLFW has a null window, and IsWindowFocused() lies true.
+    // Guard only hardware calls: the E2E injector answers first.
     static bool raylib_window_ready() {
         return !graphics::is_headless() && raylib::IsWindowReady();
     }
@@ -184,8 +174,7 @@ struct input : developer::Plugin {
             return !raylib_window_ready() || raylib::IsMouseButtonUp(b);
         });
 #else
-        // Up, not stuck: a button that's neither down nor up leaves
-        // release-edge callers waiting on a state no frame can produce.
+        // Up, not stuck.
         return !raylib_window_ready() || raylib::IsMouseButtonUp(button);
 #endif
     }
@@ -362,9 +351,7 @@ struct input : developer::Plugin {
 #endif
     }
 
-    // No injector half to these three, so with no window there's no pad
-    // identity to report and no button pressed -- including for an injected
-    // pad, whose buttons and axes still answer above.
+    // No injector half: an injected pad has no hardware identity.
     static std::string get_gamepad_name(const GamepadID gamepad_id) {
         if (!raylib_window_ready()) return "";
         const char *name = raylib::GetGamepadName(gamepad_id);
@@ -386,12 +373,7 @@ struct input : developer::Plugin {
     }
 
     static void set_gamepad_mappings(const std::string &data) {
-        // Configuration rather than a query, but it ends in GLFW just the
-        // same, and raylib already drops the mappings when there's no
-        // window -- measured: SetGamepadMappings answers 0 entries. Saying
-        // so here keeps try_load from logging a load that didn't happen, and
-        // it doesn't make calling this before the window any more broken
-        // than it was.
+        // Raylib drops mappings with no window; do not log a fake load.
         if (!raylib_window_ready()) return;
         raylib::SetGamepadMappings(data.c_str());
     }
