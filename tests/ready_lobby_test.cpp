@@ -49,7 +49,6 @@ int main() {
   lobby.set_ready(1, true);
   check(starts == 3, "and can start again");
 
-  // Leaving can be the thing that completes a lobby.
   int party_starts = 0;
   ReadyLobby<4> party(2, [&] { party_starts++; });
   party.join("a");

@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Ready-up lobby slots (`src/plugins/ready_lobby.h`).** `ReadyLobby<N>` with a minimum player count, browse-while-unready per slot, and an all-ready callback that is an edge: staying ready does not start the match every frame, unreadying and readying again does, and the one unready player leaving can be what completes the lobby. Transport, peer ids, character select, countdowns, and drawing stay in the game.
+- **Ready-up lobby slots (`src/plugins/ready_lobby.h`).** `ReadyLobby<N>` with minimum players, browse-while-unready, and an all-ready edge callback, including completion by the unready player leaving. Transport, identity, selection, countdowns, and drawing stay in the game.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

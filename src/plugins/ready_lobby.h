@@ -1,20 +1,6 @@
 #pragma once
 
-// Ready-up lobby slots, without a network or a screen.
-//
-// Pumpkin gap X, deferred by the physics2d PR because it needed lobby
-// design rather than math. The design is small: N slots, a player in a
-// slot is either browsing or ready, and the moment enough players are
-// present and every present player is ready, the game is told once.
-//
-// What stays out: transport (afterhours-online owns peers), peer ids,
-// names as identity (a label here is display text, duplicates allowed),
-// character or map selection, countdowns, and drawing. A game maps its
-// peers to slot numbers and sends ready changes however its protocol
-// already works; this owns the part that is identical everywhere and
-// easy to get subtly wrong -- especially that all-ready is an edge, so
-// a lobby that stays ready does not start the match every frame, and a
-// player who unreadies and readies again is a new edge.
+// Transport, identity, selection, countdowns, and drawing stay game-side; all-ready is an edge.
 
 #include <array>
 #include <cstddef>
@@ -38,9 +24,6 @@ public:
 
   enum class Activity { Empty, Browsing, Ready };
 
-  // min_players defaults to a full lobby, which is a two-player game's
-  // rule. A four-slot game that starts at two says so. Values outside
-  // 1..N are clamped rather than making an unstartable lobby.
   explicit ReadyLobby(std::size_t min_players = N,
                       std::function<void()> on_all_ready = {})
       : min_players_(min_players == 0 ? 1
@@ -51,21 +34,13 @@ public:
     on_all_ready_ = std::move(callback);
   }
 
-  // First free slot, browsing. nullopt when full: capacity is an answer
-  // the caller turns into its own Bye, not an exception.
   std::optional<std::size_t> join(std::string_view label = {}) {
-    for (std::size_t i = 0; i < N; ++i) {
-      if (slots_[i].occupied)
-        continue;
-      slots_[i] = Slot{true, false, std::string(label)};
-      publish_edge();
-      return i;
-    }
+    for (std::size_t i = 0; i < N; ++i)
+      if (join_at(i, label))
+        return i;
     return std::nullopt;
   }
 
-  // Claim a specific slot (a peer rejoining its side, a local player
-  // choosing a seat). False when out of range or occupied.
   bool join_at(std::size_t slot, std::string_view label = {}) {
     if (slot >= N || slots_[slot].occupied)
       return false;
@@ -78,8 +53,7 @@ public:
     if (slot >= N || !slots_[slot].occupied)
       return false;
     slots_[slot] = Slot{};
-    // Leaving can complete the lobby: the one unready player was the
-    // thing everybody was waiting for.
+    // Leaving can complete the lobby.
     publish_edge();
     return true;
   }
@@ -92,7 +66,6 @@ public:
     return true;
   }
 
-  // Returns the new state, or nullopt for an empty or missing slot.
   std::optional<bool> toggle_ready(std::size_t slot) {
     if (slot >= N || !slots_[slot].occupied)
       return std::nullopt;
@@ -100,7 +73,6 @@ public:
     return slots_[slot].ready;
   }
 
-  // Next match, same people. Nobody is kicked for winning.
   void reset_ready() {
     for (Slot &slot : slots_)
       slot.ready = false;
@@ -126,9 +98,6 @@ public:
     return slots_[index].ready ? Activity::Ready : Activity::Browsing;
   }
 
-  // Browse-while-unready, spelled as a question a menu can ask: menus,
-  // character select, and settings stay open until this player readies,
-  // not until somebody else does.
   [[nodiscard]] bool can_browse(std::size_t index) const {
     return activity(index) == Activity::Browsing;
   }
@@ -154,9 +123,7 @@ public:
            ready_count() == player_count();
   }
 
-  // How many more ready players a start needs, counting empty seats a
-  // short lobby still has to fill. For "waiting for 1 more" text that
-  // does not lie when the lobby is below its minimum.
+  // Includes empty seats below the minimum.
   [[nodiscard]] std::size_t waiting_for() const {
     const std::size_t players = player_count();
     const std::size_t unready = players - ready_count();
@@ -170,8 +137,7 @@ private:
     const bool now = all_ready();
     const bool edge = now && !was_all_ready_;
     was_all_ready_ = now;
-    // State is settled before the callback, so a game that readies or
-    // kicks somebody from inside it sees a consistent lobby.
+    // Settle state before callback.
     if (edge && on_all_ready_)
       on_all_ready_();
   }
@@ -182,4 +148,4 @@ private:
   bool was_all_ready_ = false;
 };
 
-} // namespace afterhours
+}
