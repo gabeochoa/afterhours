@@ -62,6 +62,15 @@ int main() {
   // Exact fit on the right does not flip
   p = ov::place_submenu({416,50,180,300}, 80, 200, 200, 800, 600, 4, 4);
   CHECK(!p.flipped);
+  p = ov::place_submenu({344,50,220,300}, 80, 220, 200, 800, 600, 4, 4,
+                        ov::Placement::Left);
+  CHECK(!p.flipped && p.used==ov::Placement::Left && p.x==128);
+  p = ov::place_submenu({100,50,180,300}, 80, 176, 200, 800, 600, 4, 4,
+                        ov::Placement::Left);
+  CHECK(p.flipped && p.used==ov::Placement::Right && p.x==276);
+  p = ov::place_submenu({300,50,200,300}, 80, 400, 200, 800, 600, 4, 4,
+                        ov::Placement::Left);
+  CHECK(!p.flipped && p.used==ov::Placement::Left && p.x==4);
   std::printf("%d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run && checks_run > 0 ? 0 : 1;
 }

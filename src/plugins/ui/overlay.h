@@ -122,21 +122,22 @@ inline Placed place(const RectangleType &anchor, float w, float h,
 }
 
 
-// A submenu is not just place(Right): it overlaps its parent by a few
-// pixels so the pointer doesn't fall through a gap, it keeps an inset from
-// every screen edge, and it stays on the right when neither side fits
-// rather than jumping to whichever side is roomier this frame.
+// Overlaps its parent, keeps an edge inset, inherits the parent's direction.
 inline Placed place_submenu(const RectangleType &parent, float row_y, float w,
                             float h, float screen_w, float screen_h,
-                            float overlap = 4.f, float inset = 4.f) {
+                            float overlap = 4.f, float inset = 4.f,
+                            Placement preferred = Placement::Right) {
   const float to_right = parent.x + parent.width - overlap;
   const float to_left = parent.x + overlap - w;
   const bool fits_right = to_right + w <= screen_w - inset;
   const bool fits_left = to_left >= inset;
+  const bool prefer_left = preferred == Placement::Left;
   Placed out;
-  out.flipped = !fits_right && fits_left;
-  out.used = out.flipped ? Placement::Left : Placement::Right;
-  out.x = std::clamp(out.flipped ? to_left : to_right, inset,
+  out.flipped = prefer_left ? (!fits_left && fits_right)
+                            : (!fits_right && fits_left);
+  const bool use_left = prefer_left != out.flipped;
+  out.used = use_left ? Placement::Left : Placement::Right;
+  out.x = std::clamp(use_left ? to_left : to_right, inset,
                      std::max(inset, screen_w - w - inset));
   out.y = std::clamp(row_y, inset, std::max(inset, screen_h - h - inset));
   return out;
