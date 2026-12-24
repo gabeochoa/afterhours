@@ -269,12 +269,6 @@ Cleanup merges pending entities, releases resources while the level still exists
 
 ## Recording frames
 
-`src/plugins/frame_recorder.h` works from a game's own loop, because
-`RunConfig::fixed_dt` only helps games that use `graphics::run()`. Parse
-`--record clip.mp4` with `frame_recorder::parse_record_args`, take the step
-from `recorder.dt(wall_dt)`, and call `recorder.capture()` after drawing; it
-flushes the draw batch before readback. A writer thread drains a bounded
-queue to a raw RGBA ffmpeg pipe, or to numbered PNGs when ffmpeg doesn't run
-or `--record-frames` asks for them. `finish()` drains the queue and reports
-captured, written and dropped counts, so a slow disk shows up as drops
-rather than as memory.
+`frame_recorder.h`: parse `--record` with `parse_record_args`, step with
+`recorder.dt(wall_dt)`, then `capture()` after drawing. A bounded writer
+thread pipes ffmpeg or writes PNGs; `finish()` reports drops.

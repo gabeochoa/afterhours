@@ -1,25 +1,7 @@
 #pragma once
 
-// Record the frame a game actually presented, at a fixed dt, without
-// taking over its loop. RunConfig already has fixed_dt, but only
-// graphics::run() reads it, and a game with its own loop is exactly the
-// one that needs a recording to find a one-frame flash in a transition.
-//
-//   frame_recorder::FrameRecorder recorder;
-//   if (auto cfg = frame_recorder::parse_record_args(argc, argv))
-//     recorder.start(*cfg);
-//   while (...) {
-//     float dt = recorder.dt(graphics::get_delta_time());
-//     ... update and draw with dt ...
-//     recorder.capture();   // flushes the batch first
-//   }
-//   auto stats = recorder.finish();
-//
-// Capture readback still happens on the calling thread, because that's
-// where the GPU context lives. Encoding doesn't: a writer thread owns a
-// bounded queue, so a slow disk drops and counts frames instead of
-// growing memory or stalling the game. With ffmpeg present the frames go
-// down a raw RGBA pipe; without it they land as numbered PNGs.
+// Record a game's own loop at fixed dt: dt() for the step, capture()
+// after drawing; a bounded writer thread pipes ffmpeg or writes PNGs.
 
 #include <algorithm>
 #include <charconv>
@@ -71,9 +53,7 @@ struct Stats {
   bool ok = true;
 };
 
-// --record clip.mp4 [--record-fps 30] [--record-frames] [--record-ffmpeg p]
-// The = spellings work too. Nothing when --record isn't there, and a
-// malformed fps keeps the default with an error rather than guessing.
+// --record PATH [--record-fps N] [--record-frames] [--record-ffmpeg P]
 inline std::optional<Config> parse_record_args(int argc,
                                                const char *const *argv) {
   Config cfg;
@@ -124,8 +104,7 @@ public:
 
   bool start(Config cfg) { return start_with_sink(std::move(cfg), {}); }
 
-  // A caller-owned sink, for tests and for games that want the frames
-  // themselves. It runs on the writer thread.
+  // Sink runs on the writer thread.
   bool start_with_sink(Config cfg, FrameSink sink) {
     if (active_) {
       log_error("frame_recorder: already recording to '{}'",
@@ -153,15 +132,11 @@ public:
 
   [[nodiscard]] bool active() const { return active_; }
 
-  // The fixed step while recording, the game's own dt otherwise. This is
-  // the whole integration a hand-written loop needs.
   [[nodiscard]] float dt(float wall_dt) const {
     return active_ ? 1.f / static_cast<float>(cfg_.fps) : wall_dt;
   }
 
-  // The frame in the graphics render texture. The batch flush comes first:
-  // without it the last batch is simply missing, which is the bug that
-  // made the game's hand-rolled recorder lie about transitions.
+  // Flush first, or the last batch is missing from readback.
   bool capture() {
     if (!active_)
       return false;
@@ -174,7 +149,6 @@ public:
     return capture(std::move(*frame));
   }
 
-  // A frame from the game's own target, already read back.
   bool capture(RGBACapture frame) {
     if (!active_ || frame.width <= 0 || frame.height <= 0)
       return false;
@@ -204,7 +178,6 @@ public:
     return stats_;
   }
 
-  // Stop accepting, drain what queued, close the pipe and wait for ffmpeg.
   Stats finish() {
     if (!active_)
       return stats_;
@@ -228,9 +201,7 @@ private:
   }
 
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-  // No shell: the output path and the ffmpeg name can't turn into shell
-  // syntax, and an error pipe tells a missing ffmpeg apart from a running
-  // one, which is what makes the PNG fallback trustworthy.
+  // Error pipe tells missing ffmpeg from running; no shell.
   bool spawn_ffmpeg() {
     int in_pipe[2];
     int err_pipe[2];

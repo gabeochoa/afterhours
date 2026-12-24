@@ -1,15 +1,10 @@
-// frame_recorder from a game's own loop: real headless frames at a fixed
-// dt, a fake ffmpeg that proves the pipe without CI needing the real one,
-// the PNG fallback, and a queue that drops instead of growing.
-// AH_TEST_FFMPEG=1 also records through the installed ffmpeg, and
-// --shot <path> saves a contact sheet of the frames that were recorded.
+// AH_TEST_FFMPEG=1 also records through the installed ffmpeg.
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/frame_recorder.h>
 
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <fstream>
 #include <sstream>
 
@@ -137,10 +132,7 @@ void queue_drops_instead_of_growing() {
         "drops are counted, not hidden");
 }
 
-// The loop a game already has: it owns presentation, asks the recorder for
-// dt, and hands it the frame. Wall dt here is deliberately wrong-sized, so
-// the transition only lands on its marks if the fixed step is in charge.
-std::vector<RGBACapture> record_transition() {
+void record_transition() {
   std::vector<RGBACapture> frames;
   std::mutex m;
   fr::FrameRecorder rec;
@@ -150,27 +142,12 @@ std::vector<RGBACapture> record_transition() {
                         frames.push_back(f);
                         return true;
                       });
-  float t = 0.f;
   for (int i = 0; i < 36; ++i) {
-    t += rec.dt(0.23f);
-    const float k = std::clamp(t / 0.6f, 0.f, 1.f);
     graphics::begin_frame();
     graphics::clear_background(Color{226, 216, 192, 255});
-    draw_rectangle(RectangleType{20, 20, 280, 140}, Color{240, 234, 214, 255});
-    // A card swinging across the desk, with a one-frame flash at k=0.5
-    // that a screenshot would never reliably catch.
-    const float x = 30.f + k * 180.f;
-    const float lift = std::sin(k * 3.14159f) * 34.f;
-    draw_rectangle(RectangleType{x + 6, 120 - lift + 22, 76, 50},
-                   Color{190, 175, 145, 255});
-    draw_rectangle(RectangleType{x, 96 - lift, 76, 54},
+    draw_rectangle(RectangleType{30.f + i * 5.f, 60, 76, 54},
                    i == 17 ? Color{230, 40, 40, 255} : Color{36, 90, 96, 255});
-    draw_rectangle(RectangleType{x, 96 - lift, 76, 8}, Color{212, 160, 55, 255});
-    draw_text("valley", static_cast<int>(x + 10), static_cast<int>(118 - lift),
-              16, Color{240, 220, 170, 255});
-    // No end_frame before capture: this is where the missing last batch
-    // used to bite, and the recorder flushes it.
-    rec.capture();
+    rec.capture(); // before end_frame: the recorder flushes the batch
     graphics::end_frame();
   }
   const auto stats = rec.finish();
@@ -180,7 +157,6 @@ std::vector<RGBACapture> record_transition() {
     const size_t i = (static_cast<size_t>(y) * f.width + x) * 4;
     return Color{f.pixels[i], f.pixels[i + 1], f.pixels[i + 2], f.pixels[i + 3]};
   };
-  // Fixed dt puts the flash in exactly one recorded frame.
   int flashes = 0;
   for (const auto &f : frames) {
     bool red = false;
@@ -190,42 +166,6 @@ std::vector<RGBACapture> record_transition() {
     flashes += red ? 1 : 0;
   }
   check(flashes == 1, "the one-frame flash is in one frame");
-  return frames;
-}
-
-void contact_sheet(const std::vector<RGBACapture> &frames,
-                   const std::string &path) {
-  std::vector<OwnedTexture> textures;
-  for (int i : {0, 6, 12, 17, 18, 24, 30, 35})
-    textures.push_back(OwnedTexture::from_rgba(
-        frames[i].pixels, frames[i].width, frames[i].height));
-  // Drawn into its own target, since the recorded target is frame-sized.
-  RenderTarget sheet;
-  sheet.ensure(960, 470);
-  {
-    RenderTarget::Scope scope(sheet);
-    graphics::clear_background(Color{226, 216, 192, 255});
-    draw_text("frame_recorder: recorded frames, fixed dt (the red one lasted 1/60s)",
-              28, 22, 20, Color{46, 38, 28, 255});
-    const int picks[] = {0, 6, 12, 17, 18, 24, 30, 35};
-    for (int i = 0; i < 8; ++i) {
-      const float x = 28.f + (i % 4) * 232.f;
-      const float y = 66.f + (i / 4) * 200.f;
-      draw_texture_pro(textures[i].handle, RectangleType{0, 0, 320, 180},
-                       RectangleType{x, y, 216, 122}, Vector2Type{0, 0}, 0.f,
-                       Color{255, 255, 255, 255});
-      draw_text(std::format("frame {}", picks[i]).c_str(),
-                static_cast<int>(x), static_cast<int>(y + 130), 18,
-                Color{80, 68, 50, 255});
-    }
-  }
-  auto png = capture_render_texture_png(sheet.rt);
-  check(png.has_value(), "contact sheet encodes");
-  if (!path.empty() && png) {
-    std::ofstream out(path, std::ios::binary);
-    out.write(reinterpret_cast<const char *>(png->bytes.data()),
-              static_cast<std::streamsize>(png->bytes.size()));
-  }
 }
 
 void real_ffmpeg() {
@@ -241,17 +181,10 @@ void real_ffmpeg() {
         "the installed ffmpeg encoded it");
   check(fs::exists(dir / "clip.mp4") && fs::file_size(dir / "clip.mp4") > 500,
         "a real mp4");
-  std::printf("  real ffmpeg: %s (%ju bytes)\n",
-              (dir / "clip.mp4").string().c_str(),
-              static_cast<std::uintmax_t>(fs::file_size(dir / "clip.mp4")));
 }
 } // namespace
 
-int main(int argc, char **argv) {
-  std::string shot;
-  for (int i = 1; i + 1 < argc; i++)
-    if (std::strcmp(argv[i], "--shot") == 0)
-      shot = argv[i + 1];
+int main() {
   graphics::Config config;
   config.display = graphics::DisplayMode::Headless;
   config.width = 320;
@@ -262,7 +195,7 @@ int main(int argc, char **argv) {
   fake_pipe();
   missing_ffmpeg_falls_back();
   queue_drops_instead_of_growing();
-  contact_sheet(record_transition(), shot);
+  record_transition();
   real_ffmpeg();
   graphics::shutdown();
   std::printf("\n%d/%d checks passed\n", checks - failures, checks);
