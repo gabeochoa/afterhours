@@ -55,10 +55,7 @@ constexpr Color UI_RED = RED;
 constexpr Color UI_GREEN = GREEN;
 constexpr Color UI_BLUE = BLUE;
 constexpr Color UI_WHITE = RAYWHITE;
-// What auto-contrast falls back to, on every backend. Not UI_WHITE:
-// raylib's #F5F5F5 on #737373 is 4.35:1, under the 4.5:1 the fallback
-// exists to reach, while true white is 4.74:1. UI_WHITE keeps its value
-// for the fills and tints that already use it.
+// Not UI_WHITE: #F5F5F5 on #737373 is 4.35:1, under 4.5:1; white is 4.74:1.
 constexpr Color AUTO_TEXT_WHITE = {255, 255, 255, 255};
 constexpr Color AUTO_TEXT_BLACK = {0, 0, 0, 255};
 #ifdef AFTER_HOURS_USE_RAYLIB

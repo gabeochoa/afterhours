@@ -49,8 +49,6 @@ int main() {
     check(colors::auto_text_color(bg), black, "auto text on light bg");
   }
 
-  // The case that filed this: #F5F5F5 on #737373 is 4.35:1, under the
-  // 4.5:1 the fallback exists to reach. Pure white is 4.74:1.
   const Color gray{115, 115, 115, 255};
   const float ratio = colors::contrast_ratio(colors::auto_text_color(gray), gray);
   checks++;
@@ -59,7 +57,6 @@ int main() {
     std::printf("  FAIL: auto text on #737373 (got %.3f, want 4.74)\n", ratio);
   }
 
-  // No background gets a fallback under 4.5:1, which #F5F5F5 could not say.
   float worst = 21.f;
   for (int r = 0; r <= 255; r += 17)
     for (int g = 0; g <= 255; g += 17)
