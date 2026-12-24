@@ -333,13 +333,22 @@ struct input : developer::Plugin {
         raylib::SetGamepadMappings(data.c_str());
     }
 
-    static void try_load_gamepad_mappings() {
-        if (!raylib::FileExists("resources/gamecontrollerdb.txt")) return;
-        char *data = raylib::LoadFileText("resources/gamecontrollerdb.txt");
-        if (!data) return;
+    // Load an SDL gamecontrollerdb.txt the game ships itself, and say how
+    // many mappings raylib took (-1 when the file isn't there or won't
+    // read). This repo doesn't bundle a database: the one in circulation
+    // carries no pinned revision or licence file beside it, and a library
+    // copy wouldn't be found anyway, because the path is the game's own
+    // resources. Pass a resolved path -- files::get_resource_path, an asset
+    // pack extraction, wherever the game actually put it.
+    static int try_load_gamepad_mappings(
+        const std::string &path = "resources/gamecontrollerdb.txt") {
+        if (!raylib::FileExists(path.c_str())) return -1;
+        char *data = raylib::LoadFileText(path.c_str());
+        if (!data) return -1;
         int result = raylib::SetGamepadMappings(data);
         raylib::UnloadFileText(data);
-        log_info("Loaded gamepad mappings ({} entries)", result);
+        log_info("Loaded gamepad mappings ({} entries) from {}", result, path);
+        return result;
     }
 
     static std::string name_for_button(const GamepadButton input) {
@@ -855,8 +864,9 @@ struct input : developer::Plugin {
     static void set_gamepad_mappings(const std::string &) {
         log_error("@notimplemented set_gamepad_mappings");
     }
-    static void try_load_gamepad_mappings() {
+    static int try_load_gamepad_mappings(const std::string & = "resources/gamecontrollerdb.txt") {
         log_warn("try_load_gamepad_mappings: no backend configured");
+        return -1;
     }
     static std::string name_for_button(const GamepadButton) {
         log_error("@notimplemented name_for_button");
@@ -970,8 +980,9 @@ struct input : developer::Plugin {
     static void set_gamepad_mappings(const std::string &) {
         log_error("@notimplemented set_gamepad_mappings");
     }
-    static void try_load_gamepad_mappings() {
+    static int try_load_gamepad_mappings(const std::string & = "resources/gamecontrollerdb.txt") {
         log_warn("try_load_gamepad_mappings: gamepad mappings not supported on Metal backend");
+        return -1;
     }
     static std::string name_for_button(const GamepadButton) {
         log_error("@notimplemented name_for_button");

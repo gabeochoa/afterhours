@@ -20,6 +20,7 @@
 #include <unistd.h>
 #endif
 
+#include "../logging.h"
 #include "json.h"
 
 #include "key_codes.h"
@@ -36,6 +37,10 @@ struct MCPConfig {
   std::function<void(int keycode)> key_up = nullptr;
   std::function<std::vector<uint8_t>()> capture_screenshot = nullptr;
   std::function<std::string()> dump_ui_tree = nullptr;
+  // stdout carries JSON-RPC while the server runs, so library logs go to
+  // stderr from init() on. Turn this off only when the protocol really is
+  // on another fd and stdout is free for people to read.
+  bool log_to_stderr = true;
 };
 
 namespace detail {
@@ -394,6 +399,8 @@ inline void process_message(const std::string &message) {
 } // namespace detail
 
 inline void init(const MCPConfig &config, int stdout_fd = -1) {
+  if (config.log_to_stderr)
+    set_log_to_stderr(true);
   detail::g_config = config;
   detail::g_initialized = true;
   detail::g_stdout_fd = stdout_fd;
