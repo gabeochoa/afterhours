@@ -1,10 +1,4 @@
-// Glass over a backdrop that is still being drawn. The backdrop is a hard
-// black/white edge on purpose: sharp outside the card, spread inside it,
-// and spread further at radius 40 without the five taps showing as ghosts.
-// Both renderers, a bright object outside the card bleeding in, tint and
-// saturation, glass inside a rounded clip, BlurPass without its old clamp,
-// and a supersampled frame.
-
+// Headless pixel checks; AH_SHOT_DIR also writes a screenshot.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/effects.h>
@@ -163,7 +157,6 @@ int main() {
   check(step < 14 && monotonic, "and its taps do not show as ghosts");
   check(at(large, 64, 44).r == 0, "a large radius still respects the corner");
 
-  // Padding, tint and saturation.
   {
     auto rt = load_render_texture(W, H);
     begin_texture_mode(rt);
@@ -200,7 +193,6 @@ int main() {
     check(near(at(shot, 270, 90).r, 128, 8), "the tint is laid over the blur");
   }
 
-  // Glass inside a clipped subtree blurs that subtree.
   {
     auto rt = load_render_texture(W, H);
     begin_texture_mode(rt);
@@ -223,7 +215,6 @@ int main() {
     check(is(at(shot, 39, 34), 24, 28, 52), "with the outer corner still cut");
   }
 
-  // An ancestor rectangle, and a card halfway through a fade.
   {
     auto rt = load_render_texture(W, H);
     begin_texture_mode(rt);
@@ -241,7 +232,6 @@ int main() {
           "and half opacity is halfway to sharp");
   }
 
-  // BlurPass, without the clamp and on the frame being drawn.
   {
     effects::BlurPass pass;
     auto rt = load_render_texture(W, H);
@@ -265,7 +255,6 @@ int main() {
           "apply_screen blurs the active readable target");
   }
 
-  // A supersampled frame, and drawing after the detour.
   {
     g::begin_frame();
     g::clear_background(Color{0, 0, 0, 255});

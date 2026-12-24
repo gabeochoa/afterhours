@@ -1,25 +1,5 @@
 #pragma once
 
-// Backdrop blur: the pixels already behind a card, blurred where the card
-// is.
-//
-// BlurPass could blur a render texture an app owned, at half resolution,
-// with the radius clamped to 8 and a plain rectangle written back. A
-// windowed sokol frame was a swapchain, so there was no texture holding
-// what had been drawn so far and nothing in the UI layer could ask for
-// glass at all. The readable frame in rounded_clip.h's wake is the first
-// half; this is the second.
-//
-// The region is padded by the radius before anything is sampled, or a
-// bright object just outside the card cannot bleed into it and the edge
-// of the glass is a clamp rather than a blur. It is then halved until the
-// radius in the scratch target is one the five-tap kernel can actually
-// cover -- lifting the old clamp on its own would have spaced the taps
-// twenty pixels apart at radius 40 and drawn ghosts -- blurred
-// separably, saturated, and composited through the same rounded fan a
-// clipped subtree uses. Halving in steps rather than in one draw is what
-// keeps the downsample a box rather than a sparse sample of the backdrop.
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -86,9 +66,7 @@ inline Target *acquire(int width, int height) {
   return pool().back().get();
 }
 
-// The scratch targets one blur is holding, released together. The chain
-// is kept rather than freed a step at a time because the pool would hand
-// the same target straight back as the next step's destination.
+// Hold the chain: the pool would hand a freed target back as destination.
 struct BlurredRegion {
   std::vector<Target *> held;
   Target *final = nullptr;
@@ -107,10 +85,7 @@ struct BlurredRegion {
   }
 };
 
-// Blur a physical top-left region of source. No scissor may be up: the
-// scratch targets are not the rectangle the caller was clipping to. The
-// source is resumed if it was active, because every scratch target is a
-// nested texture mode.
+// Physical top-left region, no scissor up; padded, then halved in steps.
 inline std::optional<BlurredRegion>
 blur_region(graphics::RenderTextureType &source, RectangleType rect,
             float radius, float saturation) {
@@ -148,8 +123,7 @@ blur_region(graphics::RenderTextureType &source, RectangleType rect,
     region.held.push_back(next);
     if (!begin_texture_mode(next->rt))
       return false;
-    // Depth as much as colour: a fresh raylib target's depth buffer is
-    // whatever the driver handed over, and a quad at z 0 can fail it.
+    // Clear depth too: a fresh raylib target's depth is whatever the driver gave.
     detail::clear_layer_background(Color{0, 0, 0, 0});
     const bool ok = blur_render_texture_region(
         *current, next->rt, current_rect,
@@ -182,16 +156,13 @@ blur_region(graphics::RenderTextureType &source, RectangleType rect,
   const int height = current_target->height;
   const float scale_x = static_cast<float>(width) / padded.width;
   const float scale_y = static_cast<float>(height) / padded.height;
-  // The kernel's furthest tap is 3.230769 directions out, so this is the
-  // direction whose support is the radius asked for, in scratch pixels.
+  // Kernel's furthest tap, so direction's support is the radius asked for.
   constexpr float kFurthestTap = 3.2307692308f;
   Target *before = current_target;
   if (!step(width, height,
             {radius * scale_x / kFurthestTap / static_cast<float>(width), 0},
             1.f))
     return std::nullopt;
-  // Back into the target the horizontal pass read from, which the pool
-  // still has marked in use and so would not hand out again.
   if (!begin_texture_mode(before->rt))
     return std::nullopt;
   detail::clear_layer_background(Color{0, 0, 0, 0});
@@ -221,10 +192,6 @@ inline void clear_backdrop_blur_targets() {
   std::erase_if(targets, [](const auto &t) { return !t->in_use; });
 }
 
-// Blur what is already drawn behind shape, in place, and lay the tint
-// over it. The active target is the backdrop, which is why this works
-// inside a rounded clip as well as in the frame: the card blurs the
-// content of the card it is in, not a frame it cannot see.
 inline bool draw_backdrop_blur(RoundedClipShape shape, BackdropBlur material,
                                float opacity = 1.f) {
   if (!(shape.rect.width > 0.f) || !(shape.rect.height > 0.f) ||
@@ -257,10 +224,7 @@ inline bool draw_backdrop_blur(RoundedClipShape shape, BackdropBlur material,
 
   opacity = std::clamp(opacity, 0.f, 1.f);
   {
-    // The scratch target carries premultiplied alpha, as the target it
-    // was sampled from does. At full opacity the glass replaces the sharp
-    // pixels rather than blending with them -- src-over would leave the
-    // sharp backdrop showing through anywhere the layer was translucent.
+    // Full opacity replaces sharp pixels; src-over would show them through.
     blend::Separate composite;
     composite.src_rgb = blend::Factor::One;
     composite.src_alpha = blend::Factor::One;

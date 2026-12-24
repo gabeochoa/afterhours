@@ -111,11 +111,7 @@ static inline RectangleType fill_rect_for(const Entity &entity,
   return {draw_rect.x + inset->x, draw_rect.y + inset->y, w, h};
 }
 
-// The glass a widget declared, in the shape its fill will be drawn in.
-// Rotated and custom-shaded widgets draw sharp: the backdrop under a
-// rotated card is not the axis-aligned rect the detour samples, and a
-// shader scope is not something the blur can put back afterwards. The
-// tint and fill still paint, which is the flat wash this replaces.
+// Rotated or custom-shaded widgets draw sharp; the fill still paints.
 static inline std::optional<RoundedClipShape>
 backdrop_blur_shape(const Entity &entity, RectangleType draw_rect,
                     std::bitset<4> corners, float roundness, int segments,
@@ -2110,9 +2106,6 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
     render_glow(entity, draw_rect, corner_settings, effective_opacity,
                 roundness, segments);
 
-    // Glass after the shadow and before the fill: the shadow belongs on
-    // the backdrop, and the fill is the tint a caller may be using
-    // instead of the material's.
     if (const auto glass = detail::backdrop_blur_shape(
             entity, draw_rect, corner_settings, roundness, segments,
             rotation))

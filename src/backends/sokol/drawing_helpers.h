@@ -1700,10 +1700,7 @@ bool blur_render_texture_region(const graphics::RenderTextureType &src,
                                 Vector2Type direction, float saturation);
 graphics::RenderTextureType *active_render_texture();
 
-// The readable frame, copied. src keeps the convention the raylib blit
-// and BlurPass already used -- physical pixels, y from the bottom --
-// because changing it here would silently flip an existing caller. A
-// swapchain has nothing to copy from and says so.
+// src keeps the raylib convention: physical pixels, y from the bottom.
 inline void copy_screen_to_render_texture(graphics::RenderTextureType &dst,
                                           RectangleType src) {
   graphics::RenderTextureType *source = active_render_texture();
@@ -2057,9 +2054,6 @@ inline bool blur_render_texture(const graphics::RenderTextureType &src,
   return textured_quad_render_texture(src, dst, params);
 }
 
-// One separable pass, or an exact copy when the direction is zero, from a
-// physical top-left region of src into dst, which must be the active
-// target. Unblended: the region replaces what was in the scratch target.
 inline bool blur_render_texture_region(const graphics::RenderTextureType &src,
                                        const graphics::RenderTextureType &dst,
                                        RectangleType src_rect,
@@ -2069,8 +2063,7 @@ inline bool blur_render_texture_region(const graphics::RenderTextureType &src,
   if (src.width <= 0 || src.height <= 0 || dst.width <= 0 || dst.height <= 0)
     return false;
 #ifdef AFTER_HOURS_USE_VULKAN
-  // The textured quad below throws on Vulkan; glass drawing sharp is a
-  // better answer than a card taking the app down.
+  // The textured quad throws on Vulkan; draw sharp instead.
   log_error("@notimplemented blur_render_texture_region on the Vulkan backend");
   return false;
 #endif

@@ -232,10 +232,7 @@ struct RenderPrimitive {
     } rounded_clip;
 
     struct {
-      RectangleType rect;
-      float radius;
-      std::bitset<4> corners;
-      int segments;
+      RoundedClipShape shape;
       ::afterhours::BackdropBlur material;
       float opacity;
     } backdrop_blur;
@@ -390,10 +387,7 @@ public:
                                        float opacity, int layer,
                                        EntityID entity_id = -1) {
     RenderPrimitive cmd(RenderPrimitiveType::BackdropBlur, layer, entity_id);
-    cmd.data.backdrop_blur.rect = shape.rect;
-    cmd.data.backdrop_blur.radius = shape.radius;
-    cmd.data.backdrop_blur.corners = shape.corners;
-    cmd.data.backdrop_blur.segments = shape.segments;
+    cmd.data.backdrop_blur.shape = shape;
     cmd.data.backdrop_blur.material = material;
     cmd.data.backdrop_blur.opacity = opacity;
     return cmd;
@@ -978,14 +972,8 @@ public:
 
       case RenderPrimitiveType::BackdropBlur: {
         const auto &glass = cmd.data.backdrop_blur;
-        // Everything under the card has been executed by now, which is
-        // the whole reason this is a command and not a collection-time
-        // decision. The detour suspends and restores the scissor, so
-        // active_clip still describes the pass.
-        if (draw_backdrop_blur(
-                RoundedClipShape{glass.rect, glass.radius, glass.corners,
-                                 glass.segments},
-                glass.material, glass.opacity))
+        // A command, not collection time: everything underneath has run.
+        if (draw_backdrop_blur(glass.shape, glass.material, glass.opacity))
           note_draw(true);
         active_blend = blend::current();
         i++;

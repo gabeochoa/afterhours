@@ -378,45 +378,12 @@ struct Effect {
 };
 
 struct BlurPass {
+  // For shader inspection/reload; the backend carries the kernel.
   Effect effect;
-  graphics::RenderTextureType a{};
-  graphics::RenderTextureType b{};
-  int w = 0, h = 0;
-  bool ready = false;
 
   BlurPass() : effect(Effect::load("blur")) {}
-  ~BlurPass() {
-    if (ready) {
-      unload_render_texture(a);
-      unload_render_texture(b);
-    }
-  }
 
-  void ensure(int width, int height) {
-    if (ready && width == w && height == h)
-      return;
-    if (ready) {
-      unload_render_texture(a);
-      unload_render_texture(b);
-    }
-    w = std::max(1, width);
-    h = std::max(1, height);
-    a = load_render_texture(w, h);
-    b = load_render_texture(w, h);
-    graphics::set_render_texture_filter(a, graphics::TEXTURE_FILTER_BILINEAR);
-    graphics::set_render_texture_filter(b, graphics::TEXTURE_FILTER_BILINEAR);
-#ifndef AFTER_HOURS_SOKOL
-    auto ta = texture_of(a), tb = texture_of(b);
-    set_texture_wrap(ta, TEXTURE_WRAP_CLAMP);
-    set_texture_wrap(tb, TEXTURE_WRAP_CLAMP);
-#endif
-    ready = true;
-  }
-
-  static bool usable(const Effect &, float radius, RectangleType rect) {
-    // The kernel is carried by the backend now, so a missing resources
-    // directory no longer turns blur off. The Effect above stays for
-    // callers that reload or inspect the shipped shader.
+  static bool usable(float radius, RectangleType rect) {
     return radius >= 0.25f && rect.width >= 2.f && rect.height >= 2.f;
   }
 
@@ -428,26 +395,10 @@ struct BlurPass {
     return rect;
   }
 
-  void blur_a(float radius) {
-    const RectangleType full{0.f, 0.f, static_cast<float>(w),
-                             static_cast<float>(h)};
-    auto blurred = backdrop_blur_detail::blur_region(a, full, radius, 1.f);
-    if (!blurred || !begin_texture_mode(a))
-      return;
-    detail::clear_layer_background(Color{0, 0, 0, 0});
-    blur_render_texture_region(blurred->final->rt, a, blurred->src, full,
-                               {0, 0});
-    end_texture_mode();
-  }
-
-  // Rect and radius are in the texture's own pixels, as they always were.
-  // The radius is no longer clamped to 8: the shared path halves the
-  // padded region until the kernel can cover it, so 40 is a blur rather
-  // than five taps twenty pixels apart. The frame is left active, which
-  // is also what this did before.
+  // Texture pixels, no radius clamp, frame left active.
   void apply(graphics::RenderTextureType &frame, RectangleType rect,
              float radius) {
-    if (!usable(effect, radius, rect))
+    if (!usable(radius, rect))
       return;
     rect = clamp_to(rect, texture_width(frame), texture_height(frame));
     if (active_render_texture() && active_render_texture() != &frame) {
@@ -474,13 +425,10 @@ struct BlurPass {
                                {0, 0});
   }
 
-  // The frame being drawn, which on sokol means the readable one. Rect
-  // and radius are logical; pixel_scale and screen_px stay in the
-  // signature for the callers that already worked them out, and only the
-  // clamp still needs them.
+  // Logical rect/radius over the frame being drawn.
   void apply_screen(RectangleType rect, float radius, float pixel_scale,
                     Vector2Type screen_px) {
-    if (!usable(effect, radius, rect) || pixel_scale <= 0.f)
+    if (!usable(radius, rect) || pixel_scale <= 0.f)
       return;
     rect = clamp_to(rect, screen_px.x / pixel_scale,
                     screen_px.y / pixel_scale);

@@ -1018,10 +1018,7 @@ inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
       tint, segments);
 }
 
-// One separable pass, or an exact copy when the direction is zero, from a
-// physical top-left region of src into dst, which must be the active
-// target. The kernel is resources/shaders/blur.fs, carried here so glass
-// does not depend on an app having shipped the resources directory.
+// dst must be active; kernel carried here so glass needs no resources dir.
 inline bool blur_render_texture_region(const graphics::RenderTextureType &src,
                                        const graphics::RenderTextureType &dst,
                                        RectangleType src_rect,
@@ -1089,7 +1086,6 @@ void main() {
   replace.dst_alpha = blend::Factor::Zero;
   blend_separate_scope writing(replace);
   raylib::BeginShaderMode(blur.shader);
-  // Bottom-up, as every raylib render texture is.
   raylib::DrawTexturePro(
       src.texture,
       RectangleType{src_rect.x,

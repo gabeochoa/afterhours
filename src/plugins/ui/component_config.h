@@ -859,12 +859,6 @@ struct ComponentConfig {
     blur = radius;
     return *this;
   }
-  // Glass. The renderer resolves everything already painted under this
-  // widget's rounded rect, blurs it and lays the tint over it, before the
-  // widget's own fill -- so a translucent background works as the tint
-  // too, and the tint here can stay transparent. Radius is logical
-  // pixels. On sokol this asks for the readable window frame; setting
-  // Config::readable_frame avoids spending the first frame sharp.
   ComponentConfig &with_backdrop_blur(BackdropBlur material) {
     backdrop_blur = material;
     return *this;
