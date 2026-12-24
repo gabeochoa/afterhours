@@ -34,6 +34,28 @@ already covers spot values; zones are for whole blocks of work.
 - `AFTERHOURS_PROFILE_COUNTER(collector, "Queue", "jobs", expression)` avoids evaluating
   the expression when stopped/compiled out. Direct arguments obey normal C++ evaluation.
 
+## Why a screen submitted that many draws
+
+`render.draws` counts the calls the batched renderer makes into backend drawing
+helpers. The `render.boundary.*` counters say what separated each one from the
+draw before it in paint order: `same_state`, `texture`, `scissor`, `shader`,
+`blend`, `layer`, `primitive`, `transform` and `opaque`, plus
+`same_texture` (consecutive draws sampling the same thing, whatever else
+separated them), `distinct_textures` and `longest_run`. Reasons combine, so
+they add up to more than the draws. `BatchedRenderer::last_stats()` and
+`last_draw_boundaries()` keep the last render's summary and its per-draw
+records, which matters because `RenderBatched` builds a renderer per frame.
+
+A submitted draw isn't a GPU draw. Raylib's rlgl batches vertices underneath
+these calls and sokol-gl records a command per primitive, so the same frame
+costs the two backends different numbers of real draws. What the boundaries
+name is the state the UI asked for. `same_state` is the only count a coalescer
+could merge without moving anything in paint order; a high `same_texture`
+beside a `same_state` of zero means an atlas worked and the clip or primitive
+changed anyway. Custom callbacks, text with a stroke, shadow or rasterised
+effect, and images with no handle are `opaque`, because the renderer can't see
+what they submitted.
+
 ## Display
 
 Include `src/plugins/ui/profiler.h`; call
