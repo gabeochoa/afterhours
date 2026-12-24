@@ -1,7 +1,3 @@
-// The control a settings screen actually wanted: segmented chips with an LCD
-// readout, built by the caller inside a row that still owns the label, the
-// height, disabled and tabbing.
-
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/ui/setting_row.h>
@@ -19,8 +15,6 @@ namespace {
 
 const std::array<const char *, 3> LEVELS = {"EASY", "NORMAL", "HARD"};
 
-// Genuinely bespoke: a readout plus three chips, and changed only when the
-// value actually moves.
 auto chips(int &level) {
   return [&level](auto &ctx, Entity &slot, const SettingRowControl &ctl) {
     bool changed = false;
@@ -50,7 +44,7 @@ auto chips(int &level) {
         changed = true;
       }
     }
-    return changed && !ctl.disabled;
+    return changed;
   };
 }
 
@@ -103,10 +97,10 @@ TEST(changed_fires_exactly_when_the_callback_says) {
   };
   CHECK(!build());
   click_chip(h, "chip_2");
-  CHECK(build()); // the click is delivered on the next build, as for a toggle
+  CHECK(build());
   CHECK(level == 2);
   CHECK(!build());
-  click_chip(h, "chip_2"); // already selected
+  click_chip(h, "chip_2");
   CHECK(!build());
   CHECK(level == 2);
   click_chip(h, "chip_0");
@@ -136,7 +130,6 @@ TEST(the_row_owns_height_disabled_and_tabbing) {
     cfg.with_disabled(disabled);
     cfg.skip_when_tabbing = skip;
     SettingRowConfig row;
-    // A slot config asking for far more height than the row has.
     row.with_control_config(
         ComponentConfig{}.with_size({children(), pixels(120)}));
     auto result = setting_row_custom(h.context(), mk(h.root(), 0),
@@ -158,15 +151,12 @@ TEST(the_row_owns_height_disabled_and_tabbing) {
   Entity &chip_ent = UICollectionHolder::getEntityForIDEnforce(chip->id);
   CHECK(h.context().is_tab_focusable(chip_ent));
 
-  // Disabled: the pointer can't reach the chips, Tab can't either, and the
-  // row won't report a change even if a stale click is sitting on a chip.
   click_chip(h, "chip_2");
   CHECK(!build(true, false));
   CHECK(level == 1);
-  const int after = level;
   click_chip(h, "chip_0");
   CHECK(!build(true, false));
-  CHECK(level == after);
+  CHECK(level == 1);
   chip = h.find("chip_1");
   CHECK(chip != nullptr);
   if (chip) {
@@ -198,7 +188,7 @@ TEST(a_control_that_ignores_the_handed_config_is_still_governed) {
                                   .with_size({pixels(120), pixels(40)})
                                   .with_label("Press me")
                                   .with_debug_name("rogue"));
-                       return true; // even this doesn't become a change
+                       return true;
                      },
                      "", colors::soft_blue, cfg);
   h.layout_only();
@@ -268,9 +258,9 @@ TEST(bespoke_control_beside_normal_rows_renders) {
                               capture->pixels[o + 2]};
   };
   const auto teal = px(chip->rect().x + 6, chip->rect().y + 6);
-  CHECK(teal[1] > 80 && teal[1] > teal[0] + 40); // selected chip fill
+  CHECK(teal[1] > 80 && teal[1] > teal[0] + 40);
   const auto dark = px(lcd->rect().x + 4, lcd->rect().y + 4);
-  CHECK(dark[0] < 40 && dark[1] < 70); // LCD glass, not the row
+  CHECK(dark[0] < 40 && dark[1] < 70);
   if (const char *shot = std::getenv("AH_SHOT")) {
     raylib::Image img{const_cast<uint8_t *>(capture->pixels.data()),
                       capture->width, capture->height, 1,

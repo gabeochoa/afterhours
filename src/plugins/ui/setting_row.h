@@ -25,8 +25,8 @@ enum struct SettingRowControlType {
   Slider,   // Inline slider for 0.0-1.0 values
   Integer,  // Stepper over a signed range, without an option list
   Display,  // Read-only value display (no interaction)
-  Dropdown, // Opens dropdown
-  Custom,   // The caller builds the control (setting_row_custom)
+  Dropdown,
+  Custom, // caller-built, via setting_row_custom
 };
 
 /// Configuration for a setting row control value
@@ -138,10 +138,7 @@ struct SettingRowConfig {
   }
 };
 
-/// What the row hands a custom control. The row has already decided the
-/// height, the font and whether the row is disabled, and it enforces those
-/// after the callback returns; `config` carries them (with the caller's slot
-/// overrides merged in) so a control built from it simply agrees.
+/// Config already carries the row height, font, and slot overrides.
 struct SettingRowControl {
   float row_height = 44.0f;
   bool disabled = false;
@@ -149,10 +146,7 @@ struct SettingRowControl {
 };
 
 namespace detail {
-// A custom control is ordinary widgets, so it would otherwise be the one
-// kind of row that stayed clickable and tabbable when its row said no.
-// Hit-testing already refuses an inert subtree; this covers the keyboard
-// and HandleClicks, which ask the entity itself.
+// HandleClicks/Tab ask the entity, not its inert ancestors.
 inline void enforce_row_state(Entity &slot, bool disabled, bool skip_tabbing) {
   if (!slot.has<UIComponent>())
     return;
@@ -492,10 +486,7 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
   case SettingRowControlType::Custom: {
     if constexpr (std::is_invocable_v<ValueT &, decltype(ctx), Entity &,
                                       const SettingRowControl &>) {
-      // Slot overrides restyle the control, as they do for the built-ins.
-      // Height, disabled and tabbing are re-pinned afterwards because they
-      // belong to the row: a slot config asking for a 90px control in a
-      // 44px row would otherwise just overflow its neighbours.
+      // Overrides may restyle, but the row re-pins height/disabled/tabbing.
       auto control_cfg =
           ComponentConfig::inherit_from(config, "setting_row_custom");
       control_cfg.with_size(ComponentSize{
@@ -522,10 +513,10 @@ ElementResult setting_row(HasUIContext auto &ctx, EntityParent ep_pair,
       auto slot = div(ctx, mk(entity), slot_cfg);
 
       const SettingRowControl control{row_h, config.disabled, control_cfg};
-      const bool reported = static_cast<bool>(value(ctx, slot.ent(), control));
+      changed = static_cast<bool>(value(ctx, slot.ent(), control)) &&
+                !config.disabled;
       detail::enforce_row_state(slot.ent(), config.disabled,
                                 config.skip_when_tabbing);
-      changed = reported && !config.disabled;
     }
     break;
   }
@@ -624,28 +615,7 @@ setting_row_display(HasUIContext auto &ctx, EntityParent ep_pair,
   return setting_row(ctx, ep_pair, row_config, value, config);
 }
 
-/// A setting row whose control the caller builds: teal LCD readouts,
-/// segmented keycap chips, a fader with its own fill pass -- the screens that
-/// hand-built every row because a slot config could restyle a toggle but
-/// never replace it.
-///
-/// The callback receives the context, the slot entity to build under, and a
-/// SettingRowControl carrying the row's height, disabled state and a config
-/// to build from. It returns whether the value changed, as a bool or an
-/// ElementResult, and the row reports exactly that -- a click on the already
-/// selected chip stays false if the callback says so. Height, disabled and
-/// tabbing stay with the row either way.
-///
-/// ```cpp
-/// setting_row_custom(ctx, mk(parent), "Difficulty",
-///     [&](auto &ctx, Entity &slot, const SettingRowControl &ctl) {
-///       bool changed = false;
-///       for (int i = 0; i < 3; ++i)
-///         if (button(ctx, mk(slot, i), chip(ctl, i)) && difficulty != i)
-///           difficulty = i, changed = true;
-///       return changed;
-///     });
-/// ```
+/// Callback builds in the slot and returns whether the value changed.
 template <typename Fn>
 ElementResult setting_row_custom(HasUIContext auto &ctx, EntityParent ep_pair,
                                  const std::string &label, Fn &&callback,
