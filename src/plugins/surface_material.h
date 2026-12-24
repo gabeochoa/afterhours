@@ -1,19 +1,6 @@
 #pragma once
 
-// What a ray landed on, not just where. Shapes carry a material id, a
-// heightfield answers from a material map, and one nearest hit comes back
-// with both. Footsteps are the obvious reader: cast down from the player
-// and play the sound for hit.material, whether that's grass, a road, or a
-// bridge deck standing over the road.
-//
-//   auto hit = raycast_surface(ray, shapes, &terrain);
-//   if (hit) play_footstep(hit.material, hit.collision.point);
-//
-// This doesn't fork a collision system. Box, sphere, and mesh tests are
-// the existing get_ray_collision_* queries, the material map is the
-// existing IndexedGrid, and collision.h stays the 2D ECS resolver it
-// already is. A future 3D collision world can adopt MaterialID and
-// SurfaceHit as they are.
+// Ray hits carrying a surface material, over shapes and a heightfield.
 
 #include <algorithm>
 #include <cmath>
@@ -28,10 +15,8 @@
 
 namespace afterhours {
 
-// Games own the numbers. 0 means nothing said, so an untagged shape
-// doesn't quietly become grass.
 using MaterialID = std::uint32_t;
-inline constexpr MaterialID NO_MATERIAL = 0;
+inline constexpr MaterialID NO_MATERIAL = 0; // games own the rest
 
 struct SurfaceHit {
   RayCollisionType collision;
@@ -53,32 +38,16 @@ struct CollisionShape {
   const CpuMesh *mesh = nullptr; // borrowed; the caller keeps it alive
   MatrixType transform = matrix_identity();
 
-  static CollisionShape make_box(BoundingBoxType box, MaterialID material) {
-    CollisionShape shape;
-    shape.kind = Kind::BOX;
-    shape.box = box;
-    shape.material = material;
-    return shape;
+  static CollisionShape make_box(BoundingBoxType box, MaterialID m) {
+    return {.kind = Kind::BOX, .material = m, .box = box};
   }
-
-  static CollisionShape make_sphere(Vector3Type center, float radius,
-                                    MaterialID material) {
-    CollisionShape shape;
-    shape.kind = Kind::SPHERE;
-    shape.center = center;
-    shape.radius = radius;
-    shape.material = material;
-    return shape;
+  static CollisionShape make_sphere(Vector3Type c, float r, MaterialID m) {
+    return {.kind = Kind::SPHERE, .material = m, .center = c, .radius = r};
   }
-
-  static CollisionShape make_mesh(const CpuMesh &mesh, MatrixType transform,
-                                  MaterialID material) {
-    CollisionShape shape;
-    shape.kind = Kind::MESH;
-    shape.mesh = &mesh;
-    shape.transform = transform;
-    shape.material = material;
-    return shape;
+  static CollisionShape make_mesh(const CpuMesh &mesh, MatrixType xform,
+                                  MaterialID m) {
+    return {.kind = Kind::MESH, .material = m, .mesh = &mesh,
+            .transform = xform};
   }
 
   [[nodiscard]] RayCollisionType raycast(RayType ray) const {
@@ -93,10 +62,7 @@ struct CollisionShape {
   }
 };
 
-// A heightfield as two questions: how high is it here, and what is it made
-// of here. Height is a callback because main has no heightfield type yet.
-// Material comes from the grid where the grid has a cell, then from the
-// callback if there's one, then from the default.
+// Material precedence: grid cell, then callback, then default.
 struct HeightfieldSurface {
   std::function<float(float x, float z)> height;
   IndexedGrid<MaterialID> materials;
@@ -108,21 +74,11 @@ struct HeightfieldSurface {
 
   [[nodiscard]] MaterialID material(float x, float z) const {
     if (auto cell = materials.sample(x, z)) return *cell;
-    if (material_at) {
-      const MaterialID answered = material_at(x, z);
-      if (answered != NO_MATERIAL) return answered;
-    }
-    return default_material;
+    const MaterialID answered = material_at ? material_at(x, z) : NO_MATERIAL;
+    return answered != NO_MATERIAL ? answered : default_material;
   }
 
-  [[nodiscard]] bool inside(float x, float z) const {
-    return x >= bounds.min.x && x <= bounds.max.x && z >= bounds.min.z &&
-           z <= bounds.max.z;
-  }
-
-  // Marches the ray and bisects the first crossing from above the surface
-  // to below it. A ray that starts underground hits nothing, which keeps a
-  // downward footstep cast from reporting the underside of a hill.
+  // A ray starting underground hits nothing.
   [[nodiscard]] SurfaceHit
   raycast(RayType ray,
           float max_distance = std::numeric_limits<float>::max()) const {
@@ -137,9 +93,7 @@ struct HeightfieldSurface {
       return out;
     };
 
-    // The stretch inside the X/Z bounds is the only part that can hit,
-    // and bounding the march to it is also what stops an upward ray
-    // from marching forever.
+    // Bound the march to the X/Z slab, or an upward ray never ends.
     float enter = 0.f, leave = max_distance;
     const float origin[2] = {ray.position.x, ray.position.z};
     const float direction[2] = {ray.direction.x, ray.direction.z};
@@ -161,8 +115,7 @@ struct HeightfieldSurface {
     if (leave == max_distance &&
         std::abs(ray.direction.x) < 1e-8f &&
         std::abs(ray.direction.z) < 1e-8f) {
-      // Straight up or down inside the field: the height never changes,
-      // so solve it rather than march it.
+      // Vertical: height never changes, so solve directly.
       const float gap = ray.position.y - height(ray.position.x, ray.position.z);
       if (gap < 0.f || ray.direction.y >= 0.f) return out;
       const float distance = gap / -ray.direction.y;
@@ -202,10 +155,7 @@ struct HeightfieldSurface {
   }
 };
 
-// The nearest hit among the shapes and, if given, the heightfield. A
-// bridge over a road wins because it's nearer, not because shapes get
-// asked first. Like the existing queries, the ray direction is a unit
-// vector and distances are in world units.
+// Nearest hit; direction must be a unit vector (world-unit distances).
 inline SurfaceHit
 raycast_surface(RayType ray, std::span<const CollisionShape> shapes,
                 const HeightfieldSurface *heightfield = nullptr,
