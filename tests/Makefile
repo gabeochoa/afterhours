@@ -143,6 +143,7 @@ ALL_TESTS := \
 	shimmer_test \
 	particles_test \
 	trigger_volume_test \
+	trigger_dwell_test \
 	ui_modifiers_test \
 	rotation_hit_test \
 	ancestor_transform_test \
@@ -604,6 +605,7 @@ RAYLIB_TESTS := \
 	raylib_fallback_test \
 	models_test \
 	attachment_3d_test \
+	trigger_dwell_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
