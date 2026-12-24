@@ -162,7 +162,8 @@ struct ComponentConfig {
   float rotation = 0.0f;
   Size translate_x = pixels(0.0f);
   Size translate_y = pixels(0.0f);
-  // Trailing: (x,y) insets from far edges; explicit size grows inward.
+  // Which point of the parent's content box (x,y) is measured from; see
+  // AbsoluteAnchor for how the offsets read on each axis.
   AbsoluteAnchor absolute_anchor = AbsoluteAnchor::LeadingTop;
 
   AccessibleConfig accessible;
@@ -1179,6 +1180,20 @@ struct ComponentConfig {
   ComponentConfig &with_absolute_position(AbsoluteAnchor anchor, float x,
                                           float y) {
     return with_absolute_position(anchor, pixels(x), pixels(y));
+  }
+  // Centered in the parent's content box, optionally shifted by (x, y). The
+  // solver does this after the element's own size is final, so it works for a
+  // children()-sized panel whose size nobody knows when the config is written
+  // -- the case that used to force callers into measuring by hand or reaching
+  // for a modal they didn't want.
+  ComponentConfig &with_absolute_center(Size x, Size y) {
+    return with_absolute_position(AbsoluteAnchor::Center, x, y);
+  }
+  ComponentConfig &with_absolute_center(float x, float y) {
+    return with_absolute_center(pixels(x), pixels(y));
+  }
+  ComponentConfig &with_absolute_center() {
+    return with_absolute_center(0.f, 0.f);
   }
   ComponentConfig &with_internal(bool internal = true) {
     is_internal = internal;
