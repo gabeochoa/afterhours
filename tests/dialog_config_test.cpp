@@ -14,6 +14,9 @@
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/modal.h>
 
+#include <filesystem>
+#include <fstream>
+
 using namespace afterhours;
 using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
@@ -499,6 +502,186 @@ static void check_both_renderers(bool batched) {
 }
 TEST(immediate_renderer_draws_the_configured_dialog) { check_both_renderers(false); }
 TEST(batched_renderer_draws_the_configured_dialog) { check_both_renderers(true); }
+
+// WP-J13b, the half #856 didn't cover. DialogConfig already sizes the
+// prompt; what it couldn't say is that the field holds more than one line,
+// which is the whole ask for a word processor's note or comment prompt.
+static int count_named(ImmTestHarness &h, const std::string &name) {
+  int n = 0;
+  for (const auto &e : h.coll.get_entities())
+    if (e && e->has<UIComponentDebug>() &&
+        e->get<UIComponentDebug>().name() == name)
+      n++;
+  return n;
+}
+static void prompt_frames(ImmTestHarness &h,
+                          const std::function<void()> &emit, int frames = 3) {
+  // The text area wraps from the previous frame's computed width, so one
+  // frame would test the estimate rather than the layout.
+  for (int i = 0; i < frames; i++) {
+    h.begin_frame();
+    emit();
+    h.layout_only();
+  }
+}
+
+TEST(prompt_without_multiline_is_todays_single_line) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool open = true;
+  std::string value = "Harbour";
+  prompt_frames(h, [&] {
+    modal::prompt(h.context(), mk(h.root(), 0), open, value, "Rename",
+                  "What should it be called?");
+  });
+  auto *panel = h.find("modal");
+  auto *input = h.find("dialog_input");
+  auto *ent = find_ent(h, "dialog_input");
+  CHECK(panel && input && ent);
+  if (!panel || !input || !ent) return;
+  CHECK_APPROX(panel->rect().width, 540.f * 600.f / 720.f);
+  CHECK_APPROX(panel->rect().height, 300.f * 600.f / 720.f);
+  CHECK_APPROX(input->rect().height, 40.f * 600.f / 720.f);
+  CHECK(!ent->has<text_input::HasTextAreaState>());
+  CHECK(count_named(h, "text_area_line") == 0);
+}
+
+TEST(multiline_prompt_grows_the_dialog_and_holds_its_lines) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool open = true;
+  std::string value = "First line of the note\nSecond line\nThird line";
+  prompt_frames(h, [&] {
+    modal::prompt(h.context(), mk(h.root(), 0), open, value, "Add a note",
+                  "Notes stay with the document.",
+                  DialogConfig{}.with_multiline_input(4));
+  });
+  auto *panel = h.find("modal");
+  auto *input = h.find("dialog_input");
+  auto *buttons = h.find("dialog_buttons");
+  auto *ent = find_ent(h, "dialog_input");
+  CHECK(panel && input && buttons && ent);
+  if (!panel || !input || !buttons || !ent) return;
+  CHECK(ent->has<text_input::HasTextAreaState>());
+  // 8 + 4*22 in h720, resolved at 600, and the dialog grew by the extra.
+  CHECK_APPROX(input->rect().height, 96.f * 600.f / 720.f);
+  CHECK_APPROX(panel->rect().height, 356.f * 600.f / 720.f);
+  CHECK(count_named(h, "text_area_line") >= 3);
+  CHECK(input->render_layer == 1000);
+  // Nothing escapes the panel, and the actions sit below the field.
+  CHECK(buttons->rect().y >= input->rect().y + input->rect().height - 1.f);
+  CHECK(buttons->rect().y + buttons->rect().height <=
+        panel->rect().y + panel->rect().height + 1.f);
+  CHECK(input->rect().x + input->rect().width <=
+        panel->rect().x + panel->rect().width + 1.f);
+  CHECK(value.find("Third line") != std::string::npos);
+}
+
+TEST(multiline_prompt_takes_the_size_and_field_the_caller_named) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool open = true;
+  std::string value =
+      "A longer note that wraps inside the field instead of running past "
+      "its right edge, line after line after line.";
+  prompt_frames(h, [&] {
+    modal::prompt(h.context(), mk(h.root(), 0), open, value, "Notes",
+                  "Document notes.",
+                  DialogConfig{}
+                      .with_size(pixels(420), pixels(460))
+                      .with_multiline_input(6)
+                      .with_input_config(ComponentConfig{}
+                          // Contradictory on purpose: multiline wins.
+                          .with_single_line()
+                          .with_max_lines(12)
+                          .with_placeholder("Write something")));
+  });
+  auto *panel = h.find("modal");
+  auto *ent = find_ent(h, "dialog_input");
+  CHECK(panel && ent);
+  if (!panel || !ent) return;
+  CHECK_APPROX(panel->rect().width, 420.f);  // #856's size, untouched
+  CHECK_APPROX(panel->rect().height, 460.f);
+  CHECK(ent->has<text_input::HasTextAreaState>());
+  const auto &state = ent->get<text_input::HasTextAreaState>();
+  CHECK(!state.area_config.single_line);
+  CHECK(state.area_config.max_lines == 12);
+  CHECK(count_named(h, "text_area_line") > 1); // it wrapped
+}
+
+TEST(enter_breaks_a_line_in_a_multiline_prompt) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool open = true;
+  std::string value = "abcd";
+  const auto emit = [&] {
+    modal::prompt(h.context(), mk(h.root(), 0), open, value, "Note", "",
+                  DialogConfig{}.with_multiline_input(3));
+  };
+  prompt_frames(h, emit);
+  auto *field = h.find("text_area_field");
+  auto *ent = find_ent(h, "dialog_input");
+  CHECK(field && ent);
+  if (!field || !ent) return;
+  h.context().focus_id = field->id;
+  ent->get<text_input::HasTextAreaState>().cursor_position = 2;
+  h.context().last_action = ui_test::TestInputAction::WidgetPress;
+  h.begin_frame();
+  emit();
+  h.layout_only();
+  // The newline landed in the caller's string and the dialog stayed open:
+  // Enter is editing here, not confirming.
+  CHECK(value == "ab\ncd");
+  CHECK(open);
+}
+
+TEST(multiline_prompt_screenshot) {
+  ImmTestHarness h;
+  ensure_modal_singleton();
+  bool small_open = true;
+  bool large_open = true;
+  std::string small = "Tighten the opening.\nKeep the harbour image.";
+  std::string large =
+      "The second chapter needs a slower start, so the reveal can land "
+      "without the summary giving it away.\n\n"
+      "Check the dates against the logbook, and ask whether the winter "
+      "crossing belongs here or at the end.";
+  prompt_frames(h, [&] {
+    modal::prompt(h.context(), mk(h.root(), 0), small_open, small,
+                  "Add a note", "A note on this paragraph.",
+                  DialogConfig{}
+                      .with_size(pixels(352), pixels(272))
+                      .with_anchor(ModalAnchor::Left)
+                      .with_backdrop_color(Color{24, 28, 38, 255})
+                      .with_multiline_input(3));
+    modal::prompt(h.context(), mk(h.root(), 1), large_open, large,
+                  "Document notes", "Notes stay with the document.",
+                  DialogConfig{}
+                      .with_size(pixels(432), pixels(372))
+                      .with_anchor(ModalAnchor::Right)
+                      .with_backdrop_color(Color{0, 0, 0, 0})
+                      .with_multiline_input(8));
+  });
+  CHECK(count_named(h, "dialog_input") == 2);
+  FontManager fonts;
+  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
+  graphics::begin_frame();
+  graphics::clear_background(Color{24, 28, 38, 255});
+  RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
+      h.root(), h.context(), fonts, 0.f);
+  graphics::end_frame();
+  auto png = capture_render_texture_png(graphics::get_render_texture());
+  CHECK(png.has_value());
+  if (!png) return;
+  const std::filesystem::path out = "/tmp/wordproc-wp-j13b-multiline-prompt.png";
+  std::ofstream file(out, std::ios::binary);
+  file.write(reinterpret_cast<const char *>(png->bytes.data()),
+             static_cast<std::streamsize>(png->bytes.size()));
+  file.close();
+  CHECK(std::filesystem::file_size(out) > 1000);
+}
+
 
 int main() {
   // modal.h pulls in the text input, so this suite is a raylib one like

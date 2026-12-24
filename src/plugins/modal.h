@@ -224,6 +224,10 @@ struct DialogConfig {
     std::optional<ui::imm::ComponentConfig> tertiary_action_config;
     // The prompt's text field. Ignored by the dialogs that don't have one.
     std::optional<ui::imm::ComponentConfig> input_config;
+    // Visible lines in the prompt's field. Absent is today's single line;
+    // present swaps the field for the real text area, so Enter breaks a line
+    // and long text wraps and scrolls instead of sliding sideways.
+    std::optional<int> input_lines;
 
     DialogConfig &with_size(ui::Size w, ui::Size h) {
         width = w;
@@ -327,6 +331,17 @@ struct DialogConfig {
     }
     DialogConfig &with_input_config(ui::imm::ComponentConfig value) {
         input_config = std::move(value);
+        return *this;
+    }
+    // A multiline prompt. The field shows this many lines and, unless the
+    // caller named a dialog height, the dialog grows by what the extra lines
+    // cost, so asking for six lines doesn't mean also doing the arithmetic.
+    // Text-area options (max lines, word wrap, submit on enter, line height,
+    // placeholder) ride input_config; a size there wins over the line count,
+    // and with_single_line there doesn't, because this is the caller saying
+    // the field is multiline.
+    DialogConfig &with_multiline_input(int lines = 4) {
+        input_lines = lines < 1 ? 1 : lines;
         return *this;
     }
 };
@@ -1118,9 +1133,17 @@ struct modal : developer::Plugin {
 
             DialogResult dialog_result = DialogResult::Pending;
 
+            // Field and dialog heights in h720 like every box here, and the
+            // text area's line height below matches, or a 600px screen would
+            // shrink the box around fixed-pixel rows and clip the last one.
+            const float field_h =
+                dialog.input_lines
+                    ? 8.f + 22.f * static_cast<float>(*dialog.input_lines)
+                    : 40.f;
+            const float default_h = 300.f + std::max(0.f, field_h - 40.f);
             auto result = modal_impl(
                 ctx, ep_pair, open,
-                dialog_modal_config(title, h720(540), h720(300), dialog));
+                dialog_modal_config(title, h720(540), h720(default_h), dialog));
 
             if (result) {
                 int content_layer = content_layer_of(result);
@@ -1140,7 +1163,7 @@ struct modal : developer::Plugin {
                     ComponentConfig{}
                         // expand(), not percent: percent ignores the margins
                         // and the field ran past the dialog's right edge.
-                        .with_size(ComponentSize{expand(), h720(40)})
+                        .with_size(ComponentSize{expand(), h720(field_h)})
                         .with_margin(
                             Margin{.left = DefaultSpacing::medium(),
                                    .right = DefaultSpacing::medium()})
@@ -1151,10 +1174,22 @@ struct modal : developer::Plugin {
                         .with_render_layer(content_layer),
                     dialog.font_name, dialog.input_config);
                 // Escape belongs to the modal, not the field: a prompt that
-                // blurred first would need two Escapes to cancel.
+                // blurred first would need two Escapes to cancel. The text
+                // area never blurs on Escape at all, so both fields leave
+                // the press where the close watcher can see it.
                 input_cfg.with_escape_blurs(false);
                 pin_part(input_cfg, "", "dialog_input", content_layer);
-                imm::text_input(ctx, mk(result.ent(), 1), value, input_cfg);
+                if (dialog.input_lines) {
+                    // Multiline wins over a single_line in input_config, and
+                    // the line height only fills an absence: a caller who
+                    // named one in input_config keeps it.
+                    input_cfg.text_area_single_line = false;
+                    if (!input_cfg.text_area_line_height)
+                        input_cfg.with_line_height(h720(22.f));
+                    imm::text_area(ctx, mk(result.ent(), 1), value, input_cfg);
+                } else {
+                    imm::text_input(ctx, mk(result.ent(), 1), value, input_cfg);
+                }
 
                 auto row =
                     dialog_button_row(ctx, mk(result.ent(), 2), content_layer, dialog);
