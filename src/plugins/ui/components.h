@@ -418,6 +418,13 @@ struct HasUIModifiers : BaseComponent {
   }
 };
 
+// Where a travelling focus ring currently is, in world space. The ui_motion
+// bridge springs it and writes it here; the renderer stays animation-free and
+// simply believes it when it is present.
+struct HasTravelingFocusRing : BaseComponent {
+  RectangleType rect{};
+};
+
 struct HasHitExpand : BaseComponent {
   float pad_x = 0.f;
   float pad_y = 0.f;

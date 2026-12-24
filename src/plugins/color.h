@@ -552,6 +552,7 @@ public:
   FetchFn fetch_fn = nullptr;
   bool skip_hover_override = false;
   std::optional<Color> hover_color; // Per-component hover background override
+  std::optional<Color> pressed_color;
   std::optional<Vector2Type> bg_inset; // fill inset from the widget rect
 
   HasColor(const Color c) : color_(c) {}
@@ -572,6 +573,12 @@ public:
     if (hover_color.has_value())
       return hover_color.value();
     return colors::hover_variant(color());
+  }
+  // Pressed has no derived default, unlike hover: a library that invents one
+  // repaints every button in twenty apps. Unset means the hover colour, and
+  // the renderer only reaches for this when a caller named one.
+  Color pressed_bg() const {
+    return pressed_color.value_or(hover_bg());
   }
   auto &set(const Color col) {
     color_ = col;
