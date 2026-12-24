@@ -1134,7 +1134,6 @@ ElementResult rating(HasUIContext auto &ctx, EntityParent ep_pair, int &value,
     if (options.read_only)
       star_btn.ent().template removeComponentIfExists<HasClickListener>();
     state.star_ids.push_back(star_btn.ent().id);
-    star_btn.ent().template addComponentIfMissing<SkipWhenTabbing>();
     star_btn.ent().template removeComponentIfExists<InFocusCluster>();
     if (!options.read_only && star_btn && !config.disabled) {
       int next = i + 1;
