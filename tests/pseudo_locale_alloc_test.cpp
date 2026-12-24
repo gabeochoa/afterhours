@@ -1,19 +1,5 @@
-// pseudo_locale_alloc_test.cpp
-// Pseudo-localization off must cost a label nothing. Hanabi's allocation
-// gate went red because apply_label built pseudo_localize(text, None)
-// twice per label (and twice per tooltip, plus a copy of the spans), and
-// None returned a fresh std::string -- so every label past the
-// small-string buffer paid heap allocations every frame for a transform
-// that changes nothing.
-//
-// The method here mirrors that measurement at library scale: build the
-// same label for 100 frames, count operator new on frames 2..100 only
-// (frame 1 creates the components and grows their capacity, so it is the
-// warm-up), and compare a label past the small-string buffer against the
-// same shape with short text. The assertion is the delta -- long text
-// costs no more than short -- rather than an absolute number, because an
-// absolute count would be a claim about the standard library's growth
-// policy, not about this code.
+// Long text must cost no more allocations than short when pseudo is off.
+// Delta, not absolute: counts depend on stdlib growth policy.
 
 #include "ui_test_harness.h"
 
@@ -49,10 +35,7 @@ struct PseudoGuard {
 
 constexpr int kFrames = 100;
 
-// Operator-new calls apply_label makes on frames 2..100 for one config.
-// The config is built by the caller, outside the window, so the only code
-// counted is the label application itself -- no widget construction, no
-// layout, nothing whose allocations could wander between runs.
+// Operator-new calls on frames 2..100 (frame 1 warms capacity).
 std::size_t steady_allocs(const ComponentConfig &config) {
   ui_test::ImmTestHarness h;
   Entity &ent = h.coll.createEntity();
@@ -72,66 +55,40 @@ TextSpan span(const std::string &text, Color color) {
   return out;
 }
 
-ComponentConfig label_only(const std::string &label) {
-  ComponentConfig config;
-  config.with_label(label);
-  return config;
-}
-
 } // namespace
 
-TEST(none_long_label_costs_no_more_than_short) {
+TEST(none_long_text_costs_no_more_than_short) {
   PseudoGuard guard(PseudoLocale::None);
-  const std::string long_label = "a label that is forty characters long...";
-  const std::string short_label = "ten chars.";
-  CHECK(long_label.size() == 40);
-  CHECK(short_label.size() == 10);
-
-  const auto short_allocs = steady_allocs(label_only(short_label));
-  const auto long_allocs = steady_allocs(label_only(long_label));
-  std::printf("  label frames 2..100: 10-char %zu, 40-char %zu\n",
-              short_allocs, long_allocs);
-  CHECK(long_allocs <= short_allocs);
-}
-
-TEST(none_long_tooltip_costs_no_more_than_short) {
-  PseudoGuard guard(PseudoLocale::None);
-  const auto with_tooltip = [](const std::string &tip) {
-    ComponentConfig config;
-    config.with_label("ten chars.").with_tooltip(tip);
-    return config;
+  const Color red{255, 0, 0, 255}, green{0, 255, 0, 255};
+  const auto config = [](const char *label, const char *tip = "",
+                         std::vector<TextSpan> spans = {}) {
+    ComponentConfig c;
+    c.with_label(label);
+    if (*tip) c.with_tooltip(tip);
+    c.styled_label = std::move(spans);
+    return c;
   };
-  const std::string long_tip = "a tooltip that is forty characters long.";
-  CHECK(long_tip.size() == 40);
-
-  const auto short_allocs = steady_allocs(with_tooltip("tooltip ok"));
-  const auto long_allocs = steady_allocs(with_tooltip(long_tip));
-  std::printf("  tooltip frames 2..100: 10-char %zu, 40-char %zu\n",
-              short_allocs, long_allocs);
-  CHECK(long_allocs <= short_allocs);
-}
-
-TEST(none_long_spans_cost_no_more_than_short) {
-  PseudoGuard guard(PseudoLocale::None);
-  // The plain label stays the same short string in both arms, so the only
-  // thing that changes is the runs.
-  const auto with_spans = [](std::vector<TextSpan> spans) {
-    ComponentConfig config;
-    config.with_label("ten chars.");
-    config.styled_label = std::move(spans);
-    return config;
-  };
-  const Color red{255, 0, 0, 255};
-  const Color green{0, 255, 0, 255};
-
-  const auto short_allocs = steady_allocs(
-      with_spans({span("Save ", red), span("changes", green)}));
-  const auto long_allocs = steady_allocs(with_spans(
-      {span("a styled run that is well past the small string buffer", red),
-       span("another styled run also past the small buffer limit", green)}));
-  std::printf("  spans frames 2..100: short %zu, long %zu\n", short_allocs,
-              long_allocs);
-  CHECK(long_allocs <= short_allocs);
+  const std::pair<const char *, std::pair<ComponentConfig, ComponentConfig>>
+      arms[] = {
+          {"label",
+           {config("ten chars."),
+            config("a label that is forty characters long...")}},
+          {"tooltip",
+           {config("ten chars.", "tooltip ok"),
+            config("ten chars.", "a tooltip that is forty characters long.")}},
+          {"spans",
+           {config("ten chars.", "",
+                   {span("Save ", red), span("changes", green)}),
+            config("ten chars.", "",
+                   {span("a styled run that is well past the small string buffer", red),
+                    span("another styled run also past the small buffer limit", green)})}}};
+  for (const auto &[name, pair] : arms) {
+    const auto short_allocs = steady_allocs(pair.first);
+    const auto long_allocs = steady_allocs(pair.second);
+    std::printf("  %s frames 2..100: short %zu, long %zu\n", name,
+                short_allocs, long_allocs);
+    CHECK(long_allocs <= short_allocs);
+  }
 }
 
 TEST(none_keeps_the_exact_text) {
@@ -168,7 +125,6 @@ TEST(double_words_still_doubles_label_tooltip_and_spans) {
   CHECK(ent.get<HasLabel>().spans.size() == 4);
   if (ent.get<HasLabel>().spans.size() == 4)
     CHECK(ent.get<HasLabel>().spans[2].text == " Save ");
-  // The config keeps the original, so flipping the mode off restores it.
   CHECK(config.label == "Save changes");
 }
 
@@ -184,9 +140,6 @@ TEST(rtl_words_still_reverses) {
   CHECK(ent.get<HasTooltip>().text == "three two one");
 }
 
-// apply_label asks contains_arabic about every label before it decides
-// whether shaping is needed, so that scan is part of the steady-state
-// cost measured above. It must keep answering the same way.
 TEST(arabic_scan_still_finds_arabic) {
   CHECK(!contains_arabic(""));
   CHECK(!contains_arabic("a label that is forty characters long..."));

@@ -333,10 +333,6 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
       config.unit_motion.has_value() || config.pseudo_locale_exempt
           ? PseudoLocale::None
           : UIStylingDefaults::get().pseudo_locale;
-  // Borrowed when the mode is None, transformed once when it isn't: the
-  // argument to toggleComponent is built every frame even though the
-  // component already exists, so a copy here is malloc traffic paid again
-  // on every frame of every screen that never turned the stress on.
   std::string tooltip_storage;
   const std::string &localized_tooltip = ui::detail::localized_or_original(
       config.tooltip_text, pseudo, tooltip_storage);
