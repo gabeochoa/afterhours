@@ -307,9 +307,6 @@ inline void set_mouse_position(float x, float y) {
     detail::mouse.delta.x += x - detail::mouse.pos.x;
     detail::mouse.delta.y += y - detail::mouse.pos.y;
   }
-  // A first synthetic position has no previous point to diff against, so
-  // it adds no derived delta. It doesn't clear the delta either, because
-  // a scripted look delta may already be sitting in this frame.
   detail::mouse.pos.x = x;
   detail::mouse.pos.y = y;
   detail::mouse.active = true;
@@ -337,14 +334,7 @@ inline Position consume_mouse_delta() { return detail::mouse.delta; }
 
 inline Position get_mouse_delta() { return detail::mouse.delta; }
 
-/// Add a look delta to this frame without moving the pointer. A captured
-/// cursor reports movement that never becomes a location, so deriving
-/// every delta from set_mouse_position made trackpad look the one control
-/// scheme no script could reach. This deliberately doesn't mark the
-/// mouse active: the pointer still has no synthetic position, and a
-/// first real position later must not diff against an invented origin.
-/// reset_frame() clears it with the derived delta, so it lasts the one
-/// frame it lands on and every reader in that frame sees the same value.
+/// One frame of look delta; does not move or activate the pointer.
 inline void add_mouse_delta(float x, float y) {
   detail::mouse.delta.x += x;
   detail::mouse.delta.y += y;

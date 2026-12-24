@@ -441,10 +441,6 @@ inline auto get_mouse_position() {
       [] { return PlatformAPI::get_mouse_position(); });
 }
 
-// This frame's cursor movement, captured or not. Test mode routes it
-// through the injector like every other query here, so a script's
-// `mouse_delta` reaches code that used to read raylib::GetMouseDelta()
-// raw and guard itself off in tests.
 inline auto get_mouse_delta() {
   return testing::test_input::get_mouse_delta<
       decltype(PlatformAPI::get_mouse_delta())>(

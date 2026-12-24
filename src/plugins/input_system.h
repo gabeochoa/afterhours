@@ -895,8 +895,6 @@ struct input : developer::Plugin {
     }
     static MousePosition get_mouse_delta() {
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-        // No hardware here, but a script's mouse_delta is still real input
-        // and a headless logic stage shouldn't have to lose it.
         if (testing::test_input::detail::test_mode) {
             auto d = testing::input_injector::get_mouse_delta();
             return {d.x, d.y};

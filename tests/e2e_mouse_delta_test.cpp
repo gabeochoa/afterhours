@@ -1,7 +1,3 @@
-// `mouse_delta x y` is captured-cursor look, not pointer location. A
-// reader records the delta and the position on every frame, so the test
-// can say which frame the delta landed on, that the next frame reads
-// zero, and that the pointer never moved to pay for it.
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/e2e_testing/e2e_testing.h>
@@ -59,7 +55,6 @@ int main() {
   systems.register_update_system([&](float) {
     const auto d = input::get_mouse_delta();
     const auto p = input::get_mouse_position();
-    // Every reader in the frame sees the same delta, like raylib's.
     const auto again = input::get_mouse_delta();
     const auto gfx = graphics::get_mouse_delta();
     if (again.x != d.x || again.y != d.y || gfx.x != d.x || gfx.y != d.y)
@@ -104,8 +99,6 @@ int main() {
   check(pointer_stayed,
         "the pointer stays at 100,80 on every frame, deltas included");
 
-  // Outside a script the doors still agree, and test mode never leaks
-  // the real trackpad in at zero.
   test_input::reset_all();
   check(graphics::get_mouse_delta().x == 0.f &&
             graphics::get_mouse_delta().y == 0.f,
@@ -120,8 +113,6 @@ int main() {
   check(graphics::get_mouse_delta().x == 0.f,
         "the next frame reads zero through graphics:: too");
 
-  // Derived and scripted movement add up in a frame, because a real
-  // frame's delta is the sum of everything that moved in it.
   test_input::reset_all();
   input_injector::set_mouse_position(10.f, 10.f);
   input_injector::set_mouse_position(15.f, 18.f);
@@ -130,8 +121,6 @@ int main() {
             input::get_mouse_delta().y == 5.f,
         "scripted look adds to the delta a move derived");
 
-  // Malformed commands fail in the handler rather than injecting a
-  // partial parse.
   for (const auto &args : {std::vector<std::string>{"12"},
                            {"12", "nope"},
                            {"12px", "3"},

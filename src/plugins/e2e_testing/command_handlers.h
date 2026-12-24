@@ -430,9 +430,6 @@ struct HandleMouseMoveCommand : System<PendingE2ECommand> {
     }
 };
 
-// Handle 'mouse_delta x y' command - one frame of captured-cursor look,
-// in pixels. Percentages aren't offered the way coordinates offer them,
-// because a delta isn't a place on the screen.
 struct HandleMouseDeltaCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {

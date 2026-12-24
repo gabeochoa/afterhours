@@ -444,8 +444,7 @@ inline bool is_mouse_button_up(int button, BackendFn backend_fn) {
   return backend_fn(button);
 }
 
-// In test mode the injector always answers, even at zero: falling
-// through would hand a script the real trackpad's movement that frame.
+// Test mode always answers, even at zero (no real trackpad leak).
 template <typename Vec2, typename BackendFn>
 inline Vec2 get_mouse_delta(BackendFn backend_fn) {
   if (detail::test_mode) {
