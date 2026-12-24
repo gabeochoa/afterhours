@@ -3,7 +3,7 @@
 // (progress_bar_test, slider_test, stepper_test, tab_container_test, ...).
 //
 // Provides:
-//   - a tiny TEST/CHECK/CHECK_APPROX framework (matches autolayout_test.cpp)
+//   - TEST/CHECK/CHECK_APPROX from src/unit_test.h
 //   - ImmTestHarness: builds a UIContext + layout root, runs autolayout with a
 //     deterministic text-measure stub (no font/GPU needed), and finds nodes by
 //     debug name
@@ -25,6 +25,7 @@
 #include <fmt/format.h>
 
 #include <afterhours/ah.h>
+#include <afterhours/src/unit_test.h>
 #include <afterhours/src/plugins/autolayout.h>
 #include <afterhours/src/plugins/e2e_testing/ui_commands.h>
 #include <afterhours/src/plugins/ui/component_init.h>
@@ -72,57 +73,14 @@ enum struct TestInputAction {
   MenuBack,
 };
 
-// ---------------------------------------------------------------------------
-// Tiny test framework
-// ---------------------------------------------------------------------------
-inline int &tests_run() {
-  static int n = 0;
-  return n;
-}
-inline int &tests_passed() {
-  static int n = 0;
-  return n;
-}
-
-struct TestEntry {
-  const char *name;
-  void (*fn)();
-};
-inline std::vector<TestEntry> &test_registry() {
-  static std::vector<TestEntry> r;
-  return r;
-}
-inline void register_test(const char *name, void (*fn)()) {
-  test_registry().push_back({name, fn});
-}
-
-inline void check(bool cond, const char *expr, const char *file, int line) {
-  tests_run()++;
-  if (cond) {
-    tests_passed()++;
-  } else {
-    fprintf(stderr, "  FAIL: %s  (%s:%d)\n", expr, file, line);
-  }
-}
-
-inline bool approx(float a, float b, float eps = 1.5f) {
-  return std::fabs(a - b) < eps;
-}
-
-inline int run_registered_tests(const char *suite) {
-  printf("=== %s ===\n\n", suite);
-  for (auto &[name, fn] : test_registry()) {
-    printf("  Running: %s\n", name);
-    fn();
-  }
-  printf("\n%d/%d checks passed\n", tests_passed(), tests_run());
-  if (tests_passed() != tests_run()) {
-    printf("FAILURES: %d\n", tests_run() - tests_passed());
-    return 1;
-  }
-  printf("All checks passed!\n");
-  return 0;
-}
+using afterhours::unit_test::approx;
+using afterhours::unit_test::check;
+using afterhours::unit_test::register_test;
+using afterhours::unit_test::run_registered_tests;
+using afterhours::unit_test::test_registry;
+using afterhours::unit_test::TestEntry;
+using afterhours::unit_test::tests_passed;
+using afterhours::unit_test::tests_run;
 
 // ---------------------------------------------------------------------------
 // Immediate-mode harness: UIContext + layout root, no font/GPU required.
@@ -318,23 +276,3 @@ struct ImmTestHarness {
 };
 
 } // namespace ui_test
-
-// TEST/CHECK macros live at global scope for terse use in test files.
-#define TEST(name)                                                             \
-  static void test_##name();                                                   \
-  struct Register_##name {                                                     \
-    Register_##name() { ::ui_test::register_test(#name, test_##name); }        \
-  } register_##name##_instance;                                                \
-  static void test_##name()
-
-#define CHECK(expr)                                                            \
-  ::ui_test::check((expr), #expr, __FILE__, __LINE__)
-
-#define CHECK_APPROX(a, b)                                                     \
-  do {                                                                         \
-    float _a = (a), _b = (b);                                                  \
-    ::ui_test::check(::ui_test::approx(_a, _b), #a " ~= " #b, __FILE__,        \
-                     __LINE__);                                                \
-    if (!::ui_test::approx(_a, _b))                                            \
-      fprintf(stderr, "        got %.2f vs %.2f\n", _a, _b);                   \
-  } while (0)

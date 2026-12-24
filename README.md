@@ -236,6 +236,7 @@ use `tools/web.mk` for raylib games.
 - [Resizing, scaling, pillarbox / letterbox](docs/letterboxing.md)
 - [Native macOS desktop integration](docs/macos-desktop.md) — app-side, by decision
 - [Wire-versioning policy](docs/wire-versioning.md)
+- [Unit tests](docs/unit_tests.md), and the [parallel e2e runner](docs/e2e_parallel_runner.md)
 - [Backlog](todo.md), [research](docs/roadmap.md), and [changelog](CHANGELOG.md)
 
 ## License

@@ -134,6 +134,7 @@ ALL_TESTS := \
 	color_value_test \
 	value_types_test \
 	value_types_none_test \
+	unit_test_setup_test \
 	color_palette_test \
 	color_palette_none_test \
 	wrappers_test \
