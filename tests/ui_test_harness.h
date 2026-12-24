@@ -3,8 +3,7 @@
 // (progress_bar_test, slider_test, stepper_test, tab_container_test, ...).
 //
 // Provides:
-//   - TEST/CHECK/CHECK_APPROX from src/unit_test.h, which games can
-//     include without dragging the UI in behind it
+//   - TEST/CHECK/CHECK_APPROX from src/unit_test.h
 //   - ImmTestHarness: builds a UIContext + layout root, runs autolayout with a
 //     deterministic text-measure stub (no font/GPU needed), and finds nodes by
 //     debug name
@@ -277,4 +276,3 @@ struct ImmTestHarness {
 };
 
 } // namespace ui_test
-

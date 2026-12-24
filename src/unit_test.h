@@ -1,16 +1,10 @@
 #pragma once
 
-// A unit-test registry small enough to include in every test file: TEST
-// cases, CHECK, a substring filter, and one line for main. It includes
-// nothing from afterhours, so a pure header's test stays a pure test.
-// This is the framework tests/ui_test_harness.h used to keep to itself.
-// Catch2 is still vendored for benchmarks and matchers; most tests
-// don't need its nineteen thousand lines in every translation unit.
+// Includes nothing from afterhours; docs/unit_tests.md has the contract.
 
 #include <cmath>
 #include <cstdio>
 #include <exception>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -51,7 +45,7 @@ inline TestRegistry *&active_registry() {
   static TestRegistry *registry = nullptr;
   return registry;
 }
-} // namespace detail
+}
 
 inline int TestRegistry::run(std::string_view suite, std::string_view filter,
                              std::FILE *out) {
@@ -117,7 +111,6 @@ inline int run_registered_tests(const char *suite) {
   return default_registry().run(suite);
 }
 
-// One optional argument: --list, or a substring only matching tests run.
 inline int run_registered_tests(const char *suite, int argc, char *argv[]) {
   std::string_view filter;
   for (int i = 1; i < argc; ++i) {
@@ -137,8 +130,8 @@ inline int run_registered_tests(const char *suite, int argc, char *argv[]) {
   return default_registry().run(suite, filter);
 }
 
-} // namespace unit_test
-} // namespace afterhours
+}
+}
 
 #ifndef TEST
 #define TEST(name)                                                             \
@@ -169,8 +162,7 @@ inline int run_registered_tests(const char *suite, int argc, char *argv[]) {
   } while (0)
 #endif
 
-// Layout tolerance, 1.5px, as the UI tests have always used it. CHECK_NEAR
-// says its epsilon out loud and suits everything else.
+// 1.5px layout tolerance; CHECK_NEAR elsewhere.
 #ifndef CHECK_APPROX
 #define CHECK_APPROX(a, b) CHECK_NEAR(a, b, 1.5f)
 #endif

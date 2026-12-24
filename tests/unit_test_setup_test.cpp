@@ -1,6 +1,4 @@
-// Deliberately includes nothing else from afterhours. A game testing a
-// pure header shouldn't pay for the UI, a backend, or Catch2 to say
-// CHECK, and this file stops compiling the day that stops being true.
+// Nothing else from afterhours: pure-header tests stay pure.
 #include <afterhours/src/unit_test.h>
 
 #include <cstdio>
@@ -19,7 +17,7 @@ struct Quiet {
     if (out) std::fclose(out);
   }
 };
-} // namespace
+}
 
 TEST(an_ordinary_test_reads_like_this) {
   CHECK(clamp_hunger(-4) == 0);

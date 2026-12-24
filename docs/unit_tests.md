@@ -1,11 +1,6 @@
-# Unit tests without a framework decision
+# Unit tests
 
-Most game tests need cases, checks, and an exit code. They don't need
-matchers, sections, or nineteen thousand lines of Catch2 in every
-translation unit, which is why so many files define their own `CHECK`
-and hand-write `main` instead. `src/unit_test.h` is that small framework
-once, and it includes nothing from afterhours, so testing a pure header
-doesn't drag in the UI or a backend.
+`src/unit_test.h` provides cases, checks, filtering, and an exit code without including afterhours or Catch2.
 
 ```cpp
 #include <afterhours/src/unit_test.h>
@@ -20,10 +15,6 @@ TEST(hunger_clamps_at_both_ends) {
 AFTERHOURS_UNIT_TEST_MAIN("hunger")
 ```
 
-That's the whole setup. Compile the file the way the game already
-compiles a test, with afterhours on the include path, and link only what
-the code under test needs — often nothing:
-
 ```sh
 clang++ -std=c++20 -Wall -Wextra -Ivendor tests/hunger_test.cpp -o output/hunger_test
 ./output/hunger_test            # everything
@@ -31,25 +22,8 @@ clang++ -std=c++20 -Wall -Wextra -Ivendor tests/hunger_test.cpp -o output/hunger
 ./output/hunger_test clamps     # substring filter
 ```
 
-A failed check prints the expression and the run keeps going, so one red
-case doesn't hide the rest. A throwing test counts as a failure rather
-than taking the binary down. Nothing passes vacuously: no registered
-tests or a filter that matches none exits 2, and a run whose tests made
-no checks exits 1.
+Failed checks continue; throws fail their case. No registered or matching tests exits 2, and no checks exits 1.
 
-`CHECK_NEAR(a, b, eps)` says its epsilon out loud. `CHECK_APPROX` keeps
-the 1.5-pixel layout tolerance this repo's UI tests have always used, so
-don't reach for it in simulation code by accident.
+`CHECK_NEAR(a, b, eps)` takes an explicit epsilon. `CHECK_APPROX` is the UI tests' 1.5-pixel layout tolerance.
 
-Two things this deliberately isn't. There's no fixture or setup/teardown
-machinery, because a struct with a constructor already is one, and no
-process isolation, because one binary per test file already gives you
-that. Catch2 stays vendored for the benchmarks and the rare test that
-wants matchers. Games with their own `CHECK` don't have to migrate
-anything to use this in a new file; the macros here step aside when a
-file already defined its own.
-
-This repo's UI harness is the first consumer rather than a second copy:
-`tests/ui_test_harness.h` re-exports this registry, so its tests keep
-their spelling while the framework itself no longer lives behind the
-renderer.
+There are no fixtures or process isolation: use a struct and one binary per file. Catch2 remains for benchmarks and matchers. Predefined `TEST`/`CHECK` macros step aside. `tests/ui_test_harness.h` re-exports this registry.
