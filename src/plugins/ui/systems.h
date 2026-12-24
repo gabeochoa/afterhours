@@ -1415,10 +1415,7 @@ struct HandleStrips : SystemWithUIContext<ui::HasStrip> {
     const bool inside = point.x >= world.rect.x && point.y >= world.rect.y &&
                         point.x < world.rect.x + world.rect.width &&
                         point.y < world.rect.y + world.rect.height;
-    // While held, hot is locked to this strip and the fraction clamps, so
-    // a scrub dragged past an end parks at that end instead of stopping.
-    // The clip check drops out for the same reason: the press already
-    // proved the pointer was on the strip when it started.
+    // Held scrubs clamp at the ends; the press proved it started here.
     strip.pointer_fraction =
         context->is_hot(entity.id) && (!clipped || strip.pointer_held) &&
                 extent > 0.f

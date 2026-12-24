@@ -1,6 +1,3 @@
-// Wordproc P09: #680's strip could draw a rail of marks, but the minimap
-// around it -- the viewport rectangle, what a press means, scrubbing --
-// was still every consumer's job.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/graphics.h>
@@ -15,9 +12,11 @@ using ui_test::ImmTestHarness;
 using ui_test::TestInputAction;
 
 namespace {
-// The strip test's rig: real hit resolution and HandleStrips after layout.
 struct Rig {
   ImmTestHarness h;
+  float offset = 0;
+  std::optional<float> answer;
+  bool scrubbing = false;
   UIContext<TestInputAction> &ctx() { return h.context(); }
   template <typename Build>
   void frame(Build &&build, float x, float y, bool down = false) {
@@ -44,6 +43,12 @@ struct Rig {
     EndUIContextManager<TestInputAction> end;
     end.for_each_with(h.context_entity(), ctx(), 0.f);
   }
+  // Input lands after layout, so the next build is the one that reads it.
+  template <typename Build>
+  void settle(Build &build, float x, float y, bool down = false) {
+    frame(build, x, y, down);
+    frame(build, x, y, down);
+  }
 };
 
 std::vector<StripItem<int>> lines(int n = 40, float h = 30) {
@@ -68,6 +73,16 @@ void draw_doc_line(const StripDraw &d, const StripItem<int> &line, size_t) {
                  heading ? Color{130, 190, 255, 255}
                          : Color{165, 172, 190, 255});
 }
+MinimapResult<int> show_map(Rig &r, const std::vector<StripItem<int>> &items,
+                            MinimapView view) {
+  auto m = minimap(r.ctx(), mk(r.h.root(), 0), Axis::Y, items, draw_doc_line,
+                   view, {}, map_config());
+  r.answer = m.scroll_to;
+  r.scrubbing = m.scrubbing;
+  if (r.answer)
+    r.offset = *r.answer;
+  return m;
+}
 void render(ImmTestHarness &h, bool batched) {
   FontManager fonts;
   fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
@@ -89,19 +104,18 @@ TEST(the_viewport_rect_is_the_visible_share) {
   const RectangleType map{100, 50, 90, 400};
   auto r = minimap_viewport_rect(map, Axis::Y, {1200, 0, 300});
   CHECK_APPROX(r.y, 50.f);
-  CHECK_APPROX(r.height, 100.f); // a quarter of the content
+  CHECK_APPROX(r.height, 100.f);
   r = minimap_viewport_rect(map, Axis::Y, {1200, 900, 300});
-  CHECK_APPROX(r.y + r.height, 450.f); // flush with the end
+  CHECK_APPROX(r.y + r.height, 450.f);
   r = minimap_viewport_rect(map, Axis::Y, {1200, 5000, 300});
-  CHECK_APPROX(r.y + r.height, 450.f); // clamped, not off the map
+  CHECK_APPROX(r.y + r.height, 450.f);
   r = minimap_viewport_rect(map, Axis::Y, {200, 0, 300});
-  CHECK_APPROX(r.height, 400.f); // it all fits, so it is all viewport
+  CHECK_APPROX(r.height, 400.f);
   CHECK(minimap_viewport_rect(map, Axis::Y, {0, 0, 300}).height == 0.f);
   CHECK(minimap_viewport_rect(map, Axis::Y, {1200, 0, 0}).height == 0.f);
   r = minimap_viewport_rect({10, 20, 400, 40}, Axis::X, {1200, 600, 300});
   CHECK_APPROX(r.x, 210.f);
   CHECK_APPROX(r.width, 100.f);
-  // Reading and applying a real scroll view.
   HasScrollView s;
   s.content_size = {500, 1200};
   s.viewport_size = {200, 300};
@@ -111,90 +125,52 @@ TEST(the_viewport_rect_is_the_visible_share) {
   CHECK_APPROX(v.offset, 600.f);
   apply_minimap_scroll(s, Axis::Y, 900);
   CHECK_APPROX(s.scroll_offset.y, 900.f);
-  CHECK_APPROX(s.scroll_offset.x, 40.f); // the other axis stays
+  CHECK_APPROX(s.scroll_offset.x, 40.f);
 }
 
 TEST(a_press_outside_jumps_and_the_drag_scrubs) {
   Rig r;
   auto items = lines();
-  float offset = 0;
-  std::optional<float> answer;
-  bool scrubbing = false;
-  const auto build = [&] {
-    auto m = minimap(r.ctx(), mk(r.h.root(), 0), Axis::Y, items, draw_doc_line,
-                     MinimapView{1200, offset, 300}, {}, map_config());
-    answer = m.scroll_to;
-    scrubbing = m.scrubbing;
-    if (answer)
-      offset = *answer; // the caller applies it, as a document would
-  };
-  r.frame(build, 140, 350, true); // 3/4 down: content 900
-  r.frame(build, 140, 350, true);
-  CHECK(answer.has_value());
-  CHECK_APPROX(offset, 750.f); // 900 centred in a 300 viewport
-  CHECK(scrubbing);
-  r.frame(build, 140, 250, true); // scrub back to the middle
-  r.frame(build, 140, 250, true);
-  CHECK_APPROX(offset, 450.f);
-  r.frame(build, 140, 900, true); // dragged far off the map: clamped
-  r.frame(build, 140, 900, true);
-  CHECK_APPROX(offset, 900.f);
-  r.frame(build, 140, -400, true);
-  r.frame(build, 140, -400, true);
-  CHECK_APPROX(offset, 0.f);
-  r.frame(build, 140, 250, false);
-  r.frame(build, 140, 250, false);
-  CHECK(!scrubbing);
-  CHECK_APPROX(offset, 0.f); // release moves nothing
+  const auto build = [&] { show_map(r, items, {1200, r.offset, 300}); };
+  r.settle(build, 140, 350, true);
+  CHECK(r.answer.has_value());
+  CHECK_APPROX(r.offset, 750.f);
+  CHECK(r.scrubbing);
+  r.settle(build, 140, 250, true);
+  CHECK_APPROX(r.offset, 450.f);
+  r.settle(build, 140, 900, true);
+  CHECK_APPROX(r.offset, 900.f);
+  r.settle(build, 140, -400, true);
+  CHECK_APPROX(r.offset, 0.f);
+  r.settle(build, 140, 250, false);
+  CHECK(!r.scrubbing);
+  CHECK_APPROX(r.offset, 0.f);
 }
 
 TEST(a_press_inside_grabs_where_it_took_hold) {
   Rig r;
   auto items = lines();
-  float offset = 300;
-  const auto build = [&] {
-    auto m = minimap(r.ctx(), mk(r.h.root(), 0), Axis::Y, items, draw_doc_line,
-                     MinimapView{1200, offset, 300}, {}, map_config());
-    if (m.scroll_to)
-      offset = *m.scroll_to;
-  };
-  // Content 450 is 150 into the viewport. The press must not move it.
-  r.frame(build, 140, 200, true);
-  r.frame(build, 140, 200, true);
-  CHECK_APPROX(offset, 300.f);
-  // Dragging 50 map pixels is 150 content pixels, from where it was held.
-  r.frame(build, 140, 250, true);
-  r.frame(build, 140, 250, true);
-  CHECK_APPROX(offset, 450.f);
+  r.offset = 300;
+  const auto build = [&] { show_map(r, items, {1200, r.offset, 300}); };
+  r.settle(build, 140, 200, true);
+  CHECK_APPROX(r.offset, 300.f);
+  r.settle(build, 140, 250, true);
+  CHECK_APPROX(r.offset, 450.f);
 }
 
 TEST(gaps_are_not_dead_and_an_unmeasured_view_answers_nothing) {
   Rig r;
   std::vector<StripItem<int>> sparse{{0, 30, 0}, {1170, 30, 39}};
-  float offset = 0;
-  std::optional<float> answer;
-  const auto build = [&] {
-    auto m = minimap(r.ctx(), mk(r.h.root(), 0), Axis::Y, sparse, draw_doc_line,
-                     MinimapView{1200, offset, 300}, {}, map_config());
-    answer = m.scroll_to;
-    if (answer)
-      offset = *answer;
-  };
-  r.frame(build, 140, 250, true); // the long gap between two marks
-  r.frame(build, 140, 250, true);
-  CHECK_APPROX(offset, 450.f);
+  const auto build = [&] { show_map(r, sparse, {1200, r.offset, 300}); };
+  r.settle(build, 140, 250, true);
+  CHECK_APPROX(r.offset, 450.f);
 
   Rig r2;
-  std::optional<float> none;
   const auto unmeasured = [&] {
-    auto m = minimap(r2.ctx(), mk(r2.h.root(), 0), Axis::Y, sparse, draw_doc_line,
-                     MinimapView{0, 0, 0}, {}, map_config());
-    none = m.scroll_to;
-    CHECK(m.strip.ent().has<HasStrip>());
+    CHECK(show_map(r2, sparse, {0, 0, 0}).strip.ent().has<HasStrip>());
   };
-  r2.frame(unmeasured, 140, 250, true);
-  r2.frame(unmeasured, 140, 250, true);
-  CHECK(!none.has_value());
+  r2.settle(unmeasured, 140, 250, true);
+  CHECK(!r2.answer.has_value());
 }
 
 TEST(the_map_and_viewport_render_in_both) {
@@ -269,7 +245,7 @@ TEST(render_two_viewport_positions_to_png) {
     s.viewport_size = {250, 480};
     s.content_size = {250, 1440};
     s.scroll_offset = s.scroll_target = {0, offset};
-    s.show_scrollbar = false; // the map is the bar here
+    s.show_scrollbar = false;
     minimap(h.context(), mk(screen.ent(), key++), Axis::Y, items, draw_doc_line,
             MinimapView{1440, offset, 480},
             MinimapOptions{.viewport_fill = Color{120, 180, 255, 46},
