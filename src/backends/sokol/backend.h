@@ -1179,8 +1179,7 @@ struct MetalPlatformAPI {
   static bool is_key_pressed_repeat(int key) {
     if (key <= 0 || key >= metal_detail::MAX_KEYS)
       return false;
-    // Repeat only, matching raylib. Callers that want either edge ask
-    // for both, which they couldn't do while this conflated them.
+    // Repeat only, matching raylib.
     return metal_detail::input_state().key_repeat[key];
   }
 

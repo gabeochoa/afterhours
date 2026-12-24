@@ -158,11 +158,7 @@ struct HandleKeyCommand : System<PendingE2ECommand> {
     }
 };
 
-// 'hold_key KEY' / 'release_key KEY' / 'repeat_key KEY': `key` only
-// taps, so held movement needs these. A held key stays down until
-// released or the test state resets, and each repeat_key is one OS-style
-// repeat of it -- holding Backspace is a hold plus as many repeats as
-// the script wants deleted.
+// hold_key / release_key / repeat_key (one OS repeat each).
 struct HandleHoldKeyCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {

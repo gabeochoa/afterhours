@@ -1,10 +1,3 @@
-// key_repeat_test.cpp
-// Type a note, then hold Backspace. Characters already reach input:: on
-// main, so the note was never the problem; the repeat query was, because
-// an injected first press answered as a repeat too and there was no way
-// to inject a real one. Each frame below says what press, repeat, the
-// collector, and the text field each saw.
-
 #define AFTERHOURS_NO_IMM_TEXT_INPUT
 
 #include <cstdio>
@@ -39,7 +32,6 @@ int main() {
   std::printf("  typed a note         text '%s'\n", note.text().c_str());
   check(note.text() == "stone", "injected characters type through input::");
 
-  // A frame of Backspace: reset, ask every door, then let the field run.
   auto frame = [&](const char *label) {
     ti::reset_frame();
     const bool press = input::is_key_pressed(keys::BACKSPACE);
@@ -80,7 +72,6 @@ int main() {
   check(!edges.first && !edges.second && note.text() == "s",
         "nothing deletes after the release");
 
-  // A repeat in flight when the hold ends belonged to that hold.
   ti::reset_all();
   inj::set_key_down(keys::A);
   ti::reset_frame();
@@ -90,7 +81,6 @@ int main() {
   check(!input::is_key_pressed_repeat(keys::A),
         "releasing cancels a repeat that hadn't landed");
 
-  // Every reader in a repeat frame sees it, like a press.
   ti::reset_all();
   inj::set_key_down(keys::A);
   ti::reset_frame();
@@ -101,8 +91,6 @@ int main() {
   ti::reset_frame();
   check(!inj::consume_repeat(keys::A), "and it's spent after that frame");
 
-  // The collector keeps the two lists apart now, which is what
-  // pressed_or_repeat was always supposed to be reading.
   {
     ti::reset_all();
     Entity entity;
