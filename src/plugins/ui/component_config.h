@@ -60,6 +60,18 @@ struct SliderStyle {
 };
 enum struct IconPosition { Left, Right };
 
+/// Trailing text for a labelled row or button: a count, a shortcut, a
+/// price, a best time. The label takes the space that is left and truncates
+/// first, so the meta keeps its full measured width and the two never
+/// overlap. Colour unset means the theme's muted font; the meta shares the
+/// label's face and size.
+struct LabelMeta {
+  std::string text;
+  float gap = 16.f;
+  std::optional<Color> color;
+  bool operator==(const LabelMeta &) const = default;
+};
+
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;
   ComponentSize size = ComponentSize(pixels(default_component_size.x),
@@ -198,6 +210,7 @@ struct ComponentConfig {
   colors::FontWeight font_weight = colors::FontWeight::Regular;
   std::vector<TextSpan> styled_label; // multi-color runs (see with_styled_label)
   bool rich_label = false; // label carries [kind:name] tokens
+  std::optional<LabelMeta> label_meta;
   Size font_size = TypographyScale::base();
   // Auto-fit is opt-in via with_autofit(); the type scale is the default.
   bool font_size_explicitly_set = true;
@@ -1080,6 +1093,24 @@ struct ComponentConfig {
     return *this;
   }
 
+  /// Put trailing meta on the far edge of a labelled widget:
+  /// `Save game .......... Ctrl+S`. The label expands into what the meta
+  /// leaves and truncates there (ask for TextOverflow::Ellipsis to see the
+  /// dots; Wrap becomes Ellipsis, since a slot is one line), while the meta
+  /// is sized to its text and never crushed. RTL mirroring flips the pair
+  /// with the rest of the row. A widget with no label ignores it, as does anything that is not a div or a button.
+  ComponentConfig &with_meta(LabelMeta meta) {
+    label_meta = std::move(meta);
+    return *this;
+  }
+  ComponentConfig &with_meta(std::string_view text, float gap = 16.f) {
+    return with_meta(LabelMeta{std::string(text), gap, std::nullopt});
+  }
+  ComponentConfig &with_meta(std::string_view text, Color color,
+                             float gap = 16.f) {
+    return with_meta(LabelMeta{std::string(text), gap, color});
+  }
+
   /// Set only the font size, leaving the font name to be resolved from
   /// the default font. Use this when you want a custom size but the
   /// theme/default font name.
@@ -1635,6 +1666,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.text_stroke_config = overrides.text_stroke_config;
     if (!overrides.styled_label.empty())
       if (merged.styled_label != overrides.styled_label) merged.styled_label = overrides.styled_label;
+    if (overrides.label_meta.has_value())
+      merged.label_meta = overrides.label_meta;
 
     // Interaction
     if (overrides.cursor_type.has_value())
