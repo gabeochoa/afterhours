@@ -556,23 +556,27 @@ struct EntityCollection {
       return;
     ++version;
 
+    Entities dropped;
     for (const auto &entity : temp_entities) {
       if (!entity)
         continue;
       if (entity->cleanup) {
-        // Dropped here rather than reaching cleanup()'s sweep, so this is the
-        // only place its slot and singleton registrations can be released.
-        for (auto it = singletonMap.begin(); it != singletonMap.end();)
-          it = it->second == entity.get() ? singletonMap.erase(it) : ++it;
-        invalidate_entity_slot_if_any(entity);
-        if (owns(*entity))
-          detail::free_entity_id(entity->id);
+        dropped.push_back(entity);
         continue;
       }
       entities_DO_NOT_USE.push_back(entity);
       assign_slot_to_entity(entity);
     }
     temp_entities.clear();
+    // Dropped here rather than reaching cleanup()'s sweep. Retire them only
+    // once both lists are consistent, and keep the old no-pool behaviour.
+    if (!dropped.empty()) {
+      std::unordered_set<Entity *> singleton_entities = singleton_entity_set();
+      for (auto &entity : dropped)
+        retire_removed_entity(std::move(entity), singleton_entities,
+                              /*destroy_components=*/false,
+                              /*pool_entity=*/false);
+    }
   }
 
   template <typename Component> void registerSingleton(Entity &ent) {
@@ -716,15 +720,12 @@ private:
 
   // Finish removing one entity both sweeps share: deregister its
   // singletons, stale its handle, free its id, and pool the shell.
-  // `destroy_components` is what separates level cleanup from cleanup().
-  // The ordinary sweep leaves components on the pooled shell until
-  // recycle, which is fine for one dead entity and wrong for a level,
-  // whose component destructors have to run in the destroy phase rather
-  // than whenever some later load happens to reuse the shell.
+  // Level cleanup destroys every component. The ordinary sweep destroys
+  // only destroy_on_cleanup components and pools the rest untouched.
   void retire_removed_entity(
       EntityType removed,
       std::unordered_set<Entity *> &singleton_entities,
-      bool destroy_components) {
+      bool destroy_components, bool pool_entity = true) {
     if (!removed)
       return;
     // Remove any singleton registrations pointing at this entity,
@@ -740,18 +741,21 @@ private:
       }
       singleton_entities.erase(removed_ptr);
     }
-    // An alias collection only drops its reference. Destroying components,
-    // pooling, or freeing the ID could recycle an entity its owner has live.
+    permanent_ids.erase(removed->id);
+    invalidate_entity_slot_if_any(removed);
+    // An alias collection only drops its local references above. Destroying
+    // components, pooling, or freeing the ID could recycle a live entity.
     const bool owned = owns(*removed);
-    if (destroy_components && owned) {
+    if (owned && destroy_components) {
       removed->clear_components();
       removed->tags.reset();
       removed->level_scope_id = NO_LEVEL_SCOPE;
+    } else if (owned) {
+      removed->destroy_cleanup_components();
     }
-    invalidate_entity_slot_if_any(removed);
     if (owned) {
       detail::free_entity_id(removed->id);
-      if (entity_pool_.size() < max_pool_size_)
+      if (pool_entity && entity_pool_.size() < max_pool_size_)
         entity_pool_.push_back(std::move(removed));
     }
   }
@@ -796,6 +800,7 @@ public:
 
     // Stable compaction: survivors keep their relative order. Read cursor
     // scans, write cursor packs, and the tail is dropped once at the end.
+    Entities removed;
     std::size_t write = 0;
     for (std::size_t read = 0; read < entities.size(); ++read) {
       const auto &sp = entities[read];
@@ -805,10 +810,15 @@ public:
         ++write;
         continue;
       }
-      retire_removed_entity(std::move(entities[read]), singleton_entities,
-                            /*destroy_components=*/false);
+      if (sp)
+        removed.push_back(std::move(entities[read]));
     }
     entities.resize(write);
+    // A destructor can create a temp entity or read the survivors, so it
+    // runs after compaction rather than through a list with moved-from holes.
+    for (auto &sp : removed)
+      retire_removed_entity(std::move(sp), singleton_entities,
+                            /*destroy_components=*/false);
   }
 
   // Destroy only the entities one level load created, in both lists, and
