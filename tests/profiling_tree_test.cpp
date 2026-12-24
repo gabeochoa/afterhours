@@ -1,6 +1,3 @@
-// The profiler's tree (toss): every sample names the whole chain that
-// enclosed it, so a renderer can fold branches instead of guessing whose
-// cost a hot row is.
 #define AFTERHOURS_ENABLE_PROFILING 1
 #include <afterhours/src/plugins/profiling.h>
 #include <afterhours/src/plugins/e2e_testing/perf_commands.h>
@@ -49,8 +46,6 @@ int main() {
     }
     { p::ScopedZone render("render", SystemPhase::Render); }
   }
-  // The same leaf under the same parent name in two branches. A parent
-  // name alone merges these, which is the case the chain exists for.
   {
     p::ScopedZone a("alpha");
     p::ScopedZone x("shared");
@@ -61,14 +56,12 @@ int main() {
     p::ScopedZone x("shared");
     p::ScopedZone leaf("leaf");
   }
-  // An exception unwinding through a zone still records it, parent and all.
   try {
     p::ScopedZone outer("outer");
     p::ScopedZone inner("throwing");
     throw std::runtime_error("boom");
   } catch (const std::runtime_error &) {
   }
-  // Unbalanced on purpose: the child outlives the scope that enclosed it.
   {
     auto parent = std::make_unique<p::ScopedZone>("short_lived");
     auto child = std::make_unique<p::ScopedZone>("survivor");
@@ -125,7 +118,6 @@ int main() {
             beta->children[0].children.size() == 1,
         "each shared branch keeps its own leaf");
 
-  // A parent that didn't survive shouldn't take its child with it.
   p::Snapshot orphaned;
   p::SystemSample orphan;
   orphan.name = "orphan";
@@ -152,7 +144,6 @@ int main() {
   check(collapsed.find("frame;Update;frame;update;physics") != std::string::npos,
         "collapsed stacks name the whole chain");
 
-  // Stopped means stopped: no chain is built for nobody.
   collector.stop();
   { p::ScopedZone quiet("quiet"); }
   collector.end_frame(16);

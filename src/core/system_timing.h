@@ -32,17 +32,10 @@ namespace afterhours {
 enum struct SystemPhase;
 namespace profiling::detail {
 using Clock = std::chrono::steady_clock;
-// One zone that was open when another opened. Copied rather than
-// pointed at, because a heap scope can outlive the scope that enclosed
-// it: RAII nesting is the convention, not a guarantee, and a profiler
-// shouldn't be the thing that turns odd lifetime into a dangling read.
 struct EnclosingZone {
     std::string name;
     SystemPhase phase;
 };
-// One finished scope. The whole enclosing chain rides along, outermost
-// first, not just the immediate parent: the same leaf under two
-// different grandparents is two rows, and a name alone merges them.
 struct Sample {
     std::string_view name;
     SystemPhase phase{};
@@ -98,9 +91,6 @@ struct TimingScope {
             active |= tokens[i] != 0;
         }
         if (!active) return;
-        // Only when somebody is recording. A stopped collector leaves a
-        // scope at one thread-local test, which is what lets zones stay
-        // in a frame permanently.
         enclosing.reserve(open().size());
         for (TimingScope *scope : open())
             enclosing.push_back({std::string(scope->name), scope->phase});
@@ -110,10 +100,6 @@ struct TimingScope {
     ~TimingScope() {
         if (!active) return;
         const double elapsed = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
-        // Remove this scope wherever it sits. Popping the back assumes
-        // scopes close in the order they opened, and an unbalanced heap
-        // scope would leave a dead pointer on the stack for the next root
-        // to adopt as its parent.
         auto &scopes = open();
         for (std::size_t i = scopes.size(); i > 0; --i) {
             if (scopes[i - 1] != this) continue;

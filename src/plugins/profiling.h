@@ -25,22 +25,26 @@ struct Options {
     double spike_threshold_ms = 0;
     std::size_t spike_capacity = 4;
 };
-// A zone by name and phase, since the same name can run in two phases.
 struct ZoneRef {
     std::string name;
     SystemPhase phase = SystemPhase::Update;
     bool operator==(const ZoneRef &) const = default;
 };
+namespace detail {
+template <typename Zones>
+std::string chain_key(const Zones &zones, const ZoneRef *leaf = nullptr) {
+    std::string key;
+    const auto add = [&](const auto &zone) {
+        key += std::to_string(static_cast<int>(zone.phase)) + ':' + zone.name + '\x1f';
+    };
+    for (const auto &zone : zones) add(zone);
+    if (leaf) add(*leaf);
+    return key;
+}
+} // namespace detail
 struct SystemSample {
     std::string name;
     SystemPhase phase = SystemPhase::Update;
-    // Who enclosed it, outermost first, and the immediate one by name
-    // for a renderer that only wants an indent. Toss's old profiler
-    // nested systems under the frame and let you fold branches; a flat
-    // sorted table is fine for finding a hot system and useless for
-    // saying whose cost it is. The whole chain matters, not just the
-    // parent: "leaf" under A>X and under B>X are two rows here, where
-    // a parent name alone merges them into one.
     std::vector<ZoneRef> enclosing;
     std::string parent;
     int depth = 0;
@@ -125,25 +129,11 @@ struct ProfileNode {
     std::vector<ProfileNode> children;
 };
 
-// The tree a renderer can fold, roots and children dearest first.
-// Totals stay inclusive, which is what a tree wants and exactly what a
-// flat sum must not do. A row whose parent didn't survive -- capacity,
-// a hand-built snapshot, a selection that filtered it -- becomes a root
-// rather than disappearing, since losing a cost is worse than showing
-// it at the wrong indent.
+// Inclusive totals; orphaned rows become roots.
 inline std::vector<ProfileNode> build_tree(const Snapshot &snapshot) {
     const auto identity = [](const std::vector<ZoneRef> &chain,
                              const ZoneRef *leaf = nullptr) {
-        std::string key;
-        const auto add = [&](const ZoneRef &zone) {
-            key += std::to_string(static_cast<int>(zone.phase));
-            key += ':';
-            key += zone.name;
-            key += '\x1f';
-        };
-        for (const auto &zone : chain) add(zone);
-        if (leaf) add(*leaf);
-        return key;
+        return detail::chain_key(chain, leaf);
     };
     std::map<std::string, std::size_t> at;
     for (std::size_t i = 0; i < snapshot.systems.size(); ++i) {
@@ -187,9 +177,6 @@ inline std::string snapshot_to_collapsed(const Snapshot &snapshot) {
         return name;
     };
     for (const auto &sample : snapshot.systems) {
-        // The whole chain, so a flamegraph puts a leaf under the branch
-        // it actually ran in. These stay inclusive totals, as they were:
-        // self time is #670's, and inventing it twice would help nobody.
         std::string stack = "frame;" + std::string(phase_name(sample.phase));
         for (const auto &zone : sample.enclosing) stack += ";" + clean(zone.name);
         totals[stack + ";" + clean(sample.name)] += sample.total_ms;
@@ -425,14 +412,8 @@ class Collector {
         process_time_ = now;
     }
     void record(const detail::Sample &sample) {
-        std::string chain;
-        if (sample.enclosing)
-            for (const auto &zone : *sample.enclosing) {
-                chain += std::to_string(static_cast<int>(zone.phase));
-                chain += ':';
-                chain += zone.name;
-                chain += '\x1f';
-            }
+        const std::string chain =
+            sample.enclosing ? detail::chain_key(*sample.enclosing) : "";
         auto it = systems_.find(KeyView{sample.name, sample.phase, chain});
         if (it == systems_.end()) {
             if (systems_.size() >= options_.max_systems) { ++dropped_; return; }
