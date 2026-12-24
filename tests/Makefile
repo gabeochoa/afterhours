@@ -706,9 +706,7 @@ $(RAYLIB_BINS): LDFLAGS_T  = $(LDFLAGS_RAYLIB)
 
 $(OUT)/crash_handler_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__
 $(OUT)/crash_handler_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
-# Same sim, plus the paths its Node probe needs: the header holding the
-# EM_ASM blocks and the probe that runs them. Absolute, since the binary is
-# run from wherever make was called.
+# Absolute probe paths: the binary runs from wherever make was called.
 $(OUT)/telemetry_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__ -DAFTERHOURS_TELEMETRY_HEADER='"$(AFTERHOURS_ROOT)/src/plugins/telemetry_transport.h"' -DAFTERHOURS_TELEMETRY_PROBE='"$(CURDIR)/web_sim/telemetry_js_probe.mjs"'
 $(OUT)/telemetry_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
 

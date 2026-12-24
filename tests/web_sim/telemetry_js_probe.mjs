@@ -1,20 +1,5 @@
-// telemetry_js_probe.mjs
-// Runs the exact JavaScript inside telemetry_transport.h's EM_ASM blocks.
-//
-// The web sim's EM_ASM macro is variadic and throws everything away, which is
-// the only thing a C++ mock can do with JS that contains commas. Compiling
-// the Emscripten arm therefore proves the C++ around the blocks and nothing
-// inside them -- not the JS syntax, and not that $0/$1/$2 line up with the
-// arguments after them. This probe closes that half: it pulls each block out
-// of the header by balancing braces, checks the C++ argument list that
-// follows it, then executes the JS with a stub fetch and localStorage.
-//
-// It's still not a browser. UTF8ToString is the identity here, stringToUTF8
-// records what it was handed instead of writing wasm memory, and nothing
-// proves a real fetch accepts the options. What it does prove is that the
-// code parses, calls what it means to call, and swallows what it means to
-// swallow.
-//
+// Runs the exact JS in telemetry_transport.h's EM_ASM blocks, which the web
+// sim mock discards. Stub fetch/localStorage; still not a browser.
 //   node telemetry_js_probe.mjs <header> <headers-json from the C++ test>
 
 import { readFileSync } from "node:fs";
@@ -30,8 +15,6 @@ function check(ok, what) {
   else console.error(`  FAIL: ${what}`);
 }
 
-// Every EM_ASM block: the JS between its outer braces, and the C++ arguments
-// between those braces and the closing paren.
 function emAsmBlocks(text) {
   const blocks = [];
   for (let at = text.indexOf("EM_ASM("); at !== -1;
@@ -72,8 +55,6 @@ const getBlock = blocks.find((b) => b.js.includes("getItem"));
 const setBlock = blocks.find((b) => b.js.includes("setItem"));
 check(!!fetchBlock && !!getBlock && !!setBlock, "fetch, getItem and setItem");
 
-// The binding between $n and the C++ that follows is invisible to both
-// compilers, so it's spelled out here.
 check(
   JSON.stringify(fetchBlock.args) ===
     JSON.stringify([
@@ -93,8 +74,6 @@ check(
   `setItem args are key, id (got ${setBlock.args})`,
 );
 
-// $0 is a legal JS identifier, which is why Emscripten's placeholders can be
-// bound as parameters and the block run unmodified.
 function runBlock(block, $, globals) {
   const names = Object.keys(globals);
   const fn = new Function("$0", "$1", "$2", ...names, block.js);
@@ -102,7 +81,6 @@ function runBlock(block, $, globals) {
 }
 const UTF8ToString = (s) => s;
 
-// --- fetch -----------------------------------------------------------------
 {
   const calls = [];
   const globals = {
@@ -122,8 +100,6 @@ const UTF8ToString = (s) => s;
   check(call?.options.method === "POST", "method is POST");
   check(call?.options.body === body, "$1 is the body, unmodified");
   check(call?.options.keepalive === true, "keepalive, so a quit batch survives");
-  // The headers the C++ test actually produced, parsed by the JS that will
-  // parse them in a browser.
   check(
     call?.options.headers["Content-Type"] === "application/json",
     "content type survives JSON.parse",
@@ -134,7 +110,6 @@ const UTF8ToString = (s) => s;
   );
 }
 
-// A rejected fetch and a throwing one both have to stay inside telemetry.
 {
   let unhandled = false;
   process.once("unhandledRejection", () => (unhandled = true));
@@ -151,7 +126,6 @@ const UTF8ToString = (s) => s;
         throw new Error("no network at all");
       },
     });
-    // Malformed headers would throw inside JSON.parse, before fetch.
     runBlock(fetchBlock, ["u", "b", "not json"], {
       ...base,
       fetch: () => Promise.resolve(),
@@ -164,7 +138,6 @@ const UTF8ToString = (s) => s;
   check(!unhandled, "a rejected fetch isn't an unhandled rejection");
 }
 
-// --- localStorage ----------------------------------------------------------
 {
   const store = new Map();
   const written = [];
@@ -178,7 +151,6 @@ const UTF8ToString = (s) => s;
     stringToUTF8: (s, buf, size) => written.push({ s, buf, size }),
   };
 
-  // Nothing stored: the C++ side gets an empty string and mints an id.
   runBlock(getBlock, ["BUF", "testgame_install_id"], globals);
   check(written.length === 1 && written[0].s === "", "a missing key reads as empty");
   check(written[0].buf === "BUF" && written[0].size === 512,
@@ -190,8 +162,6 @@ const UTF8ToString = (s) => s;
   runBlock(getBlock, ["BUF", "testgame_install_id"], globals);
   check(written.at(-1).s === id, "and the next launch reads it back");
 
-  // Private browsing and a full quota both throw. Neither may stop a game
-  // from starting, and the id simply doesn't persist.
   const hostile = {
     ...globals,
     localStorage: {

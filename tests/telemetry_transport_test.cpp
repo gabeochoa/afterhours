@@ -1,16 +1,6 @@
-// telemetry_transport_test.cpp
-// The client, the JSON, and one real post. Most checks run against
-// CaptureTransport with an injected clock, which is the point of the split:
-// batching, retries and consent shouldn't need a network to prove. Two
-// checks do use the vendored httplib sender against a loopback server this
-// test starts itself, because "post" is exactly the claim a fake can't make.
-// Nothing leaves the machine and there's no endpoint here but 127.0.0.1.
-//
-// Build (from tests/):  make telemetry_transport_test
-
+// Capture transport for policy, one real httplib post to 127.0.0.1.
 #include <afterhours/src/plugins/telemetry_transport.h>
-// The GET plugin too: both must fit in one TU. This order is the one an
-// HTTPS build needs, since telemetry.h includes httplib without OpenSSL.
+// Both telemetry headers must fit one TU; this is the HTTPS-safe order.
 #include <afterhours/src/plugins/telemetry.h>
 
 #include <atomic>
@@ -37,7 +27,6 @@ static void check(bool cond, const char *expr, const char *file, int line) {
 }
 #define CHECK(expr) check((expr), #expr, __FILE__, __LINE__)
 
-// A client wired to a capture transport and a clock the test moves by hand.
 struct Harness {
   std::int64_t now = 1000000;
   tt::CaptureTransport *capture = nullptr;
@@ -85,7 +74,7 @@ void test_batching_and_json_shape() {
                            "018f2e3a-7b4c-7def-8abc-def012345678"});
   for (int i = 0; i < 7; i++)
     h.client->track("e" + std::to_string(i));
-  CHECK(h.capture->requests.empty()); // tracking alone sends nothing
+  CHECK(h.capture->requests.empty());
   CHECK(h.client->flush());
   CHECK(h.capture->requests.size() == 3);
   CHECK(h.events_in(0) == 3 && h.events_in(1) == 3 && h.events_in(2) == 1);
@@ -106,7 +95,6 @@ void test_batching_and_json_shape() {
   CHECK(body["session_id"].get<std::string>() ==
         "018f2e3a-7b4c-7def-8abc-def012345678");
   CHECK(body["events"][0]["ts"].get<std::int64_t>() == 1000000);
-  // Empty props serialize as an object, not null or an absent key.
   CHECK(body["events"][0]["props"].is_object());
 }
 
@@ -131,16 +119,13 @@ void test_typed_props_keep_their_types() {
   CHECK(props["name"].get<std::string>() == "lobby \"quoted\" \\ tab\t");
   CHECK(props["score"].is_number_integer() &&
         props["score"].get<std::int64_t>() == -1200);
-  // Past 2^53, where a double would have quietly rounded it.
   CHECK(props["big"].get<std::int64_t>() == 9007199254740993LL);
   CHECK(props["seconds"].is_number_float() &&
         props["seconds"].get<double>() == 12.5);
   CHECK(props["first"].is_boolean() && props["first"].get<bool>());
-  // JSON has no NaN or infinity, and 0.0 would read as a real measurement.
   CHECK(props["missing"].is_null() && props["huge"].is_null());
   CHECK(props["event_data"]["buckets"].size() == 3);
   CHECK(props["event_data"]["buckets"][2].get<std::int64_t>() == 9);
-  // Booleans and numbers aren't quoted on the wire.
   CHECK(raw.find("\"first\":true") != std::string::npos);
   CHECK(raw.find("\"score\":-1200") != std::string::npos);
 }
@@ -167,13 +152,10 @@ void test_failure_keeps_the_batch_and_backs_off() {
   h.client->track("c");
   h.capture->result = false;
   CHECK(!h.client->flush());
-  // One post tried, nothing lost, and the third event wasn't attempted
-  // while the backend is down.
   CHECK(h.capture->requests.size() == 1);
   CHECK(h.client->queued_count() == 3 && h.client->dropped_events() == 0);
   CHECK(h.client->retry_at_ms() == h.now + 1000);
 
-  // The automatic path respects backoff even though the interval elapsed.
   h.client->update(10.f);
   CHECK(h.capture->requests.size() == 1);
   h.now += 999;
@@ -182,11 +164,8 @@ void test_failure_keeps_the_batch_and_backs_off() {
   h.now += 1;
   h.client->update(10.f);
   CHECK(h.capture->requests.size() == 2);
-  // Second consecutive failure doubles the wait.
   CHECK(h.client->retry_at_ms() == h.now + 2000);
 
-  // Backend back: an explicit flush doesn't wait out the backoff, and the
-  // retained events go first, in order.
   h.capture->result = true;
   CHECK(h.client->flush());
   CHECK(h.capture->requests.size() == 4);
@@ -204,7 +183,6 @@ void test_attempts_run_out_and_the_queue_moves_on() {
   h.capture->result = false;
   for (int i = 0; i < 3; i++)
     CHECK(!h.client->flush());
-  // a and b used their three attempts. c never got one, so it survives.
   CHECK(h.client->dropped_events() == 2);
   CHECK(h.client->queued_count() == 1);
   h.capture->result = true;
@@ -219,7 +197,7 @@ void test_queue_cap_drops_the_oldest() {
   CHECK(h.client->queued_count() == 3 && h.client->dropped_events() == 2);
   CHECK(h.client->flush());
   CHECK(h.event_name(0, 0) == "e2" && h.event_name(0, 2) == "e4");
-  h.client->track(""); // no name, no event
+  h.client->track("");
   CHECK(h.client->queued_count() == 0);
 }
 
@@ -232,7 +210,7 @@ void test_update_flushes_on_interval_or_a_full_batch() {
   CHECK(h.capture->requests.size() == 1);
   h.client->track("b");
   h.client->track("c");
-  h.client->update(0.016f); // a full batch doesn't wait out the interval
+  h.client->update(0.016f);
   CHECK(h.capture->requests.size() == 2);
 }
 
@@ -256,7 +234,6 @@ void test_install_id_survives_restarts() {
     CHECK(h.client->session_id() != first_session);
     CHECK(!h.client->first_start());
   }
-  // A truncated or edited file isn't somebody's permanent id.
   { std::ofstream(path) << "12345678\n"; }
   {
     Harness h(tt::Config{.install_id_path = path});
@@ -264,7 +241,7 @@ void test_install_id_survives_restarts() {
     CHECK(UUID::parse(h.client->install_id()).has_value());
     CHECK(h.client->first_start());
   }
-  { std::ofstream(path) << first << "  \r\n"; } // trailing whitespace
+  { std::ofstream(path) << first << "  \r\n"; }
   {
     Harness h(tt::Config{.install_id_path = path});
     CHECK(h.client->install_id() == first);
@@ -280,7 +257,7 @@ void test_disabled_client_touches_nothing() {
   h.client->track_game_started();
   CHECK(h.client->queued_count() == 0 && h.capture->requests.empty());
   CHECK(h.client->install_id().empty() && h.client->session_id().empty());
-  CHECK(!std::filesystem::exists(path)); // no id written before consent
+  CHECK(!std::filesystem::exists(path));
 
   h.client->set_enabled(true);
   CHECK(std::filesystem::exists(path));
@@ -289,11 +266,10 @@ void test_disabled_client_touches_nothing() {
   CHECK(h.event_name(0, 0) == "game_started");
   CHECK(h.last_body()["events"][0]["props"]["first_start"].get<bool>());
 
-  // Refusing later drops what's queued, not just what's sent.
   h.client->track("b");
   h.client->set_enabled(false);
   CHECK(h.client->queued_count() == 0);
-  CHECK(h.client->flush()); // nothing queued, nothing to fail
+  CHECK(h.client->flush());
   CHECK(h.capture->requests.size() == 1);
   std::filesystem::remove_all(dir);
 }
@@ -306,9 +282,9 @@ void test_game_quit_sends_once_with_duration() {
   h.now += 90500;
   h.client->track("mid");
   h.client->track_game_quit();
-  h.client->track_game_quit(); // every exit path calls it
+  h.client->track_game_quit();
   CHECK(h.capture->requests.size() == 2);
-  CHECK(h.events_in(1) == 2); // the queued event rides along
+  CHECK(h.events_in(1) == 2);
   const Json quit = h.last_body()["events"][1];
   CHECK(quit["event"].get<std::string>() == "game_quit");
   CHECK(quit["props"]["duration_s"].get<double>() == 90.5);
@@ -322,10 +298,10 @@ void test_oversized_props_shed_event_data_first() {
   const tt::Event with_data{
       .name = "e",
       .ts_ms = 1,
-      .props = {{"score", std::int64_t{5}}, {"event_data", tt::prop_json(big)}}};
+      .props = {{"score", std::int64_t{5}}, {"event_data", big}}};
   CHECK(Json::parse(tt::batch_to_json(ctx, {with_data}))["events"][0]
             ["props"]
-                .contains("event_data")); // no limit by default
+                .contains("event_data"));
   const Json trimmed =
       Json::parse(tt::batch_to_json(ctx, {with_data}, 500))["events"][0]
                   ["props"];
@@ -350,8 +326,6 @@ void test_missing_game_id_or_provider_disables() {
 }
 
 #ifdef AFTERHOURS_TELEMETRY_HAS_HTTPLIB
-// A real server on 127.0.0.1, so the sender's bytes get checked where they
-// land rather than where they were built.
 struct Loopback {
   httplib::Server server;
   std::thread thread;
@@ -424,14 +398,12 @@ void test_server_error_and_dead_port_keep_the_queue() {
   tt::Client client(tt::Config{.game_id = "g", .max_send_attempts = 2},
                     tt::make_http_json_provider(server.url()));
   client.track("a");
-  CHECK(!client.flush()); // 500 isn't a hand-off
+  CHECK(!client.flush());
   CHECK(server.count() == 1 && client.queued_count() == 1);
   server.status = 200;
   CHECK(client.flush());
   CHECK(client.queued_count() == 0 && client.dropped_events() == 0);
 
-  // Nothing listening: a connection failure takes the same path. Bind a
-  // port, learn its number, then close it.
   std::string dead_url;
   { Loopback gone; dead_url = gone.url(); }
   tt::Client dead(tt::Config{.game_id = "g"},
@@ -457,8 +429,6 @@ void test_url_parsing() {
   CHECK(tt::HttpLibTransport::is_loopback("127.3.4.5"));
   CHECK(!tt::HttpLibTransport::is_loopback("1270.0.0.1.example.invalid"));
 
-  // Without an OpenSSL build an https endpoint sends nothing and says so.
-  // The request never leaves the machine either way: .invalid can't resolve.
 #ifndef CPPHTTPLIB_OPENSSL_SUPPORT
   tt::HttpLibTransport transport;
   CHECK(!transport.post(tt::Request{.url = "https://example.invalid/c",
@@ -468,50 +438,25 @@ void test_url_parsing() {
 #endif
 
 int main() {
-  printf("=== Telemetry transport tests ===\n\n");
-  struct T {
-    const char *n;
-    void (*f)();
-  };
-  T tests[] = {
-      {"batching_and_json_shape", test_batching_and_json_shape},
-      {"typed_props_keep_their_types", test_typed_props_keep_their_types},
-      {"bad_utf8_costs_one_prop_not_the_batch",
-       test_bad_utf8_costs_one_prop_not_the_batch},
-      {"failure_keeps_the_batch_and_backs_off",
-       test_failure_keeps_the_batch_and_backs_off},
-      {"attempts_run_out_and_the_queue_moves_on",
-       test_attempts_run_out_and_the_queue_moves_on},
-      {"queue_cap_drops_the_oldest", test_queue_cap_drops_the_oldest},
-      {"update_flushes_on_interval_or_a_full_batch",
-       test_update_flushes_on_interval_or_a_full_batch},
-      {"install_id_survives_restarts", test_install_id_survives_restarts},
-      {"disabled_client_touches_nothing", test_disabled_client_touches_nothing},
-      {"game_quit_sends_once_with_duration",
-       test_game_quit_sends_once_with_duration},
-      {"oversized_props_shed_event_data_first",
-       test_oversized_props_shed_event_data_first},
-      {"missing_game_id_or_provider_disables",
-       test_missing_game_id_or_provider_disables},
+  test_batching_and_json_shape();
+  test_typed_props_keep_their_types();
+  test_bad_utf8_costs_one_prop_not_the_batch();
+  test_failure_keeps_the_batch_and_backs_off();
+  test_attempts_run_out_and_the_queue_moves_on();
+  test_queue_cap_drops_the_oldest();
+  test_update_flushes_on_interval_or_a_full_batch();
+  test_install_id_survives_restarts();
+  test_disabled_client_touches_nothing();
+  test_game_quit_sends_once_with_duration();
+  test_oversized_props_shed_event_data_first();
+  test_missing_game_id_or_provider_disables();
 #ifdef AFTERHOURS_TELEMETRY_HAS_HTTPLIB
-      {"real_post_to_loopback", test_real_post_to_loopback},
-      {"server_error_and_dead_port_keep_the_queue",
-       test_server_error_and_dead_port_keep_the_queue},
-      {"url_parsing", test_url_parsing},
-#endif
-  };
-  for (auto &t : tests) {
-    printf("  Running: %s\n", t.n);
-    t.f();
-  }
-#ifndef AFTERHOURS_TELEMETRY_HAS_HTTPLIB
+  test_real_post_to_loopback();
+  test_server_error_and_dead_port_keep_the_queue();
+  test_url_parsing();
+#else
   printf("  SKIP: httplib.h not on the include path, no loopback checks\n");
 #endif
-  printf("\n%d/%d checks passed\n", tests_passed, tests_run);
-  if (tests_passed != tests_run) {
-    printf("FAILURES: %d\n", tests_run - tests_passed);
-    return 1;
-  }
-  printf("All checks passed!\n");
-  return 0;
+  printf("%d/%d checks passed\n", tests_passed, tests_run);
+  return tests_passed == tests_run ? 0 : 1;
 }
