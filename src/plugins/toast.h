@@ -18,6 +18,7 @@
 #include "ui/rendering.h"
 #include "ui/text_measure.h"
 #include "ui/theme.h"
+#include "ui/ui_collection.h"
 #include "window_manager.h"
 
 namespace afterhours {
@@ -87,6 +88,43 @@ struct toast : developer::Plugin {
     };
 
     struct detail {
+        // Toasts are UI entities, so they live where every other UI entity
+        // does, whatever collection happens to be default at the call site.
+        // EntityHelper::createEntity() put a toast scheduled from a scoped
+        // game collection somewhere no UI pass ever looks, and the render
+        // bridge's fallback to the current default only hid that while the
+        // toast's collection stayed default. Under
+        // AFTER_HOURS_UI_SINGLE_COLLECTION this is the default collection
+        // and nothing changes.
+        static EntityCollection &collection() {
+            return ui::UICollectionHolder::get().collection;
+        }
+
+        // init_ui_plugin() registers the context in both collections, but a
+        // harness may only register it in one, and the resolution singleton
+        // only ever lands in the default. UI first, then default.
+        template<typename T> static T *singleton() {
+            // has_singleton() first: get_singleton_cmp() warns about a
+            // missing singleton, and missing from one of the two maps is
+            // the normal case here.
+            if (collection().has_singleton<T>())
+                return collection().get_singleton_cmp<T>();
+            if (EntityHelper::has_singleton<T>())
+                return EntityHelper::get_singleton_cmp<T>();
+            return nullptr;
+        }
+
+        // The toast queries all go through here, and they all merge. A toast
+        // scheduled earlier in the frame is still in temp at this point, and
+        // a query that misses it stacks a duplicate, ignores the cap, or
+        // leaves it unlaid-out until some later pass merges for its own
+        // reasons.
+        static RefEntities live_and_dead_toasts() {
+            return EntityQuery(collection(), {.force_merge = true})
+                .whereHasComponent<Toast>()
+                .gen();
+        }
+
         [[nodiscard]] static float ease_out_expo(float t) {
             return t >= 1.0f ? 1.0f : 1.0f - std::pow(2.0f, -10.0f * t);
         }
@@ -107,13 +145,24 @@ struct toast : developer::Plugin {
         }
 
         static void init_singleton(Entity &singleton) {
-            Entity &root_entity = EntityHelper::createEntity();
+            Entity &root_entity = collection().createEntity();
             root_entity.addComponent<ui::UIComponent>(root_entity.id);
             root_entity.get<ui::UIComponent>().make_absolute();
 
             singleton.addComponent<ToastRoot>();
             singleton.get<ToastRoot>().entity_id = root_entity.id;
-            EntityHelper::registerSingleton<ToastRoot>(singleton);
+            register_root_singleton(singleton);
+        }
+
+        // Both maps, the way init_ui_plugin() registers its own singletons:
+        // a call made while some other collection is scoped default still
+        // has to be findable afterwards, and one made from a harness that
+        // only ever looks in the default has to work too.
+        static void register_root_singleton(Entity &singleton) {
+            if (!collection().has_singleton<ToastRoot>())
+                collection().registerSingleton<ToastRoot>(singleton);
+            if (!EntityHelper::has_singleton<ToastRoot>())
+                EntityHelper::registerSingleton<ToastRoot>(singleton);
         }
 
         static float wrapped_height(const std::string &text, float width_px,
@@ -138,9 +187,7 @@ struct toast : developer::Plugin {
             const std::string label =
                 icon.empty() ? msg : icon + " " + msg;
 
-            for (Entity &entity : EntityQuery({.force_merge = true})
-                                      .whereHasComponent<Toast>()
-                                      .gen()) {
+            for (Entity &entity : live_and_dead_toasts()) {
                 Toast &existing = entity.get<Toast>();
                 if (!entity.cleanup && !existing.is_expired() &&
                     existing.level == level && existing.message == label &&
@@ -163,9 +210,10 @@ struct toast : developer::Plugin {
 
     // Get the toast root entity (for custom toast composition)
     static Entity &get_root() {
-        auto *root = EntityHelper::get_singleton_cmp<ToastRoot>();
+        auto *root = detail::singleton<ToastRoot>();
         if (root && root->entity_id >= 0) {
-            auto opt = EntityHelper::getEntityForID(root->entity_id);
+            auto opt =
+                ui::UICollectionHolder::getEntityForID(root->entity_id);
             if (opt.has_value()) {
                 return opt.asE();
             }
@@ -185,13 +233,10 @@ struct toast : developer::Plugin {
         using namespace ui;
 
         {
-            RefEntities live = EntityQuery()
-                                   .whereHasComponent<Toast>()
-                                   .whereLambda([](const Entity &e) {
-                                       return !e.cleanup &&
-                                              !e.get<Toast>().is_expired();
-                                   })
-                                   .gen();
+            RefEntities live;
+            for (Entity &e : detail::live_and_dead_toasts())
+                if (!e.cleanup && !e.get<Toast>().is_expired())
+                    live.emplace_back(e);
             std::sort(live.begin(), live.end(),
                       [](Entity &a, Entity &b) {
                           return a.get<Toast>().elapsed >
@@ -203,8 +248,10 @@ struct toast : developer::Plugin {
             }
         }
 
-        // Create independent entity (not through IMM mk())
-        Entity &entity = EntityHelper::createEntity();
+        // Create independent entity (not through IMM mk()). No imm record,
+        // so retire_unbuilt_ui_elements() leaves it alone and the toast
+        // update owns its lifetime.
+        Entity &entity = detail::collection().createEntity();
 
         // Determine background color
         Color bg_color = [&]() {
@@ -237,7 +284,7 @@ struct toast : developer::Plugin {
         ui.resolved_scaling_mode = ctx.scaling_mode.value_or(defaults.scaling_mode);
 
         // Get screen resolution to resolve sizes
-        auto *res = EntityHelper::get_singleton_cmp<
+        auto *res = detail::singleton<
             window_manager::ProvidesCurrentResolution>();
         if (res) {
             int screen_w = res->current_resolution.width;
@@ -303,6 +350,16 @@ struct toast : developer::Plugin {
     }
 
     struct ToastUpdateSystem : System<Toast> {
+        // The manager this sits in iterates the default collection, which
+        // holds no toasts, so the per-entity pass would never see one. It
+        // queries the UI collection itself instead; for_each_with() below
+        // stays the unit of work, and callers may still drive it by hand.
+        bool should_iterate() const override { return false; }
+        void once(float dt) override {
+            for (Entity &entity : detail::live_and_dead_toasts())
+                if (!entity.cleanup)
+                    for_each_with(entity, entity.get<Toast>(), dt);
+        }
         void for_each_with(Entity &entity, Toast &t, float dt) override {
             if (!t.hovered) t.elapsed += dt;
             if (t.is_expired()) {
@@ -315,7 +372,7 @@ struct toast : developer::Plugin {
     struct ToastLayoutSystem : System<> {
         bool should_iterate() const override { return false; }
         void once(float) override {
-            auto *res = EntityHelper::get_singleton_cmp<
+            auto *res = detail::singleton<
                 window_manager::ProvidesCurrentResolution>();
             if (!res) return;
 
@@ -328,15 +385,13 @@ struct toast : developer::Plugin {
             float padding_px = resolve_size(PADDING, screen_w, screen_h);
             float gap_px = resolve_size(TOAST_GAP, screen_w, screen_h);
 
-            auto *ctx_ptr = EntityHelper::get_singleton_cmp<
-                ui::UIContext<InputAction>>();
+            auto *ctx_ptr =
+                detail::singleton<ui::UIContext<InputAction>>();
             float y_offset = 0.f;
             int index = 0;
 
-            for (Entity &entity : EntityQuery()
-                                      .whereHasComponent<Toast>()
-                                      .whereHasComponent<ui::UIComponent>()
-                                      .gen()) {
+            for (Entity &entity : detail::live_and_dead_toasts()) {
+                if (!entity.has<ui::UIComponent>()) continue;
                 Toast &t = entity.get<Toast>();
                 ui::UIComponent &ui = entity.get<ui::UIComponent>();
 
@@ -411,9 +466,11 @@ struct toast : developer::Plugin {
     }
 
     static void enforce_singletons(SystemManager &) {
-        // Create singleton immediately if it doesn't exist
-        if (EntityHelper::has_singleton<ToastRoot>()) return;
-        Entity &singleton = EntityHelper::createEntity();
+        // Create singleton immediately if it doesn't exist. In the UI
+        // collection, so a scoped game collection at this call can't walk
+        // off with it.
+        if (detail::singleton<ToastRoot>()) return;
+        Entity &singleton = detail::collection().createPermanentEntity();
         detail::init_singleton(singleton);
     }
 
@@ -421,9 +478,16 @@ struct toast : developer::Plugin {
         sm.register_update_system(std::make_unique<ToastUpdateSystem>());
     }
 
+    // PreRender, not Render. Layout queues render commands, so it has to
+    // run before UIPluginRenderBridge flushes them, and a stage says that
+    // out loud where registration order only implied it. In the render
+    // stage, calling this after ui::register_render_systems() queued every
+    // toast one frame too late and BeginUIContextManager cleared the queue
+    // before anything read it. ToastPlugin always did it this way.
     template<typename InputAction>
     static void register_layout_systems(SystemManager &sm) {
-        sm.register_render_system(
+        sm.register_system(
+            Stage::PreRender,
             std::make_unique<ToastLayoutSystem<InputAction>>());
     }
 };
@@ -431,12 +495,19 @@ struct toast : developer::Plugin {
 template <typename InputAction> struct ToastPlugin {
     void install(PluginContext &ctx) const {
         auto &root = ctx.ensure_singleton<toast::ToastRoot>();
+        // ctx.collection may be somebody's game collection. The root is a UI
+        // entity like the toasts it stands for, and the singleton has to be
+        // reachable from the UI side as well as from wherever the plugin was
+        // installed.
+        toast::detail::register_root_singleton(
+            ctx.collection.get_singleton<toast::ToastRoot>().get());
         if (root.entity_id < 0) {
-            Entity &root_entity = ctx.collection.createEntity();
+            auto &ui_coll = toast::detail::collection();
+            Entity &root_entity = ui_coll.createEntity();
             root_entity.addComponent<ui::UIComponent>(root_entity.id);
             root_entity.get<ui::UIComponent>().make_absolute();
             root.entity_id = root_entity.id;
-            ctx.collection.merge_entity_arrays();
+            ui_coll.merge_entity_arrays();
         }
         ctx.add_system(Stage::Update,
                        std::make_unique<toast::ToastUpdateSystem>());
