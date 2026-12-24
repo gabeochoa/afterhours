@@ -1,26 +1,9 @@
 #pragma once
 
-// Key and gamepad prompts as texture regions, with text always attached.
-//
-// `input::icon_for_key` answers a sprite name and stops there, so a game
-// still had to vendor art, build a name registry, and write its own
-// fallback for anything missing. An `Atlas` is that registry: register
-// regions of a sheet you loaded, by key code, button code, or the icon
-// name your manifest uses, and resolution hands back the texture and
-// source rect, or no sprite and the text to draw instead. Nothing here
-// invents new names. Name lookups go through `icon_for_key` and
-// `icon_for_button`, so richer controller families slot in by registering
-// their names and asking `name()` for them.
-//
-// Games without art can call `generate()`. It draws every key and button
-// into a render target at runtime and uploads the result as an ordinary
-// texture, so the library ships no image and there's no licence to track.
-// The gamepad art is positional on purpose: a highlighted d-pad arm or
-// face position doesn't pretend to know which pad the player holds.
+// Key and gamepad prompts as texture regions; resolution always carries text.
 
 #include <array>
-#include <cmath>
-#include <cstdint>
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <string>
@@ -90,13 +73,10 @@ public:
     return add(buttons_, button, source);
   }
   bool add_name(std::string_view icon, RectangleType source) {
-    if (icon.empty() || !usable(source))
-      return false;
-    return names_.emplace(std::string(icon), source).second;
+    return !icon.empty() && add(names_, std::string(icon), source);
   }
 
-  // A code entry wins over a name entry, since the code says exactly which
-  // control this is while a name may cover a whole family.
+  // Code entries win over name entries.
   [[nodiscard]] Resolved key(int code) const {
     Resolved out{std::nullopt, input_prompts::key_label(code)};
     if (auto it = keys_.find(code); it != keys_.end())
@@ -122,16 +102,15 @@ public:
             fallback.empty() ? std::string(icon) : std::string(fallback)};
   }
 
-  // A chord with modifiers, a stick, and a mouse axis have no honest single
-  // sprite, so they resolve to their text. Drawing "S" for Ctrl+S would
-  // advertise a control that doesn't do the thing.
+  // Chords, sticks, and mouse axes stay text; no single sprite is honest.
   [[nodiscard]] Resolved
   binding(const input::AnyInput &value) const {
     if (const auto *chord = std::get_if<input::KeyChord>(&value)) {
       if (chord->required_modifiers == 0)
         return key(chord->key);
-    } else if (value.index() == 2) {
-      return button(detail::code_of(std::get<2>(value)));
+    } else if (const auto *btn =
+                   std::get_if<input::GamepadButton>(&value)) {
+      return button(detail::code_of(*btn));
     }
     return {std::nullopt, input_prompts::format_binding(value)};
   }
@@ -207,7 +186,7 @@ struct Style {
 
 namespace detail {
 
-inline constexpr std::array<int, 96> ALL_KEYS = {{
+inline constexpr std::array<int, 105> KEYS = {{
     keys::SPACE, keys::APOSTROPHE, keys::COMMA, keys::MINUS, keys::PERIOD,
     keys::SLASH, keys::ZERO, keys::ONE, keys::TWO, keys::THREE, keys::FOUR,
     keys::FIVE, keys::SIX, keys::SEVEN, keys::EIGHT, keys::NINE,
@@ -225,11 +204,8 @@ inline constexpr std::array<int, 96> ALL_KEYS = {{
     keys::KP_1, keys::KP_2, keys::KP_3, keys::KP_4, keys::KP_5, keys::KP_6,
     keys::KP_7, keys::KP_8, keys::KP_9, keys::KP_DECIMAL, keys::KP_DIVIDE,
     keys::KP_MULTIPLY, keys::KP_SUBTRACT, keys::KP_ADD, keys::KP_ENTER,
-    keys::KP_EQUAL,
-}};
-inline constexpr std::array<int, 9> MODIFIER_KEYS = {{
-    keys::LEFT_SHIFT, keys::LEFT_CONTROL, keys::LEFT_ALT, keys::LEFT_SUPER,
-    keys::RIGHT_SHIFT, keys::RIGHT_CONTROL, keys::RIGHT_ALT,
+    keys::KP_EQUAL, keys::LEFT_SHIFT, keys::LEFT_CONTROL, keys::LEFT_ALT,
+    keys::LEFT_SUPER, keys::RIGHT_SHIFT, keys::RIGHT_CONTROL, keys::RIGHT_ALT,
     keys::RIGHT_SUPER, keys::KB_MENU,
 }};
 
@@ -280,11 +256,7 @@ inline void arrow(Vector2Type center, float size, int direction, Color color) {
 
 } // namespace detail
 
-// Draws every key in key_codes.h plus buttons 1..17 into one texture.
-// Call it after graphics init and after loading a font on sokol, which has
-// no bundled default face; without measurable text it refuses rather than
-// handing back blank keycaps. Cells are generous, but each source rect is
-// trimmed to the art, so a wide Enter and a square W keep their shapes.
+// Call after graphics init (font loaded on sokol); refuses unmeasurable text.
 inline std::optional<Atlas> generate(Style style = {}) {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
   const Font font = style.font.value_or(get_default_font());
@@ -295,9 +267,7 @@ inline std::optional<Atlas> generate(Style style = {}) {
     return std::nullopt;
   }
   constexpr int CELL_W = 192, CELL_H = 80, COLUMNS = 8;
-  constexpr int KEY_COUNT =
-      static_cast<int>(detail::ALL_KEYS.size() + detail::MODIFIER_KEYS.size());
-  constexpr int COUNT = KEY_COUNT + 17;
+  constexpr int COUNT = static_cast<int>(detail::KEYS.size()) + 17;
   constexpr int ROWS = (COUNT + COLUMNS - 1) / COLUMNS;
   RenderTarget target;
   target.ensure(CELL_W * COLUMNS, CELL_H * ROWS);
@@ -338,9 +308,7 @@ inline std::optional<Atlas> generate(Style style = {}) {
     rects[static_cast<size_t>(index++)] =
         RectangleType{cap.x, cap.y, cap.width, cap.height + 4.f};
   };
-  for (int key : detail::ALL_KEYS)
-    draw_key(key);
-  for (int key : detail::MODIFIER_KEYS)
+  for (int key : detail::KEYS)
     draw_key(key);
 
   const auto pill = [&](const char *label, float width = 76.f) {
@@ -356,26 +324,22 @@ inline std::optional<Atlas> generate(Style style = {}) {
   for (int button = 1; button <= 17; button++) {
     const Vector2Type origin = cell(index);
     const Vector2Type center{origin.x + CELL_W / 2.f, origin.y + 40.f};
-    if (button <= 4) {
-      draw_rectangle_rounded_px(RectangleType{center.x - 13.f, center.y - 34.f, 26.f, 68.f},
-                                6.f, style.quiet);
-      draw_rectangle_rounded_px(RectangleType{center.x - 34.f, center.y - 13.f, 68.f, 26.f},
-                                6.f, style.quiet);
-      const Vector2Type arms[4] = {{center.x, center.y - 22.f},
-                                   {center.x + 22.f, center.y},
-                                   {center.x, center.y + 22.f},
-                                   {center.x - 22.f, center.y}};
-      draw_circle_v(arms[button - 1], 12.f, style.accent);
-      detail::arrow(arms[button - 1], 7.f, button - 1, Color{255, 255, 255, 255});
-      rects[static_cast<size_t>(index++)] =
-          RectangleType{center.x - 36.f, center.y - 36.f, 72.f, 72.f};
-    } else if (button <= 8) {
+    if (button <= 8) {
       const Vector2Type spots[4] = {{center.x, center.y - 22.f},
                                     {center.x + 22.f, center.y},
                                     {center.x, center.y + 22.f},
                                     {center.x - 22.f, center.y}};
-      for (int i = 0; i < 4; i++)
-        draw_circle_v(spots[i], 13.f, i == button - 5 ? style.accent : style.quiet);
+      if (button <= 4) {
+        draw_rectangle_rounded_px(RectangleType{center.x - 13.f, center.y - 34.f, 26.f, 68.f},
+                                  6.f, style.quiet);
+        draw_rectangle_rounded_px(RectangleType{center.x - 34.f, center.y - 13.f, 68.f, 26.f},
+                                  6.f, style.quiet);
+        draw_circle_v(spots[button - 1], 12.f, style.accent);
+        detail::arrow(spots[button - 1], 7.f, button - 1, Color{255, 255, 255, 255});
+      } else {
+        for (int i = 0; i < 4; i++)
+          draw_circle_v(spots[i], 13.f, i == button - 5 ? style.accent : style.quiet);
+      }
       rects[static_cast<size_t>(index++)] =
           RectangleType{center.x - 36.f, center.y - 36.f, 72.f, 72.f};
     } else if (button <= 12) {
@@ -406,9 +370,7 @@ inline std::optional<Atlas> generate(Style style = {}) {
   if (!atlas.valid())
     return std::nullopt;
   int i = 0;
-  for (int key : detail::ALL_KEYS)
-    atlas.add_key(key, rects[static_cast<size_t>(i++)]);
-  for (int key : detail::MODIFIER_KEYS)
+  for (int key : detail::KEYS)
     atlas.add_key(key, rects[static_cast<size_t>(i++)]);
   for (int button = 1; button <= 17; button++)
     atlas.add_button(button, rects[static_cast<size_t>(i++)]);

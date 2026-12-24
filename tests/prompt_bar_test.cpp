@@ -450,7 +450,6 @@ TEST(render_atlas_prompt_bars_to_png) {
   }
 }
 
-
 int main() {
   graphics::Config config;
   config.display = graphics::DisplayMode::Headless;

@@ -269,7 +269,7 @@ Cleanup merges pending entities, releases resources while the level still exists
 
 ## Prompt atlases
 
-Include `src/plugins/prompt_atlas.h` when a prompt should be art instead of a text keycap. An `Atlas` over a sheet you loaded takes regions by key code, button code, or icon name, which is the shape a manifest loader already has. Resolution always returns text too, so a missing region is a keycap rather than a hole.
+`src/plugins/prompt_atlas.h` resolves keys and gamepad buttons to regions of a sheet you loaded, by code or icon name. Resolution always returns text too, so a missing region is a keycap rather than a hole.
 
 ```cpp
 prompt_atlas::Atlas atlas(sheet);
@@ -278,6 +278,6 @@ auto resolved = atlas.binding(binding); // sprite, or nullopt, plus text
 prompt_bar(ctx, mk(parent), {prompt_item(resolved, "Move")});
 ```
 
-Code entries win over name entries, and name lookups go through `input::icon_for_key` and `icon_for_button` on raylib. The library doesn't invent controller family names here; register the names your art uses and ask `atlas.name("playstation_cross", "Cross")` for them. A chord with modifiers, a stick, and a mouse axis stay text on purpose, because drawing "S" for Ctrl+S advertises a control that doesn't do the thing. `atlas.prompt(...)` takes the `input_prompts::Prompt` you already have and keeps its label, including a localized one.
+Code entries win over name entries; raylib name lookups go through `input::icon_for_key`/`icon_for_button`, and other names (say `atlas.name("playstation_cross", "Cross")`) are yours to register. Chords with modifiers, sticks, and mouse axes stay text. `atlas.prompt(...)` keeps the label on the `input_prompts::Prompt` you already have.
 
-Games without art can call `prompt_atlas::generate()` after graphics init. It draws every key in `key_codes.h` plus buttons 1..17 into a render target and owns the uploaded texture, so there's no image to ship and no licence to track. Sokol has no bundled default face, so load a font first or pass `Style::font`; generation refuses when it can't measure text instead of returning blank keycaps. The pad art is positional, a highlighted d-pad arm or face position, and doesn't claim to know which controller the player holds. On the none backend the resolver and fallbacks work and generation refuses.
+Without art, `prompt_atlas::generate()` after graphics init draws every key plus buttons 1..17 into an owned texture; the pad art is positional. Sokol has no default face, so load a font first or pass `Style::font` — generation refuses when it can't measure text, and it refuses on none too.

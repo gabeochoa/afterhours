@@ -1,8 +1,3 @@
-// Prompt atlas resolution and the procedural sheet, headless. Raylib and
-// sokol run the same pixel checks on generated art; the none variant keeps
-// the caller-registered resolver and every text fallback, and expects
-// generation to refuse rather than hand back blank keycaps.
-
 #define FMT_HEADER_ONLY
 #include <afterhours/src/drawing_helpers.h>
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
@@ -50,8 +45,6 @@ int main() {
   }
 #endif
 
-  // A caller sheet: two coloured regions registered the way a manifest
-  // loader would, one by code and one by icon name.
   {
     TextureType sheet{};
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
@@ -152,7 +145,6 @@ int main() {
     check(!same_rect(w.sprite->source, enter.sprite->source),
           "keys don't share a cell");
 
-    // Real pixels: draw a few regions into a frame and read them back.
     auto frame = load_render_texture(400, 120);
     begin_texture_mode(frame);
     graphics::clear_background(Color{18, 22, 32, 255});
@@ -182,10 +174,7 @@ int main() {
                std::abs(got[1] - want.g) <= tol &&
                std::abs(got[2] - want.b) <= tol;
       };
-      // Keycap fill near its top edge, away from the letter.
       check(near(pixel(18, 16), style.cap), "the W keycap is light");
-      // Face-down highlight sits below the cluster centre; the quiet
-      // position above it must not be accent, or nothing is highlighted.
       check(near(pixel(156, 68), style.accent),
             "face down highlights the lower position");
       check(!near(pixel(156, 24), style.accent, 30),
@@ -195,8 +184,6 @@ int main() {
             "d-pad up highlights the upper arm");
       check(near(pixel(395, 115), Color{18, 22, 32, 255}),
             "the sheet's empty space is transparent, not a box");
-      // The letter itself: somewhere inside the W cap there's dark ink that
-      // the cap colour alone can't explain.
       int ink = 0;
       for (int y = 14; y < 74; y++)
         for (int x = 12; x < 78; x++)

@@ -20,8 +20,7 @@ struct PromptItem {
   std::string key;
   std::string label;
   std::function<void()> on_press = {};
-  // When this is set the bar draws the atlas region at keycap height and
-  // keeps `key` as the text it would have shown.
+  // Drawn at keycap height when set; `key` stays the text fallback.
   std::optional<prompt_atlas::Sprite> sprite = {};
 };
 
