@@ -1,10 +1,3 @@
-// A read-only camera has to draw. None of the backends modifies the
-// caller's Camera3D — raylib takes it by value, sokol reads its fields,
-// and the shared sync_begin_3d was already const — so begin_3d, the
-// scoped form and the billboards all take const Camera3D&. Compiling is
-// half the evidence here; the other half is that the const camera's frame
-// is byte-identical to the mutable one's.
-
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -29,8 +22,6 @@ static void check(bool cond, const char *what) {
   }
 }
 
-// The signatures themselves, so a backend can't quietly go back to a
-// mutable reference while this file still happens to compile.
 static_assert(std::is_invocable_v<decltype(&begin_3d), const Camera3D &>);
 static_assert(std::is_constructible_v<ScopedMode3D, const Camera3D &>);
 static_assert(std::is_invocable_v<decltype(&draw_billboard), const Camera3D &,
@@ -72,8 +63,6 @@ static RGBACapture render(const std::function<void()> &draw) {
 
 struct Holder {
   Camera3D camera;
-  // The shape rockbottom actually hit: a camera you can only reach
-  // through a const view of the thing that owns it.
   const Camera3D &view() const { return camera; }
 };
 
@@ -134,7 +123,6 @@ int main() {
   check(from_scope.pixels == from_mutable.pixels,
         "ScopedMode3D takes the const camera to the same frame");
 
-  // A temporary works too, which a mutable reference never allowed.
   auto from_temporary = render([&] {
     begin_3d(Holder{mutable_cam}.view());
     geometry();
@@ -159,8 +147,6 @@ int main() {
   check(count_color(billboard, kRed) > 1000,
         "billboards accept the const camera and land pixels");
 
-  // update_camera really does modify its camera, so it keeps the mutable
-  // reference and mutable callers are unaffected.
   const Vector3Type before = mutable_cam.position;
   update_camera(mutable_cam, camera::CUSTOM);
   check(mutable_cam.position.x == before.x,
