@@ -302,67 +302,176 @@ struct files : developer::Plugin {
     return cur;
   }
 
+  // Target changes only on commit(); destruction aborts, failures stick.
+  class AtomicWriter {
+  public:
+    static constexpr size_t BUFFER_BYTES = 64 * 1024;
+
+    explicit AtomicWriter(fs::path path) : target_(std::move(path)) {
+      namespace sys = files_plugin_internal;
+      static std::atomic<unsigned long> counter{0};
+      std::error_code ec;
+      if (!target_.parent_path().empty())
+        fs::create_directories(target_.parent_path(), ec);
+
+      for (int attempt = 0; attempt < 100 && fd_ < 0; attempt++) {
+        tmp_ = target_;
+        tmp_ += "." + std::to_string(sys::process_id()) + "." +
+                std::to_string(counter++) + TEMP_SUFFIX;
+        fd_ = sys::open_new(tmp_);
+        if (fd_ < 0 && errno != EEXIST)
+          break;
+      }
+      if (fd_ < 0) {
+        fail("create temp", std::strerror(errno));
+        return;
+      }
+      if (std::string why = sys::copy_mode(target_, fd_); !why.empty())
+        fail("chmod", why);
+    }
+
+    ~AtomicWriter() { abort(); }
+
+    AtomicWriter(const AtomicWriter &) = delete;
+    AtomicWriter &operator=(const AtomicWriter &) = delete;
+
+    AtomicWriter(AtomicWriter &&other) noexcept
+        : target_(std::move(other.target_)), tmp_(std::move(other.tmp_)),
+          buffer_(std::move(other.buffer_)), error_(std::move(other.error_)),
+          fd_(other.fd_), bytes_(other.bytes_), state_(other.state_) {
+      other.fd_ = -1;
+      other.state_ = State::Aborted;
+    }
+    AtomicWriter &operator=(AtomicWriter &&other) noexcept {
+      if (this != &other) {
+        abort();
+        target_ = std::move(other.target_);
+        tmp_ = std::move(other.tmp_);
+        buffer_ = std::move(other.buffer_);
+        error_ = std::move(other.error_);
+        fd_ = other.fd_;
+        bytes_ = other.bytes_;
+        state_ = other.state_;
+        other.fd_ = -1;
+        other.state_ = State::Aborted;
+      }
+      return *this;
+    }
+
+    explicit operator bool() const { return state_ == State::Open; }
+    const std::string &error() const { return error_; }
+    std::uint64_t bytes_written() const { return bytes_; }
+    const fs::path &path() const { return target_; }
+
+    bool write(std::string_view chunk) {
+      if (state_ != State::Open)
+        return false;
+      if (buffer_.size() + chunk.size() > BUFFER_BYTES) {
+        if (!flush_buffer())
+          return false;
+        if (chunk.size() >= BUFFER_BYTES) {
+          if (!write_all(chunk))
+            return false;
+          bytes_ += chunk.size();
+          return true;
+        }
+      }
+      buffer_.append(chunk);
+      bytes_ += chunk.size();
+      return true;
+    }
+    bool write(std::span<const std::uint8_t> chunk) {
+      return write(std::string_view(
+          reinterpret_cast<const char *>(chunk.data()), chunk.size()));
+    }
+
+    bool commit() {
+      namespace sys = files_plugin_internal;
+      if (state_ != State::Open)
+        return false;
+      if (!flush_buffer())
+        return false;
+      if (!sys::sync_fd(fd_))
+        return fail("fsync", std::strerror(errno));
+      const bool closed = sys::close_fd(fd_);
+      fd_ = -1;
+      if (!closed)
+        return fail("close", std::strerror(errno));
+      if (std::string why = sys::replace_file(tmp_, target_); !why.empty())
+        return fail("rename", why);
+      state_ = State::Committed;
+
+      // Rename landed; directory fsync is durability, not success.
+      const fs::path dir =
+          target_.parent_path().empty() ? fs::path(".") : target_.parent_path();
+      if (std::string why = sys::sync_dir(dir); !why.empty())
+        log_warn("AtomicWriter: wrote {} but fsync of {} failed: {}",
+                 target_.string(), dir.string(), why);
+      return true;
+    }
+
+    void abort() {
+      if (state_ != State::Open)
+        return;
+      state_ = State::Aborted;
+      discard_temp();
+    }
+
+  private:
+    enum class State { Open, Committed, Aborted, Failed };
+
+    void discard_temp() {
+      if (fd_ >= 0)
+        files_plugin_internal::close_fd(fd_);
+      fd_ = -1;
+      buffer_.clear();
+      std::error_code ec;
+      if (!tmp_.empty())
+        fs::remove(tmp_, ec);
+    }
+
+    bool fail(const char *step, const std::string &why) {
+      state_ = State::Failed;
+      error_ = std::string(step) + ": " + why;
+      discard_temp();
+      log_warn("AtomicWriter: {} failed for {}: {}", step, target_.string(),
+               why);
+      return false;
+    }
+
+    bool write_all(std::string_view data) {
+      size_t done = 0;
+      while (done < data.size()) {
+        const long n = files_plugin_internal::write_some(
+            fd_, data.data() + done, data.size() - done);
+        if (n < 0 && errno == EINTR)
+          continue;
+        if (n <= 0)
+          return fail("write", std::strerror(errno));
+        done += static_cast<size_t>(n);
+      }
+      return true;
+    }
+
+    bool flush_buffer() {
+      if (buffer_.empty())
+        return true;
+      return write_all(std::exchange(buffer_, {}));
+    }
+
+    fs::path target_;
+    fs::path tmp_;
+    std::string buffer_;
+    std::string error_;
+    int fd_ = -1;
+    std::uint64_t bytes_ = 0;
+    State state_ = State::Open;
+  };
+
   static bool write_string_atomic(const fs::path &path,
                                   std::string_view content) {
-    namespace sys = files_plugin_internal;
-    static std::atomic<unsigned long> counter{0};
-    std::error_code ec;
-    if (!path.parent_path().empty())
-      fs::create_directories(path.parent_path(), ec);
-
-    fs::path tmp;
-    int fd = -1;
-    for (int attempt = 0; attempt < 100 && fd < 0; attempt++) {
-      tmp = path;
-      tmp += "." + std::to_string(sys::process_id()) + "." +
-             std::to_string(counter++) + TEMP_SUFFIX;
-      fd = sys::open_new(tmp);
-      if (fd < 0 && errno != EEXIST)
-        break;
-    }
-    if (fd < 0) {
-      log_warn("write_string_atomic: cannot create a temp beside {}: {}",
-               path.string(), std::strerror(errno));
-      return false;
-    }
-
-    auto fail = [&](const char *step, const std::string &why) {
-      if (fd >= 0)
-        sys::close_fd(fd);
-      fs::remove(tmp, ec);
-      log_warn("write_string_atomic: {} failed for {}: {}", step,
-               path.string(), why);
-      return false;
-    };
-
-    if (std::string why = sys::copy_mode(path, fd); !why.empty())
-      return fail("chmod", why);
-
-    size_t done = 0;
-    while (done < content.size()) {
-      const long n =
-          sys::write_some(fd, content.data() + done, content.size() - done);
-      if (n < 0 && errno == EINTR)
-        continue;
-      if (n <= 0)
-        return fail("write", std::strerror(errno));
-      done += static_cast<size_t>(n);
-    }
-    if (!sys::sync_fd(fd))
-      return fail("fsync", std::strerror(errno));
-    const bool closed = sys::close_fd(fd);
-    fd = -1;
-    if (!closed)
-      return fail("close", std::strerror(errno));
-    if (std::string why = sys::replace_file(tmp, path); !why.empty())
-      return fail("rename", why);
-
-    const fs::path dir =
-        path.parent_path().empty() ? fs::path(".") : path.parent_path();
-    if (std::string why = sys::sync_dir(dir); !why.empty())
-      log_warn("write_string_atomic: wrote {} but fsync of {} failed: {}",
-               path.string(), dir.string(), why);
-    return true;
+    AtomicWriter out(path);
+    return out && out.write(content) && out.commit();
   }
 
   // Virtual-file seam: registered callbacks serve bytes/text for paths

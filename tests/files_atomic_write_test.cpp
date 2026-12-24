@@ -14,7 +14,10 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <cstdint>
+#include <span>
 #include <string>
+#include <utility>
 #include <thread>
 #include <vector>
 
@@ -51,6 +54,142 @@ int main() {
   std::error_code ec;
   const fs::path root = fs::temp_directory_path(ec) /
                        ("afh_atomic_write_test_" + std::to_string(getpid()));
+  {
+    const fs::path dir = root / "stream";
+    const fs::path p = dir / "doc.rtf";
+    check(files::write_string_atomic(p, "old"), "seed stream target");
+
+    std::string want;
+    bool wrote = true;
+    std::uint64_t handed = 0;
+    {
+      files::AtomicWriter out(p);
+      check(static_cast<bool>(out), "streaming writer opens");
+      for (int i = 0; i < 2000; i++) {
+        const std::string run = "\\par run " + std::to_string(i) + " ";
+        wrote = out.write(run) && wrote;
+        want += run;
+      }
+      const std::string big(files::AtomicWriter::BUFFER_BYTES * 3, 'q');
+      wrote = out.write(big) && wrote;
+      want += big;
+      const std::string binary("a\0b", 3);
+      wrote = out.write(std::span<const std::uint8_t>(
+                  reinterpret_cast<const std::uint8_t *>(binary.data()),
+                  binary.size())) &&
+              wrote;
+      want += binary;
+      handed = out.bytes_written();
+
+      auto during = files::read_string(p);
+      check(during.has_value() && *during == "old",
+            "the target is still the old file before commit");
+      check(out.commit(), "streaming commit succeeds");
+      check(!out.commit(), "a second commit is refused");
+      check(!out.write("late"), "writing after commit is refused");
+      check(out.error().empty(), "a committed writer has no error");
+    }
+    check(wrote, "every chunk was accepted");
+    check(handed == want.size(), "bytes_written counts what was handed over");
+    auto got = files::read_string(p);
+    check(got.has_value() && *got == want,
+          "runs, an over-buffer chunk and NULs land in order");
+    check(!has_temp_siblings(dir), "streaming leaves no temp");
+  }
+
+  {
+    const fs::path dir = root / "stream_abort";
+    const fs::path p = dir / "doc.rtf";
+    check(files::write_string_atomic(p, "keep"), "seed abort target");
+    {
+      files::AtomicWriter out(p);
+      check(out.write(std::string(128 * 1024, 'x')),
+            "uncommitted chunks are accepted");
+    }
+    auto got = files::read_string(p);
+    check(got.has_value() && *got == "keep",
+          "an uncommitted writer leaves the original");
+    check(!has_temp_siblings(dir), "an uncommitted writer drops its temp");
+
+    files::AtomicWriter out(p);
+    check(out.write("never"), "chunk before abort");
+    out.abort();
+    check(!out.write("more") && !out.commit(),
+          "an aborted writer stays aborted");
+    check(out.error().empty(), "an asked-for abort is not an error");
+    got = files::read_string(p);
+    check(got.has_value() && *got == "keep", "abort leaves the original");
+  }
+
+  {
+    const fs::path p = root / "stream_move" / "doc.txt";
+    files::AtomicWriter first(p);
+    check(first.write("moved "), "chunk before the move");
+    files::AtomicWriter second(std::move(first));
+    check(!first.write("stale"), "the moved-from writer is done");
+    check(second.write("writer") && second.commit(),
+          "the moved-to writer commits");
+    auto got = files::read_string(p);
+    check(got.has_value() && *got == "moved writer",
+          "the buffer crossed the move with the temp");
+  }
+
+  {
+    const fs::path dir = root / "stream_full";
+    const fs::path p = dir / "doc.rtf";
+    check(files::write_string_atomic(p, "original"), "seed full target");
+
+    rlimit old{};
+    getrlimit(RLIMIT_FSIZE, &old);
+    rlimit small = old;
+    small.rlim_cur = 4096;
+    std::signal(SIGXFSZ, SIG_IGN);
+    setrlimit(RLIMIT_FSIZE, &small);
+
+    files::AtomicWriter out(p);
+    bool accepted = true;
+    for (int i = 0; i < 32 && accepted; i++)
+      accepted = out.write(std::string(16 * 1024, 'x'));
+    const bool committed = out.commit();
+
+    setrlimit(RLIMIT_FSIZE, &old);
+    std::signal(SIGXFSZ, SIG_DFL);
+
+    check(!accepted, "a stream that runs out of space says so");
+    check(!committed, "commit after a failed write renames nothing");
+    check(out.error().rfind("write:", 0) == 0,
+          "the error names the step that failed");
+    auto got = files::read_string(p);
+    check(got.has_value() && *got == "original",
+          "the original survives a failed stream");
+    check(!has_temp_siblings(dir), "a failed stream removes its temp");
+  }
+
+  {
+    const fs::path dir = root / "stream_blocked";
+    fs::create_directories(dir / "blocked", ec);
+    files::AtomicWriter out(dir / "blocked");
+    check(out.write("nope"), "chunks write before the rename is tried");
+    check(!out.commit(), "committing over a directory fails");
+    check(out.error().rfind("rename:", 0) == 0,
+          "the error names the rename");
+    check(fs::is_directory(dir / "blocked", ec), "the directory is left alone");
+    check(!has_temp_siblings(dir), "a failed rename removes its temp");
+  }
+
+  {
+    const fs::path p = root / "stream_private" / "doc.txt";
+    check(files::write_string_atomic(p, "secret"), "seed private stream");
+    fs::permissions(p, fs::perms::owner_read | fs::perms::owner_write, ec);
+    files::AtomicWriter out(p);
+    check(out.commit(), "an empty stream commits");
+    auto got = files::read_string(p);
+    check(got.has_value() && got->empty(), "an empty stream clears the file");
+    check((fs::status(p, ec).permissions() & fs::perms::all) ==
+              (fs::perms::owner_read | fs::perms::owner_write),
+          "a 0600 file stays 0600 after a stream");
+  }
+
   fs::remove_all(root, ec);
   fs::create_directories(root, ec);
 
