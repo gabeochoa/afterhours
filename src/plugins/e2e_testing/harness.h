@@ -32,8 +32,6 @@ struct E2EArgs {
   bool update_baselines = false;
   bool headless = false;
   bool quiet = false;
-  // Multiplies the host's dt. Note this does NOT change wait_frames, which
-  // counts ticks; it changes `wait <seconds>`.
   float time_scale = 1.0f;
   int capture_interval = 0;
   std::string results_json;
@@ -166,6 +164,55 @@ inline void run_fixed_steps(SystemManager &sm, Entities &entities,
   for (int i = 0; i < cfg.step_count(); ++i)
     sm.fixed_tick(entities, dt);
 }
+
+
+struct SubstepDriver {
+  float fixed_dt = 1.f / 60.f;
+  float time_scale = 1.f;
+  int max_steps = 32;
+
+  static SubstepDriver from_args(const E2EArgs &args, float fixed_dt) {
+    SubstepDriver d;
+    d.fixed_dt = fixed_dt;
+    d.time_scale = args.time_scale;
+    return d;
+  }
+
+  [[nodiscard]] float scale() const {
+    return std::isfinite(time_scale) && time_scale > 0.f ? time_scale : 1.f;
+  }
+  [[nodiscard]] int dropped_steps() const { return dropped_; }
+  [[nodiscard]] long long total_steps() const { return total_; }
+  void reset() {
+    remainder_ = 0.0;
+    dropped_ = 0;
+    total_ = 0;
+  }
+
+  template <typename StepFn> int advance(float wall_dt, StepFn &&step) {
+    if (!(fixed_dt > 0.f) || !std::isfinite(wall_dt) || wall_dt <= 0.f)
+      return 0;
+    remainder_ += static_cast<double>(wall_dt) * scale();
+    // Epsilon: 60 additions of 1/60 can land a hair under 1.0.
+    long long want = static_cast<long long>(
+        remainder_ / static_cast<double>(fixed_dt) + 1e-4);
+    remainder_ -= static_cast<double>(want) * fixed_dt;
+    if (remainder_ < 0.0) remainder_ = 0.0;
+    const long long cap = std::max(1, max_steps);
+    if (want > cap) {
+      dropped_ += static_cast<int>(want - cap);
+      want = cap;
+    }
+    for (long long i = 0; i < want; ++i) step(fixed_dt);
+    total_ += want;
+    return static_cast<int>(want);
+  }
+
+ private:
+  double remainder_ = 0.0;
+  int dropped_ = 0;
+  long long total_ = 0;
+};
 
 inline void configure_runner(E2ERunner &runner, const E2EArgs &args) {
   runner.set_timeout(args.timeout_seconds);
