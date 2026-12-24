@@ -166,8 +166,6 @@ static Entity &init_ui_plugin() {
         .enable_font(ui::UIComponent::DEFAULT_FONT,
                      afterhours::ui::pixels(75.f));
 
-    // None is the one enumerator every enum needs; core widget actions
-    // are optional and resolved by name (UIContext::pressed_named).
     validate_enum_has_value(InputAction, "None", "any unmapped input");
     warn_missing_text_actions<InputAction>();
 
@@ -376,8 +374,7 @@ template<typename InputAction>
 static void enforce_singletons(SystemManager &) {
     // Compile-time validation only. UI singletons live in the UI collection
     // and are accessed via bridge systems, so EnforceSingleton systems
-    // (which iterate default collection) are not needed. Only None is
-    // required: a mouse-only enum declares no widget actions.
+    // (which iterate default collection) are not needed.
     validate_enum_has_value(InputAction, "None", "any unmapped input");
 }
 

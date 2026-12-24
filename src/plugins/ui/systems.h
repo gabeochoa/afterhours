@@ -2055,10 +2055,6 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
 
   virtual ~HandleDragGroupsPostLayout() {}
 
-  bool cancel_requested(UIContext<InputAction> &ctx) {
-    return ctx.pressed_named("MenuBack");
-  }
-
   void cancel_drag(DragGroupState *state) {
     auto dragged_opt = find_drag_tagged(DragTag::DraggedItem);
     if (dragged_opt && dragged_opt.asE().has<UIComponent>())
@@ -2143,7 +2139,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     if (!ctx)
       return;
 
-    if ((state->dragging || state->armed) && cancel_requested(*ctx)) {
+    if ((state->dragging || state->armed) && ctx->pressed_named("MenuBack")) {
       if (state->dragging)
         cancel_drag(state);
       else

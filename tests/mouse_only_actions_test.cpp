@@ -1,7 +1,3 @@
-// A mouse-only app declares None and its own actions, nothing else. The UI
-// systems still compile, the pointer still clicks, and every keyboard path
-// the enum did not ask for stays inert instead of crashing or logging.
-
 #define AFTER_HOURS_INPUT_VALIDATION_ASSERT 1
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
@@ -9,7 +5,6 @@
 #include <afterhours/src/plugins/ui/text_input/text_area.h>
 #include <afterhours/src/plugins/ui/utilities.h>
 
-#include <cstdio>
 #include <cstdlib>
 #include <string>
 
@@ -25,75 +20,15 @@ namespace {
 std::string captured;
 void capture_log(const char *, const char *message) { captured += message; }
 
-template <typename Action> struct Harness {
-  EntityCollection &coll = UICollectionHolder::get().collection;
+// Shared harness for layout/root, with the context under test swapped in.
+template <typename Action> struct Harness : ui_test::ImmTestHarness {
   UIContext<Action> *ctx = nullptr;
-  Entity *root_entity = nullptr;
   Harness() {
-    imm::clear_existing_ui_elements();
-    if (!EntityHelper::has_singleton<TextMeasureCache>()) {
-      Entity &tm = EntityHelper::createPermanentEntity();
-      auto &cache = tm.addComponent<TextMeasureCache>();
-      cache.set_measure_function([](std::string_view text, std::string_view,
-                                    float font_size, float) {
-        return Vector2Type{static_cast<float>(text.size()) * font_size * 0.5f,
-                           font_size};
-      });
-      EntityHelper::registerSingleton<TextMeasureCache>(tm);
-    }
-    if (!EntityHelper::has_singleton<
-            window_manager::ProvidesCurrentResolution>()) {
-      Entity &res = EntityHelper::createPermanentEntity();
-      res.addComponent<window_manager::ProvidesCurrentResolution>(
-          window_manager::Resolution{800, 600});
-      EntityHelper::registerSingleton<
-          window_manager::ProvidesCurrentResolution>(res);
-    }
-    Entity *ctx_entity = &coll.createEntity();
-    ctx = &ctx_entity->addComponent<UIContext<Action>>();
+    ctx = &coll.createEntity().template addComponent<UIContext<Action>>();
     ctx->screen_width = 800;
     ctx->screen_height = 600;
-    root_entity = &coll.createEntity();
-    root_entity->addComponent<UIComponent>(root_entity->id);
-    root_entity->addComponent<AutoLayoutRoot>();
-    root_entity->get<UIComponent>().set_desired_width(pixels(800));
-    root_entity->get<UIComponent>().set_desired_height(pixels(600));
-  }
-  ~Harness() {
-    for (const auto &e : coll.get_entities())
-      if (e) e->cleanup = true;
-    coll.cleanup();
-    imm::clear_existing_ui_elements();
   }
   UIContext<Action> &context() { return *ctx; }
-  Entity &root() { return *root_entity; }
-  void begin_frame() {
-    coll.merge_entity_arrays();
-    for (const auto &e : coll.get_entities())
-      if (e && e->template has<UIComponent>()) e->template get<UIComponent>().children.clear();
-  }
-  void layout_only() {
-    coll.merge_entity_arrays();
-    auto &entities = coll.get_entities();
-    EntityID max_id = 0;
-    for (const auto &e : entities)
-      if (e) max_id = std::max(max_id, e->id);
-    std::vector<Entity *> mapping(static_cast<size_t>(max_id) + 1, nullptr);
-    for (const auto &e : entities)
-      if (e) mapping[static_cast<size_t>(e->id)] = e.get();
-    AutoLayout::autolayout(root_entity->get<UIComponent>(), {800, 600},
-                           mapping, false, 1.0f);
-    for (const auto &e : entities)
-      if (e && e->template has<UIComponent>())
-        e->template get<UIComponent>().was_rendered_to_screen = true;
-  }
-  UIComponent *find(const std::string &name) {
-    for (const auto &e : coll.get_entities())
-      if (e && e->template has<UIComponentDebug>() &&
-          e->template get<UIComponentDebug>().name() == name)
-        return &e->template get<UIComponent>();
-    return nullptr;
-  }
 };
 
 template <typename Action>
@@ -147,7 +82,6 @@ TEST(absent_core_actions_are_inert_and_consume_nothing) {
   CHECK(!any);
   CHECK(ctx.last_action == MouseOnlyAction::PlacePiece);
   CHECK(ctx.pressed(MouseOnlyAction::PlacePiece));
-  // An enumerator magic_enum cannot index answers false rather than aborting.
   CHECK(!ctx.pressed_or_repeat(static_cast<MouseOnlyAction>(99)));
   CHECK(!ctx.is_held_down(static_cast<MouseOnlyAction>(99)));
 }
@@ -255,7 +189,6 @@ TEST(mouse_only_screen_clicks_and_renders) {
   captured.clear();
   const auto previous = log_sink_fn;
   log_sink_fn = &capture_log;
-  // Keyboard paths run every frame; none of them may log about the enum.
   h.context().set_focus(start_id);
   bool steady = true;
   for (int frame = 0; frame < 60; ++frame) {
@@ -297,7 +230,7 @@ TEST(mouse_only_screen_clicks_and_renders) {
                               capture->pixels[o + 2]};
   };
   const auto inside = px(130, 188);
-  CHECK(inside[1] > 100 && inside[1] > inside[0]); // the green clicked button
+  CHECK(inside[1] > 100 && inside[1] > inside[0]);
   if (const char *shot = std::getenv("AH_SHOT")) {
     raylib::Image img{const_cast<uint8_t *>(capture->pixels.data()),
                       capture->width, capture->height, 1,

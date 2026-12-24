@@ -42,11 +42,7 @@ namespace afterhours {
 
 namespace ui {
 
-/// Every action name the UI plugin looks up. A custom InputAction needs
-/// only None and its own actions: the UI resolves these names when they are
-/// present and leaves that keyboard path inert when they are not, so a
-/// mouse-only app need not declare widget actions it will never bind.
-/// Pinned by tests/setup_test.cpp.
+/// Custom enums need only None; absent widget names stay inert. Pinned by setup_test.
 enum struct DefaultAction {
   None,
   // Focus movement and activation.
@@ -636,19 +632,13 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return a;
   }
 
-  /// The host enumerator called `name`, when the enum has one. Core widget
-  /// actions go through here rather than naming InputAction::WidgetPress
-  /// and friends, which is what made a mouse-only enum fail to compile.
-  /// Aliases are invisible to magic_enum, exactly as they were to the old
-  /// validation, so a core action the app wants must be a real enumerator.
+  /// Aliases are invisible to magic_enum; use a real enumerator.
   [[nodiscard]] static constexpr std::optional<InputAction>
   core_action(std::string_view name) {
     return magic_enum::enum_cast<InputAction>(name);
   }
 
-  // Absent names answer false and consume nothing. Each call reaches
-  // pressed() at the moment it is made, so consumption order and short
-  // circuits behave as they did with the enumerator spelled out.
+  // Call pressed() here, not upfront, to preserve consumption order.
   [[nodiscard]] bool pressed_named(std::string_view name) {
     const auto action = core_action(name);
     return action && pressed(*action);
