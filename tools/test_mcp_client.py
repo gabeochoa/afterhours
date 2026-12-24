@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""The MCP client and interactivity probe against a fixture game.
-
-The fixture speaks src/plugins/mcp_server.h as it stands: newline JSON-RPC
-over stdio, log noise sharing stdout, callback refusals as ordinary result
-text, and -32601 for unknown tools and methods. There is no socket in the
-real server, so there is no port here either.
-
-Run: python3 -m unittest test_mcp_client (in tools/).
-"""
+"""Fixture-game tests; run python3 -m unittest test_mcp_client in tools/."""
 
 import json
 import sys
@@ -81,8 +73,6 @@ for line in sys.stdin:
                 response["result"] = text("Screenshot not available")
             else:
                 state["shots"] += 1
-                # Hover ink and animation are both real pixels; only a
-                # baseline taken after aiming can tell them from a click.
                 frame = state["shots"] if mode == "animated" else 0
                 png = b"\x89PNG" + f"{state['music']}:{state['hover']}:{frame}".encode()
                 response["result"] = {"content": [
@@ -95,7 +85,6 @@ for line in sys.stdin:
             x, y = args.get("x", 0), args.get("y", 0)
             if 10 <= x <= 110 and 10 <= y <= 50:
                 state["music"] = "on" if state["music"] == "off" else "off"
-            # dead_btn and the slider wire up no handler at all
             response["result"] = text("Mouse clicked")
         elif name in ("key_press", "key_down", "key_up"):
             response["result"] = text(
@@ -193,7 +182,6 @@ class ProbeTests(Fixture):
         by_name = {r.control: r for r in results}
         self.assertEqual(by_name["Music Toggle"].status, "pass")
         self.assertIn("tree", by_name["Music Toggle"].changed)
-        # Hover ink is in the baseline, so the dead button can't ride it.
         self.assertEqual(by_name["Notifications"].status, "fail")
         self.assertIn("did nothing", by_name["Notifications"].reason)
         self.assertEqual(by_name["Ghost"].status, "fail")

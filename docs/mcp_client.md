@@ -1,21 +1,9 @@
 # MCP client and interactivity probe
 
 `mcp_server.h` speaks newline-delimited JSON-RPC over the game's stdin and
-stdout, so `tools/mcp_client.py` spawns the game and talks to the pipes.
-There isn't a socket to point at, and default server wiring stays the filed
-item it already was rather than riding along here.
-
-```python
-import sys
-sys.path.insert(0, "vendor/afterhours/tools")
-from mcp_client import MCPClient
-
-with MCPClient(["./output/game.exe", "--mcp", "--screen=settings"]) as client:
-    client.initialize()
-    tree = client.ui_tree()
-    with open("settings.png", "wb") as shot:
-        shot.write(client.screenshot())
-```
+stdout, so `MCPClient(command)` in `tools/mcp_client.py` spawns the game and talks to
+the pipes; there isn't a socket. Call `initialize()`, then `ui_tree()`,
+`screenshot()`, `mouse_click()` and friends.
 
 Game logging shares stdout with the protocol, so the client skips non-JSON
 lines and keeps reading until its own id comes back. Timeouts are real
@@ -62,12 +50,4 @@ control whose only effect lives outside the tree and the pixels needs
 
 ## What WM adoption takes
 
-WM already dumps the right tree and launches one screen per process, so the
-work is deleting rather than building. `SCREEN_TESTS` becomes JSON, and the
-six local clients across the screenshot, layout, snapshot, and
-interactivity scripts collapse into this import. Two of those scripts call
-`list_screens` and `goto_screen`, which the server doesn't implement, so
-those paths either go or wait on the commands existing. The bigger change is
-the verdict: WM's probe never supplied its optional `verify`, so it reported
-coordinates. Expect the first real run to name buttons, and that's the run
-worth having.
+`SCREEN_TESTS` becomes JSON and the six local clients collapse into this import. Scripts calling `list_screens`/`goto_screen` wait on those commands existing, and the first real run will name buttons, since WM's probe never supplied `verify`.

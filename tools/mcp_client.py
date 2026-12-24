@@ -1,23 +1,5 @@
 #!/usr/bin/env python3
-"""One Python client for the afterhours MCP server.
-
-The server in src/plugins/mcp_server.h speaks newline-delimited JSON-RPC
-2.0 over the game's own stdin and stdout. There's no socket and no port,
-so a client spawns the game and talks to the pipes. WM wrote this client
-six times over, each copy a little different about timeouts, log noise on
-stdout, and whether an error came back as None or as silence.
-
-    from mcp_client import MCPClient
-
-    with MCPClient(["./output/game.exe", "--mcp"]) as client:
-        client.initialize()
-        print(client.screen_size())
-        Path("shot.png").write_bytes(client.screenshot())
-
-Errors raise. That includes the server's plain-text refusals, because
-"Mouse click not available" arrives as an ordinary result and a probe
-that reads it as success is probing nothing.
-"""
+"""One Python client for the afterhours MCP server; errors raise."""
 
 from __future__ import annotations
 
@@ -30,8 +12,7 @@ import time
 
 PROTOCOL_VERSION = "2024-11-05"
 
-# mcp_server.h answers an unwired callback with one of these as ordinary
-# result text. Anything else the game prints stays the game's business.
+# Unwired callbacks come back as ordinary result text, not errors.
 UNAVAILABLE = {
     "Screenshot not available",
     "Failed to capture screenshot",
@@ -123,18 +104,18 @@ class MCPClient:
             if not isinstance(response, dict):
                 continue
             if "id" not in response and "error" in response:
-                error = response["error"]
-                raise MCPError(error.get("message", "MCP error"),
-                               error.get("code"))
+                self._raise(response["error"])
             if response.get("id") != wanted:
                 raise MCPError(
                     f"response id {response.get('id')!r} while waiting for "
                     f"{wanted}; the stream is desynced")
             if "error" in response:
-                error = response["error"]
-                raise MCPError(error.get("message", "MCP error"),
-                               error.get("code"))
+                self._raise(response["error"])
             return response.get("result", {})
+
+    @staticmethod
+    def _raise(error):
+        raise MCPError(error.get("message", "MCP error"), error.get("code"))
 
     def notify(self, method, params=None):
         payload = {"jsonrpc": "2.0", "method": method}

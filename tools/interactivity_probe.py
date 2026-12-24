@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""Click the controls and require something to happen.
-
-A probe that clicks a button and reports the coordinates tests the mouse.
-This one takes the UI tree and a screenshot on both sides of the gesture,
-and a control that changes neither fails. Games supply sessions (a launch
-command plus its controls) in JSON; the mechanism doesn't know any screens.
-
-    python3 tools/interactivity_probe.py screens.json
-
-Exit codes: 0 pass, 1 a control failed, 2 nothing failed but something
-couldn't be measured. See docs/mcp_client.md.
-"""
+"""Click the controls and require something to happen (exit 0/1/2: pass/fail/inconclusive)."""
 
 from __future__ import annotations
 
@@ -113,8 +102,7 @@ def _strip(value, ignored):
 
 
 def _drag(client, start, end, sleep, steps=10):
-    # The protocol has no held mouse button, so a drag is clicks along the
-    # path. It moves sliders that answer to a click and nothing else.
+    # No held button in the protocol: clicks along the path, sliders only.
     client.mouse_move(*start)
     for i in range(steps + 1):
         client.mouse_click(int(start[0] + (end[0] - start[0]) * i / steps),
@@ -122,7 +110,7 @@ def _drag(client, start, end, sleep, steps=10):
         sleep(0.02)
 
 
-def _act(client, control, target, sleep, settle):
+def _act(client, control, target, sleep):
     if control.action == "click":
         client.mouse_click(*target.center)
     elif control.action == "drag_left":
@@ -158,8 +146,7 @@ def probe_control(client, control, settle=0.1, sleep=time.sleep,
                       f"{target.name} exists but isn't visible",
                       element=target.name)
 
-    # Aim first, so hover ink is already in the baseline and can't pass a
-    # control that ignores the click itself.
+    # Aim first, or hover ink could pass a control that ignores clicks.
     start = {"click": target.center, "drag_left": target.right_edge}.get(
         control.action, target.left_edge)
     client.mouse_move(*start)
@@ -172,15 +159,13 @@ def probe_control(client, control, settle=0.1, sleep=time.sleep,
                       element=target.name)
     target = targets[0]
 
-    shot_before = shot_after = None
+    shot_before = None
     screenshot_stable = None
     if control.observe in ("any", "screenshot") and not control.verify:
         try:
             first = client.screenshot()
             sleep(settle)
             shot_before = client.screenshot()
-            # A screen that repaints on its own (a caret, an animation)
-            # can't prove the click did it.
             screenshot_stable = first == shot_before
         except MCPUnavailable:
             if control.observe == "screenshot":
@@ -188,7 +173,7 @@ def probe_control(client, control, settle=0.1, sleep=time.sleep,
                               "the game doesn't capture screenshots",
                               element=target.name)
 
-    _act(client, control, target, sleep, settle)
+    _act(client, control, target, sleep)
     client.mouse_move(*start)  # a drag ends with hover ink somewhere new
     sleep(settle)
     after_tree = client.ui_tree()
@@ -225,8 +210,7 @@ def probe_control(client, control, settle=0.1, sleep=time.sleep,
                       "the screen repaints on its own, so a screenshot "
                       "can't attribute a change to the click",
                       element=target.name)
-    # Under "any" the tree is still a real observation, so a dead control
-    # fails even on an animated screen.
+    # Under "any" the tree still judges, even on an animated screen.
     return Result(control.name, "fail",
                   f"{target.name} did nothing observable: the UI tree "
                   "came back identical"
