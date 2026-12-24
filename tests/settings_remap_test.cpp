@@ -4,7 +4,6 @@
 #include <afterhours/src/plugins/settings_store.h>
 #include <afterhours/src/plugins/ui/remap_field.h>
 
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -55,12 +54,10 @@ key_remap::Mapping defaults() {
           {Pause, {input::KeyChord{keys::P}}},
           {Grab, {input::KeyChord{keys::E}}}};
 }
-} // namespace
+}
 
 TEST(store_migrates_and_tolerates_new_fields) {
   const auto path = temp_file("old.json");
-  // A v1 file: no version, the old field name, a comment, a key from a
-  // newer build, and nothing for fields added since.
   write(path, "{\n  // my bar\n  \"volume\": 0.25,\n  \"bar\": \"Salty\",\n"
               "  \"future_option\": {\"x\": 1}\n}\n");
   auto store = make_store();
@@ -68,11 +65,10 @@ TEST(store_migrates_and_tolerates_new_fields) {
   auto r = store.load(path, d);
   CHECK(r.status == settings_store::Status::Migrated && r.found_version == 1);
   CHECK(d.master == 0.25f && d.vsync && d.bar == "Salty");
-  CHECK(d.players == 4); // added later: the default stands
+  CHECK(d.players == 4);
   d.players = 6;
   CHECK(store.save(path, d));
   const std::string saved = read_all(path);
-  printf("  saved: %s\n", saved.c_str());
   CHECK(saved.find("// my bar") != std::string::npos);
   CHECK(saved.find("future_option") != std::string::npos);
   CHECK(saved.find("\"_version\"") != std::string::npos);
@@ -100,11 +96,10 @@ TEST(store_refuses_without_half_applying) {
   write(broken, R"({"_version": 3, "master": 0.1, "players": "many"})");
   auto r = make_store().load(broken, d);
   CHECK(r.status == settings_store::Status::Corrupt);
-  CHECK(d.master == 0.9f); // the good field did not half-apply
+  CHECK(d.master == 0.9f);
   write(broken, "{not json");
   CHECK(make_store().load(broken, d).status ==
         settings_store::Status::Corrupt);
-  // No migration registered for a version is corrupt, not a silent skip.
   settings_store::Store<Data> bare(
       3, settings_fields<Data>(setting_field("master", &Data::master)));
   write(broken, R"({"_version": 1, "master": 0.1})");
@@ -115,20 +110,16 @@ TEST(capture_conflicts_steals_and_keeps_the_other_device) {
   auto mapping = defaults();
   key_remap::Capture capture;
   capture.begin(Jump);
-  // P belongs to Pause: refused, named, nothing moved.
   CHECK(capture.feed(input::KeyChord{keys::P}, mapping) ==
         key_remap::State::Conflict);
   CHECK(capture.conflicts() == std::vector<int>{Pause});
   CHECK(key_remap::binding_labels(mapping, Jump).find("Space") == 0);
-  // The player insists.
   CHECK(capture.confirm_steal(mapping) == key_remap::State::Accepted);
   CHECK(key_remap::binding_labels(mapping, Pause) == "Unbound");
   const std::string jump = key_remap::binding_labels(mapping, Jump);
-  printf("  jump after steal: %s\n", jump.c_str());
   CHECK(jump.find('P') != std::string::npos);
-  CHECK(jump.find("Face") != std::string::npos); // pad binding survived
+  CHECK(jump.find("Face") != std::string::npos);
 
-  // Escape cancels; a pad capture leaves the keyboard alone.
   capture.begin(Grab);
   CHECK(capture.feed(input::KeyChord{keys::ESCAPE}, mapping) ==
         key_remap::State::Cancelled);
@@ -136,7 +127,6 @@ TEST(capture_conflicts_steals_and_keeps_the_other_device) {
   CHECK(capture.feed(static_cast<input::GamepadButton>(5), mapping) ==
         key_remap::State::Accepted);
   CHECK(key_remap::binding_labels(mapping, Grab).find('E') == 0);
-  // Chords keep their modifiers, and Share is a choice a game can make.
   capture.begin(Pause);
   CHECK(capture.feed(input::KeyChord{keys::SPACE, input::KeyChord::MOD_CTRL},
                      mapping) == key_remap::State::Accepted);
@@ -148,8 +138,7 @@ TEST(bindings_persist_by_name) {
   const std::map<int, std::string> names{
       {Jump, "jump"}, {Pause, "pause"}, {Grab, "grab"}};
   json doc = settings_store::bindings_to_json(mapping, names);
-  printf("  bindings: %s\n", doc.dump().c_str());
-  doc["dance"] = json::array(); // a newer build's action
+  doc["dance"] = json::array();
   key_remap::Mapping restored{{Jump, {input::KeyChord{keys::J}}}};
   CHECK(settings_store::bindings_from_json(doc, restored, names));
   CHECK(key_remap::binding_labels(restored, Jump) ==
@@ -166,7 +155,7 @@ TEST(remap_rows_render_every_state) {
   auto mapping = defaults();
   key_remap::Capture capture;
   capture.begin(Jump);
-  capture.feed(input::KeyChord{keys::P}, mapping); // conflict with Pause
+  capture.feed(input::KeyChord{keys::P}, mapping);
   const std::map<int, std::string> names{
       {Jump, "Jump"}, {Pause, "Pause"}, {Grab, "Grab"}};
   for (int frame = 0; frame < 2; ++frame) {
@@ -202,14 +191,7 @@ TEST(remap_rows_render_every_state) {
   int ink = 0;
   for (size_t i = 0; i + 3 < shot->pixels.size(); i += 4)
     if (shot->pixels[i] > 70 || shot->pixels[i + 1] > 70) ink++;
-  printf("  controls ink pixels: %d\n", ink);
   CHECK(ink > 3000);
-  if (const char *path = std::getenv("AH_GAPS2_SHOT")) {
-    raylib::Image img{const_cast<unsigned char *>(shot->pixels.data()),
-                      shot->width, shot->height, 1,
-                      raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-    CHECK(raylib::ExportImage(img, path));
-  }
 }
 
 int main() {

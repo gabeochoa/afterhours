@@ -1,25 +1,5 @@
 #pragma once
 
-// A settings file that tolerates new fields.
-//
-// settings_table already applies a field table to JSON; what it does not own
-// is the file's life: a version, migrations between versions, a corrupt
-// file not half-applying, a newer build's keys surviving an older build's
-// save, comments surviving both. Pharmasea's version is a positional binary
-// archive with "we dont want to add a new field and break all past save
-// games" written on it.
-//
-//   settings_store::Store<Data> store(3, fields);
-//   store.migration(1, [](json &j) { j["vsync"] = true; return true; });
-//   store.migration(2, [](json &j) { j["master"] = j["volume"]; return true; });
-//   auto r = store.load(path, data);   // Missing | Ok | Migrated | Corrupt | TooNew
-//   store.save(path, data);            // atomic, comments and unknown keys kept
-//
-// Adding a field is not a migration: absent fields keep the defaults the
-// caller loaded into, so bump the version only when a field's meaning
-// changes. No "_version" in the file reads as version 1, which is what
-// every file written before this existed is.
-
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -58,7 +38,6 @@ template <typename T> class Store {
     return *this;
   }
   [[nodiscard]] int version() const { return version_; }
-  // The whole document, unknown keys and bindings included.
   json &document() { return document_; }
   [[nodiscard]] const json &document() const { return document_; }
 
@@ -99,7 +78,6 @@ template <typename T> class Store {
         return {Status::Corrupt, found,
                 "migration from version " + std::to_string(v) + " failed"};
     }
-    // Apply to a copy: a type error mid-table must not half-load a screen.
     T candidate = data;
     std::string error;
     if (!settings_from_json(candidate, fields_, doc, &error))
@@ -117,7 +95,6 @@ template <typename T> class Store {
     document_["_version"] = version_;
     std::string content = document_.dump(2);
     if (!raw_.empty()) {
-      // Comments and formatting elsewhere in the file are the player's.
       if (const std::string spliced =
               settings_preserve::splice(raw_, document_);
           !spliced.empty())
@@ -137,9 +114,6 @@ template <typename T> class Store {
   std::string raw_;
 };
 
-// Bindings in the same document, keyed by action NAME: reordering an action
-// enum must not remap a player's keys. Values are input_binding_codec
-// strings, so a gamepad button survives as "FaceDown", not 7.
 inline json bindings_to_json(const key_remap::Mapping &mapping,
                              const std::map<int, std::string> &names) {
   json out = json::object();
@@ -155,9 +129,6 @@ inline json bindings_to_json(const key_remap::Mapping &mapping,
   return out;
 }
 
-// Unknown action names are ignored (a newer build's action), a malformed
-// binding refuses the whole document and leaves the mapping untouched.
-// Actions absent from the file keep their defaults.
 inline bool bindings_from_json(const json &doc, key_remap::Mapping &mapping,
                                const std::map<int, std::string> &names) {
   if (!doc.is_object())

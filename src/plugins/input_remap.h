@@ -1,24 +1,5 @@
 #pragma once
 
-// Press-any-key remapping, without the widget.
-//
-// The pieces existed -- actions_using for conflicts, input_prompts for
-// labels, input_binding_codec for persistence -- but nothing joined them
-// into "click Remap, press a key, see the conflict", so pharmasea's remap
-// popup stayed commented out. This is the state machine; ui/remap_field.h
-// is one button over it, and a game with its own UI can drive this directly.
-//
-//   key_remap::Capture capture;
-//   capture.begin(Action::Jump);
-//   // per frame, while capture.listening():
-//   capture.poll(mapping);            // keys, pad buttons, sticks
-//   if (capture.state() == key_remap::State::Conflict) show_who_owns_it();
-//   capture.confirm_steal(mapping);   // or keep_listening() / cancel()
-//
-// Escape cancels. A keyboard capture replaces the action's keyboard
-// bindings and leaves its gamepad ones alone, and the reverse: remapping
-// Jump on a pad must not delete Space.
-
 #include <array>
 #include <cmath>
 #include <map>
@@ -32,15 +13,8 @@ namespace afterhours::key_remap {
 using Mapping = std::map<int, input::ValidInputs>;
 
 enum class State { Idle, Listening, Conflict, Accepted, Cancelled };
-// What a binding another action already owns does. Refuse is the default
-// because stealing silently is how a player loses Pause.
 enum class Policy { Refuse, Steal, Share };
 
-inline bool is_modifier(int key) {
-  return key >= keys::LEFT_SHIFT && key <= keys::RIGHT_SUPER;
-}
-
-// Replace one device's bindings for an action, keep the other device's.
 inline void apply_binding(Mapping &mapping, int action,
                           const input::AnyInput &binding) {
   const auto device = input_prompts::device_for(binding);
@@ -85,7 +59,6 @@ struct Capture {
     return conflicts_;
   }
 
-  // One captured input, from poll() or from a test / a game's own device.
   State feed(const input::AnyInput &binding, Mapping &mapping,
              Policy policy = Policy::Refuse) {
     if (state_ != State::Listening)
@@ -108,7 +81,6 @@ struct Capture {
     return state_;
   }
 
-  // The player saw the conflict and wants the key anyway.
   State confirm_steal(Mapping &mapping) {
     if (state_ != State::Conflict || !pending_)
       return state_;
@@ -119,9 +91,6 @@ struct Capture {
     return state_;
   }
 
-  // Real devices. Keys first, then pad buttons, then a stick pushed past
-  // the threshold from neutral -- a stick already held when capture began
-  // is the menu navigation that got here, not a choice.
   State poll(Mapping &mapping, Policy policy = Policy::Refuse,
              int gamepad_id = 0) {
     if (state_ != State::Listening)
@@ -129,7 +98,7 @@ struct Capture {
     if (input::is_key_pressed(keys::ESCAPE))
       return feed(input::KeyChord{keys::ESCAPE}, mapping, policy);
     for (int key : capturable_keys()) {
-      if (is_modifier(key) || !input::is_key_pressed(key))
+      if (!input::is_key_pressed(key))
         continue;
       const std::uint8_t mods = input::get_current_modifiers();
       return feed(mods ? input::KeyChord{key, mods} : input::KeyChord{key},
@@ -137,7 +106,7 @@ struct Capture {
     }
     if (const int button = input::get_gamepad_button_pressed(); button > 0)
       return feed(static_cast<input::GamepadButton>(button), mapping, policy);
-    if (input::is_gamepad_available(gamepad_id)) {
+    if (input::is_gamepad_available(gamepad_id)) { // primed first: a held stick is not a choice
       std::array<float, 6> now{};
       for (int axis = 0; axis < 6; ++axis)
         now[axis] = input::get_gamepad_axis_mvt(
@@ -196,8 +165,6 @@ struct Capture {
   bool axes_primed_ = false;
 };
 
-// "Space / Face down" -- every device the action is bound on, using the
-// prompts table rather than a per-screen label lookup.
 inline std::string binding_labels(const Mapping &mapping, int action) {
   const auto it = mapping.find(action);
   if (it == mapping.end() || it->second.empty())

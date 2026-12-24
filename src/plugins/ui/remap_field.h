@@ -1,15 +1,5 @@
 #pragma once
 
-// One remap row: label, what it is bound to, and the capture itself.
-//
-//   imm::remap_field(ctx, mk(body, i), "Jump", Action::Jump, mapping, capture,
-//                    [](int a) { return action_name(a); });
-//
-// Clicking listens; the button then says so, a conflict names the action
-// that owns the key and offers the steal as the next click, and Escape
-// cancels. Returns true on the frame a binding was accepted, which is the
-// frame to save on.
-
 #include <functional>
 #include <string>
 
@@ -43,7 +33,6 @@ inline bool remap_field(HasUIContext auto &ctx, EntityParent ep_pair,
     value += " - click to take it";
   }
 
-  auto [entity, parent] = deref(ep_pair);
   auto line = hstack(ctx, ep_pair,
                      ComponentConfig{}
                          .with_size(ComponentSize{percent(1.f), pixels(48)})
@@ -66,8 +55,6 @@ inline bool remap_field(HasUIContext auto &ctx, EntityParent ep_pair,
     else if (!mine || !capture.listening())
       capture.begin(action);
   }
-  (void)entity;
-  (void)parent;
   return accepted;
 }
 
