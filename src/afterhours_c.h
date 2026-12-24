@@ -1,0 +1,688 @@
+/* The optional C boundary over Afterhours.
+ *
+ * This header is plain C11 on purpose: opaque handles, POD values,
+ * plain callbacks with userdata, and pointer-plus-length buffers. No C++
+ * type appears here, so Odin, Zig, and other C consumers can declare the
+ * same shapes without importing the template library.
+ *
+ * A consumer compiles one C++ translation unit, src/afterhours_c.cpp,
+ * with the backend it already picked for Afterhours. That unit is also
+ * the one that registers the graphics backend, and it pulls in
+ * files.cpp, so don't compile files.cpp separately alongside it. The
+ * first version builds against the raylib backend only and says so at
+ * compile time; the names here carry no raylib types, so another
+ * backend can land behind the same ABI later.
+ *
+ * Ownership, in one place. The per-function notes below stay in charge
+ * when they say something narrower.
+ *
+ *   - Handles named ah_world* belong to you and end with
+ *     ah_world_destroy. Entity, component, and system values are plain
+ *     numbers and need no freeing.
+ *   - A char* an ah_ function hands back through an out parameter is
+ *     yours; free it with ah_string_free. A const char* is borrowed and
+ *     the note on the function says how long it lives.
+ *   - An ah_buffer filled by the library is yours; release it with
+ *     ah_buffer_free, which also zeroes the struct.
+ *   - Bytes and strings you pass in are copied before the call returns,
+ *     unless the note says the call only reads them during the call.
+ *     Userdata pointers are the exception everywhere: the library never
+ *     frees userdata, and it has to outlive whatever you attached it to.
+ *   - NULL handles are refused, not dereferenced. Freeing NULL, and
+ *     destroying a NULL world, do nothing.
+ *
+ * Errors are values. Nothing throws across this boundary; the C++ side
+ * catches and turns failures into ah_result, or into NULL/an invalid
+ * handle for the few functions that return one. ah_last_error() and
+ * ah_last_error_message() describe the most recent failure on this
+ * thread. A later ah_ call on the thread may replace them, so read
+ * them before you call anything else.
+ *
+ * Threading: one world belongs to one thread at a time. Independent
+ * worlds are fine, including on different threads, but input, files,
+ * graphics, and audio are process-wide in Afterhours itself and this
+ * header doesn't pretend otherwise.
+ */
+#ifndef AFTERHOURS_C_H
+#define AFTERHOURS_C_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define AH_C_API_VERSION_MAJOR 1
+#define AH_C_API_VERSION_MINOR 0
+#define AH_C_API_VERSION_PATCH 0
+
+/* Booleans are int32_t rather than C bool, because a binding that
+ * mirrors these structs shouldn't have to guess a one-byte type.
+ * Anything nonzero counts as true on the way in; the library only
+ * ever writes 0 or 1. */
+typedef int32_t ah_bool;
+
+typedef enum ah_result {
+  AH_OK = 0,
+  AH_ERROR_INVALID_ARGUMENT = 1,
+  AH_ERROR_NOT_FOUND = 2,
+  AH_ERROR_INVALID_STATE = 3,
+  AH_ERROR_UNSUPPORTED = 4,
+  AH_ERROR_BACKEND = 5,
+  AH_ERROR_OUT_OF_MEMORY = 6
+} ah_result;
+
+/* Borrowed static text, good forever. */
+const char *ah_result_string(ah_result result);
+ah_result ah_last_error(void);
+/* Borrowed thread-local text, good until this thread's next ah_ call. */
+const char *ah_last_error_message(void);
+
+typedef struct ah_vec2 {
+  float x;
+  float y;
+} ah_vec2;
+
+typedef struct ah_buffer {
+  unsigned char *data;
+  size_t length;
+} ah_buffer;
+
+/* Releases a buffer the library filled and zeroes it. NULL, and a
+ * buffer that's already empty, are both fine. */
+void ah_buffer_free(ah_buffer *buffer);
+/* Releases a char* the library handed you. NULL is fine. */
+void ah_string_free(char *text);
+
+typedef struct ah_version {
+  int32_t major;
+  int32_t minor;
+  int32_t patch;
+} ah_version;
+
+typedef enum ah_backend {
+  AH_BACKEND_UNKNOWN = 0,
+  AH_BACKEND_RAYLIB = 1,
+  AH_BACKEND_SOKOL = 2,
+  AH_BACKEND_NONE = 3
+} ah_backend;
+
+typedef struct ah_backend_info {
+  /* Set this to sizeof(ah_backend_info) before the call. The library
+   * refuses a struct that's too small to hold what it writes, which is
+   * how a binding built against an older header finds out early. */
+  uint32_t struct_size;
+  ah_version api_version;
+  int32_t backend; /* ah_backend */
+  /* Borrowed static text, good forever. */
+  const char *backend_name;
+  ah_version raylib_version;
+  /* Borrowed static text, good forever. Empty when the backend isn't
+   * raylib, rather than a made-up number. */
+  const char *raylib_version_string;
+} ah_backend_info;
+
+ah_version ah_api_version(void);
+/* Which backend and Raylib version the compiled unit expects. This is
+ * a compile-time fact about the library, so it answers before any
+ * window or device exists. */
+ah_result ah_backend_info_query(ah_backend_info *out_info);
+
+/* ------------------------------------------------------------------ */
+/* Worlds, entities, and registered components                        */
+/* ------------------------------------------------------------------ */
+
+/* An ah_world owns a real Afterhours entity collection and a real
+ * SystemManager. Entities, handles, cleanup, merges, and phase order
+ * are the library's own, not a second engine written for C.
+ *
+ * Registered components are where the boundary costs something, and
+ * it's worth saying plainly. C can't instantiate a C++ component type
+ * per registration, so each entity that carries C components holds one
+ * real C++ component, and that component holds one aligned blob per
+ * registered C component on the entity. The consequences:
+ *
+ *   - Membership is exact for "has any C component" and a check after
+ *     that. A system requiring two C components walks the real
+ *     membership list for the blob component, then asks each entity
+ *     whether the blobs it wants are present. There's no per-component
+ *     list, so a rare component still costs a walk over entities that
+ *     carry some C component.
+ *   - Blobs aren't laid out together. Two components on one entity are
+ *     two allocations, and a binding that cares about cache behavior
+ *     should register one larger component instead.
+ *   - Registration is per world. The same name in two worlds can mean
+ *     different sizes, which is what independent worlds need, and a
+ *     component id from one world means nothing in another.
+ *   - The typed C++ API doesn't see C components by name. C++ code in
+ *     the same process shares the entities and the phases, not the
+ *     component vocabulary.
+ *
+ * What you get back for that is the real lifecycle: generations that
+ * stale old handles, cleanup that runs destroy callbacks at a stated
+ * point, and systems the manager schedules with everything else. */
+typedef struct ah_world ah_world;
+
+/* Generation-checked, so a handle to a destroyed entity resolves to
+ * nothing even when its slot and its raw entity id both get reused. */
+typedef struct ah_entity {
+  uint32_t slot;
+  uint32_t generation;
+} ah_entity;
+
+static inline ah_entity ah_entity_invalid(void) {
+  ah_entity entity;
+  entity.slot = 0xffffffffu;
+  entity.generation = 0;
+  return entity;
+}
+static inline ah_bool ah_entity_equal(ah_entity a, ah_entity b) {
+  return a.slot == b.slot && a.generation == b.generation;
+}
+
+/* 0 is never a real component or system. */
+typedef uint32_t ah_component;
+typedef uint64_t ah_system;
+
+typedef enum ah_stage {
+  AH_STAGE_PRE_UPDATE = 0,
+  AH_STAGE_FIXED_UPDATE = 1,
+  AH_STAGE_UPDATE = 2,
+  AH_STAGE_POST_UPDATE = 3,
+  AH_STAGE_PRE_RENDER = 4,
+  AH_STAGE_RENDER = 5,
+  AH_STAGE_OVERLAY_RENDER = 6
+} ah_stage;
+
+/* Called once per matching entity per run of the system. The callback
+ * may create entities, add and remove components, and mark entities
+ * for cleanup. It may not run the world's doors, clean it up, clear
+ * it, or destroy it; those calls come back AH_ERROR_INVALID_STATE. */
+typedef void (*ah_entity_system_fn)(ah_world *world, ah_entity entity,
+                                    float dt, void *userdata);
+/* Called once per run of the system, even when the world is empty.
+ * The same reentrancy rules apply. */
+typedef void (*ah_once_system_fn)(ah_world *world, float dt, void *userdata);
+/* Called with the component's bytes just before they're freed. Don't
+ * call back into the world from here: cleanup is halfway through a
+ * sweep, and the entity is already on its way out. */
+typedef void (*ah_component_destroy_fn)(void *component, void *userdata);
+
+typedef struct ah_component_desc {
+  uint32_t struct_size; /* sizeof(ah_component_desc) */
+  const char *name;     /* copied; unique within the world */
+  size_t size;          /* 0 registers a tag with no bytes of its own */
+  size_t alignment;     /* 0 means 1; otherwise a power of two */
+  ah_component_destroy_fn destroy; /* may be NULL */
+  void *destroy_userdata;
+} ah_component_desc;
+
+/* NULL only when the allocation itself fails. */
+ah_world *ah_world_create(void);
+/* Runs every live component's destroy callback, then frees the world.
+ * NULL does nothing. Destroying a world from inside one of its own
+ * system callbacks is refused and leaves the world alone. */
+void ah_world_destroy(ah_world *world);
+
+ah_result ah_world_register_component(ah_world *world,
+                                      const ah_component_desc *desc,
+                                      ah_component *out_component);
+/* 0 when the world has no component by that name. */
+ah_component ah_world_find_component(const ah_world *world, const char *name);
+/* Borrowed until the world is destroyed. NULL for an unknown id. */
+const char *ah_world_component_name(const ah_world *world,
+                                    ah_component component);
+
+/* Creation merges immediately when no system is running, so a query
+ * right after creation sees the entity. Inside a system the entity
+ * starts in the collection's temp list, the way it does in C++, and
+ * the merge points below decide when other systems meet it. */
+ah_entity ah_world_create_entity(ah_world *world);
+/* Permanent entities survive ah_world_clear_entities(world, 0). */
+ah_entity ah_world_create_permanent_entity(ah_world *world);
+
+/* Marks the entity; it stays resolvable, and systems still visit it,
+ * until a cleanup sweep. That's the C++ behavior, stated rather than
+ * smoothed over. Destroy callbacks run in the sweep. */
+ah_result ah_world_mark_entity_for_cleanup(ah_world *world, ah_entity entity);
+/* True while the handle resolves, including after it's marked. */
+ah_bool ah_world_entity_alive(const ah_world *world, ah_entity entity);
+ah_bool ah_world_entity_pending_cleanup(const ah_world *world,
+                                        ah_entity entity);
+/* The raw Afterhours entity id, for logs and profiling. Ids recycle
+ * process-wide, so don't store one where you mean a handle. */
+ah_result ah_world_entity_id(const ah_world *world, ah_entity entity,
+                             int32_t *out_id);
+
+/* Adds zero-filled bytes, or a copy of size bytes from initial when
+ * initial isn't NULL. Adding a component the entity already has is a
+ * state error, not a quiet overwrite. out_bytes may be NULL; when it
+ * isn't, the pointer is borrowed under ah_world_get_component's rule. */
+ah_result ah_world_add_component(ah_world *world, ah_entity entity,
+                                 ah_component component, const void *initial,
+                                 void **out_bytes);
+/* Borrowed bytes, or NULL when the entity doesn't carry the component.
+ * The pointer stays good until the component is removed, the entity
+ * is swept, or the world is destroyed. Adding other components, to
+ * this entity or another, doesn't move it. */
+void *ah_world_get_component(ah_world *world, ah_entity entity,
+                             ah_component component);
+ah_bool ah_world_has_component(const ah_world *world, ah_entity entity,
+                               ah_component component);
+/* Runs the destroy callback now. AH_ERROR_NOT_FOUND when the entity
+ * didn't carry the component. */
+ah_result ah_world_remove_component(ah_world *world, ah_entity entity,
+                                    ah_component component);
+
+/* Counts for profiling, which the old shim couldn't answer at all.
+ * Entity count covers merged and temp entities that aren't marked for
+ * cleanup. The NULL world counts nothing. */
+size_t ah_world_entity_count(const ah_world *world);
+size_t ah_world_pending_entity_count(const ah_world *world);
+size_t ah_world_component_count(const ah_world *world);
+size_t ah_world_system_count(const ah_world *world);
+/* Entities carrying this component, merged and temp, marked or not. */
+size_t ah_world_component_entity_count(const ah_world *world,
+                                       ah_component component);
+
+/* Walks a snapshot of the merged entities that carry every required
+ * component, in entity order. A zero count means every merged entity.
+ * The snapshot is why the callback may mark what it's looking at, and
+ * also why an entity created during the walk doesn't join it. Temp
+ * entities aren't in the snapshot either. */
+ah_result ah_world_for_each(ah_world *world, const ah_component *required,
+                            size_t required_count,
+                            void (*callback)(ah_world *, ah_entity, void *),
+                            void *userdata);
+
+/* Moves temp entities into the world. Update systems merge after each
+ * one runs, every door merges before it starts, and each fixed tick
+ * merges before it runs. Render systems don't merge between
+ * themselves, so an entity created while rendering waits for the next
+ * door. Refused while a system is running. */
+ah_result ah_world_merge_entities(ah_world *world);
+/* The sweep: destroy callbacks for everything marked, in entity order
+ * with temp entities last, then the collection's own cleanup. Refused
+ * while a system is running. */
+ah_result ah_world_cleanup(ah_world *world);
+/* Destroys entities, running destroy callbacks, and keeps the
+ * component registry, the systems, and the clock. */
+ah_result ah_world_clear_entities(ah_world *world,
+                                  ah_bool include_permanent);
+
+/* ------------------------------------------------------------------ */
+/* Systems, phases, and the world's clock                             */
+/* ------------------------------------------------------------------ */
+
+/* group may be NULL. Groups are the manager's own, so toggling one
+ * here toggles exactly what C++ would toggle. out_system may be NULL.
+ * required may be NULL when required_count is 0, and then the system
+ * visits every entity, including ones with no C components. */
+ah_result ah_world_add_entity_system(ah_world *world, ah_stage stage,
+                                     const char *group,
+                                     const ah_component *required,
+                                     size_t required_count,
+                                     ah_entity_system_fn callback,
+                                     void *userdata, ah_system *out_system);
+ah_result ah_world_add_once_system(ah_world *world, ah_stage stage,
+                                   const char *group,
+                                   ah_once_system_fn callback, void *userdata,
+                                   ah_system *out_system);
+
+ah_result ah_world_set_system_enabled(ah_world *world, ah_system system,
+                                      ah_bool enabled);
+ah_bool ah_world_system_enabled(const ah_world *world, ah_system system);
+ah_result ah_world_set_group_enabled(ah_world *world, const char *group,
+                                     ah_bool enabled);
+ah_bool ah_world_group_enabled(const ah_world *world, const char *group);
+
+typedef struct ah_system_stats {
+  uint64_t runs;
+  /* Entities the callback was actually handed. Once systems leave
+   * this at zero, because they aren't handed any. */
+  uint64_t entities;
+} ah_system_stats;
+
+ah_result ah_world_system_stats(const ah_world *world, ah_system system,
+                                ah_system_stats *out_stats);
+
+/* The clock belongs to the world. Afterhours' deterministic_clock is
+ * process-wide and counts no ticks, which is why a balance run
+ * couldn't hold two worlds; nothing here reads it, so two worlds
+ * stepped in any order keep their own tick counts. */
+ah_result ah_world_set_fixed_dt(ah_world *world, float fixed_dt);
+float ah_world_fixed_dt(const ah_world *world);
+/* A cap on ticks per ah_world_fixed call; 0 means no cap. Time past
+ * the cap is dropped, the way the manager's own accumulator drops it,
+ * rather than banked into a spiral. */
+ah_result ah_world_set_max_fixed_ticks(ah_world *world, int32_t max_ticks);
+/* Scales the dt handed to run, update, and fixed. Render keeps the dt
+ * you gave it, and fixed_steps ignores the scale entirely, because an
+ * exact step count is the whole point of that door. */
+ah_result ah_world_set_time_scale(ah_world *world, float scale);
+float ah_world_time_scale(const ah_world *world);
+/* Frozen means dt reads as zero for run, update, and fixed. Update
+ * and render systems still run once; fixed runs no ticks. */
+ah_result ah_world_set_frozen(ah_world *world, ah_bool frozen);
+ah_bool ah_world_frozen(const ah_world *world);
+
+uint64_t ah_world_tick_count(const ah_world *world);
+/* Tick count times the fixed dt, computed rather than accumulated, so
+ * it can't drift from the count. Changing the fixed dt mid-run
+ * re-reads the past at the new rate; set it before you step. */
+double ah_world_sim_seconds(const ah_world *world);
+/* Zeroes the tick count and the accumulator, and touches nothing
+ * else. */
+ah_result ah_world_reset_clock(ah_world *world);
+
+/* The doors. Negative or non-finite dt is refused everywhere.
+ *
+ * run is the manager's frame with the world's collection bound:
+ * fixed ticks from the accumulator, pre/update/post, a cleanup sweep,
+ * then render with the dt you passed rather than the scaled one.
+ * update runs pre/update/post and sweeps. fixed feeds the accumulator
+ * and sweeps once after its ticks, so an entity marked on tick one is
+ * still visited on tick two. fixed_steps runs exactly that many ticks
+ * whatever the scale, the freeze, and the accumulator say, and leaves
+ * the accumulator alone. render runs pre/render/overlay and nothing
+ * else: no update nobody asked for, and no sweep, so an entity marked
+ * while rendering waits for a cleanup. */
+ah_result ah_world_run(ah_world *world, float dt);
+ah_result ah_world_update(ah_world *world, float dt);
+ah_result ah_world_fixed(ah_world *world, float dt, int32_t *out_ticks);
+ah_result ah_world_fixed_steps(ah_world *world, int32_t steps);
+ah_result ah_world_render(ah_world *world, float dt);
+
+/* Backend time, as opposed to a world's simulated time. Headless
+ * seconds are the backend's simulated clock; frame seconds and fps
+ * are whatever the backend can honestly report, which is zero for fps
+ * in a headless raylib session. */
+double ah_time_seconds(void);
+float ah_time_frame_seconds(void);
+float ah_time_delta_seconds(void);
+float ah_time_fps(void);
+
+/* ------------------------------------------------------------------ */
+/* Input: one door for real and injected                              */
+/* ------------------------------------------------------------------ */
+
+/* The implementation unit compiles with e2e testing on, and the read
+ * side goes through the same test_input wrappers graphics uses. Turn
+ * test mode on and the injector answers every reader here; leave it
+ * off and the backend does. Injected presses are the injector's own,
+ * edges and delays included, so a C test and a C++ script can't
+ * disagree about when a press lands.
+ *
+ * That inherits two pieces of main's behavior worth knowing. A key
+ * press matures a frame late, so inject, reset the frame, then read.
+ * And mouse buttons share one auto-release flag in the injector, so
+ * mixing a click with a held button wants a settle frame. Neither is
+ * fixed here, because fixing only the C side would make the two
+ * languages disagree. */
+
+/* Key codes match Afterhours' keys:: table, which matches raylib and
+ * GLFW. Exporting them ends the three hand-copied tables. */
+typedef enum ah_key {
+  AH_KEY_NULL = 0,
+  AH_KEY_APOSTROPHE = 39,
+  AH_KEY_COMMA = 44,
+  AH_KEY_MINUS = 45,
+  AH_KEY_PERIOD = 46,
+  AH_KEY_SLASH = 47,
+  AH_KEY_ZERO = 48,
+  AH_KEY_ONE = 49,
+  AH_KEY_TWO = 50,
+  AH_KEY_THREE = 51,
+  AH_KEY_FOUR = 52,
+  AH_KEY_FIVE = 53,
+  AH_KEY_SIX = 54,
+  AH_KEY_SEVEN = 55,
+  AH_KEY_EIGHT = 56,
+  AH_KEY_NINE = 57,
+  AH_KEY_SEMICOLON = 59,
+  AH_KEY_EQUAL = 61,
+  AH_KEY_A = 65,
+  AH_KEY_B = 66,
+  AH_KEY_C = 67,
+  AH_KEY_D = 68,
+  AH_KEY_E = 69,
+  AH_KEY_F = 70,
+  AH_KEY_G = 71,
+  AH_KEY_H = 72,
+  AH_KEY_I = 73,
+  AH_KEY_J = 74,
+  AH_KEY_K = 75,
+  AH_KEY_L = 76,
+  AH_KEY_M = 77,
+  AH_KEY_N = 78,
+  AH_KEY_O = 79,
+  AH_KEY_P = 80,
+  AH_KEY_Q = 81,
+  AH_KEY_R = 82,
+  AH_KEY_S = 83,
+  AH_KEY_T = 84,
+  AH_KEY_U = 85,
+  AH_KEY_V = 86,
+  AH_KEY_W = 87,
+  AH_KEY_X = 88,
+  AH_KEY_Y = 89,
+  AH_KEY_Z = 90,
+  AH_KEY_LEFT_BRACKET = 91,
+  AH_KEY_BACKSLASH = 92,
+  AH_KEY_RIGHT_BRACKET = 93,
+  AH_KEY_GRAVE = 96,
+  AH_KEY_SPACE = 32,
+  AH_KEY_ESCAPE = 256,
+  AH_KEY_ENTER = 257,
+  AH_KEY_TAB = 258,
+  AH_KEY_BACKSPACE = 259,
+  AH_KEY_INSERT = 260,
+  AH_KEY_DELETE = 261,
+  AH_KEY_RIGHT = 262,
+  AH_KEY_LEFT = 263,
+  AH_KEY_DOWN = 264,
+  AH_KEY_UP = 265,
+  AH_KEY_PAGE_UP = 266,
+  AH_KEY_PAGE_DOWN = 267,
+  AH_KEY_HOME = 268,
+  AH_KEY_END = 269,
+  AH_KEY_CAPS_LOCK = 280,
+  AH_KEY_SCROLL_LOCK = 281,
+  AH_KEY_NUM_LOCK = 282,
+  AH_KEY_PRINT_SCREEN = 283,
+  AH_KEY_PAUSE = 284,
+  AH_KEY_F1 = 290,
+  AH_KEY_F2 = 291,
+  AH_KEY_F3 = 292,
+  AH_KEY_F4 = 293,
+  AH_KEY_F5 = 294,
+  AH_KEY_F6 = 295,
+  AH_KEY_F7 = 296,
+  AH_KEY_F8 = 297,
+  AH_KEY_F9 = 298,
+  AH_KEY_F10 = 299,
+  AH_KEY_F11 = 300,
+  AH_KEY_F12 = 301,
+  AH_KEY_LEFT_SHIFT = 340,
+  AH_KEY_LEFT_CONTROL = 341,
+  AH_KEY_LEFT_ALT = 342,
+  AH_KEY_LEFT_SUPER = 343,
+  AH_KEY_RIGHT_SHIFT = 344,
+  AH_KEY_RIGHT_CONTROL = 345,
+  AH_KEY_RIGHT_ALT = 346,
+  AH_KEY_RIGHT_SUPER = 347,
+  AH_KEY_KB_MENU = 348,
+  AH_KEY_KP_0 = 320,
+  AH_KEY_KP_1 = 321,
+  AH_KEY_KP_2 = 322,
+  AH_KEY_KP_3 = 323,
+  AH_KEY_KP_4 = 324,
+  AH_KEY_KP_5 = 325,
+  AH_KEY_KP_6 = 326,
+  AH_KEY_KP_7 = 327,
+  AH_KEY_KP_8 = 328,
+  AH_KEY_KP_9 = 329,
+  AH_KEY_KP_DECIMAL = 330,
+  AH_KEY_KP_DIVIDE = 331,
+  AH_KEY_KP_MULTIPLY = 332,
+  AH_KEY_KP_SUBTRACT = 333,
+  AH_KEY_KP_ADD = 334,
+  AH_KEY_KP_ENTER = 335,
+  AH_KEY_KP_EQUAL = 336
+} ah_key;
+
+typedef enum ah_mouse_button {
+  AH_MOUSE_LEFT = 0,
+  AH_MOUSE_RIGHT = 1,
+  AH_MOUSE_MIDDLE = 2,
+  AH_MOUSE_SIDE = 3,
+  AH_MOUSE_EXTRA = 4,
+  AH_MOUSE_FORWARD = 5,
+  AH_MOUSE_BACK = 6
+} ah_mouse_button;
+
+typedef enum ah_gamepad_button {
+  AH_GAMEPAD_UNKNOWN = 0,
+  AH_GAMEPAD_LEFT_FACE_UP = 1,
+  AH_GAMEPAD_LEFT_FACE_RIGHT = 2,
+  AH_GAMEPAD_LEFT_FACE_DOWN = 3,
+  AH_GAMEPAD_LEFT_FACE_LEFT = 4,
+  AH_GAMEPAD_RIGHT_FACE_UP = 5,
+  AH_GAMEPAD_RIGHT_FACE_RIGHT = 6,
+  AH_GAMEPAD_RIGHT_FACE_DOWN = 7,
+  AH_GAMEPAD_RIGHT_FACE_LEFT = 8,
+  AH_GAMEPAD_LEFT_TRIGGER_1 = 9,
+  AH_GAMEPAD_LEFT_TRIGGER_2 = 10,
+  AH_GAMEPAD_RIGHT_TRIGGER_1 = 11,
+  AH_GAMEPAD_RIGHT_TRIGGER_2 = 12,
+  AH_GAMEPAD_MIDDLE_LEFT = 13,
+  AH_GAMEPAD_MIDDLE = 14,
+  AH_GAMEPAD_MIDDLE_RIGHT = 15,
+  AH_GAMEPAD_LEFT_THUMB = 16,
+  AH_GAMEPAD_RIGHT_THUMB = 17
+} ah_gamepad_button;
+
+typedef enum ah_gamepad_axis {
+  AH_GAMEPAD_AXIS_LEFT_X = 0,
+  AH_GAMEPAD_AXIS_LEFT_Y = 1,
+  AH_GAMEPAD_AXIS_RIGHT_X = 2,
+  AH_GAMEPAD_AXIS_RIGHT_Y = 3,
+  AH_GAMEPAD_AXIS_LEFT_TRIGGER = 4,
+  AH_GAMEPAD_AXIS_RIGHT_TRIGGER = 5
+} ah_gamepad_axis;
+
+void ah_input_set_test_mode(ah_bool enabled);
+ah_bool ah_input_test_mode(void);
+/* Advances the injector one frame: edges mature, read edges die, the
+ * wheel and the mouse delta reset. A driver that injects owns this
+ * call, once per simulated frame. */
+void ah_input_reset_frame(void);
+/* Drops every injected key, character, mouse state, and gamepad,
+ * including the key FIFO. A long run can clear the queue it built. */
+void ah_input_clear_injected(void);
+
+/* Out-of-range keys and buttons read as false rather than indexing
+ * anything. Repeat is the backend's outside test mode; inside it,
+ * main routes repeat through the press query, so an injected first
+ * press also reads as a repeat. That's a known main-side gap and this
+ * function doesn't hide it. */
+ah_bool ah_input_key_pressed(int32_t key);
+ah_bool ah_input_key_pressed_repeat(int32_t key);
+ah_bool ah_input_key_down(int32_t key);
+ah_bool ah_input_key_released(int32_t key);
+/* Pops the FIFO, destructively, like the backend. 0 when it's empty. */
+int32_t ah_input_pop_key_pressed(void);
+/* Queued characters reach this, which graphics' own reader doesn't
+ * manage on main. The read goes through test_input, where the queue
+ * lives. 0 when nothing is queued. */
+int32_t ah_input_char_pressed(void);
+
+ah_vec2 ah_input_mouse_position(void);
+/* Injected delta comes from the injector. Real delta has no graphics
+ * door on main, so that half asks raylib directly and will move when
+ * the graphics accessor lands. */
+ah_vec2 ah_input_mouse_delta(void);
+ah_vec2 ah_input_mouse_wheel(void);
+ah_bool ah_input_mouse_button_pressed(int32_t button);
+ah_bool ah_input_mouse_button_down(int32_t button);
+ah_bool ah_input_mouse_button_released(int32_t button);
+
+ah_bool ah_input_gamepad_available(int32_t gamepad);
+ah_bool ah_input_gamepad_button_pressed(int32_t gamepad, int32_t button);
+ah_bool ah_input_gamepad_button_down(int32_t gamepad, int32_t button);
+float ah_input_gamepad_axis(int32_t gamepad, int32_t axis);
+
+/* Injection refuses bad values instead of reaching the injector's own
+ * aborts. Keys run 0..511; mouse buttons the injector models are
+ * left, right, and middle, and asking it to inject a side button is
+ * unsupported rather than a pretend success. */
+ah_result ah_input_inject_key_down(int32_t key); /* press, and held */
+ah_result ah_input_inject_key_held(int32_t key); /* held, no press */
+ah_result ah_input_inject_key_up(int32_t key);
+ah_result ah_input_inject_key_tap(int32_t key);
+ah_result ah_input_inject_char(int32_t codepoint);
+/* UTF-8, read during the call. Invalid text queues nothing. */
+ah_result ah_input_inject_text(const char *text);
+/* Setting a position also derives the delta from the last one. The
+ * explicit delta call below is for captured-cursor look, where the
+ * pointer doesn't move; it adds to this frame's delta and leaves the
+ * position alone. */
+ah_result ah_input_inject_mouse_position(float x, float y);
+ah_result ah_input_inject_mouse_delta(float x, float y);
+ah_result ah_input_inject_mouse_wheel(float x, float y);
+/* Held across resets until you release it. One press edge, one
+ * release edge. */
+ah_result ah_input_inject_mouse_button(int32_t button, ah_bool down);
+ah_result ah_input_inject_click(int32_t button, float x, float y);
+ah_result ah_input_inject_gamepad_available(int32_t gamepad, ah_bool available);
+ah_result ah_input_inject_gamepad_button(int32_t gamepad, int32_t button,
+                                         ah_bool down);
+ah_result ah_input_inject_gamepad_tap(int32_t gamepad, int32_t button);
+ah_result ah_input_inject_gamepad_axis(int32_t gamepad, int32_t axis,
+                                       float value);
+
+/* ------------------------------------------------------------------ */
+/* Files                                                              */
+/* ------------------------------------------------------------------ */
+
+/* files::init keeps its provider in the process-wide default
+ * collection, and the facade binds that collection for these calls.
+ * Initializing from inside a system therefore can't park the provider
+ * in your world. A second init is a state error, where C++ only warns
+ * and keeps the first. root_folder may be NULL for "resources". */
+ah_result ah_files_init(const char *game_name, const char *root_folder);
+ah_bool ah_files_initialized(void);
+
+/* Every path below writes a string you own. */
+ah_result ah_files_save_path(char **out_path);
+ah_result ah_files_config_path(char **out_path);
+ah_result ah_files_cache_path(char **out_path);
+ah_result ah_files_resource_path(const char *group, const char *name,
+                                 char **out_path);
+/* These two answer before init. Unsupported when the platform has no
+ * answer, rather than an empty path that looks like one. */
+ah_result ah_files_executable_dir(char **out_path);
+ah_result ah_files_documents_path(char **out_path);
+
+/* The atomic writer's temp suffix, borrowed and static. A save wipe
+ * shouldn't have to copy an internal detail into its own source. */
+const char *ah_files_temp_suffix(void);
+
+ah_bool ah_files_exists(const char *path);
+ah_bool ah_files_directory_exists(const char *path);
+ah_result ah_files_ensure_directory(const char *path);
+/* The whole file, binary. AH_ERROR_NOT_FOUND when it isn't there. */
+ah_result ah_files_read(const char *path, ah_buffer *out_bytes);
+/* Main's atomic writer: temp beside the target, fsync, rename, then
+ * a directory fsync whose failure main still reports as success. The
+ * C side doesn't get a step or an errno either, because the writer
+ * returns one bool; that's the atomic-writes row, not this one. */
+ah_result ah_files_write_atomic(const char *path, const void *bytes,
+                                size_t length);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* AFTERHOURS_C_H */
