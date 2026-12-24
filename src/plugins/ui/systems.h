@@ -2788,15 +2788,10 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
       HasScrollView &scroll = *candidate.scroll;
       const bool precise_kind =
           input::wheel_kind() == WheelDeltaKind::Precise;
-      const std::optional<Size> &stated = precise_kind
-                                              ? scroll.scroll_speed_precise_size
-                                              : scroll.scroll_speed_size;
-      const float speed =
-          stated ? resolve_to_pixels(*stated, context->screen_height,
-                                     candidate.scaling_mode,
-                                     context->theme.ui_scale)
-                 : (precise_kind ? scroll.scroll_speed_precise
-                                 : scroll.scroll_speed);
+      const float speed = resolve_to_pixels(
+          precise_kind ? scroll.scroll_speed_precise : scroll.scroll_speed,
+          context->screen_height, candidate.scaling_mode,
+          context->theme.ui_scale);
       if (speed == 0.f)
         continue;
       // Natural scrolling (default) vs inverted, per view: a view that

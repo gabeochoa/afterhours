@@ -660,8 +660,11 @@ struct HasScrollView : BaseComponent {
   // apart from a view genuinely measured as empty, so a consumer windowing its
   // content read zero on frame one and quietly built everything.
   std::optional<Vector2Type> viewport_size;
-  float scroll_speed = 20.0f;         // Pixels per scroll wheel notch
-  float scroll_speed_precise = 20.0f;
+  // Per wheel notch, as a Size like the bar beside it: pixels(20) is what
+  // the float always meant, and h720(20) is now sayable. An Adaptive view
+  // resolves pixels at its ui_scale, which is the point of the type.
+  Size scroll_speed = pixels(20.0f);
+  Size scroll_speed_precise = pixels(20.0f);
   // Fraction of the remaining distance covered per 60fps frame. 1.0 (default)
   // snaps, matching the behaviour before smoothing existed; ~0.25 glides.
   float scroll_smoothing = 1.0f;
@@ -690,15 +693,13 @@ struct HasScrollView : BaseComponent {
   // Zero (the default) draws nothing; no colour means the theme background.
   Size scroll_edge_fade = pixels(0.f);
   std::optional<ColorType> scroll_edge_fade_color;
-  // The bar you grab need not be the bar you see, and the bar you see may
-  // widen while the pointer is on it. Unset keeps both at the drawn size.
-  std::optional<Size> scrollbar_hit_thickness;
+  // The bar you grab need not be the bar you see, and by default it isn't:
+  // hit h720(16) against a drawn h720(6), growing inward from the edge.
+  // The bar you see may also widen on hover, which stays opt-in.
+  std::optional<Size> scrollbar_hit_thickness = h720(16.f);
   std::optional<Size> scrollbar_hover_thickness;
   bool scrollbar_hovered_vertical = false;
   bool scrollbar_hovered_horizontal = false;
-  // A Size speed, when the caller states one, wins over the float fields.
-  std::optional<Size> scroll_speed_size;
-  std::optional<Size> scroll_speed_precise_size;
   // Hooks, fired by the scroll system after the ease, never during layout.
   // on_enter_viewport hears about direct children only: a grandchild
   // entering is its own parent's business.
@@ -730,7 +731,7 @@ struct HasScrollView : BaseComponent {
   Vector2Type last_synced = {0, 0}; // what the sync last wrote
 
   HasScrollView() = default;
-  explicit HasScrollView(float speed) : scroll_speed(speed) {}
+  explicit HasScrollView(float speed) : scroll_speed(pixels(speed)) {}
   HasScrollView(bool vert, bool horiz)
       : vertical_enabled(vert), horizontal_enabled(horiz) {}
 
@@ -1016,8 +1017,8 @@ struct ScrollOptions {
     if (keyboard_scroll) sv.keyboard_scroll = *keyboard_scroll;
     if (invert_scroll) sv.invert_scroll = *invert_scroll;
     if (sync_group) sv.sync_group = *sync_group;
-    if (speed) sv.scroll_speed_size = speed;
-    if (speed_precise) sv.scroll_speed_precise_size = speed_precise;
+    if (speed) sv.scroll_speed = *speed;
+    if (speed_precise) sv.scroll_speed_precise = *speed_precise;
     if (edge_fade) sv.scroll_edge_fade = *edge_fade;
     if (edge_fade_color) sv.scroll_edge_fade_color = edge_fade_color;
     if (scrollbar_hit_thickness) sv.scrollbar_hit_thickness = scrollbar_hit_thickness;

@@ -38,8 +38,8 @@ TEST(precise_and_notched_deltas_use_their_own_speed) {
   h.begin_frame();
   Entity &view = make_view(h);
   auto &scroll = view.get<HasScrollView>();
-  scroll.scroll_speed = 20.f;
-  scroll.scroll_speed_precise = 2.f;
+  scroll.scroll_speed = pixels(20.f);
+  scroll.scroll_speed_precise = pixels(2.f);
 
   wheel_over(h, view, 0, -1, WheelDeltaKind::Notched);
   CHECK_APPROX(scroll.scroll_target.y, 20.f);
@@ -61,10 +61,11 @@ TEST(precise_speed_defaults_to_todays_feel) {
   h.begin_frame();
   Entity &view = make_view(h);
   auto &scroll = view.get<HasScrollView>();
-  CHECK_APPROX(scroll.scroll_speed_precise, scroll.scroll_speed);
+  CHECK(scroll.scroll_speed_precise.dim == scroll.scroll_speed.dim);
+  CHECK_APPROX(scroll.scroll_speed_precise.value, scroll.scroll_speed.value);
 
   wheel_over(h, view, 0, -1, WheelDeltaKind::Precise);
-  CHECK_APPROX(scroll.scroll_target.y, 20.f);
+  CHECK_APPROX(scroll.scroll_target.y, 20.f); // pixels(20), as the float meant
   testing::input_injector::reset_all();
   testing::test_input::detail::test_mode = false;
 }
