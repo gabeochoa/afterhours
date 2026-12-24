@@ -279,9 +279,6 @@ static inline OptEntity find_scroll_view_ancestor(const Entity &entity) {
   return find_clip_ancestor(entity);
 }
 
-// compute_intersected_clip_rect lives in hit_geometry.h (detail
-// namespace) so the render scissor here and hit-testing in HandleClicks
-// share one definition.
 
 // Get scroll offset from ancestor scroll view, returns {0,0} if none
 static inline Vector2Type get_scroll_offset(const Entity &entity) {

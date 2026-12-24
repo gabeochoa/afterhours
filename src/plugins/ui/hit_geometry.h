@@ -1,9 +1,6 @@
 #pragma once
 
-// Where a widget is for a pointer: the ancestor clip chain, the hit rect,
-// and the point tests built on them. Rendering and the UI systems share
-// these, and widget headers need the tree test to dismiss a dropdown, so
-// they live below all three instead of inside systems.h behind the renderer.
+// Hit geometry below renderer/systems, so widgets need neither.
 
 #include <utility>
 
@@ -24,13 +21,7 @@ static inline RectangleType intersect_rects(const RectangleType &a,
   return rect::intersection(a, b);
 }
 
-// Walk the full ancestor chain and intersect ALL clip rects (HasScrollView and
-// HasClipChildren). This handles arbitrary nesting of clip containers. The one
-// source of truth used by both render (rendering.h scissor) and hit-testing
-// (HandleClicks in systems.h), so a row scissored out of a scroll
-// viewport is also not clickable. Auto-overflow scroll views that don't
-// need scrolling are excluded.
-// Returns {true, rect} if any clip ancestor was found, {false, {}} otherwise.
+// Intersect all clip ancestors; {false,{}} if none. Shared by render+hit.
 static inline std::pair<bool, RectangleType>
 compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
   if (!entity.has<UIComponent>())

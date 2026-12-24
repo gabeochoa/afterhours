@@ -1,8 +1,4 @@
-// A screen file builds widgets without the renderer or the UI systems.
-// Syntax alone cannot prove that: widget bodies are templates, so a name
-// that only rendering.h provided stays hidden until the widget is called.
-// This TU therefore calls every widget family, plus the hit tests they
-// share, and includes nothing that reaches rendering.h or systems.h.
+// Calls every widget family: templates hide missing names until called.
 
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
@@ -20,17 +16,10 @@
 using namespace afterhours;
 using namespace afterhours::ui;
 
-static int checks = 0;
-static int failures = 0;
-
-static void check(bool cond, const char *expr, int line) {
-  checks++;
-  if (!cond) {
-    failures++;
-    std::fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-  }
-}
-#define CHECK(expr) check((expr), #expr, __LINE__)
+static int checks = 0, failures = 0;
+#define CHECK(e) do { ++checks; if (!(e)) { ++failures; \
+  std::fprintf(stderr, "  FAIL: %s  (line %d)
+", #e, __LINE__); } } while (0)
 
 static void place(Entity &entity, float x, float y, float w, float h) {
   UIComponent &cmp = entity.get<UIComponent>();
@@ -152,8 +141,7 @@ int main() {
   CHECK(checked && !toggled);
   CHECK(volume == 0.5f && stars == 3 && level == 2);
 
-  // Hit geometry itself, with rects placed by hand so neither the solver
-  // nor the renderer is part of the answer.
+  // Hand-placed rects: neither solver nor renderer is the answer.
   auto parent = div(ctx, mk(root, 23), sized);
   auto child = button(ctx, mk(parent.ent(), 0), sized);
   coll.merge_entity_arrays();
