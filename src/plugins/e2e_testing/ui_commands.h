@@ -1433,23 +1433,40 @@ struct HandleExpectInputSelectionCommand : System<PendingE2ECommand> {
 // ============================================================================
 
 inline std::string xml_escape(const std::string &s) {
+  const std::string clean = ui::sanitize_utf8(s);
   std::string out;
-  out.reserve(s.size());
-  for (char c : s) {
+  out.reserve(clean.size());
+  for (char c : clean) {
     switch (c) {
     case '&': out += "&amp;"; break;
     case '<': out += "&lt;"; break;
     case '>': out += "&gt;"; break;
     case '"': out += "&quot;"; break;
-    default: out += c; break;
+    case '\t': out += "&#9;"; break;
+    case '\n': out += "&#10;"; break;
+    case '\r': out += "&#13;"; break;
+    default:
+      if (static_cast<unsigned char>(c) < 0x20)
+        out += "\xEF\xBF\xBD";
+      else
+        out += c;
+      break;
     }
   }
   return out;
 }
 
 inline std::string truncate_text(const std::string &s, size_t max_len = 80) {
-  if (s.size() <= max_len) return s;
-  return s.substr(0, max_len) + "...";
+  const std::string clean = ui::sanitize_utf8(s);
+  if (clean.size() <= max_len) return clean;
+  size_t end = 0;
+  while (end < clean.size()) {
+    bool valid = false;
+    const size_t n = ui::text_units_detail::utf8_unit_length(clean, end, valid);
+    if (end + n > max_len) break;
+    end += n;
+  }
+  return clean.substr(0, end) + "...";
 }
 
 inline std::string format_dim(float v) {
