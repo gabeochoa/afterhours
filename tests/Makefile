@@ -451,6 +451,7 @@ lighting_zones_test \
 	instance_batcher_test \
 	instance_batcher_persist_test \
 	lod_test \
+	mesh_decimate_test \
 	blob_shadow_test \
 	world_label_test \
 	impostor_atlas_test \
@@ -621,6 +622,7 @@ RAYLIB_TESTS := \
 	eye_position_test \
 	instance_batcher_test \
 	instance_batcher_persist_test \
+	mesh_decimate_test \
 	dialog_test \
 	escape_owner_test \
 	modal_centering_test \
@@ -1102,6 +1104,7 @@ $(OUT)/card_shadow_alpha_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpat
 $(OUT)/shader_files_test: CXXFLAGS_T += -DAFTERHOURS_SHADERS_DIR=\"$(realpath ../src/plugins/shaders)\"
 $(OUT)/instance_batcher_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 $(OUT)/instance_batcher_persist_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
+$(OUT)/mesh_decimate_test: CXXFLAGS_T += -DAFTERHOURS_MODELS_DIR=\"$(realpath ../examples/catalog/3d)\"
 
 $(OUT)/sokol_mouse_pre_init_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_mouse_pre_init_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
