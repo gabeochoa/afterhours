@@ -23,14 +23,7 @@ static void check(bool cond, const std::string &what) {
 }
 
 #if defined(__APPLE__)
-// The header tells consumers to link AppKit and warns them off -lobjc alone.
-// Guidance like that rots unless something keeps checking it, and this test
-// binary can't check it from the inside because tests/Makefile already
-// links AppKit for it. So compile a small program that includes the header
-// the way a game would, once per spelling, and run what links.
-//
-// appearance.h rides along: same runtime C API, same trap, one framework
-// smaller, and PLUGIN_API.md now makes a claim about both.
+// This binary links AppKit, so bare programs check each spelling.
 static void check_link_guidance() {
   namespace fs = std::filesystem;
   const fs::path dir = fs::temp_directory_path() / "afterhours-objc-link";
