@@ -28,6 +28,73 @@ namespace ui {
 
 namespace imm {
 
+
+/// A stage and the geometry it was placed with.
+///
+/// `element` is the div to build into; `px()`/`size()` hand back the unit
+/// this stage's children should be written in, so a screen does not have to
+/// change its vocabulary when it stops letterboxing.
+struct DesignStage {
+  DesignStageGeometry geometry;
+  ElementResult element;
+
+  Entity &ent() const { return element.ent(); }
+  UIComponent &cmp() const { return element.cmp(); }
+  [[nodiscard]] Size px(float value) const { return geometry.px(value); }
+  [[nodiscard]] ComponentSize size(float w, float h) const {
+    return geometry.size(w, h);
+  }
+  // Screen pixels per stage unit, for the floats a Size cannot carry.
+  [[nodiscard]] float scale() const { return geometry.scale; }
+};
+
+/// Build the centred 1280x720 stage a letterboxed screen draws into.
+///
+/// Everything inside can be written in design_px() and will keep its shape at
+/// any aspect ratio, because the stage takes the bars and the units take one
+/// uniform scale. That is the whole preamble screens used to hand-write:
+///
+/// ```cpp
+/// auto stage = design_stage(ctx, mk(root));
+/// button(ctx, mk(stage.ent(), 0),
+///        ComponentConfig{}.with_design_size(850, 64)
+///            .with_absolute_position(design_px(68), design_px(40))
+///            .with_font_size(design_px(20)).with_label("Deploy"));
+/// ```
+///
+/// StageScaling::Adaptive and ::NativePixels are the opt-outs, and they are
+/// arguments here rather than a reason to leave the helper: an Adaptive
+/// screen gets the whole window in logical pixels and reflows, a native one
+/// gets screen pixels nothing scales. The call sets the context's scaling
+/// mode to match, since children read the context rather than inheriting a
+/// parent's mode, so build the stage before the screen that goes in it.
+///
+/// The config styles the stage div itself; its size and position are the
+/// stage's, whatever the config said about them.
+DesignStage design_stage(HasUIContext auto &ctx, EntityParent ep_pair,
+                         StageScaling scaling = StageScaling::Letterboxed,
+                         ComponentConfig config = ComponentConfig()) {
+  const float screen_w = ctx.screen_width > 0.f
+                             ? ctx.screen_width
+                             : detail::measure_screen_dim(Axis::X);
+  const float screen_h = ctx.screen_height > 0.f
+                             ? ctx.screen_height
+                             : detail::measure_screen_dim(Axis::Y);
+  const DesignStageGeometry geometry =
+      design_stage_geometry(screen_w, screen_h, scaling, ctx.theme.ui_scale);
+  ctx.scaling_mode = scaling == StageScaling::Adaptive
+                         ? ScalingMode::Adaptive
+                         : ScalingMode::Proportional;
+  config.with_size(scaling == StageScaling::Letterboxed
+                       ? design_xy(DESIGN_WIDTH, DESIGN_HEIGHT)
+                       : ComponentSize{percent(1.f), percent(1.f)})
+      // The bars are screen pixels, not design units: they are what is left
+      // over after the stage fits, so no stage unit can name them.
+      .with_absolute_position(native_px(geometry.x), native_px(geometry.y))
+      .with_scaling_mode(*ctx.scaling_mode);
+  return {geometry, div(ctx, ep_pair, config)};
+}
+
 /// Horizontal stack — a div with FlexDirection::Row preset.
 ///
 /// Default size: percent(1.0) x children() — fills parent width, shrinks
@@ -164,8 +231,18 @@ ElementResult divider(HasUIContext auto &ctx, EntityParent ep_pair, Axis axis,
   Entity &entity = elem.ent();
   const Size across = moves_in_x ? config.size.x_axis : config.size.y_axis;
   const float min_hit = ctx.theme.divider_min_hit_thickness;
-  if (across.dim == Dim::Pixels && across.value < min_hit) {
-    const float pad = (min_hit - across.value) / 2.f;
+  // The floor is screen pixels, so the thickness has to be too: a 4-unit
+  // design divider on a half-size stage is 2px on screen and needs more pad
+  // than its number suggests.
+  const float across_px =
+      resolves_without_tree(across.dim)
+          ? resolve_to_pixels(across, ctx.screen_width,
+                              entity.get<UIComponent>().resolved_scaling_mode,
+                              ctx.theme.ui_scale, ctx.screen_height,
+                              ctx.screen_width)
+          : min_hit;
+  if (across_px < min_hit) {
+    const float pad = (min_hit - across_px) / 2.f;
     HasHitExpand &expand = entity.addComponentIfMissing<HasHitExpand>();
     expand.pad_x = moves_in_x ? pad : 0.f;
     expand.pad_y = moves_in_x ? 0.f : pad;

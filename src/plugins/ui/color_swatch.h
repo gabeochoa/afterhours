@@ -52,8 +52,11 @@ namespace afterhours::ui::imm {
 
 namespace color_swatch_detail {
 inline float row_height(HasUIContext auto &ctx, const ComponentConfig &config) {
-  const float px = resolve_to_pixels(config.size.y_axis, ctx.screen_width,
-                                     ctx.screen_height);
+  const float px = resolve_to_logical_pixels(
+      config.size.y_axis, ctx.screen_width,
+      config.scaling_mode.value_or(
+          ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode)),
+      ctx.screen_height, ctx.screen_width);
   // Fall back only when the height did not resolve; a small positive
   // height is the caller's choice and passes through.
   return std::max(px, 28.f * static_cast<float>(px <= 0.f));
@@ -71,7 +74,7 @@ inline float button_pad(HasUIContext auto &ctx, Axis axis) {
   return resolve_to_pixels(
       pad, ctx.screen_height,
       ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode),
-      ctx.theme.ui_scale, ctx.screen_height);
+      ctx.theme.ui_scale, ctx.screen_height, ctx.screen_width);
 }
 
 inline void draw_checker(RectangleType r, Color dark, Color light) {

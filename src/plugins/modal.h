@@ -510,22 +510,19 @@ struct modal : developer::Plugin {
             if (!is_entity_in_tree(top, ctx.active_id)) ctx.active_id = ctx.ROOT;
         }
 
+        // Logical pixels: centring below divides the screen by ui_scale and
+        // the panel is handed pixels(), so layout owns the zoom.
         static float resolve_size(const ui::Size &size, int screen_w,
-                                  int screen_h) {
-            switch (size.dim) {
-                case ui::Dim::Pixels:
-                    return size.value;
-                case ui::Dim::ScreenPercent:
-                    return size.value * static_cast<float>(screen_h);
-                case ui::Dim::Percent:
-                    return size.value * static_cast<float>(screen_w);
-                case ui::Dim::None:
-                case ui::Dim::Text:
-                case ui::Dim::Children:
-                case ui::Dim::Expand:
-                default:
-                    return size.value;
-            }
+                                  int screen_h, ui::ScalingMode mode) {
+            if (size.dim == ui::Dim::Percent)
+                return size.value * static_cast<float>(screen_w);
+            if (!ui::resolves_without_tree(size.dim))
+                return size.value;
+            // Height as the dimension keeps h720() meaning what it always did
+            // here, on both axes.
+            return ui::resolve_to_logical_pixels(
+                size, static_cast<float>(screen_h), mode,
+                static_cast<float>(screen_h), static_cast<float>(screen_w));
         }
 
         // Render layer for a modal at its current depth in the stack: deeper
@@ -685,8 +682,10 @@ struct modal : developer::Plugin {
                     ? 1.f : static_cast<float>(screen_h) / 720.f;
                 return pixels(value * scale);
             };
-            float width_px = resolve_size(config.width, screen_w, screen_h);
-            float height_px = resolve_size(config.height, screen_w, screen_h);
+            const ui::ScalingMode scaling =
+                ctx.scaling_mode.value_or(UIStylingDefaults::get().scaling_mode);
+            float width_px = resolve_size(config.width, screen_w, screen_h, scaling);
+            float height_px = resolve_size(config.height, screen_w, screen_h, scaling);
 
             // Anchor the modal: pin the main axis to the chosen edge, center
             // the cross axis. Sizing to the full cross axis yields drawers
