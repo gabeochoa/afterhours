@@ -554,6 +554,7 @@ struct EntityCollection {
   void merge_entity_arrays() {
     if (temp_entities.empty())
       return;
+    detail::note_ecs_merge(temp_entities.size());
     ++version;
 
     for (const auto &entity : temp_entities) {

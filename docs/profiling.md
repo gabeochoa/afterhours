@@ -34,6 +34,30 @@ already covers spot values; zones are for whole blocks of work.
 - `AFTERHOURS_PROFILE_COUNTER(collector, "Queue", "jobs", expression)` avoids evaluating
   the expression when stopped/compiled out. Direct arguments obey normal C++ evaluation.
 
+## ECS counters
+
+`Snapshot::ecs` says how much work the completed frames asked the ECS for, next to
+the system timings saying where a frame went. It holds query executions and the
+entities they produced, merges and the temp entities they were handed, and
+`Entity::get<T>()` / `has<T>()` calls in total and per component type. `ecs.total`
+covers completed frames since the last reset and `ecs.last_frame` covers the most
+recent one; unfinished work isn't in either, and `select_frames` leaves the field
+at zero because a collector keeps no per-frame counter history to slice.
+
+The names are literal, which matters when you read them. A cached `gen()` isn't a
+query execution, a stop-on-first terminal produces at most one result, an empty
+`merge_entity_arrays()` isn't a merge, and membership or index rebuilds test the
+component bitset directly rather than calling `has<T>()`. The library's own accesses
+do count, so a query predicate shows up under the type it reads. Component types
+appear as `components::get_type_id<T>()` ids, since the ECS keeps no name registry.
+
+Counters live per thread, because a collection has one owning thread and a collector
+already shares its thread with the managers it watches. Worlds elsewhere count into
+their own collector. Several collectors on one thread keep separate baselines, so
+overlapping windows don't steal each other's work. Counting runs only while a
+collector on that thread is recording, it allocates nothing, and with profiling
+compiled out the counters and their instrumentation are absent entirely.
+
 ## Display
 
 Include `src/plugins/ui/profiler.h`; call
