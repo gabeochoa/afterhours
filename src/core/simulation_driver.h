@@ -10,35 +10,10 @@
 
 namespace afterhours {
 
-// Headless, deterministic driver for a SystemManager: exact fixed ticks with
-// synthetic dt and no render calls, for tests, bots and replays.
-//
-// The driver owns its world, exposed via collection(). Two drivers never
-// share entities, and stepping one cannot touch the other's world or the
-// global default collection. step()/advance()/run_until() bind the owned
-// collection with EntityHelper::ScopedCollection for the whole call, so
-// EntityHelper use inside systems (queries, spawns, markIDForCleanup) and
-// the SystemManager's membership lists resolve against it; outside a call,
-// build through collection() or bind it yourself.
-//
-// One tick runs the fixed systems then the update systems, both with the
-// fixed dt. Cleanup ordering matches SystemManager::run(): flagged
-// entities are swept once, after a call's ticks, never between them -- an
-// entity flagged on tick 1 of step(3) is still visited on ticks 2 and 3,
-// as in run(), and is gone when step() returns. A mid-call pause defers
-// the sweep, freezing pending removals with the world.
-//
-// pause()/finish() from a system take effect before the next tick, and
-// step(n) returns the ticks actually run. run_until() checks its predicate
-// before demanding a running state, so a paused world whose predicate
-// already holds succeeds. Driver calls (and reset()) made from inside a
-// system on the same driver are ignored.
-//
-// reset() restarts the owned world via reset_for_new_session(): ids
-// restart at 0, so rebuilding the same world in the same order reproduces
-// it identically. The id restart is process-wide, so do not keep using
-// another collection's entities across a reset. Systems, fixed step and
-// speed survive; system-internal state is the system's own to clear.
+// Owned world bound for whole step/advance/run_until; outside, use collection() or bind it.
+// Fixed then update, no render. Cleanup once after call; pause defers sweep.
+// Pause/finish stop before next tick; same-driver calls/reset inside a system ignored.
+// Reset restarts ids process-wide; systems/step/speed survive, their state is not cleared.
 struct SimulationDriver {
     enum class State { Idle, Running, Paused, Finished };
 
@@ -55,7 +30,6 @@ struct SimulationDriver {
     float fixed_step() const { return systems.fixed_tick_rate; }
     float elapsed() const { return static_cast<float>(tick_count_) * systems.fixed_tick_rate; }
 
-    // Non-finite or non-positive steps are ignored, keeping the old rate.
     void set_fixed_step(float dt) {
         if (std::isfinite(dt) && dt > 0.f) systems.fixed_tick_rate = dt;
     }
@@ -72,8 +46,6 @@ struct SimulationDriver {
     void finish() {
         if (sim_state == State::Running || sim_state == State::Paused)
             sim_state = State::Finished;
-        // Outside a driver call no system is iterating, so pending removals
-        // can be swept now. Mid-call, the call's own sweep handles it.
         if (sim_state == State::Finished && !driving) sweep_cleanup();
     }
     void reset() {
@@ -86,8 +58,6 @@ struct SimulationDriver {
         cleanup_pending = false;
     }
 
-    // Runs up to n ticks, stopping early if a system pauses or finishes the
-    // simulation. Returns the number of ticks actually run.
     int step(int n = 1) {
         if (driving || !running() || n <= 0 || !rate_valid()) return 0;
         EntityHelper::ScopedCollection bind(world);
@@ -97,11 +67,7 @@ struct SimulationDriver {
         return done;
     }
 
-    // Live-host entry: converts dt * speed into whole fixed ticks, carrying
-    // the remainder. NaN/infinite dt or speed runs nothing; a huge finite
-    // dt is capped without overflow and its unrun remainder stays in the
-    // carry. Ticks a mid-batch pause leaves unrun are refunded to the
-    // carry, so resuming does not lose them. Returns ticks actually run.
+    // Non-finite runs nothing; huge finite capped, paused unrun ticks refunded.
     int advance(float dt) {
         if (driving || !running() || !rate_valid()) return 0;
         if (!std::isfinite(dt) || !std::isfinite(speed) || dt <= 0.f ||
@@ -120,8 +86,7 @@ struct SimulationDriver {
             return 0;
         }
         if (systems.max_fixed_ticks > 0 && n > systems.max_fixed_ticks) {
-            // Like fixed_tick_all: cap the batch, drop the capped excess,
-            // keep only the sub-tick remainder.
+            // Cap drops excess, keeps sub-tick remainder.
             n = systems.max_fixed_ticks;
             carry = total - whole * rate;
         } else {
@@ -132,13 +97,7 @@ struct SimulationDriver {
         return done;
     }
 
-    // Steps one tick at a time until done() holds or max_ticks ticks ran.
-    // The predicate is evaluated under the owned collection's binding, once
-    // before the first tick and after every tick -- before any running()
-    // check, so an already-satisfied predicate succeeds even while paused.
-    // An unbegun (Idle) driver never reports success. On success the
-    // simulation is finished. The cleanup sweep runs once, when the call
-    // ends, as in step().
+    // Predicate before running check; Idle never succeeds, success finishes.
     bool run_until(const std::function<bool()> &done, int max_ticks) {
         if (driving) return false;
         EntityHelper::ScopedCollection bind(world);
@@ -207,8 +166,6 @@ struct SimulationDriver {
         cleanup_pending = false;
     }
 
-    // The run()-style sweep: once per call, and only once the call is not
-    // frozen mid-batch by a pause.
     void end_of_call_cleanup(int ticks_run) {
         if (ticks_run <= 0 && !cleanup_pending) return;
         if (sim_state == State::Paused) {

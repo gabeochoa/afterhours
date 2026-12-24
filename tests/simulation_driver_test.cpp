@@ -42,9 +42,6 @@ struct MoveSystem : System<Pos, Vel> {
   }
 };
 
-// Records every visit, decrements health, flags the entity for cleanup at
-// zero. The flag goes through EntityHelper, so it only lands in the right
-// world if the driver bound its collection.
 struct DecaySystem : System<Health> {
   std::vector<EntityID> seen;
   void for_each_with(Entity &e, Health &h, const float) override {
@@ -53,9 +50,6 @@ struct DecaySystem : System<Health> {
   }
 };
 
-// Keeps the Pos population at a cap, spawning through EntityHelper. The
-// decision derives from world state alone, so a reset rerun spawns at the
-// same ticks.
 static std::function<void(float)> make_spawner(int cap) {
   return [cap](float) {
     int count = 0;
@@ -134,8 +128,6 @@ int main() {
   CHECK(a == b);
   CHECK(renders_a == 0 && renders_b == 0);
 
-  // Entity-level determinism: identical builds stepped identically land on
-  // identical ids, positions, health and spawns.
   int ent_renders_a = 0, ent_renders_b = 0;
   const std::string world_a = run_entity_world(120, &ent_renders_a);
   const std::string world_b = run_entity_world(120, &ent_renders_b);
@@ -169,8 +161,6 @@ int main() {
     CHECK(sim.collection().get_entities().empty());
   }
 
-  // Cleanup ordering matches run(): flagged on tick 1, still visited on
-  // ticks 2 and 3 of the same step(3), gone when step returns.
   {
     SimulationDriver sim;
     sim.set_fixed_step(0.5f);
@@ -199,8 +189,6 @@ int main() {
     CHECK(sim.collection().get_entities().empty());
   }
 
-  // A system pausing mid-step stops the batch, and the pending cleanup
-  // sweep waits for it: the flagged entity survives the pause.
   {
     SimulationDriver sim;
     sim.set_fixed_step(0.5f);
@@ -220,14 +208,11 @@ int main() {
     CHECK(sim.collection().get_entities()[0]->cleanup);
     sim.resume();
     CHECK(sim.step(2) == 2);
-    // Both resumed ticks still visit the flagged entity; the sweep lands
-    // when this call ends.
     CHECK(decay_ptr->seen.size() == 3);
     CHECK(sim.collection().get_entities().empty());
     CHECK(sim.tick_count() == 3);
   }
 
-  // pause()/finish() mid-step(n) run no further ticks.
   {
     SimulationDriver sim;
     sim.set_fixed_step(0.1f);
@@ -255,8 +240,6 @@ int main() {
     CHECK(sim.step(1) == 0 && ticks == 2);
   }
 
-  // run_until: an already-satisfied predicate succeeds while paused; an
-  // unbegun driver never succeeds.
   {
     SimulationDriver sim;
     sim.set_fixed_step(0.1f);
@@ -270,9 +253,6 @@ int main() {
     CHECK(sim.finished());
   }
 
-  // run_until predicates read the owned world through the binding, and the
-  // sweep lands when the call ends: the entity flagged at tick 5 is gone
-  // after run_until returns.
   {
     SimulationDriver sim;
     sim.set_fixed_step(0.5f);
@@ -291,8 +271,6 @@ int main() {
     CHECK(sim.collection().get_entities().empty());
   }
 
-  // advance guards: non-finite inputs run nothing and cannot poison the
-  // carry; a huge finite dt is capped, not UB.
   {
     SimulationDriver sim;
     sim.set_fixed_step(0.1f);
@@ -321,7 +299,6 @@ int main() {
     CHECK(sim.advance(1e30f) == 1);
     CHECK(sim.finished());
   }
-  // Ticks left unrun by a mid-batch pause are refunded to the carry.
   {
     SimulationDriver sim;
     sim.set_fixed_step(0.25f);
@@ -335,7 +312,6 @@ int main() {
     CHECK(sim.advance(0.125f) == 3);
     CHECK(sim.tick_count() == 4 && ticks == 4);
   }
-  // max_fixed_ticks caps an advance batch like fixed_tick_all.
   {
     SimulationDriver sim;
     sim.set_fixed_step(0.25f);
@@ -347,9 +323,6 @@ int main() {
     CHECK(sim.tick_count() == 3);
   }
 
-  // Driver isolation: interleaved drivers move only their own entities,
-  // helper spawns land in the stepping driver's world, and the global
-  // default collection is untouched.
   {
     EntityID sentinel_id;
     {
@@ -392,10 +365,8 @@ int main() {
     const std::string a_snap = snapshot(sim_a);
     const std::string b_snap = snapshot(sim_b);
     CHECK(a_snap != b_snap);
-    // B's lead entity: x = 0 + 10 * 0.5 * 4 ticks = 20 (scaled x2 = 40).
     CHECK(b_snap.find("pos=40/") != std::string::npos);
 
-    // The outer binding survives a driver call.
     EntityCollection other;
     {
       EntityHelper::ScopedCollection outer(other);
@@ -411,8 +382,6 @@ int main() {
     CHECK(sentinel.asE().get<Pos>().x == 777.f);
   }
 
-  // Reset reruns deterministically: ids restart, the rebuilt world steps
-  // to the identical snapshot on the same registered systems.
   {
     SimulationDriver sim;
     sim.set_fixed_step(0.5f);
