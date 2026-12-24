@@ -28,12 +28,7 @@ mid-enum without bumping the label.
 
 ## Shared-code hash
 
-The wire label says the schemas match. When two binaries simulate the
-same rules — a client and its battle server, peers in lockstep, a pool
-verifying a submitted team by re-simulating it — they also have to
-agree on which rules they built, and a hand-bumped string only says so
-when somebody remembers. `tools/compat_hash.py` discovers the shared
-source set and bakes a hash of it into a generated header:
+Binaries simulating same rules must agree which rules they built. `tools/compat_hash.py` discovers shared sources and bakes their hash into a header:
 
 ```make
 GENERATED := src/generated/shared_code_hash.h
@@ -46,22 +41,9 @@ FORCE:
 client server: $(GENERATED)
 ```
 
-Entries pull in their quoted includes transitively, including every
-platform branch, and a header's implementation file comes with it,
-since a header-only walk misses exactly the file where an ability's
-numbers live. A quoted include that can't be found is an error until
-`--ignore-include` declares it external, and discovering nothing is an
-error too. Paths and exact bytes are hashed, so a rename or a comment
-moves the hash, while file order and timestamps don't. The header is
-rewritten only on a change, which is why running the tool on every
-build costs no recompiles; `--list` shows the set it found, and
-`--check` fails on a stale header. Read that list once before trusting
-it: transitive includes follow the game's real coupling, so a battle
-registry that reaches a tooltip header will hash the tooltip until
-`--exclude` says otherwise.
+Entries follow quoted includes through every platform branch, plus companion implementations. Missing includes error until `--ignore-include`; empty sets error. Paths and exact bytes count, order/timestamps do not. Header rewrites only on change; `--list` shows set, `--check` fails stale. Inspect list: transitive coupling can pull UI until `--exclude`.
 
-Carry it as its own handshake field, beside the two versions above
-rather than instead of them:
+Carry it beside, not instead of, both versions:
 
 ```cpp
 #include "generated/shared_code_hash.h"
@@ -78,13 +60,4 @@ struct Hello {
 // code_hash        -> "gameplay code mismatch, rebuild both sides"
 ```
 
-Exact equality is deliberately blunt. Any edit inside the source set
-rejects an older peer, comments included, so keep the set to gameplay
-and leave menus, art, and platform code out of it. A game that has to
-accept last week's client wants the wire label and a migration
-instead, not a looser hash. The same caution applies to saves: storing
-`code_hash` in a save header tells you which code wrote it and can
-refuse a save from different rules, but it carries no ordering and
-can't say how to migrate, so it sits beside an explicit save version
-rather than replacing one. Checkout line endings are bytes like any
-others, so peers built from CRLF and LF trees won't match.
+Exact equality rejects any in-set edit, comments and line endings included. Keep set to gameplay; older-client support wants wire label plus migration. In saves it identifies rules but has no ordering, so keep explicit save version.

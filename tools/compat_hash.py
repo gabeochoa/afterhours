@@ -1,23 +1,5 @@
 #!/usr/bin/env python3
-"""Hash the shared gameplay sources into a header both binaries bake in.
-
-A client and a server that simulate the same rules have to agree on
-which rules they built, and a hand-bumped version string only says so
-when somebody remembers. This discovers the source set instead, follows
-quoted includes and companion implementation files from entry points,
-and hashes each root-relative path with its exact bytes:
-
-    python3 tools/compat_hash.py --root . \\
-        --entry src/systems/battle_registry.cpp \\
-        --source src/components --ext .json \\
-        --ignore-include 'raylib.h' \\
-        --out src/generated/shared_code_hash.h
-
-Run it on every build, before either binary compiles. The header is
-rewritten only when the hash changes, so that costs a walk of the
-sources and no recompiles. See docs/wire-versioning.md for the
-handshake field and for when exact equality is too strict.
-"""
+"""Hash shared gameplay sources; see docs/wire-versioning.md."""
 
 from __future__ import annotations
 
@@ -105,8 +87,7 @@ def discover(root: Path, entries: list[str], sources: list[str],
         if path.suffix not in SOURCE_EXTS:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        # Every branch counts: a header only one platform includes still
-        # changes what that platform simulates.
+        # Every platform branch counts.
         for name in INCLUDE.findall(text):
             candidates = [path.parent / name, root / name]
             candidates += [d / name for d in search]

@@ -19,10 +19,8 @@ import compat_hash  # noqa: E402
 class CompatHashTests(unittest.TestCase):
     def setUp(self) -> None:
         self._td = tempfile.TemporaryDirectory()
+        self.addCleanup(self._td.cleanup)
         self.root = Path(self._td.name).resolve()
-
-    def tearDown(self) -> None:
-        self._td.cleanup()
 
     def write(self, rel: str, text: str) -> Path:
         path = self.root / rel
@@ -73,7 +71,6 @@ class CompatHashTests(unittest.TestCase):
                                  "src/registry.cpp", "src/systems/combat.h",
                                  "src/systems/win.h"])
         before = self.digest(entries=["src/registry.cpp"])
-        # The implementation a header-only walk misses is the whole point.
         self.write("src/dish.cpp", "int ability() { return 2; }\n")
         self.assertNotEqual(before, self.digest(entries=["src/registry.cpp"]))
         self.write("src/ui/menu.h", "int other_menu;\n")
