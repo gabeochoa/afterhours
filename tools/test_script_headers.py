@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""Parity with script_headers.h. Same fixtures as e2e_script_headers_test.cpp.
-
-Run: python3 -m unittest test_script_headers (in tools/).
-"""
 import json
 import sys
 import unittest
@@ -43,7 +39,7 @@ class Headers(unittest.TestCase):
     def test_argv_default_and_override(self):
         h = sh.parse_script_headers_text(FIXTURE)
         argv = sh.script_argv("tests/a.e2e", h, default_spawn="gym")
-        self.assertIn("--spawn=valley", argv)  # the script wins
+        self.assertIn("--spawn=valley", argv)
         self.assertIn("--timeout=45", argv)
         self.assertEqual(argv[-1], "--test-script=tests/a.e2e")
         bare = sh.parse_script_headers_text("wait 1\n")

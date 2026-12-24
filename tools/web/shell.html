@@ -69,10 +69,7 @@
       if (ex && document.fullscreenElement) ex.call(document);
     }
 
-    // ?args= is a JSON array of strings (tools/script_headers.py builds
-    // it), so an argument with a comma or a space survives the trip.
-    // Anything else in the parameter is ignored rather than handed to
-    // main() as argv somebody else shaped.
+    // ?args= JSON array (script_headers.py); malformed input is ignored.
     function moduleArguments() {
       try {
         var raw = new URLSearchParams(window.location.search).get('args');

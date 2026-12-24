@@ -85,8 +85,7 @@ int main() {
     check(h.errors.size() == 1, "an unterminated quote is an error");
   }
   {
-    // The same fixture tools/test_script_headers.py runs, so the C++ and
-    // Python parsers cannot drift apart quietly.
+    // Same fixture as tools/test_script_headers.py.
     const auto h = parse_script_headers_text(
         "# spawn: valley\n# flags: --seed=1 --name \"two words, here\"\n"
         "# timeout: 45s\n# requires: native, loose_resources\nwait 1\n");

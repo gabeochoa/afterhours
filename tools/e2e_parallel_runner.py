@@ -77,11 +77,7 @@ class Headers:
 
 
 def parse_headers(text: str) -> Headers:
-    """tools/script_headers.py, the one Python mirror of the C++ parser.
-
-    This file used to carry its own, and it had already drifted: shlex
-    where the C++ splits its own way, and `# spawn: valley` as an error.
-    """
+    """Adapt script_headers.py (the one Python mirror) to Headers."""
     parsed = _sh.parse_script_headers_text(text)
     return Headers(
         timeout=parsed.timeout_seconds,

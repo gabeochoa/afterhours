@@ -29,10 +29,7 @@ struct ScriptHeaders {
     std::vector<std::string> flags;
     std::vector<std::string> requirements;
     std::string batch;
-    // `# spawn:` carries two meanings games already use, told apart by
-    // shape: one word is where the player starts, more than one is a
-    // process to spawn beside the suite. The first used to be an error,
-    // which is how the web runner and the native one disagreed.
+    // `# spawn:` one word = place, more = process (spawns below).
     std::string spawn_location;
     std::vector<SpawnSpec> spawns;
     std::vector<WaitForLogSpec> wait_for_logs;

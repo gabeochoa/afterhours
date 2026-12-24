@@ -1,16 +1,6 @@
-"""Script headers, Python side.
+"""Python mirror of script_headers.h; keep fixtures in sync with its test.
 
-A mirror of src/plugins/e2e_testing/script_headers.h, because the runner
-that decides what to launch is Python and the game that reads the script
-is C++, and two parsers that nearly agree are how a test runs with different
-flags on the web than it does natively. tests/script_headers_parity_test.cpp
-and tools/test_script_headers.py run the same fixture strings; change one
-and change the other.
-
-`# spawn:` carries two meanings games already use, told apart by shape:
-one word is where the player starts (`# spawn: valley`), more than one is
-a process to spawn beside the suite (`# spawn: server ./server --port 1`).
-Main used to call the first an error.
+`# spawn:` with one word is a place, with more is a process.
 """
 
 from __future__ import annotations
@@ -120,21 +110,14 @@ def parse_script_headers(path: str | Path) -> ScriptHeaders:
     try:
         return parse_script_headers_text(Path(path).read_text())
     except OSError:
-        headers = ScriptHeaders()
-        headers.errors.append(f"cannot read script: {path}")
-        return headers
+        return ScriptHeaders(errors=[f"cannot read script: {path}"])
 
 
 def script_argv(script: str, headers: ScriptHeaders, *,
                 default_spawn: str = "", spawn_flag: str = "--spawn",
                 script_flag: str = "--test-script",
                 extra: list[str] | None = None) -> list[str]:
-    """The argv a native runner would use, so the web one can use it too.
-
-    The game's own default place is the caller's to name; a library that
-    hardcoded one game's gym would be a surprise in every other game.
-    A spawn the flags already carry wins over both.
-    """
+    """Native-runner argv; a spawn in flags wins, default is caller's."""
     argv = list(headers.flags)
     spawn = headers.spawn_location or default_spawn
     already = any(a == spawn_flag or a.startswith(spawn_flag + "=")
@@ -149,11 +132,6 @@ def script_argv(script: str, headers: ScriptHeaders, *,
 
 
 def args_query(argv: list[str]) -> str:
-    """?args= for tools/web/shell.html.
-
-    A JSON array, not a comma join: an argument may contain a comma, a
-    space, or an equals sign, and the game should get back the argv the
-    runner built rather than a re-split of it.
-    """
+    """?args= JSON, so commas/spaces in arguments survive."""
     return "args=" + urllib.parse.quote(
         json.dumps(argv, separators=(",", ":")), safe="")
