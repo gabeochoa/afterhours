@@ -547,6 +547,9 @@ RAYLIB_TESTS := \
 ALL_TESTS += icon_containers_test
 RAYLIB_TESTS += icon_containers_test
 
+ALL_TESTS += closed_captions_test
+RAYLIB_TESTS += closed_captions_test
+
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test
 endif
