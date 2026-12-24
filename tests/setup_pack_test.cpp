@@ -1,10 +1,4 @@
-// setup, run, and the after-UI render registration erase their user-system
-// packs into vector<unique_ptr<SystemBase>> before any real work. The thing
-// that can break quietly is order: UI systems misordered by hand still run
-// and never lay out. So this checks identity and position in the manager's
-// lists, the order the systems actually tick in, and a laid-out widget, plus
-// the empty-pack and default-resolution spellings in a child process (setup
-// makes permanent singletons, so it gets one call per process).
+// Order is the quiet break; setup gets one call/process.
 
 #ifndef AFTER_HOURS_USE_NONE
 #define AFTER_HOURS_USE_NONE 1
@@ -85,8 +79,6 @@ int main() {
       std::move(build), std::move(third));
 
   CHECK(root.has<ui::UIComponent>());
-  // Before bridge, the caller's four in argument order, after bridge,
-  // tooltips.
   CHECK(systems.update_systems_.size() == 7);
   if (systems.update_systems_.size() == 7) {
     CHECK(dynamic_cast<ui::UIPluginPreUpdateBridge<ui::DefaultAction> *>(
@@ -113,9 +105,7 @@ int main() {
 
   systems.run(1.f / 60.f);
 
-  // Update markers around the build, then the render markers. Render systems
-  // tick in both the mutable and const passes, and Marker only overrides the
-  // mutable once, so each appears once here.
+  // Marker overrides mutable once, so each appears once.
   CHECK((ticked == std::vector<int>{1, 2, 0, 3, 4, 5}));
   CHECK(button_id != -1);
   if (button_id != -1) {

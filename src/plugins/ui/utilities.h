@@ -434,12 +434,7 @@ static void register_after_ui_updates(SystemManager &sm) {
 
 namespace detail {
 
-// Everything setup and the frame loop need to know about the caller's action
-// enum, as plain function pointers. Ports rather than prebuilt systems: the
-// bridges are still constructed after init_ui_plugin, in the order they
-// always were, so a system constructor that reads a UI singleton still finds
-// it. Setup ports are separate from what run() adds, because a setup-only TU
-// must not be handed pointers to the keymap and the renderers.
+// Ports, not prebuilt systems: construction order after init preserved.
 struct UISetupPorts {
     Entity &(*init)();
     void (*register_before)(SystemManager &);
@@ -453,9 +448,7 @@ UISetupPorts ui_setup_ports() {
             &register_after_ui_updates<InputAction>};
 }
 
-// The one place a user-system pack is still a pack. Every distinct pack used
-// to re-instantiate setup and the whole frame loop; now it instantiates this
-// collect and nothing past it.
+// Only place pack remains a pack.
 template<typename... UserSystems>
 std::vector<std::unique_ptr<SystemBase>> collect_user_systems(
     UserSystems &&...user_systems) {
@@ -465,8 +458,7 @@ std::vector<std::unique_ptr<SystemBase>> collect_user_systems(
     return systems;
 }
 
-// Non-template on purpose, and inline only until there is a compiled UI TU to
-// put it in. It is the body setup_with_resolution used to be.
+// Non-template; inline until compiled UI TU exists.
 inline Entity &setup_erased(
     SystemManager &sm, const window_manager::Resolution &rez,
     std::vector<std::unique_ptr<SystemBase>> user_systems,
@@ -667,9 +659,7 @@ void register_default_render(SystemManager &sm) {
     register_render_systems<InputAction>(sm);
 }
 
-// The frame loop run() used to be, with the action enum behind the same
-// ports setup takes plus the two things only a whole app needs: a keymap and
-// the render registration. Inline until there is a compiled UI TU.
+// Frame loop behind ports; inline until compiled UI TU.
 inline int run_erased(
     const graphics::Config &cfg,
     std::vector<std::unique_ptr<SystemBase>> user_systems,
