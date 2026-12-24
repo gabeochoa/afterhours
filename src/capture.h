@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -120,6 +122,56 @@ inline void record_gradient(bool horizontal, const RectangleType &rect,
   if (detail)
     text += detail;
   record(horizontal ? "gradient_h" : "gradient_v", rect, from, text.c_str());
+}
+
+// One sprite, whichever backend painted it, as the bounds it actually
+// covers. dest alone isn't those bounds: draw_texture_pro rotates about
+// dest.{x,y} with the quad offset by -origin, so a sprite drawn from its
+// centre would report half a sprite away from where it is, and a rotated
+// one would keep its unrotated size. rectangle_pro already records bounds
+// for the same reason.
+//
+// The trig lives behind the enabled check rather than in each backend, so
+// a shipping build still pays the one predictable branch record() promises
+// and not a cos() per sprite.
+inline void record_texture(const RectangleType &dest,
+                           const Vector2Type &origin, float rotation,
+                           const ColorType &tint) {
+  if (!enabled())
+    return;
+  const float rad = rotation * DEG2RAD;
+  const float c = std::cos(rad), s = std::sin(rad);
+  const Vector2Type local[4] = {
+      {-origin.x, -origin.y},
+      {dest.width - origin.x, -origin.y},
+      {dest.width - origin.x, dest.height - origin.y},
+      {-origin.x, dest.height - origin.y}};
+  float min_x = 1e30f, min_y = 1e30f, max_x = -1e30f, max_y = -1e30f;
+  for (const auto &pt : local) {
+    const float x = dest.x + pt.x * c - pt.y * s;
+    const float y = dest.y + pt.x * s + pt.y * c;
+    min_x = std::min(min_x, x);
+    min_y = std::min(min_y, y);
+    max_x = std::max(max_x, x);
+    max_y = std::max(max_y, y);
+  }
+  record("texture",
+         RectangleType{min_x, min_y, max_x - min_x, max_y - min_y}, tint);
+}
+
+// A four-corner draw as its bounds, for the same reason and at the same
+// price: the backends used to work the bounds out before record() could
+// decline them.
+inline void record_bounds(const char *op, const Vector2Type (&p)[4],
+                          const ColorType &color) {
+  if (!enabled())
+    return;
+  const float min_x = std::min({p[0].x, p[1].x, p[2].x, p[3].x});
+  const float max_x = std::max({p[0].x, p[1].x, p[2].x, p[3].x});
+  const float min_y = std::min({p[0].y, p[1].y, p[2].y, p[3].y});
+  const float max_y = std::max({p[0].y, p[1].y, p[2].y, p[3].y});
+  record(op, RectangleType{min_x, min_y, max_x - min_x, max_y - min_y},
+         color);
 }
 
 } // namespace capture

@@ -6,6 +6,7 @@
 
 #include "../../ecs.h"
 
+#include <any>
 #include <chrono>
 #include <functional>
 #include <optional>
@@ -86,6 +87,24 @@ struct PendingE2ECommand : BaseComponent {
   // Latest report_progress(). Command and script timeouts quote it, because
   // "walk_to timed out" doesn't say where the walker got stuck.
   std::string last_progress;
+
+  // Where a multi-frame handler keeps its place: on the command it owns.
+  //
+  // The alternatives have all bitten. reset_retry() clears Retry every
+  // frame, so is_retry() can't tell a first frame from a fifth. A phase
+  // counter on the handler system keyed by line number survives the
+  // command, so a cancellation mid-drag hands its phase to whatever runs
+  // on that line in the next script, and entity ids are recycled the same
+  // way. frames_alive looks right until wait_until resets it every frame.
+  // This state is born and cleaned up with the command itself.
+  //
+  //   struct Drag { int step = 0; };
+  //   auto &drag = cmd.handler_state<Drag>();
+  template <typename T> T &handler_state() {
+    if (!handler_state_.has_value())
+      handler_state_.emplace<T>();
+    return std::any_cast<T &>(handler_state_);
+  }
 
   // Increment frame counter, returns true if timed out
   bool tick_frame() {
@@ -322,6 +341,7 @@ private:
   bool started_running = false;
   bool cancelled = false;
   std::function<void()> release_fn;
+  std::any handler_state_;
 };
 
 } // namespace testing

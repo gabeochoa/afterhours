@@ -116,10 +116,15 @@ inline void draw_rectangle_gradient_ex(const RectangleType, const Color,
 inline void draw_circle_gradient(int, int, float, Color, Color) {
   log_error("@notimplemented draw_circle_gradient");
 }
-inline void draw_texture_npatch(const texture_manager::Texture,
-                                const RectangleType, int, int, int, int,
-                                const Color) {
-  log_error("@notimplemented draw_texture_npatch");
+// Sprites record here the way they do on a real backend. This backend
+// exists to answer "what was drawn", and @notimplemented for every texture
+// path meant a UI test could see a panel and not the icon inside it.
+inline void draw_texture_npatch(const texture_manager::Texture tex,
+                                const RectangleType dest, int, int, int, int,
+                                const Color tint) {
+  if (tex.width <= 0.f || tex.height <= 0.f)
+    return;
+  capture::record("texture_npatch", dest, tint);
 }
 inline void draw_ring_segment(float, float, float, float, float, float, int,
                               Color) {
@@ -313,8 +318,11 @@ inline void draw_ellipse_lines(int, int, float, float, Color) {
 inline void draw_quad(const Vector2Type (&)[4], Color) {
   warn_once(0, "@notimplemented draw_quad on the none backend");
 }
-inline void draw_texture_quad(TextureType, const Vector2Type (&)[4], Color) {
-  warn_once(0, "@notimplemented draw_texture_quad on the none backend");
+inline void draw_texture_quad(TextureType tex, const Vector2Type (&p)[4],
+                              Color tint) {
+  if (tex.width <= 0.f || tex.height <= 0.f)
+    return;
+  capture::record_bounds("texture_quad", p, tint);
 }
 
 inline void draw_triangle(Vector2Type a, Vector2Type b, Vector2Type c,
@@ -404,12 +412,20 @@ inline void draw_render_texture(const graphics::RenderTextureType &, float,
   log_error("@notimplemented draw_render_texture");
 }
 
-inline void draw_texture_rec(TextureType, RectangleType, Vector2Type, Color) {
-  log_error("@notimplemented draw_texture_rec");
+inline void draw_texture_rec(TextureType tex, RectangleType src,
+                             Vector2Type pos, Color tint) {
+  if (tex.width <= 0.f || tex.height <= 0.f)
+    return;
+  capture::record_texture(
+      RectangleType{pos.x, pos.y, std::abs(src.width), std::abs(src.height)},
+      Vector2Type{0.f, 0.f}, 0.f, tint);
 }
-inline void draw_texture_pro(TextureType, RectangleType, RectangleType,
-                             Vector2Type, float, Color, int = -1) {
-  log_error("@notimplemented draw_texture_pro");
+inline void draw_texture_pro(TextureType tex, RectangleType,
+                             RectangleType dest, Vector2Type origin,
+                             float rotation, Color tint, int) {
+  if (tex.width <= 0.f || tex.height <= 0.f)
+    return;
+  capture::record_texture(dest, origin, rotation, tint);
 }
 
 inline bool capture_render_texture(const graphics::RenderTextureType &,

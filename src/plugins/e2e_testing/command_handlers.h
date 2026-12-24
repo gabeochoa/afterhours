@@ -258,10 +258,32 @@ struct HandleMiddleDownCommand : System<PendingE2ECommand> {
     }
 };
 
+// A release may name where it happens: `mouse_up 1225 700`. Scripts were
+// already writing that and the parser was throwing the point away, so the
+// button came up wherever the last move left it. The pointer moves there
+// first; the app still samples one release, at that point.
+inline bool move_to_release_point(PendingE2ECommand &cmd) {
+    if (cmd.args.empty()) return true;
+    if (cmd.args.size() != 2) {
+        cmd.fail(cmd.name + " takes no arguments or x y");
+        return false;
+    }
+    auto [sw, sh] = e2e_screen_size();
+    try {
+        test_input::set_mouse_position(cmd.coord_arg(0, sw),
+                                       cmd.coord_arg(1, sh));
+    } catch (...) {
+        cmd.fail(cmd.name + ": coordinates must be numbers or percentages");
+        return false;
+    }
+    return true;
+}
+
 struct HandleMiddleUpCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
         if (cmd.is_consumed() || !cmd.is("middle_up")) return;
+        if (!move_to_release_point(cmd)) return;
         auto &m = input_injector::detail::mouse;
         m.middle_down = false;
         m.press_frames = 0;
@@ -291,6 +313,7 @@ struct HandleRightUpCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
         if (cmd.is_consumed() || !cmd.is("right_up")) return;
+        if (!move_to_release_point(cmd)) return;
         test_input::simulate_right_release();
         cmd.consume();
     }
@@ -394,24 +417,6 @@ struct HandleTripleClickCommand : System<PendingE2ECommand> {
     }
 };
 
-// Handle 'drag x1 y1 x2 y2' command
-struct HandleDragCommand : System<PendingE2ECommand> {
-    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
-                               float) override {
-        if (cmd.is_consumed() || !cmd.is("drag")) return;
-        if (!cmd.has_args(4)) {
-            cmd.fail("drag requires x1 y1 x2 y2 arguments");
-            return;
-        }
-
-        auto [sw, sh] = e2e_screen_size();
-        test_input::simulate_click(cmd.coord_arg(0, sw), cmd.coord_arg(1, sh));
-        input_injector::set_mouse_position(cmd.coord_arg(2, sw),
-                                           cmd.coord_arg(3, sh));
-        cmd.consume();
-    }
-};
-
 // Handle 'mouse_move x y' command
 struct HandleMouseMoveCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
@@ -467,6 +472,7 @@ struct HandleMouseUpCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
         if (cmd.is_consumed() || !cmd.is("mouse_up")) return;
+        if (!move_to_release_point(cmd)) return;
         test_input::simulate_mouse_release();
         cmd.consume();
     }
@@ -604,60 +610,85 @@ struct HandleScrollWheelCommand : System<PendingE2ECommand> {
     }
 };
 
-// Handle 'drag_to x1 y1 x2 y2' command - multi-frame press→move→release.
-// Spreads the operation across 3 frames so UI systems see proper state
-// transitions (just_pressed on frame 1, held+moved on frame 2, released on
-// frame 3).
-struct HandleDragToCommand : System<PendingE2ECommand> {
-    int phase = 0;  // 0=press, 1=move, 2=release
-    int owner_line = -1;
+// 'drag x1 y1 x2 y2' and 'drag_to x1 y1 x2 y2': one gesture, two names.
+//
+// drag used to click the start point and move to the end point in the same
+// invocation, so by the time any system sampled the mouse the press sat at
+// the destination and auto-released a frame later. That is a click over
+// there, not a drag: a slider jumped straight to the end, and anything
+// that only responds once a held pointer travels -- a drag threshold, a
+// reorder, a scrub -- never moved at all, while the script passed.
+//
+// Both names now run this: press at the start, travel to the end over
+// several held frames, release. The travel is interpolated rather than
+// jumped in one frame, because a widget that reads the pointer each frame
+// should see the middle of its own drag, and a press threshold crossed in
+// a single teleport is not the gesture a player makes either.
+namespace drag_detail {
+struct Progress {
+    int step = 0;  // 0 = press, 1..kMoves = travel, then release
+};
+inline constexpr int kMoves = 4;
 
+inline void run(PendingE2ECommand &cmd) {
+    if (!cmd.has_args(4)) {
+        cmd.fail(cmd.name + " requires x1 y1 x2 y2 arguments");
+        return;
+    }
+    auto [sw, sh] = e2e_screen_size();
+    float x1, y1, x2, y2;
+    try {
+        x1 = cmd.coord_arg(0, sw);
+        y1 = cmd.coord_arg(1, sh);
+        x2 = cmd.coord_arg(2, sw);
+        y2 = cmd.coord_arg(3, sh);
+    } catch (...) {
+        cmd.fail(cmd.name + ": coordinates must be numbers or percentages");
+        return;
+    }
+
+    // A side effect that holds the button, so it runs rather than retries:
+    // wait_until leaves it alone instead of resetting its frame count, and
+    // a script timeout or cancellation lets go through the release below
+    // instead of leaving the button down for whatever runs next. No running
+    // budget of its own -- it takes a fixed number of frames, and the
+    // script timeout is the bound that means anything.
+    cmd.start_running(0.f, [] {
+        if (input_injector::detail::mouse.left_down)
+            test_input::simulate_mouse_release();
+    });
+    auto &progress = cmd.handler_state<Progress>();
+
+    if (progress.step == 0) {
+        press_mouse_at(x1, y1);
+        cmd.report_progress(std::format("pressed at ({:.0f},{:.0f})", x1, y1));
+    } else if (progress.step <= kMoves) {
+        const float t = static_cast<float>(progress.step) / kMoves;
+        test_input::set_mouse_position(x1 + (x2 - x1) * t,
+                                       y1 + (y2 - y1) * t);
+        cmd.report_progress(std::format(
+            "held, {} of {} moves toward ({:.0f},{:.0f})", progress.step,
+            kMoves, x2, y2));
+    } else {
+        test_input::simulate_mouse_release();
+        cmd.consume();
+        return;
+    }
+    progress.step++;
+}
+}  // namespace drag_detail
+
+struct HandleDragCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
-        if (cmd.is_consumed() || !cmd.is("drag_to")) return;
-        if (!cmd.has_args(4)) {
-            cmd.fail("drag_to requires x1 y1 x2 y2 arguments");
-            return;
-        }
+        if (!cmd.is_consumed() && cmd.is("drag")) drag_detail::run(cmd);
+    }
+};
 
-        // Keyed on the line, not is_retry: reset_retry() clears Retry back to
-        // Ready every frame, so is_retry() reset the phase on every frame and
-        // the drag pressed forever without ever moving or releasing.
-        if (owner_line != cmd.line_number) {
-            owner_line = cmd.line_number;
-            phase = 0;
-        }
-
-        auto [sw, sh] = e2e_screen_size();
-
-        switch (phase) {
-            case 0: {
-                // Frame 0: press at start position
-                float x1 = cmd.coord_arg(0, sw);
-                float y1 = cmd.coord_arg(1, sh);
-                press_mouse_at(x1, y1);
-                phase = 1;
-                cmd.retry();  // Mark as in-progress so unknown handler skips it
-                break;
-            }
-            case 1: {
-                // Frame 1: move to end position (mouse still held)
-                float x2 = cmd.coord_arg(2, sw);
-                float y2 = cmd.coord_arg(3, sh);
-                test_input::set_mouse_position(x2, y2);
-                phase = 2;
-                cmd.retry();  // Mark as in-progress so unknown handler skips it
-                break;
-            }
-            case 2:
-                // Frame 2: release
-                test_input::simulate_mouse_release();
-                phase = 0;  // reset for next drag_to command
-                cmd.consume();
-                break;
-            default:
-                break;
-        }
+struct HandleDragToCommand : System<PendingE2ECommand> {
+    virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
+                               float) override {
+        if (!cmd.is_consumed() && cmd.is("drag_to")) drag_detail::run(cmd);
     }
 };
 
@@ -761,15 +792,26 @@ struct HandleExpectNoTextCommand : System<PendingE2ECommand> {
         // command ran". Wait for a render either way -- counted by the
         // registry's generation, not by frames, because an app is free to tick
         // many times per rendered frame and only a render refills it.
+        //
+        // The generation is the whole proof. Dispatch stamps the command
+        // with the generation current at the time, the UI render bridge
+        // clears the registry -- bumping it -- at the head of a render
+        // pass, and handlers don't run in the middle of that pass, so a
+        // generation that has moved by the time this runs again means a
+        // render finished and this registry is what it painted. Empty is
+        // then definitive absence, not a reason to keep waiting: the old
+        // check also retried while the registry was empty, which timed out
+        // on every label-free screen (gameplay, in kart's case), and
+        // counting painted widgets instead would still time out on a
+        // screen that paints no UI at all. A screen that never renders
+        // never moves the generation, so it still can't pass.
         auto &registry = VisibleTextRegistry::instance();
         const long long gen = static_cast<long long>(registry.generation());
-        if (cmd.seen_render < 0) {
-            cmd.seen_render = gen;
-            cmd.retry();
-            return;
-        }
-        if (cmd.seen_render == gen || registry.get_all().empty()) {
-            cmd.retry();
+        if (cmd.seen_render < 0) cmd.seen_render = gen;
+        if (cmd.seen_render == gen) {
+            cmd.retry_with(
+                "expect_no_text: no render has completed since this command "
+                "was dispatched, so absence isn't proven");
             return;
         }
         if (registry.contains(cmd.args[0])) {
@@ -1445,9 +1487,20 @@ struct E2ECommandCleanupSystem : System<PendingE2ECommand> {
                 const auto texts = VisibleTextRegistry::instance().get_texts();
                 std::string visible;
                 for (const auto &t : texts) visible += std::format("\n  | {}", t);
-                error_msg = std::format(
-                    "Text not found: '{}'. Visible ({}):{}", cmd.args[0],
-                    texts.size(), texts.empty() ? " (empty)" : visible);
+                // expect_no_text failing as "Text not found" read as the
+                // opposite of what happened; its own mismatch says whether
+                // the text is still up or no render ever completed.
+                error_msg =
+                    cmd.name == "expect_no_text" && !cmd.last_mismatch.empty()
+                        ? std::format("{} (timed out after {} frames). "
+                                      "Visible ({}):{}",
+                                      cmd.last_mismatch,
+                                      PendingE2ECommand::MAX_FRAMES,
+                                      texts.size(),
+                                      texts.empty() ? " (empty)" : visible)
+                        : std::format("Text not found: '{}'. Visible ({}):{}",
+                                      cmd.args[0], texts.size(),
+                                      texts.empty() ? " (empty)" : visible);
             } else if (!cmd.last_mismatch.empty()) {
                 // A retry_with() assertion: the last mismatch says more than
                 // the generic timeout, and it is the evaluation closest to

@@ -868,6 +868,121 @@ struct HandleSetSliderCommand : System<PendingE2ECommand> {
   }
 };
 
+// select_dropdown name option [under=<scope>]: open the tray, then click
+// the option the script named.
+//
+// This used to require the option and never read it. It clicked the centre
+// of the dropdown -- the seam between label and trigger, on a labelled one
+// -- and consumed, so the tray sat open, the selection never changed, and
+// the script passed believing it had chosen something.
+//
+// Two clicks can't share a frame, or even sit on neighbouring ones. A
+// simulated click stays down through the next frame and auto-releases on
+// the one after, and the app has to sample that release before the next
+// press reads as a press at all; the tray also only exists once the widget
+// rebuilds, which in release-activation mode is later still. So the
+// command runs as a running command with its place kept on itself (see
+// PendingE2ECommand::handler_state): wait_until won't reset it, the
+// 30-frame check timeout doesn't apply to a gesture, and cancellation
+// lets go of the button. Its own frame budget is what ends it, with the
+// stage it got stuck in.
+namespace select_dropdown_detail {
+
+struct Progress {
+  int stage = 0; // 0 = open or find options, 1 = click option, 2 = verify
+  int frames = 0;
+  int since_click = 99;
+  int scrolls = 0;
+  long long expected = -1;
+  bool tray = true;
+};
+
+inline std::vector<Entity *> children_of(Entity &entity) {
+  std::vector<Entity *> out;
+  if (!entity.has<ui::UIComponent>())
+    return out;
+  for (EntityID id : entity.get<ui::UIComponent>().children) {
+    auto child = ui::UICollectionHolder::getEntityForID(id);
+    if (child.valid() && child.asE().has<ui::UIComponent>())
+      out.push_back(&child.asE());
+  }
+  return out;
+}
+
+inline bool clickable_label(Entity *e) {
+  return e->has<ui::HasLabel>() && e->has<ui::HasClickListener>();
+}
+
+// The options the widget is showing right now, in order. The tray's own
+// buttons are the ground truth here rather than HasDropdownState::options,
+// which init_state fills once and never refreshes when a caller changes
+// its list. A pagination control carries the same state and shows its
+// options directly between its arrows, so that shape answers too; its
+// option index still counts options only.
+struct Options {
+  std::vector<Entity *> buttons;
+  bool tray = true;
+  bool present = false;
+};
+
+inline Options showing(Entity &dropdown) {
+  auto children = children_of(dropdown);
+  for (Entity *child : children) {
+    if (!child->has<ui::HasTray>())
+      continue;
+    Options out;
+    out.present = true;
+    for (Entity *option : children_of(*child))
+      if (clickable_label(option))
+        out.buttons.push_back(option);
+    return out;
+  }
+  std::vector<Entity *> clickable;
+  for (Entity *child : children)
+    if (clickable_label(child))
+      clickable.push_back(child);
+  if (clickable.size() >= 3) {
+    Options out;
+    out.tray = false;
+    out.present = true;
+    out.buttons.assign(clickable.begin() + 1, clickable.end() - 1);
+    return out;
+  }
+  return {};
+}
+
+inline Entity *trigger_of(Entity &dropdown) {
+  Entity *trigger = nullptr;
+  for (Entity *child : children_of(dropdown))
+    if (!child->has<ui::HasTray>() && child->has<ui::HasClickListener>())
+      trigger = child;
+  return trigger;
+}
+
+inline std::string names(const std::vector<Entity *> &buttons) {
+  std::string out;
+  for (Entity *b : buttons) {
+    if (!out.empty())
+      out += ", ";
+    out += std::format("'{}'", b->get<ui::HasLabel>().label);
+  }
+  return out.empty() ? "(none)" : out;
+}
+
+inline void click(PendingE2ECommand &cmd, Progress &progress, Position at,
+                  std::string what) {
+  test_input::simulate_click(at.x, at.y);
+  progress.since_click = 0;
+  cmd.report_progress(std::move(what));
+}
+
+inline bool click_ready(const Progress &progress) {
+  return progress.since_click >= 3 &&
+         !input_injector::detail::mouse.left_down;
+}
+
+} // namespace select_dropdown_detail
+
 template <typename InputAction>
 struct HandleSelectDropdownCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
@@ -877,22 +992,147 @@ struct HandleSelectDropdownCommand : System<PendingE2ECommand> {
     auto pos = strip_trailing_scope(cmd, 0, 2, scope_name, scope_err);
     if (!scope_err.empty()) { cmd.fail(scope_err); return; }
     if (pos.size() < 2) { cmd.fail("select_dropdown requires name and option"); return; }
+
+    using namespace select_dropdown_detail;
+    cmd.start_running(0.f, [] {
+      if (input_injector::detail::mouse.left_down)
+        test_input::simulate_mouse_release();
+    });
+    auto &progress = cmd.handler_state<Progress>();
+    progress.frames++;
+    if (input_injector::detail::mouse.left_down) {
+      if (progress.since_click > 1)
+        progress.since_click = 1;
+    } else if (progress.since_click < 99) {
+      progress.since_click++;
+    }
+    if (progress.frames > 180) {
+      cmd.fail(std::format(
+          "select_dropdown '{}': gave up selecting '{}' after {} frames ({})",
+          pos[0], pos[1], progress.frames - 1,
+          cmd.last_progress.empty() ? "nothing clicked yet"
+                                    : cmd.last_progress));
+      return;
+    }
+    if (progress.stage == 0 && render_checkpoint_pending(cmd)) return;
+
     EntityID scope = -1;
     if (!scope_or_done(cmd, "select_dropdown", scope_name, false, scope))
       return;
-    if (render_checkpoint_pending(cmd)) return;
     auto res = resolve_ui_single(
         pos[0], scope, UIMatchKind::DebugName, UIVisibility::Rendered,
         [](Entity &e) { return e.has<ui::HasDropdownState>(); });
     if (!res.ambiguous.empty()) { cmd.fail(res.ambiguous); return; }
     if (!res.entity) {
+      // Selecting an option is allowed to take the screen with it. Before
+      // the option click, a missing dropdown is just missing.
+      if (progress.stage == 2) {
+        cmd.consume();
+        return;
+      }
       cmd.fail(std::format("Dropdown not found: {}", pos[0]));
       return;
     }
-    auto rect = get_screen_rect(res.entity.asE());
-    test_input::simulate_click(rect.x + rect.width / 2,
-                               rect.y + rect.height / 2);
-    cmd.consume();
+    Entity &dropdown = res.entity.asE();
+    auto &state = dropdown.get<ui::HasDropdownState>();
+
+    if (progress.stage == 2) {
+      const bool chosen =
+          static_cast<long long>(state.last_option_clicked) ==
+          progress.expected;
+      if (chosen && (!progress.tray || !state.on)) {
+        cmd.consume();
+        return;
+      }
+      cmd.report_progress(std::format(
+          "clicked '{}', waiting for the widget to take it", pos[1]));
+      return;
+    }
+
+    Options options = showing(dropdown);
+    if (!options.present) {
+      if (progress.stage == 1) {
+        cmd.report_progress("clicked the trigger, waiting for the tray");
+        return;
+      }
+      Entity *trigger = trigger_of(dropdown);
+      if (!trigger) {
+        cmd.fail(std::format(
+            "select_dropdown '{}': the dropdown has no trigger button",
+            pos[0]));
+        return;
+      }
+      if (!click_ready(progress))
+        return;
+      auto centre = visible_center(*trigger);
+      if (!centre) {
+        if (progress.scrolls++ < 3) {
+          ui::scroll_to_entity(*trigger);
+          cmd.report_progress("scrolled the trigger into view");
+          return;
+        }
+        cmd.fail(std::format(
+            "select_dropdown '{}': the trigger is clipped out of view",
+            pos[0]));
+        return;
+      }
+      progress.scrolls = 0;
+      click(cmd, progress, *centre, "clicked the trigger");
+      progress.stage = 1;
+      return;
+    }
+
+    // Options are up, whether we opened the tray, a previous command did,
+    // or the control shows them inline.
+    progress.stage = 1;
+    progress.tray = options.tray;
+    if (options.buttons.empty()) {
+      cmd.report_progress("the tray is open with no options in it yet");
+      return;
+    }
+    Entity *wanted = nullptr;
+    long long index = -1;
+    int matches = 0;
+    for (size_t i = 0; i < options.buttons.size(); i++) {
+      if (options.buttons[i]->get<ui::HasLabel>().label != pos[1])
+        continue;
+      wanted = options.buttons[i];
+      index = static_cast<long long>(i);
+      matches++;
+    }
+    if (matches == 0) {
+      cmd.fail(std::format(
+          "select_dropdown '{}': no option '{}'; the tray offers {}",
+          pos[0], pos[1], names(options.buttons)));
+      return;
+    }
+    if (matches > 1) {
+      cmd.fail(std::format(
+          "select_dropdown '{}': {} options are all called '{}' ({})",
+          pos[0], matches, pos[1], names(options.buttons)));
+      return;
+    }
+    if (!click_ready(progress))
+      return;
+    auto centre = visible_center(*wanted);
+    if (!centre) {
+      // A long tray scrolls, and the option a script wants is routinely
+      // below the fold. Scroll it in and let layout place it again.
+      if (progress.scrolls++ < 3) {
+        ui::scroll_to_entity(*wanted);
+        cmd.report_progress(
+            std::format("scrolled '{}' into the tray", pos[1]));
+        return;
+      }
+      cmd.fail(std::format(
+          "select_dropdown '{}': option '{}' stays clipped out of the tray",
+          pos[0], pos[1]));
+      return;
+    }
+    progress.expected = index;
+    click(cmd, progress, *centre,
+          std::format("clicked option '{}'", pos[1]));
+    progress.stage = 2;
   }
 };
 
@@ -1021,6 +1261,12 @@ struct HandleExpectSliderCommand : System<PendingE2ECommand> {
       try {
         tolerance = std::stof(pos[2]);
       } catch (...) {
+        tolerance = -1.f;
+      }
+      if (tolerance < 0.f) {
+        cmd.fail(std::format("expect_slider: tolerance must be a number >= 0, got '{}'",
+                             pos[2]));
+        return;
       }
     }
     EntityID scope = -1;
