@@ -1002,3 +1002,69 @@ TEST(click_ui_clicks_the_visible_centre_of_a_clipped_element) {
 }
 
 int main() { return ui_test::run_registered_tests("E2E arguments"); }
+
+TEST(coordinate_commands_fail_at_their_line_instead_of_aborting) {
+  // Hanabi #611: a bare `mouse_down` handed the handler {"", ""},
+  // coord_arg threw out of std::stof, and the process died with no script
+  // or line in the log. Every coordinate command, missing or malformed.
+  for (const auto line :
+       {"mouse_down", "click 10", "mouse_move x y", "double_click 10abc 20",
+        "triple_click % 20", "middle_down nan 20", "right_down inf 20",
+        "middle_click 10 20px", "drag 1 2 3", "drag_to 1 2 x 4"}) {
+    ScriptFile file(std::string("# heading\n") + line + "\n");
+    const auto commands = parse_script(file.path.string());
+    CHECK(commands.size() == 1);
+    if (commands.size() != 1) continue;
+    CHECK(!commands.front().parse_error.empty());
+    CHECK(commands.front().line_number == 2);
+    CHECK(commands.front().args.empty());
+  }
+  // Every shape that was valid stays valid.
+  check_args("mouse_down 150 30", {"150", "30"});
+  check_args("click 50% 25%", {"50%", "25%"});
+  check_args("mouse_move -5 .5", {"-5", ".5"});
+  check_args("drag 1e2 2 3.5 4%", {"1e2", "2", "3.5", "4%"});
+
+  // And a hand-built command cannot throw either.
+  PendingE2ECommand hand;
+  hand.args = {"", "x", "50%", "10abc"};
+  CHECK(hand.coord_arg(0, 800.f) == 0.f);
+  CHECK(hand.coord_arg(1, 800.f) == 0.f);
+  CHECK(hand.coord_arg(2, 800.f) == 400.f);
+  CHECK(hand.coord_arg(3, 800.f) == 0.f);
+}
+
+TEST(bare_mouse_down_reports_its_line_and_the_directory_continues) {
+  static std::string captured;
+  captured.clear();
+  const auto previous_sink = log_sink_fn;
+  log_sink_fn = [](const char *, const char *message) {
+    captured += message;
+    captured += '\n';
+  };
+  ScriptFile file("# drag fixture\nmouse_down\n");
+  std::ofstream(file.directory / "next.e2e") << "wait_frames 1\n";
+  ui_test::ImmTestHarness h;
+  auto &coll = EntityHelper::get_default_collection();
+  // Only this run's wait_frames is touched below: earlier tests leave
+  // pending commands in the default collection, and running cleanup over
+  // all of them charges their timeouts to these scripts.
+  E2ERunner runner;
+  runner.load_scripts_from_directory(file.directory.string());
+  for (int frame = 0; frame < 80 && !runner.is_finished(); ++frame) {
+    runner.tick(0.1f);
+    coll.merge_entity_arrays();
+    for (auto &e : coll.get_entities()) {
+      if (!e || !e->has<PendingE2ECommand>()) continue;
+      auto &command = e->get<PendingE2ECommand>();
+      if (command.name == "wait_frames") command.consume();
+    }
+  }
+  CHECK(runner.has_failed());
+  CHECK(runner.is_finished());
+  CHECK(!runner.has_timed_out());
+  log_sink_fn = previous_sink;
+  CHECK(captured.find(":2: mouse_down: mouse_down needs x y") !=
+        std::string::npos);
+  CHECK(captured.find("[PASS] next") != std::string::npos);
+}
