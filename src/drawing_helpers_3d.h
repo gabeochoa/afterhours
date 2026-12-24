@@ -280,6 +280,30 @@ inline BoundingBoxType mesh_bounds(const CpuMesh &mesh) {
   return box;
 }
 
+// Map a mesh's 0..1 texcoords into one rectangle of a texture, in place.
+// The rectangle is in texture pixels with y measured from the top, the
+// same convention as the 2D atlas and billboard source rectangles, so an
+// atlas region can go straight onto a cube. Existing coordinates are read
+// as region-local: call this once, before upload_mesh(), on geometry whose
+// UVs still span the texture (every builder above produces those). A
+// negative width or height flips that axis. Returns false and changes
+// nothing for a texture with no area, a zero-sized region, or a mesh with
+// no texcoords, because silently collapsing every UV onto one texel would
+// look like a shading bug rather than a bad rectangle.
+inline bool remap_texcoords(CpuMesh &mesh, RectangleType region,
+                            Vector2Type texture_size) {
+  if (mesh.texcoords.empty() || texture_size.x <= 0.f ||
+      texture_size.y <= 0.f || region.width == 0.f || region.height == 0.f ||
+      !std::isfinite(region.x) || !std::isfinite(region.y) ||
+      !std::isfinite(region.width) || !std::isfinite(region.height) ||
+      !std::isfinite(texture_size.x) || !std::isfinite(texture_size.y))
+    return false;
+  for (Vector2Type &uv : mesh.texcoords)
+    uv = {(region.x + uv.x * region.width) / texture_size.x,
+          (region.y + uv.y * region.height) / texture_size.y};
+  return true;
+}
+
 #ifdef AFTER_HOURS_USE_RAYLIB
 using Camera3D = raylib::Camera3D;
 #else
@@ -678,6 +702,70 @@ inline void draw_circle_3d(Vector3Type center, float radius,
     draw_line_3d(prev, cur, c);
     prev = cur;
   }
+}
+
+namespace detail_3d {
+// One immediate textured draw of CPU geometry, supplied per backend: raylib
+// streams it through its render batch, sokol binds the texture view/sampler
+// to sokol-gl the way its billboard path already does, and none/PSX only
+// account for it. Keeping the cube and quad on this path means a per-frame
+// call uploads no mesh and owns nothing it could leak. False means the
+// texture or geometry was not drawable, so the caller records nothing.
+bool draw_textured_cpu_mesh(const CpuMesh &mesh, TextureType texture,
+                            MatrixType transform, Color tint);
+
+inline bool repeats_usable(Vector2Type repeats) {
+  return repeats.x > 0.f && repeats.y > 0.f && std::isfinite(repeats.x) &&
+         std::isfinite(repeats.y);
+}
+inline void tile_texcoords(CpuMesh &mesh, Vector2Type repeats) {
+  for (Vector2Type &uv : mesh.texcoords)
+    uv = {uv.x * repeats.x, uv.y * repeats.y};
+}
+} // namespace detail_3d
+
+// Textured cube and quad, the mailboy half of this gap. UVs run past 1 when
+// repeats is above 1, so tiling also needs the caller to opt the texture
+// into wrapping with set_texture_wrap(texture, TEXTURE_WRAP_REPEAT): these
+// draws deliberately don't change texture state behind the caller's back,
+// since the same texture may be clamped everywhere else it's drawn.
+// Neither call takes ownership of the texture.
+inline void draw_textured_cube(TextureType texture, Vector3Type position,
+                               float width, float height, float length,
+                               Color tint,
+                               Vector2Type repeats = {1.f, 1.f}) {
+  if (!detail_3d::repeats_usable(repeats) || width == 0.f || height == 0.f ||
+      length == 0.f)
+    return;
+  CpuMesh cube = mesh_cube(width, height, length);
+  detail_3d::tile_texcoords(cube, repeats);
+  if (detail_3d::draw_textured_cpu_mesh(
+          cube, texture,
+          matrix_translate(position.x, position.y, position.z), tint))
+    capture::record("textured_cube",
+                    RectangleType{position.x - width / 2,
+                                  position.z - length / 2, width, length},
+                    tint, "");
+}
+
+// Corners in order around the quad, starting bottom-left as seen from the
+// side the texture should face: a,b,c,d carries UVs (0,repeats.y),
+// (repeats.x,repeats.y), (repeats.x,0), (0,0), so the top of the texture
+// lands on the c-d edge. Winding decides the visible side, as it does for
+// draw_triangle_3d.
+inline void draw_textured_quad_3d(TextureType texture, Vector3Type a,
+                                  Vector3Type b, Vector3Type c, Vector3Type d,
+                                  Color tint,
+                                  Vector2Type repeats = {1.f, 1.f}) {
+  if (!detail_3d::repeats_usable(repeats))
+    return;
+  CpuMesh quad;
+  detail_3d::push_quad(quad, a, b, c, d);
+  detail_3d::tile_texcoords(quad, repeats);
+  if (detail_3d::draw_textured_cpu_mesh(quad, texture, matrix_identity(),
+                                        tint))
+    capture::record("textured_quad_3d",
+                    RectangleType{a.x, a.z, b.x - a.x, b.z - a.z}, tint, "");
 }
 
 struct ScopedMode3D {
