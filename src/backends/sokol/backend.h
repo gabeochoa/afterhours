@@ -69,11 +69,7 @@ void begin_texture_mode(graphics::RenderTextureType &rt);
 void end_texture_mode();
 } // namespace afterhours
 
-// SOKOL_METAL, not AFTER_HOURS_USE_METAL: config.h derives the first from
-// the platform, while the second is a legacy alias an app may never
-// define. Behind the alias, a -DAFTER_HOURS_USE_SOKOL build on a Mac got
-// no live-resize draw and no window resizing at all, and nothing said so
-// -- a scripted live drag applied 23 sizes and drew none of them.
+// SOKOL_METAL (platform-derived), not legacy AFTER_HOURS_USE_METAL alias.
 #if defined(SOKOL_METAL) && defined(__APPLE__)
 extern "C" void metal_set_window_size(int width, int height);
 extern "C" void metal_set_window_min_size(int width, int height);

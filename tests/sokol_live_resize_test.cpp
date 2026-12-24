@@ -1,18 +1,4 @@
-// sokol_live_resize_test.cpp
-// The drag itself: real NSEvents through AppKit's tracking loop, with the
-// display link ticking underneath.
-//
-// Opt-in (AFTERHOURS_WINDOWED_TEST=1) because it puts a window on
-// somebody's screen and drags it, and bounded by a watchdog either way.
-// Headless it checks the refusal and stops, which is what CI gets.
-//
-// The assertions are the ones a programmatic resize can't pass:
-// WillStart/DidEnd fired, AppKit applied many sizes rather than one, and
-// the backend drew for them. It doesn't pin the settled size exactly --
-// the loop sizes from the last drag it processed, so the drag I measured
-// landed 5-23 points short of its target depending on where the bursts
-// fell. A gate that demanded the target would be flaky for reasons that
-// have nothing to do with the app.
+// Opt-in AFTERHOURS_WINDOWED_TEST=1 (real window); headless refusal only.
 
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -87,10 +73,7 @@ int main() {
     if (frames > 1200)
       g::request_quit();
   };
-  // [NSApp run] never returns on macOS, so g::run() doesn't either and
-  // anything after it is dead code that looks like an assertion. The
-  // checking happens in cleanup, which applicationWillTerminate calls,
-  // and the exit code is set there.
+  // NSApp run never returns: assert in cleanup.
   cfg.cleanup = [] {
   alarm(0);
   const auto &r = live_resize::last();
@@ -115,7 +98,6 @@ int main() {
     monotonic = monotonic && r.steps[i].width >= r.steps[i - 1].width - 2;
   check(monotonic, "the sizes walk toward the target rather than jumping");
 
-  // The expectations a script would write next, against this real record.
   HandleExpectLiveResizeCommand expect;
   PendingE2ECommand steps_cmd;
   steps_cmd.name = "expect_live_resize_steps";

@@ -1090,14 +1090,7 @@ struct HandleWaitResizedCommand : System<PendingE2ECommand> {
     }
 };
 
-// Handle 'live_resize_drag dw dh steps [interval_ms]' -- a real AppKit
-// tracking loop, unlike resize_steps above. See live_resize.h.
-//
-// The command runs until DidEndLiveResize, because the drag takes as long
-// as it takes and a script that moved on early would assert on a window
-// still being dragged. It refuses by name where there's no tracking loop
-// to enter, and it fails if the theme frame never took the press: a drag
-// that quietly did nothing is exactly the false green this exists to stop.
+// Runs to DidEnd; refuses by name, fails if press never tracked.
 struct HandleLiveResizeDragCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
@@ -1155,9 +1148,7 @@ struct HandleLiveResizeDragCommand : System<PendingE2ECommand> {
                      "no new size");
             return;
         }
-        // The window really moved, so the resolution singleton has to
-        // follow it. apply_e2e_resize pins should_refetch off, which is
-        // right for a size the script chose and wrong for one AppKit did.
+        // AppKit chose size: refetch, unlike scripted apply_e2e_resize.
         if (auto *pcr = EntityHelper::get_singleton_cmp<
                 window_manager::ProvidesCurrentResolution>()) {
             pcr->current_resolution = {r.end_width, r.end_height};
@@ -1168,18 +1159,13 @@ struct HandleLiveResizeDragCommand : System<PendingE2ECommand> {
     }
 };
 
-// 'expect_live_resize_steps >= N' and 'expect_sizes_skipped N', read from
-// the last drag. Both fail when no drag ran, rather than passing on a
-// record of nothing.
 struct HandleExpectLiveResizeCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
         if (cmd.is_consumed()) return;
         const bool steps_cmd = cmd.is("expect_live_resize_steps");
         if (!steps_cmd && !cmd.is("expect_sizes_skipped")) return;
-        // expect_live_resize_steps takes an optional comparison, because
-        // how many sizes AppKit applies for N drags isn't N and pinning it
-        // exactly makes a flaky gate. expect_sizes_skipped is exact.
+        // Steps comparative (AppKit count != N); skipped exact.
         std::string op = steps_cmd ? ">=" : "==";
         int want = 0;
         if (steps_cmd && cmd.has_args(2)) {

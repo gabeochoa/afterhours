@@ -1,10 +1,3 @@
-// e2e_live_resize_test.cpp
-// live_resize_drag's parsing, refusals and accounting -- everything that
-// doesn't need a window. The drag itself needs AppKit and a screen, so it
-// lives in sokol_live_resize_test behind AFTERHOURS_WINDOWED_TEST; what CI
-// can hold is that the command refuses by name instead of quietly doing
-// setFrame:, and that sizes_skipped() actually counts a size nobody drew.
-
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/e2e_testing/runner.h>
@@ -25,7 +18,6 @@ PendingE2ECommand make_cmd(const char *name, std::vector<std::string> args) {
   return cmd;
 }
 
-// A drag like the one this Mac produced: 24 sizes, a draw for each.
 void seed_record(int steps, int draws_per_step) {
   live_resize::reset();
   auto &r = live_resize::last();
@@ -75,15 +67,12 @@ TEST(script_parses_the_three_commands) {
 TEST(a_drag_that_cant_happen_refuses_by_name) {
   Fixture f;
   HandleLiveResizeDragCommand handler;
-  // No window in this build, whatever backend it is: the none backend has
-  // no tracking loop, and a headless sokol run has no window to drag.
   auto cmd = make_cmd("live_resize_drag", {"240", "140", "24"});
   handler.for_each_with(f.entity, cmd, 0.f);
   CHECK(cmd.is_consumed() && !cmd.succeeded());
   CHECK(cmd.error_message.find("live_resize_drag:") != std::string::npos);
   CHECK(!live_resize::has_record());
 
-  // Malformed drags fail before anything is posted.
   for (auto args : {std::vector<std::string>{"0", "0", "24"},
                     {"240", "140", "0"},
                     {"240", "140", "-3"},
@@ -101,19 +90,14 @@ TEST(sizes_skipped_counts_sizes_nobody_drew) {
   CHECK(live_resize::last().sizes_skipped() == 0);
   CHECK(live_resize::last().draws() == 24);
 
-  // The planted control, and not hypothetical: the first real run of this
-  // command applied 23 sizes and drew none, because the resize draw sat
-  // behind a macro the build didn't define.
   seed_record(23, 0);
   CHECK(live_resize::last().sizes_skipped() == 23);
   CHECK(live_resize::last().draws() == 0);
 
-  // One size overtaken by the next.
   seed_record(4, 1);
   live_resize::last().steps[2].draws = live_resize::last().steps[1].draws;
   CHECK(live_resize::last().sizes_skipped() == 1);
 
-  // A draw count that started somewhere other than zero still reads right.
   live_resize::reset();
   auto &r = live_resize::last();
   r.draws_at_start = 500;
@@ -150,8 +134,6 @@ TEST(expectations_read_the_last_drag_and_fail_without_one) {
       CHECK(!cmd.error_message.empty());
   }
 
-  // A failing expectation quotes the drag, so the log says what happened
-  // instead of only that a number was wrong.
   seed_record(23, 0);
   auto skipped = make_cmd("expect_sizes_skipped", {"0"});
   handler.for_each_with(f.entity, skipped, 0.f);

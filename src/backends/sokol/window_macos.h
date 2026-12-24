@@ -170,17 +170,9 @@ extern "C" void metal_install_live_resize_draw(void) {
       resize, reinterpret_cast<IMP>(window_did_resize_and_draw));
 }
 
-
 namespace afterhours::graphics::window_macos_detail {
 
-// ---------------------------------------------------------------------------
-// A scripted LIVE resize (see plugins/e2e_testing/live_resize.h for why).
-//
-// Public AppKit only: +[NSEvent mouseEventWithType:...] and
-// -[NSApplication postEvent:atStart:], plus the three documented
-// notifications. Nothing private, no Accessibility grant, and no
-// setFrame: anywhere -- if the theme frame doesn't take the press, no
-// WillStart fires and the command fails saying so.
+// Scripted live resize: public AppKit events+notifications, no setFrame:.
 
 struct LiveDrag {
   std::mutex mu;
@@ -202,9 +194,7 @@ inline LiveDrag &live_drag() {
 
 inline void live_drag_post(NSWindow *window, NSEventType type, NSPoint screen,
                            int number) {
-  // Window base coordinates from the CURRENT frame: the frame moves under
-  // the drag, and a location computed once at the start would drift away
-  // from the pointer the script asked for.
+  // Current frame: it moves under drag.
   const NSRect frame = [window frame];
   NSEvent *event = [NSEvent
       mouseEventWithType:type
@@ -272,8 +262,6 @@ extern "C" int metal_live_resize_drag_start(int dw, int dh, int steps,
                 const NSSize content = [[window contentView] frame].size;
                 const int w = static_cast<int>(content.width);
                 const int h = static_cast<int>(content.height);
-                // AppKit repeats a size when a drag lands where the last
-                // one did. A repeat isn't a step the person saw.
                 if (!x.steps.empty() && x.steps.back().w == w &&
                     x.steps.back().h == h)
                   return;
@@ -290,9 +278,6 @@ extern "C" int metal_live_resize_drag_start(int dw, int dh, int steps,
                 std::lock_guard<std::mutex> g(x.mu);
                 x.ended = true;
                 x.running = false;
-                // The resize draw runs from the DidResize swizzle, which
-                // is inside the same notification the last step came
-                // from, so by here the count includes it.
                 x.draws_at_end = live_resize_draw_count();
                 const NSSize content = [[window contentView] frame].size;
                 x.end_w = static_cast<int>(content.width);
@@ -300,30 +285,20 @@ extern "C" int metal_live_resize_drag_start(int dw, int dh, int steps,
               }];
 
   const NSRect frame = [window frame];
-  // Three points inside the bottom-right corner: the theme frame's resize
-  // zone. Outside it the press misses the window; much further in and the
-  // content view takes it instead.
   const NSPoint corner = NSMakePoint(NSMaxX(frame) - 3.0, NSMinY(frame) + 3.0);
   const int interval = interval_ms > 0 ? interval_ms : 12;
-  // The press goes out now, on the main thread, so it's queued before any
-  // drag. The drags need pacing, and the main thread is about to be inside
-  // AppKit's tracking loop, so they come from somewhere else.
-  // postEvent:atStart: is documented as callable from any thread.
+  // Press on main now; paced drags off-thread (main in tracking loop).
   live_drag_post(window, NSEventTypeLeftMouseDown, corner, 5001);
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
     int number = 5001;
-    for (int i = 1; i <= steps; ++i) {
+    // Last tick repeats final position: loop sizes from last drag, up moves nothing.
+    for (int i = 1; i <= steps + 1; ++i) {
       usleep(static_cast<useconds_t>(interval) * 1000);
-      const double f = static_cast<double>(i) / steps;
+      const double f = static_cast<double>(std::min(i, steps)) / steps;
       live_drag_post(window, NSEventTypeLeftMouseDragged,
                      NSMakePoint(corner.x + dw * f, corner.y - dh * f),
                      ++number);
     }
-    // The final position once more, then up, each a tick apart: the loop
-    // sizes from the last drag it processed, and a mouse-up moves nothing.
-    usleep(static_cast<useconds_t>(interval) * 1000);
-    live_drag_post(window, NSEventTypeLeftMouseDragged,
-                   NSMakePoint(corner.x + dw, corner.y - dh), ++number);
     usleep(static_cast<useconds_t>(interval) * 1000);
     live_drag_post(window, NSEventTypeLeftMouseUp,
                    NSMakePoint(corner.x + dw, corner.y - dh), ++number);

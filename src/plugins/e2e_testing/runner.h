@@ -230,9 +230,6 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
             cmd.args.push_back(steps_str);
             cmd.wait_seconds = 2 * frame;
         } else if (cmd.name == "live_resize_drag") {
-            // dw dh steps, and an optional interval in ms. The command
-            // itself runs until AppKit ends the drag, so the wait after it
-            // only has to cover a settle frame or two.
             while (cmd.args.size() < 4 && !args.empty())
                 cmd.args.push_back(args.next());
             cmd.wait_seconds = 2 * frame;
