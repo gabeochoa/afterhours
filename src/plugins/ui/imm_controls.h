@@ -410,8 +410,6 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
       changed = true;
     }
 
-    // The ring and its dot or dash are painted by the row, which is the
-    // button and the touch target. Neither box was clickable.
     Color ring_color = is_selected ? ctx.theme.accent : ctx.theme.font_muted;
     auto &parts = row.ent().template addComponentIfMissing<HasWidgetParts>();
     parts.reset(HasWidgetParts::Kind::RadioMark);
@@ -422,8 +420,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                  .with_border(ring_color, border_w)
                  .with_rounded_corners(RoundedCorners().all_round())
                  .with_roundness(1.0f));
-    // A filled dot when selected, a subtle dash when not, so the state
-    // isn't carried by colour alone.
+    // Dash when unselected: state is not colour alone.
     parts.fill = detail::widget_part_style(
         ctx, is_selected ? ComponentConfig{}
                                .with_custom_background(ctx.theme.accent)
@@ -433,8 +430,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                          : ComponentConfig{}.with_custom_background(
                                ctx.theme.font_muted));
 
-    // Label, after the circle. The margin is the ring and the gap it used
-    // to take in the row, so the text doesn't move.
+    // Margin replaces the ring and its gap in the row.
     auto label_ent =
         div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
@@ -581,13 +577,7 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_alignment(TextAlignment::Center)
             .with_skip_tabbing(true));
 
-  // Knob: a white circle with a subtle dark border, painted by the track.
-  //
-  // Indicators are the exception. They're text entities inside the track
-  // and the knob has to cover the one it sits on, but a painted part goes
-  // down with its owner and children paint after it. Keeping the knob an
-  // entity in that opt-in case is cheaper than teaching the renderers a
-  // second, after-children parts pass for one circle.
+    // Indicator text must be covered by the knob, so that opt-in keeps its entity.
   float knob_x = pad + travel * state.animation_progress;
   const auto knob_config =
       ComponentConfig{}

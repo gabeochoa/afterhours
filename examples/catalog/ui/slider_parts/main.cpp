@@ -35,8 +35,6 @@ int main(int, char **) {
   app.run(2);
   UICollectionHolder::get().collection.merge_entity_arrays();
 
-  // The parts are painted by the slider's background entity now, so ask
-  // it for their geometry by the names the child entities used to carry.
   int tracks = 0, fills = 0, handles = 0;
   for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
     if (!e) continue;

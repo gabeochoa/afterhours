@@ -1,11 +1,4 @@
-// compound_widget_entities_test.cpp
-// A compound widget's boxes are painted by the widget, not built as child
-// entities.
-//
-// The counts are the point, so they're asserted exactly. So is the geometry
-// the children used to have, because "one entity now" is only a win if the
-// knob stayed where it was. The pixel scene at the bottom renders through
-// headless GL in both renderers; set SHOT_DIR to keep the PNGs.
+// Exact entity counts and geometry; pixel scene in both renderers, SHOT_DIR keeps PNGs.
 
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
@@ -22,7 +15,6 @@ using ui_test::ImmTestHarness;
 
 namespace {
 
-// UI entities under the root, which is what a widget costs the pipeline.
 std::size_t widget_entities(ImmTestHarness &h) {
   std::size_t n = 0;
   for (auto &e : h.coll.get_entities())
@@ -55,7 +47,6 @@ TEST(a_progress_bar_is_one_entity) {
     CHECK(near(fill->width, 360.f * 0.37f));
     CHECK(near(fill->height, track->height));
   }
-  // Empty and full have no fill box, the way they had no fill entity.
   for (float value : {0.f, 1.f}) {
     ImmTestHarness other;
     other.begin_frame();
@@ -94,7 +85,6 @@ TEST(sliders_keep_only_the_entities_a_person_touches) {
     printf("    %s: %zu entities\n", c.name, widget_entities(h));
     CHECK(widget_entities(h) == c.entities);
     CHECK(result.ent().get<HasAccessibility>().role == AccessibleRole::Slider);
-    // The background still owns the listeners and the state.
     UIComponent *bg = h.find("slider_background");
     CHECK(bg != nullptr);
     if (!bg) continue;
@@ -125,7 +115,6 @@ TEST(a_slider_drag_and_arrows_still_move_the_value) {
   h.context().mouse.pos = {track.x + track.width * 0.9f, track.y + 18.f};
   h.context().mouse.just_pressed = true;
   bg_ent.get<HasDragListener>().cb(bg_ent);
-  // The on-handle text updates in the drag frame, as the label entity did.
   UIComponent *label = h.find("slider_handle_label");
   CHECK(label != nullptr);
   if (label) {
@@ -141,7 +130,6 @@ TEST(a_slider_drag_and_arrows_still_move_the_value) {
   emit();
   h.layout_only();
   CHECK(near(value, dragged - 0.01f));
-  // And the knob followed, from the value the widget built with.
   const auto knob = widget_part_rect(bg_ent, "slider_handle");
   CHECK(knob && near(knob->x, track.x + track.width * value * 0.75f));
 }
@@ -163,13 +151,11 @@ TEST(switch_and_radio_marks_are_painted) {
       CHECK(knob->x >= track->rect().x && knob->x + knob->width <=
                                                track->rect().x + track->rect().width + 0.05f);
     }
-    // The track is still the button.
     Entity &track_ent = UICollectionHolder::getEntityForID(track->id).asE();
     CHECK(track_ent.has<HasClickListener>());
   }
   {
-    // Indicators are text inside the track and the knob has to cover the
-    // one it sits on, so that opt-in case keeps the knob entity.
+    // Indicators keep the knob entity so it can cover text.
     ImmTestHarness h;
     h.begin_frame();
     bool off = false;
@@ -193,7 +179,6 @@ TEST(switch_and_radio_marks_are_painted) {
       CHECK(h.part_rect(row, "radio_ring").has_value());
       CHECK(h.part_rect(row, "radio_dot").has_value() == (i == 1));
       CHECK(h.part_rect(row, "radio_dash").has_value() == (i != 1));
-      // The label didn't move when the ring stopped taking space in the row.
       UIComponent *label = h.find("radio_label_" + std::to_string(i));
       UIComponent *row_cmp = h.find(row);
       CHECK(label && row_cmp);
@@ -207,8 +192,7 @@ TEST(switch_and_radio_marks_are_painted) {
 
 TEST(first_frame_and_tooltip_are_not_collateral) {
   {
-    // A styled knob used to be positioned from last frame's rect, so its
-    // first frame was wrong and tests built it twice to get a real answer.
+    // First frame: final rect, not last frame's.
     ImmTestHarness h;
     h.begin_frame();
     float value = 0.5f;
@@ -238,9 +222,7 @@ TEST(first_frame_and_tooltip_are_not_collateral) {
 }
 
 TEST(widgets_whose_children_are_controls_keep_them) {
-  // Named here so the boundary is a decision rather than an oversight:
-  // stepper arrows and rating stars are buttons, a checkbox label is a hit
-  // target, and stepper and rating text sizes the widget.
+  // Controls and sizing text keep entities by decision.
   {
     ImmTestHarness h;
     h.begin_frame();
@@ -337,7 +319,6 @@ Frame render_scene(bool batched, const char *shot) {
   FontManager fonts;
   fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
   fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
-  // Steady state, so this measures the widgets and not their first frame.
   for (int i = 0; i < 3; ++i) {
     build_scene(h);
     h.layout_only();
@@ -370,11 +351,7 @@ TEST(compound_widgets_render_the_same_in_both_renderers) {
     return;
   printf("    scene: %zu UI entities\n", imm.entities);
   CHECK(imm.entities == batched.entities);
-  // Not "close": the parts come from one geometry function, so a renderer
-  // that drops or shifts a box shows up as a differing pixel. The one
-  // exclusion is the tilted bar's label, where the two renderers already
-  // disagreed about rotated text on main -- its boxes are inside that
-  // window too, so the before/after captures are what prove those.
+  // Exact except tilted label, where rotated text already disagreed on main.
   std::size_t different = 0, tilted_text = 0;
   for (int y = 0; y < imm.capture->height; ++y)
     for (int x = 0; x < imm.capture->width; ++x) {
@@ -391,7 +368,6 @@ TEST(compound_widgets_render_the_same_in_both_renderers) {
          different, tilted_text);
   CHECK(different == 0);
 
-  // The boxes themselves, sampled where the scene puts them.
   const Color fill = imm.pixel(100, 74);   // progress fill, 37% of 360
   const Color track = imm.pixel(300, 74);  // past it
   CHECK(fill.b > 150 && fill.r < 100);

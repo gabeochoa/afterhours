@@ -515,8 +515,7 @@ inline void apply_nine_slice(Entity &entity, const ComponentConfig &config) {
     hn->nine_slice = config.nine_slice_config.value();
 }
 
-// What apply_visuals would put in HasColor, without an entity to put it on.
-// Nullopt in overlay mode when the config names no colour at all.
+// Nullopt in overlay mode when the config names no colour.
 inline std::optional<Color>
 resolved_background_color(HasUIContext auto &ctx, const ComponentConfig &config,
                           bool overlay = false) {
@@ -538,10 +537,7 @@ resolved_background_color(HasUIContext auto &ctx, const ComponentConfig &config,
   return std::nullopt;
 }
 
-// A compound widget's painted box, styled from the config its child entity
-// used to be built with. Going through overwrite_defaults is the point:
-// the theme's corners, radius and segments land exactly where they landed
-// before, so nobody has to keep a second copy of those defaults in sync.
+// overwrite_defaults lands theme corners exactly where the child got them.
 inline WidgetPartStyle widget_part_style(HasUIContext auto &ctx,
                                          ComponentConfig config) {
   overwrite_defaults(ctx, config, ComponentType::Div, false);

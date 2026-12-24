@@ -306,8 +306,6 @@ struct ImmTestHarness {
   }
 #endif // AFTER_HOURS_BACKEND_NONE
 
-  // A compound widget's painted box, by the debug name its child entity
-  // used to carry. The owner is found by debug name too.
   std::optional<RectangleType> part_rect(const std::string &owner,
                                          const std::string &name) {
     UIComponent *cmp = find(owner);

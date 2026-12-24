@@ -165,10 +165,7 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   if (!sliderState.changed_since)
     sliderState.value = detail::sanitize_fraction(owned_value);
 
-  // Create value update function. The painted parts take the value the
-  // widget built with, so a drag moves the knob on the next frame exactly
-  // as layout did; only the on-handle text updates in place, as it did
-  // before.
+  // Parts use build value; only on-handle text updates in place.
   auto apply_slider_value = [&sliderState, handle_label_position](
                                 Entity &target, float new_value_pct) {
     if (!std::isfinite(new_value_pct))
@@ -279,10 +276,7 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   if (styled && slider_style.handle.has_value())
     handle_config.with_custom_background(slider_style.handle.value());
 
-  // The knob, and a styled slider's track and fill, are painted by the
-  // background entity. It keeps the listeners, the state and the focus, so
-  // hit-testing never knew about the children in the first place: the drag
-  // handler maps the pointer over the track's own rect.
+  // Background owns listeners, state, and focus; hit-testing uses its rect.
   auto &parts = slider_bg.template addComponentIfMissing<HasWidgetParts>();
   parts.reset(HasWidgetParts::Kind::Slider);
   parts.value = sliderState.value;
@@ -315,10 +309,7 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
     parts.has_fill = true;
   }
 
-  // The on-handle value keeps an entity. It's sized by its text, and a
-  // painted string would lose truncation, pseudo-locales and the e2e
-  // visible-text registry to save one entity on an opt-in label. It's
-  // positioned where the knob is, with the margin the knob used to take.
+  // Text entity keeps truncation, pseudo-locales, and visible-text registry.
   if (handle_label_position == SliderHandleValueLabelPosition::OnHandle) {
     std::string handle_label_text =
         std::to_string(std::lround(sliderState.value * 100));
@@ -525,11 +516,7 @@ ElementResult progress_bar(
     label_text = original_label + ": " + label_text;
   }
 
-  // Track and fill are painted by this entity. They were child entities
-  // sized percent(1.0) and percent(normalized) of it, which is where the
-  // compounding bugs came from -- re-applying config.size to a child of an
-  // already-config.size entity turned percent(0.7) into 0.7 * 0.7. A
-  // fraction of the owner's final rect can't compound anything.
+  // Fraction of final rect cannot compound percent sizes.
   auto track_corners = config.rounded_corners.value_or(RoundedCorners().get());
   // At 100% the fill covers the track exactly; one box, not two.
   const bool full = normalized > 0.999f;
@@ -555,12 +542,7 @@ ElementResult progress_bar(
                  .with_rounded_corners(fill_corners));
   }
 
-  // The label goes on the owner, which is the rect the label entity covered
-  // exactly. Keeping it a real HasLabel is what preserves auto-contrast,
-  // truncation, pseudo-locales and the e2e visible-text registry, none of
-  // which a painted string would get. The tooltip fields come along
-  // because apply_label owns them and the label config doesn't inherit
-  // them.
+  // Real HasLabel preserves contrast and registry; tooltip fields do not inherit.
   if (!label_text.empty()) {
     auto label_config = ComponentConfig::inherit_from(config, "progress_label")
                             .with_label(label_text)

@@ -38,11 +38,7 @@ namespace afterhours {
 namespace ui {
 
 
-
-// One painted box of a compound widget. The name is the debug name the
-// child entity used to carry, so "where is the knob" stays askable after
-// the entity goes away -- tests and debug overlays were the main reason
-// those entities looked load-bearing.
+// Name is the child entity's old debug name.
 struct WidgetPart {
   std::string_view name;
   RectangleType rect{};
@@ -61,12 +57,7 @@ struct WidgetParts {
   }
 };
 
-// Geometry for HasWidgetParts, shared by both renderers so they cannot
-// drift. Every number here is the one layout used to produce from the
-// child configs in imm_value.h and imm_controls.h; the difference is that
-// it's computed from the owner's final rect instead of last frame's, which
-// is why a styled slider no longer spends its first frame with the knob in
-// the wrong place.
+// Shared geometry from final rect, so renderers cannot drift and frame one is right.
 inline WidgetParts widget_parts_for(const Entity &entity,
                                     RectangleType owner, float screen_width,
                                     float screen_height, ScalingMode mode,
@@ -89,8 +80,6 @@ inline WidgetParts widget_parts_for(const Entity &entity,
   }
   case HasWidgetParts::Kind::Slider: {
     if (!w.styled) {
-      // The background entity is the track; the handle is a quarter of it
-      // and travels the other three quarters.
       add("slider_handle",
           {owner.x + owner.width * w.value * 0.75f, owner.y,
            owner.width * 0.25f, owner.height},
@@ -113,7 +102,7 @@ inline WidgetParts widget_parts_for(const Entity &entity,
                               owner.width, thickness};
     const float travel = std::max(0.f, owner.width - knob);
     add("slider_track", track, w.track);
-    // The fill ends under the centre of the knob, not at its edge.
+    // Fill ends under the knob centre.
     add("slider_fill",
         {track.x, track.y, w.value * travel + knob * 0.5f, track.height},
         w.fill);
@@ -124,17 +113,13 @@ inline WidgetParts widget_parts_for(const Entity &entity,
     break;
   }
   case HasWidgetParts::Kind::ToggleKnob: {
-    // 52x28 track, 4px pad, 20px knob, 24px of travel: the constants
-    // toggle_switch() laid the child out with.
     add("toggle_knob",
         {owner.x + 4.f + 24.f * w.value, owner.y + 4.f, 20.f, 20.f},
         w.handle);
     break;
   }
   case HasWidgetParts::Kind::RadioMark: {
-    // After the row's 6px left padding, centred in whatever height the row
-    // got. The label entity carries the 34px the ring and its margin used
-    // to take, so nothing downstream moves.
+    // After 6px padding; label margin keeps downstream still.
     const RectangleType ring{owner.x + 6.f,
                              owner.y + (owner.height - 24.f) * 0.5f, 24.f,
                              24.f};
@@ -149,10 +134,7 @@ inline WidgetParts widget_parts_for(const Entity &entity,
   return out;
 }
 
-// The same geometry from the entity's laid-out rect, for a test or a debug
-// overlay that isn't inside a render pass. Nullopt when the widget doesn't
-// have that part this frame -- a full progress bar has no fill, the way it
-// had no fill entity.
+// Laid-out geometry for tests and overlays; nullopt when part is absent.
 inline std::optional<RectangleType>
 widget_part_rect(const Entity &entity, std::string_view name) {
   if (!entity.has<UIComponent>())
@@ -242,13 +224,7 @@ static inline RectangleType fill_rect_for(const Entity &entity,
   return {draw_rect.x + inset->x, draw_rect.y + inset->y, w, h};
 }
 
-// Paint HasWidgetParts through whatever the caller draws with. RenderImm
-// draws, RenderBatched enqueues; the boxes, the borders and the order are
-// decided once, here.
-//
-// Parts go after the owner's border and before its label. That order is
-// what the children had: a slider knob painted over its track's border,
-// and a progress label over its fill.
+// Boxes, borders, and order decided once: after owner border, before label.
 template <typename InputAction, typename EmitBox, typename EmitStroke,
           typename EmitRect>
 static inline void
@@ -262,12 +238,9 @@ for_each_widget_part(const UIContext<InputAction> &context,
   for (WidgetPart part : widget_parts_for(
            entity, owner, context.screen_width, context.screen_height,
            cmp.resolved_scaling_mode, context.theme.ui_scale)) {
-    // Each child entity had its own origin snapped on the way to the
-    // renderer, so a knob at 283.7 painted at 284. Snapping only the owner
-    // would move every fractional part by up to a pixel.
+    // Snap each part, as each child entity was snapped.
     part.rect = snap_origin(part.rect, cmp.resolved_scaling_mode,
                             context.theme.ui_scale);
-    // No rounded corners reads the way a missing HasRoundedCorners did.
     const bool rounded = part.style.corners.any();
     const float roundness =
         rounded ? resolve_roundness(part.style.radius_px,
@@ -2497,8 +2470,6 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       }
     }
 
-    // Compound widget sub-parts, over the owner's border and under its
-    // label. Rotation is already pushed.
     detail::for_each_widget_part(
         context, entity, draw_rect, effective_opacity,
         [](RectangleType rect, Color color, float roundness, int segments,
@@ -3220,7 +3191,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       }
     }
 
-    // Compound widget sub-parts, in the same place RenderImm puts them.
     detail::for_each_widget_part(
         context, entity, draw_rect, effective_opacity,
         [&](RectangleType rect, Color color, float roundness, int segments,
