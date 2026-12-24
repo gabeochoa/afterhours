@@ -1,9 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cctype>
 #include <cstdint>
-#include <algorithm>
 #include <cstdio>
 #include <deque>
 #include <filesystem>
@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #if __has_include("httplib.h")
@@ -266,11 +267,7 @@ struct HttpGetTelemetryProvider : TelemetryProvider {
   }
 };
 
-// One JSON object per line, for a game whose requirement is no server: a
-// tester mails the file, or a script reads it after the run. Fields are all
-// strings already, so this needs no JSON dependency; keys are sorted so two
-// runs of the same session diff cleanly. Appends by default and flushes every
-// event, because the session worth reading is usually the one that crashed.
+// Flushed per event, because the crashed session is the one worth reading.
 struct FileTelemetryProvider : TelemetryProvider {
   explicit FileTelemetryProvider(std::string path = {}, bool append = true)
       : path_(std::move(path)), append_(append) {}
@@ -284,10 +281,8 @@ struct FileTelemetryProvider : TelemetryProvider {
     const std::string line = to_json_line(query);
     if (std::fwrite(line.data(), 1, line.size(), handle_) != line.size() ||
         std::fflush(handle_) != 0) {
-      if (!warned_) {
-        warned_ = true;
+      if (first_warning())
         log_warn("telemetry(File): write failed for {}", path_);
-      }
       return false;
     }
     return true;
@@ -318,6 +313,8 @@ struct FileTelemetryProvider : TelemetryProvider {
   }
 
  private:
+  bool first_warning() { return !std::exchange(warned_, true); }
+
   static void append_escaped(std::string &out, std::string_view text) {
     static constexpr char hex[] = "0123456789abcdef";
     out += '"';
@@ -345,10 +342,8 @@ struct FileTelemetryProvider : TelemetryProvider {
 
   bool open(const std::string &path) {
     if (path.empty()) {
-      if (!warned_) {
-        warned_ = true;
+      if (first_warning())
         log_warn("telemetry(File): no path and no endpoint to use as one");
-      }
       return false;
     }
     path_ = path;
@@ -356,10 +351,8 @@ struct FileTelemetryProvider : TelemetryProvider {
     const std::filesystem::path parent = std::filesystem::path(path).parent_path();
     if (!parent.empty()) std::filesystem::create_directories(parent, ec);
     handle_ = std::fopen(path.c_str(), append_ ? "a" : "w");
-    if (!handle_ && !warned_) {
-      warned_ = true;
+    if (!handle_ && first_warning())
       log_warn("telemetry(File): cannot open {}", path);
-    }
     return handle_ != nullptr;
   }
 
