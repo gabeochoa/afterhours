@@ -367,6 +367,8 @@ lighting_zones_test \
 	canonical_snapshot_test \
 	event_phases_test \
 	draw_only_test \
+	strip_test \
+	minimap_test \
 	entity_pool_test \
 	level_scope_test \
 	upstream_plugins_test \
@@ -680,7 +682,8 @@ RAYLIB_TESTS := \
 	graphics_window_test \
 	files_misc_test \
 	low_level_draw_test \
-	vao_test
+	vao_test \
+	minimap_test
 
 ifeq ($(UNAME_S),Darwin)
 ALL_TESTS += gesture_availability_macos_test

@@ -692,9 +692,11 @@ template <typename InputAction>
 struct EndUIContextManager : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &, UIContext<InputAction> &context,
                              float) override {
-    if (context.focus_id == context.ROOT || context.focus_id == context.FAKE)
-      return;
-
+    // Not gated on focus: a hoverable that takes none -- a strip -- could
+    // be pressed, released, and stay active for the rest of the session,
+    // because the early return here was the only thing that ever cleared
+    // it and ResolveHitTarget only claims a press from ROOT. The frame's
+    // focused ids and text cache are the same kind of housekeeping.
     if (context.mouse.left_down) {
       if (context.is_active(context.ROOT)) {
         context.set_active(context.FAKE);
@@ -702,7 +704,9 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
     } else {
       context.set_active(context.ROOT);
     }
-    if (!context.focused_ids.contains(context.focus_id)) {
+    if (context.focus_id != context.ROOT &&
+        context.focus_id != context.FAKE &&
+        !context.focused_ids.contains(context.focus_id)) {
       EntityID target = context.ROOT;
       if (context.prev_focus_index >= 0 && !context.focus_order.empty()) {
         const auto slot = std::min(
@@ -712,12 +716,14 @@ struct EndUIContextManager : System<UIContext<InputAction>> {
       }
       context.set_focus(target, FocusSource::Grab);
     }
-    const auto it = std::find(context.focus_order.begin(),
-                              context.focus_order.end(), context.focus_id);
-    context.prev_focus_index =
-        context.focus_id == context.ROOT || it == context.focus_order.end()
-            ? -1
-            : static_cast<int>(it - context.focus_order.begin());
+    if (context.focus_id != context.ROOT) {
+      const auto it = std::find(context.focus_order.begin(),
+                                context.focus_order.end(), context.focus_id);
+      context.prev_focus_index =
+          it == context.focus_order.end()
+              ? -1
+              : static_cast<int>(it - context.focus_order.begin());
+    }
     context.focused_ids.clear();
 
     if (auto *text_cache =
@@ -1348,6 +1354,96 @@ struct HandleDrags : SystemWithUIContext<ui::HasDragListener> {
         context->set_focus(entity.id, FocusSource::Pointer);
       hasDragListener.down = true;
       hasDragListener.cb(entity);
+    }
+  }
+};
+
+template <typename InputAction>
+struct HandleStrips : SystemWithUIContext<ui::HasStrip> {
+  UIContext<InputAction> *context = nullptr;
+
+  virtual void once(float) override {
+    context = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
+  }
+
+  virtual void for_each_with(Entity &entity, UIComponent &component,
+                             HasStrip &strip, float) override {
+    // One-pass edges, whatever happens below: a press nobody built a strip
+    // for on the next frame must not still be waiting a second later.
+    strip.pressed.reset();
+    strip.clicked.reset();
+    strip.pointer_pressed = false;
+    if (!context || !component.was_rendered_to_screen ||
+        component.should_hide || entity.has<ShouldHide>() ||
+        is_disabled(entity) || entity.has<IgnorePointerEvents>() ||
+        entity.hasTag(UITag::DrawOnly) || detail::in_inert_subtree(entity) ||
+        !context->is_input_allowed(entity.id) ||
+        context->pointer_is_owned_externally()) {
+      strip.hovered.reset();
+      strip.held.reset();
+      strip.pointer_fraction.reset();
+      strip.pointer_held = false;
+      return;
+    }
+
+    // The rect the draw callback is about to be handed, and the pointer
+    // brought back into its unrotated frame, so the item under the cursor
+    // is the item drawn there -- inside a scroll view, under a scaled or
+    // rotated ancestor, wherever. Hand-rolling this against rect() is the
+    // coordinate trap hanabi #286 records.
+    RectangleType rect = component.rect();
+    if (entity.has<HasUIModifiers>())
+      rect = entity.get<HasUIModifiers>().apply_modifier(rect);
+    const auto world = detail::resolve_world_transform(entity, rect);
+    const Vector2Type point = detail::rotate_point_around(
+        {context->mouse.pos.x, context->mouse.pos.y}, world.rot_center,
+        -world.rotation);
+    const auto [has_clip, clip] =
+        detail::compute_intersected_clip_rect(entity);
+    const bool clipped = has_clip && !is_mouse_inside(context->mouse.pos, clip);
+
+    // Hot, not merely inside: an overlay painted over the strip took the
+    // pointer, and a strip that still reported a hover under it would be
+    // lying to its own draw callback. Hot is locked to the active element
+    // while held, so item_at's own bounds are what refuse a sweep off it.
+    strip.hovered = context->is_hot(entity.id) && !clipped
+                        ? strip.item_at(world.rect, point)
+                        : std::nullopt;
+
+    const float extent =
+        strip.axis == Axis::X ? world.rect.width : world.rect.height;
+    const bool inside = point.x >= world.rect.x && point.y >= world.rect.y &&
+                        point.x < world.rect.x + world.rect.width &&
+                        point.y < world.rect.y + world.rect.height;
+    // While held, hot is locked to this strip and the fraction clamps, so
+    // a scrub dragged past an end parks at that end instead of stopping.
+    // The clip check drops out for the same reason: the press already
+    // proved the pointer was on the strip when it started.
+    strip.pointer_fraction =
+        context->is_hot(entity.id) && (!clipped || strip.pointer_held) &&
+                extent > 0.f
+            ? std::optional<float>(std::clamp(
+                  ((strip.axis == Axis::X ? point.x - world.rect.x
+                                          : point.y - world.rect.y) /
+                   extent),
+                  0.f, 1.f))
+            : std::nullopt;
+
+    if (context->mouse.just_pressed) {
+      strip.held = context->is_active(entity.id) ? strip.hovered
+                                                  : std::nullopt;
+      strip.pressed = strip.held;
+      strip.pointer_held =
+          context->is_active(entity.id) && inside && !clipped;
+      strip.pointer_pressed = strip.pointer_held;
+    } else if (context->mouse.just_released) {
+      if (strip.held && strip.hovered == strip.held)
+        strip.clicked = strip.held;
+      strip.held.reset();
+      strip.pointer_held = false;
+    } else if (!context->mouse.left_down) {
+      strip.held.reset();
+      strip.pointer_held = false;
     }
   }
 };

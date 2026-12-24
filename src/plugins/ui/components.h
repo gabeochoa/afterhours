@@ -1,5 +1,6 @@
 #pragma once
 
+#include <any>
 #include <cmath>
 
 #include "../animation/instant.h"
@@ -898,6 +899,100 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
   }
   return g;
 }
+
+// One entity standing for a whole strip of marks (hanabi #327): the slots
+// the library hit-tests, the caller's items type-erased beside them, and
+// the interaction the last input pass resolved. imm::strip is the API;
+// this is here because HandleStrips and both renderers' custom-draw pass
+// have to agree on the geometry, and neither may include the imm headers.
+struct HasStrip : BaseComponent {
+  struct Slot {
+    float offset = 0.f;
+    float extent = 0.f;
+  };
+
+  Axis axis = Axis::Y;
+  // The caller's units for the whole strip, or 0 when offsets are already
+  // rect() pixels. A minimap's marks are in content pixels and the rail's
+  // height is not known until layout, so the scaling has to happen where
+  // the final rect is, not where the items were built.
+  float total = 0.f;
+  std::vector<Slot> slots;
+  // vector<imm::StripItem<Payload>>, retained so a strip rebuilt every
+  // frame keeps its capacity. Only imm::strip<Payload> reads it back.
+  std::any items;
+  std::function<void(RectangleType, float)> draw_items;
+
+  // Resolved by HandleStrips after layout, read by the draw callback in
+  // the same frame and by imm::strip on the next build. Indices into the
+  // items as they were when the pass ran.
+  std::optional<size_t> hovered;
+  std::optional<size_t> pressed; // the press edge, one pass only
+  std::optional<size_t> held;    // where the held press started
+  std::optional<size_t> clicked; // released on the item it started on
+  // The pointer itself, 0..1 along the axis and clamped to the strip, for
+  // a caller scrubbing continuously rather than item by item (a minimap).
+  // Present while the strip is hot, which includes a held press dragged
+  // off it -- hence the clamp, and hence held surviving a gap: the press
+  // belongs to the rect, not to whichever item happened to be under it.
+  std::optional<float> pointer_fraction;
+  bool pointer_pressed = false; // the press edge, one pass only
+  bool pointer_held = false;
+
+  [[nodiscard]] bool slot_drawable(size_t index) const {
+    if (index >= slots.size())
+      return false;
+    const Slot &slot = slots[index];
+    return std::isfinite(slot.offset) && std::isfinite(slot.extent) &&
+           slot.extent > 0.f;
+  }
+
+  // An item's rect: its slice of the strip along the axis, the whole strip
+  // across it. Insetting is the draw callback's, which is the only place
+  // that knows how thick a mark should look.
+  [[nodiscard]] RectangleType item_rect(RectangleType strip,
+                                        size_t index) const {
+    const Slot &slot = slots[index];
+    const float strip_extent = axis == Axis::X ? strip.width : strip.height;
+    const float scale =
+        total > 0.f && std::isfinite(total) ? strip_extent / total : 1.f;
+    if (axis == Axis::X)
+      return {strip.x + slot.offset * scale, strip.y, slot.extent * scale,
+              strip.height};
+    return {strip.x, strip.y + slot.offset * scale, strip.width,
+            slot.extent * scale};
+  }
+
+  // Which item a point in the strip's own (unrotated) frame is on. The
+  // last one drawn wins an overlap, a gap is nothing, and a point outside
+  // the strip is nothing however well it lines up along the axis. Linear,
+  // because items need not be sorted and the draw is linear anyway.
+  [[nodiscard]] std::optional<size_t> item_at(RectangleType strip,
+                                              Vector2Type point) const {
+    if (point.x < strip.x || point.y < strip.y ||
+        point.x >= strip.x + strip.width ||
+        point.y >= strip.y + strip.height)
+      return std::nullopt;
+    std::optional<size_t> found;
+    for (size_t i = 0; i < slots.size(); ++i) {
+      if (!slot_drawable(i))
+        continue;
+      const RectangleType r = item_rect(strip, i);
+      if (point.x >= r.x && point.y >= r.y && point.x < r.x + r.width &&
+          point.y < r.y + r.height)
+        found = i;
+    }
+    return found;
+  }
+};
+
+// A minimap's scrub, retained across builds: how far into the viewport
+// the press grabbed, in content pixels, so dragging the viewport rect
+// doesn't first jump it under the cursor.
+struct HasMinimap : BaseComponent {
+  float grab_offset = 0.f;
+  bool scrubbing = false;
+};
 
 // Marker component that enables scissor clipping for children
 // Unlike HasScrollView, this only clips without scroll functionality
