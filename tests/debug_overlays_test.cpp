@@ -1,10 +1,3 @@
-// toss: debug overlays that don't require the UI plugin.
-//
-// There's no UI context and no entity below. A real terminal::Console runs
-// real commands, a real profiling::Collector times real zones, and the two
-// helpers draw what those produced over a scene on headless raylib. The
-// assertion toss would care about most is the boring one: nothing outside
-// the rectangle you gave them changes, long console lines included.
 #define FMT_HEADER_ONLY
 #define AFTERHOURS_ENABLE_PROFILING 1
 #include <afterhours/src/plugins/debug_overlays.h>
@@ -122,11 +115,6 @@ int main() {
         "snapshot carries the zones and the frames");
   check(collected.fps > 0 && collected.p99_ms > collected.p50_ms,
         "snapshot numbers are real ones");
-  // The picture uses a snapshot with known numbers, because a shared Mac
-  // running ten workers preempts a busy-wait and the collector honestly
-  // reports zones that add up to more than the frame. The type and the
-  // renderer are the real ones either way, and the collector above is what
-  // proves they meet.
   profiling::Snapshot snapshot = collected;
   snapshot.systems = {
       {"draw_world", SystemPhase::Render, 0, 2.6, 2.5, 2.5, 3.1, 36, 0, {}},
@@ -154,7 +142,6 @@ int main() {
   write_shot(*before, "before.png");
   write_shot(*after, "after.png");
 
-  // Nothing outside the rects moved, which is what the long path is for.
   int changed_outside = 0, changed_inside = 0;
   auto in = [](RectangleType r, int x, int y) {
     return x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
@@ -184,13 +171,11 @@ int main() {
   check(error_ink > 60, "the unknown command is drawn as an error");
   check(profiler_ink > 500, "profiler text rendered as glyphs");
   check(bars > 500, "frame and system bars drew");
-  // The input line and its cursor sit at the bottom of the console panel.
   check(count_in(*after, {20, 350, 370, 40}, bluish) > 20,
         "cursor drawn after the input");
   check(px(*after, 400, 200).r == px(*before, 400, 200).r,
         "the gap between the panels is still the game");
 
-  // Degenerate and empty states say something instead of crashing.
   begin_texture_mode(rt);
   draw_scene();
   terminal::Console empty;
@@ -207,7 +192,6 @@ int main() {
                  [](Color p) { return p.r < 60 && p.g < 60; }) > 50000,
         "an empty snapshot still gets a panel");
 
-  // A caller's own style is honoured, and hiding the input frees the row.
   debug_overlay::Style big;
   big.font_size = 24.f;
   big.background = {40, 16, 60, 255};
