@@ -31,11 +31,13 @@
 // ---------------------------------------------------------------------------
 // Feature toggles (define via -D<name> to enable; checked in place across the
 // codebase). Listed here as the central reference:
-//   AFTER_HOURS_USE_RAYLIB            select raylib backend (the default)
+//   AFTER_HOURS_USE_RAYLIB            select raylib backend
 //   AFTER_HOURS_USE_SOKOL            select sokol backend, API picked by platform
 //   AFTER_HOURS_USE_METAL            legacy alias for USE_SOKOL (sokol family)
 //   AFTER_HOURS_USE_VULKAN           sokol family + force the Vulkan API
 //   AFTER_HOURS_USE_NONE             select none backend (records draw calls)
+//   AFTER_HOURS_USE_PSX              select psx validation backend
+//   AFTER_HOURS_LEGACY_RAYLIB_DEFAULT migration: no backend means raylib
 //   AFTER_HOURS_ENABLE_E2E_TESTING   e2e input injection + commands
 //   AFTER_HOURS_UI_SINGLE_COLLECTION single UI entity collection
 //   AFTERHOURS_SINGLE_RENDER_PASS    one render pass
@@ -45,10 +47,7 @@
 
 // Derived: backend selection. Define your backend macro before including
 // any afterhours header (or via -D); a late define is silently ignored.
-// Default: raylib. To use sokol, define AFTER_HOURS_USE_SOKOL and the API
-// is picked by platform (Metal on Apple, Vulkan on Windows, GLES3 on
-// Emscripten). AFTER_HOURS_USE_METAL is a legacy alias for USE_SOKOL;
-// AFTER_HOURS_USE_VULKAN forces the Vulkan API. AFTER_HOURS_USE_NONE
+// No default: backend-free headers need none, implementation headers error.
 #if defined(AFTER_HOURS_USE_D3D11)
 #error "AFTER_HOURS_USE_D3D11 is not implemented yet"
 #endif
@@ -71,10 +70,23 @@
 #if defined(AFTER_HOURS_USE_VULKAN) && (defined(__APPLE__) || defined(__EMSCRIPTEN__))
 #error "AFTER_HOURS_USE_VULKAN is not available on Apple / Emscripten"
 #endif
-#if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_SOKOL) &&     \
-    !defined(AFTER_HOURS_USE_METAL) && !defined(AFTER_HOURS_USE_VULKAN) &&     \
-    !defined(AFTER_HOURS_USE_NONE) && !defined(AFTER_HOURS_USE_PSX)
+#if defined(AFTER_HOURS_LEGACY_RAYLIB_DEFAULT) &&                              \
+    (defined(AFTER_HOURS_USE_SOKOL) || defined(AFTER_HOURS_USE_METAL) ||       \
+     defined(AFTER_HOURS_USE_VULKAN) || defined(AFTER_HOURS_USE_NONE) ||        \
+     defined(AFTER_HOURS_USE_PSX))
+#error "AFTER_HOURS_LEGACY_RAYLIB_DEFAULT only fills an empty backend choice; this unit already selects a non-raylib backend, so drop the legacy flag here"
+#endif
+#if defined(AFTER_HOURS_LEGACY_RAYLIB_DEFAULT) &&                              \
+    !defined(AFTER_HOURS_USE_RAYLIB)
 #define AFTER_HOURS_USE_RAYLIB 1
+#endif
+// Backend-free (0) isn't NONE: none records draws and owns types.
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_USE_SOKOL) ||       \
+    defined(AFTER_HOURS_USE_METAL) || defined(AFTER_HOURS_USE_VULKAN) ||       \
+    defined(AFTER_HOURS_USE_NONE) || defined(AFTER_HOURS_USE_PSX)
+#define AFTER_HOURS_HAS_BACKEND 1
+#else
+#define AFTER_HOURS_HAS_BACKEND 0
 #endif
 #if defined(AFTER_HOURS_USE_SOKOL) || defined(AFTER_HOURS_USE_METAL) ||       \
     defined(AFTER_HOURS_USE_VULKAN)

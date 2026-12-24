@@ -38,8 +38,11 @@ runnable examples.
 AFTER_HOURS_MAX_COMPONENTS
 - sets how big the bitset is for components, defaults to 256
 
-AFTER_HOURS_USE_RAYLIB
-- some of the plugins use raylib functions (like raylib::SetWindowSize or raylib::IsKeyPressed). Not used for main library 
+AFTER_HOURS_USE_RAYLIB / AFTER_HOURS_USE_SOKOL / AFTER_HOURS_USE_NONE / AFTER_HOURS_USE_PSX
+- the backend; there's no default. The ECS core needs no choice, and headers
+  that pick an implementation error until one is defined before any afterhours
+  header. `NONE` records draws for units that link no graphics.
+  `AFTER_HOURS_LEGACY_RAYLIB_DEFAULT` is only for migrating old builds.
 
 AFTER_HOURS_USE_METAL
 - selects the sokol/Metal backend instead of raylib. Needs one Objective-C++

@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#define AFTER_HOURS_USE_NONE
 #include "../../../../src/plugins/translation.h"
 
 using namespace afterhours;

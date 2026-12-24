@@ -1,6 +1,7 @@
 #include <cassert>
 #include <iostream>
 
+#define AFTER_HOURS_USE_NONE
 #define AFTER_HOURS_ENTITY_HELPER
 #define AFTER_HOURS_SYSTEM
 #include "../../../../ah.h"

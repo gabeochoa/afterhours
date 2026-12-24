@@ -7,6 +7,7 @@
 #include <optional>
 #include <vector>
 
+#include "backend_required.h"
 #include "capture.h"
 #include "developer.h"
 // graphics.h only exists where a graphics API does (raylib/sokol): the none
@@ -331,7 +332,7 @@ inline CamBasis cam_basis(const Camera3D &cam) {
 #include "backends/sokol/drawing_helpers_3d.h"
 #elif defined(AFTER_HOURS_USE_PSX)
 #include "backends/psx/drawing_helpers_3d.h"
-#else
+#elif defined(AFTER_HOURS_USE_NONE)
 #include "backends/none/drawing_helpers_3d.h"
 #endif
 

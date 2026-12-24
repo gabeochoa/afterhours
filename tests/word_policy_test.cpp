@@ -1,3 +1,4 @@
+#define AFTER_HOURS_USE_NONE
 #include <afterhours/src/plugins/ui/text_selection.h>
 
 #include <cstdio>
