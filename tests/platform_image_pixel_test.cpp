@@ -104,26 +104,15 @@ int main() {
 
   graphics::begin_frame();
   graphics::clear_background(Color{13, 17, 23, 255});
-  const char *labels[] = {"WebP", "AVIF", "ICO"};
   for (int i = 0; i < 3; ++i) {
-    const float x = 36.f + static_cast<float>(i) * 244.f;
-    draw_rectangle_rounded(RectangleType{x, 36, 220, 260}, 0.08f, 8,
-                           Color{27, 33, 45, 255});
-    draw_text_ex(get_default_font(), labels[i], Vector2Type{x + 20, 56}, 24,
-                 1.f, Color{226, 232, 240, 255});
     TextureType texture = load_texture_from_rgba(
         images[i].rgba.data(), images[i].width, images[i].height);
-    const float w = i == 2 ? 150.f : 180.f;
-    const float h = i == 2 ? 150.f : 120.f;
     draw_texture_pro(
         texture,
         RectangleType{0, 0, static_cast<float>(images[i].width),
                       static_cast<float>(images[i].height)},
-        RectangleType{x + (220 - w) / 2, 112, w, h}, Vector2Type{0, 0}, 0,
-        Color{255, 255, 255, 255});
-    draw_text_ex(get_default_font(),
-                 i == 2 ? "64 x 64" : "120 x 80", Vector2Type{x + 20, 272},
-                 16, 1.f, Color{148, 163, 184, 255});
+        RectangleType{36.f + static_cast<float>(i) * 244.f, 36, 180, 150},
+        Vector2Type{0, 0}, 0, Color{255, 255, 255, 255});
   }
   graphics::end_frame();
   auto capture = capture_render_texture_rgba(graphics::get_render_texture());
@@ -135,11 +124,6 @@ int main() {
           capture->pixels[o + 2] > 140)
         ++teal;
     check(teal > 5000, "all three formats uploaded and drew");
-    raylib::Image img{const_cast<uint8_t *>(capture->pixels.data()),
-                      capture->width, capture->height, 1,
-                      raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-    check(raylib::ExportImage(img, "/tmp/fh-080.png"), "screenshot written");
-    img.data = nullptr;
   }
   graphics::shutdown();
   std::printf("%d/%d checks passed\n", passed, run);

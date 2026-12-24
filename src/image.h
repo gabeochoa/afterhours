@@ -191,7 +191,6 @@ struct DecodedByteBudget {
 
   void release(std::size_t bytes) { reserved.fetch_sub(bytes); }
   [[nodiscard]] std::size_t reserved_bytes() const { return reserved.load(); }
-  [[nodiscard]] std::size_t limit_bytes() const { return limit; }
 
 private:
   std::size_t limit;
