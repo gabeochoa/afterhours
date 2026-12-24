@@ -234,25 +234,12 @@ private:
   }
 };
 
-// The answer to "what size does this text auto-fit to in this box".
-//
-// Backend measurement is memoised on raylib and sokol, but the binary search
-// in position_text_ex still asked it eight-odd times per label per frame, and
-// a wrapping label re-split and re-wrapped its words at every candidate size.
-// This remembers the search's answer instead. It lives on FontManager rather
-// than in the shared TextMeasureCache on purpose: the renderer measures the
-// manager it was handed, which is not always the singleton the shared cache's
-// measure function reads, so a shared fit cache could serve one manager's
-// face to another.
+// On FontManager, not shared: the renderer may measure another manager.
 class TextFitCache {
 public:
   static constexpr size_t kMaxEntries = 512;
 
-  // Everything the search depends on, and nothing else. The container's
-  // position and the alignment are absent because placement is cheap and is
-  // recomputed from the answer; a pinned line height is absent because
-  // auto-fit ignores it. Floats compare exactly -- quantising them is how
-  // the wrap memo came to serve 100px lines for a 100.01px box (#292).
+  // Exact floats; quantising served one box's lines for another (#292).
   struct Question {
     std::string_view text;
     std::string_view font_name;
@@ -260,9 +247,9 @@ public:
     float max_height = 0.f;
     float extra_spacing = 0.f;
     float scale_x = 1.f;
-    float backend_scale = 1.f; // sokol DPI; its measures depend on it
+    float backend_scale = 1.f; // sokol DPI
     int overflow = 0;
-    uint64_t generation = 0; // measure_memo's; a font reload retires entries
+    uint64_t generation = 0; // measure_memo's
   };
   struct Answer {
     float font_size = 0.f;
@@ -272,10 +259,8 @@ public:
 
   std::optional<Answer> lookup(const Question &q) {
     const auto it = index_.find(hash_of(q));
-    if (it == index_.end() || !same(it->second->question, q)) {
-      misses_++;
+    if (it == index_.end() || !same(it->second->question, q))
       return std::nullopt;
-    }
     lru_.splice(lru_.begin(), lru_, it->second);
     hits_++;
     return it->second->answer;
@@ -300,19 +285,13 @@ public:
     index_[hash] = lru_.begin();
   }
 
-  // One face's fits, not everyone's -- the same door TextMeasureCache has.
   size_t invalidate_font(std::string_view font_name) {
-    size_t dropped = 0;
-    for (auto it = lru_.begin(); it != lru_.end();) {
-      if (it->question.font_name != font_name) {
-        ++it;
-        continue;
-      }
-      index_.erase(it->hash);
-      it = lru_.erase(it);
-      dropped++;
-    }
-    return dropped;
+    return std::erase_if(lru_, [&](const Entry &entry) {
+      if (entry.question.font_name != font_name)
+        return false;
+      index_.erase(entry.hash);
+      return true;
+    });
   }
 
   void clear() {
@@ -321,7 +300,6 @@ public:
   }
   [[nodiscard]] size_t size() const { return index_.size(); }
   [[nodiscard]] uint64_t hits() const { return hits_; }
-  [[nodiscard]] uint64_t misses() const { return misses_; }
 
 private:
   struct Owned {
@@ -337,8 +315,7 @@ private:
     Answer answer;
   };
 
-  // The hash only picks a bucket; the stored question decides the hit, so a
-  // collision is a miss that replaces the entry, never another label's size.
+  // Stored question decides the hit, so a hash collision is a miss.
   static bool same(const Owned &a, const Question &q) {
     return a.text == q.text && a.font_name == q.font_name &&
            a.max_width == q.max_width && a.max_height == q.max_height &&
@@ -368,7 +345,6 @@ private:
   std::list<Entry> lru_;
   std::unordered_map<uint64_t, std::list<Entry>::iterator> index_;
   uint64_t hits_ = 0;
-  uint64_t misses_ = 0;
 };
 
 } // namespace ui

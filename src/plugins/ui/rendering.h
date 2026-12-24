@@ -777,11 +777,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   float font_size;
   bool text_fits;
 
-  // Auto-fit is a binary search whose every step measures, and a wrapping
-  // label wraps again at each candidate size -- per label, per frame, for an
-  // answer that only changes when the box or the face does. The manager
-  // remembers it. An explicit size asks no search, so it isn't cached: one
-  // measure is cheaper than a key.
+  // Explicit sizes aren't cached: one measure is cheaper than a key.
   float backend_scale = 1.f;
 #ifdef AFTER_HOURS_SOKOL
   backend_scale = graphics::metal_detail::dpi_scale();
@@ -795,15 +791,11 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
                          std::isfinite(max_text_size.y) &&
                          std::isfinite(extra_spacing) &&
                          std::isfinite(fit_question.scale_x);
-  std::optional<Vector2Type> cached_text_size;
-  bool fit_known = false;
-  if (cacheable) {
-    if (const auto hit = fm.fit_cache.lookup(fit_question)) {
-      font_size = hit->font_size;
-      text_fits = hit->text_fits;
-      cached_text_size = hit->text_size;
-      fit_known = true;
-    }
+  const auto cached_fit =
+      cacheable ? fm.fit_cache.lookup(fit_question) : std::nullopt;
+  if (cached_fit) {
+    font_size = cached_fit->font_size;
+    text_fits = cached_fit->text_fits;
   }
 
   // "Does it fit" has to be asked of the layout the text will actually be
@@ -835,7 +827,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
                                     : m.height};
   };
 
-  if (!fit_known && explicit_font_size > 0.f) {
+  if (explicit_font_size > 0.f) {
     // Exact-size mode: use the requested size directly (never downscale to fit).
     // Text may overflow; report that accurately via text_fits so the overflow
     // debug indicator + warning cover explicitly-sized text too (previously
@@ -897,7 +889,7 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
       }
     }
 #endif
-  } else if (!fit_known) {
+  } else if (!cached_fit) {
     // Use binary search to find largest font size that fits
     float low = MIN_FONT_SIZE;
     float high = std::min(max_text_size.y, 200.f); // Cap at reasonable max
@@ -945,8 +937,8 @@ position_text_ex(const ui::FontManager &fm, const std::string &text,
   // stays the face's own even under a pinned row: glyphs centre in the box
   // by where they actually are, while the row says what they occupy.
   Vector2Type text_size;
-  if (cached_text_size) {
-    text_size = *cached_text_size;
+  if (cached_fit) {
+    text_size = cached_fit->text_size;
   } else {
     text_size =
         measure_text(font, text.c_str(), font_size, 1.f + extra_spacing);

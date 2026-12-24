@@ -370,9 +370,7 @@ struct UIComponent : BaseComponent {
 struct FontManager final : BaseComponent {
   std::string active_font = UIComponent::DEFAULT_FONT;
   std::map<std::string, Font> fonts;
-  // Mutable because the renderers hold the manager const and a fit they
-  // worked out is still worth remembering. Same threading as the measure and
-  // wrap memos beside it: the render pass is one thread.
+  // Mutable: renderers hold the manager const; the render pass is one thread.
   mutable TextFitCache fit_cache;
 
   // Replacing a face under a name it already holds changes every measurement
@@ -382,8 +380,7 @@ struct FontManager final : BaseComponent {
   // retires wrap entries. First loads keep everything: startup registers
   // many fonts in a row.
   void invalidate_measurements_for(const std::string &font_name) {
-    // Even on a first load: the name may already have fits measured against
-    // whatever fallback face stood in for it.
+    // Even first load: fits may name a fallback face.
     fit_cache.invalidate_font(font_name);
     if (!fonts.contains(font_name))
       return;
