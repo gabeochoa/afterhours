@@ -5,21 +5,14 @@
 //   if (auto cmd = text_input::edit_command_from_keys())
 //     text_input::apply_edit_command(my_field_state, *cmd);
 //
-//   // Or the whole line edit in one call:
 //   text_input::edit_line_from_keys(my_field_state);
-//
 // The imm text input reads these keys through the Text* names in the app's
 // InputAction enum. A hand-drawn field has no widget to do that, so this reads
 // this frame's keys against the same platform chords default_keymap binds
 // (Option word ops and Cmd clipboard on macOS, Ctrl elsewhere) and returns the
 // EditCommand they mean. Modifiers must match exactly, so Cmd+Shift+Z is Redo
 // and never also Undo. Keys count on press and on key repeat.
-//
-// edit_line_from_keys is the per-frame update update_raw_text_edit runs --
-// edit chords, typed chars, then cursor motion -- without the blink timer,
-// so a hand-drawn field and the raw field cannot drift apart. Both take an
-// injectable LineEditKeys so tests can drive them headlessly; the no-argument
-// forms read real input. An empty LineEditKeys (no callbacks) is a no-op.
+// Shared raw update minus blink; injectable keys, empty is no-op.
 
 #include <cstdint>
 #include <functional>
@@ -32,10 +25,7 @@
 namespace afterhours {
 namespace text_input {
 
-// Where a line edit reads this frame's keys. is_pressed counts a press and
-// its key repeats, matching the widget. Every accessor tolerates a missing
-// callback, so a default-constructed LineEditKeys does nothing instead of
-// throwing std::bad_function_call.
+// Press includes repeats; missing callbacks are no-ops.
 struct LineEditKeys {
   std::function<bool(int)> is_pressed;
   std::function<bool(int)> is_down;
@@ -45,21 +35,18 @@ struct LineEditKeys {
   bool down(int key) const { return is_down && is_down(key); }
   int next_char() const { return get_char ? get_char() : 0; }
 
-  // The modifier mask the chord table matches against, derived from is_down
-  // exactly as input::get_current_modifiers derives it from real input.
   uint8_t modifiers() const {
     return is_down ? input::modifiers_from(is_down) : 0;
   }
 };
 
 inline LineEditKeys default_line_edit_keys() {
-  LineEditKeys keys;
-  keys.is_pressed = [](int key) {
-    return input::is_key_pressed(key) || input::is_key_pressed_repeat(key);
-  };
-  keys.is_down = [](int key) { return input::is_key_down(key); };
-  keys.get_char = []() { return input::get_char_pressed(); };
-  return keys;
+  return {[](int key) {
+            return input::is_key_pressed(key) ||
+                   input::is_key_pressed_repeat(key);
+          },
+          [](int key) { return input::is_key_down(key); },
+          []() { return input::get_char_pressed(); }};
 }
 
 inline std::optional<EditCommand>
@@ -100,13 +87,7 @@ inline std::optional<EditCommand> edit_command_from_keys() {
 
 namespace detail {
 
-// The one per-frame line-edit update, shared by edit_line_from_keys and
-// update_raw_text_edit: edit chords first (the full default_keymap table,
-// line deletes included), then typed chars, then cursor motion with Shift
-// selection and the platform word modifier (Option on macOS, Ctrl
-// elsewhere). Returns true when an edit command or a typed char changed
-// something; pure cursor motion does not count here --
-// edit_line_from_keys reports that on top.
+// Chords, typed chars, cursor motion. Motion alone returns false here.
 inline bool update_line_edit_from_keys(HasTextInputState &s,
                                        const LineEditKeys &keys) {
   bool changed = false;
@@ -174,11 +155,9 @@ inline bool update_line_edit_from_keys(HasTextInputState &s,
   return changed;
 }
 
-} // namespace detail
+}
 
-// One frame of line editing for a hand-drawn field: the same update
-// update_raw_text_edit runs, minus its blink timer. Returns true when the
-// text, the cursor, or the selection changed.
+// Shared update minus blink; text/cursor/selection change counts.
 inline bool edit_line_from_keys(HasTextInputState &state,
                                 const LineEditKeys &keys) {
   const std::string text_before = state.text();

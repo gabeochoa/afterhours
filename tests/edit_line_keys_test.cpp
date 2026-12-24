@@ -1,9 +1,4 @@
-// edit_line_keys_test.cpp
-// text_input::edit_line_from_keys and the parameterized
-// edit_command_from_keys / update_raw_text_edit: a hand-drawn field runs the
-// raw field's per-frame update -- default_keymap edit chords with exact
-// modifiers, typed characters, cursor motion -- driven headlessly through
-// fake LineEditKeys so no window is needed.
+// Exact modifiers, typing, and motion through fake LineEditKeys.
 
 #define AFTERHOURS_NO_IMM_TEXT_INPUT
 
@@ -56,7 +51,6 @@ struct FakeKeys {
       chars.push(c);
   }
 
-  // Hold exactly the chord's modifiers and press its key.
   void press(input::KeyChord chord) {
     using KC = input::KeyChord;
     pressed = {chord.key};
@@ -304,7 +298,6 @@ int main() {
   }
 
   {
-    // Exact modifiers: an extra modifier disqualifies the chord.
     clipboard::MemoryProvider memory;
     clipboard::ScopedProvider scope(memory);
     clipboard::set_text("keep");
@@ -427,8 +420,7 @@ int main() {
   }
 
   {
-    // The raw update and edit_line_from_keys share ordering: typed chars
-    // run before cursor motion, so Left collapses after the insert.
+    // Typed chars run before cursor motion.
     auto state = field("abc", 3);
     state.selection_anchor = 0;
     FakeKeys fake;

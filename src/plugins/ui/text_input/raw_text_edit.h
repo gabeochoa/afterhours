@@ -12,12 +12,7 @@ inline bool raw_text_cursor_visible(const RawTextEdit &s) {
   return s.cursor_blink_timer < s.cursor_blink_rate;
 }
 
-// Advance the caret blink, then run one frame of line editing from `keys`.
-// The editing itself is detail::update_line_edit_from_keys -- the same code
-// edit_line_from_keys runs -- so the raw field and a hand-drawn field share
-// chords, ordering, and changed-reporting. Returns true when an edit
-// command or a typed char changed something (pure cursor motion does not
-// count, as before).
+// Blink plus shared edit; pure motion does not count.
 inline bool update_raw_text_edit(RawTextEdit &s, float dt,
                                  const LineEditKeys &keys) {
   update_blink(s, dt);
