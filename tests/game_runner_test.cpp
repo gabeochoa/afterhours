@@ -1,10 +1,4 @@
-// game_runner_test.cpp
-// A minimal game runs N headless frames through the one game::run call:
-// setup once, fixed-step updates, one draw per frame, cleanup once.
-// Sokol headless is the backend that can draw with no window, so the full
-// loop runs there. The raylib build (game_runner_raylib_test) compiles the
-// same header under RAYLIB and pins its step/chaining contract without
-// driving frames (raylib headless creates no GL context to draw into).
+// Sokol headless drives loop; raylib headless has no GL context.
 
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
@@ -30,11 +24,6 @@ static void check(bool cond, const std::string &what) {
 }
 
 #if defined(AFTER_HOURS_USE_RAYLIB)
-// Raylib headless opens no window and provides no GL context, so game::run
-// cannot drive frames there (begin/end drawing need a context). What this
-// build pins is that game.h compiles under RAYLIB and its contract holds:
-// fixed-step math, unconditional-0 signature, and the init/cleanup chaining
-// + frame-ignored semantics the sokol run verifies live.
 int main() {
   printf("=== game::run one-call runner (raylib) ===\n\n");
 
@@ -88,8 +77,6 @@ int main() {
   cfg.run.height = 180;
   cfg.run.fixed_dt = 1.f / 60.f;
   cfg.run.sim_steps = 2;
-  // User RunConfig hooks chain with setup/cleanup; the frame hook is owned
-  // by the runner and must never fire.
   cfg.run.init = [&] { user_inits++; };
   cfg.run.cleanup = [&] { user_cleanups++; };
   cfg.run.frame = [&] { user_frames++; };

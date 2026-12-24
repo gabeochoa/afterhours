@@ -7,34 +7,17 @@
 
 namespace afterhours::game {
 
-// One-call runner for a raw-draw game: window, frame loop, fixed-step
-// updates, clear + draw, and quit are owned here. ECS games tick their
-// SystemManager from `update`; there is deliberately no subclass to
-// override and no UI setup (that is ui::run's job).
-//
-// `cfg.run.init`/`cfg.run.cleanup`, when set, chain with `setup`/`cleanup`
-// (user init first, then setup; cleanup first, then user cleanup).
-// `cfg.run.frame` is owned by the runner and ignored when set (logged once).
-//
-// Returns 0 unconditionally (a main()-style signature for `return
-// game::run(...)`; graphics::run is void so no backend failure propagates).
-//
-//     return game::run({.run = {.title = "pong"},
-//                       .setup = [&] { /* create entities */ },
-//                       .update = [&](float dt) { systems.run(dt); },
-//                       .draw = [&] { /* draw the world */ }});
+// No UI setup. User init before setup; cleanup before user cleanup.
+// Runner owns/ignores cfg.run.frame. Always 0: graphics::run is void.
 struct Config {
   graphics::RunConfig run;
   std::function<void()> setup = nullptr;
-  // Called once per sim step; RunConfig::fixed_dt/sim_steps pick the step.
   std::function<void(float)> update = nullptr;
-  // Called once per frame inside begin_drawing/end_drawing, after the clear.
   std::function<void()> draw = nullptr;
   std::function<void()> cleanup = nullptr;
   graphics::PlatformAPI::color_type clear_color{0, 0, 0, 255};
   bool clear = true;
-  // 0 runs until the window closes or graphics::request_quit(); >0 also
-  // stops after that many frames, which is how headless tests drive it.
+  // 0 until close/quit; positive caps frames.
   int max_frames = 0;
 };
 
@@ -71,4 +54,4 @@ inline int run(Config cfg) {
   return 0;
 }
 
-} // namespace afterhours::game
+}
