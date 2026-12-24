@@ -424,6 +424,8 @@ class E2ERunner {
     }
 
     void load_script(const std::string &path) {
+        // A single script after a batch is not still in batch mode.
+        script_results_.clear();
         commands_ = parse_script(path);
         script_path_ = path;
         reset();
