@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""web_e2e_runner without a browser. The browser run is the PR's evidence;
-these are the parts a machine without Chrome can still hold.
-
-Run: python3 -m unittest test_web_e2e_runner (in tools/).
-"""
 import socket
 import struct
 import sys
@@ -87,7 +82,7 @@ class Runner(unittest.TestCase):
                 b ^ mask[i % 4] for i, b in enumerate(payload)).decode()
             seen["masked"] = bool(second & 0x80)
             reply = b'{"id":1,"result":{"ok":true}}'
-            # Two fragments, the way Chrome sends a long console line.
+            # Two fragments, as Chrome sends long lines.
             conn.sendall(bytes([0x01, 10]) + reply[:10])
             conn.sendall(bytes([0x80, len(reply) - 10]) + reply[10:])
             conn.close()

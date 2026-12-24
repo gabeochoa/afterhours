@@ -1,25 +1,9 @@
 #!/usr/bin/env python3
 """Run E2E scripts against a web build, one Chrome per worker.
 
-    python3 tools/web_e2e_runner.py --web-dir output/web --jobs 4 \
-        --script-dir tests --default-spawn valley --fast-forward \
-        --report output/web-report.html
-
-Multiple tabs in one window hit Chrome's background rAF throttling, which
-turns valid waits into timeouts, so a worker is a whole headless Chrome
-with its own profile and the anti-throttling flags. Scripts are read with
-tools/script_headers.py, the mirror of the C++ parser, so spawn, flags,
-timeout and requires mean what they mean natively. Unmet requirements are
-SKIP with a reason: a script that says `# requires: native` is not a
-failure on the web, it is a script about something else.
-
-The answer comes from window.__afterhoursE2E when the build publishes it.
-Older builds fall back to the console PASS/FAIL lines, and the report says
-which one answered, because a scraped log and a hook do not deserve the
-same trust.
-
-Standard library only. CDP needs a websocket, which is a handshake and
-framing, not a dependency worth making every game install.
+Tabs hit background rAF throttling, so workers are whole Chromes.
+The exit hook answers when present; the console is the fallback,
+and the report says which. Standard library only, CDP included.
 """
 
 from __future__ import annotations
@@ -27,7 +11,6 @@ from __future__ import annotations
 import argparse
 import base64
 import concurrent.futures
-import hashlib
 import html
 import http.server
 import json
@@ -101,10 +84,8 @@ def unmet_requires(headers: sh.ScriptHeaders, provides: set[str]) -> list[str]:
     return missing
 
 
-# --------------------------------------------------------------- websocket
 
 class WebSocket:
-    """Enough RFC 6455 for CDP: text frames, fragmentation, ping."""
 
     def __init__(self, url: str, timeout: float = 30.0):
         match = re.match(r"ws://([^:/]+):(\d+)(/.*)", url)
@@ -213,7 +194,6 @@ class Cdp:
         return result.get("result", {}).get("value")
 
 
-# ------------------------------------------------------------------ chrome
 
 @dataclass
 class Result:
@@ -273,10 +253,7 @@ class Chrome:
 def run_script(chrome: Chrome, base_url: str, script: Path, rel: str,
                headers: sh.ScriptHeaders, args) -> Result:
     result = Result(name=script.stem, path=rel)
-    extra = []
-    if args.fast_forward:
-        extra.append("--fast-forward")
-    extra += args.game_arg or []
+    extra = (["--fast-forward"] if args.fast_forward else []) + (args.game_arg or [])
     argv = sh.script_argv(rel, headers, default_spawn=args.default_spawn,
                           spawn_flag=args.spawn_flag,
                           script_flag=args.script_flag, extra=extra)
@@ -293,7 +270,6 @@ def run_script(chrome: Chrome, base_url: str, script: Path, rel: str,
             status = "PASS" if hook["status"] == "passed" else "FAIL"
             result.reason = "; ".join(hook.get("errors") or [])
             break
-        # Older builds: the console lines, and the report says so.
         joined = "\n".join(chrome.cdp.console)
         if re.search(rf"\[PASS\] {re.escape(script.stem)}\b", joined):
             result.answered_by, status = "console", "PASS"
@@ -329,7 +305,6 @@ def serve(web_dir: Path) -> tuple[http.server.ThreadingHTTPServer, str]:
             pass
 
         def end_headers(self):
-            # A stale wasm from cache is a suite testing last week's build.
             self.send_header("Cache-Control", "no-store")
             super().end_headers()
 
@@ -338,9 +313,13 @@ def serve(web_dir: Path) -> tuple[http.server.ThreadingHTTPServer, str]:
     return server, f"http://127.0.0.1:{server.server_address[1]}"
 
 
+def _counts(results):
+    return {s: sum(r.status == s for r in results)
+            for s in ("PASS", "FAIL", "TIMEOUT", "SKIP", "ERROR")}
+
+
 def render_report(results: list[Result], title: str) -> str:
-    counts = {s: sum(r.status == s for r in results)
-              for s in ("PASS", "FAIL", "TIMEOUT", "SKIP", "ERROR")}
+    counts = _counts(results)
     colours = {"PASS": "#2e7d4f", "FAIL": "#c0392b", "TIMEOUT": "#b7791f",
                "SKIP": "#6b7280", "ERROR": "#7d3c98"}
     rows = []
@@ -449,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
                     except Exception as error:
                         results[index] = Result(script.stem, rel, "ERROR",
                                                 reason=str(error))
-                        # A dead browser should not take the queue with it.
+                        # Replace a dead browser; keep the queue going.
                         chrome.close()
                         chrome = Chrome(binary, args.chrome_flag)
             finally:
@@ -466,8 +445,7 @@ def main(argv: list[str] | None = None) -> int:
         if r.status in ("FAIL", "TIMEOUT", "ERROR"):
             for line in r.console_tail[-12:]:
                 print(f"        {line}")
-    counts = {s: sum(r.status == s for r in ordered)
-              for s in ("PASS", "FAIL", "TIMEOUT", "SKIP", "ERROR")}
+    counts = _counts(ordered)
     print("web e2e: " + " ".join(f"{s.lower()}={n}" for s, n in counts.items()))
     if args.report:
         Path(args.report).parent.mkdir(parents=True, exist_ok=True)
