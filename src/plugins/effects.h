@@ -400,7 +400,7 @@ inline graphics::RenderTextureType make_target(int w, int h) {
 #endif
   return rt;
 }
-} // namespace detail
+}
 
 struct BlurPass {
   Effect effect;
@@ -535,35 +535,18 @@ struct BlurPass {
 };
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-// An ordered chain of full-screen shader passes, which is the shape
-// kart's shader_pass_registry / multipass_renderer kept rebuilding
-// around raw raylib calls. BlurPass above proved the ping-pong blit for
-// one hard-coded effect; this lets a game name its own passes, turn
-// them off, and get the result back without owning intermediate
-// targets. It isn't a render graph: one input, each enabled pass reads
-// what the pass before it wrote, one output, and that's the whole
-// model. A pass that needs a second input can bind it as a texture
-// uniform in its callback.
-//
-// Raylib only, for the same reason Effect's GLSL is: sokol shaders are
-// precompiled pipelines, so there's no arbitrary fragment shader to run
-// a pass with there. The offscreen layers in #308 would be the natural
-// place to hang a chain, but they aren't on main, so this scopes over
-// what is -- render textures and Effect -- and a caller can apply a
-// chain to whatever target a layer hands it later.
+// One input, ordered enabled passes, one output; extra inputs are callback texture uniforms.
+// Raylib only: sokol has no arbitrary fragment shaders.
 struct ShaderPasses {
   struct Pass {
     std::string name;
     Effect effect;
-    // Called with the target size right before the pass draws, so a
-    // blur can derive its texel step and a vignette its aspect.
+    // Gets target size before draw.
     std::function<void(Effect &, int, int)> set_uniforms;
     bool enabled = true;
   };
 
   std::vector<Pass> passes;
-  // What the last apply() actually did, for debug overlays and tests
-  // that shouldn't have to infer it from pixels alone.
   std::vector<std::string> last_order;
   int last_skipped = 0;
 
@@ -572,8 +555,7 @@ struct ShaderPasses {
   ShaderPasses(const ShaderPasses &) = delete;
   ShaderPasses &operator=(const ShaderPasses &) = delete;
 
-  // Names are how passes get toggled, so a duplicate is refused rather
-  // than shadowing the pass that's already there.
+  // Duplicate names are refused.
   bool add(std::string name, Effect effect,
             std::function<void(Effect &, int, int)> set_uniforms = {}) {
     if (find(name))
@@ -607,10 +589,8 @@ struct ShaderPasses {
     return pass && pass->enabled;
   }
   bool remove(const std::string &name) {
-    const auto before = passes.size();
-    std::erase_if(passes,
-                  [&](const Pass &p) { return p.name == name; });
-    return passes.size() != before;
+    return std::erase_if(passes,
+                         [&](const Pass &p) { return p.name == name; }) != 0;
   }
   std::string describe() const {
     std::string out;
@@ -635,13 +615,8 @@ struct ShaderPasses {
   int width() const { return w_; }
   int height() const { return h_; }
 
-  // Runs the enabled passes over input and returns the target holding
-  // the result. The intermediates follow the input's size, so a window
-  // resize needs no call here. When nothing runs -- every pass disabled
-  // or broken -- the input itself comes back, so compositing the return
-  // value is always safe. The result stays valid until the next apply()
-  // or resize(). A shader that failed to load is skipped, not drawn
-  // with raylib's fallback program.
+  // Follows input size; if nothing runs, returns input. Result valid until next apply/resize.
+  // Failed shaders are skipped, never drawn with the fallback.
   graphics::RenderTextureType &apply(graphics::RenderTextureType &input) {
     last_order.clear();
     last_skipped = 0;
@@ -656,16 +631,14 @@ struct ShaderPasses {
         last_skipped++;
         continue;
       }
-      resize(w, h); // first pass that runs pays for the targets
+      resize(w, h);
       graphics::RenderTextureType &out = targets_[next];
       if (pass.set_uniforms)
         pass.set_uniforms(pass.effect, w, h);
       begin_texture_mode(out);
       {
         Effect::Scope scope(pass.effect);
-        // Negative source height, as in BlurPass: render textures are
-        // stored bottom-up, and each pass has to land upright for the
-        // next one to read it upright.
+        // Negative height: render textures are bottom-up.
         draw_texture_pro(texture_of(*current),
                          {0.f, 0.f, static_cast<float>(w),
                           -static_cast<float>(h)},

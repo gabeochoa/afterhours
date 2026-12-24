@@ -1,8 +1,4 @@
-// Ordered shader passes over real render textures. Order is the thing
-// worth proving in pixels, so the same two channel passes run both
-// ways round and have to land on different, predicted colours; a
-// disabled pass and a broken shader both have to leave no trace. The
-// shipped blur then goes through the chain twice, once per axis.
+// Noncommuting passes prove order in pixels.
 
 #include <cmath>
 #include <cstdio>
@@ -51,8 +47,6 @@ void main() {
 }
 )";
 
-// Deliberately not invertible, so running it before or after the swap
-// can't come out the same.
 static const char *kScaleRed = R"(#version 330
 in vec2 fragTexCoord;
 in vec4 fragColor;
@@ -91,8 +85,6 @@ int main() {
   }
   files::init("shader_passes_test");
 
-  // A little kart scene: sky, track, a kart, and one flat patch whose
-  // colour the channel maths below predicts exactly.
   auto source = load_render_texture(W, H);
   begin_texture_mode(source);
   g::clear_background(Color{90, 150, 210, 255});
@@ -126,14 +118,9 @@ int main() {
   if (a && b) {
     show("swap then scale red", at(*a, 52, 44));
     show("scale red then swap", at(*b, 52, 44));
-    // (200,100,50) -> swap -> (100,200,50) -> quarter red -> (25,200,50)
     check(near(at(*a, 52, 44), 25, 200, 50), "swap-then-scale lands where the maths says");
-    // (200,100,50) -> quarter red -> (50,100,50) -> swap -> (100,50,50)
     check(near(at(*b, 52, 44), 100, 50, 50), "scale-then-swap lands somewhere else");
     check(at(*a, 52, 44) != at(*b, 52, 44), "order matters in pixels");
-    // Sky stays at the top: two ping-pong blits would flip the image if
-    // either one got the render texture's orientation wrong. Sky blue
-    // (90,150,210) through swap+quarter-red is (37,90,210).
     check(near(at(*a, 300, 8), 37, 90, 210, 10), "the image is still upright after two passes");
   }
   check(swap_first.last_order.size() == 2 &&
@@ -143,7 +130,6 @@ int main() {
   check(swap_first.width() == W && swap_first.height() == H,
         "intermediates followed the input size");
 
-  // The shot: source, then the same two passes in each order.
   {
     auto combined = load_render_texture(W * 3 + 16, H);
     begin_texture_mode(combined);
@@ -166,7 +152,6 @@ int main() {
     unload_render_texture(combined);
   }
 
-  // Disabled really means skipped, not run with a neutral uniform.
   check(swap_first.set_enabled("scale_red", false), "scale turned off");
   check(!swap_first.is_enabled("scale_red"), "and reports off");
   auto &only_swap = swap_first.apply(source);
@@ -180,13 +165,9 @@ int main() {
   check(!swap_first.set_enabled("no_such_pass", true),
         "toggling a name that isn't there says so");
 
-  // Nothing enabled: the input itself comes back, so callers can always
-  // composite the return value.
   swap_first.set_enabled("swap_rg", false);
   check(&swap_first.apply(source) == &source, "an all-off chain returns its input");
 
-  // A shader that didn't compile is skipped rather than drawn with
-  // raylib's fallback, and describe() is where a person finds out.
   effects::ShaderPasses broken;
   broken.add("broken", effects::Effect::load_from_memory(
                            "broken", {"", "#version 330\nthis is not glsl\n"}));
@@ -202,8 +183,6 @@ int main() {
   std::printf("describe:\n%s", broken.describe().c_str());
   check(broken.remove("broken") && broken.passes.size() == 1, "remove drops a pass");
 
-  // The shipped blur, once per axis, with the texel step derived from
-  // the target size in the uniform callback.
   auto sharp = load_render_texture(W, H);
   begin_texture_mode(sharp);
   g::clear_background(Color{0, 0, 0, 255});
@@ -232,7 +211,6 @@ int main() {
     check(false, "blur result read back");
   }
 
-  // Resize follows the next input, explicit resize included.
   auto small = load_render_texture(160, 100);
   begin_texture_mode(small);
   g::clear_background(Color{200, 100, 50, 255});
@@ -254,8 +232,6 @@ int main() {
             near(at(*again_img, 52, 44), 25, 200, 50),
         "growing back works too");
 
-  // An odd number of passes ends on the other ping-pong target; three
-  // swaps is one swap, wherever it lands.
   effects::ShaderPasses three;
   three.add("s1", swap_effect());
   three.add("s2", swap_effect());
