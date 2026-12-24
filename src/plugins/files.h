@@ -126,6 +126,21 @@ inline bool process_alive(long pid) {
   return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno != ESRCH;
 }
 #endif
+// Disk only, deliberately. files::read_bytes consults the virtual-file
+// seam first, which is right for assets and wrong for a save you're
+// about to back up: an asset pack that happens to carry the same path
+// would become the "previous" save.
+inline std::optional<std::vector<std::uint8_t>>
+read_disk_bytes(const fs::path &path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in)
+    return std::nullopt;
+  std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),
+                                  std::istreambuf_iterator<char>());
+  if (in.bad())
+    return std::nullopt;
+  return bytes;
+}
 }
 
 struct files : developer::Plugin {
@@ -446,6 +461,94 @@ struct files : developer::Plugin {
 
   static bool save_file_text(const fs::path &path, std::string_view text) {
     return write_string_atomic(path, text);
+  }
+
+  // ── Binary saves with one backup (plant G8) ──
+  //
+  // write_string_atomic was always byte-safe underneath, but a save
+  // format shouldn't have to pretend to be a string to get a durable
+  // write, and it had nowhere to fall back to when the only copy turned
+  // out to be corrupt. That's the whole of this: bytes, one .bak, and a
+  // read that knows which one it used. Envelopes, checksums and slots
+  // sit above it -- this layer can't tell a corrupt save from a short
+  // one, so the caller brings the validator.
+
+  static fs::path backup_path(const fs::path &path) {
+    fs::path backup = path;
+    backup += ".bak";
+    return backup;
+  }
+
+  // With keep_backup, the current file is copied to <path>.bak and
+  // fsynced before the new bytes replace it. Copied, not renamed: a
+  // crash between the two steps should leave a save in place, not a
+  // hole where one was. If the existing file can't be read or the
+  // backup can't be written, nothing is replaced and this answers
+  // false, because destroying the only copy to save a newer one is a
+  // trade nobody asked for. A first save has nothing to back up, so no
+  // .bak appears until the second.
+  static bool write_bytes_atomic(const fs::path &path,
+                                 std::span<const std::uint8_t> bytes,
+                                 bool keep_backup = false) {
+    std::error_code ec;
+    if (fs::is_directory(path, ec)) {
+      log_warn("write_bytes_atomic: {} is a directory", path.string());
+      return false;
+    }
+    if (keep_backup && fs::is_regular_file(path, ec)) {
+      const auto previous = files_plugin_internal::read_disk_bytes(path);
+      if (!previous) {
+        log_warn("write_bytes_atomic: can't read {} to back it up, so "
+                 "nothing was replaced",
+                 path.string());
+        return false;
+      }
+      if (!write_string_atomic(
+              backup_path(path),
+              std::string_view(
+                  reinterpret_cast<const char *>(previous->data()),
+                  previous->size()))) {
+        log_warn("write_bytes_atomic: backup of {} failed, so nothing "
+                 "was replaced",
+                 path.string());
+        return false;
+      }
+    }
+    return write_string_atomic(
+        path, std::string_view(reinterpret_cast<const char *>(bytes.data()),
+                               bytes.size()));
+  }
+
+  struct BackupRead {
+    std::vector<std::uint8_t> bytes;
+    // Worth surfacing to the player, or at least to a log: "we loaded
+    // your save" and "we loaded the one before it" aren't the same news.
+    bool from_backup = false;
+  };
+  using BytesValidator =
+      std::function<bool(std::span<const std::uint8_t>)>;
+
+  // The primary if it's there and the validator accepts it, otherwise
+  // the backup on the same terms, otherwise nothing. Without a
+  // validator this only covers missing and unreadable, since corrupted
+  // bytes read back perfectly well. Disk only, like the write.
+  static std::optional<BackupRead>
+  read_with_backup(const fs::path &path, const BytesValidator &valid = {}) {
+    const auto acceptable = [&](const std::vector<std::uint8_t> &bytes) {
+      return !valid || valid(bytes);
+    };
+    if (auto primary = files_plugin_internal::read_disk_bytes(path);
+        primary && acceptable(*primary))
+      return BackupRead{std::move(*primary), false};
+    if (auto backup =
+            files_plugin_internal::read_disk_bytes(backup_path(path));
+        backup && acceptable(*backup)) {
+      log_warn("read_with_backup: {} was missing or didn't validate, so "
+               "the backup is what loaded",
+               path.string());
+      return BackupRead{std::move(*backup), true};
+    }
+    return std::nullopt;
   }
 
   // A recoverable group of file writes, for saves where several files only
