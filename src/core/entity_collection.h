@@ -843,10 +843,7 @@ public:
     temp_entities.clear();
     permanent_ids.clear();
     singletonMap.clear();
-    // The membership lists own shared_ptrs. Left standing, every entity a
-    // query ever touched stays alive until some later query rebuilds its
-    // list -- a world reset that keeps the old world in memory.
-    membership_lists_.clear();
+    membership_lists_.clear(); // these shared_ptrs would keep the old world alive
     membership_stamps_.clear();
     // Deleting everything ends every level with it, whether this came
     // from shutdown() or a session reset. A scope left on the stack

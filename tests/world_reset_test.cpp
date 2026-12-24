@@ -1,5 +1,3 @@
-// Process reuse, hanabi #647: a planted leak in script A is not visible to
-// script B, through the real runner's batch boundary.
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
 
@@ -40,8 +38,29 @@ size_t secrets() {
   return n;
 }
 void fresh_process_shape() {
-  // Each case starts from a reset world, as a script would.
   reset_world<TestInputAction>({.on_reset = [] { boot_app(1); }});
+}
+std::filesystem::path make_batch(const char *second) {
+  const auto dir = std::filesystem::temp_directory_path() /
+                   ("afterhours-world-" +
+                    std::to_string(std::chrono::steady_clock::now()
+                                       .time_since_epoch()
+                                       .count()));
+  std::filesystem::create_directory(dir);
+  std::ofstream(dir / "a_plants.e2e") << "plant_leak\n";
+  std::ofstream(dir / "b_checks.e2e") << second << "\n";
+  return dir;
+}
+void run_batch(E2ERunner &runner, SystemManager &systems,
+               const std::filesystem::path &dir) {
+  register_unknown_handler(systems);
+  register_cleanup(systems);
+  for (int frame = 0; frame < 600 && !runner.is_finished(); ++frame) {
+    runner.tick(1.f / 60.f);
+    EntityHelper::get_default_collection().merge_entity_arrays();
+    systems.run(1.f / 60.f);
+  }
+  std::filesystem::remove_all(dir);
 }
 } // namespace
 
@@ -54,8 +73,7 @@ TEST(a_world_dies_whole_and_the_device_state_stays) {
   Entity &secret = EntityHelper::createEntity();
   secret.addComponent<Secret>();
   EntityHelper::get_default_collection().merge_entity_arrays();
-  // Touch a query so the membership cache owns it, then hold only a weak
-  // observer: a reset that leaves the cache standing keeps the entity.
+  // Query first so the membership cache owns it; the weak_ptr must still expire.
   (void)EntityQuery().whereHasComponent<Secret>().gen();
   std::weak_ptr<Entity> weak =
       EntityHelper::getEntityAsSharedPtr(secret);
@@ -78,7 +96,6 @@ TEST(a_world_dies_whole_and_the_device_state_stays) {
   auto *fresh = EntityHelper::get_singleton_cmp<UIContext<TestInputAction>>();
   CHECK(fresh != nullptr && fresh->focus_id != 999);
   CHECK(root.has<UIComponent>());
-  // Ids start again, so a rebuilt world is the world a fresh process builds.
   CHECK(root.id == 0);
 }
 
@@ -95,14 +112,7 @@ TEST(fonts_can_be_dropped_instead) {
 
 TEST(script_b_cannot_see_script_a) {
   fresh_process_shape();
-  const auto dir =
-      std::filesystem::temp_directory_path() /
-      ("afterhours-world-" +
-       std::to_string(
-           std::chrono::steady_clock::now().time_since_epoch().count()));
-  std::filesystem::create_directory(dir);
-  std::ofstream(dir / "a_plants.e2e") << "plant_leak\n";
-  std::ofstream(dir / "b_checks.e2e") << "expect_no_leak\n";
+  const auto dir = make_batch("expect_no_leak");
 
   E2ERunner runner;
   int resets = 0;
@@ -136,15 +146,7 @@ TEST(script_b_cannot_see_script_a) {
     else
       cmd.fail("script B can see script A");
   });
-  register_unknown_handler(systems);
-  register_cleanup(systems);
-
-  for (int frame = 0; frame < 600 && !runner.is_finished(); ++frame) {
-    runner.tick(1.f / 60.f);
-    EntityHelper::get_default_collection().merge_entity_arrays();
-    systems.run(1.f / 60.f);
-  }
-  std::filesystem::remove_all(dir);
+  run_batch(runner, systems, dir);
   CHECK(planted && checked);
   CHECK(resets == 1); // between, not after the last script
   CHECK(next_name == "b_checks");
@@ -155,17 +157,8 @@ TEST(script_b_cannot_see_script_a) {
 }
 
 TEST(the_same_batch_without_a_reset_does_leak) {
-  // The negative control: without the hook the planted secret is exactly
-  // what script B sees, so the case above is measuring the reset.
   fresh_process_shape();
-  const auto dir =
-      std::filesystem::temp_directory_path() /
-      ("afterhours-world-leak-" +
-       std::to_string(
-           std::chrono::steady_clock::now().time_since_epoch().count()));
-  std::filesystem::create_directory(dir);
-  std::ofstream(dir / "a_plants.e2e") << "plant_leak\n";
-  std::ofstream(dir / "b_checks.e2e") << "expect_leak\n";
+  const auto dir = make_batch("expect_leak");
   E2ERunner runner;
   runner.load_scripts_from_directory(dir.string());
   SystemManager systems;
@@ -178,14 +171,7 @@ TEST(the_same_batch_without_a_reset_does_leak) {
     saw = secrets() == 1;
     cmd.consume();
   });
-  register_unknown_handler(systems);
-  register_cleanup(systems);
-  for (int frame = 0; frame < 600 && !runner.is_finished(); ++frame) {
-    runner.tick(1.f / 60.f);
-    EntityHelper::get_default_collection().merge_entity_arrays();
-    systems.run(1.f / 60.f);
-  }
-  std::filesystem::remove_all(dir);
+  run_batch(runner, systems, dir);
   CHECK(saw);
 }
 

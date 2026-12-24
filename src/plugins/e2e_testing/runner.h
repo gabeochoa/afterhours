@@ -557,12 +557,7 @@ class E2ERunner {
     void set_reset_callback(std::function<void(const ScriptInfo &)> fn) {
         clear_with_info_fn = std::move(fn);
     }
-    // Between scripts in a batch, with the next script named: where a host
-    // tears its world down (ui::reset_world) so process reuse is a supported
-    // shape rather than a gamble. The runner lets go of every command entity
-    // it was holding before this runs, so nothing here keeps the old world
-    // alive, and the script that just finished has already been tallied.
-    // Not called after the last script: there is no next world to build.
+    // After tallying a script and dropping its command entities; not after the last.
     void set_between_scripts_callback(
         std::function<void(const ScriptInfo &)> fn) {
         between_scripts_fn_ = std::move(fn);
@@ -941,8 +936,6 @@ class E2ERunner {
         if (cmd.name == kScriptBoundary) {
             finalize_current_script();
             pending.consume();
-            // Shared pointers to command entities are the runner's only
-            // grip on the old world. Let go before a reset callback runs.
             pending_cmds_.clear();
             expected_unread.reset();
             wall_deadline.reset();

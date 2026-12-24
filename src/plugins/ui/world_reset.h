@@ -1,31 +1,8 @@
 #pragma once
 
-// Tear a world down and build another in the same process (hanabi #647).
-//
-// A batched runner was the obvious next step for a large suite and the one
-// Hanabi rejected: starting the binary costs about 22ms of exec, 20ms of
-// Metal device creation and roughly 130ms when twelve processes ask at
-// once, plus fonts and the settle, and none of it could be amortised
-// safely because a second script would inherit entities, singletons, glyph
-// atlases and wrap memos with no API promising to clear them. A suite that
-// is fast because scripts can see each other is not a suite.
-//
-// This is the whole world, not a UI session: both collections go through
-// reset_for_new_session(), so every entity, singleton, index, slot and id
-// from the old world is gone, and the UI plugin is initialised again on a
-// fresh root. The graphics device is not touched -- keeping it is the
-// point, and the device is not the state that leaks. Loaded fonts and their
-// atlases are carried over by default for the same reason; inline-object
-// textures too, each switchable off.
-//
-// What remains the host's, stated rather than discovered: its own
-// singletons and settings (rebuild them in on_reset), cached environment
-// reads and other process globals of its own, files a script wrote, threads
-// and sockets, and any SystemManager it built -- systems are code, and a
-// system holding state between frames holds it across this too. Styling
-// globals revert to the app default; an app that overwrote UIStylingDefaults
-// per screen should snapshot and restore them itself until the UI session
-// reset's styling snapshot lands, at which point this should take one.
+// Whole-world reset for process reuse. The host still owns its app state
+// (rebuild in on_reset), process globals, files, threads, and system state;
+// styling globals revert to defaults, so snapshot per-screen overrides.
 
 #include <functional>
 #include <map>
@@ -47,25 +24,14 @@ namespace afterhours {
 namespace ui {
 
 struct WorldReset {
-  // Faces and atlases already on the device. Off unloads everything but the
-  // defaults the fresh plugin loads, for a script that must prove its own
-  // font loading.
   bool keep_fonts = true;
   bool keep_inline_objects = true;
-  // The window did not change size because a script ended.
   bool keep_resolution = true;
-  // Before anything dies, for host state that has to let go of entities.
-  std::function<void()> before_reset;
-  // After the fresh root exists: app singletons, settings, an input
-  // collector, whatever init does besides the UI plugin.
   std::function<void()> on_reset;
 };
 
 template <typename InputAction>
 Entity &reset_world(const WorldReset &options = {}) {
-  if (options.before_reset)
-    options.before_reset();
-
   std::map<std::string, Font> fonts;
   if (auto *fm = EntityHelper::has_singleton<FontManager>()
                      ? EntityHelper::get_singleton_cmp<FontManager>()
@@ -73,8 +39,7 @@ Entity &reset_world(const WorldReset &options = {}) {
     if (options.keep_fonts) {
       fonts = fm->fonts;
     } else {
-      // Unload through the manager so a face aliased under several names is
-      // freed once; the defaults are the fresh plugin's to load again.
+      // Through the manager, so an aliased face is freed once.
       std::vector<std::string> names;
       for (const auto &[name, font] : fm->fonts)
         if (name != UIComponent::DEFAULT_FONT &&
@@ -95,8 +60,7 @@ Entity &reset_world(const WorldReset &options = {}) {
                 : nullptr)
       resolution = pcr->current_resolution;
 
-  // Registries and caches first, while the entities they name still exist
-  // to be marked, then the collections themselves.
+  // Caches first, while the entities they name still exist.
   imm::clear_existing_ui_elements();
   imm::imm_instance_stack.clear();
   imm::ui_build_frame = 0;
