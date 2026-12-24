@@ -60,11 +60,7 @@ struct SliderStyle {
 };
 enum struct IconPosition { Left, Right };
 
-/// Trailing text for a labelled row or button: a count, a shortcut, a
-/// price, a best time. The label takes the space that is left and truncates
-/// first, so the meta keeps its full measured width and the two never
-/// overlap. Colour unset means the theme's muted font; the meta shares the
-/// label's face and size.
+/// Meta keeps its measured width; the label truncates first.
 struct LabelMeta {
   std::string text;
   float gap = 16.f;
@@ -1093,12 +1089,7 @@ struct ComponentConfig {
     return *this;
   }
 
-  /// Put trailing meta on the far edge of a labelled widget:
-  /// `Save game .......... Ctrl+S`. The label expands into what the meta
-  /// leaves and truncates there (ask for TextOverflow::Ellipsis to see the
-  /// dots; Wrap becomes Ellipsis, since a slot is one line), while the meta
-  /// is sized to its text and never crushed. RTL mirroring flips the pair
-  /// with the rest of the row. A widget with no label ignores it, as does anything that is not a div or a button.
+  /// Div/button only; Wrap becomes Ellipsis because the slot is one line.
   ComponentConfig &with_meta(LabelMeta meta) {
     label_meta = std::move(meta);
     return *this;

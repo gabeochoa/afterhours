@@ -1,6 +1,3 @@
-// `LABEL .......... META` in one widget, which menu rows kept rebuilding out
-// of hstacks, spacers and hope. The label gives up space first.
-
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 
@@ -49,7 +46,7 @@ TEST(the_meta_sits_on_the_far_edge_at_its_measured_width) {
   UIComponent *meta = h.find("save_meta");
   CHECK(label != nullptr && meta != nullptr);
   if (!label || !meta) return;
-  // The harness measures 11px a character at 22px type: six of them, 66px.
+  // Harness measure: 11px per character at 22px type.
   CHECK_APPROX(meta->rect().width, 66.f);
   CHECK_APPROX(meta->rect().x + meta->rect().width,
                btn.ent().get<UIComponent>().rect().x + 400.f - 16.f);
@@ -68,7 +65,7 @@ TEST(a_long_label_truncates_before_the_meta_moves) {
   h.begin_frame();
   button(h.context(), mk(h.root(), 0),
          row("short").with_label("Open").with_meta("1,248"));
-  auto long_btn = button(
+  button(
       h.context(), mk(h.root(), 1),
       row("long")
           .with_label("Open the lighthouse at dusk, the long one with gulls")
@@ -83,8 +80,7 @@ TEST(a_long_label_truncates_before_the_meta_moves) {
   CHECK_APPROX(long_meta->rect().width, short_meta->rect().width);
   CHECK_APPROX(long_meta->rect().x, short_meta->rect().x);
   CHECK(long_label->rect().x + long_label->rect().width <= long_meta->rect().x);
-  CHECK(long_label->rect().width < 55.f * 11.f); // far below its text
-  (void)long_btn;
+  CHECK(long_label->rect().width < 55.f * 11.f);
 }
 
 TEST(wrap_becomes_ellipsis_and_styled_spans_survive) {
@@ -156,7 +152,7 @@ TEST(overrides_carry_the_meta_and_a_bare_widget_ignores_it) {
   h.layout_only();
   CHECK(!bare.ent().has<HasLabel>());
   CHECK(h.find("bare_meta") == nullptr);
-  CHECK(empty.ent().has<HasLabel>()); // no meta, no children, as before
+  CHECK(empty.ent().has<HasLabel>());
   CHECK(h.find("empty_meta") == nullptr);
 }
 
@@ -187,7 +183,7 @@ TEST(the_button_still_clicks_through_its_children) {
   h.layout_only();
   auto &ctx = h.context();
   const auto r = btn.ent().get<UIComponent>().rect();
-  ctx.mouse.pos = {r.x + r.width - 30.f, r.y + r.height / 2.f}; // on the meta
+  ctx.mouse.pos = {r.x + r.width - 30.f, r.y + r.height / 2.f};
   ctx.mouse.left_down = true;
   ctx.mouse.just_pressed = true;
   ResolveHitTarget<ui_test::TestInputAction> resolver;
@@ -256,7 +252,6 @@ static void render_rows(bool batched, const char *shot) {
   auto capture = capture_render_texture_rgba(graphics::get_render_texture());
   CHECK(capture.has_value());
   if (!capture) return;
-  // Meta ink: light pixels inside the meta box, and none in the gap.
   const auto light = [&](float x0, float x1, float y0, float y1) {
     int n = 0;
     for (int y = static_cast<int>(y0); y < static_cast<int>(y1); ++y)

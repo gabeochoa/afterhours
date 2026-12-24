@@ -873,13 +873,6 @@ inline void validate_config(const ComponentConfig &config,
   }
 }
 
-} // namespace detail
-
-namespace detail {
-// The label and the meta as real children, which is what lets autolayout
-// own the hard part: the label expands into what the content-sized meta
-// leaves, both renderers draw ordinary labels, and RTL mirroring reverses
-// the row the way it reverses every other one.
 inline ComponentConfig meta_child_config(const ComponentConfig &source) {
   ComponentConfig child;
   child.with_background(Theme::Usage::None)
@@ -918,15 +911,12 @@ inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
   detail::validate_config(config, debug_name);
 
   std::optional<ComponentConfig> source;
-  // Rows and buttons only: a slider or a text field owns its own children,
-  // and a slot injected under one would fight the widget for the same space.
+  // Sliders/text fields own their children, so only divs/buttons get a slot.
   if (config.label_meta && !config.label_meta->text.empty() &&
       !config.label.empty() &&
       (component_type == ComponentType::Div ||
        component_type == ComponentType::Button)) {
     source = config;
-    // The parent keeps the name and gains the meta as its value, so a
-    // screen reader hears "Save game, Ctrl+S" rather than two loose texts.
     if (config.accessible.name.empty())
       config.accessible.name = config.label;
     if (config.accessible.value.empty())
@@ -954,10 +944,11 @@ inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
         debug_name.empty() ? source->label
                            : fmt::format("{} {}", source->label, debug_name));
 
-  const bool fit_width = source->size.x_axis.dim == Dim::Children ||
-                         source->size.x_axis.dim == Dim::Text;
-  const bool fit_height = source->size.y_axis.dim == Dim::Children ||
-                          source->size.y_axis.dim == Dim::Text;
+  const auto fits = [](const Size &s) {
+    return s.dim == Dim::Children || s.dim == Dim::Text;
+  };
+  const bool fit_width = fits(source->size.x_axis);
+  const bool fit_height = fits(source->size.y_axis);
   const Size child_height = fit_height ? children() : percent(1.f);
   const bool mirrored = detail::rtl_mirroring(*source);
   const std::string base = source->debug_name.empty() ? "label" : source->debug_name;
@@ -999,8 +990,7 @@ inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
   init_component(ctx, meta_pair, meta_cfg, ComponentType::Div, false,
                  "meta");
 
-  // Children are transparent, so auto-contrast has to be told about the
-  // fill they actually sit on or a default button gets dark text.
+  // Transparent children need the parent's fill for auto-contrast.
   if (source->auto_text_color) {
     const Color behind =
         source->gradient
