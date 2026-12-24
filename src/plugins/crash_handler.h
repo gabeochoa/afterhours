@@ -285,13 +285,7 @@ inline void on_terminate() {
 
 } // namespace detail
 
-// What only the game knows -- the level, the document, the graph -- kept
-// where a signal handler can read it. This is deliberately not the callback
-// the gap asked for: a std::function running inside SIGSEGV, allocating a
-// string describing a heap that may be the thing that broke, is how a crash
-// report becomes a second crash. Call this when the value changes (a level
-// load, not a frame); it copies into fixed buffers, updates in place by key,
-// truncates visibly, and answers false when the table is full. Main thread.
+// Fixed buffers a signal handler can read; call on change, main thread only.
 inline bool set_context(const char *key, const char *value) {
   if (key == nullptr || key[0] == '\0' || value == nullptr)
     return false;
