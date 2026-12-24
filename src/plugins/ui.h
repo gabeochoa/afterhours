@@ -10,6 +10,7 @@
 #include "ui/overlay.h"
 #include "ui/rendering.h"
 #include "ui/systems.h"
+#include "ui/layout_qa.h"
 #include "ui/curved_text.h"
 #include "ui/text_measure.h"
 #include "ui/theme.h"
