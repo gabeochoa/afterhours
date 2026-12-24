@@ -331,6 +331,7 @@ lighting_zones_test \
 	default_theme_test \
 	entity_index_test \
 	component_generation_test \
+	component_id_overflow_test \
 	index_scaling_test \
 	query_seed_test \
 	query_skip_mods_test \
@@ -749,6 +750,8 @@ $(OUT)/entity_mapping_test: ../examples/entity_mapping_test_helper.cpp
 $(OUT)/entity_mapping_test: INCLUDES_T += -I../examples
 $(OUT)/random_engine_test:  CXXFLAGS_T += -DAFTER_HOURS_ENABLE_RANDOM
 $(OUT)/temp_warning_caller_test: CXXFLAGS_T += -DAFTER_HOURS_DEBUG
+# The overflow test needs a limit it can actually reach: 16 types, not 256.
+$(OUT)/component_id_overflow_test: CXXFLAGS_T += -DAFTER_HOURS_MAX_COMPONENTS=16 -pthread
 $(OUT)/graphics_concepts_pedantic_test: CXXFLAGS_T += -Wpedantic -Werror
 $(OUT)/graphics_concepts_pedantic_test: INCLUDES_T = -I$(INCLUDE_ROOT) -isystem $(AFTERHOURS_ROOT)/vendor -isystem $(BREW_PREFIX)/include
 $(OUT)/sound_volume_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
