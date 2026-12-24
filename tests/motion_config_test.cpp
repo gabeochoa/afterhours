@@ -430,6 +430,59 @@ int main() {
     EntityHelper::cleanup();
   }
 
+  {
+    struct FakeCtx {
+      bool was_hot(afterhours::EntityID) { return false; }
+      bool was_active(afterhours::EntityID) { return false; }
+      bool has_focus(afterhours::EntityID) { return false; }
+    } ctx;
+    Entity &e = EntityHelper::createEntity();
+    EntityHelper::merge_entity_arrays();
+    // initial pose, then a state rule moves it; text/border colours fade.
+    std::vector<MotionRule> rules{
+        initial({.opacity = 0.f}).rule,
+        on_state(true, {.opacity = 1.f,
+                        .text = ColorType{255, 255, 255, 255},
+                        .border = ColorType{0, 0, 255, 255}},
+                 motion::ease(0.2f, motion::linear())).rule};
+    MotionRests rests;
+    rests.text = {0, 0, 0, 255};
+    rests.border = {255, 0, 0, 255};
+    auto v = apply_motion(ctx, e, rules, rests);
+    check(v.opacity == 0.f, "initial() is the pose before anything drives it");
+    e.get<motion::HasTracks>().advance(0.1f);
+    v = apply_motion(ctx, e, rules, rests);
+    check(v.opacity > 0.4f && v.text.has_value() && v.text->r > 60 &&
+              v.border.has_value() && v.border->b > 40,
+          "text and border colours are motion properties, not just background");
+    e.cleanup = true;
+    EntityHelper::cleanup();
+
+    Entity &l = EntityHelper::createEntity();
+    EntityHelper::merge_entity_arrays();
+    std::vector<MotionRule> spin{afterhours::presets::spin_rule(1.f)};
+    apply_motion(ctx, l, spin);
+    l.get<motion::HasTracks>().advance(0.25f);
+    check(std::fabs(apply_motion(ctx, l, spin).rotation - 90.f) < 1.f,
+          "loop() cycles");
+    l.get<motion::HasTracks>().advance(1.f);
+    check(std::fabs(apply_motion(ctx, l, spin).rotation - 90.f) < 1.f &&
+              l.get<motion::HasTracks>().any_active(),
+          "and keeps cycling");
+    l.cleanup = true;
+    EntityHelper::cleanup();
+
+    check(origin_for(ui::overlay::Placement::Below).y == 0.f &&
+              origin_for(ui::overlay::Placement::Above).y == 1.f &&
+              origin_for(ui::overlay::Placed{0, 0, ui::overlay::Placement::Right, true}).x == 0.f,
+          "origin_for grows an overlay from the edge touching its anchor");
+    auto down = afterhours::presets::slide_in(afterhours::presets::Direction::Down,
+                                              ui::h720(24.f));
+    check(down.props.translate_y.from_size.has_value() &&
+              !down.props.translate_x.set,
+          "slide_in takes a direction and design units");
+  }
+
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) {
     printf("FAILURES: %d\n", checks_run - checks_passed);

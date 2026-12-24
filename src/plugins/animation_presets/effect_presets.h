@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cmath>
+#include <numbers>
 
 #include "../../rect.h"
 #include "../animation.h"
@@ -77,10 +78,22 @@ inline motion::Timeline effect_timeline(float seconds = 0.9f) {
   return {.keys = {{0.f, 0.f}, {seconds, 1.f}}, .curve = motion::curves::ease_out_quad};
 }
 
-inline float effect_blur_radius(const EffectPreset &e, float p) {
+// What the presets used to hard-code: blur radius 6, the x axis, the
+// centre, full strength. Defaults are those numbers, so existing callers
+// draw the same quad.
+struct EffectParams {
+  float radius = 6.f;
+  bool vertical = false; // flip/shear/stretch along y instead of x
+  Vector2Type origin{0.5f, 0.5f};
+  float amount = 1.f;
+  bool crossfade = false; // blur also fades, for a dissolve into blur
+};
+
+inline float effect_blur_radius(const EffectPreset &e, float p,
+                                const EffectParams &params = {}) {
   if (e.id != EffectId::Blur && e.id != EffectId::Unblur)
     return 0.f;
-  return (e.id == EffectId::Unblur ? 1.f - p : p) * 6.f;
+  return (e.id == EffectId::Unblur ? 1.f - p : p) * params.radius;
 }
 
 struct EffectQuad {
@@ -88,13 +101,18 @@ struct EffectQuad {
   float opacity = 1.f;
 };
 
-inline EffectQuad effect_quad(const EffectPreset &e, RectangleType r, float p) {
+inline EffectQuad effect_quad(const EffectPreset &e, RectangleType r, float p,
+                              const EffectParams &params = {}) {
   EffectQuad q;
   q.corners[0] = {r.x, r.y};
   q.corners[1] = {r.x + r.width, r.y};
   q.corners[2] = {r.x + r.width, r.y + r.height};
   q.corners[3] = {r.x, r.y + r.height};
-  const float cx = r.x + r.width / 2.f, cy = r.y + r.height / 2.f;
+  const float cx = r.x + r.width * params.origin.x;
+  const float cy = r.y + r.height * params.origin.y;
+  if (params.crossfade &&
+      (e.id == EffectId::Blur || e.id == EffectId::Unblur))
+    q.opacity = e.id == EffectId::Blur ? 1.f - p : p;
   auto rotate = [&](Vector2Type pt, Vector2Type pivot, float rad) {
     const float c = std::cos(rad), s = std::sin(rad);
     const float dx = pt.x - pivot.x, dy = pt.y - pivot.y;
@@ -108,30 +126,39 @@ inline EffectQuad effect_quad(const EffectPreset &e, RectangleType r, float p) {
   };
   switch (e.id) {
   case EffectId::Shear: {
-    const float off = (p - 0.5f) * 0.5f * r.width;
-    q.corners[0].x += off;
-    q.corners[1].x += off;
-    q.corners[2].x -= off;
-    q.corners[3].x -= off;
+    const float off = (p - 0.5f) * 0.5f * params.amount * (params.vertical ? r.height : r.width);
+    if (params.vertical) {
+      q.corners[0].y += off; q.corners[3].y += off;
+      q.corners[1].y -= off; q.corners[2].y -= off;
+    } else {
+      q.corners[0].x += off; q.corners[1].x += off;
+      q.corners[2].x -= off; q.corners[3].x -= off;
+    }
     break;
   }
   case EffectId::Stretch:
-    scale_about({cx, cy}, 1.f + p * 0.5f, 1.f - p * 0.25f);
+    if (params.vertical)
+      scale_about({cx, cy}, 1.f - p * 0.25f * params.amount, 1.f + p * 0.5f * params.amount);
+    else
+      scale_about({cx, cy}, 1.f + p * 0.5f * params.amount, 1.f - p * 0.25f * params.amount);
     break;
   case EffectId::Flip:
-    scale_about({cx, cy}, std::cos(p * PI), 1.f);
+    if (params.vertical)
+      scale_about({cx, cy}, 1.f, std::cos(p * std::numbers::pi_v<float>));
+    else
+      scale_about({cx, cy}, std::cos(p * std::numbers::pi_v<float>), 1.f);
     break;
   case EffectId::Tumble:
     for (Vector2Type &pt : q.corners)
-      pt = rotate(pt, {cx, cy}, p * 1.2f);
-    scale_about({cx, cy}, 1.f, std::max(0.2f, std::cos(p * PI)));
+      pt = rotate(pt, {cx, cy}, p * 1.2f * params.amount);
+    scale_about({cx, cy}, 1.f, std::max(0.2f, std::cos(p * std::numbers::pi_v<float>)));
     break;
   case EffectId::Swing:
     for (Vector2Type &pt : q.corners)
-      pt = rotate(pt, {cx, r.y}, (1.f - p) * -0.45f);
+      pt = rotate(pt, {cx, params.origin.y == 0.5f ? r.y : cy}, (1.f - p) * -0.45f * params.amount);
     break;
   case EffectId::Recede:
-    scale_about({cx, cy}, 1.f - p * 0.3f, 1.f - p * 0.3f);
+    scale_about({cx, cy}, 1.f - p * 0.3f * params.amount, 1.f - p * 0.3f * params.amount);
     q.opacity = 1.f - p * 0.75f;
     break;
   case EffectId::Emerge:
