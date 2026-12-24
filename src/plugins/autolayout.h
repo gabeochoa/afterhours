@@ -2069,14 +2069,8 @@ struct AutoLayout {
       // Row wraps vertically → Y overflow from wrapping is expected
       bool suppress_x = wraps && is_column;
       bool suppress_y = wraps && is_row;
-      // The margin box, against the content box, with no margin term. cx and
-      // cy already carry the child's total margin, so the run of this that
-      // also allowed sx + margin forgave a positive margin twice and lowered
-      // the bar for a negative one: a child whose margin box ended at 98 in a
-      // 100-wide parent carrying -7 on the left was tested against 97 and
-      // warned about, although it was inside. The concession was for a
-      // percent(1.0f) child plus margin, and percent sizes are charged their
-      // own margin now, so that child fits without it.
+      // Margin box vs content: cx/cy already carry margin, no extra term
+      // (forgave positive twice, lowered bar for negative).
       bool overflows_x =
           !suppress_x && child_end_x > sx + accumulated_snap_tolerance_x +
                                            BASE_OVERFLOW_TOLERANCE;
