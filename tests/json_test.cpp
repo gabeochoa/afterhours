@@ -39,6 +39,39 @@ int main() {
   check(parsed.value("volume", 0) == 42, "value int");
   check(parsed.value("missing", 7) == 7, "value default");
   check(parsed["window"]["h"] == 720, "nested access");
+
+  {
+    const char *fallback = "default";
+    char buffer[] = "buffered";
+    static_assert(
+        std::is_same_v<decltype(parsed.value("name", "default")), std::string>);
+    static_assert(
+        std::is_same_v<decltype(parsed.value("name", fallback)), std::string>);
+    static_assert(
+        std::is_same_v<decltype(parsed.value("name", buffer)), std::string>);
+    static_assert(std::is_same_v<decltype(parsed.value("volume", 0)), int>);
+    check(parsed.value("missing", "default") == "default",
+          "literal default");
+    check(parsed.value("missing", fallback) == "default",
+          "const char* default");
+    check(parsed.value("missing", static_cast<const char *>(nullptr)) == "", "null string default");
+    check(parsed.value("name", "default") == "afterhours",
+          "present string value");
+
+    std::string kept;
+    std::string embedded;
+    {
+      Json scoped = Json::parse(
+          R"({"theme":"a theme name long enough to leave small-string storage",)"
+          R"("odd":"a\u0000b"})");
+      kept = scoped.value("theme", "default");
+      embedded = scoped.value("odd", "default");
+    }
+    check(kept == "a theme name long enough to leave small-string storage",
+          "string value outlives its Json");
+    check(embedded.size() == 3 && embedded[0] == 'a' && embedded[2] == 'b',
+          "owned string keeps embedded nulls");
+  }
   check(parsed["tags"].get<std::vector<std::string>>() ==
             std::vector<std::string>({"a", "b"}),
         "vector get");
