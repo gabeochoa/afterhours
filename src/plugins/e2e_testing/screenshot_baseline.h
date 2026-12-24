@@ -21,9 +21,6 @@ namespace testing {
 // of the frame rather than all of it. Both are options below because the
 // baseline check, the expect_screenshot command and the frame-to-frame
 // diffs all want the same contract.
-// One screen's tolerance, for the screen that is legitimately noisier than
-// the rest -- particles, a shader backdrop, text that rasterises differently
-// per machine. Either field may be left unset to keep the global answer.
 struct ScreenshotTolerance {
   std::optional<int> channel_tolerance;
   std::optional<double> max_mismatch_pct;
@@ -50,15 +47,8 @@ struct ScreenshotBaselineOptions {
   // inside the compared frame is refused, since clipping it would check
   // less than the caller asked for.
   std::optional<RectangleType> region;
-  // Per-screen tolerances by baseline name. Without these, one noisy screen
-  // raises the budget for every screen, which is how a removed landmark on a
-  // quiet screen starts passing (WM kept its own per-screen table for this).
-  // A key ending in `*` is a prefix -- "lava_*" covers a screen captured at
-  // several sizes -- and the longest matching prefix wins, with an exact
-  // name beating any prefix. Nothing here loosens a screen nobody named.
   std::map<std::string, ScreenshotTolerance> per_screen;
 
-  // The options one baseline is actually compared under.
   ScreenshotBaselineOptions for_screen(const std::string &name) const {
     ScreenshotBaselineOptions out = *this;
     const ScreenshotTolerance *chosen = nullptr;
@@ -70,9 +60,7 @@ struct ScreenshotBaselineOptions {
         if (pattern.empty() || pattern.back() != '*')
           continue;
         const std::string_view prefix(pattern.data(), pattern.size() - 1);
-        if (name.size() >= prefix.size() &&
-            std::string_view(name).substr(0, prefix.size()) == prefix &&
-            prefix.size() >= longest) {
+        if (name.starts_with(prefix) && prefix.size() >= longest) {
           longest = prefix.size();
           chosen = &tolerance;
         }

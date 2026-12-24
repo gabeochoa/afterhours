@@ -527,7 +527,6 @@ TEST(expect_screenshot_honours_the_logical_size_it_was_registered_with) {
   std::filesystem::remove_all(dir);
 }
 
-// One noisy screen must not raise the budget for every screen.
 TEST(per_screen_tolerance_only_loosens_the_screen_it_names) {
   auto dir = dir_for("per-screen");
   CHECK(export_image(scene(320, 180), dir / "lava.png"));
@@ -540,7 +539,6 @@ TEST(per_screen_tolerance_only_loosens_the_screen_it_names) {
   opts.per_screen["lava"] = {.max_mismatch_pct = 10.0};
   CHECK(check_screenshot_baseline(current, "lava", opts).status ==
         ExpectScreenshotStatus::Passed);
-  // The same pixels on a screen nobody named still fail at the global budget.
   const auto quiet = check_screenshot_baseline(current, "quiet", opts);
   CHECK(quiet.status == ExpectScreenshotStatus::Mismatch);
   CHECK(expect_screenshot_message("quiet", quiet, opts)
@@ -557,8 +555,6 @@ TEST(prefix_tolerances_and_exact_names) {
 
   const auto sized = opts.for_screen("lava_720p");
   CHECK(sized.channel_tolerance == 20 && sized.max_mismatch_pct == 5.0);
-  // Longest prefix wins, and a field it leaves unset keeps the global answer
-  // rather than inheriting a shorter prefix's.
   const auto boss = opts.for_screen("lava_boss_1080p");
   CHECK(boss.max_mismatch_pct == 9.0);
   CHECK(boss.channel_tolerance == opts.channel_tolerance);
@@ -566,7 +562,6 @@ TEST(prefix_tolerances_and_exact_names) {
   const auto other = opts.for_screen("meadow");
   CHECK(other.channel_tolerance == opts.channel_tolerance &&
         other.max_mismatch_pct == opts.max_mismatch_pct);
-  // A prefix is not a substring match.
   CHECK(opts.for_screen("xlava_720p").max_mismatch_pct ==
         opts.max_mismatch_pct);
 }
@@ -586,7 +581,6 @@ TEST(a_tighter_screen_and_an_impossible_budget) {
   CHECK(check_screenshot_baseline(current, "hud", opts).status ==
         ExpectScreenshotStatus::Mismatch);
 
-  // A budget no comparison could mean is refused, not treated as a pass.
   opts.per_screen["hud"] = {.max_mismatch_pct = 400.0};
   const auto bad = check_screenshot_baseline(current, "hud", opts);
   CHECK(bad.status == ExpectScreenshotStatus::InvalidTolerance);

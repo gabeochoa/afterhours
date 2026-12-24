@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Screenshot baselines take a tolerance per screen.** `ScreenshotBaselineOptions::per_screen` names a baseline (or a `lava_*` prefix for one screen at several sizes) and gives it its own channel tolerance and mismatch budget, so one noisy screen no longer raises the budget for every screen. Exact names beat prefixes, the longest prefix wins, unset fields keep the global answer, and an impossible budget is refused rather than passing. Covered by `e2e_expect_screenshot_test`.
+- **Screenshot baselines take a tolerance per screen.** Exact names and `prefix_*` keys, with impossible budgets refused.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 
