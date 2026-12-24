@@ -1,18 +1,6 @@
 #pragma once
 
-// The macOS colour-emoji provider: CoreText rasterises one cluster with
-// the system colour face, and color_glyph.h keeps it in an RGBA atlas.
-//
-// Included by capture_impl.h, the sokol implementation unit, which is
-// the one translation unit a sokol game already compiles as
-// Objective-C++ and links frameworks into. That is also why the provider
-// is installed rather than called by name from the font helper: a unit
-// that only measures text against fontstash, with no implementation unit
-// behind it, must not gain a CoreText link or an undefined symbol, and
-// with no provider it keeps the replacement glyph it always had.
-//
-// A macOS sokol game links CoreText beside Cocoa and Metal for this.
-
+// Installed by the sokol implementation unit so measuring-only units gain no CoreText link.
 #if defined(__APPLE__)
 
 #include <CoreGraphics/CoreGraphics.h>
@@ -22,7 +10,6 @@
 #include <cmath>
 #include <cstdint>
 #include <optional>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -42,11 +29,7 @@ template <typename T> struct Released {
   explicit operator bool() const { return ref != nullptr; }
 };
 
-// CoreText never says no. A cluster no installed face covers comes back
-// in LastResort, the boxed codepoint, which is a different app's idea of
-// a replacement glyph drawn in black whatever the background is. Refuse
-// it here so the library's own replacement, in the text colour and at
-// the text face's advance, is what a reader sees.
+// CoreText substitutes LastResort instead of refusing; refuse it here so the library replacement wins.
 inline bool line_is_real(CTLineRef line) {
   CFArrayRef runs = CTLineGetGlyphRuns(line);
   if (!runs || CFArrayGetCount(runs) == 0)
@@ -80,9 +63,6 @@ inline std::optional<Raster> rasterise(std::string_view cluster, float em) {
   Released<CFStringRef> text(CFStringCreateWithBytes(
       nullptr, reinterpret_cast<const UInt8 *>(cluster.data()),
       static_cast<CFIndex>(cluster.size()), kCFStringEncodingUTF8, false));
-  // The colour face by name, and CoreText's own substitution and
-  // shaping inside the cluster, so a keycap or a ZWJ profession comes
-  // back as the one glyph the system would draw.
   Released<CTFontRef> font(
       CTFontCreateWithName(CFSTR("AppleColorEmoji"), em, nullptr));
   if (!text || !font)
@@ -107,9 +87,6 @@ inline std::optional<Raster> rasterise(std::string_view cluster, float em) {
   if (!(advance > 0) || CGRectIsEmpty(image) || CGRectIsInfinite(image))
     return std::nullopt;
 
-  // Image bounds are against the pen on the baseline, y up. One
-  // transparent pixel all round, so bilinear filtering at the edge reads
-  // transparency rather than the next glyph in the atlas.
   constexpr double pad = 1.0;
   const double x0 = std::floor(image.origin.x) - pad;
   const double y0 = std::floor(image.origin.y) - pad;
@@ -120,9 +97,6 @@ inline std::optional<Raster> rasterise(std::string_view cluster, float em) {
   raster.height = static_cast<int>(y1 - y0);
   raster.advance = static_cast<float>(advance);
   raster.left = static_cast<float>(x0);
-  // Top edge below the baseline, so a glyph sitting on the line is
-  // negative. The backend draws y down and should not have to know that
-  // CoreText does not.
   raster.top = static_cast<float>(-y1);
   raster.rgba.assign(static_cast<std::size_t>(raster.width) *
                          static_cast<std::size_t>(raster.height) * 4,
@@ -136,17 +110,12 @@ inline std::optional<Raster> rasterise(std::string_view cluster, float em) {
       kCGImageAlphaPremultipliedLast));
   if (!context)
     return std::nullopt;
-  // A bitmap context's first byte is its top-left and its coordinates
-  // run y up from the bottom, so the pen goes at the offset that puts
-  // the bounds computed above inside the image and the rows come out
-  // top first, which is what a texture upload wants.
   CGContextSetTextPosition(context.ref, static_cast<CGFloat>(-x0),
                            static_cast<CGFloat>(-y0));
   CTLineDraw(line.ref, context.ref);
   CGContextFlush(context.ref);
 
-  // The context premultiplies and the backend blends straight alpha.
-  // Left alone, every soft edge would be darkened twice.
+  // CoreText premultiplies; the backend blends straight alpha.
   for (std::size_t i = 0; i + 3 < raster.rgba.size(); i += 4) {
     const std::uint8_t a = raster.rgba[i + 3];
     if (a == 0 || a == 255)

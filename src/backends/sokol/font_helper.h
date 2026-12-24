@@ -54,24 +54,17 @@ inline void mesh_font_fallbacks(FONScontext *ctx, int new_id);
 inline const char *drawable_text(int font_id, const char *text,
                                  std::string &storage);
 
-// One stretch of a string the outline faces draw, or one colour cluster.
-// Defined at the bottom of this header, where coverage is answerable.
 struct TextRun {
   std::string text;
   const color_glyph::Glyph *glyph = nullptr;
-  float em_px = 0.f; // device pixels asked for; the raster may be a
-                     // whole pixel either way (Glyph::raster_em)
+  float em_px = 0.f;
 };
 inline std::vector<TextRun> colour_runs(int font_id, const char *content,
                                         float em_device_px);
-// The em a font size means, in the same pixels the size was given in.
 inline float font_em_px(int font_id, float size) {
   const auto &known = graphics::metal_detail::g_font_size_per_point;
   const auto it = known.find(font_id);
-  // A face added to fontstash behind this header's back recorded
-  // nothing. 1.2 is the middle of the faces in tree, and being a few
-  // percent out on an emoji nobody measured is better than a box.
-  return size / (it != known.end() ? it->second : 1.2f);
+  return size / (it != known.end() ? it->second : 1.2f); // unrecorded face
 }
 inline Font register_loaded_font(FONScontext *ctx, int id,
                                  font_coverage::Ranges *ranges,
@@ -321,8 +314,6 @@ inline void prewarm_text(const Font font, const char *text,
   if (fid == FONS_INVALID)
     return;
   const float dpi = graphics::metal_detail::dpi_scale();
-  // Atlasing the colour clusters is the same favour: the first frame a
-  // message is on screen should not be the one that rasterises it.
   (void)colour_runs(fid, text, font_em_px(fid, size * dpi));
   std::string shown;
   text = drawable_text(fid, text, shown);
@@ -351,8 +342,6 @@ inline Vector2Type measure_text(const Font font, const char *text,
     return Vector2Type{0, 0};
   // dpi is part of the answer, so it is part of the key.
   const float dpi_now = graphics::metal_detail::dpi_scale();
-  // The colour face is part of the answer too: installing one turns a
-  // replacement glyph's advance into an emoji's.
   const std::uint64_t font_id =
       (static_cast<std::uint64_t>(fid) << 32) ^
       static_cast<std::uint64_t>(dpi_now * 1024.f) ^
@@ -378,11 +367,6 @@ inline Vector2Type measure_text(const Font font, const char *text,
   if (runs.empty()) {
     w = fonsTextAdvance(ctx, drawable_text(fid, text, shown), nullptr) / dpi;
   } else {
-    // The same runs, in the same order, that the draw walks: an outline
-    // run at fontstash's advance and a cluster at the colour face's,
-    // plus the spacing fontstash would have put after one glyph. Caret,
-    // selection and wrap all read this number, so they agree with the
-    // pixels by construction rather than by a second implementation.
     for (const TextRun &run : runs) {
       if (run.glyph)
         w += run.glyph->advance * (run.em_px / run.glyph->raster_em) / dpi +
@@ -482,19 +466,7 @@ inline const char *drawable_text(int font_id, const char *text,
                                                              : text;
 }
 
-
-// The colour clusters in a string, resolved against the provider, with
-// the text between them already through drawable_text. Empty when there
-// is nothing colour in it -- no provider, plain ASCII, emoji the
-// provider refused -- which is the caller's signal to take the path it
-// always took, one fontstash call and no runs at all.
-//
-// A colour cluster wins over a loaded face that happens to cover its
-// base. U+FE0F is the author asking for emoji presentation and a
-// default-emoji codepoint says the same thing by itself; a symbols face
-// with a monochrome star in it should not overrule either. Text
-// presentation (U+FE0E, or no selector on a text default) never reaches
-// here, so the faces keep everything that is theirs.
+// Empty when nothing colour resolved. A colour cluster wins over a monochrome face covering its base.
 inline std::vector<TextRun> colour_runs(int font_id, const char *content,
                                         float em_device_px) {
   if (!content || !color_glyph::has_provider() ||
@@ -532,10 +504,6 @@ inline std::vector<TextRun> colour_runs(int font_id, const char *content,
 
 namespace graphics::metal_detail {
 
-// The RGBA pages on the GPU, one texture per CPU page in color_glyph.h.
-// Here rather than in the drawing helpers because the flush has to happen
-// where fontstash's does -- at the end of a pass, before sokol_gl draws
-// the quads that name these UVs -- and the backend owns that moment.
 struct ColorAtlasPage {
   sg_image image{};
   sg_view view{};
@@ -555,9 +523,6 @@ inline sg_sampler &color_atlas_gpu_sampler() {
   return sampler;
 }
 
-// Drops the textures and keeps the pixels, so a shutdown and a second
-// init in one process re-uploads rather than re-rasterising, and no
-// handle outlives sg_shutdown.
 inline void color_atlas_release_gpu() {
   if (sg_isvalid()) {
     for (ColorAtlasPage &page : color_atlas_gpu_pages()) {
@@ -582,9 +547,6 @@ inline void color_atlas_sync_generation() {
   color_atlas_gpu_generation() = color_glyph::generation();
 }
 
-// The texture a page draws from, made on first use. Its pixels may not
-// be up yet: flush_color_glyph_atlas puts them there before the pass
-// draws, exactly as sfons_flush does for the R8 atlas.
 inline sg_view color_atlas_view(int page) {
   color_atlas_sync_generation();
   auto &gpu = color_atlas_gpu_pages();
@@ -601,9 +563,6 @@ inline sg_view color_atlas_view(int page) {
   desc.width = color_glyph::kPageSize;
   desc.height = color_glyph::kPageSize;
   desc.pixel_format = SG_PIXELFORMAT_RGBA8;
-  // No mips: a glyph is rasterised at the size it draws at, and a mip
-  // chain rebuilt over a 1024 page for one new emoji is the cost the
-  // atlas exists to avoid.
   desc.num_mipmaps = 1;
   desc.label = "color-glyph-atlas";
   entry.image = sg_make_image(&desc);
@@ -635,12 +594,7 @@ inline sg_sampler color_atlas_sampler() {
   return sampler;
 }
 
-// Uploads the pages that gained a glyph. Sokol allows one update per
-// image per frame, so a second pass in the same frame that atlased a new
-// cluster leaves the page dirty and the glyph appears next frame rather
-// than tripping the validation fontstash's flush would. Measurement
-// atlases as it goes, so in practice the glyph is already there before
-// the first pass that draws it.
+// Sokol allows one update per image per frame; a later new glyph stays dirty until the next frame.
 inline void flush_color_glyph_atlas() {
   color_atlas_sync_generation();
   if (!sg_isvalid())

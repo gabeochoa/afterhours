@@ -60,10 +60,6 @@ inline std::set<std::pair<int, int>> g_font_fallback_pairs;
 inline std::map<int, std::vector<std::pair<uint32_t, uint32_t>>>
     g_font_coverage;
 
-// Font size per point per fontstash id (font_coverage::font_size_per_point),
-// recorded at load for the same reason: a colour glyph is rasterised at
-// an em size, and the size a label carries is an ascender-to-descender
-// pixel height that only the face can convert.
 inline std::map<int, float> g_font_size_per_point;
 
 inline bool g_initialized = false;

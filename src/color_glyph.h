@@ -15,40 +15,7 @@
 
 namespace afterhours::color_glyph {
 
-// Colour glyphs -- emoji, in practice -- beside the outline faces.
-//
-// An outline face is a coverage mask tinted with one text colour, so it
-// has nowhere to put colour, and the loaders here know no colour table
-// (sbix, CBDT, COLR) and no face inside a collection, which is the shape
-// the macOS colour-emoji face ships in. Rather than grow a colour-font
-// reader per table, a provider rasterises one cluster on demand and the
-// backend keeps the result in an RGBA atlas beside the R8 one. On macOS
-// the provider is the system itself (CoreText, installed by the sokol
-// implementation unit), so ZWJ sequences, skin tones, flags and whatever
-// Unicode adds next year draw the way every other app on the machine
-// draws them, with no font to bundle. Another platform, or a game with
-// its own art, installs its own with set_provider(); with no provider
-// the replacement glyph behaves exactly as it did before.
-//
-// This header is the backend-agnostic half: which clusters are colour
-// clusters, the provider seam, and the CPU side of the atlas. The GPU
-// pages and the quads are the backend's, because only it knows when a
-// texture may be updated.
-//
-// Shaping stays narrow on purpose. A cluster is what the replacement
-// path already folded into one box -- a base, its presentation selector
-// and skin tone, a flag pair, a tag flag, a keycap, and a ZWJ chain of
-// those -- and the provider shapes inside the cluster. Nothing here is
-// general OpenType shaping, and kerning across a colour cluster is lost,
-// because there is no kern pair between two faces to lose it from.
-
-// One cluster, rasterised. Pixels are straight (not premultiplied) RGBA,
-// top row first, with a transparent border so bilinear filtering does
-// not pull a neighbour in. left and top place the image against the pen
-// on the baseline: left is to the right of the pen, top is below the
-// baseline and so negative for anything that sits on the line. advance
-// is the colour face's own, which is the whole point: measurement, caret
-// and selection maths read it rather than a replacement glyph's.
+// Straight RGBA, top row first. left/top are relative to the pen/baseline; top is negative for a glyph on the line.
 struct Raster {
   int width = 0;
   int height = 0;
@@ -58,12 +25,7 @@ struct Raster {
   std::vector<std::uint8_t> rgba;
 };
 
-// Asked for one cluster at an em size in device pixels. Em, not the
-// backend's font size: a font size here is an ascender-to-descender
-// pixel height (see font_coverage::font_size_per_point), and a provider
-// handed that number as points would draw every emoji a fifth too big.
-// nullopt means "I cannot draw this" and the cluster falls back to the
-// outline path, replacement glyph and all.
+// The size is an em in device pixels, not the backend font size; nullopt falls back to outline text.
 using Provider =
     std::function<std::optional<Raster>(std::string_view, float)>;
 
@@ -79,12 +41,7 @@ inline bool in(std::uint32_t cp, std::uint32_t lo, std::uint32_t hi) {
   return cp >= lo && cp <= hi;
 }
 
-// Emoji_Presentation, coarsened to ranges. A codepoint this lets through
-// that the system has no glyph for is refused by the provider and falls
-// back, so the cost of a coarse range is one refused lookup, where the
-// cost of a missing one is a box in somebody's message. Text-presentation
-// defaults are deliberately absent: a snowman or a heart without U+FE0F
-// is text, and the loaded faces (or the replacement) own it.
+// Coarse ranges are safe because the provider can refuse; text defaults stay out.
 inline bool emoji_presentation(std::uint32_t cp) {
   static constexpr std::pair<std::uint32_t, std::uint32_t> ranges[] = {
       {0x231A, 0x231B}, {0x23E9, 0x23EC}, {0x23F0, 0x23F0},
@@ -111,9 +68,6 @@ inline bool emoji_presentation(std::uint32_t cp) {
   return false;
 }
 
-// What U+FE0F may turn into emoji, and what may follow a ZWJ. Broader
-// than the table above because the selector (or the joiner) has already
-// said what the author meant.
 inline bool pictographic(std::uint32_t cp) {
   return cp == 0x00A9 || cp == 0x00AE || cp == 0x203C || cp == 0x2049 ||
          cp == 0x2122 || cp == 0x2139 || in(cp, 0x2194, 0x2199) ||
@@ -132,9 +86,6 @@ struct Cursor {
   std::string_view text;
   std::size_t at = 0;
 
-  // Codepoint and its byte length at a position, {0, 0} at the end or on
-  // bytes that are not UTF-8, which stay text and are somebody else's
-  // problem to have replaced.
   std::pair<std::uint32_t, std::size_t> peek(std::size_t pos) const {
     if (pos >= text.size())
       return {0, 0};
@@ -163,10 +114,6 @@ struct Cursor {
   }
 };
 
-// One base with its selector and skin tone, or 0 if what is here is not
-// a colour base. joined is true after a ZWJ, where a pictographic base
-// needs no selector of its own (the gender signs in a profession, for
-// one) because the sequence already declared itself.
 inline std::size_t colour_base(Cursor &c, bool joined) {
   const std::size_t start = c.at;
   const auto [cp, len] = c.peek();
@@ -184,7 +131,6 @@ inline std::size_t colour_base(Cursor &c, bool joined) {
   const auto [tone, tone_len] = c.peek();
   if (tone_len && skin_tone(tone))
     c.at += tone_len;
-  // A tag flag: the black flag and its subdivision tags are one glyph.
   if (cp == 0x1F3F4) {
     while (true) {
       const auto [tag, tag_len] = c.peek();
@@ -198,16 +144,12 @@ inline std::size_t colour_base(Cursor &c, bool joined) {
   return c.at - start;
 }
 
-// The colour cluster starting at c.at, or 0. Leaves the cursor at the
-// end of the cluster on success and where it was on failure.
 inline std::size_t colour_cluster(Cursor &c) {
   const std::size_t start = c.at;
   const auto [cp, len] = c.peek();
   if (len == 0)
     return 0;
 
-  // A flag is a pair, and a lone regional indicator is not half a flag
-  // anybody can draw: it stays text and gets the replacement.
   if (regional(cp)) {
     const auto [second, second_len] = c.peek(start + len);
     if (!second_len || !regional(second))
@@ -216,8 +158,6 @@ inline std::size_t colour_cluster(Cursor &c) {
     return c.at - start;
   }
 
-  // A keycap starts as ASCII, which is why the fast path below only asks
-  // whether the string holds a non-ASCII byte somewhere.
   if (cp == '#' || cp == '*' || in(cp, '0', '9')) {
     Cursor probe = c;
     probe.at += len;
@@ -241,8 +181,6 @@ inline std::size_t colour_cluster(Cursor &c) {
 
 } // namespace detail
 
-// Whether segment() could find anything. One byte scan, so a label of
-// plain ASCII never allocates and never decodes.
 inline bool may_contain(std::string_view text) {
   for (const char ch : text)
     if (static_cast<unsigned char>(ch) >= 0x80)
@@ -250,9 +188,6 @@ inline bool may_contain(std::string_view text) {
   return false;
 }
 
-// The string as alternating text and colour clusters, in order, covering
-// every byte. Text is merged, so a caller draws it in as few outline
-// runs as the emoji allow.
 inline std::vector<Segment> segment(std::string_view text) {
   std::vector<Segment> out;
   detail::Cursor c{text, 0};
@@ -269,22 +204,14 @@ inline std::vector<Segment> segment(std::string_view text) {
       text_start = c.at;
       continue;
     }
-    const auto [cp, len] = c.peek();
-    (void)cp;
+    const std::size_t len = c.peek().second;
     c.at += len ? len : 1;
   }
   flush_text(text.size());
   return out;
 }
 
-// ---- The atlas, CPU side -------------------------------------------------
-//
-// Pages rather than one growing texture: a quad already queued this
-// frame holds UVs, and growing the image under it would move every glyph
-// it names. A new page moves nothing. 1024 square is 4 MB a page and
-// hundreds of clusters at label sizes; the first page is allocated by
-// the first emoji, so a game with none pays nothing.
-
+// Pages never grow or move: queued quads already hold UVs into them.
 inline constexpr int kPageSize = 1024;
 
 struct Slot {
@@ -300,12 +227,7 @@ struct Glyph {
   float advance = 0.f;
   float left = 0.f;
   float top = 0.f;
-  // The em the raster was made at. Sizes are quantised to whole device
-  // pixels, because an auto-fitting label and a zoom animation between
-  // them ask for every size there is; the caller scales the quad by
-  // asked / raster_em, so geometry stays exact and the art is within
-  // half a pixel of its size.
-  float raster_em = 0.f;
+  float raster_em = 0.f; // quantised to whole device pixels; callers scale
 };
 
 struct Page {
@@ -321,9 +243,7 @@ namespace detail {
 struct State {
   Provider provider;
   std::vector<Page> pages;
-  // Refusals are cached too: a cluster the system cannot draw is asked
-  // about every frame its message is on screen otherwise.
-  std::map<std::string, std::optional<Glyph>> cache;
+  std::map<std::string, std::optional<Glyph>> cache; // refusals too
   std::uint64_t generation = 0;
 };
 
@@ -374,12 +294,8 @@ inline std::optional<Slot> place(State &s, const Raster &r) {
 
 inline bool has_provider() { return static_cast<bool>(detail::state().provider); }
 
-// Changes whenever the provider does, so a measurement memo and a GPU
-// page can tell that what they hold is about a different face.
 inline std::uint64_t generation() { return detail::state().generation; }
 
-// Installs (or, with an empty Provider, removes) the colour face. The
-// atlas goes with it: its pages are the old provider's art.
 inline void set_provider(Provider provider) {
   detail::State &s = detail::state();
   s.provider = std::move(provider);
@@ -391,9 +307,6 @@ inline void set_provider(Provider provider) {
 inline std::vector<Page> &pages() { return detail::state().pages; }
 inline std::size_t cached_count() { return detail::state().cache.size(); }
 
-// The glyph for a cluster at an em size in device pixels, rasterising
-// and atlasing it the first time. Null with no provider, or when the
-// provider cannot draw it -- the caller then treats the cluster as text.
 inline const Glyph *glyph_for(std::string_view cluster, float em_px) {
   detail::State &s = detail::state();
   if (!s.provider || cluster.empty() || !std::isfinite(em_px) || em_px <= 0.f)
@@ -415,8 +328,7 @@ inline const Glyph *glyph_for(std::string_view cluster, float em_px) {
                       static_cast<float>(em)};
     }
   }
-  const auto [it, inserted] = s.cache.emplace(std::move(key), glyph);
-  (void)inserted;
+  const auto it = s.cache.emplace(std::move(key), glyph).first;
   return it->second ? &*it->second : nullptr;
 }
 

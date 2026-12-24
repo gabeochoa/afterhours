@@ -38,14 +38,7 @@ inline void draw_circle_v(Vector2Type center, float radius, Color color);
 
 namespace metal_draw_detail {
 
-// A string with colour clusters in it, run by run: outline runs through
-// fontstash in the text colour, a cluster as one textured quad from the
-// RGBA atlas in its own colours, white-tinted but for the text's alpha so
-// a fading label fades whole. The pen advances by exactly what
-// measure_text summed, because both walk colour_runs.
-//
-// False when there is nothing colour here, and the caller takes its one
-// fontstash call. Rotation is the caller's matrix, as it already was.
+// False means nothing colour resolved, so the caller keeps its single fontstash call.
 inline bool draw_text_with_colour(FONScontext *ctx, int fid,
                                   const char *content, float x, float y,
                                   float font_size, float spacing,
@@ -63,10 +56,6 @@ inline bool draw_text_with_colour(FONScontext *ctx, int fid,
   fonsSetSize(ctx, font_size * device);
   float ascender = 0.f, descender = 0.f, lineh = 0.f;
   fonsVertMetrics(ctx, &ascender, &descender, &lineh);
-  // Fontstash's top alignment puts the baseline an ascender below y, and
-  // a colour glyph is placed against that baseline rather than against
-  // the box, so an emoji sits on the line its letters sit on whatever
-  // face they are.
   const float baseline = y + ascender / device;
   float pen = x;
   for (const TextRun &run : runs) {

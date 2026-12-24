@@ -1,16 +1,4 @@
-// sokol_color_emoji_test.cpp
-// Colour emoji on the real backend: the system face through CoreText, an
-// RGBA atlas beside the R8 one, and the same advance in measurement and
-// in pixels. Headless Metal, no window. The cluster and atlas rules
-// themselves are color_glyph_test, which needs no GPU.
-//
-// With --png <path> it also writes the scene the checks render, which is
-// where the screenshot in the pull request came from: a message, two
-// folders that differ only by their emoji, and a field whose caret and
-// selection band are placed by measure_text and nothing else.
-//
-// macOS/Metal only -- registered in tests/Makefile behind Darwin.
-
+// Headless Metal; --png <path> writes the checked scene.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) &&    \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -63,9 +51,6 @@ static std::vector<std::uint8_t> frame_pixels() {
   return captured ? captured->pixels : std::vector<std::uint8_t>{};
 }
 
-// Pixels with a colour of their own, in a rectangle. An outline glyph
-// tinted one colour and a replacement box both fail this in the places
-// it is asked, which is the point of asking it.
 static int saturated(const std::vector<std::uint8_t> &px, int x0, int y0,
                      int x1, int y1) {
   int count = 0;
@@ -98,15 +83,11 @@ static void scene() {
   text("Maya", 72, 148, 18, muted);
   text("ship it 🚀 the build is green ✅ thanks 👨🏽‍💻", 72, 176, 27, ink);
 
-  // The gap's own example: two folders that differ only by their emoji
-  // read as the same name when both are a box.
   text("📁 Design — 🇺🇸 launch", 48, 256, 26, ink);
   text("🎨 Design — 🇫🇷 launch", 48, 300, 26, ink);
   text("3️⃣ things left · ❤️‍🔥 · 🏳️‍🌈 · ☃ in text stays text", 48, 344, 26,
        ink);
 
-  // A field: the selection band and the caret come from measure_text of
-  // the prefix, which is how the text widgets place theirs.
   const std::string value = "party 🎉 on Friday";
   const float size = 27.f;
   const float field_x = 48.f, field_y = 408.f;
@@ -144,8 +125,6 @@ int main(int argc, char **argv) {
   check(!afterhours::font_has_glyph(face, 0x1F600),
         "the outline face really lacks the emoji");
 
-  // Measurement. A cluster is one advance however it was spelled, and it
-  // is the colour face's advance rather than a replacement's.
   const float emoji = width_of("😀");
   const float em = afterhours::font_em_px(face.id, 32.f);
   std::printf("  em %.2f of a 32px size, emoji advance %.2f, replacement "
@@ -160,26 +139,18 @@ int main(int argc, char **argv) {
   check(near(width_of("3️⃣"), emoji), "a keycap is one advance");
   check(near(width_of("a😀b"), width_of("a") + emoji + width_of("b"), 1.2f),
         "runs sum to the string");
-  // Caret maths: the prefix widths a text field walks step over the
-  // whole cluster and land where the next letter starts.
   check(near(width_of("party 🎉") - width_of("party "), emoji, 1.2f),
         "the caret steps one cluster");
   check(width_of("☃") > 0.f && !near(width_of("☃"), emoji, 0.1f),
         "a text-default snowman keeps the outline path");
-  // Large sizes, because the system face's small strikes advance wider
-  // than their em (17px at 13) and that is the face to believe, not a
-  // number to correct here.
   check(near(width_of("😀", 64.f), emoji * 2.f, 1.5f),
         "the advance scales with the size");
   check(width_of("😀", 16.f) > afterhours::font_em_px(face.id, 16.f),
         "and a small strike keeps its own wider advance");
-  // Spacing is the spacing fontstash puts after a glyph.
   check(near(afterhours::measure_text(face, "😀😀", 32.f, 3.f).x,
              2.f * emoji + 4.f, 1.2f),
         "letter spacing applies per cluster");
 
-  // Pixels, untinted: blue art in red text on white. A tinted mask could
-  // not produce a blue-dominant pixel here at all.
   g::begin_drawing();
   afterhours::draw_rectangle(RectangleType{0, 0, W, H},
                              Color{255, 255, 255, 255});
@@ -202,8 +173,6 @@ int main(int argc, char **argv) {
   check(saturated(px, emoji_x, 40, emoji_x + 70, 160) > 400,
         "and it drew where measurement said the pen was");
 
-  // A plain label through the UI renderer, which is the path the gap is
-  // about: InlineObject only ever reached spans a caller built.
   {
     ui_test::ImmTestHarness h;
     imm::div(h.context(), mk(h.root(), 0),
@@ -229,8 +198,6 @@ int main(int argc, char **argv) {
           "a plain UI label draws its emoji in colour");
   }
 
-  // The scene, twice: the second frame is the atlas serving what the
-  // first rasterised, and it must be the same picture.
   g::begin_drawing();
   scene();
   g::end_drawing();
