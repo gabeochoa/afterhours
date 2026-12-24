@@ -832,6 +832,50 @@ int main() {
     check(e.get<motion::HasTracks>().size() == 0, "prune erases finished tracks");
   }
 
+  {
+    afterhours::SystemManager sm;
+    motion::register_update_systems(sm);
+    {
+      motion::Scope screen;
+      screen.anim(Prop::Slide).from(0.f).to(100.f, Spring{});
+      int timer = 0;
+      screen.after(0.05f, [&] { timer++; });
+      check(screen.any_active(), "a scope knows its motion is running");
+      screen.pause();
+      sm.run(0.05f);
+      check(near(screen.anim(Prop::Slide).value(), 0.f),
+            "pausing a scope pauses its tracks");
+      screen.pause(false);
+      motion::set_max_dt(0.f);
+      for (int i = 0; i < 8; ++i) sm.run(0.5f);
+      motion::set_max_dt(0.1f);
+      check(near(screen.anim(Prop::Slide).value(), 100.f) && timer == 1,
+            "scoped tracks and timers run under AdvanceTracks");
+      screen.reset();
+      check(!screen.anim(Prop::Slide).started() && !screen.any_active(),
+            "reset() is the whole screen cleanup");
+      screen.anim(Prop::Slide).from(0.f).to(50.f, Spring{});
+    } // scope dies with motion in flight
+    EntityHelper::cleanup();
+    sm.run(0.05f);
+    check(motion::active_track_count() == 0,
+          "destroying a scope takes its entity and tracks with it");
+
+    motion::AnimatedValue<float> v{0.f, Spring::smooth()};
+    for (int i = 0; i < 10; ++i) { v.set(100.f); v.advance(1.f / 60.f); }
+    const float mid = v.value();
+    check(mid > 20.f && mid < 100.f,
+          "set() every frame does not restart the spring");
+    v.set(0.f);
+    check(near(v.target(), 0.f) && v.active(), "a new goal retargets once");
+    v.snap(42.f);
+    check(near(v.value(), 42.f) && !v.active(), "snap is immediate");
+    auto tw = motion::tween(0.f, 0.2f, motion::linear());
+    tw.set(10.f);
+    tw.advance(0.1f);
+    check(std::fabs(tw.value() - 5.f) < 0.01f, "tween() is a duration AnimatedValue");
+  }
+
   printf("\n%d/%d checks passed\n", checks_passed, checks_run);
   if (checks_passed != checks_run) {
     printf("FAILURES: %d\n", checks_run - checks_passed);

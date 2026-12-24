@@ -168,6 +168,103 @@ inline void after(float seconds, std::function<void()> fn) {
   frame_loop::request_frame();
 }
 
+// A screen's motion, owned in one place. Tracks and timers made through
+// the scope live on its entity, so AdvanceTracks drives them like any
+// others, reset() is the whole cleanup a screen has to remember, and
+// destroying the scope takes the entity with it instead of leaving keys
+// on the motion root forever.
+struct Scope {
+  Scope() {
+    Entity &e = EntityHelper::createEntity();
+    e.addComponent<HasTracks>();
+    id_ = e.id;
+    EntityHelper::merge_entity_arrays();
+  }
+  ~Scope() { release(); }
+  Scope(const Scope &) = delete;
+  Scope &operator=(const Scope &) = delete;
+  Scope(Scope &&o) noexcept : id_(o.id_) { o.id_ = -1; }
+  Scope &operator=(Scope &&o) noexcept {
+    if (this != &o) { release(); id_ = o.id_; o.id_ = -1; }
+    return *this;
+  }
+
+  template <typename T = float, typename E> Track<T> &anim(E key) {
+    return tracks().track<T>(track_key(key));
+  }
+  void after(float seconds, std::function<void()> fn) {
+    tracks().timers.push_back({std::max(seconds, 0.f), std::move(fn)});
+    frame_loop::request_frame();
+  }
+  bool any_active() { return tracks().any_active(); }
+  void pause(bool on = true) {
+    auto each = [on](auto &m) { for (auto &[k, t] : m) t.pause(on); };
+    auto &t = tracks();
+    each(t.floats); each(t.vec2s); each(t.rects); each(t.colors);
+  }
+  // Back to never-started: values, timers and keys all go. A screen that
+  // wants its settled values kept should not call this.
+  void reset() {
+    auto &t = tracks();
+    t.floats.clear(); t.vec2s.clear(); t.rects.clear(); t.colors.clear();
+    t.timers.clear();
+  }
+  HasTracks &tracks() {
+    return EntityHelper::getEntityForIDEnforce(id_)
+        .addComponentIfMissing<HasTracks>();
+  }
+  EntityID id() const { return id_; }
+
+private:
+  void release() {
+    if (id_ < 0)
+      return;
+    if (auto e = EntityHelper::getEntityForID(id_); e.has_value())
+      e->cleanup = true;
+    id_ = -1;
+  }
+  EntityID id_ = -1;
+};
+
+// The value a widget keeps re-aiming every frame: say where it should be,
+// get where it is. Retargets only when the goal actually changes, so
+// calling set() in a build does not restart the spring 60 times a second
+// -- the comparison every consumer was writing by hand.
+template <typename T = float> struct AnimatedValue {
+  Track<T> track;
+  Mode mode{Spring::smooth()};
+
+  AnimatedValue() = default;
+  explicit AnimatedValue(T initial, Mode m = Spring::smooth()) : mode(m) {
+    track.from(initial);
+  }
+  T value() const { return track.value(); }
+  T target() const { return track.target(); }
+  bool active() const { return track.active(); }
+  AnimatedValue &set(T goal) {
+    if (!track.started())
+      track.from(goal);
+    else if (Components<T>::to(track.target()) != Components<T>::to(goal))
+      track.to(goal, mode);
+    return *this;
+  }
+  AnimatedValue &set(T goal, Mode m) {
+    mode = std::move(m);
+    return set(goal);
+  }
+  AnimatedValue &snap(T v) {
+    track.from(v);
+    return *this;
+  }
+  void advance(float dt) { track.advance(dt); }
+};
+// A tween is the same thing with a duration instead of a spring.
+template <typename T = float>
+inline AnimatedValue<T> tween(T initial, float seconds,
+                              Easing easing = ease_out_strong()) {
+  return AnimatedValue<T>{initial, ease(seconds, easing)};
+}
+
 struct AdvanceTracks : System<HasTracks> {
   size_t total = 0;
   size_t active = 0;
