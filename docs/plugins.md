@@ -92,32 +92,9 @@ Calls serialize within a process, but there's no cross-process lock, so one proc
 
 ## Asset packs and the VFS overlay
 
-Include `src/plugins/vfs.h` and compile `files.cpp`, then mount before the game loads anything. `vfs::mount()` tries an explicit pack, an overlay embedded in the executable, a macOS bundle's `Contents/Resources/assets.pak`, and a sidecar beside the executable, in that order. Missing candidates move the search along, while a pack that exists and can't be read stops it, because quietly serving the next candidate's different assets is worse than saying so. `NoPack` is the ordinary dev-checkout answer, and reads keep working loose.
+Include `src/plugins/vfs.h`, compile `files.cpp`, and mount before loading anything. `vfs::mount()` tries an explicit pack, an embedded overlay, a macOS bundle's `Contents/Resources/assets.pak`, then a sidecar; missing candidates move on, a broken one stops discovery, and `NoPack` just means reads stay loose. Paths stay relative to a loose root, and listings merge pack and loose children. Mounting also installs the `files::` and raylib loaders, chaining to earlier ones and restoring them on `unmount()`; hand raylib's previous loader over in `Options`, since raylib can't report it. Mount on the app thread, while reads are safe from a job pool.
 
-Paths are the ones the game already uses, relative to a loose root:
-
-```cpp
-afterhours::vfs::Options options;
-options.explicit_pack = pack_flag;        // empty means discover
-options.loose_roots = {install_dir};      // empty means the current directory
-const auto mounted = afterhours::vfs::mount(options);
-auto level = afterhours::vfs::read_text("resources/levels/a.json");
-auto levels = afterhours::vfs::list_files("resources/levels", ".json");
-```
-
-Mounting also installs the `files::` callbacks and raylib's file-data and file-text loaders, since textures, fonts, and sounds never pass through `vfs::` at all. Both chain to loaders the caller installed earlier and both go back on `unmount()`, though raylib can't report its current loader, so a caller with one hands it over in `Options`. Reads open their own streams and are safe from a job pool; mounting and unmounting belong to the app thread, before concurrent loads start.
-
-`vfs::` reads stay inside the pack and the loose roots. Traversal above a root, absolute paths outside every root, and loose symlinks that escape their root are refused, while an absolute path under a root names the same key as its relative form. The installed callbacks are wider on purpose, because they replace loaders the whole process shares and a save outside the roots should keep loading. A pack isn't a sandbox.
-
-`tools/pack_assets.py` writes the format `asset_pack.h` reads, byte for byte:
-
-```sh
-python3 tools/pack_assets.py pack --root . --output assets.pak resources
-python3 tools/pack_assets.py append --root . --target build/MyGame-copy resources
-python3 tools/pack_assets.py list assets.pak
-```
-
-Keys come from `--root`, so choose it to match your loads; nothing guesses a directory name. The format stays APAK v1, which means no compression, no checksums, and no timestamps, and empty directories don't survive. Plain packs are unchanged from before and carry no footer. An appended pack gets a 24-byte footer saying where it starts, since index offsets are relative to the pack rather than the file, and the reader scans the tail for that footer so bytes a signer appends afterwards don't hide it. Appending still changes the binary, so append to a copy and treat signing as its own step. On the web there's no executable to discover from, so pass the preloaded pack as `explicit_pack`.
+`vfs::` reads stay inside the pack and roots, including symlink escapes. The process-wide callbacks are wider on purpose, so saves outside the roots still load; a pack isn't a sandbox. `tools/pack_assets.py` packs, appends, or lists APAK v1 with keys relative to `--root` — no compression, checksums, timestamps, or empty directories. Append to a copy and sign afterwards (readers tail-scan the footer); on the web, pass the preloaded pack as `explicit_pack`.
 
 ## Input binding persistence
 

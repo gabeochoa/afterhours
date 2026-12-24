@@ -1,6 +1,3 @@
-// The pack through raylib's own loaders, which is where most assets
-// actually arrive. No window opens here: raylib's file callbacks work
-// before InitWindow, and that's also when a game mounts its pack.
 
 #include <afterhours/src/plugins/vfs.h>
 
@@ -34,19 +31,20 @@ static void write_file(const fs::path &path, const std::string &text) {
   out << text;
 }
 
-// A loader a game might have installed first, serving one virtual file and
-// refusing everything else. Its refusals are what make restoration
-// observable: after unmount, a loose file only goes missing if this loader
-// is really back in place.
 static int previous_calls = 0;
+// Refusals make restoration observable after unmount.
+static void *old_buffer(size_t n) {
+  void *buf = std::malloc(n);
+  std::memcpy(buf, "old", n);
+  return buf;
+}
 static unsigned char *previous_data(const char *path, int *size) {
   previous_calls++;
   if (size)
     *size = 0;
   if (!std::strstr(path, "virtual.bin"))
     return nullptr;
-  auto *buf = static_cast<unsigned char *>(std::malloc(3));
-  std::memcpy(buf, "old", 3);
+  auto *buf = static_cast<unsigned char *>(old_buffer(3));
   if (size)
     *size = 3;
   return buf;
@@ -55,9 +53,7 @@ static char *previous_text(const char *path) {
   previous_calls++;
   if (!std::strstr(path, "virtual.txt"))
     return nullptr;
-  auto *buf = static_cast<char *>(std::malloc(4));
-  std::memcpy(buf, "old", 4);
-  return buf;
+  return static_cast<char *>(old_buffer(4));
 }
 
 static std::string load_data(const char *path, int *size = nullptr) {
@@ -144,8 +140,6 @@ int main() {
         "and that loader's refusals stay final, as they were before");
   check(previous_calls > 0, "the earlier loader really ran");
 
-  // Something else clears raylib's callbacks, which games do by accident
-  // more often than anyone admits.
   raylib::SetLoadFileDataCallback(nullptr);
   raylib::SetLoadFileTextCallback(nullptr);
   check(load_text("resources/shared.txt") == "loose",
@@ -160,17 +154,12 @@ int main() {
   check(load_data("resources/loose_only.txt") == "<null>",
         "restored means restored: its refusals count again");
 
-  // With no earlier loader to hand over, unmount clears the callbacks and
-  // raylib's own loaders come back.
   vfs::Options plain;
   plain.explicit_pack = root / "assets.pak";
   plain.loose_roots = {root};
   check(vfs::mount(plain).mounted() &&
             load_text("resources/shared.txt") == "packed",
         "mount without an earlier loader");
-  // The callbacks replace loaders the whole process shares, so a path the
-  // overlay doesn't serve has to keep working. Reads through vfs:: stay
-  // confined; these don't, on purpose.
   check(!vfs::read_text(save), "vfs:: itself refuses a save outside the roots");
   check(load_text(save.string().c_str()) == "a save outside the roots",
         "but raylib still loads it from disk, as it would without a pack");

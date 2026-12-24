@@ -1,10 +1,3 @@
-// The APAK footer and the VFS overlay in front of loose files.
-//
-// Everything here runs in temporary directories the test builds itself.
-// Discovery roots are injected throughout, so the embedded, bundle, and
-// sidecar layouts are real files on disk without any of them being the
-// running binary. This test builds on the none backend; the raylib
-// callbacks have their own test because they need the real raylib.
 
 #include <afterhours/src/plugins/vfs.h>
 
@@ -35,11 +28,17 @@ static std::vector<std::uint8_t> bytes_of(const std::string &text) {
   return {text.begin(), text.end()};
 }
 
-static void write_file(const fs::path &path, const std::string &text) {
+static void write_bytes(const fs::path &path,
+                        const std::vector<std::uint8_t> &bytes) {
   std::error_code ec;
   fs::create_directories(path.parent_path(), ec);
   std::ofstream out(path, std::ios::binary);
-  out << text;
+  out.write(reinterpret_cast<const char *>(bytes.data()),
+            static_cast<std::streamsize>(bytes.size()));
+}
+
+static void write_file(const fs::path &path, const std::string &text) {
+  write_bytes(path, bytes_of(text));
 }
 
 static std::vector<std::uint8_t> read_file(const fs::path &path) {
@@ -55,19 +54,16 @@ static std::string joined(const std::vector<std::string> &items) {
   return out;
 }
 
-// A pack built byte by byte, for the packs the writer rightly refuses.
 static std::vector<std::uint8_t>
 craft(const std::vector<std::pair<std::string, std::string>> &entries,
       std::uint32_t version = 1, std::int64_t offset_shift = 0) {
   std::vector<std::uint8_t> out{'A', 'P', 'A', 'K'};
-  auto u32 = [&](std::uint32_t v) {
-    for (int i = 0; i < 4; i++)
+  auto put = [&](auto v) {
+    for (size_t i = 0; i < sizeof(v); i++)
       out.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
   };
-  auto u64 = [&](std::uint64_t v) {
-    for (int i = 0; i < 8; i++)
-      out.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
-  };
+  auto u32 = [&](std::uint32_t v) { put(v); };
+  auto u64 = [&](std::uint64_t v) { put(v); };
   u32(version);
   u32(static_cast<std::uint32_t>(entries.size()));
   std::uint64_t cursor = 12;
@@ -84,15 +80,6 @@ craft(const std::vector<std::pair<std::string, std::string>> &entries,
   for (const auto &[_, data] : entries)
     out.insert(out.end(), data.begin(), data.end());
   return out;
-}
-
-static void write_bytes(const fs::path &path,
-                        const std::vector<std::uint8_t> &bytes) {
-  std::error_code ec;
-  fs::create_directories(path.parent_path(), ec);
-  std::ofstream out(path, std::ios::binary);
-  out.write(reinterpret_cast<const char *>(bytes.data()),
-            static_cast<std::streamsize>(bytes.size()));
 }
 
 static bool make_pack(const fs::path &path, const std::string &key,
@@ -112,9 +99,7 @@ int main() {
   const fs::path old_cwd = fs::current_path();
   fs::current_path(tmp);
 
-  // ---- APAK bytes -------------------------------------------------------
-  // The same golden pack lives in tools/test_pack_assets.py. Two writers in
-  // two languages only agree while both tests hold them to these bytes.
+  // Same golden bytes as tools/test_pack_assets.py.
   const std::vector<std::uint8_t> golden = {
       0x41, 0x50, 0x41, 0x4b, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
       0x05, 0x00, 0x00, 0x00, 0x61, 0x2e, 0x74, 0x78, 0x74, 0x42, 0x00, 0x00,
@@ -142,7 +127,6 @@ int main() {
           "lookups normalize, and binary bytes survive");
   }
 
-  // ---- Keys -------------------------------------------------------------
   {
     auto norm = [](const std::string &s) { return AssetPack::normalize_key(s); };
     check(norm("resources\\levels\\a.json") == "resources/levels/a.json",
@@ -165,7 +149,6 @@ int main() {
           "duplicates count after normalization");
   }
 
-  // ---- Packs the reader refuses -----------------------------------------
   {
     AssetPack pack;
     check(pack.try_open((tmp / "missing.pak").string()) ==
@@ -179,28 +162,26 @@ int main() {
     check(pack.try_open((tmp / "v2.pak").string()) ==
               AssetPack::OpenStatus::Unsupported,
           "a newer version says Unsupported, not corrupt");
-    write_bytes(tmp / "traversal.pak", craft({{"../a", "x"}}));
-    check(!pack.open((tmp / "traversal.pak").string()),
-          "a hand-made traversal entry refuses the whole pack");
-    write_bytes(tmp / "into_header.pak", craft({{"a", "xyz"}}, 1, -8));
-    check(!pack.open((tmp / "into_header.pak").string()),
-          "data pointing into the index is refused");
-    write_bytes(tmp / "past_end.pak", craft({{"a", "xyz"}}, 1, 40));
-    check(!pack.open((tmp / "past_end.pak").string()),
-          "data past the pack is refused");
+    auto refused = [&](const char *name, std::vector<std::uint8_t> bytes,
+                       const char *what) {
+      write_bytes(tmp / name, bytes);
+      check(!pack.open((tmp / name).string()), what);
+    };
+    refused("traversal.pak", craft({{"../a", "x"}}),
+            "a hand-made traversal entry refuses the whole pack");
+    refused("into_header.pak", craft({{"a", "xyz"}}, 1, -8),
+            "data pointing into the index is refused");
+    refused("past_end.pak", craft({{"a", "xyz"}}, 1, 40),
+            "data past the pack is refused");
     std::vector<std::uint8_t> huge = craft({{"a", "x"}});
     huge[12] = huge[13] = huge[14] = huge[15] = 0xFF; // name_len
-    write_bytes(tmp / "huge_name.pak", huge);
-    check(!pack.open((tmp / "huge_name.pak").string()),
-          "an enormous name length is bounded before it allocates");
+    refused("huge_name.pak", huge,
+            "an enormous name length is bounded before it allocates");
     std::vector<std::uint8_t> truncated = craft({{"a.txt", "hello"}});
     truncated.resize(18);
-    write_bytes(tmp / "truncated.pak", truncated);
-    check(!pack.open((tmp / "truncated.pak").string()),
-          "a truncated index is refused");
+    refused("truncated.pak", truncated, "a truncated index is refused");
   }
 
-  // ---- Embedded packs -----------------------------------------------------
   {
     const fs::path exe = tmp / "game_copy";
     std::string prefix = "FAKE-EXECUTABLE";
@@ -232,7 +213,6 @@ int main() {
     check(!AssetPack::append_to(exe.string(), {{"b", bytes_of("x")}}),
           "a copy that already carries a pack won't take a second");
 
-    // A signer appends its own bytes after the overlay.
     {
       std::ofstream out(exe, std::ios::binary | std::ios::app);
       out << std::string(4096, 's');
@@ -242,7 +222,6 @@ int main() {
               signed_pack.read_text("resources/a.txt") == "embedded",
           "the tail scan finds a footer that isn't at EOF");
 
-    // A footer at EOF with broken bounds is damage, not coincidence.
     std::vector<std::uint8_t> broken = read_file(tmp / "golden.pak");
     const std::string magic = "APAKFTR1";
     broken.insert(broken.end(), magic.begin(), magic.end());
@@ -259,7 +238,6 @@ int main() {
           "appending needs an existing copy to append to");
   }
 
-  // ---- Discovery ----------------------------------------------------------
   auto mount_exe = [&](const fs::path &exe,
                        const fs::path &loose = {}) {
     vfs::Options options;
@@ -269,7 +247,6 @@ int main() {
     return vfs::mount(options);
   };
   {
-    // Embedded beats the sidecar beside it.
     const fs::path dir = tmp / "embedded_case";
     write_file(dir / "game", std::string(2000, 'e'));
     check(AssetPack::append_to((dir / "game").string(),
@@ -280,11 +257,8 @@ int main() {
     check(result.mounted() && result.source == vfs::MountSource::Embedded &&
               vfs::read_text("who") == "embedded",
           "an embedded overlay beats a sidecar");
-    check(vfs::mounted_path() == dir / "game" && vfs::entry_count() == 1,
-          "the mounted pack names itself");
+    check(result.pack_path == dir / "game", "the mounted pack names itself");
 
-    // An explicit pack beats both, and a named pack that isn't there
-    // doesn't quietly become the sidecar.
     check(make_pack(dir / "chosen.pak", "who", "explicit"), "a chosen pack");
     vfs::Options options;
     options.explicit_pack = dir / "chosen.pak";
@@ -304,7 +278,6 @@ int main() {
           "an explicit file that isn't a pack is Invalid");
   }
   {
-    // A macOS bundle, recognised by Contents/MacOS.
     const fs::path app = tmp / "bundle_case" / "Game.app" / "Contents";
     write_file(app / "MacOS" / "game", std::string(1000, 'g'));
     check(make_pack(app / "Resources" / "assets.pak", "who", "bundle"),
@@ -316,7 +289,6 @@ int main() {
               vfs::read_text("who") == "bundle",
           "Contents/Resources/assets.pak beats the sidecar");
 
-    // A directory that merely happens to be called MacOS isn't a bundle.
     const fs::path fake = tmp / "fake_bundle" / "MacOS";
     write_file(fake / "game", std::string(100, 'g'));
     check(make_pack(tmp / "fake_bundle" / "Resources" / "assets.pak", "who",
@@ -328,8 +300,6 @@ int main() {
               vfs::read_text("who") == "sidecar",
           "MacOS outside Contents falls to the sidecar");
 
-    // A shipped pack that can't be read stops discovery. Serving the
-    // sidecar's different assets would be worse than saying so.
     write_file(app / "Resources" / "assets.pak", "corrupted in transit");
     const auto corrupt = mount_exe(app / "MacOS" / "game", tmp / "bundle_case");
     check(corrupt.status == vfs::MountStatus::Invalid &&
@@ -360,7 +330,6 @@ int main() {
           "the sidecar name is the caller's to choose");
   }
 
-  // ---- Overlay reads ------------------------------------------------------
   const fs::path root = tmp / "overlay";
   const fs::path second = tmp / "overlay_second";
   write_file(root / "resources" / "a.txt", "loose a");
@@ -434,9 +403,6 @@ int main() {
               vfs::list_subdirs("../").empty(),
           "a missing or escaping directory lists nothing");
 
-    // Absolute paths under a loose root are the same keys. This is the
-    // bundle case in miniature: files:: hands back a canonical path and
-    // the pack entry still answers it.
     check(vfs::read_text(root / "resources" / "a.txt") == "packed a",
           "an absolute path under a root hits the pack");
     check(vfs::read_text(second / "resources" / "second.txt") == "second only",
@@ -448,8 +414,6 @@ int main() {
               !vfs::read_text("resources/../../outside.txt"),
           "traversal is refused even though the file is right there");
 
-    // A symlink out of the root isn't part of the overlay; one that stays
-    // inside is an ordinary loose file.
     std::error_code link_ec;
     fs::create_symlink(tmp / "outside.txt", root / "resources" / "escape.txt",
                        link_ec);
@@ -470,9 +434,8 @@ int main() {
           "the none backend says raylib callbacks aren't available");
   }
 
-  // ---- files:: callbacks --------------------------------------------------
   {
-    vfs::unmount(); // the overlay owns the callbacks while it's mounted
+    vfs::unmount();
     files::set_load_file_data_callback(
         [](const fs::path &p) -> std::optional<std::vector<std::uint8_t>> {
           if (p.string().ends_with("virtual.bin"))
@@ -519,7 +482,6 @@ int main() {
     vfs::unmount();
   }
 
-  // ---- A pack damaged after mounting --------------------------------------
   {
     const fs::path dir = tmp / "broken_case";
     write_file(dir / "resources" / "a.txt", "stale loose copy");

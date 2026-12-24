@@ -1,26 +1,9 @@
 #!/usr/bin/env python3
-"""Pack a resource tree into an APAK pack, or append one to a binary copy.
+"""Pack a resource tree into APAK v1, exactly as asset_pack.h reads it.
 
-This writes exactly the format src/plugins/asset_pack.h reads: APAK v1,
-little-endian, an index and then file bytes with offsets relative to the
-start of the pack. A plain pack carries no footer. An appended pack gets a
-24-byte footer directly after it saying where the pack starts and how long
-it is, which is how the runtime finds an overlay inside a larger file even
-when a signer appends its own bytes afterwards.
-
-Keys are paths relative to --root, sorted, with forward slashes. That
-choice decides what your loads look like, so make it deliberately. A game
-that loads "resources/levels/a.json" wants
-
-    pack_assets.py pack --root . --output assets.pak resources
-
-while a game whose loose root is the resource folder itself wants
---root resources. Nothing here guesses a directory name.
-
-There's no compression and there are no timestamps, because APAK has
-neither. The same tree always produces the same bytes. Empty directories
-don't survive, since the format only stores files; the runtime still sees
-empty directories on the loose side.
+Keys are sorted paths relative to --root, so choose it to match your loads:
+pack_assets.py pack --root . --output assets.pak resources. Plain packs have
+no footer; appended packs get the 24-byte footer readers tail-scan for.
 """
 
 from __future__ import annotations
@@ -64,18 +47,11 @@ def normalize_key(raw: str) -> str | None:
     return "/".join(parts) or None
 
 
-def _inside(root: Path, path: Path) -> bool:
-    return path == root or root in path.parents
 
 
 def collect(root: Path, selected: list[str], excludes: list[str],
             skip: set[Path]) -> list[tuple[str, Path]]:
-    """Resolve the selection to sorted (key, file) pairs under root.
-
-    Symlinked files are followed only when their target stays inside the
-    root, and symlinked directories are refused outright, since walking
-    them can cycle and quietly pull in a tree nobody named.
-    """
+    """Sorted (key, file) pairs; symlinked directories are refused."""
     root = root.resolve()
     if not root.is_dir():
         raise PackError(f"root {root} is not a directory")
@@ -83,12 +59,11 @@ def collect(root: Path, selected: list[str], excludes: list[str],
 
     def add(path: Path) -> None:
         resolved = path.resolve()
-        if not _inside(root, resolved):
+        if not resolved.is_relative_to(root):
             raise PackError(f"{path} resolves outside the root")
         if resolved in skip:
             return
-        # Key from the path as selected, not the resolved target, so a
-        # symlink keeps the name the game loads it by.
+        # Selected path, not target: symlinks keep their loaded name.
         try:
             relative = path.absolute().relative_to(root)
         except ValueError:
@@ -118,7 +93,7 @@ def collect(root: Path, selected: list[str], excludes: list[str],
         if start.is_file() or start.is_symlink():
             add(start)
             continue
-        if not _inside(root, start.resolve()):
+        if not start.resolve().is_relative_to(root):
             raise PackError(f"{item} resolves outside the root")
         for dirpath, dirnames, filenames in os.walk(start):
             dirnames.sort()
@@ -135,17 +110,10 @@ def collect(root: Path, selected: list[str], excludes: list[str],
     return sorted(found.items())
 
 
-def pack_length(entries: list[tuple[str, int]]) -> int:
-    return 12 + sum(4 + len(key.encode()) + 16 + size for key, size in entries)
 
 
 def write_pack(out, files: list[tuple[str, Path]]) -> int:
-    """Stream one APAK body to out and return its length.
-
-    Sizes come from a stat before the index is written, so each file has to
-    produce exactly that many bytes afterwards. A tree that changes mid-pack
-    fails instead of producing a pack whose index lies.
-    """
+    """Stream one APAK body; a file changing size mid-pack fails."""
     sizes = []
     for key, path in files:
         if len(key.encode()) > 0xFFFFFFFF:
@@ -163,10 +131,7 @@ def write_pack(out, files: list[tuple[str, Path]]) -> int:
     for (key, path), size in zip(files, sizes):
         copied = 0
         with path.open("rb") as src:
-            while True:
-                chunk = src.read(min(CHUNK, size - copied) if size > copied else 1)
-                if not chunk:
-                    break
+            while chunk := src.read(CHUNK):
                 copied += len(chunk)
                 if copied > size:
                     raise PackError(f"{key} grew while it was being packed")
@@ -177,12 +142,7 @@ def write_pack(out, files: list[tuple[str, Path]]) -> int:
 
 
 def read_index(path: Path) -> tuple[int, int, bool, list[tuple[str, int, int]]]:
-    """(pack_offset, pack_length, has_footer, [(key, offset, size)]).
-
-    Mirrors the C++ reader's checks so `list` refuses the same files the
-    runtime would, including a footer whose bounds don't land on an APAK
-    header.
-    """
+    """(offset, length, has_footer, entries), with the C++ reader's checks."""
     data_size = path.stat().st_size
     with path.open("rb") as f:
         def parse(offset: int, length: int):
@@ -257,19 +217,11 @@ def read_index(path: Path) -> tuple[int, int, bool, list[tuple[str, int, int]]]:
         return 0, data_size, False, entries
 
 
-def has_pack(path: Path) -> bool:
-    try:
-        read_index(path)
-    except (PackError, OSError, struct.error):
-        return False
-    return True
 
 
 def cmd_pack(args: argparse.Namespace) -> int:
     output = Path(args.output)
-    # The output may sit inside the tree being packed. Excluding it by
-    # resolved path, and writing through a temp file beside it, keeps a
-    # rerun from packing yesterday's pack into today's.
+    # Output may sit inside the tree; exclude it and write via a temp file.
     files = collect(Path(args.root), args.paths, args.exclude,
                     {output.resolve()} if output.exists() else set())
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -290,7 +242,11 @@ def cmd_append(args: argparse.Namespace) -> int:
     target = Path(args.target)
     if not target.is_file():
         raise PackError(f"{target} does not exist; append to a copy of the binary")
-    if has_pack(target):
+    try:
+        read_index(target)
+    except (PackError, OSError, struct.error):
+        pass
+    else:
         raise PackError(f"{target} already carries a pack; start from a fresh copy")
     files = collect(Path(args.root), args.paths, args.exclude,
                     {target.resolve()})

@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for pack_assets, against temporary resource trees.
-
-The golden pack here is the same one tests/vfs_overlay_test.cpp holds the
-C++ writer to, which is what keeps the two writers byte-identical rather
-than merely similar.
-Run: python3 -m unittest test_pack_assets (in tools/).
-"""
+"""pack_assets tests. Run: python3 -m unittest test_pack_assets (in tools/)."""
 
 from __future__ import annotations
 
@@ -22,15 +16,10 @@ sys.path.insert(0, str(TOOLS))
 
 import pack_assets  # noqa: E402
 
-GOLDEN = bytes([
-    0x41, 0x50, 0x41, 0x4B, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
-    0x05, 0x00, 0x00, 0x00, 0x61, 0x2E, 0x74, 0x78, 0x74, 0x42, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x09, 0x00, 0x00, 0x00, 0x64, 0x69, 0x72, 0x2F, 0x62, 0x2E, 0x62,
-    0x69, 0x6E, 0x47, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x68, 0x65, 0x6C, 0x6C, 0x6F, 0x00,
-    0xFF, 0x0A,
-])
+GOLDEN = bytes.fromhex(
+    "4150414b010000000200000005000000612e747874420000000000000005000000000000"
+    "00090000006469722f622e62696e4700000000000000030000000000000068656c6c"
+    "6f00ff0a")  # same bytes as the C++ test
 
 
 class PackAssetsTests(unittest.TestCase):
@@ -83,7 +72,7 @@ class PackAssetsTests(unittest.TestCase):
             runs.append(out.read_bytes())
         self.assertEqual(runs[0], runs[1])
         _, _, footer, entries = pack_assets.read_index(out)
-        self.assertFalse(footer)  # a plain pack carries no footer
+        self.assertFalse(footer)
         self.assertEqual([e[0] for e in entries], ["resources/a.txt"])
 
     def test_excludes_and_empty_files(self) -> None:
@@ -119,7 +108,6 @@ class PackAssetsTests(unittest.TestCase):
         self.assertIn(f"embedded at {len(prefix)}", listed.stdout)
         self.assertIn("resources/a.txt", listed.stdout)
 
-        # Bytes a signer appends afterwards don't hide the footer.
         with binary.open("ab") as f:
             f.write(b"s" * 4096)
         self.assertEqual(pack_assets.read_index(binary)[3][0][0],
@@ -133,14 +121,10 @@ class PackAssetsTests(unittest.TestCase):
         self.write("resources/a.txt", "a")
         outside = Path(self.tmp.name) / "outside.txt"
         outside.write_text("outside")
-        with self.assertRaises(pack_assets.PackError):
-            pack_assets.collect(self.root, ["../outside.txt"], [], set())
-        with self.assertRaises(pack_assets.PackError):
-            pack_assets.collect(self.root, ["/etc/hosts"], [], set())
-        with self.assertRaises(pack_assets.PackError):
-            pack_assets.collect(self.root, ["nope"], [], set())
-        with self.assertRaises(pack_assets.PackError):
-            pack_assets.collect(self.root, [], ["*"], set())
+        for paths, excludes in [(["../outside.txt"], []), (["/etc/hosts"], []),
+                                (["nope"], []), ([], ["*"])]:
+            with self.assertRaises(pack_assets.PackError):
+                pack_assets.collect(self.root, paths, excludes, set())
 
         try:
             os.symlink(outside, self.root / "resources" / "escape.txt")

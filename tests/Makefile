@@ -778,9 +778,7 @@ $(OUT)/files_e2e_temp_roots_test: ../src/plugins/files.cpp
 $(OUT)/files_e2e_tmpdir_env_test: ../src/plugins/files.cpp
 $(OUT)/files_cache_path_test: ../src/plugins/files.cpp
 $(OUT)/files_documents_test: ../src/plugins/files.cpp
-# The overlay core builds without a graphics backend, so a none or sokol
-# consumer can't lose it to a raylib-only compile. The callbacks get their
-# own raylib test.
+# Overlay core on none, so it can't become raylib-only.
 $(OUT)/vfs_overlay_test: ../src/plugins/files.cpp
 $(OUT)/vfs_overlay_test: CXXFLAGS_T = $(CXXFLAGS) -DAFTER_HOURS_USE_NONE
 $(OUT)/vfs_raylib_callbacks_test: ../src/plugins/files.cpp
