@@ -30,11 +30,7 @@
 namespace afterhours {
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-// Defined in drawing_helpers.h. RenderConnectedGamepads is the only
-// drawing this header does, and it should not buy every backend drawing
-// body for one line of text. A TU that odr-uses that system includes
-// drawing_helpers.h, the same bargain texture_manager.h makes for
-// draw_texture_pro.
+// Defined in drawing_helpers.h; odr-users include it.
 void draw_text(const char *content, float x, float y, float font_size,
                ColorType color);
 #endif

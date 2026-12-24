@@ -14,10 +14,7 @@
 #include "graphics_types.h"
 
 #ifdef AFTER_HOURS_USE_RAYLIB
-// rlgl stays here rather than in graphics_types.h: only backend bodies
-// call it, and a shader pointer should not parse the GL layer. raylib.h
-// already arrived with the types, so rlgl's own typedefs stay out.
-#if defined(__has_include)
+// rlgl stays here: only backend bodies call it.
 #if __has_include(<rlgl.h>)
 namespace raylib {
 #include <rlgl.h>
@@ -28,11 +25,6 @@ namespace raylib {
 } // namespace raylib
 #else
 #error "raylib headers not found"
-#endif
-#else
-namespace raylib {
-#include <rlgl.h>
-} // namespace raylib
 #endif
 #endif // AFTER_HOURS_USE_RAYLIB
 

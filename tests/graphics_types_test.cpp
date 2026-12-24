@@ -1,6 +1,4 @@
-// A shader pointer, a blend mode, a camera, and a Config, without any
-// backend drawing body. ui/components.h is in the TU on purpose: it was
-// the header paying for drawing_helpers.h to name the first two.
+// Graphics types without backend bodies; components.h was the payer.
 
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
@@ -16,17 +14,9 @@
 
 using namespace afterhours;
 
-static int checks = 0;
-static int failures = 0;
-
-static void check(bool cond, const char *expr, int line) {
-  checks++;
-  if (!cond) {
-    failures++;
-    std::fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-  }
-}
-#define CHECK(expr) check((expr), #expr, __LINE__)
+static int checks = 0, failures = 0;
+#define CHECK(e) do { ++checks; if (!(e)) { ++failures; \
+  std::fprintf(stderr, "  FAIL: %s  (line %d)\n", #e, __LINE__); } } while (0)
 
 int main() {
   graphics::Config config;
@@ -60,7 +50,6 @@ int main() {
   static_assert(std::is_same_v<decltype(has_shader.shader),
                                graphics::ShaderType *>);
 
-  // Context was the other drawing_helpers.h passenger.
   ui::UIContext<ui::DefaultAction> context;
   context.screen_width = 640.f;
   CHECK(context.screen_width == 640.f);

@@ -1,11 +1,6 @@
 #pragma once
 
-// Graphics value types and handles, without a drawing body in sight.
-// A widget that points at a shader, a component that carries a blend
-// mode, and a game that fills in a Config all need these names; none of
-// them needs three thousand lines of backend drawing helpers to get them.
-// graphics_common.h builds the backend concepts on top, drawing_helpers.h
-// builds the calls, and both keep re-exporting everything here.
+// Graphics types/handles without drawing bodies; re-exported above.
 
 #include "config.h"
 
@@ -47,7 +42,6 @@ enum class TraceLogLevel {
 
 #ifdef AFTER_HOURS_USE_RAYLIB
 
-#if defined(__has_include)
 #if __has_include(<raylib.h>)
 namespace raylib {
 #include <raylib.h>
@@ -58,11 +52,6 @@ namespace raylib {
 } // namespace raylib
 #else
 #error "raylib headers not found"
-#endif
-#else
-namespace raylib {
-#include <raylib.h>
-} // namespace raylib
 #endif
 
 namespace afterhours::graphics {
@@ -123,10 +112,7 @@ struct ShaderType {
 
 #ifndef AFTER_HOURS_USE_RAYLIB
 namespace afterhours::graphics {
-// The platform APIs used to own the camera, which meant naming one cost a
-// whole backend. Raylib keeps its own type above; this is the same four
-// fields sokol always had, and none and PSX gain a camera they can at
-// least describe.
+// Sokol's four camera fields; none/PSX can describe one too.
 struct CameraVec2 {
   float x, y;
 };
