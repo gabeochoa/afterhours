@@ -1,15 +1,4 @@
-// Mixed-direction labels on headless Metal, with a real font.
-//
-// bidi_test holds the algorithm to exact strings and x positions, but a
-// recording backend can't show that the glyphs landed there, or that the
-// face has them at all. This renders coloured runs through both UI
-// renderers and reads the ink back: English, Arabic and English again have
-// to come out in that order across the row, and an Arabic paragraph has to
-// put its first words at the right.
-//
-// Arial is the system face with Latin, Hebrew, Arabic and the presentation
-// forms in one file. The cmap gets checked before anything is asserted, so
-// a machine without the coverage skips instead of grading tofu.
+// Headless Metal with Arial; cmap coverage is checked before asserting ink.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -23,7 +12,6 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -45,8 +33,6 @@ bool covered() {
       return cp >= r.first && cp <= r.second;
     });
   };
-  // Latin, Hebrew, Arabic, a presentation form, the lam-alef ligature and
-  // Arabic-Indic digits.
   for (uint32_t cp : {0x41u, 0x5D0u, 0x5E9u, 0x645u, 0x661u, 0xFEE1u,
                       0xFEFBu, 0xFE8Eu})
     if (!has(cp))
@@ -157,7 +143,6 @@ TEST(english_arabic_english_lands_in_that_order) {
     CHECK(red.count > 200 && green.count > 200 && blue.count > 200);
     CHECK(red.right < green.left + 4);
     CHECK(green.right < blue.left + 4);
-    // One row, so the Arabic isn't sitting on a line of its own.
     CHECK(std::abs(green.top - red.top) < 40);
   }
 }
@@ -192,8 +177,6 @@ TEST(hebrew_draws_and_a_wrapped_paragraph_keeps_its_rows) {
   CHECK(red.right < green.left + 4);
   CHECK(green.right < blue.left + 4);
 
-  // Wrapped: the first words are on the first row in both renderers, which
-  // reversing the paragraph before wrapping would not manage.
   for (bool batched : {false, true}) {
     const Frame frame =
         render(batched,

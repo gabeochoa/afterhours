@@ -377,11 +377,7 @@ inline void apply_label(HasUIContext auto &ctx, Entity &entity,
   // Tokens become runs here, where the colour is resolved and the
   // pseudo-locale has already had its say, so a doubled or mirrored
   // sentence carries its watermelons with it.
-  //
-  // Nothing shapes or reorders here any more. HasLabel keeps the text as it
-  // was written, because order is a property of a laid-out row, and a label
-  // that arrived pre-reversed couldn't wrap, couldn't be searched and
-  // couldn't put a caret anywhere meaningful. Layout orders the rows.
+  // HasLabel stays logical; layout orders each row.
   if (config.rich_label) {
     auto spans = parse_inline_text(
         lbl.label, lbl.explicit_text_color.value_or(ctx.theme.font));

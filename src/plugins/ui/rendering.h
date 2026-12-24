@@ -1268,9 +1268,7 @@ static inline bool draw_text_in_rect(
     // split and, with a pinned font size, decides whether the text fits.
     float line_height_px = 0.0f, TextEffects effects = {},
     TextDirection direction = TextDirection::Auto,
-    // True when layout already ordered this row, which is the per-line and
-    // per-run calls below. Ordering a visual row again would reverse it.
-    bool already_visual = false) {
+    bool already_visual = false) { // ordering a visual row again reverses it
   if (!effects.shadow.has_value())
     effects.shadow = shadow;
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
@@ -1421,8 +1419,6 @@ static inline bool draw_text_in_rect(
   const float center_y = (rot_center_x != 0.f || rot_center_y != 0.f)
                              ? rot_center_y
                              : rect.y + rect.height / 2.f;
-  // One row, so ordering it here is ordering the line. The ellipsis went on
-  // in logical text first, which is what puts its dots at the reading end.
   const std::string visual =
       already_visual ? render_text : bidi::visual_text(render_text, direction);
   text_effect::draw_layers(fm.get_active_font(), visual,
@@ -3291,10 +3287,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
           }
         }
 
-        // Units still index the logical string and march left to right, so a
-        // line layout had to reorder would animate its letters in reading
-        // order across the wrong places. Skip the motion, as wrapped text
-        // already does, rather than draw the sentence backwards.
+        // Per-unit motion indexes logical text, so reordered rows skip it.
         const bool reordered =
             bidi::needs_ordering(hasLabel.label, hasLabel.text_direction);
         if ((wrapped || reordered) && entity.template has<HasTextUnitMotion>()) {

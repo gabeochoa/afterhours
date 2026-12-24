@@ -1,16 +1,5 @@
-// bidi_test.cpp
-// Mixed-direction text: the implicit UAX #9 rules a line at a time, and the
-// paths that have to agree with them.
-//
-// Most cases measure ten pixels a codepoint, so every x below is arithmetic.
-// The renderer cases at the end use the harness stub instead, which charges
-// a byte, and assert on what was drawn rather than on widths.
-//
-// The expected Arabic is presentation forms in visual order, which is what a
-// font atlas needs. Pasting one of those literals into an editor that does
-// its own bidi will show it reversed again; that's the editor being helpful,
-// not the literal being wrong.
-
+// Ten pixels a codepoint unless noted; Arabic literals are visual-order
+// presentation forms, so a bidi-aware editor may display them reversed.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/ui/curved_text.h>
@@ -36,6 +25,7 @@ float measure(const std::string &s) {
       n++;
   return static_cast<float>(n) * 10.f;
 }
+float measure_view(std::string_view s) { return measure(std::string(s)); }
 float measure_w(const std::string &s, colors::FontWeight) { return measure(s); }
 Vector2Type measure2d(const std::string &s) { return {measure(s), 20.f}; }
 
@@ -79,14 +69,11 @@ TEST(the_first_strong_character_picks_the_paragraph) {
   CHECK(bidi::paragraph_direction("123 !?") == TextDirection::LeftToRight);
   CHECK(bidi::paragraph_direction("مرحبا", TextDirection::LeftToRight) ==
         TextDirection::LeftToRight);
-  // An override is for the field the app already knows about, so English in
-  // it still puts its punctuation at the reading end.
   CHECK(visual("hello!", TextDirection::RightToLeft) == "!hello");
   CHECK(visual("مرحبا!", TextDirection::LeftToRight) == "ﺎﺒﺣﺮﻣ!");
 }
 
 TEST(one_arabic_word_no_longer_turns_a_label_around) {
-  // The reported case. Word reversal put "tonight" at the left.
   CHECK(visual("Deploy مرحبا بالعالم tonight") ==
         "Deploy ﻢﻟﺎﻌﻟﺎﺑ ﺎﺒﺣﺮﻣ tonight");
   CHECK(visual("مرحبا Deploy الليلة") == "ﺔﻠﻴﻠﻟﺍ Deploy ﺎﺒﺣﺮﻣ");
@@ -97,34 +84,24 @@ TEST(hebrew_reads_the_way_it_was_written) {
   CHECK(visual("שלום") == "םולש");
   CHECK(visual("Say שלום עולם now") == "Say םלוע םולש now");
   CHECK(visual("שלום עולם") == "םלוע םולש");
-  // Points ride on their letter instead of reversing away from it.
   const auto line = bidi::order_line("שָׁלוֹם");
   CHECK(line.clusters.size() == 4);
   CHECK(line.clusters.back().logical_begin == 0);
 }
 
 TEST(numbers_keep_their_own_order_inside_a_sentence) {
-  // No strong character, so nothing reverses. The old shaper reversed these
-  // because is_arabic covered the whole block.
   CHECK(visual("١٢٣") == "١٢٣");
   CHECK(visual("123") == "123");
   CHECK(visual("عندي ١٢٣ كتاب") == "ﺏﺎﺘﻛ ١٢٣ ﻱﺪﻨﻋ");
-  // W2 makes the number Arabic, W4 keeps its point inside it.
   CHECK(visual("الإصدار 3.14 جاهز") == "ﺰﻫﺎﺟ 3.14 ﺭﺍﺪﺻﻹﺍ");
-  CHECK(visual("אבג 123 דהו").find("123") != std::string::npos);
   CHECK(visual("אבג 123 דהו") == "והד 123 גבא");
-  // A percent sign isn't part of an Arabic number, so it lands where Arabic
-  // readers expect it rather than where English would put it.
   CHECK(visual("اكتمل 50% الآن") == "ﻥﻵﺍ %50 ﻞﻤﺘﻛﺍ");
   CHECK(visual("abc 123 مرحبا") == "abc 123 ﺎﺒﺣﺮﻣ");
 }
 
 TEST(paths_parentheticals_and_brackets_survive) {
   CHECK(visual("افتح src/ui/label.h الآن") == "ﻥﻵﺍ src/ui/label.h ﺢﺘﻓﺍ");
-  // Brackets around Arabic in an English line stay where English put them.
   CHECK(visual("abc (مرحبا) def") == "abc (ﺎﺒﺣﺮﻣ) def");
-  // In an Arabic line they take an odd level, and mirroring is what stops
-  // the pair drawing inside out.
   const std::string rtl = visual("مرحبا (2026) الليلة");
   CHECK(rtl == "ﺔﻠﻴﻠﻟﺍ (2026) ﺎﺒﺣﺮﻣ");
   const auto line = bidi::order_line("مرحبا (2026) الليلة");
@@ -137,23 +114,16 @@ TEST(paths_parentheticals_and_brackets_survive) {
 }
 
 TEST(shaping_still_joins_and_a_pure_run_still_works) {
-  // Hanabi's preview hands shape_arabic one Arabic run at a time and draws
-  // what comes back. That contract didn't change.
   CHECK(shape_arabic("سلام") == "ﻡﻼﺳ");
   CHECK(shape_arabic("home") == "home");
-  // Lam-alef is one glyph covering two letters, and the cluster says so.
   const auto line = bidi::order_line("سلام");
   CHECK(line.clusters.size() == 3);
   CHECK(line.clusters[1].logical_begin == 2);
   CHECK(line.clusters[1].logical_end == 6);
-  // Shaped text measured again is the same text, which is what lets
-  // measurement shape without caring who got there first.
   CHECK(shape_arabic_logical(shape_arabic_logical("السلام")) ==
         shape_arabic_logical("السلام"));
   CHECK(measure(shape_arabic_logical("سلام")) == 30.f);
-  // Controls ride along without reordering anything.
   CHECK(visual("abc\u202Edef") == "abc\u202Edef");
-  // A flag is one cluster, so a click can't land inside it.
   const auto flag = bidi::order_line("a 🇺🇸 b");
   CHECK(flag.clusters.size() == 5);
   CHECK(flag.clusters[2].logical_begin == 2 && flag.clusters[2].logical_end == 10);
@@ -168,8 +138,6 @@ TEST(wrapping_decides_rows_before_anything_reorders_them) {
     CHECK(wide[1] == "ﻢﻟﺎﻌﻟﺎﺑ tonight");
     CHECK(wide[2] == "again");
   }
-  // Narrower, the same paragraph takes four rows and no row borrows a word
-  // from the next one. Reversing first would wrap a different string.
   const auto narrow = uid::wrap_text_to_width(text, 120.f, measure);
   CHECK(narrow.size() == 4);
   if (narrow.size() == 4) {
@@ -177,7 +145,6 @@ TEST(wrapping_decides_rows_before_anything_reorders_them) {
     CHECK(narrow[1] == "ﻢﻟﺎﻌﻟﺎﺑ");
     CHECK(narrow[2] == "tonight");
   }
-  // Ranges stay logical for an editor, and reconstruct the source words.
   const auto ranges = uid::wrap_lines(text, 180.f, measure);
   CHECK(ranges.size() == 3);
   if (ranges.size() == 3) {
@@ -191,8 +158,6 @@ TEST(wrapping_decides_rows_before_anything_reorders_them) {
 }
 
 TEST(a_wrapped_row_keeps_its_paragraphs_direction) {
-  // The second row starts with a path. On its own it looks English, and
-  // that's exactly the row a per-row guess gets backwards.
   const std::string text = "مرحبا بالعالم src/ui/label.h الآن جاهز";
   const auto lines = uid::wrap_text_to_width(text, 200.f, measure);
   CHECK(lines.size() == 3);
@@ -201,7 +166,6 @@ TEST(a_wrapped_row_keeps_its_paragraphs_direction) {
     CHECK(lines[1] == "ﻥﻵﺍ src/ui/label.h");
     CHECK(lines[2] == "ﺰﻫﺎﺟ");
   }
-  // Hard breaks are separate paragraphs, so the second one gets its own say.
   const auto hard = uid::wrap_text_to_width("مرحبا Deploy\nDeploy مرحبا", 1e9f,
                                             measure);
   CHECK(hard.size() == 2);
@@ -216,11 +180,9 @@ TEST(styled_runs_carry_levels_and_logical_bytes) {
                                    span("مرحبا بالعالم", {0, 255, 0, 255}),
                                    span(" tonight", {0, 0, 255, 255})};
   const auto lines = uid::wrap_runs_to_width(runs, 1e9f, measure_w);
-  CHECK(lines.size() == 1);
-  if (lines.size() != 1 || lines[0].size() != 3) {
-    CHECK(lines.size() == 1 && lines[0].size() == 3);
+  CHECK(lines.size() == 1 && lines[0].size() == 3);
+  if (lines.size() != 1 || lines[0].size() != 3)
     return;
-  }
   const auto &line = lines[0];
   CHECK(line[0].text == "Deploy " && line[0].bidi_level == 0);
   CHECK(line[1].text == "ﻢﻟﺎﻌﻟﺎﺑ ﺎﺒﺣﺮﻣ" && line[1].bidi_level == 1);
@@ -229,7 +191,6 @@ TEST(styled_runs_carry_levels_and_logical_bytes) {
   CHECK(line[1].logical() == "مرحبا بالعالم");
   CHECK(line[2].text == " tonight");
   CHECK(line[0].paragraph_direction == TextDirection::LeftToRight);
-  // Offsets and the clipboard still talk about the source.
   CHECK(ts::joined_text(lines) == "Deploy مرحبا بالعالم tonight");
   CHECK(ts::substring(lines, ts::Range{7, 17}) == "مرحبا");
   CHECK(ts::visual_line_text(line) == "Deploy ﻢﻟﺎﻌﻟﺎﺑ ﺎﺒﺣﺮﻣ tonight");
@@ -249,11 +210,8 @@ TEST(an_inline_object_takes_its_side_from_the_sentence) {
     if (lines[0][i].object)
       object = i;
   CHECK(object > 0 && object < lines[0].size() - 1);
-  // The sentence reads right to left, so the last run is its first words and
-  // they say which bytes they came from.
   CHECK(lines[0].back().logical_begin == 0);
   CHECK(lines[0][object].logical() == kInlineObjectText);
-  // shape_spans is the spelling apps already had, and it agrees.
   const auto shaped = shape_spans(spans);
   CHECK(shaped.size() == lines[0].size());
   CHECK(shaped.back().text == lines[0].back().text);
@@ -263,18 +221,14 @@ TEST(hit_testing_and_the_caret_read_the_visual_row) {
   const std::string text = "abc שלום def";
   const auto line = bidi::order_line(text);
   CHECK(line.visual_text() == "abc םולש def");
-  // The Hebrew occupies x 40..80. Its left edge is the END of the word.
   CHECK(bidi::offset_at_x(line, 41.f, measure) == 12);
   CHECK(bidi::offset_at_x(line, 79.f, measure) == 4);
   CHECK(bidi::offset_at_x(line, 0.f, measure) == 0);
   CHECK(bidi::offset_at_x(line, 500.f, measure) == text.size());
-  // A caret sits where the next character will appear, which in Hebrew is
-  // the right edge of the letter it precedes.
   CHECK_APPROX(bidi::caret_x(line, 4, measure), 80.f);
   CHECK_APPROX(bidi::caret_x(line, 8, measure), 60.f);
   CHECK_APPROX(bidi::caret_x(line, 12, measure), 80.f); // the space after it
   CHECK_APPROX(bidi::caret_x(line, 0, measure), 0.f);
-  // Round trip away from direction boundaries, where there's one answer.
   for (size_t offset : {size_t{0}, size_t{1}, size_t{6}, size_t{8},
                         size_t{10}, size_t{14}, size_t{16}})
     CHECK(bidi::offset_at_x(line, bidi::caret_x(line, offset, measure),
@@ -285,9 +239,6 @@ TEST(hit_testing_and_the_caret_read_the_visual_row) {
 TEST(a_selection_can_cover_two_stretches_of_one_row) {
   const std::string text = "abc שלום def";
   const auto line = bidi::order_line(text);
-  // From the middle of the Hebrew to the end: the Hebrew taken sits at the
-  // left of its run, the English after it at the right of the row, and the
-  // letters between them weren't selected.
   const auto bands = bidi::selection_rects(line, 6, text.size(), {0, 0},
                                            20.f, measure);
   CHECK(bands.size() == 2);
@@ -312,7 +263,6 @@ TEST(selection_over_wrapped_lines_stays_in_source_offsets) {
       uid::wrap_runs_to_width({span(text)}, 1e9f, measure_w);
   CHECK(lines.size() == 2);
   CHECK(ts::joined_text(lines) == text);
-  // A point inside the Hebrew on row 0, and a band on row 1.
   CHECK(ts::byte_offset_at(lines, {41.f, 5.f}, 20.f, measure) == 12);
   const auto bands = ts::selection_rects(lines, ts::Range{6, 16}, {0, 0},
                                          20.f, measure);
@@ -328,26 +278,18 @@ TEST(the_editor_cache_orders_rows_it_wrapped) {
   const std::string text = "مرحبا بالعالم src/ui/label.h الآن جاهز";
   ti::TextLayoutCache cache;
   cache.rebuild(text, 200.f, 20.f,
-                [](std::string_view s) { return measure(std::string(s)); });
+                measure_view);
   CHECK(cache.line_count() == 3);
   if (cache.line_count() != 3)
     return;
-  // Same rows the renderer wraps to, and the middle one still knows it's in
-  // an Arabic paragraph.
   CHECK(cache.bidi_line(text, 1).visual_text() == "ﻥﻵﺍ src/ui/label.h");
   CHECK(cache.bidi_line(text, 1).direction == TextDirection::RightToLeft);
-  // A click at the far left of that row lands at the end of its Arabic, not
-  // at the start of the path.
   const size_t at = ti::offset_at_point(cache, text, {1.f, 25.f}, 20.f,
-                                        [](std::string_view s) {
-                                          return measure(std::string(s));
-                                        });
+                                        measure_view);
   CHECK(at == cache.line(1).end_offset());
   const auto bands = ti::selection_rects(cache, text, cache.line(1).source_offset,
                                          cache.line(1).end_offset(), {0, 0},
-                                         20.f, [](std::string_view s) {
-                                           return measure(std::string(s));
-                                         });
+                                         20.f, measure_view);
   CHECK(bands.size() == 1);
   if (bands.size() == 1) {
     CHECK_APPROX(bands[0].y, 20.f);
@@ -357,15 +299,12 @@ TEST(the_editor_cache_orders_rows_it_wrapped) {
 
 TEST(up_and_down_keep_the_visual_column) {
   ti::HasTextAreaState state{std::string("abc שלום def\n0123456789ab")};
-  const auto m = [](std::string_view s) { return measure(std::string(s)); };
-  state.layout_cache.rebuild(state.text(), 0.f, 20.f, m);
+  state.layout_cache.rebuild(state.text(), 0.f, 20.f, measure_view);
   CHECK(state.layout_cache.line_count() == 2);
-  // Byte 8 is mid-Hebrew and draws at x 60, so straight down is the byte at
-  // x 60 of the next row. A logical prefix width would have said x 80.
   state.cursor_position = 8;
-  ti::move_cursor_visual_row(state, 1, m);
+  ti::move_cursor_visual_row(state, 1, measure_view);
   CHECK(state.cursor_position == 23);
-  ti::move_cursor_visual_row(state, -1, m);
+  ti::move_cursor_visual_row(state, -1, measure_view);
   CHECK(state.cursor_position == 8);
 }
 
@@ -396,8 +335,6 @@ TEST(plain_text_lays_out_exactly_as_it_did) {
   CHECK(runs[0][0].logical_text.empty());
   CHECK(runs[0][0].logical_begin == 0 && runs[0][1].logical_begin == 4);
 }
-
-// --- Both renderers ---------------------------------------------------------
 
 namespace {
 
@@ -454,9 +391,6 @@ TEST(both_renderers_draw_the_same_mixed_line) {
 }
 
 TEST(both_renderers_wrap_before_they_reorder) {
-  // The harness stub charges ten pixels a byte at this size, and shaped
-  // Arabic is three bytes a letter, so the box below is wide in stub terms
-  // and narrow in words.
   for (bool batched : {false, true}) {
     ImmTestHarness h;
     div(h.context(), mk(h.root(), 0),
@@ -468,9 +402,6 @@ TEST(both_renderers_wrap_before_they_reorder) {
       h.render();
     const auto calls = h.drawn("text");
     CHECK(calls.size() >= 3);
-    // Rows as drawn, runs put back in the order they landed on the row. The
-    // batched path splits a mixed row into runs and the immediate one draws
-    // it as a string, and neither is the claim.
     std::vector<std::pair<float, std::vector<const DrawCall *>>> rows;
     for (const auto &c : calls) {
       if (rows.empty() || rows.back().first != c.rect.y)
@@ -516,7 +447,6 @@ TEST(a_styled_label_draws_its_runs_in_visual_order) {
     CHECK(calls.size() == 3);
     if (calls.size() != 3)
       continue;
-    // Paint order isn't the claim: where they landed is.
     std::vector<const DrawCall *> by_x;
     for (const auto &c : calls)
       by_x.push_back(&c);
@@ -546,7 +476,6 @@ TEST(the_direction_override_reaches_the_renderer) {
       joined += d;
     CHECK(joined == "!hello");
   }
-  // And through apply_overrides, which is the list config_size_test guards.
   ComponentConfig base;
   const auto merged = base.apply_overrides(
       ComponentConfig{}.with_text_direction(TextDirection::RightToLeft));
@@ -557,15 +486,15 @@ TEST(a_selectable_label_selects_what_it_drew) {
   const std::string text = "abc שלום def";
   ti::TextLayoutCache cache;
   cache.rebuild(text, 1e9f, 20.f,
-                [](std::string_view s) { return measure(std::string(s)); });
+                measure_view);
   const size_t at = selectable_text::offset_at(
       cache, text, {41.f, 5.f}, 20.f, TextAlignment::Left, 400.f,
-      [](const std::string &s) { return measure(s); });
+      measure);
   CHECK(at == 12);
   const auto bands = selectable_text::selection_rects(
       cache, text, ts::Range{6, text.size()}, {0, 0}, 20.f,
       TextAlignment::Left, 400.f,
-      [](const std::string &s) { return measure(s); });
+      measure);
   CHECK(bands.size() == 2);
 }
 
@@ -577,7 +506,6 @@ TEST(curved_text_goes_around_the_arc_in_visual_order) {
   if (glyphs.size() == 7) {
     CHECK(glyphs.front().text == "a");
     CHECK(glyphs.back().text == "b");
-    // Lam-alef is one glyph whose span covers both letters.
     CHECK(glyphs[3].span.end - glyphs[3].span.begin == 4);
   }
 }

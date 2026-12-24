@@ -434,8 +434,6 @@ inline void move_cursor_visual_row(AnyTextAreaState auto &s, int delta,
   const size_t target = static_cast<size_t>(static_cast<int>(row) + delta);
 
   const std::string text = s.text();
-  // Visual x in, visual x out. Keeping a logical prefix width instead would
-  // send the caret to the mirror image of where it was on an Arabic row.
   const float want_x = ui::bidi::caret_x(cache.bidi_line(text, row),
                                          s.cursor_position, measure);
   s.cursor_position =

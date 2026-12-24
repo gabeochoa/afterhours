@@ -328,8 +328,6 @@ struct AutoLayout {
     float spacing = 1.f + label.letter_spacing;
 
     const auto measure_one = [&](const std::string &raw) -> Vector2Type {
-      // As it draws. Shaping text layout already shaped changes nothing, so
-      // a wrapped row and a single line can come through here alike.
       const std::string s = ui::shape_arabic_logical(raw);
       Vector2Type measured;
       if (external_measure_text)

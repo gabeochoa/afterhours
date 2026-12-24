@@ -1,38 +1,10 @@
 #pragma once
-
-// Mixed-direction text, ordered a laid-out line at a time.
-//
-// The old answer was word reversal in the Arabic shaper: one Arabic word
-// turned a whole label around, and Hebrew, which has no Arabic codepoint in
-// it, got no reordering at all and read backwards. Neither is a trade a chat
-// client can make, since the text is whatever somebody wrote.
-//
-// This is the implicit half of UAX #9. A paragraph gets its direction from
-// its first strong character (P2/P3) unless the caller says otherwise, and
-// then each line the wrapper produces runs the weak rules, the neutral
-// rules, the implicit levels, L1 and L2 on its own clusters. Per line rather
-// than per paragraph is deliberate: a transcript wraps, wraps again on a
-// resize, and draws an edited row as a label of its own, so a line has to be
-// reproducible from its own logical text plus its paragraph's direction or
-// the caret and the glyphs start describing different strings. The cost is
-// that a neutral sitting exactly on a soft break takes the line's context
-// instead of the paragraph's.
-//
-// What isn't here, and isn't half-done either: bracket-pair resolution
-// (N0), isolates, and explicit embeddings or overrides. Brackets are
-// ordinary neutrals that mirror when they land on an odd level, which gets
-// parentheticals right in the cases chat text actually produces and wrong
-// in some nested ones. The control codepoints classify as boundary neutrals
-// and ride on the cluster before them, so they neither reorder anything nor
-// disappear from the logical offsets.
-//
-// A line carries its clusters in visual order, each with the logical byte
-// range it came from. Measurement, drawing, hit testing, selection and the
-// caret all read that one answer, which is the whole point of putting the
-// algorithm where wrapping already lives.
+// Implicit UAX #9 per laid-out line; wrapping first decides rows logically.
+// A neutral on a soft break therefore takes line, not paragraph, context.
+// No N0 bracket pairs, isolates, or explicit embeddings/overrides; controls
+// ride the preceding cluster so logical offsets don't lose them.
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -49,13 +21,7 @@ namespace bidi {
 
 enum struct Class { L, R, AL, EN, ES, ET, AN, CS, NSM, BN, B, S, WS, ON };
 
-// Bidi classes for what the library can actually draw: Arabic, which it
-// shapes, Hebrew, the other right-to-left blocks beside them, and the
-// common punctuation, digits and marks that show up inside a sentence.
-// Everything else that's a letter is L, which is Unicode's own default for
-// most scripts, and symbols are ON. This isn't the full derived table, and
-// a script nobody here shapes may have a mark classed L; the mark still
-// rides on its base cluster, so it can't reorder away from it.
+// Partial UAX #9 table for drawable scripts; other letters default L.
 inline Class class_of(uint32_t cp) {
   const auto in = [cp](uint32_t a, uint32_t b) { return cp >= a && cp <= b; };
   if (cp < 0x80) {
@@ -101,7 +67,7 @@ inline Class class_of(uint32_t cp) {
       return Class::L;
     return Class::ON;
   }
-  // Marks first, since several of them sit inside a strong block.
+  // Marks first: several sit inside strong blocks.
   if (in(0x0300, 0x036F) || in(0x0483, 0x0489) || in(0x0591, 0x05BD) ||
       cp == 0x05BF || in(0x05C1, 0x05C2) || in(0x05C4, 0x05C5) ||
       cp == 0x05C7 || in(0x0610, 0x061A) || in(0x064B, 0x065F) ||
@@ -115,14 +81,10 @@ inline Class class_of(uint32_t cp) {
       in(0x302A, 0x302D) || in(0x3099, 0x309A) || in(0xFB1E, 0xFB1E) ||
       in(0xFE00, 0xFE0F) || in(0xFE20, 0xFE2F) || in(0xE0100, 0xE01EF))
     return Class::NSM;
-  // Hebrew.
   if (in(0x0590, 0x05FF))
     return Class::R;
   if (in(0xFB1D, 0xFB4F))
     return cp == 0xFB29 ? Class::ES : Class::R;
-  // Arabic, Syriac, Thaana and the blocks around them. Digits get their own
-  // classes because that's most of what the weak rules are for: Arabic-Indic
-  // digits are AN, and the extended ones Persian and Urdu use are EN.
   if (in(0x0600, 0x08FF) || in(0xFB50, 0xFDFF) || in(0xFE70, 0xFEFC)) {
     if (in(0x0600, 0x0605) || in(0x0660, 0x0669) || in(0x066B, 0x066C) ||
         cp == 0x06DD || in(0x0890, 0x0891) || cp == 0x08E2)
@@ -137,8 +99,6 @@ inline Class class_of(uint32_t cp) {
         cp == 0x06E9 || in(0x07F6, 0x07F9) || in(0xFD3E, 0xFD4F) ||
         cp == 0xFDCF || in(0xFDFD, 0xFDFF))
       return Class::ON;
-    // NKo, Samaritan and Mandaic are R rather than AL; the difference only
-    // shows up in whether a following European number becomes Arabic.
     if (in(0x07C0, 0x07FF) || in(0x0800, 0x085F))
       return Class::R;
     return Class::AL;
@@ -163,7 +123,6 @@ inline Class class_of(uint32_t cp) {
     return Class::ES;
   if (cp == 0x2070 || in(0x2074, 0x2079) || in(0x2080, 0x2089))
     return Class::EN;
-  // Fullwidth forms keep the class of the ASCII they mirror.
   if (in(0xFF01, 0xFF5E))
     return class_of(cp - 0xFF01 + '!');
   if (in(0xFFE0, 0xFFE1) || in(0xFFE5, 0xFFE6))
@@ -179,7 +138,7 @@ inline bool is_strong(Class c) {
   return c == Class::L || c == Class::R || c == Class::AL;
 }
 
-// P2/P3, with the caller's override winning outright.
+// UAX #9 P2/P3; caller override wins.
 inline TextDirection paragraph_direction(std::string_view paragraph,
                                          TextDirection override_ = TextDirection::Auto) {
   if (override_ != TextDirection::Auto)
@@ -194,10 +153,7 @@ inline TextDirection paragraph_direction(std::string_view paragraph,
   return TextDirection::LeftToRight;
 }
 
-// The hard-broken paragraph a byte offset sits in. Wrapping hands back line
-// ranges without saying which paragraph they came from, and the direction
-// has to come from the paragraph rather than the row: the second row of an
-// Arabic message may well start with a filename.
+// Direction comes from the paragraph, even if a row starts with a path.
 inline std::pair<size_t, size_t> paragraph_range(std::string_view text,
                                                  size_t pos) {
   pos = std::min(pos, text.size());
@@ -218,12 +174,7 @@ inline TextDirection direction_at(std::string_view text, size_t pos,
   return paragraph_direction(text.substr(begin, end - begin));
 }
 
-// Whether ordering could change anything. A left-to-right line with no
-// right-to-left character in it lays out exactly as it always has, and the
-// callers that sliced runs before this existed keep their own slicing for
-// it, so plain text doesn't move by a pixel or gain a draw call. Arabic-
-// Indic digits on their own don't qualify, which is the point: ١٢٣ has no
-// strong character in it and shouldn't reverse.
+// LTR keeps old slicing; Arabic-Indic digits alone do not qualify.
 inline bool needs_ordering(std::string_view text, TextDirection direction) {
   if (direction == TextDirection::RightToLeft)
     return true;
@@ -266,10 +217,7 @@ struct Line {
   [[nodiscard]] bool empty() const { return clusters.empty(); }
 };
 
-// One stretch of logical text in one style. An inline object is a run of its
-// own holding U+FFFC, which classifies ON, so a watermelon takes its side
-// of the sentence from the neutrals around it rather than from a special
-// case.
+// Inline objects are U+FFFC (ON), so neutrals decide their side.
 struct SourceRun {
   std::string_view text;
   size_t logical_begin = 0;
@@ -328,9 +276,7 @@ inline std::vector<Item> items_for(const std::vector<SourceRun> &runs) {
                        Class::ON, 0, std::string(run.text)});
       continue;
     }
-    // Graphemes, not codepoints. A click that lands between the two halves
-    // of a flag, or inside a pointed Hebrew letter, is a caret nobody can
-    // type at, and the old geometry already refused to put one there.
+    // Graphemes, so a click cannot land inside a flag or pointed letter.
     for (size_t i = 0; i < run.text.size();) {
       const size_t end = next_grapheme_end(run.text, i);
       const auto cps = arabic_detail::decode_with_offsets(
@@ -346,9 +292,7 @@ inline std::vector<Item> items_for(const std::vector<SourceRun> &runs) {
       item.end = cps.back().end;
       item.style = run.style;
       item.original = class_of(item.cp);
-      // Marks and boundary neutrals ride on what's before them. The joiner
-      // and non-joiner don't, since a non-joiner the shaper can't see is a
-      // non-joiner that doesn't stop two letters joining.
+      // Joiner/non-joiner stay visible to the shaper.
       const bool rides =
           (item.original == Class::NSM || item.original == Class::BN) &&
           item.cp != 0x200C && item.cp != 0x200D && !items.empty() &&
@@ -366,8 +310,6 @@ inline std::vector<Item> items_for(const std::vector<SourceRun> &runs) {
   return items;
 }
 
-// W1-W7, N1/N2, I1/I2 and L1 over one line's items, which arrive in logical
-// order and leave with a level each.
 inline void resolve_levels(std::vector<Item> &items, bool rtl) {
   const int base = rtl ? 1 : 0;
   const Class sos = rtl ? Class::R : Class::L;
@@ -381,8 +323,7 @@ inline void resolve_levels(std::vector<Item> &items, bool rtl) {
     type.push_back(items[i].original);
   const size_t n = type.size();
 
-  // W1. A mark with nothing before it takes the start of the line, since
-  // every other mark already rode in on its base cluster.
+  // W1.
   for (size_t i = 0; i < n; ++i)
     if (type[i] == Class::NSM)
       type[i] = i == 0 ? sos : type[i - 1];
@@ -394,15 +335,14 @@ inline void resolve_levels(std::vector<Item> &items, bool rtl) {
     }
     return sos;
   };
-  // W2, then W3. A European number after Arabic counts as Arabic, which is
-  // what keeps "الإصدار 3.14" from putting the point in the wrong place.
+  // W2, then W3 (AL becomes R below).
   for (size_t i = 0; i < n; ++i)
     if (type[i] == Class::EN && strong_before(i) == Class::AL)
       type[i] = Class::AN;
   for (Class &c : type)
     if (c == Class::AL)
       c = Class::R;
-  // W4, read off a snapshot so "1,,2" isn't a number with a separator in it.
+  // W4, from a snapshot so "1,,2" is not one number.
   {
     const std::vector<Class> before = type;
     for (size_t i = 1; i + 1 < n; ++i) {
@@ -414,8 +354,7 @@ inline void resolve_levels(std::vector<Item> &items, bool rtl) {
         type[i] = Class::EN;
     }
   }
-  // W5: terminators touching a European number belong to it, so "$5" and
-  // "50%" travel together inside an Arabic sentence.
+  // W5.
   for (size_t i = 0; i < n;) {
     if (type[i] != Class::ET) {
       i++;
@@ -438,8 +377,7 @@ inline void resolve_levels(std::vector<Item> &items, bool rtl) {
     if (type[i] == Class::EN && strong_before(i) == Class::L)
       type[i] = Class::L;
 
-  // N1/N2. Numbers count as right-to-left for this, which is why the space
-  // between a Hebrew word and 123 doesn't open a gap in the run.
+  // N1/N2; numbers count as R here.
   const auto neutral = [](Class c) {
     return c == Class::ON || c == Class::WS || c == Class::S || c == Class::B;
   };
@@ -486,9 +424,7 @@ inline void resolve_levels(std::vector<Item> &items, bool rtl) {
       carried = item.level;
   }
 
-  // L1. Separators go back to the base level, and so does any whitespace
-  // leading up to one or trailing off the end of the row, or the spaces a
-  // wrap left behind drag the last word of a line with them.
+  // L1: separators and trailing whitespace return to base level.
   for (size_t i = 0; i < items.size(); ++i) {
     if (items[i].original == Class::S || items[i].original == Class::B)
       items[i].level = base;
@@ -508,9 +444,7 @@ inline void resolve_levels(std::vector<Item> &items, bool rtl) {
 
 } // namespace detail
 
-// One line, visual order out. `direction` should already be resolved against
-// the paragraph; Auto resolves it against these runs, which is only the same
-// answer when the line is the paragraph.
+// Direction should already be resolved against the paragraph.
 inline Line order_source_runs(const std::vector<SourceRun> &runs,
                               TextDirection direction = TextDirection::Auto) {
   Line line;
@@ -528,9 +462,7 @@ inline Line order_source_runs(const std::vector<SourceRun> &runs,
   std::vector<detail::Item> items = detail::items_for(runs);
   detail::resolve_levels(items, direction == TextDirection::RightToLeft);
 
-  // Shape inside a style. Colour and weight boundaries break joining here,
-  // as they did when the shaper ran a span at a time; shaping across a
-  // weight change would need the ligature to pick one of the two faces.
+  // Shape within a style; colour/weight boundaries break joining.
   for (size_t i = 0; i < items.size();) {
     if (items[i].object) {
       line.clusters.push_back({items[i].raw, items[i].begin, items[i].end,
@@ -553,7 +485,7 @@ inline Line order_source_runs(const std::vector<SourceRun> &runs,
       cluster.logical_end = last.end;
       cluster.level = first.level;
       cluster.style = first.style;
-      // L4. Only the base codepoint can be a bracket worth mirroring.
+      // L4 mirroring, base codepoint only.
       arabic_detail::encode(cluster.text, cluster.right_to_left() &&
                                                   shaped.consumed == 1
                                               ? detail::mirror(shaped.cp)
@@ -566,8 +498,7 @@ inline Line order_source_runs(const std::vector<SourceRun> &runs,
     i = j;
   }
 
-  // L2. With no odd level there's nothing to reverse, which is what leaves a
-  // bare 123 or ١٢٣ alone even though the implicit rules put it on level 2.
+  // L2; no odd level means bare numbers do not reverse.
   int highest = 0;
   int lowest_odd = 1 << 20;
   for (const Cluster &c : line.clusters) {
@@ -605,9 +536,7 @@ inline Line order_line(std::string_view logical, size_t logical_begin = 0,
   return order_source_runs({{logical, logical_begin, 0, false}}, direction);
 }
 
-// Plain text as it should draw when nothing wraps it: a line per hard break,
-// breaks kept. Anything that wraps has to order the rows it produced
-// instead, or the wrap is deciding breaks in a string nobody reads.
+// Unwrapped text only; wrapping callers must order their rows.
 inline std::string visual_text(std::string_view text,
                                TextDirection override_ = TextDirection::Auto) {
   std::string out;
@@ -628,15 +557,12 @@ inline std::string visual_text(std::string_view text,
   return out;
 }
 
-// The line as runs a renderer can draw. Contiguous clusters sharing a style
-// and a level become one run, an object stays alone, and every run says
-// which logical bytes it covers. `joined` is the logical text those bytes
-// index into.
 inline std::vector<TextSpan> visual_spans(const Line &line,
                                           const std::vector<TextSpan> &styles,
                                           std::string_view joined) {
   std::vector<TextSpan> out;
   for (const Cluster &cluster : line.clusters) {
+    // Only logical neighbours can merge, or the range would claim other text.
     const bool merges = !out.empty() && !cluster.object &&
                         !out.back().object &&
                         out.back().bidi_level == cluster.level &&
@@ -647,9 +573,6 @@ inline std::vector<TextSpan> visual_spans(const Line &line,
                         out.back().color.b == styles[cluster.style].color.b &&
                         out.back().color.a == styles[cluster.style].color.a &&
                         out.back().weight == styles[cluster.style].weight &&
-                        // Only clusters that are neighbours logically can
-                        // share a run, or the run's byte range would claim
-                        // text that drew somewhere else.
                         (cluster.logical_begin == out.back().logical_end ||
                          cluster.logical_end == out.back().logical_begin);
     if (merges) {
@@ -683,13 +606,7 @@ inline std::vector<TextSpan> visual_spans(const Line &line,
   return out;
 }
 
-// --- Geometry ---------------------------------------------------------------
-//
-// `measure` takes a string and answers its pixel width, the same callable
-// the rest of the text stack passes around. Edges come off prefixes of the
-// visual line rather than sums of cluster widths, because the backends
-// charge spacing between characters and a sum loses one spacing a join.
-
+// Prefix edges, not summed widths: backends charge spacing at joins.
 template <typename MeasureFn>
 inline std::vector<float> cluster_edges(const Line &line, MeasureFn &&measure) {
   std::vector<float> edges;
@@ -703,17 +620,8 @@ inline std::vector<float> cluster_edges(const Line &line, MeasureFn &&measure) {
   return edges;
 }
 
-template <typename MeasureFn>
-inline float line_width(const Line &line, MeasureFn &&measure) {
-  return line.clusters.empty() ? 0.f
-                               : measure(line.visual_text());
-}
 
-// Which logical byte a point on the row lands on. The cluster under the
-// point decides, and which half of it you hit says which of its two ends you
-// meant -- on a Hebrew letter the left edge is the end of the letter, not
-// its start, which is the whole reason a click can't be answered from the
-// logical string.
+// Cluster and hit half decide; an RTL left edge is its logical end.
 template <typename MeasureFn>
 inline size_t offset_at_x(const Line &line, float x, MeasureFn &&measure) {
   if (line.clusters.empty())
@@ -732,14 +640,7 @@ inline size_t offset_at_x(const Line &line, float x, MeasureFn &&measure) {
   return left_half ? c.logical_begin : c.logical_end;
 }
 
-// Where the caret for a logical offset draws.
-//
-// An offset between two directions has two honest answers, and nothing in
-// the editor carries affinity, so this picks the cluster that starts there:
-// the caret sits where the next character you type will appear, which in an
-// Arabic run is its right edge. An offset inside a cluster -- between lam
-// and alef, say, where there is one glyph for two letters -- lands on that
-// cluster's starting edge rather than inventing a position inside a glyph.
+// No caret affinity: use the cluster starting at, or containing, offset.
 template <typename MeasureFn>
 inline float caret_x(const Line &line, size_t offset, MeasureFn &&measure) {
   if (line.clusters.empty())
@@ -760,12 +661,7 @@ inline float caret_x(const Line &line, size_t offset, MeasureFn &&measure) {
                                                        : edges.back();
 }
 
-// The bands a logical range covers on this row.
-//
-// One range can be several bands. Select from the middle of an Arabic word
-// to the end of the line and the Arabic you took sits at one end of the run
-// while the English after it sits somewhere else, so a single rectangle
-// between two x positions would paint over text nobody selected.
+// One logical range can cover several disjoint visual bands.
 template <typename MeasureFn>
 inline std::vector<RectangleType>
 selection_rects(const Line &line, size_t begin, size_t end, Vector2Type origin,
@@ -794,21 +690,11 @@ selection_rects(const Line &line, size_t begin, size_t end, Vector2Type origin,
 
 } // namespace bidi
 
-// Visual order for plain text that nothing wraps.
-//
-// A pure Arabic run comes back shaped and reversed, exactly as it always
-// has, so an app ordering runs itself and handing this one run keeps
-// working. Mixed text now reads the way it was written instead of turning
-// around, and Hebrew gets ordered at all. Wrapping callers shouldn't use
-// this: order the rows, not the paragraph.
+// Pure Arabic keeps its old result; do not use this before wrapping.
 inline std::string shape_arabic(std::string_view text) {
   return bidi::visual_text(text);
 }
 
-// The same for runs, where an inline object is a neutral of its own. That's
-// what puts the watermelon on the correct side of an Arabic sentence
-// without the translator doing anything special. Hard breaks split
-// paragraphs and keep their own run.
 inline std::vector<TextSpan> shape_spans(const std::vector<TextSpan> &spans,
                                          TextDirection override_ = TextDirection::Auto) {
   std::string joined;
@@ -822,7 +708,6 @@ inline std::vector<TextSpan> shape_spans(const std::vector<TextSpan> &spans,
     const std::string_view paragraph =
         std::string_view(joined).substr(begin, end - begin);
     const TextDirection direction = bidi::paragraph_direction(paragraph, override_);
-    // The spans this paragraph touches, clipped to it.
     std::vector<bidi::SourceRun> runs;
     size_t pos = 0;
     for (size_t i = 0; i < spans.size(); ++i) {

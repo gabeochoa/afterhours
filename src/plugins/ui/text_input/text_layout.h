@@ -91,12 +91,8 @@ struct TextLayoutCache {
   }
 
   [[nodiscard]] const std::vector<VisualLine> &lines() const { return lines_; }
-  [[nodiscard]] ui::TextDirection direction() const { return direction_; }
 
-  /// A row's clusters in visual order, or the answer every caret, click and
-  /// selection band on that row has to come from. The direction is the
-  /// paragraph's, not the row's, since a wrapped Arabic message doesn't
-  /// stop being Arabic on the row that starts with a filename.
+  /// Visual clusters, using the paragraph direction rather than the row's.
   [[nodiscard]] ui::bidi::Line bidi_line(std::string_view source,
                                          size_t index) const {
     const VisualLine &l = line(index);
@@ -182,9 +178,6 @@ inline size_t offset_at_point(const TextLayoutCache &cache,
                                std::forward<MeasureFn>(measure));
 }
 
-/// The bands a range covers, a row at a time. A range can cover two
-/// stretches of one row when it starts inside a right-to-left run, so this
-/// isn't one rectangle a row and shouldn't be drawn as though it were.
 /// `origin` is the block's top left.
 template <typename MeasureFn>
 inline std::vector<RectangleType>

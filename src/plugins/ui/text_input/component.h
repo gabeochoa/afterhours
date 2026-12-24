@@ -68,10 +68,7 @@ template <typename InputAction> inline void report_missing_editing_actions() {
              type_name<InputAction>(), unavailable);
 }
 
-// Given a local x coordinate within a text field, find the byte offset
-// in the display text that's closest to that position. The line's visual
-// clusters answer it, so a click on the left half of an Arabic letter puts
-// the caret after that letter rather than before it.
+// Byte offset nearest a local x, answered by the line's visual clusters.
 inline size_t pixel_x_to_byte_offset(
     const std::string &text, float local_x, Font font, float font_size,
     TextDirection direction = TextDirection::Auto) {
@@ -350,6 +347,9 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
 
     float pad_left = field_cmp.computed_padd[Axis::left];
     float pad_top = field_cmp.computed_padd[Axis::top];
+    const bidi::Line ordered = bidi::order_line(
+        display_text, 0,
+        bidi::paragraph_direction(display_text, config.text_direction));
 
     float cursor_height = actual_font_size;
     float cursor_y = 0.f;
@@ -383,16 +383,10 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       // aligns with the DrawTextEx origin where measure_text values apply.
       float text_start_x = -DRAW_TEXT_MARGIN;
 
-      // The whole line decides where a caret is, including at offset 0: in
-      // an Arabic field the start of the text is at the right end of it.
       cursor_x = text_start_x;
       if (!display_text.empty())
         cursor_x += bidi::caret_x(
-            bidi::order_line(
-                display_text, 0,
-                bidi::paragraph_direction(display_text,
-                                          config.text_direction)),
-            std::min(display_cursor_pos, display_text.size()),
+            ordered, std::min(display_cursor_pos, display_text.size()),
             [&](const std::string &t) {
               return measure_text(font, t.c_str(), actual_font_size, 1.f).x;
             });
@@ -434,15 +428,9 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       // Distinct translucent tint, NOT theme.accent (which can equal the text
       // color, e.g. amber-on-amber, making selected text unreadable).
       Color sel_color{70, 130, 220, 110};
-      // One range can cover two stretches of the row, with unselected text
-      // between them, so each band gets a div of its own.
       int sel_key = 1;
       for (const RectangleType &band : bidi::selection_rects(
-               bidi::order_line(
-                   display_text, 0,
-                   bidi::paragraph_direction(display_text,
-                                             config.text_direction)),
-               sel_start_byte, sel_end_byte,
+               ordered, sel_start_byte, sel_end_byte,
                Vector2Type{-DRAW_TEXT_MARGIN - state.scroll_offset_x,
                            cursor_y},
                cursor_height, [&](const std::string &t) {

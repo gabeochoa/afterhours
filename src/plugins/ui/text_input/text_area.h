@@ -368,9 +368,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         placeholder_row ? config.placeholder
                         : (row.empty() ? " " : row); // Space prevents zero-height
 
-    // A row draws as a label of its own, so it has to be told which
-    // paragraph it came from. Left to itself, the row of an Arabic message
-    // that starts with a filename would decide it was English.
     const TextDirection row_direction =
         placeholder_row
             ? config.text_direction
@@ -449,9 +446,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
     float cursor_x = pad_left;
     float cursor_height = std::max(line_height * 0.8f, 12.f);
 
-    // From the row's visual clusters, measured through the same line_width
-    // the wrap used. A logical prefix width is the caret of a different
-    // string once the row holds Arabic.
     if (cursor_row >= first_visible_line)
       cursor_x += bidi::caret_x(state.layout_cache.bidi_line(display_text,
                                                               cursor_row),

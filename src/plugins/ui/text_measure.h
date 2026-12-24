@@ -21,10 +21,6 @@ namespace ui {
 /// Size of a single line, no wrapping. Cache first, FontManager second.
 /// Effects matter only through their squeeze, which scales the advance the
 /// same way layout and the renderers do.
-///
-/// Arabic measures as the presentation forms it draws as, whether you hand
-/// in the logical text or a row layout already ordered: shaping shaped text
-/// changes nothing, and lam-alef is one glyph either way.
 inline Vector2Type measure_text_line(const std::string &text,
                                      const std::string &font_name,
                                      float font_size, float spacing = 1.f,
@@ -49,10 +45,6 @@ inline float monospace_cell_advance(const std::string &font_name,
                                             font_size);
 }
 
-/// Lines `text` would occupy at `max_width`, each one in visual order and
-/// ready to draw. Honors hard '\n'. A word wider than max_width is broken
-/// between grapheme clusters. wrap_text_lines is the one that keeps logical
-/// ranges, for callers holding offsets into the source.
 inline std::vector<std::string> wrap_text(const std::string &text,
                                           float max_width,
                                           const std::string &font_name,

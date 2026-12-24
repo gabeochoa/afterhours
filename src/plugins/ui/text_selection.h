@@ -18,12 +18,6 @@
 // returns. For content whose line breaks are all hard ('\n' in the source, as
 // in a diff) that is byte-identical to the source text. Soft wrapping inserts
 // breaks the source did not have -- see the note on joined_text.
-//
-// Lines carry their runs in visual order, with the logical range each run
-// came from, because a mixed-direction line isn't the string it was written
-// as. joined_text puts the logical text back together, so offsets, the
-// clipboard and a search all keep talking about the source while the
-// geometry below answers from the clusters that actually drew.
 
 #include <algorithm>
 #include <cctype>
@@ -137,8 +131,6 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
   mix(static_cast<std::uint64_t>(font_size * 64.f));
   mix(static_cast<std::uint64_t>(spacing * 64.f));
   mix(static_cast<std::uint64_t>(horizontal_scale * 4096.f));
-  // Direction too: the same label forced right to left breaks in the same
-  // places and then draws its rows the other way round.
   mix(static_cast<std::uint64_t>(direction));
   return h;
 }
@@ -302,8 +294,6 @@ struct JoinedRuns {
       if (stop > seg &&
           (stop == end || runs[run_at(stop)].object ||
            runs[run_at(stop)].weight != weight)) {
-        // Shaped, because lam and alef draw as one glyph and the
-        // unshaped pair is wider than the ligature the row will show.
         total += measure(shape_arabic_logical(
                              std::string_view(text).substr(seg, stop - seg)),
                          weight);
@@ -340,8 +330,6 @@ struct JoinedRuns {
     return out;
   }
 
-  // The runs a byte range touches, clipped to it and still logical, which
-  // is what the bidi pass orders.
   [[nodiscard]] std::vector<bidi::SourceRun> source_runs(size_t begin,
                                                           size_t end) const {
     std::vector<bidi::SourceRun> out;
@@ -369,9 +357,7 @@ wrap_runs_to_width(const std::vector<TextSpan> &runs, float max_width,
   std::vector<TextRunLine> lines;
   for (const WrappedLine &range :
        wrap_ranges(joined.text, max_width, measure_range)) {
-    // Wrapping decides the rows in logical text, then each row gets ordered
-    // on its own. Doing it the other way round is how a resize used to move
-    // an Arabic phrase to a different row from the one its words were on.
+    // Wrap logically first, then order this row.
     const std::string_view row =
         std::string_view(joined.text).substr(range.begin, range.end - range.begin);
     const TextDirection paragraph =
@@ -412,9 +398,6 @@ ellipsize_runs(const std::vector<TextSpan> &runs, float max_width,
     out.push_back(TextSpan{"...", runs.front().color, runs.front().weight});
   else
     out.back().text += "...";
-  // Still logical, and now about the truncated string rather than the one it
-  // was cut from. The wrap that follows orders it, which is what puts the
-  // dots at the left of an Arabic label instead of the right.
   size_t pos = 0;
   for (TextSpan &span : out) {
     span.logical_begin = pos;
@@ -465,8 +448,6 @@ text_run_offsets(const TextRunLine &line, MeasureFn &&measure,
   return offsets;
 }
 
-// A logical range of `text` as it draws on one row, with the direction
-// taken from the paragraph the range sits in.
 inline std::string visual_range(std::string_view text, size_t begin, size_t end,
                                 TextDirection direction) {
   const std::string_view row = text.substr(begin, end - begin);
@@ -506,9 +487,6 @@ wrap_lines(const std::string &text, float max_width, MeasureFn &&measure,
               return measure(shape_arabic_logical(
                   std::string_view(text).substr(begin, end - begin)));
             });
-  // Ranges stay logical, since an editor's caret is a source offset, but the
-  // width is the row as it draws: mirrored brackets aren't always the width
-  // of the ones that were typed.
   for (WrappedLine &line : lines)
     if (line.end > line.begin)
       line.width = max_width <= 0.f
@@ -668,9 +646,7 @@ select_word_at(std::string_view text, size_t pos,
 
 namespace detail_sel {
 
-// The runs of a line back in logical order. Lines layout produced already
-// say where each run came from; a line somebody built by hand doesn't, so it
-// counts as logical in the order it was given.
+// Hand-built lines without ranges count as already logical.
 inline std::vector<const TextSpan *> logical_runs(const detail::TextRunLine &line) {
   std::vector<const TextSpan *> runs;
   for (const auto &run : line)
@@ -684,10 +660,6 @@ inline std::vector<const TextSpan *> logical_runs(const detail::TextRunLine &lin
   return runs;
 }
 
-// The clusters that drew on this row. Reordering the logical runs with the
-// paragraph direction the line carries gives back exactly what layout
-// produced, since a line's order depends on those two things and nothing
-// else.
 inline bidi::Line bidi_line(const detail::TextRunLine &line) {
   const auto runs = logical_runs(line);
   if (runs.empty())
@@ -707,8 +679,7 @@ inline bidi::Line bidi_line(const detail::TextRunLine &line) {
 
 } // namespace detail_sel
 
-// The logical text of a wrapped line, which isn't the order its runs draw
-// in. This is what offsets index and what the clipboard should get.
+// Logical text: offsets and clipboard, not drawing order.
 inline std::string line_text(const detail::TextRunLine &line) {
   std::string out;
   for (const TextSpan *run : detail_sel::logical_runs(line))
@@ -716,7 +687,6 @@ inline std::string line_text(const detail::TextRunLine &line) {
   return out;
 }
 
-// The same line as it reads on screen, left to right.
 inline std::string visual_line_text(const detail::TextRunLine &line) {
   std::string out;
   for (const auto &run : line)
@@ -724,10 +694,7 @@ inline std::string visual_line_text(const detail::TextRunLine &line) {
   return out;
 }
 
-// The full text these lines represent, lines joined by '\n'. All offsets in
-// this header index into this string, and it's logical text throughout, so
-// a copy out of an Arabic label pastes as the sentence somebody wrote.
-//
+// The full logical text these lines represent, lines joined by '\n'.
 // For hard-broken content this reproduces the source exactly. Soft wrapping
 // does not round-trip: the wrap consumes the space it broke at, so a soft
 // break becomes '\n' here where the source had ' '. A caller that needs the
@@ -778,11 +745,7 @@ inline size_t offset_nearest_x(const std::string &text, float x,
 }
 } // namespace detail_sel
 
-// Which byte a point lands on. `local` is relative to the text block's top
-// left. Above the first line clamps to that row and below the last to that
-// one, which is what a drag that runs off the bottom should do; across a row
-// the cluster under the point decides, so a click on the left half of a
-// Hebrew letter puts the caret after it.
+// Which byte a point lands on; row clamps, visual cluster decides across.
 template <typename MeasureFn>
 inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
                              Vector2Type local, float line_height,
@@ -801,10 +764,6 @@ inline size_t byte_offset_at(const std::vector<detail::TextRunLine> &lines,
   return starts[static_cast<size_t>(row)] + (logical - line.logical_begin);
 }
 
-// The bands a range covers. Usually one a line, though a range that starts
-// inside a right-to-left run and ends outside it covers two stretches of
-// that row with unselected text between them. `origin` is the block's top
-// left.
 template <typename MeasureFn>
 inline std::vector<RectangleType>
 selection_rects(const std::vector<detail::TextRunLine> &lines, Range range,

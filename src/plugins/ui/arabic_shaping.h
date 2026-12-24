@@ -1,15 +1,7 @@
 #pragma once
 
-// Arabic letters join, and a font atlas only knows how to draw codepoints in
-// a row. This picks the form each letter takes from its neighbours, with
-// lam-alef ligated and diacritics riding on their letter.
-//
-// Shaping is all this header does now. It used to reverse words too, which
-// put "tonight" at the left of "Deploy مرحبا بالعالم tonight" and left
-// Hebrew reading backwards, because one Arabic word was enough to turn a
-// whole label around. Order belongs to bidi.h, which is included at the
-// bottom of this file so shape_arabic and shape_spans are still spelled
-// here for the apps that already call them.
+// Arabic shaping only: presentation forms in logical order. Bidi order is
+// bidi.h, included below so shape_arabic/shape_spans keep their old spelling.
 
 #include <algorithm>
 #include <cstdint>
@@ -24,36 +16,13 @@ namespace ui {
 
 namespace arabic_detail {
 
-inline std::vector<uint32_t> decode(std::string_view s) {
-  std::vector<uint32_t> out;
-  for (size_t i = 0; i < s.size();) {
-    const unsigned char c = static_cast<unsigned char>(s[i]);
-    uint32_t cp = c;
-    size_t len = 1;
-    if (c >= 0xF0) { cp = c & 7; len = 4; }
-    else if (c >= 0xE0) { cp = c & 15; len = 3; }
-    else if (c >= 0xC0) { cp = c & 31; len = 2; }
-    for (size_t k = 1; k < len && i + k < s.size(); ++k)
-      cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
-    out.push_back(cp);
-    i += len;
-  }
-  return out;
-}
-
 struct Decoded {
   uint32_t cp = 0;
   size_t begin = 0;
   size_t end = 0;
 };
 
-// Same forgiving decode as above, keeping the byte range each codepoint came
-// from. Malformed UTF-8 still yields one item per lead byte run rather than
-// an error, because a label holding half a character should draw something
-// instead of taking the frame down.
-// One codepoint at `i`, which moves past it. Direction checks run on every
-// label every frame, so they don't get to allocate a vector to find out a
-// sentence is English.
+// Forgiving UTF-8: malformed input yields bytes, never an error.
 inline Decoded decode_one(std::string_view s, size_t &i, size_t base = 0) {
   const unsigned char c = static_cast<unsigned char>(s[i]);
   uint32_t cp = c;
@@ -66,6 +35,13 @@ inline Decoded decode_one(std::string_view s, size_t &i, size_t base = 0) {
     cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
   Decoded out{cp, base + i, base + i + len};
   i += len;
+  return out;
+}
+
+inline std::vector<uint32_t> decode(std::string_view s) {
+  std::vector<uint32_t> out;
+  for (size_t i = 0; i < s.size();)
+    out.push_back(decode_one(s, i).cp);
   return out;
 }
 
@@ -157,15 +133,7 @@ inline Forms forms(uint32_t cp) {
   }
 }
 
-// The glyph each base codepoint becomes, in logical order.
-//
-// `bases` holds one codepoint per cluster, marks already attached to the
-// cluster before them by the caller. An entry says which cluster it starts
-// at and how many it ate, since lam-alef is one glyph for two letters and a
-// caret still has to know that the glyph covers both. Anything without
-// presentation forms comes back as itself, and a space or a full stop in
-// the sequence breaks joining on its own because it has no initial or
-// final form to join with.
+// Consumed counts clusters, so lam-alef still covers both letters.
 struct ShapedBase {
   size_t index = 0;
   size_t consumed = 1;
@@ -214,8 +182,6 @@ inline std::vector<ShapedBase> shape_bases(const std::vector<uint32_t> &bases) {
 }
 
 inline bool has_arabic(std::string_view text) {
-  // ASCII is the common case and measurement asks this on every candidate
-  // line, so don't decode a string that can't hold Arabic.
   bool any_high = false;
   for (unsigned char c : text)
     any_high |= c >= 0x80;
@@ -227,11 +193,7 @@ inline bool has_arabic(std::string_view text) {
   return false;
 }
 
-// Presentation forms, still in logical order. Measurement wants this: the
-// width of a line doesn't depend on which end you start reading it from,
-// but it does depend on whether lam and alef drew as one glyph or two.
-// Applying it to text that's already shaped changes nothing, since a
-// presentation form has no forms of its own.
+// Idempotent, which lets measurement shape logical or visual text.
 inline std::string shaped_logical(std::string_view text) {
   if (!has_arabic(text))
     return std::string(text);
@@ -259,7 +221,6 @@ inline bool contains_arabic(std::string_view text) {
   return arabic_detail::has_arabic(text);
 }
 
-// The codepoints `text` will draw as, before anything decides their order.
 inline std::string shape_arabic_logical(std::string_view text) {
   return arabic_detail::shaped_logical(text);
 }
@@ -267,6 +228,4 @@ inline std::string shape_arabic_logical(std::string_view text) {
 } // namespace ui
 } // namespace afterhours
 
-// shape_arabic and shape_spans live there now, because both of them are
-// questions about order as much as about glyphs.
 #include "bidi.h"

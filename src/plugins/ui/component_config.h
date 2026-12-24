@@ -615,10 +615,6 @@ struct ComponentConfig {
     text_overflow = overflow;
     return *this;
   }
-  /// Paragraph direction for mixed-direction text. Auto is the default and
-  /// takes the first strong character of each paragraph; say so explicitly
-  /// when the app already knows, since a Hebrew field starting with a number
-  /// shouldn't flip because of the number. Alignment stays yours to set.
   ComponentConfig &with_text_direction(TextDirection direction) {
     text_direction = direction;
     return *this;

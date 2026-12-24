@@ -17,8 +17,6 @@ struct ArcText {
 };
 
 struct CurvedGlyph {
-  // Logical bytes, and the glyph that draws for them. They differ for
-  // Arabic, where the span is two letters and the text is one ligature.
   UnitSpan span;
   std::string text;
   float center_x = 0.f;
@@ -38,8 +36,6 @@ inline std::vector<CurvedGlyph> layout_text_on_arc(std::string_view text,
   std::vector<CurvedGlyph> out;
   if (text.empty() || arc.radius <= 0.f)
     return out;
-  // Clusters in visual order, the same ones a straight line draws. An arc
-  // laid out logically would read its Arabic backwards around the circle.
   const bidi::Line line = bidi::order_line(
       text, 0, bidi::paragraph_direction(text, direction));
   const float dir = arc.clockwise ? 1.f : -1.f;
