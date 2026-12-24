@@ -296,7 +296,6 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
   if (auto *mark = indicator.template toggleComponent<HasCheckboxMark>(
           state.on && !text.has_value());
       mark) {
-    // Written every frame, so dropping the style drops the look with it.
     const auto style = config.checkbox_mark_style.value_or(CheckboxMarkStyle{});
     mark->size_fraction = style.size_fraction;
     mark->thickness = style.thickness;
@@ -348,8 +347,6 @@ checkbox_group(HasUIContext auto &ctx, EntityParent ep_pair,
         config, config.debug_name_prefix.empty()
                     ? fmt::format("checkbox row {}", i)
                     : config.part_name(fmt::format("{}", i)));
-    // Each row names its own children under itself, and the group's mark
-    // style reaches the rows it exists to style.
     if (!config.debug_name_prefix.empty())
       row_config.with_debug_name_prefix(row_config.debug_name);
     row_config.checkbox_mark_style = config.checkbox_mark_style;
@@ -400,10 +397,6 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                                     ? config.part_name("radio_tray")
                                     : config.debug_name));
 
-  // Circle dimensions. The row keeps a MIN_TOUCH_TARGET hit area whatever
-  // the ring does, because a screen asking for a delicate 14px ring hasn't
-  // asked for a delicate target -- and a ring taller than the row grows the
-  // row instead of escaping it.
   const RadioStyle style = config.radio_style.value_or(RadioStyle{});
   const float visual_circle_sz = std::max(0.f, style.ring_size);
   const float dot_sz = std::clamp(style.dot_size, 0.f, visual_circle_sz);
@@ -487,7 +480,6 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
                 .with_size(ComponentSize{pixels(std::max(0.f, style.label_width)), row_size.y_axis})
                 .with_label(std::string(labels[i]))
                 .with_font(config.font_name, config.font_size)
-                // The caller's text colour was accepted and dropped here.
                 .with_custom_text_color(
                     config.custom_text_color.value_or(ctx.theme.font))
                 .with_skip_tabbing(true)
@@ -545,9 +537,6 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
 
   const Theme &theme = ctx.theme;
 
-  // Dimensions — declared early so label width can reference track_w. A
-  // knob that doesn't fit the track shrinks to it rather than travelling
-  // backwards, and the knob centres vertically whatever size it was given.
   const ToggleStyle style = config.toggle_style.value_or(ToggleStyle{});
   const float track_w = std::max(0.f, style.track_width);
   const float track_h = std::max(0.f, style.track_height);

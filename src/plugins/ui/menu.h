@@ -324,9 +324,6 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
                                  overlay::OVERLAY_BASE + 1));
     }
     if (item.checked && item.mark != MenuMark::None) {
-      // The same drawn check the checkbox draws, so it takes the same
-      // style. A disabled row keeps its muted colour whatever was asked
-      // for, because that muting is the state.
       const CheckboxMarkStyle mark_style =
           config.checkbox_mark_style.value_or(CheckboxMarkStyle{});
       const Color mark_color = item.disabled

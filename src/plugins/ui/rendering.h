@@ -1186,8 +1186,6 @@ void render_checkbox_mark(RectangleType rect, const HasLabel &style,
                           const HasCheckboxMark &mark, const Theme &theme,
                           float opacity, DrawLine draw) {
   const auto inset = resolve_text_inset(theme, style.text_inset);
-  // The inset still bounds the mark whatever fraction the caller asked for,
-  // so a heavy check can't run off the indicator it belongs to.
   const float fraction = std::max(0.f, mark.size_fraction);
   const float size = std::max(0.f, std::min({rect.width * fraction,
                                           rect.height * fraction,

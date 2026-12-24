@@ -1,10 +1,3 @@
-// named_parts_test.cpp
-// Drawn indicators and debug-name prefixes on the composites that draw their
-// own pieces: radio ring/dot/dash, toggle track/knob, the checkbox and menu
-// check, and the dropdown chevron.
-//
-// Defaults are the constants these widgets hardcoded, so the unstyled cases
-// assert those exact numbers rather than merely that something rendered.
 
 #include "ui_test_harness.h"
 
@@ -88,7 +81,6 @@ TEST(radio_style_sizes_recolours_and_the_row_follows_a_tall_ring) {
   CHECK_APPROX(dot->rect().width, 20.f);
   CHECK_APPROX(dot->rect().x - ring->rect().x, 22.f);
   CHECK_APPROX(dot->rect().y - ring->rect().y, 22.f);
-  // A ring taller than the asked-for row grows the row instead of escaping.
   CHECK(row->rect().height >= 64.f);
   CHECK_APPROX(label->rect().x - (ring->rect().x + ring->rect().width), 18.f);
   CHECK_APPROX(label->rect().width, 220.f);
@@ -213,7 +205,6 @@ static void check_mark(bool batched) {
   auto *box = h.find("grid/checkbox_indicator");
   CHECK(box != nullptr);
   if (!box) return;
-  // 80% of 52, centred: the stroke starts a fifth into the mark.
   const float size = 52.f * .8f;
   CHECK_APPROX(lines[0].rect.x, box->rect().x + (52.f - size) / 2.f + size * .2f);
   CHECK(same(lines[0].color, Color{216, 164, 65, 255}));
@@ -276,11 +267,8 @@ static void check_chevron(bool batched) {
   auto *chevron = h.find("view/dropdown_chevron");
   CHECK(trigger && chevron);
   if (!trigger || !chevron) return;
-  // The label stops carrying the indicator as punctuation.
   CHECK(find_ent(h, "view/dropdown_trigger")->get<HasLabel>().label == "Harbour");
   CHECK_APPROX(chevron->rect().width, 18.f);
-  // Inside the trigger's padding, on its trailing side, and centred on it
-  // whatever height layout gave the trigger.
   CHECK(chevron->rect().x > trigger->rect().x + trigger->rect().width / 2.f);
   CHECK(chevron->rect().x + chevron->rect().width <
         trigger->rect().x + trigger->rect().width);
@@ -333,8 +321,6 @@ TEST(menu_and_disclosure_take_the_same_prefix) {
 }
 
 TEST(styles_and_prefix_survive_an_override_merge) {
-  // ComponentConfig's merge list is hand-written; a field that isn't in it
-  // is silently dropped for anything with a registered styling default.
   ComponentConfig base;
   base.apply_overrides_from(
       ComponentConfig{}

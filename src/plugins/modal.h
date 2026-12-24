@@ -85,7 +85,6 @@ struct ModalConfig {
     // Face for the title and close button. Sizes stay the chrome's, because a
     // font name is not a request to resize the header.
     std::optional<std::string> font_name;
-    // Two stacked modals otherwise both own "modal_title".
     std::string debug_name_prefix;
     ClosedBy closed_by = ClosedBy::CloseRequest;
     bool show_close_button = true;

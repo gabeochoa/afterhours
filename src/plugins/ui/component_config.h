@@ -59,25 +59,13 @@ struct SliderStyle {
   Size track_thickness = pixels(8.f);
 };
 enum struct IconPosition { Left, Right };
-// Drawn-indicator styles, in the shape SliderStyle already established: the
-// dimensions and colours of the piece the library draws itself, with every
-// default equal to what the widget hardcoded. They deliberately don't carry
-// a ComponentConfig per part. A ring that could take a tooltip, a drag
-// policy and a tab index would freeze today's entity tree into public API,
-// and nobody forked radio_group for its tooltip -- they forked it for the
-// ring. Sizes are pixels at build time, like the constants they replace and
-// like DisclosureConfig::chevron_size; a screen that scales computes them.
-//
-// Colours are optional because the theme already answers them, and a style
-// that only wants a bigger ring shouldn't have to restate the palette.
+// Drawn-piece dimensions/colours only, defaults = old constants; no per-part config.
 struct RadioStyle {
   float ring_size = 24.f;
   float dot_size = 14.f;
   float border_width = 2.f;
   float label_gap = 10.f;
   float label_width = 150.f;
-  // The dash inside an unselected ring carries state without colour, so it
-  // stays on unless a screen has another way to say it.
   bool show_dash = true;
   std::optional<Color> ring;
   std::optional<Color> ring_selected;
@@ -90,8 +78,6 @@ struct ToggleStyle {
   float track_width = 52.f;
   float track_height = 28.f;
   float padding = 4.f;
-  // Unset fits the knob to the track, which is what keeps the capsule's ends
-  // and the knob concentric.
   std::optional<float> knob_size;
   std::optional<Color> track_on;
   std::optional<Color> track_off;
@@ -99,18 +85,12 @@ struct ToggleStyle {
   std::optional<Color> knob_border;
 };
 
-// The checkbox's check is already drawn strokes rather than a glyph. This is
-// how big and how heavy those strokes are; a text indicator still wins when
-// the caller sets one, because that was an explicit choice of glyph.
 struct CheckboxMarkStyle {
   float size_fraction = 0.5f; // Of the indicator's shorter side
   std::optional<float> thickness;
   std::optional<Color> color;
 };
 
-// A chevron drawn as strokes, for the dropdown indicator that is otherwise
-// the literal text " v". Opt-in: the text spelling is in baselines
-// everywhere, and swapping it under callers isn't this change to make.
 struct ChevronStyle {
   float size = 14.f;
   float thickness = 2.f;
@@ -118,9 +98,6 @@ struct ChevronStyle {
   float inset = 10.f; // Inside the trigger's padding, which layout owns
 };
 
-// A composite's children, named under it: "quality" + "radio_ring_1" gives
-// "quality/radio_ring_1". No prefix gives the bare part name, which is what
-// every existing e2e already looks up.
 inline std::string debug_part_name(std::string_view prefix,
                                    std::string_view part) {
   if (prefix.empty())
@@ -237,11 +214,7 @@ struct ComponentConfig {
 
   // debugs
   std::string debug_name = "";
-  // Names this composite's children under it, so two radio groups on one
-  // screen stop both owning "radio_ring_1". Empty keeps the bare part
-  // names. It's separate from debug_name on purpose: deriving it would
-  // rename children for every caller who already named a widget.
-  std::string debug_name_prefix;
+  std::string debug_name_prefix; // separate from debug_name: deriving renames children
   int render_layer = 0;
   // Layers above the parent, resolved in apply_render_layer where the parent
   // is known. An absolute number cannot say "above whatever contains me".
@@ -615,7 +588,6 @@ struct ComponentConfig {
     checkbox_mark_style = style;
     return *this;
   }
-  // Draw the dropdown's indicator instead of appending " v" to its label.
   ComponentConfig &with_dropdown_chevron(const ChevronStyle &style = {}) {
     dropdown_chevron = style;
     return *this;

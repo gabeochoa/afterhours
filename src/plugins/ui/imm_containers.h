@@ -122,8 +122,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   auto drop_open = config.dropdown_open_indicator.value_or(
       ComponentConfig::DEFAULT_DROPDOWN_OPEN);
   auto drop_arrow_icon = dropdownState.on ? drop_open : drop_closed;
-  // A drawn chevron is a child, not a suffix, so the label stops carrying
-  // punctuation that measurement and translation then have to guess at.
   auto main_button_label =
       config.dropdown_chevron
           ? current_option
@@ -167,10 +165,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
     const Color color = chevron.color.value_or(
         config.custom_text_color.value_or(ctx.theme.font));
     const float size = std::max(0.f, chevron.size);
-    // Full trigger height and anchored to the trailing edge, so the
-    // chevron centres itself at draw time rather than the widget having to
-    // know a height layout hasn't resolved yet. Pointer-transparent: the
-    // trigger under it is the hit target.
     div(ctx, mk(main_btn.ent(), 0),
         ComponentConfig{}
             .with_size(ComponentSize{pixels(size), percent(1.f)})

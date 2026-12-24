@@ -463,7 +463,6 @@ TEST(stacked_dialogs_take_a_debug_name_prefix) {
                         "second/modal_title", "second/dialog_buttons"})
     CHECK(h.find(n) != nullptr);
   CHECK(h.find("modal_title") == nullptr);
-  // The stack still layers them, prefix or not.
   CHECK(h.find("second/modal")->render_layer >
         h.find("first/modal")->render_layer);
 }
