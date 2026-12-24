@@ -100,11 +100,126 @@ own only when you want UI actions fused with your game bindings.
 |----------|-------------|
 | `pixels(N)` | Fixed pixel size |
 | `percent(0.5f)` | Fraction of parent (0–1) |
-| `screen_pct(0.3f)` | Fraction of screen height |
+| `screen_pct(0.3f)` | Fraction of the screen on that axis |
 | `h720(40)` | Pixels at 720p baseline, scales with resolution |
 | `w1280(100)` | Pixels at 1280p baseline, scales with resolution |
 | `children()` | Shrink-wrap to content |
 | `expand(weight)` / `flex_grow(weight)` | Fill remaining space proportionally |
+
+## Nested containers
+
+A container only nests well when each axis has one owner. Something in the
+tree has to decide how big the box is — the screen, a definite parent, or the
+content itself — and everything below that point measures against the answer.
+Most broken layouts ask two owners at once, usually a `children()` parent
+holding `percent()` children.
+
+The working shape is break-ross's shop, runnable at
+[`examples/catalog/ui/nested_shop_layout`](../../../examples/catalog/ui/nested_shop_layout/).
+An absolute panel holds a title, a column of percent-width buttons and a
+footer, and only the panel knows anything about the screen:
+
+```cpp
+auto panel = div(ctx, mk(root, 1), ComponentConfig{}
+    .with_size({percent(0.64f), percent(0.82f)})       // definite, both axes
+    .with_absolute_position(w1280(230.f), h720(64.f))
+    .with_flex_direction(FlexDirection::Column)
+    .with_padding(/* 24 each side */).with_gap(h720(12.f)));
+
+div(ctx, mk(panel.ent(), 0), ComponentConfig{}.with_label("Ross's art shop")
+    .with_size({percent(0.70f), h720(42.f)}));          // of the content area
+
+auto items = div(ctx, mk(panel.ent(), 3), ComponentConfig{}
+    .with_size({percent(1.f), expand()})                // what's left over
+    .with_flex_direction(FlexDirection::Column)
+    .with_padding(/* ... */).with_gap(h720(10.f)));
+
+for (int i = 0; i < 5; ++i)
+  button(ctx, mk(items.ent(), i), ComponentConfig{}.with_label(stock[i])
+      .with_size({percent(1.f), h720(62.f)}));
+
+auto footer = div(ctx, mk(panel.ent(), 4), ComponentConfig{}
+    .with_size({percent(1.f), children()})              // as tall as its button
+    .with_flex_direction(FlexDirection::Row));
+```
+
+Children of an absolute parent need no special configuration. The solver lays
+the subtree out as ordinary flow, so percent and expand work inside an
+absolute panel exactly as they do inside a flow container, provided the panel
+itself has a definite size on that axis.
+
+### Choosing between children, percent and expand
+
+| Size | Who decides | Reach for it when |
+|------|-------------|------------------|
+| `children()` | The flow children, plus gaps and this box's padding | A footer, toolbar or card should be exactly as tall as what it holds |
+| `percent(f)` | The parent's content area | A child should keep a fixed share of its parent at any resolution |
+| `expand(w)` | Whatever the definite parent has left | One region should absorb the slack so its siblings stay put |
+
+Three details carry most of the weight:
+
+- **Percent means the content area.** It's a fraction of the parent minus the
+  parent's padding, and then the child's own margins on that axis come off as
+  well. That's why `percent(1.f)` buttons sit inside a padded column instead
+  of spilling over its edges, and why a `percent(1.f)` child with a 16px left
+  margin still ends flush with the content edge.
+- **`children()` sums one axis and maxes the other.** A column is as tall as
+  its flow children plus the gaps between them, and as wide as its widest
+  child; padding is added around the result, while child margins count as
+  part of the child. Absolute and hidden children don't contribute at all, so
+  a badge pinned to a shrink-wrapped card won't stretch the card. A leaf with
+  a label falls back to measuring its text.
+- **`expand()` needs something definite above it.** On the main axis it splits
+  the space remaining after fixed, percent and children-sized siblings, their
+  margins and the gaps, in proportion to weight. On the cross axis children
+  overlap rather than stack, so expand simply stretches across the content
+  box. Put an expand child under a `children()` parent and it collapses to 0
+  with a warning naming both elements, because a shrink-wrapped box has no
+  leftover to hand out.
+
+A percent child of a `children()` axis is the same contradiction facing the
+other way: the solver reports an error and doesn't re-resolve the percent.
+Give the parent a definite size, or size the child from its own content.
+
+`children()` and `expand()` are easy to swap by accident, and the shop shows
+what each is protecting. The items column expands, so the footer stays against
+the bottom of the panel however tall the panel gets. Shrink-wrap that column
+instead and the footer floats up under the last button. The footer itself is
+`children()` tall, so raising the checkout button's height shortens the items
+column rather than clipping the button.
+
+### Absolute positioning, translate and margins
+
+`with_absolute_position(x, y)` measures from the immediate parent's content
+box, so an offset of 0 lands inside the parent's padding rather than on its
+border. The four corner anchors work the same way: a `TrailingTop` inset counts
+back from the content edge. The shop's coin badge uses that to line up with the
+column below it instead of with the panel's outline.
+
+For an absolute element the offset *is* its layout position. Component init
+stores it on the component and clears the render translate, which is why the
+whole subtree follows the panel and the renderer doesn't apply the offset a
+second time. On a flow element `with_translate()` means something narrower: a
+visual offset applied when drawing, while layout, siblings and the parent's
+size all stay where the solver put them.
+
+Don't position an absolute panel with margins. `rect()` treats a margin as an
+offset and never subtracts it from an absolute size, so a `pixels(200)` panel
+with a 50px margin is still 200 wide, just moved. The percent case is the one
+that bites, because percent sizing subtracts the element's own margins before
+`rect()` ever runs: `percent(0.5f)` of a 400px parent with a 40px left margin
+comes out 160 wide, not 200. Put the distance in the absolute offset and the
+size stays the size you asked for.
+
+Padding has a similar split. Inside a definite box it reserves space and
+shrinks the content area; around a `children()` box it's added to the measured
+content. `with_gap()` only puts space between flow children, and that space is
+counted both when a parent shrink-wraps and when expand divides what's left.
+
+One last spelling trap, from the example's own padding helper: each padding
+side resolves against its own axis. `Padding::all(h720(24))` therefore makes
+the left inset 24/720 of the screen width. Use `w1280()` for horizontal
+offsets and insets, `h720()` for vertical ones.
 
 ## Composition and lifetime
 
