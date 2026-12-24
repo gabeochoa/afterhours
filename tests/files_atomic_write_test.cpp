@@ -54,9 +54,6 @@ int main() {
   std::error_code ec;
   const fs::path root = fs::temp_directory_path(ec) /
                        ("afh_atomic_write_test_" + std::to_string(getpid()));
-  // The streaming writer over the same core. Small runs, a chunk bigger
-  // than the buffer, binary, and a reader during the write: the target is
-  // the old file until commit, however much has been handed over.
   {
     const fs::path dir = root / "stream";
     const fs::path p = dir / "doc.rtf";
@@ -100,8 +97,6 @@ int main() {
     check(!has_temp_siblings(dir), "streaming leaves no temp");
   }
 
-  // Destruction without commit is the early return, and abort() the
-  // spelled-out one. Neither may touch the target.
   {
     const fs::path dir = root / "stream_abort";
     const fs::path p = dir / "doc.rtf";
@@ -126,7 +121,6 @@ int main() {
     check(got.has_value() && *got == "keep", "abort leaves the original");
   }
 
-  // A move hands over the temp rather than aborting it on the way out.
   {
     const fs::path p = root / "stream_move" / "doc.txt";
     files::AtomicWriter first(p);
@@ -140,9 +134,6 @@ int main() {
           "the buffer crossed the move with the temp");
   }
 
-  // Failure injection, the real kind: RLIMIT_FSIZE makes the write itself
-  // fail partway through a stream. The failure has to be sticky, because
-  // a commit that renamed the partial temp would be worse than the error.
   {
     const fs::path dir = root / "stream_full";
     const fs::path p = dir / "doc.rtf";
@@ -174,7 +165,6 @@ int main() {
     check(!has_temp_siblings(dir), "a failed stream removes its temp");
   }
 
-  // The other injected failure: everything writes, the rename cannot land.
   {
     const fs::path dir = root / "stream_blocked";
     fs::create_directories(dir / "blocked", ec);
@@ -187,7 +177,6 @@ int main() {
     check(!has_temp_siblings(dir), "a failed rename removes its temp");
   }
 
-  // Mode and empty streams go through the same core as the string write.
   {
     const fs::path p = root / "stream_private" / "doc.txt";
     check(files::write_string_atomic(p, "secret"), "seed private stream");

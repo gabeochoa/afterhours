@@ -302,25 +302,7 @@ struct files : developer::Plugin {
     return cur;
   }
 
-  // The same atomic replace write_string_atomic does, for contents nobody
-  // should have to hold all at once: wordproc's RTF export walks a document
-  // a run at a time, and building the whole file in a string first was the
-  // only door. Chunks go to a uniquely named temp beside the target through
-  // a fixed 64KiB buffer, so memory is the buffer plus whatever chunk the
-  // caller hands over, however large the file gets.
-  //
-  //   files::AtomicWriter out(path);
-  //   for (const auto &run : runs)
-  //     if (!out.write(run)) break;
-  //   if (!out.commit()) { /* out.error() names the step */ }
-  //
-  // Nothing is visible at the target until commit() fsyncs, closes and
-  // renames, so a reader sees the old file or the new one. Destroying a
-  // writer that was never committed aborts it: the temp goes away and the
-  // target keeps what it had. That is the early-return and exception path,
-  // which is why this is a type and not three functions. A failure is
-  // sticky and cleans up when it happens, so commit() after a failed write
-  // cannot rename the partial temp over a good file.
+  // Target changes only on commit(); destruction aborts, failures stick.
   class AtomicWriter {
   public:
     static constexpr size_t BUFFER_BYTES = 64 * 1024;
@@ -376,10 +358,7 @@ struct files : developer::Plugin {
       return *this;
     }
 
-    // Open and still accepting chunks.
     explicit operator bool() const { return state_ == State::Open; }
-    // "write: File too large" and its kin. Empty until something fails;
-    // an abort the caller asked for is not a failure.
     const std::string &error() const { return error_; }
     std::uint64_t bytes_written() const { return bytes_; }
     const fs::path &path() const { return target_; }
@@ -387,8 +366,6 @@ struct files : developer::Plugin {
     bool write(std::string_view chunk) {
       if (state_ != State::Open)
         return false;
-      // A chunk that would not fit beside what is buffered goes out as
-      // itself rather than being copied into a buffer it dwarfs.
       if (buffer_.size() + chunk.size() > BUFFER_BYTES) {
         if (!flush_buffer())
           return false;
@@ -424,9 +401,7 @@ struct files : developer::Plugin {
         return fail("rename", why);
       state_ = State::Committed;
 
-      // The rename landed, so this is durability rather than success: the
-      // file is there either way and saying false would send a caller
-      // round again for nothing.
+      // Rename landed; directory fsync is durability, not success.
       const fs::path dir =
           target_.parent_path().empty() ? fs::path(".") : target_.parent_path();
       if (std::string why = sys::sync_dir(dir); !why.empty())
@@ -481,9 +456,7 @@ struct files : developer::Plugin {
     bool flush_buffer() {
       if (buffer_.empty())
         return true;
-      std::string pending = std::move(buffer_);
-      buffer_.clear();
-      return write_all(pending);
+      return write_all(std::exchange(buffer_, {}));
     }
 
     fs::path target_;
