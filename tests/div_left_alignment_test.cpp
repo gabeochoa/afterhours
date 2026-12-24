@@ -3,8 +3,7 @@
 #include <afterhours/src/graphics.h>
 
 #include <algorithm>
-#include <cstdlib>
-#include <string>
+#include <iterator>
 #include <vector>
 
 using namespace afterhours;
@@ -13,10 +12,8 @@ using namespace afterhours::ui::imm;
 using ui_test::ImmTestHarness;
 
 namespace {
-// Pharmasea mig-M09, repro-first: a settings column of fixed-size divs,
-// labels of very different lengths, TextAlignment::Left, and deliberately
-// no padding, justify, font-size, or inset overrides to lean on.
-const std::vector<std::string> kLabels{
+// Same first glyph, very different lengths: the bright edge is comparable.
+const char *kLabels[] = {
     "M",
     "Master",
     "Music volume",
@@ -24,60 +21,40 @@ const std::vector<std::string> kLabels{
     "Monitor (restart required)",
     "Master volume for every speaker in the bar",
 };
-} // namespace
 
-TEST(left_aligned_divs_share_one_edge) {
-  ImmTestHarness h;
-  std::vector<Entity *> rows;
-  h.begin_frame();
-  auto panel = div(h.context(), mk(h.root(), 0),
-                   ComponentConfig{}.with_size({pixels(520), pixels(420)})
-                       .with_absolute_position(80, 60)
-                       .with_flex_direction(FlexDirection::Column)
-                       .with_transparent_bg());
-  for (size_t i = 0; i < kLabels.size(); ++i)
-    rows.push_back(&div(h.context(), mk(panel.ent(), static_cast<int>(i)),
-                        ComponentConfig{}.with_label(kLabels[i])
-                            .with_size({pixels(420), pixels(44)})
-                            .with_alignment(TextAlignment::Left)
-                            .with_custom_background(Color{38, 46, 66, 255}))
-                        .ent());
-  h.layout_only();
-
+FontManager load_fonts() {
   FontManager fonts;
   fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
   fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
+  return fonts;
+}
+
+void check_origins(ImmTestHarness &h, FontManager &fonts,
+                   const std::vector<Entity *> &rows) {
   std::vector<float> origins;
-  for (size_t i = 0; i < rows.size(); ++i) {
-    const auto rect = rows[i]->get<UIComponent>().rect();
-    auto origin = resolved_text_origin(*rows[i], fonts, h.context().theme,
+  for (Entity *row : rows) {
+    auto origin = resolved_text_origin(*row, fonts, h.context().theme,
                                        h.context().screen_height);
     CHECK(origin.has_value());
-    if (!origin) continue;
-    origins.push_back(origin->origin.x);
-    printf("  %-44s rect %.1f,%.1f %.1fx%.1f text x %.2f font %.1f\n",
-           kLabels[i].c_str(), rect.x, rect.y, rect.width, rect.height,
-           origin->origin.x, origin->font_size);
-    CHECK_APPROX(rect.x, rows[0]->get<UIComponent>().rect().x);
-    CHECK_APPROX(rect.width, 420.f);
-    CHECK(rows[i]->get<HasLabel>().alignment == TextAlignment::Left);
+    if (origin) origins.push_back(origin->origin.x);
+    CHECK_APPROX(row->get<UIComponent>().rect().x,
+                 rows[0]->get<UIComponent>().rect().x);
   }
-  CHECK(origins.size() == kLabels.size());
+  CHECK(origins.size() == rows.size());
   for (float x : origins) CHECK_APPROX(x, origins[0]);
+}
 
+template <typename Renderer>
+void check_rendered_edges(ImmTestHarness &h, FontManager &fonts,
+                          const std::vector<Entity *> &rows) {
   graphics::begin_frame();
   graphics::clear_background(Color{24, 27, 36, 255});
-  RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
-      h.root(), h.context(), fonts, 0.f);
+  Renderer{}.for_each_with_derived(h.root(), h.context(), fonts, 0.f);
   graphics::end_frame();
   auto shot = capture_render_texture_rgba(graphics::get_render_texture());
   CHECK(shot.has_value());
   if (!shot) return;
 
-  // The pixels, not just the origin maths: every label starts with the same
-  // M, so the first bright column in each row is the rendered left edge.
-  // Autofit may shrink the long row, hence a glyph-bearing tolerance rather
-  // than exact equality.
   std::vector<int> edges;
   for (Entity *row : rows) {
     const auto r = row->get<UIComponent>().rect();
@@ -91,18 +68,38 @@ TEST(left_aligned_divs_share_one_edge) {
           edge = std::min(edge, x);
       }
     edges.push_back(edge);
-    printf("  rendered left edge %d\n", edge);
     CHECK(edge < shot->width);
   }
   const auto [lo, hi] = std::minmax_element(edges.begin(), edges.end());
-  CHECK(*hi - *lo <= 3);
+  CHECK(*hi - *lo <= 3); // autofit can move a glyph bearing
+}
+} // namespace
 
-  if (const char *path = std::getenv("AH_GAPS2_SHOT")) {
-    raylib::Image img{const_cast<unsigned char *>(shot->pixels.data()),
-                      shot->width, shot->height, 1,
-                      raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-    CHECK(raylib::ExportImage(img, path));
+TEST(left_aligned_divs_share_one_edge) {
+  ImmTestHarness h;
+  std::vector<Entity *> rows;
+  h.begin_frame();
+  auto panel = div(h.context(), mk(h.root(), 0),
+                   ComponentConfig{}.with_size({pixels(520), pixels(420)})
+                       .with_absolute_position(80, 60)
+                       .with_flex_direction(FlexDirection::Column)
+                       .with_transparent_bg());
+  for (size_t i = 0; i < std::size(kLabels); ++i)
+    rows.push_back(&div(h.context(), mk(panel.ent(), static_cast<int>(i)),
+                        ComponentConfig{}.with_label(kLabels[i])
+                            .with_size({pixels(420), pixels(44)})
+                            .with_alignment(TextAlignment::Left)
+                            .with_custom_background(Color{38, 46, 66, 255}))
+                        .ent());
+  h.layout_only();
+
+  FontManager fonts = load_fonts();
+  for (Entity *row : rows) {
+    CHECK_APPROX(row->get<UIComponent>().rect().width, 420.f);
+    CHECK(row->get<HasLabel>().alignment == TextAlignment::Left);
   }
+  check_origins(h, fonts, rows);
+  check_rendered_edges<RenderImm<ui_test::TestInputAction>>(h, fonts, rows);
 }
 
 TEST(settings_rows_under_grid_snap_share_the_edge_in_both_renderers) {
@@ -114,7 +111,7 @@ TEST(settings_rows_under_grid_snap_share_the_edge_in_both_renderers) {
                        .with_absolute_position(73, 57)
                        .with_flex_direction(FlexDirection::Column)
                        .with_transparent_bg());
-  for (size_t i = 0; i < kLabels.size(); ++i) {
+  for (size_t i = 0; i < std::size(kLabels); ++i) {
     auto row = div(h.context(), mk(panel.ent(), static_cast<int>(i)),
                    ComponentConfig{}.with_size({pixels(520), pixels(44)})
                        .with_flex_direction(FlexDirection::Row)
@@ -130,49 +127,12 @@ TEST(settings_rows_under_grid_snap_share_the_edge_in_both_renderers) {
             .with_size({pixels(180), pixels(44)})
             .with_custom_background(Color{30, 36, 52, 255}));
   }
-  h.layout_only(true); // grid snap, as shipped apps run it
+  h.layout_only(true);
 
-  FontManager fonts;
-  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
-  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
-  std::vector<float> origins;
-  for (Entity *label : labels) {
-    auto origin = resolved_text_origin(*label, fonts, h.context().theme,
-                                       h.context().screen_height);
-    CHECK(origin.has_value());
-    if (origin) origins.push_back(origin->origin.x);
-    CHECK_APPROX(label->get<UIComponent>().rect().x,
-                 labels[0]->get<UIComponent>().rect().x);
-  }
-  for (float x : origins) CHECK_APPROX(x, origins[0]);
-
-  // Batched is the renderer an app flips to; its left edge must be the same
-  // column the immediate one drew, not a glyph bearing away.
-  graphics::begin_frame();
-  graphics::clear_background(Color{24, 27, 36, 255});
-  RenderBatched<ui_test::TestInputAction>{}.for_each_with_derived(
-      h.root(), h.context(), fonts, 0.f);
-  graphics::end_frame();
-  auto shot = capture_render_texture_rgba(graphics::get_render_texture());
-  CHECK(shot.has_value());
-  if (!shot) return;
-  std::vector<int> edges;
-  for (Entity *label : labels) {
-    const auto r = label->get<UIComponent>().rect();
-    int edge = shot->width;
-    for (int y = static_cast<int>(r.y); y < static_cast<int>(r.y + r.height);
-         ++y)
-      for (int x = static_cast<int>(r.x); x < static_cast<int>(r.x + r.width);
-           ++x) {
-        const size_t i = (static_cast<size_t>(y) * shot->width + x) * 4;
-        if (shot->pixels[i] > 150 && shot->pixels[i + 1] > 150)
-          edge = std::min(edge, x);
-      }
-    edges.push_back(edge);
-    printf("  batched row rect %.1f edge %d\n", r.x, edge);
-  }
-  const auto [lo, hi] = std::minmax_element(edges.begin(), edges.end());
-  CHECK(*hi - *lo <= 3);
+  FontManager fonts = load_fonts();
+  check_origins(h, fonts, labels);
+  check_rendered_edges<RenderBatched<ui_test::TestInputAction>>(h, fonts,
+                                                                 labels);
 }
 
 int main() {
