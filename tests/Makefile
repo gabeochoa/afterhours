@@ -785,6 +785,9 @@ $(OUT)/native_dialogs_macos_test: native_dialogs_macos_test.mm ../src/plugins/na
 
 ifeq ($(UNAME_S),Darwin)
 $(OUT)/reduced_motion_test: LDFLAGS_T += -framework AppKit
+# Compiles bare programs against the headers to check the link guidance.
+$(OUT)/reduced_motion_test: CXXFLAGS_T += -DAFTERHOURS_TEST_ROOT=\"$(AFTERHOURS_ROOT)\"
+$(OUT)/reduced_motion_test: ../src/plugins/appearance.h
 $(OUT)/appearance_test: LDFLAGS_T += -framework AppKit
 endif
 

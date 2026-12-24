@@ -78,6 +78,13 @@ Everything else is a plain header. Include it and call the functions:
 `color` (`colors::`), `byte_cache`, `charts`, rect/math helpers, and the other
 stateless utilities need no wrapper, no registration, and no singleton.
 
+Two of those headers do need a link flag on macOS. `reduced_motion.h` reads
+`NSWorkspace`, so it wants `-framework AppKit`, and `appearance.h` reads
+`NSUserDefaults`, which `-framework Foundation` covers. `-lobjc` alone is
+the awkward middle: it silences the undefined-symbol errors while leaving
+both classes unloaded, so the functions answer false and `Unknown` for every
+user instead of failing where you'd notice.
+
 ## EntityHelper operations
 
 ### Entity Creation

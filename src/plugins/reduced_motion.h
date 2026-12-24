@@ -6,10 +6,23 @@
 //
 // macOS reads NSWorkspace.accessibilityDisplayShouldReduceMotion through the
 // Objective-C runtime C API, following gestures_macos.h: afterhours is
-// header-only, so no .mm translation unit is forced on consumers. Linking
-// needs the Objective-C runtime, which macOS apps already pull in with
-// AppKit. Other platforms return false until their backend lands; callers
-// must only seed when the app has no stored value yet, so a false here never
+// header-only, so no .mm translation unit is forced on consumers.
+//
+// Linking on macOS needs AppKit:
+//
+//   clang++ ... -framework AppKit
+//
+// Not just -lobjc, which is the trap. A target with neither fails to link
+// on _objc_getClass, _objc_msgSend, and _sel_registerName, and -lobjc on
+// its own makes that error go away while leaving NSWorkspace unloaded, so
+// objc_getClass returns null and this function quietly answers false for
+// everyone. That looks exactly like a machine with reduced motion off.
+// Foundation doesn't cover it either, because NSWorkspace lives in AppKit.
+// A game already linking Cocoa or AppKit has what it needs; a C++ target
+// that links raylib through pkg-config usually doesn't.
+//
+// Other platforms return false until their backend lands; callers must only
+// seed when the app has no stored value yet, so a false here never
 // overwrites a user choice.
 
 #if defined(__APPLE__)
