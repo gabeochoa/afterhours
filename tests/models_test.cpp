@@ -3,10 +3,6 @@
 // stored, since raylib returns an empty model instead of failing and
 // Library::load would keep it and report success.
 //
-// The second half is the lazy queue over the real example models: register
-// without loading, draw the fallback, then stream the files in under a
-// budget and watch the real models take over.
-//
 // Opens a hidden window: LoadModel uploads meshes and needs a GL context.
 
 #include <cmath>
@@ -92,10 +88,8 @@ int main() {
     raylib::UnloadShader(shader);
   }
 
-  // --- lazy and streamed loads ---
   {
     const std::string dir = AFTERHOURS_MODELS_DIR;
-    // What the caller would put on screen for a name, as pixels.
     auto draw_pixels = [&](const ModelType *model) {
       raylib::Camera3D cam{};
       cam.position = {4, 3, 6};
@@ -156,9 +150,6 @@ int main() {
     check(models.get_or_fallback("compass") == tree,
           "a chain of pending fallbacks reaches the loaded tree");
 
-    // Bounds from the file, before any mesh exists. The arch's accessors say
-    // 4.41m tall; its node translations are sideways, so the height is the
-    // number that survives loading.
     auto pending_bounds = models.bounds("arch");
     check(pending_bounds && std::fabs(pending_bounds->size().y - 4.414f) < 0.01f,
           "a pending glTF knows its height");
@@ -168,9 +159,6 @@ int main() {
     check(differing(stand_in, draw_pixels(nullptr)) > 200,
           "the stand-in actually draws");
 
-    // The player turned toward the lantern, so it jumps the queue. A budget
-    // of zero still loads exactly one: a model cannot be split, and a pump
-    // that can return without progress can stall a scene forever.
     auto generation = models.generation();
     check(models.request("lantern"), "request finds a pending model");
     check(!models.request("tree"), "request ignores a loaded model");
@@ -183,8 +171,6 @@ int main() {
     check(models.get_or_fallback("compass") == models.try_get("lantern"),
           "the compass now falls back to the nearer lantern");
 
-    // The budget itself, on a clock the test owns: every look at the clock
-    // costs 4ms, so a 5ms budget fits the arch and the compass and stops.
     double clock_ms = 0;
     auto fake_clock = [&] {
       double now = clock_ms;
@@ -209,8 +195,6 @@ int main() {
           "load_now is true for loaded, false for unknown");
     check(models.pump_lazy(1000.0) == 0, "an empty queue pumps nothing");
 
-    // A bad path degrades to the fallback instead of emptying the scene, and
-    // the name can try again.
     check(models.register_lazy("does/not/exist.glb", "ghost", "tree"),
           "a bad path registers like any other");
     check(models.pump_lazy(0.0) == 1, "the bad path gets its turn");
@@ -222,7 +206,6 @@ int main() {
               models.load_now("ghost"),
           "a failed name registers again once the path is fixed");
 
-    // fallbacks in a circle, and a plain load of a queued name.
     models.register_lazy("a.glb", "circle_a", "circle_b");
     models.register_lazy("b.glb", "circle_b", "circle_a");
     check(models.get_or_fallback("circle_a") == nullptr,

@@ -10,14 +10,6 @@
 //   ModelLibrary::get().load("resources/tree.glb", "tree");
 //   draw_model(ModelLibrary::get().get("tree"), pos, yaw_deg, {1, 1, 1});
 //
-// Models the first frame does not need can register instead of loading, and
-// stream in under a per-frame budget while a low-detail stand-in draws:
-//
-//   models.load("resources/tree_low.glb", "tree_low");
-//   models.register_lazy("resources/tree.glb", "tree", "tree_low");
-//   models.pump_lazy(4.0);                        // once a frame
-//   const ModelType *m = models.get_or_fallback("tree");
-//
 // raylib only. The none and sokol backends get a stub whose loads always
 // fail, so ModelLibrary::load returns false there instead of drawing nothing.
 
@@ -988,8 +980,6 @@ enum struct ModelLoadState {
   Unknown, // never loaded, never registered
   Pending, // registered, waiting its turn in the queue
   Loaded,
-  // Its turn came and the file did not load. The fallback keeps drawing, and
-  // the name can register again once the path is fixed.
   Failed,
 };
 
@@ -997,9 +987,7 @@ SINGLETON_FWD(ModelLibrary)
 struct ModelLibrary {
   SINGLETON(ModelLibrary)
 
-  // False, with nothing stored, when the file does not load or the name is
-  // already loaded. Library::load would store the empty model and report
-  // success. A name waiting in the lazy queue loads now instead.
+  // False, with nothing stored, when the file does not load or name is taken.
   bool load(const char *filename, const char *name) {
     if (impl.contains(name)) {
       log_warn("ModelLibrary: '{}' is already loaded, ignoring {}", name,
@@ -1011,24 +999,7 @@ struct ModelLibrary {
     return true;
   }
 
-  // --- lazy and streamed loads ---
-  //
-  // register_lazy remembers a path without touching the file, pump_lazy
-  // loads from the queue until its time budget runs out, and until a model
-  // arrives get_or_fallback hands back the low-detail stand-in named at
-  // registration. cartographer carried this itself (deferred highs, a load
-  // plan with a budget, a high/low pick at every draw), including the
-  // generation counter below, because a scene that caches a model pointer
-  // needs a cheap way to notice the real one landed.
-  //
-  // Registration order is load order. request() pulls one name to the front,
-  // which is what a streaming system wants when the player turns toward
-  // something still pending.
 
-  // False when the name is loaded or already pending. A failed name may
-  // register again. `fallback` names another model, loaded or itself lazy,
-  // and chains are followed, so a low model can stand in for a high one
-  // while cards stand in for the low.
   bool register_lazy(const char *filename, const char *name,
                      const char *fallback = nullptr) {
     if (impl.contains(name) || load_state(name) == ModelLoadState::Pending) {
@@ -1054,8 +1025,6 @@ struct ModelLibrary {
 
   [[nodiscard]] size_t pending_lazy() const { return queue.size(); }
 
-  // Moves a pending name to the front of the queue. False when it is not
-  // pending, so asking for something already loaded costs a lookup.
   bool request(const std::string &name) {
     auto it = std::find(queue.begin(), queue.end(), name);
     if (it == queue.end()) return false;
@@ -1063,8 +1032,6 @@ struct ModelLibrary {
     return true;
   }
 
-  // Loads one pending model right now, budget or not: the escape hatch for
-  // a cutscene, a screenshot, or physics that needs the real mesh.
   bool load_now(const std::string &name) {
     if (impl.contains(name)) return true;
     auto it = lazy.find(name);
@@ -1073,12 +1040,7 @@ struct ModelLibrary {
     return finish_lazy(name, it->second.filename);
   }
 
-  // Loads pending models until `budget_ms` has been spent, and returns how
-  // many left the queue, loaded or failed. A single model cannot be split,
-  // so one always loads even on a budget of zero and the pump can overshoot
-  // by that model's cost, the same bargain IncrementalLoader and
-  // cartographer's load plan make. Call it once a frame with the slice the
-  // frame can spare.
+  // One model always loads, even on a zero budget.
   size_t pump_lazy(double budget_ms) {
     return pump_lazy(budget_ms, [] {
       using namespace std::chrono;
@@ -1088,8 +1050,6 @@ struct ModelLibrary {
     });
   }
 
-  // The same pump with the caller's clock, in milliseconds, for a game loop
-  // that already measures its frame and for tests that will not sleep.
   template <typename Clock>
   size_t pump_lazy(double budget_ms, Clock &&now_ms) {
     if (queue.empty()) return 0;
@@ -1105,15 +1065,10 @@ struct ModelLibrary {
     return attempted;
   }
 
-  // The loaded model, or nullptr. get() is still the loud version.
   [[nodiscard]] const ModelType *try_get(const std::string &name) const {
     return impl.contains(name) ? &impl.get(name) : nullptr;
   }
 
-  // What to draw for this name right now: the model when it has arrived,
-  // otherwise the first loaded fallback down its chain, otherwise nullptr.
-  // A failed model keeps its fallback, so a bad path degrades a scene
-  // instead of emptying it.
   [[nodiscard]] const ModelType *
   get_or_fallback(const std::string &name) const {
     std::vector<std::string> seen;
@@ -1130,13 +1085,7 @@ struct ModelLibrary {
     return nullptr;
   }
 
-  // Bounds before the model exists, so a scene can space copies and size a
-  // stand-in while the file streams. A loaded model answers from its meshes.
-  // A pending glTF or GLB answers from its accessor bounds, read once and
-  // cached, which means node transforms in the file are not applied: a
-  // model whose parts carry large translations will understate itself here
-  // and correct itself when it loads. Other formats have no cheap bounds
-  // and return nothing rather than loading the file behind your back.
+  // Pending glTF bounds skip node transforms; other formats return nothing.
   std::optional<Bounds> bounds(const std::string &name) {
     if (impl.contains(name)) return model_bounds(impl.get(name));
     auto it = lazy.find(name);
@@ -1151,9 +1100,6 @@ struct ModelLibrary {
     return it->second.file_bounds;
   }
 
-  // Bumps whenever a model arrives or everything unloads. A consumer that
-  // resolved get_or_fallback into a pointer keeps the generation beside it
-  // and re-resolves when it moves.
   [[nodiscard]] std::uint64_t generation() const { return generation_; }
 
   [[nodiscard]] ModelType &get(const std::string &name) {
@@ -1231,9 +1177,6 @@ private:
     std::erase(queue, name);
   }
 
-  // The queue entry is already out by the time this runs. Success drops the
-  // lazy record, since the model answers for itself now; failure keeps it,
-  // fallback and bounds included.
   bool finish_lazy(const std::string &name, const std::string &filename) {
     if (store(filename.c_str(), name.c_str())) {
       lazy.erase(name);
