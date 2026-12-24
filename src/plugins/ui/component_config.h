@@ -60,6 +60,16 @@ struct SliderStyle {
 };
 enum struct IconPosition { Left, Right };
 
+// How a progress widget moves its displayed value. Plain data on purpose:
+// config is a leaf, so the tween itself lives with the widget. Carried as an
+// extension rather than a field, because ComponentConfig is already large
+// and only two widgets read this.
+struct ValueMotion {
+  float seconds = 0.3f;       // determinate tween, the smooth spring's pace
+  bool indeterminate = false; // sweep instead of showing the value
+  float period = 1.0f;        // one indeterminate sweep, DelayedBusy's pace
+};
+
 struct ComponentConfig {
   static constexpr size_t VIRTUAL_LIST_OVERSCAN_DEFAULT = 4;
   ComponentSize size = ComponentSize(pixels(default_component_size.x),
@@ -931,10 +941,31 @@ struct ComponentConfig {
     unit_motion = m;
     return *this;
   }
+  // progress_bar / circular_progress tween to a changed value instead of
+  // jumping, and sweep when the caller does not know one yet. Off unless
+  // asked: existing callers keep the value they wrote, exactly. Both calls
+  // edit the one extension, in whichever order they come.
+  ComponentConfig &with_value_motion(float seconds = 0.3f) {
+    value_motion().seconds = seconds;
+    return *this;
+  }
+  ComponentConfig &with_indeterminate(float period = 1.0f, bool on = true) {
+    ValueMotion &m = value_motion();
+    m.indeterminate = on;
+    m.period = period;
+    return *this;
+  }
   ComponentConfig &with_origin(float x, float y) {
     origin_x = x;
     origin_y = y;
     return *this;
+  }
+  ValueMotion &value_motion() {
+    for (std::any &ext : extensions)
+      if (ValueMotion *m = std::any_cast<ValueMotion>(&ext))
+        return *m;
+    extensions.push_back(ValueMotion{});
+    return *std::any_cast<ValueMotion>(&extensions.back());
   }
   template <typename T> ComponentConfig &with(T ext) {
     extensions.push_back(std::move(ext));
