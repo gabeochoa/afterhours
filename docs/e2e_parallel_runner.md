@@ -57,37 +57,17 @@ run the old way.
 | `# tier: visual, slow` | Tiers this script belongs to. Untagged means `fast`. |
 | `# @slow` / `# @xfail why` | Shorthand for the slow tier / an expected failure. `# xfail: why` also works. |
 
-`@xfail` scripts run. Their failure is the expected result, and a pass
-fails the suite as XPASS, so the marker cannot outlive the bug it
-describes. A harness error stays an error, since that is never the
-failure the marker meant, and an unmet `# requires:` still skips.
+`@xfail` runs: failure expected, pass is XPASS, harness error stays error, unmet requirements skip.
 
-Each job gets a free TCP port, a fresh private temp dir, and a private
-HOME inside it, shared with its spawned helpers so a server can bind
-and a client can connect:
+Each job and helpers share free port, fresh temp dir, and private HOME:
 
 - env: `E2E_PORT`, `E2E_TMPDIR` (also `TMPDIR`), `E2E_SCRIPT`,
   `E2E_INDEX`, `E2E_HOME`, `HOME`
 - placeholders: `{port}`, `{tmp}`, `{home}`
 
-The private HOME is the default because the alternative leaks in both
-directions: library saves already follow `E2E_TMPDIR`, but the cache
-directory, documents, user fonts, and anything a game addresses
-relative to HOME do not, so one script's cache could make the next
-script pass and a suite could write over the player's files. The
-runner also points `XDG_CONFIG_HOME` and friends inside the private
-home, since on Linux they are checked before HOME. The cost is real,
-though. A script that needs user fonts in `~/Library/Fonts`, a
-license, git or ssh config, or a helper that reads credentials from
-HOME will not find them. `--inherit-home` runs the whole suite under
-the real HOME, and a single script can declare its own with
-`# env: HOME=fixtures/pro`, which wins over the private one because a
-declaration in the script is not an accident.
+Private HOME also redirects XDG dirs, preventing cache/player-file leaks. It hides user fonts, licenses, git/ssh config and credentials; use `--inherit-home`, or script `# env: HOME=fixtures/pro`, which wins.
 
-A failed job's temp dir is kept (its path prints under the tail);
-passing jobs clean up unless `--keep-tmp`. Temp dirs are created
-fresh, never derived from the script name, so a kept failure or a
-second runner on the same root cannot hand a run somebody else's save.
+Failed temp dirs kept; passing clean unless `--keep-tmp`. Fresh names prevent kept/parallel runs sharing saves.
 
 ## Tiers, order, and batches
 
@@ -97,33 +77,11 @@ python3 tools/e2e_parallel_runner.py --binary ./game --script-dir tests --seed 7
 python3 tools/e2e_parallel_runner.py --binary ./game --script-dir tests --batch-size 12
 ```
 
-Without `--tier` everything runs, which is what an existing invocation
-already got. `--tier fast` or `--tier slow,visual` selects, prints how
-much it kept, and refuses a tier that selects nothing, naming the
-tiers the scripts do have.
+Without `--tier` everything runs. Selection prints count and refuses empty tiers by available names.
 
-`--seed N` shuffles execution order, including within a `# batch:`
-group, because contamination inside a group is exactly what shuffling
-is for. The order comes from a hash of the seed, position, and name,
-so it does not depend on which Python runs it, and the seed prints
-with the result and lands in the results JSON.
+`--seed N` hash-shuffles within batch groups too, independent of Python version; seed prints and enters JSON.
 
-`--batch-size N` runs compatible scripts in one `--test-script-dir`
-process, which amortizes boot and level load. Compatibility means the
-same `# batch:` name, flags, and environment, so a level usually lives
-in the flags (`# flags: --spawn park`) or the batch name. Only a pass
-is believed from a batch: anything that fails, or never reports
-because the process crashed or timed out, runs again alone, and the
-summary says whether it was flaky or a real failure, with the batch
-log kept. Scripts with helpers, an `@xfail` marker, `# batch: off`,
-unmet requirements, or per-script placeholders always run alone, and
-an explicit batch name still serializes everything carrying it. Each
-batch process gets its own HOME and temp dir, shared by its scripts,
-which is the trade batching makes and the reason the solo re-run
-exists. Records come from `--results-json` when the target writes it,
-and from `[PASS] name` / `[FAIL] name` lines otherwise. A custom
-`--command` target needs `--batch-command '... {dir} {results} ...'`,
-since only the game knows how it takes a directory.
+`--batch-size N` groups same batch name/flags/env in one `--test-script-dir` process. Only passes are believed; failed/missing rerun solo as flaky or real, batch log kept. Helpers, xfail, batch off, unmet requirements, and per-script placeholders run solo; explicit names still serialize. Batch HOME/temp are shared. Records use results JSON, else PASS/FAIL lines. Custom commands need `--batch-command`.
 
 ## Sample run
 

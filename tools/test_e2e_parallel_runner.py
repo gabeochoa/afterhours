@@ -29,8 +29,6 @@ FIXTURE = r"""
 import json, os, pathlib, socket, sys, time
 mode = sys.argv[1] if len(sys.argv) > 1 else ""
 if mode in ("--batch-json", "--batch-lines"):
-    # argv: mode dir results. Marks one batch invocation, then answers
-    # for every script that didn't ask to go missing.
     marker = os.environ.get("E2E_TEST_MARKER")
     if marker:
         with open(marker, "a") as f:
@@ -136,7 +134,6 @@ class HeaderTests(unittest.TestCase):
                          ["slow"])
         self.assertEqual(runner_mod.parse_headers("cmd\n").effective_tiers,
                          ["fast"])
-        # A word that only starts with a tag stays a comment.
         self.assertEqual(runner_mod.parse_headers("# @slowly now\ncmd\n").tiers,
                          [])
 
@@ -145,7 +142,6 @@ class HeaderTests(unittest.TestCase):
                      "# env: E2E_PORT=1\n", "# env:\n", "# tier: a/b\n"):
             self.assertTrue(runner_mod.parse_headers(text + "cmd\n").errors,
                             text)
-
 
     def test_default_batch_argv_uses_the_library_harness(self) -> None:
         args = argparse.Namespace(binary="./game", command=None,
@@ -292,7 +288,6 @@ class RunnerTests(unittest.TestCase):
         self.assertNotEqual(marks["writer"], marks["reader"])
         self.assertNotEqual(marks["reader"], os.environ.get("HOME"))
         self.assertTrue(marks["xdg"].startswith(marks["reader"]), marks)
-        # A rerun gets a fresh home too, not the kept dir of a past life.
         proc, _ = self.run_runner(
             [reader], env_extra={"E2E_TEST_MARKER": str(marker)})
         self.assertEqual(proc.returncode, 0, proc.stdout)
@@ -359,7 +354,6 @@ class RunnerTests(unittest.TestCase):
         proc, _ = self.run_runner([fixed])
         self.assertEqual(proc.returncode, 1)
         self.assertIn("XPASS   fixed", proc.stdout)
-        # A harness error is never the failure @xfail meant.
         broken = self.script("broken", "# @xfail\n# timeout: soon\n")
         proc, _ = self.run_runner([broken])
         self.assertEqual(proc.returncode, 1)

@@ -32,18 +32,9 @@ src/plugins/e2e_testing/script_headers.h for the canonical spec):
     # tier: visual, slow     selected with --tier; untagged means fast
     # @slow / # @xfail why   tier shorthand / expected failure
 
-Each job gets a free TCP port ($E2E_PORT, {port}), a fresh private temp
-dir ($E2E_TMPDIR / $TMPDIR, {tmp}) and a private HOME inside it, so a
-save or cache one script writes is invisible to the next and to the
-player. --inherit-home opts out. Spawned helpers share all of it, so a
-server can bind the port and the client can connect to it. --seed N
-shuffles execution order reproducibly, --tier selects tiers, and
---batch-size N runs compatible scripts in one --test-script-dir process,
-re-running anything that fails or goes missing alone. Output is
-captured per process; failures print a unified tail (--tail lines).
-Exit code is 0 only when nothing failed, timed out or unexpectedly
-passed (skips and expected failures pass). See
-docs/e2e_parallel_runner.md for the contracts.
+Private port/temp/HOME per job (--inherit-home opts out), helpers shared.
+--seed shuffles, --tier selects, --batch-size re-runs failed/missing solo.
+Exit 0 only without failure, timeout, or XPASS. See docs/e2e_parallel_runner.md.
 
 Deferred on purpose: screenshot baseline diffing
 (expect_screenshot / --update-baselines), networked-multiplayer
@@ -72,8 +63,7 @@ from pathlib import Path
 
 # ---------------------------------------------------------------- headers
 
-# Keep in sync with script_headers.h. HOME is absent on purpose, so a
-# script can declare a fixture home.
+# Keep in sync with script_headers.h; HOME may be fixture-declared.
 RESERVED_ENV = {"E2E_PORT", "E2E_TMPDIR", "TMPDIR", "E2E_SCRIPT",
                 "E2E_SCRIPT_DIR", "E2E_INDEX", "E2E_HOME"}
 ENV_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*$")
@@ -322,8 +312,7 @@ class Runner:
                 "XDG_DATA_HOME": str(home / ".local" / "share"),
                 "XDG_STATE_HOME": str(home / ".local" / "state"),
             })
-        # Headers win over the shell and private HOME; runner names win
-        # last. Only our placeholders expand, never $VAR.
+        # Headers win over shell/private HOME; runner names last; no $VAR.
         env.update({k: expand(v, values) for k, v in declared.items()})
         env.pop("E2E_SCRIPT", None)
         env.pop("E2E_SCRIPT_DIR", None)
@@ -440,8 +429,7 @@ class Runner:
 
         result.duration = time.monotonic() - started
         if headers.xfail is not None and result.status != "ERROR":
-            # Strict: an unexpected pass fails. ERROR isn't an expected
-            # failure; skips returned earlier.
+            # ERROR is never expected failure.
             why = f"expected to fail: {headers.xfail}" if headers.xfail \
                 else "expected to fail"
             if result.status == "PASS":
@@ -464,8 +452,7 @@ class Runner:
             result.tmpdir = ""
         return result
 
-    # Batching shares game state, so only a pass is believed from it;
-    # failures and missing records re-run alone.
+    # Batch shares state: only passes believed.
 
     def batch_eligible(self, job: Job) -> bool:
         h = job.headers
@@ -493,8 +480,7 @@ class Runner:
         tmpdir = self.fresh_tmpdir(f"e2e-batch-{jobs[0].index:03d}-")
         script_dir = tmpdir / "scripts"
         script_dir.mkdir()
-        # Sequence numbers carry our order through its sorted directory
-        # and keep same-stem scripts distinct.
+        # Sequence preserves order and same-stem identity.
         names: dict[str, Job] = {}
         for seq, job in enumerate(jobs):
             name = f"{seq:04d}-{job.name}"
@@ -583,7 +569,7 @@ class Runner:
             batches: dict[str, list[Job]] = {}
             for job in jobs:
                 batches.setdefault(job.batch, []).append(job)
-            return [[job for job in group] for group in batches.values()]
+            return list(batches.values())
 
         groups: dict[tuple, list[Job]] = {}
         solo: list[Job] = []
