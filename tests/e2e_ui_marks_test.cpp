@@ -1,11 +1,3 @@
-// Geometry across time: a one-frame jump cannot pass an assertion
-// written after a wait, because the mark read the frame it was asked
-// about and the trace sampled every one in between.
-//
-// Real scripts against a scene rebuilt every frame, with the
-// animation driven from the script. The negative cases are the
-// defects themselves -- a transcript two frames late, a glide that
-// is one jump -- not malformed spellings of them.
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/e2e_testing/runner.h>
 
@@ -30,8 +22,6 @@ struct Scene {
     float transcript = 0.f;
     if (!mode.empty()) {
       ++anim;
-      // The first character in a narrow composer: the dock grows,
-      // and the transcript either follows in that frame or two later.
       if (mode == "together") dock = transcript = anim >= 6 ? 50.f : 0.f;
       if (mode == "late") {
         dock = anim >= 6 ? 50.f : 0.f;
@@ -154,8 +144,6 @@ TEST(two_widgets_moving_in_the_same_frame_keep_their_gap) {
     Scene together;
     CHECK(together.run("animate together\ntrace_ui_gap 12 transcript dock\n"));
   }
-  // Both destinations are the same as above. Only the trip is wrong,
-  // and an assertion after a wait would pass it.
   {
     Scene late;
     CHECK(!late.run("animate late\ntrace_ui_gap 12 transcript dock\n"));
@@ -208,8 +196,6 @@ TEST(a_mark_reads_once_and_does_not_leak_across_scripts) {
   scene.build();
   auto expect = pending("expect_ui_mark", {"before", "same"});
   handler.for_each_with(scene.h.root(), expect, 0.f);
-  // Failed on the frame it was asked about, not retried into a later
-  // one where the dock might have come back.
   CHECK(expect.is_consumed() && !expect.succeeded());
   CHECK(expect.error_message.find("moved") != std::string::npos);
   CHECK(expect.error_message.find("320") != std::string::npos);

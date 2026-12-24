@@ -71,54 +71,32 @@ enum struct UIVisibility {
   Rendered,
   RenderedPartiallyVisible,
   Clickable,
-  // Produced by the most recent UI build, on screen or not. A widget
-  // whose imm call stopped keeps its entity, rect and debug name for
-  // `ui_retire_grace_frames` (90) frames, so Any counts that ghost
-  // beside the live copy that replaced it and the lookup reads
-  // ambiguous; Rendered goes the other way and loses a field built
-  // below the fold. This is the build ledger's own answer.
+  // Built most recently, on screen or not (Any counts ghosts).
   BuiltLastFrame,
 };
 
-// Who the most recent build produced, read off `existing_ui_elements`
-// once per lookup rather than scanned per candidate. The latest stamp
-// any live record carries is that build, whichever side of it a
-// handler runs on: before the build the retirement sweep has already
-// bumped `ui_build_frame`, after it the live widgets carry the new
-// number and the ghosts do not, and the maximum is right both times.
-// An entity with no record was made by hand, outside mk(), and has no
-// stamp to read; it answers with the rendered flag, which is what
-// every other command already asked it.
-struct BuiltLedger {
-  std::unordered_map<EntityID, bool> recorded;
-};
+// Latest live stamp; no record -> rendered flag.
+using BuiltLedger = std::unordered_map<EntityID, bool>;
 inline BuiltLedger built_ledger() {
   std::unordered_map<EntityID, size_t> stamps;
   size_t latest = 0;
-  bool any = false;
   for (const auto &[hash, record] : ui::imm::existing_ui_elements) {
     (void)hash;
     if (!ui::imm::live_ui_entity(record.entity, record.id)) continue;
     size_t &stamp = stamps[record.id];
     stamp = std::max(stamp, record.last_built_frame);
     latest = std::max(latest, record.last_built_frame);
-    any = true;
   }
   BuiltLedger ledger;
-  if (any)
-    for (const auto &[id, stamp] : stamps)
-      ledger.recorded[id] = stamp == latest;
+  for (const auto &[id, stamp] : stamps) ledger[id] = stamp == latest;
   return ledger;
 }
 inline bool built_last_frame(const Entity &entity, const BuiltLedger &ledger) {
-  if (const auto it = ledger.recorded.find(entity.id);
-      it != ledger.recorded.end())
+  if (const auto it = ledger.find(entity.id);
+      it != ledger.end())
     return it->second;
   return entity.has<ui::UIComponent>() &&
          entity.get<ui::UIComponent>().was_rendered_to_screen;
-}
-inline bool built_last_frame(const Entity &entity) {
-  return built_last_frame(entity, built_ledger());
 }
 inline bool is_within_scope(const Entity &entity, EntityID scope);
 inline bool is_partially_visible(const Entity &entity);
@@ -215,13 +193,7 @@ inline std::string describe_candidates(RefEntities &candidates) {
   return list;
 }
 
-// Screen order: leftmost first, then topmost, then id so two widgets
-// painted on the same spot still have one answer. Entity-array order
-// is creation order, which drifts as imm entities are reused, so an
-// index into it would name a different pane after a screen change.
-// Left before top because the repeated thing is usually a pane, and
-// panes sit side by side; rows in one column share an x and fall
-// through to y.
+// Screen order (x,y,id).
 inline void sort_ui_candidates(RefEntities &candidates) {
   std::sort(candidates.begin(), candidates.end(),
             [](const RefEntity &a, const RefEntity &b) {
@@ -233,10 +205,7 @@ inline void sort_ui_candidates(RefEntities &candidates) {
             });
 }
 
-// `row#2`: the second rendered `row` in screen order. Only a trailing
-// # and digits is an index, so a debug name may carry a # anywhere
-// else; a name that genuinely ends in #2 is the price, and it was
-// already unaddressable the moment a second one rendered.
+// Trailing #n only.
 struct IndexedName {
   std::string name;
   std::optional<size_t> nth;
@@ -2011,39 +1980,9 @@ struct HandleExpectNoUICommand : System<PendingE2ECommand> {
   }
 };
 
-// Geometry across time.
-//
-//   mark_ui <label> <name[#n]>... [under=<scope>]
-//   expect_ui_mark <label> same [tol=<px>]
-//   expect_ui_mark <label> <name[#n]> <x|y|w|h> <min-delta> <max-delta>
-//   trace_ui_gap <frames> <a[#n]> <b[#n]> [axis=x|y] [tol=<px>] [under=...]
-//   trace_scroll <frames> <name[#n]> <min-moving-frames> [min-total]
-//                [axis=x|y] [under=...]
-//
-// assert_ui retries until a rect matches or the budget runs out, which
-// is right for "did it get there" and useless for "how did it get
-// there": a composer that grows a frame before the transcript
-// follows, a glide that collapses into one step, a fold that sits
-// still and then jumps halfway all pass every assertion written
-// after a wait, because both destinations are defensible and only
-// the trip was wrong. Those are the defects people call jank.
-//
-// So marks read the most recent build once, immediately, with no
-// retry and no render checkpoint, and fail with the rects they saw.
-// A retry here would be the bug wearing the test's clothes: it would
-// wait out exactly the frame the script was written about. Traces are
-// running commands that sample every frame of their window -- a gap
-// that must not change is "these two move in the same frame" stated
-// as a thing a frame can break, and a scroll counted by moving
-// frames is a glide that cannot collapse into a jump and still pass.
-//
-// Names resolve among the widgets the most recent build produced,
-// scoped and indexed like the other commands, and an unindexed name
-// with several copies fails rather than picking the first: a mark of
-// whichever pane happened to be first in the entity array is a mark
-// of nothing. Marks live in the handler and are dropped at a script
-// boundary and on reset_test_state, so a label cannot leak from one
-// script into the next and pass on a rect nobody marked.
+// Marks read most recent build once, no retry/checkpoint; traces sample
+// every frame. Ambiguous fails. Marks drop at script boundary/reset.
+// mark_ui/expect_ui_mark/trace_ui_gap/trace_scroll: see docs/plugins.md.
 struct HandleUiMarkCommands : System<PendingE2ECommand> {
   struct Marked {
     std::string spec;
@@ -2054,8 +1993,6 @@ struct HandleUiMarkCommands : System<PendingE2ECommand> {
     std::vector<Marked> widgets;
   };
   std::map<std::string, Mark> marks_;
-  // One trace at a time: the runner dispatches one command at a time,
-  // and the running command's release clears this however it ends.
   int trace_left_ = 0;
   int trace_frames_ = 0;
   std::optional<float> trace_gap_;
@@ -2105,8 +2042,6 @@ struct HandleUiMarkCommands : System<PendingE2ECommand> {
     return {&candidates[0].get(), ""};
   }
 
-  // tol= / axis= / under= anywhere after the command, in any order.
-  // False when the command has been failed with the reason.
   static bool options(PendingE2ECommand &cmd, std::vector<std::string> &args,
                       float &tol, char &axis, std::string &scope_name) {
     std::vector<std::string> kept;
@@ -2145,35 +2080,23 @@ struct HandleUiMarkCommands : System<PendingE2ECommand> {
     return true;
   }
 
-  static bool whole(PendingE2ECommand &cmd, const std::string &text,
-                    const char *what, int &out) {
+  template <typename T>
+  static bool parse(PendingE2ECommand &cmd, const std::string &text,
+                    const char *what, T &out) {
     try {
       size_t used = 0;
-      out = std::stoi(text, &used);
+      if constexpr (std::is_integral_v<T>) out = std::stoi(text, &used);
+      else out = std::stof(text, &used);
       if (used != text.size()) throw std::invalid_argument(text);
     } catch (const std::exception &) {
-      cmd.fail(std::format("{}: {} '{}' is not a whole number", cmd.name, what,
-                           text));
+      cmd.fail(std::format("{}: {} '{}' is not a {}", cmd.name, what, text,
+                           std::is_integral_v<T> ? "whole number" : "number"));
       return false;
     }
     return true;
   }
-  static bool number(PendingE2ECommand &cmd, const std::string &text,
-                     const char *what, float &out) {
-    try {
-      size_t used = 0;
-      out = std::stof(text, &used);
-      if (used != text.size()) throw std::invalid_argument(text);
-    } catch (const std::exception &) {
-      cmd.fail(std::format("{}: {} '{}' is not a number", cmd.name, what, text));
-      return false;
-    }
-    return true;
-  }
-
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
-    // Before the consumed check: the runner consumes the boundary
-    // itself, and the reset handler runs before this one.
+    // Before consumed check: runner consumes boundary.
     if (cmd.is("__end_of_script") || cmd.is("reset_test_state")) {
       marks_.clear();
       return;
@@ -2276,8 +2199,8 @@ private:
       return;
     }
     float lo = 0.f, hi = 0.f;
-    if (!number(cmd, args[3], "min-delta", lo) ||
-        !number(cmd, args[4], "max-delta", hi))
+    if (!parse(cmd, args[3], "min-delta", lo) ||
+        !parse(cmd, args[4], "max-delta", hi))
       return;
     for (const Marked &marked : it->second.widgets) {
       if (marked.spec != args[1]) continue;
@@ -2325,7 +2248,7 @@ private:
       return;
     }
     int frames = 0;
-    if (!whole(cmd, args[0], "frames", frames)) return;
+    if (!parse(cmd, args[0], "frames", frames)) return;
     if (frames < 2) {
       cmd.fail(std::format(
           "{}: {} frame(s) is not a window; a trace needs at least 2 samples",
@@ -2335,8 +2258,8 @@ private:
     int min_moving = 0;
     float min_total = 10.f;
     if (!gap) {
-      if (!whole(cmd, args[2], "min-moving-frames", min_moving)) return;
-      if (args.size() == 4 && !number(cmd, args[3], "min-total", min_total))
+      if (!parse(cmd, args[2], "min-moving-frames", min_moving)) return;
+      if (args.size() == 4 && !parse(cmd, args[3], "min-total", min_total))
         return;
       if (min_moving < 1 || min_moving >= frames) {
         cmd.fail(std::format(
