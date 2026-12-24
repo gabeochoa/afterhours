@@ -1,28 +1,5 @@
 #pragma once
 
-// Content clipped to a rounded rectangle.
-//
-// A scissor is a rectangle, so a card's fill could be rounded and its
-// children could not: the tab strip, a scrolled transcript and an image
-// that reaches the edge all drew square straight through the corners, and
-// the shell fixed it backwards by repainting the backdrop over the corner
-// squares afterwards, a point at a time, erasing whatever shadow fell
-// there and working only where the caller could name what was underneath.
-//
-// The content draws into an offscreen target the size of the card and is
-// composited back as one rounded fan. That is a pass per clipped subtree,
-// and it is worth saying what it buys over a stencil: text, images, custom
-// draw callbacks and nested clips all come along without a second pipeline
-// for each, which is where a stencil in this library actually ends up --
-// sokol_gl's pipelines, fontstash's own, and raylib's batch would each need
-// a stencil twin. Targets are pooled by size, so a shell of cards at steady
-// state creates none.
-//
-// A clipped subtree is a layer, the way CSS overflow is: it paints in its
-// container's place, in its own order inside. A descendant that asked for a
-// render layer above something outside the card stays inside the card,
-// because the alternative is content that escapes the clip it declared.
-
 #include <algorithm>
 #include <array>
 #include <bitset>
@@ -58,8 +35,7 @@ inline std::vector<std::unique_ptr<Target>> &pool() {
   static std::vector<std::unique_ptr<Target>> targets;
   static std::uint64_t epoch = graphics::context_epoch();
   if (epoch != graphics::context_epoch()) {
-    // The context that owned these died at shutdown. Forget the handles
-    // rather than asking a new context to delete another one's textures.
+    // Forget a dead context's handles; don't delete them on the new one.
     for (auto &target : targets)
       target->layer.loaded = false;
     targets.clear();
@@ -74,8 +50,6 @@ inline Target *acquire(int width, int height) {
       target->in_use = true;
       return target.get();
     }
-  // A resize drag walks through sizes; keep the recent ones and let the
-  // rest go rather than holding every card the window has ever been.
   while (pool().size() >= 24) {
     const auto stale = std::find_if(pool().begin(), pool().end(),
                                     [](const auto &t) { return !t->in_use; });
@@ -96,15 +70,10 @@ inline Target *acquire(int width, int height) {
 
 } // namespace rounded_clip_detail
 
-// Targets the pool is holding, for a test that wants to prove steady state
-// creates none.
 inline size_t rounded_clip_target_count() {
   return rounded_clip_detail::pool().size();
 }
 
-// Drop the pooled targets now, while the context that owns them is still
-// up. Shutdown without this is safe, but the handles are then only
-// forgotten, which is a worse habit to teach an app that reinitialises.
 inline void clear_rounded_clip_targets() {
   auto &targets = rounded_clip_detail::pool();
   std::erase_if(targets, [](const auto &t) { return !t->in_use; });
@@ -116,9 +85,6 @@ struct RoundedClipScope {
         shape.radius <= 0.f || shape.corners.none())
       return;
     if (!offscreen_detour_available()) {
-      // Straight into a swapchain. Ask for the library-owned frame and
-      // draw this one square rather than presenting a partial frame to
-      // get a rounded corner.
       graphics::require_readable_frame();
       warn_once(0, "rounded clip in a swapchain pass: this frame draws "
                    "square, and the frame is readable from the next one "
@@ -162,10 +128,8 @@ struct RoundedClipScope {
     target_->layer.end();
     resume_draw_transform();
     restore_scissor();
-    // Premultiplied, as OffscreenLayer::composite is: the content
-    // accumulated alpha in a transparent target, and straight-alpha
-    // compositing would square it and darken every translucent edge.
     {
+      // Premultiplied: straight alpha would square translucent edges.
       blend_scope premultiplied(blend::Mode::AlphaPremultiply);
       draw_render_texture_rounded(
           target_->layer.rt,
@@ -198,15 +162,10 @@ private:
 template <typename Draw>
 inline bool with_rounded_clip(RoundedClipShape shape, Draw &&draw) {
   RoundedClipScope clip(shape);
-  if (!clip.active()) {
-    // No target to be had: the content still draws, square, rather than
-    // not at all. A card with wrong corners beats a missing transcript.
-    draw();
-    return false;
-  }
-  draw();
+  const bool active = clip.active();
+  draw(); // square if there's no target, rather than not at all
   clip.end();
-  return true;
+  return active;
 }
 
 } // namespace afterhours

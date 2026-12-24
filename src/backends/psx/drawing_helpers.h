@@ -227,9 +227,7 @@ inline void pop_draw_transform() {
   if (!draw_transform_detail::stack().empty())
     draw_transform_detail::stack().pop_back();
 }
-// No matrix to put back.
 inline void resume_draw_transform() {}
-// A texture mode can be left and returned to from anywhere here.
 inline bool offscreen_detour_available() { return true; }
 inline float current_target_scale() { return 1.f; }
 

@@ -1,10 +1,4 @@
-// A card clips its content to its own corners, in both renderers. The
-// content reaches every edge on purpose -- that is the case a rectangle
-// scissor gets wrong -- and the backdrop is striped, so a corner painted
-// back over the content afterwards would have to guess which stripe it
-// was. Nested cards, a descendant asking for a layer above the world, a
-// hit test in the corner nobody can see, and a picture in a rounded box.
-
+// Headless pixel checks; AH_SHOT_DIR also writes a screenshot.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 
@@ -51,8 +45,6 @@ static RGBACapture scene(const char *name, bool screenshot = false) {
   fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
   h.begin_frame();
 
-  // The card, its content edge to edge, a nested card, and a sibling that
-  // overlaps it from a lower layer than the content asked for.
   auto card = div(h.context(), mk(h.root(), 0),
                   box(40, 30, 220, 170, Color{24, 28, 40, 255})
                       .with_rounded_corners(std::bitset<4>(0b1111))
@@ -88,7 +80,6 @@ static RGBACapture scene(const char *name, bool screenshot = false) {
               card_rect.height, content_rect.x, content_rect.y, inner_rect.x,
               inner_rect.y);
 
-  // A corner nobody can see is not clickable; the edge beside it is.
   const auto &cmp = content.ent().template get<UIComponent>();
   check(!ui::detail::point_in_hit_rect(content.ent(), cmp, {44.f, 34.f}),
         "the cut corner does not take a press");
@@ -156,7 +147,6 @@ static void judge(const RGBACapture &shot, const char *name) {
               at(shot, 163, 119).r, at(shot, 163, 119).g, at(shot, 163, 119).b,
               at(shot, 200, 150).r, at(shot, 200, 150).g, at(shot, 200, 150).b,
               at(shot, 240, 180).r, at(shot, 240, 180).g, at(shot, 240, 180).b);
-  // Backdrop stripe, not content and not the card's own fill.
   check(at(shot, 43, 33).g < 70 && at(shot, 43, 33).r < 80,
         "the corner is the backdrop that was already there");
   check(at(shot, 257, 33).g < 70, "and the other top corner");
@@ -176,8 +166,6 @@ int main() {
   g::Config cfg;
   cfg.display = g::DisplayMode::Headless;
   cfg.width = W; cfg.height = H; cfg.title = "rounded clip test";
-  // The frame is 2x throughout: ordinary targets below must stay in their
-  // own pixels, and the frame at the end must come back logical.
   cfg.hidpi = true;
   if (!g::init(cfg)) { std::printf("SKIP: headless init failed\n"); return 0; }
 
@@ -199,7 +187,6 @@ int main() {
           "and nothing below the viewport");
   }
 
-  // Top corners only: the bottom stays square, which is a tab strip.
   {
     auto rt = load_render_texture(W, H);
     begin_texture_mode(rt);
@@ -225,7 +212,6 @@ int main() {
           "a square bottom corner is not");
   }
 
-  // A picture in a rounded box, the smaller piece the gap asked for.
   {
     std::vector<uint8_t> pixels(64 * 64 * 4);
     for (int y = 0; y < 64; ++y)
@@ -262,8 +248,6 @@ int main() {
           "and the right way down");
   }
 
-  // The rectangle the caller already had still applies, and translucent
-  // content is composited once, not squared.
   {
     auto rt = load_render_texture(W, H);
     begin_texture_mode(rt);
@@ -292,8 +276,6 @@ int main() {
           "half-transparent content stays half-transparent");
   }
 
-  // Text alone in the target, which is a transcript: the card's fill is
-  // outside the clip, so the glyphs have to carry their own alpha.
   {
     const char *face =
         std::filesystem::exists("../src/assets/fonts/Roboto-Regular.ttf")
@@ -326,8 +308,6 @@ int main() {
     check(dark > 400 && dark < 12000, "clipped text composites with its alpha");
   }
 
-  // A supersampled frame: the target is made at device resolution, and
-  // drawing after the detour is logical again.
   {
     g::begin_frame();
     g::clear_background(Color{26, 30, 52, 255});
@@ -359,7 +339,6 @@ int main() {
     }
   }
 
-  // Geometry and hit test are the same shape.
   check(rounded_rect::contains(RectangleType{0, 0, 100, 80}, 20,
                                std::bitset<4>().set(), 50, 2),
         "edge inside");

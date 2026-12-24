@@ -637,7 +637,6 @@ struct blend_separate_scope {
 inline void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_shader_mode(shader); }
 inline void end_shader_mode() { graphics::end_shader_mode(); }
 
-// A texture mode can be left and returned to from anywhere here.
 inline bool offscreen_detour_available() { return true; }
 inline float current_target_scale();
 
@@ -654,9 +653,6 @@ inline void begin_scissor_mode(int x, int y, int width, int height) {
 
 inline void push_draw_transform(float scale, float x, float y) {
   draw_transform_detail::stack().push_back({scale, x, y, true});
-  // A camera, which sets the modelview outright: BeginTextureMode has
-  // just identitied it, and resume_draw_transform below is what puts an
-  // outer detour's camera back after a nested one.
   raylib::BeginMode2D(raylib::Camera2D{
       {x * scale, y * scale}, {0.f, 0.f}, 0.f, scale});
 }
@@ -665,9 +661,7 @@ inline void pop_draw_transform() {
     draw_transform_detail::stack().pop_back();
   raylib::EndMode2D();
 }
-// BeginTextureMode loads identity and the stack's EndMode2D does it
-// again, so resuming an outer target loses the camera it was drawing
-// under. A nested clip has to put its parent's back.
+// BeginTextureMode loads identity; restore the outer detour's camera.
 inline void resume_draw_transform() {
   const auto transform = draw_transform_detail::current();
   if (transform.active)
@@ -682,9 +676,6 @@ inline float current_target_scale() {
   const auto &stack = texture_mode_stack();
   if (!stack.empty() && stack.back().rt) {
     const auto &frame = stack.back();
-    // An ordinary render texture is drawn in its own pixels even while
-    // the frame around it is supersampled; only a target that declared
-    // a logical size has a scale.
     return frame.logical_width > 0
                ? static_cast<float>(frame.rt->texture.width) /
                      static_cast<float>(frame.logical_width)
@@ -869,9 +860,7 @@ inline void set_mouse_cursor(int cursor_id) {
 }
 
 inline graphics::RenderTextureType load_render_texture(int w, int h) {
-  // LoadRenderTexture binds the framebuffer it made and leaves the
-  // caller's unbound, so a target created in the middle of a frame -- a
-  // clip target, a blur scratch -- took the rest of the batch with it.
+  // LoadRenderTexture leaves the caller's framebuffer unbound; flush, then rebind.
   raylib::rlDrawRenderBatchActive();
   auto rt = raylib::LoadRenderTexture(w, h);
   if (detail_lowlevel::active_framebuffer_id() != 0)
@@ -891,8 +880,6 @@ inline graphics::RenderTextureType load_msaa_render_texture(int w, int h, int) {
 }
 
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
-  // A pooled target can outlive shutdown in a static, when there is no GL
-  // context left to delete it from.
   if (raylib::IsWindowReady() || graphics::is_headless())
     raylib::UnloadRenderTexture(rt);
   rt = {};
@@ -970,13 +957,11 @@ inline bool fan(unsigned int texture_id, RectangleType dest, float u0,
   };
   capture::record("texture_rounded", dest, tint);
   raylib::rlDrawRenderBatchActive();
+  // Degenerate reversed quads: triangles drop the texture, clockwise is culled.
   raylib::rlSetTexture(texture_id);
-  // Quads, degenerate: raylib's batch does not carry a texture through
-  // RL_TRIANGLES, and the fan comes out white.
   raylib::rlBegin(RL_QUADS);
   raylib::rlColor4ub(tint.r, tint.g, tint.b, tint.a);
   for (size_t i = 0; i < points.size(); ++i) {
-    // Raylib culls the screen-clockwise order the perimeter walks.
     vertex(centre);
     vertex(points[(i + 1) % points.size()]);
     vertex(points[i]);
@@ -1008,8 +993,7 @@ inline bool draw_render_texture_rounded(const graphics::RenderTextureType &rt,
                                         int segments = 12) {
   if (rt.texture.width <= 0 || rt.texture.height <= 0)
     return false;
-  // A raylib render texture is bottom-up; src is in the coordinates it was
-  // drawn in, so v runs the other way.
+  // Render textures are bottom-up, so v runs the other way.
   return raylib_rounded_detail::fan(
       rt.texture.id, dest, src.x / rt.texture.width,
       1.f - src.y / rt.texture.height,

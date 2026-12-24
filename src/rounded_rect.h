@@ -1,15 +1,5 @@
 #pragma once
 
-// The rounded rectangle as geometry, once: its perimeter for a textured
-// fill and its interior for a hit test. Fills and borders already walk
-// their own copies of these arcs in each backend; a clip that disagreed
-// with them by a pixel would show a seam exactly where a person looks, so
-// the radius rule and the corner bits are spelled here and shared.
-//
-// Bits are the library's: 3 top-left, 2 top-right, 1 bottom-left,
-// 0 bottom-right. A corner with no bit is square, and the perimeter still
-// goes through it.
-
 #include <algorithm>
 #include <bitset>
 #include <cmath>
@@ -17,6 +7,7 @@
 
 #include "developer.h"
 
+// Corner bits: 3 top-left, 2 top-right, 1 bottom-left, 0 bottom-right.
 namespace afterhours::rounded_rect {
 
 inline float clamped_radius(RectangleType rect, float radius) {
@@ -29,7 +20,6 @@ inline float radius_for_roundness(RectangleType rect, float roundness) {
                                   std::clamp(roundness, 0.f, 1.f));
 }
 
-// Clockwise from the top edge, no repeated closing point.
 inline std::vector<Vector2Type> perimeter(RectangleType rect, float radius,
                                           std::bitset<4> corners,
                                           int segments = 12) {
@@ -54,7 +44,6 @@ inline std::vector<Vector2Type> perimeter(RectangleType rect, float radius,
                         cy + corner_r * std::sin(a)});
     }
   };
-  // A square corner's centre is the corner, so the same call serves both.
   arc(x + tl, y + tl, tl, kPi);
   arc(x + w - tr, y + tr, tr, -kPi * 0.5f);
   arc(x + w - br, y + h - br, br, 0.f);

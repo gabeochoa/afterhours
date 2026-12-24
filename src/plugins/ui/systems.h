@@ -110,16 +110,9 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
   return {found, result};
 }
 
-// The rounded shape a widget clips its children to, if it declared one:
-// the same radius and corner bits as its fill. An auto-overflow scroll
-// view that does not need to scroll clips nothing, rectangle or otherwise,
-// and a rotated subtree keeps the rectangle -- the scissor under it is
-// unrotated too, and a rounded target composited unrotated over rotated
-// content would be worse than the square corner it replaced.
+// Rotated subtrees keep the rectangle; auto-overflow clips only if it scrolls.
 static inline std::optional<RoundedClipShape>
 rounded_clip_shape(const Entity &entity) {
-  // Auto overflow has no HasClipChildren -- whether it clips is dynamic
-  // -- so a scroll view counts on its own, as it does for the rectangle.
   if (!entity.has<UIComponent>() ||
       !entity.has_any<HasClipChildren, HasScrollView>() ||
       !entity.has<HasRoundedCorners>())
@@ -145,8 +138,6 @@ rounded_clip_shape(const Entity &entity) {
                           std::max(8, corners.segments)};
 }
 
-// Every rounded clip above an entity, for a hit test that has to agree
-// with what was painted: a corner nobody can see is not clickable.
 static inline bool point_in_rounded_clips(const Entity &entity, float x,
                                           float y) {
   if (!entity.has<UIComponent>())

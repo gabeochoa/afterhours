@@ -6,9 +6,6 @@
 
 namespace afterhours::graphics {
 
-// Draw in logical coordinates into a denser target. A projection override,
-// not the modelview, so an app camera composes with it instead of
-// replacing the supersample.
 inline void apply_logical_projection(int width, int height) {
   raylib::rlDrawRenderBatchActive();
   raylib::rlMatrixMode(RL_PROJECTION);

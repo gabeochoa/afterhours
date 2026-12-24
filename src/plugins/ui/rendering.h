@@ -544,15 +544,10 @@ inline void collect_over_paint(RenderCommandBuffer &buffer, const OverPaint &pai
   if (clipped) buffer.add_scissor_end(paint.layer, paint.entity_id);
 }
 
-// Which commands paint inside which rounded clip. A command belongs to
-// the nearest rounded ancestor that is itself painting; a nested card is
-// its outer card's content and its own children's container. Commands are
-// already in paint order, and each clip keeps that order inside itself.
 struct RoundedClipTree {
   std::unordered_map<size_t, RoundedClipShape> shapes;
   std::unordered_map<size_t, std::vector<size_t>> content;
   std::unordered_set<size_t> claimed;
-  [[nodiscard]] bool empty() const { return shapes.empty(); }
 };
 
 template <typename InputAction>
@@ -562,8 +557,6 @@ inline RoundedClipTree prepare_rounded_clips(const UIContext<InputAction> &conte
     auto opt = UICollectionHolder::getEntityForID(context.render_cmds[i].id);
     if (!opt.valid() || is_hidden_for_render(opt.asE()))
       continue;
-    // Before the shape, not during the container's own paint: an
-    // auto-overflow view only knows it clips once its content is measured.
     update_scroll_view_content_size(opt.asE());
     if (auto shape = rounded_clip_shape(opt.asE()))
       tree.shapes.emplace(i, *shape);
@@ -591,7 +584,6 @@ inline RoundedClipTree prepare_rounded_clips(const UIContext<InputAction> &conte
       pid = parent.asE().template get<UIComponent>().parent;
     }
   }
-  // A card with nothing painting inside it needs no target.
   for (auto it = tree.shapes.begin(); it != tree.shapes.end();)
     if (!tree.content.contains(it->first))
       it = tree.shapes.erase(it);
@@ -2467,10 +2459,6 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       if (has_clip) end_scissor_mode();
     };
     int cursor_to_set = 0; // Default cursor
-    // One command, its clipped content, then what paints over it. The
-    // container's own focus ring and over-paint stay outside its clip --
-    // a ring is around the card -- while a descendant's are inside, where
-    // the corners can cut them.
     const std::function<void(size_t)> paint = [&](size_t index) {
       const auto &cmd = context.render_cmds[index];
       if (auto opt = UICollectionHolder::getEntityForID(cmd.id); opt.valid()) {
@@ -2485,7 +2473,6 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         with_rounded_clip(shape->second, [&] {
           for (const size_t child : clips.content.at(index))
             paint(child);
-          // The bars belong to the content they scroll, corners included.
           detail::draw_layer_scrollbars(context, index, index + 1, scrollbar);
           for (const size_t child : clips.content.at(index))
             if (!clips.shapes.contains(child))
@@ -3482,9 +3469,7 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     const auto focus_paint = detail::prepare_focus_paint(context);
     const auto over_paints = detail::prepare_over_paints(context);
     const auto clips = detail::prepare_rounded_clips(context);
-    // The layer is the caller's, not the command's: everything inside a
-    // clip carries its container's, or sorting the buffer by layer would
-    // lift content out from between the clip's two commands.
+    // Clip content carries the container layer, or sorting lifts it out.
     const auto scrollbar_at = [&](int layer) {
       return [&, layer](const RenderInfo &cmd, RectangleType rect,
                         ColorType color, bool has_clip, RectangleType clip) {

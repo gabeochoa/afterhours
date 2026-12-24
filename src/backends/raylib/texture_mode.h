@@ -34,29 +34,17 @@ struct TextureModeFrame {
   graphics::RenderTextureType *rt;
   std::uint32_t framebuffer_id;
   bool matrix_pushed = false;
-  // A supersampled frame draws in logical coordinates through a
-  // projection override. BeginTextureMode replaces that projection with
-  // the resumed target's physical size, so the size has to travel with
-  // the frame or everything after a nested target draws at half size.
+  // Travels with the frame, or a resumed target draws at half size.
   int logical_width = 0;
   int logical_height = 0;
 };
 
-// Installed by the frame backend, which is the party that may call rlgl:
-// this header is also linked by targets whose shared libraylib does not
-// export those symbols.
 inline void (*&logical_projection_hook())(int, int) {
   static void (*hook)(int, int) = nullptr;
   return hook;
 }
 
-// Installed by drawing_helpers.h, for the same reason. Neither
-// BeginMode2D nor BeginTextureMode flushes raylib's batch in the version
-// vendored here, so without this the drawing still sitting in the batch
-// when a target is begun is painted into that target instead of the one
-// it was drawn for -- a backdrop erased by the clip that was meant to
-// preserve it, and a scratch target cleared over the frame it was about
-// to sample.
+// Hooks: rlgl isn't exported everywhere. Texture modes don't flush the batch.
 inline void (*&batch_flush_hook())() {
   static void (*hook)() = nullptr;
   return hook;

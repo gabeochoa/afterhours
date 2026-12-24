@@ -89,8 +89,6 @@ struct RenderTextureType {
   // rasterises into the denser texture. Uniform on both axes, matching
   // render_scale() and what the backends report for display DPI.
   int scale = 1;
-  // The logical size when the ratio is not an integer, as a window at a
-  // fractional DPI is. Zero means width / scale.
   float logical_width = 0.f;
   float logical_height = 0.f;
 };
@@ -166,12 +164,7 @@ struct Config {
   // Supersample factor used when hidpi is set and there is no display to query
   // (headless capture). 2 matches a typical Retina window.
   int hidpi_scale = 2;
-  // Render a windowed frame into a library-owned target and present that,
-  // rather than drawing straight into the swapchain. Raylib always does;
-  // on sokol it is what lets a frame contain an offscreen detour at all,
-  // because ending a swapchain pass presents it. A rounded clip or a
-  // backdrop blur asks for it and gets it from the next frame, so this is
-  // for an app that would rather not spend that first frame square.
+  // Sokol: render to a library target, without which detours can't happen.
   bool readable_frame = false;
 };
 
@@ -340,7 +333,6 @@ struct RunConfig {
 
   int capture_scale = 1;
 
-  // See Config::readable_frame.
   bool readable_frame = false;
 
   float step_dt(float wall_dt, float time_scale = 1.f) const {
@@ -461,9 +453,7 @@ inline ReadableFrameState &readable_frame_state() {
 }
 } // namespace detail
 
-// Ask for, or refuse, the library-owned window frame described on
-// Config::readable_frame. Takes effect at the next frame begin; refusing
-// is sticky, so a clip does not quietly turn it back on.
+// Next frame begin; refusing is sticky.
 inline void set_readable_frame(bool enabled) {
   detail::readable_frame_state().requested = enabled;
   detail::readable_frame_state().opted_out = !enabled;
@@ -471,8 +461,6 @@ inline void set_readable_frame(bool enabled) {
 inline bool readable_frame_requested() {
   return detail::readable_frame_state().requested;
 }
-// A draw that cannot be done in a swapchain pass asking for the target it
-// needs, and for the frame that will show it properly.
 inline void require_readable_frame() {
   auto &state = detail::readable_frame_state();
   if (state.opted_out || state.requested)

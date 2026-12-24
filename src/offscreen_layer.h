@@ -151,12 +151,8 @@ struct OffscreenLayer {
       return;
     active_ = true;
     detail::clear_layer_background(clear);
-    // And actually clear it. Sokol's clear_background is a blended quad
-    // the size of the screen: a transparent one changes no pixel, and a
-    // target larger than the screen keeps its edges. A reused layer --
-    // which a per-frame clip target is -- would composite last frame's
-    // card under this frame's.
     {
+      // clear_background is a blended screen quad; reused layers need a real clear.
       blend::Separate replace;
       replace.src_rgb = blend::Factor::One;
       replace.dst_rgb = blend::Factor::Zero;

@@ -223,12 +223,7 @@ struct RenderPrimitive {
       float scale;
     } custom;
 
-    struct {
-      RectangleType rect;
-      float radius;
-      std::bitset<4> corners;
-      int segments;
-    } rounded_clip;
+    RoundedClipShape rounded_clip;
 
     // Default constructor for union
     PrimitiveData() { std::memset(this, 0, sizeof(PrimitiveData)); }
@@ -364,10 +359,7 @@ public:
   static RenderPrimitive rounded_clip_start(RoundedClipShape shape, int layer,
                                             EntityID entity_id = -1) {
     RenderPrimitive cmd(RenderPrimitiveType::RoundedClipStart, layer, entity_id);
-    cmd.data.rounded_clip.rect = shape.rect;
-    cmd.data.rounded_clip.radius = shape.radius;
-    cmd.data.rounded_clip.corners = shape.corners;
-    cmd.data.rounded_clip.segments = shape.segments;
+    cmd.data.rounded_clip = shape;
     return cmd;
   }
 
@@ -803,8 +795,6 @@ public:
     std::optional<std::array<int, 4>> active_clip;
     blend::Mode active_blend = blend::current();
     std::optional<graphics::ShaderType> active_shader;
-    // Open rounded clips, with the scissor each suspended. A fresh target
-    // starts unclipped, and the outer scissor is still the outer pass's.
     struct OpenClip {
       std::unique_ptr<RoundedClipScope> scope;
       std::optional<std::array<int, 4>> scissor;
@@ -913,16 +903,13 @@ public:
         break;
 
       case RenderPrimitiveType::RoundedClipStart: {
-        const auto &clip = cmd.data.rounded_clip;
-        auto scope = std::make_unique<RoundedClipScope>(RoundedClipShape{
-            clip.rect, clip.radius, clip.corners, clip.segments});
+        auto scope =
+            std::make_unique<RoundedClipScope>(cmd.data.rounded_clip);
         if (scope->active()) {
           clips.push_back(OpenClip{std::move(scope), active_clip});
           active_clip.reset();
           active_blend = blend::current();
         } else {
-          // No target: content draws square, and the matching end finds
-          // no clip of its own to close.
           clips.push_back(OpenClip{nullptr, active_clip});
         }
         i++;
@@ -998,8 +985,7 @@ public:
         }
         if (std::any_of(clips.begin(), clips.end(),
                         [](const OpenClip &c) { return c.scope != nullptr; })) {
-          // Back to the layer's separate factors, not alpha: the rest of
-          // the card would square its translucent alpha.
+          // Layer factors, not alpha, or translucent alpha gets squared.
           set_blend_mode_separate(blend::Separate{});
           active_blend = blend::Mode::CustomSeparate;
         } else if (active_blend != blend::Mode::Alpha) {

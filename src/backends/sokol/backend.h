@@ -137,10 +137,6 @@ inline uint32_t g_active_shader_id = 0;
 
 // Offscreen render target for headless (windowless) mode, created in metal_init.
 inline RenderTextureType g_headless_rt{};
-// The windowed frame when it is readable (Config::readable_frame), at the
-// drawable's own size. Retained between frames so a capture after the
-// frame is the frame that was presented, and reallocated only when the
-// drawable changes size.
 inline RenderTextureType g_window_rt{};
 inline bool g_window_frame_active = false;
 inline std::optional<std::pair<int, int>> g_pending_headless_size;
@@ -262,9 +258,7 @@ inline std::string separate_key(const blend::Separate &separate) {
          std::to_string(e(separate.alpha_eq));
 }
 
-// sokol_gl turns an unset write mask into RGB, so a layer's alpha was
-// whatever the texture was born with and translucent content composited
-// opaque. Every pipeline that blends says RGBA.
+// sokol_gl defaults an unset write mask to RGB; blending pipelines say RGBA.
 inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
   auto &cache = separate_pipelines();
   const std::string key = separate_key(separate);
@@ -745,10 +739,6 @@ inline void sokol_event_cb(const sapp_event *ev) {
   }
 }
 
-// The swapchain pass, in logical coordinates. One place, because a
-// readable frame ends with this pass and an ordinary frame is only this
-// pass, and the two must project identically or the present quad lands
-// somewhere the drawing did not.
 inline void begin_swapchain_pass() {
   if (g_sgl_ready)
     sgl_set_context(sgl_default_context());
@@ -761,22 +751,14 @@ inline void begin_swapchain_pass() {
   g_frame_dirty = true;
   g_in_texture_mode = false;
 
-  // With high_dpi=true the framebuffer may be larger than the logical
-  // window (e.g. 2x on Retina). Project in logical (CSS) pixels so UI
-  // code does not need to know about DPI; the GPU rasterises into the
-  // full-res framebuffer automatically.
   const float dpi = sapp_dpi_scale() > 0.f ? sapp_dpi_scale() : 1.f;
   const float w = static_cast<float>(sapp_width()) / dpi;
   const float h = static_cast<float>(sapp_height()) / dpi;
   sgl_defaults();
-  // Reapply the tracked blend: sgl_defaults() loads the blend-off default
-  // pipeline while blend::current() still names the tracked mode (e.g. a
-  // scope left open across the frame boundary).
   sgl_load_pipeline(blend_pipeline_2d());
   sgl_scissor_rect(0, 0, sapp_width(), sapp_height(), true);
   sgl_matrix_mode_projection();
-  // sokol_gl produces OpenGL clip-space Z [-1,+1]; Metal clips to [0,+1].
-  // Pre-load a fixup so ortho output lands in Metal's depth range.
+  // GL clip Z [-1,+1] to Metal [0,+1].
   // clang-format off
   static const float gl_to_metal[16] = {
       1,0,0,0,  0,1,0,0,  0,0,0.5f,0,  0,0,0.5f,1
@@ -1678,8 +1660,6 @@ inline void metal_begin_frame() { MetalPlatformAPI::begin_drawing(); }
 inline void metal_end_frame() { MetalPlatformAPI::end_drawing(); }
 
 inline bool metal_capture_frame(const std::filesystem::path &path) {
-  // A readable window frame is retained after it is presented, so it can
-  // be captured exactly as the headless one is. A swapchain cannot.
   auto &rt = metal_detail::g_headless ? metal_detail::g_headless_rt
                                       : metal_detail::g_window_rt;
   if (rt.color_img_id == 0)

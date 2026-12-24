@@ -800,8 +800,6 @@ inline float current_target_scale();
 
 inline void begin_scissor_mode(int x, int y, int w, int h) {
   current_scissor() = std::array<int, 4>{x, y, w, h};
-  // Framebuffer pixels: the DPI in a window, and the detour's own scale
-  // and origin inside one (draw_transform.h).
   const auto transform = draw_transform_detail::current();
   const float scale = current_target_scale();
   sgl_scissor_rect(
@@ -811,9 +809,6 @@ inline void begin_scissor_mode(int x, int y, int w, int h) {
       static_cast<int>(std::ceil(static_cast<float>(h) * scale)), true);
 }
 
-// Draw absolute content into an offscreen target at another origin and
-// scale, scissor included. The matrix does the geometry; the state above
-// does the scissor.
 inline void push_draw_transform(float scale, float x, float y) {
   draw_transform_detail::stack().push_back({scale, x, y, true});
   sgl_matrix_mode_modelview();
@@ -828,12 +823,8 @@ inline void pop_draw_transform() {
   sgl_pop_matrix();
 }
 
-// The texture-mode stack pushes and pops the modelview, so a resumed
-// target still has its transform.
 inline void resume_draw_transform() {}
 
-// Device pixels per logical one where drawing is going right now, so an
-// offscreen detour can be made at the resolution it will be shown at.
 inline float current_target_scale() {
   const auto transform = draw_transform_detail::current();
   if (transform.active)
@@ -1515,8 +1506,6 @@ inline graphics::RenderTextureType load_msaa_render_texture(int w, int h,
 
 inline void unload_render_texture(graphics::RenderTextureType &rt) {
   if (!sg_isvalid()) {
-    // A pooled target can outlive shutdown in a static; sokol has already
-    // taken the device and every resource on it with it.
     rt = {};
     return;
   }
@@ -1612,8 +1601,7 @@ inline bool activate_texture_mode(graphics::RenderTextureType &rt,
 
   sg_pass pass{};
   pass.action.colors[0].load_action = SG_LOADACTION_LOAD;
-  // A resumed target keeps its depth: a detour in the middle of a 3D
-  // frame must not hand the rest of the frame an empty depth buffer.
+  // A resumed target keeps its depth.
   pass.action.depth.load_action =
       clear_depth ? SG_LOADACTION_CLEAR : SG_LOADACTION_LOAD;
   pass.action.depth.clear_value = 1.0f;
@@ -1808,20 +1796,12 @@ inline void end_texture_mode() {
   }
 }
 
-// Whether an offscreen detour can be taken from here. A swapchain pass
-// cannot be left and returned to: ending it presents the drawable, and
-// committing the detour puts a partial frame on screen.
+// Ending a swapchain pass presents it, so it can't be left and resumed.
 inline bool offscreen_detour_available() {
   return !graphics::metal_detail::g_pass_active ||
          graphics::metal_detail::g_active_rt_color_view_id != 0;
 }
 
-// The readable window frame (Config::readable_frame). The target is the
-// drawable's own size, so a live resize reallocates it at the next frame
-// begin and nothing is ever stretched over a stale size; the window is
-// single-sampled here, so there is no resolve to arrange. Presenting is
-// one unblended quad in the swapchain pass the frame would otherwise have
-// been drawn in.
 inline bool begin_readable_window_frame() {
   namespace md = graphics::metal_detail;
   if (md::g_headless || !graphics::readable_frame_requested() ||
@@ -1846,9 +1826,6 @@ inline bool begin_readable_window_frame() {
   if (!begin_texture_mode(md::g_window_rt))
     return false;
   md::g_window_frame_active = true;
-  // What the swapchain pass action would have cleared to. The target is
-  // retained, so without this a frame that draws less than the last one
-  // presents the last one around the edges.
   const auto clear = md::g_pass_action.colors[0].clear_value;
   const auto byte = [](float v) {
     return static_cast<unsigned char>(
@@ -1878,8 +1855,6 @@ inline bool present_readable_window_frame() {
     end_texture_mode();
   const auto &rt = md::g_window_rt;
   md::begin_swapchain_pass();
-  // Unblended, and the tracked blend is left alone: the next target to
-  // start reapplies it.
   sgl_load_default_pipeline();
   sgl_enable_texture();
   sgl_texture({rt.tex_view_id}, {rt.sampler_id});
@@ -2115,9 +2090,6 @@ inline bool fan(std::uint32_t view, std::uint32_t sampler, RectangleType dest,
 }
 } // namespace metal_rounded_detail
 
-// A picture in a rounded box, in one fan. The app this replaces laid an
-// image down in horizontal slices and paid for the chords a point at a
-// time, visible at 2x to anybody who looked.
 inline bool draw_texture_rounded(TextureType tex, RectangleType src,
                                  RectangleType dest, float radius_px,
                                  std::bitset<4> corners, Color tint,
@@ -2802,10 +2774,7 @@ struct GlState {
   bool depth_test = true;
   bool depth_write = true;
   bool culling = false;
-  // False until a low-level depth/cull call asks for this state. Ordinary
-  // 2D drawing must not inherit it merely because the blend changed: the
-  // depth test below is LESS with writes on, every 2D draw shares a z, and
-  // an offscreen layer's clear quad therefore occluded the whole layer.
+  // Only low-level depth/cull engages this; 2D must not inherit LESS+writes.
   bool engaged = false;
 };
 inline GlState &gl_state() {
