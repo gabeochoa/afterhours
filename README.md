@@ -232,6 +232,7 @@ use `tools/web.mk` for raylib games.
 
 - [Plugin authoring](PLUGIN_API.md) and [UI](src/plugins/ui/README.md)
 - [Optional APIs](docs/plugins.md) and [profiling](docs/profiling.md)
+- [Concurrent worlds](docs/concurrent-worlds.md) — one owning thread per collection
 - [Measurements](docs/profiling-measurements.md) and [text measurement](docs/font-atlas-measurement.md)
 - [Resizing, scaling, pillarbox / letterbox](docs/letterboxing.md)
 - [Native macOS desktop integration](docs/macos-desktop.md) — app-side, by decision
