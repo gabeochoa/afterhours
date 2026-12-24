@@ -14,7 +14,6 @@
 
 #include "../../window_events.h"
 
-
 namespace afterhours::graphics::window_macos_detail {
 
 inline std::optional<std::pair<int, int>> &pending_size() {
@@ -259,13 +258,7 @@ extern "C" void metal_install_live_resize_draw(void) {
       resize, reinterpret_cast<IMP>(window_did_resize_and_draw));
 }
 
-
 namespace afterhours::graphics::window_macos_detail {
-
-inline bool &window_observer_installed() {
-  static bool s = false;
-  return s;
-}
 
 inline void push_window_event(window_events::Type type, NSWindow *window) {
   const NSSize size = window ? [[window contentView] bounds].size : NSZeroSize;
@@ -275,9 +268,7 @@ inline void push_window_event(window_events::Type type, NSWindow *window) {
                               : 0.f});
 }
 
-// Notifications are registered for every window, because sokol's does not
-// exist when run() installs this, and filtered here: a panel, a colour
-// picker or a second app window exposing itself is not this frame's problem.
+// Registered for all windows (sokol window may not exist); filter here.
 inline NSWindow *observed_window(NSNotification *notification) {
   NSWindow *window = (__bridge NSWindow *)sapp_macos_get_window();
   if (!window)
@@ -290,18 +281,14 @@ inline NSWindow *observed_window(NSNotification *notification) {
 
 } // namespace afterhours::graphics::window_macos_detail
 
-// The lifecycle sokol does not forward. Its delegate reports resize,
-// miniaturize and key status; exposure, occlusion, backing properties, screen
-// changes and app activation had no path to the app at all, so a consumer that
-// idled wrote this observer itself and turned the notifications into wake
-// bits. Pushing is enough here: window_events::push requests the frame, and
-// the wake handler draws it out of a paused display link.
+// Lifecycle sokol does not forward; push() requests/wakes frame.
 extern "C" void metal_install_window_observer(void) {
   using namespace afterhours::graphics::window_macos_detail;
   using afterhours::window_events::Type;
-  if (window_observer_installed())
+  static bool installed = false;
+  if (installed)
     return;
-  window_observer_installed() = true;
+  installed = true;
   NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
   auto observe = [&](NSNotificationName name, Type type) {
     [center addObserverForName:name
@@ -317,8 +304,6 @@ extern "C" void metal_install_window_observer(void) {
   observe(NSWindowDidChangeBackingPropertiesNotification, Type::ScaleChanged);
   observe(NSApplicationDidBecomeActiveNotification, Type::Activated);
   observe(NSApplicationDidResignActiveNotification, Type::Deactivated);
-  // Occlusion is a state, not a pair of notifications, and it is the one that
-  // says a retained frame is covered rather than merely unfocused.
   [center addObserverForName:NSWindowDidChangeOcclusionStateNotification
                       object:nil
                        queue:[NSOperationQueue mainQueue]

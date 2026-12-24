@@ -221,10 +221,7 @@ inline void capture_host_input() {
   s.last_mouse = mouse;
   if (raylib::IsWindowResized())
     s.window_resized = true;
-  // Focus and occlusion are only visible by asking, and begin_frame asking
-  // was too late for a loop deciding whether there is a frame. The push
-  // requests the frame and notes the generation; the latch is what stops a
-  // queue nobody takes from admitting every callback after it.
+  // Poll before deciding a frame; latch stops untaken queue readmitting.
   const std::size_t queued = window_events::pending_count();
   poll_window_events();
   if (window_events::pending_count() != queued)
@@ -328,12 +325,8 @@ inline bool &run_loop_active() {
   return active;
 }
 
-// Raylib has no lifecycle callback, so this is transitions between polls:
-// focus, occlusion, size and scale. There is no activation or exposure
-// separate from those to report, and inventing them from focus would tell an
-// app two things about one event. Idempotent within a poll -- size is compared
-// rather than IsWindowResized() trusted, because that flag stays up until the
-// next poll and both the input capture and begin_frame ask here.
+// Poll transitions only (no activation/exposure). Idempotent: compare
+// size, IsWindowResized flag stays up all poll.
 inline void poll_window_events() {
   using namespace window_events;
   static float last_dpi = 0.f;

@@ -644,8 +644,7 @@ inline void sokol_event_cb(const sapp_event *ev) {
   case SAPP_EVENTTYPE_TOUCHES_CANCELLED:
     frame_loop::request_frame(frame_loop::FrameReason::Input);
     break;
-  // Window lifecycle is not here: window_events::push requests the frame,
-  // so every producer of one wakes the host, AppKit's observer included.
+  // Window lifecycle: push() requests frame for every producer.
   case SAPP_EVENTTYPE_FILES_DROPPED:
     frame_loop::request_frame(frame_loop::FrameReason::Async);
     break;
@@ -704,7 +703,6 @@ inline void sokol_event_cb(const sapp_event *ev) {
     case SAPP_EVENTTYPE_RESTORED:
     case SAPP_EVENTTYPE_SUSPENDED:
     case SAPP_EVENTTYPE_RESUMED:
-      // The push below notes the generation and requests the frame.
       s.window_changed = true;
       break;
     default:
@@ -812,10 +810,7 @@ inline void sokol_event_cb(const sapp_event *ev) {
     break;
   case SAPP_EVENTTYPE_UNFOCUSED:
     g_window_focused = false;
-    // Releases that happen in another app never arrive here, so a key held
-    // through a Command-Tab stayed down for the rest of the process -- and
-    // now that held input is a continuous demand, it would hold the frame
-    // loop open at the cap as well as walking the character into a wall.
+    // Releases in another app never arrive; clear held input.
     for (int i = 0; i < MAX_KEYS; i++)
       s.key_down[i] = false;
     for (int i = 0; i < MAX_MOUSE_BUTTONS; i++)

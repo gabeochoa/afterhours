@@ -1,7 +1,3 @@
-// Sokol focus events, and a capped host drawing for them. AppKit's exposure,
-// occlusion, backing and activation observer is windowed-only and is in the
-// probe log on the PR; what can be driven here is the sokol half.
-
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
 #endif

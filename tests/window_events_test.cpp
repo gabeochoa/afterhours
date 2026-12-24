@@ -48,7 +48,6 @@ int main() {
   check(!occluded(), "resume clears occlusion");
   check(take().size() == 2, "suspend/resume both queued in order");
 
-  // Focus, activation and exposure, and the wake that comes with them.
   clear();
   afterhours::frame_loop::reset_stats();
   afterhours::frame_loop::set_mode(afterhours::frame_loop::Mode::Continuous);
