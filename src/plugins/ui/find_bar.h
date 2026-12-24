@@ -17,20 +17,10 @@ namespace afterhours {
 namespace ui {
 namespace imm {
 
-/// One searchable block: a label, a list row, a document paragraph, or the
-/// body of a collapsed fold. The id is the caller's stable name for it --
-/// matches, highlights and the current match are all said in ids, never in
-/// entity ids, because a virtual row that is not built has no entity and a
-/// folded body may never have had one.
 struct FindEntry {
   std::string id;
   std::string text;
-  // The beforematch door: run when a match in this entry becomes the
-  // current one, and only then. Expand a fold, scroll a virtual list to a
-  // model row, switch a tab. It is not run every frame, so a fold the user
-  // collapses again stays collapsed until find is asked to move.
   std::function<void()> before_match;
-  // Scrolled into view after before_match, when the entry has an element.
   std::optional<EntityHandle> element;
 };
 
@@ -41,38 +31,12 @@ struct FindMatch {
   bool operator==(const FindMatch &) const = default;
 };
 
-/// Cmd+F for a tool, without every tool wiring the shortcut, the field,
-/// the focus and the cycling itself.
-///
-/// The scope decision, since the entry asked for one: a surface is
-/// searchable by registering text, not by the library walking the tree.
-/// Walking labels would find chrome, miss every virtual row that is not
-/// built and every folded body, and have nothing to call to reveal a
-/// match. So labels, list rows and document text all arrive the same way,
-/// and the library owns the shortcut, field, match cycling, focus and
-/// reveal timing while the host owns what is searchable and how a match
-/// paints (`spans_for` is the common spelling of that last one).
-///
-/// ```cpp
-/// FindSession find;              // caller-owned, outlives the frame
-/// // While building the surface:
-/// find.add_text("row:42", row.title, [&] { scroll_to_row(42); });
-/// searchable_disclosure(ctx, mk(parent, 1), find, "notes", "Notes",
-///                       notes_text, [&](Entity &body) { ... });
-/// // Last, every frame, open or not -- it is what hears Cmd+F:
-/// find_bar(ctx, mk(root, 9), find);
-/// ```
-///
-/// Registrations are consumed by `find_bar`, so a surface registers what
-/// it built this frame and there is no begin-frame call to forget. A bar
-/// built before its surface reads the previous frame's registrations,
-/// which is the same one frame every immediate widget spends converging.
+// Surfaces register text (tree-walking misses virtual/folded rows); ASCII-only case fold.
 class FindSession {
 public:
   void add(FindEntry entry) {
     if (entry.id.empty())
       return;
-    // A surface rebuilt twice before the bar runs says each block once.
     const auto existing = std::find_if(
         registrations_.begin(), registrations_.end(),
         [&](const FindEntry &held) { return held.id == entry.id; });
@@ -99,8 +63,6 @@ public:
 
   void clear_registrations() { registrations_.clear(); }
 
-  /// Open, or refocus and select the query when already open -- what
-  /// pressing Cmd+F twice means everywhere else.
   void open() {
     if (!open_) {
       open_ = true;
@@ -124,9 +86,6 @@ public:
   [[nodiscard]] const std::string &query() const { return query_; }
   void set_query(std::string query) { query_ = std::move(query); }
 
-  // ASCII case is folded by default and non-ASCII bytes are compared as
-  // they are: a real Unicode fold is a table this library does not carry
-  // yet, and pretending otherwise would match the wrong text quietly.
   void set_case_sensitive(bool sensitive) {
     if (case_sensitive_ != sensitive) {
       case_sensitive_ = sensitive;
@@ -164,9 +123,6 @@ public:
   bool next() { return move(1); }
   bool previous() { return move(-1); }
 
-  /// The entry's text as styled spans: plain, matched, and the current
-  /// match in its own colour and weight. Closed find paints plain text, so
-  /// a surface can call this every frame without asking whether find is up.
   [[nodiscard]] std::vector<TextSpan> spans_for(std::string_view id,
                                                  std::string_view text,
                                                  Color plain, Color matched,
@@ -178,8 +134,6 @@ public:
     for (const FindMatch &match : matches_for(id)) {
       const size_t begin = std::min(match.begin, text.size());
       const size_t end = std::min(match.end, text.size());
-      // The text may have moved since it was registered; a range that no
-      // longer fits is skipped rather than painted over its neighbour.
       if (begin < at || end <= begin)
         continue;
       if (begin > at)
@@ -199,17 +153,11 @@ public:
     return spans;
   }
 
-  // The bar's half of the session. Public the way TextInputController's
-  // take_pending is; a host building its own chrome can drive these instead
-  // of find_bar, and everyone else should not need them.
   void take_registrations() {
     entries_ = std::move(registrations_);
     registrations_.clear();
   }
 
-  /// Recompute matches from the entries just taken and the query as it now
-  /// stands. Answers whether the search itself changed, which is how the
-  /// bar knows Enter should not also step past the first match.
   bool refresh_matches() {
     const bool search_changed =
         search_dirty_ || !searched_query_.has_value() ||
@@ -246,9 +194,6 @@ public:
       current_ = std::min(was_index.value_or(0), matches_.size() - 1);
     }
 
-    // Reveal on a new search or on opening, never for merely still being
-    // the current match: that is the difference between beforematch and
-    // fighting the user's fold every frame.
     if (open_ && current_ && (search_changed || reveal_when_refreshed_))
       reveal_current();
     reveal_when_refreshed_ = false;
@@ -304,22 +249,11 @@ private:
   [[nodiscard]] size_t find_from(std::string_view text, size_t at) const {
     if (case_sensitive_)
       return text.find(query_, at);
-    const auto lower = [](unsigned char c) {
-      return static_cast<unsigned char>(std::tolower(c));
-    };
-    for (size_t i = at; i + query_.size() <= text.size(); ++i) {
-      bool same = true;
-      for (size_t k = 0; k < query_.size(); ++k) {
-        if (lower(static_cast<unsigned char>(text[i + k])) !=
-            lower(static_cast<unsigned char>(query_[k]))) {
-          same = false;
-          break;
-        }
-      }
-      if (same)
-        return i;
-    }
-    return std::string::npos;
+    const auto lower = [](unsigned char c) { return std::tolower(c); };
+    const auto it = std::search(
+        text.begin() + at, text.end(), query_.begin(), query_.end(),
+        [&](char a, char b) { return lower(a) == lower(b); });
+    return it == text.end() ? std::string::npos : size_t(it - text.begin());
   }
 
   std::vector<FindEntry> registrations_;
@@ -340,10 +274,8 @@ private:
 
 struct FindBarConfig {
   std::string placeholder = "Find";
-  // Off when the host owns Cmd+F itself and calls session.open().
   bool shortcut = true;
   bool show_count = true;
-  // Chrome the host may restyle; unset fields keep the bar's own.
   ComponentConfig field;
   ComponentConfig button;
 };
@@ -363,9 +295,6 @@ inline uint8_t find_primary_modifier() {
 #endif
 }
 
-// A host action when the enum carries one, the library chord otherwise --
-// the same rule text editing already follows, so a tool that rebinds Find
-// is not also fought by a hard-coded Cmd+F.
 template <typename Action>
 bool find_action_pressed(auto &ctx, std::string_view name, int key,
                          uint8_t modifiers) {
@@ -376,11 +305,6 @@ bool find_action_pressed(auto &ctx, std::string_view name, int key,
 
 } // namespace detail
 
-/// The find field and its cycling, built every frame whether open or not.
-/// Closed it takes no space and only hears the shortcut. Enter steps
-/// forward, Shift+Enter back, Cmd+G and Shift+Cmd+G do the same from
-/// anywhere in the bar, and Escape closes it and gives focus back to
-/// whoever had it before Cmd+F.
 ElementResult find_bar(HasUIContext auto &ctx, EntityParent ep_pair,
                        FindSession &session,
                        FindBarConfig options = FindBarConfig{},
@@ -390,6 +314,9 @@ ElementResult find_bar(HasUIContext auto &ctx, EntityParent ep_pair,
   const uint8_t primary = detail::find_primary_modifier();
   const uint8_t shift = input::KeyChord::MOD_SHIFT;
 
+  const auto give_focus_back = [&] {
+    give_focus_back();
+  };
   session.take_registrations();
 
   if (options.shortcut &&
@@ -397,12 +324,8 @@ ElementResult find_bar(HasUIContext auto &ctx, EntityParent ep_pair,
     session.open();
 
   if (session.take_closing()) {
-    // Only when focus is still ours to give back: a user who clicked into
-    // the document and then had find closed under them stays there.
     if (ctx.focus_in_subtree(entity.id)) {
-      const auto remembered = session.remembered_focus();
-      if (!remembered || !ctx.restore_focus(*remembered))
-        ctx.set_focus(ctx.FAKE);
+      give_focus_back();
     }
   }
 
@@ -415,15 +338,11 @@ ElementResult find_bar(HasUIContext auto &ctx, EntityParent ep_pair,
     if (escape) {
       session.close();
       (void)session.take_closing();
-      const auto remembered = session.remembered_focus();
-      if (!remembered || !ctx.restore_focus(*remembered))
-        ctx.set_focus(ctx.FAKE);
+      give_focus_back();
     }
   }
 
   if (!session.is_open()) {
-    // Matches stay current for a host that asks, highlights do not paint,
-    // and nothing is revealed by a closed bar.
     session.refresh_matches();
     return div(ctx, ep_pair,
                ComponentConfig{}
@@ -466,9 +385,6 @@ ElementResult find_bar(HasUIContext auto &ctx, EntityParent ep_pair,
 
   const bool search_changed = session.refresh_matches();
 
-  // Enter is the field's own submit, so a host that maps WidgetPress
-  // somewhere else keeps its mapping. A query that changed this frame has
-  // already landed on its first match; Enter steps from there next time.
   const bool submitted = field.ent().template has<text_input::IsSubmittable>() &&
                          field.ent().template get<text_input::IsSubmittable>().submitted;
   if (submitted && !search_changed) {
@@ -528,24 +444,14 @@ ElementResult find_bar(HasUIContext auto &ctx, EntityParent ep_pair,
     session.next();
   if (make_button(4, "x", "close", true)) {
     session.close();
-    // The bar is built for this frame either way; focus goes back now
-    // rather than waiting for a closed build to notice.
     (void)session.take_closing();
-    const auto remembered = session.remembered_focus();
-    if (!remembered || !ctx.restore_focus(*remembered))
-      ctx.set_focus(ctx.FAKE);
+    give_focus_back();
   }
 
   return ElementResult{session.is_open(), bar.ent(),
                        static_cast<int>(session.matches().size())};
 }
 
-/// `hidden=until-found` for a disclosure: its body text is searchable
-/// while collapsed, a match becoming current expands it, and collapsing
-/// it by hand afterwards is left alone until find moves again.
-///
-/// The body text is the caller's, because a collapsed body is not built --
-/// that is the whole reason the library cannot go and read it.
 template <typename BodyFn>
 ElementResult searchable_disclosure(
     HasUIContext auto &ctx, EntityParent ep_pair, FindSession &session,

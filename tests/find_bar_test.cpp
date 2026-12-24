@@ -5,8 +5,6 @@
 #include <afterhours/src/plugins/e2e_testing/test_input.h>
 #include <afterhours/src/plugins/ui/find_bar.h>
 
-#include <filesystem>
-#include <fstream>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -46,7 +44,6 @@ Entity *entity_named(ImmTestHarness &h, const char *name) {
   return cmp ? &UICollectionHolder::getEntityForID(cmp->id).asE() : nullptr;
 }
 
-// Two blocks, three invoices, and a button that owns focus first.
 void frame(ImmTestHarness &h, FindSession &find) {
   h.begin_frame();
   button(h.context(), mk(h.root(), 0),
@@ -133,8 +130,6 @@ TEST(typing_a_new_query_lands_on_its_first_match) {
   ImmTestHarness h;
   FindSession find;
   open_frame(h, find);
-  // The query is selected, so typing replaces it; Enter in the same frame
-  // must not step past the match the new search just landed on.
   testing::test_input::detail::test_mode = true;
   CHECK(testing::test_input::push_text("paid"));
   h.context().last_action = ui_test::TestInputAction::WidgetPress;
@@ -178,8 +173,6 @@ TEST(a_collapsed_fold_is_found_and_then_left_alone) {
 
   find.open();
   build();
-  // beforematch ran after the fold built collapsed, so the body is the
-  // next frame's -- and it is there.
   CHECK(fold->get<HasDisclosureState>().expanded);
   build();
   CHECK(h.find("notes_body") != nullptr);
@@ -352,112 +345,42 @@ TEST(the_buttons_step_and_close) {
 TEST(render_find_over_a_document) {
   ImmTestHarness h;
   FindSession find;
-  const std::string intro = "The invoice for March is ready, and the "
-                            "invoice for April is not far behind it.";
-  const std::string notes = "Ask about the hidden invoice before Friday.";
-  const std::string later = "One last invoice sits in the archive.";
-  const Color plain{222, 228, 240, 255};
-  const Color matched{116, 176, 255, 255};
-  const Color current{255, 198, 82, 255};
-
-  auto paragraph = [&](Entity &parent, int index, const char *id,
-                       const std::string &text) {
-    div(h.context(), mk(parent, index),
-        ComponentConfig{}
-            .with_styled_label(find.spans_for(id, text, plain, matched,
-                                              current))
-            .with_size(ComponentSize{pixels(680.f), pixels(58.f)})
-            .with_transparent_bg()
-            .with_font_size(pixels(20.f))
-            .with_text_overflow(TextOverflow::Wrap)
-            .with_debug_name(id));
-    find.add_text(id, text);
-  };
-
+  const std::string text = "invoice and invoice";
   auto build = [&] {
     h.begin_frame();
-    auto screen = div(
-        h.context(), mk(h.root(), 0),
+    div(h.context(), mk(h.root(), 0),
         ComponentConfig{}
-            .with_size(ComponentSize{pixels(800.f), pixels(600.f)})
-            .with_custom_background(Color{15, 18, 25, 255})
-            .with_flex_direction(FlexDirection::Column)
-            .with_padding(Padding::all(pixels(44.f)))
-            .with_gap(pixels(18.f))
-            .with_debug_name("shot_root"));
-    div(h.context(), mk(screen.ent(), 90),
-        ComponentConfig{}
-            .with_label("Billing notes")
-            .with_size(ComponentSize{pixels(400.f), pixels(36.f)})
-            .with_custom_text_color(Color{240, 244, 252, 255})
-            .with_font_size(pixels(27.f)));
-    paragraph(screen.ent(), 1, "intro", intro);
-    searchable_disclosure(
-        h.context(), mk(screen.ent(), 2), find, "notes", "Notes", notes,
-        [&](Entity &body) {
-          div(h.context(), mk(body, 0),
-              ComponentConfig{}
-                  .with_styled_label(
-                      find.spans_for("notes", notes, plain, matched, current))
-                  .with_size(ComponentSize{pixels(660.f), pixels(42.f)})
-                  .with_transparent_bg()
-                  .with_font_size(pixels(20.f))
-                  .with_text_inset(12.f, 8.f)
-                  .with_debug_name("notes_body"));
-        },
-        DisclosureConfig{},
-        ComponentConfig{}
-            .with_size(ComponentSize{pixels(712.f), children()})
-            .with_custom_background(Color{25, 31, 43, 255})
-            .with_custom_text_color(plain)
-            .with_font_size(pixels(20.f))
-            .with_corner_radius(10.f));
-    paragraph(screen.ent(), 3, "later", later);
-
-    FindBarConfig options;
-    options.field = ComponentConfig{}.with_custom_background(
-        Color{18, 22, 32, 255});
-    find_bar(h.context(), mk(screen.ent(), 9), find, options,
-             ComponentConfig{}
-                 .with_size(ComponentSize{pixels(470.f), pixels(54.f)})
-                 .with_absolute_position(286.f, -18.f)
-                 .with_custom_background(Color{35, 43, 60, 255})
-                 .with_custom_text_color(plain)
-                 .with_border(Color{82, 98, 128, 255}, pixels(1.f))
-                 .with_corner_radius(12.f)
-                 .with_render_layer(20));
+            .with_styled_label(find.spans_for(
+                "doc", text, Color{220, 220, 220, 255},
+                Color{116, 176, 255, 255}, Color{255, 198, 82, 255}))
+            .with_size(ComponentSize{pixels(500.f), pixels(50.f)})
+            .with_transparent_bg()
+            .with_font_size(pixels(28.f)));
+    find.add_text("doc", text);
+    find_bar(h.context(), mk(h.root(), 9), find);
     h.layout_only();
   };
-
   build();
   find.set_query("invoice");
   find.open();
   build();
-  CHECK(find.matches().size() == 4);
-  // Past both in the intro, into the collapsed notes.
-  CHECK(find.next());
-  CHECK(find.next());
   build();
-  build();
-  CHECK(find.current()->entry == "notes");
-  CHECK(h.find("notes_body") != nullptr);
-
+  CHECK(find.matches().size() == 2);
   graphics::begin_frame();
-  graphics::clear_background(Color{15, 18, 25, 255});
+  graphics::clear_background(Color{0, 0, 0, 255});
   RenderImm<ui_test::TestInputAction>{}.for_each_with_derived(
       h.root(), h.context(), fonts(), 0.f);
   graphics::end_frame();
-  auto png = capture_render_texture_png(graphics::get_render_texture());
-  CHECK(png.has_value());
-  if (!png)
-    return;
-  std::filesystem::create_directories("/tmp/ah-wm-ui-shots");
-  const std::filesystem::path out = "/tmp/ah-wm-ui-shots/wm-cmd-f-find.png";
-  std::ofstream file(out, std::ios::binary);
-  file.write(reinterpret_cast<const char *>(png->bytes.data()),
-             static_cast<std::streamsize>(png->bytes.size()));
-  file.close();
-  CHECK(std::filesystem::file_size(out) > 1000);
+  auto cap = capture_render_texture_rgba(graphics::get_render_texture());
+  CHECK(cap.has_value());
+  int current = 0, matched = 0;
+  for (size_t o = 0; o + 2 < cap->pixels.size(); o += 4) {
+    const int r = cap->pixels[o], g = cap->pixels[o + 1], b = cap->pixels[o + 2];
+    if (r > 200 && g > 140 && g < 225 && b < 130) ++current;
+    if (b > 200 && r < 170 && g > 120) ++matched;
+  }
+  CHECK(current > 20);
+  CHECK(matched > 20);
 }
 
 int main() {
