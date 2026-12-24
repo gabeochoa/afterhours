@@ -1,6 +1,10 @@
 
 #pragma once
 
+// Declared rather than included for the same reason headless.h declares
+// glFinish: the GL headers differ per platform, this signature doesn't.
+extern "C" void glClear(unsigned int mask);
+
 #include "../../blend.h"
 
 #include <bitset>
@@ -1188,6 +1192,21 @@ inline void backend_set_clear_color(Color color) {
 }
 inline void backend_clear_screen_buffers(Color) {
   raylib::rlClearScreenBuffers();
+}
+inline bool backend_clear_depth() {
+  // rlgl only offers rlClearScreenBuffers, which takes the colour with it,
+  // so this is the one GL call the library makes for itself (::glClear,
+  // declared at the top of this file).
+  constexpr unsigned int kDepthBufferBit = 0x00000100;
+  raylib::rlDrawRenderBatchActive();
+  // The flush drops the framebuffer binding, so put the render target back
+  // before clearing or the clear lands on the default framebuffer.
+  if (active_framebuffer_id() != 0)
+    raylib::rlEnableFramebuffer(active_framebuffer_id());
+  // A disabled depth mask makes glClear a no-op for depth.
+  raylib::rlEnableDepthMask();
+  ::glClear(kDepthBufferBit);
+  return true;
 }
 // rlgl only organizes vertices as LINES/TRIANGLES/QUADS: Points and
 // strips accumulate here and expand on end_draw.
