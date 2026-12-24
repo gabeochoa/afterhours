@@ -713,11 +713,6 @@ inline std::vector<MotionRule> motion_rules(const ui::imm::ComponentConfig &conf
 }
 
 
-// One ring for the whole UI, so its track lives on the motion root and
-// AdvanceTracks drives it like every other track. The target is read during
-// the build from last frame's layout, which is a frame behind a resize and
-// exactly right for a focus change: the new widget was laid out before focus
-// moved to it.
 enum struct FocusRingTrack { Rect };
 inline void update_traveling_focus_ring(MotionInputs in, Entity &entity) {
   if (!in.visual_focus || !entity.has<ui::UIComponent>() ||
@@ -742,8 +737,6 @@ inline void update_traveling_focus_ring(MotionInputs in, Entity &entity) {
     track.from(target); // first ring, or motion the user turned down
   } else if (motion::Components<RectangleType>::to(track.target()) !=
              motion::Components<RectangleType>::to(target)) {
-    // move(), not a bouncy preset: a ring that overshoots points at the
-    // wrong widget on its way past it.
     track.to(target, motion::Spring::move());
   }
   if (track.active())
@@ -759,10 +752,6 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
           ui::imm::extensions_of<ChildStaggerExt>(config))
     entity.addComponentIfMissing<HasChildStagger>().cfg = *ext;
   std::vector<MotionRule> rules = motion_rules(config);
-  // Theme and widget interaction feedback become ordinary rules, in front of
-  // the caller's own so an explicit on_hover or on_press still wins. A widget
-  // only gets the theme's when it can actually be hot or active, which a
-  // plain div never is; asking per widget is itself the signal.
   {
     std::vector<MotionRule> feedback;
     const ui::Theme *theme = entity.has<ui::HasThemeSnapshot>()
@@ -779,8 +768,6 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
     const float seconds =
         hover ? hover->seconds
               : (theme && interactive ? theme->hover_motion_seconds : 0.f);
-    // A gradient keeps its own hover: a flat colour track under it would only
-    // turn the hover off, because the motion paint skips the hover override.
     if (!config.disabled && seconds > 0.f && entity.has<HasColor>() &&
         !entity.has<ui::HasGradient>() &&
         !entity.get<HasColor>().skip_hover_override &&
@@ -897,7 +884,6 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
   }
   else if (config.blur == 0.f)
     entity.toggleComponent<ui::HasBlur>(false);
-  // After the modifiers, so a pressed widget's ring aims at the scaled box.
   update_traveling_focus_ring(in, entity);
 }
 

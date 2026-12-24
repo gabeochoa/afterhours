@@ -118,9 +118,6 @@ static inline RectangleType fill_rect_for(const Entity &entity,
 // fill; without one, every stop takes the flat fill's own tint, which keeps
 // the gradient a gradient. Nothing paints when every stop ended up
 // transparent, as with a transparent flat fill.
-// Pressed is active AND hot, so sliding off a held button clears the paint
-// on the same terms the click would not fire. Only a named pressed colour
-// counts: there is no derived default to repaint existing apps with.
 template <typename InputAction>
 static inline std::optional<Color>
 pressed_background_for(const UIContext<InputAction> &context,
@@ -132,9 +129,6 @@ pressed_background_for(const UIContext<InputAction> &context,
   return entity.get<HasColor>().pressed_bg();
 }
 
-// The flat fill, resolved once for both renderers. Pressed beats hover, and
-// it paints in either highlight mode: FollowsMostRecentInput makes the ring
-// the only hover highlight, but a press is an action, not a highlight.
 template <typename InputAction>
 static inline Color background_for(const UIContext<InputAction> &context,
                                    const Entity &entity) {
@@ -408,9 +402,6 @@ focus_ring_for(const UIContext<InputAction> &context, const Entity &entity,
   if (entity.has<HasUIModifiers>())
     ring.rect = entity.get<HasUIModifiers>().apply_modifier(ring.rect);
   ring.rect = detail::apply_ancestor_transform(entity, ring.rect);
-  // A ring in transit is somewhere between two widgets. The bridge only
-  // leaves this here while its spring is running, so a settled ring takes
-  // exactly the path it always did, clipping and rotation included.
   if (entity.has<HasTravelingFocusRing>()) {
     const RectangleType travelling = entity.get<HasTravelingFocusRing>().rect;
     if (travelling.width > 0.f && travelling.height > 0.f)
@@ -482,7 +473,6 @@ std::optional<FocusPaint> prepare_focus_paint(const UIContext<InputAction> &cont
     const auto &cmd = context.render_cmds[i - 1];
     if (!descendants.contains(cmd.id)) continue;
     if (entity.has<HasTravelingFocusRing>())
-      // Between widgets it belongs to neither one's clip or rotation.
       return FocusPaint{*ring, entity.id, i - 1, cmd.layer, 0.f,
                         {ring->rect.x + ring->rect.width * .5f,
                          ring->rect.y + ring->rect.height * .5f},

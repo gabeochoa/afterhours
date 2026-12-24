@@ -34,8 +34,6 @@ struct InitHookInputs {
   bool hot = false;
   bool active = false;
   bool focus = false;
-  // The widget the ring is drawn on, which is not always the focused one:
-  // clusters and trays move it, and :focus-visible hides it.
   bool visual_focus = false;
 };
 inline InitHookInputs &current_init_inputs() {

@@ -182,9 +182,6 @@ static inline bool point_in_hit_rect(const Entity &entity,
     rect.width += pad.pad_x * 2.f;
     rect.height += pad.pad_y * 2.f;
   }
-  // Click hysteresis, expanded before the transform so a rotated widget
-  // grows along its own axes. The clip below still wins: a row scrolled out
-  // of its viewport does not get to keep a press.
   if (extra_pad > 0.f) {
     rect.x -= extra_pad;
     rect.y -= extra_pad;
@@ -924,10 +921,6 @@ struct ResolveHitTarget : SystemWithUIContext<> {
     const bool hot_locked = context->mouse.left_down &&
                             locked_active != context->ROOT &&
                             locked_active != context->FAKE;
-    // Opt-in hysteresis: a pressed widget stays hot a little past its edge,
-    // stops being hot once you have clearly dragged away, and takes the click
-    // back if you return. Without it the press stays hot however far you go,
-    // so a button you abandoned still looks pressed.
     if (const auto pad = context->theme.click_hysteresis_px;
         pad.has_value() && locked_active != context->ROOT &&
         locked_active != context->FAKE) {
@@ -939,7 +932,6 @@ struct ResolveHitTarget : SystemWithUIContext<> {
                                     active.asE().get<UIComponent>(),
                                     context->mouse.pos, std::max(*pad, 0.f));
       if (context->mouse.left_down) {
-        // Nothing else becomes hot mid-press either way.
         context->set_hot(inside ? locked_active : context->ROOT);
         return;
       }

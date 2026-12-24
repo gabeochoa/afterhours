@@ -1,7 +1,3 @@
-// interaction_motion_test.cpp
-// Press scale, hover crossfade, pressed paint, the travelling focus ring,
-// click hysteresis and Theme::lerp. All of it opt-in, so most cases also say
-// what an app that asked for none of it still gets.
 
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/ui_motion.h>
@@ -74,7 +70,6 @@ TEST(press_scale_comes_from_the_widget_or_the_theme) {
   h.begin_frame();
   frame();
   CHECK_APPROX(btn.ent().get<HasUIModifiers>().scale, 0.9f);
-  // Release settles back to exactly one.
   h.context().prev_active_id = h.context().ROOT;
   h.begin_frame();
   frame();
@@ -169,12 +164,10 @@ TEST(pressed_paint_needs_active_and_hot) {
   CHECK(same(paint(), pressed));
   h.context().set_hot(h.context().ROOT); // slid off, still held
   CHECK(same(paint(), rest));
-  // overrides carry it, which is what config_size_test exists to force
   ComponentConfig base;
   auto merged = base.apply_overrides(
       ComponentConfig{}.with_custom_pressed_bg(pressed));
   CHECK(merged.pressed_color && same(*merged.pressed_color, pressed));
-  // A gradient button presses flat, the way an explicit hover colour does.
   auto grad = button(h.context(), mk(h.root(), 1),
                      ComponentConfig{}
                          .with_size(ComponentSize{pixels(200), pixels(40)})
@@ -218,7 +211,6 @@ TEST(focus_ring_springs_between_widgets) {
   const float start_y = ent(b)->get<HasTravelingFocusRing>().rect.y;
   const float target_y = ent(b)->get<UIComponent>().rect().y;
   CHECK(start_y < target_y - 10.f); // still up at the first widget
-  // The renderer believes the travelling rect.
   auto ring = ui::detail::focus_ring_for(h.context(), ent(b).asE(),
                                      ent(b)->get<UIComponent>());
   CHECK(ring.has_value());
@@ -234,7 +226,6 @@ TEST(focus_ring_springs_between_widgets) {
   h.begin_frame();
   frame();
   h.layout_only();
-  // Settled: the component goes, so clipping and rotation are the old ones.
   CHECK(!ent(b)->has<HasTravelingFocusRing>());
 
   motion::set_reduced(true);
@@ -278,7 +269,6 @@ TEST(click_hysteresis_clears_hot_and_gives_the_click_back) {
   run_clicks(h);
   CHECK(btn.ent().get<HasClickListener>().down);
 
-  // Unset is the old lock, however far the cursor goes.
   ImmTestHarness old;
   auto b2 = button(old.context(), mk(old.root(), 0),
                    ComponentConfig{}.with_size(

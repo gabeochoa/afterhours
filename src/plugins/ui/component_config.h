@@ -60,9 +60,6 @@ struct SliderStyle {
 };
 enum struct IconPosition { Left, Right };
 
-// Interaction feedback for one widget, turned into motion rules by the
-// ui_motion bridge. Extensions rather than fields, and plain data, because
-// config is a leaf and already large.
 struct PressScale {
   float scale = 1.f;
 };
@@ -475,20 +472,14 @@ struct ComponentConfig {
     hover_color = color;
     return *this;
   }
-  // Painted while the widget is both active and hot, so sliding off a pressed
-  // button clears it the way the click itself would not fire.
   ComponentConfig &with_custom_pressed_bg(Color color) {
     pressed_color = color;
     return *this;
   }
-  // Scale while pressed, overriding Theme::press_scale. 1 opts this widget
-  // out of a theme that turned it on. Needs ui_motion.h, which wires the
-  // on_press rule.
   ComponentConfig &with_press_scale(float scale) {
     extensions.push_back(PressScale{scale});
     return *this;
   }
-  // Crossfade the hover background instead of swapping it. Also ui_motion.
   ComponentConfig &with_hover_motion(float seconds = 0.15f) {
     extensions.push_back(HoverMotion{seconds});
     return *this;

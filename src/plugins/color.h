@@ -574,9 +574,6 @@ public:
       return hover_color.value();
     return colors::hover_variant(color());
   }
-  // Pressed has no derived default, unlike hover: a library that invents one
-  // repaints every button in twenty apps. Unset means the hover colour, and
-  // the renderer only reaches for this when a caller named one.
   Color pressed_bg() const {
     return pressed_color.value_or(hover_bg());
   }

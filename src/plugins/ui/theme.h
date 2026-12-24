@@ -480,14 +480,9 @@ struct Theme {
 
   ClickActivationMode click_activation_mode = ClickActivationMode::Press;
 
-  // Interaction feedback, all off by default. Flipping any of these for every
-  // app is a defaults decision; this is only the capability, and the motion
-  // ones need ui_motion.h to wire their tracks.
   float press_scale = 1.0f;        // e.g. 0.97 while a widget is pressed
   float hover_motion_seconds = 0.f; // e.g. 0.15 to crossfade hover
   bool focus_ring_motion = false;   // ring springs between widgets
-  // How far past its hit rect a pressed widget stays hot, e.g. 10. Unset
-  // keeps the old lock, where a press stays hot however far you drag.
   std::optional<float> click_hysteresis_px;
 
   float text_area_line_height_ratio = 0.f; // 0 = fixed 20px text-area row
@@ -629,11 +624,7 @@ struct Theme {
   float font_size_xl() const { return font_sizing.get(FontSizing::Tier::XL); }
 
 
-  // The theme partway between two others, for a dark/light switch or a screen
-  // that changes mood. Colours and metrics travel; the things that cannot --
-  // fonts, highlight and activation modes, the on/off switches -- change at
-  // the halfway point, because half a font is not a font. The ends are exact,
-  // optional fields included.
+  // Colours/metrics travel; discrete fields switch halfway; ends exact.
   static Theme lerp(const Theme &a, const Theme &b, float t) {
     t = std::isfinite(t) ? std::clamp(t, 0.f, 1.f) : 0.f;
     if (t <= 0.f)
@@ -656,8 +647,6 @@ struct Theme {
     out.warning = colour(a.warning, b.warning);
     out.focus = colour(a.focus, b.focus);
     out.selection = colour(a.selection, b.selection);
-    // Effective values, so a theme that derived its border and one that named
-    // it meet in the middle instead of jumping when the optional appears.
     out.border = colour(a.control_border(), b.control_border());
     out.border_muted = colour(a.subtle_border(), b.subtle_border());
     out.surface_raised = colour(a.raised_surface(), b.raised_surface());
@@ -681,8 +670,6 @@ struct Theme {
                       num(a.text_inset.y, b.text_inset.y)};
     out.min_font_size_warn_720p =
         num(a.min_font_size_warn_720p, b.min_font_size_warn_720p);
-    // Sizes travel even though the face doesn't. Negative is FontSizing's
-    // "interpolated" marker, which is exactly what these now are.
     out.font_sizing.small = -num(a.font_sizing.get(FontSizing::Tier::Small),
                                  b.font_sizing.get(FontSizing::Tier::Small));
     out.font_sizing.medium = -num(a.font_sizing.get(FontSizing::Tier::Medium),

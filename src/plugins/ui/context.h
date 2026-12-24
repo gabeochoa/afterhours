@@ -591,9 +591,6 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   }
 
   [[nodiscard]] bool is_mouse_click(EntityID id) const {
-    // With hysteresis on, leaving and coming back is the whole point, so a
-    // sticky press_moved cannot veto a release that resolution already
-    // judged inside. A draggable ancestor still claims real drags first.
     bool was_click = mouse.just_released && is_active(id) && is_hot(id) &&
                      (!mouse.press_moved ||
                       theme.click_hysteresis_px.has_value());
