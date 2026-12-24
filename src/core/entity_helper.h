@@ -57,15 +57,6 @@ struct EntityHelper {
   }
 
   // RAII binding for the thread-local default collection.
-  //
-  // Everything built or called inside the scope sees this collection as the
-  // default -- including game code in an immediate-mode button's `if`.
-  // That is the hazard in pharmasea mig-M10: a UI hosted in its own
-  // collection, a Start button calling Server::start() inline, and
-  // EntityHelper::delete_all_entities() deleting the UI's own singletons
-  // instead of the game's. Side effects that belong to the world outside go
-  // through EntityHelper::after_current_scope(), which runs them in this
-  // destructor after the previous collection is back.
   struct ScopedCollection {
     explicit ScopedCollection(EntityCollection &collection)
         : previous(capture_previous()) {
@@ -83,9 +74,6 @@ struct EntityHelper {
       } else {
         set_default_collection(nullptr);
       }
-      // After the restore, on purpose: these actions name the collection
-      // outside. One throwing must not strand the rest or escape a
-      // destructor.
       for (auto &action : after_exit) {
         if (!action)
           continue;
@@ -105,7 +93,6 @@ struct EntityHelper {
 
     static std::size_t depth() { return stack().size(); }
 
-    // False when no scope is open and the action ran immediately.
     static bool after_current(std::function<void()> action) {
       if (stack().empty()) {
         if (action)
@@ -139,19 +126,7 @@ struct EntityHelper {
     std::vector<std::function<void()>> after_exit;
   };
 
-  [[nodiscard]] static std::size_t scoped_collection_depth() {
-    return ScopedCollection::depth();
-  }
-
-  // Run `action` once the innermost ScopedCollection has exited and the
-  // collection outside it is the default again; immediately when no scope
-  // is open. This is where a button's world-changing work belongs:
-  //
-  //   if (imm::button(ctx, mk(root), "Start"))
-  //     EntityHelper::after_current_scope([] { Server::start(); });
-  //
-  // UIContext::defer() is a different promise -- next UI frame, still
-  // inside whatever scope runs the UI -- and does not make this safe.
+  // Runs after the innermost scope exits; false if it ran immediately.
   static bool after_current_scope(std::function<void()> action) {
     return ScopedCollection::after_current(std::move(action));
   }
@@ -297,14 +272,9 @@ struct EntityHelper {
     get_default_collection().invalidate_indexes();
   }
 
-  // The static teardown helpers name whatever collection is default right
-  // now. Inside a scope that is usually a UI or plugin collection, and the
-  // call that meant the game deletes its host instead. Say so once; a
-  // caller who means the scoped collection can say that in the code by
-  // calling the method on the collection itself.
   static void warn_if_scoped_teardown(const char *what) {
     static bool warned = false;
-    if (warned || scoped_collection_depth() == 0)
+    if (warned || ScopedCollection::depth() == 0)
       return;
     warned = true;
     log_warn("EntityHelper::{} inside a ScopedCollection: this acts on the "

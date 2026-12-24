@@ -1,5 +1,3 @@
-// Pharmasea mig-M10: a button inside a UI ScopedCollection must be able to
-// start the game without deleting the UI.
 
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
@@ -44,31 +42,26 @@ int main() {
   bool started = false;
   {
     EntityHelper::ScopedCollection scope(ui);
-    CHECK(EntityHelper::scoped_collection_depth() == 1);
     CHECK(&EntityHelper::get_default_collection() == &ui);
-    // if (imm::button(...)) -- the click itself is not the hazard; what a
-    // game naturally writes in the branch is.
     CHECK(ctx.defer_outside_scope([&] {
       CHECK(&EntityHelper::get_default_collection() == &game);
-      EntityHelper::delete_all_entities(true); // Server::start()
+      EntityHelper::delete_all_entities(true);
       Entity &fresh = EntityHelper::createEntity();
       fresh.addComponent<GameState>().players = 4;
       EntityHelper::merge_entity_arrays();
       started = true;
     }));
-    CHECK(!started); // not while the UI frame is still standing
+    CHECK(!started);
     CHECK(ui.has_singleton<Resolution>());
     CHECK(game.getEntityForID(old_id).has_value());
   }
   CHECK(started);
-  CHECK(EntityHelper::scoped_collection_depth() == 0);
-  CHECK(ui.has_singleton<Resolution>()); // RunAutoLayout still has its size
+  CHECK(&EntityHelper::get_default_collection() == &game);
+  CHECK(ui.has_singleton<Resolution>());
   CHECK(!game.getEntityForID(old_id).has_value());
   CHECK(game.get_entities().size() == 1);
   CHECK(game.get_entities()[0]->get<GameState>().players == 4);
 
-  // The crash shape, on a sacrificial collection: the same static call
-  // inline really does take the scoped singletons, and now says so.
   EntityCollection sacrificial;
   singleton(sacrificial);
   {
@@ -78,8 +71,6 @@ int main() {
   }
   CHECK(game.get_entities().size() == 1);
 
-  // Nested scopes exit one at a time: an inner action sees the outer
-  // collection, not the game and not the inner one.
   EntityCollection outer, inner;
   std::string order;
   {
@@ -89,7 +80,7 @@ int main() {
     });
     {
       EntityHelper::ScopedCollection b(inner);
-      CHECK(EntityHelper::scoped_collection_depth() == 2);
+      CHECK(&EntityHelper::get_default_collection() == &inner);
       EntityHelper::after_current_scope([&] {
         order += &EntityHelper::get_default_collection() == &outer ? "outer " : "? ";
       });
@@ -101,7 +92,6 @@ int main() {
   }
   CHECK(order == "outer survived game ");
 
-  // No scope, no queue.
   bool now = false;
   CHECK(!EntityHelper::after_current_scope([&] { now = true; }));
   CHECK(now);

@@ -216,10 +216,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
 
   void defer(std::function<void()> fn) { deferred.push_back(std::move(fn)); }
 
-  // World-changing button work: runs after the ScopedCollection hosting
-  // this UI exits, with the outside collection default again. defer()
-  // above only reaches the next UI frame, which is still inside that
-  // scope, so it cannot make delete_all_entities() or a server start safe.
+  // Unlike defer(), leaves the hosting ScopedCollection first.
   bool defer_outside_scope(std::function<void()> fn) {
     return EntityHelper::after_current_scope(std::move(fn));
   }
