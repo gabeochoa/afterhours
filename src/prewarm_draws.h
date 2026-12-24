@@ -1,21 +1,33 @@
 #pragma once
 
-// The draws graphics::prewarm() submits, shared by the backends that have a
-// GPU. Included at the end of a backend's drawing helpers, because it is
-// written against the draw calls they define and there is no third copy of
-// those to include instead.
-//
-// What is here is what a first frame usually discovers: the untextured
-// pipeline, the textured one, the font atlas and its upload, and a pipeline
-// per blend mode. Custom shaders are not here and cannot be -- the library
-// does not know which ones an app will load, and compiling a shader nobody
-// asked for warms nothing. Neither are an app's glyphs at an app's sizes;
-// prewarm_text is that call.
+#include <cstdint>
+
+// Shared prewarm draws; included after backend draw calls defined.
+
+namespace afterhours {
+bool graphics_prewarm();
+} // namespace afterhours
 
 namespace afterhours::prewarm_detail {
 
+inline TextureType scratch_texture() {
+  std::uint8_t pixels[8 * 8 * 4];
+  for (int i = 0; i < 8 * 8; ++i) {
+    pixels[i * 4] = static_cast<std::uint8_t>(i * 4);
+    pixels[i * 4 + 1] = static_cast<std::uint8_t>(255 - i * 4);
+    pixels[i * 4 + 2] = 128;
+    pixels[i * 4 + 3] = 255;
+  }
+  return load_texture_from_rgba(pixels, 8, 8);
+}
+
+// Here, not backend registration: graphics.h-only units need not link draws.
+struct Install {
+  Install() { graphics::detail::backend_storage().prewarm = graphics_prewarm; }
+};
+inline Install install{};
+
 inline void draws(TextureType texture, Font font, bool has_font) {
-  // The caller may be recording what it drew. This is not that.
   const bool recording = capture::enabled();
   capture::disable();
   const blend::Mode mode = blend::current();
@@ -42,7 +54,6 @@ inline void draws(TextureType texture, Font font, bool has_font) {
   if (has_font)
     draw_text_ex(font, "Ag", Vector2Type{4, 4}, 24.f, 1.f,
                  Color{255, 255, 255, 255});
-  // Each mode is its own pipeline on sokol and its own state change on raylib.
   for (const blend::Mode each :
        {blend::Mode::Additive, blend::Mode::Multiplied,
         blend::Mode::AlphaPremultiply, blend::Mode::Alpha}) {
@@ -54,7 +65,6 @@ inline void draws(TextureType texture, Font font, bool has_font) {
     set_blend_mode_separate(separate);
   else
     set_blend_mode(mode);
-  // A count of how often an app changed blend mode should not include this.
   blend::detail::transition_count() = transitions;
   if (recording)
     capture::enable();

@@ -555,28 +555,10 @@ inline RenderTextureType &get_render_texture() {
   return detail::dummy_texture();
 }
 
-// Submit one offscreen frame through the real pipelines and throw it away.
-//
-// The first draws after init pay for pipeline and shader compilation, the lazy
-// sokol_gl contexts, the font atlas and its first upload, and there was no way
-// to move that off the critical path: drawing a warm-up frame was a frame, and
-// it presented (hanabi #155). This draws untextured, textured and text work
-// and a pass through every blend mode into a 64x64 target nobody sees, then
-// commits it. Call it after init and after loading the fonts the app draws
-// with -- with no font loaded there is no text pipeline to warm -- and before
-// whatever timer the launch number comes from.
-//
-// It warms the library's pipelines, not the app's: custom shaders compile when
-// they are loaded, a glyph rasterises at the size it is first drawn
-// (prewarm_text -- call it first and the atlas upload rides this commit
-// instead of the first frame's, which on Metal is most of the remaining cost),
-// and the OS shader cache between launches is not ours. It is
-// not a frame: nothing is presented, the frame count, simulated time, capture
-// buffer and the headless target are as they were. False means nothing ran --
-// no live GPU, or a pass is open or uncommitted work is waiting. Calling it
-// again runs it again, which is how a font loaded later gets its text path.
-// Defined with the drawing helpers, so a unit that includes only graphics.h
-// gets false rather than a link error for draw calls it never asked for.
+// Offscreen library pipelines, committed, presented to nobody. After
+// init+fonts (prewarm_text first for atlas); custom shaders/glyph sizes
+// not warmed. Not a frame (count/time/capture/headless untouched).
+// False: no GPU, pass open, uncommitted work, or graphics.h-only unit.
 inline bool prewarm() {
   auto &backend = get_backend();
   return backend.prewarm && backend.prewarm();

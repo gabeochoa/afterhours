@@ -3042,8 +3042,6 @@ inline bool graphics_prewarm() {
       md::g_frame_dirty)
     return false;
 #if defined(__APPLE__)
-  // This opens a pass outside a frame, so the Metal objects that autoreleases
-  // are this call's to drain.
   void *pool = objc_autoreleasePoolPush();
 #endif
   md::ensure_sokol_gl_and_fonts();
@@ -3051,22 +3049,13 @@ inline bool graphics_prewarm() {
     md::g_prewarm_rt = load_render_texture(64, 64);
   bool ok = md::g_prewarm_rt.color_img_id != 0;
   if (ok) {
-    std::uint8_t pixels[8 * 8 * 4];
-    for (int i = 0; i < 8 * 8; ++i) {
-      pixels[i * 4] = static_cast<std::uint8_t>(i * 4);
-      pixels[i * 4 + 1] = static_cast<std::uint8_t>(255 - i * 4);
-      pixels[i * 4 + 2] = 128;
-      pixels[i * 4 + 3] = 255;
-    }
-    TextureType texture = load_texture_from_rgba(pixels, 8, 8);
+    TextureType texture = prewarm_detail::scratch_texture();
     begin_texture_mode(md::g_prewarm_rt);
     ok = md::g_pass_active;
     if (ok) {
       prewarm_detail::draws(texture, Font{md::g_active_font},
                             md::g_active_font != FONS_INVALID);
       end_texture_mode();
-      // Committed, not merely recorded: compilation a driver defers to submit
-      // time is most of what this is for.
       if (md::g_frame_dirty)
         sg_commit();
       md::g_frame_dirty = false;
@@ -3078,14 +3067,5 @@ inline bool graphics_prewarm() {
 #endif
   return ok;
 }
-
-namespace prewarm_detail {
-// Installed here rather than in the backend's registration: a unit that
-// includes only graphics.h must not have to link the draw calls.
-struct Install {
-  Install() { graphics::detail::backend_storage().prewarm = graphics_prewarm; }
-};
-inline Install install{};
-} // namespace prewarm_detail
 
 } // namespace afterhours

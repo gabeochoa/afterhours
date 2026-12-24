@@ -25,11 +25,6 @@
 #include <utility>
 #include <variant>
 
-namespace afterhours {
-// Defined with the draw calls it submits, in drawing_helpers.h.
-bool graphics_prewarm();
-} // namespace afterhours
-
 namespace afterhours::graphics {
 
 namespace raylib_backend {

@@ -67,8 +67,6 @@ graphics::RenderTextureType load_msaa_render_texture(int w, int h, int samples);
 void unload_render_texture(graphics::RenderTextureType &rt);
 void begin_texture_mode(graphics::RenderTextureType &rt);
 void end_texture_mode();
-// Defined with the draw calls it submits, in drawing_helpers.h.
-bool graphics_prewarm();
 } // namespace afterhours
 
 #ifdef AFTER_HOURS_USE_METAL
@@ -133,8 +131,6 @@ inline uint32_t g_active_shader_id = 0;
 
 // Offscreen render target for headless (windowless) mode, created in metal_init.
 inline RenderTextureType g_headless_rt{};
-// prewarm's own 64x64 target, kept so a second call does not defer the first
-// one's release and so the headless target's colour is never the scratch.
 inline RenderTextureType g_prewarm_rt{};
 inline std::optional<std::pair<int, int>> g_pending_headless_size;
 inline std::optional<std::pair<int, int>> g_headless_min_size;

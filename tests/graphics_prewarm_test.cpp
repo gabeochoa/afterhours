@@ -1,10 +1,3 @@
-// graphics::prewarm (hanabi #155): one offscreen frame through the real
-// pipelines, presented to nobody and counted as no frame.
-//
-// --cold and --prewarmed are the measurement, one process each, because a
-// pipeline is only cold once: both load a font, then time the first frame of
-// the same scene, and the prewarmed one times the prewarm separately so the
-// cost is attributed rather than hidden.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -45,7 +38,6 @@ static afterhours::Font load_fixture() {
       AFTERHOURS_TEST_FIXTURES "/AtkinsonHyperlegible-Regular.ttf");
 }
 
-// A first frame's worth of app: panels, text at two sizes, a texture, blends.
 static void scene(afterhours::Font font, TextureType texture) {
   afterhours::draw_rectangle(RectangleType{0, 0, 320, 240},
                              Color{24, 28, 38, 255});
@@ -68,8 +60,6 @@ static void scene(afterhours::Font font, TextureType texture) {
   afterhours::set_blend_mode(afterhours::blend::Mode::Alpha);
 }
 
-// CPU time, not wall: these boxes are shared, and compilation is CPU work
-// while a commit is not a wait.
 static double cpu_now() {
   return static_cast<double>(std::clock()) / CLOCKS_PER_SEC * 1000.0;
 }
@@ -87,8 +77,6 @@ static int measure(bool warm) {
   if (warm) {
     const double from = cpu_now();
 #ifdef AFTER_HOURS_SOKOL
-    // The app's half, and the documented order: rasterise its glyphs first so
-    // the atlas upload rides the prewarm commit.
     afterhours::prewarm_text(font, "The quick brown fox 0123456789", 14.f);
     afterhours::prewarm_text(font, "Heading", 28.f);
 #endif

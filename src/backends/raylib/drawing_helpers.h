@@ -1633,42 +1633,22 @@ inline ShaderLocs backend_get_shader_locs_default() {
 namespace afterhours {
 
 inline bool graphics_prewarm() {
-  // A render texture already bound is the caller's pass; switching targets
-  // under it would lose it. A window frame with nothing bound is the ordinary
-  // raylib shape and BeginTextureMode inside one is too.
+  // Bound target is caller pass; do not switch.
   if (!texture_is_usable() || detail_lowlevel::active_framebuffer_id() != 0)
     return false;
   graphics::RenderTextureType target = load_render_texture(64, 64);
   if (target.id == 0)
     return false;
-  std::uint8_t pixels[8 * 8 * 4];
-  for (int i = 0; i < 8 * 8; ++i) {
-    pixels[i * 4] = static_cast<std::uint8_t>(i * 4);
-    pixels[i * 4 + 1] = static_cast<std::uint8_t>(255 - i * 4);
-    pixels[i * 4 + 2] = 128;
-    pixels[i * 4 + 3] = 255;
-  }
-  TextureType texture = load_texture_from_rgba(pixels, 8, 8);
+  TextureType texture = prewarm_detail::scratch_texture();
   begin_texture_mode(target);
   const Font font = get_default_font();
   prewarm_detail::draws(texture, font, font.texture.id != 0);
   end_texture_mode();
-  // Finished, not merely queued: a driver that compiles on first use has to
-  // have used it.
   raylib::rlDrawRenderBatchActive();
   glFinish();
   unload_texture(texture);
   unload_render_texture(target);
   return true;
 }
-
-namespace prewarm_detail {
-// Installed here rather than in the backend's registration: a unit that
-// includes only graphics.h must not have to link the draw calls.
-struct Install {
-  Install() { graphics::detail::backend_storage().prewarm = graphics_prewarm; }
-};
-inline Install install{};
-} // namespace prewarm_detail
 
 } // namespace afterhours
