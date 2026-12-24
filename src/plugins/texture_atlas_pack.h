@@ -1,16 +1,12 @@
 #pragma once
 
-// Packing for texture_atlas.h, kept apart so loading a sheet does not drag
-// in the image codec. Placement is impostor_atlas::pack: its shelf packer
-// already handles unequal sprites, padding, and a hard sheet size, which
-// is why this is composition and file IO rather than a second packer.
+// Apart from texture_atlas.h so loading doesn't drag in the image codec.
 
 #include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -30,8 +26,7 @@ struct TextureAtlasSprite {
 
 struct TextureAtlasPackOptions {
   int max_size = 2048;
-  // Transparent pixels between neighbouring sprites. Two keeps bilinear
-  // filtering from sampling the sprite next door at ordinary scales.
+  // Two keeps bilinear filtering from sampling the sprite next door.
   int padding = 2;
 };
 
@@ -81,8 +76,7 @@ pack_texture_atlas(const std::vector<TextureAtlasSprite> &sprites,
   for (size_t i = 0; i < sprites.size(); i++) {
     const impostor_atlas::AtlasPlacement &placement = layout->placements[i];
     const Image &sprite = sprites[i].image;
-    // Exact texels rather than an alpha blend, so a half-transparent pixel
-    // survives the round trip unchanged.
+    // Exact texels, not a blend: half-transparent pixels must survive.
     for (int y = 0; y < sprite.height; y++)
       std::memcpy(sheet->rgba.data() +
                       (static_cast<size_t>(placement.y + y) *
@@ -104,10 +98,7 @@ pack_texture_atlas(const std::vector<TextureAtlasSprite> &sprites,
   return packed;
 }
 
-// Every PNG under the folder, in path order. The file stem is the region
-// name and a subfolder is the group, so controls/keyboard/*.png groups as
-// "keyboard" while loose files stay ungrouped. Category rules that read
-// meaning into filenames stay in the game that owns them.
+// Stems are region names, subfolders are groups, loose files stay ungrouped.
 inline std::optional<std::vector<TextureAtlasSprite>>
 load_texture_atlas_folder(const std::filesystem::path &folder) {
   std::error_code error;
@@ -146,8 +137,7 @@ load_texture_atlas_folder(const std::filesystem::path &folder) {
   return sprites;
 }
 
-// The manifest's texture name is written relative to the manifest, so the
-// images/ and config/ split pharmasea uses loads without a second path.
+// Texture name is relative to the manifest, so images/ + config/ just works.
 inline bool write_texture_atlas(const PackedTextureAtlas &packed,
                                 const std::filesystem::path &png_path,
                                 const std::filesystem::path &manifest_path) {
@@ -178,4 +168,4 @@ inline bool write_texture_atlas(const PackedTextureAtlas &packed,
   return true;
 }
 
-} // namespace afterhours
+}

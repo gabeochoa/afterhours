@@ -1,6 +1,4 @@
-// The whole atlas loop against generated PNGs: pack a folder, read the
-// manifest back exactly, load it through the library, and draw regions by
-// name. Pass a path to also write the headless frame as a PNG.
+// Pass a path to also write the headless frame as a PNG.
 
 #define FMT_HEADER_ONLY
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_SOKOL)
@@ -140,8 +138,6 @@ static void check_pack(const std::filesystem::path &root,
             packed->manifest.groups.size() == 3,
         "subfolders become groups and loose files stay out");
 
-  // Every texel, including the half-transparent marker at each sprite's
-  // bottom left, and every texel outside a region.
   int texels = 0;
   bool exact = true;
   for (const auto &[name, region] : expected)
@@ -257,8 +253,7 @@ static void check_live(const std::filesystem::path &root, const char *shot) {
         "drawing a missing name reports failure");
 
   graphics::begin_frame();
-  // Twice, as sokol_blend_test does: the headless pass loads whatever the
-  // render texture already held rather than clearing it.
+  // Twice: the headless pass loads prior contents rather than clearing.
   draw_rectangle(RectangleType{0, 0, 480, 240}, Color{24, 28, 38, 255});
   draw_rectangle(RectangleType{0, 0, 480, 240}, Color{24, 28, 38, 255});
   const std::map<std::string, Vector2Type> places = {
@@ -277,7 +272,6 @@ static void check_live(const std::filesystem::path &root, const char *shot) {
       const auto *p = rgba->pixels.data() + (y * rgba->width + x) * 4;
       return Color{p[0], p[1], p[2], p[3]};
     };
-    // Body texels away from edges: red can, blue mug, tan burger, yellow star.
     const Color cola = pixel(44, 80), mug = pixel(160, 90),
                 burger = pixel(282, 95), star = pixel(260, 185),
                 backdrop = pixel(460, 220);
@@ -287,9 +281,7 @@ static void check_live(const std::filesystem::path &root, const char *shot) {
           "burger drew tan at its place");
     check(star.r > 210 && star.g > 170 && star.b < 90,
           "star drew yellow at its place");
-    // Within a few counts rather than exact, again as sokol_blend_test
-    // samples blended pixels: exact passed on a real GPU and failed on
-    // CI's Metal, and a miss now prints what the pixel actually was.
+    // Not exact: exact passed on a real GPU and failed on CI's Metal.
     const auto near = [](int a, int b) { return (a > b ? a - b : b - a) <= 6; };
     const bool backdrop_ok = near(backdrop.r, 24) && near(backdrop.g, 28) &&
                              near(backdrop.b, 38) && near(backdrop.a, 255);

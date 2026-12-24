@@ -1,15 +1,7 @@
 #pragma once
 
-// Named texture atlases: a sheet plus a JSON manifest of regions, loaded
-// by name and drawn by name. Packing lives in texture_atlas_pack.h and
-// tools/texture_atlas/, so a game that only loads sheets does not carry
-// the image codec.
-//
-//   TextureAtlasLibrary::get().load("resources/config/drinks.json", "drinks");
-//   TextureAtlasLibrary::get().get("drinks").draw_region("cola", {x, y});
-//
-// Targets that use this header must compile vendor/yyjson/yyjson.c, as any
-// user of json.h must.
+// Packing lives in texture_atlas_pack.h, so loaders don't carry the image codec.
+// Targets using this header must compile vendor/yyjson/yyjson.c.
 
 #include <algorithm>
 #include <filesystem>
@@ -94,14 +86,10 @@ inline bool valid_region(const TextureAtlasRegion &region, int width,
   return true;
 }
 
-} // namespace texture_atlas_detail
+}
 
-// Reads the canonical manifest this repo writes (texture/width/height/
-// regions/groups) and the two shapes already on disk in the games:
-// toss's lab atlas (atlas + regions, no sheet size) and Chef's grouped
-// packer output (meta/groups/frames, where region names keep their .png).
-// Any malformed entry fails the whole manifest, because a sheet with one
-// region quietly missing draws the wrong sprite instead of complaining.
+// Also reads toss's atlas/regions and Chef's meta/groups/frames (names keep .png).
+// Any malformed entry fails the whole manifest rather than dropping a sprite.
 inline std::optional<TextureAtlasManifest>
 parse_texture_atlas_manifest(std::string_view text,
                              std::string_view source = "manifest") {
@@ -258,7 +246,7 @@ inline bool texture_loaded(TextureType texture) {
   (void)probe.release();
   return valid && texture.width > 0 && texture.height > 0;
 }
-} // namespace texture_atlas_detail
+}
 
 struct TextureAtlas {
   TextureType texture{};
@@ -328,12 +316,8 @@ struct TextureAtlas {
   }
 };
 
-// The texture path defaults to the manifest's own name, resolved against
-// the manifest's folder, so a sheet in images/ beside a manifest in
-// config/ works when the manifest says ../images/sheet.png. A declared
-// size that disagrees with the sheet is a stale manifest and fails. The
-// none backend loads no texture, so this fails there too; parse the
-// manifest directly when only the regions matter.
+// The manifest's texture resolves against its own folder; a stale size fails.
+// The none backend makes no textures, so parse the manifest directly there.
 inline std::optional<TextureAtlas>
 load_texture_atlas(const std::filesystem::path &manifest_path,
                    const std::filesystem::path &texture_path = {}) {
@@ -393,8 +377,7 @@ SINGLETON_FWD(TextureAtlasLibrary)
 struct TextureAtlasLibrary {
   SINGLETON(TextureAtlasLibrary)
 
-  // False, with nothing stored, when the manifest or sheet does not load
-  // or the name is taken, following ModelLibrary.
+  // False, with nothing stored, on a failed load or a taken name.
   bool load(const char *manifest_path, const char *name) {
     return load_files(manifest_path, {}, name);
   }
@@ -456,4 +439,4 @@ private:
   } impl;
 };
 
-} // namespace afterhours
+}

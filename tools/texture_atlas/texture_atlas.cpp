@@ -1,10 +1,3 @@
-// texture_atlas — pack a folder of PNGs into a sheet and a region manifest.
-//
-//   texture_atlas <folder> <out.png> <out.json> [--size px] [--padding px]
-//
-// File stems become region names and subfolders become groups. Defaults
-// are a 2048 sheet and 2px of transparent padding.
-
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

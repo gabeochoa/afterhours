@@ -1,8 +1,3 @@
-# texture_atlas: pack a folder of PNGs into a sheet and a region manifest.
-#
-#   make        build output/texture_atlas
-#   make clean
-
 CXX := clang++
 CC := clang
 BREW_PREFIX := $(shell brew --prefix 2>/dev/null)
