@@ -657,8 +657,10 @@ TEST(tree_custom_row_gets_the_cursor) {
   }
 }
 
-TEST(tree_keyboard_walk_screenshot) {
-  TreeFixture f(true);
+namespace {
+
+template <typename Side>
+void outline_scene(TreeFixture &f, const char *footer, Side side_content) {
   f.roots = {{"Manuscript",
               {{"Chapter 1 - Arrival",
                 {{"Scene 1  The ferry", {}, true},
@@ -678,7 +680,7 @@ TEST(tree_keyboard_walk_screenshot) {
 
   const Color ink{232, 238, 248, 255};
   const Color muted{158, 172, 194, 255};
-  f.custom_build = [&] {
+  f.custom_build = [&f, footer, side_content, ink, muted] {
     auto &ctx = f.h.context();
     auto screen = div(ctx, mk(f.h.root(), 0),
                       ComponentConfig{}
@@ -721,7 +723,7 @@ TEST(tree_keyboard_walk_screenshot) {
                         .with_padding(Padding::all(pixels(6.f)))
                         .with_transparent_bg());
     const auto line = [&](int index, const std::string &text, Color color,
-                          float size = 17.f, float height = 24.f) {
+                          float size = 16.f, float height = 24.f) {
       div(ctx, mk(side.ent(), index),
           ComponentConfig{}
               .with_label(text)
@@ -731,27 +733,40 @@ TEST(tree_keyboard_walk_screenshot) {
               .with_font_size(size)
               .with_skip_tabbing(true));
     };
-    line(0, "Selected", ink, 20.f, 28.f);
-    int index = 1;
     auto &state = result.ent().get<HasTreeViewState>();
-    for (const auto &row : tree_visible_rows(f.roots, f.cfg, state))
-      if (state.is_selected(row.id))
-        line(index++, "-  " + row.id, Color{150, 194, 255, 255}, 16.f);
-    line(20, "", muted, 16.f, 14.f);
-    line(21, "How it got there", ink, 20.f, 28.f);
-    line(22, "Right, Right opens a chapter", muted, 16.f);
-    line(23, "Shift+Down x3 takes the range", muted, 16.f);
-    line(24, "Cmd/Ctrl+Down walks off it", muted, 16.f);
-    line(25, "Cmd/Ctrl+Space adds one more", muted, 16.f);
+    side_content(state, line, ink, muted);
     div(ctx, mk(screen.ent(), 92),
         ComponentConfig{}
-            .with_label("Arrows walk visible rows only. Left goes to the parent, Home and End take the ends.")
+            .with_label(footer)
             .with_size(ComponentSize{expand(), pixels(44.f)})
             .with_custom_text_color(muted)
             .with_font_size(16.f)
             .with_skip_tabbing(true));
     return result;
   };
+}
+
+} // namespace
+
+TEST(tree_keyboard_walk_screenshot) {
+  TreeFixture f(true);
+  outline_scene(
+      f,
+      "Arrows walk visible rows only. Left goes to the parent, Home and End "
+      "take the ends.",
+      [&](HasTreeViewState &state, const auto &line, Color ink, Color muted) {
+        line(0, "Selected", ink, 20.f, 28.f);
+        int index = 1;
+        for (const auto &row : tree_visible_rows(f.roots, f.cfg, state))
+          if (state.is_selected(row.id))
+            line(index++, "-  " + row.id, Color{150, 194, 255, 255}, 16.f);
+        line(20, "", muted, 16.f, 14.f);
+        line(21, "How it got there", ink, 20.f, 28.f);
+        line(22, "Right, Right opens a chapter", muted, 16.f);
+        line(23, "Shift+Down x3 takes the range", muted, 16.f);
+        line(24, "Cmd/Ctrl+Down walks off it", muted, 16.f);
+        line(25, "Cmd/Ctrl+Space adds one more", muted, 16.f);
+      });
 
   f.frame();
   f.state().expanded_nodes = {"Manuscript", "Chapter 2 - The map"};
@@ -805,8 +820,6 @@ RectangleType scroll_rect(TreeFixture &f) {
                                               scroll.get<UIComponent>().rect());
 }
 
-// Press on the row, let hit resolution name it, then move. The threshold is
-// the mouse's own press_moved, so a drag that never moved stays a click.
 void start_drag(TreeFixture &f, const std::string &id) {
   const RectangleType rect = f.row_rect(id);
   f.mouse_to(rect.x + rect.width / 2.f, rect.y + rect.height / 2.f);
@@ -819,8 +832,6 @@ void drag_to(TreeFixture &f, float x, float y) {
   f.frame();
 }
 
-// Just inside the top of a row, at the indent for a depth: the line between
-// that row and the one above it, saying which parent it means.
 void drag_to_boundary(TreeFixture &f, const std::string &below, int depth) {
   const RectangleType view = scroll_rect(f);
   const RectangleType rect = f.row_rect(below);
@@ -840,9 +851,7 @@ void release_drag(TreeFixture &f) {
   f.mouse_to(-50.f, -50.f);
 }
 
-// The caller's half, written the obvious way. If target_index didn't count
-// the list without the dragged node, a downward reorder would land one
-// place short and this would catch it.
+// Obvious caller half, so a wrong index convention lands visibly short.
 bool apply_drop(std::vector<TreeNode<std::string>> &roots,
                 const TreeDropEvent &event) {
   std::function<std::vector<TreeNode<std::string>> *(
@@ -906,7 +915,6 @@ TEST(tree_drag_reorders_among_siblings) {
     CHECK(target.index == 2); // after removal: ui, util.h, then main.cpp
     CHECK(target.kind == TreeDropKind::Reorder);
     CHECK(!target.into_id);
-    // The line sits at the boundary it means, indented to its depth.
     UIComponent *line = f.h.find("tree_drop_line");
     Entity &line_entity = UICollectionHolder::getEntityForID(line->id).asE();
     const RectangleType drawn = ui::detail::apply_ancestor_transform(
@@ -931,7 +939,6 @@ TEST(tree_drag_reorders_among_siblings) {
           std::vector<std::string>(
               {"src", "ui", "util.h", "main.cpp", "README", "docs"}));
   }
-  // The release didn't also click main.cpp, and it stays selected.
   CHECK(f.state().selected_node_id == "main.cpp");
   CHECK(f.state().is_expanded("src"));
 }
@@ -959,8 +966,6 @@ TEST(tree_drag_reparents_on_a_line_and_into_a_row) {
               {"src", "main.cpp", "ui", "README", "util.h", "docs"}));
   }
 
-  // The middle of a folder means inside it, with the row highlighted and
-  // no line anywhere to promise a sibling.
   TreeFixture g = TreeFixture(false, true);
   g.frame();
   g.state().expanded_nodes = {"src"};
@@ -995,8 +1000,6 @@ TEST(tree_drag_indent_picks_the_depth_at_a_boundary) {
   f.frame();
   start_drag(f, "docs");
 
-  // The same boundary, above README, is two places. Shallow is the next
-  // root, deep is src's last child, and the line moves to say which.
   drag_to_boundary(f, "README", 0);
   CHECK(f.state().drag && f.state().drag->target);
   if (f.state().drag && f.state().drag->target) {
@@ -1033,7 +1036,6 @@ TEST(tree_drag_refuses_itself_and_its_own_descendants) {
   drag_into(f, "src"); // nor the node itself
   CHECK(f.state().drag && !f.state().drag->target);
 
-  // The boundary below the whole subtree at root depth is still honest.
   drag_to_boundary(f, "docs", 0);
   CHECK(f.state().drag && f.state().drag->target);
   drag_into(f, "ui");
@@ -1054,14 +1056,12 @@ TEST(tree_drag_escape_cancels_and_holding_does_not_restart) {
   f.press(keys::ESCAPE);
   CHECK(!f.state().drag);
   CHECK(!painted(f, "tree_drop_line"));
-  // Still holding the button down and moving: Escape meant it.
   drag_to_boundary(f, "docs", 0);
   CHECK(!f.state().drag);
   release_drag(f);
   CHECK(f.state().drop_events.empty());
   CHECK(f.state().is_expanded("src"));
 
-  // A fresh press drags again, so the cancel didn't latch.
   start_drag(f, "main.cpp");
   drag_to_boundary(f, "README", 1);
   CHECK(f.state().drag.has_value());
@@ -1072,16 +1072,13 @@ TEST(tree_drag_escape_cancels_and_holding_does_not_restart) {
 TEST(tree_drag_leaves_clicks_and_the_default_alone) {
   TreeFixture f = TreeFixture(false, true);
   f.frame();
-  // Under the threshold it's an ordinary click, expansion included. It
-  // lands a frame later than it used to, because the click now fires on
-  // the release and the tree reads it on the next build.
+  // Clicks fire on release now, so this lands a frame later.
   f.click_row("src");
   f.frame();
   CHECK(f.state().is_expanded("src"));
   CHECK(f.state().selected_node_id == "src");
   CHECK(f.state().drop_events.empty());
 
-  // Dragging a folder and letting go where it started must not collapse it.
   start_drag(f, "src");
   drag_to_boundary(f, "docs", 0);
   drag_into(f, "src");
@@ -1089,7 +1086,6 @@ TEST(tree_drag_leaves_clicks_and_the_default_alone) {
   CHECK(f.state().drop_events.empty());
   CHECK(f.state().is_expanded("src"));
 
-  // Off by default: the same gestures select on the press and queue nothing.
   TreeFixture g;
   g.frame();
   g.state().expanded_nodes = {"src"};
@@ -1118,7 +1114,6 @@ TEST(tree_drag_refusals_no_ops_and_outside) {
 
   drag_to(f, scroll_rect(f).x + 20.f, scroll_rect(f).y - 30.f);
   CHECK(f.state().drag && !f.state().drag->target);
-  // Where it already sits, on both sides of itself.
   drag_to_boundary(f, "util.h", 1);
   CHECK(f.state().drag && !f.state().drag->target);
   drag_to_boundary(f, "README", 1);
@@ -1146,8 +1141,6 @@ TEST(tree_drag_edge_scrolls_and_keeps_the_selection_honest) {
   CHECK(f.state().drag.has_value());
   release_drag(f);
 
-  // Dragging a selected row keeps a multiple selection; dragging one
-  // outside it starts from that row, the way a plain click would.
   TreeFixture g = TreeFixture(true, true);
   g.frame();
   g.state().expanded_nodes = {"src"};
@@ -1192,110 +1185,33 @@ TEST(tree_custom_row_knows_it_is_dragging) {
 
 TEST(tree_drag_mid_flight_screenshot) {
   TreeFixture f = TreeFixture(true, true);
-  f.roots = {{"Manuscript",
-              {{"Chapter 1 - Arrival",
-                {{"Scene 1  The ferry", {}, true},
-                 {"Scene 2  A locked room", {}, true},
-                 {"Scene 3  Breakfast", {}, true}},
-                false},
-               {"Chapter 2 - The map",
-                {{"Scene 4  Ink and salt", {}, true},
-                 {"Scene 5  What the tide took", {}, true}},
-                false},
-               {"Chapter 3 - Ashes", {{"Scene 6  Embers", {}, true}}, false}},
-              false},
-             {"Appendix", {{"Family tree", {}, true}}, false},
-             {"Notes", {}, true}};
-  f.cfg.row_height = 37.f;
-  f.cfg.indent_width = 26.f;
-
-  const Color ink{232, 238, 248, 255};
-  const Color muted{158, 172, 194, 255};
-  f.custom_build = [&] {
-    auto &ctx = f.h.context();
-    auto screen = div(ctx, mk(f.h.root(), 0),
-                      ComponentConfig{}
-                          .with_size(ComponentSize{pixels(800.f), pixels(600.f)})
-                          .with_custom_background(Color{10, 14, 22, 255})
-                          .with_flex_direction(FlexDirection::Column)
-                          .with_padding(Padding::all(pixels(30.f)))
-                          .with_gap(pixels(16.f))
-                          .with_debug_name("shot_root"));
-    div(ctx, mk(screen.ent(), 90),
-        ComponentConfig{}
-            .with_label("Document outline")
-            .with_size(ComponentSize{expand(), pixels(34.f)})
-            .with_custom_text_color(ink)
-            .with_font_size(26.f)
-            .with_debug_name("shot_title"));
-    auto body = div(ctx, mk(screen.ent(), 91),
-                    ComponentConfig{}
-                        .with_size(ComponentSize{expand(), pixels(446.f)})
-                        .with_flex_direction(FlexDirection::Row)
-                        .with_gap(pixels(20.f))
-                        .with_transparent_bg());
-    auto panel = div(ctx, mk(body.ent(), 0),
-                     ComponentConfig{}
-                         .with_size(ComponentSize{pixels(438.f), pixels(446.f)})
-                         .with_custom_background(Color{20, 28, 42, 255})
-                         .with_border(Color{58, 74, 102, 255}, pixels(1.f))
-                         .with_padding(Padding::all(pixels(10.f)))
-                         .with_flex_direction(FlexDirection::Column));
-    auto result = tree_view(ctx, mk(panel.ent(), 0), f.roots, f.cfg,
-                            ComponentConfig{}
-                                .with_size(ComponentSize{expand(), expand()})
-                                .with_custom_text_color(ink)
-                                .with_font_size(19.f));
-    auto side = div(ctx, mk(body.ent(), 1),
-                    ComponentConfig{}
-                        .with_size(ComponentSize{expand(), pixels(446.f)})
-                        .with_flex_direction(FlexDirection::Column)
-                        .with_gap(pixels(8.f))
-                        .with_padding(Padding::all(pixels(6.f)))
-                        .with_transparent_bg());
-    const auto line = [&](int index, const std::string &text, Color color,
-                          float size = 16.f, float height = 24.f) {
-      div(ctx, mk(side.ent(), index),
-          ComponentConfig{}
-              .with_label(text)
-              .with_size(ComponentSize{expand(), pixels(height)})
-              .with_alignment(TextAlignment::Left)
-              .with_custom_text_color(color)
-              .with_font_size(size)
-              .with_skip_tabbing(true));
-    };
-    auto &state = result.ent().get<HasTreeViewState>();
-    line(0, "Drop preview", ink, 20.f, 28.f);
-    if (state.drag && state.drag->target) {
-      const auto &target = *state.drag->target;
-      line(1, "Moving  " + state.drag->id, Color{150, 194, 255, 255});
-      line(2, std::string("Kind  ") +
-                  (target.kind == TreeDropKind::Reparent ? "reparent"
-                                                         : "reorder"),
-           muted);
-      line(3, "Into  " + target.parent_id.value_or("(roots)"), muted);
-      line(4, "At index  " + std::to_string(target.index), muted);
-    }
-    line(10, "", muted, 16.f, 14.f);
-    line(11, "The line is the promise", ink, 20.f, 28.f);
-    line(12, "Its indent says which parent,", muted);
-    line(13, "and the middle of a chapter", muted);
-    line(14, "highlights instead, because", muted);
-    line(15, "that drop goes inside it.", muted);
-    line(16, "", muted, 16.f, 10.f);
-    line(17, "A scene can't land in itself,", muted);
-    line(18, "Escape cancels, and the app", muted);
-    line(19, "gets one event to apply.", muted);
-    div(ctx, mk(screen.ent(), 92),
-        ComponentConfig{}
-            .with_label("Scene 3 is still sitting, dimmed, where it was. "
-                        "Nothing moves until the app applies the drop.")
-            .with_size(ComponentSize{expand(), pixels(44.f)})
-            .with_custom_text_color(muted)
-            .with_font_size(16.f)
-            .with_skip_tabbing(true));
-    return result;
-  };
+  outline_scene(
+      f,
+      "Scene 3 is still sitting, dimmed, where it was. "
+      "Nothing moves until the app applies the drop.",
+      [&](HasTreeViewState &state, const auto &line, Color ink, Color muted) {
+        line(0, "Drop preview", ink, 20.f, 28.f);
+        if (state.drag && state.drag->target) {
+          const auto &target = *state.drag->target;
+          line(1, "Moving  " + state.drag->id, Color{150, 194, 255, 255});
+          line(2, std::string("Kind  ") +
+                      (target.kind == TreeDropKind::Reparent ? "reparent"
+                                                             : "reorder"),
+               muted);
+          line(3, "Into  " + target.parent_id.value_or("(roots)"), muted);
+          line(4, "At index  " + std::to_string(target.index), muted);
+        }
+        line(10, "", muted, 16.f, 14.f);
+        line(11, "The line is the promise", ink, 20.f, 28.f);
+        line(12, "Its indent says which parent,", muted);
+        line(13, "and the middle of a chapter", muted);
+        line(14, "highlights instead, because", muted);
+        line(15, "that drop goes inside it.", muted);
+        line(16, "", muted, 16.f, 10.f);
+        line(17, "A scene can't land in itself,", muted);
+        line(18, "Escape cancels, and the app", muted);
+        line(19, "gets one event to apply.", muted);
+      });
 
   f.frame();
   f.state().expanded_nodes = {"Manuscript", "Chapter 1 - Arrival",
@@ -1315,9 +1231,6 @@ TEST(tree_drag_mid_flight_screenshot) {
   FontManager fonts;
   fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
   fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
-  // The line and ghost are plain divs, but "both renderers get them free"
-  // is a claim worth sampling rather than asserting from the shape of the
-  // code. The screenshot below is the immediate one.
   for (bool batched : {true, false}) {
     graphics::begin_frame();
     graphics::clear_background(Color{10, 14, 22, 255});
@@ -1341,7 +1254,6 @@ TEST(tree_drag_mid_flight_screenshot) {
       const size_t at =
           (static_cast<size_t>(y) * capture->width + static_cast<size_t>(x)) *
           4;
-      // The theme accent, well away from the panel behind it.
       CHECK(capture->pixels[at + 2] > 180 && capture->pixels[at] > 80);
     }
     if (batched)
