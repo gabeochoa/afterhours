@@ -1,22 +1,4 @@
-// texture_div_center_test.cpp
-// A fixed-size div.with_texture(tex) inside a Column + AlignItems::Center
-// container has to paint the texture in the middle of that container.
-//
-// Mailboy filed this as a layout bug, and the layout turned out to be
-// innocent: the div's own rect was centred all along, it was the texture
-// inside it that wasn't. position_texture() hands back the bottom-right
-// corner, because both renderers pass the whole size as draw_texture_pro's
-// origin, but its Left arm returned the container's left edge as if that
-// corner were the top-left. with_texture() defaults to Alignment::None,
-// and None is Left, so the default texture painted one full texture width
-// to the left of its div — mostly outside the box layout had centred, and
-// with its y from size.x besides, so a non-square texture sat low as well.
-// Right had the mirror-image error and painted outside on the other side.
-// Only Center, which the image helpers pass explicitly, was right, which
-// is why image() looked fine while a plain div didn't.
-//
-// The assertions read pixels back from a headless GL frame. A rect check
-// would have passed before the fix, since the rect was never wrong.
+// Pixels, not rects: the div rect was centred before the fix too.
 
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
@@ -33,10 +15,7 @@ namespace {
 constexpr Color kStamp{214, 64, 170, 255};
 constexpr Color kClear{16, 20, 34, 255};
 
-// A real uploaded texture, drawn procedurally: a stamp with a white inner
-// frame and a dark postmark. The edge colour stays kStamp all the way
-// round, so the tight bounds of that colour are the texture's painted
-// bounds even though the middle isn't solid.
+// Edge colour all round, so its bounds are the painted bounds.
 raylib::Texture make_stamp(int w, int h) {
   raylib::Image img = raylib::GenImageColor(w, h, kStamp);
   raylib::ImageDrawRectangle(&img, 10, 10, w - 20, h - 20,
@@ -82,8 +61,6 @@ RGBACapture capture_frame(ui_test::ImmTestHarness &h, FontManager &fonts,
   h.layout_only();
   graphics::begin_frame();
   graphics::clear_background(kClear);
-  // A centre guide under the UI, so a screenshot shows what the numbers
-  // below assert. It never touches the stamp colour the test measures.
   if (guide_x >= 0.f)
     draw_rectangle(RectangleType{guide_x - 1.f, 40.f, 2.f, 520.f},
                    Color{90, 200, 220, 255});
@@ -119,10 +96,7 @@ struct Scene {
   Rectangle painted;
 };
 
-// Mailboy's shape exactly: a fixed-size texture div, no alignment named,
-// directly inside Column + AlignItems::Center. The div carries a pale
-// background on purpose. When the texture painted outside it, that empty
-// box sitting in the middle was the whole diagnosis in one screenshot.
+// Pale div background: an empty centred box is the diagnosis.
 Scene render_centered(bool batched, bool shot = false) {
   auto tex = make_stamp(160, 120);
   ui_test::ImmTestHarness h;
@@ -180,14 +154,10 @@ void check_centered(bool batched) {
          s.div_rect.y, s.div_rect.width, s.div_rect.height, div_cx,
          s.painted.x, s.painted.y, s.painted.width, s.painted.height,
          painted_cx);
-  // Layout was never the problem, and this says so out loud so the next
-  // person doesn't go looking in autolayout again.
   CHECK_APPROX(div_cx, container_cx);
   CHECK(s.painted.width > 150.f);
   CHECK(s.painted.height > 110.f);
   CHECK_APPROX(painted_cx, container_cx);
-  // Inside the box layout gave it, on both axes. The old y came from the
-  // texture's width, so a 160x120 stamp also sat 40px low.
   CHECK_APPROX(s.painted.x, s.div_rect.x);
   CHECK_APPROX(s.painted.y, s.div_rect.y);
 }
@@ -197,10 +167,6 @@ void check_centered(bool batched) {
 TEST(texture_div_centers_in_a_column_unbatched) { check_centered(false); }
 TEST(texture_div_centers_in_a_column_batched) { check_centered(true); }
 
-// The other arms of the same function, with a div wider than the texture
-// the renderer derives from its height. Center was the only one that was
-// right; Right painted a whole texture outside the div, the mirror of the
-// Left bug above.
 TEST(texture_alignment_stays_inside_a_wider_div) {
   using Alignment = texture_manager::HasTexture::Alignment;
   for (Alignment alignment :

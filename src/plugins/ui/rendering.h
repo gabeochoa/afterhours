@@ -1579,19 +1579,7 @@ static inline bool draw_runs_in_rect(
   return truncated;
 }
 
-// The bottom-right corner of where the texture paints, not the top-left.
-// Both renderers pass the whole size as draw_texture_pro's origin, so the
-// destination rect's x/y are that corner and the painted top-left is
-// (x - size.x, y - size.y).
-//
-// Left and Right used to be written as if this returned the top-left,
-// which put a texture one full texture width outside its div on whichever
-// side it named. with_texture() defaults to Alignment::None and None is
-// Left, so a plain div.with_texture(tex) painted left of the box layout
-// had given it — the div centred fine in a Column, the picture didn't.
-// Left's y came from size.x besides, so a non-square texture sat low too.
-// Center was right all along, which is why image() and sprite() looked
-// fine: they pass Center explicitly.
+// Bottom-right, not top-left: renderers pass the whole size as origin.
 static inline Vector2Type
 position_texture(texture_manager::Texture, Vector2Type size,
                  RectangleType container,
