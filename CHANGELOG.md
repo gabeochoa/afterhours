@@ -6,6 +6,8 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
+- **Scrollbars carry marks in the track.** `with_scroll_marks({{offset, extent, color, axis}})` puts search hits, errors and bookmarks where they live in the document, stated in content pixels so you don't need to know how tall the track ended up. Marks paint last in the order you give them, ride a track shortened by arrow buttons, and a mark entirely past the content is dropped rather than clamped into a lie. Covered by `scroll_marks_test`.
+
 - **Scrollbars can wear classic chrome.** `ScrollbarStyle` gains `bevel`, `track_bevel`, `arrow_buttons`, `arrow_step` and `arrow_color`, so a preset can state a raised thumb in a sunken slot with square arrow buttons at both ends instead of the flat capsules. An arrow steps on press, repeats after a short delay while held, pauses when you drag off it, and dims at its limit; the buttons shorten the one track `scrollbar_geometry` reports, so the drag can't disagree with the paint. Nothing changes unless you ask. Covered by `scrollbar_chrome_test`.
 
 - **`ComponentConfig::with_scrollbar(ScrollbarStyle)`**: thickness, minimum thumb, both colours, track insets (begin, end and in from the edge) and a thumb inset, so a preset can state a bar instead of building a panel and poking it afterwards, and a track can start past a header with a narrow thumb in a wide slot. The drag inverts the track that was drawn rather than the view, and a reserved gutter includes the edge inset. Visibility timing is not here. Covered by `scrollbar_style_test`.

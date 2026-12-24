@@ -1744,6 +1744,15 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
       // Every colour below carries the same opacity, so a bar that fades
       // (#682's WhileActive multiplies it in here) fades as one assembly
       // instead of leaving its bevels behind at full strength.
+      // Marks last, in vector order, so a hit under the thumb stays
+      // visible and a later mark wins an overlap. They ride the same clip
+      // and opacity as the rest of the bar.
+      const auto marks = [&] {
+        for (const auto &mark : scroll.scroll_marks)
+          if (const auto r = scroll_mark_rect(mark, scroll, vertical, geometry))
+            draw(cmd, *r, colors::opacity_pct(mark.color, opacity), has_clip,
+                 clip, false);
+      };
       const bool classic = scroll.scrollbar_bevel.has_value() ||
                            scroll.scrollbar_track_bevel.has_value() ||
                            geometry.has_arrow_buttons();
@@ -1751,6 +1760,7 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
         // Fully rounded: at 6px wide that is a capsule, which reads as a bar.
         draw(cmd, geometry.track, track, has_clip, clip, true);
         draw(cmd, geometry.thumb, thumb, has_clip, clip, true);
+        marks();
         return;
       }
       const auto rect = [&](RectangleType r, Color c) {
@@ -1770,6 +1780,7 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
       };
       dressed(geometry.track, track, scroll.scrollbar_track_bevel);
       dressed(geometry.thumb, thumb, scroll.scrollbar_bevel);
+      marks();
       if (!geometry.has_arrow_buttons())
         return;
       const auto arrow = colors::opacity_pct(

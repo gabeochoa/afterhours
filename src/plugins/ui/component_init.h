@@ -568,6 +568,8 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
       sv.scrollbar_gutter = config.scrollbar_gutter;
       if (config.scrollbar_style.has_value())
         config.scrollbar_style->apply_to(sv);
+      if (config.scroll_marks.has_value())
+        sv.scroll_marks = *config.scroll_marks;
     } else if (entity.has<HasScrollView>() &&
                entity.get<HasScrollView>().config_owned) {
       entity.removeComponentIfExists<HasScrollView>();
