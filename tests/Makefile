@@ -129,6 +129,7 @@ ALL_TESTS := \
 	headless_time_test \
 	file_drop_test \
 	timer_test \
+	ready_lobby_test \
 	jobs_test \
 	frame_phases_test \
 	color_value_test \
