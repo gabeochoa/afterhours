@@ -30,7 +30,6 @@ int main() {
   check(prompt_icons::icon_for_super_key(true) == "keyboard_command" &&
         prompt_icons::icon_for_super_key(false) == "keyboard_win",
         "a Mac gets Command, not a Windows key");
-  // The none/sokol input backends used to log @notimplemented here.
   check(input::name_for_button(input::GamepadButton{7}, K::PlayStation) == "Cross" &&
         input::icon_for_button(input::GamepadButton{7}) == "xbox_button_color_a",
         "input answers on every backend");

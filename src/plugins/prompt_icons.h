@@ -1,16 +1,5 @@
 #pragma once
 
-// Controller prompts that look like the controller in the player's hands.
-//
-// The library used to answer every pad with Xbox asset names ("TODO for now
-// just use the xbox ones") and a Windows key on a Mac. Two halves here:
-// names, for games with an icon atlas of their own, and a vector drawing
-// for games without one -- PlayStation shapes are shapes, so they draw
-// exactly; Xbox and Switch face buttons are letters in their colours;
-// Command is drawn, because the bundled face has no U+2318 glyph.
-//
-// Button codes are raylib's GamepadButton numbering, which the sokol and
-// none input backends already mirror.
 
 #include <algorithm>
 #include <cctype>
@@ -42,50 +31,28 @@ inline ControllerKind kind_from_name(std::string_view name) {
   return ControllerKind::Generic;
 }
 
-// 1..17, raylib order. Switch face buttons really are swapped against
-// Xbox: the bottom button is B, the right one A.
 inline std::string name_for_button(int button, ControllerKind kind) {
   static constexpr const char *common[] = {
       "Unknown", "D-Pad Up", "D-Pad Right", "D-Pad Down", "D-Pad Left"};
   if (button >= 0 && button <= 4)
     return common[button];
-  const char *face[4];
-  const char *rest[9];
-  switch (kind) {
-  case ControllerKind::PlayStation: {
-    const char *f[] = {"Triangle", "Circle", "Cross", "Square"};
-    const char *r[] = {"L1", "L2", "R1", "R2", "Create",
-                       "PS", "Options", "L3", "R3"};
-    std::copy(f, f + 4, face);
-    std::copy(r, r + 9, rest);
-    break;
-  }
-  case ControllerKind::Switch: {
-    const char *f[] = {"X", "A", "B", "Y"};
-    const char *r[] = {"L", "ZL", "R", "ZR", "Minus",
-                       "Home", "Plus", "Left Stick", "Right Stick"};
-    std::copy(f, f + 4, face);
-    std::copy(r, r + 9, rest);
-    break;
-  }
-  default: {
-    const char *f[] = {"Y", "B", "A", "X"};
-    const char *r[] = {"LB", "LT", "RB", "RT", "View",
-                       "Guide", "Menu", "Left Stick", "Right Stick"};
-    std::copy(f, f + 4, face);
-    std::copy(r, r + 9, rest);
-    break;
-  }
-  }
-  if (button >= 5 && button <= 8)
-    return face[button - 5];
-  if (button >= 9 && button <= 17)
-    return rest[button - 9];
+  static constexpr const char *playstation[] = {
+      "Triangle", "Circle", "Cross", "Square", "L1", "L2", "R1",
+      "R2", "Create", "PS", "Options", "L3", "R3"};
+  static constexpr const char *nintendo[] = {
+      "X", "A", "B", "Y", "L", "ZL", "R", "ZR", "Minus", "Home", "Plus",
+      "Left Stick", "Right Stick"};
+  static constexpr const char *xbox[] = {
+      "Y", "B", "A", "X", "LB", "LT", "RB", "RT", "View", "Guide", "Menu",
+      "Left Stick", "Right Stick"};
+  const char *const *names = kind == ControllerKind::PlayStation ? playstation
+                             : kind == ControllerKind::Switch    ? nintendo
+                                                                 : xbox;
+  if (button >= 5 && button <= 17)
+    return names[button - 5];
   return "Button " + std::to_string(button);
 }
 
-// Atlas names in the convention the Xbox ones already used, so a game
-// adding PlayStation art names its files the obvious thing.
 inline std::string icon_for_button(int button, ControllerKind kind) {
   const std::string prefix = kind == ControllerKind::PlayStation ? "ps_"
                              : kind == ControllerKind::Switch    ? "switch_"
@@ -119,7 +86,6 @@ inline std::string icon_for_super_key(bool macos) {
   return macos ? "keyboard_command" : "keyboard_win";
 }
 
-// The Command looped square, drawn: four loops and the square between.
 inline void draw_command_symbol(RectangleType r, Color color,
                                 float thickness = 2.f) {
   const float loop = std::min(r.width, r.height) * 0.22f;
@@ -127,16 +93,12 @@ inline void draw_command_symbol(RectangleType r, Color color,
   const float y0 = r.y + loop, y1 = r.y + r.height - loop;
   for (Vector2Type c : {Vector2Type{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}})
     draw_circle_lines_v(c, loop, color);
-  (void)thickness;
   draw_line_ex({x0, y0 - loop}, {x1, y0 - loop}, thickness, color);
   draw_line_ex({x1 + loop, y0}, {x1 + loop, y1}, thickness, color);
   draw_line_ex({x1, y1 + loop}, {x0, y1 + loop}, thickness, color);
   draw_line_ex({x0 - loop, y1}, {x0 - loop, y0}, thickness, color);
 }
 
-// One prompt, centred in `r`. Face buttons get their shape or letter;
-// everything else gets its short name in a pill, which is what an atlas
-// would have shown anyway.
 inline void draw_prompt_icon(int button, ControllerKind kind, RectangleType r,
                              Color ink = Color{240, 244, 250, 255},
                              Color plate = Color{32, 38, 52, 255}) {

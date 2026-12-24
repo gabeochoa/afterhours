@@ -325,11 +325,6 @@ inline void draw_rectangle_rounded_gradient(const RectangleType rect,
                                       stops, horizontal);
 }
 
-// A radial fill and the vignette built on it: one tessellated mesh with a
-// colour per vertex, not ten translucent ellipses banding over art.
-// `inner`/`outer` are elliptical radii as fractions of the half-size, so
-// inner 0.55 leaves the middle alone and the corners (1.41) take the full
-// colour. Smoothstepped between them.
 inline void draw_radial_fill(const RectangleType rect, const Color centre,
                              const Color edge, const float inner = 0.f,
                              const float outer = 1.f, const int cells = 24) {
