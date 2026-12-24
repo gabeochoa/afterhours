@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include <cassert>
 #include <cstddef>
 #include <span>
@@ -17,12 +16,7 @@ struct Cell {
   bool operator==(const Cell &) const = default;
 };
 
-// Row-major tile grid over the caller's tile type (usually an enum).
-// Dimensions and storage are private so tiles().size() == width()*height()
-// always holds: set()/stamp() are the only mutation paths, and both go
-// through in_bounds. at()/set()/index() require an in-bounds cell (assert,
-// matching the codebase VALIDATE contract style while staying std-only);
-// check in_bounds() first when the cell comes from outside the grid.
+// Private storage keeps size=width*height; at/set/index assert in_bounds.
 template <typename Tile> struct Grid {
   Grid() = default;
   Grid(int width, int height, Tile fill = Tile{})
