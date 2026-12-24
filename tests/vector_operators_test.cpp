@@ -11,10 +11,6 @@ static void check_(bool c, const char *e, int l) {
 
 using namespace afterhours;
 int main() {
-  // Before the using-declaration below there is deliberately no test: a
-  // failure to compile can't be asserted at runtime. The header keeps the
-  // operators in their own namespace and the types live elsewhere, so ADL
-  // has nothing to find.
   using namespace afterhours::vector_operators;
   Vec2 a{1,2}, b{3,4};
   CHECK((a+b).x==4 && (a+b).y==6);
@@ -35,8 +31,6 @@ int main() {
   auto identity = matrix_identity();
   auto m = identity * identity;
   CHECK(m.m0==1 && m.m5==1 && m.m15==1 && m.m1==0);
-  // Division by zero follows float rules rather than throwing, unlike the
-  // vendored original
   CHECK(!std::isfinite((a/0.f).x));
   std::printf("%d/%d checks passed\n", checks_passed, checks_run);
   return checks_passed == checks_run && checks_run > 0 ? 0 : 1;

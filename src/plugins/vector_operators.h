@@ -4,14 +4,8 @@
 
 namespace afterhours::vector_operators {
 
-// Opt-in only: including afterhours adds no operators, and including this
-// header adds none either until a translation unit writes
-// `using namespace afterhours::vector_operators;`. The types live in
-// raylib::, so argument-dependent lookup never finds these on its own.
-// Every operator delegates to math3d.h, which is pinned against raymath.
-// No Color arithmetic (overflow has no obvious answer), no stream
-// insertion, and no float equality: the vendored original shipped a
-// Knuth-epsilon operator== that makes unequal vectors compare equal, and
+// ADL cannot find these: types live elsewhere; using namespace is opt-in.
+// No Color/stream/epsilon equality; vector2_equals is explicit.
 // vector2_equals already says that out loud.
 #define AFTERHOURS_VECTOR_OPERATORS(Type, prefix)                              \
   inline Type operator-(Type a) { return prefix##_negate(a); }               \
@@ -33,8 +27,7 @@ AFTERHOURS_VECTOR_OPERATORS(Vec3, vector3)
 AFTERHOURS_VECTOR_OPERATORS(Vec4, vector4)
 #undef AFTERHOURS_VECTOR_OPERATORS
 
-// The fallback MyVec2/MyVec3 already carry member + and - (and MyVec3 a
-// scalar *), so free twins would make `a + b` ambiguous off raylib.
+// Fallback MyVec members would make free twins ambiguous.
 #ifdef AFTER_HOURS_USE_RAYLIB
 inline Vec2 operator+(Vec2 a, Vec2 b) { return vector2_add(a, b); }
 inline Vec2 operator-(Vec2 a, Vec2 b) { return vector2_subtract(a, b); }
@@ -50,4 +43,4 @@ inline MatrixType operator*(MatrixType a, MatrixType b) {
   return matrix_multiply(a, b);
 }
 
-} // namespace afterhours::vector_operators
+}

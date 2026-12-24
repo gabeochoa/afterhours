@@ -269,12 +269,10 @@ Cleanup merges pending entities, releases resources while the level still exists
 
 ## Vector operators (opt-in)
 
-`src/plugins/vector_operators.h` replaces the vendored `RaylibOpOverloads.h` without its surprises. Nothing appears until a translation unit asks:
-
 ```cpp
 #include <afterhours/src/plugins/vector_operators.h>
 using namespace afterhours::vector_operators;
 Vec2 next = pos + velocity * dt;
 ```
 
-Operators delegate to `math3d.h`, which is pinned against raymath, and they cover `Vec2`/`Vec3`/`Vec4` arithmetic plus matrix multiplication on raylib and the fallback types alike. There's no color arithmetic, no stream insertion, and no epsilon `operator==`; `vector2_equals` says that out loud.
+Delegates to raymath-pinned `math3d.h` for `Vec2`/`Vec3`/`Vec4` and matrices, raylib or fallback. No color arithmetic, stream insertion, or epsilon `operator==`; use `vector2_equals`.
