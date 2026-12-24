@@ -211,6 +211,19 @@ struct sound_system : developer::Plugin {
             return impl.get(name);
         }
         using Handle = Library<SoundType>::Handle;
+        using Failure = Library<SoundType>::Failure;
+        // get() throws for an asset the game cannot run without; find()
+        // hands the failure back when silence is an acceptable answer.
+        [[nodiscard]] auto find(const std::string &name) {
+            return impl.find(name);
+        }
+        [[nodiscard]] auto find(const std::string &name) const {
+            return impl.find(name);
+        }
+        [[nodiscard]] auto find(Handle handle) { return impl.find(handle); }
+        [[nodiscard]] auto find(Handle handle) const {
+            return impl.find(handle);
+        }
         [[nodiscard]] Handle intern(const std::string &name) {
             return impl.intern(name);
         }
@@ -266,9 +279,11 @@ struct sound_system : developer::Plugin {
             // A spatial voice owns its instance's gain, so bus, master,
             // and fade changes compose under the spatial scale instead
             // of resetting a distant voice to full volume.
+            auto sound = impl.find(name);
+            if (!sound) return;
             ::afterhours::SetSoundVolume(
-                get(name), effective_volume(name) * fade_gain(name) *
-                               voice_scale_for(VoiceKind::Sound, name));
+                sound->get(), effective_volume(name) * fade_gain(name) *
+                                  voice_scale_for(VoiceKind::Sound, name));
 #else
             (void)name;
 #endif
@@ -279,10 +294,11 @@ struct sound_system : developer::Plugin {
         }
         void load_on_bus(const char *filename, const char *name,
                          const std::string &bus) {
-            const bool was_present = contains(name);
-            impl.load(filename, name);
-            if (!was_present && contains(name)) bus_by_name[name] = bus;
-            if (contains(name)) apply_volume(name);
+            auto loaded = impl.try_load(filename, name);
+            if (loaded) bus_by_name[name] = bus;
+            // A duplicate still gets its volume re-applied, as before; a
+            // file that did not convert stored nothing to apply it to.
+            if (loaded || contains(name)) apply_volume(name);
         }
         bool add(const std::string &name, SoundType sound,
                  const std::string &bus = "effects") {
@@ -647,6 +663,19 @@ struct sound_system : developer::Plugin {
             return impl.get(name);
         }
         using Handle = Library<MusicType>::Handle;
+        using Failure = Library<MusicType>::Failure;
+        // get() throws for an asset the game cannot run without; find()
+        // hands the failure back when silence is an acceptable answer.
+        [[nodiscard]] auto find(const std::string &name) {
+            return impl.find(name);
+        }
+        [[nodiscard]] auto find(const std::string &name) const {
+            return impl.find(name);
+        }
+        [[nodiscard]] auto find(Handle handle) { return impl.find(handle); }
+        [[nodiscard]] auto find(Handle handle) const {
+            return impl.find(handle);
+        }
         [[nodiscard]] Handle intern(const std::string &name) {
             return impl.intern(name);
         }
@@ -689,9 +718,11 @@ struct sound_system : developer::Plugin {
         }
         void apply_volume(const std::string &name) {
 #ifdef AFTER_HOURS_USE_RAYLIB
+            auto music = impl.find(name);
+            if (!music) return;
             ::afterhours::SetMusicVolume(
-                get(name), effective_volume(name) * fade_gain(name) *
-                               voice_scale_for(VoiceKind::Music, name));
+                music->get(), effective_volume(name) * fade_gain(name) *
+                                  voice_scale_for(VoiceKind::Music, name));
 #else
             (void)name;
 #endif
@@ -701,10 +732,11 @@ struct sound_system : developer::Plugin {
         }
         void load_on_bus(const char *filename, const char *name,
                          const std::string &bus) {
-            const bool was_present = contains(name);
-            impl.load(filename, name);
-            if (!was_present && contains(name)) bus_by_name[name] = bus;
-            if (contains(name)) apply_volume(name);
+            auto loaded = impl.try_load(filename, name);
+            if (loaded) bus_by_name[name] = bus;
+            // A duplicate still gets its volume re-applied, as before; a
+            // file that did not convert stored nothing to apply it to.
+            if (loaded || contains(name)) apply_volume(name);
         }
         bool add(const std::string &name, MusicType music,
                  const std::string &bus = "music") {

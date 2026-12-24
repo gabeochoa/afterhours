@@ -978,21 +978,16 @@ struct ModelLibrary {
   SINGLETON(ModelLibrary)
 
   // False, with nothing stored, when the file does not load or the name is
-  // taken. Library::load would store the empty model and report success.
+  // taken. The check for an empty model lives in the converter below now,
+  // which is where try_load() can see it.
   bool load(const char *filename, const char *name) {
-    if (impl.contains(name)) {
-      log_warn("ModelLibrary: '{}' is already loaded, ignoring {}", name,
-               filename);
-      return false;
-    }
-    ModelType model = load_model(filename);
-    if (!is_model_loaded(model)) {
-      log_error("ModelLibrary: failed to load '{}' from {}", name, filename);
-      unload_model(model);
-      return false;
-    }
-    (void)impl.add(name, model);
-    return true;
+    return impl.try_load(filename, name).has_value();
+  }
+
+  // The same load with the reason attached, for a caller that wants to tell
+  // a duplicate apart from a file that is not a model.
+  [[nodiscard]] auto try_load(const char *filename, const char *name) {
+    return impl.try_load(filename, name);
   }
 
   [[nodiscard]] ModelType &get(const std::string &name) {
@@ -1003,6 +998,14 @@ struct ModelLibrary {
     return impl.get(name);
   }
   using Handle = Library<ModelType>::Handle;
+  using Failure = Library<ModelType>::Failure;
+  // get() throws; find() hands the failure back when a placeholder will do.
+  [[nodiscard]] auto find(const std::string &name) { return impl.find(name); }
+  [[nodiscard]] auto find(const std::string &name) const {
+    return impl.find(name);
+  }
+  [[nodiscard]] auto find(Handle handle) { return impl.find(handle); }
+  [[nodiscard]] auto find(Handle handle) const { return impl.find(handle); }
   [[nodiscard]] Handle intern(const std::string &name) {
     return impl.intern(name);
   }
@@ -1035,6 +1038,18 @@ private:
     ModelType convert_filename_to_object(const char *,
                                          const char *filename) override {
       return load_model(filename);
+    }
+    ah_std::expected<ModelType, std::string>
+    try_convert_filename_to_object(const char *name,
+                                   const char *filename) override {
+      (void)name;
+      ModelType model = load_model(filename);
+      if (!is_model_loaded(model)) {
+        unload_model(model);
+        return ah_std::unexpected(
+            std::string("the file did not load as a model"));
+      }
+      return model;
     }
     void unload(ModelType model) override { unload_model(model); }
   } impl;
