@@ -159,11 +159,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   state.cut_disabled = config.text_cut_disabled;
   state.paste_disabled = config.text_paste_disabled;
 
-  // Edits queued from outside the UI -- a native Edit menu knows the focused
-  // entity, not `text`. This is the only place both are in scope with the
-  // host replacement above already synced and this frame's flags applied, and
-  // the wrap below measures the result, so a menu paste lays out the frame it
-  // lands rather than the one after.
+  // Queued menu edits: host sync and flags done, wrap not yet measured.
   consume_queued_edit_commands(entity, state, text);
 
   if (state.disabled) {

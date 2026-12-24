@@ -140,11 +140,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   state.paste_disabled = config.text_paste_disabled;
   state.escape_blurs = config.text_escape_blurs;
 
-  // Edits queued from outside the UI -- a native Edit menu knows the focused
-  // entity, not `text`. This is the only place both are in scope with the
-  // host replacement above already synced and this frame's flags applied, and
-  // it is still before any text is built, so a menu paste is on screen the
-  // frame it lands.
+  // Queued menu edits: host sync and flags done, text not yet built.
   consume_queued_edit_commands(entity, state, text);
 
   // Disabled: skip focus entirely, render with reduced opacity

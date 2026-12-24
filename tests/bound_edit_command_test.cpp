@@ -1,16 +1,5 @@
-// bound_edit_command_test.cpp -- hanabi #565: an edit sent from outside the
-// UI has to survive the widget's next frame.
-//
-// The verbs were already here. The seam was not: `apply_edit_command(state,
-// cmd)` mutates state alone, so the widget's init sees `s.text() != text`,
-// reads it as a host replacement, restores the bound string and clears the
-// undo stack. A native Edit menu paste therefore appeared to work and was
-// gone a frame later, which is why Hanabi grew an ordered per-entity batch
-// that each of its four text call sites had to apply by hand.
-//
-// Every case here that involves a widget builds the real widget again after
-// the edit. Asserting on the state right after the command is exactly the
-// check that let the bug ship.
+// Every widget case rebuilds after the edit: state-only checks are
+// what let the bug ship.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/ui/text_input/component.h>
@@ -34,16 +23,12 @@ Entity *find_by_name(const char *name) {
   return nullptr;
 }
 
-// End one library frame and open the next, the way end_frame() plus the next
-// reader do. The harness's begin_frame() only clears children, so without
-// this the frame clock never moves and nothing could ever expire.
+// Harness begin_frame() does not move the frame clock.
 void advance_frame() {
   mouse_edges::close_frame();
   (void)mouse_edges::frame();
 }
 
-// One single-line field rebuilt by hand, so a case can leave it unbuilt for a
-// frame and mean it.
 struct Field {
   ImmTestHarness h;
   std::string text;
@@ -100,8 +85,6 @@ TEST(bound_edit_changes_the_string_and_keeps_earlier_undo_history) {
   Field f("hello");
   f.build();
 
-  // An earlier edit, so the history at risk is not only the one the paste
-  // itself pushes.
   CHECK(text_input::apply_edit_command(f.state(), f.text,
                                        EditCommand::DeleteBack));
   CHECK(f.text == "hell");
@@ -135,9 +118,6 @@ TEST(menu_paste_by_focus_id_lands_in_the_bound_string) {
   if (!inner) return;
   f.h.context().set_focus(inner->id);
 
-  // What a native Edit menu has: an id and a verb. Focus sits on the inner
-  // field while the state lives on the outer entity, so this also pins that
-  // the queue walks up rather than filing the paste where nobody reads it.
   clipboard::set_text(" world");
   CHECK(text_input::queue_edit_command(f.h.context().focus_id,
                                        EditCommand::Paste));
@@ -146,7 +126,6 @@ TEST(menu_paste_by_focus_id_lands_in_the_bound_string) {
   CHECK(f.text == "hello world");
   CHECK(f.changed); // the widget reports it, so an app can save the draft
 
-  // Undo from the menu too, and the history it needs is still there.
   CHECK(text_input::queue_edit_command(f.h.context().focus_id,
                                        EditCommand::Undo));
   f.build();
@@ -175,7 +154,6 @@ TEST(queued_order_is_the_callers_not_a_fixed_one) {
   clipboard::ScopedProvider scope(memory);
   clipboard::set_text("new");
 
-  // The same two verbs the other way round append, then select the lot.
   Field f("old ");
   f.build();
   CHECK(text_input::queue_edit_command(*f.outer, EditCommand::Paste));
@@ -206,14 +184,12 @@ TEST(a_field_that_does_not_build_drops_its_batch) {
   f.build();
   clipboard::set_text(" leaked");
   CHECK(text_input::queue_edit_command(*f.outer, EditCommand::Paste));
-  // A sheet took the screen: two frames pass with this field unbuilt.
   advance_frame();
   advance_frame();
   f.build();
   CHECK(f.text == "hello");
   CHECK(!f.changed);
 
-  // Expired means dropped, not wedged -- the next menu pick works normally.
   clipboard::set_text("!");
   CHECK(text_input::queue_edit_command(*f.outer, EditCommand::Paste));
   f.build();
@@ -277,13 +253,10 @@ TEST(a_host_replacement_still_wins_before_the_batch_runs) {
   f.build();
   CHECK(f.text == "hell");
 
-  // The host rebound a different draft between frames, and a menu verb is
-  // queued against it. The verb edits the draft the user can see.
   f.text = "hi";
   CHECK(text_input::queue_edit_command(*f.outer, EditCommand::DeleteBack));
   f.build();
   CHECK(f.text == "h");
-  // Undo goes back to the draft, never to the text the host replaced.
   CHECK(text_input::queue_edit_command(*f.outer, EditCommand::Undo));
   f.build();
   CHECK(f.text == "hi");
@@ -355,7 +328,6 @@ TEST(the_entity_dispatch_takes_a_bound_string_too) {
   CHECK(f.text == "hello!");
   f.build();
   CHECK(f.text == "hello!");
-  // No text state, no edit, and the string is left alone.
   std::string other = "untouched";
   CHECK(!text_input::apply_edit_command_to_entity(f.h.root(), other,
                                                   EditCommand::Paste));

@@ -764,22 +764,13 @@ enum class EditCommand {
   Redo,
 };
 
-/// Run one EditCommand against a state alone. Deletions take the selection
-/// when there is one, like the keys do. Mutations are refused while readonly,
-/// and Copy, Cut, and Paste are refused when the field disables them. Copy
-/// and SelectAll are not mutations.
+/// State alone. Deletions take the selection; readonly/disabled refuse
+/// mutations (not Copy/SelectAll).
 /// Returns true if the command did
 /// something (for Paste: the clipboard was non-empty; for Copy: there was
 /// a selection to copy).
-///
-/// This is the right call only for a field nobody binds a string to -- a
-/// hand-drawn one, or a state you own outright. `text_input` and `text_area`
-/// bind a `std::string`, and their init treats any state text that differs
-/// from it as a host replacement: it restores the bound string and clears the
-/// undo stack. A state-only edit on one of those therefore looks like it
-/// worked and is gone by the next frame. Use the bound-string overload below
-/// when the string is in scope, or `queue_edit_command` when it is not (a
-/// native Edit menu usually knows only which entity has focus).
+/// Bound fields need the bound overload or queue_edit_command: their
+/// init would read a state-only edit as a host replacement and drop it.
 inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
   const bool mutation = cmd != EditCommand::Copy && cmd != EditCommand::SelectAll;
   if (mutation && s.readonly)
@@ -823,8 +814,6 @@ inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
   }
   case EditCommand::Undo:
   case EditCommand::Redo: {
-    // The keys reset the blink, so a menu undo must not park the caret in
-    // its invisible half-cycle either.
     const bool did = cmd == EditCommand::Undo ? s.undo() : s.redo();
     if (did)
       reset_blink(s);
@@ -861,19 +850,8 @@ inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
   return false;
 }
 
-/// Run one EditCommand against a state AND the string its widget binds.
-///
-/// The command runs at the same synchronization point the widget uses. If the
-/// host rewrote `bound` since the last frame, that text wins first, exactly
-/// as it would in the widget's init (selection and undo history index text
-/// that no longer exists, so an external replacement drops both). The command
-/// then runs on the synced state and `bound` takes the result, so the next
-/// widget call finds the two equal and keeps the caret, the selection and --
-/// the part the state-only overload lost -- the undo stack.
-///
-/// A text area's line index is rebuilt after a mutation, as its widget does.
-/// The return value is the state-only overload's: true when the command did
-/// something.
+/// Bound form: host rewrite wins first, then the command; bound takes
+/// the result, so caret/selection/undo survive the next widget call.
 template <typename State>
   requires AnyTextInputState<State>
 inline bool apply_edit_command(State &s, std::string &bound,
@@ -892,12 +870,8 @@ inline bool apply_edit_command(State &s, std::string &bound,
 /// Dispatch a command onto whichever text state an entity carries -- the
 /// single-line field's or the text area's. A text area's line index is
 /// rebuilt after a mutation, as its widget does. False when the entity has
-/// no text state, or the command did nothing.
-///
-/// State only, with the same caveat as `apply_edit_command(state, cmd)`: on
-/// an entity a widget binds a string to, the edit does not survive the next
-/// frame. An app with a focused entity (ctx.focus_id) and no bound string in
-/// scope wants `queue_edit_command`, which the widget drains itself.
+/// no text state, or the command did nothing. State only: see above;
+/// focused-entity senders want queue_edit_command.
 inline bool apply_edit_command_to_entity(Entity &entity, EditCommand cmd) {
   if (entity.has<HasTextAreaState>()) {
     auto &s = entity.get<HasTextAreaState>();
@@ -911,8 +885,6 @@ inline bool apply_edit_command_to_entity(Entity &entity, EditCommand cmd) {
   return false;
 }
 
-/// The bound-string form of the dispatch above, for a caller that has both
-/// the entity and the string it passes the widget.
 inline bool apply_edit_command_to_entity(Entity &entity, std::string &bound,
                                          EditCommand cmd) {
   if (entity.has<HasTextAreaState>())
@@ -922,25 +894,9 @@ inline bool apply_edit_command_to_entity(Entity &entity, std::string &bound,
   return false;
 }
 
-// ---------------------------------------------------------------------------
-// The queued sink: edits for a field whose bound string the sender can't see
-// ---------------------------------------------------------------------------
-//
-// A native Edit menu, a toolbar in another system, an accessibility action:
-// each of them knows which entity has focus, and none of them has the
-// `std::string` that field's call site binds. Hanabi closed that gap in the
-// app, with an ordered batch per entity that all four of its text call sites
-// had to remember to apply before the widget ran (#565). The library owns the
-// synchronization point, so the library should own the queue.
-//
-// The batch lives on the entity that carries the text state, not in a global
-// map keyed by id. Entity ids recycle, and a map would happily hand a paste
-// queued for a field that died to whatever field took its id next; components
-// are cleared on recycle, so a queued batch cannot outlive its field.
+// Queue lives on the entity, not an id map: ids recycle, components
+// do not outlive their field.
 
-/// EditCommands waiting for one field's next widget call, in the order they
-/// were queued. Widgets drain this; apps queue through `queue_edit_command`
-/// and should not need to touch it directly.
 struct HasPendingEditCommands : BaseComponent {
   struct Queued {
     EditCommand command;
@@ -949,9 +905,7 @@ struct HasPendingEditCommands : BaseComponent {
   std::vector<Queued> commands;
 };
 
-/// The entity that carries the text state for `entity`, which may be the
-/// inner field focus actually sits on rather than the outer widget entity.
-/// Nullptr when neither it nor its parent is a text field.
+/// State owner for an inner field or outer widget; nullptr if neither.
 inline Entity *text_state_owner(Entity &entity) {
   if (entity.has<HasTextAreaState>() || entity.has<HasTextInputState>())
     return &entity;
@@ -965,33 +919,10 @@ inline Entity *text_state_owner(Entity &entity) {
   return nullptr;
 }
 
-/// Queue an edit for a text field, to run inside that field's next widget
-/// call with its bound string in scope.
-///
-/// `entity` may be the focused inner field or the outer widget entity; both
-/// resolve to the state owner. False when neither is a text field, so a menu
-/// item pointed at a button reports that it did nothing instead of queueing
-/// an edit nobody will ever read.
-///
-/// Commands run in queue order, and each one sees the text the previous one
-/// left, so SelectAll then Paste replaces the field rather than appending to
-/// it. They run after the widget has synced a host replacement and applied
-/// this frame's config (readonly, disabled, clipboard flags), and before it
-/// builds any text, so the edit is on screen the frame it lands and
-/// `changed_since` reports it. A field that is disabled that frame drops its
-/// batch: disabled means no interaction, and a menu paste is interaction.
-///
-/// A batch gets the frame it was queued in plus the one after it. The extra
-/// frame is not slack for its own sake -- a native menu pick is often
-/// delivered after the field already built, so the following frame is its
-/// first real chance. If the field does not build in either, the batch
-/// expires with one log line rather than landing in whatever screen happens
-/// to show that field again minutes later. Frames are the library's frame
-/// clock (`mouse_edges.h`): `graphics::end_frame()` or `end_drawing()` ends
-/// one, and an app that calls neither gets one frame per `SystemManager::run`.
-///
-/// Queue from the thread that builds the UI. The batch is an ordinary
-/// component, so this makes no more thread promises than the rest of the ECS.
+/// Queue an edit to run in the field's next widget call, in order,
+/// after host sync and config. False if not a text field. Disabled
+/// drops the batch; it expires after the frame after queueing (menu
+/// picks often arrive post-build). UI thread only.
 inline bool queue_edit_command(Entity &entity, EditCommand cmd) {
   Entity *owner = text_state_owner(entity);
   if (!owner)
@@ -1001,8 +932,6 @@ inline bool queue_edit_command(Entity &entity, EditCommand cmd) {
   return true;
 }
 
-/// Queue by id, for the common case where the sender has `ctx.focus_id` and
-/// nothing else. False when the id names no live entity, or no text field.
 inline bool queue_edit_command(EntityID id, EditCommand cmd) {
   OptEntity entity = ui::UICollectionHolder::getEntityForID(id);
   if (!entity.has_value())
@@ -1010,10 +939,7 @@ inline bool queue_edit_command(EntityID id, EditCommand cmd) {
   return queue_edit_command(entity.asE(), cmd);
 }
 
-/// Drain `entity`'s queued edits into its state and bound string. Both
-/// widgets call this at their synchronization point; it is public because a
-/// hand-drawn field that binds a string needs the same seam. True when at
-/// least one command did something.
+/// Drain queued edits; true if any did something.
 template <typename State>
   requires AnyTextInputState<State>
 inline bool consume_queued_edit_commands(Entity &entity, State &s,
@@ -1023,9 +949,7 @@ inline bool consume_queued_edit_commands(Entity &entity, State &s,
   auto &pending = entity.get<HasPendingEditCommands>();
   if (pending.commands.empty())
     return false;
-  // Take the batch before running any of it. Paste reads the clipboard and
-  // Copy writes it, and a provider that queued another edit on the way
-  // through would otherwise mutate the vector being walked.
+  // Swap first: a clipboard provider may queue another edit.
   std::vector<HasPendingEditCommands::Queued> batch;
   batch.swap(pending.commands);
 
@@ -1049,7 +973,6 @@ inline bool consume_queued_edit_commands(Entity &entity, State &s,
              expired, entity.id);
   return did_any;
 }
-
 
 } // namespace text_input
 } // namespace afterhours
