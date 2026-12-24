@@ -1,12 +1,3 @@
-// Texture options at creation, honoured on update. The assertions that
-// matter are counts, because the gap is CPU nobody can see in a picture:
-// a live field builds no mip texels at creation or in sixty updates, a
-// mipped texture builds exactly its chain, and an 8x8 edit in a 256
-// texture rebuilds tens of texels rather than twenty thousand. The pixels
-// then prove the cheap paths still paint the right thing -- a minified
-// draw sees the edit, point is nearest, and a repeating texture repeats.
-
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -61,7 +52,6 @@ int main() {
   cfg.width = W; cfg.height = H; cfg.title = "texture options test";
   if (!g::init(cfg)) { std::printf("SKIP: headless init failed\n"); return 0; }
 
-  // The backdrop field: stretched, rewritten, never minified.
   {
     auto field = solid(256, 256, 30, 90, 160);
     const auto before = texture_mip_texels_built();
@@ -69,7 +59,6 @@ int main() {
                                        TextureOptions::live_field());
     check(tex.valid() && tex.mip_levels() == 1, "a live field has one level");
     check(!tex.options().mipmaps, "and remembers why");
-    const auto t0 = std::chrono::steady_clock::now();
     bool updated = true;
     for (int i = 0; i < 60; ++i) {
       field[0] = static_cast<uint8_t>(i);
@@ -77,9 +66,7 @@ int main() {
       next_frame();
     }
     check(updated, "sixty field updates");
-    const double ms = std::chrono::duration<double, std::milli>(
-                          std::chrono::steady_clock::now() - t0).count();
-    std::printf("  live field: 60 updates in %.2f ms, mip texels %llu\n", ms,
+    std::printf("  live field: mip texels %llu\n",
                 static_cast<unsigned long long>(texture_mip_texels_built() - before));
     check(texture_mip_texels_built() == before,
           "sixty updates built no mip texels at all");
@@ -87,7 +74,6 @@ int main() {
     check(near(at(shot, 80, 60).b, 160), "and the field still paints");
   }
 
-  // A mipped texture, its chain, and a small edit in it.
   {
     auto pixels = solid(256, 256, 20, 20, 30);
     const auto before = texture_mip_texels_built();
@@ -111,16 +97,13 @@ int main() {
           "a rect update rebuilds the rect, not the texture");
 #endif
     next_frame();
-    // Minified eight to one, so this reads the chain rather than level zero.
     const auto shot = frame([&] { blit(tex.handle, {0, 0, 256, 256}, {64, 44, 32, 32}); });
-    // The edit is the second quarter on both axes: x 72..80, y 52..60.
     std::printf("  minified edit=%d,%d,%d outside=%d,%d,%d\n",
                 at(shot, 76, 56).r, at(shot, 76, 56).g, at(shot, 76, 56).b,
                 at(shot, 68, 48).r, at(shot, 68, 48).g, at(shot, 68, 48).b);
     check(at(shot, 76, 56).r > 180, "the chain carries the edit");
     check(at(shot, 68, 48).r < 60, "and only the edit");
 
-    // An 8x8 edit, for the number in the PR.
     const auto before_small = texture_mip_texels_built();
     check(tex.update(solid(8, 8, 0, 255, 0), RectangleType{64, 64, 8, 8}),
           "small rect update");
@@ -132,7 +115,6 @@ int main() {
 #endif
   }
 
-  // Two updates in one frame, then a draw: the second one is the picture.
   {
     auto tex = OwnedTexture::from_rgba(solid(32, 32, 0, 0, 0), 32, 32,
                                        TextureOptions::live_field());
@@ -144,7 +126,6 @@ int main() {
           "a queued update reaches the next frame's draw");
   }
 
-  // Point is nearest, wrap repeats, trilinear without mips is bilinear.
   {
     std::vector<uint8_t> two = {0,0,0,255, 255,255,255,255};
     auto point = OwnedTexture::from_rgba(
@@ -180,7 +161,6 @@ int main() {
           "trilinear without mips resolves to bilinear, not black");
   }
 
-  // The old loaders keep each backend's old default.
   {
     auto tex = OwnedTexture::from_rgba(solid(64, 64, 9, 9, 9), 64, 64);
 #ifdef AFTER_HOURS_SOKOL

@@ -1794,9 +1794,7 @@ inline void draw_texture_pro(TextureType tex, RectangleType src,
                              float rotation, Color tint, int filter) {
   if (tex.view_id == 0 || tex.width <= 0.0f || tex.height <= 0.0f)
     return;
-  // A second update in one frame queued; the next frame's first draw is
-  // where it reaches the GPU. Only a readback flushed it before, so a
-  // texture updated twice and then left alone stayed a frame stale forever.
+  // A queued second update reaches the GPU on the next frame's first draw.
   metal_texture_detail::flush_texture_update(
       tex.img_id, static_cast<int>(tex.width), static_cast<int>(tex.height));
 
@@ -1818,8 +1816,6 @@ inline void draw_texture_pro(TextureType tex, RectangleType src,
   sg_view tv = {tex.view_id};
   sg_sampler smp = {tex.sampler_id};
   if (filter >= 0) {
-    // By wrap too: a per-draw filter override used to hand back a clamped
-    // sampler for a texture that repeats.
     static sg_sampler cache[3][3] = {};
     const int slot = filter > 2 ? 2 : filter;
     const int wrap = static_cast<int>(tex.options.wrap);
@@ -1999,9 +1995,6 @@ inline sg_wrap to_sg_wrap(TextureWrap wrap) {
                                              : SG_WRAP_CLAMP_TO_EDGE;
 }
 
-// Point is nearest, which it was not: the filter only chose the mipmap
-// filter, so TEXTURE_FILTER_POINT produced a linear sampler and nobody
-// could ask for nearest-neighbour sampling at all.
 inline sg_sampler make_sampler_for_filter(int filter,
                                           sg_wrap wrap = SG_WRAP_CLAMP_TO_EDGE) {
   sg_sampler_desc sd{};
@@ -2016,9 +2009,6 @@ inline sg_sampler make_sampler_for_filter(int filter,
   return sg_make_sampler(&sd);
 }
 
-// Mip texels this backend has computed on the CPU, ever. The number a
-// texture that never minifies should not move, and the one a rect update
-// should move by the rect rather than by the texture.
 inline std::uint64_t &mip_texels_built() {
   static std::uint64_t texels = 0;
   return texels;
@@ -2063,11 +2053,7 @@ build_mip_chain(const unsigned char *rgba, int w, int h) {
   return levels;
 }
 
-// Only the texels a changed rectangle can reach, level by level. Each
-// level's rectangle is the previous one's halved, so an 8x8 edit in a
-// 512 texture costs 16 + 4 + 1 + ... texels instead of a third of the
-// texture. The upload is still whole -- sg_update_image rewrites an image,
-// not a region -- but the CPU work the gap measured is the building.
+// sg_update_image still uploads the whole image; only the building shrinks.
 inline void rebuild_mips_region(
     const std::vector<std::uint8_t> &pixels,
     std::vector<std::vector<unsigned char>> &mips, int w, int h, int rx,
@@ -2099,11 +2085,7 @@ inline void rebuild_mips_region(
 // their full merged pixels here and flush on the next frame's draw or
 // readback; readbacks serve queued pixels directly so same-frame
 // update->readback still observes the new data.
-//
-// A mipped dynamic texture also keeps its pixels and chain here. That is
-// a third again of the texture in CPU memory, and it is what lets a rect
-// update rebuild the rect instead of reading the texture back off the GPU
-// and rebuilding everything. A texture with no mips keeps nothing.
+// Mipped textures keep pixels and chain here; unmipped ones keep nothing.
 struct TextureUpdateState {
   std::uint32_t last_frame = ~0u;
   std::vector<std::uint8_t> pending;
@@ -2140,8 +2122,6 @@ inline void flush_texture_update(std::uint32_t img_id, int w, int h) {
     return;
   if (it->second.last_frame == graphics::metal_detail::g_frame_index)
     return;
-  // The chain was rebuilt when the update landed, rect and all; flushing
-  // used to build it again from the merged pixels.
   if (!it->second.pixels.empty())
     upload_image(img_id, it->second.pixels.data(), it->second.mips, w, h);
   else
@@ -2194,15 +2174,7 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
   id.label = "tex-image";
   sg_image img = sg_make_image(&id);
   if (dynamic && sg_query_image_state(img) == SG_RESOURCESTATE_VALID) {
-    sg_image_data data{};
-    data.mip_levels[0].ptr = rgba;
-    data.mip_levels[0].size =
-        static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
-    for (size_t i = 0; i < mips.size(); i++) {
-      data.mip_levels[i + 1].ptr = mips[i].data();
-      data.mip_levels[i + 1].size = mips[i].size();
-    }
-    sg_update_image(img, &data);
+    upload_image(img.id, rgba, mips, w, h);
     auto &state = texture_update_state()[img.id];
     state.last_frame = graphics::metal_detail::g_frame_index;
     state.options = options;
@@ -2311,8 +2283,6 @@ inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
   return load_texture_from_rgba(rgba, w, h, options);
 }
 
-// What the texture was created for, what the GPU holds, and how much mip
-// building this backend has done on the CPU.
 inline TextureOptions texture_options(const TextureType &texture) {
   TextureOptions options = texture.options;
   if (texture.img_id)
@@ -2427,8 +2397,6 @@ inline bool update_texture_rgba(TextureType texture,
 
   auto &state = metal_texture_detail::texture_update_state()[texture.img_id];
   if (!state.known) {
-    // Somebody else's image: the GPU knows whether it has a chain, even
-    // if the handle was assembled by hand.
     state.options = texture_options(texture);
     state.known = true;
   }
@@ -2446,54 +2414,36 @@ inline bool update_texture_rgba(TextureType texture,
 
   std::vector<uint8_t> uncached;
   const uint8_t *pixels = rgba.data();
-  if (state.options.mipmaps) {
-    if (state.pixels.empty()) {
-      // No chain kept -- a foreign image, or one whose first update this
-      // is. One readback and one whole build, then it is kept.
-      if (rect) {
-        if (state.has_pending) {
-          state.pixels = state.pending;
-        } else {
-          auto current = read_texture_rgba(texture);
-          if (!current)
-            return false;
-          state.pixels = std::move(current->pixels);
-        }
-        merge(state.pixels);
-      } else {
-        state.pixels.assign(rgba.begin(),
-                            rgba.begin() + static_cast<size_t>(w) * h * 4);
-      }
-      state.mips =
-          metal_texture_detail::build_mip_chain(state.pixels.data(), w, h);
-    } else if (rect) {
-      merge(state.pixels);
-      metal_texture_detail::rebuild_mips_region(
-          state.pixels, state.mips, w, h, static_cast<int>(rect->x),
-          static_cast<int>(rect->y), uw, uh);
-    } else {
-      state.pixels.assign(rgba.begin(),
-                          rgba.begin() + static_cast<size_t>(w) * h * 4);
-      state.mips =
-          metal_texture_detail::build_mip_chain(state.pixels.data(), w, h);
-    }
+  if (state.options.mipmaps && !rect) {
+    state.pixels.assign(rgba.begin(),
+                        rgba.begin() + static_cast<size_t>(w) * h * 4);
+    state.mips =
+        metal_texture_detail::build_mip_chain(state.pixels.data(), w, h);
     pixels = state.pixels.data();
   } else if (rect) {
-    // sg_update_image rewrites the whole image, so a rect update merges
-    // into the current pixels first. No chain is kept for a texture with
-    // no mips, so this is the readback it always was.
-    if (state.has_pending) {
-      uncached = state.pending;
+    // sg_update_image rewrites the whole image, so merge into current pixels.
+    auto &full = state.options.mipmaps ? state.pixels : uncached;
+    if (full.empty()) {
+      if (state.has_pending) {
+        full = state.pending;
+      } else {
+        auto current = read_texture_rgba(texture);
+        if (!current)
+          return false;
+        full = std::move(current->pixels);
+      }
+      merge(full);
+      if (state.options.mipmaps)
+        state.mips =
+            metal_texture_detail::build_mip_chain(full.data(), w, h);
     } else {
-      auto current = read_texture_rgba(texture);
-      if (!current)
-        return false;
-      uncached = std::move(current->pixels);
+      merge(full);
+      metal_texture_detail::rebuild_mips_region(
+          full, state.mips, w, h, static_cast<int>(rect->x),
+          static_cast<int>(rect->y), uw, uh);
     }
-    merge(uncached);
-    pixels = uncached.data();
+    pixels = full.data();
   }
-
   if (state.last_frame == graphics::metal_detail::g_frame_index) {
     state.pending.assign(pixels, pixels + static_cast<size_t>(w) * h * 4);
     state.has_pending = true;
@@ -2505,6 +2455,7 @@ inline bool update_texture_rgba(TextureType texture,
   state.pending.clear();
   return true;
 }
+
 inline void unload_texture(TextureType &texture) {
   // Post-shutdown (an OwnedTexture outliving graphics::shutdown): the GPU is
   // gone, so there is nothing to release; clear the handle instead of
@@ -2518,8 +2469,7 @@ inline void unload_texture(TextureType &texture) {
   if (texture.sampler_id)
     sg_destroy_sampler({texture.sampler_id});
   if (texture.img_id) {
-    // The kept chain goes with it, or a reused image id would inherit
-    // another texture's pixels.
+    // Erase the chain too; a reused image id must not inherit it.
     metal_texture_detail::texture_update_state().erase(texture.img_id);
     sg_destroy_image({texture.img_id});
   }
@@ -2529,8 +2479,6 @@ inline void unload_texture(TextureType &texture) {
 inline void gen_texture_mipmaps(TextureType &texture) {
   if (!texture.img_id || texture_mip_levels(texture) > 1)
     return;
-  // A sokol image's levels are fixed at creation, so this cannot be the
-  // no-op it was when every texture had a chain.
   log_error("gen_texture_mipmaps: this texture was created without mips "
             "and a sokol image cannot grow them; recreate it with "
             "TextureOptions with mipmaps = true");

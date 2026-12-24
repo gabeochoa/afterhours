@@ -902,9 +902,7 @@ inline void draw_texture_rec(TextureType tex, RectangleType src,
   raylib::DrawTextureRec(tex, src, pos, tint);
 }
 
-// Creation options by texture id: raylib's handle is its own struct, so
-// there is nowhere on it to keep them. Erased on unload, since ids are
-// reused.
+// By id, since raylib owns the handle; erased on unload, as ids reuse.
 inline std::unordered_map<unsigned int, TextureOptions> &
 known_texture_options() {
   static std::unordered_map<unsigned int, TextureOptions> m;
@@ -1028,16 +1026,11 @@ inline void apply_options(TextureType &texture, TextureOptions wanted) {
   known_texture_filters()[texture.id] = static_cast<int>(options.filter);
   known_texture_options()[texture.id] = options;
 }
-} // namespace raylib_texture_detail
-
-inline TextureType load_texture(const char *path, TextureOptions options) {
-  auto texture = raylib::LoadTexture(path);
-  if (texture.id != 0) {
-    render_counters::note_create();
-    raylib_texture_detail::apply_options(texture, options);
-  }
-  return texture;
+inline TextureOptions *known_options(unsigned int id) {
+  const auto it = known_texture_options().find(id);
+  return it == known_texture_options().end() ? nullptr : &it->second;
 }
+} // namespace raylib_texture_detail
 
 inline TextureType load_texture(const char *path) {
   auto texture = raylib::LoadTexture(path);
@@ -1045,20 +1038,25 @@ inline TextureType load_texture(const char *path) {
   return texture;
 }
 
+inline TextureType load_texture(const char *path, TextureOptions options) {
+  auto texture = load_texture(path);
+  if (texture.id != 0)
+    raylib_texture_detail::apply_options(texture, options);
+  return texture;
+}
+
 inline TextureOptions texture_options(const TextureType &texture) {
-  const auto it = known_texture_options().find(texture.id);
+  const auto *known = raylib_texture_detail::known_options(texture.id);
   TextureOptions options =
-      it == known_texture_options().end()
-          ? TextureOptions{false, TextureFilter::Point, TextureWrap::Repeat}
-          : it->second;
+      known ? *known
+            : TextureOptions{false, TextureFilter::Point, TextureWrap::Repeat};
   options.mipmaps = texture.mipmaps > 1;
   return options;
 }
 inline int texture_mip_levels(const TextureType &texture) {
   return texture.mipmaps;
 }
-// Raylib generates the chain on the GPU, so the CPU builds none of it. The
-// cost this counts on sokol is real there and absent here.
+// Raylib builds the chain on the GPU, so the CPU count stays zero.
 inline std::uint64_t texture_mip_texels_built() { return 0; }
 
 // Uploading needs a live GL context: a window, or the headless session.
@@ -1087,10 +1085,8 @@ inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
 inline TextureType load_texture_from_rgba(const std::uint8_t *rgba, int w,
                                           int h,
                                           int filter = TEXTURE_FILTER_BILINEAR) {
-  // Raylib's old default, kept: no chain unless somebody asks.
-  TextureOptions options;
-  options.mipmaps = false;
-  options.filter = static_cast<TextureFilter>(filter);
+  TextureOptions options{false, static_cast<TextureFilter>(filter),
+                         TextureWrap::Repeat};
   return load_texture_from_rgba(rgba, w, h, options);
 }
 
@@ -1117,9 +1113,7 @@ inline bool update_texture_rgba(TextureType texture,
   } else {
     raylib::UpdateTexture(texture, rgba.data());
   }
-  // An update writes level zero only. A mipped texture left there samples
-  // last frame's chain whenever it minifies, which is worse than no mips;
-  // regeneration is the GPU's here, whole-chain even for a rect.
+  // Updates write level zero only, so a mipped texture regenerates.
   if (texture.mipmaps > 1)
     raylib::GenTextureMipmaps(&texture);
   return true;
@@ -1167,9 +1161,8 @@ inline void unload_texture(TextureType &texture) {
 inline void gen_texture_mipmaps(TextureType &texture) {
   if (texture.id != 0) {
     raylib::GenTextureMipmaps(&texture);
-    if (auto it = known_texture_options().find(texture.id);
-        it != known_texture_options().end())
-      it->second.mipmaps = texture.mipmaps > 1;
+    if (auto *o = raylib_texture_detail::known_options(texture.id))
+      o->mipmaps = texture.mipmaps > 1;
   }
 }
 
@@ -1179,18 +1172,16 @@ inline void set_texture_filter(TextureType &texture, int filter) {
       filter = TEXTURE_FILTER_BILINEAR;
     raylib::SetTextureFilter(texture, filter);
     known_texture_filters()[texture.id] = filter;
-    if (auto it = known_texture_options().find(texture.id);
-        it != known_texture_options().end())
-      it->second.filter = static_cast<TextureFilter>(filter);
+    if (auto *o = raylib_texture_detail::known_options(texture.id))
+      o->filter = static_cast<TextureFilter>(filter);
   }
 }
 
 inline void set_texture_wrap(TextureType &texture, int wrap) {
   if (texture.id != 0) {
     raylib::SetTextureWrap(texture, wrap);
-    if (auto it = known_texture_options().find(texture.id);
-        it != known_texture_options().end())
-      it->second.wrap = static_cast<TextureWrap>(wrap);
+    if (auto *o = raylib_texture_detail::known_options(texture.id))
+      o->wrap = static_cast<TextureWrap>(wrap);
   }
 }
 

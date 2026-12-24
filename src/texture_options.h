@@ -1,40 +1,17 @@
 #pragma once
 
-// What a texture is for, said at creation.
-//
-// Every sokol texture used to get a full mip chain on creation and again on
-// every update, including a low-resolution backdrop field the window only
-// ever stretches: 0.10 ms of frame CPU for the cheapest scene and 0.65 ms
-// for the flock, sixty times a second, most of it mips nobody samples.
-// There was no way to say a texture never minifies, and no way to say what
-// filter or wrap it wanted without a second call that threw the first
-// sampler away.
-//
-// Options are remembered -- on the sokol handle, and by texture id on
-// raylib, whose handle is raylib's own struct -- so an update honours them
-// instead of rediscovering a default. Trilinear without mips resolves to
-// bilinear, because an incomplete texture is not a degraded one: GL samples
-// it black. texture_options() answers what was actually kept.
-//
-// The old loaders keep each backend's old default. Sokol always built the
-// chain and still does; raylib never generated one and still does not, so
-// nothing that ships changes pixels or memory for having read this header.
-// Asking for options is the opt-in, and TextureOptions{} is the mipped,
-// bilinear, clamped texture most content wants.
-
 namespace afterhours {
 
-// The values are the TEXTURE_FILTER_* / TEXTURE_WRAP_* constants every
-// backend already spells, so an int a caller holds still means the same.
+// Values match the TEXTURE_FILTER_* / TEXTURE_WRAP_* ints.
 enum class TextureFilter : int { Point = 0, Bilinear = 1, Trilinear = 2 };
 enum class TextureWrap : int { Repeat = 0, Clamp = 1, MirrorRepeat = 2 };
 
+// Legacy loaders keep each backend's old defaults; options are opt-in.
 struct TextureOptions {
   bool mipmaps = true;
   TextureFilter filter = TextureFilter::Bilinear;
   TextureWrap wrap = TextureWrap::Clamp;
 
-  // A field drawn at or above its own size, rewritten every frame.
   static TextureOptions live_field() {
     return TextureOptions{false, TextureFilter::Bilinear, TextureWrap::Clamp};
   }
@@ -42,6 +19,7 @@ struct TextureOptions {
 };
 
 namespace texture_option_detail {
+// Trilinear without mips becomes bilinear; GL samples incomplete black.
 inline TextureOptions resolved(TextureOptions options) {
   if (!options.mipmaps && options.filter == TextureFilter::Trilinear)
     options.filter = TextureFilter::Bilinear;
