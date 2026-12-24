@@ -162,9 +162,7 @@ class SystemBase {
         }
         return running;
     }
-    // Turned off from outside, rather than by should_run. A disabled group
-    // short-circuited before advance_lifecycle, so its systems never heard
-    // they had stopped and whatever on_deactivate released stayed held.
+    // Disabled group: systems must hear they stopped.
     void deactivate(const float dt) {
         if (!active) return;
         active = false;
@@ -600,14 +598,8 @@ enum class Stage {
 // Separates a render cost from an update cost with the same name.
 enum struct SystemPhase { Update, FixedUpdate, Render };
 
-// Brackets every system that runs, including the library's own and the UI
-// bridges' children, nested under the bridge that ran them. Without it a
-// consumer can only time systems it wrote, and the whole UI is one aggregate
-// remainder -- which is what this comment claimed not to be while
-// run_systems_on_ui_entities ran layout, hit resolution, clicks and render
-// with no scope at all. A flat collector therefore sees a bridge and its
-// children overlap; summing its rows double-counts the UI, and the frame
-// total is the one that was measured.
+// Every system, UI bridge children nested. Flat rows overlap:
+// summing double-counts UI.
 struct SystemProfileHook {
     std::function<void(std::string_view, SystemPhase)> begin;
     std::function<void(std::string_view, SystemPhase, int)> end;
@@ -685,9 +677,6 @@ inline SystemProfileHook &profile_hook() {
 }
 }  // namespace detail
 
-// One system's bracket, for whoever runs systems. Public because the UI
-// bridges are not the manager and a plugin with a system list of its own
-// should not have to choose between nesting and being profiled.
 struct SystemProfileScope {
     const SystemBase *sys = nullptr;
     SystemPhase phase{};
@@ -701,10 +690,7 @@ struct SystemProfileScope {
         : timing(s->name(), p)
 #endif
     {
-        // Unconditional, unlike the hook: a crash report wants the system
-        // name whether or not anyone is profiling, and it is a pointer
-        // store. Saved rather than cleared on the way out, because a bridge
-        // child finishing does not mean nothing is running.
+        // Crash name unconditional; restore parent, do not clear.
         previous_running = crash::running_system();
         crash::set_running_system(s->name().data());
         if (detail::profile_hook()) {
@@ -713,8 +699,7 @@ struct SystemProfileScope {
             detail::profile_hook().begin(s->name(), p);
         }
     }
-    // Re-checked: a system may clear the hook while it runs, and calling
-    // a cleared std::function here would throw out of a destructor.
+    // Hook may clear itself while running.
     ~SystemProfileScope() {
 #if AFTERHOURS_ENABLE_PROFILING
         timing.entity_count = entity_count;

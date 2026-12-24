@@ -1,7 +1,3 @@
-// The UI bridges' children, profiled nested under the bridge that ran them.
-// Coverage, not speed: layout and clicks have names, phases and entity counts
-// instead of being one aggregate remainder.
-
 #define AFTERHOURS_ENABLE_PROFILING 1
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
@@ -85,7 +81,6 @@ int main() {
   check(layout != nullptr, "layout ends as well as begins");
   check(depth_now == 0, "every bracket is matched");
 
-  // Order, not only presence: the child has to be inside the bridge's bracket.
   int bridge_at = -1, child_at = -1, bridge_end = -1;
   for (int i = 0; i < static_cast<int>(records.size()); i++) {
     if (records[i].name.find("UIPluginPostUpdateBridge") !=
@@ -98,7 +93,6 @@ int main() {
   check(bridge_at >= 0 && child_at > bridge_at && bridge_end > child_at,
         "clicks run inside the post-update bridge's bracket");
 
-  // Render phase and crash-name restoration, with a list of our own.
   struct Marker : System<UIComponent> {
     std::string_view name() const override { return "marker-child"; }
     bool checked = false;
@@ -129,7 +123,6 @@ int main() {
   check(marker && marker->phase == SystemPhase::Render && marker->depth == 2,
         "a render child is timed in the render phase");
 
-  // A disabled group tells its systems they stopped.
   struct Grouped : System<> {
     int deactivated = 0;
     bool should_iterate() const override { return false; }

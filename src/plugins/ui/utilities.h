@@ -202,10 +202,6 @@ inline void run_systems_on_ui_entities(
 
         auto &entities = ui_coll.get_entities_for_mod();
 
-        // Nested under the bridge the manager is already timing. Layout, hit
-        // resolution, clicks and render were one aggregate remainder with a
-        // bridge's name on it, so a per-draw regression inside the UI could
-        // only be found by bisect -- the exact cost the hook was added for.
         SystemProfileScope profile_scope(
             system.get(), is_render ? SystemPhase::Render : SystemPhase::Update);
         system->once(dt);
