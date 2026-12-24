@@ -1,13 +1,6 @@
-// A real shadow, read back as pixels. The box stands between the light
-// and a known patch of ground, the trees go through the caller's own
-// instanced draw in both passes, and the ground casts on itself so a bad
-// bias shows up as stripes in the lit strip rather than passing quietly.
-//
-//   shadow_map_test --shot out.png   also writes the frame it sampled
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <string>
 #include <vector>
 
@@ -24,8 +17,7 @@ static void check(bool c, const std::string &what) {
   else fprintf(stderr, "  FAIL: %s\n", what.c_str());
 }
 
-int main(int argc, char **argv) {
-  const char *shot = argc > 2 && std::strcmp(argv[1], "--shot") == 0 ? argv[2] : nullptr;
+int main() {
   raylib::SetTraceLogLevel(raylib::LOG_ERROR);
   graphics::Config cfg;
   cfg.display = graphics::DisplayMode::Headless;
@@ -52,8 +44,6 @@ int main(int argc, char **argv) {
   const MatrixType box_at = model_transform({0, 1.5f, 0}, 0.f, {1, 1, 1});
   const Vector3Type light{0.55f, -1.f, 0.25f};
 
-  // The instanced path, exactly as a game runs it: one callback, called
-  // in the depth pass and again in the lit pass.
   ShaderType instancing = load_instancing_shader();
   std::vector<MatrixType> trees;
   for (Vector3Type p : {Vector3Type{-6.f, 0, -5.f}, Vector3Type{5.5f, 0, -5.5f},
@@ -94,8 +84,6 @@ int main(int argc, char **argv) {
   shadows.draw_receiver(box, clay, lit, box_at);
   draw_trees();
   raylib::EndMode3D();
-  raylib::DrawText("ShadowMap: box and instanced trees, PCF", 24, 20, 24,
-                   Color{25, 40, 55, 255});
   raylib::EndTextureMode();
 
   auto frame = capture_render_texture_rgba(rt);
@@ -110,12 +98,9 @@ int main(int argc, char **argv) {
   };
   const auto brightness = [](Color c) { return c.r + c.g + c.b; };
 
-  // Light travels (0.55,-1,0.25), so the 3-tall box throws its top face
-  // to x in [0.65,2.65], z in [-0.25,1.75]. Sample well inside it.
+  // Sample inside the box shadow the light direction predicts.
   const Color in_shadow = pixel({1.9f, 0, 0.8f});
   const Color in_sun = pixel({-4.f, 0, 5.f});
-  printf("  shadow=%d,%d,%d sun=%d,%d,%d\n", in_shadow.r, in_shadow.g, in_shadow.b,
-         in_sun.r, in_sun.g, in_sun.b);
   check(in_sun.g > 120, "sunlit ground is bright green");
   check(brightness(in_shadow) < brightness(in_sun) * 0.62,
         "the box's shadow darkens the ground where the maths puts it");
@@ -124,8 +109,7 @@ int main(int argc, char **argv) {
   check(brightness(pixel({-3.5f, 0, 0.5f})) > brightness(in_sun) * 0.85,
         "ground up-light of the box is lit");
 
-  // Acne: the ground cast on itself, so a strip with nothing up-light of
-  // it must come back one flat colour, not stripes.
+  // Self-cast ground must stay flat, not striped.
   int low = 999, high = 0;
   for (float x = -7.5f; x <= -2.5f; x += 0.25f)
     for (float z : {4.f, 5.5f, 7.f}) {
@@ -133,22 +117,14 @@ int main(int argc, char **argv) {
       low = std::min(low, g);
       high = std::max(high, g);
     }
-  printf("  lit strip green %d..%d\n", low, high);
   check(high - low <= 10, "no acne striping on self-cast ground");
 
-  // Trees are on screen, which is also the instanced callback running in
-  // the lit pass without the depth pass wrecking its VAOs.
   int tree_pixels = 0;
   for (size_t i = 0; i + 2 < frame->pixels.size(); i += 4)
     tree_pixels += frame->pixels[i + 1] > 60 && frame->pixels[i] < 90 &&
                    frame->pixels[i + 2] < 90;
   check(tree_pixels > 2000, "ground and trees cover the frame");
 
-  if (shot) {
-    raylib::Image img{const_cast<uint8_t *>(frame->pixels.data()), 960, 540, 1,
-                      raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-    check(raylib::ExportImage(img, shot), "shot writes");
-  }
   printf("shadow_map: %d/%d checks passed\n", passed, run);
   graphics::shutdown();
   return passed == run ? 0 : 1;

@@ -1,33 +1,10 @@
 #pragma once
 
-// One directional shadow map on raylib, beside blob shadows rather than
-// instead of them. The map frames an orthographic light camera around the
-// bounds you hand it, casters draw into a depth texture, and a lit shader
-// reads that texture back through the SHADOW_MAP_GLSL chunk.
-//
-//   ShadowMap shadows;
-//   shadows.render(light_direction, scene_bounds, [&] {
-//     shadows.draw_caster(ground_mesh, ground_material, identity);
-//     shadows.draw_caster(house, model_transform(pos, yaw, scale));
-//     draw_everything_else();  // callback draws write depth too
-//   });
-//   // In the lit pass:
-//   apply_lighting(shader, lighting, camera.position);
-//   shadows.draw_receiver(ground_mesh, ground_material, shader, identity);
-//
-// Instanced batches and heightfields have no special entry point here, and
-// they don't need one: the caller runs its own draw callback inside
-// render() for the depth pass and again in the lit pass. Any draw writes
-// depth whatever shader it wears, and an instanced or heightfield shader
-// that should receive shadows includes SHADOW_MAP_GLSL and multiplies its
-// sun term by ah_shadow_factor(). apply_to() feeds that shader its
-// uniforms; binding the depth texture into its material stays the caller's
-// job on that path, because only the caller knows the material.
-//
-// Other backends don't declare any of this. There's no stub to call.
+// One directional shadow map on raylib; other backends don't declare it.
+// The caller's own draws inside render() write depth, so instanced batches
+// need no special path. Receivers include SHADOW_MAP_GLSL.
 
 #include <algorithm>
-#include <format>
 #include <string>
 
 #include "../drawing_helpers_3d.h"
@@ -85,9 +62,7 @@ public:
   [[nodiscard]] MatrixType light_matrix() const { return view_projection; }
   [[nodiscard]] TextureType depth_texture() const { return target.depth; }
 
-  // Frames the light camera on bounds and opens the depth pass. False
-  // means nothing opened: a zero direction, empty bounds, a framebuffer
-  // the driver refused, or a pass that's already open.
+  // False means nothing opened.
   bool begin(Vector3Type light_direction, Bounds bounds) {
     if (open) {
       log_error("ShadowMap::begin called while a pass is open");
@@ -102,8 +77,6 @@ public:
     if (target.id == 0 && !load_resources()) return false;
 
     const Vector3Type center = bounds.center();
-    // Any up that isn't parallel to the light will do; ortho has no roll
-    // the receiver can notice, as long as the matrix matches the render.
     Vector3Type right = vector3_cross_product(direction, {0.f, 1.f, 0.f});
     if (vector3_length(right) < 1e-4f)
       right = vector3_cross_product(direction, {1.f, 0.f, 0.f});
@@ -158,10 +131,7 @@ public:
                   transform);
   }
 
-  // Uniforms for a shader carrying SHADOW_MAP_GLSL, including pointing
-  // raylib's BRDF material slot at the shadow sampler. That's the slot
-  // draw_receiver fills with the depth texture, and the slot a caller's
-  // own instanced or heightfield material should fill too.
+  // Points raylib's BRDF material slot at the shadow sampler.
   bool apply_to(ShaderType shader) const {
     const int map = raylib::GetShaderLocation(shader, "ahShadowMap");
     if (map < 0 || !shader.locs) return false;
@@ -208,9 +178,7 @@ private:
     const int size = std::max(config.size, 16);
     config.size = size;
     target.id = raylib::rlLoadFramebuffer();
-    // The colour attachment goes unread. It stays because a depth-only
-    // framebuffer needs raw GL calls to say so, and this header shouldn't
-    // drag a platform GL header in for one texture.
+    // Colour attachment goes unread; depth-only would need raw GL.
     target.texture = {raylib::rlLoadTexture(
                            nullptr, size, size,
                            raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1),
@@ -267,11 +235,9 @@ void main() {
   bool has_rendered = false;
 };
 
-// load_lit_shader's lighting with the sun term shadowed and ambient and
-// fog left alone, so apply_lighting() feeds it exactly as before. Games
-// with their own lighting function take SHADOW_MAP_GLSL instead.
+// DEFAULT_LIGHTING with the sun term shadowed; apply_lighting() feeds it.
 inline ShaderType load_shadow_lit_shader() {
-  const std::string lighting = std::format("{}{}", SHADOW_MAP_GLSL, R"(
+  const std::string lighting = std::string(SHADOW_MAP_GLSL) + R"(
 uniform vec3 lightDir;
 uniform vec3 lightColor;
 uniform vec3 ambientColor;
@@ -287,7 +253,7 @@ vec3 lighting(vec3 albedo, vec3 world_pos, vec3 world_normal) {
                     0.0, 1.0);
   return mix(lit, fogColor, fog);
 }
-)");
+)";
   return load_lit_shader(lighting.c_str());
 }
 
