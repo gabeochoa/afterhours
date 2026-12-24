@@ -1,9 +1,14 @@
 #pragma once
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <optional>
+#include <string>
+#include <thread>
 
 #include "entity_helper.h"
 #include "system.h"
@@ -40,7 +45,7 @@ namespace afterhours {
 // another collection's entities across a reset. Systems, fixed step and
 // speed survive; system-internal state is the system's own to clear.
 struct SimulationDriver {
-    enum class State { Idle, Running, Paused, Finished };
+    enum class State { Idle, Running, Paused, Finished, Failed };
 
     SystemManager systems;
     float speed = 1.f;
@@ -51,6 +56,9 @@ struct SimulationDriver {
     State state() const { return sim_state; }
     bool running() const { return sim_state == State::Running; }
     bool finished() const { return sim_state == State::Finished; }
+    bool failed() const { return sim_state == State::Failed; }
+    // Empty unless the driver failed; the first reason wins.
+    const std::string &failure_reason() const { return failure; }
     uint64_t tick_count() const { return tick_count_; }
     float fixed_step() const { return systems.fixed_tick_rate; }
     float elapsed() const { return static_cast<float>(tick_count_) * systems.fixed_tick_rate; }
@@ -76,10 +84,19 @@ struct SimulationDriver {
         // can be swept now. Mid-call, the call's own sweep handles it.
         if (sim_state == State::Finished && !driving) sweep_cleanup();
     }
+    // Terminal until reset(), Idle included; a finished run keeps its ending.
+    void fail(std::string reason) {
+        if (sim_state == State::Finished || sim_state == State::Failed)
+            return;
+        sim_state = State::Failed;
+        failure = reason.empty() ? "unspecified failure" : std::move(reason);
+        if (!driving) sweep_cleanup();
+    }
     void reset() {
         if (driving) return;
         world.reset_for_new_session();
         sim_state = State::Idle;
+        failure.clear();
         tick_count_ = 0;
         carry = 0.0;
         systems.accumulator = 0.f;
@@ -132,39 +149,19 @@ struct SimulationDriver {
         return done;
     }
 
-    // Steps one tick at a time until done() holds or max_ticks ticks ran.
-    // The predicate is evaluated under the owned collection's binding, once
-    // before the first tick and after every tick -- before any running()
-    // check, so an already-satisfied predicate succeeds even while paused.
-    // An unbegun (Idle) driver never reports success. On success the
-    // simulation is finished. The cleanup sweep runs once, when the call
-    // ends, as in step().
-    bool run_until(const std::function<bool()> &done, int max_ticks) {
-        if (driving) return false;
-        EntityHelper::ScopedCollection bind(world);
-        DrivingGuard guard(*this);
-        const auto satisfied = [&] { return done && done(); };
-        if (satisfied()) {
-            if (sim_state == State::Idle) return false;
-            sim_state = State::Finished;
-            sweep_cleanup();
-            return true;
-        }
-        if (!running() || max_ticks <= 0 || !rate_valid()) return false;
-        int completed = 0;
-        bool reached = false;
-        while (completed < max_ticks) {
-            if (!running()) break;
-            tick_once();
-            ++completed;
-            if (satisfied()) {
-                reached = true;
-                break;
-            }
-        }
-        if (reached) sim_state = State::Finished;
-        end_of_call_cleanup(completed);
-        return reached;
+    // Both predicates must hold at one check, under the world binding.
+    bool run_until(const std::function<bool()> &done, int max_ticks,
+                   const std::function<bool()> &deferred_drained = {}) {
+        return run_until_bounded(done, deferred_drained, max_ticks,
+                                 std::nullopt);
+    }
+
+    // Pausing doesn't stop the clock, and the driver isn't thread-safe.
+    bool run_until_wall(const std::function<bool()> &done,
+                        std::chrono::steady_clock::duration timeout,
+                        const std::function<bool()> &deferred_drained = {}) {
+        return run_until_bounded(done, deferred_drained, std::nullopt,
+                                 std::chrono::steady_clock::now() + timeout);
     }
 
    private:
@@ -181,6 +178,65 @@ struct SimulationDriver {
     bool rate_valid() const {
         return std::isfinite(systems.fixed_tick_rate) &&
                systems.fixed_tick_rate > 0.f;
+    }
+
+    // Exactly one bound is set.
+    bool run_until_bounded(
+        const std::function<bool()> &done,
+        const std::function<bool()> &deferred_drained,
+        std::optional<int> max_ticks,
+        std::optional<std::chrono::steady_clock::time_point> deadline) {
+        if (driving) return false;
+        // Failure outranks a satisfied predicate.
+        if (sim_state == State::Failed) return false;
+        EntityHelper::ScopedCollection bind(world);
+        DrivingGuard guard(*this);
+        const auto satisfied = [&] {
+            return done && done() &&
+                   (!deferred_drained || deferred_drained());
+        };
+        if (satisfied()) {
+            if (sim_state == State::Idle) return false;
+            sim_state = State::Finished;
+            sweep_cleanup();
+            return true;
+        }
+        if (sim_state == State::Idle || sim_state == State::Finished)
+            return false;
+        if (max_ticks && (!running() || *max_ticks <= 0 || !rate_valid()))
+            return false;
+        if (deadline && running() && !rate_valid()) return false;
+
+        int completed = 0;
+        bool reached = false;
+        while (true) {
+            if (max_ticks && completed >= *max_ticks) break;
+            if (sim_state == State::Finished || sim_state == State::Failed)
+                break;
+            if (max_ticks && !running()) break;
+            if (deadline && std::chrono::steady_clock::now() >= *deadline)
+                break;
+            if (running()) {
+                tick_once();
+                ++completed;
+            } else {
+                std::this_thread::sleep_until(std::min(
+                    *deadline, std::chrono::steady_clock::now() +
+                                   std::chrono::milliseconds(1)));
+            }
+            if (sim_state == State::Failed) break;
+            if (satisfied()) {
+                reached = true;
+                break;
+            }
+        }
+        if (reached) {
+            sim_state = State::Finished;
+            sweep_cleanup();
+            return true;
+        }
+        end_of_call_cleanup(completed);
+        return false;
     }
 
     void tick_once() {
@@ -220,6 +276,7 @@ struct SimulationDriver {
 
     EntityCollection world;
     State sim_state = State::Idle;
+    std::string failure;
     uint64_t tick_count_ = 0;
     double carry = 0.0;
     bool driving = false;
