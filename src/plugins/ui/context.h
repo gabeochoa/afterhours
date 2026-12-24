@@ -160,13 +160,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   FocusedIdSet focused_ids;
   std::vector<EntityID> focus_order;
 
-  // build_tab_order's visited mark: the UI ids sorted, and a byte each.
-  // Kept here so the capacity survives the frame, the way FocusedIdSet above
-  // does, and mutable because building the order is a question about the
-  // context rather than a change to it. The flag is what makes that safe to
-  // re-enter: an input gate is the app's own function and may ask for the
-  // tab order while one is being built, and that inner build takes scratch
-  // of its own instead of marking this one's.
+  // Tab scratch kept for capacity; flag makes gate re-entry use own.
   mutable std::vector<EntityID> tab_visited_ids;
   mutable std::vector<unsigned char> tab_visited_marks;
   mutable bool tab_order_running = false;
@@ -713,13 +707,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     return is_input_allowed(e.id);
   }
 
-  // Every frame, from HandleTabbing, so the visited mark does not allocate
-  // per entity: this held a std::set of the whole tree, a node each, to
-  // answer a question a sorted flat buffer and a byte each answer. The
-  // vector returned still allocates, once, because it is the caller's.
   [[nodiscard]] std::vector<EntityID> build_tab_order() const {
-    // Re-entered through an input gate, the scratch on the context belongs
-    // to the build already running.
     const bool reuse = !tab_order_running;
     std::vector<EntityID> own_ids;
     std::vector<unsigned char> own_marks;
@@ -744,8 +732,7 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     std::sort(ids.begin(), ids.end());
     ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
     marks.assign(ids.size(), 0);
-    // A widget built by a gate while this walks is not in the snapshot. It
-    // is still visited once, and there is never more than a handful.
+    // Built by gate mid-walk: not in snapshot.
     std::vector<EntityID> arrived;
 
     const auto slot = [&](EntityID id) -> std::size_t {

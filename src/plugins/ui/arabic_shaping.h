@@ -22,12 +22,7 @@ namespace ui {
 
 namespace arabic_detail {
 
-// One codepoint, and how many bytes it took. Permissive on purpose and
-// unchanged: a lead byte says the length, continuation bytes are masked
-// rather than checked, and a sequence cut off by the end of the string is
-// what its bytes made. Text that reached a label has been sanitised already,
-// and being stricter here would only make this disagree with the shaping
-// below about the same string.
+// Permissive, unchanged: masked continuations, truncated as-is.
 inline uint32_t decode_one(std::string_view s, size_t i, size_t &len) {
   const unsigned char c = static_cast<unsigned char>(s[i]);
   uint32_t cp = c;
@@ -180,13 +175,7 @@ inline std::vector<uint32_t> shape_word(const std::vector<uint32_t> &in) {
 
 } // namespace arabic_detail
 
-// Asked of every label every frame, so it decodes in place. It used to
-// range-for over decode(), which is a fresh vector of codepoints to learn
-// that a sidebar row is not Arabic. Bytes under 0xC0 are one codepoint each
-// and none of them is Arabic, so ordinary text is a byte scan and only a
-// lead byte is worth decoding -- through the same decode_one the shaping
-// uses, so an overlong or truncated sequence answers here what it answered
-// when this built the vector.
+// In place, same decode_one; bytes <0xC0 never Arabic.
 inline bool contains_arabic(std::string_view text) {
   for (size_t i = 0; i < text.size();) {
     if (static_cast<unsigned char>(text[i]) < 0xC0) {

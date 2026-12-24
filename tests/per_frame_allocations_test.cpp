@@ -1,13 +1,3 @@
-// Two per-frame allocations a consumer's gate found by doubling: every label
-// paid a heap decode to learn it is not Arabic, around 370 calls a frame
-// across a sidebar and a digest, and the tab order built a std::set of the
-// whole tree every frame, around 340 nodes.
-//
-// So this counts allocations, because both functions answered correctly
-// before and a correctness test alone would have passed on the old code.
-// The order build_tab_order returns is a vector and still allocates once:
-// that one is the caller's, and it is counted here rather than waved at.
-
 #include "ui_test_harness.h"
 
 #include <cstdlib>
@@ -37,10 +27,6 @@ template <typename F> std::size_t allocations_of(F &&fn) {
   return g_allocs;
 }
 
-// What contains_arabic used to do, kept as the oracle: decode the whole
-// string permissively into a vector and look. The point of the change is
-// the vector, not the answer, and an overlong or truncated sequence is
-// where a tidier decoder would quietly start disagreeing with the shaping.
 bool answered_the_old_way(std::string_view s) {
   std::vector<std::uint32_t> out;
   for (std::size_t i = 0; i < s.size();) {
@@ -105,9 +91,6 @@ TEST(the_answer_including_for_bytes_that_are_not_utf8) {
   CHECK(!contains_arabic("\xF0\x9F\x8D\x89")); // watermelon
   CHECK(contains_arabic("\xF0\x9F\x8D\x89 \xD8\xA7"));
 
-  // Every one- and two-byte string, then a deterministic sample of longer
-  // ones. Exhaustive where exhaustive is affordable, because the interesting
-  // bytes are the ones nobody would write a case for.
   std::size_t disagreements = 0;
   for (int a = 0; a < 256; a++) {
     const char one[] = {static_cast<char>(a)};
@@ -142,20 +125,14 @@ TEST(the_tab_order_allocates_the_vector_it_returns_and_nothing_else) {
   const std::size_t allocs =
       allocations_of([&] { order = ctx.build_tab_order(); });
   CHECK(order == ids);
-  // One, for the returned vector. Not one per entity, which is what a
-  // std::set of the tree cost every frame.
   CHECK(allocs == 1);
 
-  // And still one as the tree grows past the scratch it kept, once that
-  // scratch has seen the bigger tree.
   const auto more = build_rows(h, 240);
   CHECK(ctx.build_tab_order() == more);
   CHECK(allocations_of([&] { order = ctx.build_tab_order(); }) == 1);
   CHECK(order == more);
 }
 
-// An input gate is the app's own function, called from inside the walk. One
-// that asks for the tab order must not mark the build already running.
 TEST(a_gate_that_asks_for_the_tab_order_does_not_corrupt_it) {
   ImmTestHarness h;
   const auto ids = build_rows(h, 12);
@@ -179,12 +156,10 @@ TEST(a_cycle_and_an_orphan_are_visited_once_and_still_tab) {
   ImmTestHarness h;
   const auto ids = build_rows(h, 4);
   auto &ctx = h.context();
-  // A child that lists its own parent, which a visited mark is for.
   auto root_opt = UICollectionHolder::getEntityForID(h.root().id);
   CHECK(root_opt.valid());
   auto first = UICollectionHolder::getEntityForID(ids[0]);
   first.asE().get<UIComponent>().children.push_back(h.root().id);
-  // And a focusable nothing reaches from a root.
   auto orphan = UICollectionHolder::getEntityForID(ids[3]);
   orphan.asE().get<UIComponent>().parent = 999999;
   auto &root_children = h.root().get<UIComponent>().children;
