@@ -11,7 +11,7 @@
 #include "../core/system.h"
 #include "../developer.h"
 #include "../drawing_helpers.h"
-#include "animation/instant.h"
+#include "animation/store.h"
 #include "color.h"
 #include "ui/element_result.h"
 #include "ui/imm_components.h"
@@ -34,6 +34,34 @@ struct toast : developer::Plugin {
     static inline ui::Size TOAST_GAP = ui::h720(8.0f);
     // TODO: let apps configure MAX_VISIBLE like WIDTH/HEIGHT/position
     static inline int MAX_VISIBLE = 3;
+
+    // Opt-in presence motion. The library default is still the lifetime
+    // fade every existing caller gets; setting toast::MOTION (app-wide) or
+    // Options::motion (one toast) is what turns this on, so a later default
+    // flip is its own decision. Durations are the ones already in the
+    // library: fade_in's 250ms in, reveal's 200ms out, and the 24px slide
+    // the lifetime fade has always used. No source gave swipe numbers, so
+    // those two are plain fields rather than constants buried in layout.
+    struct Motion {
+        float enter_seconds = 0.25f;
+        float exit_seconds = 0.20f;
+        float slide_px = 24.f;
+        float swipe_threshold = 0.35f;      // fraction of the toast's width
+        float swipe_velocity_px_s = 600.f;  // a flick counts before the line
+    };
+    static inline std::optional<Motion> MOTION;
+
+    // Per-toast choices for send(). Duration <= 0 takes the level's usual
+    // one; length scaling only ever stretches that floor.
+    struct Options {
+        float duration = 0.f;
+        bool pinned = false;          // stays until dismissed or swiped
+        bool swipe_dismiss = false;   // implies Motion{} if none is set
+        bool length_scaled_duration = false;
+        float seconds_per_word = 0.35f;
+        std::optional<Motion> motion;
+        Color custom_color = {100, 100, 100, 255};
+    };
 
     // Helper to resolve a Size to actual pixels given screen dimensions
     static float resolve_size(const ui::Size &size, int screen_w,
@@ -69,21 +97,102 @@ struct toast : developer::Plugin {
         float elapsed = 0.0f;
         bool dismissed = false;
         bool hovered = false;
+        bool pinned = false;
+        bool swipe_dismiss = false;
+        enum struct Phase { Entering, Visible, Exiting, Finished };
+        Phase phase = Phase::Visible;
+        std::optional<Motion> motion_cfg;
+        // Presence is the enter/exit track and only that: dwell time lives
+        // in elapsed, so a 3s and a 10s toast leave in the same 200ms
+        // instead of the long one fading for most of its life.
+        motion::Track<float> presence_track;
+        motion::Track<float> slot_track;
+        motion::Track<float> swipe_track;
+        bool slot_placed = false;
+        bool dragging = false;
+        float drag_start_x = 0.f;
+        float drag_last_x = 0.f;
+        float drag_velocity = 0.f;
 
         Toast() = default;
         Toast(Level lvl, float dur, Color color = {100, 100, 100, 255})
             : level(lvl), custom_color(color), duration(dur) {}
 
         [[nodiscard]] float progress() const {
+            if (pinned) return 1.0f;
             if (duration <= 0.0f) return 0.0f;
             return 1.0f - std::clamp(elapsed / duration, 0.0f, 1.0f);
         }
 
+        // Finished, not merely leaving: an exiting toast still has pixels
+        // on screen, still counts against the visible cap, and can be
+        // revived by sending the same message again.
         [[nodiscard]] bool is_expired() const {
-            return dismissed || elapsed >= duration;
+            if (motion_cfg) return phase == Phase::Finished;
+            return dismissed || (!pinned && elapsed >= duration);
+        }
+        [[nodiscard]] bool is_exiting() const { return phase == Phase::Exiting; }
+        [[nodiscard]] float presence() const {
+            return presence_track.started()
+                       ? std::clamp(presence_track.value(), 0.f, 1.f)
+                       : 1.f;
         }
 
-        void dismiss() { dismissed = true; }
+        static motion::Mode fade_mode(float seconds) {
+            // Reduced motion keeps the fade and drops the travel (layout
+            // zeroes the slide); 150ms is ui_motion's substitute duration.
+            if (motion::is_reduced()) seconds = std::min(seconds, 0.15f);
+            return motion::ease(std::max(seconds, 0.f),
+                                motion::ease_out_strong());
+        }
+        void begin_enter(bool from_rest = false) {
+            if (!motion_cfg) { phase = Phase::Visible; return; }
+            presence_track.reduced_fade(true);
+            if (motion::is_instant() || motion_cfg->enter_seconds <= 0.f) {
+                presence_track.from(1.f);
+                phase = Phase::Visible;
+                return;
+            }
+            if (from_rest) presence_track.from(0.f);
+            presence_track.to(1.f, fade_mode(motion_cfg->enter_seconds));
+            phase = Phase::Entering;
+        }
+        void begin_exit() {
+            if (phase == Phase::Exiting || phase == Phase::Finished) return;
+            if (!motion_cfg || motion::is_instant() ||
+                motion_cfg->exit_seconds <= 0.f) {
+                phase = Phase::Finished;
+                return;
+            }
+            presence_track.reduced_fade(true);
+            presence_track.to(0.f, fade_mode(motion_cfg->exit_seconds));
+            phase = Phase::Exiting;
+        }
+        void dismiss() {
+            dismissed = true;
+            begin_exit();
+        }
+        void pin(bool on = true) { pinned = on; }
+
+        void advance(float dt) {
+            if (phase == Phase::Finished) return;
+            if (is_exiting()) {
+                presence_track.advance(dt);
+                slot_track.advance(dt);
+                swipe_track.advance(dt);
+                if (!presence_track.active()) phase = Phase::Finished;
+                return;
+            }
+            // Hover pauses the dwell, not the arrival: a toast hovered
+            // mid-enter should still finish arriving.
+            if (!hovered && !dragging) elapsed += dt;
+            presence_track.advance(dt);
+            slot_track.advance(dt);
+            if (!dragging) swipe_track.advance(dt);
+            if (phase == Phase::Entering && !presence_track.active())
+                phase = Phase::Visible;
+            if (!pinned && elapsed >= duration) begin_exit();
+        }
     };
 
     struct detail {
@@ -129,14 +238,36 @@ struct toast : developer::Plugin {
                             m.height + 2.f * inset_y + inset_x);
         }
 
+        static float duration_for(const std::string &msg, float floor,
+                                  const Options &opts) {
+            if (!opts.length_scaled_duration) return floor;
+            int words = 0;
+            bool in_word = false;
+            for (unsigned char c : msg) {
+                const bool space = c == ' ' || c == '\t' || c == '\n';
+                if (!space && !in_word) words++;
+                in_word = !space;
+            }
+            return std::max(floor, float(words) *
+                                       std::max(opts.seconds_per_word, 0.f));
+        }
+        static void apply_options(Toast &t, const Options &opts) {
+            t.pinned = t.pinned || opts.pinned;
+            t.swipe_dismiss = t.swipe_dismiss || opts.swipe_dismiss;
+            if (opts.motion) t.motion_cfg = opts.motion;
+            // A swipe that vanishes on release is not a swipe.
+            if (t.swipe_dismiss && !t.motion_cfg) t.motion_cfg = Motion{};
+        }
+
         static ui::imm::ElementResult create_simple_toast(
             ui::imm::HasUIContext auto &ctx, const std::string &msg,
             Level level, float duration,
-            Color custom_color = {100, 100, 100, 255}) {
+            Color custom_color, Options opts) {
             // Set the label with icon and message (no prefix for info/success).
             std::string icon = icon_for_level(level);
             const std::string label =
                 icon.empty() ? msg : icon + " " + msg;
+            duration = duration_for(msg, duration, opts);
 
             for (Entity &entity : EntityQuery({.force_merge = true})
                                       .whereHasComponent<Toast>()
@@ -149,6 +280,14 @@ struct toast : developer::Plugin {
                       existing.custom_color.b == custom_color.b && existing.custom_color.a == custom_color.a))) {
                     existing.elapsed = 0.f;
                     existing.duration = duration;
+                    existing.dismissed = false;
+                    apply_options(existing, opts);
+                    // Sending it again mid-exit brings it back from where
+                    // the fade had got to, rather than restarting it.
+                    if (existing.is_exiting()) {
+                        existing.begin_enter();
+                        existing.swipe_track.to(0.f, motion::Spring::move());
+                    }
                     return {true, entity};
                 }
             }
@@ -156,7 +295,12 @@ struct toast : developer::Plugin {
             ui::imm::ElementResult result =
                 schedule(ctx, level, duration, custom_color);
             result.ent().get<ui::HasLabel>().label = label;
-            result.ent().get<Toast>().message = label;
+            Toast &t = result.ent().get<Toast>();
+            t.message = label;
+            if (opts.motion || opts.swipe_dismiss || opts.pinned) {
+                apply_options(t, opts);
+                t.begin_enter(true);
+            }
             return result;
         }
     };
@@ -265,6 +409,8 @@ struct toast : developer::Plugin {
 
         // Toast is visible when not expired
         Toast &t = entity.get<Toast>();
+        t.motion_cfg = MOTION;
+        t.begin_enter(true);
         bool is_visible = !t.is_expired();
 
         return {is_visible, entity};
@@ -273,25 +419,25 @@ struct toast : developer::Plugin {
     static ui::imm::ElementResult send_info(ui::imm::HasUIContext auto &ctx,
                                             const std::string &msg,
                                             float duration = 3.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Info, duration);
+        return detail::create_simple_toast(ctx, msg, Level::Info, duration, {100, 100, 100, 255}, Options{});
     }
 
     static ui::imm::ElementResult send_success(ui::imm::HasUIContext auto &ctx,
                                                const std::string &msg,
                                                float duration = 3.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Success, duration);
+        return detail::create_simple_toast(ctx, msg, Level::Success, duration, {100, 100, 100, 255}, Options{});
     }
 
     static ui::imm::ElementResult send_warning(ui::imm::HasUIContext auto &ctx,
                                                const std::string &msg,
                                                float duration = 5.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Warning, duration);
+        return detail::create_simple_toast(ctx, msg, Level::Warning, duration, {100, 100, 100, 255}, Options{});
     }
 
     static ui::imm::ElementResult send_error(ui::imm::HasUIContext auto &ctx,
                                              const std::string &msg,
                                              float duration = 7.0f) {
-        return detail::create_simple_toast(ctx, msg, Level::Error, duration);
+        return detail::create_simple_toast(ctx, msg, Level::Error, duration, {100, 100, 100, 255}, Options{});
     }
 
     static ui::imm::ElementResult send_custom(ui::imm::HasUIContext auto &ctx,
@@ -299,22 +445,43 @@ struct toast : developer::Plugin {
                                               Color color,
                                               float duration = 3.0f) {
         return detail::create_simple_toast(ctx, msg, Level::Custom, duration,
-                                           color);
+                                           color, Options{});
+    }
+
+    // One toast with its own choices: pinned, swipeable, longer for a
+    // longer message, or carrying motion while the rest of the app has not
+    // opted in yet.
+    static ui::imm::ElementResult send(ui::imm::HasUIContext auto &ctx,
+                                       Level level, const std::string &msg,
+                                       Options opts) {
+        const float usual = level == Level::Warning ? 5.f
+                            : level == Level::Error ? 7.f
+                                                    : 3.f;
+        return detail::create_simple_toast(
+            ctx, msg, level, opts.duration > 0.f ? opts.duration : usual,
+            opts.custom_color, opts);
+    }
+
+    static ui::imm::ElementResult send(ui::imm::HasUIContext auto &ctx,
+                                       Level level, const std::string &msg) {
+        return send(ctx, level, msg, Options{});
     }
 
     struct ToastUpdateSystem : System<Toast> {
         void for_each_with(Entity &entity, Toast &t, float dt) override {
-            if (!t.hovered) t.elapsed += dt;
-            if (t.is_expired()) {
-                entity.cleanup = true;
-            }
+            // Motion time, not raw time: pausing the game used to leave
+            // toasts expiring behind the pause menu, and time_scale moved
+            // every track except this one. scaled_dt's hitch ceiling comes
+            // with it, so a debugger stop does not clear the stack either.
+            t.advance(motion::scaled_dt(dt));
+            if (t.is_expired()) entity.cleanup = true;
         }
     };
 
     template<typename InputAction>
     struct ToastLayoutSystem : System<> {
         bool should_iterate() const override { return false; }
-        void once(float) override {
+        void once(float dt) override {
             auto *res = EntityHelper::get_singleton_cmp<
                 window_manager::ProvidesCurrentResolution>();
             if (!res) return;
@@ -376,25 +543,100 @@ struct toast : developer::Plugin {
                     x_pos = static_cast<float>(screen_w) - padding_px - toast_width;
 
                 const bool instant = motion::is_instant();
-                float alpha_ease = instant ? 1.0f : detail::ease_out_expo(t.progress());
-                float slide_offset = instant ? 0.0f : (1.0f - alpha_ease) * 24.0f;
+                // A slot is a target, not an assignment. An exiting toast
+                // gives its slot up at once and keeps the y it had, so the
+                // ones above it glide into the gap while it fades rather
+                // than waiting for it to vanish and then jumping.
+                if (t.motion_cfg) {
+                    if (!t.slot_placed) {
+                        t.slot_track.from(y_pos);
+                        t.swipe_track.from(0.f);
+                        t.slot_placed = true;
+                    } else if (!t.is_exiting() &&
+                               std::fabs(t.slot_track.target() - y_pos) > 0.5f) {
+                        t.slot_track.to(y_pos, motion::Spring::move());
+                    }
+                    y_pos = (instant || motion::is_reduced()) && !t.is_exiting()
+                                ? y_pos
+                                : t.slot_track.value();
+                }
+                if (!t.is_expired() && !t.is_exiting())
+                    y_offset += toast_height + gap_px;
+
+                float alpha_ease =
+                    t.motion_cfg ? t.presence()
+                    : instant    ? 1.0f
+                                 : detail::ease_out_expo(t.progress());
+                const float slide_px = t.motion_cfg ? t.motion_cfg->slide_px
+                                                    : 24.0f;
+                float slide_offset =
+                    instant || (t.motion_cfg && motion::is_reduced())
+                        ? 0.0f
+                        : (1.0f - alpha_ease) * slide_px;
                 y_pos += at_top ? -slide_offset : slide_offset;
+
+                t.hovered = false;
+                if (ctx_ptr && !t.is_expired()) {
+                    const auto &mouse = ctx_ptr->mouse;
+                    const float shown_x = x_pos + t.swipe_track.value_or(0.f);
+                    const RectangleType rect{shown_x, y_pos, toast_width,
+                                             toast_height};
+                    t.hovered = ui::is_mouse_inside(mouse.pos, rect);
+                    if (t.swipe_dismiss && !t.is_exiting()) {
+                        // The press cannot dismiss here: it might be the
+                        // start of a swipe. A press that goes nowhere still
+                        // counts as the click it always was, on release.
+                        if (t.hovered && mouse.just_pressed) {
+                            t.dragging = true;
+                            t.drag_start_x = mouse.pos.x;
+                            t.drag_last_x = mouse.pos.x;
+                            t.drag_velocity = 0.f;
+                            t.swipe_track.from(0.f);
+                        } else if (t.dragging && mouse.left_down) {
+                            if (dt > 0.f)
+                                t.drag_velocity =
+                                    (mouse.pos.x - t.drag_last_x) / dt;
+                            t.drag_last_x = mouse.pos.x;
+                            t.swipe_track.from(mouse.pos.x - t.drag_start_x);
+                        }
+                        if (t.dragging && mouse.just_released) {
+                            t.dragging = false;
+                            const float off = t.swipe_track.value();
+                            const float line = std::max(
+                                t.motion_cfg->swipe_threshold, 0.f) * toast_width;
+                            const bool flicked =
+                                std::fabs(t.drag_velocity) >=
+                                    t.motion_cfg->swipe_velocity_px_s &&
+                                ((off > 0.f) == (t.drag_velocity > 0.f)) &&
+                                std::fabs(off) > 6.f;
+                            if (std::fabs(off) >= line || flicked) {
+                                const float way = off < 0.f ? -1.f : 1.f;
+                                t.swipe_track.to(
+                                    way * (toast_width + padding_px),
+                                    Toast::fade_mode(
+                                        t.motion_cfg->exit_seconds));
+                                t.dismiss();
+                            } else if (std::fabs(off) <= 6.f) {
+                                t.dismiss();
+                            } else {
+                                t.swipe_track.to(0.f, motion::Spring::move());
+                            }
+                        }
+                        if (t.dragging) t.hovered = true;
+                    } else if (t.hovered && mouse.just_pressed) {
+                        t.dismiss();
+                    }
+                }
+                // Direct manipulation follows the hand even under reduced
+                // motion; everything the library moves on its own does not.
+                if (t.motion_cfg &&
+                    (!motion::is_reduced() || t.dragging))
+                    x_pos += t.swipe_track.value_or(0.f);
 
                 ui.computed_rel[ui::Axis::X] = x_pos;
                 ui.computed_rel[ui::Axis::Y] = y_pos;
-                if (!t.is_expired()) y_offset += toast_height + gap_px;
-
-                if (entity.has<ui::HasOpacity>()) {
+                if (entity.has<ui::HasOpacity>())
                     entity.get<ui::HasOpacity>().value = alpha_ease;
-                }
-
-                t.hovered = false;
-                if (ctx_ptr) {
-                    const RectangleType rect{x_pos, y_pos, toast_width,
-                                             toast_height};
-                    t.hovered = ui::is_mouse_inside(ctx_ptr->mouse.pos, rect);
-                    if (t.hovered && ctx_ptr->mouse.just_pressed) t.dismiss();
-                }
 
                 if (!t.is_expired() && !entity.cleanup) {
                     if (ctx_ptr) {
