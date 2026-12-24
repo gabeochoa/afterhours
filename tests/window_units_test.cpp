@@ -33,15 +33,11 @@ int main() {
         "macOS logical is points");
   check(backend({2560, 1440}, SizeUnits::Pixels, mac) == Resolution{1280, 720},
         "macOS pixels divide by the backing scale");
-  check(mac.monitor_size_to_backend(1512, 982) == std::pair{1512, 982},
-        "the macOS monitor is already points, not half of itself");
 
   check(backend({1280, 720}, SizeUnits::Logical, win) == Resolution{1920, 1080},
         "Windows logical scales to device pixels");
   check(backend({2560, 1440}, SizeUnits::Pixels, win) == Resolution{2560, 1440},
         "a literal 2560x1440 picker choice is not 3840x2160 at 150%");
-  check(win.monitor_size_to_backend(3840, 2160) == std::pair{3840, 2160},
-        "Windows monitor is device pixels");
   check(window_manager::from_backend_size({3840, 2160}, SizeUnits::Logical,
                                           win) == Resolution{2560, 1440},
         "and reads back as the logical size a picker may offer");
@@ -49,21 +45,18 @@ int main() {
   check(backend({1280, 720}, SizeUnits::Logical, linux) ==
             Resolution{1280, 720},
         "Linux window size is screen coordinates");
-  check(linux.monitor_size_to_backend(1920, 1080) == std::pair{1920, 1080},
-        "and GLFW's video mode is in those same screen coordinates");
   check(backend({1280, 720}, SizeUnits::Logical, x11) ==
             Resolution{2560, 1440},
         "X11 screen coordinates are pixels, so logical scales like Windows");
   check(backend({2560, 1440}, SizeUnits::Pixels, x11) ==
             Resolution{2560, 1440},
         "which the measured framebuffer ratio tells apart from Wayland");
-  check(web.monitor_size_to_backend(1512, 982) == std::pair{1512, 982},
-        "web monitor is CSS pixels");
+  check(backend({2560, 1440}, SizeUnits::Pixels, web) ==
+            Resolution{1280, 720},
+        "web pixels divide by the device pixel ratio");
   check(backend({0, 0}, SizeUnits::Pixels, mac) == Resolution{0, 0},
         "empty stays empty rather than becoming one pixel");
 
-  // Oversized literal pixels on a scaled Windows monitor: margins are
-  // logical, so 24x48 becomes 36x72 device pixels, and aspect survives.
   const auto fitted = window_manager::plan_window_size(
       {.size = {3840, 2160}, .units = SizeUnits::Pixels},
       DisplayRect{0, 0, 2560, 1440}, win);

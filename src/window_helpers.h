@@ -1,8 +1,6 @@
 #pragma once
 
 // Window units, fit/centre/letterbox geometry (header-only, std only).
-// The unit model is pure so every platform arm can be tested on one machine;
-// window_manager supplies the live monitor and applies the result.
 
 #include <algorithm>
 #include <cmath>
@@ -57,14 +55,7 @@ inline std::pair<int, int> letterbox_content_size(int content_w, int content_h,
   return {dest_w, dest_h};
 }
 
-enum class SizeUnits {
-  // What layout and a settings screen usually mean: macOS points, Windows
-  // logical units at 100%, CSS pixels on the web.
-  Logical,
-  // Backing-store/device pixels. A picker that labels 2560x1440 literally
-  // wants this, even on a 150% display.
-  Pixels,
-};
+enum class SizeUnits { Logical, Pixels };
 
 enum class WindowPlatform { MacOS, Windows, Linux, Web, Unknown };
 
@@ -82,28 +73,13 @@ inline constexpr WindowPlatform compiled_window_platform() {
 #endif
 }
 
-// The three spaces a window API mixes together.
-//
-// Backend units are what SetWindowSize, SetWindowPosition and
-// GetWindowPosition speak: GLFW screen coordinates. Those are device
-// pixels on Windows and X11, points on macOS, logical coordinates on
-// Wayland and CSS pixels on the web, so the platform name alone does not
-// settle Linux. Two live ratios do: content scale (DPI) says how many
-// framebuffer pixels a logical unit wants, and framebuffer scale says how
-// many framebuffer pixels a backend unit already has. Logical to backend
-// is DPI/framebuffer, pixels to backend is 1/framebuffer.
-//
-// Monitor size needs no conversion at all: GLFW's video mode is in screen
-// coordinates, the same space as the window. Dividing the macOS monitor by
-// two is how a window ends up "centred" in the top-left quarter of a
-// Retina display.
+// Backend units are GLFW screen coordinates: device pixels on Windows/X11,
+// points on macOS, logical on Wayland. Monitor size is already in them.
 struct WindowUnits {
   WindowPlatform platform = WindowPlatform::Unknown;
   float dpi_x = 1.f;
   float dpi_y = 1.f;
-  // Framebuffer pixels per backend unit. Zero means the platform default:
-  // one on Windows, the content scale elsewhere. window_manager measures
-  // the live ratio where it can, which is what tells X11 from Wayland.
+  // Framebuffer pixels per backend unit; 0 = platform default (1 on Windows).
   float framebuffer_x = 0.f;
   float framebuffer_y = 0.f;
 
@@ -143,10 +119,6 @@ struct WindowUnits {
                          : pixels_per_backend_y();
     return {scaled(width, fx), scaled(height, fy)};
   }
-
-  std::pair<int, int> monitor_size_to_backend(int width, int height) const {
-    return {width, height};
-  }
 };
 
 struct DisplayRect {
@@ -162,11 +134,7 @@ struct WindowPlacement {
   bool fitted = false;
 };
 
-// Fit in one space (backend units at the call site), preserving aspect when
-// a request is oversized. Margins leave room for decorations and a taskbar;
-// they are totals, not per side. A minimum larger than the usable display
-// wins outright, because an unusable window that technically fits helps
-// nobody, and the position then pins to the display origin.
+// Margins are totals, not per side; a minimum bigger than the display wins.
 inline WindowPlacement fit_window_to_display(int width, int height,
                                              DisplayRect display,
                                              int min_width = 0,

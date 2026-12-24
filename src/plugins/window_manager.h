@@ -73,10 +73,9 @@ struct window_manager : developer::Plugin {
   struct WindowRequest {
     Resolution size{0, 0};
     SizeUnits units = SizeUnits::Logical;
-    // Empty uses the minimum last given to set_min_size, if any.
     Resolution minimum{0, 0};
     SizeUnits minimum_units = SizeUnits::Logical;
-    // Total logical room left for decorations and a taskbar when fitting.
+    // Total logical room for decorations and a taskbar.
     int margin_x = 24;
     int margin_y = 48;
     bool fit = true;
@@ -100,9 +99,7 @@ struct window_manager : developer::Plugin {
     units.dpi_x = dpi.x;
     units.dpi_y = dpi.y;
     if (units.platform == graphics::WindowPlatform::Windows) {
-      // raylib echoes the logical creation size until the first resize, so
-      // a measured ratio would mistake device pixels for points. GLFW
-      // screen coordinates on Windows are device pixels; say so.
+      // raylib echoes the logical creation size until the first resize.
       units.framebuffer_x = units.framebuffer_y = 1.f;
     } else if (graphics::is_window_ready() && !graphics::is_headless() &&
                graphics::get_screen_width() > 0 &&
@@ -202,14 +199,8 @@ struct window_manager : developer::Plugin {
       height = raylib::GetScreenHeight();
     }
     if (width <= 0 || height <= 0) return Resolution{1920, 1080};
-    // Logical, like every other Resolution here. Raw raylib monitor size is
-    // screen coordinates (points on macOS, device pixels on Windows/X11);
-    // returning it as-is offered a 150% Windows display resolutions
-    // half again larger than the logical window they would create.
-    const WindowUnits units = current_window_units();
-    const auto backend = units.monitor_size_to_backend(width, height);
-    return from_backend_size({backend.first, backend.second},
-                             SizeUnits::Logical, units);
+    // Monitor size is backend units; every Resolution here is logical.
+    return from_backend_size({width, height}, SizeUnits::Logical);
   }
 
   static void set_backend_window_size(const int width, const int height) {
@@ -284,9 +275,7 @@ struct window_manager : developer::Plugin {
   }
 #endif
 
-  // The historical call is logical: points on macOS, 100% units on Windows.
-  // raylib takes physical pixels on a scaled Windows display, so the unit
-  // model scales up there and nowhere else.
+  // The historical call is logical.
   static void set_window_size(const int width, const int height,
                               SizeUnits units = SizeUnits::Logical) {
     if (width <= 0 || height <= 0) return;
@@ -294,9 +283,7 @@ struct window_manager : developer::Plugin {
     set_backend_window_size(backend.width, backend.height);
   }
 
-  // Literal backing-store pixels, unfitted. This is the call a resolution
-  // picker labelled 2560x1440 wants; apply_window_size below is the one
-  // that also keeps it on the monitor and centres it.
+  // Literal backing-store pixels, unfitted.
   static void set_window_size_pixels(const int width, const int height) {
     set_window_size(width, height, SizeUnits::Pixels);
   }
@@ -305,8 +292,7 @@ struct window_manager : developer::Plugin {
       stored_minimum;
   inline static std::optional<WindowRequest> pending_window_request;
 
-  // Pin the OS drag-resize floor and remember it for fitted requests.
-  // False where there is no window API to pin.
+  // Also remembered as the floor for fitted requests.
   static bool set_min_size(Resolution size,
                            SizeUnits units = SizeUnits::Logical) {
     if (size.width <= 0 || size.height <= 0) return false;
@@ -328,26 +314,23 @@ struct window_manager : developer::Plugin {
 #ifdef AFTER_HOURS_USE_RAYLIB
     return graphics::is_window_ready() && !graphics::is_headless();
 #else
-    // sokol_app has no window position and its "monitor" is the window;
-    // pretending to centre against that would be a lie with arithmetic.
+    // sokol_app has no window position, and its monitor is the window.
     return false;
 #endif
   }
 
-  // Current monitor in backend units, position included, so a second
-  // display left of the primary keeps its negative origin.
+  // Backend units, negative origins intact.
   static std::optional<graphics::DisplayRect> current_monitor_rect() {
 #ifdef AFTER_HOURS_USE_RAYLIB
     if (!window_placement_available()) return std::nullopt;
     const int monitor = graphics::get_current_monitor();
-    const auto size = current_window_units().monitor_size_to_backend(
-        graphics::get_monitor_width(monitor),
-        graphics::get_monitor_height(monitor));
-    if (size.first <= 0 || size.second <= 0) return std::nullopt;
+    const int width = graphics::get_monitor_width(monitor);
+    const int height = graphics::get_monitor_height(monitor);
+    if (width <= 0 || height <= 0) return std::nullopt;
     const auto at = graphics::get_monitor_position(monitor);
     return graphics::DisplayRect{static_cast<int>(std::round(at.x)),
-                                 static_cast<int>(std::round(at.y)),
-                                 size.first, size.second};
+                                 static_cast<int>(std::round(at.y)), width,
+                                 height};
 #else
     return std::nullopt;
 #endif
@@ -360,7 +343,6 @@ struct window_manager : developer::Plugin {
     return plan_window_size(request, *monitor, current_window_units());
   }
 
-  // Pure arm, for tests and for a game planning against a monitor it picked.
   static Placement plan_window_size(const WindowRequest &request,
                                     graphics::DisplayRect monitor,
                                     WindowUnits units) {
@@ -402,9 +384,7 @@ struct window_manager : developer::Plugin {
                                           .minimum = minimum});
   }
 
-  // Fit (unless the request says not to), apply, and centre. Nothing while
-  // fullscreen: the OS owns the size then, and a queued settings change
-  // should not fight it.
+  // Nothing while fullscreen: the OS owns the size then.
   static std::optional<Placement> apply_window_size(const WindowRequest &request) {
 #ifdef AFTER_HOURS_USE_RAYLIB
     if (graphics::is_window_fullscreen()) return std::nullopt;
@@ -427,9 +407,7 @@ struct window_manager : developer::Plugin {
         WindowRequest{.size = {width, height}, .units = units});
   }
 
-  // Centre the live window from its framebuffer, the only truthful size
-  // before the first programmatic resize on scaled Windows, where the
-  // screen size still echoes the logical creation size.
+  // From the framebuffer: screen size lies before the first Windows resize.
   static bool center_on_monitor() {
 #ifdef AFTER_HOURS_USE_RAYLIB
     if (graphics::is_window_fullscreen()) return false;
@@ -448,10 +426,8 @@ struct window_manager : developer::Plugin {
     return false;
 #endif
   }
-  static bool centre_on_monitor() { return center_on_monitor(); }
 
-  // Actual minus centred, in backend units. Zero is centred; a script can
-  // say how far off it was instead of only that it failed.
+  // Actual minus centred, in backend units.
   static std::optional<std::pair<int, int>> window_center_error() {
 #ifdef AFTER_HOURS_USE_RAYLIB
     const auto monitor = current_monitor_rect();
@@ -470,9 +446,7 @@ struct window_manager : developer::Plugin {
 #endif
   }
 
-  // A settings click happens mid-frame, inside layout that is using the old
-  // size. Queue the latest request and apply it at frame start; E2EApp does
-  // that in its tick, a game loop calls apply_pending_window_resize itself.
+  // Latest request only; apply_pending_window_resize runs it at frame start.
   static void request_size(WindowRequest request) {
     pending_window_request = request;
   }

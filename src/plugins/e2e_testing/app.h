@@ -113,9 +113,7 @@ struct E2EApp {
   }
 
   void tick(float dt) {
-    // Frame start, before anything lays out against the old size. The
-    // resolution singleton follows the fitted logical size, not the size
-    // the script asked for and the monitor refused.
+    // Before layout; the resolution follows what the monitor allowed.
     if (const auto placed = window_manager::apply_pending_window_resize()) {
       if (auto *pcr = EntityHelper::get_singleton_cmp<
               window_manager::ProvidesCurrentResolution>()) {

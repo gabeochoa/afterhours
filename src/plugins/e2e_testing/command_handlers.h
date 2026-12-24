@@ -1116,10 +1116,7 @@ struct HandleExpectWindowSizeCommand : System<PendingE2ECommand> {
     }
 };
 
-// 'set_window_size w h [logical|pixels]' is the real OS window, fitted to
-// its monitor and centred at the next frame start, unlike 'resize', which
-// is the layout viewport and works headless. Saying which units is the
-// point: 2560x1440 logical on a 150% display is not 2560x1440 pixels.
+// 'set_window_size w h [logical|pixels]': the real OS window, unlike 'resize'.
 struct HandleSetWindowSizeCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
@@ -1153,9 +1150,7 @@ struct HandleSetWindowSizeCommand : System<PendingE2ECommand> {
     }
 };
 
-// 'expect_window_centered [tolerance]', in backend units. Retries, because
-// an OS may take a frame to honour a position, and the mismatch says how
-// far off the window is.
+// 'expect_window_centered [tolerance]', in backend units; retries.
 struct HandleExpectWindowCenteredCommand : System<PendingE2ECommand> {
     virtual void for_each_with(Entity &, PendingE2ECommand &cmd,
                                float) override {
