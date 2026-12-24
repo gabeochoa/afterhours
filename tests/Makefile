@@ -490,6 +490,7 @@ lighting_zones_test \
 	skeletal_test \
 	translation_test \
 	layout_inspector_test \
+	final_rect_test \
 	letter_spacing_zero_test \
 	imm_instance_test \
 	padding_empty_test \
@@ -663,6 +664,7 @@ RAYLIB_TESTS := \
 	tree_view_test \
 	disclosure_test \
 	layout_inspector_test \
+	final_rect_test \
 	raw_draw_test \
 	collision_queries_test \
 	effect_uniforms_test \
