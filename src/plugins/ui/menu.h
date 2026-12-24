@@ -260,8 +260,6 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
         config.padding.right.dim != Dim::None;
     if (!config.padding_is_default && caller_set_padding)
       row.with_padding(config.padding);
-    // The mark and the shortcut below are absolute children offset by
-    // -row_pad, which is only the row's edge if the row is padded by it.
     detail::pad_button_if_unset(row);
     if (config.color_usage != Theme::Usage::Default &&
         config.color_usage != Theme::Usage::Custom)

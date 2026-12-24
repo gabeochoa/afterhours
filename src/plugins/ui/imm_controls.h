@@ -47,8 +47,6 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
-  // The icon is a child in the content box, so this is the button that
-  // does want the spacing: without it the icon sits on the rounded corner.
   if (config.has_icon())
     detail::pad_button_if_unset(config);
   init_component(ctx, ep_pair, config, ComponentType::Button, true, "button");
@@ -258,13 +256,7 @@ ElementResult checkbox(HasUIContext auto &ctx, EntityParent ep_pair,
           config, fmt::format("checkbox indiv from {}", config.debug_name))
           .with_size(config.size);
   apply_color(toggle_config);
-  // The row's height is the caller's intent: a fixed size, or the
-  // preferred value of a children() height. The toggle is a button, so a
-  // registered Button padding (or the caller's own) can still take its
-  // height past that intent and overflow the row (kart's "Layout overflow"
-  // warning, child 76.7px in a 50px row, back when the padding was the
-  // library's idea). Pin it to the intent; a pure children() intent (no
-  // value) leaves it auto.
+  // Pin the toggle to the caller's height; Button padding could overflow the row.
   if ((config.size.y_axis.dim == Dim::Children ||
        config.size.y_axis.dim == Dim::Pixels) &&
       config.size.y_axis.value > 0.f)
@@ -556,9 +548,7 @@ ElementResult toggle_switch(HasUIContext auto &ctx, EntityParent ep_pair,
   Color track_color =
       colors::lerp(track_off, track_on, state.animation_progress);
 
-  // Track toggle — skip_hover_override keeps correct color on hover
-  // Explicit zero padding: a registered Button default would offset the
-  // absolute-positioned knob outside the capsule.
+  // Zero padding keeps a registered Button default from moving the knob.
   auto track_btn = primitive::toggle_button(
       ctx, mk(entity),
       ComponentConfig::inherit_from(config, "toggle_track")

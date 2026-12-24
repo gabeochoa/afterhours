@@ -111,13 +111,7 @@ inline bool padding_is_unset(const ComponentConfig &config) {
          config.padding.right.dim == Dim::None;
 }
 
-// Spacing::sm for a button that is built out of children -- an icon beside a
-// label, a menu row with its mark and shortcut hung off it, a swatch chip.
-// Those offsets are written against a padded content box, so the composite
-// says so here instead of every button in the library carrying padding
-// nobody asked for. The caller's padding and a registered Button default
-// both win, and padding_is_default keeps the label-padding warning off a
-// row whose children happen to be absent this frame.
+// Composites whose child offsets assume a padded box; caller/registered padding wins.
 inline void pad_button_if_unset(ComponentConfig &config) {
   if (!padding_is_unset(config))
     return;
@@ -159,14 +153,6 @@ inline void overwrite_defaults(HasUIContext auto &ctx,
     if (config.size.is_default) {
       config.with_size(ComponentSize{w1280(120), h720(44)});
     }
-    // No default padding. Spacing::sm used to land here unasked, and in
-    // Proportional mode that is a fraction of the screen height, so a
-    // children()-sized button changed size when the window did and a
-    // dropdown stated at 200 came out 228 wide at 640 tall. A label-only
-    // button never saw it -- padding does not move a label -- which is why
-    // it survived: only auto-sized and child-carrying buttons paid. Ask
-    // with with_padding(Spacing::sm), or register a Button default; the
-    // composites built out of children already do (pad_button_if_unset).
   }
 
   if (enable_color && config.color_usage == Theme::Usage::Default)

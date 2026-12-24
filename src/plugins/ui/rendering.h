@@ -682,12 +682,7 @@ inline void warn_ignored_label_padding(const Entity &entity,
                                       const UIComponent &cmp) {
   if (cmp.padding_is_default || !cmp.children.empty())
     return;
-  // A children()-sized label is the exception: layout falls back to the
-  // measured text and adds the padding, so it is the whole difference
-  // between a button the size of its words and one with room in it. That is
-  // also the spelling a caller is told to use now that buttons carry no
-  // padding of their own, and warning about it would be arguing with the
-  // changelog.
+  // Padding does add room to a children()-sized label.
   if (cmp.desired[Axis::X].dim == Dim::Children ||
       cmp.desired[Axis::Y].dim == Dim::Children)
     return;

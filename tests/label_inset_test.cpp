@@ -75,8 +75,6 @@ static void default_padding_does_not_warn() {
         "an unpadded button does not produce a user styling warning");
   check(h.find("padding_warning_probe")->computed_padd[Axis::X] == 0.f,
         "a button carries no padding nobody asked for");
-  // The migration spelling for an auto-sized button: padding is what gives
-  // it room, so it must not be warned about as doing nothing.
   render_button(ComponentConfig{}
                     .with_size(ComponentSize{children(), children()})
                     .with_padding(Spacing::sm));

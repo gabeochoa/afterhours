@@ -85,9 +85,6 @@ TEST(unset_override_keeps_base_padding) {
 }
 
 TEST(unset_button_gets_no_padding) {
-  // Both scaling modes, because the old default was a different animal in
-  // each: 16 logical pixels in Adaptive, a fraction of the screen height in
-  // Proportional, so the same button changed size when the window did.
   for (const auto mode : {ScalingMode::Proportional, ScalingMode::Adaptive}) {
     auto &defaults = UIStylingDefaults::get();
     const auto saved = defaults.scaling_mode;
@@ -105,8 +102,6 @@ TEST(unset_button_gets_no_padding) {
 }
 
 TEST(registered_button_padding_still_applies) {
-  // The design-system spelling: an app that wants every button padded says
-  // it once, and that still reaches a button that said nothing.
   auto &defaults = UIStylingDefaults::get();
   const auto saved = defaults.component_configs;
   defaults.set_component_config(ComponentType::Button,
@@ -121,9 +116,7 @@ TEST(registered_button_padding_still_applies) {
 }
 
 namespace {
-// One children()-sized button laid out at a resolution, in its own harness:
-// a second layout of the same entities would keep the first one's computed
-// size as a floor and prove nothing about resizing.
+// Fresh harness per size: relayout keeps the old computed size as a floor.
 RectangleType children_button_rect(ComponentConfig config,
                                    window_manager::Resolution res) {
   ImmTestHarness h;
@@ -141,18 +134,12 @@ RectangleType children_button_rect(ComponentConfig config,
 TEST(children_button_is_the_size_of_its_words_at_any_window) {
   const auto small = children_button_rect(ComponentConfig{}, {800, 600});
   const auto large = children_button_rect(ComponentConfig{}, {1920, 1080});
-  printf("  children() button: %.1fx%.1f at 800x600, %.1fx%.1f at 1920x1080\n",
-         small.width, small.height, large.width, large.height);
   CHECK(close(small.width, large.width));
   CHECK(close(small.height, large.height));
 
-  // And the opt-in is the old pixels, screen fraction and all, so a caller
-  // who wants them back writes one call rather than measuring anything.
   const auto padded = children_button_rect(
       ComponentConfig{}.with_padding(Spacing::sm), {800, 600});
   const float pad = 16.f / 720.f * 600.f;
-  printf("  with_padding(Spacing::sm): %.1fx%.1f (pad %.2f a side)\n",
-         padded.width, padded.height, pad);
   CHECK(std::abs(padded.width - (small.width + 2.f * pad)) < 1.f);
   CHECK(std::abs(padded.height - (small.height + 2.f * pad)) < 1.f);
 }
@@ -174,9 +161,6 @@ TEST(fixed_button_child_sits_at_the_corner_it_was_put_in) {
 }
 
 TEST(dropdown_is_the_width_it_states) {
-  // The fallout in one number: the trigger is children(200), and the unasked
-  // padding was added on top of the 200, so a default dropdown came out
-  // 228 wide in a 640-tall window and wider still in a taller one.
   ImmTestHarness h;
   h.begin_frame();
   std::vector<std::string> options = {"Medium", "Large"};
@@ -184,7 +168,6 @@ TEST(dropdown_is_the_width_it_states) {
   auto drop = dropdown(h.context(), mk(h.root(), 0), options, index,
                        ComponentConfig{}.with_debug_name("drop"));
   h.layout_only();
-  printf("  default dropdown: %.1f wide\n", drop.cmp().rect().width);
   CHECK(std::abs(drop.cmp().rect().width - 200.f) < 1.f);
 }
 

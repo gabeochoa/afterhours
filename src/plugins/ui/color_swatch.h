@@ -59,11 +59,6 @@ inline float row_height(HasUIContext auto &ctx, const ComponentConfig &config) {
   return std::max(px, 28.f * static_cast<float>(px <= 0.f));
 }
 
-// What the button will actually be padded by, in the order init decides
-// it: this config, a registered Button default, then the Spacing::sm
-// pad_button_if_unset is about to give it. The caller's own padding used to
-// be missing from this list, so a swatch padded by hand put its chip in one
-// place and its hex in another.
 inline float button_pad(HasUIContext auto &ctx, const ComponentConfig &config,
                         Axis axis) {
   Size pad = spacing_to_size(Spacing::sm);
@@ -639,9 +634,6 @@ ElementResult color_swatch_button(HasUIContext auto &ctx, EntityParent ep_pair,
   const float chip_h = std::max(10.f, item_h - 12.f);
 
   ComponentConfig btn_config(config);
-  // The chip is an absolute child at the content box's corner and the hex
-  // is inset past it, so the padding both were measured against has to be
-  // asked for now that a button does not carry it by default.
   detail::pad_button_if_unset(btn_config);
   auto btn = button(ctx, ep_pair,
                     btn_config
