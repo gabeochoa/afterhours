@@ -418,10 +418,7 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
   window_manager::Resolution resolution;
   bool only_if_invalidated = false;
 
-  // Pass snapshot, taken in once() before any root runs. The gated pass
-  // decides from the snapshot, not from live staleness: acknowledging the
-  // generation as each root finished used to clear the stale flag after
-  // the first root and skip every later one.
+  // Snapshot: live ack would skip later roots.
   bool pass_stale = false;
   bool pass_full = false;
   bool pass_blocked = false;
@@ -439,8 +436,7 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
     pass_stale = layout_is_stale();
     pass_target = layout_generation();
     pass_full = full_layout_pending_storage();
-    // Consumed by this pass; after() restores it if the pass could not run.
-    // An invalidation raised while roots run sets it again for the next pass.
+    // Restored if blocked; mid-pass invalidation sets again.
     full_layout_pending_storage() = false;
     pass_blocked = false;
   }
@@ -461,8 +457,6 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
     const Theme &theme = imm::ThemeDefaults::get().theme;
     float ui_scale = theme.ui_scale;
 
-    // Outermost dirty widgets only: a dirty ancestor's subtree layout
-    // already lays out its dirty descendants.
     std::vector<UIComponent *> dirty;
     const std::function<void(UIComponent &, bool)> collect =
         [&](UIComponent &w, bool ancestor_dirty) {
@@ -477,9 +471,7 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
           }
         };
     collect(cmp, false);
-    // Scoped is sound only when the dirty set is the whole change set:
-    // every layout-affecting setter marks size_dirty, and a scope-less
-    // invalidation (pass_full) refuses the shortcut outright.
+    // Scoped only if dirty set is whole change set.
     bool scoped = !pass_full && cmp.laid_out && !dirty.empty();
     for (UIComponent *w : dirty)
       scoped = scoped && w->absolute;
@@ -496,7 +488,6 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
         AutoLayout::autolayout_subtree(*w, resolution, cache->components, enable_grid,
                                        ui_scale, theme.text_inset.x * ui_scale,
                                        theme.text_scale);
-        // Clear only what this pass actually laid out.
         clear(*w);
       }
     } else {
@@ -512,14 +503,11 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
     if (only_if_invalidated && !pass_stale)
       return;
     if (pass_blocked) {
-      // No root laid out: owe the same generation, in full, next pass.
       if (pass_full)
         full_layout_pending_storage() = true;
       return;
     }
-    // One acknowledgement for the whole pass, after the last root. An
-    // invalidation raised while roots ran (only measure callbacks run
-    // there) still reads stale unless it collapsed into pass_target.
+    // Mid-pass invalidation may still read stale.
     laid_out_generation_storage() =
         std::max(laid_out_generation_storage(), pass_target);
   }

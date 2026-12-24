@@ -1,4 +1,3 @@
-
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/ui/systems.h>
 #include <afterhours/src/plugins/ui/utilities.h>
@@ -9,14 +8,8 @@ using namespace afterhours::ui::imm;
 using ui_test::ImmTestHarness;
 using ui_test::TestInputAction;
 
-// These tests drive the real utilities wiring (make_layout_systems /
-// make_post_layout_systems through run_systems_on_ui_entities), not a
-// hand-rolled pair of RunAutoLayout calls: the gated pass, its scroll
-// re-measure, and its generation acknowledgement only exist in that wiring.
 
-// The harness context entity dies with the harness, so its singleton
-// registration must not outlive the test: a stale registration makes the
-// next registerSingleton fail and leaves systems reading a dead context.
+// Singleton must not outlive harness.
 struct ContextSingleton {
   explicit ContextSingleton(ImmTestHarness &h) {
     EntityHelper::registerSingleton<UIContext<TestInputAction>>(
@@ -89,14 +82,11 @@ TEST(gated_pass_relayouts_every_root) {
   CHECK_APPROX(second.b.cmp().rect().y, 50.f);
   CHECK(!layout_is_stale());
 
-  // Post-layout mutation on both roots. Whichever root the gated pass
-  // visits first must not acknowledge the generation for the other.
   first.a.cmp().set_desired_height(pixels(90));
   first.a.cmp().invalidate_layout();
   second.a.cmp().set_desired_height(pixels(90));
   second.a.cmp().invalidate_layout();
   CHECK(layout_is_stale());
-  // Repeated invalidations collapse into the one outstanding generation.
   CHECK(layout_generation() == laid_out_generation() + 1);
 
   run_post_layout_phase();
@@ -113,8 +103,6 @@ TEST(no_invalidate_defers_until_scope_less_invalidate) {
   auto pair = build_flow_pair(h, h.root(), 0);
 
   run_layout_phase();
-  // A setter marks size_dirty, but dirty alone does not owe a generation:
-  // the gated pass stays a no-op and the stale signal stays clear.
   pair.a.cmp().set_desired_height(pixels(90));
   CHECK(pair.a.cmp().size_dirty);
   run_post_layout_phase();
@@ -158,9 +146,6 @@ TEST(setter_change_cannot_hide_behind_scoped_absolute) {
   run_layout_phase();
   CHECK_APPROX(scene.c.cmp().rect().y, 80.f);
 
-  // Flow sibling grows through a setter, absolute overlay invalidates.
-  // The scoped fast path (all dirty absolute) must not run: the setter
-  // marked the flow widget dirty, so the dirty set is not all-absolute.
   scene.b.cmp().set_desired_height(pixels(90));
   scene.overlay.cmp().invalidate_layout();
   run_post_layout_phase();
@@ -176,10 +161,6 @@ TEST(scope_less_invalidate_forces_full_layout) {
   run_layout_phase();
   CHECK_APPROX(scene.c.cmp().rect().y, 80.f);
 
-  // Direct field write: no setter, no dirty mark on the flow widget. The
-  // only dirty widget is the absolute overlay, so a scoped pass would
-  // miss the flow change and still mark the frame fresh. The scope-less
-  // invalidation must refuse the shortcut.
   scene.b.cmp().desired[Axis::Y] = pixels(90);
   scene.overlay.cmp().invalidate_layout();
   invalidate_layout();
@@ -208,8 +189,6 @@ TEST(gated_relayout_remeasures_scroll_views_same_frame) {
   sv.scroll_target.y = 250.f;
   sv.last_eased_offset.y = 250.f;
 
-  // Content shrinks post-layout; the gated relayout must re-measure and
-  // clamp before render, not leave the offset past the new extent.
   rows[0].cmp().set_desired_height(pixels(10));
   rows[0].cmp().invalidate_layout();
   run_post_layout_phase();
