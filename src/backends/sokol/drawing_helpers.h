@@ -1257,9 +1257,6 @@ inline sgl_context sgl_context_for(sg_pixel_format color_fmt,
       return {id};
 
   sgl_context_desc_t ctx_desc{};
-  // The configured sizes, not sokol-gl's defaults: an offscreen context was
-  // a quarter of the window's buffer, so a headless frame overran where the
-  // same frame in a window did not.
   ctx_desc.max_vertices = graphics::metal_detail::g_draw_buffer_vertices;
   ctx_desc.max_commands = graphics::metal_detail::g_draw_buffer_commands;
   ctx_desc.color_format = color_fmt;
@@ -1704,8 +1701,6 @@ fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
     }
     state.ready = true;
   }
-  // A flush, not a draw: what is recorded has to land before this quad, and
-  // what is recorded after it must not redraw it.
   graphics::metal_detail::draw_queued(true);
   sg_apply_pipeline(state.pip);
   sg_bindings bind{};
@@ -2595,8 +2590,6 @@ inline void backend_normal3f(float, float, float) {}
 inline void backend_set_draw_texture(TextureType texture) {
   sgl_texture({texture.view_id}, {texture.sampler_id});
 }
-// A flush that frees the buffer. This used to end the primitive and reopen
-// it, which frees nothing, and only inside a primitive at that.
 inline void backend_flush_draw_batch() {
   if (!backend_in_begin()) {
     graphics::metal_detail::draw_queued(true);
@@ -2609,9 +2602,7 @@ inline void backend_flush_draw_batch() {
   backend_begin_draw(mode);
 }
 inline bool backend_check_draw_batch_limit(int vertices) {
-  // What sokol-gl actually holds, not only what came through vertex2f: the
-  // UI's fills and fontstash glyphs write to it directly, so a counter here
-  // was answering about a fraction of the frame.
+  // Sokol counts every draw; batch_vertices only saw vertex2f.
   if (!graphics::metal_detail::g_sgl_ready ||
       vertices <= sgl_max_vertices() - sgl_num_vertices())
     return false;

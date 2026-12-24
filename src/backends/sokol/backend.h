@@ -286,17 +286,7 @@ inline void set_draw_buffer_sizes(int vertices, int commands) {
     g_draw_buffer_commands = commands;
 }
 
-// Draw what this context has recorded and free its buffers, counting it.
-//
-// Every sokol-gl draw in the backend goes through here, including the ones
-// that used to call sgl_draw() mid-pass -- switching to a render texture, a
-// textured quad -- because sgl_draw() rewinds nothing: recording more after
-// it redraws the old commands from a vertex buffer that was uploaded once
-// and never updated. A flush is what those sites meant.
-//
-// Fontstash first, always: glyph quads recorded this segment point into an
-// atlas whose new glyphs are still on the CPU, and end_drawing used to be
-// the only place that uploaded them.
+// sgl_draw() rewinds nothing; flush fontstash first so new glyphs upload.
 inline bool draw_queued(bool flushed) {
   if (!g_sgl_ready)
     return false;
@@ -311,8 +301,6 @@ inline bool draw_queued(bool flushed) {
   const auto vertices = static_cast<std::uint64_t>(sgl_num_vertices());
   const auto commands = static_cast<std::uint64_t>(sgl_num_commands());
   const auto uniforms = static_cast<std::uint64_t>(sgl_num_uniforms());
-  const int max_vertices = sgl_max_vertices();
-  const int max_commands = sgl_max_commands();
   if (g_fons_ctx)
     sfons_flush(g_fons_ctx);
   if (!sgl_flush())
@@ -322,19 +310,10 @@ inline bool draw_queued(bool flushed) {
   stats.uniforms += uniforms;
   stats.segments++;
   stats.flushes += flushed ? 1 : 0;
-  stats.max_vertices = max_vertices;
-  stats.max_commands = max_commands;
   return true;
 }
 
-// Asked before every primitive, by sokol-gl itself, which is the one place
-// that sees every draw -- the helpers here, fontstash glyphs, a consumer
-// calling sokol-gl directly -- in time to do something about it. The room
-// left is for the primitive about to be recorded, whose size nobody has said
-// yet: a long text line is a few thousand vertices and a rounded rectangle a
-// few hundred, so a whole primitive bigger than the room can still overrun,
-// and one bigger than the buffer still does not fit at all. Both are in the
-// stats rather than silent.
+// Begin callback: the next primitive's size isn't known, so room is a guess.
 inline void make_draw_room() {
   if (!g_pass_active || !g_sgl_ready || sgl_num_vertices() == 0)
     return;

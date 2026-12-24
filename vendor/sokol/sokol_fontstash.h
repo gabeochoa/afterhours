@@ -2204,11 +2204,7 @@ typedef struct _sfons_t {
     sg_sampler smp;
     int cur_width, cur_height;
     bool img_dirty;
-    /* AFTERHOURS LOCAL PATCH (hanabi #652): one atlas image per flushed
-       segment of a frame. sg_update_image() is once per image per
-       sokol-gfx frame, so uploading the glyphs a segment recorded and then
-       recording glyphs the atlas has never held needs another image, not
-       another upload. Retained, and reused from the first after a commit. */
+    /* AFTERHOURS LOCAL PATCH: one atlas per segment (one image update/frame). */
     sg_image* imgs;
     sg_view* tex_views;
     int img_count;
@@ -2283,7 +2279,6 @@ static void _sfons_destroy_atlases(_sfons_t* sfons) {
     sfons->tex_view.id = SG_INVALID_ID;
 }
 
-/* A commit is what makes the first atlas writable again. */
 static void _sfons_commit_listener(void* userdata) {
     _sfons_t* sfons = (_sfons_t*) userdata;
     sfons->img_updated = false;
@@ -2413,8 +2408,6 @@ static int _sfons_render_create(void* user_ptr, int width, int height) {
     }
 
     // create or re-create font atlas image and texture view
-    /* AFTERHOURS LOCAL PATCH: every segment's atlas, since a resize makes
-       them all the wrong size. */
     _sfons_destroy_atlases(sfons);
     sfons->img_updated = false;
     sfons->cur_width = width;
@@ -2442,9 +2435,7 @@ static void _sfons_render_update(void* user_ptr, int* rect, const unsigned char*
     sfons->img_dirty = true;
 }
 
-/* AFTERHOURS LOCAL PATCH: the atlas a segment will bind, made when a
-   segment actually records text rather than at the end of every frame that
-   uploaded glyphs. */
+/* AFTERHOURS LOCAL PATCH */
 static void _sfons_ensure_atlas(_sfons_t* sfons) {
     if (!sfons->img_updated) {
         return;
@@ -2558,10 +2549,6 @@ SOKOL_API_IMPL void sfons_flush(FONScontext* ctx) {
         data.mip_levels[0].ptr = ctx->texData;
         data.mip_levels[0].size = (size_t) (sfons->cur_width * sfons->cur_height);
         sg_update_image(sfons->img, &data);
-        /* AFTERHOURS LOCAL PATCH: that image has had its one update this
-           frame, and the commands recorded against it keep it. Whatever is
-           recorded next binds the next atlas, so glyphs rasterised later in
-           the frame have somewhere to be uploaded to. */
         sfons->img_updated = true;
     }
 }

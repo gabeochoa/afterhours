@@ -847,27 +847,8 @@ SOKOL_GL_API_DECL sgl_context sgl_default_context(void);
 SOKOL_GL_API_DECL int sgl_num_vertices(void);
 SOKOL_GL_API_DECL int sgl_num_commands(void);
 
-/* AFTERHOURS LOCAL PATCH (hanabi #652): a flush that frees the buffers, and
-   the counts and capacities a caller needs to ask for one in time.
-
-   sgl_draw() does not rewind anything, whatever the prose above says: the
-   rewind is a sokol-gfx commit listener, and the vertex buffer is uploaded
-   once per frame_id, so drawing mid-pass and recording more redraws the old
-   commands from a buffer that was never updated. sg_update_buffer() is also
-   once per buffer per sokol-gfx frame, which is why a flush needs another
-   vertex buffer rather than another upload into this one.
-
-   sgl_flush() renders what is recorded, rewinds the CPU buffers and moves
-   to the next vertex buffer, keeping matrices, pipeline, texture and colour
-   state. The pass keeps the scissor and viewport the drawn commands applied.
-   It refuses inside sgl_begin, with nothing recorded, and where commands
-   belong to a layer other than 0, since drawing those here would reorder
-   them. Errors are cleared with the buffers, so read sgl_error() first.
-
-   sgl_set_begin_callback() is called at the top of every sgl_begin_*, before
-   the primitive starts, which is the one place that sees every draw a
-   caller makes -- its own helpers, fontstash, direct sokol-gl -- in time to
-   flush. The callback must not begin a primitive. */
+/* AFTERHOURS LOCAL PATCH: sgl_flush() frees buffers, sgl_draw() doesn't; read sgl_error() first. */
+/* It refuses inside a primitive or on non-zero layers; the begin callback mustn't begin one. */
 SOKOL_GL_API_DECL int sgl_num_uniforms(void);
 SOKOL_GL_API_DECL int sgl_max_vertices(void);
 SOKOL_GL_API_DECL int sgl_max_commands(void);
@@ -3056,8 +3037,7 @@ typedef struct {
 
     /* sokol-gfx resources */
     sg_buffer vbuf;
-    /* AFTERHOURS LOCAL PATCH: one vertex buffer per flushed segment of a
-       frame, retained and reused from the first again after a commit. */
+    /* AFTERHOURS LOCAL PATCH: one vertex buffer per flushed segment. */
     sg_buffer* vbufs;
     int vbuf_count;
     int vbuf_cap;
@@ -3519,8 +3499,7 @@ static sgl_context_desc_t _sgl_context_desc_defaults(const sgl_context_desc_t* d
 static void _sgl_identity(_sgl_matrix_t*);
 static sg_commit_listener _sgl_make_commit_listener(_sgl_context_t* ctx);
 
-/* AFTERHOURS LOCAL PATCH: the vertex buffer creation the first segment and
-   every flushed one after it share. */
+/* AFTERHOURS LOCAL PATCH */
 static sg_buffer _sgl_make_vertex_buffer(_sgl_context_t* ctx) {
     sg_buffer_desc vbuf_desc;
     _sgl_clear(&vbuf_desc, sizeof(vbuf_desc));
@@ -3642,9 +3621,7 @@ static int _sgl_num_commands(_sgl_context_t* ctx) {
     return ctx->commands.next;
 }
 
-/* AFTERHOURS LOCAL PATCH: a flushed segment's successor is made when
-   something is actually recorded into it, so an ordinary frame that ends
-   with a flush does not allocate a second vertex buffer to look at. */
+/* AFTERHOURS LOCAL PATCH */
 static void _sgl_ensure_vertex_buffer(_sgl_context_t* ctx) {
     if (ctx->vbuf_index < ctx->vbuf_count) {
         return;
@@ -3664,8 +3641,6 @@ static void _sgl_ensure_vertex_buffer(_sgl_context_t* ctx) {
 }
 
 static void _sgl_begin(_sgl_context_t* ctx, _sgl_primitive_type_t mode) {
-    /* AFTERHOURS LOCAL PATCH: before the primitive, so a flush here is
-       between draws and never inside one. */
     if (_sgl.begin_cb) {
         _sgl.begin_cb();
     }
@@ -3685,8 +3660,6 @@ static void _sgl_rewind(_sgl_context_t* ctx) {
     ctx->error = _sgl_error_defaults();
     ctx->layer_id = 0;
     ctx->matrix_dirty = true;
-    /* AFTERHOURS LOCAL PATCH: a commit is what makes the first vertex buffer
-       writable again, so the segments start over from it. */
     if (ctx->vbuf_count > 0) {
         ctx->vbuf_index = 0;
         ctx->vbuf = ctx->vbufs[0];
@@ -4216,12 +4189,10 @@ static void _sgl_draw(_sgl_context_t* ctx, int layer_id) {
     }
 }
 
-/* AFTERHOURS LOCAL PATCH: see sgl_flush() in the declarations. */
+/* AFTERHOURS LOCAL PATCH */
 static bool _sgl_flush(_sgl_context_t* ctx) {
     SOKOL_ASSERT(ctx);
-    /* Vertices with no command is an overrun: sgl_end records nothing once
-       the error is set. That segment still has to be freed, or the rest of
-       the frame records into a full buffer. */
+    /* Vertices without a command means overrun; that segment still needs freeing. */
     if (ctx->in_begin || (ctx->vertices.next == 0)) {
         return false;
     }
@@ -4237,8 +4208,6 @@ static bool _sgl_flush(_sgl_context_t* ctx) {
     ctx->commands.next = 0;
     ctx->base_vertex = 0;
     ctx->error = _sgl_error_defaults();
-    /* The matrices themselves are kept; the uniform that carried them is
-       not, so the next draw records a fresh one. */
     ctx->matrix_dirty = true;
     ctx->vbuf_index++;
     if (ctx->vbuf_index < ctx->vbuf_count) {

@@ -145,19 +145,11 @@ concept ColorLike = requires(C c) {
 
 namespace afterhours::graphics {
 
-// What the frame just ended asked the immediate-mode buffer to draw, and
-// whether it took all of it. Sokol's buffers are fixed and a frame that
-// overruns one does not fail -- it drops the rest of the frame in silence, so
-// the window keeps whatever drew early and loses the chrome that draws late,
-// which no geometry assertion can see. Vertices and commands are totals
-// across every segment and pass of the frame, not the last buffer's.
-// Backends with no such buffer report zero.
+// Frame totals across segments/passes; backends without such a buffer report zero.
 struct FrameDrawStats {
   std::uint64_t vertices = 0;
   std::uint64_t commands = 0;
   std::uint64_t uniforms = 0;
-  // Segments drawn, and how many of them were flushed mid-frame to make room
-  // rather than at the end of a pass.
   int segments = 0;
   int flushes = 0;
   int max_vertices = 0;
@@ -172,7 +164,6 @@ struct FrameDrawStats {
     return vertices_full || uniforms_full || commands_full || stack_overflow ||
            stack_underflow || no_context;
   }
-  // The overrun itself, as against a matrix stack somebody unbalanced.
   [[nodiscard]] bool overran() const {
     return vertices_full || uniforms_full || commands_full;
   }
@@ -211,10 +202,7 @@ struct Config {
   // Supersample factor used when hidpi is set and there is no display to query
   // (headless capture). 2 matches a typical Retina window.
   int hidpi_scale = 2;
-  // Sokol's immediate-mode buffers, per segment. A frame that fills one is
-  // flushed and continues in another, so these say how often that happens
-  // rather than how much a frame may draw -- except for one primitive, which
-  // still has to fit. Ignored where there is no such buffer.
+  // Sokol, per segment; one primitive still has to fit in a segment.
   int draw_buffer_vertices = 1 << 18;
   int draw_buffer_commands = 1 << 16;
 };
@@ -385,7 +373,6 @@ struct RunConfig {
 
   int capture_scale = 1;
 
-  // As Config: sokol's immediate-mode buffer sizes, per segment.
   int draw_buffer_vertices = 1 << 18;
   int draw_buffer_commands = 1 << 16;
 
