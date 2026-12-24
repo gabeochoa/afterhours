@@ -275,7 +275,6 @@ struct BeginUIContextManager : System<UIContext<InputAction>> {
   virtual void for_each_with(Entity &entity, UIContext<InputAction> &context,
                              float dt) override {
     context.render_cmds.clear();
-    // Archives the frame that ended, which is the one a gate reads.
     reset_frame_counters();
     context.focus_order.clear();
     context.dt = dt;

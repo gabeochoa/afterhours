@@ -1,9 +1,3 @@
-// frame_counters_test.cpp
-// hanabi #146: "did this stay O(1) in the data?" was answered by walking the
-// UI collection after the frame, which counts survivors rather than work --
-// a widget built and discarded inside the frame was invisible to it, and a
-// frame that laid out twice looked like one that laid out once.
-
 #include "ui_test_harness.h"
 
 using namespace afterhours;
@@ -18,7 +12,6 @@ ComponentConfig box(float w = 80.f, float h = 24.f) {
       .with_custom_background(Color{40, 80, 160, 255});
 }
 
-// A clip with one child inside it and one entirely outside.
 void clipped(ImmTestHarness &h) {
   h.begin_frame();
   auto parent = div(h.context(), mk(h.root(), 0),
@@ -26,8 +19,6 @@ void clipped(ImmTestHarness &h) {
                         .with_overflow(Overflow::Hidden)
                         .with_flex_direction(FlexDirection::Column));
   div(h.context(), mk(parent.ent(), 0), box(50.f, 100.f));
-  // In the flow, below the clip: an absolute child carries modifiers, and
-  // the immediate renderer deliberately does not cull those.
   div(h.context(), mk(parent.ent(), 1), box(50.f, 20.f));
 }
 } // namespace
@@ -39,16 +30,12 @@ TEST(counters_charge_work_not_survivors) {
   for (int i = 0; i < 3; i++)
     div(h.context(), mk(h.root(), i), box());
   div(h.context(), mk(h.root(), 3), box().with_hidden(true));
-  // Built, then thrown away before layout. A collection walk after the
-  // frame cannot see this one at all.
   auto transient = div(h.context(), mk(h.root(), 4), box());
   transient.ent().cleanup = true;
   h.coll.cleanup();
 
   CHECK(frame_counters().built == 5);
   h.render();
-  // The root and the four still in the tree, hidden included: it was laid
-  // out. Three painted.
   CHECK(frame_counters().laid_out == 5);
   CHECK(frame_counters().drawn == 3);
 }
@@ -59,18 +46,13 @@ TEST(rebuilding_and_relaying_out_charge_again) {
   h.begin_frame();
   div(h.context(), mk(h.root(), 0), box());
   div(h.context(), mk(h.root(), 0), box());
-  // One entity, two builds.
   CHECK(frame_counters().built == 2);
-  // Building it twice also put it in the tree twice, so layout walks it
-  // twice a pass. Work, again, not the one entity there is.
   h.layout_only();
   CHECK(frame_counters().laid_out == 3);
   h.layout_only();
   CHECK(frame_counters().laid_out == 6);
 }
 
-// The renderers really do different work here, and the counter says so
-// rather than smoothing it over.
 TEST(clip_culling_counts_differently_in_the_two_renderers) {
   {
     ImmTestHarness h;
@@ -88,13 +70,10 @@ TEST(clip_culling_counts_differently_in_the_two_renderers) {
     h.render_batched();
     CHECK(frame_counters().built == 3);
     CHECK(frame_counters().laid_out == 4);
-    // Collected under a scissor, so collected is what it counts.
     CHECK(frame_counters().drawn == 3);
   }
 }
 
-// The gate hanabi wanted: the same work at two data sizes, as a ratio no
-// shared machine can move.
 TEST(built_is_the_scaling_gate) {
   const auto frame = [](int sessions) {
     ImmTestHarness h;
@@ -114,8 +93,6 @@ TEST(built_is_the_scaling_gate) {
   CHECK(large.drawn == small.drawn);
 }
 
-// BeginUIContextManager is the reset point, and it archives: a system that
-// gates on a frame runs after the next one has begun.
 TEST(begin_archives_the_frame_that_ended) {
   ImmTestHarness h;
   reset_frame_counters();
