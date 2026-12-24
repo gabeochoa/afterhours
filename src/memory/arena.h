@@ -257,8 +257,6 @@ public:
 
   void clear() { size_ = 0; }
 
-  // Room for at least n without another bump. The old block is abandoned in
-  // the arena, which is what an arena is for; reset() reclaims it.
   void reserve(size_t n) {
     if (n <= capacity_)
       return;
@@ -277,10 +275,7 @@ public:
   T *erase(T *first, T *last) {
     if (first < begin() || last > end() || last < first)
       return end();
-    T *tail = last;
-    T *at = first;
-    while (tail != end())
-      *at++ = std::move(*tail++);
+    T *at = std::move(last, end(), first);
     size_ = static_cast<size_t>(at - data_);
     return first;
   }

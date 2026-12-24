@@ -479,13 +479,6 @@ struct EntityQuery {
         return ents;
     }
 
-    // Materializes into caller-owned storage (not lazy). Any container of
-    // RefEntity with clear/reserve/push_back and random access: a scratch
-    // RefEntities reused every frame, a std::pmr::vector over a monotonic
-    // buffer, or an ArenaVector (see memory/query_arena.h for that spelling
-    // and which to pick). The results are reference_wrappers either way --
-    // they do not keep entities alive, so a result must not outlive the
-    // cleanup that destroys what it points at.
     template<typename Results>
     Results &gen_into(Results &scratch) const {
         run_query_into({}, scratch);

@@ -133,9 +133,6 @@ int main() {
   CHECK(scratch.capacity() >= scratch.size());
 
 
-  // Several results alive at once, sorted differently, freed together --
-  // the case one scratch vector cannot cover. Zero big allocations: the
-  // arena was paid for before counting started.
   {
     Arena frame(256 * 1024);
     begin_count();
@@ -147,19 +144,16 @@ int main() {
         }),
         frame);
     end_count();
-    printf("gen_arena(): %zu big allocs for 3 live results, %zu arena bytes\n",
-           count_big_allocs, frame.used());
+
     CHECK(count_big_allocs == 0);
     CHECK(cooks.size() == static_cast<size_t>(kCount));
     CHECK(again.size() == cooks.size() && ordered.size() == cooks.size());
     CHECK(cooks.data() != again.data());
-    // Sorting one leaves the others in query order.
     std::sort(cooks.begin(), cooks.end(), [](const Entity &a, const Entity &b) {
       return a.id > b.id;
     });
     CHECK(cooks[0].get().id > cooks[1].get().id);
     CHECK(again[0].get().id < again[1].get().id);
-    // orderBy ran inside the arena result, post-sort mods included.
     CHECK(ordered[0].get().get<Score>().value == 1);
     CHECK(ordered[ordered.size() - 1].get().get<Score>().value == kCount);
     const size_t peak = frame.used();
@@ -170,7 +164,6 @@ int main() {
     CHECK(frame.used() <= peak);
   }
 
-  // std's spelling of the same trade, through the same gen_into.
   {
     std::array<std::byte, 64 * 1024> buffer;
     std::pmr::monotonic_buffer_resource pool(buffer.data(), buffer.size(),
@@ -179,13 +172,11 @@ int main() {
     begin_count();
     EntityQuery(ec).whereHasComponent<Tag>().gen_into(results);
     end_count();
-    printf("pmr gen_into(): %zu big allocs\n", count_big_allocs);
     CHECK(count_big_allocs == 0);
     CHECK(results.size() == static_cast<size_t>(kCount));
     CHECK(ids_of(fresh).front() == results.front().get().id);
   }
 
-  // A filtered-to-nothing arena result is empty, not a dangling guess.
   {
     Arena small(4096);
     auto none = gen_arena(
@@ -197,7 +188,6 @@ int main() {
   }
 
 
-  // Post-sort filtering erases inside the arena container too.
   {
     Arena frame(64 * 1024);
     auto top = gen_arena(
