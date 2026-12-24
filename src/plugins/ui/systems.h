@@ -137,6 +137,15 @@ static inline bool in_inert_subtree(const Entity &entity) {
   return false;
 }
 
+// The explicit pointer opt-outs, in one place. ResolveHitTarget honoured
+// them from the start, but the systems that read the pointer directly didn't,
+// so a fading inert screen still scrolled and its scrollbar still dragged --
+// exactly the meaning of an opt-out changing under a caller who trusted it.
+static inline bool pointer_opted_out(const Entity &entity) {
+  return entity.has<IgnorePointerEvents>() ||
+         entity.hasTag(UITag::DrawOnly) || in_inert_subtree(entity);
+}
+
 // Nearest ancestor (not self) that can drag: it may claim a press that
 // started on a child once the pointer moves past the drag threshold.
 static inline EntityID nearest_drag_ancestor(EntityID id) {
@@ -939,8 +948,7 @@ private:
                    Hoverable>())
       return false;
     // Opted out of hit-testing entirely: the element behind it wins instead.
-    if (e.has<IgnorePointerEvents>() || e.hasTag(UITag::DrawOnly) ||
-        detail::in_inert_subtree(e))
+    if (detail::pointer_opted_out(e))
       return false;
     if (!cmp.was_rendered_to_screen)
       return false;
@@ -2210,6 +2218,8 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
               continue;
 
             Entity &child = child_opt.asE();
+            if (detail::pointer_opted_out(child))
+              continue;
             auto &child_cmp = child.get<UIComponent>();
             const RectangleType drawn =
                 detail::apply_ancestor_transform(child, child_cmp.rect());
@@ -2364,7 +2374,8 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
     if (!cmp.was_rendered_to_screen || cmp.should_hide ||
         entity.has<ShouldHide>() ||
         context->pointer_is_owned_externally() ||
-        !context->is_input_allowed(entity.id)) {
+        !context->is_input_allowed(entity.id) ||
+        detail::pointer_opted_out(entity)) {
       scroll.dragging_scrollbar = false;
       scroll.scrollbar_hovered_vertical = false;
       scroll.scrollbar_hovered_horizontal = false;
@@ -2729,7 +2740,8 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
       return;
 
     if (!context || context->pointer_is_owned_externally() ||
-        !context->is_input_allowed(entity.id))
+        !context->is_input_allowed(entity.id) ||
+        detail::pointer_opted_out(entity))
       return;
 
     const bool under_pointer =
