@@ -24,6 +24,10 @@ constexpr Color NOWRAP_BORDER = {255, 165, 0, 180};    // Orange for NoWrap
 /// - Colored borders based on FlexDirection (blue = Row, green = Column)
 /// - Orange border for NoWrap components
 /// - Red highlights for overflow situations
+/// Borders sit on the drawn pixels (final_rect). When a translate, a scale or
+/// an ancestor moved an element away from the box the solver gave it, that
+/// solved box stays behind as a dashed ghost, because the distance between
+/// the two is usually the bug you're looking at.
 template <typename InputAction>
 struct LayoutDebugOverlay : SystemWithUIContext<> {
   InputAction toggle_action;
@@ -31,7 +35,7 @@ struct LayoutDebugOverlay : SystemWithUIContext<> {
   float enableCooldown = 0.f;
   float enableCooldownReset = 0.2f;
 
-  UIContext<InputAction> *context;
+  UIContext<InputAction> *context = nullptr;
 
   LayoutDebugOverlay(InputAction toggle_kp) : toggle_action(toggle_kp) {
     this->include_derived_children = true;
@@ -91,13 +95,20 @@ struct LayoutDebugOverlay : SystemWithUIContext<> {
                    debug_colors::OVERFLOW_BORDER);
     draw_text("Overflow", legend_x + 16, legend_y, font_size,
               this->context->theme.font);
+    legend_y += font_size + 2.f;
+
+    detail::draw_layout_ghost(Rectangle{legend_x, legend_y, 12, 12},
+                              this->context->theme.font_muted);
+    draw_text("Layout (moved)", legend_x + 16, legend_y, font_size,
+              this->context->theme.font);
   }
 
   void for_each_with(Entity &entity, UIComponent &cmp, float) override {
     if (cmp.should_hide)
       return;
 
-    Rectangle rect = cmp.rect();
+    const Rectangle layout = cmp.rect();
+    Rectangle rect = final_rect(entity);
 
     // Skip very small components
     if (rect.width < 2.f || rect.height < 2.f)
@@ -123,7 +134,10 @@ struct LayoutDebugOverlay : SystemWithUIContext<> {
       border_color = debug_colors::NOWRAP_BORDER;
     }
 
-    // Check for overflow - if any child extends beyond this component
+    // Check for overflow - if any child extends beyond this component. This
+    // one stays on layout rects: it's a question about whether the solver
+    // contained the tree, and a badge deliberately translated over a panel
+    // edge shouldn't turn the panel red.
     bool has_overflow = false;
     for (EntityID child_id : cmp.children) {
       Entity &child_ent = UICollectionHolder::getEntityForIDEnforce(child_id);
@@ -135,9 +149,9 @@ struct LayoutDebugOverlay : SystemWithUIContext<> {
 
       Rectangle child_rect = child.rect();
       bool overflows_x =
-          (child_rect.x + child_rect.width) > (rect.x + rect.width + 1.f);
-      bool overflows_y =
-          (child_rect.y + child_rect.height) > (rect.y + rect.height + 1.f);
+          (child_rect.x + child_rect.width) > (layout.x + layout.width + 1.f);
+      bool overflows_y = (child_rect.y + child_rect.height) >
+                         (layout.y + layout.height + 1.f);
       if (overflows_x || overflows_y) {
         has_overflow = true;
         break;
@@ -148,7 +162,9 @@ struct LayoutDebugOverlay : SystemWithUIContext<> {
       border_color = debug_colors::OVERFLOW_BORDER;
     }
 
-    // Draw border
+    // The ghost goes down first so the solid border wins where they cross.
+    if (context && detail::rects_differ(layout, rect))
+      detail::draw_layout_ghost(layout, context->theme.font_muted);
     draw_rectangle_outline(rect, border_color, 2.0f);
 
     // Draw small direction indicator in top-left corner
