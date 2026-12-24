@@ -1,35 +1,6 @@
 #pragma once
 
-// A typed envelope over jobs::Pool, for work that can fail and deserves
-// another try: a battle request, an upload, a fetch behind a loading
-// spinner.
-//
-//   jobs::typed::Pool typed(2, 16);
-//   auto handle = typed.submit(
-//       "battle request",
-//       [](std::stop_token stop) -> jobs::typed::Result<Battle, HttpError> {
-//         ...return battle;  or  return jobs::typed::unexpected(error);
-//       },
-//       [](jobs::typed::Result<Battle, jobs::typed::Failure<HttpError>> r) {
-//         if (r) start_battle(*r); else show(r.error());
-//       },
-//       {.max_attempts = 4, .first_backoff = std::chrono::milliseconds(250)});
-//   // each frame, on the thread that made the pool:
-//   typed.pump(now);
-//   typed.drain(now);
-//
-// The delivery callback runs once, on that thread, when the job has
-// succeeded or has run out of attempts. Failures in between are the
-// envelope's problem, which is the point: a game used to retry a failed
-// battle request every frame because nothing anywhere knew the request had
-// reached a terminal state.
-//
-// jobs::Pool stays the right tool for fire-and-forget work. This header
-// only uses its public API, and it owns the pool so that a refused
-// submission can honestly say whether the queue was full or the pool is
-// gone. Nothing here dedupes by key or fences a replaced job; that is a
-// different question from whether this job's session is still alive.
-
+// Typed jobs over jobs::Pool: bounded retry, one owner-thread delivery, sessions.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -72,19 +43,15 @@ template <class E> [[nodiscard]] auto unexpected(E &&error) {
   return typed_jobs_std::unexpected(std::decay_t<E>(std::forward<E>(error)));
 }
 
-// Every state the envelope can actually see. AwaitingDelivery earns its
-// place because the work returning and the owner thread draining are
-// different moments, sometimes frames apart, and a spinner that calls both
-// of them "running" is guessing.
 enum class State {
-  Queued,             // the pool has it, no worker has entered the work
-  Running,            // a worker is inside the work function
-  AwaitingDelivery,   // the attempt finished; drain() has not seen it yet
-  WaitingToRetry,     // an attempt failed, pump() resubmits it when due
-  Succeeded,          // delivered, once
-  Failed,             // out of attempts, delivered once with the last error
-  Cancelled,          // cancelled, or shut down; nothing will be delivered
-  DroppedStaleSession // its session ended, so the result was dropped
+  Queued,
+  Running,
+  AwaitingDelivery,
+  WaitingToRetry,
+  Succeeded,
+  Failed,
+  Cancelled,
+  DroppedStaleSession
 };
 
 [[nodiscard]] inline const char *state_name(State state) {
@@ -107,22 +74,16 @@ enum class State {
 }
 
 struct RetryPolicy {
-  int max_attempts = 1; // the first try counts, so 1 means no retries
+  int max_attempts = 1; // 1 means no retries
   std::chrono::milliseconds first_backoff{250};
   double backoff_multiplier = 2.0;
   std::chrono::milliseconds max_backoff{30'000};
 
-  // The work's own errors are always retryable up to the bound. A throw is
-  // not, by default, because a throw reaching here usually means the code
-  // is wrong rather than the network, and retrying a bug four times only
-  // delays the log line. Turn this on when the thing being called throws
-  // for ordinary transient reasons.
+  // Throws are terminal unless the callee throws for transient reasons.
   bool retry_thrown = false;
 };
 
-// How long to wait after attempt `failed_attempt` (1-based) failed. A pure
-// function of the policy, so a test can state the exact times and a game can
-// show the player how long the reconnect will take.
+// Wait after a 1-based attempt failed; pure, so callers can show it.
 [[nodiscard]] inline std::chrono::milliseconds
 backoff_after(const RetryPolicy &policy, int failed_attempt) {
   const double cap =
@@ -136,10 +97,7 @@ backoff_after(const RetryPolicy &policy, int failed_attempt) {
       static_cast<int64_t>(std::llround(std::min(ms, cap))));
 }
 
-// What a terminal failure carries. `error` is the work's own error from its
-// last attempt, untouched. The envelope cannot invent an E for a work
-// function that threw, so that case leaves `error` empty and puts the
-// exception's words in `thrown`.
+// A throw leaves error empty; the envelope can't invent an E.
 template <class E> struct Failure {
   std::optional<E> error;
   std::string thrown;
@@ -148,9 +106,7 @@ template <class E> struct Failure {
   [[nodiscard]] bool threw() const { return !error.has_value(); }
 };
 
-// A submission the envelope would not take. The pool's bounded queue is
-// backpressure a caller asked for, so a full queue refuses the job by name
-// rather than parking it in a second, unbounded queue behind the first one.
+// A full queue refuses by name instead of parking work without a bound.
 struct Refusal {
   enum class Kind { QueueFull, ShutDown };
   Kind kind;
@@ -158,14 +114,14 @@ struct Refusal {
 };
 
 struct DrainResult {
-  size_t delivered = 0;        // callbacks that ran
+  size_t delivered = 0;
   size_t retries_scheduled = 0;
   size_t dropped_stale = 0;
 };
 
 struct PumpResult {
   size_t resubmitted = 0;
-  size_t queue_full = 0; // due retries the pool had no room for; still waiting
+  size_t queue_full = 0;
 };
 
 namespace detail {
@@ -176,11 +132,6 @@ template <class T, class E> struct result_traits<Result<T, E>> {
   using error = E;
 };
 
-// One job, from submission to its terminal state. The envelope owns the
-// retry state here rather than in the pool, because the pool never sees a
-// job between attempts: a waiting retry holds no queue slot and no worker.
-// The handle a caller keeps points at this same block, so a job stays
-// readable after it ends and after the envelope has forgotten it.
 struct Control {
   std::string name;
   uint64_t session = 0;
@@ -189,24 +140,20 @@ struct Control {
   std::atomic<State> state{State::Queued};
   std::atomic<int> attempts{0};
 
-  // Everything below belongs to the owner thread, apart from `due`, which a
-  // handle may read from wherever the UI is being built.
+  // Owner-thread only below, apart from due, which handles may read.
   mutable std::mutex mutex;
   std::optional<Time> due;
   JobId pool_id = 0;
   bool in_pool = false;
   bool waiting = false;
   int next_attempt = 1;
-  // Submits `next_attempt` to the pool; false when the queue is full.
-  // Type-erased because one envelope holds jobs of many types.
+  // False when the queue is full.
   std::function<bool()> resubmit;
 };
 
 } // namespace detail
 
-// A caller's view of one job. Copyable, and good for as long as anyone holds
-// it. It cannot cancel the job on its own, because a handle may outlive the
-// envelope and the pool inside it; Pool::cancel takes the handle instead.
+// May outlive the pool, so Pool::cancel takes the handle.
 class Handle {
   std::shared_ptr<detail::Control> control_;
 
@@ -225,14 +172,12 @@ public:
     return control_ ? control_->state.load() : State::Cancelled;
   }
   [[nodiscard]] bool terminal() const { return is_terminal(state()); }
-  // Attempts a worker has actually started.
   [[nodiscard]] int attempts() const {
     return control_ ? control_->attempts.load() : 0;
   }
   [[nodiscard]] uint64_t session_generation() const {
     return control_ ? control_->session : 0;
   }
-  // When pump() will resubmit it, while it is waiting out a backoff.
   [[nodiscard]] std::optional<Time> next_attempt_at() const {
     if (!control_) return std::nullopt;
     std::lock_guard lock(control_->mutex);
@@ -268,8 +213,6 @@ class Pool {
     control.due.reset();
   }
 
-  // Ends a job without delivering it, and releases the work and delivery
-  // captures the envelope was holding for a retry that will not happen.
   static void end(detail::Control &control, State state) {
     control.waiting = false;
     control.in_pool = false;
@@ -287,18 +230,12 @@ public:
 
   [[nodiscard]] uint64_t session_generation() const { return session_; }
   [[nodiscard]] size_t waiting_to_retry() const {
-    size_t waiting = 0;
-    for (const auto &control : live_)
-      if (control->waiting) waiting++;
-    return waiting;
+    return static_cast<size_t>(std::count_if(
+        live_.begin(), live_.end(),
+        [](const auto &control) { return control->waiting; }));
   }
 
-  // Moves to a new session: the player logged out, the level unloaded, the
-  // world was replaced. Jobs still in the pool keep their old stamp and
-  // drain() drops their results by name, because the work may already be
-  // finished and only the delivery is dangerous. A job waiting out a
-  // backoff is different; nothing has run, so it is dropped here rather
-  // than sent to the network on behalf of a session nobody is in.
+  // Pending retries drop here; in-pool results drop at drain.
   uint64_t begin_new_session() {
     require_owner("begin_new_session");
     if (shut_down_) return session_;
@@ -314,10 +251,7 @@ public:
     return session_;
   }
 
-  // `work(stop_token)` runs on a worker and returns Result<T, E>.
-  // `deliver(Result<T, Failure<E>>)` runs once, on the owner thread in
-  // drain(), when the job succeeds or runs out of attempts. A cancelled or
-  // stale job delivers nothing, and the handle says which of those it was.
+  // deliver runs once on the owner thread; cancelled/stale jobs get nothing.
   template <class Work, class Deliver>
   Result<Handle, Refusal> submit(std::string name, Work work, Deliver deliver,
                                  RetryPolicy policy = {},
@@ -342,7 +276,6 @@ public:
 
     struct Attempt {
       int number;
-      // Empty when the job was cancelled before the work could start.
       std::optional<Result<T, Failure<E>>> result;
     };
     auto work_ptr = std::make_shared<Work>(std::move(work));
@@ -354,8 +287,7 @@ public:
       if (!control) return false;
       const int number = control->next_attempt;
       const bool was_waiting = control->waiting;
-      // Queued before the pool sees it, because a free worker can enter the
-      // work and move the state on before submit() has even returned.
+      // Queued first: a free worker can start before submit() returns.
       control->state = State::Queued;
 
       auto id = pool_.submit(
@@ -363,7 +295,7 @@ public:
             auto expected = State::Queued;
             if (!control->state.compare_exchange_strong(expected,
                                                         State::Running))
-              return {number, std::nullopt}; // cancelled in the gap
+              return {number, std::nullopt};
             control->attempts = number;
             Attempt attempt{number, std::nullopt};
             const auto run = [&] {
@@ -389,8 +321,7 @@ public:
 #else
             run();
 #endif
-            // Only from Running: a job cancelled while it ran stays
-            // cancelled, and the pool will drop this result anyway.
+            // Compare-exchange so a job cancelled mid-run stays cancelled.
             expected = State::Running;
             control->state.compare_exchange_strong(
                 expected, State::AwaitingDelivery);
@@ -431,8 +362,7 @@ public:
           control->priority);
 
       if (!id) {
-        // The retry is not lost and has not spent an attempt. It keeps its
-        // due time, so the next pump() tries again.
+        // The retry keeps its due time and its unspent attempt.
         control->waiting = was_waiting;
         control->state = was_waiting ? State::WaitingToRetry : State::Queued;
         return false;
@@ -451,10 +381,7 @@ public:
     return Handle(std::move(control));
   }
 
-  // Ends the job wherever it is. A waiting retry is forgotten, queued and
-  // finished work comes out of the pool, and a running worker sees its stop
-  // token. Cancelled is a promise that nothing will be delivered, not proof
-  // that the worker has stopped; only shutdown() waits for that.
+  // Promises no delivery, not that the worker stopped; shutdown waits.
   void cancel(const Handle &handle) {
     require_owner("cancel");
     auto control = handle.control_;
@@ -466,9 +393,7 @@ public:
     prune();
   }
 
-  // Delivers finished attempts. `now` is when a failure is considered to
-  // have happened, so a backoff is measured from the frame that saw it.
-  // A callback may submit, cancel, or pump, but it may not drain again.
+  // Backoff runs from now; callbacks may submit/cancel/pump, not drain.
   DrainResult drain(Time now) {
     require_owner("drain");
     if (draining_) {
@@ -485,9 +410,6 @@ public:
   }
   DrainResult drain() { return drain(std::chrono::steady_clock::now()); }
 
-  // Resubmits every retry that is due. Call it once a frame with the frame's
-  // time; there is no sleeping thread behind it, which is what makes the
-  // backoff times exact in a test and free in a game that is paused.
   PumpResult pump(Time now) {
     require_owner("pump");
     PumpResult result;
@@ -509,9 +431,7 @@ public:
   }
   PumpResult pump() { return pump(std::chrono::steady_clock::now()); }
 
-  // Pending retries are cancelled rather than rushed out, and every live
-  // handle ends cancelled, including one whose work had already finished
-  // undrained. Then the pool stops its workers and joins them.
+  // Every live handle ends cancelled, undrained results included.
   void shutdown() {
     if (shut_down_) return;
     require_owner("shutdown");

@@ -1,11 +1,3 @@
-// typed_jobs_test.cpp
-// The typed envelope over jobs::Pool: state a caller can read, a bounded
-// retry with an exact backoff, and results dropped when their session ends.
-//
-// Workers are held on gates and time is a value the test passes to pump()
-// and drain(), so nothing here sleeps to synchronise and every backoff time
-// can be stated to the millisecond.
-
 #include <afterhours/src/plugins/typed_jobs.h>
 
 #include <atomic>
@@ -35,13 +27,9 @@ static void check(bool cond, const std::string &what) {
   }
 }
 
-// The test's clock. Jobs measure backoff from the drain() that saw a
-// failure, so a run starts at at(0) and steps by hand.
 static typed::Time at(int64_t ms) { return typed::Time{} + milliseconds(ms); }
 
-// Holds a worker still until the test lets it go, or until its stop token
-// fires. The stop callback takes the mutex, because a notify that races the
-// predicate check is a wakeup nobody receives.
+// The stop callback takes the mutex, or a notify can race the predicate check.
 struct Gate {
   std::mutex mutex;
   std::condition_variable changed;
@@ -80,8 +68,6 @@ struct Gate {
   }
 };
 
-// State lives in an atomic the worker writes, so the test waits on the value
-// itself rather than on a duration it hopes was long enough.
 static bool wait_for_state(const typed::Handle &handle, typed::State wanted) {
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -92,11 +78,7 @@ static bool wait_for_state(const typed::Handle &handle, typed::State wanted) {
   return true;
 }
 
-// A worker marks its attempt finished just before the pool puts it in the
-// mailbox, so one drain() is not guaranteed to see an attempt the state
-// already shows. The test drains until the attempts it is waiting for have
-// landed, always passing the same time, which keeps every backoff measured
-// from the moment the test chose.
+// State flips before the mailbox sees the attempt, so one drain may miss it.
 static typed::DrainResult drain_until(typed::Pool &pool, typed::Time now,
                                       size_t attempts) {
   typed::DrainResult total;
@@ -114,6 +96,17 @@ static typed::DrainResult drain_until(typed::Pool &pool, typed::Time now,
     std::this_thread::yield();
   }
   return total;
+}
+
+static void await_delivery(const typed::Handle &handle, const char *what) {
+  check(wait_for_state(handle, typed::State::AwaitingDelivery), what);
+}
+
+static typed::DrainResult settle(typed::Pool &pool,
+                                 const typed::Handle &handle, typed::Time now,
+                                 const char *what, size_t attempts = 1) {
+  await_delivery(handle, what);
+  return drain_until(pool, now, attempts);
 }
 
 struct Http {
@@ -158,7 +151,7 @@ static void states_in_order() {
         if (result) value = *result;
       });
   check(job.has_value(), "a job with room in the queue is accepted");
-  seen.push_back(job->state()); // the only worker is busy, so this is queued
+  seen.push_back(job->state());
   check(job->name() == "battle request", "the handle carries the name");
   check(job->attempts() == 0, "a queued job has started no attempts");
   check(!job->terminal(), "a queued job is not terminal");
@@ -171,8 +164,7 @@ static void states_in_order() {
   check(delivered == 0, "nothing is delivered while the work runs");
 
   gate.release();
-  check(wait_for_state(*job, typed::State::AwaitingDelivery),
-        "a finished attempt waits for the owner thread");
+  await_delivery(*job, "a finished attempt waits for the owner thread");
   seen.push_back(job->state());
   check(delivered == 0, "finishing the work is not delivering it");
 
@@ -208,8 +200,7 @@ static void retry_succeeds_on_a_later_attempt() {
       },
       retries(4));
 
-  check(wait_for_state(*job, typed::State::AwaitingDelivery), "attempt 1 ends");
-  auto drained = drain_until(pool, at(0), 1);
+  auto drained = settle(pool, *job, at(0), "attempt 1 ends");
   check(drained.delivered == 0 && drained.retries_scheduled == 1,
         "a failure with attempts left is scheduled, not delivered");
   check(job->state() == typed::State::WaitingToRetry,
@@ -224,15 +215,13 @@ static void retry_succeeds_on_a_later_attempt() {
   check(!job->next_attempt_at().has_value(),
         "a resubmitted job is not waiting for anything");
 
-  check(wait_for_state(*job, typed::State::AwaitingDelivery), "attempt 2 ends");
-  drain_until(pool, at(100), 1);
+  settle(pool, *job, at(100), "attempt 2 ends");
   check(job->next_attempt_at() == at(300),
         "the second backoff is double the first");
   check(pool.pump(at(299)).resubmitted == 0, "still early");
   check(pool.pump(at(300)).resubmitted == 1, "attempt 3 goes out");
 
-  check(wait_for_state(*job, typed::State::AwaitingDelivery), "attempt 3 ends");
-  drained = drain_until(pool, at(300), 1);
+  drained = settle(pool, *job, at(300), "attempt 3 ends");
   check(job->state() == typed::State::Succeeded, "the third attempt wins");
   check(drained.delivered == 1 && delivered == 1 && value == 7,
         "one delivery, with the successful value");
@@ -278,14 +267,11 @@ static void retries_run_out_with_the_last_error() {
       },
       retries(4));
 
-  // 0 -> 100 -> 300 -> 550, where the last gap is the cap rather than 400.
   const int64_t schedule[] = {0, 100, 300, 550};
   for (int i = 0; i < 4; i++) {
     if (i > 0)
       check(pool.pump(at(schedule[i])).resubmitted == 1, "the retry goes out");
-    check(wait_for_state(*job, typed::State::AwaitingDelivery),
-          "the attempt ends");
-    drain_until(pool, at(schedule[i]), 1);
+    settle(pool, *job, at(schedule[i]), "the attempt ends");
     if (i < 3)
       check(job->next_attempt_at() == at(schedule[i + 1]),
             "the next attempt is due exactly when the policy says");
@@ -320,10 +306,8 @@ static void stale_sessions_are_dropped() {
   check(pool.begin_new_session() == 2, "the session moves on");
   check(pool.session_generation() == 2, "and the pool agrees");
   gate.release();
-  check(wait_for_state(*job, typed::State::AwaitingDelivery),
-        "the dead session's work still finishes");
-
-  const auto drained = drain_until(pool, at(0), 1);
+  const auto drained =
+      settle(pool, *job, at(0), "the dead session's work still finishes");
   check(drained.dropped_stale == 1 && drained.delivered == 0,
         "the result is dropped at delivery");
   check(delivered == 0, "the callback never ran");
@@ -336,12 +320,9 @@ static void stale_sessions_are_dropped() {
       "next battle", [](std::stop_token) -> IntResult { return 2; },
       [&](Delivered) { delivered++; });
   check(fresh->session_generation() == 2, "new work gets the new stamp");
-  check(wait_for_state(*fresh, typed::State::AwaitingDelivery), "it runs");
-  drain_until(pool, at(0), 1);
+  settle(pool, *fresh, at(0), "it runs");
   check(delivered == 1, "the live session is not punished");
 
-  // A retry that has not run yet should not be sent on behalf of a session
-  // nobody is in, so it goes when the session does.
   auto waiting = pool.submit(
       "upload",
       [&](std::stop_token) -> IntResult {
@@ -349,9 +330,7 @@ static void stale_sessions_are_dropped() {
         return typed::unexpected(Http{503, 1});
       },
       [&](Delivered) { delivered++; }, retries(4));
-  check(wait_for_state(*waiting, typed::State::AwaitingDelivery),
-        "the upload fails");
-  drain_until(pool, at(0), 1);
+  settle(pool, *waiting, at(0), "the upload fails");
   check(waiting->state() == typed::State::WaitingToRetry, "a retry is pending");
   pool.begin_new_session();
   check(waiting->state() == typed::State::DroppedStaleSession,
@@ -375,8 +354,7 @@ static void cancels_wherever_the_job_is() {
         return typed::unexpected(Http{503, 1});
       },
       [&](Delivered) { delivered++; }, retries(4));
-  check(wait_for_state(*waiting, typed::State::AwaitingDelivery), "it fails");
-  drain_until(pool, at(0), 1);
+  settle(pool, *waiting, at(0), "it fails");
   check(waiting->state() == typed::State::WaitingToRetry,
         "it is waiting out its backoff");
   pool.cancel(*waiting);
@@ -407,9 +385,7 @@ static void cancels_wherever_the_job_is() {
   check(queued->state() == typed::State::Cancelled,
         "cancel while queued ends it");
   blocker_gate.release();
-  check(wait_for_state(*blocker, typed::State::AwaitingDelivery),
-        "the blocker finishes");
-  drain_until(pool, at(0), 1);
+  settle(pool, *blocker, at(0), "the blocker finishes");
   check(!queued_ran, "a job cancelled while queued never runs");
 
   auto running = pool.submit(
@@ -438,8 +414,7 @@ static void cancels_wherever_the_job_is() {
   auto finished = pool.submit("finished",
                               [](std::stop_token) -> IntResult { return 3; },
                               [&](Delivered) { delivered++; });
-  check(wait_for_state(*finished, typed::State::AwaitingDelivery),
-        "it finishes undrained");
+  await_delivery(*finished, "it finishes undrained");
   pool.cancel(*finished);
   check(finished->state() == typed::State::Cancelled,
         "cancel before delivery ends it too");
@@ -476,15 +451,12 @@ static void a_full_queue_says_so() {
   check(refused.error().name == "overflow", "naming the job it refused");
 
   gate.release();
-  check(wait_for_state(*second, typed::State::AwaitingDelivery),
-        "the queue drains");
-  drain_until(pool, at(0), 3);
+  settle(pool, *second, at(0), "the queue drains", 3);
   auto again = pool.submit("overflow",
                            [](std::stop_token) -> IntResult { return 3; },
                            [&](Delivered) { delivered++; });
   check(again.has_value(), "the caller can offer it again once there is room");
-  check(wait_for_state(*again, typed::State::AwaitingDelivery), "it runs");
-  drain_until(pool, at(0), 1);
+  settle(pool, *again, at(0), "it runs");
   check(delivered == 3, "everything accepted was delivered");
   (void)blocker;
 }
@@ -501,9 +473,7 @@ static void a_retry_waiting_for_room_is_not_lost() {
         return 9;
       },
       [&](Delivered) { delivered++; }, retries(4));
-  check(wait_for_state(*job, typed::State::AwaitingDelivery),
-        "attempt 1 fails");
-  drain_until(pool, at(0), 1);
+  settle(pool, *job, at(0), "attempt 1 fails");
   check(job->next_attempt_at() == at(100), "the retry is due at 100");
 
   auto blocker = pool.submit(
@@ -529,13 +499,10 @@ static void a_retry_waiting_for_room_is_not_lost() {
         "a full queue does not spend an attempt");
 
   gate.release();
-  check(wait_for_state(*filler, typed::State::AwaitingDelivery),
-        "room frees up");
-  drain_until(pool, at(100), 2);
+  settle(pool, *filler, at(100), "room frees up", 2);
   check(pool.pump(at(100)).resubmitted == 1,
         "the next pump sends the retry");
-  check(wait_for_state(*job, typed::State::AwaitingDelivery), "attempt 2 runs");
-  drain_until(pool, at(100), 1);
+  settle(pool, *job, at(100), "attempt 2 runs");
   check(job->state() == typed::State::Succeeded && delivered == 1,
         "and the job the queue turned away still finishes");
   (void)blocker;
@@ -562,9 +529,7 @@ static void throws_are_terminal_unless_the_policy_says_otherwise() {
         }
       },
       retries(4));
-  check(wait_for_state(*buggy, typed::State::AwaitingDelivery),
-        "a throw does not take the worker with it");
-  drain_until(pool, at(0), 1);
+  settle(pool, *buggy, at(0), "a throw does not take the worker with it");
   check(buggy->state() == typed::State::Failed && calls == 1,
         "a throw is terminal by default, whatever the bound");
   check(threw && thrown == "the parser ate a bracket",
@@ -577,9 +542,7 @@ static void throws_are_terminal_unless_the_policy_says_otherwise() {
       [&](Delivered result) {
         if (!result) thrown = result.error().thrown;
       });
-  check(wait_for_state(*odd, typed::State::AwaitingDelivery),
-        "throwing an int is survivable");
-  drain_until(pool, at(0), 1);
+  settle(pool, *odd, at(0), "throwing an int is survivable");
   check(odd->state() == typed::State::Failed && !thrown.empty(),
         "with something to read");
 
@@ -593,13 +556,11 @@ static void throws_are_terminal_unless_the_policy_says_otherwise() {
         return 5;
       },
       [](Delivered) {}, policy);
-  check(wait_for_state(*flaky, typed::State::AwaitingDelivery), "it throws");
-  drain_until(pool, at(0), 1);
+  settle(pool, *flaky, at(0), "it throws");
   check(flaky->state() == typed::State::WaitingToRetry,
         "a policy that retries throws schedules one");
   check(pool.pump(at(100)).resubmitted == 1, "the retry goes out");
-  check(wait_for_state(*flaky, typed::State::AwaitingDelivery), "it runs");
-  drain_until(pool, at(100), 1);
+  settle(pool, *flaky, at(100), "it runs");
   check(flaky->state() == typed::State::Succeeded, "and it can still succeed");
 }
 
@@ -613,8 +574,7 @@ static void shutdown_ends_everything() {
         return typed::unexpected(Http{503, 1});
       },
       [&](Delivered) { delivered++; }, retries(4));
-  check(wait_for_state(*waiting, typed::State::AwaitingDelivery), "it fails");
-  drain_until(pool, at(0), 1);
+  settle(pool, *waiting, at(0), "it fails");
 
   auto running = pool.submit(
       "long fetch",
@@ -673,25 +633,19 @@ static void many_job_types_share_one_pool() {
         if (!result && result.error().error)
           problem = std::to_string(result.error().error->status);
       });
-  check(wait_for_state(*image, typed::State::AwaitingDelivery),
-        "the image lands");
-  check(wait_for_state(*name, typed::State::AwaitingDelivery),
-        "the profile does not");
-  const auto drained = drain_until(pool, at(0), 2);
+  await_delivery(*image, "the image lands");
+  const auto drained = settle(pool, *name, at(0), "the profile does not", 2);
   check(drained.delivered == 2, "both are delivered together");
   check(pixels == 64, "a move-only result is handed over");
   check(problem == "404", "and the other job kept its own error type");
 
-  // A policy a caller filled in badly still describes a job.
   auto clamped = pool.submit(
       "clamped",
       [](std::stop_token) -> IntResult {
         return typed::unexpected(Http{500, 1});
       },
       [](Delivered) {}, typed::RetryPolicy{.max_attempts = 0});
-  check(wait_for_state(*clamped, typed::State::AwaitingDelivery),
-        "it runs once");
-  drain_until(pool, at(0), 1);
+  settle(pool, *clamped, at(0), "it runs once");
   check(clamped->state() == typed::State::Failed && clamped->attempts() == 1,
         "zero attempts means one");
 }
