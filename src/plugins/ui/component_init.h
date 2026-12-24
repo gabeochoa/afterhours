@@ -636,9 +636,7 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
       // UIComponent so the layout system can use it directly (to position
       // children correctly). Clear translate from HasUIModifiers so it
       // doesn't get applied again at render time.
-      // A move is a layout change like a resize: mark it, or readers
-      // that trust size_dirty (scoped layout, rect_now's ancestor
-      // check) treat the old position as current.
+      // Moves dirty like resizes.
       if (uic.absolute_pos_x != resolved_tx ||
           uic.absolute_pos_y != resolved_ty ||
           !(uic.absolute_offset_x.dim == config.translate_x.dim &&

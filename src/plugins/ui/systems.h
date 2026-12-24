@@ -476,17 +476,7 @@ struct RunAutoLayout : System<AutoLayoutRoot, UIComponent> {
   }
 };
 
-// Same-frame geometry: lay out on demand and answer with the rect the
-// layout pass would produce. An absolute widget whose surroundings are
-// provably current re-lays only its subtree; anything else lays out the
-// root as built so far.
-//
-// Generation contract (with the layout-generation work in #267/#271):
-// the on-demand layouts below stamp the widgets they lay out through
-// AutoLayout, and rect_now itself never advances the global laid-out
-// generation — acknowledging invalidations for every root stays
-// RunAutoLayout's job, so a rect_now on one root cannot mark another
-// root fresh or swallow a pending invalidation.
+// Never acknowledges generations; RunAutoLayout owns that.
 inline RectangleType rect_now(Entity &ent) {
   if (!ent.has<UIComponent>())
     return RectangleType{};
@@ -503,10 +493,7 @@ inline RectangleType rect_now(Entity &ent) {
   auto &coll = UICollectionHolder::get().collection;
   coll.merge_entity_arrays();
 
-  // Reuse the shared mapping cache: refresh it through the same system
-  // the layout phase runs, so entities built since the last refresh are
-  // visible, instead of hand-building a max_id mapping per call. The
-  // local fallback covers hosts that never registered the cache.
+  // Refresh shared cache; local fallback if unregistered.
   std::vector<Entity *> local_mapping;
   const std::vector<Entity *> *mapping = nullptr;
   if (auto *cache = EntityHelper::get_singleton_cmp<UIEntityMappingCache>()) {
@@ -533,15 +520,8 @@ inline RectangleType rect_now(Entity &ent) {
   const Theme &theme = imm::ThemeDefaults::get().theme;
   const bool grid = imm::UIStylingDefaults::get().enable_grid_snapping;
 
-  // The subtree shortcut is sound only when nothing that can move or
-  // resize cmp's ancestors is outstanding. A computed-size sentinel
-  // alone cannot say that: an ancestor rebuilt this frame at a new
-  // position still carries its old computed values. size_dirty is the
-  // signal — build marks it on size and absolute-position changes — so
-  // require every ancestor clean, and no dirty flow widget anywhere
-  // outside cmp's subtree (one could resize or shift an ancestor).
-  // Dirty widgets inside the subtree, and dirty absolute widgets
-  // elsewhere (out of flow, positions independent), do not block it.
+  // Sentinel insufficient: moved ancestor keeps old computed values.
+  // Dirty inside/absolute elsewhere does not block.
   bool ancestors_current = cmp.absolute && cmp.parent != -1;
   if (ancestors_current) {
     UIComponent *a = &cmp;

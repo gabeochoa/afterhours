@@ -1,4 +1,3 @@
-
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/ui/imm_layout.h>
 #include <afterhours/src/plugins/ui/systems.h>
@@ -138,10 +137,6 @@ TEST(moved_ancestor_same_frame) {
   h.layout_only();
   CHECK(rect_eq(f1, rail1.cmp().rect()));
 
-  // Pure move: same sizes, pane 100px right. The pane still carries its
-  // old computed values, so a sentinel-only ancestor check takes the
-  // subtree path and answers 664; the move must be seen as dirty and
-  // fall back to a root layout.
   auto rail2 = build(380.f);
   auto f2 = rail2.rect_now();
   CHECK_APPROX(f2.x, 764.f);
@@ -169,8 +164,6 @@ TEST(flow_sibling_growth_moves_absolute_child) {
   h.layout_only();
   CHECK(rect_eq(f1, rail1.cmp().rect()));
 
-  // The pane itself is unchanged and clean; a dirty flow sibling above
-  // it shifts it, so the subtree shortcut must not run.
   auto rail2 = build(150.f);
   auto f2 = rail2.rect_now();
   CHECK_APPROX(f2.y, 160.f);
@@ -228,8 +221,6 @@ TEST(rect_now_reuses_mapping_cache_and_clears_dirty) {
 
   auto now = rail.rect_now();
   CHECK_APPROX(now.x, 664.f);
-  // The shared cache was refreshed in place, not bypassed by a private
-  // mapping, and the widgets rect_now laid out no longer read dirty.
   CHECK(cache->components.size() > static_cast<size_t>(rail.id()));
   CHECK(cache->components[static_cast<size_t>(rail.id())] == &rail.ent());
   CHECK(!pane.cmp().size_dirty);
