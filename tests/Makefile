@@ -362,6 +362,7 @@ lighting_zones_test \
 	focus_cache_test \
 	cleanup_order_test \
 	attachment_test \
+	transform_velocity_test \
 	canonical_snapshot_test \
 	event_phases_test \
 	draw_only_test \
