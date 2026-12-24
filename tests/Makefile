@@ -429,6 +429,7 @@ lighting_zones_test \
 	text_action_names_test \
 	sizing_repro_test \
 	slider_test \
+	slider_keys_test \
 	rating_test \
 	form_binding_test \
 	split_test \
@@ -624,6 +625,7 @@ RAYLIB_TESTS := \
 	setup_test \
 	size_constraints_test \
 	slider_test \
+	slider_keys_test \
 	form_binding_test \
 	split_test \
 	stepper_test \
