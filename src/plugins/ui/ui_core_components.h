@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
 #include <optional>
 #include <set>
@@ -620,11 +621,6 @@ enum struct TextBaseline {
 
 inline constexpr float kTextScriptScale = 0.7f;
 
-inline float text_span_font_size(TextBaseline baseline, float font_size) {
-  return baseline == TextBaseline::Normal ? font_size
-                                           : font_size * kTextScriptScale;
-}
-
 struct TextSpan {
   std::string text;
   Color color;
@@ -648,6 +644,25 @@ struct TextSpan {
   // highlighted because they joined that run. An inline object takes none.
   std::optional<Color> background_color = std::nullopt;
   TextBaseline baseline = TextBaseline::Normal;
+  // Arbitrary size and shift, for the mixed line a fixed script can't
+  // express: a drop cap, a price whose cents sit small and high, a footnote
+  // marker at the size the design actually asked for.
+  //
+  // `size_scale` is a multiple of the label's resolved size rather than
+  // pixels, because the label's size already went through ui_scale, text
+  // scale and the screen, and a run pinned in pixels would stop following
+  // all three. It replaces the script scale instead of multiplying it, so
+  // a superscript at 0.5 is half the label and not half of 0.7.
+  // `baseline_shift_em` is in label ems, positive down the way y runs, so
+  // -0.3 raises a run by a little under a third of the label's size. Each
+  // overrides its half of the baseline default on its own: a big run with
+  // no shift sits on the line's baseline, and a shifted run with no scale
+  // keeps the size its baseline gave it.
+  //
+  // A scale that isn't a positive finite number, and a shift that isn't
+  // finite, count as unset. An inline object is a box, so it takes neither.
+  std::optional<float> size_scale = std::nullopt;
+  std::optional<float> baseline_shift_em = std::nullopt;
 
   [[nodiscard]] bool decorated() const {
     return underline || strikethrough;
@@ -667,7 +682,51 @@ inline bool operator==(const TextSpan &a, const TextSpan &b) {
          a.underline == b.underline && a.strikethrough == b.strikethrough &&
          a.baseline == b.baseline &&
          same_optional_color(a.decoration_color, b.decoration_color) &&
-         same_optional_color(a.background_color, b.background_color);
+         same_optional_color(a.background_color, b.background_color) &&
+         a.size_scale == b.size_scale &&
+         a.baseline_shift_em == b.baseline_shift_em;
+}
+
+// What a run actually draws at, once its own fields have had their say over
+// the script defaults. Everything that measures, wraps, cuts, sizes a box
+// or paints reads these two, so a run can't be one size to the layout and
+// another to the renderer.
+inline float text_span_size_scale(const TextSpan &span) {
+  if (span.object)
+    return 1.f;
+  if (span.size_scale && std::isfinite(*span.size_scale) &&
+      *span.size_scale > 0.f)
+    return *span.size_scale;
+  return span.baseline == TextBaseline::Normal ? 1.f : kTextScriptScale;
+}
+
+inline float text_span_baseline_shift_em(const TextSpan &span) {
+  if (span.object)
+    return 0.f;
+  if (span.baseline_shift_em && std::isfinite(*span.baseline_shift_em))
+    return *span.baseline_shift_em;
+  // The script shifts, which keep digits and capitals inside the
+  // nominal line. A caller who wants more says so.
+  switch (span.baseline) {
+  case TextBaseline::Superscript:
+    return -0.30f;
+  case TextBaseline::Subscript:
+    return 0.16f;
+  case TextBaseline::Normal:
+    break;
+  }
+  return 0.f;
+}
+
+inline float text_span_font_size(const TextSpan &span, float font_size) {
+  return font_size * text_span_size_scale(span);
+}
+
+// Ordinary text at the label's size, on the label's baseline. Such a run
+// keeps the call shapes it always had, in layout and in both renderers.
+inline bool text_span_sits_on_line(const TextSpan &span) {
+  return text_span_size_scale(span) == 1.f &&
+         text_span_baseline_shift_em(span) == 0.f;
 }
 
 struct HasThemeSnapshot : BaseComponent {

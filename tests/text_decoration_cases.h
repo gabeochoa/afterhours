@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -58,6 +59,11 @@ inline TextSpan marked(std::string text, Color color = kInk,
                        Color background = kHighlight) {
   TextSpan s{std::move(text), color};
   s.background_color = background;
+  return s;
+}
+inline TextSpan sized(std::string text, float scale, Color color = kInk) {
+  TextSpan s{std::move(text), color};
+  s.size_scale = scale;
   return s;
 }
 inline TextSpan script(std::string text, TextBaseline where,
@@ -400,6 +406,109 @@ inline void check_highlight_transform(bool batched) {
   CHECK(blended.count > 500);
 }
 
+inline void check_span_size(bool batched) {
+  // A run at twice the label, beside the label's own letters. It should be
+  // twice the ink, standing on the same baseline rather than centred
+  // against the line.
+  Frame f = render(batched, box({TextSpan{"H", kInk}, sized("H", 2.f, kScript),
+                                 TextSpan{"H", kInk}},
+                                60, 60, 700, 220, 44));
+  const Ink letters = letter_ink(f), big = script_ink(f);
+  fprintf(stderr, "        big y %d..%d h%d, letters y %d..%d h%d\n", big.top,
+          big.bottom, big.height(), letters.top, letters.bottom,
+          letters.height());
+  CHECK(big.count > 300 && letters.count > 200);
+  CHECK(big.height() > letters.height() * 1.7f);
+  CHECK(std::abs(big.bottom - letters.bottom) <= 3); // one baseline
+  CHECK(big.top < letters.top - 20);
+
+  // Half size on the same baseline, which is not a script: nothing raised
+  // it, so its foot is where the neighbours' feet are.
+  Frame small_f = render(
+      batched, box({TextSpan{"H", kInk}, sized("H", 0.5f, kScript)}, 60, 60,
+                   700, 180, 60));
+  const Ink small = script_ink(small_f), small_letters = letter_ink(small_f);
+  fprintf(stderr, "        small y %d..%d h%d, letters y %d..%d h%d\n",
+          small.top, small.bottom, small.height(), small_letters.top,
+          small_letters.bottom, small_letters.height());
+  CHECK(small.height() < small_letters.height() * 0.7f);
+  CHECK(std::abs(small.bottom - small_letters.bottom) <= 3);
+
+  // A shift on its own keeps the size. The raised run is the same ink as
+  // its neighbour, a share of the label's size higher.
+  TextSpan lifted{"H", kScript};
+  lifted.baseline_shift_em = -0.4f;
+  Frame up_f =
+      render(batched, box({TextSpan{"H", kInk}, lifted}, 60, 60, 700, 220, 60));
+  const Ink up = script_ink(up_f), up_letters = letter_ink(up_f);
+  fprintf(stderr, "        shifted y %d..%d h%d, letters y %d..%d h%d\n",
+          up.top, up.bottom, up.height(), up_letters.top, up_letters.bottom,
+          up_letters.height());
+  CHECK(std::abs(up.height() - up_letters.height()) <= 3);
+  CHECK(up_letters.top - up.top > 14 && up_letters.top - up.top < 34);
+
+  // A custom script: smaller and higher than the default one beside it,
+  // which is the whole reason the fields exist.
+  TextSpan plain_sup = script("2", TextBaseline::Superscript, kInk);
+  TextSpan custom = script("2", TextBaseline::Superscript, kScript);
+  custom.size_scale = 0.5f;
+  custom.baseline_shift_em = -0.55f;
+  Frame sup_f = render(batched,
+                       box({TextSpan{"x", kInk}, plain_sup, TextSpan{"  x", kInk},
+                            custom},
+                           60, 60, 700, 220, 60));
+  const Ink custom_ink = script_ink(sup_f);
+  CHECK(custom_ink.count > 40);
+  // Its foot is clear of the x-height it hangs over.
+  CHECK(custom_ink.bottom < letter_ink(sup_f).bottom - 25);
+}
+
+inline void check_line_growth(bool batched) {
+  // A box sized by its own text now holds a big run and the line under it.
+  // Sized to the label, the second line wouldn't have fit at all and the
+  // renderer would have dropped it whole.
+  Size text_dim;
+  text_dim.dim = Dim::Text;
+  ComponentConfig config =
+      ComponentConfig{}
+          .with_size(ComponentSize{pixels(620), text_dim})
+          .with_absolute_position(60, 60)
+          .with_corner_radius(0)
+          .with_skip_grid_snap(true)
+          .with_transparent_bg()
+          .with_styled_label({TextSpan{"H", kInk}, sized("H", 2.f, kScript),
+                              TextSpan{"\nHHHH", kRule}})
+          .with_font(UIComponent::DEFAULT_FONT, pixels(44))
+          .with_alignment(TextAlignment::Left);
+  Frame f = render(batched, config);
+  const Ink big = script_ink(f), second = rules(f), letters = letter_ink(f);
+  fprintf(stderr,
+          "        grown box big y %d..%d h%d, letters y %d..%d, second line "
+          "y %d..%d (%d px)\n",
+          big.top, big.bottom, big.height(), letters.top, letters.bottom,
+          second.top, second.bottom, second.count);
+  CHECK(big.height() > letters.height() * 1.7f); // not clipped to the box
+  CHECK(big.top >= 58);
+  CHECK(second.count > 300); // the line under it survived
+  CHECK(second.top > big.bottom);
+
+  // The same label with its rows pinned stacks at the pin instead, so the
+  // second line starts far higher and the big run overflows its row the way
+  // a fixed row height asks it to.
+  ComponentConfig pinned =
+      box({TextSpan{"H", kInk}, sized("H", 2.f, kScript),
+           TextSpan{"\nHHHH", kRule}},
+          60, 60, 620, 300, 44);
+  pinned.with_line_height(pixels(34.f));
+  Frame pin_f = render(batched, pinned);
+  const Ink pin_second = rules(pin_f), pin_letters = letter_ink(pin_f);
+  fprintf(stderr, "        line gap pinned %d, grown %d\n",
+          pin_second.top - pin_letters.top, second.top - letters.top);
+  CHECK(pin_second.count > 300);
+  CHECK(pin_second.top - pin_letters.top <
+        second.top - letters.top - 12);
+}
+
 inline void maybe_shot() {
   const char *path = std::getenv("AH_TEXT_DECORATION_SHOT");
   if (!path)
@@ -494,11 +603,57 @@ inline void maybe_highlight_shot() {
     CHECK(capture_async::save_png(*f.capture, path));
 }
 
+inline void maybe_span_size_shot() {
+  const char *path = std::getenv("AH_TEXT_SPAN_SIZE_SHOT");
+  if (!path)
+    return;
+  const Color grey{160, 166, 180, 255};
+  const Color accent{120, 190, 255, 255};
+  const Color warm{255, 190, 100, 255};
+  const Color dark{38, 34, 18, 255};
+  TextSpan drop = sized("T", 2.6f, accent);
+  TextSpan price = sized("$32", 1.9f);
+  TextSpan cents = script("99", TextBaseline::Superscript, warm);
+  cents.size_scale = 0.62f;
+  cents.baseline_shift_em = -0.72f;
+  TextSpan note = script("1", TextBaseline::Superscript, accent);
+  note.size_scale = 0.5f;
+  note.baseline_shift_em = -0.55f;
+  TextSpan small = sized("small print that still sits on the baseline", 0.66f,
+                         grey);
+  TextSpan marked_big = sized("kept", 1.5f, dark);
+  marked_big.background_color = Color{246, 205, 84, 255};
+  Frame f = render(
+      true,
+      {box({TextSpan{"Span sizes and baselines", grey}}, 70, 34, 760, 48, 28),
+       box({drop,
+            TextSpan{"he field guide says to plant after the last frost, "
+                     "when the soil has finally warmed through and the "
+                     "nights have stopped arguing about it.",
+                     kInk}},
+           70, 104, 820, 245, 37, TextOverflow::Wrap),
+       box({price, cents, TextSpan{"  for the season", kInk}}, 70, 378, 520,
+           100, 40),
+       box({TextSpan{"H", kInk}, script("2", TextBaseline::Subscript, kInk),
+            TextSpan{"O   x", kInk},
+            script("2", TextBaseline::Superscript, kInk),
+            TextSpan{"   note", kInk}, note},
+           590, 378, 320, 100, 40),
+       box({small, TextSpan{"   and ", kInk}, marked_big}, 70, 500, 820, 78,
+           36),
+       box({TextSpan{"one line grows for the run that needs it — the rest "
+                     "of the paragraph doesn't",
+                     grey}},
+           70, 584, 860, 40, 20)});
+  CHECK(f.capture.has_value());
+  if (f.capture)
+    CHECK(capture_async::save_png(*f.capture, path));
+}
+
 // --- layout arithmetic, with a measure nobody has to guess at -------------
 
 inline float mock(const std::string &s, const TextSpan &run) {
-  return static_cast<float>(s.size()) *
-         (run.baseline == TextBaseline::Normal ? 10.f : 7.f);
+  return static_cast<float>(s.size()) * 10.f * text_span_size_scale(run);
 }
 inline std::string joined(const std::vector<TextSpan> &runs) {
   std::string out;
@@ -567,7 +722,7 @@ inline void check_layout() {
   // Geometry: normal text doesn't move, scripts move by a share of the
   // label's size, and the rules sit on opposite sides of the baseline.
   const auto geom = [&](TextSpan s) {
-    const float size = text_span_font_size(s.baseline, 100.f);
+    const float size = text_span_font_size(s, 100.f);
     return text_run_geometry(s, 100.f, 120.f, 100.f, 80.f, size,
                              size * 0.8f);
   };
@@ -642,7 +797,7 @@ inline void check_highlight_layout() {
   // fills the measured part of the line; a script's band is its own size,
   // sitting where its baseline put it.
   const auto geom = [&](TextSpan s) {
-    const float size = text_span_font_size(s.baseline, 100.f);
+    const float size = text_span_font_size(s, 100.f);
     return text_run_geometry(s, 100.f, 120.f, 100.f, 80.f, size,
                              size * 0.8f);
   };
@@ -673,6 +828,165 @@ inline void check_highlight_layout() {
   CHECK(first && second && first->x + first->width == second->x);
 }
 
+inline void check_span_size_layout() {
+  using namespace afterhours::ui::detail;
+  const auto geom = [](const TextSpan &s) {
+    const float size = text_span_font_size(s, 100.f);
+    return text_run_geometry(s, 100.f, 100.f, 100.f, 80.f, size,
+                             size * 0.8f);
+  };
+  const TextSpan base{"word", kInk};
+  const TextSpan big = sized("word", 2.f);
+  TextSpan raised_big = big;
+  raised_big.baseline_shift_em = -0.5f;
+  TextSpan shifted = base;
+  shifted.baseline_shift_em = -0.5f;
+
+  // A big run sits on the line's baseline rather than centring against it,
+  // and the normal run beside it hasn't moved by a rounding error.
+  CHECK(geom(base).rect_y_offset == 0.f);
+  CHECK(geom(big).font_size == 200.f);
+  CHECK(geom(big).baseline_y == geom(base).baseline_y);
+  CHECK(geom(big).extent_y == -80.f && geom(big).extent_height == 200.f);
+  CHECK(geom(shifted).font_size == 100.f);
+  CHECK(std::abs(geom(shifted).baseline_y -
+                 (geom(base).baseline_y - 50.f)) < 0.01f);
+  CHECK(std::abs(geom(raised_big).baseline_y -
+                 (geom(base).baseline_y - 50.f)) < 0.01f);
+
+  // The line grows by what the run needs above and below, and the nominal
+  // line moves down by the part above it. Nothing big, nothing moved.
+  const auto grown = text_line_metrics({base, big}, 100.f, geom);
+  CHECK(grown.height == 200.f && grown.content_y_offset == 80.f);
+  const auto plain = text_line_metrics({base}, 100.f, geom);
+  CHECK(plain.height == 100.f && plain.content_y_offset == 0.f);
+  const auto above = text_line_metrics({base, shifted}, 100.f, geom);
+  CHECK(above.height == 150.f && above.content_y_offset == 50.f);
+  TextSpan lowered = base;
+  lowered.baseline_shift_em = 0.4f;
+  const auto below = text_line_metrics({base, lowered}, 100.f, geom);
+  CHECK(below.height == 140.f && below.content_y_offset == 0.f);
+  CHECK(text_line_metrics({}, 100.f, geom).height == 100.f);
+
+  // Rules count. A face with almost no descent puts its underline past the
+  // measured extent, and a line that clipped it wouldn't hold the run.
+  TextSpan ruled = base;
+  ruled.underline = true;
+  const auto tight = [](const TextSpan &s) {
+    return text_run_geometry(s, 100.f, 100.f, 100.f, 95.f, 100.f, 95.f);
+  };
+  CHECK(text_line_metrics({ruled}, 100.f, tight).height > 110.f);
+
+  // Scripts keep their defaults, and each field overrides its own half.
+  TextSpan sup = script("2", TextBaseline::Superscript, kInk);
+  CHECK(text_span_size_scale(sup) == 0.7f);
+  CHECK(text_span_baseline_shift_em(sup) == -0.30f);
+  sup.size_scale = 0.5f;
+  CHECK(text_span_size_scale(sup) == 0.5f); // not half of 0.7
+  CHECK(text_span_baseline_shift_em(sup) == -0.30f);
+  sup.baseline_shift_em = -0.6f;
+  CHECK(geom(sup).font_size == 50.f);
+  CHECK(std::abs(geom(sup).baseline_y - (geom(base).baseline_y - 60.f)) <
+        0.01f);
+  // Asked back onto the line is on the line, enum notwithstanding.
+  sup.size_scale = 1.f;
+  sup.baseline_shift_em = 0.f;
+  CHECK(text_span_sits_on_line(sup) && geom(sup).rect_y_offset == 0.f);
+  CHECK(same_face(sup, base) && !same_face(big, base));
+  CHECK(same_face(shifted, base)); // a shift isn't an advance
+
+  // Nonsense counts as unset, and an object takes neither field.
+  for (float bad : {0.f, -2.f, std::numeric_limits<float>::quiet_NaN(),
+                    std::numeric_limits<float>::infinity()}) {
+    TextSpan s = base;
+    s.size_scale = bad;
+    s.baseline_shift_em = std::numeric_limits<float>::quiet_NaN();
+    CHECK(text_span_size_scale(s) == 1.f);
+    CHECK(text_span_baseline_shift_em(s) == 0.f);
+  }
+  TextSpan thing = raised_big;
+  thing.object = InlineObject{"icon:coin", 1.f, "coin"};
+  CHECK(text_span_sits_on_line(thing) && geom(thing).font_size == 100.f);
+  CHECK(text_line_metrics({thing}, 100.f, geom).height == 100.f);
+
+  // Measurement believes the size everywhere it believed a script.
+  CHECK(wrap_runs_to_width({TextSpan{"aa ", kInk}, sized("bb", 2.f)}, 65.f,
+                           mock)
+            .size() == 2);
+  CHECK(wrap_runs_to_width({TextSpan{"aa bb", kInk}}, 65.f, mock).size() == 1);
+  const auto cut = ellipsize_runs({sized("abcdefgh", 2.f)}, 100.f, mock);
+  CHECK(joined(cut) == "ab...");
+  CHECK(cut.back().size_scale && *cut.back().size_scale == 2.f);
+  const auto line = wrap_runs_to_width(
+      {TextSpan{"aa", kInk}, sized("bb", 2.f), sized("cc", 2.f), shifted},
+      1e9f, mock);
+  CHECK(line.size() == 1 && line[0].size() == 3);
+  CHECK(line[0][1].text == "bbcc");
+
+  // One tall line doesn't make the paragraph's other lines tall. The
+  // geometry-less overload still answers the old uniform height.
+  const std::vector<TextSpan> para{TextSpan{"aa\n", kInk}, sized("bb", 2.f),
+                                   TextSpan{"\ncc", kInk}};
+  const auto m = measure_wrapped_runs(para, 1e9f, mock, 100.f, 100.f, geom);
+  CHECK(m.line_count == 3 && m.height == 400.f);
+  CHECK(measure_wrapped_runs(para, 1e9f, mock, 100.f, 100.f).height == 300.f);
+
+  // The memo tells sizes and shifts apart, including a scale of 1 from no
+  // scale at all, since the cached spans carry the difference back out.
+  const auto key = [&](TextSpan s) {
+    return wrap_memo::key_for({s}, 100.f, 20.f, 1.f, "f");
+  };
+  TextSpan one = base;
+  one.size_scale = 1.f;
+  TextSpan zero = base;
+  zero.baseline_shift_em = 0.f;
+  CHECK(key(base) != key(big) && key(base) != key(shifted));
+  CHECK(key(base) != key(one) && key(base) != key(zero));
+  CHECK(key(shifted) != key(lowered));
+  CHECK(base != big && base != shifted && base != one);
+
+  // Selection over grown lines: the band is the line's own height, the next
+  // line starts where it really starts, and a point well below the nominal
+  // height is still in the tall line.
+  const std::vector<TextRunLine> lines{{sized("HH", 2.f)},
+                                       {TextSpan{"cc", kInk}}};
+  const std::vector<TextLineMetrics> metrics{{200.f, 80.f}, {100.f, 0.f}};
+  const auto rects = text_selection::selection_rects(
+      lines, text_selection::Range{0, 5}, Vector2Type{0, 0}, metrics, mock);
+  CHECK(rects.size() == 2);
+  CHECK(rects[0].height == 200.f && rects[0].width == 40.f);
+  CHECK(rects[1].y == 200.f && rects[1].height == 100.f);
+  CHECK(text_selection::byte_offset_at(lines, Vector2Type{39.f, 150.f},
+                                       metrics, mock) == 2);
+  CHECK(text_selection::byte_offset_at(lines, Vector2Type{0.f, 250.f},
+                                       metrics, mock) == 3);
+  CHECK(text_selection::byte_offset_at(lines, Vector2Type{19.f, 999.f},
+                                       metrics, mock) == 5);
+  // Metrics that don't match the lines don't get guessed at.
+  CHECK(text_selection::selection_rects(lines, text_selection::Range{0, 5},
+                                        Vector2Type{0, 0},
+                                        std::vector<TextLineMetrics>{}, mock)
+            .empty());
+  CHECK(text_selection::byte_offset_at(
+            lines, Vector2Type{0.f, 0.f}, std::vector<TextLineMetrics>{},
+            mock) == 0);
+
+  // A prefix measures same-size stretches as one string, so the spacing a
+  // backend charges between characters survives a colour boundary. Summing
+  // the runs would answer 44 here and end the band short of the glyphs.
+  const auto spaced = [](const std::string &s, const TextSpan &run) {
+    const float n = static_cast<float>(s.size());
+    return (n * 10.f + (n > 0.f ? (n - 1.f) * 2.f : 0.f)) *
+           text_span_size_scale(run);
+  };
+  const std::vector<TextRunLine> coloured{
+      {TextSpan{"aa", kInk}, TextSpan{"bb", kScript}}};
+  const auto band = text_selection::selection_rects(
+      coloured, text_selection::Range{0, 4}, Vector2Type{0, 0}, 20.f, spaced);
+  CHECK(band.size() == 1 && band[0].width == 46.f);
+}
+
+
 inline void check_box_sizing() {
   const auto width = [](std::vector<TextSpan> spans) {
     Size text_dim;
@@ -694,6 +1008,58 @@ inline void check_box_sizing() {
                            TextSpan{"O", kInk}});
   fprintf(stderr, "        Dim::Text flat %.1f, subscript %.1f\n", flat, sub);
   CHECK(flat > 0.f && sub > 0.f && sub < flat - 5.f);
+
+  // The box a big run gets. The harness measures a line at its font size
+  // and knows no face, so the ascent is the layout's 0.8 fallback: a run
+  // at twice a 20px label reaches 16 above the nominal line and 4 below
+  // it, and the box is the 40 it needs rather than the 20 it used to get.
+  const auto rect_of = [](ComponentConfig config) {
+    ui_test::ImmTestHarness h;
+    div(h.context(), mk(h.root(), 0), config.with_debug_name("sized"));
+    h.layout_only();
+    UIComponent *c = h.find("sized");
+    return c ? c->rect() : RectangleType{-1.f, -1.f, -1.f, -1.f};
+  };
+  Size text_dim;
+  text_dim.dim = Dim::Text;
+  const auto config_for = [&](std::vector<TextSpan> spans) {
+    return ComponentConfig{}
+        .with_styled_label(std::move(spans))
+        .with_font_size(pixels(20.f))
+        .with_size(ComponentSize{text_dim, text_dim});
+  };
+  const auto plain_box = rect_of(config_for({TextSpan{"HHO", kInk}}));
+  const ComponentConfig big_config =
+      config_for({TextSpan{"H", kInk}, sized("H", 2.f), TextSpan{"O", kInk}});
+  const auto big_box = rect_of(big_config);
+  TextSpan raised{"H", kInk};
+  raised.baseline_shift_em = -0.5f;
+  const auto raised_box = rect_of(config_for({TextSpan{"H", kInk}, raised}));
+  const auto para_box = rect_of(config_for(
+      {TextSpan{"aa\n", kInk}, sized("bb", 2.f), TextSpan{"\ncc", kInk}}));
+  ComponentConfig pinned = big_config;
+  pinned.with_line_height(pixels(30.f));
+  const auto pinned_box = rect_of(pinned);
+  fprintf(stderr,
+          "        Dim::Text heights plain %.1f big %.1f raised %.1f para "
+          "%.1f pinned %.1f, big width %.1f\n",
+          plain_box.height, big_box.height, raised_box.height,
+          para_box.height, pinned_box.height, big_box.width);
+  CHECK(plain_box.height == 20.f);
+  CHECK(big_box.height == 40.f && big_box.width > plain_box.width);
+  CHECK(raised_box.height == 30.f);
+  // Only the tall line is tall.
+  CHECK(para_box.height == 80.f);
+  // A pinned row is the caller's row, big run or not.
+  CHECK(pinned_box.height == 30.f);
+
+  // measure_config promises the layout's answer, so it has to grow too.
+  ui_test::ImmTestHarness h;
+  const auto measured = measure_config(big_config, 500.f);
+  fprintf(stderr, "        measure_config big %.1fx%.1f\n", measured.size.x,
+          measured.size.y);
+  CHECK(measured.size.y == 40.f);
+  CHECK(std::abs(measured.size.x - big_box.width) < 0.5f);
 }
 
 } // namespace text_decoration
@@ -728,4 +1094,12 @@ TEST(highlight_transform_immediate) {
 TEST(highlight_transform_batched) {
   text_decoration::check_highlight_transform(true);
   text_decoration::maybe_highlight_shot();
+}
+TEST(span_size_layout) { text_decoration::check_span_size_layout(); }
+TEST(span_size_immediate) { text_decoration::check_span_size(false); }
+TEST(span_size_batched) { text_decoration::check_span_size(true); }
+TEST(line_growth_immediate) { text_decoration::check_line_growth(false); }
+TEST(line_growth_batched) {
+  text_decoration::check_line_growth(true);
+  text_decoration::maybe_span_size_shot();
 }

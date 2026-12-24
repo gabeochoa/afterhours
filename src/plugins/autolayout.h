@@ -377,21 +377,38 @@ struct AutoLayout {
     // size. Plain and styled labels keep the string path they've always
     // measured through, which also means this still measures a bold span
     // in the component's face; a script at least gets its own size, since
-    // a box sized for H2O at full size is visibly too wide.
+    // a box sized for H2O at full size is visibly too wide, and a run bigger
+    // than the label gets a line tall enough to hold it.
     const bool has_objects = std::any_of(
         label.spans.begin(), label.spans.end(), [](const TextSpan &s) {
-          return s.object.has_value() || s.baseline != TextBaseline::Normal;
+          return s.object.has_value() || !text_span_sits_on_line(s);
         });
     const auto measure_runs = [&](float max_w) {
       if (!has_objects)
         return ui::detail::measure_wrapped(content, max_w, measure_one);
+      const float measured_h = measure_one("Ag").y;
+      const float line_h = measured_h > 0.f ? measured_h : font_size;
+      // The same ascent baseline_offset asks for, so a box and a row of
+      // baseline-aligned children can't disagree about the face.
+      const auto ascent_at = [&](float size) {
+        if (external_baseline)
+          return external_baseline(font_name, size);
+        if (auto *fm = EntityHelper::get_singleton_cmp<FontManager>())
+          return text_ascent(fm->get_font(font_name), size);
+        return 0.8f * size;
+      };
       return ui::detail::measure_wrapped_runs(
           label.spans, max_w,
           [&](const std::string &t, const TextSpan &run) {
-            return measure_at(t, text_span_font_size(run.baseline, font_size))
-                .x;
+            return measure_at(t, text_span_font_size(run, font_size)).x;
           },
-          font_size, measure_one("Ag").y);
+          font_size, line_h, [&](const TextSpan &run) {
+            const float run_size = text_span_font_size(run, font_size);
+            const float run_h = measure_at("Ag", run_size).y;
+            return ui::detail::text_run_geometry(
+                run, font_size, line_h, line_h, ascent_at(font_size),
+                run_h > 0.f ? run_h : run_size, ascent_at(run_size));
+          });
     };
     Vector2Type result;
     int line_count = 1;
