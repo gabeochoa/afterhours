@@ -325,6 +325,53 @@ inline void draw_rectangle_rounded_gradient(const RectangleType rect,
                                       stops, horizontal);
 }
 
+// A radial fill and the vignette built on it: one tessellated mesh with a
+// colour per vertex, not ten translucent ellipses banding over art.
+// `inner`/`outer` are elliptical radii as fractions of the half-size, so
+// inner 0.55 leaves the middle alone and the corners (1.41) take the full
+// colour. Smoothstepped between them.
+inline void draw_radial_fill(const RectangleType rect, const Color centre,
+                             const Color edge, const float inner = 0.f,
+                             const float outer = 1.f, const int cells = 24) {
+  if (!(rect.width > 0.f) || !(rect.height > 0.f) || cells < 1)
+    return;
+  const float cx = rect.x + rect.width / 2.f, cy = rect.y + rect.height / 2.f;
+  auto colour_at = [&](float x, float y) {
+    const float dx = (x - cx) / (rect.width / 2.f);
+    const float dy = (y - cy) / (rect.height / 2.f);
+    const float d = std::sqrt(dx * dx + dy * dy);
+    float t = outer > inner ? (d - inner) / (outer - inner) : 1.f;
+    t = std::clamp(t, 0.f, 1.f);
+    return gradient_lerp(centre, edge, t * t * (3.f - 2.f * t));
+  };
+  std::vector<Vector2Type> points;
+  std::vector<Color> colours;
+  points.reserve(size_t(cells) * cells * 6);
+  colours.reserve(size_t(cells) * cells * 6);
+  for (int j = 0; j < cells; ++j)
+    for (int i = 0; i < cells; ++i) {
+      const float x0 = rect.x + rect.width * i / cells;
+      const float x1 = rect.x + rect.width * (i + 1) / cells;
+      const float y0 = rect.y + rect.height * j / cells;
+      const float y1 = rect.y + rect.height * (j + 1) / cells;
+      for (Vector2Type p : {Vector2Type{x0, y0}, {x1, y0}, {x1, y1},
+                            {x0, y0}, {x1, y1}, {x0, y1}}) {
+        points.push_back(p);
+        colours.push_back(colour_at(p.x, p.y));
+      }
+    }
+  detail::draw_vertex_colored_triangles(points.data(), colours.data(), points.size());
+}
+
+inline void draw_vignette(const RectangleType rect,
+                          const Color color = Color{0, 0, 0, 180},
+                          const float inner = 0.55f,
+                          const float outer = 1.35f) {
+  Color clear = color;
+  clear.a = 0;
+  draw_radial_fill(rect, clear, color, inner, outer);
+}
+
 // ---------------------------------------------------------------------------
 // Raw-draw API (non-UI): the backend drawing_helpers.h included above
 // provides the primitives (draw_line_ex, draw_circle_v, draw_triangle,
