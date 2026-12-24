@@ -1870,6 +1870,8 @@ inline bool capture_render_texture(const graphics::RenderTextureType &rt,
                                    const std::filesystem::path &path) {
   if (rt.color_img_id == 0)
     return false;
+  if (!graphics::metal_detail::readback_ready("capture_render_texture"))
+    return false;
 #ifdef AFTER_HOURS_USE_VULKAN
   return vulkan_capture_render_texture(render_texture_capture_image_id(rt), rt.width, rt.height,
                                        path.string().c_str());
@@ -1885,14 +1887,9 @@ inline std::optional<RGBACapture>
 capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
   if (rt.color_img_id == 0)
     return {};
-  // The blit below waits for GPU completion; sokol pass work only
-  // reaches the GPU at sg_commit (frame end), so commit first or the
-  // wait deadlocks against the uncommitted pass.
-  if (!graphics::metal_detail::g_pass_active &&
-      graphics::metal_detail::g_frame_dirty) {
-    sg_commit();
-    graphics::metal_detail::g_frame_dirty = false;
-  }
+  if (!graphics::metal_detail::readback_ready(
+          "capture_render_texture_rgba"))
+    return {};
 #ifdef AFTER_HOURS_USE_VULKAN
   uint8_t *data = nullptr;
   int size = 0;
@@ -1931,6 +1928,8 @@ capture_render_texture_rgba(const graphics::RenderTextureType &rt) {
 inline std::optional<PNGCapture>
 capture_render_texture_png(const graphics::RenderTextureType &rt) {
   if (rt.color_img_id == 0) return std::nullopt;
+  if (!graphics::metal_detail::readback_ready("capture_render_texture_png"))
+    return std::nullopt;
 #ifdef AFTER_HOURS_USE_VULKAN
   uint8_t *data = nullptr;
   int size = 0;
@@ -2212,6 +2211,8 @@ read_texture_rgba(TextureType texture,
                   std::optional<RectangleType> rect = std::nullopt,
                   bool flip = false) {
   if (texture.img_id == 0)
+    return std::nullopt;
+  if (!graphics::metal_detail::readback_ready("read_texture_rgba"))
     return std::nullopt;
   const int w = static_cast<int>(texture.width);
   const int h = static_cast<int>(texture.height);

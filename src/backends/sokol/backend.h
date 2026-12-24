@@ -174,6 +174,40 @@ inline void apply_headless_resize() {
   graphics::render_scale() = scale;
 }
 
+// Every GPU readback goes through here first, because the queue makes an
+// open pass unrecoverable rather than merely stale. Sokol enqueues the
+// frame's Metal command buffer when the pass begins and commits it at
+// frame end; a capture commits a later blit and waits for it, and on a
+// serial queue that wait can never finish. Vulkan is no kinder -- its
+// readback transitions and copies an image the unsubmitted pass is still
+// recording into.
+//
+// Refusing is the honest answer here. Deferring would have to return
+// pixels that don't exist yet, and closing the pass just to reopen it
+// loses the camera stack and, on an MSAA target whose store action is
+// don't-care, the contents themselves. So the pass stays exactly as the
+// caller left it and the log says where the call belongs.
+//
+// An ended pass is a different story: end_texture_mode() closes it
+// without committing, which leaves the same enqueued buffer ahead of the
+// blit. Commit that work and the readback can proceed normally. The rgba
+// path always did this on its own; sharing it means capture_frame and
+// the PNG paths can't disagree with it again.
+inline bool readback_ready(const char *what) {
+  if (g_pass_active) {
+    log_error("{}: a frame is still being drawn; call it after "
+              "end_drawing() or end_texture_mode(), because a GPU "
+              "readback waits for work the open pass hasn't committed",
+              what);
+    return false;
+  }
+  if (g_frame_dirty) {
+    sg_commit();
+    g_frame_dirty = false;
+  }
+  return true;
+}
+
 // src-over for 2D drawing; sgl_defaults() loads a pipeline with blending off,
 // which discarded every alpha byte. Opaque draws are unchanged (a=255).
 inline sgl_pipeline g_blend_pip{};
@@ -904,6 +938,7 @@ struct MetalPlatformAPI {
     pass.swapchain = sglue_swapchain();
     sg_begin_pass(&pass);
     metal_detail::g_pass_active = true;
+    metal_detail::g_frame_dirty = true;
 
     // Set up sokol_gl orthographic projection for 2D drawing.
     // With high_dpi=true the framebuffer may be larger than the logical
@@ -932,33 +967,42 @@ struct MetalPlatformAPI {
   static void end_drawing() {
     // Headless: close the offscreen pass (flushes fontstash + sokol_gl draws)
     // and submit the GPU work so the render texture is ready for readback.
+    // A capture of an ended pass may already have committed this frame's
+    // work (see readback_ready), and committing again would hand sokol a
+    // command buffer that doesn't exist. Only commit what's still owed.
     if (metal_detail::g_headless) {
       ::afterhours::end_texture_mode();
-      sg_commit();
-    metal_detail::g_frame_dirty = false;
+      if (metal_detail::g_frame_dirty) {
+        sg_commit();
+        metal_detail::g_frame_dirty = false;
+      }
       metal_detail::g_simulated_time +=
           static_cast<double>(get_frame_time());
       return;
     }
 
-    if (metal_detail::g_camera_mode_depth != 0) {
-      while (metal_detail::g_camera_mode_depth > 0) {
-        sgl_matrix_mode_modelview();
-        sgl_pop_matrix();
-        --metal_detail::g_camera_mode_depth;
+    if (metal_detail::g_pass_active) {
+      if (metal_detail::g_camera_mode_depth != 0) {
+        while (metal_detail::g_camera_mode_depth > 0) {
+          sgl_matrix_mode_modelview();
+          sgl_pop_matrix();
+          --metal_detail::g_camera_mode_depth;
+        }
+        log_warn("Unbalanced begin_mode_2d/end_mode_2d; camera stack reset at frame end");
       }
-      log_warn("Unbalanced begin_mode_2d/end_mode_2d; camera stack reset at frame end");
+      // Flush fontstash texture updates
+      if (metal_detail::g_fons_ctx) {
+        sfons_flush(metal_detail::g_fons_ctx);
+      }
+      // Render all sokol_gl draw calls
+      sgl_draw();
+      sg_end_pass();
+      metal_detail::g_pass_active = false;
     }
-    // Flush fontstash texture updates
-    if (metal_detail::g_fons_ctx) {
-      sfons_flush(metal_detail::g_fons_ctx);
+    if (metal_detail::g_frame_dirty) {
+      sg_commit();
+      metal_detail::g_frame_dirty = false;
     }
-    // Render all sokol_gl draw calls
-    sgl_draw();
-    sg_end_pass();
-    metal_detail::g_pass_active = false;
-    sg_commit();
-    metal_detail::g_frame_dirty = false;
   }
 
   static void clear_background(::afterhours::ColorLike auto c) {
@@ -1565,6 +1609,8 @@ inline bool metal_capture_frame(const std::filesystem::path &path) {
     return false;
   auto &rt = metal_detail::g_headless_rt;
   if (rt.color_img_id == 0)
+    return false;
+  if (!metal_detail::readback_ready("capture_frame"))
     return false;
 #ifdef AFTER_HOURS_USE_VULKAN
   return vulkan_capture_render_texture(
