@@ -1028,53 +1028,17 @@ inline void with_primitive_rotation(RectangleType rect, float rotation,
   pop_rotation();
 }
 
-// Why one submitted draw couldn't simply continue the one before it.
-//
-// Packing images into an atlas didn't move the submitted draw count on the
-// screens WM measured -- Cozy Cafe stayed at 66 draws and 68 binds, Images at
-// 59 and 61 -- and a count alone can't say whether that's an atlas that isn't
-// working or a screen where no two neighbouring draws share their state in
-// the first place. Sharing a texture doesn't merge commands separated by
-// render state, and painter order is what the screen looks like, so the
-// question has to be answered in paint order before anyone coalesces
-// anything.
-//
-// A submitted draw here is the unit Stats::draws has always counted: one call
-// the batched renderer makes into a backend drawing helper, with text layers
-// and the rings of a thick outline counted as they are. It isn't a GPU draw.
-// Raylib's rlgl batches vertices underneath these calls and sokol-gl records
-// a command per primitive, sometimes several per helper, so the same frame
-// costs the two backends different numbers of real draws. What this names is
-// the state the UI asked for, which is the part the UI can change.
-//
-// Reasons combine. A label after an image usually changes the texture, the
-// clip and the primitive at once, and reporting only the first of those would
-// make whichever reason won the tiebreak look like the whole problem.
+// Reasons combine; same_state (none) is all a coalescer could merge in order.
 enum class DrawBoundaryReason : std::uint32_t {
   None = 0,
-  // Nothing drew before it in this render.
   First = 1u << 0,
-  // What it samples changed, including between sampling nothing and
-  // sampling something. An image's filter is part of this, because a
-  // per-draw filter override flushes raylib's batch either side of it.
   Texture = 1u << 1,
   Scissor = 1u << 2,
   Shader = 1u << 3,
   Blend = 1u << 4,
-  // The layer changed. Layers are paint order rather than device state, so
-  // this is a boundary a coalescer must respect and not one the GPU asked
-  // for.
   Layer = 1u << 5,
-  // Another kind of primitive, which no backend helper here can record into
-  // the same submission as the previous one.
   Primitive = 1u << 6,
   Transform = 1u << 7,
-  // The renderer can't see what drew. A custom callback may submit anything
-  // and leave state behind it, text with a stroke, shadow or rasterised
-  // effect draws through textures the command doesn't name, and an image
-  // with no handle has no identity to compare. The draw after an opaque one
-  // carries this too, since nothing can claim it shares state with a draw
-  // nobody saw.
   Opaque = 1u << 8,
 };
 
@@ -1088,11 +1052,6 @@ inline bool has_reason(DrawBoundaryReason reasons, DrawBoundaryReason reason) {
           static_cast<std::uint32_t>(reason)) != 0;
 }
 
-// One submitted draw and what separated it from the previous one. `texture`
-// is the identity the renderer knows -- a backend handle and filter for an
-// image, a font name for text, empty where the draw samples nothing -- rather
-// than a device object, because the none backend has no device and fontstash
-// puts several faces in one atlas.
 struct DrawBoundary {
   size_t draw = 0;
   RenderPrimitiveType type = RenderPrimitiveType::Rectangle;
@@ -1106,10 +1065,6 @@ struct DrawBoundary {
 };
 
 struct DrawBoundaryStats {
-  // Draws that shared every tracked piece of state with the draw before
-  // them. These are the only candidates a coalescer could merge without
-  // moving anything in paint order, and even they need a backend that can
-  // record two primitives into one submission.
   size_t same_state = 0;
   size_t first = 0;
   size_t texture = 0;
@@ -1120,18 +1075,9 @@ struct DrawBoundaryStats {
   size_t primitive = 0;
   size_t transform = 0;
   size_t opaque = 0;
-  // Consecutive textured draws sampling the same thing, whatever else
-  // separated them. This is the number an atlas can move, and putting it
-  // beside same_state is what tells "the atlas didn't help" apart from
-  // "the atlas worked and the clip changed anyway".
   size_t same_texture_as_previous = 0;
   size_t distinct_textures = 0;
-  // The longest run of draws sharing their state, counting the draw that
-  // started it. A screen of isolated pairs and a screen with one long run
-  // can report the same same_state and want different work.
   size_t longest_same_state_run = 0;
-  // Draws that had a reason, first included. The reason counts above add up
-  // to more than this, because one draw can have several.
   [[nodiscard]] size_t boundaries(size_t draws) const {
     return draws >= same_state ? draws - same_state : 0;
   }
@@ -1154,7 +1100,6 @@ public:
     size_t draws = 0;
     size_t binds = 0;
     size_t creates = 0;
-    // Why those draws are that many. See DrawBoundaryReason.
     DrawBoundaryStats boundaries;
   };
 
@@ -1169,9 +1114,6 @@ public:
     const auto &commands = buffer.commands();
     statistics.total_commands = commands.size();
 
-    // Members, because note_draw needs the state a submission drew under and
-    // the helpers that call it don't carry it. The aliases keep this loop
-    // reading the way it did.
     active_clip_.reset();
     active_blend_ = blend::current();
     active_shader_.reset();
@@ -1445,17 +1387,10 @@ public:
 
   [[nodiscard]] const Stats &stats() const { return statistics; }
 
-  // Every submitted draw of the last render, in paint order, with the
-  // reasons it broke from the one before it. Empty where profiling is
-  // compiled out, as the counts in Stats are zero there.
   [[nodiscard]] const std::vector<DrawBoundary> &draw_boundaries() const {
     return boundary_records;
   }
 
-  // The last batched render in this thread, whoever ran it. RenderBatched
-  // builds a renderer per frame and throws it away, so an app that wants to
-  // know why its screen submitted that many draws had nowhere to ask: the
-  // profiling counters were the only thing that escaped.
   static const Stats &last_stats() { return last_stats_storage(); }
   static const std::vector<DrawBoundary> &last_draw_boundaries() {
     return last_boundaries_storage();
@@ -1478,13 +1413,6 @@ private:
   std::set<std::string> seen_textures;
   size_t same_state_run = 0;
 
-  // The state one submission drew under. The command supplies the primitive,
-  // layer, texture and transform; the renderer supplies the clip, shader and
-  // blend that were active when the draw was counted, which is why this is
-  // assembled in note_draw rather than read off the command buffer
-  // afterwards. A redundant scissor start or an unmatched blend end is in the
-  // buffer and submitted nothing, and an analysis of the buffer would charge
-  // a boundary for it.
   struct Submission {
     bool present = false;
     RenderPrimitiveType type = RenderPrimitiveType::Rectangle;
@@ -1525,9 +1453,6 @@ private:
     return known ? identity : std::string("unknown texture");
   }
 
-  // What the command itself says about the draws it will submit. Called for
-  // the command at the top of the loop and again for each item of a batch,
-  // since a batch is several draws that may not share a transform.
   void note_submission(const RenderPrimitive &cmd) {
 #if AFTERHOURS_ENABLE_PROFILING
     Submission next;
@@ -1535,60 +1460,48 @@ private:
     next.type = cmd.type;
     next.entity_id = cmd.entity_id;
     next.layer = cmd.layer;
-    const auto transform = [&next](float rotation, float x, float y) {
-      next.transform = {rotation, rotation != 0.f ? x : 0.f,
-                        rotation != 0.f ? y : 0.f};
+    const auto transform = [&next](const auto &d) {
+      next.transform = {d.rotation, d.rotation != 0.f ? d.rot_center_x : 0.f,
+                        d.rotation != 0.f ? d.rot_center_y : 0.f};
     };
     bool known = true;
     switch (cmd.type) {
     case RenderPrimitiveType::Rectangle:
     case RenderPrimitiveType::RoundedRectangle:
-      transform(cmd.data.rectangle.rotation, cmd.data.rectangle.rot_center_x,
-                cmd.data.rectangle.rot_center_y);
+      transform(cmd.data.rectangle);
       break;
     case RenderPrimitiveType::Border:
     case RenderPrimitiveType::RectangleOutline:
     case RenderPrimitiveType::RoundedRectangleOutline:
-      transform(cmd.data.outline.rotation, cmd.data.outline.rot_center_x,
-                cmd.data.outline.rot_center_y);
+      transform(cmd.data.outline);
       break;
     case RenderPrimitiveType::GradientRectangle:
-      transform(cmd.data.gradient.rotation, cmd.data.gradient.rot_center_x,
-                cmd.data.gradient.rot_center_y);
+      transform(cmd.data.gradient);
       break;
     case RenderPrimitiveType::Text:
-      transform(cmd.data.text.rotation, cmd.data.text.rot_center_x,
-                cmd.data.text.rot_center_y);
-      // The font name lands in render_text, where an unnamed command
-      // resolves against whichever face was active.
+      transform(cmd.data.text);
       next.opaque = cmd.data.text.has_stroke || cmd.data.text.has_shadow ||
                     cmd.data.text.effects != nullptr;
       break;
     case RenderPrimitiveType::TextUnits:
-      transform(cmd.data.text_units.rotation,
-                cmd.data.text_units.rot_center_x,
-                cmd.data.text_units.rot_center_y);
+      transform(cmd.data.text_units);
       next.opaque = cmd.data.text_units.has_stroke ||
                     cmd.data.text_units.has_shadow ||
                     cmd.data.text_units.effects != nullptr;
       break;
     case RenderPrimitiveType::Image:
-      transform(cmd.data.image.rotation, cmd.data.image.rot_center_x,
-                cmd.data.image.rot_center_y);
+      transform(cmd.data.image);
       next.texture =
           texture_identity(cmd.data.image.texture, cmd.data.image.filter, known);
       next.opaque = !known;
       break;
     case RenderPrimitiveType::NineSlice:
-      transform(cmd.data.nine_slice.rotation,
-                cmd.data.nine_slice.rot_center_x,
-                cmd.data.nine_slice.rot_center_y);
+      transform(cmd.data.nine_slice);
       next.texture = texture_identity(cmd.data.nine_slice.texture, -1, known);
       next.opaque = !known;
       break;
     case RenderPrimitiveType::Custom:
-      transform(cmd.data.custom.rotation, cmd.data.custom.rot_center_x,
-                cmd.data.custom.rot_center_y);
+      transform(cmd.data.custom);
       next.opaque = true;
       break;
     default:

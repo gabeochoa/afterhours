@@ -56,7 +56,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ### Behaviour
 
-- **The batched renderer says why a screen submitted that many draws.** `Stats::boundaries` and the `render.boundary.*` profiling counters name what separated each submitted draw from the one before it in paint order -- texture, scissor, shader, blend, layer, primitive, transform, or a draw the renderer can't see into -- and `BatchedRenderer::last_draw_boundaries()` keeps the per-draw records that `RenderBatched` used to throw away with its per-frame renderer. A twelve-card grid sharing one atlas submits 48 draws with none of them sharing their neighbour's state, which is why this attributes rather than coalesces. Profiling builds only; nothing renders differently. Covered by `draw_boundary_test`.
+- **The batched renderer says why a screen submitted that many draws.** `Stats::boundaries` and `render.boundary.*` counters name what separated each draw from the previous in paint order (reasons combine); `last_draw_boundaries()` keeps per-draw records. A submitted draw is not a GPU draw.
 
 - **Bundled default font reloads across GL context shutdown.** `bundled_default_font()` is invalidated via `graphics::context_epoch()` on raylib shutdown/close, and `font_display_scale()` only applies DPI scale with `FLAG_WINDOW_HIGHDPI`. Covered by `default_font_test` and `font_display_size_test`.
 - **E2E mouse-down polls mark injected presses read.** Raylib `input::is_mouse_button_down` and `test_input::is_mouse_button_down` now delegate through `input_injector`, so polling button-down no longer leaves an injected press unread. Covered by `e2e_unread_press_test`.

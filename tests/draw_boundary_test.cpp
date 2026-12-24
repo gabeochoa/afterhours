@@ -1,9 +1,3 @@
-// Packing images into an atlas didn't move the submitted draw count on the
-// screens WM measured, and a count couldn't say why. These tests pin the
-// attribution on a scene whose boundaries are known by construction, check
-// that state the renderer coalesced away isn't charged for, and then measure
-// a real card grid through RenderBatched -- the shape where every card shares
-// one atlas and almost nothing neighbouring shares its state.
 
 #define AFTERHOURS_ENABLE_PROFILING 1
 #include "ui_test_harness.h"
@@ -28,18 +22,6 @@ static FontManager fonts_with_default() {
   return fonts;
 }
 
-static void print_stats(const char *what, const BatchedRenderer::Stats &s) {
-  const auto &b = s.boundaries;
-  std::printf(
-      "  %s: %zu draws, %zu binds, %zu same-state, longest run %zu, "
-      "%zu distinct textures, %zu same texture as previous\n"
-      "    reasons: first %zu, texture %zu, scissor %zu, shader %zu, blend "
-      "%zu, layer %zu, primitive %zu, transform %zu, opaque %zu\n",
-      what, s.draws, s.binds, b.same_state, b.longest_same_state_run,
-      b.distinct_textures, b.same_texture_as_previous, b.first, b.texture,
-      b.scissor, b.shader, b.blend, b.layer, b.primitive, b.transform,
-      b.opaque);
-}
 
 TEST(a_known_scene_names_every_boundary) {
   Arena arena(Arena::DEFAULT_CAPACITY);
@@ -84,7 +66,6 @@ TEST(a_known_scene_names_every_boundary) {
   renderer.render(buffer, fonts);
   const auto &s = renderer.stats();
   const auto &records = renderer.draw_boundaries();
-  print_stats("known scene", s);
 
   CHECK(s.draws == 15);
   CHECK(records.size() == s.draws);
@@ -96,8 +77,6 @@ TEST(a_known_scene_names_every_boundary) {
   CHECK(has_reason(records[3].reasons, DrawBoundaryReason::Texture));
   CHECK(has_reason(records[3].reasons, DrawBoundaryReason::Primitive));
   CHECK(records[4].same_state());
-  // The atlas did its job and the clip separated them anyway, which is the
-  // whole finding in one record.
   CHECK(records[5].reasons == DrawBoundaryReason::Scissor);
   CHECK(records[5].texture == records[4].texture);
   CHECK(records[6].reasons == DrawBoundaryReason::Texture);
@@ -153,9 +132,6 @@ TEST(state_the_renderer_coalesced_away_is_not_a_boundary) {
   const Color c{255, 255, 255, 255};
   graphics::ShaderType shader{};
   shader.id = 7;
-  // Every one of these pairs is already coalesced by the renderer, and the
-  // unmatched ends submit nothing. An analysis of the command buffer would
-  // charge a boundary for each; the frame didn't pay one.
   buffer.add_scissor_end(0);
   buffer.add_blend_end(0);
   buffer.add_shader_end(0);
@@ -178,7 +154,6 @@ TEST(state_the_renderer_coalesced_away_is_not_a_boundary) {
   buffer.add_shader_end(0);
   buffer.add_blend_end(0);
   renderer.render(buffer, fonts);
-  print_stats("coalesced state", renderer.stats());
   CHECK(renderer.stats().draws == 3);
   CHECK(renderer.stats().boundaries.same_state == 2);
   CHECK(renderer.stats().boundaries.scissor == 0);
@@ -200,15 +175,11 @@ TEST(an_atlas_only_helps_where_the_rest_of_the_state_stays_put) {
     consecutive.add_image(rect, rect, atlas, c, 0, i);
   BatchedRenderer first;
   first.render(consecutive, fonts);
-  print_stats("20 atlas images together", first.stats());
   CHECK(first.stats().draws == 20);
   CHECK(first.stats().boundaries.same_state == 19);
   CHECK(first.stats().boundaries.distinct_textures == 1);
   CHECK(first.stats().boundaries.longest_same_state_run == 20);
 
-  // The same twenty images in the order a screen paints cards: a fill, the
-  // image, then a label scissored to its own box. One texture throughout,
-  // and almost nothing a coalescer could merge without reordering.
   RenderCommandBuffer cards(arena);
   for (int i = 0; i < 20; ++i) {
     cards.add_rounded_rectangle({0, 0, 40, 40}, c, 0.2f, 6,
@@ -220,7 +191,6 @@ TEST(an_atlas_only_helps_where_the_rest_of_the_state_stays_put) {
   }
   BatchedRenderer second;
   second.render(cards, fonts);
-  print_stats("20 cards sharing an atlas", second.stats());
   CHECK(second.stats().draws == 60);
   CHECK(second.stats().boundaries.same_state == 0);
   CHECK(second.stats().boundaries.distinct_textures == 2);
@@ -269,16 +239,11 @@ TEST(a_real_card_grid_says_why_it_submits_what_it_does) {
   h.render_batched();
   const auto &s = BatchedRenderer::last_stats();
   const auto &records = BatchedRenderer::last_draw_boundaries();
-  print_stats("12 real cards, one atlas", s);
   CHECK(s.draws > 36);
   CHECK(records.size() == s.draws);
   CHECK(s.boundaries.first == 1);
   CHECK(s.boundaries.same_state + s.boundaries.boundaries(s.draws) ==
         s.draws);
-  // Labels are scissored to their own boxes and a card paints fill, image and
-  // text in that order, so clips and textures are most of what separates
-  // these draws. The exact numbers are printed rather than pinned: a card
-  // gaining a border shouldn't fail a test about attribution.
   CHECK(s.boundaries.scissor >= 24);
   CHECK(s.boundaries.texture >= 24);
   CHECK(s.boundaries.same_state * 2 < s.draws);
