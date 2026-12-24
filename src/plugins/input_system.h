@@ -1255,9 +1255,7 @@ struct input : developer::Plugin {
         BindingActivity activity;
     };
 
-    // One check, however the caller spells its backend reads. Down, pressed
-    // and pressed-repeat used to be three copies of this, and a test handing
-    // in its own key state was a fourth.
+    // One check, not down/pressed/repeat/test copies.
     static ActionCheckResult check_single_action_core(
         const GamepadID id, const ValidInputs &valid_inputs,
         FunctionRef<bool(KeyCode)> key_check,
@@ -1313,16 +1311,6 @@ struct input : developer::Plugin {
             }
         }
         return result;
-    }
-
-    template <typename KeyCheckFn, typename ButtonCheckFn, typename AxisCheckFn,
-              typename ModCheckFn>
-    static ActionCheckResult check_single_action_impl(
-        const GamepadID id, const ValidInputs &valid_inputs,
-        KeyCheckFn key_check, ButtonCheckFn button_check, AxisCheckFn axis_check,
-        ModCheckFn mod_check) {
-        return check_single_action_core(id, valid_inputs, key_check,
-                                        button_check, axis_check, mod_check);
     }
 
     template <typename KeyCheckFn, typename ButtonCheckFn, typename AxisCheckFn>
@@ -1560,8 +1548,7 @@ struct input : developer::Plugin {
         return collector.input_activity();
     }
 
-    // Actions are ints by the time they are collected, so the enum only
-    // has to survive the cast in the shells below.
+    // Actions are ints once collected.
     static bool action_done_in(int action,
                                const std::vector<ActionDone> &done) {
         return std::ranges::any_of(done, [action](const ActionDone &entry) {
@@ -1606,8 +1593,7 @@ struct input : developer::Plugin {
         return is_cancelled_id(static_cast<int>(action));
     }
 
-    // Pads are contiguous, so the first missing id ends the run. Every pad
-    // present is the case the old loop reported as none.
+    // First missing ends run; all-present formerly reported none.
     static int fetch_max_gamepad_id() {
         for (int i = 0; i < MAX_GAMEPAD_ID; i++)
             if (!is_gamepad_available(i)) return i - 1;
@@ -1992,11 +1978,7 @@ inline void cancel_affected(
     }
 }
 
-// The collector, over mappings rather than over a layer enum. Bindings
-// were already map<int, ValidInputs>; only which layer is active, which
-// is borrowed, and whether that changed ever needed the enum, and those
-// arrive as two pointers, every bound control, and a bool. The shell
-// records the collected overlay afterwards, which nothing in here reads.
+// Mappings, not layer enum; shell records overlay after.
 inline void collect_layered_input(
     input::InputCollector &collector, input::ProvidesMaxGamepadID &maxGamepad,
     CollectState &state, const LayerMapping *active,

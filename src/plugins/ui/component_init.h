@@ -887,8 +887,7 @@ inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
                                         debug_name, component_type);
 }
 
-// The callback runs here and is not kept, so it stays the lambda the
-// widget wrote rather than a std::function built per component per frame.
+// Callback not kept; no std::function per component/frame.
 template <typename Component, typename Cb, typename... CArgs>
 Component &init_state(Entity &entity, Cb &&cb, CArgs &&...args) {
   auto &cmp =

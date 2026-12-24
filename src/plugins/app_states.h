@@ -16,31 +16,7 @@ namespace afterhours {
 
 namespace app_states_detail {
 
-// A state, once the enum is an int. Hooks are stored, so they stay
-// std::function; what leaves is a copy of the set-and-notify body and of
-// the transition loop for every game's enum pair. The id is wide enough
-// for any underlying type an enum can have, and converting back through
-// that type is what keeps a negative or large enumerator itself.
-struct StateCore {
-  long long current_value;
-  std::vector<std::function<void(long long)>> enter_hooks;
-  std::vector<std::function<void(long long)>> exit_hooks;
-
-  explicit StateCore(long long initial) : current_value(initial) {}
-
-  bool set(long long next) {
-    if (next == current_value) return false;
-    const long long old = current_value;
-    for (auto &hook : exit_hooks) hook(old);
-    current_value = next;
-    for (auto &hook : enter_hooks) hook(next);
-    return true;
-  }
-};
-
-// A state that is not an enum or an integer keeps the template. Nothing in
-// tree has one, and a string state is a legitimate thing to ask for, so
-// this is an escape hatch rather than a static_assert.
+// Non-enum/int state keeps template (string is legitimate).
 template<typename E>
 struct GenericState {
   E current_value;
@@ -59,6 +35,9 @@ struct GenericState {
   }
 };
 
+// Stored hooks stay std::function; id wide.
+using StateCore = GenericState<long long>;
+
 template<typename E>
 long long to_id(E value) {
   if constexpr (std::is_enum_v<E>)
@@ -76,19 +55,13 @@ E from_id(long long id) {
     return static_cast<E>(id);
 }
 
-inline bool run_if_core(FunctionRef<bool(float)> pred, float dt) {
-  return pred(dt);
-}
-
 struct ErasedTransition {
   long long from;
   int action;
   long long to;
 };
 
-// Transitions are read through a borrowed accessor rather than copied
-// into an erased vector: the vector a caller can still mutate is the one
-// that counts, and a frame should not allocate to find that out.
+// Borrowed accessor: mutable vector counts, no frame allocation.
 inline void run_transitions_core(
     StateCore &state, size_t count,
     FunctionRef<ErasedTransition(size_t)> transition_at) {
@@ -191,12 +164,10 @@ struct app_states : developer::Plugin {
 
   template<typename Pred>
   static bool run_if(Pred &&pred, float dt = 0.f) {
-    if constexpr (std::is_invocable_v<Pred, float>) {
-      return app_states_detail::run_if_core(pred, dt);
-    } else {
-      return app_states_detail::run_if_core(
-          [&](float) { return static_cast<bool>(pred()); }, dt);
-    }
+    if constexpr (std::is_invocable_v<Pred, float>)
+      return static_cast<bool>(pred(dt));
+    else
+      return static_cast<bool>(pred());
   }
 
   template<typename E>
@@ -226,8 +197,7 @@ struct app_states : developer::Plugin {
       auto *has_state = EntityHelper::get_singleton_cmp<HasState<E>>();
       if (!has_state) return;
       if constexpr (std::is_enum_v<E> || std::is_integral_v<E>) {
-        // An int action works here too, which is what AppStatesPlugin
-        // defaults to and what is_pressed<Action> used to refuse.
+        // Int action works; is_pressed<Action> used to refuse.
         app_states_detail::run_transitions_core(
             *has_state->state.core(), transitions.size(), [&](size_t i) {
               const auto &transition = transitions[i];

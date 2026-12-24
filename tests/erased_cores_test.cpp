@@ -1,9 +1,4 @@
-// Lite item 47: unused template parameters erased, and the bodies behind
-// them written once. These pin what an erasure can quietly get wrong: an
-// action command reaching the wrong context, a transition vector copied
-// at registration and then mutated, a settings log line or a throwing
-// serializer, a hook that observes the state it is leaving, and the
-// spellings that used to be refused, like an int transition action.
+// Wrong context, mutated transitions, logs, throwing serializer, int actions.
 
 #include "ui_test_harness.h"
 
@@ -139,8 +134,7 @@ TEST(action_commands_reach_the_context_they_were_registered_for) {
                                                             0.f);
   CHECK(!bad_hold.error_message.empty());
 
-  // A command with no port reports the missing context it always did,
-  // rather than finding whichever singleton happens to be registered.
+  // No port = missing context, not whichever singleton exists.
   auto no_port = pending_for("expect_no_focus", {});
   ui_commands::HandleExpectNoFocusCommand{}.for_each_with(h.root(), no_port,
                                                            0.f);
@@ -242,8 +236,7 @@ TEST(one_action_check_for_every_backend_spelling) {
   // By value in the shell, as it always was, so the copy was asked.
   CHECK(held.calls == 0);
 
-  // A button and an axis in the same binding, strongest wins, and the
-  // activity records both.
+  // Strongest wins; activity records both.
   const input::ValidInputs pad = {
       input::AnyInput{input::GamepadButton{7}},
       input::AnyInput{input::GamepadAxisWithDir{2, 1}}};
@@ -291,7 +284,6 @@ TEST(layered_mappings_do_not_need_their_enums_to_merge) {
   layers.close_overlay();
   CHECK(layers.effective_bindings(2).size() == 1);
 
-  // Two layer enums, two shells, one collector body.
   SystemManager first;
   SystemManager second;
   layered_input<Layer>::register_update_systems(first);
@@ -349,8 +341,7 @@ TEST(transitions_read_the_vector_a_caller_can_still_mutate) {
   system.once(0.f);
   CHECK(has_state->state.is(App::Game));
 
-  // Added after construction, so an erased copy taken at registration
-  // would never see it.
+  // After construction: registration copy would miss it.
   system.transitions.push_back({App::Game, Act::Toggle, App::Pause});
   press_action(8);
   system.once(0.f);
@@ -424,8 +415,7 @@ TEST(settings_io_is_one_body_for_every_type_and_format) {
   CHECK(settings::load_from_raw_string(&b_back, dir / "b.txt"));
   CHECK(b_back.data.volume == 80);
 
-  // A throwing serializer and a missing file are failures, not escapes,
-  // and the last good file survives the first.
+  // Failures, not escapes; last good file survives.
   a.data = {"new", true};
   CHECK(!settings::save_to_json(&a, dir / "a.json"));
   CHECK(!settings::save_to_raw_string(&a, dir / "a.txt"));
@@ -434,7 +424,6 @@ TEST(settings_io_is_one_body_for_every_type_and_format) {
                     std::istreambuf_iterator<char>()) == "loud");
   CHECK(!settings::load_from_raw_string(&a_back, dir / "missing.txt"));
 
-  // Through the plugin spellings, with the directory made for it.
   settings::set_path_override(dir / "nested");
   settings::init<SettingsB>("erased_cores", "b.txt");
   settings::get_data<SettingsB>().volume = 12;

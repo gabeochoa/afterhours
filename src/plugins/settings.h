@@ -74,13 +74,7 @@ namespace fs = std::filesystem;
 
 namespace settings_detail {
 
-// Opening, reading, writing atomically, and reporting what happened do not
-// depend on a game's settings type, and they were repeated for every type
-// in every format. The type arrives as a borrowed serialize or apply, and
-// the words each format has always logged arrive as arguments, so the log
-// lines are byte for byte the ones a game already greps for. The callbacks
-// are borrowed for one synchronous call; on_change callbacks are stored
-// and stay std::function.
+// Borrowed serialize/apply; log words as arguments, byte-identical.
 inline std::string read_all(std::ifstream &ifs) {
   return std::string((std::istreambuf_iterator<char>(ifs)),
                      std::istreambuf_iterator<char>());
@@ -184,10 +178,7 @@ struct settings : developer::Plugin {
     return resolve_path(provider->settings_file);
   }
 
-  // Finding the file a load will read, and making the directory a save
-  // will write into. The startup system is quiet about an unnamed file
-  // and an explicit load is not, which is the only difference between
-  // them and the reason for the bool.
+  // Bool: startup quiet about unnamed file, explicit load isn't.
   static bool load_settings_core(
       const std::string &settings_file, bool warn_if_empty,
       FunctionRef<bool(const fs::path &)> load_at) {
@@ -327,8 +318,7 @@ struct settings : developer::Plugin {
         [&] { return provider->data.to_string(); });
   }
 
-  // The format this build selected, named once rather than at the startup
-  // system, load(), and save() separately.
+  // Format named once.
   template <typename SettingsData>
   static bool load_provider_at(ProvidesSettings<SettingsData> *provider,
                                const fs::path &settings_path) {

@@ -300,13 +300,7 @@ inline ElementPointResult element_point(
 }
 namespace detail {
 
-// What the commands below actually need from a UIContext, which is much
-// less than a UIContext. Item 39 has no branch yet, so there is no
-// UIContextCore to take; a table of function pointers built once per
-// action enum is what stops every command body being a template on that
-// enum in the meantime, and it is the shape item 39's action port wants
-// anyway. The context is looked up when a command runs, not when it is
-// registered, because a session reset replaces the singleton.
+// Function table per enum; context looked up at run (session reset).
 struct UIContextOps {
   void *(*find)();
   EntityID (*focus_id)(void *);
@@ -335,8 +329,7 @@ struct UIContextAccess {
   EntityID root_id() const { return ops->root_id(context); }
   bool has_focus(EntityID id) const { return ops->has_focus(context, id); }
   bool is_hot(EntityID id) const { return ops->is_hot(context, id); }
-  // The location travels too, so dump_focus names the command that set
-  // focus rather than the thunk that forwarded it.
+  // Location travels: dump_focus names command, not thunk.
   void set_focus(EntityID id, std::source_location loc =
                                   std::source_location::current()) const {
     ops->set_focus(context, id, loc);
@@ -353,9 +346,7 @@ struct UIContextAccess {
   }
 };
 
-// How a command finds the context it was registered for. A default port
-// finds nothing, which the commands report exactly as they report a
-// missing UIContext.
+// Default port finds nothing, reported as missing context.
 struct UIContextPort {
   const detail::UIContextOps *ops = nullptr;
 
