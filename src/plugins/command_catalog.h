@@ -59,7 +59,7 @@ inline bool same_binding(const input::AnyInput &a, const input::AnyInput &b) {
   return a == b;
 }
 
-} // namespace detail
+}
 
 template <typename Id> class CommandCatalog {
   static_assert(std::is_enum_v<Id> || std::is_integral_v<Id>,
@@ -247,4 +247,4 @@ template <typename Id> class CommandCatalog {
   input_prompts::BindingFormatter format_binding_text;
 };
 
-} // namespace afterhours::command_catalog
+}

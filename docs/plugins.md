@@ -53,19 +53,6 @@ Search matches command lines, labels and categories using case-insensitive ASCII
 
 A game with a pause menu, a rebinding screen and controller help has three places to type "Ctrl+S", and they drift. `command_catalog::CommandCatalog<Id>` in `src/plugins/command_catalog.h` holds the commands once, as data: id, stable key, label, category, description, bindings, search terms, and optional `enabled` / `checked` predicates. No surface stores shortcut text. `shortcut_text()` formats it from the binding through `input_prompts`, so a rebind changes every surface and a gamepad player sees the pad binding.
 
-```cpp
-using Spec = command_catalog::CommandSpec<Cmd>;
-command_catalog::CommandCatalog<Cmd> catalog{{
-    Spec{.id = Cmd::SaveAs, .key = "save_as", .label = "Save As...",
-         .category = "File", .description = "Write under a new name",
-         .bindings = {input::KeyChord{keys::F12}},
-         .search_terms = {"rename"}},
-    Spec{.id = Cmd::WordWrap, .key = "word_wrap", .label = "Word wrap",
-         .category = "View", .checked = [&] { return wrap; }},
-}};
-picker.set_entries(catalog.picker_entries());   // palette, enabled rows only
-auto items = command_catalog::menu_items(catalog, "File");
-```
 
 `menu_items()` and `chosen_id<Id>()` live in `src/plugins/ui/command_menu.h`, so the catalog itself doesn't pull in the UI. `MenuItem` gained an optional `id`, which means dispatch names a command instead of trusting a row index; separators and rows the app adds itself simply don't have one. Menus keep disabled rows greyed, the palette leaves them out, and `search(query)` keeps them, because settings is where you'd rebind a command you can't run right now. Search ranks an exact label above a prefix, a word prefix, a substring, search terms, category and description; an empty query returns the table in order.
 

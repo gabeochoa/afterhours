@@ -58,7 +58,6 @@ int main() {
            .category = "View", .checked = [&] { return dark; }, .radio = true},
   }};
 
-  // Ctrl+Z beside Ctrl+Shift+Z isn't a conflict; suppression sorts them.
   assert(catalog.problems().empty());
   assert(catalog.find(Cmd::SaveAs)->key == "save_as");
   assert(catalog.find("save_as")->id == Cmd::SaveAs);
@@ -79,7 +78,6 @@ int main() {
 
   command_picker::Picker picker{catalog.picker_entries()};
   picker.refresh();
-  // Print is disabled and Exit isn't a palette row, so neither lists.
   assert(picker.count() == 7);
   picker.query = "rename";
   picker.refresh();
@@ -98,7 +96,6 @@ int main() {
   assert(catalog.search("view") == (std::vector<Cmd>{Cmd::WordWrap, Cmd::ThemeDark}));
   assert(catalog.search("  ").size() == 9);
   assert(catalog.search("zzzz").empty());
-  // Disabled commands still show up in settings, where you'd rebind them.
   assert(catalog.search("print") == std::vector<Cmd>{Cmd::Print});
 
   const auto mapping = catalog.input_mapping();
@@ -107,7 +104,6 @@ int main() {
   assert(!mapping.contains(static_cast<int>(Cmd::Quit)));
   assert(catalog.shortcut_text(Cmd::Undo, input::Device::Gamepad) == "Face down");
 
-  // Predicates are read when a surface is built, not when the table is.
   printer_ready = true;
   wrap = false;
   dark = true;
@@ -120,7 +116,6 @@ int main() {
   assert(view[0].mark == ui::imm::MenuMark::Check && !view[0].checked);
   assert(view[1].mark == ui::imm::MenuMark::Radio && view[1].checked);
 
-  // Rebinding moves the text everywhere, because no surface holds its own.
   assert(catalog.set_bindings(Cmd::SaveAs, {Chord{keys::S, ctrl_shift}}));
   assert(!catalog.set_bindings(static_cast<Cmd>(999), {Chord{keys::S, ctrl}}));
   assert(command_catalog::menu_items(catalog, "File")[1].shortcut == "Ctrl+Shift+S");
@@ -159,7 +154,6 @@ int main() {
   // A bare R and an explicit no-modifiers R collect on the same presses.
   assert(contains(problems, "R is bound to both 'redo' and 'quit'"));
 
-  // Entries written before the catalog existed still mean what they meant.
   command_picker::Picker old{{{"save", "Save document", "File", "Ctrl+S"}}};
   old.refresh();
   assert(old.count() == 1 && !old.entry(0).id && old.entry(0).search_terms.empty());

@@ -44,4 +44,4 @@ std::optional<Id> chosen_id(const std::vector<ui::imm::MenuItem> &items, int ind
   return static_cast<Id>(*id);
 }
 
-} // namespace afterhours::command_catalog
+}
