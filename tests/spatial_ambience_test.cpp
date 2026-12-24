@@ -1,13 +1,8 @@
-// Footsteps and zone fades through a fake sink, a smoke test of the real
-// sound_system sink with audio disabled, and a frame drawn from the walk
-// the simulation actually took: surface map, zones, step dots, gain curves.
-#include <afterhours/src/graphics.h>
-#include <afterhours/src/image.h>
 #include <afterhours/src/plugins/spatial_ambience.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <format>
 #include <map>
 #include <string>
 #include <vector>
@@ -78,8 +73,7 @@ static sa::Ambience make(Heard &heard) {
   return a;
 }
 
-int main(int argc, char **argv) {
-  // Spatial curve on its own.
+int main() {
   sa::Zone zone{.name = "z", .sound = "s", .center = {}, .inner_radius = 3.f,
                 .outer_radius = 11.f, .volume = 0.8f};
   check(near(sa::Ambience::spatial_gain(zone, {1, 0, 0}), 0.8f),
@@ -91,7 +85,6 @@ int main(int argc, char **argv) {
   check(sa::Ambience::spatial_gain(zone, {10, 0, 0}) < 0.08f,
         "and the ends don't have corners");
 
-  // Temporal fade can't jump, even when the walker teleports into a zone.
   Heard heard;
   auto ambience = make(heard);
   ambience.update(0.1f, {2, 0, 4});
@@ -117,7 +110,6 @@ int main(int argc, char **argv) {
             }),
         "exit lands when the fade finishes");
 
-  // Footsteps: stride, variation, surfaces, teleports, air.
   Heard walk_heard;
   auto walker = make(walk_heard);
   walker.update(0.1f, {0, 0, 4});
@@ -137,16 +129,14 @@ int main(int argc, char **argv) {
     walker.update(0.1f, {x, 0, 4}, false);
   check(walker.steps_taken() == before, "airborne feet are quiet");
 
-  // The recorded walk the screenshot draws, through a fresh ambience.
+  // A full walk through three zones.
   Heard scene;
   auto level = make(scene);
-  std::vector<Vec3> path;
   std::vector<std::map<std::string, float>> history;
   std::vector<std::string> entered;
   for (int i = 0; i <= 220; i++) {
     const float x = -4.f + 0.16f * static_cast<float>(i);
     const Vec3 at{x, 0, 4.f + 1.6f * std::sin(x * 0.28f)};
-    path.push_back(at);
     for (const auto &e : level.update(0.1f, at))
       if (e.kind == sa::ZoneEventKind::Entered)
         entered.push_back(e.zone);
@@ -168,16 +158,8 @@ int main(int argc, char **argv) {
   for (const auto &g : history)
     crossfade = std::max(crossfade, std::min(g.at("meadow"), g.at("stream")));
   check(crossfade > 0.1f, "meadow and stream really overlap mid-crossfade");
-  std::printf("  audio log: %zu footsteps, captions:", scene.plays.size());
-  for (const auto &c : scene.captions)
-    std::printf(" %s", c.c_str());
-  std::printf("\n  first steps:");
-  for (std::size_t i = 0; i < std::min<std::size_t>(6, scene.plays.size()); i++)
-    std::printf(" %s@%.2f", scene.plays[i].sound.c_str(),
-                static_cast<double>(scene.plays[i].pitch));
-  std::printf("\n");
 
-  // Real sink, audio disabled: the loop becomes an ambient voice.
+  // Real sink, audio disabled.
   sound_system::set_audio_enabled(false);
   sound_system::set_recording(true);
   sound_system::clear_play_log();
@@ -200,98 +182,6 @@ int main(int argc, char **argv) {
         "real sink plays footsteps through play_at");
   sound_system::set_recording(false);
 
-  // Map on top, the recorded gains underneath.
-  raylib::SetTraceLogLevel(raylib::LOG_ERROR);
-  graphics::Config cfg;
-  cfg.display = graphics::DisplayMode::Headless;
-  cfg.width = 960;
-  cfg.height = 540;
-  if (!graphics::init(cfg))
-    return 1;
-  const auto to_screen = [](Vec3 p) {
-    return Vector2Type{70.f + (p.x + 6.f) * 22.f, 110.f + p.z * 16.f};
-  };
-  graphics::begin_frame();
-  graphics::clear_background(Color{238, 234, 222, 255});
-  raylib::DrawText("spatial_ambience: one walk, three zones", 24, 18, 20,
-                   {40, 45, 40, 255});
-  for (float x = -6.f; x < 34.f; x += 1.f) {
-    const std::string ground = level.surface_at({x, 0, 4});
-    const Color color = ground == "wood"    ? Color{70, 130, 180, 255}
-                        : ground == "grass" ? Color{150, 185, 130, 255}
-                        : ground == "gravel" ? Color{195, 185, 165, 255}
-                                             : Color{225, 205, 160, 255};
-    const Vector2Type at = to_screen({x, 0, -2});
-    raylib::DrawRectangle(static_cast<int>(at.x), 58, 23, 250, color);
-  }
-  const Vector2Type bridge = to_screen({14, 0, 4});
-  raylib::DrawRectangle(static_cast<int>(bridge.x), 150, 132, 46,
-                        {150, 115, 80, 255});
-  const std::map<std::string, Color> zone_colors{
-      {"meadow", {70, 140, 80, 255}},
-      {"stream", {50, 110, 190, 255}},
-      {"village", {190, 110, 60, 255}}};
-  const std::vector<sa::Zone> drawn_zones{
-      {.name = "meadow", .center = {2, 0, 4}, .inner_radius = 4.f, .outer_radius = 12.f},
-      {.name = "stream", .center = {17, 0, 4}, .inner_radius = 3.f, .outer_radius = 11.f},
-      {.name = "village", .center = {27, 0, 4}, .inner_radius = 4.f, .outer_radius = 12.f}};
-  for (const auto &z : drawn_zones) {
-    const Vector2Type c = to_screen(z.center);
-    // Ellipses because the map's x and z scales differ.
-    raylib::DrawEllipseLines(static_cast<int>(c.x), static_cast<int>(c.y),
-                             z.outer_radius * 22.f, z.outer_radius * 16.f,
-                             zone_colors.at(z.name));
-    raylib::DrawEllipseLines(static_cast<int>(c.x), static_cast<int>(c.y),
-                             z.inner_radius * 22.f, z.inner_radius * 16.f,
-                             zone_colors.at(z.name));
-    raylib::DrawCircle(static_cast<int>(c.x), static_cast<int>(c.y), 5,
-                       zone_colors.at(z.name));
-    raylib::DrawText(z.name.c_str(), static_cast<int>(c.x) - 24,
-                     static_cast<int>(c.y) - 92, 16, zone_colors.at(z.name));
-  }
-  for (std::size_t i = 1; i < path.size(); i++)
-    raylib::DrawLineEx(to_screen(path[i - 1]), to_screen(path[i]), 2.5f,
-                       {45, 45, 50, 255});
-  for (const auto &play : scene.plays) {
-    const Vector2Type at = to_screen(play.at);
-    raylib::DrawCircle(static_cast<int>(at.x), static_cast<int>(at.y), 5,
-                       {215, 80, 65, 255});
-  }
-  raylib::DrawText("red dots are footsteps on grass, gravel, bridge boards, sand",
-                   24, 318, 16, {70, 70, 70, 255});
-  raylib::DrawRectangle(70, 350, 820, 150, {35, 40, 45, 255});
-  raylib::DrawText("zone gains from the same update", 84, 362, 16,
-                   {220, 225, 220, 255});
-  for (const auto &[name, color] : zone_colors)
-    for (std::size_t i = 1; i < history.size(); i++) {
-      const auto point = [&](std::size_t j) {
-        return Vector2Type{70.f + 820.f * static_cast<float>(j) /
-                                      static_cast<float>(history.size() - 1),
-                           490.f - history[j].at(name) * 95.f};
-      };
-      raylib::DrawLineEx(point(i - 1), point(i), 2.5f, color);
-    }
-  graphics::end_frame();
-  const auto capture =
-      capture_render_texture_rgba(graphics::get_render_texture());
-  check(capture.has_value(), "frame captures");
-  if (capture) {
-    int steps_px = 0, curves = 0, water = 0;
-    for (int y = 0; y < capture->height; y++)
-      for (int x = 0; x < capture->width; x++) {
-        const std::size_t p =
-            (static_cast<std::size_t>(y) * capture->width + x) * 4;
-        const int r = capture->pixels[p], g = capture->pixels[p + 1];
-        steps_px += y < 320 && r == 215 && g == 80;
-        curves += y > 350 && ((r == 50 && g == 110) || (r == 70 && g == 140));
-        water += y < 320 && r == 70 && g == 130;
-      }
-    check(steps_px > 300 && curves > 500 && water > 5000,
-          "map, footsteps and gain curves drew");
-  }
-  if (argc > 2 && std::string(argv[1]) == "--shot")
-    check(capture_render_texture(graphics::get_render_texture(), argv[2]),
-          "screenshot writes");
   std::printf("%s: %d/%d checks passed\n", failures ? "FAIL" : "PASS",
               checks - failures, checks);
   return failures ? 1 : 0;

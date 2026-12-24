@@ -267,8 +267,7 @@ park.unload();
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
 
+
 ## Spatial ambience
 
-Include `src/plugins/spatial_ambience.h`. A game adds surface profiles (a sound set, pitch variation and an optional caption per ground kind, plus a `default` for unknown ground) and radial ambience zones, hands in `surface_at`, and calls `update(dt, listener, grounded)`. Footsteps come from stride distance, never play the same variation twice running, and ignore teleports and airborne feet. Zone gains follow a smoothstep between the inner and outer radii with temporal fades over the top, so leaving a zone doesn't cut its loop off, and `update` returns enter and exit events.
-
-Everything audible leaves through a sink. `sound_system_sink()` runs zone loops as ambient voices whose attenuation is the computed gain, which leaves buses, pan and master volume with sound_system; a fake sink makes the whole thing testable with no audio device. Captions leave through `caption_hook` when a zone becomes audible and at a throttled rate for footsteps, in the shape a caption queue wants.
+Include `src/plugins/spatial_ambience.h`, add surface profiles (a `default` catches unknown ground) and radial zones, hand in `surface_at`, and call `update(dt, listener, grounded)`. It returns enter/exit events; everything audible leaves through a sink — `sound_system_sink()` runs zone loops as ambient voices, a fake sink makes it testable without audio. Captions leave through `caption_hook`.

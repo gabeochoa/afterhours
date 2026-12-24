@@ -1,19 +1,6 @@
 #pragma once
 
-// Footsteps that know what they're standing on, and ambience zones that
-// crossfade by distance. The game supplies surfaces and zones; everything
-// audible leaves through a sink, so a test can hear exactly what a player
-// would without an audio device.
-//
-//   spatial_ambience::Ambience ambience;
-//   ambience.sink = spatial_ambience::sound_system_sink();
-//   ambience.surface_at = [&](Vec3 p) { return ground_under(p); };
-//   ambience.add_surface({.surface = "gravel",
-//                          .sounds = {"step_gravel_a", "step_gravel_b"}});
-//   ambience.add_zone({.name = "stream", .sound = "stream_loop",
-//                      .center = {8, 0, -4}, .inner_radius = 3.f,
-//                      .outer_radius = 12.f, .caption = "[stream babbling]"});
-//   ambience.update(dt, player_position, grounded);
+// Footsteps per ground surface and crossfading ambience zones.
 
 #include <algorithm>
 #include <cmath>
@@ -28,14 +15,15 @@
 #include <vector>
 
 #include "math3d.h"
+#include "math_helpers.h"
 #include "sound_system.h"
 
 namespace afterhours {
 namespace spatial_ambience {
 
 struct SurfaceProfile {
-  std::string surface;              // "default" catches unknown ground
-  std::vector<std::string> sounds;  // variations; one never plays twice running
+  std::string surface; // "default" catches unknown ground
+  std::vector<std::string> sounds;
   float volume = 1.f;
   float pitch_variation = 0.08f;
   std::string caption;
@@ -45,8 +33,8 @@ struct Zone {
   std::string name;
   std::string sound;
   Vec3 center{};
-  float inner_radius = 3.f;  // full volume inside this
-  float outer_radius = 12.f; // silent past this
+  float inner_radius = 3.f;
+  float outer_radius = 12.f;
   float volume = 1.f;
   std::string caption;
   float caption_priority = 0.4f;
@@ -63,25 +51,22 @@ struct Sink {
   std::function<void(std::string_view sound, float volume, float pitch,
                      Vec3 position)>
       play;
-  // Called every update with the zone's current gain, 0 included, so the
-  // sink decides when a loop starts and stops.
+  // Called every update, gain 0 included.
   std::function<void(const Zone &zone, float gain)> loop;
 };
 
-// Channel, text, position, seconds, priority: the shape a caption queue
-// wants, without this header depending on one.
 using CaptionHook = std::function<void(std::string_view channel,
                                        std::string_view text,
                                        std::optional<Vec3> position,
                                        float duration, float priority)>;
 
 struct Config {
-  float stride = 2.2f;            // metres between footsteps
-  float fade_in_per_second = 4.f; // temporal smoothing over the spatial curve
+  float stride = 2.2f; // metres
+  float fade_in_per_second = 4.f;
   float fade_out_per_second = 2.5f;
-  float teleport_distance = 2.f;  // a bigger jump in one update isn't walking
-  float audible_gain = 0.16f;     // a zone captions itself past this
-  float caption_repeat = 3.f;     // seconds between footstep captions
+  float teleport_distance = 2.f;
+  float audible_gain = 0.16f; // a zone captions itself past this
+  float caption_repeat = 3.f;
 };
 
 struct Ambience {
@@ -106,19 +91,15 @@ struct Ambience {
   }
 
   [[nodiscard]] int steps_taken() const { return steps; }
-  [[nodiscard]] const std::string &last_surface() const { return surface; }
 
-  // Smoothstep between the radii: a linear ramp is audible as a corner at
-  // both ends, which is why cartographer's water used this curve too.
   [[nodiscard]] static float spatial_gain(const Zone &zone, Vec3 listener) {
     const float distance = vector3_distance(zone.center, listener);
     if (distance <= zone.inner_radius)
       return zone.volume;
     if (distance >= zone.outer_radius || zone.outer_radius <= zone.inner_radius)
       return 0.f;
-    const float t = (zone.outer_radius - distance) /
-                    (zone.outer_radius - zone.inner_radius);
-    return zone.volume * t * t * (3.f - 2.f * t);
+    return zone.volume *
+           math::smoothstep(zone.outer_radius, zone.inner_radius, distance);
   }
 
   std::vector<ZoneEvent> update(float dt, Vec3 listener, bool grounded = true) {
@@ -140,8 +121,7 @@ struct Ambience {
         state.inside = false;
         events.push_back({state.zone.name, ZoneEventKind::Exited});
       }
-      // Caption on becoming audible rather than every frame, or a merging
-      // caption queue would count the stream into the hundreds.
+      // Caption on becoming audible, not every frame.
       if (caption_hook && !state.zone.caption.empty() &&
           before < config.audible_gain && state.gain >= config.audible_gain)
         caption_hook(state.zone.name, state.zone.caption, state.zone.center,
@@ -168,7 +148,6 @@ private:
   float elapsed = 0.f;
   float last_step_caption = -1e9f;
   int steps = 0;
-  std::string surface;
   std::map<std::string, std::size_t> last_variation;
 
   void walk(Vec3 listener, bool grounded) {
@@ -187,8 +166,7 @@ private:
     if (!grounded || config.stride <= 0.f)
       return;
     stride_progress += moved;
-    // A fast frame can owe more than one step; cap the catch-up so a hitch
-    // doesn't turn into a drumroll.
+    // Cap catch-up so a hitch isn't a drumroll.
     for (int i = 0; i < 3 && stride_progress >= config.stride; i++) {
       stride_progress -= config.stride;
       step(listener);
@@ -198,7 +176,7 @@ private:
 
   void step(Vec3 listener) {
     steps++;
-    surface = surface_at ? surface_at(listener) : "";
+    const std::string surface = surface_at ? surface_at(listener) : "";
     auto it = surfaces.find(surface);
     if (it == surfaces.end())
       it = surfaces.find("default");
@@ -224,10 +202,7 @@ private:
   }
 };
 
-// The real sink. Zone loops are ambient voices whose attenuation is the
-// gain this header computed, so buses, master volume and pan still belong
-// to sound_system; a loop starts when its zone becomes audible and stops
-// when the fade reaches zero.
+// Zone loops are ambient voices, so buses and pan stay with sound_system.
 inline Sink sound_system_sink() {
   struct Loop {
     sound_system::VoiceHandle voice;
