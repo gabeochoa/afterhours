@@ -60,11 +60,6 @@ struct SliderStyle {
 };
 enum struct IconPosition { Left, Right };
 
-// A drawn icon, told everything a texture icon would have been told by its
-// tint: where it landed, what colour the label beside it resolved to, and
-// what state the control is in. State is the control's, not the icon
-// child's -- an icon that could not see hover would be the one part of the
-// button that never reacts.
 struct IconDrawContext {
   RectangleType rect;
   Color color;
@@ -300,10 +295,7 @@ struct ComponentConfig {
   std::optional<texture_manager::Rectangle> icon_source_rect;
   IconPosition icon_position = IconPosition::Left;
   std::optional<ComponentSize> icon_size;
-  // The vector spelling of with_icon: no atlas cell, no glyph the face may
-  // not have. Mutually exclusive in spirit with icon_texture; if both are
-  // set the drawn icon wins, since it is the one somebody wrote code for.
-  IconDrawFn icon_draw;
+  IconDrawFn icon_draw; // wins over icon_texture
 
   // Nine-slice border configuration
   std::optional<NineSliceBorder> nine_slice_config;
@@ -458,11 +450,6 @@ struct ComponentConfig {
     icon_source_rect = source_rect;
     return *this;
   }
-  /// Draw the icon instead of blitting one. The callback receives the
-  /// icon's final rect, the resolved label colour and the control's state,
-  /// and draws with the raw draw_* primitives. An icon-only button says
-  /// nothing to a screen reader on its own, so name it here:
-  /// `.with_icon_draw(draw_arrow_up, "Send")`.
   ComponentConfig &with_icon_draw(IconDrawFn fn,
                                   std::string_view accessible_name = "") {
     icon_draw = std::move(fn);

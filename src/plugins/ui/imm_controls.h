@@ -47,8 +47,6 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
-  // A send circle is mostly icon: the button default padding would leave a
-  // 38px circle an 11px content box and overflow the arrow it exists for.
   if (config.icon_draw && config.label.empty() &&
       config.styled_label.empty() && !config.padding_explicitly_set)
     config.with_padding(Padding{});
@@ -69,8 +67,6 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
             ? FlexDirection::Row
             : FlexDirection::Column;
 
-    // A drawn icon has no atlas cell to measure, so it starts square at
-    // 16px and the fit below scales it to the button like a texture's.
     float icon_w =
         config.icon_source_rect ? config.icon_source_rect->width : 16.f;
     float icon_h =
@@ -111,10 +107,6 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
                config.icon_source_rect.value(), icon_config);
         return;
       }
-      // The colour an icon-only button would have given its label, resolved
-      // now because a button with no label never grows a HasLabel to ask
-      // later. With a label, the draw reads the label's own answer instead,
-      // so the two cannot drift apart.
       Color build_color = ctx.theme.font;
       if (config.text_color_usage == Theme::Usage::Custom &&
           config.custom_text_color.has_value())
@@ -146,8 +138,6 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
                     control.get<HasLabel>(), ctx.theme);
               else if (icon.disabled)
                 icon.color = colors::darken(build_color, 0.5f);
-              // A click listener knows about keyboard activation too,
-              // which the pointer's active id does not.
               if (control.has<HasClickListener>() &&
                   control.get<HasClickListener>().down)
                 icon.pressed = true;
@@ -159,9 +149,6 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
 
     // The label is not a child, so child index cannot order it against one.
     make_icon(0);
-    // An icon with words beside it goes to its side. A drawn icon alone is
-    // the button, so it centres; texture icons keep the alignment existing
-    // callers already compensated for.
     const bool drawn_alone = static_cast<bool>(config.icon_draw) &&
                              config.label.empty() &&
                              config.styled_label.empty();

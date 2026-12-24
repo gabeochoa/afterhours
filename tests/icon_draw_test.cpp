@@ -2,8 +2,6 @@
 
 #include <afterhours/src/graphics.h>
 
-#include <filesystem>
-#include <fstream>
 #include <vector>
 
 using namespace afterhours;
@@ -12,7 +10,6 @@ using namespace afterhours::ui::imm;
 using ui_test::ImmTestHarness;
 
 namespace {
-// The send arrow hanabi had to paint in on_draw_fg, as a callback.
 void arrow_up(const IconDrawContext &icon) {
   const RectangleType r = icon.rect;
   const float cx = r.x + r.width / 2.f;
@@ -160,103 +157,27 @@ TEST(icon_with_a_label_goes_to_its_side) {
     CHECK(icon->rect().x < btn.cmp().rect().x + btn.cmp().rect().width / 2.f);
 }
 
-TEST(render_drawn_icons_to_png) {
+TEST(drawn_icon_pixels_fill_its_rect) {
   ImmTestHarness h;
   h.begin_frame();
-  auto screen = div(
-      h.context(), mk(h.root(), 0),
-      ComponentConfig{}
-          .with_size(ComponentSize{pixels(800.f), pixels(600.f)})
-          .with_custom_background(Color{16, 19, 26, 255})
-          .with_flex_direction(FlexDirection::Column)
-          .with_padding(Padding::all(pixels(40.f)))
-          .with_gap(pixels(28.f))
-          .with_debug_name("shot_root"));
-  div(h.context(), mk(screen.ent(), 90),
-      ComponentConfig{}
-          .with_label("Drawn icons, no atlas")
-          .with_size(ComponentSize{pixels(460.f), pixels(32.f)})
-          .with_custom_text_color(Color{238, 242, 250, 255})
-          .with_font_size(pixels(26.f)));
-
-  // A composer strip: the 19px-class send circle from the friction log,
-  // grown up enough to see, plus its disabled twin.
-  auto strip = div(h.context(), mk(screen.ent(), 1),
-                   ComponentConfig{}
-                       .with_size(ComponentSize{pixels(700.f), pixels(86.f)})
-                       .with_custom_background(Color{28, 33, 45, 255})
-                       .with_rounded_corners(std::bitset<4>(0b1111))
-                       .with_corner_radius(18.f)
-                       .with_flex_direction(FlexDirection::Row)
-                       .with_align_items(AlignItems::Center)
-                       .with_padding(Padding::horizontal(pixels(22.f)))
-                       .with_gap(pixels(18.f)));
-  div(h.context(), mk(strip.ent(), 0),
-      ComponentConfig{}
-          .with_label("Ship the badge, then the icons")
-          .with_size(ComponentSize{pixels(430.f), pixels(24.f)})
-          .with_custom_text_color(Color{215, 222, 238, 255})
-          .with_font_size(pixels(17.f)));
-  button(h.context(), mk(strip.ent(), 1),
+  button(h.context(), mk(h.root(), 0),
          ComponentConfig{}
              .with_size(ComponentSize{pixels(44.f), pixels(44.f)})
+             .with_absolute_position(40.f, 40.f)
              .with_custom_background(Color{52, 110, 240, 255})
-             .with_custom_text_color(Color{255, 255, 255, 255})
-             .with_rounded_corners(std::bitset<4>(0b1111))
-             .with_corner_radius(22.f)
-             .with_icon_draw(arrow_up, "Send")
-             .with_icon_size(ComponentSize{pixels(19.f), pixels(19.f)})
-             .with_debug_name("shot_send"));
-  button(h.context(), mk(strip.ent(), 2),
-         ComponentConfig{}
-             .with_size(ComponentSize{pixels(44.f), pixels(44.f)})
-             .with_custom_background(Color{52, 110, 240, 255})
-             .with_custom_text_color(Color{255, 255, 255, 255})
-             .with_rounded_corners(std::bitset<4>(0b1111))
-             .with_corner_radius(22.f)
-             .with_disabled(true)
-             .with_icon_draw(arrow_up, "Send, unavailable")
-             .with_icon_size(ComponentSize{pixels(19.f), pixels(19.f)})
-             .with_debug_name("shot_send_disabled"));
-
-  auto row = div(h.context(), mk(screen.ent(), 2),
-                 ComponentConfig{}
-                     .with_size(ComponentSize{pixels(700.f), pixels(70.f)})
-                     .with_flex_direction(FlexDirection::Row)
-                     .with_align_items(AlignItems::Center)
-                     .with_gap(pixels(18.f)));
-  button(h.context(), mk(row.ent(), 0),
-         ComponentConfig{"Done"}
-             .with_size(ComponentSize{pixels(170.f), pixels(46.f)})
-             .with_custom_background(Color{24, 90, 62, 255})
-             .with_custom_text_color(Color{225, 250, 235, 255})
-             .with_rounded_corners(std::bitset<4>(0b1111))
-             .with_corner_radius(10.f)
-             .with_font_size(pixels(16.f))
-             .with_padding(Padding::horizontal(pixels(16.f)))
-             .with_icon_draw(check_mark)
-             .with_icon_size(ComponentSize{pixels(18.f), pixels(18.f)})
-             .with_debug_name("shot_done"));
-  div(h.context(), mk(row.ent(), 1),
-      ComponentConfig{}
-          .with_label("icon + label, one colour answer")
-          .with_size(ComponentSize{pixels(360.f), pixels(22.f)})
-          .with_custom_text_color(Color{150, 162, 185, 255})
-          .with_font_size(pixels(15.f)));
+             .with_icon_draw([](const IconDrawContext &i) {
+               draw_rectangle(i.rect, Color{240, 40, 40, 255});
+             }, "Send")
+             .with_icon_size(ComponentSize{pixels(20.f), pixels(20.f)}));
   h.layout_only();
   render(h);
-
-  auto png = capture_render_texture_png(graphics::get_render_texture());
-  CHECK(png.has_value());
-  if (!png)
-    return;
-  std::filesystem::create_directories("/tmp/ah-wm-ui-shots");
-  const std::filesystem::path out = "/tmp/ah-wm-ui-shots/wm-icon-draw.png";
-  std::ofstream file(out, std::ios::binary);
-  file.write(reinterpret_cast<const char *>(png->bytes.data()),
-             static_cast<std::streamsize>(png->bytes.size()));
-  file.close();
-  CHECK(std::filesystem::file_size(out) > 1000);
+  auto capture = capture_render_texture_rgba(graphics::get_render_texture());
+  CHECK(capture.has_value());
+  if (!capture) return;
+  int red = 0;
+  for (size_t i = 0; i + 2 < capture->pixels.size(); i += 4)
+    red += capture->pixels[i] > 200 && capture->pixels[i + 2] < 100;
+  CHECK(red > 300 && red < 500);
 }
 
 int main() {
