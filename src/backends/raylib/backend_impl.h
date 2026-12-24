@@ -1,14 +1,6 @@
 #pragma once
 
-// The raylib backend's bodies: the windowed and headless backends behind
-// one variant, window events, the trace-log route, every
-// RaylibPlatformAPI method and the run loop. Declared in backend.h; see
-// docs/compiled_mode.md.
-//
-// headless.h and windowed.h are included here and nowhere else. They are
-// this backend's own types, nobody outside the variant names them, and a
-// game unit has no business parsing a headless GL context to ask how wide
-// the screen is. rlgl comes with them, for the same reason.
+// headless/windowed types and rlgl only here.
 
 #include "backend.h"
 

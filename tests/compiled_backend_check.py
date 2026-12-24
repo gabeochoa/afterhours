@@ -172,8 +172,7 @@ def one_backend(parent, backend, args):
     check("drawing" in members and "graphics_common" in members,
           "the archive holds drawing and graphics objects", members)
     # The point of the exercise, read off the dependency file rather than
-    # believed: a compiled game unit never saw a drawing or backend body,
-    # a headless GL context or rlgl.
+    # believed: no drawing/backend body, headless GL or rlgl.
     deps = (work / "game.o.d").read_text()
     bodies = ("drawing_helpers_impl.h", "graphics_impl.h",
               "graphics_common_impl.h", "backend_impl.h", "headless.h",
@@ -182,9 +181,7 @@ def one_backend(parent, backend, args):
           "the compiled unit saw declarations and no impl", deps[-2000:])
 
     if backend in ("raylib", "sokol"):
-        # Nothing but init. The backend registers itself from an inline
-        # variable in its header; if that reference ever moves into the
-        # archive object, this program finds no backend and says so.
+        # Init only: catches registration moving into archive.
         (work / "init_only.cpp").write_text(
             '#include "src/graphics.h"\n'
             "#include <cstdio>\n"

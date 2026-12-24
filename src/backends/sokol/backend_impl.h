@@ -1,12 +1,6 @@
 #pragma once
 
-// The sokol backend's bodies: pass and pipeline state, the sokol
-// callbacks, every MetalPlatformAPI method, the run loop, headless init
-// and capture. Declared in backend.h; see docs/compiled_mode.md.
-//
-// Not the SOKOL_IMPL unit. Sokol, fontstash, stb and the Metal and Vulkan
-// readback that reads sokol's internals are still the one translation unit
-// a sokol game compiles, and the extern "C" calls below are the seam.
+// Not SOKOL_IMPL; extern C calls are the seam.
 
 #include "backend.h"
 
@@ -32,8 +26,7 @@
 #include <fontstash/fontstash.h>
 #include <sokol/sokol_fontstash.h>
 
-// The impl-TU sentinel run() references, so a missing SOKOL_IMPL unit is
-// a self-describing link error, and stb declarations with it.
+// Sentinel: missing SOKOL_IMPL is a self-describing link error.
 #include "image_decode.h"
 
 #define AFTERHOURS_FONT_HELPER_HAS_ENSURE 1
@@ -1489,12 +1482,7 @@ AH_DEF void ensure_registered() {
 
 } // namespace metal_backend
 
-// This used to call an extern "C" metal_take_screenshot that no file in
-// the tree defined, which header-only only cost the games that called it
-// a link error. A compiled backend object would reference it from every
-// game that pulled the object in, so it does the honest thing instead:
-// the headless target to a PNG through the capture path that exists, and
-// a loud refusal for a window, which has no readback here.
+// Old extern was undefined; honest PNG or loud refusal.
 AH_DEF void MetalPlatformAPI::take_screenshot(const char *filename) {
   if (!filename)
     return;

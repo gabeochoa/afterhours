@@ -1,15 +1,6 @@
 #pragma once
 
-// The backend dispatch every config shares: which backend registered
-// itself, the frame count, auto capture and the presented-frame geometry.
-// Declared in graphics_common.h; see docs/compiled_mode.md.
-//
-// The registration itself is not here. Each backend header keeps an inline
-// AutoRegister that calls its ensure_registered(), because a static
-// initializer in an archive object only runs if the linker pulled that
-// object in, and a game that calls nothing but graphics::init() would
-// otherwise find no backend registered. The inline variable in the header
-// is the reference that pulls it.
+// Registration stays in backend headers (archive pull).
 
 #include "graphics_common.h"
 

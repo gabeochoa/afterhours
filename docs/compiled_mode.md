@@ -107,10 +107,7 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-The proof modules that established the mode, and the backend: drawing
-and graphics. Autolayout, input, files and theme I/O, JSON and settings,
-audio and capture encoding, the ECS non-template half, `ComponentConfig`
-and rendering move separately.
+Proof modules plus drawing/graphics; the rest move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -138,21 +135,10 @@ Font loading and measurement and the 3D drawing helpers are still
 headers. `Font` is a backend type, so the draw API includes the font
 helper for the type; the 3D surface has its own types and its own move.
 
-Graphics is declarations in `src/graphics.h`, `src/graphics_common.h`
-and each backend's `backend.h`. `PlatformAPI`, `RaylibPlatformAPI` and
-`MetalPlatformAPI` stay reachable by name, with their constants, because
-the input plugin and games call them directly; sokol's own declaration
-headers stay too, because the state holds `sg` and `sgl` handles and they
-were never the cost. Registration is the part to be careful with. Each
-backend header keeps an inline `AutoRegister` that calls its
-`ensure_registered()`, and that reference is what pulls the backend
-object out of the archive. A static initializer inside the object would
-only run if something else had already pulled it in, so a game that calls
-nothing but `graphics::init()` would find no backend registered. The
-compiled check builds exactly that program. rlgl left
-`graphics_common.h`: raylib.h is the type header a game unit pays for,
-and the drawing and backend bodies and `models.h` include
-`backends/raylib/rlgl_include.h` for the GL surface underneath.
+Graphics is declarations; `PlatformAPI` names and sokol handles stay.
+Registration stays an inline `AutoRegister` in each backend header: that
+reference pulls the archive object in (the check builds init-only). rlgl
+is `backends/raylib/rlgl_include.h`, for bodies and `models.h`.
 
 Two units a game already owned stay the game's. A sokol game still
 compiles one `SOKOL_IMPL` translation unit, because sokol, fontstash, stb

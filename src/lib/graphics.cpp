@@ -1,6 +1,4 @@
-// Graphics and the backend under it. Sokol on Apple is Objective-C++ and
-// has its own unit below; none and PSX have no graphics API, so this
-// compiles to nothing for them rather than the glue learning a condition.
+// Empty for none/PSX and sokol-Apple; config guards, not glue.
 
 #include "../config.h"
 

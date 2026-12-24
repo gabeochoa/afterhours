@@ -1,17 +1,6 @@
 #pragma once
 
-// The sokol backend, declared. MetalPlatformAPI is reachable by games and
-// by the input plugin, and the drawing bodies and a few tests name
-// metal_detail state directly, so the struct, the state and the handles
-// are here. The bodies, the callbacks, headless init and capture are in
-// backend_impl.h. See docs/compiled_mode.md.
-//
-// Sokol's own declaration headers stay. The state below holds sg and sgl
-// handles, an event callback takes a sapp_event, and the audit measured
-// sokol declarations at 0.036s: they were never the cost. What left is
-// afterhours' bodies, stb, the glue, log and time headers and the font
-// helper, whose Font type the drawing API already includes where a unit
-// draws.
+// Sokol declared; sokol headers stay (handles), bodies in impl.
 
 #include "../../config.h"
 
@@ -31,10 +20,7 @@
 #include "../../graphics_common.h"
 #include "../../logging.h"
 
-// The implementation must be compiled in exactly one .cpp/.mm file with
-// SOKOL_IMPL defined before including these headers, and that unit is
-// still the game's: the Metal and Vulkan readback in it touches sokol's
-// internals. SOKOL_NO_ENTRY because afterhours calls sapp_run() itself.
+// SOKOL_IMPL stays game's; NO_ENTRY: afterhours calls sapp_run().
 #ifndef SOKOL_NO_ENTRY
 #define SOKOL_NO_ENTRY
 #endif
@@ -45,9 +31,7 @@
 
 #include "metal_state.h"
 
-// Offscreen render-texture helpers are drawing bodies. Forward-declare
-// the few the headless frame path needs rather than including the draw
-// API, and with it a font, into every graphics unit.
+// Forward-declare drawing helpers, don't import draw API+font.
 namespace afterhours {
 graphics::RenderTextureType load_render_texture(int w, int h);
 graphics::RenderTextureType load_render_texture_with_samples(int w, int h,
@@ -109,8 +93,7 @@ std::string separate_key(const blend::Separate &separate);
 
 inline bool g_sgl_ready = false;
 
-// sokol_gl, the blend pipelines and the fontstash context, once. Lazy
-// because a headless init that never draws should not pay for them.
+// Lazy: headless init that never draws shouldn't pay.
 void ensure_sokol_gl_and_fonts();
 
 // ── Input state ──
@@ -197,8 +180,7 @@ void metal_shutdown();
 
 void ensure_registered();
 
-// In the header on purpose, as the raylib backend's is: this reference is
-// what pulls the backend object out of the archive in compiled mode.
+// Header reference pulls backend object from archive.
 namespace detail {
 struct AutoRegister {
   AutoRegister() { ensure_registered(); }
@@ -326,8 +308,7 @@ struct MetalPlatformAPI {
   static int measure_text(const char *text, int font_size);
 
   // ── Screenshots ──
-  // Headless, the offscreen target to a PNG. A window has no readback
-  // here, so that case says so rather than writing nothing quietly.
+  // Headless PNG; window has no readback, so say so.
   static void take_screenshot(const char *filename);
   static void set_render_texture_filter(RenderTextureType &rt, int filter);
 
@@ -408,8 +389,7 @@ struct MetalPlatformAPI {
 
   static void run_headless(const RunConfig &cfg);};
 
-// Sokol logs through afterhours already, so there is no route to install.
-// Declared with the same spelling as raylib's so a game need not care.
+// No route needed; same spelling as raylib.
 void route_backend_logs(
     LogSeverity min_level = LogSeverity::LOG_INFO,
     std::function<bool(LogSeverity, std::string_view)> filter = {});

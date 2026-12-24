@@ -44,9 +44,7 @@ enum class TraceLogLevel {
 
 #ifdef AFTER_HOURS_USE_RAYLIB
 
-// raylib.h only. Its types are in public layouts, so a game unit pays for
-// it; rlgl.h is the immediate-mode GL surface under the drawing and
-// backend bodies, and those include backends/raylib/rlgl_include.h.
+// raylib.h only; bodies include rlgl_include.h.
 #if defined(__has_include)
 #if __has_include(<raylib.h>)
 namespace raylib {

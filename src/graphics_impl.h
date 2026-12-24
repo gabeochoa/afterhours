@@ -1,15 +1,6 @@
 #pragma once
 
-// The backend bodies and the graphics forwarders over them, in that
-// order. One impl per public header still holds: each backend's
-// backend_impl.h is its own file, and this one only says which backend
-// this config selected, which header-only is a no-op because the backend
-// header already included it.
-//
-// Shader file probing and the e2e input branches live here too, so
-// <fstream> and the test-input header are body includes. E2E is a config
-// fingerprint axis, which is what keeps the library and the game agreeing
-// about which branch was compiled.
+// Backend bodies then forwarders; E2E is a fingerprint axis.
 
 #include "graphics.h"
 
@@ -91,8 +82,7 @@ AH_DEF void set_random_seed(unsigned int seed) {
 AH_DEF void set_shapes_texture(TextureType texture, RectangleType source) {
   PlatformAPI::set_shapes_texture(texture, source);
 }
-// Opens an http/https/mailto URL in the platform browser. Other schemes
-// are rejected (returns false) rather than handed to a shell.
+// http/https/mailto only; other schemes rejected, not shelled.
 AH_DEF bool open_url(const char *url) {
   if (!url)
     return false;
@@ -171,15 +161,7 @@ AH_DEF void take_screenshot(const char *fileName) {
 AH_DEF void set_render_texture_filter(RenderTextureType &rt, int filter) {
   PlatformAPI::set_render_texture_filter(rt, filter);
 }
-// Whether the handle holds a live custom program. Raylib's default program
-// doesn't count, however it arrived: a link failure and a missing file both
-// come back wearing it, and so does a load that asked for no stages at all.
-// Sokol has no default, so there it means the backend still holds the shader.
-//
-// This answers for the handle, not for the request. A missing vertex file
-// beside a good fragment shader links against raylib's default vertex stage
-// and leaves a genuinely live program, so shader_failures() is the one that
-// knows the shader you asked for isn't the shader you got.
+// Handle, not request: shader_failures() knows what you asked for.
 AH_DEF bool is_shader_valid(const ShaderType &shader) {
   return PlatformAPI::is_shader_valid(shader);
 }
@@ -235,12 +217,7 @@ AH_DEF void note_load(const std::string &name, const std::string &vertex,
 }
 } // namespace shader_detail
 
-// The loaders below return exactly what the backend returned, fallback and
-// all, so a shipping game keeps drawing the way it draws today. What changes
-// is that a load which didn't produce the requested shader lands in
-// shader_failures() under its name, where a test can find it. Give a shader a
-// name when its path won't identify it, which is every shader built from
-// memory.
+// Return backend fallback; record failures by name.
 AH_DEF ShaderType load_shader_named(const std::string &name,
                                     const char *vsFileName,
                                     const char *fsFileName) {

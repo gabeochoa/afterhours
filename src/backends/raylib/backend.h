@@ -1,9 +1,6 @@
 #pragma once
 
-// The raylib backend, declared. RaylibPlatformAPI is reachable by games
-// and by the input plugin, so the whole struct is here, constants and
-// all; its bodies, the windowed and headless backends, the log route and
-// rlgl are in backend_impl.h. See docs/compiled_mode.md.
+// Raylib backend declared; bodies/rlgl in backend_impl.h.
 
 #include "../../config.h"
 
@@ -24,12 +21,7 @@ namespace raylib_backend {
 // Ensure the raylib backend is registered. Safe to call multiple times.
 void ensure_registered();
 
-// Registration stays in the header, and that is load-bearing in compiled
-// mode: an inline variable here references ensure_registered() from every
-// unit that includes this file, which is what pulls the backend object out
-// of the archive. A static initializer inside that object would only run
-// if something else had already pulled it in, and a game that calls
-// nothing but graphics::init() would find no backend registered.
+// Inline registration pulls backend object from archive; static init wouldn't.
 namespace detail {
 struct AutoRegister {
   AutoRegister() { ensure_registered(); }

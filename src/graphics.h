@@ -1,15 +1,6 @@
 #pragma once
 
-// Graphics, declared. The backend struct and its constants, the common
-// dispatch in graphics_common.h, and every forwarder a game calls; the
-// bodies are in graphics_impl.h and each backend's backend_impl.h. Under
-// AH_COMPILED they are backend library objects, Objective-C++ where sokol
-// is, and a game unit parses no headless GL context, no sokol callbacks,
-// no rlgl and no <fstream> to ask how wide the screen is. Header-only
-// includes the same impl at the bottom. See docs/compiled_mode.md.
-//
-// None and PSX have no graphics API and still say so here. Their drawing
-// and the common dispatch compile without this file.
+// Graphics declared; none/PSX still #error here.
 
 #include "config.h"
 #include "graphics_common.h"
@@ -76,7 +67,6 @@ inline constexpr int MOUSE_CURSOR_NOT_ALLOWED =
     PlatformAPI::MOUSE_CURSOR_NOT_ALLOWED;
 
 
-// --- Window and monitors ---
 
 void init_window(int w, int h, const char *title);
 
@@ -158,7 +148,6 @@ void clear_window_state(unsigned int flags);
 
 unsigned int window_state();
 
-// --- Cursor and config ---
 
 CursorMode get_cursor_mode();
 
@@ -174,14 +163,12 @@ void set_trace_log_level(int level);
 
 void set_trace_log_level(TraceLogLevel level);
 
-// --- Frame ---
 
 void begin_drawing();
 
 void end_drawing();
 
-// Anything colour-shaped. The template is the call; the body behind it
-// takes the backend's own colour type.
+// Template is the call; body takes backend colour.
 inline void clear_background(::afterhours::ColorLike auto c) {
   PlatformAPI::clear_background(c);
 }
@@ -196,7 +183,6 @@ float get_fps();
 
 double get_time();
 
-// --- Text, screenshots and shaders ---
 
 int measure_text(const char *text, int fontSize);
 
@@ -252,11 +238,8 @@ void begin_shader_mode(ShaderType &shader);
 
 void end_shader_mode();
 
-// --- Input ---
 
-// One spelling in both modes and with or without e2e testing: the
-// injected-input branches are in the impl, and the config fingerprint
-// is what keeps a library and a game agreeing about them.
+// E2E branches in impl; fingerprint keeps sides agreeing.
 
 bool is_key_pressed(int key);
 
@@ -282,7 +265,6 @@ float get_mouse_wheel_move();
 
 PlatformAPI::Vec2 get_mouse_position();
 
-// --- Camera and the run loop ---
 
 PlatformAPI::Vec2 get_screen_to_world_2d(const PlatformAPI::Vec2 &position,
     const PlatformAPI::Camera2D &camera);
