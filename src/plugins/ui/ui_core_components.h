@@ -640,6 +640,13 @@ struct TextSpan {
   // Unset means the run's own colour. A separate colour is what lets a
   // link keep readable text over an accent rule.
   std::optional<Color> decoration_color = std::nullopt;
+  // A highlight behind this run, and only this run. The band covers the
+  // run's laid-out advance the way a rule does -- spaces inside the run
+  // included, but not the plain text beside it -- and its measured text
+  // extent vertically, so a script's highlight follows the script.
+  // Wrapping gives each line its own band, and the dots of a cut run stay
+  // highlighted because they joined that run. An inline object takes none.
+  std::optional<Color> background_color = std::nullopt;
   TextBaseline baseline = TextBaseline::Normal;
 
   [[nodiscard]] bool decorated() const {
@@ -651,13 +658,16 @@ inline bool operator==(const TextSpan &a, const TextSpan &b) {
   const auto same_color = [](Color x, Color y) {
     return x.r == y.r && x.g == y.g && x.b == y.b && x.a == y.a;
   };
+  const auto same_optional_color = [&](const std::optional<Color> &x,
+                                       const std::optional<Color> &y) {
+    return x.has_value() == y.has_value() && (!x || same_color(*x, *y));
+  };
   return a.text == b.text && same_color(a.color, b.color) &&
          a.weight == b.weight && a.object == b.object &&
          a.underline == b.underline && a.strikethrough == b.strikethrough &&
          a.baseline == b.baseline &&
-         a.decoration_color.has_value() == b.decoration_color.has_value() &&
-         (!a.decoration_color ||
-          same_color(*a.decoration_color, *b.decoration_color));
+         same_optional_color(a.decoration_color, b.decoration_color) &&
+         same_optional_color(a.background_color, b.background_color);
 }
 
 struct HasThemeSnapshot : BaseComponent {

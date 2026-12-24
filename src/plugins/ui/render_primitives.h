@@ -1025,6 +1025,50 @@ inline void with_primitive_rotation(RectangleType rect, float rotation,
   pop_rotation();
 }
 
+// The matrix a batched text command needs, which only sokol does. Raylib
+// turns text through the draw itself, so a matrix here would turn it twice;
+// sokol's text ignores the rotation argument and takes the matrix, and a
+// command has no ambient one the way the immediate renderer gives its
+// entities. Without this a rotated label's fill, highlight and border all
+// turned on sokol while its glyphs stayed flat.
+template <typename Fn>
+inline void with_batched_text_rotation(RectangleType rect, float rotation,
+                                       float rot_center_x, float rot_center_y,
+                                       Fn &&fn) {
+#ifdef AFTER_HOURS_SOKOL
+  with_primitive_rotation(rect, rotation, rot_center_x, rot_center_y,
+                          std::forward<Fn>(fn));
+#else
+  (void)rect;
+  (void)rotation;
+  (void)rot_center_x;
+  (void)rot_center_y;
+  fn();
+#endif
+}
+
+// The other half of the same split, for a rectangle that has to land on
+// immediate text: a highlight band, an underline. Raylib text applied the
+// rotation argument itself, so the rectangle needs the matrix. Sokol text
+// took whatever matrix was ambient -- the entity's, in the renderer -- so
+// pushing one here turns the band twice and leaves it off its glyphs, which
+// is exactly what the first pixel case caught.
+template <typename Fn>
+inline void with_text_paint_rotation(RectangleType rect, float rotation,
+                                     float rot_center_x, float rot_center_y,
+                                     Fn &&fn) {
+#ifdef AFTER_HOURS_USE_RAYLIB
+  with_primitive_rotation(rect, rotation, rot_center_x, rot_center_y,
+                          std::forward<Fn>(fn));
+#else
+  (void)rect;
+  (void)rotation;
+  (void)rot_center_x;
+  (void)rot_center_y;
+  fn();
+#endif
+}
+
 // Batched renderer that executes render commands
 class BatchedRenderer {
 public:
@@ -1491,10 +1535,15 @@ private:
             ? std::optional<TextStroke>(TextStroke{cmd.data.text.stroke_color,
                                                    cmd.data.text.stroke_thickness})
             : std::nullopt;
-    const int layers = text_effect::draw_layers(
-        font, cmd.data.text.text, startPos, fontSize, spacing,
-        cmd.data.text.color, stroke, effects, cmd.data.text.rotation,
-        cmd.data.text.rot_center_x, cmd.data.text.rot_center_y);
+    int layers = 0;
+    with_batched_text_rotation(
+        cmd.data.text.rect, cmd.data.text.rotation, cmd.data.text.rot_center_x,
+        cmd.data.text.rot_center_y, [&] {
+          layers = text_effect::draw_layers(
+              font, cmd.data.text.text, startPos, fontSize, spacing,
+              cmd.data.text.color, stroke, effects, cmd.data.text.rotation,
+              cmd.data.text.rot_center_x, cmd.data.text.rot_center_y);
+        });
     for (int i = 0; i < layers; ++i)
       note_draw(true);
   }
@@ -1528,9 +1577,12 @@ private:
       if (u.has_gradient)
         unit.gradient =
             TextGradient{u.gradient_from, u.gradient_to, u.gradient_horizontal};
-      const int layers = text_effect::draw_layers(
-          font, u.text, pos, u.font_size, spacing, u.color, stroke, unit,
-          rotation, center_x, center_y);
+      int layers = 0;
+      with_batched_text_rotation(tu.rect, rotation, center_x, center_y, [&] {
+        layers = text_effect::draw_layers(font, u.text, pos, u.font_size,
+                                          spacing, u.color, stroke, unit,
+                                          rotation, center_x, center_y);
+      });
       for (int n = 0; n < layers; ++n)
         note_draw(true);
     }
