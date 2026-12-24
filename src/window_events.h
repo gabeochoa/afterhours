@@ -5,11 +5,7 @@
 
 namespace afterhours {
 
-// The OS light/dark appearance. The enum lives here rather than in
-// plugins/appearance.h because an appearance change travels as a window
-// event, and appearance.h already depends on this queue to push one; the
-// other way round would be a cycle. plugins/appearance.h has the query and
-// the observer, and including it still gets this name.
+// Here, not plugins/appearance.h, to avoid an include cycle.
 namespace os {
 enum struct Appearance { Light, Dark, Unknown };
 } // namespace os
@@ -23,10 +19,6 @@ enum class Type {
   Revealed,
   Suspended,
   Resumed,
-  // The OS switched light/dark. Carries `appearance` and no geometry: the
-  // change is the whole desktop's, not one window's, so width/height/scale
-  // stay zero the way they do for Suspended. Nothing pushes this until an
-  // app asks for it with os::install_appearance_observer().
   AppearanceChanged,
 };
 
@@ -35,8 +27,7 @@ struct Event {
   int width = 0;
   int height = 0;
   float scale = 0.f;
-  // Last on purpose, so the positional {type, width, height, scale} the
-  // backends already write keeps meaning what it meant.
+  // Last: positional {type,width,height,scale} must keep meaning it.
   os::Appearance appearance = os::Appearance::Unknown;
 };
 
@@ -89,10 +80,7 @@ inline float last_scale() {
   return s.scale;
 }
 
-// What the last AppearanceChanged reported, for a frame that would rather
-// poll than drain. Unknown until an event lands, which is not a claim about
-// the desktop: os::appearance() is the query, and this is only the queue's
-// memory of the flips it has seen.
+// Queue memory only; os::appearance() is the query.
 inline os::Appearance last_appearance() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);

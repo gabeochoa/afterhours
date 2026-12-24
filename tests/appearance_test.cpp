@@ -44,8 +44,6 @@ int main() {
   check(!os::dark_mode_enabled(), "unknown appearance is not dark mode");
 #endif
 
-  // The decision the notification handler makes, driven with both values so
-  // nothing here depends on whatever theme the machine happens to be in.
   events::clear();
   frame_loop::reset_stats();
   check(os::detail::publish_appearance_change(Appearance::Dark),
@@ -91,14 +89,7 @@ int main() {
             events::take().empty(),
         "installing again leaves the one observer in place");
 
-  // This suite deliberately doesn't post the real distributed notification.
-  // Posting AppleInterfaceThemeChangedNotification broadcasts to every app in
-  // the login session, its delivery needs a session daemon and a pumped run
-  // loop that a headless CI machine may not have, and it wouldn't prove the
-  // name is spelled right anyway, because both sides would read the same
-  // constant. The handler and the runtime-built method are the parts this
-  // library owns, so those are what gets exercised here. A live post on a
-  // real Mac was checked by hand and did arrive through the run loop.
+  // No real distributed post: it broadcasts to the login session.
   check(!os::detail::handle_appearance_notification() &&
             events::take().empty(),
         "a notification with no flip behind it stays quiet, which is what an "
@@ -112,11 +103,6 @@ int main() {
   events::take();
   frame_loop::consume_frame_request();
 
-  // Sending the registered selector to the registered object runs the class
-  // pair and the C function behind it for real, which is the wiring a header
-  // built on the runtime C API could silently get wrong. The handler then
-  // asks the OS, so the event has to carry the machine's actual value
-  // whichever one that is.
   using PerformSend = id (*)(id, SEL, SEL, id);
   ((PerformSend)objc_msgSend)(
       (id)observer, sel_registerName("performSelector:withObject:"),

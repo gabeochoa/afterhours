@@ -69,8 +69,6 @@ int main() {
         "an unknown appearance never overwrites a value the queue saw");
   take();
 
-  // The backends write this positional form, so the new field sits after
-  // scale and defaults rather than shifting anything they already meant.
   push({Type::Resized, 640, 480, 2.f});
   evs = take();
   check(evs.size() == 1 && evs[0].width == 640 && evs[0].height == 480 &&
