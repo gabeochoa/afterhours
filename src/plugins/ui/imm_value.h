@@ -390,11 +390,13 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   }
 
   // Add keyboard listener
-  slider_bg.addComponentIfMissing<ui::HasLeftRightListener>(
+  const auto step_value =
       [apply_slider_value, &sliderState](Entity &ent, int dir) {
         const float step = 0.01f;
         apply_slider_value(ent, sliderState.value + (dir < 0 ? -step : step));
-      });
+      };
+  slider_bg.addComponentIfMissing<ui::HasLeftRightListener>(step_value);
+  slider_bg.addComponentIfMissing<ui::HasValueListener>(step_value);
 
   owned_value = sliderState.value;
   detail::apply_accessibility(
@@ -851,17 +853,18 @@ ElementResult stepper_count(HasUIContext auto &ctx, EntityParent ep_pair,
       stepperState.changed_since ? stepperState.index % count : option_index;
   stepperState.num_options = count;
 
-  entity.addComponentIfMissing<ui::HasLeftRightListener>(
-      [](Entity &ent, int dir) {
-        auto &state = ent.get<HasStepperState>();
-        if (state.num_options == 0)
-          return;
-        if (dir < 0)
-          state.index = detail::prev_index(state.index, state.num_options);
-        else
-          state.index = detail::next_index(state.index, state.num_options);
-        state.changed_since = true;
-      });
+  const auto step_value = [](Entity &ent, int dir) {
+    auto &state = ent.get<HasStepperState>();
+    if (state.num_options == 0)
+      return;
+    if (dir < 0)
+      state.index = detail::prev_index(state.index, state.num_options);
+    else
+      state.index = detail::next_index(state.index, state.num_options);
+    state.changed_since = true;
+  };
+  entity.addComponentIfMissing<ui::HasLeftRightListener>(step_value);
+  entity.addComponentIfMissing<ui::HasValueListener>(step_value);
 
   // Shared arrow button config
   const float arrow_w = 24.0f;

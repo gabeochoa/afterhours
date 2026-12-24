@@ -356,6 +356,7 @@ lighting_zones_test \
 	focus_origin_test \
 	tab_order_test \
 	focus_group_test \
+	value_up_down_test \
 	reset_focus_test \
 	focus_select_on_focus_test \
 	focus_fallback_test \
@@ -632,6 +633,7 @@ RAYLIB_TESTS := \
 	tab_container_test \
 	segmented_control_test \
 	focus_group_test \
+	value_up_down_test \
 	small_components_test \
 	text_area_test \
 	text_input_test \
