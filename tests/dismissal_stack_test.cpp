@@ -63,7 +63,7 @@ struct Fixture {
                             .with_absolute_position(290, 70)
                             .with_label("Branch picker")
                             .with_debug_name("picker"));
-      h.context().push_dismissal_layer(holder.ent().id, picker.ent().id);
+      h.context().push_dismissal_layer(holder.ent().id);
       if (!picker_was_open) {
         picker_restore = h.context().capture_focus();
         h.context().set_focus(picker.ent().id);
@@ -142,9 +142,9 @@ TEST(stack_order_is_opening_order_not_build_order) {
   auto b = div(h.context(), mk(h.root(), 1),
                ComponentConfig{}.with_size({pixels(10), pixels(10)}));
   h.coll.merge_entity_arrays();
-  h.context().push_dismissal_layer(b.ent().id, b.ent().id);
-  h.context().push_dismissal_layer(a.ent().id, a.ent().id);
-  h.context().push_dismissal_layer(b.ent().id, b.ent().id);
+  h.context().push_dismissal_layer(b.ent().id);
+  h.context().push_dismissal_layer(a.ent().id);
+  h.context().push_dismissal_layer(b.ent().id);
   CHECK(h.context().dismissal_top()->owner == a.ent().id);
   h.context().last_action = ui_test::TestInputAction::MenuBack;
   CHECK(!h.context().dismissal_escape(b.ent().id));

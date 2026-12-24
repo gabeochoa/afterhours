@@ -114,6 +114,8 @@ enum struct FocusSource {
   Explicit
 };
 
+enum struct DismissalKind { App, Menu, Popover, Modal };
+
 // The focusable ids for one frame, in a flat buffer that keeps its
 // capacity. This was a std::set cleared and refilled every frame, which
 // cost a tree-node allocation per focusable widget.
@@ -250,10 +252,8 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   // Delta time for animation updates (set each frame)
   float dt = 0.0f;
 
-  enum struct DismissalKind { App, Menu, Popover, Modal };
   struct DismissalLayer {
     EntityID owner = -1;
-    EntityID panel = -1;
     DismissalKind kind = DismissalKind::App;
   };
   std::vector<DismissalLayer> dismissal_layers;
@@ -267,18 +267,17 @@ template <typename InputAction> struct UIContext final : BaseComponent {
     });
   }
 
-  void push_dismissal_layer(EntityID owner, EntityID panel,
+  void push_dismissal_layer(EntityID owner,
                             DismissalKind kind = DismissalKind::App) {
     if (owner < 0)
       return;
     prune_dismissal_layers();
     for (auto &layer : dismissal_layers)
       if (layer.owner == owner) {
-        layer.panel = panel;
         layer.kind = kind;
         return;
       }
-    dismissal_layers.push_back({owner, panel, kind});
+    dismissal_layers.push_back({owner, kind});
   }
 
   void remove_dismissal_layer(EntityID owner) {
@@ -300,13 +299,10 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   }
 
   bool dismissal_escape(EntityID owner) {
-    if (!is_dismissal_top(owner))
+    if constexpr (magic_enum::enum_contains<InputAction>("MenuBack"))
+      return is_dismissal_top(owner) && pressed(InputAction::MenuBack);
+    else
       return false;
-    if constexpr (magic_enum::enum_contains<InputAction>("MenuBack")) {
-      return pressed(InputAction::MenuBack);
-    } else {
-      return false;
-    }
   }
 
   bool dismissal_outside_press(EntityID owner, bool press_inside) {

@@ -388,9 +388,10 @@ struct modal : developer::Plugin {
             if (m.exiting() && !presence.active())
                 finish_close();
 
-            if (is_open) ctx.push_dismissal_layer(entity.id, entity.id,
-                                         std::remove_cvref_t<decltype(ctx)>::DismissalKind::Modal);
-            else ctx.remove_dismissal_layer(entity.id);
+            if (is_open)
+                ctx.push_dismissal_layer(entity.id, ui::DismissalKind::Modal);
+            else
+                ctx.remove_dismissal_layer(entity.id);
             m.was_open_last_frame = is_open;
             if (is_open != was_open || m.phase != phase_before) sync_input(ctx);
 

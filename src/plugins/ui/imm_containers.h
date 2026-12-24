@@ -208,9 +208,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
       ctx.set_focus(options_tray.ent().id);
     }
 
-    ctx.push_dismissal_layer(
-        entity.id, options_tray.ent().id,
-        std::remove_cvref_t<decltype(ctx)>::DismissalKind::Menu);
+    ctx.push_dismissal_layer(entity.id, DismissalKind::Menu);
     const bool outside_press = dropdownState.was_open_last_frame &&
         ctx.dismissal_outside_press(
             entity.id, is_point_inside_entity_tree(entity.id, ctx.mouse.pos));
