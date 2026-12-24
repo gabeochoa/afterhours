@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace afterhours {
 
@@ -13,14 +14,10 @@ enum struct TextEncoding { Auto, UTF8, UTF16LE, UTF16BE };
 
 inline const char *to_string(TextEncoding encoding) {
   switch (encoding) {
-  case TextEncoding::Auto:
-    return "Auto";
-  case TextEncoding::UTF8:
-    return "UTF-8";
-  case TextEncoding::UTF16LE:
-    return "UTF-16 LE";
-  case TextEncoding::UTF16BE:
-    return "UTF-16 BE";
+  case TextEncoding::Auto: return "Auto";
+  case TextEncoding::UTF8: return "UTF-8";
+  case TextEncoding::UTF16LE: return "UTF-16 LE";
+  case TextEncoding::UTF16BE: return "UTF-16 BE";
   }
   return "UTF-8";
 }
@@ -57,23 +54,18 @@ public:
     if (!decided)
       decide(true);
     text += drain(true);
-    DecodedText out;
-    out.text = std::move(text);
-    out.encoding = encoding;
-    out.had_bom = had_bom;
-    out.malformed = replacements > 0;
-    out.has_nul = has_nul;
-    out.replacements = replacements;
-    return out;
+    return {std::move(text), encoding, had_bom, replacements > 0, has_nul,
+            replacements};
   }
 
   [[nodiscard]] bool encoding_decided() const { return decided; }
   [[nodiscard]] TextEncoding decided_encoding() const { return encoding; }
 
 private:
-  static constexpr std::string_view UTF8_BOM = "\xEF\xBB\xBF";
-  static constexpr std::string_view UTF16LE_BOM = "\xFF\xFE";
-  static constexpr std::string_view UTF16BE_BOM = "\xFE\xFF";
+  static constexpr std::pair<TextEncoding, std::string_view> BOMS[] = {
+      {TextEncoding::UTF8, "\xEF\xBB\xBF"},
+      {TextEncoding::UTF16LE, "\xFF\xFE"},
+      {TextEncoding::UTF16BE, "\xFE\xFF"}};
   static constexpr size_t SNIFF_BYTES = 512;
 
   static bool could_be(std::string_view bytes, std::string_view bom) {
@@ -100,43 +92,33 @@ private:
   bool decide(bool final) {
     const std::string_view bytes = pending;
     if (options.encoding != TextEncoding::Auto) {
-      const std::string_view bom = options.encoding == TextEncoding::UTF8
-                                       ? UTF8_BOM
-                                   : options.encoding == TextEncoding::UTF16LE
-                                       ? UTF16LE_BOM
-                                       : UTF16BE_BOM;
-      if (!final && bytes.size() < bom.size() && could_be(bytes, bom))
-        return false;
-      settle(options.encoding, bytes.starts_with(bom) ? bom.size() : 0);
-      return true;
+      for (const auto &[chosen, bom] : BOMS)
+        if (chosen == options.encoding) {
+          if (!final && bytes.size() < bom.size() && could_be(bytes, bom))
+            return false;
+          settle(chosen, bytes.starts_with(bom) ? bom.size() : 0);
+          return true;
+        }
     }
-    if (!final && bytes.size() < UTF8_BOM.size() &&
-        (could_be(bytes, UTF8_BOM) || could_be(bytes, UTF16LE_BOM) ||
-         could_be(bytes, UTF16BE_BOM)))
+    if (!final && bytes.size() < 3 &&
+        std::any_of(std::begin(BOMS), std::end(BOMS),
+                    [&](const auto &b) { return could_be(bytes, b.second); }))
       return false;
-    if (bytes.starts_with(UTF8_BOM)) {
-      settle(TextEncoding::UTF8, UTF8_BOM.size());
-      return true;
-    }
-    if (bytes.starts_with(UTF16LE_BOM)) {
-      settle(TextEncoding::UTF16LE, UTF16LE_BOM.size());
-      return true;
-    }
-    if (bytes.starts_with(UTF16BE_BOM)) {
-      settle(TextEncoding::UTF16BE, UTF16BE_BOM.size());
-      return true;
-    }
+    for (const auto &[chosen, bom] : BOMS)
+      if (bytes.starts_with(bom)) {
+        settle(chosen, bom.size());
+        return true;
+      }
     if (options.sniff_utf16_without_bom) {
       if (!final && bytes.size() < SNIFF_BYTES)
         return false;
-      if (looks_utf16(bytes, true)) {
-        settle(TextEncoding::UTF16LE, 0);
-        return true;
-      }
-      if (looks_utf16(bytes, false)) {
-        settle(TextEncoding::UTF16BE, 0);
-        return true;
-      }
+      for (bool little_endian : {true, false})
+        if (looks_utf16(bytes, little_endian)) {
+          settle(little_endian ? TextEncoding::UTF16LE
+                               : TextEncoding::UTF16BE,
+                 0);
+          return true;
+        }
     }
     settle(TextEncoding::UTF8, 0);
     return true;
@@ -145,10 +127,6 @@ private:
   void replaced(std::string &out) {
     out += "\xEF\xBF\xBD";
     ++replacements;
-  }
-
-  void emitted(std::string_view text) {
-    has_nul = has_nul || text.find('\0') != std::string_view::npos;
   }
 
   std::string drain(bool final) {
@@ -170,7 +148,7 @@ private:
       if (!final && !valid && n == pending.size() - i && want > n)
         break;
       if (valid) {
-        emitted(std::string_view(pending).substr(i, n));
+        has_nul = has_nul || pending[i] == '\0';
         out += std::string_view(pending).substr(i, n);
       } else {
         replaced(out);
