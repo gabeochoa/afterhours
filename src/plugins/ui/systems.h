@@ -2406,7 +2406,9 @@ struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
         scroll.scroll_offset.x = value;
         scroll.scroll_target.x = value;
       }
-      scroll.clamp_scroll();
+      scroll.scroll_velocity = {0, 0};
+      scroll.scroll_gliding = false;
+      scroll.clamp_scroll(true);
     };
 
     if (scroll.dragging_scrollbar) {
@@ -2469,6 +2471,7 @@ struct SyncScrollViews : System<HasScrollView> {
   struct Position {
     Vector2Type target;
     Vector2Type offset;
+    Vector2Type velocity;
   };
 
   std::map<size_t, Position> drivers;
@@ -2488,7 +2491,8 @@ struct SyncScrollViews : System<HasScrollView> {
     if (sv.scroll_target.x == sv.last_synced.x &&
         sv.scroll_target.y == sv.last_synced.y)
       return;
-    drivers[sv.sync_group] = Position{sv.scroll_target, sv.scroll_offset};
+    drivers[sv.sync_group] =
+        Position{sv.scroll_target, sv.scroll_offset, sv.scroll_velocity};
   }
 
   virtual void after(float) override {
@@ -2503,10 +2507,12 @@ struct SyncScrollViews : System<HasScrollView> {
       if (sv.vertical_enabled) {
         sv.scroll_target.y = it->second.target.y;
         sv.scroll_offset.y = it->second.offset.y;
+        sv.scroll_velocity.y = it->second.velocity.y;
       }
       if (sv.horizontal_enabled) {
         sv.scroll_target.x = it->second.target.x;
         sv.scroll_offset.x = it->second.offset.x;
+        sv.scroll_velocity.x = it->second.velocity.x;
       }
       sv.clamp_scroll();
       // Post-clamp, or a clamped view reads as a driver.
@@ -2651,26 +2657,28 @@ struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
       // inverts takes the same wheel and moves the other way, and what it
       // could not use is still the same remainder.
       const float direction = scroll.invert_scroll ? 1.0f : -1.0f;
-      const auto take = [&](bool enabled, float &wheel, float &target,
-                            float limit) {
+      const bool precise = input::wheel_kind() == WheelDeltaKind::Precise;
+      const auto take = [&](bool enabled, float &wheel, float &offset,
+                            float &target, float &velocity, float limit,
+                            float extent) {
         if (!enabled || wheel == 0.f)
           return;
-        const float reached =
-            std::clamp(target + direction * wheel * speed, 0.f, limit);
-        const float used = (reached - target) / (direction * speed);
-        target = reached;
-        wheel -= used;
-        // Clamping arithmetic at a limit leaves dust; a remainder of 1e-8
-        // offered outward is a view moving by nothing and a test reading
-        // it as movement.
+        // The view says what it could not use, in pixels; rubber banding
+        // absorbs an edge, everything else chains the remainder outward.
+        const float excess = scroll.apply_scroll_delta(
+            offset, target, velocity, limit, extent,
+            direction * wheel * speed, precise);
+        wheel = excess / (direction * speed);
         if (std::abs(wheel) < 1e-6f)
           wheel = 0.f;
       };
-      // Wheel writes to scroll_target; scroll_offset eases toward it.
-      take(scroll.vertical_enabled, routed.y, scroll.scroll_target.y,
-           scroll.bottom_offset());
-      take(scroll.horizontal_enabled, routed.x, scroll.scroll_target.x,
-           scroll.right_offset());
+      const Vector2Type viewport = scroll.viewport_or_zero();
+      take(scroll.vertical_enabled, routed.y, scroll.scroll_offset.y,
+           scroll.scroll_target.y, scroll.scroll_velocity.y,
+           scroll.bottom_offset(), viewport.y);
+      take(scroll.horizontal_enabled, routed.x, scroll.scroll_offset.x,
+           scroll.scroll_target.x, scroll.scroll_velocity.x,
+           scroll.right_offset(), viewport.x);
       scroll.clamp_scroll();
     }
 
