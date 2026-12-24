@@ -1561,13 +1561,8 @@ inline TextureType backend_load_texture_depth(int w, int h,
                                               bool render_buffer) {
   TextureType tex{};
 #if defined(__EMSCRIPTEN__)
-  // Raylib 5.5's rlLoadTextureDepth asks for unsized GL_DEPTH_COMPONENT
-  // with GL_UNSIGNED_INT on the web (an ES3 build still takes its ES2
-  // path), which WebGL2
-  // rejects: every shadow cascade and world depth target came back
-  // "Framebuffer has incomplete attachment". Sized DEPTH_COMPONENT24 is
-  // what WebGL2 wants. A WebGL1 context keeps raylib's path, which knows
-  // about its depth extension.
+  // Raylib asks WebGL2 for unsized GL_DEPTH_COMPONENT (ES3 still takes its
+  // ES2 path), which it rejects; WebGL1 keeps raylib's extension path.
   EmscriptenWebGLContextAttributes attributes;
   const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context =
       emscripten_webgl_get_current_context();
