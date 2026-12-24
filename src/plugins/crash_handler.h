@@ -52,6 +52,23 @@ inline volatile std::sig_atomic_t &reporting() {
   return active;
 }
 
+#if defined(AFTER_HOURS_HAS_EMSCRIPTEN_STACK)
+// Modern Emscripten, since 4.x: int emscripten_get_callstack(flags, out,
+// maxbytes), returning bytes written. The zero-argument call this replaced
+// compiled only against our own simulated header, which declared the same
+// wrong signature, so CI agreed with itself while every real web build
+// failed and a game force-included a shim to get past it.
+inline bool emscripten_stack(char *buffer, std::size_t size) {
+  buffer[0] = '\0';
+  const int written = emscripten_get_callstack(
+      EM_LOG_C_STACK | EM_LOG_JS_STACK, buffer, static_cast<int>(size));
+  if (written <= 0)
+    return false;
+  buffer[size - 1] = '\0';
+  return buffer[0] != '\0';
+}
+#endif
+
 inline void write_backtrace() {
 #ifdef AFTER_HOURS_HAS_EXECINFO
   void *frames[64];
@@ -67,8 +84,11 @@ inline void write_backtrace() {
   }
   std::free(symbols);
 #elif defined(AFTER_HOURS_HAS_EMSCRIPTEN_STACK)
-  if (const char *stack = emscripten_get_callstack())
+  char stack[4096];
+  if (emscripten_stack(stack, sizeof(stack)))
     report_line(stack);
+  else
+    report_line("stack trace unavailable (emscripten returned nothing)");
 #else
   report_line("stack trace unavailable on this platform");
 #endif
@@ -85,7 +105,8 @@ inline void write_backtrace_to(std::FILE *out) {
     std::fprintf(out, "  #%-2d %s\n", i - 2, symbols[i]);
   std::free(symbols);
 #elif defined(AFTER_HOURS_HAS_EMSCRIPTEN_STACK)
-  if (const char *stack = emscripten_get_callstack())
+  char stack[4096];
+  if (emscripten_stack(stack, sizeof(stack)))
     std::fprintf(out, "%s\n", stack);
 #else
   warn_once(0, "@notimplemented crash::write_backtrace_to on this platform");
