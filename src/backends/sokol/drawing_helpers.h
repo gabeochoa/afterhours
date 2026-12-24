@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "../../blend.h"
@@ -761,16 +760,8 @@ struct blend_separate_scope {
 inline void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_shader_mode(shader); }
 inline void end_shader_mode() { graphics::end_shader_mode(); }
 
-// Stack of active render targets so texture modes can nest: ending an inner
-// mode resumes the outer pass (LOAD preserves what it already drew). A frame
-// holds a pointer to the caller's render texture plus the color view that
-// was activated for it: a by-value copy taken before activation goes stale
-// (activation writes sgl_ctx_id back into the caller's rt, and a resize or
-// unload replaces its ids), so resume re-reads the rt and drops the frame if
-// its identity changed instead of binding destroyed views. `scissor` and
-// `camera_depth` snapshot the suspended frame's state; `push_ctx_id` records
-// which sgl context the modelview push at this frame's begin landed on, so
-// resume pops exactly the pushes that stack holds.
+// Pointer+view: activation mutates rt; changed identity dropped on resume.
+// push_ctx_id identifies modelview stack to pop.
 struct TextureModeFrame {
   graphics::RenderTextureType *rt;
   std::uint32_t color_view_id;
@@ -785,9 +776,7 @@ inline std::vector<TextureModeFrame> &texture_mode_stack() {
   return stack;
 }
 
-// The scissor rect begin_scissor_mode last set, in logical coords; empty
-// means the full target. Tracked so a suspended texture frame can restore
-// its scissor on resume (a fresh pass starts with a full scissor).
+// Logical coords; empty is full target.
 inline std::optional<std::array<int, 4>> &current_scissor() {
   static std::optional<std::array<int, 4>> scissor;
   return scissor;
@@ -807,8 +796,7 @@ inline void begin_scissor_mode(int x, int y, int w, int h) {
 
 inline void end_scissor_mode() {
   current_scissor().reset();
-  // Reset scissor to the full target: the active render texture in texture
-  // mode (which may be larger than the screen), else the screen.
+  // Active texture may exceed screen.
   const auto &stack = texture_mode_stack();
   if (graphics::metal_detail::g_in_texture_mode && !stack.empty() &&
       stack.back().rt && stack.back().rt->color_view_id != 0) {
@@ -1491,15 +1479,8 @@ inline void unload_render_texture(graphics::RenderTextureType &rt) {
   rt = {};
 }
 
-// End the active pass, flushing fontstash and the sgl command list into
-// it. Ending an offscreen pass also commits: sokol_gl uploads its vertex
-// buffer once per sg_commit and rewinds its command list there, so without
-// a commit at an offscreen pass switch the next pass would redraw this
-// pass's commands and drop its own (their vertices were never uploaded).
-// That is what makes nested texture modes work at all on sokol. The commit
-// also submits any swapchain pass ended earlier in the frame; a texture
-// detour already ends that pass and the caller restarts it, so nothing
-// that would have survived is lost.
+// Offscreen end must commit: sokol_gl uploads/rewinds only there, else
+// next pass redraws this one and drops its own.
 inline void finish_active_pass() {
   if (!graphics::metal_detail::g_pass_active)
     return;
@@ -1517,14 +1498,7 @@ inline void finish_active_pass() {
   }
 }
 
-// Switch the active pass to rt. Returns false without touching the current
-// pass when rt is unloaded or its sgl context cannot be created, so the
-// caller can roll its stack push back. Reapplying blend here is the point:
-// sgl_defaults() loads sokol_gl's blend-off default pipeline and identities
-// the matrices, while blend::current() still names the tracked mode --
-// without the reapply, a resumed target draws with the wrong pipeline until
-// the next set_blend_mode call (which dedups against the tracked mode and
-// would not repair it).
+// False leaves current pass untouched. Reapply blend lost by sgl_defaults.
 inline bool activate_texture_mode(graphics::RenderTextureType &rt) {
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
   if (rt.color_view_id == 0) {
@@ -1545,16 +1519,12 @@ inline bool activate_texture_mode(graphics::RenderTextureType &rt) {
 
   // If this render texture's pass is already active, continue drawing
   // into the existing pass (matches Raylib's begin_texture_mode behavior).
-  // The stack still counts the nested begin: the matching end pops one
-  // frame and resumes this same pass.
   if (graphics::metal_detail::g_pass_active &&
       graphics::metal_detail::g_active_rt_color_view_id == rt.color_view_id) {
     return true;
   }
 
-  // Flush and end the current pass (swapchain or another offscreen). The
-  // camera stack is not unwound here: begin_texture_mode pushed the
-  // modelview before suspending, and end_texture_mode pops it back.
+  // Camera modelview was pushed; end pops it.
   finish_active_pass();
 
   // Switch to the render texture's sgl context (matching pixel format)
@@ -1576,12 +1546,8 @@ inline bool activate_texture_mode(graphics::RenderTextureType &rt) {
   graphics::metal_detail::g_active_rt_color_view_id = rt.color_view_id;
 
   sgl_defaults();
-  // Reapply the tracked blend (mode or separate factors) on this context:
-  // the pipeline cache is keyed by context, so MSAA targets get a pipeline
-  // with their sample count instead of the old fixed alpha pipeline.
   sgl_load_pipeline(graphics::metal_detail::blend_pipeline_2d());
-  // A fresh pass starts with a full scissor; end_texture_mode restores a
-  // resumed frame's saved scissor after activation.
+  // Fresh pass full scissor; resume restores saved.
   current_scissor().reset();
   sgl_scissor_rect(0, 0, rt.width, rt.height, true);
   sgl_matrix_mode_projection();
@@ -1610,9 +1576,7 @@ inline bool begin_texture_mode(graphics::RenderTextureType &rt) {
     return false;
   }
   auto &stack = texture_mode_stack();
-  // Snapshot the suspended frame's scissor/camera so its resume restores
-  // them; the modelview push preserves its camera transform across
-  // sgl_defaults() (which identities the pushed copy, not the original).
+  // Push preserves camera across sgl_defaults identity.
   if (!stack.empty()) {
     stack.back().scissor = current_scissor();
     stack.back().camera_depth = graphics::metal_detail::g_camera_mode_depth;
@@ -1620,14 +1584,11 @@ inline bool begin_texture_mode(graphics::RenderTextureType &rt) {
   const std::uint32_t push_ctx_id = sgl_get_context().id;
   sgl_matrix_mode_modelview();
   sgl_push_matrix();
-  // Always push, even for the already-active target: begins and ends must
-  // balance, so a deduped begin would let one end pop the outer frame.
+  // Always push active target too, or one end pops outer.
   stack.push_back(TextureModeFrame{&rt, rt.color_view_id, 0, push_ctx_id,
                                    std::nullopt,
                                    graphics::metal_detail::g_camera_mode_depth});
   if (!activate_texture_mode(rt)) {
-    // Activation failed before switching passes: roll the push back so the
-    // outer frame (and its pass) is exactly as it was.
     stack.pop_back();
     sgl_matrix_mode_modelview();
     sgl_pop_matrix();
@@ -1644,9 +1605,7 @@ inline void copy_screen_to_render_texture(graphics::RenderTextureType &, Rectang
 inline void end_texture_mode() {
   auto &stack = texture_mode_stack();
   if (stack.empty()) {
-    // No frame was begun through begin_texture_mode (or the stack was
-    // already drained): keep the legacy unwind so a stray end still closes
-    // the pass instead of leaving it dangling.
+    // Stray end: legacy unwind closes pass.
     while (graphics::metal_detail::g_camera_mode_depth > 0) {
       sgl_matrix_mode_modelview();
       sgl_pop_matrix();
@@ -1660,9 +1619,6 @@ inline void end_texture_mode() {
     return;
   }
 
-  // Pop the finished frame, then any suspended frames whose target was
-  // resized or unloaded while suspended: resuming one would bind destroyed
-  // views. Their modelview pushes are counted for the restore below.
   std::vector<std::uint32_t> ended_push_ctxs;
   ended_push_ctxs.push_back(stack.back().push_ctx_id);
   stack.pop_back();
@@ -1677,8 +1633,6 @@ inline void end_texture_mode() {
     stack.pop_back();
   }
 
-  // Unwind cameras begun inside the ended frame on its context, down to
-  // the resumed frame's depth (0 when returning to the screen).
   const int target_camera_depth =
       stack.empty() ? 0 : stack.back().camera_depth;
   bool unwound = false;
@@ -1693,15 +1647,12 @@ inline void end_texture_mode() {
 
   if (stack.empty()) {
     finish_active_pass();
-    // Restore the default sgl context (swapchain format). The caller is
-    // responsible for starting the next pass (via begin_drawing or another
-    // begin_texture_mode).
+    // Caller starts next pass.
     if (graphics::metal_detail::g_sgl_ready)
       sgl_set_context(sgl_default_context());
     graphics::metal_detail::g_in_texture_mode = false;
     graphics::metal_detail::g_camera_mode_depth = 0;
-    // Restore the modelview pushes the ended frames made on the default
-    // context (a camera active on the screen survives a texture detour).
+    // Screen camera survives detour.
     sgl_matrix_mode_modelview();
     for (const std::uint32_t ctx_id : ended_push_ctxs)
       if (ctx_id == sgl_default_context().id)
@@ -1710,9 +1661,7 @@ inline void end_texture_mode() {
     return;
   }
 
-  // The resumed frame's context existed when it was suspended, so
-  // activation failing here is unreachable in practice; drop and retry
-  // with the next frame rather than leaving a half-resumed stack.
+  // Drop unreactivatable frames, never half-resume.
   while (!stack.empty() && !activate_texture_mode(*stack.back().rt)) {
     log_error("end_texture_mode: could not reactivate resumed render "
               "texture; dropping it");
@@ -1720,8 +1669,6 @@ inline void end_texture_mode() {
     stack.pop_back();
   }
   if (stack.empty()) {
-    // Every suspended frame failed to reactivate: close the ended pass
-    // and fall back to the screen state.
     finish_active_pass();
     if (graphics::metal_detail::g_sgl_ready)
       sgl_set_context(sgl_default_context());
@@ -1732,15 +1679,12 @@ inline void end_texture_mode() {
   }
   TextureModeFrame &frame = stack.back();
   frame.sgl_ctx_id = frame.rt->sgl_ctx_id;
-  // Pop the modelview pushes the ended frames made on this context: the
-  // top one is the copy sgl_defaults() just identitied, so the resumed
-  // frame's camera transform is back on top.
+  // Pop identitied copy; resumed camera is underneath.
   sgl_matrix_mode_modelview();
   for (const std::uint32_t ctx_id : ended_push_ctxs)
     if (ctx_id == frame.sgl_ctx_id)
       sgl_pop_matrix();
   graphics::metal_detail::g_camera_mode_depth = frame.camera_depth;
-  // Restore the suspended frame's scissor (a fresh pass starts full).
   if (frame.scissor) {
     const auto &s = *frame.scissor;
     begin_scissor_mode(s[0], s[1], s[2], s[3]);
@@ -2600,9 +2544,7 @@ inline sgl_pipeline state_pipeline() {
   const GlState &st = gl_state();
   const blend::Mode mode = blend::current();
   const blend::Separate sep = blend::current_separate();
-  // Keyed by sgl context too: sgl_make_pipeline fills the desc's formats
-  // and sample count from the current context, so a pipeline created for
-  // the swapchain context is invalid inside an MSAA render texture.
+  // Context formats/samples: swapchain pipeline invalid in MSAA.
   const std::string key =
       graphics::metal_detail::separate_key(sep) + "|" +
       std::to_string(static_cast<int>(mode)) + "|" +

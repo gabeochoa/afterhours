@@ -1,16 +1,6 @@
 #pragma once
 
-// Offscreen layers: draw into a render texture, then composite it back.
-//
-// A layer owns one render texture. Drawing between begin()/end() goes to
-// that texture instead of the current target; begin()/end() pairs nest, so
-// a layer can itself contain another layer. composite() draws the finished
-// layer with premultiplied-alpha blending, which is what translucent
-// content in a cleared texture needs: straight-alpha compositing squares
-// the alpha of translucent pixels and darkens their edges.
-//
-// General layer graphs (ordering, caching, invalidation) are deliberately
-// not modelled here; a layer is one texture the caller composites by hand.
+// Premultiplied composite; straight alpha squares translucent alpha. No layer graph.
 
 #include "drawing_helpers.h"
 #include "logging.h"
@@ -25,10 +15,7 @@ namespace afterhours {
 
 namespace detail {
 
-// Whether rt names a live render target on this backend. The none backend's
-// RenderTextureType is empty and its load_render_texture is @notimplemented,
-// so it never validates; PSX render textures are budget reservations with no
-// drawable target, so they do not validate either.
+// None empty, PSX budget-only: neither drawable.
 inline bool render_texture_valid(const graphics::RenderTextureType &rt) {
 #if defined(AFTER_HOURS_USE_RAYLIB)
   return rt.id != 0;
@@ -40,9 +27,7 @@ inline bool render_texture_valid(const graphics::RenderTextureType &rt) {
 #endif
 }
 
-// graphics::clear_background exists only on the raylib/sokol graphics API;
-// graphics.h #errors on the none/PSX backends, so the clear is guarded the
-// same way instead of including it unconditionally.
+// graphics.h errors on none/PSX.
 inline void clear_layer_background(Color clear) {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
   graphics::clear_background(clear);
@@ -52,12 +37,9 @@ inline void clear_layer_background(Color clear) {
 #endif
 }
 
-} // namespace detail
+}
 
-// RAII texture-mode scope; the non-owning half of OffscreenLayer, for
-// caller-owned render textures. A scope whose begin failed (unloaded
-// target, @notimplemented backend) ends nothing: ending anyway would pop
-// the caller's outer texture frame.
+// Failed begin ends nothing, or outer frame pops.
 struct TextureModeScope {
   explicit TextureModeScope(graphics::RenderTextureType &rt)
       : active_(begin_texture_mode(rt)) {}
@@ -121,11 +103,7 @@ struct OffscreenLayer {
     loaded = false;
   }
 
-  // Clears to transparent and draws with separate blend factors
-  // (blend::Separate{}: RGB src-over, alpha ONE / ONE_MINUS_SRC_ALPHA), so
-  // translucent content accumulates alpha instead of squaring it. The
-  // separate scope restores the prior blend on end(), including a prior
-  // CustomSeparate setting.
+  // Separate factors accumulate alpha; prior CustomSeparate restored.
   void begin(Color clear = Color{0, 0, 0, 0}) {
     if (active_) {
       log_error("OffscreenLayer::begin: layer is already begun");
@@ -171,4 +149,4 @@ private:
   std::optional<blend_separate_scope> layer_blend_;
 };
 
-} // namespace afterhours
+}

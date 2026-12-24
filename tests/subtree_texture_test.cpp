@@ -87,7 +87,6 @@ TEST(subtree_clears_stale_pixels_and_keeps_alpha) {
                          .with_skip_grid_snap(true));
   h.layout_only();
   auto rt = load_render_texture(64, 64);
-  // Prefill the target: nothing of this may survive the subtree pass.
   begin_texture_mode(rt);
   graphics::clear_background(Color{255, 0, 255, 255});
   end_texture_mode();
@@ -126,7 +125,6 @@ TEST(hidden_subtree_still_renders) {
   auto rt = load_render_texture(40, 40);
   RenderImm<ui_test::TestInputAction> renderer;
 
-  // Hidden ancestor: the detached subtree renders anyway.
   wrapper.ent().get<UIComponent>().should_hide = true;
   render_subtree_to_texture(renderer, h.context(), fonts, subtree.ent(), rt);
   auto img = capture_render_texture_rgba(rt);
@@ -138,7 +136,6 @@ TEST(hidden_subtree_still_renders) {
   CHECK(wrapper.ent().get<UIComponent>().should_hide);
   CHECK(subtree.ent().get<UIComponent>().parent == wrapper.ent().id);
 
-  // Hidden root itself (both spellings): still renders, state restored.
   subtree.ent().get<UIComponent>().should_hide = true;
   subtree.ent().addComponent<ShouldHide>();
   render_subtree_to_texture(renderer, h.context(), fonts, subtree.ent(), rt);
@@ -183,9 +180,7 @@ TEST(ancestor_clip_transform_do_not_leak_opacity_preserved) {
   auto img = capture_render_texture_rgba(rt);
   CHECK(img.has_value());
   if (img) {
-    // At the texture origin (no +50 ancestor translate), unclipped by the
-    // 10x10 ancestor, at the preserved 50% effective opacity. The child
-    // blends over the equally translucent root: (55,100,0) at 75% alpha.
+    // Child over translucent root: (55,100,0), 75% alpha.
     CHECK(near4(px4(*img, 10, 10), 55, 100, 0, 192));
     CHECK(near4(px4(*img, 35, 35), 110, 0, 0, 128));
   }
@@ -214,8 +209,6 @@ TEST(subtree_paints_in_layer_order_and_keeps_context_cmds) {
                        .with_custom_background(Color{0, 200, 0, 255})
                        .with_skip_grid_snap(true));
   h.layout_only();
-  // Overlap the two children exactly; document order is blue then green,
-  // layer order is green (0) then blue (5), so blue must win the centre.
   green.ent().get<UIComponent>().computed_rel =
       blue.ent().get<UIComponent>().computed_rel;
   const size_t cmds_before = h.context().render_cmds.size();
@@ -255,8 +248,6 @@ TEST(subtree_paints_focus_ring) {
   auto img = capture_render_texture_rgba(rt);
   CHECK(img.has_value());
   if (img) {
-    // The focus ring sits inside the child's top edge; its colour has a
-    // strong blue channel neither the red root nor the green child has.
     bool ring = false;
     for (int y = 2; y < 8 && !ring; ++y)
       for (int x = 6; x < 14; ++x)
@@ -287,7 +278,6 @@ TEST(subtree_paints_scrollbar) {
   scroll.viewport_size = {40, 40};
   scroll.content_size = {40, 200};
   scroll.scrollbar_thumb_color = Color{231, 17, 53, 255};
-  // Never rendered to screen: the scrollbar must still paint.
   subtree.ent().get<UIComponent>().was_rendered_to_screen = false;
   auto rt = load_render_texture(40, 40);
   RenderImm<ui_test::TestInputAction> renderer;

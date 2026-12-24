@@ -2428,21 +2428,8 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
   }
 };
 
-// Render one subtree into rt with the subtree root at the texture origin.
-//
-// The subtree is detached for the pass, the way draw_drag_preview detaches
-// its source: the root's parent is cut, its visibility forced, and its
-// effective opacity baked into the root. Ancestor clip, scroll, hidden
-// state and world transforms therefore cannot leak into the texture (a
-// hidden subtree still renders), while transforms, clips and scrolls
-// inside the subtree keep working. Painting goes through
-// RenderImm::for_each_with_derived over the subtree's own render_cmds, so
-// render-layer ordering, focus and over-paints, and scrollbars match the
-// main frame instead of plain document order. The texture is cleared
-// transparent and painted with separate blend factors, so no stale pixels
-// from a previous occupant survive and translucent content keeps its alpha
-// instead of squaring it. Everything detached or moved is restored before
-// returning, including the context's render_cmds.
+// Detached at origin: ancestor clip/scroll/hidden/transform excluded, opacity kept.
+// Normal RenderImm path preserves layers/focus/scrollbars; state restored.
 template <typename InputAction>
 void render_subtree_to_texture(RenderImm<InputAction> &renderer,
                                UIContext<InputAction> &context,
@@ -2453,7 +2440,6 @@ void render_subtree_to_texture(RenderImm<InputAction> &renderer,
   const RectangleType root_rect = root.get<UIComponent>().rect();
   const Vector2Type offset{-root_rect.x, -root_rect.y};
 
-  // Collect the subtree in document (pre-order) order.
   std::vector<EntityID> subtree_ids;
   std::set<EntityID> in_subtree;
   const auto collect = [&](auto &&self, Entity &entity) -> void {
@@ -2468,10 +2454,7 @@ void render_subtree_to_texture(RenderImm<InputAction> &renderer,
   };
   collect(collect, root);
 
-  // The subtree's paint commands: the context's, filtered to the subtree,
-  // carrying the layers layout assigned. After a main render the context
-  // list is drained, so fall back to document order at each entity's
-  // render_layer -- the order queue_render would have produced.
+  // Drained context list: document order at render_layer.
   std::vector<RenderInfo> subtree_cmds;
   for (const auto &cmd : context.render_cmds) {
     if (in_subtree.contains(cmd.id))
@@ -2490,8 +2473,6 @@ void render_subtree_to_texture(RenderImm<InputAction> &renderer,
     return;
   ::afterhours::detail::clear_layer_background(colors::transparent());
 
-  // Detach the root (preserving its effective opacity, which the parent
-  // chain contributed) and shift the subtree to the texture origin.
   const float effective_opacity = detail::compute_effective_opacity(root);
   const bool had_opacity = root.has<HasOpacity>();
   const float original_opacity =
@@ -2520,8 +2501,7 @@ void render_subtree_to_texture(RenderImm<InputAction> &renderer,
                                 cmp.was_rendered_to_screen});
     cmp.computed_rel[Axis::X] += offset.x;
     cmp.computed_rel[Axis::Y] += offset.y;
-    // A hidden or never-screen-rendered subtree has this clear, which
-    // would make draw_layer_scrollbars skip its scrollbars.
+    // Else scrollbars skipped.
     cmp.was_rendered_to_screen = true;
   }
 

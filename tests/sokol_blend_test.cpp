@@ -200,12 +200,7 @@ int main() {
     }
   }
 
-  // 5. Nested texture modes resume the outer target with its blend,
-  //    camera and scissor intact. Resuming runs sgl_defaults(), which
-  //    loads the blend-off default pipeline and identities the matrices
-  //    while blend::current() still names the tracked mode -- so without
-  //    a reapply, the first draw after a resume used the wrong pipeline
-  //    and no camera, even though every state query said otherwise.
+  // 5. Nested resume: blend/camera/scissor.
   {
     auto outer = afterhours::load_render_texture(32, 32);
     auto inner = afterhours::load_render_texture(16, 16);
@@ -225,9 +220,6 @@ int main() {
     const Color yellow{255, 255, 0, 255};
     Px p{};
 
-    // Additive blend survives a nested detour: half-red over blue keeps
-    // the full blue channel under Additive (dst ONE), halves it under
-    // the alpha pipeline a bare resume used to load.
     check(afterhours::begin_texture_mode(outer), "outer begin succeeds");
     afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, blue);
     afterhours::set_blend_mode(afterhours::blend::Mode::Additive);
@@ -242,8 +234,6 @@ int main() {
           "resume reapplies the tracked Additive blend");
     afterhours::set_blend_mode(afterhours::blend::Mode::Alpha);
 
-    // Separate factors survive too: multiply-preserve-alpha turns an
-    // opaque red draw over blue into black, not red.
     check(afterhours::begin_texture_mode(outer), "outer begin again");
     afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, blue);
     afterhours::set_blend_mode_separate(
@@ -259,7 +249,6 @@ int main() {
           "resume reapplies the tracked separate factors");
     afterhours::set_blend_mode(afterhours::blend::Mode::Alpha);
 
-    // Camera transform survives: a rect at the origin lands at x=8.
     check(afterhours::begin_texture_mode(outer), "outer begin for camera");
     afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, blue);
     g::Camera2D camera{};
@@ -280,7 +269,6 @@ int main() {
     check(near(p.b, 255, 12) && near(p.r, 0, 12),
           "resumed draw did not land untransformed");
 
-    // Scissor survives the detour, and the inner target starts unclipped.
     check(afterhours::begin_texture_mode(outer), "outer begin for scissor");
     afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, blue);
     afterhours::begin_scissor_mode(0, 0, 8, 32);
@@ -298,8 +286,6 @@ int main() {
     check(near(p.b, 255, 12) && near(p.r, 0, 12),
           "resume restores the suspended scissor");
 
-    // Re-beginning the active target counts: one end resumes it, the
-    // second returns to the screen.
     check(afterhours::begin_texture_mode(outer), "same-target begin");
     afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, blue);
     check(afterhours::begin_texture_mode(outer), "same-target nested begin");
@@ -314,8 +300,6 @@ int main() {
     check(near(p.r, 255, 12) && near(p.g, 0, 12),
           "same-target nested draw lands in the target");
 
-    // A target unloaded while suspended is dropped on resume instead of
-    // binding destroyed views; the next begin works normally.
     check(afterhours::begin_texture_mode(outer), "outer begin for stale");
     afterhours::draw_rectangle(RectangleType{0, 0, 32, 32}, blue);
     check(afterhours::begin_texture_mode(inner), "inner begin for stale");

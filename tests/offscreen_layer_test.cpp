@@ -59,8 +59,6 @@ int main() {
   check(near(lp, 128, 128, 128) && lp.a > 90 && lp.a < 170,
         "translucent draw keeps ~50% alpha in the cleared layer");
 
-  // Re-beginning clears: pixels from the previous occupant survive nowhere
-  // outside the new content.
   layer.begin();
   draw_rectangle(RectangleType{0, 0, 4, 4}, Color{0, 200, 0, 255});
   layer.end();
@@ -71,8 +69,6 @@ int main() {
   check(stale.r == 0 && stale.g == 0 && stale.b == 0 && stale.a == 0,
         "re-begin clears stale pixels outside the new content");
 
-  // Alpha accumulates across overlapping translucent draws instead of
-  // squaring: two half-white draws give ~75% alpha, not ~25%.
   layer.begin();
   check(blend::current() == blend::Mode::CustomSeparate &&
             blend::current_separate() == blend::Separate{},
@@ -86,7 +82,6 @@ int main() {
   check(near(accum, 192, 192, 192) && accum.a > 170 && accum.a < 215,
         "overlapping translucent draws accumulate alpha");
 
-  // A prior CustomSeparate setting survives a layer begin/end pair.
   const auto multiply = blend::Separate::multiply_preserving_alpha();
   set_blend_mode_separate(multiply);
   layer.begin();
@@ -98,8 +93,6 @@ int main() {
         "layer end restores the prior CustomSeparate factors");
   set_blend_mode(blend::Mode::Alpha);
 
-  // Guards: a second begin is ignored, resize while begun is refused, and
-  // a second end does not pop the outer texture frame.
   check(begin_texture_mode(outer), "outer begin succeeds");
   graphics::clear_background(Color{0, 200, 0, 255});
   layer.begin();
@@ -122,8 +115,6 @@ int main() {
   check(near(px(*layer_img, 2, 2), 220, 0, 0),
         "double begin still draws into the layer once");
 
-  // A zero-size layer and an unloaded scope target are inert: neither
-  // begins a frame the matching end could pop.
   OffscreenLayer bad(0, 16);
   bad.begin();
   check(!bad.active(), "zero-size layer does not begin");
@@ -143,8 +134,6 @@ int main() {
   check(near(px(*outer_img, 25, 25), 240, 220, 0),
         "inert scope does not pop the outer frame");
 
-  // Beginning the already-active target counts: two begins need two ends
-  // before drawing returns to the screen.
   check(begin_texture_mode(outer), "same-target outer begin succeeds");
   graphics::clear_background(Color{0, 200, 0, 255});
   check(begin_texture_mode(outer), "same-target nested begin succeeds");
@@ -161,18 +150,14 @@ int main() {
   check(near(px(*outer_img, 20, 4), 0, 200, 0),
         "same-target backdrop survives both ends");
 
-  // Leave the layer holding half-white for the composite check below.
   layer.begin();
   draw_rectangle(RectangleType{0, 0, 16, 16}, Color{255, 255, 255, 128});
   layer.end();
 
   graphics::begin_frame();
   graphics::clear_background(Color{220, 0, 0, 255});
-  // Premultiplied composite: the layer's half-white texel (128,128,128,128)
-  // over red gives ~(238,128,128); straight alpha would give ~(174,64,64).
+  // Premultiplied ~(238,128,128); straight ~(174,64,64).
   layer.composite(0, 0);
-  // A layer begun and ended inside the frame resumes the frame target:
-  // the composite after it must land in the frame texture, not the screen.
   layer.begin();
   draw_rectangle(RectangleType{0, 0, 16, 16}, Color{255, 255, 255, 128});
   layer.end();

@@ -92,10 +92,7 @@ struct RaylibWindowed {
   // Supersample: keep draws in logical coords via a projection override (not the
   // modelview, so it survives BeginMode2D) rasterizing into the denser texture.
   void begin_frame() {
-    // Through the texture-mode stack, so a texture mode nested inside the
-    // frame resumes this target on end instead of dropping to the screen.
-    // Frame begin is idempotent (paired begin_frame calls push once);
-    // texture begins nest and count.
+    // Frame begin idempotent; texture begins nest/count.
     if (detail_lowlevel::active_framebuffer_id() == render_texture.id &&
         render_texture.id != 0)
       return;
@@ -112,7 +109,6 @@ struct RaylibWindowed {
 
   /// End rendering to the render texture.
   void end_frame() {
-    // Close every texture frame the frame opened, then the frame itself.
     while (!::afterhours::texture_mode_stack().empty())
       ::afterhours::end_texture_mode();
     if (detail_lowlevel::active_framebuffer_id() != 0)
