@@ -72,7 +72,7 @@ inline constexpr int kNoMenuSelection = -1;
 struct HasMenuState : BaseComponent {
   bool was_open_last_frame = false;
   EntityID panel = -1;
-  EntityHandle restore_focus = EntityHandle::invalid();
+  FocusReturnToken restore_focus;
 };
 
 namespace detail {
@@ -393,7 +393,7 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
 
   state.panel = list.ent().id;
   if (!state.was_open_last_frame) {
-    state.restore_focus = ctx.capture_focus();
+    state.restore_focus = ctx.capture_focus_return();
     ctx.set_focus(state.panel);
   }
   if (chosen != kNoMenuSelection) open = false;
@@ -514,7 +514,7 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
 
   state.panel = panel.ent().id;
   if (!was_open) {
-    state.restore_focus = ctx.capture_focus();
+    state.restore_focus = ctx.capture_focus_return();
     ctx.set_focus(state.panel);
   }
   state.was_open_last_frame = open;
