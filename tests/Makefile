@@ -432,6 +432,7 @@ lighting_zones_test \
 	rating_test \
 	form_binding_test \
 	split_test \
+	divider_drag_capture_test \
 	downstream_gaps_test \
 	headless_fallback_test \
 	raylib_fallback_test \
@@ -627,6 +628,7 @@ RAYLIB_TESTS := \
 	slider_test \
 	form_binding_test \
 	split_test \
+	divider_drag_capture_test \
 	stepper_test \
 	styling_test \
 	tab_container_test \
