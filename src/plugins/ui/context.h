@@ -958,9 +958,7 @@ static inline WorldTransform resolve_world_transform(const Entity &entity,
   return out;
 }
 
-// The outermost clip-path ancestor, this entity included. A clipped panel
-// inside another one paints into the outer capture unclipped by its own
-// polygon, so rendering and hit testing only deal with the outer shape.
+// Outermost clipped ancestor; nested panels paint into its capture.
 static inline const Entity *clip_path_root(const Entity &entity) {
   const Entity *root = nullptr;
   const Entity *current = &entity;
@@ -978,9 +976,7 @@ static inline const Entity *clip_path_root(const Entity &entity) {
   return root;
 }
 
-// The flat box the polygon's normalized points map onto: own scale and
-// translate, then whatever the ancestors did. A 2D rotation stays in the
-// captured pixels rather than moving this box.
+// The box points map onto; 2D rotation stays in the captured pixels.
 static inline RectangleType clip_path_flat_rect(const Entity &root) {
   RectangleType rect = root.get<UIComponent>().rect();
   if (root.has<HasUIModifiers>())

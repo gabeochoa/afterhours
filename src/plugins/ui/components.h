@@ -419,11 +419,7 @@ struct HasUIModifiers : BaseComponent {
   }
 };
 
-// A polygon clip for one subtree, points normalized to the box (0,0 is its
-// top-left, values outside 0..1 are fine, which is how a sweep front moves
-// past the edge). The renderer paints the subtree offscreen and composites
-// only the polygon; hit testing asks the same polygon, so clipped-away
-// corners don't take clicks.
+// Normalized to the box; rendering and hit testing ask the same polygon.
 struct ClipPath {
   std::vector<Vector2Type> points;
 };
@@ -443,8 +439,7 @@ inline bool clip_path_contains(const std::vector<Vector2Type> &points,
 
 struct HasClipPath : BaseComponent {
   ClipPath path;
-  // Screen-sized, cached on the entity so an animated sweep doesn't
-  // allocate a framebuffer per frame.
+  // Cached screen-sized target, not a framebuffer per frame.
   std::shared_ptr<RenderTarget> target;
 };
 

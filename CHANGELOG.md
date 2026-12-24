@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **`with_clip_path({{0,0}, {0.64,0}, {0.36,1}, {0,1}})` clips a subtree to a polygon, diagonal sweep fronts included.** Points are normalized to the box and may run past its edges, concave shapes are ear-clipped rather than fanned, and ancestor scissors still apply because the subtree paints in place into a cached offscreen target before only the polygon composites back. Clipped-away corners don't take clicks. Raylib paints it; other backends log `@notimplemented` once and draw the subtree unclipped. Covered by `clip_path_test`.
+- **`with_clip_path({{0,0}, {0.64,0}, {0.36,1}, {0,1}})` clips a subtree to a polygon.** Concave shapes work, ancestor scissors still apply, and clipped corners don't take clicks; raylib for now, other backends draw it unclipped.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

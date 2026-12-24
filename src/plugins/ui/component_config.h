@@ -998,11 +998,8 @@ struct ComponentConfig {
     return *this;
   }
 
-  /// Clip this subtree to a polygon, points normalized to the box, so
-  /// {0,0},{0.7,0},{0.4,1},{0,1} is a diagonal sweep front. Concave is
-  /// fine; ancestor scissors still apply inside the capture, and
-  /// clipped-away corners don't take clicks. Raylib paints it, other
-  /// backends log @notimplemented once and draw the subtree unclipped.
+  /// Clip this subtree to a polygon normalized to the box (concave fine,
+  /// points may run past the edges). Raylib; elsewhere unclipped.
   ComponentConfig &with_clip_path(std::span<const Vector2Type> points) {
     clip_path = ClipPath{{points.begin(), points.end()}};
     return *this;
