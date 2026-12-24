@@ -1,6 +1,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <unordered_map>
@@ -368,6 +369,45 @@ inline void draw_ellipse_3d(Vector3Type center, float radius_x, float radius_z,
             center.z + radius_z * sinf(a0));
     sgl_v3f(center.x + radius_x * cosf(a1), center.y,
             center.z + radius_z * sinf(a1));
+  }
+  sgl_end();
+}
+
+// A hollow ellipse on the XZ plane, for splashes, selection circles and
+// range rings. radius_x/radius_z name the middle of the band -- the same
+// radii draw_ellipse_3d would fill to -- and thickness is how wide the
+// band is in world units, because a one-pixel line disappears at game
+// distance. It's quads rather than lines for the same reason. The inner
+// radii come from shrinking each radius by half the thickness, which is
+// exactly uniform on the axes and drifts a little between them on a very
+// flat ellipse; a true offset curve isn't worth it for a ripple.
+// Segments defaults to the filled version's 24.
+inline void draw_ellipse_outline_3d(Vector3Type center, float radius_x,
+                                    float radius_z, float thickness, Color c,
+                                    int segments = 24) {
+  if (radius_x <= 0.f || radius_z <= 0.f || thickness <= 0.f)
+    return;
+  segments = std::max(segments, 3);
+  capture::record("ellipse_outline_3d",
+                  RectangleType{center.x - radius_x, center.z - radius_z,
+                                radius_x * 2, radius_z * 2},
+                  c, "");
+  const float half = thickness / 2.f;
+  const float ox = radius_x + half, oz = radius_z + half;
+  const float ix = std::max(radius_x - half, 0.f);
+  const float iz = std::max(radius_z - half, 0.f);
+  const auto vertex = [&](float rx, float rz, float a) {
+    sgl_v3f(center.x + rx * cosf(a), center.y, center.z + rz * sinf(a));
+  };
+  detail_3d::set_color(c);
+  sgl_begin_triangles();
+  for (int i = 0; i < segments; i++) {
+    const float a0 = 2.f * detail_3d::PI * static_cast<float>(i) / segments;
+    const float a1 =
+        2.f * detail_3d::PI * static_cast<float>(i + 1) / segments;
+    // One batch for the whole ring, in the filled fan's winding.
+    vertex(ox, oz, a0); vertex(ox, oz, a1); vertex(ix, iz, a1);
+    vertex(ox, oz, a0); vertex(ix, iz, a1); vertex(ix, iz, a0);
   }
   sgl_end();
 }
