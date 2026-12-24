@@ -290,6 +290,7 @@ model_library_test \
 lighting_zones_test \
 	app_states_test \
 	intro_sequence_test \
+	intro_scenes_test \
 	graphics_concepts_pedantic_test \
 	fixed_tick_rate_test \
 	sound_playback_test \
@@ -610,6 +611,7 @@ RAYLIB_TESTS := \
 	trigger_dwell_test \
 	world_label_bubbles_test \
 	wfc_test \
+	intro_scenes_test \
 	scene_lights_test \
 	effects_uniform_cache_test \
 	house_of_cards_test \
