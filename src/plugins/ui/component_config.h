@@ -266,6 +266,10 @@ struct ComponentConfig {
   static constexpr const char *DEFAULT_DROPDOWN_OPEN = " ^";
   std::optional<std::string> dropdown_open_indicator;
   std::optional<std::string> dropdown_closed_indicator;
+  // Rows an open dropdown tray shows before it scrolls. 0 is uncapped,
+  // which is what every dropdown did before this existed: twenty options
+  // took twenty rows of screen if the screen had them.
+  size_t dropdown_max_visible_rows = 0;
 
   // Text area (multiline) configuration
   std::optional<Size> text_area_line_height; // Line height (default: 20px)
@@ -549,6 +553,13 @@ struct ComponentConfig {
                                             const std::string &open) {
     dropdown_closed_indicator = closed;
     dropdown_open_indicator = open;
+    return *this;
+  }
+  // A ceiling, not a floor: a small window still wins, and a cap above
+  // the option count changes nothing. Every option stays reachable by
+  // scroll and by keyboard, because the tray already scrolls.
+  ComponentConfig &with_dropdown_max_visible_rows(size_t rows) {
+    dropdown_max_visible_rows = rows;
     return *this;
   }
 
@@ -1697,6 +1708,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       if (merged.dropdown_open_indicator != overrides.dropdown_open_indicator) merged.dropdown_open_indicator = overrides.dropdown_open_indicator;
     if (overrides.dropdown_closed_indicator.has_value())
       if (merged.dropdown_closed_indicator != overrides.dropdown_closed_indicator) merged.dropdown_closed_indicator = overrides.dropdown_closed_indicator;
+    if (overrides.dropdown_max_visible_rows != 0)
+      merged.dropdown_max_visible_rows = overrides.dropdown_max_visible_rows;
 
     // Button and icon
     if (overrides.button_variant != ButtonVariant::Filled)
