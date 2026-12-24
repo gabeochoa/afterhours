@@ -389,12 +389,48 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
     handle_label.ent().template addComponentIfMissing<InFocusCluster>();
   }
 
-  // Add keyboard listener
+  // Keyboard. The arrows go through the listener, which the input system
+  // paces by time for a held key; Page, Home and End have no listener
+  // twin, so the slider reads them during the build while it holds focus,
+  // the way the colour editor's square reads up and down.
+  const auto sane = [](float v, float fallback) {
+    return std::isfinite(v) && v > 0.f ? std::min(v, 1.f) : fallback;
+  };
+  const SliderKeys keys_cfg = config.slider_keys.value_or(SliderKeys{});
+  const float key_step = sane(keys_cfg.step, 0.01f);
+  const float key_page = sane(keys_cfg.page, 0.10f);
+  const bool opted_in = config.slider_keys.has_value();
+  const bool full_keys = opted_in && !config.disabled;
+  // Reassigned every frame rather than installed once: a listener that
+  // captured the first frame's config would keep the old step after the
+  // caller changed it, and keep the full keyboard after they took it away.
   slider_bg.addComponentIfMissing<ui::HasLeftRightListener>(
-      [apply_slider_value, &sliderState](Entity &ent, int dir) {
-        const float step = 0.01f;
-        apply_slider_value(ent, sliderState.value + (dir < 0 ? -step : step));
-      });
+                [](Entity &, int) {})
+      .cb = [apply_slider_value, &sliderState, opted_in, full_keys, key_step,
+             disabled = config.disabled](Entity &ent, int dir) {
+    if (disabled && opted_in)
+      return;
+    const bool shift = full_keys && (input::is_key_down(keys::LEFT_SHIFT) ||
+                                     input::is_key_down(keys::RIGHT_SHIFT));
+    const float step = (full_keys ? key_step : 0.01f) * (shift ? 10.f : 1.f);
+    apply_slider_value(ent, sliderState.value + (dir < 0 ? -step : step));
+  };
+  if (full_keys && ctx.has_focus(slider_bg.id) &&
+      ctx.is_input_allowed(slider_bg.id)) {
+    const auto pressed = [](int key) {
+      return input::is_key_pressed(key) || input::is_key_pressed_repeat(key);
+    };
+    // Home and End are the ends of the track, which for a fraction slider
+    // are its minimum and maximum by construction.
+    if (pressed(keys::HOME))
+      apply_slider_value(slider_bg, 0.f);
+    else if (pressed(keys::END))
+      apply_slider_value(slider_bg, 1.f);
+    else if (pressed(keys::PAGE_UP))
+      apply_slider_value(slider_bg, sliderState.value + key_page);
+    else if (pressed(keys::PAGE_DOWN))
+      apply_slider_value(slider_bg, sliderState.value - key_page);
+  }
 
   owned_value = sliderState.value;
   detail::apply_accessibility(
