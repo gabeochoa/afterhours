@@ -1960,10 +1960,7 @@ struct AutoLayout {
         }
 
         if (should_warn) {
-          // Record before warn_once, and every pass. The memo is there to
-          // keep one mistake from printing thousands of lines; letting it
-          // gate the record too would paint the stripe for one frame and
-          // then hide a layout that is still wrong.
+          // Before warn_once, every pass, or stripe shows one frame.
           child.layout_violation.wrap = true;
           warn_once(get_child_debug_name() + " in " +
                         get_parent_debug_name() + ": " + warn_reason,
@@ -2089,12 +2086,7 @@ struct AutoLayout {
                                            accumulated_snap_tolerance_y +
                                            BASE_OVERFLOW_TOLERANCE;
       if ((overflows_x || overflows_y) && !is_scroll_view) {
-        // How far past the parent's content box the child actually runs,
-        // without the tolerance that decided whether to mention it. The
-        // tolerance is about not crying wolf over grid snapping; the stripe
-        // has to cover the pixels that are really outside, so it uses the
-        // plain geometry the warning prints. Recorded before warn_once for
-        // the same reason the wrap above is.
+        // Plain geometry, no tolerance; before warn_once.
         child.layout_violation.overflow = true;
         if (overflows_x)
           child.layout_violation.past_right = child_end_x - sx;

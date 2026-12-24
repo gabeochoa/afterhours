@@ -521,17 +521,8 @@ struct Theme {
   // floor is separate and still clamps.
   float min_font_size_warn_720p = 0.f;
 
-  // Paint the layout violations the log already warns about, as a red stripe
-  // over the part of a child that runs past its parent's content box.
-  //
-  // This lives on the theme rather than beside AFTERHOURS_DEBUG_TEXT_OVERFLOW
-  // because that one is a build flag: switching it on means recompiling the
-  // app, which is no help when a layout looks 12px off in a build someone
-  // else made. The solver's correction is plausible, so the only way anyone
-  // found these was reading thousands of warnings by accident. A field can
-  // ride a debug key, a theme scope, or a settings toggle. Off by default,
-  // and off it draws nothing at all. Text that doesn't fit its own box is
-  // still the compile-time flag's job; this is about a child and its parent.
+  // Runtime (not build flag) red stripe over child past parent content.
+  // Off draws nothing; text-in-own-box is AFTERHOURS_DEBUG_TEXT_OVERFLOW.
   bool show_layout_violations = false;
 
   // ===== Font configuration =====

@@ -1,13 +1,3 @@
-// Theme::show_layout_violations. Layout has warned about a child that
-// doesn't fit its parent for a long time, and the warning is the part that
-// failed: the solver's correction looks plausible, so nobody found these by
-// looking at the app.
-//
-// The cases that matter most here aren't the painted ones. They're that the
-// stripe comes from layout's own detections rather than a second opinion in
-// the renderer, that warn_once doesn't take it away after the first frame,
-// and that a fixed layout stops painting without anyone invalidating
-// anything.
 #include "ui_test_harness.h"
 
 using namespace afterhours;
@@ -39,10 +29,6 @@ struct Bar {
   EntityID close = -1;
 };
 
-// The find bar from the gap report, in round numbers: a 306px NoWrap row
-// holding a 296px field and a 26px close button, which is 16px more than it
-// has. The buttons are pixels(), so they're strict and the solver can't
-// quietly shrink them back inside.
 Bar build_find_bar(ImmTestHarness &h, float field_w = 296.f,
                    float close_w = 26.f) {
   auto bar = div(h.context(), mk(h.root(), 0),
@@ -74,10 +60,6 @@ const std::vector<DrawCall> &render(ImmTestHarness &h, bool batched) {
   return batched ? h.render_batched() : h.render();
 }
 
-// One frame of the find bar, built the way an app builds it: clear the tree,
-// emit again, lay out, render. `begin_frame` matters because the imm entities
-// are reused, so this is also what proves a record doesn't linger on a reused
-// entity.
 std::vector<DrawCall> frame(ImmTestHarness &h, bool batched, bool show,
                             float field_w = 296.f, float close_w = 26.f,
                             Bar *ids = nullptr) {
@@ -99,7 +81,6 @@ void check_overflow_stripe(bool batched) {
   CHECK(cmp.layout_violation.overflow);
   CHECK_APPROX(cmp.layout_violation.past_right, 16.f);
   CHECK_APPROX(cmp.layout_violation.past_bottom, 0.f);
-  // The child that fits says nothing, and neither does the bar.
   CHECK(!ent_of(ids.field).get<UIComponent>().layout_violation.any());
   CHECK(!ent_of(ids.bar).get<UIComponent>().layout_violation.any());
 
@@ -107,8 +88,6 @@ void check_overflow_stripe(bool batched) {
   CHECK(fills.size() == size_t{1});
   if (fills.size() != 1)
     return;
-  // The stripe covers what's outside, not the whole button. The bar starts
-  // at 40 and is 306 wide, so it stops at 346, and the button runs to 362.
   CHECK(fills[0].entity_id == ids.close);
   CHECK_APPROX(fills[0].rect.x, 346.f);
   CHECK_APPROX(fills[0].rect.width, 16.f);
@@ -117,8 +96,6 @@ void check_overflow_stripe(bool batched) {
   const auto edges = stripes(calls, kEdge);
   CHECK(edges.size() == size_t{1});
   if (edges.size() == 1) {
-    // The solid edge sits on the parent's boundary, because that's the
-    // number the caller has to change.
     CHECK_APPROX(edges[0].rect.x, 346.f);
     CHECK_APPROX(edges[0].rect.width, 2.f);
   }
@@ -126,19 +103,14 @@ void check_overflow_stripe(bool batched) {
 
 void check_off_and_clean_paint_nothing(bool batched) {
   {
-    // Wrong layout, flag off. Nothing at all, including no transparent
-    // rectangles a capture test would still see.
     ImmTestHarness h;
     Bar ids;
     const auto calls = frame(h, batched, false, 296.f, 26.f, &ids);
     CHECK(stripes(calls, kFill).empty());
     CHECK(stripes(calls, kEdge).empty());
-    // Recording isn't gated on the flag, so a debug key can flip it
-    // mid-session and the very next frame answers.
     CHECK(ent_of(ids.close).get<UIComponent>().layout_violation.overflow);
   }
   {
-    // Flag on, layout that fits: 280 + 26 is exactly the bar.
     ImmTestHarness h;
     Bar ids;
     const auto calls = frame(h, batched, true, 280.f, 26.f, &ids);
@@ -146,11 +118,6 @@ void check_off_and_clean_paint_nothing(bool batched) {
     CHECK(!ent_of(ids.close).get<UIComponent>().layout_violation.any());
   }
   {
-    // Three pixels over is inside layout's 4px tolerance, which exists so
-    // grid snapping doesn't cry wolf. The stripe reads layout's detection,
-    // so it stays quiet too. A renderer measuring rects for itself would
-    // paint this one and disagree with the log, which is the whole reason
-    // the record is written where the warning is.
     ImmTestHarness h;
     Bar ids;
     const auto calls = frame(h, batched, true, 283.f, 26.f, &ids);
@@ -161,26 +128,20 @@ void check_off_and_clean_paint_nothing(bool batched) {
 
 void check_persistence_and_fix(bool batched) {
   ImmTestHarness h;
-  // warn_once prints this mistake on the first frame and never again in this
-  // process. The stripe has to outlive that, or it would flash once and then
-  // hide a layout that's still wrong.
   for (int i = 0; i < 4; ++i) {
     const auto calls = frame(h, batched, true);
     CHECK(stripes(calls, kFill).size() == size_t{1});
   }
-  // Fixed on the next frame, on the same reused entities.
   Bar ids;
   const auto fixed = frame(h, batched, true, 280.f, 26.f, &ids);
   CHECK(stripes(fixed, kFill).empty());
   CHECK(!ent_of(ids.close).get<UIComponent>().layout_violation.any());
-  // And broken again, so clearing isn't a one-way door.
   const auto broken = frame(h, batched, true);
   CHECK(stripes(broken, kFill).size() == size_t{1});
 }
 
 void check_column_and_both_axes(bool batched) {
   {
-    // A column that runs off the bottom, and one child wider than it as well.
     ImmTestHarness h;
     h.begin_frame();
     h.context().theme.show_layout_violations = true;
@@ -210,8 +171,6 @@ void check_column_and_both_axes(bool batched) {
     const auto fills = stripes(calls, kFill);
     CHECK(fills.size() == size_t{2});
     if (fills.size() == 2) {
-      // Right stripe first, then the bottom one stopping short of it so the
-      // corner doesn't get two translucent reds stacked into a third colour.
       CHECK_APPROX(fills[0].rect.x, 140.f);
       CHECK_APPROX(fills[0].rect.width, 40.f);
       CHECK_APPROX(fills[1].rect.x, 20.f);
@@ -222,7 +181,6 @@ void check_column_and_both_axes(bool batched) {
       CHECK(edges.size() == size_t{2});
       if (edges.size() == 2) {
         CHECK_APPROX(edges[0].rect.width, 2.f);
-        // The bottom stripe's edge is its top, at the panel's bottom.
         CHECK_APPROX(edges[1].rect.y, 120.f);
         CHECK_APPROX(edges[1].rect.height, 2.f);
         CHECK_APPROX(edges[1].rect.width, 120.f);
@@ -230,9 +188,6 @@ void check_column_and_both_axes(bool batched) {
     }
   }
   {
-    // Narrow and far too tall: the stripe is taller than it is wide, which
-    // looks exactly like running off the right. Orientation has to come from
-    // the detection, not from the stripe's shape.
     ImmTestHarness h;
     h.begin_frame();
     h.context().theme.show_layout_violations = true;
@@ -257,10 +212,6 @@ void check_column_and_both_axes(bool batched) {
 }
 
 void check_wrap_without_overflow(bool batched) {
-  // A row that's allowed to wrap, with debug_wrap on the child that doesn't
-  // fit. Layout warns, then puts the child on the next line inside a panel
-  // tall enough to hold it, so there's nothing outside to cover. The marker
-  // is a bar on the child's leading edge instead.
   ImmTestHarness h;
   h.begin_frame();
   h.context().theme.show_layout_violations = true;
@@ -299,9 +250,6 @@ void check_wrap_without_overflow(bool batched) {
 
 void check_padding_and_layers(bool batched) {
   {
-    // Padding is where the second bug in the report came from, so the stripe
-    // has to sit on the content box rather than the border box. A 200px panel
-    // with 20px of padding has 160px to give, and it gives it from x=40.
     ImmTestHarness h;
     h.begin_frame();
     h.context().theme.show_layout_violations = true;
@@ -330,9 +278,6 @@ void check_padding_and_layers(bool batched) {
     }
   }
   {
-    // Margins count, because the margin box is what layout measured. The
-    // child paints from 180 to 240 with 10px of margin either side, so it
-    // needs room to 250 in a panel that stops at 220.
     ImmTestHarness h;
     h.begin_frame();
     h.context().theme.show_layout_violations = true;
@@ -362,10 +307,6 @@ void check_padding_and_layers(bool batched) {
     }
   }
   {
-    // A stripe belongs to its own layer. Painting every violation at the end
-    // of the frame would put debug red over a modal, which lies about what's
-    // on screen; painting it with the widget would bury it under the next
-    // sibling.
     ImmTestHarness h;
     h.begin_frame();
     h.context().theme.show_layout_violations = true;
@@ -390,8 +331,6 @@ void check_padding_and_layers(bool batched) {
     CHECK(stripe_at < modal_at);
   }
   {
-    // A scroll view holds oversized children on purpose, so layout doesn't
-    // warn and the stripe doesn't paint.
     ImmTestHarness h;
     h.begin_frame();
     h.context().theme.show_layout_violations = true;

@@ -27,28 +27,11 @@ namespace ui {
 
 struct AutoLayoutRoot : BaseComponent {};
 
-// A layout violation the most recent layout pass actually detected, kept on
-// the child it belongs to so the renderer doesn't need a second detector.
-//
-// These are the same two detections that produce the "Layout wrap" and
-// "Layout overflow" warnings, recorded at the place each warning is raised
-// and before warn_once decides whether anyone needs to hear about it again.
-// That ordering matters: the memo exists to stop the log flooding, and if the
-// stripe read it too, a violation would paint on its first frame and then
-// vanish while the layout was still wrong.
-//
-// The amounts say how far the child's margin box runs past the parent's
-// content box on each axis, in the parent's content space. Zero on an axis
-// means that axis fits. A clean pass clears the whole record, so fixing the
-// layout takes the stripe away on the next frame without anyone invalidating
-// anything.
+// Last pass detection, recorded at warning site before warn_once.
+// Amounts past parent content box; clean pass clears.
 struct LayoutViolation {
-  // A NoWrap row or column ran out of room before this child, or the child
-  // asked for debug_wrap and would have wrapped. The child may still land
-  // inside the parent, because a wrap that was allowed to happen put it on
-  // the next line, so this can be set with both amounts at zero.
+  // May land inside after wrapping: amounts can be zero.
   bool wrap = false;
-  // The child ended up outside the parent once it had been placed.
   bool overflow = false;
   float past_right = 0.f;
   float past_bottom = 0.f;
@@ -133,10 +116,6 @@ struct UIComponent : BaseComponent {
       SelfAlign::Auto; // Override parent's align_items for this element
   FlexWrap flex_wrap = FlexWrap::NoWrap; // Controls wrapping behavior
   bool debug_wrap = false;             // Opt-in wrap debugging
-  // What the last layout pass found wrong with this component's place in its
-  // parent. Always recorded, because layout has already done the arithmetic
-  // by the time it gets here; Theme::show_layout_violations decides whether
-  // anyone paints it.
   LayoutViolation layout_violation;
   float gap = 0.f;                // Spacing between children (resolved pixels)
   Size desired_gap = pixels(0.f); // Spacing between children (unresolved)
@@ -396,9 +375,6 @@ struct UIComponent : BaseComponent {
 
     computed_rel[Axis::X] = 0.f;
     computed_rel[Axis::Y] = 0.f;
-    // A new pass starts from "nothing is wrong". Carrying last frame's
-    // record forward would leave a stripe on a layout the caller just fixed,
-    // and on a child that has moved to a different parent entirely.
     layout_violation = {};
   }
 };

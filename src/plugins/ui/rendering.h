@@ -1647,33 +1647,11 @@ draw_texture_in_rect(texture_manager::Texture texture, RectangleType rect,
 
 namespace detail {
 
-// The stripes Theme::show_layout_violations paints for one child, in screen
-// space. Layout already decided what's wrong and by how much
-// (UIComponent::layout_violation), so nothing here re-tests the geometry: a
-// second detector in the renderer would eventually disagree with the warning
-// it exists to make visible, and the tolerances that keep grid snapping from
-// crying wolf live in autolayout, not here.
-//
-// What the stripe marks is the part that doesn't fit, not the whole child.
-// The solver's correction still produces a plausible-looking layout, so the
-// useful question isn't "which widget is involved" but "how much of it runs
-// past the parent, and off which edge". A child outlined end to end answers
-// neither, and on a row that's 16px too long it would light up a button that
-// is mostly fine.
-//
-// A wrap is the case with nothing outside to cover: the row ran out of room,
-// then a wrap that was allowed put the child on the next line, so it ends up
-// inside its parent. That gets a bar along the child's leading edge, which
-// says "this is the one that didn't fit" without claiming pixels are outside
-// when they aren't. When a child both wraps and overflows, which is the
-// ordinary NoWrap case, the overflow stripe is the whole story and the bar
-// would just be noise beside it.
+// Layout decided; do not re-detect here. Stripe = part past parent;
+// wrap-only gets leading bar; overflow wins over wrap bar.
 struct LayoutViolationStripe {
   RectangleType rect;
-  // True when the child ran off the bottom, so the parent's edge is the top
-  // of the stripe rather than its left. The stripe's own shape can't say
-  // this: a narrow column that runs 60px too tall produces a stripe taller
-  // than it is wide, which is also what running off the right looks like.
+  // Shape cannot say orientation (narrow+tall stripe).
   bool off_the_bottom = false;
 };
 
@@ -1687,24 +1665,16 @@ layout_violation_stripes(const Entity &entity) {
   if (!v.any())
     return out;
 
-  // The child's margin box, because that's the box layout measured: the
-  // amounts are child_end - content, and child_end includes the margin. The
-  // painted rect drops the margin, so using it would put the stripe short of
-  // the edge it is supposed to sit on whenever a margin is involved.
+  // Margin box: amounts include margin.
   RectangleType box{cmp.computed_rel[Axis::X], cmp.computed_rel[Axis::Y],
                     std::max(0.f, cmp.computed[Axis::X]) +
                         cmp.computed_margin[Axis::X],
                     std::max(0.f, cmp.computed[Axis::Y]) +
                         cmp.computed_margin[Axis::Y]};
+  const float laid_out_w = box.width, laid_out_h = box.height;
   if (entity.has<HasUIModifiers>())
     box = entity.get<HasUIModifiers>().apply_modifier(box);
-  // Scale rides along in apply_modifier and the ancestor steps, so the
-  // amounts have to be scaled by whatever the box was scaled by. Reading the
-  // ratio back off the box covers both without knowing which one applied.
-  const float laid_out_w = std::max(0.f, cmp.computed[Axis::X]) +
-                           cmp.computed_margin[Axis::X];
-  const float laid_out_h = std::max(0.f, cmp.computed[Axis::Y]) +
-                           cmp.computed_margin[Axis::Y];
+  // Scale read back off transformed box.
   box = apply_ancestor_transform(entity, box);
   const float scale_x = laid_out_w > 0.f ? box.width / laid_out_w : 1.f;
   const float scale_y = laid_out_h > 0.f ? box.height / laid_out_h : 1.f;
@@ -1716,8 +1686,6 @@ layout_violation_stripes(const Entity &entity) {
   }
   if (v.past_bottom > 0.f) {
     const float h = std::min(box.height, v.past_bottom * scale_y);
-    // Stop short of the right stripe when both axes run over. Two translucent
-    // reds stacked in the corner would read as a third, worse problem.
     const float w = v.past_right > 0.f
                         ? box.width - std::min(box.width, v.past_right * scale_x)
                         : box.width;
@@ -1733,31 +1701,15 @@ layout_violation_stripes(const Entity &entity) {
   return out;
 }
 
-// Fixed red, not a theme colour. A theme is free to make its error colour
-// tasteful, and a debug stripe that matches the app around it is one nobody
-// notices, which is the problem this exists to solve. The fill stays
-// translucent so the content under it is still readable; the edge marks where
-// the parent stopped, which is the number the caller has to change.
 inline constexpr Color kLayoutViolationFill{255, 40, 40, 110};
 inline constexpr Color kLayoutViolationEdge{255, 40, 40, 255};
 inline constexpr float kLayoutViolationEdgePx = 2.f;
 
-// Paints one layer's violations after that layer's widgets, for the same
-// reason the scrollbars go there: a stripe under the panel it belongs to
-// wouldn't be visible, and a stripe over a modal on a higher layer would be
-// lying about what's on screen.
-//
-// Deliberately unclipped. The overflow is usually inside something that clips
-// -- a find bar, a panel with Overflow::Hidden -- and honouring that scissor
-// would cut the stripe off exactly at the edge it exists to show you past.
-// That's the one place this departs from how the widget itself draws.
+// After layer widgets, deliberately unclipped (scissor would hide it).
 template <typename InputAction, typename Draw>
 void draw_layer_layout_violations(UIContext<InputAction> &context,
                                   size_t begin, size_t end, Draw draw) {
-  // The context's theme, not the per-entity snapshot the colours read. A
-  // snapshot is taken when the widget is built, so a debug key that flips the
-  // flag after the screen was built wouldn't show anything until the next
-  // rebuild, and the whole point of a runtime field is that it answers now.
+  // Context theme, not build-time snapshot: debug key answers now.
   if (!context.theme.show_layout_violations)
     return;
   for (size_t index = begin; index < end; ++index) {
