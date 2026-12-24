@@ -285,6 +285,13 @@ inline Size spacing_to_size(Spacing spacing) {
   return imm::DefaultSpacing::medium();
 }
 
+// Widget options a caller names beside ui:: layout types, so they answer to
+// ui:: as well as ui::imm::. Aliases live in the header that defines the
+// type, which is what makes them work for any include chain that reaches
+// that header, not just ui.h.
+using imm::ComponentType;
+using imm::SliderHandleValueLabelPosition;
+
 } // namespace ui
 
 } // namespace afterhours

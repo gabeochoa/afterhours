@@ -721,6 +721,9 @@ ElementResult icon_row(HasUIContext auto &ctx, EntityParent ep_pair,
 
 } // namespace imm
 
+using imm::AlertLevel;
+using imm::SeparatorOrientation;
+
 } // namespace ui
 
 } // namespace afterhours

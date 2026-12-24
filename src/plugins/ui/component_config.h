@@ -1863,6 +1863,18 @@ inline std::vector<const T *> extensions_all(const ComponentConfig &config) {
 
 } // namespace imm
 
+// The config itself, plus the option types its methods take that only lived
+// in imm::. Layout and theme types were already ui::, so ui::ComponentConfig
+// failing to compile -- in the same expression as ui::pixels -- is the whole
+// complaint. The widgets stay imm::: div, button and slider are the
+// immediate-mode API and their namespace says so.
+using imm::ButtonVariant;
+using imm::ComponentConfig;
+using imm::ComponentConfigBuilder;
+using imm::IconPosition;
+using imm::SliderStyle;
+using imm::TextureConfig;
+
 } // namespace ui
 
 } // namespace afterhours

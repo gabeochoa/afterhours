@@ -548,6 +548,8 @@ setting_row_display(HasUIContext auto &ctx, EntityParent ep_pair,
 
 } // namespace imm
 
+using imm::SettingRowControlType;
+
 } // namespace ui
 
 } // namespace afterhours

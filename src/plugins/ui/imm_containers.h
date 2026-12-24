@@ -857,6 +857,8 @@ ElementResult decorative_frame(
 
 } // namespace imm
 
+using imm::DecorativeFrameStyle;
+
 } // namespace ui
 
 } // namespace afterhours

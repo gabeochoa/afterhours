@@ -146,6 +146,13 @@ public:
 
 } // namespace imm
 
+// ComponentConfig::with_rounded_corners takes these, so they follow the
+// config into ui::. The enumerators stay in imm::, since these two enums
+// aren't scoped; ui::CornerPosition::TOP_LEFT is the spelling that works.
+using imm::CornerPosition;
+using imm::CornerState;
+using imm::RoundedCorners;
+
 } // namespace ui
 
 } // namespace afterhours
