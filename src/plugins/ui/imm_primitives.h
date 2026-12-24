@@ -73,9 +73,6 @@ inline HasTray &init_widget_tray(Entity &entity, bool disabled) {
   return tray;
 }
 
-
-// The one icon sizing and placement path, shared by button, div, label,
-// sprite and image so a tab does not have to be a button to carry an icon.
 inline Vector2Type icon_size_px(const ComponentConfig &config) {
   float icon_w = config.icon_source_rect->width;
   float icon_h = config.icon_source_rect->height;
@@ -103,8 +100,7 @@ inline void add_icon_child(HasUIContext auto &ctx, Entity &entity,
                            std::string_view debug_name = "icon") {
   if (!config.has_icon())
     return;
-  // The icon drives layout only when the caller did not pick a direction:
-  // a vstack with an icon stays a column and the icon is its first child.
+  // An explicit direction wins: a vstack stays a column, icon first.
   if (!config.flex_direction_is_explicit) {
     entity.get<UIComponent>().flex_direction = FlexDirection::Row;
     entity.get<UIComponent>().justify_content =
@@ -124,8 +120,7 @@ inline void add_icon_child(HasUIContext auto &ctx, Entity &entity,
              .with_debug_name(debug_name));
 }
 
-// A div or label paints its text on itself, not as a child, so the text
-// would run under a left or right icon. Buttons keep their old pixels.
+// Div text paints on the box itself, so shift it clear of a side icon.
 inline void clear_icon_from_text(ComponentConfig &config) {
   if (!config.has_icon() || config.label.empty() ||
       config.text_x_offset != 0.f)

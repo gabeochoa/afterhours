@@ -54,8 +54,6 @@ ElementResult button(HasUIContext auto &ctx, EntityParent ep_pair,
   // to do this.
   entity.get<UIComponent>().flex_direction = config.flex_direction;
 
-  // The label is not a child, so child index cannot order it against one;
-  // the shared helper packs the icon left, right or centred instead.
   // Buttons always let the icon drive layout, as they did before.
   config.flex_direction_is_explicit = false;
   detail::add_icon_child(ctx, entity, config, "btn_icon");

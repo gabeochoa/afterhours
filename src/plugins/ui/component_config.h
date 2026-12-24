@@ -432,8 +432,7 @@ struct ComponentConfig {
     return *this;
   }
 
-  // Icon for button, div, label, sprite and image. Center suits an
-  // icon-only tab or stamp; with_icon_size overrides the 60%-of-height fit.
+  // Icon for button, div, label, sprite and image.
   ComponentConfig &with_icon(texture_manager::Texture texture,
                              texture_manager::Rectangle source_rect) {
     icon_texture = texture;
