@@ -31,6 +31,10 @@ struct Env {
   bool can_close = true, can_reorder = true, erase_on_close = false;
   bool labels_only = false, motion = false, chrome = false;
   float font_size = 0;
+  bool detachable = false;
+  std::string host_mode; // empty = no host; accept, refuse, throw
+  std::vector<TabDetachRequest> host_calls;
+  std::vector<std::pair<TabDetachRequest, TabDetachResult>> detach_results;
   std::vector<TabCloseRequest> closes;
   std::vector<TabReorder> moves;
   float px = 0, py = 0;
@@ -63,6 +67,10 @@ struct Env {
     can_close = can_reorder = true;
     erase_on_close = labels_only = motion = chrome = false;
     font_size = 0;
+    detachable = false;
+    host_mode.clear();
+    host_calls.clear();
+    detach_results.clear();
     closes.clear();
     moves.clear();
     auto &ctx = h.context();
@@ -137,6 +145,22 @@ struct Env {
         moves.push_back(m);
         apply_tab_reorder(tabs, active, m);
       };
+    strip.detachable = detachable;
+    if (!host_mode.empty())
+      strip.detach_host = [this](const TabDetachRequest &r) -> TabDetachResult {
+        host_calls.push_back(r);
+        if (host_mode == "refuse")
+          return TabDetachRefused{"that document stays here"};
+        if (host_mode == "throw")
+          throw std::runtime_error("the window server said no");
+        return TabDetached{};
+      };
+    strip.on_detach_result =
+        [this](const TabDetachRequest &r, const TabDetachResult &result) {
+          detach_results.push_back({r, result});
+          if (std::holds_alternative<TabDetached>(result))
+            std::erase_if(tabs, [&](const TabItem &t) { return t.id == r.id; });
+        };
     tab_strip(h.context(), mk(h.root(), 0), tabs, active, strip, cfg);
   }
 
@@ -186,6 +210,19 @@ struct Env {
             false, false, true);
   }
 
+  void hold_tab_at(const std::string &name, float dx, float dy) {
+    const auto r = rect(name);
+    frame(r.x + 60, r.y + r.height * 0.5f, true, true);
+    frame(r.x + 76, r.y + r.height * 0.5f, true, false, false, true);
+    CHECK(state->dragging);
+    drag_to(dx, dy, 16);
+    frame(dx, dy, true, false, false, true);
+  }
+  void drag_tab_to(const std::string &name, float dx, float dy) {
+    hold_tab_at(name, dx, dy);
+    frame(dx, dy, false, false, true);
+    idle();
+  }
   RectangleType rect(const std::string &name) {
     UIComponent *c = h.find(name);
     CHECK(c != nullptr);
@@ -526,6 +563,204 @@ TEST(render_many_documents_with_the_overflow_menu_open) {
              static_cast<std::streamsize>(png->bytes.size()));
   file.close();
   CHECK(std::filesystem::file_size(out) > 100);
+}
+
+TEST(a_host_takes_the_tab_the_user_dragged_out) {
+  Env &f = env();
+  f.reset(documents(4), 0);
+  f.detachable = true;
+  f.host_mode = "accept";
+  f.idle(3);
+  f.hold_tab_at("tab_strip_tab_1", 300, 260);
+  // The card is up while the tab is still held, not after the release.
+  CHECK(f.h.find("tab_strip_detach_card") != nullptr);
+  f.frame(300, 260, false, false, true);
+  f.idle();
+  CHECK(f.host_calls.size() == 1);
+  if (f.host_calls.size() == 1) {
+    const auto &r = f.host_calls[0];
+    CHECK(r.index == 1 && r.id == "doc1" && r.dirty);
+    CHECK(r.label == "chapter-1.rtf");
+    CHECK_APPROX(r.release_pointer.x, 300.f);
+    CHECK_APPROX(r.release_pointer.y, 260.f);
+    CHECK(r.release_rect.y > 150.f);   // the floating tab, not the bar
+    CHECK(r.source_rect.y < 60.f);
+    CHECK(r.release_rect.width > 80.f);
+  }
+  CHECK(f.detach_results.size() == 1);
+  if (f.detach_results.size() == 1)
+    CHECK(std::holds_alternative<TabDetached>(f.detach_results[0].second));
+  // The app took it out on Detached; the strip never edited the model.
+  CHECK(f.ids() == std::vector<std::string>({"doc0", "doc2", "doc3"}));
+  CHECK(f.state->drag_outs.empty());
+}
+
+TEST(without_a_host_the_answer_is_unsupported_not_a_window) {
+  Env &f = env();
+  f.reset(documents(4), 0);
+  f.detachable = true;
+  f.idle(3);
+  f.hold_tab_at("tab_strip_tab_1", 300, 260);
+  CHECK(f.h.find("tab_strip_detach_card") != nullptr); // "can't detach here"
+  f.frame(300, 260, false, false, true);
+  f.idle();
+  CHECK(f.host_calls.empty());
+  CHECK(f.detach_results.size() == 1);
+  if (f.detach_results.size() == 1) {
+    const auto &result = f.detach_results[0].second;
+    CHECK(std::holds_alternative<TabDetachUnsupported>(result));
+    if (std::holds_alternative<TabDetachUnsupported>(result))
+      CHECK(std::get<TabDetachUnsupported>(result).reason.find("one root") !=
+            std::string::npos);
+  }
+  CHECK(f.tabs.size() == 4); // nothing pretended to leave
+  CHECK(tab_detach_backend_support().reason.find("one root") !=
+        std::string::npos);
+}
+
+TEST(a_host_can_refuse_or_fail_and_the_tab_stays) {
+  Env &f = env();
+  f.reset(documents(4), 0);
+  f.detachable = true;
+  f.host_mode = "refuse";
+  f.idle(3);
+  f.drag_tab_to("tab_strip_tab_2", 320, 280);
+  CHECK(f.detach_results.size() == 1);
+  if (f.detach_results.size() == 1)
+    CHECK(std::holds_alternative<TabDetachRefused>(f.detach_results[0].second));
+  CHECK(f.tabs.size() == 4);
+
+  f.reset(documents(4), 0);
+  f.detachable = true;
+  f.host_mode = "throw";
+  f.idle(3);
+  f.drag_tab_to("tab_strip_tab_2", 320, 280);
+  CHECK(f.detach_results.size() == 1);
+  if (f.detach_results.size() == 1) {
+    const auto &result = f.detach_results[0].second;
+    CHECK(std::holds_alternative<TabDetachError>(result));
+    if (std::holds_alternative<TabDetachError>(result))
+      CHECK(std::get<TabDetachError>(result).message.find("window server") !=
+            std::string::npos);
+  }
+  CHECK(f.tabs.size() == 4);
+}
+
+TEST(letting_go_just_under_the_bar_is_not_a_detach) {
+  Env &f = env();
+  f.reset(documents(4), 0);
+  f.detachable = true;
+  f.host_mode = "accept";
+  f.idle(3);
+  // The bar ends at y=60. Ten pixels below it is a reorder that missed.
+  f.hold_tab_at("tab_strip_tab_1", 300, 70);
+  CHECK(f.h.find("tab_strip_detach_card") == nullptr);
+  f.frame(300, 70, false, false, true);
+  f.idle();
+  CHECK(f.host_calls.empty());
+  CHECK(f.detach_results.empty());
+  CHECK(f.tabs.size() == 4);
+  CHECK(f.state->drag_outs.empty());
+}
+
+TEST(detach_names_the_model_tab_and_needs_no_reorder_callback) {
+  Env &f = env();
+  f.reset(documents(8), 7); // window is doc4..doc7
+  f.width = 620;
+  f.detachable = true;
+  f.host_mode = "accept";
+  f.can_reorder = false; // dragging still has somewhere to go
+  f.idle(3);
+  f.drag_tab_to("tab_strip_tab_4", 300, 280);
+  CHECK(f.host_calls.size() == 1);
+  if (f.host_calls.size() == 1)
+    CHECK(f.host_calls[0].index == 4 && f.host_calls[0].id == "doc4");
+  CHECK(f.tabs.size() == 7);
+  // A drop inside the strip with nobody reordering leaves no queue behind.
+  f.drag_tab_to("tab_strip_tab_5", 560, 40);
+  CHECK(f.state->events.empty());
+  CHECK(f.moves.empty());
+}
+
+TEST(a_strip_that_did_not_ask_for_detach_never_offers_it) {
+  Env &f = env();
+  f.reset(documents(4), 0);
+  f.idle(3);
+  f.hold_tab_at("tab_strip_tab_1", 300, 260);
+  CHECK(f.h.find("tab_strip_detach_card") == nullptr);
+  f.frame(300, 260, false, false, true);
+  f.idle();
+  CHECK(f.detach_results.empty());
+  CHECK(f.state->drag_outs.empty());
+  CHECK(f.tabs.size() == 4);
+}
+
+TEST(render_a_tab_held_clear_of_the_strip) {
+  Env &f = env();
+  f.reset({{"outline", "Outline", false, true},
+           {"ch3", "Chapter 3", false, true},
+           {"ch4", "Chapter 4", true, true},
+           {"letters", "Letters", false, true},
+           {"ch5", "Chapter 5", true, true},
+           {"notes-a", "Notes", false, true},
+           {"notes-b", "Notes", true, true},
+           {"epilogue", "Epilogue", false, true},
+           {"appendix", "Appendix", true, true}},
+          2);
+  f.chrome = true;
+  f.motion = true;
+  f.detachable = true;
+  f.host_mode = "accept";
+  f.x = 32; f.y = 82; f.width = 736; f.height = 44; f.font_size = 16;
+  f.idle(3);
+  f.hold_tab_at("tab_strip_tab_2", 400, 302);
+  for (int i = 0; i < 8; i++) f.frame(400, 302, true, false, false, true);
+
+  const auto card = f.rect("tab_strip_detach_card");
+  CHECK(card.x >= 0 && card.y > 302); // under the tab it's describing
+  CHECK(card.x + card.width <= 800.5f && card.y + card.height <= 600.5f);
+  bool preview = false;
+  for (const auto &e : f.h.coll.get_entities())
+    if (e && e->hasTag(DragTag::Overlay) && e->has<HasDragPreview>())
+      preview = true;
+  CHECK(preview);
+
+  FontManager fonts;
+  fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());
+  fonts.load_font(UIComponent::UNSET_FONT, get_default_font());
+  graphics::begin_frame();
+  graphics::clear_background(Color{13, 18, 26, 255});
+  RenderImm<TestInputAction>{}.for_each_with_derived(f.h.root(), f.h.context(),
+                                                     fonts, 0.f);
+  graphics::end_frame();
+  auto capture = capture_render_texture_rgba(graphics::get_render_texture());
+  CHECK(capture.has_value());
+  if (!capture) return;
+  const auto pixel = [&](int px, int py, int c) {
+    return capture->pixels[(static_cast<size_t>(py) * capture->width + px) * 4 + c];
+  };
+  // The card's accent edge, and light strokes where the held tab floats.
+  CHECK(pixel(static_cast<int>(card.x + card.width * 0.5f),
+              static_cast<int>(card.y), 2) > 150);
+  int light = 0;
+  for (int py = 260; py < 330; py++)
+    for (int px = 300; px < 500; px++)
+      if (pixel(px, py, 0) > 140) light++;
+  CHECK(light > 40);
+
+  auto png = capture_render_texture_png(graphics::get_render_texture());
+  CHECK(png.has_value());
+  if (!png) return;
+  const std::filesystem::path out = "/tmp/wordproc-wp-p07c-tab-detach.png";
+  std::ofstream file(out, std::ios::binary);
+  file.write(reinterpret_cast<const char *>(png->bytes.data()),
+             static_cast<std::streamsize>(png->bytes.size()));
+  file.close();
+  CHECK(std::filesystem::file_size(out) > 100);
+  // Letting go from exactly here is what the card promised.
+  f.frame(400, 302, false, false, true);
+  f.idle();
+  CHECK(f.host_calls.size() == 1 && f.host_calls[0].id == "ch4");
 }
 
 int main() {
