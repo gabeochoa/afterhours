@@ -35,8 +35,7 @@ inline void register_state(std::string name, std::function<std::string()> get) {
 }
 
 namespace detail {
-// Whole string or nothing: stod alone reads "7abc" as 7, which turns a typo
-// in a script into a passing assertion.
+// Whole finite string only: 7abc is not 7.
 inline std::optional<double> parse_number(const std::string &v) {
     if (v.empty()) return std::nullopt;
     size_t used = 0;
@@ -59,7 +58,7 @@ inline std::optional<std::string> numeric_operator(const std::string &raw) {
     const auto it = OPS.find(raw);
     return it == OPS.end() ? std::nullopt : std::optional(it->second);
 }
-}  // namespace detail
+}
 
 inline void register_state_int(std::string name, std::function<int()> get,
                                std::function<void(int)> set) {
@@ -149,9 +148,7 @@ struct HandleExpectStateCommand : System<PendingE2ECommand> {
         }
         const auto actual = detail::parse_number(got);
         if (!actual) {
-            // Retry rather than fail: a state backed by an entity that isn't
-            // there yet reads "", and it may exist next frame. The timeout
-            // still quotes this message, so a menu name never reads as 0.
+            // Retry: backing entity may appear next frame.
             cmd.retry_with(std::format(
                 "expect_state: state '{}' is '{}', which is not a number", name, got));
             return;
