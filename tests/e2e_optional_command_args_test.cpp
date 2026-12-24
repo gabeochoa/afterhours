@@ -1,7 +1,3 @@
-// Optional and defaulted typed arguments, plus the retry on_args used
-// to eat. The commands are toss's own shapes: `spawn_ball [left|right]`
-// and `expect_hand_at left x y [tolerance]` stayed hand-parsed because
-// typed registration could only spell fixed arity.
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/e2e_testing/command_registry.h>
@@ -32,9 +28,6 @@ struct CommandFixture {
   }
 };
 
-// Dec 19 spared a running command from on_args' free consume, but not a
-// retrying one, so an assertion that needed a few frames became a silent
-// pass on its first. This one only passes on its fourth evaluation.
 TEST(on_args_lets_an_assertion_fail_first_and_pass_later) {
   CommandFixture f;
   auto registry = std::make_unique<CommandRegistry>();
@@ -136,7 +129,6 @@ TEST(defaults_fill_the_trailing_arguments) {
   auto &many = f.run("spawn", {"a", "1", "2", "3"});
   CHECK(many.error_message == "spawn takes 1 to 3 arguments, got 4");
 
-  // A string default given as a literal arrives as the argument type.
   CommandFixture g;
   std::string label;
   register_command<int, std::string>(
@@ -195,7 +187,6 @@ TEST(optional_and_defaulted_commands_work_from_a_script) {
   std::filesystem::remove(path);
 }
 
-// A retrying typed assertion keeps its parsed optional across frames.
 TEST(typed_retry_reparses_and_passes_later) {
   CommandFixture f;
   int value = 0, calls = 0;

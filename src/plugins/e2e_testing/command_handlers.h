@@ -823,12 +823,7 @@ inline void register_command(SystemManager &sm, std::string name,
         std::make_unique<HandleNamedCommand>(std::move(name), std::move(fn)));
 }
 
-// Defaults for the trailing arguments of a typed command, in argument
-// order. `command_defaults(0.5f)` on a three-argument command defaults
-// the third; two values default the last two, and so on. The handler
-// always receives a value, which is the difference from std::optional:
-// use optional when "not given" means something of its own, and a
-// default when it only ever meant this value.
+// Defaults for trailing typed arguments, in argument order.
 template <typename... Defaults> struct CommandDefaults {
     std::tuple<Defaults...> values;
 };
@@ -851,9 +846,6 @@ template <typename T> struct inner<std::optional<T>> {
     using type = T;
 };
 
-// An optional argument you can skip past would make the positions after
-// it ambiguous, so optionals have to trail. Scripts are positional and
-// there's no name to skip with.
 template <typename... Args> consteval bool optionals_trail() {
     constexpr bool optional[] = {is_optional<Args>::value...};
     bool seen = false;
@@ -868,10 +860,6 @@ template <typename... Args> consteval size_t optional_count() {
     return (0 + ... + (is_optional<Args>::value ? 1 : 0));
 }
 
-// One argument, or nullopt when a present argument didn't parse. An
-// absent optional is nullopt inside the value, never a parse failure,
-// and a present-but-bad optional fails rather than quietly becoming
-// absent -- `expect_hand_at left 1 2 wide` is a typo, not a default.
 template <size_t I, size_t Arity, typename Arg, typename Defaults>
 std::optional<Arg> argument(PendingE2ECommand &cmd, const Defaults &defaults) {
     if (I < cmd.args.size()) {
@@ -908,9 +896,7 @@ void register_typed(SystemManager &sm, std::string name, Defaults defaults,
                                 fn = std::move(fn)](
                                    PendingE2ECommand &cmd) mutable {
         constexpr size_t arity = sizeof...(Args);
-        constexpr size_t required =
-            arity - optional_count<Args...>() -
-            std::tuple_size_v<decltype(defaults.values)>;
+        constexpr size_t required = arity - optional - defaulted;
         if (cmd.args.size() < required || cmd.args.size() > arity) {
             cmd.fail(required == arity
                          ? std::format("{} takes {} argument{}, got {}", name,
@@ -937,16 +923,7 @@ void register_typed(SystemManager &sm, std::string name, Defaults defaults,
 }
 }  // namespace typed_command_detail
 
-// Typed registration. Trailing std::optional<T> arguments may be left
-// off the script line:
-//
-//   register_command<std::optional<std::string>>(sm, "spawn_ball",
-//       [](PendingE2ECommand &cmd, std::optional<std::string> side) {...});
-//   register_command<std::string, float, float, std::optional<float>>(
-//       sm, "expect_hand_at", ...);
-//
-// Present arguments still have to parse, the count still has to fit, and
-// the handler decides retry/consume/fail exactly as before.
+// Trailing std::optional<T> arguments may be omitted; present ones must parse.
 template <typename... Args, typename Fn>
     requires(sizeof...(Args) > 0 &&
              std::invocable<Fn &, PendingE2ECommand &, Args...>)
@@ -955,11 +932,6 @@ inline void register_command(SystemManager &sm, std::string name, Fn fn) {
         sm, std::move(name), CommandDefaults<>{}, std::move(fn));
 }
 
-// The same registration with values for the trailing arguments:
-//
-//   register_command<std::string, float>(sm, "expect_hand",
-//       command_defaults(0.5f),
-//       [](PendingE2ECommand &cmd, std::string side, float tol) {...});
 template <typename... Args, typename Defaults, typename Fn>
     requires(sizeof...(Args) > 0 &&
              std::invocable<Fn &, PendingE2ECommand &, Args...>)
