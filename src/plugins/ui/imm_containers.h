@@ -38,9 +38,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
 
   const bool empty = options.empty();
   if (empty) {
-    // A resolution list in headless mode, a device list before devices: the
-    // row still exists, so it renders disabled with a placeholder instead
-    // of leaving a blank gap whose size the rest of the screen absorbs.
     option_index = 0;
     config.with_disabled(true);
   } else {
@@ -61,9 +58,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
         }
       });
 
-  dropdownState.options.clear();
-  for (const auto &option : options)
-    dropdownState.options.emplace_back(option);
+  dropdownState.options.assign(options.begin(), options.end());
   if (empty) {
     dropdownState.on = false;
     dropdownState.was_open_last_frame = false;
@@ -238,13 +233,7 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
       ctx.set_focus(trigger_id);
     }
 
-    // Close on focus loss: Tab or a click to another widget. Loss means
-    // outside the dropdown, not merely off the tray -- under
-    // FollowsMostRecentInput a mouse still moving over the trigger takes
-    // focus back there the frame after opening, and the tray-only check
-    // closed the list before an option could be reached. Focus dropped to
-    // nowhere by end-of-frame cleanup is not a user leaving either; the
-    // tray takes it back.
+    // Trigger focus still counts; dropped focus is reclaimed, not a close.
     if (dropdownState.was_open_last_frame && dropdownState.on) {
       if (ctx.focus_id == ctx.ROOT || ctx.focus_id == ctx.FAKE)
         ctx.set_focus(options_tray.ent().id);

@@ -2,7 +2,6 @@
 
 #include <afterhours/src/graphics.h>
 
-#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -23,7 +22,6 @@ Vector2Type centre(Entity &e) {
   const auto r = e.get<UIComponent>().rect();
   return {r.x + r.width / 2, r.y + r.height / 2};
 }
-// The post-layout systems this bug lives in, in utilities.h order.
 void post_layout(ImmTestHarness &h) {
   auto &ctx = h.context();
   ctx.focused_ids.clear();
@@ -53,7 +51,7 @@ void post_layout(ImmTestHarness &h) {
 }
 void next_frame(ImmTestHarness &h) {
   auto &ctx = h.context();
-  ctx.focus_source = FocusSource::Grab; // BeginUIContextManager
+  ctx.focus_source = FocusSource::Grab;
   ctx.prev_hot_id = ctx.hot_id;
   ctx.hot_id = ctx.ROOT;
   ctx.mouse.just_pressed = false;
@@ -69,8 +67,6 @@ void click(ImmTestHarness &h, Entity &target) {
   ResolveHitTarget<ui_test::TestInputAction> hit;
   hit.context = &ctx;
   hit.resolve();
-  printf("  click at %.0f,%.0f hot %lld target %lld\n", ctx.mouse.pos.x,
-         ctx.mouse.pos.y, (long long)ctx.hot_id, (long long)target.id);
   HandleClicks<ui_test::TestInputAction> clicks;
   clicks.context = &ctx;
   clicks.for_each_with(target, target.get<UIComponent>(),
@@ -92,7 +88,7 @@ void render_frame(ImmTestHarness &h) {
       h.root(), h.context(), fonts, 0.f);
   graphics::end_frame();
 }
-} // namespace
+}
 
 TEST(empty_dropdown_is_a_disabled_stub_not_a_gap) {
   ImmTestHarness h;
@@ -120,7 +116,6 @@ TEST(empty_dropdown_is_a_disabled_stub_not_a_gap) {
   CHECK(find_ent(h, "dropdown_options_tray") == nullptr ||
         result.cmp().children.size() == 2);
 
-  // Devices arrive: the same row becomes a real dropdown.
   options = {"1920 x 1080", "1280 x 720"};
   next_frame(h);
   emit();
@@ -161,7 +156,7 @@ TEST(hovering_the_trigger_does_not_close_the_tray) {
   CHECK(trigger->get<HasClickListener>().down);
 
   next_frame(h);
-  emit(); // opens, focus handed to the tray
+  emit();
   CHECK(holder->get<HasDropdownState>().on);
   Entity *tray = find_ent(h, "dropdown_options_tray");
   CHECK(tray != nullptr);
@@ -177,24 +172,17 @@ TEST(hovering_the_trigger_does_not_close_the_tray) {
   ctx.mouse.pos = {centre(*trigger).x + 6, centre(*trigger).y + 3};
   ctx.mouse.moved_this_frame = true;
   post_layout(h);
-  printf("  after hover: focus %lld trigger %lld tray %lld\n",
-         (long long)ctx.focus_id, (long long)trigger->id,
-         (long long)tray->id);
-  // This is the reported frame: FollowsMostRecentInput gave focus back to
-  // the hovered trigger, and the tray-only check closed the list here.
   CHECK(ctx.focus_id == trigger->id);
   next_frame(h);
   emit();
   CHECK(holder->get<HasDropdownState>().on);
 
-  // Focus dropped to nowhere is cleanup, not the user leaving.
   ctx.set_focus(ctx.ROOT, FocusSource::Grab);
   next_frame(h);
   emit();
   CHECK(holder->get<HasDropdownState>().on);
   CHECK(ctx.focus_id == tray->id);
 
-  // Screenshot state, then prove an option is actually reachable.
   post_layout(h);
   render_frame(h);
   auto shot = capture_render_texture_rgba(graphics::get_render_texture());
@@ -205,14 +193,7 @@ TEST(hovering_the_trigger_does_not_close_the_tray) {
       if (shot->pixels[i] > 70 || shot->pixels[i + 1] > 70 ||
           shot->pixels[i + 2] > 90)
         ink++;
-    printf("  dropdown ink pixels: %d\n", ink);
     CHECK(ink > 4000);
-    if (const char *path = std::getenv("AH_GAPS2_SHOT")) {
-      raylib::Image img{const_cast<unsigned char *>(shot->pixels.data()),
-                        shot->width, shot->height, 1,
-                        raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-      CHECK(raylib::ExportImage(img, path));
-    }
   }
   Entity *option = find_ent(h, "dropdown_opt_1");
   CHECK(option != nullptr);
@@ -223,7 +204,6 @@ TEST(hovering_the_trigger_does_not_close_the_tray) {
   CHECK(selected == 1);
   CHECK(!holder->get<HasDropdownState>().on);
 
-  // Tabbing away still closes an open list.
   holder->get<HasDropdownState>().on = true;
   next_frame(h);
   emit();
