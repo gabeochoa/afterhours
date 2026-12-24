@@ -28,16 +28,19 @@ static void check(Color got, Color want, const char *what) {
 
 int main() {
   const Color raywhite{245, 245, 245, 255};
+  const Color white{255, 255, 255, 255};
   const Color black{0, 0, 0, 255};
 
-  check(colors::UI_WHITE, raywhite, "UI_WHITE is backend-independent #F5F5F5");
+  check(colors::UI_WHITE, raywhite, "UI_WHITE keeps #F5F5F5 for fills/tints");
   check(colors::UI_BLACK, black, "UI_BLACK is black");
+  check(colors::AUTO_TEXT_WHITE, white, "auto-text white is pure white");
+  check(colors::AUTO_TEXT_BLACK, black, "auto-text black is pure black");
 
   // Dark backgrounds (luminance <= 0.179) resolve to the white fallback.
   for (const Color bg : {Color{0, 0, 0, 255}, Color{80, 80, 80, 255},
                          Color{115, 115, 115, 255}, Color{12, 27, 51, 255},
                          Color{110, 110, 110, 255}}) {
-    check(colors::auto_text_color(bg), raywhite, "auto text on dark bg");
+    check(colors::auto_text_color(bg), white, "auto text on dark bg");
   }
 
   // Light backgrounds resolve to black.
@@ -46,21 +49,35 @@ int main() {
     check(colors::auto_text_color(bg), black, "auto text on light bg");
   }
 
-  // Near-threshold pin: #737373 lum 0.1714 picks the white fallback
-  // (4.35:1). True white would read 4.74:1 — this is the parity value.
   const Color gray{115, 115, 115, 255};
-  float ratio = colors::contrast_ratio(raywhite, gray);
+  const float ratio = colors::contrast_ratio(colors::auto_text_color(gray), gray);
   checks++;
-  if (std::fabs(ratio - 4.35f) > 0.02f) {
+  if (std::fabs(ratio - 4.74f) > 0.02f) {
     failures++;
-    std::printf("  FAIL: #F5F5F5 on #737373 (got %.3f, want 4.35)\n", ratio);
+    std::printf("  FAIL: auto text on #737373 (got %.3f, want 4.74)\n", ratio);
+  }
+
+  float worst = 21.f;
+  for (int r = 0; r <= 255; r += 17)
+    for (int g = 0; g <= 255; g += 17)
+      for (int b = 0; b <= 255; b += 17) {
+        const Color bg{static_cast<unsigned char>(r),
+                       static_cast<unsigned char>(g),
+                       static_cast<unsigned char>(b), 255};
+        worst = std::fmin(worst,
+                          colors::contrast_ratio(colors::auto_text_color(bg), bg));
+      }
+  checks++;
+  if (worst < 4.5f) {
+    failures++;
+    std::printf("  FAIL: worst auto-text contrast %.3f under 4.5\n", worst);
   }
 
   // Bi-chromatic overload falls back to the same white when neither option
   // meets the minimum contrast, on a bg where the white fallback wins.
   check(colors::auto_text_color(Color{80, 80, 80, 255},
                                 Color{60, 60, 60, 255}, Color{70, 70, 70, 255}),
-        raywhite, "bi-chromatic fallback is the shared white");
+        white, "bi-chromatic fallback is pure white");
 
   std::printf("%d/%d checks passed\n", checks - failures, checks);
   return failures != 0;

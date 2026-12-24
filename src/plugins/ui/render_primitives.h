@@ -648,13 +648,13 @@ using afterhours::gradient_lerp;
 // end the text actually covers.
 inline Color gradient_background_hint(const GradientFill &fill) {
   Color darkest = fill.from, lightest = fill.from;
-  float worst_light = colors::contrast_ratio(colors::UI_WHITE, fill.from);
-  float worst_dark = colors::contrast_ratio(colors::UI_BLACK, fill.from);
+  float worst_light = colors::contrast_ratio(colors::AUTO_TEXT_WHITE, fill.from);
+  float worst_dark = colors::contrast_ratio(colors::AUTO_TEXT_BLACK, fill.from);
   const auto consider = [&](Color color) {
     worst_light =
-        std::min(worst_light, colors::contrast_ratio(colors::UI_WHITE, color));
+        std::min(worst_light, colors::contrast_ratio(colors::AUTO_TEXT_WHITE, color));
     worst_dark =
-        std::min(worst_dark, colors::contrast_ratio(colors::UI_BLACK, color));
+        std::min(worst_dark, colors::contrast_ratio(colors::AUTO_TEXT_BLACK, color));
     if (colors::luminance(color) < colors::luminance(darkest))
       darkest = color;
     if (colors::luminance(color) >= colors::luminance(lightest))
