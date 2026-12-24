@@ -1167,21 +1167,7 @@ ah_result ah_draw_vertex_color(ah_color color);
 ah_result ah_draw_vertex_texcoord(float u, float v);
 ah_result ah_draw_vertex_normal(ah_vec3 normal);
 
-/* ------------------------------------------------------------------ */
-/* Audio: a real device, or one that renders blocks on request       */
-/* ------------------------------------------------------------------ */
-
-/* One device at a time, and handles remember which session made them.
- * The real path is the library's audio helpers over raylib. The null
- * path is src/plugins/null_audio.h, which C++ can also use directly:
- * it mixes decoded voices and callback streams only when you pull a
- * block, so a test can prove sample values without opening Core Audio
- * or waiting for a thread.
- *
- * Pan is logical everywhere here, 0 left and 1 right. Raylib's raw
- * pan runs the other way, so the facade converts at the mixer the way
- * the sound system does. */
-
+/* Pan 0 left..1 right; null device renders only when pulled. */
 typedef enum ah_audio_device_kind {
   AH_AUDIO_NONE = 0,
   AH_AUDIO_REAL = 1,
@@ -1193,8 +1179,6 @@ typedef struct ah_audio_config {
   int32_t kind;         /* AH_AUDIO_REAL or AH_AUDIO_NULL */
   int32_t sample_rate;  /* null only */
   int32_t channels;     /* null only, 1 or 2 */
-  /* Opening fails the way a missing device fails, which is otherwise
-   * a path only somebody else's machine can test. */
   ah_bool simulate_failure;
 } ah_audio_config;
 
@@ -1202,8 +1186,6 @@ typedef struct ah_audio_info {
   uint32_t struct_size;
   int32_t kind;
   ah_bool ready;
-  /* Zero for a real device, because raylib doesn't report its rate
-   * here and inventing 44100 would look like knowledge. */
   int32_t sample_rate;
   int32_t channels;
   float master_volume;
@@ -1212,22 +1194,12 @@ typedef struct ah_audio_info {
 } ah_audio_info;
 
 ah_result ah_audio_config_default(ah_audio_config *out_config);
-/* Refused while a device is already open, including one the graphics
- * config opened. Close it first if the session should change. */
 ah_result ah_audio_open(const ah_audio_config *config);
-/* Handles from the session go stale. Shutdown order stops being
- * load-bearing in the other direction too: a stream destroyed after
- * the device closes only frees its handle. */
 ah_result ah_audio_close(void);
 ah_result ah_audio_info_query(ah_audio_info *out_info);
 ah_result ah_audio_set_master_volume(float volume);
 float ah_audio_master_volume(void);
-/* Exactly the frames asked for, interleaved at the device's channels,
- * and only on a null device. The buffer is yours and gets fully
- * written, silence included. */
 ah_result ah_audio_render(float *interleaved, int32_t frames);
-/* 16-bit PCM through the library's exporter. Samples are interleaved
- * and copied during the call. */
 ah_result ah_audio_export_wav(const char *path, const float *samples,
                               size_t length, int32_t sample_rate,
                               int32_t channels);
@@ -1236,9 +1208,6 @@ typedef struct ah_sound ah_sound;
 typedef struct ah_music ah_music;
 typedef struct ah_audio_stream ah_audio_stream;
 
-/* File sounds decode through the backend either way; on a null device
- * the decoded samples go into the null mixer instead of a speaker.
- * A missing file is NULL with AH_ERROR_NOT_FOUND. */
 ah_sound *ah_sound_load(const char *path);
 ah_sound *ah_sound_from_samples(const float *samples, size_t length,
                                 int32_t sample_rate, int32_t channels);
@@ -1252,19 +1221,12 @@ ah_result ah_sound_set_volume(ah_sound *sound, float volume);
 ah_result ah_sound_set_pitch(ah_sound *sound, float pitch);
 ah_result ah_sound_set_pan(ah_sound *sound, float pan);
 
-/* Music loops by default, as the backend's music does. A null device
- * decodes the whole file up front, because streaming a file a test
- * pulls by hand would only add a thread to a deterministic device.
- * That makes memory the cost, and long tracks are where it shows. */
 ah_music *ah_music_load(const char *path);
 void ah_music_destroy(ah_music *music);
 ah_result ah_music_play(ah_music *music);
 ah_result ah_music_stop(ah_music *music);
 ah_result ah_music_pause(ah_music *music);
 ah_result ah_music_resume(ah_music *music);
-/* Feeds a real stream. A null device advances in ah_audio_render, so
- * this is a successful no-op there rather than a special case in a
- * game's loop. */
 ah_result ah_music_update(ah_music *music);
 ah_bool ah_music_is_playing(const ah_music *music);
 ah_result ah_music_set_looping(ah_music *music, ah_bool looping);
@@ -1275,19 +1237,10 @@ float ah_music_length_seconds(const ah_music *music);
 float ah_music_time_played(const ah_music *music);
 ah_result ah_music_seek(ah_music *music, float seconds);
 
-/* Fill every interleaved sample. On a real device this runs on the
- * audio thread, so it can't call back into this API or take locks the
- * main thread holds while closing a stream. On a null device it runs
- * inside ah_audio_render, on your thread, which is the point. */
+/* Real: audio thread, no API calls/locks. Null: inside ah_audio_render. */
 typedef void (*ah_audio_fill_fn)(float *interleaved, int32_t frames,
                                  int32_t channels, void *userdata);
 
-/* Userdata is what raylib doesn't offer. The real path keeps a small
- * pool of trampolines, eight streams at once, so each callback gets
- * its own userdata instead of a singleton active pointer; a ninth is
- * unsupported rather than a silent takeover. A null stream has to
- * match the device rate and can't change pitch, because the null
- * mixer doesn't resample callbacks. */
 ah_audio_stream *ah_audio_stream_create(int32_t sample_rate, int32_t channels,
                                         ah_audio_fill_fn fill, void *userdata);
 void ah_audio_stream_destroy(ah_audio_stream *stream);

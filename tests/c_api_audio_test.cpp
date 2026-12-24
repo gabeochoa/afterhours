@@ -1,5 +1,3 @@
-// The blocks live in c_api_audio_consumer.c, and none of them reaches
-// a speaker.
 #include "../src/afterhours_c.h"
 
 #include <cstdio>

@@ -1,4 +1,3 @@
-/* Sample-level audio proof with no device and no sound. */
 #include "../src/afterhours_c.h"
 
 #include <math.h>
@@ -58,7 +57,6 @@ int ah_c_audio_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(ah_audio_info_query(&info) == AH_OK);
   CHECK(info.kind == AH_AUDIO_NULL && info.ready && info.sample_rate == 8000);
 
-  /* Silence is written, not left as whatever the buffer held. */
   for (int i = 0; i < 16; i++) block[i] = 9.0f;
   CHECK(ah_audio_render(block, 8) == AH_OK);
   CHECK(block[0] == 0 && block[15] == 0);
@@ -81,7 +79,6 @@ int ah_c_audio_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(close_to(block[0], -0.25f) && close_to(block[6], 0.125f));
   CHECK(block[8] == 0 && !ah_sound_is_playing(sound));
 
-  /* Pan is logical: 1 is right, whatever raylib calls it. */
   float constant[] = {0.8f, 0.8f, 0.8f, 0.8f};
   ah_sound *panned = ah_sound_from_samples(constant, 4, 8000, 1);
   CHECK(ah_sound_set_pan(panned, 1) == AH_OK);
@@ -96,7 +93,6 @@ int ah_c_audio_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(close_to(block[1], 0.2f));
   CHECK(ah_audio_set_master_volume(1) == AH_OK);
 
-  /* Pitch walks the samples twice as fast. */
   ah_sound_set_pitch(sound, 2);
   ah_sound_play(sound);
   ah_audio_render(block, 4);
@@ -104,7 +100,6 @@ int ah_c_audio_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(close_to(block[4], -0.25f) && close_to(block[6], -0.75f));
   ah_sound_set_pitch(sound, 1);
 
-  /* Two streams, two userdatas, no singleton active pointer. */
   Tone first = {0, 0, 0, 0.001f};
   Tone second = {1000, 0, 0, 0.0001f};
   ah_audio_stream *a = ah_audio_stream_create(8000, 1, fill_tone, &first);
@@ -126,7 +121,6 @@ int ah_c_audio_scenario(const char *tmp_dir, int *out_checks) {
   CHECK(close_to(block[0], 0.1f) && second.next == 1004 && first.next == 512);
   ah_audio_stream_stop(b);
 
-  /* Music through the real decoder, then looped by hand. */
   char path[1024];
   snprintf(path, sizeof(path), "%s/tone.wav", tmp_dir);
   float track[] = {0.25f, 0.5f, -0.5f, -0.25f, 0.125f, 0.375f, -0.375f, -0.125f};

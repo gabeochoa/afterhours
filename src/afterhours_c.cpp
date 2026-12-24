@@ -3345,8 +3345,6 @@ ah_result ah_draw_vertex_normal(ah_vec3 normal) {
 
 } // extern "C"
 
-/* Audio */
-
 struct ah_sound {
   int32_t kind = AH_AUDIO_NONE;
   uint64_t session = 0;
@@ -3407,7 +3405,6 @@ struct Decoded {
   int channels = 0;
 };
 
-// The backend decodes either way. Only where the samples go differs.
 std::optional<Decoded> decode_audio_file(const char *path) {
   WaveType wave = afterhours::LoadWave(path);
   if (!wave.data || !wave.frameCount || !wave.channels || !wave.sampleRate) {

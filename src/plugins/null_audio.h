@@ -1,22 +1,5 @@
 #pragma once
 
-// A null audio device that renders exactly the blocks you pull.
-//
-// Headless tests had two choices before this: open real Core Audio and
-// wait for callbacks, or bypass Afterhours and prove samples on their
-// own. Neither says whether the integrated path mixed what the game
-// asked for. This device owns decoded voices and callback streams and
-// mixes them when render() is called, so a 512-frame block is 512
-// frames every time and there's no thread to race.
-//
-// It isn't a recording of what a real device would sound like. The
-// mixer is deliberately plain: linear resampling for decoded voices,
-// a balance pan that doesn't attenuate the centre, no filters, and a
-// hard clamp after the master gain. What it proves is routing, timing,
-// gains, looping, and callback userdata -- the parts a game controls.
-// Device latency, resampler quality, and speakers stay unproven, and
-// a test that claims otherwise is lying with better numbers.
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -27,11 +10,9 @@
 
 namespace afterhours::null_audio {
 
-// Interleaved float, frames*channels long. Fill every sample: the
-// buffer arrives zeroed, but a callback that leaves a hole shouldn't
-// get to call the hole silence it chose.
 using Fill = std::function<void(float *interleaved, int frames, int channels)>;
 
+// Plain deterministic mixer; proves routing/timing, not speakers.
 struct Device {
   int sample_rate = 48000;
   int channels = 2; // 1 or 2
@@ -46,8 +27,6 @@ struct Device {
     return sample_rate > 0 && (channels == 1 || channels == 2);
   }
 
-  // Voices are ids rather than pointers because the C boundary holds
-  // them and a removed voice has to fail checks, not dangle.
   std::uint64_t add_voice(std::vector<float> samples, int rate,
                           int channel_count, bool loop) {
     if (samples.empty() || rate <= 0 || channel_count <= 0 ||
@@ -61,10 +40,6 @@ struct Device {
     return store(std::move(voice));
   }
 
-  // Streams aren't resampled. A stream at another rate would need the
-  // device to ask its callback for a shifting number of frames, which
-  // is a real device's job; the facade refuses the mismatch instead
-  // of quietly playing it at the wrong speed.
   std::uint64_t add_stream(int channel_count, Fill fill) {
     if (!fill || channel_count <= 0 || channel_count > 2)
       return 0;
@@ -82,9 +57,6 @@ struct Device {
     Voice *voice = find(id);
     if (!voice)
       return false;
-    // Sounds restart, the way the real backend's play does. A paused
-    // voice resumes through resume(), not by losing its place here
-    // unless the caller asked to play it again.
     if (!voice->fill)
       voice->position = 0;
     voice->playing = true;
@@ -133,7 +105,6 @@ struct Device {
     voice->pitch = pitch;
     return true;
   }
-  // Logical pan, as the sound system defines it: 0 left, 1 right.
   bool set_pan(std::uint64_t id, float pan) {
     Voice *voice = find(id);
     if (!voice)
@@ -170,9 +141,6 @@ struct Device {
     return true;
   }
 
-  // One block. Voices mix in id order, which matters only because
-  // float addition isn't associative and a deterministic device
-  // shouldn't change its answer when a hash map rehashes.
   void render(float *out, int frames) {
     if (!out || frames <= 0 || !valid())
       return;
