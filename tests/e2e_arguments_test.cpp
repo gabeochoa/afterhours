@@ -483,8 +483,6 @@ TEST(parse_hex_color_accepts_six_and_eight_digits) {
   CHECK(!ui_commands::parse_hex_color("0x1020", c));
 }
 
-// hanabi #104 remainder: expect_no_ui landed, but a zero-height bar with a
-// bottom border still painted a rule no script could name.
 TEST(assert_ui_border_properties) {
   ui_test::ImmTestHarness h;
   h.begin_frame();
@@ -550,7 +548,6 @@ TEST(assert_ui_border_properties) {
   CHECK(prop(faded, "border_color", "#007acc7f").empty());
   CHECK(!prop(faded, "border_color", "#007acc").empty());
 
-  // The entry's strip: no height, one painted side, three absent ones.
   CHECK(prop(bar, "h", "0").empty());
   CHECK(prop(bar, "border_bottom", "1").empty());
   CHECK(prop(bar, "border_bottom_color", "#1e1e1e").empty());
@@ -570,8 +567,6 @@ TEST(assert_ui_border_properties) {
   CHECK(prop(bar, "border_top_color", "#1e1e1e")
             .find("that side has no border") != std::string::npos);
 
-  // Uniform is per property: two colours at one width still have a
-  // thickness, one colour at two widths still has a colour.
   CHECK(prop(two_colours, "border", "2").empty());
   CHECK(prop(two_colours, "border_top_color", "#c81e1e").empty());
   CHECK(prop(two_colours, "border_color", "#007acc").find("top #c81e1eff@2px") !=
@@ -616,7 +611,6 @@ TEST(assert_ui_border_properties) {
   pending.args = parsed.args;
   ui_commands::HandleAssertUICommand{}.for_each_with(h.root(), pending, 0.f);
   CHECK(pending.is_consumed() && pending.error_message.empty());
-  // A border with no UIComponent has no scaling mode to resolve against.
   Entity &orphan = h.coll.createEntity();
   orphan.addComponent<ui::HasBorder>(ui::Border::all(accent, ui::pixels(2.0f)));
   CHECK(ui_commands::describe_border(
