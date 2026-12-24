@@ -342,6 +342,7 @@ lighting_zones_test \
 	effect_uniforms_test \
 	texture_raii_test \
 	cpu_image_test \
+	platform_image_pixel_test \
 	mesh3d_test \
 	audio_engine_test \
 	graphics_window_test \
@@ -668,6 +669,7 @@ RAYLIB_TESTS := \
 	effect_uniforms_test \
 	texture_raii_test \
 	cpu_image_test \
+	platform_image_pixel_test \
 	mesh3d_test \
 	audio_engine_test \
 	graphics_window_test \
@@ -1081,3 +1083,9 @@ $(OUT)/sokol_mouse_pre_init_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mouse_pre_init_test: ../src/backends/sokol/backend.h
 
 $(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+
+ifeq ($(UNAME_S),Darwin)
+$(OUT)/image_test $(OUT)/texture_usable_test: LDFLAGS_T += -framework ImageIO -framework CoreGraphics -framework CoreFoundation
+endif
+
+$(OUT)/platform_image_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
