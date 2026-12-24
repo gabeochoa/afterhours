@@ -179,9 +179,6 @@ struct window_manager : developer::Plugin {
                 w, h, std::string(headless_resolution));
       return headless_resolution;
     }
-    // Rounded, like fetch_raw_window_size below. Truncating here made the
-    // two disagree by a pixel at fractional scales, so a layout sized from
-    // one and a window restored from the other didn't match.
     return Resolution{
         .width = static_cast<int>(std::round(static_cast<float>(w) / dpi)),
         .height = static_cast<int>(std::round(static_cast<float>(h) / dpi)),
@@ -263,13 +260,7 @@ struct window_manager : developer::Plugin {
   // render texture had to re-derive it and keep the two in step by comment.
   // It also has an inverse now, which an OS cursor rect, an IME candidate
   // window or a drag hit region all need.
-  // Units, once, because every conversion below depends on them and none of
-  // the names used to say. Window space is LOGICAL window pixels: macOS
-  // points, CSS pixels, what a scaled Windows display calls 1280 when the
-  // framebuffer holds 1920. Content space is the game's own resolution,
-  // which is what layout, measurement, hit tests and injected pointers all
-  // speak. Device pixels appear only in render-target and framebuffer
-  // sizes. docs/units.md has the whole table.
+  // Units: docs/units.md.
   struct Viewport {
     RectangleType dest{}; // content's rect, in logical window pixels
     float scale = 1.f;    // content pixels per logical window pixel
@@ -307,12 +298,6 @@ struct window_manager : developer::Plugin {
     return vp;
   }
 
-  // Logical window pixels in, content pixels out. A point on a letterbox bar
-  // maps linearly too, so it lands outside the content rect where hit tests
-  // correctly miss it. This used to return the point unchanged, which handed
-  // callers window coordinates labelled as content: a cursor 10px into the
-  // left pillar of a 2000px window reported content x=10, well inside the
-  // first row of the UI.
   static Vector2Type window_to_content(Vector2Type p, int window_w,
                                        int window_h) {
     const Viewport vp = content_viewport(window_w, window_h);
@@ -320,10 +305,6 @@ struct window_manager : developer::Plugin {
                        (p.y - vp.dest.y) * vp.scale};
   }
 
-  // The same conversion for a movement rather than a position: scale only,
-  // never the letterbox offset. Mouse deltas skipped this entirely, so a
-  // drag travelled at the wrong speed whenever the window wasn't exactly
-  // the content size, while the position beside it was right.
   static Vector2Type window_delta_to_content(Vector2Type d, int window_w,
                                              int window_h) {
     const float scale = content_viewport(window_w, window_h).scale;

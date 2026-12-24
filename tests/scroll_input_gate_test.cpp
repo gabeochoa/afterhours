@@ -72,9 +72,6 @@ TEST(input_gates_block_wheel_and_thumb_dragging) {
 }
 
 TEST(an_inert_or_ignored_scroll_view_takes_no_wheel_or_thumb) {
-  // ResolveHitTarget honoured the opt-outs from the start. The wheel and
-  // the scrollbar read the pointer themselves and didn't, so a screen
-  // fading out under an inert panel still scrolled.
   ui_test::ImmTestHarness h;
   const auto build = [&](bool inert, bool ignore) {
     h.begin_frame();
@@ -135,8 +132,6 @@ TEST(an_inert_or_ignored_scroll_view_takes_no_wheel_or_thumb) {
   CHECK(!grab_thumb(build(true, false)));
   CHECK_APPROX(wheel(build(false, true)), 0.f);
   CHECK(!grab_thumb(build(false, true)));
-  // The same geometry without an opt-out scrolls and drags, so the checks
-  // above measure the flag and not the layout.
   CHECK(wheel(build(false, false)) > 0.f);
   CHECK(grab_thumb(build(false, false)));
 }

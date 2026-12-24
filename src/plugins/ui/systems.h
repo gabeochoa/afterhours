@@ -137,10 +137,6 @@ static inline bool in_inert_subtree(const Entity &entity) {
   return false;
 }
 
-// The explicit pointer opt-outs, in one place. ResolveHitTarget honoured
-// them from the start, but the systems that read the pointer directly didn't,
-// so a fading inert screen still scrolled and its scrollbar still dragged --
-// exactly the meaning of an opt-out changing under a caller who trusted it.
 static inline bool pointer_opted_out(const Entity &entity) {
   return entity.has<IgnorePointerEvents>() ||
          entity.hasTag(UITag::DrawOnly) || in_inert_subtree(entity);

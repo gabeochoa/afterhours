@@ -76,10 +76,6 @@ TEST(window_and_content_round_trip) {
   }
 }
 
-// A cursor over a bar is outside the content, and it has to say so in
-// content units. Returning the point unchanged didn't: x=10 in a 2000px
-// window is deep in the left pillar, but x=10 in content is inside the
-// first row of the UI, so a hit test happily claimed it.
 TEST(a_point_on_a_bar_maps_outside_the_content) {
   set_content_resolution(1280, 720);
   const auto left = window_manager::window_to_content({10.f, 400.f}, 2000, 720);
@@ -89,11 +85,9 @@ TEST(a_point_on_a_bar_maps_outside_the_content) {
   const auto right =
       window_manager::window_to_content({1990.f, 400.f}, 2000, 720);
   CHECK(right.x > 1280.f);
-  // And it round-trips, which the unchanged version never could.
   const auto back = window_manager::content_to_window(left, 2000, 720);
   CHECK(near(back.x, 10.f));
   CHECK(near(back.y, 400.f));
-  // A scaled window too, where the bar and the scale both matter.
   const auto scaled =
       window_manager::window_to_content({0.f, 0.f}, 2560, 1080);
   CHECK(scaled.x < 0.f);
@@ -101,21 +95,15 @@ TEST(a_point_on_a_bar_maps_outside_the_content) {
 
 TEST(a_delta_takes_the_scale_and_never_the_offset) {
   set_content_resolution(1280, 720);
-  // Pillarboxed at scale 1: a movement is itself, wherever it happens.
   const auto same = window_manager::window_delta_to_content({30.f, -12.f}, 2000, 720);
   CHECK(near(same.x, 30.f));
   CHECK(near(same.y, -12.f));
-  // A window twice the content: 100 logical pixels of hand movement is 50
-  // content pixels, so a drag keeps up with the cursor instead of racing it.
   const auto big = window_manager::window_delta_to_content({100.f, 40.f}, 2560, 1440);
   CHECK(near(big.x, 50.f));
   CHECK(near(big.y, 20.f));
   const auto back = window_manager::content_delta_to_window(big, 2560, 1440);
   CHECK(near(back.x, 100.f));
   CHECK(near(back.y, 40.f));
-  // Positions and deltas agree: moving the cursor by d in the window moves
-  // the content point by the converted d. That's the property a drag needs,
-  // and it's what the unscaled delta broke.
   const Vector2Type at{900.f, 500.f};
   const Vector2Type moved{at.x + 100.f, at.y + 40.f};
   const auto a = window_manager::window_to_content(at, 2560, 1440);
