@@ -7,6 +7,10 @@
 using namespace afterhours;
 using namespace afterhours::testing;
 
+static bool has(const std::string &s, const char *needle) {
+  return s.find(needle) != std::string::npos;
+}
+
 struct Fixture {
   std::filesystem::path dir = std::filesystem::temp_directory_path() /
       ("afterhours-terminal-" + std::to_string(
@@ -57,11 +61,10 @@ struct Fixture {
 TEST(run_a_script_by_name_at_speed) {
   ui_test::ImmTestHarness h;
   Fixture f;
-  CHECK(f.console.execute("e2e list").text.find("valley/ridge") !=
-        std::string::npos);
+  CHECK(has(f.console.execute("e2e list").text, "valley/ridge"));
   const auto started = f.console.execute("e2e valley/ridge 10");
   CHECK(started.success);
-  CHECK(started.text.find("at valley") != std::string::npos);
+  CHECK(has(started.text, "at valley"));
   CHECK(f.spawned == "valley");
   int frames = 0;
   while (f.bridge->running() && frames < 100) {
@@ -69,11 +72,10 @@ TEST(run_a_script_by_name_at_speed) {
     ++frames;
   }
   CHECK(!f.runner.has_failed());
-  CHECK(f.ticks > 100);          // two seconds of script
-  CHECK(frames < 30);            // in a fraction of the frames
-  CHECK(f.output().find("valley/ridge passed") != std::string::npos);
-  CHECK(f.console.execute("e2e status").text.find("passed") !=
-        std::string::npos);
+  CHECK(f.ticks > 100);
+  CHECK(frames < 30);
+  CHECK(has(f.output(), "valley/ridge passed"));
+  CHECK(has(f.console.execute("e2e status").text, "passed"));
 }
 
 TEST(names_are_not_paths_and_failures_say_so) {
@@ -81,13 +83,12 @@ TEST(names_are_not_paths_and_failures_say_so) {
   Fixture f;
   CHECK(!f.console.execute("e2e ../secret").success);
   CHECK(!f.console.execute("e2e /etc/passwd").success);
-  CHECK(f.console.execute("e2e missing").text.find("e2e list") !=
-        std::string::npos);
+  CHECK(has(f.console.execute("e2e missing").text, "e2e list"));
   CHECK(!f.console.execute("e2e breaks fast").success);
   CHECK(f.console.execute("e2e breaks").success);
   for (int i = 0; i < 50 && f.bridge->running(); ++i)
     f.bridge->update(1.f / 60.f);
-  CHECK(f.output().find("breaks FAILED") != std::string::npos);
+  CHECK(has(f.output(), "breaks FAILED"));
 }
 
 TEST(stop_and_speed_and_completion) {
@@ -105,7 +106,7 @@ TEST(stop_and_speed_and_completion) {
   const auto matches = f.console.complete("e2e valley/");
   CHECK(!matches.empty());
   bool named = false;
-  for (const auto &m : matches) named |= m.find("ridge") != std::string::npos;
+  for (const auto &m : matches) named |= has(m, "ridge");
   CHECK(named);
 }
 

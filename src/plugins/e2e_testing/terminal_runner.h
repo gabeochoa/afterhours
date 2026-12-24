@@ -1,13 +1,7 @@
 #pragma once
 
-// Run an E2E script from the in-game terminal, in the window you are
-// already looking at. Developers restart a game into a test harness to
-// replay one script, or they do not replay it at all.
-//
-// Opt-in bridge: the terminal does not know what a script is and the runner
-// does not know what a console is until a game includes this. Level
-// switching stays the game's, through on_script: the headers arrive parsed,
-// spawn location included, and returning false refuses the run.
+// Opt-in bridge: run an E2E script from the in-game terminal. Level
+// switching stays the game's, through on_script (false refuses the run).
 
 #include "../terminal/console.h"
 #include "runner.h"
@@ -17,6 +11,7 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,12 +19,9 @@ namespace afterhours::testing {
 
 struct TerminalTestConfig {
     std::filesystem::path script_dir = "tests";
-    // Before a script loads. Switch level, apply flags, or refuse.
     std::function<bool(const ScriptHeaders &, const std::filesystem::path &)>
         on_script;
-    // One fixed step. Empty ticks the runner alone, which is only useful
-    // when handlers live in a manager the host already ticks every frame;
-    // a game with E2EApp passes its tick here.
+    // One fixed step; empty ticks the runner alone (E2EApp games pass theirs).
     std::function<void(float)> tick;
     float default_speed = 1.f;
     float default_timeout_seconds = 10.f;
@@ -44,7 +36,6 @@ class TerminalTestRunner {
 
     bool running() const { return active_ && !runner_.is_finished(); }
     float speed() const { return speed_; }
-    const std::string &current() const { return current_; }
 
     std::vector<std::string> script_names() const {
         std::vector<std::string> names;
@@ -61,7 +52,6 @@ class TerminalTestRunner {
     }
 
     terminal::Result start(const std::string &name, float speed = 0) {
-        // A name from the terminal is a name, not a path out of the folder.
         const std::filesystem::path asked(name);
         if (name.empty() || asked.is_absolute() ||
             std::any_of(asked.begin(), asked.end(),
@@ -78,7 +68,7 @@ class TerminalTestRunner {
             return {"e2e: " + headers.errors.front(), false};
         if (config_.on_script && !config_.on_script(headers, path))
             return {"e2e: the game refused '" + name + "'", false};
-        // Always, or the last script's timeout quietly governs this one.
+        // Always set: the last script's timeout must not govern this one.
         runner_.set_timeout(headers.timeout_seconds.value_or(
             config_.default_timeout_seconds));
         if (speed > 0) speed_ = speed;
@@ -114,9 +104,7 @@ class TerminalTestRunner {
         return text;
     }
 
-    // Once a frame from the host loop, after the console drains. Speed is
-    // steps of the same dt, not a bigger dt: a script at 10x should see the
-    // physics a script at 1x sees, ten times as often.
+    // Once a frame, after the console drains. Speed repeats dt.
     void update(float dt) {
         if (!active_) return;
         credit_ += speed_;
@@ -151,6 +139,11 @@ class TerminalTestRunner {
     }
 
  private:
+    static std::optional<float> positive(terminal::Arguments &args) {
+        auto value = args.get<float>(1);
+        return value && *value > 0 ? std::optional<float>{*value} : std::nullopt;
+    }
+
     terminal::Result command(terminal::Arguments args) {
         if (args.empty()) return {status()};
         const std::string &word = args[0];
@@ -165,19 +158,15 @@ class TerminalTestRunner {
         if (word == "stop") return stop();
         if (word == "status") return {status()};
         if (word == "speed") {
-            const auto value = args.get<float>(1);
-            if (!value || *value <= 0) return {"Usage: e2e speed <n>", false};
+            const auto value = positive(args);
+            if (!value) return {"Usage: e2e speed <n>", false};
             speed_ = *value;
             return {std::format("e2e: {:g}x", speed_)};
         }
-        float speed = 0;
-        if (args.size() > 1) {
-            const auto value = args.get<float>(1);
-            if (!value || *value <= 0)
-                return {"e2e: speed must be a positive number", false};
-            speed = *value;
-        }
-        return start(word, speed);
+        const auto speed =
+            args.size() > 1 ? positive(args) : std::optional<float>{0};
+        if (!speed) return {"e2e: speed must be a positive number", false};
+        return start(word, *speed);
     }
 
     terminal::Console &console_;
@@ -189,10 +178,5 @@ class TerminalTestRunner {
     bool announced_ = false;
     std::string current_;
 };
-
-// Register a bridge the game owns; it must outlive the console commands.
-inline bool register_e2e_commands(TerminalTestRunner &bridge) {
-    return bridge.register_commands();
-}
 
 } // namespace afterhours::testing
