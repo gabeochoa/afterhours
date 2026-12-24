@@ -1,4 +1,3 @@
-// Sticky children pin to the scroll viewport edge, release at parent end.
 #include "ui_test_harness.h"
 
 using namespace afterhours;
@@ -24,7 +23,6 @@ static float screen_x(ImmTestHarness &h, const char *name, Entity &view) {
   return c ? c->rect().x - view.get<HasScrollView>().scroll_offset.x : -9999.f;
 }
 
-// ApplyStickyChildren alone, for idempotence checks that must not re-measure.
 static void apply_sticky_only() {
   ApplyStickyChildren s;
   for (const auto &e : UICollectionHolder::get().collection.get_entities())
@@ -108,7 +106,6 @@ TEST(sticky_releases_at_parent_end) {
   sv.scroll_offset.y = sv.scroll_target.y = 150.f;
   measure_and_stick(view.ent());
   UIComponent *v = h.find("view");
-  // Section bottom on screen is 100-150=-50; header (20h) rides it out.
   CHECK_APPROX(screen_y(h, "header", view.ent()), v->rect().y - 70.f);
 }
 
@@ -181,8 +178,6 @@ TEST(sticky_right_pins_with_offset) {
   h.layout_only();
   measure_and_stick(view.ent());
   UIComponent *v = h.find("view");
-  // Natural x is 200 (past the 200-wide viewport); the right edge pulls it
-  // in to 10px short of the viewport's right edge.
   CHECK_APPROX(screen_x(h, "tail", view.ent()) + 20.f,
                v->rect().x + v->rect().width - 10.f);
 }
@@ -247,8 +242,6 @@ TEST(sticky_nested_sticky_in_sticky) {
   sv.scroll_offset.y = sv.scroll_target.y = 100.f;
   measure_and_stick(view.ent());
   UIComponent *v = h.find("view");
-  // Outer pins to the viewport top; inner pins 30px below it, inside the
-  // outer's 40px, and its own child rides along.
   CHECK_APPROX(screen_y(h, "outer", view.ent()), v->rect().y);
   CHECK_APPROX(screen_y(h, "inner", view.ent()), v->rect().y + 30.f);
   CHECK_APPROX(screen_y(h, "inner_child", view.ent()), v->rect().y + 30.f);
@@ -268,13 +261,11 @@ TEST(sticky_taller_than_parent_never_sticks) {
           .with_sticky_top().with_debug_name("big"));
   add_rows(h, view.ent(), 10, 10);
   h.layout_only();
-  // The setup only proves anything if the element really is taller.
   CHECK(h.find("big")->rect().height > h.find("section")->rect().height);
   const float natural_y = h.find("big")->rect().y;
   auto &sv = view.ent().get<HasScrollView>();
   sv.scroll_offset.y = sv.scroll_target.y = 60.f;
   measure_and_stick(view.ent());
-  // Natural position rides out with the scroll; no pin ahead of it.
   CHECK_APPROX(h.find("big")->rect().y, natural_y);
   CHECK_APPROX(screen_y(h, "big", view.ent()), natural_y - 60.f);
 }
@@ -298,14 +289,11 @@ TEST(sticky_wider_than_parent_never_sticks) {
   auto &sv = view.ent().get<HasScrollView>();
   sv.scroll_offset.x = sv.scroll_target.x = 60.f;
   measure_and_stick(view.ent());
-  // No pin: the rect stays where layout put it, so on screen it simply
-  // rides out with the scroll.
   CHECK_APPROX(h.find("big")->rect().x, natural_x);
   CHECK_APPROX(screen_x(h, "big", view.ent()), natural_x - 60.f);
 }
 
 TEST(sticky_top_and_bottom_both_apply) {
-  // At rest the bottom edge pulls the element into view...
   {
     ImmTestHarness h;
     h.begin_frame();
@@ -322,7 +310,6 @@ TEST(sticky_top_and_bottom_both_apply) {
     CHECK_APPROX(screen_y(h, "dual", view.ent()) + 20.f,
                  v->rect().y + v->rect().height - 5.f);
   }
-  // ...and scrolled past it, the top edge pins it. Neither is dropped.
   {
     ImmTestHarness h;
     h.begin_frame();
@@ -379,8 +366,6 @@ TEST(sticky_left_and_right_both_apply) {
 }
 
 TEST(sticky_dual_near_edge_wins_when_both_cannot_hold) {
-  // 90px element, 20px offsets, 100px viewport: top wants y=20, bottom
-  // wants y=-10. The defined behaviour is that top wins.
   {
     ImmTestHarness h;
     h.begin_frame();
@@ -395,7 +380,6 @@ TEST(sticky_dual_near_edge_wins_when_both_cannot_hold) {
     UIComponent *v = h.find("view");
     CHECK_APPROX(screen_y(h, "dual", view.ent()), v->rect().y + 20.f);
   }
-  // Left wins over right the same way (80px element, 100px viewport).
   {
     ImmTestHarness h;
     h.begin_frame();
@@ -429,7 +413,6 @@ TEST(sticky_reapply_is_idempotent) {
   measure_and_stick(view.ent());
   const float header_y = h.find("header")->rect().y;
   const float child_y = h.find("header_child")->rect().y;
-  // The post-scroll second pass relies on this: same offset, no movement.
   apply_sticky_only();
   CHECK_APPROX(h.find("header")->rect().y, header_y);
   CHECK_APPROX(h.find("header_child")->rect().y, child_y);
@@ -442,22 +425,18 @@ TEST(sticky_restyle_preserves_sticky_plain_reapply_removes) {
                       .with_sticky_top(7.f).with_sticky_bottom(3.f));
   CHECK(item.ent().has<HasSticky>());
   CHECK_APPROX(item.ent().get<HasSticky>().top_offset, 7.f);
-  // A restyle that mentions no sticky edge must not toggle HasSticky off.
   imm::detail::apply_restyle(h.context(), item.ent(),
                              ComponentConfig{}.with_color_usage(Theme::Usage::None));
   CHECK(item.ent().has<HasSticky>());
   CHECK(item.ent().get<HasSticky>().top);
   CHECK_APPROX(item.ent().get<HasSticky>().top_offset, 7.f);
   CHECK_APPROX(item.ent().get<HasSticky>().bottom_offset, 3.f);
-  // A restyle that does mention sticky replaces the sticky set.
   imm::detail::apply_restyle(h.context(), item.ent(),
                              ComponentConfig{}.with_sticky_left(9.f));
   CHECK(item.ent().has<HasSticky>());
   CHECK(item.ent().get<HasSticky>().left);
   CHECK(!item.ent().get<HasSticky>().top);
   CHECK_APPROX(item.ent().get<HasSticky>().left_offset, 9.f);
-  // The plain (non-overlay) reapply still removes it, so dropping
-  // with_sticky_* from the config unsticks the element next frame.
   imm::detail::apply_visuals(h.context(), item.ent(), ComponentConfig{}, false);
   CHECK(!item.ent().has<HasSticky>());
 }
@@ -476,8 +455,6 @@ TEST(sticky_paints_above_scroll_siblings) {
   h.layout_only();
   const int header_layer = h.find("header")->render_layer;
   const int row_layer = h.find("row10")->render_layer;
-  // Rows scroll under the pinned header: it and its subtree must paint
-  // (and hit-test) above them or the rows cover it.
   CHECK(header_layer > row_layer);
   CHECK(h.find("header_child")->render_layer >= header_layer);
   const auto queued_layer = [&](const char *name) {
@@ -489,11 +466,7 @@ TEST(sticky_paints_above_scroll_siblings) {
   CHECK(queued_layer("header") > queued_layer("row10"));
 }
 
-// Real pipeline ordering, not measure_and_stick: run the layout bridge and
-// the post-layout bridge exactly as an app frame does. A scroll glide moves
-// scroll_offset inside HandleScrollInput, after the layout pass pinned the
-// header for the old offset; the post-SyncScrollViews pass must re-pin it
-// in the same frame or it trails the scroll by the glide step.
+// Real bridges: glide after layout must repin same frame.
 TEST(sticky_pipeline_repins_after_scroll_input) {
   ImmTestHarness h;
   EntityHelper::registerSingleton<UIContext<ui_test::TestInputAction>>(
@@ -527,21 +500,16 @@ TEST(sticky_pipeline_repins_after_scroll_input) {
 
   layout.once(dt);
   post_layout.once(dt);
-  // HandleScrollInput eased the offset 0 -> 60 after the layout pass ran.
   CHECK_APPROX(sv.scroll_offset.y, 60.f);
   UIComponent *v = h.find("view");
   CHECK(v != nullptr);
   if (v) {
     auto &view_ent = UICollectionHolder::getEntityForID(view_id).asE();
-    // Content scrolled (row15 is 120px down, so 60 on screen) and the
-    // header is already pinned at the top in this frame, not one behind.
     CHECK_APPROX(screen_y(h, "row15", view_ent), v->rect().y + 60.f);
     CHECK_APPROX(screen_y(h, "header", view_ent), v->rect().y);
     CHECK_APPROX(screen_y(h, "header_child", view_ent), v->rect().y);
   }
 
-  // Second frame: relayout from scratch, glide continues 60 -> 90, the
-  // header stays pinned and the shift does not accumulate.
   build();
   layout.once(dt);
   post_layout.once(dt);
@@ -554,9 +522,6 @@ TEST(sticky_pipeline_repins_after_scroll_input) {
     CHECK_APPROX(screen_y(h, "header_child", view_ent), v->rect().y);
   }
 
-  // Third frame: keyboard focus lands on the last row, RevealKeyboardFocus
-  // scrolls the view to it (90 -> 120) after SyncScrollViews, and the
-  // header must still render pinned in this frame.
   build();
   layout.once(dt);
   UIComponent *last_row = h.find("row19");
@@ -579,8 +544,7 @@ TEST(sticky_pipeline_repins_after_scroll_input) {
 
   testing::input_injector::reset_all();
   testing::test_input::detail::test_mode = false;
-  // registerSingleton keeps the first registration; drop ours so no later
-  // test resolves a context or cache owned by this harness.
+  // Drop singleton registrations owned by harness.
   EntityHelper::get_default_collection().singletonMap.erase(
       components::get_type_id<UIContext<ui_test::TestInputAction>>());
   EntityHelper::get_default_collection().singletonMap.erase(

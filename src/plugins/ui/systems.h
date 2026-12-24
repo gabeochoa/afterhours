@@ -639,24 +639,7 @@ private:
   }
 };
 
-/// Pins HasSticky children to their scroll viewport edge, clamped to their
-/// parent, by shifting the whole subtree in layout space (so descendants,
-/// clips and hit rects move together).
-///
-/// Runs after MeasureScrollViews (so hit testing sees the sticky position
-/// for the offset the frame started with), again after SyncScrollViews,
-/// and once more after RevealKeyboardFocus: HandleScrollInput's ease,
-/// SyncScrollViews and the focus reveal can all move scroll_offset after
-/// the layout pass, and rendering uses the final offset — without the
-/// later passes the sticky element trails the scroll by a frame. The
-/// shift targets an absolute screen position computed from the current
-/// rect, so re-applying with an unchanged offset is a no-op.
-///
-/// Both edges of an axis may be set (top+bottom, left+right): the element
-/// then sticks to whichever edge it would cross, clamped to its parent. If
-/// the two edges cannot both hold (element plus offsets larger than the
-/// viewport), top wins over bottom and left wins over right. An element at
-/// least as tall/wide as its parent never sticks on that axis, like CSS.
+// Shift whole subtree. Repin after measure/sync/focus reveal; absolute target is idempotent.
 struct ApplyStickyChildren : System<HasSticky, UIComponent> {
   virtual void for_each_with(Entity &entity, HasSticky &sticky,
                              UIComponent &cmp, float) override {
@@ -685,37 +668,28 @@ struct ApplyStickyChildren : System<HasSticky, UIComponent> {
         p_bottom = pr.y + pr.height; p_right = pr.x + pr.width;
       }
     }
-    float dx = 0.f, dy = 0.f;
-    // Per axis: pull the screen position into the interval the set edges
-    // allow, then clamp to the parent. The far edge (bottom/right) applies
-    // first and the near edge (top/left) second, so when both are set and
-    // the interval is empty the near edge wins. An element that fills its
-    // parent on an axis has nowhere to stick to: leave it at its natural
-    // position instead of pinning it ahead of where layout put it.
-    if (rect.height < p_bottom - p_top) {
-      const float screen = rect.y - sv.scroll_offset.y;
+    // Far edge first, near wins empty interval.
+    auto pin = [](float pos, float size, float view_pos, float view_size,
+                  float lo, float hi, float scroll, bool near_edge,
+                  bool far_edge, float near_offset, float far_offset) {
+      if (size >= hi - lo)
+        return 0.f;
+      const float screen = pos - scroll;
       float pinned = screen;
-      if (sticky.bottom)
-        pinned = std::min(pinned, view.y + view.height -
-                                      sticky.bottom_offset - rect.height);
-      if (sticky.top)
-        pinned = std::max(pinned, view.y + sticky.top_offset);
-      pinned = std::clamp(pinned, p_top - sv.scroll_offset.y,
-                          p_bottom - sv.scroll_offset.y - rect.height);
-      dy = pinned - screen;
-    }
-    if (rect.width < p_right - p_left) {
-      const float screen = rect.x - sv.scroll_offset.x;
-      float pinned = screen;
-      if (sticky.right)
-        pinned = std::min(pinned, view.x + view.width -
-                                      sticky.right_offset - rect.width);
-      if (sticky.left)
-        pinned = std::max(pinned, view.x + sticky.left_offset);
-      pinned = std::clamp(pinned, p_left - sv.scroll_offset.x,
-                          p_right - sv.scroll_offset.x - rect.width);
-      dx = pinned - screen;
-    }
+      if (far_edge)
+        pinned = std::min(pinned, view_pos + view_size - far_offset - size);
+      if (near_edge)
+        pinned = std::max(pinned, view_pos + near_offset);
+      return std::clamp(pinned, lo - scroll, hi - scroll - size) - screen;
+    };
+    const float dy =
+        pin(rect.y, rect.height, view.y, view.height, p_top, p_bottom,
+            sv.scroll_offset.y, sticky.top, sticky.bottom, sticky.top_offset,
+            sticky.bottom_offset);
+    const float dx =
+        pin(rect.x, rect.width, view.x, view.width, p_left, p_right,
+            sv.scroll_offset.x, sticky.left, sticky.right, sticky.left_offset,
+            sticky.right_offset);
     if (dx == 0.f && dy == 0.f) return;
     const std::function<void(Entity &)> shift = [&](Entity &e) {
       auto &c = e.get<UIComponent>();

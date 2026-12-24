@@ -284,9 +284,7 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
     systems.push_back(
         std::make_unique<ui::HandleScrollInput<InputAction>>());
     systems.push_back(std::make_unique<ui::SyncScrollViews>());
-    // HandleScrollInput's ease and SyncScrollViews move scroll_offset after
-    // the layout pass pinned sticky children for hit testing; pin again so
-    // this frame renders them at the new offset instead of trailing it.
+    // Scroll moved after layout; repin.
     systems.push_back(std::make_unique<ui::ApplyStickyChildren>());
     systems.push_back(
         std::make_unique<ui::CloseDropdownOnClickOutside<InputAction>>());
@@ -300,8 +298,6 @@ inline std::vector<std::unique_ptr<SystemBase>> make_post_layout_systems() {
         std::make_unique<ui::ComputeVisualFocusId<InputAction>>());
     systems.push_back(
         std::make_unique<ui::RevealKeyboardFocus<InputAction>>());
-    // RevealKeyboardFocus can scroll a view too; one last pin so no
-    // offset change in this pass leaves a sticky element trailing.
     systems.push_back(std::make_unique<ui::ApplyStickyChildren>());
     systems.push_back(
     std::make_unique<ui::EndUIContextManager<InputAction>>());

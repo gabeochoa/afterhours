@@ -1280,6 +1280,9 @@ struct ComponentConfig {
     return label_alignment != TextAlignment::None;
   }
   bool has_any_rounded_corners() const { return rounded_corners.has_value(); }
+  bool has_sticky() const {
+    return sticky_top || sticky_bottom || sticky_left || sticky_right;
+  }
   bool has_font_override() const {
     return font_name != UIComponent::UNSET_FONT;
   }
@@ -1474,8 +1477,7 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.translate_x = overrides.translate_x;
     if (overrides.translate_y.value != 0.0f)
       merged.translate_y = overrides.translate_y;
-    if (overrides.sticky_top || overrides.sticky_bottom ||
-        overrides.sticky_left || overrides.sticky_right) {
+    if (overrides.has_sticky()) {
       merged.sticky_top = overrides.sticky_top;
       merged.sticky_bottom = overrides.sticky_bottom;
       merged.sticky_left = overrides.sticky_left;

@@ -464,12 +464,8 @@ inline void apply_render_layer(HasUIContext auto &ctx, Entity &entity,
   int layer = config.render_layer_offset != 0
                   ? parent_layer + config.render_layer_offset
                   : std::max(config.render_layer, parent_layer);
-  // A sticky element scrolls over its siblings, so it paints (and
-  // hit-tests, which resolves by render_layer) at least one layer above
-  // its parent, like a positioned element in CSS. An explicit higher
-  // render_layer still wins; descendants inherit the bumped layer.
-  if (config.sticky_top || config.sticky_bottom || config.sticky_left ||
-      config.sticky_right)
+  // Above siblings for paint/hit; explicit higher wins.
+  if (config.has_sticky())
     layer = std::max(layer, parent_layer + 1);
   entity.get<UIComponent>().render_layer = layer;
   ctx.queue_render(RenderInfo{entity.id, layer});
@@ -532,11 +528,8 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     }
   }
 
-  // Sticky has no "unset" value either, so in overlay mode a config that
-  // mentions no sticky edge leaves an existing HasSticky alone instead of
-  // toggling it off (same guard as HasClipChildren/HasImageTint above).
-  if (config.sticky_top || config.sticky_bottom || config.sticky_left ||
-      config.sticky_right) {
+  // Overlay with no edge leaves existing sticky.
+  if (config.has_sticky()) {
     auto *st = entity.toggleComponent<HasSticky>(true);
     st->top = config.sticky_top;
     st->bottom = config.sticky_bottom;
