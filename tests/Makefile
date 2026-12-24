@@ -453,6 +453,7 @@ lighting_zones_test \
 	texture_usable_test \
 	texture_usable_raylib_test \
 	texture_rgba_io_test \
+	texture_options_test \
 	per_draw_filter_test \
 	stepper_test \
 	bg_inset_test \
@@ -512,6 +513,7 @@ ALL_TESTS += sokol_raw_draw_test
 ALL_TESTS += sokol_effect_uniforms_test
 ALL_TESTS += sokol_shader_fallback_test
 ALL_TESTS += sokol_texture_raii_test
+ALL_TESTS += sokol_texture_options_test
 ALL_TESTS += sokol_cpu_image_test
 ALL_TESTS += sokol_mesh3d_test
 ALL_TESTS += sokol_audio_engine_test
@@ -587,6 +589,7 @@ RAYLIB_TESTS := \
 	input_overlay_test \
 	render_capture_test \
 	texture_rgba_io_test \
+	texture_options_test \
 	presented_frame_test \
 	resize_render_target_test \
 	triangle_winding_test \
@@ -842,6 +845,10 @@ $(OUT)/sokol_texture_raii_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_texture_raii_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_texture_raii_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_texture_raii_test: ../src/backends/sokol/drawing_helpers.h ../src/drawing_helpers.h
+$(OUT)/sokol_texture_options_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_texture_options_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_texture_options_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_texture_options_test: ../src/texture_options.h ../src/backends/sokol/drawing_helpers.h ../src/drawing_helpers.h
 $(OUT)/sokol_cpu_image_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_cpu_image_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_cpu_image_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
