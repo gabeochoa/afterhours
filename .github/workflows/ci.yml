@@ -92,3 +92,26 @@ jobs:
           output/json_test.exe
           output/settings_comment_test.exe
           output/mcp_server_test.exe
+
+  web:
+    # Real Emscripten, not the mock header the web_sim tests compile
+    # against. The example installs the crash handler, because a web
+    # build that only succeeds by leaving out the headers a game needs
+    # is not a web build. Pinned: an SDK that changes an API should be a
+    # deliberate bump, not a red Tuesday.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: 7.0.3
+          actions-cache-folder: emsdk-cache
+
+      - name: Build examples/web
+        run: |
+          emcc --version
+          make -C examples/web web
+          test -s examples/web/index.html
+          test -s examples/web/index.js
+          test -s examples/web/index.wasm

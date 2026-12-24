@@ -22,6 +22,7 @@
 #include <afterhours/ah.h>
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
+#include <afterhours/src/plugins/crash_handler.h>
 #include <afterhours/src/plugins/texture_manager.h>
 
 using namespace afterhours;
@@ -253,6 +254,10 @@ static void frame() {
 }
 
 int main() {
+  // A real game installs this first, and for a while that was exactly
+  // what stopped a real game building for the web: the example built
+  // because it never included the header. Keep it included.
+  crash::install("afterhours-web-crash.txt");
   std::srand(1234);
 
   systems.register_update_system(std::make_unique<MovementSystem>());
