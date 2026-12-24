@@ -41,11 +41,8 @@ inline Backend &storage() {
 }
 
 #if defined(__EMSCRIPTEN__)
-// Raylib 5.5 HideCursor on the web sets cursorHidden, and its mousemove
-// callback then ignores every event: a custom cursor screen cannot track
-// or draw with the mouse it just hid the system cursor for. CSS hides the
-// pointer without telling raylib anything. Pointer lock is a different
-// thing and stays raylib's DisableCursor.
+// Raylib HideCursor on the web makes its mousemove ignore events, so CSS
+// hides the pointer instead; pointer lock stays DisableCursor.
 inline bool &web_cursor_hidden() {
   static bool hidden = false;
   return hidden;
@@ -516,7 +513,6 @@ struct RaylibPlatformAPI {
 #if defined(__EMSCRIPTEN__)
     raylib_backend::web_cursor_hidden() = false;
     raylib_backend::web_canvas_cursor(false);
-    // The shape asked for while hidden, which raylib never got to show.
     raylib::SetMouseCursor(raylib_backend::web_cursor_shape());
 #else
     raylib::ShowCursor();
