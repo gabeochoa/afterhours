@@ -56,10 +56,6 @@ struct MenuItem {
 // Result of a menu: index of the item chosen this frame, or -1.
 inline constexpr int kNoMenuSelection = -1;
 
-// Opt-in presence for a menu or popover. Menus are quick things, so the
-// durations are reveal's 200ms in and 150ms out rather than a dialog's, and
-// the panel grows from the anchor that opened it. Passing nothing keeps
-// today's pop-in and instant dismissal exactly.
 struct MenuMotion {
   float enter_seconds = 0.20f;
   float exit_seconds = 0.15f;
@@ -73,10 +69,7 @@ struct HasMenuState : BaseComponent {
   EntityHandle restore_focus = EntityHandle::invalid();
   std::optional<MenuMotion> motion_cfg;
   motion::Track<float> presence;
-  // Closed, but still on screen: the caller keeps emitting it (for a
-  // popover that includes its own content, which is the only way immediate
-  // mode can draw an exit at all) and nothing in it can be chosen.
-  bool exiting = false;
+  bool exiting = false; // caller keeps emitting; nothing can be chosen
 };
 
 namespace detail {
@@ -105,9 +98,6 @@ inline motion::Mode menu_mode(float seconds) {
   if (motion::is_reduced()) seconds = std::min(seconds, 0.15f);
   return motion::ease(std::max(seconds, 0.f), motion::ease_out_strong());
 }
-// One frame of the presence clock, at the top of the widget. Menus aren't
-// in a system, so ctx.dt is the only clock they have; scaled_dt is what
-// makes a pause pause them too.
 inline void advance_presence(float dt, HasMenuState &state) {
   if (!state.motion_cfg) return;
   state.presence.advance(motion::scaled_dt(dt));
@@ -141,11 +131,6 @@ inline float presence_of(const HasMenuState &state) {
              ? std::clamp(state.presence.value(), 0.f, 1.f)
              : 1.f;
 }
-// Fade, and on the way in a grow from the anchor. The origin is the
-// anchor's own centre clamped into the panel, not the middle of the edge
-// it landed on, so a menu clamped against the screen edge still grows out
-// of the button that opened it. The exit only fades: shrinking a menu the
-// user has already dismissed draws the eye back to it.
 inline void apply_presence(Entity &panel, const HasMenuState &state,
                            const RectangleType &anchor,
                            const overlay::Placed &placed, float w, float h) {
@@ -466,9 +451,6 @@ int menu_list(HasUIContext auto &ctx, EntityParent ep_pair,
   if (chosen != kNoMenuSelection) open = false;
   if (detail::dismiss_menu(ctx, state, open, state.motion_cfg.has_value())) {
     open = false;
-    // Choosing something is the answer, so the menu goes now rather than
-    // lingering over whatever the choice just did. Being dismissed from
-    // outside isn't an answer, and that one fades.
     if (chosen != kNoMenuSelection) {
       state.exiting = false;
       if (state.motion_cfg) detail::hide_panel(state);
@@ -551,8 +533,6 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   init_component(ctx, ep_pair, root_config, ComponentType::Div, false,
                  "popover_root");
 
-  // A closed popover creates no state at all, which a test holds us to, so
-  // the motion config only lands once there's something to move.
   if (entity.template has<HasMenuState>()) {
     auto &existing = entity.template get<HasMenuState>();
     if (motion_cfg) existing.motion_cfg = motion_cfg;
@@ -573,8 +553,6 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
       !was_exiting &&
       detail::dismiss_menu(ctx, state, open, state.motion_cfg.has_value());
   if (dismissed && state.motion_cfg && was_open) {
-    // The pending click still gets delivered, because the body keeps
-    // running for the whole fade rather than one final frame.
     open = false;
     detail::begin_exit(state);
     if (!state.exiting) return ElementResult{false, entity};

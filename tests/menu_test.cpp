@@ -1242,8 +1242,6 @@ TEST(menu_grows_from_its_anchor_even_when_clamped_and_flipped) {
   if (!panel) return;
   CHECK_APPROX(panel->get<HasOpacity>().value, 0.f);
   CHECK(std::fabs(panel->get<HasUIModifiers>().scale - 0.8f) < 0.01f);
-  // Clamped to x=620, anchor centre 730: the origin follows the button,
-  // not the middle of the panel's top edge.
   CHECK(std::fabs(panel->get<HasUIModifiers>().origin_x - 110.f / 180.f) < 0.02f);
   CHECK_APPROX(panel->get<HasUIModifiers>().origin_y, 0.f);
   for (int i = 0; i < 9; i++) { h.begin_frame(); emit(); h.layout_only(); }

@@ -158,14 +158,12 @@ TEST(cold_tooltip_waits_and_fades_then_the_toolbar_stays_warm) {
   CHECK(state.presence_value() > 0.f);
   CHECK(state.presence_value() < 1.f);
 
-  // Straight to the neighbour: no second wait, no second fade.
   h.context().hot_id = b.ent().id;
   step(1.f / 60.f);
   CHECK(state.is_showing());
   CHECK(state.text == "second");
   CHECK_APPROX(state.presence_value(), 1.f);
 
-  // A brief gap doesn't cool it down either.
   h.context().hot_id = -1;
   step(0.1f); step(0.1f);
   h.context().hot_id = a.ent().id;
@@ -173,7 +171,6 @@ TEST(cold_tooltip_waits_and_fades_then_the_toolbar_stays_warm) {
   CHECK(state.is_showing());
   CHECK_APPROX(state.presence_value(), 1.f);
 
-  // Long enough away and the next one is cold again.
   h.context().hot_id = -1;
   for (int i = 0; i < 8; i++) step(0.1f);
   h.context().hot_id = b.ent().id;

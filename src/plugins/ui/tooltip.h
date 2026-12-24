@@ -39,11 +39,6 @@ struct HasTooltip : BaseComponent {
         padding(pad), gap(g) {}
 };
 
-// Opt-in tooltip motion, and it's global because the tooltip is: one shows
-// at a time, and the warm window is a fact about the last one rather than
-// about any element. The first tooltip waits out its delay and fades in;
-// a neighbour reached inside the warm window shows at once, which is what
-// makes sweeping a toolbar readable instead of a series of fresh waits.
 struct TooltipMotion {
   float enter_seconds = 0.15f;
   float warm_seconds = 0.5f; // the usual delay, reused
@@ -149,10 +144,6 @@ struct UpdateTooltips : System<UIContext<InputAction>> {
 
     // Moving to a different element restarts the wait rather than inheriting
     // the last one's, so dragging across a toolbar does not pop every button.
-    // With motion on, a tooltip that was actually up leaves the toolbar
-    // warm: the user has already said they want to read these, so the next
-    // one inside the window shows immediately and without a fade. Hovering
-    // something that never showed earns no such credit.
     const bool warm = cfg && (was_showing || state->warm_left > 0.f);
     if (state->hovered != owner) {
       state->hovered = owner;
@@ -246,9 +237,6 @@ struct RenderTooltip : System<UIContext<InputAction>> {
     const auto placed = overlay::place(state->anchor, w, h,
         context.screen_width, context.screen_height, state->placement, state->gap * scale);
 
-    // Presence grows the box out of its anchor and fades it. Padding, type
-    // and line height scale with it, or the words would sit still inside a
-    // box that's moving.
     const float presence = tooltip_motion() ? state->presence_value() : 1.f;
     const float grow = (!tooltip_motion() || motion::is_reduced())
                            ? 1.f
