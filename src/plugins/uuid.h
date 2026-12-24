@@ -1,48 +1,11 @@
 #pragma once
 
-// UUIDs (RFC 9562) for ids that must be unique across installs and runs.
-//
-//   UUID id = uuid::generate_v4();       // random
-//   UUID ordered = uuid::generate_v7();  // time-ordered, monotonic here
-//   std::string s = id.to_string();      // canonical lowercase
-//   auto parsed = UUID::parse(s);        // std::optional<UUID>
-//   uuid::init_seeded(12345);            // reproducible random bits, tests
-//
-// `RandomEngine` (src/random_engine.h) is the wrong tool for this: it's a
-// seedable gameplay RNG, a run seed makes every id in the run predictable,
-// and consuming draws for ids also moves the gameplay sequence a replay is
-// trying to reproduce. This header therefore keeps its own generator and
-// never touches the gameplay stream.
-//
-// Where the random bits come from, since it matters:
-//
-//   * default: std::random_device, read for every id. The libc++,
-//     libstdc++ and MSVC implementations all draw that from the OS CSPRNG
-//     (getentropy / getrandom / BCryptGenRandom underneath). It's not an
-//     mt19937 seeded once at startup, so there's no 32-bit seed to brute
-//     force back into the whole sequence of install ids. The trade is that
-//     a draw is a syscall, which is fine for ids and wrong for particles.
-//   * init_seeded(seed): std::mt19937_64 with that seed, so a test gets
-//     the same bits every run. Predictable on purpose -- tests only.
-//
-// v7 monotonicity: the timestamp is clamped to at least the last one this
-// generator issued, and same-millisecond ids increment the 12-bit rand_a
-// field as a counter (RFC 9562 section 6.2, method 1). So ids from one
-// generator sort in creation order even if the wall clock steps backwards,
-// and exhausting the counter borrows the next millisecond instead of
-// wrapping into a duplicate. A clock that stays behind keeps issuing ids
-// stamped with the borrowed time until real time catches up; that's the
-// price of never going backwards, and it's why the clamp isn't optional.
-// Across processes there's no such promise: two generators in the same
-// millisecond order by their random counters.
-//
-// The donor was mailboy's src/plugins/uuid_plugin.h, which carried the v7
-// counter logic and has been minting its install/session ids in production.
-// What changed on the way in: entropy no longer seeds an mt19937_64, the
-// ECS singleton and its generated-id counter are gone (this owns no systems
-// and ticks nothing, so per PLUGIN_API.md it's a plain header), and the
-// generator is a value you can construct with your own clock, which is the
-// only way to test a backwards clock without patching the OS one.
+// UUIDs (RFC 9562), never from the gameplay RNG: ids must not be predictable
+// from a run seed or move a replay's sequence. Default bits are
+// std::random_device per id (a syscall; fine for ids, wrong for particles);
+// init_seeded is tests only. V7 clamps its timestamp and counters within a
+// millisecond, borrowing the next on exhaustion, so one generator never goes
+// backwards. Across processes, same-millisecond order is random.
 
 #include <array>
 #include <chrono>
@@ -75,23 +38,14 @@ struct UUID {
 
   [[nodiscard]] int version() const { return (bytes[6] >> 4) & 0xF; }
 
-  // RFC 9562 variant bits: 0b10xx in the top of byte 8. Nil isn't one of
-  // these, which is how "no id yet" stays distinguishable from a real id.
+  // Nil is not RFC 9562, so no id yet stays distinguishable.
   [[nodiscard]] bool is_rfc9562() const {
     return (bytes[8] & 0xC0) == 0x80 && version() != 0;
   }
 
-  [[nodiscard]] bool is_nil() const {
-    for (std::uint8_t b : bytes)
-      if (b != 0)
-        return false;
-    return true;
-  }
+  [[nodiscard]] bool is_nil() const { return bytes == std::array<std::uint8_t, 16>{}; }
 
-  // The embedded unix-ms timestamp of a v7 id; nullopt for other versions.
-  // It can run ahead of the wall clock by however much a backwards clock or
-  // an exhausted counter borrowed, so don't treat it as "when this happened"
-  // to better than a few seconds.
+  // Can run ahead of the wall clock by whatever a backwards clock borrowed.
   [[nodiscard]] std::optional<std::int64_t> timestamp_ms() const {
     if (version() != 7)
       return std::nullopt;
@@ -101,12 +55,7 @@ struct UUID {
     return ms;
   }
 
-  // Canonical 36-character hyphenated form only, either hex case. Braces,
-  // urn:uuid:, the 32-character run-together form and surrounding whitespace
-  // are all rejected rather than guessed at: ids this library wrote are
-  // canonical, and a lenient parser turns a corrupted save file into a
-  // plausible-looking id nobody minted. Any version parses, nil included --
-  // check is_rfc9562() if you need one of ours.
+  // Canonical hyphenated only; any version parses, nil included.
   [[nodiscard]] static std::optional<UUID> parse(std::string_view text) {
     if (text.size() != 36)
       return std::nullopt;
@@ -136,23 +85,17 @@ struct UUID {
           static_cast<std::uint8_t>((hi << 4) | lo);
       i += 2;
     }
-    if (byte_idx != 16)
-      return std::nullopt;
     return out;
   }
 
-  // Byte order, which for v7 is also creation order within a generator and
-  // sorts the same way to_string() does.
+  // Byte order sorts as to_string() does.
   auto operator<=>(const UUID &) const = default;
   bool operator==(const UUID &) const = default;
 };
 
 namespace uuid {
 
-// One generator's worth of state: the entropy source plus what v7 needs to
-// never go backwards. Construct your own when a test needs a fixed clock or
-// a seed that shouldn't disturb the process-wide one; the free functions
-// below share a single generator. Thread-safe either way.
+// Thread-safe; construct your own for a fixed clock or seed.
 class Generator {
 public:
   using Clock = std::function<std::int64_t()>; // unix milliseconds
@@ -167,7 +110,7 @@ public:
   explicit Generator(Clock clock)
       : clock_(clock ? std::move(clock) : Clock{&system_now_ms}) {}
 
-  // An empty clock would throw on the first v7, so it becomes the system one.
+  // An empty clock becomes the system one.
   Generator(std::uint64_t seed, Clock clock)
       : clock_(clock ? std::move(clock) : Clock{&system_now_ms}) {
     init_seeded(seed);
@@ -177,9 +120,7 @@ public:
   Generator(const Generator &) = delete;
   Generator &operator=(const Generator &) = delete;
 
-  // Back to OS entropy. Also forgets the v7 high-water mark: a test that
-  // seeded and ran the clock into the future shouldn't leave production ids
-  // stamped with that future.
+  // Also forgets the v7 high-water mark a seeded future clock left.
   void init() {
     std::lock_guard<std::mutex> lock(mutex_);
     seeded_.reset();
@@ -187,8 +128,7 @@ public:
     v7_counter_ = 0;
   }
 
-  // Reproducible random bits. The clock still says what it says, so v7 ids
-  // differ between runs unless you injected a clock too.
+  // V7 still needs an injected clock to reproduce across runs.
   void init_seeded(std::uint64_t seed) {
     std::lock_guard<std::mutex> lock(mutex_);
     seeded_.emplace(seed);
@@ -212,9 +152,7 @@ public:
 
   UUID generate_v7() {
     std::lock_guard<std::mutex> lock(mutex_);
-    // 48 bits of milliseconds: 1970 to roughly 10889. A clock set before the
-    // epoch (a dead CMOS battery reports 1970 or worse) would otherwise
-    // sign-extend into the top bytes and sort after everything.
+    // Clamp to 48 bits: a pre-epoch clock must not sign-extend.
     constexpr std::int64_t kMaxMs = (std::int64_t{1} << 48) - 1;
     std::int64_t ms = clock_();
     if (ms < 0)
@@ -223,9 +161,7 @@ public:
       ms = kMaxMs;
 
     if (ms > last_v7_ms_) {
-      // Random counter start, so two processes minting in the same
-      // millisecond don't both hand out counter 0, 1, 2... and interleave
-      // as if they were one ordered stream.
+      // Random counter start, so processes do not interleave as one stream.
       std::uint8_t two[2];
       fill_random_locked(two, sizeof(two));
       v7_counter_ = static_cast<std::uint32_t>(
@@ -254,24 +190,21 @@ public:
 
 private:
   void fill_random_locked(std::uint8_t *out, std::size_t count) {
-    if (seeded_) {
+    // random_device's width is not promised; take each draw's whole bytes.
+    auto fill = [&](auto &engine) {
+      constexpr int kBytes = static_cast<int>(sizeof(decltype(engine()) ));
       for (std::size_t i = 0; i < count;) {
-        std::uint64_t word = (*seeded_)();
-        for (int b = 0; b < 8 && i < count; b++, i++)
-          out[i] = static_cast<std::uint8_t>(word >> (56 - 8 * b));
+        const auto word = engine();
+        for (int b = 0; b < kBytes && i < count; b++, i++)
+          out[i] = static_cast<std::uint8_t>(word >> (8 * (kBytes - 1 - b)));
       }
-      return;
-    }
-    if (!device_)
-      device_.emplace();
-    // result_type is at least 32 bits but the standard doesn't promise its
-    // width, so take however many whole bytes each draw actually carries.
-    using Result = std::random_device::result_type;
-    constexpr int kBytes = static_cast<int>(sizeof(Result));
-    for (std::size_t i = 0; i < count;) {
-      const Result word = (*device_)();
-      for (int b = 0; b < kBytes && i < count; b++, i++)
-        out[i] = static_cast<std::uint8_t>(word >> (8 * (kBytes - 1 - b)));
+    };
+    if (seeded_)
+      fill(*seeded_);
+    else {
+      if (!device_)
+        device_.emplace();
+      fill(*device_);
     }
   }
 
@@ -298,9 +231,9 @@ inline void init_seeded(std::uint64_t seed) {
 inline UUID generate_v4() { return default_generator().generate_v4(); }
 inline UUID generate_v7() { return default_generator().generate_v7(); }
 
-} // namespace uuid
+}
 
-} // namespace afterhours
+}
 
 template <> struct std::hash<afterhours::UUID> {
   std::size_t operator()(const afterhours::UUID &u) const noexcept {

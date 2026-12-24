@@ -1,13 +1,4 @@
-// uuid_test.cpp
-// The promises src/plugins/uuid.h makes that a caller can't see by reading a
-// single id: v7 never goes backwards within a generator (same millisecond,
-// counter exhaustion, and a clock that steps back), seeded mode reproduces,
-// OS mode doesn't repeat, and parse refuses anything that isn't canonical.
-// A test can't check that std::random_device is really the OS CSPRNG, so
-// nothing here pretends to -- what it does check is that the default isn't
-// the seeded sequence in disguise.
-//
-// Build (from tests/):  make uuid_test
+// Cannot check random_device is the OS CSPRNG; checks it is not the seeded sequence.
 
 #include <afterhours/src/plugins/uuid.h>
 
@@ -47,7 +38,6 @@ void test_shape_of_both_versions() {
   CHECK(v4.to_string().size() == 36);
   CHECK(v4.to_string()[14] == '4');
   CHECK(v7.to_string()[14] == '7');
-  // Variant nibble is 8, 9, a or b in both.
   CHECK(std::string("89ab").find(v4.to_string()[19]) != std::string::npos);
   CHECK(std::string("89ab").find(v7.to_string()[19]) != std::string::npos);
   CHECK(v7.timestamp_ms() == std::optional<std::int64_t>{1733000000000});
@@ -56,20 +46,15 @@ void test_shape_of_both_versions() {
 }
 
 void test_v7_same_millisecond_is_strictly_increasing() {
-  // 20k ids in one frozen millisecond: the 12-bit counter only holds 4096,
-  // so this also covers borrowing the next millisecond several times over
-  // rather than wrapping into duplicates.
+  // 20k in one millisecond also covers borrowing past the 12-bit counter.
   uuid::Generator g(7, [] { return std::int64_t{1000000}; });
   std::vector<UUID> ids;
   for (int i = 0; i < 20000; i++)
     ids.push_back(g.generate_v7());
   CHECK(strictly_increasing(ids));
   CHECK(std::set<UUID>(ids.begin(), ids.end()).size() == ids.size());
-  // Stamped ahead of the frozen clock, but only by the milliseconds it had
-  // to borrow.
   const auto last = ids.back().timestamp_ms().value();
   CHECK(last > 1000000 && last <= 1000000 + 20000 / 4096 + 1);
-  // String order agrees with byte order, which is the point for a text key.
   std::vector<std::string> text;
   for (const auto &id : ids)
     text.push_back(id.to_string());
@@ -87,7 +72,6 @@ void test_v7_clock_going_backwards() {
   for (int i = 0; i < 10; i++)
     ids.push_back(g.generate_v7());
   CHECK(strictly_increasing(ids));
-  // Still stamped with the time it already handed out, not the new clock.
   CHECK(ids.back().timestamp_ms() == std::optional<std::int64_t>{500000});
   now = 499999; // creeping back up, still behind
   ids.push_back(g.generate_v7());
@@ -99,7 +83,6 @@ void test_v7_clock_going_backwards() {
 }
 
 void test_v7_clock_out_of_range() {
-  // A dead CMOS battery, then a clock set past the 48-bit field.
   uuid::Generator early(1, [] { return std::int64_t{-86400000}; });
   CHECK(early.generate_v7().timestamp_ms() == std::optional<std::int64_t>{0});
   uuid::Generator late(1, [] { return (std::int64_t{1} << 60); });
@@ -122,8 +105,6 @@ void test_seeded_is_reproducible() {
   CHECK(run(12345) == run(12345));
   CHECK(run(12345) != run(12346));
 
-  // The process-wide generator: seeding resets the sequence, and init()
-  // puts it back on OS entropy rather than continuing the seeded one.
   uuid::init_seeded(555);
   CHECK(uuid::deterministic());
   const std::string first = uuid::generate_v4().to_string();
@@ -140,10 +121,8 @@ void test_os_entropy_does_not_repeat() {
   for (int i = 0; i < 5000; i++)
     seen.insert(g.generate_v4());
   CHECK(seen.size() == 5000);
-  // Two unseeded generators don't share a sequence.
   uuid::Generator other;
   CHECK(g.generate_v4() != other.generate_v4());
-  // Real-clock v7 is still monotonic here, and stamped near now.
   const std::int64_t before = uuid::Generator::system_now_ms();
   std::vector<UUID> ids;
   for (int i = 0; i < 2000; i++)
@@ -159,7 +138,6 @@ void test_parse_round_trips_and_rejects_garbage() {
     const UUID id = i % 2 ? g.generate_v4() : g.generate_v7();
     CHECK(UUID::parse(id.to_string()) == std::optional<UUID>{id});
   }
-  // Uppercase hex is the same id; to_string normalises it back down.
   const auto upper = UUID::parse("018F2E3A-7B4C-7DEF-8ABC-DEF012345678");
   CHECK(upper.has_value());
   CHECK(upper->to_string() == "018f2e3a-7b4c-7def-8abc-def012345678");
@@ -212,34 +190,15 @@ void test_hash_and_ordering() {
 }
 
 int main() {
-  printf("=== UUID tests ===\n\n");
-  struct T {
-    const char *n;
-    void (*f)();
-  };
-  T tests[] = {
-      {"shape_of_both_versions", test_shape_of_both_versions},
-      {"v7_same_millisecond_is_strictly_increasing",
-       test_v7_same_millisecond_is_strictly_increasing},
-      {"v7_clock_going_backwards", test_v7_clock_going_backwards},
-      {"v7_clock_out_of_range", test_v7_clock_out_of_range},
-      {"seeded_is_reproducible", test_seeded_is_reproducible},
-      {"os_entropy_does_not_repeat", test_os_entropy_does_not_repeat},
-      {"parse_round_trips_and_rejects_garbage",
-       test_parse_round_trips_and_rejects_garbage},
-      {"threads_get_distinct_ordered_ids",
-       test_threads_get_distinct_ordered_ids},
-      {"hash_and_ordering", test_hash_and_ordering},
-  };
-  for (auto &t : tests) {
-    printf("  Running: %s\n", t.n);
-    t.f();
-  }
-  printf("\n%d/%d checks passed\n", tests_passed, tests_run);
-  if (tests_passed != tests_run) {
-    printf("FAILURES: %d\n", tests_run - tests_passed);
-    return 1;
-  }
-  printf("All checks passed!\n");
-  return 0;
+  test_shape_of_both_versions();
+  test_v7_same_millisecond_is_strictly_increasing();
+  test_v7_clock_going_backwards();
+  test_v7_clock_out_of_range();
+  test_seeded_is_reproducible();
+  test_os_entropy_does_not_repeat();
+  test_parse_round_trips_and_rejects_garbage();
+  test_threads_get_distinct_ordered_ids();
+  test_hash_and_ordering();
+  printf("%d/%d checks passed\n", tests_passed, tests_run);
+  return tests_passed == tests_run ? 0 : 1;
 }
