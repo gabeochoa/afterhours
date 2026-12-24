@@ -224,6 +224,8 @@ struct DialogConfig {
     std::optional<ui::imm::ComponentConfig> tertiary_action_config;
     // The prompt's text field. Ignored by the dialogs that don't have one.
     std::optional<ui::imm::ComponentConfig> input_config;
+    // Visible lines in the prompt's field; absent keeps the single line.
+    std::optional<int> input_lines;
 
     DialogConfig &with_size(ui::Size w, ui::Size h) {
         width = w;
@@ -327,6 +329,12 @@ struct DialogConfig {
     }
     DialogConfig &with_input_config(ui::imm::ComponentConfig value) {
         input_config = std::move(value);
+        return *this;
+    }
+    // The dialog grows by the extra lines unless the caller named a height.
+    // Text-area options ride input_config, but its with_single_line loses.
+    DialogConfig &with_multiline_input(int lines = 4) {
+        input_lines = std::max(1, lines);
         return *this;
     }
 };
@@ -1118,9 +1126,16 @@ struct modal : developer::Plugin {
 
             DialogResult dialog_result = DialogResult::Pending;
 
+            // h720 for the box and its line height alike, or a shorter
+            // screen shrinks the box around fixed rows and clips the last.
+            const float field_h =
+                dialog.input_lines
+                    ? 8.f + 22.f * static_cast<float>(*dialog.input_lines)
+                    : 40.f;
+            const float default_h = 300.f + std::max(0.f, field_h - 40.f);
             auto result = modal_impl(
                 ctx, ep_pair, open,
-                dialog_modal_config(title, h720(540), h720(300), dialog));
+                dialog_modal_config(title, h720(540), h720(default_h), dialog));
 
             if (result) {
                 int content_layer = content_layer_of(result);
@@ -1140,7 +1155,7 @@ struct modal : developer::Plugin {
                     ComponentConfig{}
                         // expand(), not percent: percent ignores the margins
                         // and the field ran past the dialog's right edge.
-                        .with_size(ComponentSize{expand(), h720(40)})
+                        .with_size(ComponentSize{expand(), h720(field_h)})
                         .with_margin(
                             Margin{.left = DefaultSpacing::medium(),
                                    .right = DefaultSpacing::medium()})
@@ -1154,7 +1169,15 @@ struct modal : developer::Plugin {
                 // blurred first would need two Escapes to cancel.
                 input_cfg.with_escape_blurs(false);
                 pin_part(input_cfg, "", "dialog_input", content_layer);
-                imm::text_input(ctx, mk(result.ent(), 1), value, input_cfg);
+                if (dialog.input_lines) {
+                    // A caller-named line height in input_config keeps it.
+                    input_cfg.text_area_single_line = false;
+                    if (!input_cfg.text_area_line_height)
+                        input_cfg.with_line_height(h720(22.f));
+                    imm::text_area(ctx, mk(result.ent(), 1), value, input_cfg);
+                } else {
+                    imm::text_input(ctx, mk(result.ent(), 1), value, input_cfg);
+                }
 
                 auto row =
                     dialog_button_row(ctx, mk(result.ent(), 2), content_layer, dialog);
