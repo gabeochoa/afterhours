@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **A path that fills** (`src/path.h`): `Path` with `move_to`/`line_to`/`quad_to`/`cubic_to`/`close`, flattened to a tolerance in pixels rather than a step count, `draw_path_filled` and `draw_path_stroked(path, width, color, DashPattern{{6, 3, 1, 3}})`, concave outlines included. `ComponentConfig::with_path_filled` / `with_path_stroked` paint one in a widget through a real render command, so it keeps the widget's clip, opacity, rotation and order in both renderers. Each subpath fills as its own simple polygon; holes and self-intersecting outlines are not promised. The none and PSX backends record `draw_circle_v` instead of logging an error per joint. Covered by `path_test`.
+- **A path that fills** (`src/path.h`, `draw_path_filled`/`draw_path_stroked`, `with_path_filled`/`with_path_stroked`). Curves flatten to a pixel tolerance, concave outlines fill, and widget paths keep their clip, rotation and order in both renderers. Holes and self-intersecting outlines aren't promised.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

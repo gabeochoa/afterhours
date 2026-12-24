@@ -128,8 +128,6 @@ enum class RenderPrimitiveType {
   Custom
 };
 
-// One subpath of a path command: where its points start in the command's
-// arena array, how many, and whether the last joins the first.
 struct PathSpan {
   size_t offset;
   size_t count;
@@ -317,9 +315,7 @@ struct RenderPrimitive {
     } nine_slice;
 
     struct {
-      // Flattened and already in screen space, in arena memory. A command
-      // that carried curves would re-flatten them at replay and could not
-      // have been rotated when it was collected.
+      // Flattened screen-space arena points, already rotated at collect time.
       const Vector2Type *points;
       const PathSpan *spans;
       size_t span_count;
@@ -662,10 +658,6 @@ struct HasLine : BaseComponent {
   std::vector<LineStroke> lines;
 };
 
-// A path a widget paints, in pixels from the widget's own top-left. Pixels
-// rather than the 0..1 rect space a LineStroke uses: a fillet is authored
-// against a corner radius, and normalizing it would put the division back at
-// the call site this exists to empty.
 struct PathPaint {
   Path path;
   Color color{255, 255, 255, 255};
@@ -749,9 +741,6 @@ public:
                                                layer, entity_id));
   }
 
-  // A path as one command, so it keeps its place in the order and the
-  // scissor the collector opened around its widget -- the two things a fill
-  // in an on_draw_fg lambda does not get.
   void add_path(const FlatPath &flat, bool filled, float width, Color color,
                 const DashPattern &dash, int layer, EntityID entity_id) {
     size_t total = 0;
@@ -783,15 +772,8 @@ public:
     cmd.type = RenderPrimitiveType::Path;
     cmd.layer = layer;
     cmd.entity_id = entity_id;
-    cmd.data.path.points = points;
-    cmd.data.path.spans = spans;
-    cmd.data.path.span_count = flat.subpaths.size();
-    cmd.data.path.dash = pattern;
-    cmd.data.path.dash_count = dash.on_off.size();
-    cmd.data.path.dash_phase = dash.phase;
-    cmd.data.path.width = width;
-    cmd.data.path.color = color;
-    cmd.data.path.filled = filled;
+    cmd.data.path = {points, spans, flat.subpaths.size(), pattern,
+                     dash.on_off.size(), dash.phase, width, color, filled};
   }
 
   // Add a filled rectangle

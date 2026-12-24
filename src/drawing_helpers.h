@@ -431,13 +431,10 @@ inline void draw_triangle_fan(const Vector2Type *points,
     draw_triangle(points[0], points[i - 1], points[i], color);
 }
 
-// A path, filled or stroked (src/path.h holds the geometry). The flat forms
-// are what the UI command buffer replays, since a command carries points it
-// already resolved against a widget rather than curves to re-flatten.
 inline void draw_flat_path_filled(const FlatPath &flat, const Color color) {
   if (flat.empty() || color.a == 0)
     return;
-  capture::record("path_filled", flat.bounds(), color, "");
+  if (capture::enabled()) capture::record("path_filled", flat.bounds(), color);
   for (const FlatSubpath &subpath : flat.subpaths)
     for (const auto &t : triangulate_polygon(subpath.points))
       draw_triangle(t[0], t[1], t[2], color);
@@ -448,15 +445,13 @@ inline void draw_flat_path_stroked(const FlatPath &flat, const float width,
                                    const DashPattern &dash = {}) {
   if (flat.empty() || color.a == 0 || !(width > 0.f))
     return;
-  capture::record("path_stroked", flat.bounds(), color, "");
+  if (capture::enabled()) capture::record("path_stroked", flat.bounds(), color);
   for (const FlatSubpath &subpath : flat.subpaths) {
     for (const std::vector<Vector2Type> &run : path_stroke_runs(subpath, dash)) {
       for (size_t i = 0; i + 1 < run.size(); ++i)
         draw_line_ex(run[i], run[i + 1], width, color);
-      // A disc at each joint, the way the splines join: two thick segments
-      // at an angle leave a notch on the outside of the bend. Butt ends stay
-      // butt, so a dash measures what it says; a run that came back to its
-      // start is a join rather than an end and gets its disc too.
+      // Joint discs close the bend (and darken translucent bends); ends
+      // stay butt, so a dash measures what it says.
       if (width > 1.f) {
         for (size_t i = 1; i + 1 < run.size(); ++i)
           draw_circle_v(run[i], width * 0.5f, color);

@@ -1,7 +1,4 @@
-// Hanabi gap #633: a path that fills. The geometry is judged by area -- a
-// fan across a notch has more of it than the shape does -- and then in pixels
-// on raylib, including a widget whose path has to keep its parent's clip in
-// both renderers, which is the part an on_draw_fg lambda could not do.
+// Geometry by area, then pixels in both renderers, clip included.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 
@@ -47,8 +44,6 @@ double run_length(const std::vector<Vector2Type> &run) {
   return n;
 }
 
-// A card with a notch taken out of one side, and the tab foot the gap was
-// filed about: a quadratic fillet whose interior is concave.
 Path notched() {
   Path p;
   p.move_to(0, 0).line_to(100, 0).line_to(100, 35).line_to(55, 35)
@@ -88,15 +83,12 @@ TEST(concave_shapes_fill_their_own_area) {
   check_fills_exactly(notched());
   check_fills_exactly(fillet(12));
   check_fills_exactly(fillet(240));
-  // A speech tail: a rounded-ish box whose bottom edge leaves and comes back.
   Path tail;
   tail.move_to(10, 0).line_to(110, 0).quad_to(120, 0, 120, 10)
       .line_to(120, 50).quad_to(120, 60, 110, 60).line_to(60, 60)
       .line_to(44, 84).line_to(40, 60).line_to(10, 60)
       .quad_to(0, 60, 0, 50).line_to(0, 10).quad_to(0, 0, 10, 0).close();
   check_fills_exactly(tail);
-  // A ring with a gap cut in it: one outline, out along the outer arc and
-  // back along the inner one. Simple, and no fan can fill it.
   Path ring;
   const float cx = 80, cy = 80;
   for (int i = 0; i <= 24; ++i) {
@@ -110,7 +102,6 @@ TEST(concave_shapes_fill_their_own_area) {
   }
   ring.close();
   check_fills_exactly(ring);
-  // Either winding, and a shape with collinear and repeated points in it.
   Path backwards;
   backwards.move_to(0, 0).line_to(0, 50).line_to(50, 50).line_to(50, 25)
       .line_to(25, 25).line_to(25, 0).close();
@@ -128,13 +119,10 @@ TEST(flattening_answers_to_a_tolerance_not_a_step_count) {
   const size_t coarse =
       flatten_path(fillet(480), 4.f).subpaths[0].points.size();
   CHECK(coarse < big);
-  // Every point of the true quadratic is within the tolerance of the
-  // polyline, which is the claim a step count cannot make.
   const auto pts = flatten_path(fillet(200), 0.25f).subpaths[0].points;
   double worst = 0;
   for (int i = 0; i <= 200; ++i) {
     const double t = i / 200.0;
-    // (0,200) control (0,0) end (200,0)
     const double x = t * t * 200, y = (1 - t) * (1 - t) * 200;
     double best = 1e9;
     for (size_t j = 0; j + 1 < pts.size(); ++j) {
@@ -148,7 +136,6 @@ TEST(flattening_answers_to_a_tolerance_not_a_step_count) {
     worst = std::max(worst, best);
   }
   CHECK(worst <= 0.3);
-  // Cubics, subpaths, a verb after close, and rubbish.
   Path p;
   p.move_to(0, 0).cubic_to(0, 60, 60, 60, 60, 0).close();
   p.line_to(20, 20).line_to(40, 20); // starts again at the closed start
@@ -166,24 +153,19 @@ TEST(flattening_answers_to_a_tolerance_not_a_step_count) {
 
 TEST(dash_patterns_carry_across_corners) {
   FlatSubpath corner{{{0, 0}, {30, 0}, {30, 30}}, false};
-  // 20 on, 10 off over a 60px corner: the second dash starts exactly at the
-  // corner and the first is one run, not one per segment.
   auto runs = path_stroke_runs(corner, DashPattern{{20, 10}});
   CHECK(runs.size() == 2);
   CHECK(std::abs(run_length(runs[0]) - 20) < 0.01);
   CHECK(std::abs(run_length(runs[1]) - 20) < 0.01);
-  // A dash that straddles the corner stays one run with the corner inside it.
   runs = path_stroke_runs(corner, DashPattern{{40, 10}});
   CHECK(runs.size() == 2);
   CHECK(runs[0].size() == 3 && runs[0][1].x == 30.f && runs[0][1].y == 0.f);
-  // Dash-dot, the pattern a single dash/gap pair cannot state.
   FlatSubpath line{{{0, 0}, {64, 0}}, false};
   runs = path_stroke_runs(line, DashPattern{{6, 3, 1, 3}});
   CHECK(runs.size() == 10);
   CHECK(std::abs(run_length(runs[0]) - 6) < 0.01);
   CHECK(std::abs(run_length(runs[1]) - 1) < 0.01);
   CHECK(std::abs(runs[1][0].x - 9) < 0.01);
-  // Phase, closed outlines, an odd pattern, and the degenerate ones.
   runs = path_stroke_runs(line, DashPattern{{10, 10}, 5.f});
   CHECK(std::abs(run_length(runs[0]) - 5) < 0.01);
   FlatSubpath box{{{0, 0}, {10, 0}, {10, 10}, {0, 10}}, true};
@@ -232,8 +214,6 @@ void widget_path(bool batched) {
                       .with_skip_grid_snap(true)
                       .with_custom_background(Color{30, 30, 90, 255})
                       .with_overflow(Overflow::Hidden));
-  // A path wider than its card: the clip is the renderer's, so the part
-  // outside does not paint, in either renderer.
   Path wide;
   wide.move_to(0, 10).line_to(260, 10).line_to(260, 60).line_to(90, 60)
       .line_to(90, 40).line_to(0, 40).close();

@@ -1,24 +1,7 @@
 #pragma once
 
-// A path: lines and beziers that can be filled, not only stroked.
-//
-// The splines in drawing_helpers.h sample a curve into thick line pieces and
-// the fans fill points the caller already tessellated, and a fan only fills a
-// shape that is star-shaped around its first point. So a concave fillet was
-// hand-tessellated at the call site, in eight steps, twice, and a shape that
-// is not a fan at all -- a speech tail, a notched card, a ring with a gap cut
-// in it -- had no route short of a triangulator in app code.
-//
-// This header is the geometry only: flatten to a tolerance, triangulate a
-// simple polygon, walk a dash pattern. drawing_helpers.h paints the result
-// and the UI command buffer carries it, so a path in a widget keeps the
-// renderer's order and clip instead of living in a draw callback.
-//
-// What it does not promise: self-intersecting outlines and holes. Each
-// subpath fills as its own simple polygon, so a ring is one outline that goes
-// out and back (which is simple, and fills), while two concentric subpaths
-// fill twice rather than punching a hole. Even-odd needs a real tessellator
-// and nobody has asked for a hole yet.
+// Path geometry only. Each subpath fills as its own simple polygon, so
+// holes and self-intersecting outlines aren't promised.
 
 #include <algorithm>
 #include <array>
@@ -30,10 +13,7 @@
 
 namespace afterhours {
 
-// On, off, on, off... in pixels, with a phase that shifts the pattern along
-// the path. An odd count repeats doubled, the way SVG reads it, so {6, 3, 1}
-// is 6 on 3 off 1 on 6 off 3 on 1 off rather than a pattern that flips its
-// meaning every lap. Empty is solid.
+// On/off pixels; an odd count doubles, as SVG reads it. Empty is solid.
 struct DashPattern {
   std::vector<float> on_off;
   float phase = 0.f;
@@ -44,10 +24,7 @@ struct DashPattern {
   explicit DashPattern(std::vector<float> pattern, float phase_ = 0.f)
       : on_off(std::move(pattern)), phase(phase_) {}
 
-  // The pattern a walker can actually walk: nonfinite and negative entries
-  // are zero, an odd count is doubled, and a pattern with nothing on or
-  // nothing off is solid -- {0, 4} asked for an invisible path and {4, 0} for
-  // a solid one, and only the second of those is a dash.
+  // A pattern with nothing on or nothing off comes back solid.
   std::vector<float> usable() const {
     std::vector<float> out;
     for (float v : on_off)
@@ -93,12 +70,7 @@ public:
   Path &close() { return push({Kind::Close}); }
 
   const std::vector<Segment> &segments() const { return segments_; }
-  bool empty() const { return segments_.empty(); }
-  void clear() { segments_.clear(); }
 
-  // The same path somewhere else, for a shape authored once and placed twice
-  // (a tab's two feet are one fillet and its mirror, which is translate plus
-  // a negative scale).
   Path transformed(Vector2Type translate,
                    Vector2Type scale = {1.f, 1.f}) const {
     Path out;
@@ -159,7 +131,6 @@ inline double cross(Vector2Type a, Vector2Type b, Vector2Type c) {
   return (static_cast<double>(b.x) - a.x) * (static_cast<double>(c.y) - a.y) -
          (static_cast<double>(b.y) - a.y) * (static_cast<double>(c.x) - a.x);
 }
-// How far `p` stands off the chord a-b.
 inline float off_chord(Vector2Type p, Vector2Type a, Vector2Type b) {
   const double dx = static_cast<double>(b.x) - a.x;
   const double dy = static_cast<double>(b.y) - a.y;
@@ -172,9 +143,6 @@ inline void add_point(std::vector<Vector2Type> &out, Vector2Type p) {
   if (out.empty() || out.back().x != p.x || out.back().y != p.y)
     out.push_back(p);
 }
-// Adaptive subdivision rather than a step count: the eight steps a call site
-// guessed are smooth at one size and faceted at the next, and the tolerance
-// is in the pixels the caller is drawing in.
 inline void flatten_quad(std::vector<Vector2Type> &out, Vector2Type p0,
                          Vector2Type c, Vector2Type p1, float tolerance,
                          int depth) {
@@ -201,12 +169,8 @@ inline void flatten_cubic(std::vector<Vector2Type> &out, Vector2Type p0,
 }
 } // namespace path_detail
 
-// Curves become points no more than about `tolerance` pixels off the curve.
-// A verb with a nonfinite point is skipped rather than poisoning the rest of
-// the path, a line with no subpath open starts one where it lands (the canvas
-// reading), and a verb after close() starts again at the closed subpath's
-// first point, which is what SVG does and what a caller chaining shapes
-// expects.
+// Tolerance is in drawn pixels. Nonfinite verbs are skipped; a verb after
+// close() restarts at the closed start, as SVG does.
 inline FlatPath flatten_path(const Path &path, float tolerance = 0.25f) {
   using namespace path_detail;
   if (!std::isfinite(tolerance) || tolerance <= 0.f)
@@ -230,8 +194,7 @@ inline FlatPath flatten_path(const Path &path, float tolerance = 0.25f) {
     case Path::Kind::Close:
       if (current) {
         current->closed = true;
-        // The closing edge is the flag, not a repeated first point, so a
-        // stroke can dash through the join and a fill sees no zero edge.
+        // The flag is the closing edge, not a repeated first point.
         if (current->points.size() > 1 &&
             current->points.back().x == start.x &&
             current->points.back().y == start.y)
@@ -276,10 +239,7 @@ inline FlatPath flatten_path(const Path &path, float tolerance = 0.25f) {
   return out;
 }
 
-// Ear clipping for one simple polygon, either winding. Concave is the point:
-// a fan from the first point paints across the notch. Collinear and repeated
-// points go first, since a flattened curve hands back plenty of both and an
-// ear test on a zero-area corner never succeeds.
+// Ear clipping, either winding; collinear points go first or no ear succeeds.
 inline std::vector<std::array<Vector2Type, 3>>
 triangulate_polygon(std::vector<Vector2Type> points) {
   using namespace path_detail;
@@ -319,8 +279,7 @@ triangulate_polygon(std::vector<Vector2Type> points) {
   const auto inside = [](Vector2Type p, Vector2Type a, Vector2Type b,
                          Vector2Type c) {
     const double d1 = cross(a, b, p), d2 = cross(b, c, p), d3 = cross(c, a, p);
-    // Strictly inside: a vertex on the ear's edge is a shape that touches
-    // itself, and refusing that ear leaves a polygon nothing can clip.
+    // Strictly inside, or a self-touching shape can't be clipped at all.
     return (d1 > 0 && d2 > 0 && d3 > 0) || (d1 < 0 && d2 < 0 && d3 < 0);
   };
   size_t guard = pts.size() * pts.size() + 16;
@@ -350,10 +309,7 @@ triangulate_polygon(std::vector<Vector2Type> points) {
   return triangles;
 }
 
-// The inked runs of one subpath. Arc length carries across vertices, so a
-// dash straddling a corner stays one dash, and a closed subpath's last edge
-// is walked like any other. The pattern restarts at each subpath: a caller
-// who moved the pen stated a new shape, not a continuation.
+// Arc length carries across vertices; the pattern restarts per subpath.
 inline std::vector<std::vector<Vector2Type>>
 path_stroke_runs(const FlatSubpath &subpath, const DashPattern &dash = {}) {
   std::vector<std::vector<Vector2Type>> runs;

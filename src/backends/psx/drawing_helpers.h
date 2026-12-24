@@ -264,8 +264,6 @@ inline void draw_circle(int, int, float, Color) {
   log_error("@notimplemented draw_circle");
 }
 inline void draw_circle_v(Vector2Type center, float radius, Color color) {
-  // Recorded, like circle_lines: a stroked path joins its segments with
-  // these, and an error per joint is not a backend answer.
   capture::record("circle",
                   RectangleType{center.x - radius, center.y - radius,
                                 2 * radius, 2 * radius},

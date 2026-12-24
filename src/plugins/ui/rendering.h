@@ -171,10 +171,6 @@ void for_each_line(const Entity &entity, const RectangleType &draw_rect,
   }
 }
 
-// Every visible path on a widget, flattened into the widget's place on
-// screen. One resolver for both renderers, like for_each_line: the immediate
-// one draws under its rotation, the batched one rotates the points it is
-// handed, and neither decides opacity or the alpha gate on its own.
 template <typename Fn>
 void for_each_path(const Entity &entity, const RectangleType &draw_rect,
                    float effective_opacity, Fn &&fn) {

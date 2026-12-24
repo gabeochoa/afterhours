@@ -811,10 +811,7 @@ struct ComponentConfig {
     return with_lines(
         std::span<const LineStroke>(strokes.begin(), strokes.size()));
   }
-  // A filled or stroked path over the fill, in pixels from the widget's
-  // top-left, painted by the renderer rather than a draw callback so it
-  // keeps the widget's clip, opacity, rotation and place in the order.
-  // Each call adds one, in order.
+  // Pixels from the widget's top-left; each call adds one path, in order.
   ComponentConfig &with_path_filled(Path path, Color color,
                                     float tolerance = 0.25f) {
     paths.push_back(
