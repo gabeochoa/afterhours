@@ -119,6 +119,41 @@ inline std::string demangle_type(const char *mangled) {
 #endif
     return std::string(mangled ? mangled : "?");
 }
+
+// Whether the manager is inside an update or fixed list on this thread.
+//
+// A system that only overrides the const hooks used to do nothing at all
+// in those stages, because the manager called the mutable ones and the
+// defaults are empty. Registration takes a unique_ptr<SystemBase>, so by
+// then the type is gone, and C++ can't recover it: a pointer to a virtual
+// member names the slot rather than the override, so &Base::once and
+// &Derived::once compare equal whether or not Derived overrides it, and
+// name-hiding tricks break on a using declaration or an intermediate base.
+//
+// The default implementation doesn't need any of that. It only runs when
+// nobody overrode the mutable hook, which is exactly the case that wants
+// the const one -- the same forwarding should_run already does. It can't
+// forward unconditionally, though, because a render list runs the mutable
+// and const passes itself and a read-only render system would draw twice.
+// This depth is what tells the defaults which list they're in.
+inline thread_local int update_pass_depth = 0;
+
+struct UpdatePassScope {
+    UpdatePassScope() { ++update_pass_depth; }
+    ~UpdatePassScope() { --update_pass_depth; }
+    UpdatePassScope(const UpdatePassScope &) = delete;
+    UpdatePassScope &operator=(const UpdatePassScope &) = delete;
+};
+
+// A render list reached from inside an update system is still a render
+// list, so it clears the depth rather than inheriting it.
+struct SuspendUpdatePass {
+    int saved = update_pass_depth;
+    SuspendUpdatePass() { update_pass_depth = 0; }
+    ~SuspendUpdatePass() { update_pass_depth = saved; }
+    SuspendUpdatePass(const SuspendUpdatePass &) = delete;
+    SuspendUpdatePass &operator=(const SuspendUpdatePass &) = delete;
+};
 } // namespace detail
 
 class SystemBase {
@@ -149,6 +184,9 @@ class SystemBase {
     }
     virtual void on_deactivate(const float) const {}
     bool is_active() const { return active; }
+    // Registered through one of the register_const_* calls, so update and
+    // fixed lists run this system through a const reference.
+    bool runs_const() const { return const_update; }
     bool advance_lifecycle(const float dt) {
         const bool running = should_run(dt);
         if (running != active) {
@@ -160,13 +198,45 @@ class SystemBase {
         }
         return running;
     }
-    virtual void once(const float) {}
+    // The same lifecycle through the const hooks, for a system registered
+    // const. The mutable advance would reach a mutable should_run or
+    // on_activate, and a const registration promises it won't.
+    bool advance_lifecycle_const(const float dt) {
+        const SystemBase &self = *this;
+        const bool running = self.should_run(dt);
+        if (running != active) {
+            active = running;
+            if (running)
+                self.on_activate(dt);
+            else
+                self.on_deactivate(dt);
+        }
+        return running;
+    }
+    // Each mutable default forwards to its const twin during an update or
+    // fixed list, and does nothing anywhere else. See detail's
+    // update_pass_depth for why the default is the only place that knows.
+    // A hook that overrides the mutable version and calls the base
+    // implementation gets the const one too, as it asked.
+    virtual void once(const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemBase &>(*this).once(dt);
+    }
     virtual void once(const float) const {}
-    virtual void on_iteration_begin(const float) {}
+    virtual void on_iteration_begin(const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemBase &>(*this).on_iteration_begin(dt);
+    }
     virtual void on_iteration_begin(const float) const {}
-    virtual void on_iteration_end(const float) {}
+    virtual void on_iteration_end(const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemBase &>(*this).on_iteration_end(dt);
+    }
     virtual void on_iteration_end(const float) const {}
-    virtual void after(const float) {}
+    virtual void after(const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemBase &>(*this).after(dt);
+    }
     virtual void after(const float) const {}
     virtual bool should_iterate() const { return true; }
 
@@ -190,8 +260,10 @@ class SystemBase {
     virtual void for_each_derived(const Entity &, const float) const = 0;
 
    private:
+    friend struct SystemManager;
     mutable std::string cached_name_;
     bool active = false;
+    bool const_update = false;
 };
 
 template<typename S>
@@ -201,19 +273,40 @@ template<typename List>
 struct SystemForEachBase;
 template<typename... Cs>
 struct SystemForEachBase<type_list<Cs...>> {
-    virtual void for_each_with(Entity &, Cs &..., const float) {}
+    // Forwarding defaults, as in SystemBase: per hook, so a system with a
+    // mutable once() that clears a cache and a const for_each_with() that
+    // fills it gets both. A system that overrides both spellings of one
+    // hook keeps the mutable one in update, exactly as before.
+    virtual void for_each_with(Entity &entity, Cs &...cs, const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemForEachBase *>(this)->for_each_with(
+                entity, cs..., dt);
+    }
     virtual void for_each_with(const Entity &, const Cs &...,
                                const float) const {}
-    virtual void for_each_with_derived(Entity &, Cs &..., const float) {}
+    virtual void for_each_with_derived(Entity &entity, Cs &...cs,
+                                       const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemForEachBase *>(this)
+                ->for_each_with_derived(entity, cs..., dt);
+    }
     virtual void for_each_with_derived(const Entity &, const Cs &...,
                                        const float) const {}
 };
 
 template<>
 struct SystemForEachBase<type_list<>> {
-    virtual void for_each_with(Entity &, const float) {}
+    virtual void for_each_with(Entity &entity, const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemForEachBase *>(this)->for_each_with(
+                entity, dt);
+    }
     virtual void for_each_with(const Entity &, const float) const {}
-    virtual void for_each_with_derived(Entity &, const float) {}
+    virtual void for_each_with_derived(Entity &entity, const float dt) {
+        if (detail::update_pass_depth > 0)
+            static_cast<const SystemForEachBase *>(this)
+                ->for_each_with_derived(entity, dt);
+    }
     virtual void for_each_with_derived(const Entity &, const float) const {}
 };
 
@@ -715,22 +808,39 @@ struct SystemManager {
     void run_update_list(std::vector<std::unique_ptr<SystemBase>> &list,
                          Entities &entities, const float dt,
                          SystemPhase phase, bool merge_after) {
+        detail::UpdatePassScope pass;
         for (auto &system : list) {
-            if (!system_group_enabled(system.get()) ||
-                !system->advance_lifecycle(dt))
-                continue;
-            ProfileScope profile_scope(system.get(), phase);
-            system->once(dt);
-            profile_scope.entity_count = run_system_over(
-                *system, entities, dt, EntityHelper::get_default_collection(),
-                false);
-            system->after(dt);
+            if (!system_group_enabled(system.get())) continue;
+            if (system->const_update) {
+                if (!system->advance_lifecycle_const(dt)) continue;
+                ProfileScope profile_scope(system.get(), phase);
+                // A const reference, not a cast: run_system_over is
+                // templated on the system, so it picks the const
+                // on_iteration and for_each overloads on its own.
+                const SystemBase &sys = *system;
+                sys.once(dt);
+                profile_scope.entity_count = run_system_over(
+                    sys, entities, dt,
+                    EntityHelper::get_default_collection(), false);
+                sys.after(dt);
+            } else {
+                if (!system->advance_lifecycle(dt)) continue;
+                ProfileScope profile_scope(system.get(), phase);
+                system->once(dt);
+                profile_scope.entity_count = run_system_over(
+                    *system, entities, dt,
+                    EntityHelper::get_default_collection(), false);
+                system->after(dt);
+            }
             if (merge_after) EntityHelper::merge_entity_arrays();
         }
     }
 
     void run_render_list(std::vector<std::unique_ptr<SystemBase>> &list,
                          Entities &entities, const float dt) {
+        // Render runs its own const pass below, so the mutable defaults
+        // must not forward here or a read-only system draws twice.
+        detail::SuspendUpdatePass pass;
         for (auto &system : list) {
             if (!system_group_enabled(system.get()) ||
                 !system->advance_lifecycle(dt))
@@ -814,6 +924,52 @@ struct SystemManager {
                          const std::function<void(float)> &cb,
                          std::string_view group = {}) {
         register_system(stage, std::make_unique<CallbackSystem>(cb), group);
+    }
+
+    // Run a system read-only in an update or fixed stage. The manager
+    // holds it as a const reference for the whole dispatch -- should_run,
+    // on_activate, once, the iteration hooks, for_each and after -- so no
+    // mutable hook can run, including one the system also overrides, and
+    // there's no const_cast anywhere. Groups, profiling and merging work
+    // as they do for any other system, because only the dispatch differs.
+    //
+    // Ordinary registration isn't a trap any more either: a System<> that
+    // only overrides the const hooks runs them in update and fixed, per
+    // hook. This spelling is for the stronger promise, and for a direct
+    // SystemBase subclass, whose pure mutable for_each has no default for
+    // the forwarding to live in. A const system that keeps its gate or its
+    // activation work in a mutable hook won't see it called; that's the
+    // promise, and those hooks have const twins.
+    void register_const_update_system(std::unique_ptr<SystemBase> system,
+                                      std::string_view group = {}) {
+        system->const_update = true;
+        if (group.empty())
+            register_update_system(std::move(system));
+        else
+            register_update_system(std::move(system), group);
+    }
+
+    void register_const_fixed_update_system(
+        std::unique_ptr<SystemBase> system, std::string_view group = {}) {
+        system->const_update = true;
+        if (group.empty())
+            register_fixed_update_system(std::move(system));
+        else
+            register_fixed_update_system(std::move(system), group);
+    }
+
+    // Update and fixed stages only. A render list already runs a const
+    // pass, and this change doesn't touch what render passes mean; in a
+    // release build a render stage here registers the system normally and
+    // the flag stays unread.
+    void register_const_system(Stage stage,
+                               std::unique_ptr<SystemBase> system,
+                               std::string_view group = {}) {
+        VALIDATE(stage == Stage::PreUpdate || stage == Stage::FixedUpdate ||
+                     stage == Stage::Update || stage == Stage::PostUpdate,
+                 "register_const_system is for update and fixed stages");
+        system->const_update = true;
+        register_system(stage, std::move(system), group);
     }
 
     void set_group_enabled(std::string_view group, bool enabled) {
