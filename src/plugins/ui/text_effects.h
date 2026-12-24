@@ -475,7 +475,7 @@ inline std::optional<Layer> upload(const std::vector<unsigned char> &rgba,
   if (width <= 0 || height <= 0 ||
       rgba.size() != static_cast<size_t>(width) * height * 4)
     return std::nullopt;
-  if (!text_raster::detail::claim(1))
+  if (!text_raster::detail::claim())
     return std::nullopt;
   Layer out;
   out.left = left;
@@ -597,10 +597,8 @@ inline Entry *find_entry(Font font, const std::string &text, float size,
   return nullptr;
 }
 
-inline Entry *entry_for(Font font, const std::string &text, float size,
-                        float spacing, float advance, float line_height) {
-  if (Entry *found = find_entry(font, text, size, spacing))
-    return found;
+inline Entry *create_entry(Font font, const std::string &text, float size,
+                           float spacing, float advance, float line_height) {
   const auto id = identity_for(font);
   if (!id)
     return nullptr;
@@ -757,9 +755,7 @@ struct RasterResult {
   bool allowance_refused = false;
 };
 
-// Handles this line would have to claim: every layer it needs that its
-// entry does not already hold at the right settings. A replacement
-// counts, because the old layer is retired, not freed, until next pass.
+// A replacement counts: the old layer stays retired until the next pass.
 inline size_t missing_handles(const Entry *e,
                               const std::optional<TextStroke> &stroke,
                               const TextEffects &effects) {
@@ -786,16 +782,12 @@ draw_raster_layers(Font font, const LineBox &box, const std::string &text,
                    const std::optional<TextStroke> &stroke,
                    const TextEffects &effects, float rotation,
                    float center_x, float center_y) {
-  // Asked before rasterising anything: a line past the allowance must
-  // cost a lookup, not a blur it then throws away every frame.
+  // Check before rasterising, so a refused line only costs a lookup.
   Entry *e = find_entry(font, text, size, spacing);
-  const size_t missing = missing_handles(e, stroke, effects);
-  if (!text_raster::detail::can_claim(missing)) {
-    text_raster::detail::note_refused(missing);
+  if (!text_raster::detail::admit(missing_handles(e, stroke, effects)))
     return {std::nullopt, true};
-  }
   if (!e)
-    e = entry_for(font, text, size, spacing, box.advance, box.line_height);
+    e = create_entry(font, text, size, spacing, box.advance, box.line_height);
   if (!e)
     return {};
   // Build everything before painting any of it, so a failed upload falls
@@ -887,9 +879,6 @@ inline int draw_plain_layers(Font font, Vector2Type position,
 inline void begin_frame() {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
   detail::release_retired();
-  // Both renderers already call this, and the stroke cache's own
-  // begin_frame had no caller in the tree: every stroked line a process
-  // ever evicted kept its handles for the life of the process.
   text_stroke::begin_frame();
 #endif
 }

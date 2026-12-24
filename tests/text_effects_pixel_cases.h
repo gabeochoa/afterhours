@@ -283,10 +283,7 @@ inline void check_renderer_agreement() {
   }
 }
 
-// Hanabi #672: 124 distinct blurred lines in one drawn frame exhausted
-// sokol's pools, because lines and bytes were budgeted and handles were
-// not. The same frame now spends at most the allowance and the rest of
-// the labels draw plain, still there.
+// 124 blurred lines was the frame that exhausted sokol's pools (#672).
 inline void check_handle_allowance() {
   text_effect::clear_cache();
   text_stroke::clear_cache();
@@ -317,17 +314,14 @@ inline void check_handle_allowance() {
           stats.allowance, stats.live, stats.retired, stats.refused);
   CHECK(stats.live + stats.retired <= stats.allowance);
   CHECK(stats.refused > 0);
-  // The last label is past the allowance and still painted, plain.
   const Ink last = find(
       frame, [](Color c) { return c.r > 180 && c.g > 180; }, 300, 540, 420,
       600);
   CHECK(last.count > 20);
 
-  // Retired handles are spent until the next pass, then they are not.
   text_effect::clear_cache();
   CHECK(text_raster::handle_stats().live == 0);
 
-  // The stroke cache drains beside effects, and shares the allowance.
   graphics::begin_frame();
   graphics::clear_background(Color{0, 0, 0, 255});
   for (int i = 0; i < 40; ++i)
@@ -341,7 +335,6 @@ inline void check_handle_allowance() {
   text_stroke::clear_cache();
   CHECK(text_raster::handle_stats().live == 0);
 
-  // One allowance between them: effects can spend what a stroke wanted.
   text_raster::set_handle_allowance(4);
   graphics::begin_frame();
   graphics::clear_background(Color{0, 0, 0, 255});

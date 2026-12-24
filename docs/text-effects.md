@@ -97,21 +97,17 @@ squeeze rebuilds nothing, because tints and placement aren't part of a cached
 texture. Changing the text, the blur, the gradient stops or the stroke
 thickness rebuilds that layer. The cache holds 64 lines or about 32 MB,
 whichever comes first, and textures let go of mid-frame wait for the next
-render pass.
-
-Lines and bytes were never the scarce thing, though. A blurred label is two
-GPU images, sokol's pools are fixed at 256, and 124 distinct blurred lines in
-one frame ran them dry. Effects and strokes now share one handle allowance —
-half the smallest sokol pool by default, the same 128 on raylib, retired
-handles counted as spent because they still hold their slots. A line past
-the allowance draws as plain copies rather than failing an image creation
-the app cannot see coming. `text_raster::handle_stats()` says what is held,
-live and retired, and `text_raster::set_handle_allowance()` moves the line
-for an app that knows its own texture count. Raster scale follows the display scale, so effected text is as
+render pass. Raster scale follows the display scale, so effected text is as
 crisp as the text around it, and a very long line gets a coarser raster
 instead of no effect. Text that changes every frame, like a timer, is the
 case to watch: it rasterises every frame, though only into a line-sized
 texture.
+
+Effects and strokes also share one GPU-handle allowance, half the smallest
+sokol pool by default and the same 128 on raylib, with retired handles
+counted until the next pass. A line past it draws as plain copies rather
+than failing an image creation. `text_raster::handle_stats()` reports what's
+held; `set_handle_allowance()` moves the limit.
 
 Effects are for labels. Text inputs and text areas don't inherit them,
 because a squeezed caret and selection model is a different job from display

@@ -1,21 +1,7 @@
 #pragma once
 
-// One handle allowance for every text raster cache.
-//
-// A blurred label is two GPU images -- mask and blur -- and neither cache
-// used to bound what one frame held: effects trimmed to 64 lines or 32MB
-// with retired handles parked until the next pass, the stroke cache kept
-// 32 and never drained its retired list at all, and nothing asked how
-// many image, view or sampler slots existed. Hanabi put a halo under
-// bare metadata and 124 distinct blurred lines in a drawn frame ran
-// sokol's 256-slot pools dry, sg_make_image failing on labels a few
-// dozen pixels wide (hanabi #672).
-//
-// Handles are the budget now, shared, with retired counted as spent
-// because they are: a texture queued against a draw still holds its
-// slots. Past the allowance a line draws as plain copies. A label losing
-// its blur is a picture; a label losing its image is a failure the app
-// cannot see coming.
+// Shared GPU-handle budget for the text raster caches; retired handles
+// still hold their slots until the next pass, so they count as spent.
 
 #include <algorithm>
 #include <cstddef>
@@ -24,27 +10,22 @@ namespace afterhours::ui::text_raster {
 
 struct HandleStats {
   size_t allowance = 0;
-  size_t live = 0;    // in a cache
-  size_t retired = 0; // let go of, waiting for the next render pass
-  size_t refused = 0; // claims past the allowance, since startup
+  size_t live = 0;
+  size_t retired = 0; // waiting for the next render pass
+  size_t refused = 0; // since startup
 };
 
 namespace detail {
 
 inline size_t default_allowance() {
 #if defined(AFTER_HOURS_SOKOL)
-  // A texture here is an image, a view and a sampler. Views keep sokol's
-  // own 256 because apply_pool_sizes does not raise them. Half the
-  // smallest pool is the text caches'; the rest is the app's, which is
-  // the reserve a cache that cannot see the app has to leave by default.
+  // Half the smallest pool (views keep sokol's 256); the rest is the app's.
   const size_t pools = std::min({static_cast<size_t>(AFTERHOURS_SG_IMAGE_POOL_SIZE),
                                  static_cast<size_t>(AFTERHOURS_SG_SAMPLER_POOL_SIZE),
                                  size_t{256}});
   return pools / 2;
 #else
-  // No fixed pool to derive from, so the same number sokol gets by
-  // default: a screen should not change its text by changing backend.
-  return 128;
+  return 128; // sokol's default, so text doesn't change by backend
 #endif
 }
 
@@ -60,22 +41,22 @@ inline Budget &budget() {
   return state;
 }
 
-inline bool can_claim(size_t handles) {
-  return budget().spent + handles <= budget().allowance;
+// Records the refusal when it says no.
+inline bool admit(size_t handles) {
+  if (budget().spent + handles <= budget().allowance)
+    return true;
+  budget().refused += handles;
+  return false;
 }
 
-inline bool claim(size_t handles = 1) {
-  if (!can_claim(handles)) {
-    budget().refused += handles;
+inline bool claim() {
+  if (!admit(1))
     return false;
-  }
-  budget().spent += handles;
+  budget().spent++;
   return true;
 }
 
-inline void note_refused(size_t handles) { budget().refused += handles; }
-
-inline void release(size_t handles = 1) {
+inline void release(size_t handles) {
   budget().spent -= std::min(handles, budget().spent);
 }
 
@@ -86,11 +67,24 @@ inline void release_retired(size_t handles) {
   release(handles);
 }
 
+// One claimed handle, released on destruction in whichever state it's in.
+struct Claim {
+  bool held = false;
+  bool retired = false;
+  ~Claim() {
+    if (!held) return;
+    if (retired) release_retired(1);
+    else release(1);
+  }
+  bool acquire() { return held = claim(); }
+  void retire() {
+    if (held && !retired) { retired = true; retire_one(); }
+  }
+};
+
 } // namespace detail
 
-// Textures the text caches may hold between them, live and retired
-// together. An app with few textures of its own can raise it; one with
-// many should lower it. Zero means no raster text at all, not unlimited.
+// Zero disables raster text; it doesn't mean unlimited.
 inline void set_handle_allowance(size_t handles) {
   detail::budget().allowance = handles;
 }

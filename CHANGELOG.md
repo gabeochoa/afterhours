@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Text raster caches share one handle allowance.** Blurred and stroked lines were budgeted by lines and bytes while sokol ran out of image slots; 124 blurred labels in a frame failed image creation. Half the smallest pool by default, retired handles counted, plain copies past the line, and `text_raster::handle_stats()` / `set_handle_allowance()` to see and move it. The stroke cache's retired list is drained each pass now, which nothing did before.
+- **Text raster caches share one handle allowance.** Past it, effected lines draw plain instead of exhausting sokol's image pools; `text_raster::handle_stats()` and `set_handle_allowance()` inspect and move it.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 
