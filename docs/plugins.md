@@ -271,11 +271,6 @@ Cleanup merges pending entities, releases resources while the level still exists
 
 Include `src/plugins/ui/session_reset.h` when a host switches screens or resolutions inside one graphics session. Capture the styling once the app has configured it, because that snapshot is the app's pristine state and no library default stands in for it.
 
-```cpp
-const auto pristine = ui::capture_ui_styling();
-// Later, between frames:
-ui::reset_ui_session<MyAction>({.styling = pristine,
-                                .on_reset = [] { my_singletons_reset(); }});
-```
+`ui::capture_ui_styling()` takes the snapshot, and `ui::reset_ui_session<MyAction>({.styling = pristine, .on_reset = ...})` applies it between frames.
 
 Every widget dies, along with focus, scroll, drag, modals, toasts, deferred work and the text caches. The root, loaded fonts, resolution and input singletons, and non-UI entities stay, so this composes with a resolution change instead of replacing `reset_for_new_session()`. App singletons and font faces an app wants dropped belong in `on_reset`.

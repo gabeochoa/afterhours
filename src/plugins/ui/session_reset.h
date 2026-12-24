@@ -20,9 +20,7 @@
 namespace afterhours {
 namespace ui {
 
-// The styling process globals, as one value. Capture it once the app has
-// configured its theme: that snapshot is the app's pristine state, which no
-// library default can stand in for.
+// Capture after configuring the theme; no library default stands in for it.
 struct UIStylingSnapshot {
   Theme theme;
   Theme app_default;
@@ -67,25 +65,14 @@ inline void restore_ui_styling(const UIStylingSnapshot &snapshot) {
 }
 
 struct UISessionReset {
-  // Without one, only the per-frame theme reverts to the app default;
-  // styling a screen overwrote in UIStylingDefaults or app_default stays.
+  // Without one, overwritten UIStylingDefaults/app_default stays.
   std::optional<UIStylingSnapshot> styling;
-  // App-owned state the library cannot know about: its own singletons,
-  // font faces it wants dropped or reloaded, inline objects, settings.
-  // Loaded fonts otherwise survive, which is what a host switching screens
-  // or resolutions inside one graphics session wants.
+  // App singletons and dropped fonts belong here; loaded fonts survive.
   std::function<void()> on_reset;
 };
 
-// Returns the UI to the state init_ui_plugin left, keeping the root and the
-// singletons on it. Returns false when there is no UI context to reset.
-//
-// Every widget in both collections dies, along with the call-site registry,
-// child links, scroll and drag state, the modal stack, toasts, the tooltip,
-// focus and pointer state, deferred work, and the text caches. Non-UI
-// entities, input and resolution singletons, loaded fonts, and the ECS
-// session itself stay put, so this composes with a resolution change rather
-// than replacing reset_for_new_session(). Call it between frames.
+// False with no UI context. Non-UI entities, singletons, fonts and the ECS stay.
+// Call it between frames; it doesn't replace reset_for_new_session().
 template <typename InputAction>
 bool reset_ui_session(const UISessionReset &options = {}) {
   auto &ui_coll = UICollectionHolder::get().collection;
@@ -128,8 +115,7 @@ bool reset_ui_session(const UISessionReset &options = {}) {
           entity->has<UIComponent>())
         entity->cleanup = true;
   }
-  // The root is shared by both collections in split mode; cleanup() on each
-  // is what the second-resolution crash taught us to order, not skip.
+  // Split mode shares the root: order both cleanups, don't skip one.
   default_coll.cleanup();
   ui_coll.cleanup();
 
@@ -173,5 +159,5 @@ bool reset_ui_session(const UISessionReset &options = {}) {
   return true;
 }
 
-} // namespace ui
-} // namespace afterhours
+}
+}
