@@ -38,9 +38,7 @@ struct HasTextAreaStateT : HasTextInputStateT<Storage> {
   // installed them -- so the measurement inputs live here, not in a capture.
   std::string render_font_name;
   float render_font_size = 0.f;
-  // The renderer's text inset for the line divs, refreshed with the font.
-  // The glyphs start this far inside the content origin, so the caret, the
-  // bands and a click all need it and none of them can see the theme.
+  // Listeners cannot see the theme, so the build publishes the inset.
   float render_text_inset_x = 0.f;
 
   HasTextAreaStateT() = default;

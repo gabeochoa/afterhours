@@ -263,10 +263,6 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   else
     field_label.explicit_text_color.reset();
 
-  // The one glyph origin (glyph_origin.h): the renderer draws this label
-  // the resolved inset inside the box its text_x_offset shifted, and the
-  // caret, the band, the scroll decision and the click listener all read
-  // that number rather than rebuilding it from a hard-coded margin.
   const Vector2Type text_inset =
       resolve_text_inset(ctx.theme, field_label.text_inset);
   float pad_w = field_entity.template get<UIComponent>().computed_padd[Axis::left];
@@ -283,8 +279,6 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
                            : UIComponent::DEFAULT_FONT;
       // Height-derived only as a fallback: an explicit size otherwise gets
       // silently replaced, and a tall field renders text that overflows it.
-      // field_h is resolved pixels, so it is divided by the scale adaptive
-      // layout will multiply pixels() by, here and for the padding below.
       const Size fs = config.font_size_explicitly_set
                           ? config.font_size
                           : pixels(field_h * 0.5f / scale);
@@ -322,7 +316,6 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       state.selection_anchor = 0;
       state.cursor_position = state.text_size();
       reset_blink(state);
-      // The caret the scroll is decided against is the one about to draw.
       display_cursor_pos =
           config.mask_char ? codepoint_index_for_byte_offset(
                                  state.text(), state.cursor_position)
@@ -338,9 +331,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
         Border::all(focus_color, pixels(2.0f));
   }
 
-  // Geometry, then the label offset. The scroll used to move after the
-  // offset was written, so a keystroke that scrolled the field showed the
-  // text a frame behind the caret that scrolled it.
+  // Scroll is decided before the label offset below is final.
   auto &field_cmp = field_entity.template get<UIComponent>();
   const float field_scale = resolved_scale(field_cmp, ctx.theme);
   auto font_manager = EntityHelper::get_singleton_cmp<FontManager>();
@@ -363,12 +354,13 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
                         std::string(t).c_str(), actual_font_size, spacing)
         .x;
   };
-  const size_t caret_byte = std::min(display_cursor_pos, display_text.size());
-  const float caret_advance =
-      measure(std::string_view(display_text).substr(0, caret_byte));
+  const auto advance = [&](size_t byte) {
+    return measure(std::string_view(display_text).substr(
+        0, std::min(byte, display_text.size())));
+  };
+  const float caret_advance = advance(display_cursor_pos);
 
   field_label.text_x_offset = pad_w - text_inset.x - state.scroll_offset_x;
-  // Byte 0, in the content coordinates an absolute child is laid out in.
   float glyphs_x = field_label.text_x_offset + text_inset.x -
                    field_cmp.computed_padd[Axis::left];
   if (font_manager) {
@@ -393,8 +385,6 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
       const RectangleType field_rect = field_cmp.rect();
       // Measuring to place the caret, not drawing -- and a field that has
       // scrolled its content is meant to overflow, so no overflow report.
-      // The inset is the renderer's own margin, so the top this answers is
-      // the top the glyphs get.
       const TextPositionResult text_pos = position_text_ex(
           *font_manager,
           display_text.empty() ? " " : display_text.c_str(), field_rect,
@@ -414,10 +404,8 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
         from = codepoint_index_for_byte_offset(state.text(), from);
         to = codepoint_index_for_byte_offset(state.text(), to);
       }
-      const float x1 = glyphs_x + measure(std::string_view(display_text).substr(
-                                      0, std::min(from, display_text.size())));
-      const float x2 = glyphs_x + measure(std::string_view(display_text).substr(
-                                      0, std::min(to, display_text.size())));
+      const float x1 = glyphs_x + advance(from);
+      const float x2 = glyphs_x + advance(to);
       // Distinct translucent tint, NOT theme.accent (which can equal the text
       // color, e.g. amber-on-amber, making selected text unreadable).
       auto &band = div(ctx, mk(field_entity, 1),
@@ -492,10 +480,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
                                       theme.ui_scale, theme.text_scale);
 
         RectangleType fr = cmp.rect();
-        // The glyphs start at the label's offset plus the renderer's inset,
-        // scroll already inside that offset. Read both off the field as
-        // built, so a click on a glyph edge is that byte at any window size
-        // or ui scale.
+        // Label offset already includes scroll; glyphs add the inset.
         const Theme &field_theme =
             ent.has<HasThemeSnapshot>() ? ent.get<HasThemeSnapshot>().theme
                                         : ctx.theme;

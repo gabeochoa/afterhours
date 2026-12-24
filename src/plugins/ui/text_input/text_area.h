@@ -44,9 +44,6 @@ inline Vector2Type field_local_point(const UIComponent &cmp,
                                      const HasTextAreaState &s,
                                      Vector2Type mouse) {
   const RectangleType fr = cmp.rect();
-  // Glyph space, not content space: the line divs sit at the content
-  // origin and their glyphs take the inset, so a point measured only
-  // against the padding is the inset to the right of the byte under it.
   return Vector2Type{mouse.x - fr.x - cmp.computed_padd[Axis::left] -
                          s.render_text_inset_x,
                      mouse.y - fr.y - cmp.computed_padd[Axis::top] +
@@ -288,9 +285,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   const uint64_t measure_key = TextMeasureCache::compute_hash(
       std::format("{}", measure_memo::generation()), font_name,
       resolved_font_size, 1.f);
-  // The padding is already out of viewport_width; the inset the renderer
-  // reserves inside each line div is not, and wrapping to the wider number
-  // breaks a line somewhere other than where it is painted.
+  // Viewport excludes padding, but not the inset inside each line div.
   const float wrap_width =
       (config.text_area_word_wrap && !config.text_area_single_line)
           ? std::max(0.f, viewport_width - 2.f * text_inset.x)
@@ -368,6 +363,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   const bool show_placeholder =
       display_text.empty() && !config.placeholder.empty();
 
+  const float field_scale = resolved_scale(field_cmp, ctx.theme);
   // Render each visible line as a separate div with fixed height
   // This prevents auto-scaling which would make text fill the entire container
   for (size_t i = first_visible_line;
@@ -379,10 +375,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         placeholder_row ? config.placeholder
                         : (row.empty() ? " " : row); // Space prevents zero-height
 
-    const float row_scale =
-        field_cmp.resolved_scaling_mode == ScalingMode::Adaptive
-            ? ctx.theme.ui_scale
-            : 1.f;
     ComponentConfig line_config;
     if (config.text_inset.has_value())
       line_config.with_text_inset(config.text_inset->x, config.text_inset->y);
@@ -391,7 +383,7 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
             .with_label(line_text)
             .with_scaling_mode(field_cmp.resolved_scaling_mode)
             .with_size(ComponentSize{percent(1.f),
-                                     pixels(line_height / row_scale)})
+                                     pixels(line_height / field_scale)})
             .with_font(config.font_name == UIComponent::UNSET_FONT
                            ? UIComponent::DEFAULT_FONT
                            : config.font_name,
@@ -402,23 +394,15 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                                         : config.custom_text_color.value_or(
                                               ctx.theme.font))
             .with_alignment(TextAlignment::Left)
-            // Resolved pixels, divided by what adaptive layout
-            // will multiply them by, as the height above is.
             .with_translate(0.f, -std::fmod(state.scroll_offset_y, line_height) /
-                                     row_scale)
+                                     field_scale)
             .with_skip_tabbing(true)
             .with_render_layer(config.render_layer + 2)
             .with_debug_name(placeholder_row ? "text_area_placeholder"
                                              : "text_area_line"));
   }
 
-  // Selection highlight: one band per visual row the range touches, so a
-  // selection across a wrapped paragraph reads as a block rather than a
-  // single rect spanning rows it does not cover. Content coordinates: the
-  // line divs already sit at the content origin, so the only thing between
-  // it and the glyphs is the inset. The padding used to be added here as
-  // well, which layout had already applied.
-  const float field_scale = resolved_scale(field_cmp, ctx.theme);
+  // One selection band per visual row, in content coordinates.
   if (state.is_focused && state.has_selection()) {
     // Distinct translucent tint rather than theme.accent, which can equal the
     // text colour and make the selected text unreadable.
@@ -451,16 +435,13 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
     }
   }
 
-  // Render cursor when focused, centred in its line and on its glyph edge.
   if (state.is_focused) {
     const bool show_cursor =
         update_blink(state, ctx.dt > 0.f ? ctx.dt : (1.f / 60.f));
     const float cursor_height =
         std::max(line_height * 0.8f, 12.f * field_scale);
     float cursor_x = text_inset.x;
-    // Measured through the same line_width the wrap used, so the caret lands
-    // on the break the text actually took. No clamp at the field's right
-    // edge: the field clips, and a clamped caret is a caret off its glyph.
+    // Same line_width as the wrap; no right-edge clamp, the field clips.
     if (cursor_row >= first_visible_line) {
       const std::string row_text =
           state.layout_cache.line_text(display_text, cursor_row);

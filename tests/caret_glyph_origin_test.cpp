@@ -1,13 +1,5 @@
-// One glyph origin per field, hanabi #644, measured the way Hanabi measured
-// the bug: capture a frame, read the text call for the line the caret is on
-// and the rectangle call for the caret, and compare against that origin
-// plus the prefix advance in the face the line drew in. A test that
-// re-derived the renderer's arithmetic would agree with the widget exactly
-// where the widget was wrong.
-//
-// 800x600 on purpose: the text area's padding is a share of the window
-// (w1280(6) is 3.75px here) and the inset is 5, so they do not cancel
-// sideways the way they did in the suite that missed this.
+// Compared against captured draw calls, not re-derived renderer arithmetic.
+// At 800x600 the area padding and inset do not cancel.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/graphics.h>
@@ -41,8 +33,7 @@ struct Scene {
   float scale = 1.f;
   Scene() {
     fonts();
-    // The harness measures chars * size * 0.5; the renderer draws a real
-    // face. A caret test has to have one face, so the cache gets it.
+    // One real face for measuring and drawing.
     if (auto *cache = EntityHelper::get_singleton_cmp<TextMeasureCache>()) {
       cache->set_measure_function(
           [](std::string_view text, std::string_view font_name, float size,
@@ -81,9 +72,7 @@ struct Scene {
   }
 };
 
-// The fill a widget painted, rounded or not: which of the two the
-// renderer picks for a 2px bar is not the claim.
-const capture::DrawnCall *call_for(EntityID id, const char *) {
+const capture::DrawnCall *call_for(EntityID id) {
   for (const auto &c : capture::calls())
     if (c.entity_id == id &&
         (c.op == "rectangle" || c.op == "rectangle_rounded"))
@@ -179,8 +168,8 @@ TEST(a_search_caret_and_band_sit_on_the_glyphs) {
     Entity *band = f.s.find("selection");
     CHECK(text && caret && band);
     if (!text || !caret || !band) continue;
-    const auto *caret_call = call_for(caret->id, "rectangle");
-    const auto *band_call = call_for(band->id, "rectangle");
+    const auto *caret_call = call_for(caret->id);
+    const auto *band_call = call_for(band->id);
     CHECK(caret_call && band_call);
     if (!caret_call || !band_call) continue;
     const float fs = text->rect.height;
@@ -206,14 +195,13 @@ TEST(a_composer_caret_and_band_sit_on_their_line) {
   Entity *band = f.s.find("text_area_selection");
   CHECK(text && caret && band);
   if (!text || !caret || !band) return;
-  const auto *caret_call = call_for(caret->id, "rectangle");
-  const auto *band_call = call_for(band->id, "rectangle");
+  const auto *caret_call = call_for(caret->id);
+  const auto *band_call = call_for(band->id);
   CHECK(caret_call && band_call);
   if (!caret_call || !band_call) return;
   const float fs = text->rect.height;
   check_near(caret_call->rect.x, text->rect.x + advance("iiiii", fs),
              "area caret x");
-  // Centred in the same line the glyphs are centred in.
   check_near(caret_call->rect.y + caret_call->rect.height / 2.f,
              text->rect.y + text->rect.height / 2.f, "area caret centre");
   check_near(band_call->rect.x, text->rect.x + advance("ii", fs),
@@ -267,7 +255,7 @@ TEST(the_scroll_is_decided_before_the_label_is_written) {
   Entity *field = f.s.find("text_input_field");
   CHECK(text && caret && field);
   if (!text || !caret || !field) return;
-  const auto *caret_call = call_for(caret->id, "rectangle");
+  const auto *caret_call = call_for(caret->id);
   CHECK(caret_call != nullptr);
   if (!caret_call) return;
   const RectangleType fr = field->get<UIComponent>().rect();
@@ -277,7 +265,6 @@ TEST(the_scroll_is_decided_before_the_label_is_written) {
   CHECK(caret_call->rect.x <= fr.x + fr.width);
   CHECK(f.state().scroll_offset_x > 0.f);
 
-  // A short query replacing a long one comes back to the start.
   f.value = "hi";
   f.emit();
   CHECK(f.state().scroll_offset_x == 0.f);
@@ -304,7 +291,7 @@ TEST(a_scaled_field_keeps_its_caret) {
   Entity *caret = f.s.find("text_area_cursor");
   CHECK(text && caret);
   if (!text || !caret) return;
-  const auto *caret_call = call_for(caret->id, "rectangle");
+  const auto *caret_call = call_for(caret->id);
   CHECK(caret_call != nullptr);
   if (!caret_call) return;
   std::printf("  2x: glyphs %.1f,%.1f caret %.1f,%.1f %.1fx%.1f fs %.1f\n",
@@ -315,7 +302,6 @@ TEST(a_scaled_field_keeps_its_caret) {
              text->rect.x + advance("iiiii", text->rect.height), "2x caret x");
   check_near(caret_call->rect.y + caret_call->rect.height / 2.f,
              text->rect.y + text->rect.height / 2.f, "2x caret centre");
-  // A line tall, not two.
   CHECK(caret_call->rect.height <= f.state().area_config.line_height);
 }
 
