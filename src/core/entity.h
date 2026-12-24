@@ -249,10 +249,7 @@ struct Entity {
 #endif
 
     auto component = std::make_unique<T>(std::forward<TArgs>(args)...);
-    // A component that has to be findable by something other than its type
-    // -- a debug name, say -- cannot index itself from its constructor: it
-    // does not know whose it is. Opt in by spelling on_attached(EntityID);
-    // everything else pays nothing.
+    // Opt-in: a component that indexes itself doesn't know its owner yet.
     if constexpr (requires { component->on_attached(id); }) {
       component->on_attached(id);
     }

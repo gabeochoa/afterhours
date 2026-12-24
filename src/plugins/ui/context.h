@@ -84,46 +84,37 @@ static inline bool is_mouse_inside(const input::MousePosition &mouse_pos,
          mouse_pos.y >= rect.y && mouse_pos.y <= rect.y + rect.height;
 }
 
-// The entities in the UI collection answering to a debug name, from the
-// index UIComponentDebug maintains -- a bucket, not a walk of every entity
-// with a string compare each, which is what an out-of-tree driver calling
-// this per frame used to pay inside the frame it was measuring.
-//
-// Names are not unique, so this is all of them, in the order they took the
-// name. Each is verified against its current name, so an entity renamed by
-// writing name_value directly is left out rather than returned under a name
-// it no longer carries; it is not found under the new one either, which is
-// what set() is for. Entities awaiting cleanup are still in the collection
-// and still here. A name in the default collection -- a toast -- is not:
-// this is the UI collection, as the walk it replaces was.
+namespace detail {
+// Verify identity and current name: a pooled shell, or a direct name_value
+// write that bypassed the index, shouldn't answer to this name.
+inline Entity *debug_name_entity(const DebugNameEntry &entry,
+                                 std::string_view name) {
+  OptEntity entity =
+      UICollectionHolder::get().collection.getEntityForID(entry.id);
+  if (!entity.valid() || !entity.asE().has<UIComponentDebug>() ||
+      &entity.asE().get<UIComponentDebug>() != entry.component ||
+      entity.asE().get<UIComponentDebug>().name() != name)
+    return nullptr;
+  return &entity.asE();
+}
+} // namespace detail
+
+// UI collection only, as the walk this replaces was. Names aren't unique, so
+// this returns all of them; find_by_debug_name can't tell you that.
 inline RefEntities entities_by_debug_name(std::string_view name) {
   RefEntities out;
-  for (const auto &entry : detail::debug_name_entries(name)) {
-    OptEntity entity =
-        UICollectionHolder::get().collection.getEntityForID(entry.id);
-    if (entity.valid() && entity.asE().has<UIComponentDebug>() &&
-        &entity.asE().get<UIComponentDebug>() == entry.component &&
-        entity.asE().get<UIComponentDebug>().name() == name)
-      out.push_back(entity.asE());
-  }
+  for (const auto &entry : detail::debug_name_entries(name))
+    if (Entity *entity = detail::debug_name_entity(entry, name))
+      out.push_back(*entity);
   return out;
 }
 
-// The first entity answering to a name, or nullptr. For a driver that knows
-// the name is unique on its screen; entities_by_debug_name is the one that
-// can tell it is not.
 inline Entity *find_by_debug_name(std::string_view name) {
-  for (const auto &entry : detail::debug_name_entries(name)) {
-    OptEntity entity =
-        UICollectionHolder::get().collection.getEntityForID(entry.id);
-    if (entity.valid() && entity.asE().has<UIComponentDebug>() &&
-        &entity.asE().get<UIComponentDebug>() == entry.component &&
-        entity.asE().get<UIComponentDebug>().name() == name)
-      return &entity.asE();
-  }
+  for (const auto &entry : detail::debug_name_entries(name))
+    if (Entity *entity = detail::debug_name_entity(entry, name))
+      return entity;
   return nullptr;
 }
-
 struct RenderInfo {
   EntityID id;
   int layer = 0;

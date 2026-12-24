@@ -101,9 +101,6 @@ inline RefEntities resolve_ui_candidates(
     const std::string &needle, EntityID scope, UIMatchKind kind,
     UIVisibility vis,
     const std::function<bool(Entity &)> &extra = nullptr) {
-  // A debug name is indexed, so it starts from its bucket. Text has no index
-  // and still walks, which is the honest cost of matching a label nobody
-  // named.
   // TODO: make kind/visibility first-class query modifiers (whereRendered/whereClickable?) instead of hand-rolled predicates here.
   const RefEntities matched =
       kind == UIMatchKind::DebugName
@@ -129,14 +126,13 @@ inline RefEntities resolve_ui_candidates(
       continue;
     if (scope != -1 && !is_within_scope(e, scope))
       continue;
-    const bool rendered = e.get<ui::UIComponent>().was_rendered_to_screen;
-    if (vis == UIVisibility::Rendered && !rendered)
+    if (vis != UIVisibility::Any &&
+        !e.get<ui::UIComponent>().was_rendered_to_screen)
       continue;
     if (vis == UIVisibility::RenderedPartiallyVisible &&
-        !(rendered && is_partially_visible(e)))
+        !is_partially_visible(e))
       continue;
-    if (vis == UIVisibility::Clickable &&
-        !(rendered && visible_center(e).has_value()))
+    if (vis == UIVisibility::Clickable && !visible_center(e).has_value())
       continue;
     if (extra && !extra(e)) continue;
     out.push_back(e);
@@ -180,9 +176,7 @@ struct ScopeOutcome {
 };
 inline ScopeOutcome resolve_scope_entity(const std::string &scope_name) {
   ScopeOutcome out;
-  // By name(), where this used to read name_value: a widget set to unknown
-  // kept its old string there, and a scope could still find it by a name it
-  // no longer had.
+  // name(), not name_value: an unknown widget kept its old string there.
   for (Entity &e : ui::entities_by_debug_name(scope_name)) {
     out.id = e.id;
     out.count++;

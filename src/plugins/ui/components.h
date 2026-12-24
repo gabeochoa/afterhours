@@ -51,24 +51,11 @@ constexpr Degrees degrees(float v) { return Degrees(v); }
 struct UIComponentDebug;
 
 namespace detail {
-// Debug name -> the entities carrying it, in the order they took it.
-//
-// Names are not unique -- the same code rendered in two panes names two
-// widgets alike, which is why e2e has scopes and ambiguity -- so this is a
-// multimap of buckets, not a name-to-entity map. Maintained by
-// UIComponentDebug itself on attach, rename and destruction, which are the
-// only ways a name changes through the API; writing name_value directly
-// bypasses it, and a lookup verifies the current name rather than returning
-// an entity that no longer answers to it.
-//
-// An entry names the component as well as the entity. cleanup() pools an
-// entity with its components still on it and frees its id at once, so an id
-// can belong to a live widget while a pooled shell still claims its name:
-// by id alone that is the same widget twice, and recycling the shell would
-// unindex the live one.
-//
-// Leaked on purpose: permanent entities outlive any destruction order this
-// could be given, and their components unindex themselves on the way out.
+// Name -> entities carrying it, in the order they took it; names aren't
+// unique. Entries also name the component, because cleanup() pools a shell
+// with its components on and frees its id at once, so an id alone can put a
+// live widget in its bucket twice. Leaked on purpose: permanent entities
+// outlive any destruction order this could be given.
 struct DebugNameEntry {
   EntityID id;
   const UIComponentDebug *component;
@@ -79,11 +66,10 @@ struct DebugNameHash {
     return std::hash<std::string_view>{}(name);
   }
 };
-inline std::unordered_map<std::string, std::vector<DebugNameEntry>, DebugNameHash,
-                          std::equal_to<>> &
-debug_name_index() {
-  static auto *index = new std::unordered_map<
-      std::string, std::vector<DebugNameEntry>, DebugNameHash, std::equal_to<>>;
+using DebugNameIndex = std::unordered_map<std::string,
+    std::vector<DebugNameEntry>, DebugNameHash, std::equal_to<>>;
+inline DebugNameIndex &debug_name_index() {
+  static auto *index = new DebugNameIndex;
   return *index;
 }
 inline void index_debug_name(const std::string &name, EntityID id,
@@ -102,13 +88,10 @@ inline void unindex_debug_name(const std::string &name,
                                 return entry.component == component;
                               }),
                bucket.end());
-  // Auto-derived names carry label text, so an empty bucket kept is a string
-  // kept for every label the app has ever shown.
-  if (bucket.empty())
+  if (bucket.empty()) // auto-derived names would keep every label ever shown
     index.erase(it);
 }
-// A copy: a caller filtering candidates may build UI, and building UI
-// renames things.
+// A copy, because filtering candidates may build UI and rename things.
 inline std::vector<DebugNameEntry> debug_name_entries(std::string_view name) {
   const auto &index = debug_name_index();
   auto it = index.find(name);
@@ -124,14 +107,12 @@ struct UIComponentDebug : BaseComponent {
   } type;
 
   std::string name_value;
-  // Whose name this is, stamped on attach. -1 until then, and for a
-  // component somebody made outside an entity.
   EntityID owner = -1;
 
   UIComponentDebug(Type type_) : type(type_) {}
   UIComponentDebug(const std::string &name_)
       : type(Type::custom), name_value(name_) {}
-  // Indexed by identity, so a copy would be a second claim on one entity.
+  // Indexed by identity; a copy would claim the entity twice.
   UIComponentDebug(const UIComponentDebug &) = delete;
   UIComponentDebug &operator=(const UIComponentDebug &) = delete;
   UIComponentDebug(UIComponentDebug &&) = delete;
@@ -153,8 +134,7 @@ struct UIComponentDebug : BaseComponent {
       rename([&] { type = Type::unknown; });
       return;
     }
-    // init_component re-asserts the name every frame, so the common case
-    // has to cost a compare and nothing else.
+    // init_component re-asserts names every frame; that costs a compare.
     if (type == Type::custom && name_value == name_)
       return;
     rename([&] {
