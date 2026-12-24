@@ -308,8 +308,6 @@ inline RouteState &route_state() {
   return state;
 }
 
-// While a shader load is listening, the compiler lines raylib traces. It
-// returns a fallback program and no message at all otherwise.
 inline std::string *&log_capture() {
   static std::string *capture = nullptr;
   return capture;
@@ -677,8 +675,7 @@ struct RaylibPlatformAPI {
         desc.vertex && *desc.vertex ? desc.vertex : nullptr, desc.fragment);
     backend_log_detail::log_capture() = nullptr;
     if (!is_shader_valid(shader)) {
-      // Raylib hands back its default program for a link failure. Unloading
-      // that would unload the default, so only a program of our own goes.
+      // Raylib returns its default program on link failure; never unload that.
       if (shader.id != 0 && shader.id != raylib::rlGetShaderIdDefault())
         raylib::UnloadShader(shader);
       return fail(compiler.empty()

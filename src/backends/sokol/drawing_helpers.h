@@ -107,10 +107,7 @@ inline void draw_text(const char *content, const float x, const float y,
 }
 
 inline void draw_rectangle(const RectangleType rect, const Color color) {
-  // A user fragment program in shader mode runs on this quad, the way the
-  // same two calls read on raylib. Only the rectangle: sokol_gl's other
-  // geometry is its own shader's, and pretending otherwise would paint a
-  // circle the app's program never saw.
+  // Shader mode covers rectangles only; other sokol_gl geometry keeps its shader.
   if (const std::uint32_t active = graphics::metal_detail::g_active_shader_id) {
     auto it = graphics::metal_detail::g_shaders.find(active);
     if (it != graphics::metal_detail::g_shaders.end() && it->second.user()) {
@@ -777,10 +774,6 @@ inline void begin_shader_mode(graphics::ShaderType &shader) { graphics::begin_sh
 inline void end_shader_mode() { graphics::end_shader_mode(); }
 
 inline void begin_scissor_mode(int x, int y, int w, int h) {
-  // Scissor operates in framebuffer pixels; scale logical coords by the
-  // active target's own ratio, which is the DPI in a window and the
-  // supersample factor in a render texture. The screen's DPI scaled a
-  // supersampled target's scissor by one and clipped the wrong quarter.
   const auto &pass = graphics::metal_detail::g_active_pass;
   const float sx = pass.valid && pass.logical_w > 0.f
                        ? static_cast<float>(pass.physical_w) / pass.logical_w
@@ -797,8 +790,6 @@ inline void begin_scissor_mode(int x, int y, int w, int h) {
 }
 
 inline void end_scissor_mode() {
-  // Reset scissor to the whole active target, which in texture mode may be
-  // larger than the screen.
   graphics::metal_detail::g_pass_scissor.reset();
   const auto &pass = graphics::metal_detail::g_active_pass;
   sgl_scissor_rect(0, 0,
@@ -1598,7 +1589,7 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
     graphics::metal_detail::g_active_pass = graphics::metal_detail::ActivePass{
         static_cast<float>(rt.width / s), static_cast<float>(rt.height / s),
         rt.width, rt.height, cdesc.pixel_format, ddesc.pixel_format,
-        cdesc.sample_count, rt.sgl_ctx_id, true};
+        cdesc.sample_count, true};
   }
   graphics::metal_detail::begin_pass_layers();
 
@@ -1738,8 +1729,6 @@ fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
     }
     state.ready = true;
   }
-  // Beside sokol_gl's list, in paint order: flushing that list here would
-  // repaint it at pass end and lose whatever was recorded after the quad.
   const sg_pipeline pip = state.pip;
   const auto pass = graphics::metal_detail::g_active_pass;
   const auto scissor = graphics::metal_detail::g_pass_scissor;
@@ -1761,9 +1750,7 @@ fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
 
 namespace metal_shader_detail {
 
-// One pipeline per blend state and target. A shader drawn into the window
-// and then into a supersampled capture needs both, and sokol would refuse
-// the first in the second pass rather than degrade it.
+// Pipelines are per blend/target: sokol refuses a swapchain pipeline in an MSAA pass.
 inline sg_pipeline pipeline_for(graphics::metal_detail::ShaderRecord &rec,
                                 const graphics::metal_detail::ActivePass &pass,
                                 blend::Mode mode,
@@ -1825,28 +1812,18 @@ inline bool draw_quad(graphics::ShaderType &shader, RectangleType rect,
       pipeline_for(it->second, pass, blend::current(), blend::current_separate());
   if (!pip.id)
     return false;
-  graphics::metal_detail::ShaderQuadParams params{};
-  params.color[0] = tint.r / 255.f;
-  params.color[1] = tint.g / 255.f;
-  params.color[2] = tint.b / 255.f;
-  params.color[3] = tint.a / 255.f;
-  params.rect_pos[0] = rect.x;
-  params.rect_pos[1] = rect.y;
-  params.rect_size[0] = rect.width;
-  params.rect_size[1] = rect.height;
-  params.target_size[0] = pass.logical_w;
-  params.target_size[1] = pass.logical_h;
-  params.uv_pos[0] = uv_x;
-  params.uv_pos[1] = uv_y;
-  params.uv_size[0] = uv_w;
-  params.uv_size[1] = uv_h;
+  const graphics::metal_detail::ShaderQuadParams params{
+      {tint.r / 255.f, tint.g / 255.f, tint.b / 255.f, tint.a / 255.f},
+      {rect.x, rect.y},
+      {rect.width, rect.height},
+      {pass.logical_w, pass.logical_h},
+      {uv_x, uv_y},
+      {uv_w, uv_h}};
   const auto scissor = graphics::metal_detail::g_pass_scissor;
   const std::uint32_t id = shader.id;
   capture::record("shader_rect", rect, tint);
   graphics::metal_detail::queue_direct_draw(
       [id, pip, pass, scissor, params, view, sampler] {
-        // Unloaded between the draw and the pass flush: its pipeline is
-        // gone with it, so the quad is too.
         if (!graphics::metal_detail::g_shaders.contains(id))
           return;
         graphics::metal_detail::apply_pass_viewport(pass, scissor);
@@ -1865,8 +1842,6 @@ inline bool draw_quad(graphics::ShaderType &shader, RectangleType rect,
 
 } // namespace metal_shader_detail
 
-// The quad a user fragment program runs on (shader_source.h), in pass
-// coordinates, under the scissor and blend mode in force, in paint order.
 inline bool draw_shader_rect(graphics::ShaderType &shader, RectangleType rect,
                              Color tint) {
   return metal_shader_detail::draw_quad(shader, rect, 0.f, 0.f, 1.f, 1.f,
@@ -2035,11 +2010,7 @@ extern "C" int vulkan_capture_render_texture_png_to_memory(
     uint8_t **out_data, int *out_size);
 #endif
 
-// A readback blit waits for the GPU, and sokol enqueues its command buffer
-// at the first pass: an uncommitted buffer ahead of the blit on the same
-// queue is a wait that never ends, not a stale picture. Every capture
-// commits a finished pass first; the file spelling used not to, and hung
-// the first caller who captured a texture it had just drawn.
+// A readback blit deadlocks behind sokol's uncommitted command buffer.
 inline void commit_before_readback() {
   if (!graphics::metal_detail::g_pass_active &&
       graphics::metal_detail::g_frame_dirty) {

@@ -640,8 +640,7 @@ inline bool draw_quad(graphics::ShaderType &shader, RectangleType rect,
     return false;
   capture::record("shader_rect", rect, tint);
   raylib::BeginShaderMode(shader);
-  // The shapes texture when nothing is sampled, as draw_quad does: bare
-  // vertices sample whatever the last draw bound.
+  // Bare vertices would sample the last bound texture; use the shapes one.
   raylib::rlSetTexture(texture_id ? texture_id
                                   : raylib::GetShapesTexture().id);
   raylib::rlBegin(RL_QUADS);
@@ -661,7 +660,6 @@ inline bool draw_quad(graphics::ShaderType &shader, RectangleType rect,
 }
 } // namespace raylib_shader_detail
 
-// The quad a user fragment program runs on (shader_source.h).
 inline bool draw_shader_rect(graphics::ShaderType &shader, RectangleType rect,
                              Color tint) {
   return raylib_shader_detail::draw_quad(shader, rect, 0.f, 0.f, 1.f, 1.f,

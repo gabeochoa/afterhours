@@ -1,16 +1,5 @@
-// A fragment program the app wrote, on both backends from one source:
-// MSL against the library's quad on sokol, GLSL on raylib. The checks are
-// pixels, because the interesting failures are all silent ones -- a quad
-// that lands in the wrong place, a scissor that does not apply to a draw
-// issued beside sokol_gl's list, a layer repainted over the shader, a
-// blend mode the pipeline never heard of, and a compiler message thrown
-// away on the way to {0}.
-//
-// AH_SHOT_DIR=<dir> also writes the procedural backdrop the PR shows.
-
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -57,21 +46,6 @@ fragment float4 _main(AfterhoursFragmentIn in [[stage_in]]) {
   return this_is_not_a_colour;
 }
 )";
-static const char *kAurora = R"(
-fragment float4 _main(AfterhoursFragmentIn in [[stage_in]]) {
-  float2 p = in.uv;
-  float wave = sin(p.x * 9.0 + sin(p.y * 5.0) * 1.7) * 0.5 + 0.5;
-  float wave2 = sin((p.x + p.y) * 13.0 - 2.0) * 0.5 + 0.5;
-  float glow = exp(-4.5 * distance(p, float2(0.72, 0.24)));
-  float3 deep = float3(0.035, 0.06, 0.14);
-  float3 teal = float3(0.05, 0.55, 0.48);
-  float3 violet = float3(0.38, 0.18, 0.68);
-  float3 c = mix(deep, teal, pow(wave, 2.4) * (1.0 - p.y));
-  c = mix(c, violet, pow(wave2, 3.0) * 0.65);
-  c += float3(0.95, 0.62, 0.28) * glow * 0.55;
-  return float4(c, 1.0);
-}
-)";
 #else
 static constexpr g::ShaderDialect kDialect = g::ShaderDialect::Glsl;
 static const char *kGradient = R"(#version 330
@@ -90,20 +64,6 @@ void main() { vec4 c = texture(texture0, fragTexCoord);
 static const char *kBroken = R"(#version 330
 out vec4 finalColor;
 void main() { finalColor = this_is_not_a_colour; }
-)";
-static const char *kAurora = R"(#version 330
-in vec2 fragTexCoord; out vec4 finalColor;
-void main() {
-  vec2 p = fragTexCoord;
-  float wave = sin(p.x * 9.0 + sin(p.y * 5.0) * 1.7) * 0.5 + 0.5;
-  float wave2 = sin((p.x + p.y) * 13.0 - 2.0) * 0.5 + 0.5;
-  float glow = exp(-4.5 * distance(p, vec2(0.72, 0.24)));
-  vec3 c = mix(vec3(0.035, 0.06, 0.14), vec3(0.05, 0.55, 0.48),
-               pow(wave, 2.4) * (1.0 - p.y));
-  c = mix(c, vec3(0.38, 0.18, 0.68), pow(wave2, 3.0) * 0.65);
-  c += vec3(0.95, 0.62, 0.28) * glow * 0.55;
-  finalColor = vec4(c, 1.0);
-}
 )";
 #endif
 
@@ -149,17 +109,14 @@ int main() {
     std::printf("SKIP: headless init failed\n");
     return 0;
   }
-  // So raylib's compiler lines are readable here too; a no-op on sokol.
   g::route_backend_logs(LogSeverity::LOG_INFO);
 
   auto gradient = load(kGradient, false, "gradient");
   check(g::is_shader_valid(gradient), "user fragment text compiles");
   check(g::last_shader_compile_error().empty(), "a good compile says nothing");
 
-  // Order, place, uv and tint in one frame. The translucent white under the
-  // quad is the repaint detector: flushing sokol_gl mid-pass and again at
-  // pass end would lay it over the shader and lift every channel.
   {
+    // Translucent white underneath detects a sokol_gl repaint over the shader.
     const auto shot = frame([&] {
       draw_rectangle(RectangleType{0, 0, W, H}, Color{255, 255, 255, 128});
       check(draw_shader_rect(gradient, RectangleType{20, 20, 100, 80},
@@ -180,7 +137,6 @@ int main() {
           "a draw after the shader still paints, on top");
   }
 
-  // Scissor and blend are the pass's, not the shader's to ignore.
   auto flat = load(kFlat, false, "flat");
   {
     const auto shot = frame([&] {
@@ -206,7 +162,6 @@ int main() {
           "the pipeline carries the blend mode in force");
   }
 
-  // A sampled texture, and the two ways to get the pairing wrong.
   {
     const uint8_t teal[4] = {0, 180, 180, 255};
     TextureType tex = load_texture_from_rgba(teal, 1, 1, 0);
@@ -232,7 +187,6 @@ int main() {
     g::unload_shader(invert);
   }
 
-  // The raylib spelling, on sokol too.
   {
     const auto shot = frame([&] {
       g::begin_shader_mode(flat);
@@ -245,7 +199,6 @@ int main() {
     check(near(at(shot, 10, 10).r, 240), "and ending it really ends it");
   }
 
-  // Refusals, each with its reason and no handle.
   {
     auto broken = load(kBroken, false, "broken");
     check(broken.id == 0, "a failed compile is {0}, not a fallback");
@@ -283,7 +236,6 @@ int main() {
 #endif
   }
 
-  // An unloaded shader draws nothing and says so by returning false.
   {
     auto gone = load(kFlat, false, "gone");
     g::unload_shader(gone);
@@ -294,29 +246,6 @@ int main() {
             "drawing an unloaded shader is refused");
     });
     check(near(at(shot, 80, 60).r, 12), "and paints nothing");
-  }
-
-  if (const char *dir = std::getenv("AH_SHOT_DIR")) {
-    std::filesystem::create_directories(dir);
-    auto aurora = load(kAurora, false, "aurora");
-    auto rt = load_render_texture(640, 400);
-    begin_texture_mode(rt);
-    draw_shader_rect(aurora, RectangleType{0, 0, 640, 400},
-                     Color{255, 255, 255, 255});
-    // Ordinary draws over it, in order: a card, its title bar, three rows.
-    draw_rectangle_rounded(RectangleType{64, 56, 360, 288}, 0.09f, 12,
-                           Color{18, 20, 28, 232}, std::bitset<4>().set());
-    draw_rectangle_rounded(RectangleType{64, 56, 360, 44}, 0.3f, 12,
-                           Color{38, 42, 58, 255}, std::bitset<4>().set());
-    for (int i = 0; i < 3; ++i)
-      draw_rectangle_rounded(
-          RectangleType{92, 132.f + i * 62, 304.f - i * 64, 16}, 1.f, 8,
-          Color{120, 132, 160, 255}, std::bitset<4>().set());
-    draw_circle(544, 318, 34, Color{245, 180, 90, 255});
-    end_texture_mode();
-    capture_render_texture(rt, std::filesystem::path(dir) / "user_shader.png");
-    unload_render_texture(rt);
-    g::unload_shader(aurora);
   }
 
   g::unload_shader(gradient);

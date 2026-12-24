@@ -304,13 +304,7 @@ extern "C" const void *metal_create_system_device(void) {
   return (__bridge_retained const void *)dev;
 }
 
-// Compile MSL once before sokol sees it, and hand back Metal's own words.
-// Not belt and braces: a failed sg_make_shader cannot be destroyed -- sokol
-// discards the stage functions on the way to FAILED and again on destroy,
-// and its garbage collector asserts on the second release -- so a shader
-// editor checking text as somebody types would either crash or burn a
-// shader pool slot per typo. The good path pays a second compile of a
-// program loaded once. *error is malloc'd; the caller frees it.
+// Pre-check MSL: sokol asserts when destroying a failed shader. *error is malloc'd.
 extern "C" bool metal_check_shader_source(const char *source, char **error) {
   *error = nullptr;
   id<MTLDevice> device = (__bridge id<MTLDevice>)sg_mtl_device();

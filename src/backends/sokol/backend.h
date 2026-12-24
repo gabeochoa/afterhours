@@ -127,10 +127,6 @@ inline uint32_t g_next_shader_id = 1;
 struct ShaderRecord {
   bool is_ps1_post = false;
   bool is_blur = false;
-  // A fragment program the app wrote (shader_source.h). Pipelines are per
-  // blend state and target format, made on first draw into each, because a
-  // pipeline sokol accepted for the swapchain is not one it accepts for a
-  // supersampled or MSAA target.
   sg_shader user_shader{};
   bool sampled_texture = false;
   std::unordered_map<std::string, sg_pipeline> pipelines;
@@ -142,11 +138,6 @@ struct ShaderRecord {
 inline std::unordered_map<uint32_t, ShaderRecord> g_shaders;
 inline uint32_t g_active_shader_id = 0;
 
-// The compiler's own words from the last shader load that failed. sokol
-// hands Metal's message to its logger and returns only a failed resource,
-// so the logger below keeps what it said while a load is listening; an
-// in-app editor cannot show "shader creation failed" to the person who
-// just typed the shader.
 inline std::string g_last_shader_error;
 inline std::string *g_sokol_log_capture = nullptr;
 
@@ -162,8 +153,6 @@ inline void sokol_logger(const char *tag, uint32_t log_level,
   slog_func(tag, log_level, log_item, message, line_nr, filename, user_data);
 }
 
-// sg_commit, and the sokol_gl rewind that comes with it: the layer counter
-// in metal_state.h counts layers in one commit's command lists.
 inline void commit_frame() {
   sg_commit();
   g_sgl_layer = 0;
@@ -177,8 +166,6 @@ inline void begin_pass_layers() {
   g_pass_scissor.reset();
 }
 
-// A direct draw's viewport and scissor, from what was in force when it was
-// queued. The sokol_gl layer before it may have left either anywhere.
 inline void apply_pass_viewport(
     const ActivePass &pass,
     const std::optional<std::array<int, 4>> &scissor) {
@@ -191,8 +178,7 @@ inline void apply_pass_viewport(
 }
 
 inline void queue_direct_draw(std::function<void()> draw) {
-  // Text is still in fontstash until this; it belongs to the layer that is
-  // about to close, under the direct draw rather than over it.
+  // Pending text belongs to the layer closing here, under the direct draw.
   if (g_fons_ctx)
     sfons_flush(g_fons_ctx);
   g_pending_direct_draws.push_back(
@@ -200,8 +186,6 @@ inline void queue_direct_draw(std::function<void()> draw) {
   sgl_layer(++g_sgl_layer);
 }
 
-// Everything the active pass recorded, in paint order. Callers end the pass
-// straight after, so the layer advances past this pass's commands.
 inline void flush_pass_draws() {
   if (g_fons_ctx)
     sfons_flush(g_fons_ctx);
@@ -224,9 +208,6 @@ inline void flush_pass_draws() {
   ++g_sgl_layer;
 }
 
-// The fixed quad a user fragment program runs on (shader_source.h). One
-// uniform block in the vertex stage, so the fragment's buffers are the
-// app's, and no vertex buffer at all: four vertices from the vertex id.
 struct ShaderQuadParams {
   float color[4];
   float rect_pos[2];
@@ -397,9 +378,6 @@ inline std::string separate_key(const blend::Separate &separate) {
          std::to_string(e(separate.alpha_eq));
 }
 
-// The tracked blend state on a pipeline description, for pipelines the
-// library builds itself. The factors are the ones ensure_sokol_gl_and_fonts
-// gives sokol_gl, so a direct draw composites like the draws around it.
 inline void apply_blend(sg_pipeline_desc &d, blend::Mode mode,
                         const blend::Separate &separate) {
   auto &b = d.colors[0].blend;
@@ -444,13 +422,7 @@ inline sgl_pipeline separate_pipeline(const blend::Separate &separate) {
   if (found != cache.end())
     return found->second;
   sg_pipeline_desc d{};
-  d.colors[0].blend.enabled = true;
-  d.colors[0].blend.src_factor_rgb = to_sg_factor(separate.src_rgb);
-  d.colors[0].blend.dst_factor_rgb = to_sg_factor(separate.dst_rgb);
-  d.colors[0].blend.src_factor_alpha = to_sg_factor(separate.src_alpha);
-  d.colors[0].blend.dst_factor_alpha = to_sg_factor(separate.dst_alpha);
-  d.colors[0].blend.op_rgb = to_sg_equation(separate.rgb_eq);
-  d.colors[0].blend.op_alpha = to_sg_equation(separate.alpha_eq);
+  apply_blend(d, blend::Mode::CustomSeparate, separate);
   const sgl_pipeline pip = sgl_make_pipeline(&d);
   cache.emplace(key, pip);
   return pip;
@@ -468,44 +440,15 @@ inline void ensure_sokol_gl_and_fonts() {
   sgl_desc.logger.func = slog_func;
   sgl_setup(&sgl_desc);
 
-  sg_pipeline_desc blend_desc{};
-  blend_desc.colors[0].blend.enabled = true;
-  blend_desc.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
-  blend_desc.colors[0].blend.dst_factor_rgb =
-      SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-  blend_desc.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
-  blend_desc.colors[0].blend.dst_factor_alpha =
-      SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-  g_blend_pip = sgl_make_pipeline(&blend_desc);
-
-  // One pipeline per mode, built up front so set_blend_mode can swap.
-  {
+  const auto blend_pipeline = [](blend::Mode mode) {
     sg_pipeline_desc d{};
-    d.colors[0].blend.enabled = true;
-    d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
-    d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE;
-    d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
-    d.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE;
-    g_blend_pip_additive = sgl_make_pipeline(&d);
-  }
-  {
-    sg_pipeline_desc d{};
-    d.colors[0].blend.enabled = true;
-    d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_DST_COLOR;
-    d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-    d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_DST_ALPHA;
-    d.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-    g_blend_pip_multiplied = sgl_make_pipeline(&d);
-  }
-  {
-    sg_pipeline_desc d{};
-    d.colors[0].blend.enabled = true;
-    d.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_ONE;
-    d.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-    d.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
-    d.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-    g_blend_pip_premultiplied = sgl_make_pipeline(&d);
-  }
+    apply_blend(d, mode, {});
+    return sgl_make_pipeline(&d);
+  };
+  g_blend_pip = blend_pipeline(blend::Mode::Alpha);
+  g_blend_pip_additive = blend_pipeline(blend::Mode::Additive);
+  g_blend_pip_multiplied = blend_pipeline(blend::Mode::Multiplied);
+  g_blend_pip_premultiplied = blend_pipeline(blend::Mode::AlphaPremultiply);
 
   sfons_desc_t sfons_desc{};
   sfons_desc.width = AFTERHOURS_FONT_ATLAS_SIZE;
@@ -1117,7 +1060,7 @@ struct MetalPlatformAPI {
     metal_detail::g_active_pass = metal_detail::ActivePass{
         w, h, pass.swapchain.width, pass.swapchain.height,
         pass.swapchain.color_format, pass.swapchain.depth_format,
-        pass.swapchain.sample_count, sgl_get_context().id, true};
+        pass.swapchain.sample_count, true};
     metal_detail::begin_pass_layers();
   }
 
@@ -1277,8 +1220,6 @@ struct MetalPlatformAPI {
     shader.id = id;
     return shader;
   }
-  // A fragment program the app wrote. The contract, and why the vertex
-  // stage is the library's, are in shader_source.h.
   static ShaderType load_shader_source(const ShaderSourceDesc &desc) {
     const auto fail = [](std::string message) {
       metal_detail::g_last_shader_error = message;
@@ -1339,8 +1280,7 @@ struct MetalPlatformAPI {
     const sg_shader compiled = sg_make_shader(&sd);
     metal_detail::g_sokol_log_capture = nullptr;
     if (sg_query_shader_state(compiled) != SG_RESOURCESTATE_VALID) {
-      // Not destroyed: see metal_check_shader_source. The text already
-      // compiled, so this is a pool or description refusal, not a typo.
+      // Not destroyed: sokol asserts on a failed shader (see metal_check_shader_source).
       return fail(compiler.empty() ? "sokol refused a shader Metal had "
                                      "already accepted"
                                    : compiler);
