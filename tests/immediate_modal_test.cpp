@@ -1,10 +1,3 @@
-// plant G3(c): a modal over a real scene, driven by injected input.
-//
-// No entity, no UI context and no system manager anywhere below. The test
-// draws a wasteland into a render texture, puts the modal over it on the
-// real raylib backend, and then answers it the way a player would -- arrows,
-// a mouse that moves and then doesn't, a click, Escape -- through the same
-// injector the plugin's tests use.
 #define FMT_HEADER_ONLY
 #include <afterhours/src/plugins/immediate_modal.h>
 
@@ -51,7 +44,6 @@ void write_shot(const RGBACapture &c, const char *name) {
   raylib::ExportImage(img, (std::filesystem::path(dir) / name).string().c_str());
 }
 
-// The game behind the prompt: sky, salt flat, a few plants and a HUD strip.
 void draw_scene() {
   graphics::clear_background(Color{238, 196, 132, 255});
   draw_rectangle({0, 250, W, 150}, {196, 140, 92, 255});
@@ -138,7 +130,6 @@ int main() {
   check(after.has_value(), "captured the modal over the scene");
   write_shot(*after, "after.png");
 
-  // Pixels, not draw calls.
   const auto &p = lay.panel;
   const modal::Style style;
   check(is(px(*after, int(p.x + 12), int(p.y + p.height - 12)), style.panel),
@@ -164,7 +155,6 @@ int main() {
   check(title_ink > 300, "title actually rendered as glyphs");
   check(body_ink > 600, "body actually rendered as glyphs");
 
-  // A moving mouse takes the selection; a parked one doesn't fight arrows.
   const auto third = lay.choices[2];
   testing::test_input::set_mouse_position(third.x + third.width / 2,
                                           third.y + third.height / 2);
@@ -178,7 +168,6 @@ int main() {
   check(out.status == modal::Status::Chosen && out.choice == 1,
         "Enter returns Study it");
 
-  // Wrap, click, Escape, and what a backdrop click doesn't do.
   state = {};
   testing::test_input::set_mouse_position(8.f, 392.f);
   inj::reset_frame();
@@ -217,7 +206,6 @@ int main() {
   out = tap(keys::ESCAPE);
   check(out.open(), "a modal that must be answered ignores Escape");
 
-  // Callers with their own coordinates pass their own input.
   modal::State manual;
   begin_texture_mode(rt);
   draw_scene();
@@ -226,7 +214,6 @@ int main() {
   end_texture_mode();
   check(mout.choice == 2, "caller-supplied input hits the same rects");
 
-  // Degenerate specs shouldn't crash or invent an answer.
   modal::State empty_state;
   begin_texture_mode(rt);
   auto eout = modal::row(empty_state, modal::Spec{.title = "Only a title"}, bounds,

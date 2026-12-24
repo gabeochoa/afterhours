@@ -1,31 +1,5 @@
 #pragma once
 
-// A modal you drive yourself, for an app with no ECS (plant G3).
-//
-// modal.h is the fancy path and it should stay that way: stacked dialogs,
-// focus traps, enter and exit motion, a UI context to put them in. Plant
-// needed a research prompt over a callback app and hand-rolled panels plus
-// click hitboxes, which its own milestone spec had told it not to do. This
-// is the dumb second renderer for that job -- title, body, a row of choices,
-// drawn with the raw draw calls and the default font, with the rectangles
-// shared between drawing and hit testing because there's only one layout.
-//
-// You own the state and you call row() once a frame while it's open:
-//
-//   immediate_modal::State state;
-//   auto out = immediate_modal::row(state, spec, {0, 0, w, h});
-//   if (out.status == immediate_modal::Status::Chosen) do_thing(out.choice);
-//
-// Nothing is retained between frames except what's in State, so closing a
-// modal is stopping calling it. There's no animation, no focus to restore
-// and no backdrop stacking, and I'd rather keep it that way than grow a
-// second modal plugin by accident: a game that wants those wants modal.h.
-//
-// Honest note on includes: this needs no entity or UI context at runtime,
-// but drawing_helpers.h reaches developer.h, which reaches the ECS core
-// headers, so the compile-time dependency is still there. Untangling that
-// is a backend-header job, not a modal one.
-
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -39,22 +13,17 @@ namespace afterhours::immediate_modal {
 
 enum class Status { Open, Chosen, Cancelled };
 
+// Caller owns State; closing is stopping calling row().
 struct Spec {
   std::string title;
   std::string body;
   std::vector<std::string> choices;
-  // Escape reports Cancelled with this as the choice, or -1 when the modal
-  // has no cancel button to point at.
   int cancel_choice = -1;
-  // Off by default, matching modal.h's CloseRequest: a stray click on the
-  // world behind a prompt shouldn't answer it.
   bool dismiss_on_backdrop = false;
   bool escape_cancels = true;
 };
 
 struct Style {
-  // Unset means the backend's default font, resolved each frame rather than
-  // captured here, since that font reloads across a GL shutdown.
   std::optional<Font> font;
   float title_size = 28.f;
   float body_size = 20.f;
@@ -72,10 +41,6 @@ struct Style {
   Color selected_text{255, 255, 255, 255};
 };
 
-// What the player did this frame, in the caller's coordinates. row() fills
-// this in from the raw input when there's a backend; pass your own when the
-// mouse needs letterbox mapping first, or when input comes from somewhere
-// else entirely.
 struct Input {
   Vector2Type mouse{-1e6f, -1e6f};
   bool mouse_pressed = false;
@@ -88,9 +53,7 @@ struct Input {
 struct State {
   int selected = 0;
   int hovered = -1;
-  // Keyboard and mouse would otherwise fight: a stationary cursor sitting
-  // on a button re-selects it every frame, so arrows look broken. Hover
-  // only takes the selection when the cursor actually moved.
+  // Hover selects only when the cursor moved.
   Vector2Type last_mouse{-1e6f, -1e6f};
   bool seen_mouse = false;
 };
@@ -120,9 +83,6 @@ inline Font font_of(const Style &style) {
   return style.font ? *style.font : get_default_font();
 }
 
-// Word wrap on spaces, honouring the caller's own newlines. A word longer
-// than the panel keeps its own line and gets clipped when drawn, because
-// breaking it mid-identifier reads worse than seeing it run to the edge.
 inline std::vector<std::string> wrap(Font font, const std::string &text,
                                      float size, float width) {
   std::vector<std::string> lines;
@@ -157,8 +117,6 @@ inline std::vector<std::string> wrap(Font font, const std::string &text,
 }
 } // namespace detail
 
-// The one layout. Drawing and hit testing both read it, which is the entire
-// reason this helper is worth having over hand-rolled rectangles.
 inline Layout layout(const Spec &spec, RectangleType bounds,
                      const Style &style = {}) {
   const Font font = detail::font_of(style);
@@ -196,9 +154,7 @@ inline Layout layout(const Spec &spec, RectangleType bounds,
 }
 
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
-// Raw backend input, which is also where injected test input lands. The
-// mouse comes back in window space, so a letterboxed game should map it and
-// pass its own Input rather than letting the hit test drift.
+// Window space; letterboxed callers should pass their own Input.
 inline Input read_input() {
   Input in;
   auto mouse = graphics::get_mouse_position();
@@ -226,7 +182,6 @@ inline Result row(State &state, const Spec &spec, RectangleType bounds,
   const int n = static_cast<int>(spec.choices.size());
   state.selected = n ? std::clamp(state.selected, 0, n - 1) : 0;
 
-  // --- input -----------------------------------------------------------
   state.hovered = -1;
   for (int i = 0; i < n; ++i)
     if (contains(out.layout.choices[static_cast<size_t>(i)], input.mouse))
@@ -238,7 +193,6 @@ inline Result row(State &state, const Spec &spec, RectangleType bounds,
   state.seen_mouse = true;
   if (moved && state.hovered >= 0) state.selected = state.hovered;
   if (n) {
-    // Wrap, because a row of three shouldn't have dead ends.
     if (input.left) state.selected = (state.selected + n - 1) % n;
     if (input.right) state.selected = (state.selected + 1) % n;
   }
@@ -259,10 +213,6 @@ inline Result row(State &state, const Spec &spec, RectangleType bounds,
     out.choice = state.selected;
   }
 
-  // --- draw ------------------------------------------------------------
-  // Drawn even on the frame it closes: the caller decides what the next
-  // frame looks like, and a panel that vanishes a frame early reads as the
-  // click having missed.
   const Font font = detail::font_of(style);
   draw_rectangle(bounds, style.backdrop);
   draw_rectangle_rounded_px(out.layout.panel, 14.f, style.panel);
