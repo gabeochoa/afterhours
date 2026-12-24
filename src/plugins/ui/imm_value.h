@@ -504,6 +504,52 @@ ElementResult pagination(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 
+
+// ---------------------------------------------------------------------------
+// Value motion, shared by the two progress widgets
+// ---------------------------------------------------------------------------
+
+// The track a progress widget owns. It is deliberately not in HasTracks:
+// AdvanceTracks would advance it as well as the build pass, and the bar
+// would run at twice the speed in an app that includes ui_motion.
+struct HasValueMotionState : BaseComponent {
+  motion::AnimatedValue<float> displayed;
+  float phase = 0.f; // indeterminate sweep, 0..1
+  bool primed = false;
+};
+
+namespace detail {
+// Motion time, not wall time: pause, time_scale and the hitch ceiling all
+// apply, exactly as they do to AdvanceTracks.
+inline float widget_dt(float dt) {
+  return std::isfinite(dt) ? motion::scaled_dt(std::max(dt, 0.f)) : 0.f;
+}
+
+// A changed value is a new goal, never a jump. The first sighting snaps --
+// a bar that opens at 80% and fills from nothing is lying about the work.
+// Reduced and instant motion land on the goal in the track itself, so there
+// is no second rule here to disagree with that one.
+inline HasValueMotionState &advance_value_motion(Entity &entity,
+                                                 const ValueMotion &m,
+                                                 float goal, float dt) {
+  auto &st = entity.template addComponentIfMissing<HasValueMotionState>();
+  const float step = widget_dt(dt);
+  if (!st.primed) {
+    st.primed = true;
+    st.displayed.snap(goal);
+  }
+  st.displayed.set(goal, motion::ease(std::max(m.seconds, 0.f),
+                                      motion::ease_out_strong()));
+  st.displayed.advance(step);
+  // A spinner is the information, so the sweep runs under reduced motion
+  // the way essential tracks do. Pause still freezes it, through widget_dt.
+  const float period =
+      std::isfinite(m.period) && m.period > 0.f ? m.period : 1.f;
+  st.phase = std::fmod(st.phase + step / period, 1.f);
+  return st;
+}
+} // namespace detail
+
 // Progress bar display options
 enum class ProgressBarLabelStyle {
   None,       // No label
@@ -542,6 +588,19 @@ ElementResult progress_bar(
   if (invalid)
     normalized = 0.f;
 
+  // Opt-in motion moves what is DRAWN. The returned value and the accessible
+  // value stay the caller's, because a screen reader should not have to wait
+  // out a tween to hear where the work actually is.
+  const ValueMotion *vm = extensions_of<ValueMotion>(config);
+  const bool indeterminate = vm && vm->indeterminate;
+  float displayed = normalized;
+  float phase = 0.f;
+  if (vm) {
+    auto &st = detail::advance_value_motion(entity, *vm, normalized, ctx.dt);
+    displayed = std::clamp(st.displayed.value(), 0.f, 1.f);
+    phase = st.phase;
+  }
+
   // Fraction labels cast raw floats; clamp in double so the cast is in range.
   auto fraction_int = [](float f) {
     return static_cast<int>(std::clamp(
@@ -554,9 +613,11 @@ ElementResult progress_bar(
   std::string label_text;
   switch (label_style) {
   case ProgressBarLabelStyle::Percentage:
-    label_text = invalid
-                     ? "—"
-                     : fmt::format("{}%", static_cast<int>(normalized * 100));
+    // Indeterminate means nobody knows a percentage to print.
+    label_text = indeterminate ? ""
+                 : invalid     ? "—"
+                               : fmt::format("{}%",
+                                             static_cast<int>(displayed * 100));
     break;
   case ProgressBarLabelStyle::Fraction:
     label_text =
@@ -584,7 +645,7 @@ ElementResult progress_bar(
   // becomes 0.7 * 0.7 of the parent). The fill/label below then fill the track.
   auto track_corners = config.rounded_corners.value_or(RoundedCorners().get());
   // At 100% the fill covers the track exactly; one box, not two.
-  const bool full = normalized > 0.999f;
+  const bool full = !indeterminate && displayed > 0.999f;
   auto track = div(ctx, mk(entity, 0),
                    ComponentConfig::inherit_from(config, "progress_track")
                        .with_size(ComponentSize{percent(1.0f), percent(1.0f)})
@@ -601,20 +662,33 @@ ElementResult progress_bar(
   // (e.g. a percent height of 0.7 * 0.7), leaving the fill shorter/narrower
   // than the track and offset from it. Pixel-sized tracks still work because
   // percent-of-track resolves to the right pixels.
-  Size fill_width = percent(normalized);
+  // A determinate fill starts at the left edge. An indeterminate one is a
+  // segment that travels in one side and out the other, clipped here to the
+  // track rather than by the renderer, so its rounded ends stay inside.
+  float fill_from = 0.f, fill_to = displayed;
+  if (indeterminate) {
+    constexpr float segment = 0.35f;
+    const float left = phase * (1.f + segment) - segment;
+    fill_from = std::max(0.f, left);
+    fill_to = std::min(1.f, left + segment);
+  }
 
   // Something to show, and not just a repaint of the whole track.
-  if (normalized > 0.001f && !full) {
+  if (fill_to - fill_from > 0.001f && !full) {
     auto fill_corners = RoundedCorners(track_corners);
-    // If not fully filled, make right side sharp for clean edge
-    if (normalized < 0.99f) {
+    // An edge in the middle of the track is sharp; one at the track's own
+    // end keeps the track's rounding.
+    if (fill_to < 0.99f)
       fill_corners.sharp(TOP_RIGHT).sharp(BOTTOM_RIGHT);
-    }
+    if (fill_from > 0.01f)
+      fill_corners.sharp(TOP_LEFT).sharp(BOTTOM_LEFT);
 
     div(ctx, mk(track.ent(), 0),
         ComponentConfig::inherit_from(config, "progress_fill")
-            .with_size(ComponentSize{fill_width, percent(1.0f)})
+            .with_size(ComponentSize{percent(fill_to - fill_from),
+                                     percent(1.0f)})
             .with_absolute_position()
+            .with_margin(Margin{.left = percent(fill_from)})
             .with_color_usage(Theme::Usage::Primary)
             .with_rounded_corners(fill_corners)
             .with_skip_tabbing(true)
@@ -707,13 +781,33 @@ ElementResult circular_progress(HasUIContext auto &ctx, EntityParent ep_pair,
                                   screen_height);
   }
 
+  // Same opt-in as the bar, in the ring's own terms: a changed value tweens
+  // the arc, and indeterminate is a quarter arc that keeps turning instead
+  // of a value nobody has.
+  const ValueMotion *vm = extensions_of<ValueMotion>(config);
+  float displayed = normalized;
+  float start = Degrees::top().value;
+  if (vm) {
+    auto &st = detail::advance_value_motion(entity, *vm, normalized, ctx.dt);
+    if (vm->indeterminate) {
+      displayed = 0.25f;
+      start += st.phase * 360.f;
+    } else {
+      displayed = std::clamp(st.displayed.value(), 0.f, 1.f);
+    }
+  }
+
   // Store state on entity for rendering
   auto &state = entity.template addComponentIfMissing<HasCircularProgressState>(
-      normalized, thickness);
-  state.set_value(normalized)
+      displayed, thickness);
+  state.set_value(displayed)
       .set_thickness(thickness)
       .set_fill_color(fill_color)
       .set_track_color(track_color);
+  // Only motion owns the start angle. Without it a caller who set one on the
+  // state by hand keeps it, as they always have.
+  if (vm)
+    state.set_start_angle(Degrees(start));
 
   // Remove HasColor so the regular rectangle rendering doesn't draw a
   // background
@@ -783,6 +877,137 @@ delayed_busy(HasUIContext auto &ctx, EntityParent ep_pair,
     return progress_bar(ctx, ep_pair, value, std::move(config));
   return circular_progress(ctx, ep_pair, busy.indeterminate(),
                            std::move(config));
+}
+
+
+struct HasSkeletonState : BaseComponent {
+  float phase = 0.f;
+};
+
+/// A placeholder block for content that has not arrived: a flat surface with
+/// a soft band travelling across it. Size it like the thing it stands in for
+/// and the layout does not move when the real content lands.
+///
+/// The band is decoration, so reduced and instant motion drop it and leave
+/// the block. A screen that wants a label on it wants a progress bar.
+ElementResult skeleton(HasUIContext auto &ctx, EntityParent ep_pair,
+                       ComponentConfig config = ComponentConfig(),
+                       float period = 1.0f) {
+  auto [entity, parent] = deref(ep_pair);
+  if (!Theme::is_valid(config.color_usage) &&
+      config.color_usage != Theme::Usage::Custom)
+    config.with_color_usage(Theme::Usage::Secondary);
+  config.with_clip_children(true).with_skip_tabbing(true);
+  auto block = div(ctx, ep_pair, config);
+
+  auto &st = entity.template addComponentIfMissing<HasSkeletonState>();
+  const float p = std::isfinite(period) && period > 0.f ? period : 1.f;
+  st.phase = std::fmod(st.phase + detail::widget_dt(ctx.dt) / p, 1.f);
+  if (motion::is_reduced() || motion::is_instant())
+    return block;
+
+  const Color base = config.resolve_background_color(ctx.theme);
+  Color edge = colors::lighten(base, 0.3f);
+  edge.a = 0;
+  constexpr float band = 0.4f;
+  div(ctx, mk(entity, 0),
+      ComponentConfig{}
+          .with_debug_name("skeleton_shimmer")
+          .with_size(ComponentSize{percent(band), percent(1.0f)})
+          .with_absolute_position()
+          .with_margin(Margin{.left = percent(st.phase * (1.f + band) - band)})
+          .with_gradient_stops({{0.f, edge},
+                                {0.5f, colors::lighten(base, 0.3f)},
+                                {1.f, edge}})
+          .with_skip_tabbing(true)
+          .with_ignore_pointer_events(true)
+          .with_render_layer(config.render_layer + 1));
+  return block;
+}
+
+struct HasHoldButtonState : BaseComponent {
+  motion::Track<float> fill;
+  bool holding = false;
+  bool fired = false;
+};
+
+/// A button that has to be held. The fill reaches the far edge after
+/// `seconds` of holding and drains when the press ends, which is how a
+/// destructive confirm asks for intent without a second dialog.
+///
+/// Truthy on the one frame the hold completes; `.as<float>()` is the fill,
+/// 0..1. Letting go, or sliding off the button, cancels it. Holding
+/// WidgetPress while it has focus works too, so the control is not
+/// pointer-only. The fill is essential motion -- it is the timer, so reduced
+/// motion does not get to land it early.
+ElementResult hold_button(HasUIContext auto &ctx, EntityParent ep_pair,
+                          float seconds,
+                          ComponentConfig config = ComponentConfig()) {
+  auto [entity, parent] = deref(ep_pair);
+  const std::string label = config.label;
+  config.label = "";
+  // The fill is a fraction of the button, and the label is its own child, so
+  // button padding would only leave a rim the fill never reaches.
+  config.with_padding(Padding::all(pixels(0)));
+  button(ctx, ep_pair, config);
+
+  auto &st = entity.template addComponentIfMissing<HasHoldButtonState>();
+  if (!st.fill.started())
+    st.fill.from(0.f);
+
+  bool pointer = ctx.mouse.left_down && ctx.was_active(entity.id);
+  if (pointer && entity.has<UIComponent>() &&
+      entity.get<UIComponent>().rect().width > 0.f)
+    pointer = ui::detail::point_in_hit_rect(entity, entity.get<UIComponent>(),
+                                            ctx.mouse.pos);
+  using Action = typename std::decay_t<decltype(ctx)>::value_type;
+  const bool key =
+      ctx.has_focus(entity.id) && ctx.is_held_down(Action::WidgetPress);
+  const bool held = (pointer || key) && !config.disabled;
+
+  const float span = std::isfinite(seconds) ? std::max(seconds, 0.f) : 0.f;
+  if (held && !st.holding && st.fill.value() < 1.f) {
+    // Remaining time, not the whole span: a press that resumes a half-drained
+    // fill keeps the same rate instead of suddenly crawling.
+    st.fill.essential(true).to(
+        1.f, motion::ease(span * (1.f - st.fill.value()), motion::linear()));
+  } else if (!held && st.holding) {
+    st.fired = false;
+    st.fill.essential(false).to(0.f, motion::ease(0.15f,
+                                                   motion::ease_out_strong()));
+  }
+  st.holding = held;
+  st.fill.advance(detail::widget_dt(ctx.dt));
+  const float progress = std::clamp(st.fill.value(), 0.f, 1.f);
+  const bool completed = held && !st.fired && progress >= 1.f;
+  if (completed)
+    st.fired = true;
+
+  if (progress > 0.001f)
+    div(ctx, mk(entity, 10),
+        ComponentConfig{}
+            .with_debug_name("hold_fill")
+            .with_size(ComponentSize{percent(progress), percent(1.0f)})
+            .with_absolute_position()
+            .with_custom_background(
+                colors::lighten(config.resolve_background_color(ctx.theme), 0.35f))
+            .with_skip_tabbing(true)
+            .with_ignore_pointer_events(true)
+            .with_render_layer(config.render_layer + 1));
+  if (!label.empty())
+    div(ctx, mk(entity, 11),
+        ComponentConfig::inherit_from(config, "hold_label")
+            .with_size(ComponentSize{percent(1.0f), percent(1.0f)})
+            .with_label(label)
+            .with_alignment(config.label_alignment == TextAlignment::None
+                                ? TextAlignment::Center
+                                : config.label_alignment)
+            .with_align_items(AlignItems::Center)
+            .with_color_usage(Theme::Usage::None)
+            .with_skip_tabbing(true)
+            .with_ignore_pointer_events(true)
+            .with_render_layer(config.render_layer + 2));
+  return ElementResult{completed, entity, progress};
 }
 
 
