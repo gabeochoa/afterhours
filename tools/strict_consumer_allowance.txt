@@ -1,6 +1,4 @@
-# Reviewed strict-warning allowance for tools/strict_consumer.py.
-# Per file and flag. Lower it in the change that fixes a
-# warning; raising it needs a reason in that change's description.
+# Reviewed allowance per file/flag; raising it needs a reason.
 src/backends/raylib/drawing_helpers.h -Wfloat-conversion 1
 src/backends/raylib/drawing_helpers.h -Wimplicit-int-float-conversion 9
 src/backends/raylib/font_helper.h -Wimplicit-int-float-conversion 6

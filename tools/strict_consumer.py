@@ -1,18 +1,8 @@
 #!/usr/bin/env python3
-"""One representative consumer, compiled strict with the library on -I.
+"""Compile one consumer strict, library on -I, against a reviewed allowance.
 
-Catalog examples already ask for -Wshadow -Wconversion, but the library
-arrives through -isystem there, so system-header treatment suppresses
-the warnings inside it and the flags only police the example. This
-compiles examples/catalog/ui/hello -- graphics, UI, theme, a real app
-main -- with afterhours on plain -I and holds the diagnostics to a
-reviewed allowance, per file and per flag.
-
-A new or increased warning fails. A decreased one is printed and does
-not, because clang versions disagree about a few of these and a green
-fix should not turn CI red -- lower the allowance in the same change
-when you see it. Run with --update to rewrite it after reviewing the
-diff, and --self-test for the negative control.
+New or increased warnings fail; decreases only print, since clang versions
+disagree. --update rewrites the allowance, --self-test is the negative control.
 """
 import os
 import re
@@ -42,23 +32,15 @@ def repo_path(raw):
 
 
 def count_warnings(text):
-    counts = Counter()
-    for line in text.splitlines():
-        match = DIAGNOSTIC.match(line.strip())
-        if not match:
-            continue
-        rel = repo_path(match.group(1))
-        if rel:
-            counts[(rel, match.group(2))] += 1
-    return counts
+    matches = (DIAGNOSTIC.match(line.strip()) for line in text.splitlines())
+    return Counter((rel, m.group(2)) for m in matches if m
+                   for rel in [repo_path(m.group(1))] if rel)
 
 
 def read_allowance():
     counts = Counter()
-    if not ALLOWANCE.exists():
-        return counts
-    for line in ALLOWANCE.read_text().splitlines():
-        line = line.strip()
+    lines = ALLOWANCE.read_text().splitlines() if ALLOWANCE.exists() else []
+    for line in map(str.strip, lines):
         if not line or line.startswith("#"):
             continue
         path, flag, count = line.rsplit(" ", 2)
@@ -67,25 +49,17 @@ def read_allowance():
 
 
 def render(counts):
-    lines = [
-        "# Reviewed strict-warning allowance for tools/strict_consumer.py.",
-        "# Per file and flag. Lower it in the change that fixes a",
-        "# warning; raising it needs a reason in that change's description.",
-    ]
+    lines = ["# Reviewed allowance per file/flag; raising it needs a reason."]
     lines += [f"{path} {flag} {count}"
               for (path, flag), count in sorted(counts.items()) if count]
     return "\n".join(lines) + "\n"
 
 
 def differences(actual, allowed, increased=True):
-    out = []
-    for key in sorted(set(actual) | set(allowed)):
-        moved = (actual[key] > allowed[key] if increased
-                 else actual[key] < allowed[key])
-        if moved:
-            out.append(f"{key[0]} {key[1]}: {actual[key]} warnings, "
-                       f"allowance {allowed[key]}")
-    return out
+    op = int.__gt__ if increased else int.__lt__
+    return [f"{k[0]} {k[1]}: {actual[k]} warnings, allowance {allowed[k]}"
+            for k in sorted(set(actual) | set(allowed))
+            if op(actual[k], allowed[k])]
 
 
 def compile_consumer():
@@ -102,8 +76,7 @@ def compile_consumer():
             "-Wextra", "-Wpedantic", "-Wuninitialized", "-Wshadow",
             "-Wconversion", "-fno-color-diagnostics",
             "-ferror-limit=0", "-DAFTER_HOURS_USE_RAYLIB", "-DFMT_HEADER_ONLY",
-            # The point: the library on -I. Vendor, fmt and raylib stay
-            # system headers, because their warnings are not ours to fix.
+            # Only our warnings count: vendor, fmt and raylib stay system.
             "-I", str(include),
             "-isystem", str(ROOT / "vendor"),
             "-isystem", f"{brew}/include",
@@ -141,7 +114,8 @@ def main():
         print(f"allowance rewritten: {total} warnings in {len(actual)} "
               "file/flag pairs")
         return
-    diff = differences(actual, read_allowance())
+    allowed = read_allowance()
+    diff = differences(actual, allowed)
     if diff:
         print("strict consumer warnings moved:")
         for line in diff:
@@ -149,7 +123,7 @@ def main():
         print("Fix the warning, or review it and run "
               "tools/strict_consumer.py --update in the same change.")
         raise SystemExit(1)
-    for line in differences(actual, read_allowance(), increased=False):
+    for line in differences(actual, allowed, increased=False):
         print(f"  below allowance, lower it: {line}")
     print(f"strict consumer ok: {total} warnings, none past the allowance")
 
