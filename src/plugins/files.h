@@ -216,6 +216,11 @@ struct files : developer::Plugin {
 
   static fs::path get_save_path();
 
+  // A path under the save folder, or nullopt when relative would leave it
+  // (absolute, .. past the root, or a symlink pointing out). Empty and "."
+  // answer the save folder itself.
+  static std::optional<fs::path> get_save_path(const fs::path &relative);
+
   static fs::path get_config_path();
 
   static fs::path get_cache_path();
@@ -227,6 +232,11 @@ struct files : developer::Plugin {
   // The user's Documents folder (~/Documents etc.), or empty on Emscripten.
   // Available before init(); the caller adds its own subfolder.
   static fs::path get_documents_path();
+
+  // The user's Desktop folder, or empty on Emscripten. Available before
+  // init(); for exports a player is meant to find without being told where
+  // the save folder hides.
+  static fs::path get_desktop_path();
 
   // Show path in the platform file manager (Finder/Explorer/open folder).
   // False when the path does not exist or the platform is unsupported
