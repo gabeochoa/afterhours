@@ -1,97 +1,45 @@
 #pragma once
 
+// Deterministic time and seeding.
+//
+// The clock itself is src/sim_clock.h, and it's wired in rather than
+// decorative: graphics::get_time() reads it after enable(), a fixed step
+// owns advancing it and hands systems the already-scaled dt, and an e2e
+// runner given the clock measures its waits in simulation seconds.
+// graphics::get_wall_time() always answers real time, because a timeout
+// that waits on a frozen clock would wait forever.
+//
+//   deterministic_clock::reset();
+//   deterministic_clock::set_seed(42);
+//   sm.use_deterministic_clock();  // enables get_time(), fixed steps advance
+//
+// Parallel worlds should give each SystemManager its own
+// deterministic_clock::Clock through set_sim_clock() instead. Those
+// clocks carry their own seed and tick count, and a world seeds its own
+// RNGStream from clock.seed_for("wind") rather than sharing a global.
+
+#include "../random_engine.h"
+#include "../sim_clock.h"
+
 #include <cstdint>
-#include <functional>
-#include <optional>
-#include <string>
-#include <string_view>
 
 namespace afterhours {
 namespace deterministic_clock {
 
-namespace detail {
-
-inline bool& frozen_slot() {
-    static bool frozen = false;
-    return frozen;
-}
-
-inline uint64_t& seed_slot() {
-    static uint64_t seed = 0;
-    return seed;
-}
-
-inline bool& has_seed_slot() {
-    static bool has_seed = false;
-    return has_seed;
-}
-
-inline double& elapsed_slot() {
-    static double elapsed = 0.0;
-    return elapsed;
-}
-
-inline uint64_t splitmix64(uint64_t x) {
-    x += 0x9e3779b97f4a7c15ULL;
-    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-    return x ^ (x >> 31);
-}
-
-}  // namespace detail
-
-inline void set_frozen(bool frozen) { detail::frozen_slot() = frozen; }
-inline bool is_frozen() { return detail::frozen_slot(); }
-
+// One seed for the lot: the clock records it, RandomEngine restarts from
+// a stream derived from it, and the backend RNG (raylib's, when
+// graphics.h is in the program) restarts from another. Deriving instead
+// of truncating means two seeds that differ only in their high bits
+// don't produce the same run, and the two engines don't walk the same
+// sequence either. It does mean the numbers differ from seeding each
+// engine with the raw value by hand.
 inline void set_seed(uint64_t seed) {
-    detail::seed_slot() = seed;
-    detail::has_seed_slot() = true;
-}
-inline void clear_seed() {
-    detail::seed_slot() = 0;
-    detail::has_seed_slot() = false;
-}
-inline bool has_seed() { return detail::has_seed_slot(); }
-inline uint64_t seed() { return detail::seed_slot(); }
-
-inline void reset(double elapsed = 0.0) { detail::elapsed_slot() = elapsed; }
-
-inline float sim_dt(float dt) { return detail::frozen_slot() ? 0.f : dt; }
-
-inline void advance(float dt) {
-    if (!detail::frozen_slot()) detail::elapsed_slot() += static_cast<double>(dt);
-}
-
-inline double seconds() { return detail::elapsed_slot(); }
-
-// No seed is a real answer here, distinct from seeding with any value.
-inline std::optional<uint64_t> try_seed_for(uint64_t salt) {
-    if (!detail::has_seed_slot()) return std::nullopt;
-    return detail::splitmix64(detail::seed_slot() ^ salt);
-}
-
-inline std::optional<uint64_t> try_seed_for(std::string_view label) {
-    uint64_t h = 14695981039346656037ULL;
-    for (unsigned char c : label) {
-        h ^= c;
-        h *= 1099511628211ULL;
-    }
-    return try_seed_for(h);
-}
-
-// Convenience form for callers that always want a stream; it falls back to a
-// documented base when nothing was seeded.
-inline uint64_t seed_for(uint64_t salt) {
-    return try_seed_for(salt).value_or(detail::splitmix64(1337ULL ^ salt));
-}
-
-inline uint64_t seed_for(std::string_view label) {
-    uint64_t h = 14695981039346656037ULL;
-    for (unsigned char c : label) {
-        h ^= c;
-        h *= 1099511628211ULL;
-    }
-    return seed_for(h);
+    global().set_seed(seed);
+    RandomEngine::get().set_seed(static_cast<std::uint32_t>(
+        *global().try_seed_for("afterhours.RandomEngine")));
+    if (auto *backend = detail::backend_seed_fn())
+        backend(static_cast<unsigned int>(
+            *global().try_seed_for("afterhours.backend")));
 }
 
 }  // namespace deterministic_clock
