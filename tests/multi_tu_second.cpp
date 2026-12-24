@@ -1,6 +1,3 @@
-// The second file. It includes the backend header and the drawing helpers
-// exactly the way a game's second source file would, with no arrangement
-// with multi_tu_test.cpp about who goes first.
 #include "multi_tu_probe.h"
 
 #include <afterhours/src/drawing_helpers.h>

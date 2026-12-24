@@ -902,9 +902,7 @@ $(OUT)/sokol_lazy_gl_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_lazy_gl_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_lazy_gl_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_lazy_gl_test: ../src/backends/sokol/drawing_helpers.h ../src/backends/sokol/backend.h
-# Three translation units each: the test, a second file including graphics.h
-# the same way, and one taking graphics_common.h alone. Separate .cpp files
-# are the point, so don't fold them into a header.
+# Separate .cpp files are the point; do not fold into a header.
 $(OUT)/multi_tu_test: multi_tu_second.cpp multi_tu_common.cpp multi_tu_probe.h
 $(OUT)/sokol_multi_tu_test: multi_tu_second.cpp multi_tu_common.cpp multi_tu_probe.h ../examples/web/sokol_impl.cc
 $(OUT)/sokol_multi_tu_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++

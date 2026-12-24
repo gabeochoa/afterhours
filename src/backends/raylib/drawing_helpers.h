@@ -36,8 +36,6 @@ namespace raylib {
 
 namespace raylib {
 #define SMOOTH_CIRCLE_ERROR_RATE 0.5f
-// Inline, not static: a namespace-scope static links happily and hands
-// every translation unit its own shapes texture. See graphics.h.
 inline Texture2D texShapes = {1, 1, 1, 1, 7};
 
 // AI

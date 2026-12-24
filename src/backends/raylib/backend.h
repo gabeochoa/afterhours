@@ -1,11 +1,6 @@
 // vendor/afterhours/src/graphics/raylib/raylib_backend.h
 // Raylib backend implementation - header-only
 //
-// Any number of translation units may include this header, directly or
-// through graphics.h. Registration rides an inline AutoRegister and every
-// piece of backend state is a function-local static or an inline variable,
-// so the program still gets one backend. graphics.h carries the full
-// promise and its two exceptions; multi_tu_test holds the line.
 
 #pragma once
 

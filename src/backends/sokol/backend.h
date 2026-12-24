@@ -18,11 +18,6 @@
 #include "../../warn_once.h"
 #include "../../window_events.h"
 
-// The sokol implementation must be compiled in exactly one .cpp/.mm file
-// with SOKOL_IMPL defined before including these headers. That unit is the
-// game's, on purpose, and it is the only exactly-one rule here: this
-// backend header itself may be included by any number of files, which
-// sokol_multi_tu_test proves beside the impl unit. See graphics.h.
 // We use SOKOL_NO_ENTRY so we call sapp_run() ourselves from run().
 #ifndef SOKOL_NO_ENTRY
 #define SOKOL_NO_ENTRY

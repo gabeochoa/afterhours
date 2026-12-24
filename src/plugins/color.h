@@ -112,8 +112,6 @@ constexpr Color info() { return hex(0x17A2B8); }
 
 // ============================================================
 // Legacy named color constants (prefer functions above)
-// Inline so every translation unit shares one object per colour, address
-// included, instead of a private copy each. See graphics.h.
 // ============================================================
 
 inline const Color red = UI_RED;

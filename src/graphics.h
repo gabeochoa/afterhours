@@ -1,45 +1,7 @@
 #pragma once
 
-// Several files in one program may include this header. That wasn't written
-// down anywhere a game could find it, and the raylib backend's own banner
-// said the opposite, so rockbottom's Odin shim read the backend and settled
-// for graphics_common.h in its second file. The guarantee now has a test
-// behind it (multi_tu_test, and sokol_multi_tu_test on Metal): three
-// translation units, two including this header the way a game would and one
-// including only graphics_common.h, linking into one program and asserting
-// they share one backend, one render texture, and one copy of the state
-// below rather than a copy each.
-//
-// Why it holds. Bodies are inline functions, and the state lives in
-// function-local statics inside those functions or in inline variables,
-// both of which the language merges into one object per program. Backend
-// registration rides an inline AutoRegister, so including this header twice
-// registers once. A namespace-scope `static` variable would break the
-// promise quietly -- it links fine and gives every file its own copy --
-// which is why texShapes, the named colours, and default_component_size are
-// inline now. Don't add one.
-//
-// Two things this doesn't cover:
-//
-//   * The configuration has to match. The backend macro, the type macros
-//     developer.h derives from it, AFTER_HOURS_MAX_COMPONENTS, and the rest
-//     of config.h must read the same in every file. Two files disagreeing
-//     about what RenderTextureType is isn't a multi-unit problem, it's an
-//     ODR violation, and the linker won't necessarily tell you. Put the
-//     choices on the command line or in one config header everybody
-//     includes first.
-//   * Sokol still needs exactly one SOKOL_IMPL translation unit, and PSX
-//     one stb_image unit. Sokol, fontstash, stb, and the Metal and Vulkan
-//     readback that touches sokol's internals live there. That's a unit the
-//     game owns on purpose (examples/web/sokol_impl.cc is the reference),
-//     not a limit on including this header, and a missing one fails at link
-//     with a symbol that says what to add.
-//
-// graphics_common.h is still the cheaper door when a file only needs the
-// dispatch -- get_render_texture, init, begin_frame and end_frame, capture,
-// the frame count. It doesn't parse a backend, and it reaches the same
-// registered backend either way. Reach for it to save compile time, not
-// because this header is spoken for.
+// Multi-TU safe if config macros match; sokol still needs one SOKOL_IMPL unit.
+// Never add namespace-scope static state (one copy per file).
 
 #include "config.h"
 #include "graphics_common.h"

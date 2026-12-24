@@ -1,15 +1,3 @@
-// multi_tu_test.cpp
-// Rockbottom Odin 15: the backend header wanted exactly one translation
-// unit, or at least its banner said so.
-//
-// Three files make this program. This one and multi_tu_second.cpp both
-// include graphics.h and the drawing helpers, and multi_tu_common.cpp takes
-// graphics_common.h alone. Linking is only half the question, because a
-// namespace-scope static links perfectly well while handing every file its
-// own copy, so most of what's below has one file write state and another
-// read it back. sokol_multi_tu_test runs the same three files on Metal,
-// where the program also carries the one SOKOL_IMPL unit sokol requires.
-
 #include "multi_tu_probe.h"
 
 #include <cstdio>
@@ -21,9 +9,6 @@
 
 namespace g = afterhours::graphics;
 
-// Identical to the definition in multi_tu_second.cpp, the way a component in
-// a game's shared header would be. Two component ids for one type would be
-// the worst version of this bug, since queries would just miss.
 struct MultiTuComponent : afterhours::BaseComponent {
   int value = 0;
 };
@@ -41,7 +26,6 @@ static void check(bool cond, const char *what) {
 int main() {
   printf("Running multi-translation-unit tests...\n");
 
-  // Registration happened once, and all three files see the same backend.
   check(g::get_backend().init != nullptr, "a backend registered itself");
   check(multi_tu_second_probe().init_fn ==
             reinterpret_cast<const void *>(g::get_backend().init),
@@ -50,8 +34,6 @@ int main() {
             reinterpret_cast<const void *>(g::get_backend().init),
         "so does the file that only included graphics_common.h");
 
-  // File two writes, this file reads. Every one of these would pass the link
-  // and fail here if the state had a copy per file.
   multi_tu_second_write_state();
   check(g::render_scale() == 3, "render_scale written in file two");
   check(afterhours::capture::calls().size() == 1 &&
@@ -81,7 +63,6 @@ int main() {
             &afterhours::ui::imm::default_component_size,
         "and so does the default component size");
 
-  // The cheap door writes too.
   const auto epoch_before = g::context_epoch();
   multi_tu_common_write_state();
   check(g::context_epoch() == epoch_before + 2,
@@ -91,8 +72,6 @@ int main() {
   check(multi_tu_common_probe().render_scale == 3,
         "and that file reads what file two wrote");
 
-  // Now a real backend. This file starts it, the others have to find the
-  // render texture it made rather than a dummy of their own.
   g::Config config;
   config.display = g::DisplayMode::Headless;
   config.width = 128;

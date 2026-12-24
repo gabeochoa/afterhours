@@ -1,6 +1,3 @@
-// The third file, which takes the cheaper door. graphics_common.h parses no
-// backend, and it still has to reach the backend the other two files
-// registered, because that's the arrangement rockbottom's shim relied on.
 #include "multi_tu_probe.h"
 
 #include <afterhours/src/graphics_common.h>
