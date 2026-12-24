@@ -26,8 +26,6 @@ struct E2EApp {
   std::string pending_screenshot;
   std::function<const graphics::RenderTextureType *()> screenshot_source;
   int exit_code = 0;
-  // Configured from --time-scale/--e2e-speed at create(); attach() sets its
-  // fixed_dt. tick_scaled() is the loop that consumes it.
   SubstepDriver driver;
 
   static std::unique_ptr<E2EApp>
@@ -124,12 +122,6 @@ struct E2EApp {
     handlers.tick_all(EntityHelper::get_entities_for_mod(), dt);
   }
 
-  // One displayed frame at --time-scale: the runner, its injected input,
-  // and the host update all run per fixed step, and the caller draws once
-  // afterwards. attach() deliberately does not do this to cfg.frame, which
-  // is opaque and usually renders -- repeating it would draw 4x, not
-  // simulate 4x. A host with a separate server tick calls it from
-  // host_update at whatever multiple its rate needs.
   template <typename HostUpdate>
   int tick_scaled(float wall_dt, HostUpdate &&host_update) {
     return driver.advance(wall_dt, [&](float dt) {

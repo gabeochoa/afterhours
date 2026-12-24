@@ -32,10 +32,6 @@ struct E2EArgs {
   bool update_baselines = false;
   bool headless = false;
   bool quiet = false;
-  // How much simulated time one displayed frame covers. It never multiplies
-  // a dt: SubstepDriver below runs more fixed steps of the same size, so
-  // `wait_frames` still counts ticks and `wait <seconds>` still means
-  // simulated seconds.
   float time_scale = 1.0f;
   int capture_interval = 0;
   std::string results_json;
@@ -170,28 +166,6 @@ inline void run_fixed_steps(SystemManager &sm, Entities &entities,
 }
 
 
-// The supported --time-scale semantic: substep, never scale dt.
-//
-// Enlarging dt is the version every consumer tries first and it breaks the
-// same two things each time -- a cleanup that only runs when a timer crosses
-// zero inside one step, and key-hold/input timing sampled once per enlarged
-// step. Running the fixed step more often keeps every step byte-for-byte the
-// step the game ships; 4x is four of them per displayed frame, drawn once.
-//
-//   testing::SubstepDriver driver =
-//       testing::SubstepDriver::from_args(args, 1.f / 60.f);
-//   // per displayed frame:
-//   driver.advance(wall_dt, [&](float dt) {
-//     e2e.tick(dt);        // commands and injected input, per step
-//     game.update(dt);     // the client; tick a 120 Hz server twice here
-//   });
-//   game.draw();           // once, however many steps ran
-//
-// Fractional scales carry their remainder (2.5x alternates 2 and 3 steps,
-// 0.5x steps every other frame) instead of rounding to a different speed.
-// A hitch is capped at max_steps and the excess is dropped and counted,
-// rather than spiralling into ever longer frames; a test that cares can
-// assert dropped_steps() == 0.
 struct SubstepDriver {
   float fixed_dt = 1.f / 60.f;
   float time_scale = 1.f;
@@ -215,14 +189,11 @@ struct SubstepDriver {
     total_ = 0;
   }
 
-  // Runs `step(fixed_dt)` for the simulated time wall_dt covers at this
-  // scale. Returns how many steps ran (0 is legitimate below 1x).
   template <typename StepFn> int advance(float wall_dt, StepFn &&step) {
     if (!(fixed_dt > 0.f) || !std::isfinite(wall_dt) || wall_dt <= 0.f)
       return 0;
     remainder_ += static_cast<double>(wall_dt) * scale();
-    // The epsilon is for 60 additions of 1/60 landing a hair under 1.0,
-    // which would otherwise drop the last step of every second.
+    // Epsilon: 60 additions of 1/60 can land a hair under 1.0.
     long long want = static_cast<long long>(
         remainder_ / static_cast<double>(fixed_dt) + 1e-4);
     remainder_ -= static_cast<double>(want) * fixed_dt;

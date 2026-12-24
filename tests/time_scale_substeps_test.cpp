@@ -72,10 +72,6 @@ int main() {
   }
 
 
-  // The property dt-scaling loses: the same simulated second, with a key
-  // held for its first half, is the same sequence of steps at 1x and at
-  // 2x/4x -- same dt every step, the press edge seen once, the hold sampled
-  // 30 times, and a charge that caps inside a step landing identically.
   {
     struct Sim {
       int step = 0, presses = 0, held_samples = 0, cleanups = 0;
@@ -84,7 +80,7 @@ int main() {
       std::vector<float> dts;
       void update(float dt) {
         dts.push_back(dt);
-        const bool down = step < 30; // held for the first half second
+        const bool down = step < 30;
         if (down && !was_down) presses++;
         if (down) {
           held_samples++;
@@ -93,7 +89,7 @@ int main() {
         was_down = down;
         const float before = cooldown;
         cooldown -= dt;
-        if (before > 0.f && cooldown <= 0.f) cleanups++; // crossing, per step
+        if (before > 0.f && cooldown <= 0.f) cleanups++;
         step++;
       }
     };
@@ -105,7 +101,7 @@ int main() {
       int draws = 0;
       for (int f = 0; f < displayed_frames; ++f) {
         d.advance(1.f / 60.f, [&](float dt) { sim.update(dt); });
-        draws++; // the caller draws once per displayed frame
+        draws++;
       }
       return std::pair{sim, draws};
     };
@@ -117,14 +113,8 @@ int main() {
       CHECK(fast.charge == one.charge && fast.cleanups == 1);
       CHECK(draws == frames && draws < draws1);
     }
-    // What scaling dt would have done, for the record: 15 steps of 4dt see
-    // the hold 8 times, not 30.
-    Sim scaled;
-    for (int f = 0; f < 15; ++f) scaled.update(4.f / 60.f);
-    CHECK(scaled.held_samples != 30);
   }
 
-  // Fractional scales carry the remainder instead of rounding speed away.
   {
     SubstepDriver d;
     d.fixed_dt = 1.f / 60.f;
@@ -143,7 +133,6 @@ int main() {
     CHECK(steps == 30);
   }
 
-  // A hitch is capped and counted, never a spiral; junk scales read as 1x.
   {
     SubstepDriver d;
     d.fixed_dt = 1.f / 60.f;
@@ -151,7 +140,7 @@ int main() {
     d.max_steps = 16;
     CHECK(d.advance(1.0f, [](float) {}) == 16);
     CHECK(d.dropped_steps() == 240 - 16);
-    CHECK(d.advance(1.f / 60.f, [](float) {}) == 4); // debt does not replay
+    CHECK(d.advance(1.f / 60.f, [](float) {}) == 4);
     d.reset();
     CHECK(d.dropped_steps() == 0 && d.total_steps() == 0);
     for (float junk : {0.f, -2.f, static_cast<float>(std::nan(""))}) {
@@ -161,18 +150,16 @@ int main() {
     CHECK(d.advance(-1.f, [](float) {}) == 0);
   }
 
-  // Parsed args reach the driver, both spellings.
   {
     char a0[] = "game", a1[] = "--e2e-speed", a2[] = "4";
     char *argv[] = {a0, a1, a2};
     const E2EArgs args = parse_e2e_args(3, argv);
     auto d = SubstepDriver::from_args(args, 1.f / 120.f);
     CHECK(d.time_scale == 4.f && d.fixed_dt == 1.f / 120.f);
-    CHECK(d.advance(1.f / 60.f, [](float) {}) == 8); // 120 Hz server at 4x
+    CHECK(d.advance(1.f / 60.f, [](float) {}) == 8);
   }
 
 
-  // E2EApp carries the driver; tick_scaled steps runner and host together.
   {
     E2EApp app;
     app.driver.fixed_dt = 1.f / 60.f;
