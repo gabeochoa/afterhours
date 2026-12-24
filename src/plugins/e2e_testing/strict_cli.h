@@ -154,8 +154,7 @@ struct CLIFlags {
         result.help_requested = true;
         continue;
       }
-      // One scan for both sets, so a game flag's value can't be claimed a
-      // second time as a library flag, or the other way round.
+      // One scan: values cannot be claimed by both sets.
       if (const auto *spec = find_e2e_flag(key)) {
         std::string value;
         if (spec->takes_value()) {
@@ -282,4 +281,4 @@ private:
   }
 };
 
-} // namespace afterhours::testing
+}

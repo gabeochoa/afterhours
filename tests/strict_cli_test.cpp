@@ -41,9 +41,7 @@ static CLIResult parse(std::vector<std::string> words) {
 }
 
 int main() {
-  // The close criterion, derived from the parser's own table rather than a
-  // hand-copied list: a flag added to E2E_FLAG_SPECS is exercised here on
-  // the day it's added, in both spellings, through both parsers.
+  // Table-derived: new library flags are exercised immediately.
   check(!E2E_FLAG_SPECS.empty(), "the flag table isn't empty");
   for (const auto &spec : E2E_FLAG_SPECS) {
     const std::string name(spec.name);
@@ -69,7 +67,6 @@ int main() {
             name + " shows up in --help");
     }
   }
-  // The four pharmasea's hand-copied allowlist fell behind on.
   for (const char *name : {"--update-baselines", "--timeout",
                            "--screenshot-dir", "--test-script-dir"})
     check(find_e2e_flag(name) != nullptr,

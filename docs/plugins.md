@@ -205,7 +205,7 @@ run_fixed_steps(systems, entities, cfg, dt);    // step_count() fixed_ticks
 
 ## Strict command lines
 
-A game that rejects unknown flags used to hand-copy the library's list, and pharmasea's copy fell behind until it exited on flags this repo documents. `parse_e2e_args` now publishes `consumed_flags`, and `src/plugins/e2e_testing/strict_cli.h` adds typed game flags on top of the same table the parser reads:
+`parse_e2e_args` publishes `consumed_flags`; `strict_cli.h` adds typed game flags over the same table:
 
 ```cpp
 CLIFlags flags("toss");
@@ -218,7 +218,7 @@ if (cli.help_requested) { puts(cli.help_text.c_str()); return 0; }
 const int seed = cli.get_int("--seed");  // --seed=42 and --seed 42 both work
 ```
 
-One scan handles both sets, so `--username --headless` is a username and not also a library flag. Unknown flags, missing values, and numbers with leftovers fail naming the flag; `--help` lists game flags with aliases and defaults, then every library flag. Adding a row to `E2E_FLAG_SPECS` teaches the parser, `should_run_e2e`, help, and the table-derived test at once, which is why a new library flag can't break a strict game. Declaring a library flag yourself is a loud error, and so is reading one as the wrong type.
+One scan prevents values being claimed twice. Unknown/missing/leftover values fail by flag; help lists game and library flags. One `E2E_FLAG_SPECS` row teaches parser, `should_run_e2e`, help, and tests. Library-flag redeclaration and wrong-type reads error.
 
 ## Shader failures in tests
 

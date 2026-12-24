@@ -44,8 +44,7 @@ struct E2EArgs {
   int capture_interval = 0;
   std::string results_json;
   int capture_scale = 1;
-  // Names this parser claimed, so a strict game rejects only what is left
-  // instead of hand-copying the library's list and falling behind it.
+  // Claimed names, so strict games need no copied library list.
   std::set<std::string> consumed_flags;
   std::string error;
 
@@ -92,8 +91,7 @@ struct E2EFlagSpec {
   bool takes_value() const { return !value_name.empty(); }
 };
 
-// The one table parse_e2e_args, should_run_e2e, strict CLI help, and their
-// tests all read. Adding a flag here is what keeps a strict game working.
+// Parser, should_run_e2e, help, and tests read this one table.
 inline constexpr std::array<E2EFlagSpec, 17> E2E_FLAG_SPECS{{
     {"--e2e", E2EFlag::Enabled, "", true, "Run e2e scripts"},
     {"--test-mode", E2EFlag::Enabled, "", true, "Run e2e scripts"},
@@ -114,8 +112,6 @@ inline constexpr std::array<E2EFlagSpec, 17> E2E_FLAG_SPECS{{
     {"--quiet", E2EFlag::Quiet, "", false, "Quieten logging"},
     {"--time-scale", E2EFlag::TimeScale, "<factor>", false,
      "Run simulated time this much faster"},
-    // Kart's spelling of the same knob. Both accepted rather than making one
-    // project rename its scripts.
     {"--e2e-speed", E2EFlag::TimeScale, "<factor>", false,
      "Run simulated time this much faster"},
     {"--capture-interval", E2EFlag::CaptureInterval, "<frames>", false,
@@ -214,7 +210,7 @@ inline std::string apply_e2e_flag(E2EArgs &args, const E2EFlagSpec &spec,
   return ok ? std::string{}
             : std::format("{}: '{}' is not a number", spec.name, value);
 }
-} // namespace harness_detail
+}
 
 inline bool should_run_e2e(int argc, char *argv[]) {
   for (int i = 1; i < argc; ++i) {
