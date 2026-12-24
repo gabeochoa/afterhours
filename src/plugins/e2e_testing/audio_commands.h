@@ -266,6 +266,70 @@ struct HandleExpectSoundPanCommand : System<PendingE2ECommand> {
     }
 };
 
+struct HandleStartAudioCaptureCommand : System<PendingE2ECommand> {
+    void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
+        if (cmd.is_consumed() || !cmd.is("start_audio_capture")) return;
+        float seconds = 5.f;
+        if (!cmd.args.empty()) {
+            const auto parsed = cmd.maybe_arg_as<float>(0);
+            if (!parsed || !std::isfinite(*parsed) || *parsed <= 0.f) {
+                cmd.fail("start_audio_capture requires: [positive seconds]");
+                return;
+            }
+            seconds = *parsed;
+        }
+        if (!start_mixed_capture(
+                static_cast<std::size_t>(seconds * 48000.f))) {
+            cmd.fail("start_audio_capture: this backend has no mixer to "
+                     "capture");
+            return;
+        }
+        cmd.consume();
+    }
+};
+
+template <bool Peak>
+struct HandleExpectMixedCommand : System<PendingE2ECommand> {
+    void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
+        const char *name = Peak ? "expect_mixed_peak" : "expect_mixed_rms";
+        if (cmd.is_consumed() || !cmd.is(name)) return;
+        if (cmd.args.empty() || cmd.args.size() > 2) {
+            cmd.fail(std::format("{} requires: <min> [max]", name));
+            return;
+        }
+        const auto min_level = cmd.maybe_arg_as<float>(0);
+        float max_level = std::numeric_limits<float>::infinity();
+        if (cmd.args.size() == 2) {
+            const auto parsed = cmd.maybe_arg_as<float>(1);
+            if (!parsed || !std::isfinite(*parsed)) {
+                cmd.fail(std::format("{}: cannot parse max '{}'", name,
+                                     cmd.arg(1)));
+                return;
+            }
+            max_level = *parsed;
+        }
+        if (!min_level || !std::isfinite(*min_level) || *min_level < 0.f ||
+            *min_level > max_level) {
+            cmd.fail(std::format("{}: invalid range", name));
+            return;
+        }
+        const auto stats = mixed_capture::recorder().stats();
+        if (stats.frames == 0) {
+            cmd.retry_with(std::format(
+                "{}: no frames captured (start_audio_capture first, and a "
+                "mixer has to run)",
+                name));
+            return;
+        }
+        const double got = Peak ? stats.peak : stats.rms;
+        cmd.expect(got >= *min_level && got <= max_level,
+                   std::format("{}: {:.4f} over {} frames ({} dropped), "
+                               "expected [{:.4f}, {:.4f}]",
+                               name, got, stats.frames, stats.dropped_frames,
+                               *min_level, max_level));
+    }
+};
+
 inline void register_audio_commands(SystemManager &sm) {
     sm.register_update_system(
         std::make_unique<HandleExpectSoundPlayedCommand>());
@@ -276,6 +340,12 @@ inline void register_audio_commands(SystemManager &sm) {
         std::make_unique<HandleExpectSoundLevelCommand>());
     sm.register_update_system(
         std::make_unique<HandleExpectSoundPanCommand>());
+    sm.register_update_system(
+        std::make_unique<HandleStartAudioCaptureCommand>());
+    sm.register_update_system(
+        std::make_unique<HandleExpectMixedCommand<true>>());
+    sm.register_update_system(
+        std::make_unique<HandleExpectMixedCommand<false>>());
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     sm.register_update_system(std::make_unique<HandleSetVolumeCommand>());
     sm.register_update_system(std::make_unique<HandleExpectVolumeCommand>());

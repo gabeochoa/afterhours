@@ -6,6 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
+- **Capture what the mixer produced.** `start_mixed_capture`, peak/RMS stats, WAV export, and e2e capture expectations that refuse empty captures.
 - **Sounds can say where they are: `GetSoundTimePlayed` / `GetSoundTimeLength`, and `SoundLibrary::time_played(name)`.** Music always could; a rendered voice line could not, so text sync trusted accumulated dt and drifted on every hitch and pause. Sokol answers from the mixer playhead itself. Raylib exposes no Sound position, so ours is bookkeeping over our own play/pause/resume/pitch calls against a monotonic clock, anchored so a pitch change bends the slope instead of jumping — a direct `raylib::PlaySound` bypasses it, and the header says so. A finished sound reads its length, a stopped one zero. Covered by `sound_playhead_test` and its sokol variant.
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 
