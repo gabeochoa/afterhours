@@ -684,6 +684,12 @@ template <typename InputAction> struct UIContext final : BaseComponent {
       return false;
     if (e.template has_any<SkipWhenTabbing, DoesNotTakeFocus, ShouldHide>())
       return false;
+    // Disabled keeps its click listener on purpose -- it is the shield that
+    // stops a press reaching whatever is underneath -- but a shield is not
+    // a Tab stop. Trays already skipped disabled children; Tab did not, so
+    // keyboard users landed on controls that could not act.
+    if (is_disabled(e))
+      return false;
     EntityID cur_id = e.id;
     for (int depth = 0; depth < 64 && cur_id >= 0; ++depth) {
       OptEntity cur = UICollectionHolder::getEntityForID(cur_id);
