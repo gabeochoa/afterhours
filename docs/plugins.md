@@ -266,3 +266,11 @@ park.unload();
 ```
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
+
+## Styled markup and submenus
+
+`ui::parse_styled_text("[COLOR:Gold]+5[/COLOR] [BOLD]now[/BOLD]", white, resolve)` (`src/plugins/ui/styled_text.h`) turns markup into the `TextSpan` runs `with_styled_label` already takes. The game supplies the color-name resolver, colors nest, unknown brackets like `[E]` stay visible, `[[` escapes, and `[ITALIC]` is dropped until spans grow an italic face. `strip_styled_markup` gives the plain text for measurement.
+
+`ui::overlay::place_submenu(parent, row_y, w, h, screen_w, screen_h)` differs from `place(Right)` on purpose: it overlaps the parent so the pointer doesn't fall through a gap, keeps an edge inset, and stays on its preferred side when neither side fits. Pass the side the parent level used as `preferred`, or a deep chain that flipped left will zigzag back over the top menu.
+
+Menus use that placement themselves. A `MenuItem` with `children` (or `MenuItem::submenu("Export", {...})`) opens a submenu beside its row, as deep as the tree goes, and every level keeps the marks, shortcuts, scrolling and tray arrow keys of the top one. Hovering a parent opens it, with a short grace before a crossing row closes or switches it; clicking a parent or pressing Enter moves in, the right and left arrows go deeper and shallower, Escape peels one level, and a press outside every panel closes the menu. Call `context_menu_selection`, `dropdown_menu_selection` or `menu_list_selection` to get the chosen leaf back as a `MenuSelection` path of one index per level; the plain int entry points still report flat choices and refuse to name a nested one.

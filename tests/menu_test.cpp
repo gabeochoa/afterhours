@@ -6,6 +6,9 @@
 
 #include <afterhours/src/plugins/ui/menu.h>
 
+#include "menu_driver.h"
+
+
 #include <cmath>
 #include <string>
 #include <vector>
@@ -1210,5 +1213,439 @@ TEST(short_menu_needs_no_scroll_view) {
                  "a menu that fits does not become a scroll view", __FILE__,
                  __LINE__);
 }
+
+namespace {
+using menu_test_driver::MenuDriver;
+
+std::vector<MenuItem> nested_sample() {
+  return {
+      MenuItem{"Open", "Cmd+O", false, false},
+      MenuItem::submenu(
+          "Export",
+          {MenuItem{"PDF", "", false, false},
+           MenuItem::check("Word document", true, "Cmd+E"),
+           MenuItem::submenu("More formats",
+                             {MenuItem{"Plain text", "", false, false},
+                              MenuItem{"HTML", "", false, false},
+                              MenuItem::submenu(
+                                  "Archive",
+                                  {MenuItem{"Zip", "", false, false},
+                                   MenuItem{"Tar", "", false, false}})}),
+           MenuItem{"Print", "Cmd+P", false, false}}),
+      MenuItem::submenu("Share", {MenuItem{"Copy link", "", false, false},
+                                  MenuItem{"Mail", "", false, false}}),
+      MenuItem::sep(),
+      MenuItem{"Quit", "Cmd+Q", false, false},
+  };
+}
+} // namespace
+
+TEST(submenu_keyboard_reaches_four_levels_and_reports_the_path) {
+  MenuDriver d(nested_sample(), {60.f, 70.f},
+               ComponentConfig{}.with_size(
+                   ComponentSize{pixels(170), pixels(30)}));
+  const EntityID trigger = d.built("menu_trigger")->id;
+  CHECK(d.levels() == 1);
+  d.down(); // Export
+  d.right();
+  CHECK(d.levels() == 2);
+  CHECK(d.ctx().focus_id == d.state().panels[1]);
+  // The child panel is a tray like any other, so its first row carries the
+  // ring and the tray's own arrows move it.
+  CHECK(d.ctx().visual_focus_id == d.built("menu_submenu_1_item_0")->id);
+  d.down();
+  d.down(); // More formats
+  CHECK(d.ctx().visual_focus_id == d.built("menu_submenu_1_item_2")->id);
+  d.right();
+  CHECK(d.levels() == 3);
+  d.down();
+  d.down(); // Archive
+  d.right();
+  // Real recursion: the fourth panel isn't a special case anybody coded.
+  CHECK(d.levels() == 4);
+  CHECK(d.built("menu_submenu_3") != nullptr);
+  CHECK(d.ctx().focus_id == d.state().panels[3]);
+  d.down(); // Tar
+  const MenuSelection chosen = d.enter();
+  CHECK(chosen.path == std::vector<int>({1, 2, 2, 1}));
+  const MenuItem *leaf = chosen.item_in(d.items);
+  CHECK(leaf && leaf->label == "Tar");
+  // Choosing a leaf closes the whole menu, not its own level.
+  CHECK(!d.open);
+  CHECK(d.levels() == 0);
+  CHECK(d.ctx().focus_id == trigger);
+}
+
+TEST(submenu_left_and_escape_peel_one_level_each) {
+  MenuDriver d(nested_sample());
+  const EntityID trigger = d.built("menu_trigger")->id;
+  d.down();
+  d.right();
+  d.down();
+  d.down();
+  d.right();
+  CHECK(d.levels() == 3);
+
+  d.left();
+  CHECK(d.levels() == 2);
+  CHECK(d.ctx().focus_id == d.state().panels[1]);
+  CHECK(d.ctx().last_action == ui_test::TestInputAction::None);
+
+  d.escape();
+  CHECK(d.open);
+  CHECK(d.levels() == 1);
+  CHECK(d.ctx().focus_id == d.state().panels[0]);
+  // Consumed, so a modal under the menu doesn't close on the same press.
+  CHECK(d.ctx().last_action == ui_test::TestInputAction::None);
+
+  d.escape();
+  CHECK(!d.open);
+  CHECK(d.ctx().focus_id == trigger);
+}
+
+TEST(submenu_arrows_at_the_ends_do_nothing_but_stay_consumed) {
+  MenuDriver d(nested_sample());
+  d.left(); // already at the top
+  CHECK(d.open && d.levels() == 1);
+  CHECK(d.ctx().last_action == ui_test::TestInputAction::None);
+  d.right(); // Open is a leaf
+  CHECK(d.open && d.levels() == 1);
+  CHECK(d.ctx().last_action == ui_test::TestInputAction::None);
+  // Enter on a parent moves in rather than reporting it as chosen.
+  d.down();
+  const MenuSelection entered = d.enter();
+  CHECK(!entered);
+  CHECK(d.levels() == 2);
+  CHECK(d.ctx().focus_id == d.state().panels[1]);
+  // Wrapping is the tray's, and it works in a submenu too.
+  d.up();
+  CHECK(d.ctx().visual_focus_id == d.built("menu_submenu_1_item_3")->id);
+}
+
+TEST(submenu_hover_opens_immediately_and_follows_the_pointer_in) {
+  MenuDriver d(nested_sample());
+  d.hover("menu_item_1"); // Export
+  CHECK(d.levels() == 2);
+  CHECK(d.ctx().focus_id == d.state().panels[0]);
+  d.hover("menu_submenu_1_item_2"); // More formats
+  CHECK(d.levels() == 3);
+  // The pointer is in the second panel now, so the keyboard continues there.
+  CHECK(d.ctx().focus_id == d.state().panels[1]);
+  d.down();
+  // Moving the selection in a panel takes its submenu away at once.
+  CHECK(d.levels() == 2);
+}
+
+TEST(submenu_hover_grace_lets_a_diagonal_trip_arrive) {
+  MenuDriver d(nested_sample());
+  d.hover("menu_item_1"); // Export
+  CHECK(d.levels() == 2);
+  // Crossing Share on the way to a lower Export item. The submenu has to
+  // survive the crossing, because that's the gesture everybody makes.
+  d.hover("menu_item_2");
+  CHECK(d.levels() == 2);
+  CHECK(d.built("menu_submenu_1_item_3") != nullptr); // still Export's rows
+  d.hover("menu_submenu_1_item_3");                    // Print
+  d.rest(0.5f);
+  CHECK(d.levels() == 2);
+  CHECK(d.state().open_path == std::vector<int>({1}));
+}
+
+TEST(submenu_hover_slowly_switches_branches_and_closes_on_a_leaf) {
+  MenuDriver d(nested_sample());
+  d.hover("menu_item_1");
+  d.hover("menu_submenu_1_item_2");
+  CHECK(d.levels() == 3);
+  d.hover("menu_item_2"); // Share, and rest there this time
+  CHECK(d.levels() == 3);
+  d.rest(kMenuSubmenuHoverGraceSeconds + 0.1f);
+  CHECK(d.state().open_path == std::vector<int>({2}));
+  CHECK(d.levels() == 2);
+  // The reused panel shows Share's two rows, not Export's four, and its
+  // selection didn't come from the branch that used the entity last.
+  CHECK(d.built("menu_submenu_1_item_1") != nullptr);
+  CHECK(d.built("menu_submenu_1_item_2") == nullptr);
+  CHECK(d.state().selections[1] == 0);
+
+  d.hover("menu_item_0"); // Open, a leaf
+  d.rest(kMenuSubmenuHoverGraceSeconds + 0.1f);
+  CHECK(d.levels() == 1);
+}
+
+TEST(submenu_parked_pointer_does_not_fight_the_keyboard) {
+  MenuDriver d(nested_sample());
+  d.hover("menu_item_0"); // the pointer rests on Open from here on
+  d.down();
+  d.right();
+  d.rest(0.5f);
+  CHECK(d.levels() == 2);
+  CHECK(d.ctx().focus_id == d.state().panels[1]);
+}
+
+TEST(submenu_clicks_move_in_then_choose_a_nested_leaf) {
+  MenuDriver d(nested_sample());
+  const EntityID trigger = d.built("menu_trigger")->id;
+  d.click("menu_item_1");
+  CHECK(d.open && d.levels() == 2);
+  CHECK(d.ctx().focus_id == d.state().panels[1]);
+  d.click("menu_submenu_1_item_2");
+  CHECK(d.levels() == 3);
+  const MenuSelection chosen = d.click("menu_submenu_2_item_1");
+  CHECK(chosen.path == std::vector<int>({1, 2, 1}));
+  CHECK(!d.open);
+  CHECK(d.ctx().focus_id == trigger);
+}
+
+TEST(submenu_outside_press_closes_every_level) {
+  MenuDriver d(nested_sample());
+  d.down();
+  d.right();
+  d.down();
+  d.down();
+  d.right();
+  CHECK(d.levels() == 3);
+  // A press inside the deepest panel is inside the menu, even though that
+  // panel isn't a child of the top one.
+  const RectangleType deep = d.rect("menu_submenu_2_item_2");
+  d.press_at(deep.x + deep.width * 0.5f, deep.y + deep.height * 0.5f);
+  CHECK(d.open);
+  d.release(); // Archive, so the menu is still open and a level deeper
+  CHECK(d.open && d.levels() == 4);
+  d.press_at(770.f, 570.f);
+  CHECK(!d.open);
+  CHECK(d.levels() == 0);
+}
+
+TEST(submenu_flips_at_the_right_edge_and_again_below_it) {
+  MenuDriver d(nested_sample(), {560.f, 80.f});
+  d.down();
+  d.right();
+  d.down();
+  d.down();
+  d.right();
+  CHECK(d.levels() == 3);
+  const RectangleType top = d.rect("menu_list");
+  const RectangleType first = d.rect("menu_submenu_1");
+  const RectangleType second = d.rect("menu_submenu_2");
+  const RectangleType export_row = d.rect("menu_item_1");
+  const RectangleType more_row = d.rect("menu_submenu_1_item_2");
+  fprintf(stderr,
+          "        top %.0f,%.0f first %.0f,%.0f second %.0f,%.0f\n",
+          top.x, top.y, first.x, first.y, second.x, second.y);
+  // #578's placement, through the real menu: four pixels of overlap so the
+  // pointer can't fall through a gap, and the panel's top on its parent row.
+  CHECK_APPROX(first.x + first.width, top.x + 4.f);
+  CHECK_APPROX(first.y, export_row.y);
+  // The second level has no room on the right of the first either, since the
+  // top menu is already there, so it keeps going left.
+  CHECK_APPROX(second.x + second.width, first.x + 4.f);
+  CHECK_APPROX(second.y, more_row.y);
+  CHECK(second.x >= 4.f);
+  CHECK(top.x + top.width <= 800.f);
+}
+
+TEST(submenu_opens_to_the_right_when_there_is_room) {
+  {
+  MenuDriver d(nested_sample(), {80.f, 80.f});
+  d.hover("menu_item_1");
+  const RectangleType top = d.rect("menu_list");
+  const RectangleType first = d.rect("menu_submenu_1");
+  CHECK_APPROX(first.x, top.x + top.width - 4.f);
+  CHECK(first.width == top.width);
+  }
+  // A submenu at the bottom clamps its top instead of running off screen.
+  MenuDriver low(nested_sample(), {80.f, 430.f});
+  low.hover("menu_item_1");
+  const RectangleType clamped = low.rect("menu_submenu_1");
+  CHECK(clamped.y >= 4.f);
+  CHECK(clamped.y + clamped.height <= 596.f + 1.5f);
+}
+
+TEST(disabled_menu_parent_keeps_its_children_unreachable) {
+  MenuItem locked = MenuItem::submenu(
+      "Export", {MenuItem{"PDF", "", false, false}});
+  locked.disabled = true;
+  MenuDriver d(
+      {locked,
+       MenuItem::submenu("Share", {MenuItem{"Mail", "", false, false}}),
+       MenuItem{"Quit", "", false, false}});
+  // The chevron still says there's something under the row.
+  CHECK(d.built("menu_chevron_0") != nullptr);
+  CHECK(d.built("menu_chevron_1") != nullptr);
+  CHECK(d.built("menu_chevron_2") == nullptr);
+  d.hover("menu_item_0");
+  d.rest(0.5f);
+  CHECK(d.levels() == 1);
+  d.click("menu_item_0");
+  CHECK(d.open && d.levels() == 1);
+  // The tray never lands on it, so the right arrow can't reach it either.
+  CHECK(d.state().selections[0] == 1);
+  d.right();
+  CHECK(d.state().open_path == std::vector<int>({1}));
+}
+
+TEST(submenu_of_disabled_rows_opens_and_gives_focus_back) {
+  MenuItem child{"PDF", "", false, true};
+  MenuDriver d({MenuItem::submenu("Export", {child}),
+                MenuItem{"Quit", "", false, false}});
+  d.right();
+  CHECK(d.levels() == 2);
+  CHECK(d.ctx().focus_id == d.state().panels[1]);
+  CHECK(d.state().selections[1] == -1);
+  const MenuSelection entered = d.enter();
+  CHECK(!entered && d.open && d.levels() == 2);
+  d.left();
+  CHECK(d.levels() == 1);
+  CHECK(d.ctx().focus_id == d.state().panels[0]);
+}
+
+TEST(long_submenu_scrolls_inside_the_screen) {
+  std::vector<MenuItem> children;
+  for (int i = 0; i < 40; i++)
+    children.push_back(
+        MenuItem{"Recent file " + std::to_string(i), "", false, false});
+  MenuDriver d({MenuItem::submenu("Open recent", children),
+                MenuItem{"Quit", "", false, false}},
+               {80.f, 200.f});
+  d.right();
+  const RectangleType panel = d.rect("menu_submenu_1");
+  CHECK(panel.y >= 4.f);
+  CHECK(panel.y + panel.height <= 596.f + 1.5f);
+  CHECK(panel.height < 40.f * 30.f);
+  CHECK(d.entity("menu_submenu_1")->has<HasScrollView>());
+}
+
+TEST(submenu_escapes_a_scrolling_parent_clip) {
+  std::vector<MenuItem> items = many_items(30);
+  items[3] = MenuItem::submenu("Export", {MenuItem{"PDF", "", false, false},
+                                          MenuItem{"HTML", "", false, false}});
+  MenuDriver d(items, {80.f, 60.f});
+  CHECK(d.entity("menu_list")->has<HasScrollView>());
+  d.hover("menu_item_3");
+  CHECK(d.levels() == 2);
+  // Sibling of the scrolling panel, so its rows are hit where they're drawn
+  // instead of being clipped to a panel they sit beside.
+  CHECK(d.entity("menu_submenu_1")->get<UIComponent>().parent ==
+        d.entity("menu_list")->get<UIComponent>().parent);
+  const MenuSelection chosen = d.click("menu_submenu_1_item_1");
+  CHECK(chosen.path == std::vector<int>({3, 1}));
+}
+
+TEST(submenu_opens_beside_a_scrolled_row) {
+  std::vector<MenuItem> items = many_items(30);
+  items[18] = MenuItem::submenu("Export", {MenuItem{"PDF", "", false, false}});
+  MenuDriver d(items, {80.f, 60.f});
+  auto &scroll = d.entity("menu_list")->get<HasScrollView>();
+  scroll.scroll_offset.y = 360.f;
+  scroll.scroll_target.y = 360.f;
+  d.frame();
+  const RectangleType row = d.rect("menu_item_18");
+  d.hover("menu_item_18");
+  CHECK(d.levels() == 2);
+  // Beside the row as the scroll view shows it, not where layout left it.
+  CHECK_APPROX(d.rect("menu_submenu_1").y, row.y);
+  CHECK(row.y > 60.f && row.y < 400.f);
+}
+
+TEST(submenu_marks_shortcuts_and_chevrons_share_the_row) {
+  MenuDriver d(nested_sample());
+  d.down();
+  d.right();
+  // Word document carries a check and a shortcut inside the submenu, and
+  // More formats carries the chevron that says the chain continues.
+  CHECK(d.built("menu_submenu_1_mark_1") != nullptr);
+  CHECK(d.built("menu_submenu_1_shortcut_1") != nullptr);
+  CHECK(d.built("menu_submenu_1_chevron_2") != nullptr);
+  const RectangleType shortcut = d.rect("menu_submenu_1_shortcut_1");
+  const RectangleType chevron = d.rect("menu_submenu_1_chevron_2");
+  const RectangleType panel = d.rect("menu_submenu_1");
+  const RectangleType mark = d.rect("menu_submenu_1_mark_1");
+  // One right edge for the shortcuts, clear of the chevron column.
+  CHECK(shortcut.x + shortcut.width <= chevron.x + 1.5f);
+  CHECK(chevron.x + chevron.width <= panel.x + panel.width + 1.5f);
+  CHECK(mark.x < shortcut.x);
+  // The open parent stays lit, because neither the pointer nor the ring is
+  // on it once the keyboard has moved inside.
+  const Color open_fill = d.entity("menu_item_1")->get<HasColor>().color();
+  const Color plain_fill = d.entity("menu_item_0")->get<HasColor>().color();
+  CHECK(open_fill.r != plain_fill.r || open_fill.g != plain_fill.g ||
+        open_fill.b != plain_fill.b);
+  auto *access = d.entity("menu_item_1");
+  CHECK(access->has<HasAccessibility>());
+  if (access->has<HasAccessibility>())
+    CHECK(access->get<HasAccessibility>().description ==
+          "submenu, expanded");
+}
+
+TEST(submenu_survives_the_callers_items_changing_under_it) {
+  MenuDriver d(nested_sample());
+  d.down();
+  d.right();
+  d.down();
+  d.down();
+  d.right();
+  CHECK(d.levels() == 3);
+  // Export stops being a parent between frames, the way a live file list
+  // does. The chain truncates there and focus comes back to a live panel.
+  d.items[1].children.clear();
+  d.frame();
+  CHECK(d.open && d.levels() == 1);
+  CHECK(d.ctx().focus_id == d.state().panels[0]);
+
+  MenuSelection stale;
+  stale.path = {1, 2, 1};
+  CHECK(stale.item_in(d.items) == nullptr);
+  // Empty children make a leaf, and a separator ignores children outright.
+  MenuItem sep = MenuItem::sep();
+  sep.children = {MenuItem{"Nope", "", false, false}};
+  CHECK(!MenuItem::submenu("Empty", {}).has_submenu());
+  CHECK(!sep.has_submenu());
+}
+
+TEST(submenu_panels_hold_keyboard_focus_through_the_frame_end) {
+  MenuDriver d(nested_sample());
+  d.down();
+  d.right();
+  // EndUIContextManager drops focus that isn't in the tab order, so a
+  // submenu panel has to be a tab stop to hold the keyboard at all.
+  const auto order = d.ctx().build_tab_order();
+  CHECK(std::find(order.begin(), order.end(), d.state().panels[1]) !=
+        order.end());
+  d.frame();
+  CHECK(d.ctx().focus_id == d.state().panels[1]);
+  // Tab leaves the menu, and the next frame closes it on focus loss.
+  d.key(ui_test::TestInputAction::WidgetNext);
+  d.frame();
+  CHECK(!d.open);
+}
+
+TEST(dropdown_menu_reports_a_submenu_path) {
+  MenuDriver d(nested_sample(), {80.f, 40.f});
+  d.dropdown = true;
+  d.reopen();
+  CHECK(d.open && d.levels() == 1);
+  d.down();
+  d.right();
+  const MenuSelection chosen = d.click("menu_submenu_1_item_0");
+  CHECK(chosen.path == std::vector<int>({1, 0}));
+  CHECK(!d.open);
+}
+
+TEST(plain_int_menu_refuses_to_name_a_nested_leaf) {
+  MenuDriver d(nested_sample());
+  d.plain = true;
+  d.reopen();
+  d.click("menu_item_1");
+  d.click("menu_submenu_1_item_0");
+  // Reporting 1 would tell the caller it chose Export. It says nothing was
+  // chosen and warns once, naming menu_list_selection.
+  CHECK(d.chosen_index == kNoMenuSelection);
+  CHECK(!d.open);
+  // A flat choice still reports exactly as it always has.
+  d.reopen();
+  d.click("menu_item_4");
+  CHECK(d.chosen_index == 4);
+}
+
 
 int main() { return ui_test::run_registered_tests("menu"); }
