@@ -1,10 +1,4 @@
-// The render bridge picks its renderer as a template argument, so a TU that
-// only registers one renderer does not instantiate the other. This test
-// deliberately registers both, which is the runtime-choice shape an app can
-// still write, and checks that each registration keeps its renderer, its
-// debug overlay, and its place in the render list. The symbol side of the
-// claim (hello carries no RenderBatched) is a compile probe, not something a
-// running test can see about itself.
+// Both registered on purpose; symbol claim is a compile probe.
 
 #ifndef AFTER_HOURS_USE_NONE
 #define AFTER_HOURS_USE_NONE 1
@@ -90,7 +84,6 @@ int main() {
     check_bridge<true>(systems, ui::DefaultAction::MenuBack);
   }
 
-  // The default toggle still works on both spellings.
   {
     SystemManager immediate;
     ui::register_render_systems<ui::DefaultAction>(immediate);

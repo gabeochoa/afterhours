@@ -346,12 +346,7 @@ struct UIPluginPostUpdateBridge : System<> {
 };
 
 // Bridge system: runs UI render systems on UI collection entities.
-//
-// The renderer is a template argument, not a runtime bool: a bool kept both
-// branches alive in the constructor, so an app that only ever asked for
-// immediate rendering still instantiated the batched renderer and its text
-// helpers. An app that wants to choose at runtime can still call either
-// registration function below, and pays for both only because it wrote both.
+// Renderer is template argument: runtime bool instantiated both.
 template<typename InputAction, bool Batched>
 struct UIPluginRenderBridge : System<> {
     std::vector<std::unique_ptr<SystemBase>> systems;
