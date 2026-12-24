@@ -344,6 +344,7 @@ lighting_zones_test \
 	cpu_image_test \
 	mesh3d_test \
 	textured_mesh_test \
+	camera3d_test \
 	audio_engine_test \
 	graphics_window_test \
 	files_misc_test \
@@ -672,6 +673,7 @@ RAYLIB_TESTS := \
 	cpu_image_test \
 	mesh3d_test \
 	textured_mesh_test \
+	camera3d_test \
 	audio_engine_test \
 	graphics_window_test \
 	files_misc_test \
@@ -960,6 +962,7 @@ $(OUT)/cpu_image_test: ../src/plugins/files.cpp
 $(OUT)/mesh3d_test: ../src/plugins/files.cpp
 $(OUT)/textured_mesh_test: ../src/plugins/files.cpp ../src/drawing_helpers_3d.h ../src/backends/raylib/drawing_helpers_3d.h
 $(OUT)/sokol_textured_mesh_test: ../src/plugins/files.cpp
+$(OUT)/camera3d_test: ../src/plugins/files.cpp ../src/plugins/camera3d.h
 $(OUT)/audio_engine_test: ../src/plugins/files.cpp
 $(OUT)/graphics_window_test: ../src/plugins/files.cpp
 $(OUT)/files_misc_test: ../src/plugins/files.cpp
