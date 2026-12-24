@@ -324,8 +324,6 @@ TEST(char_poll_does_not_drop_pending_key) {
   int c0 = get_char_pressed([]() { return 0; });
   CHECK(c0 == static_cast<int>('x'));
 
-  // The press lands in its injecting frame, and polling the char queue
-  // first didn't spend it.
   CHECK(is_key_pressed(afterhours::keys::TAB, [](int) { return false; }));
 
   detail::test_mode = false;

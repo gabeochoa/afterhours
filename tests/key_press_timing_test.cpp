@@ -1,10 +1,3 @@
-// key_press_timing_test.cpp
-// An injected key press lands in the frame that injects it, the way a
-// mouse press already did. The old one-frame delay was a delay in frames
-// rather than time, so the same tap scheduled at 0.5s arrived at .533s
-// in a 30fps run and .508s at 120fps; this test runs both and compares.
-// It compiles against main and fails there.
-
 #include <afterhours/src/plugins/e2e_testing/test_input.h>
 
 #include <cmath>
@@ -26,8 +19,6 @@ static void check(bool cond, const std::string &what) {
     std::fprintf(stderr, "  FAIL: %s\n", what.c_str());
 }
 
-// A game loop that wants a tap exactly at `at` seconds: it injects at the
-// start of the frame that starts there, then samples like game code does.
 struct Arrival {
   double press_time = -1;
   double release_time = -1;
@@ -70,7 +61,6 @@ int main() {
           "a tap's release still follows its press, never joins it");
   }
 
-  // The injecting frame, reader by reader.
   test_input::reset_all();
   inj::set_key_down(keys::A);
   check(inj::consume_press(keys::A) && inj::consume_press(keys::A),
@@ -87,7 +77,6 @@ int main() {
   test_input::reset_frame();
   check(!inj::consume_release(keys::A), "and that edge is spent once read");
 
-  // A tap injected whole: press now, release after the reset.
   test_input::reset_all();
   test_input::push_key(keys::B);
   std::printf("\n  tap          press %d release %d down %d\n",
@@ -102,8 +91,6 @@ int main() {
   check(!inj::consume_press(keys::B) && !inj::consume_release(keys::B),
         "then the tap is over");
 
-  // Readers that run before the injecting command get the mouse's grace:
-  // an unread edge survives exactly one reset.
   test_input::reset_all();
   inj::set_key_down(keys::C);
   test_input::reset_frame(); // nobody sampled anything
@@ -130,7 +117,6 @@ int main() {
   const auto unread = inj::take_unread_presses();
   check(unread.size() == 1, "and the injector still reports it unread");
 
-  // Counts still mean counts: two presses are two press frames.
   test_input::reset_all();
   inj::set_key_down(keys::F);
   inj::set_key_down(keys::F);
@@ -140,7 +126,6 @@ int main() {
   test_input::reset_frame();
   check(!inj::consume_press(keys::F), "and there isn't a third");
 
-  // A release nobody read gets the same one reset.
   test_input::reset_all();
   inj::set_key_down(keys::G);
   check(inj::consume_press(keys::G), "held G");
@@ -152,7 +137,6 @@ int main() {
   test_input::reset_frame();
   check(!inj::consume_release(keys::G), "then it's spent");
 
-  // Pad buttons used the same delay and get the same contract.
   test_input::reset_all();
   inj::set_gamepad_available(0, true);
   inj::tap_gamepad_button(0, gamepad_buttons::RIGHT_FACE_DOWN);

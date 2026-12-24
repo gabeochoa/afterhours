@@ -31,16 +31,7 @@ inline constexpr int GAMEPAD_AXIS_COUNT = 6;
 namespace detail {
 inline std::array<bool, 512> synthetic_keys{};
 inline std::array<int, 512> synthetic_press_count{};
-// Key edges follow the mouse's contract, which is the only one that
-// doesn't depend on frame rate. An edge answers every reader in the
-// frame that injects it; if nobody read it, it survives exactly one
-// reset, because a reader can run before the injecting command; after
-// that it's spent. The old design waited a frame before showing a press
-// at all, and a frame is 33ms at 30fps but 8ms at 120, so a tap a test
-// scheduled by the clock landed at a different simulation time in each
-// run. Release delay is the one exception below, and it isn't a wait for
-// its own sake: a tap injected whole needs its release held out of the
-// press frame, or game code would see a key arrive and leave at once.
+// Edges answer the injecting frame; unread ones survive one reset.
 inline std::array<bool, 512> synthetic_press_grace_used{};
 inline std::array<int, 512> synthetic_release_count{};
 inline std::array<int, 512> synthetic_release_delay{};
@@ -51,6 +42,19 @@ inline std::vector<std::string> unread_presses;
 
 inline void note_unread_press(std::string label) {
   unread_presses.push_back(std::move(label));
+}
+
+template <typename Count>
+inline bool age_edge(Count &count, bool &read, bool &grace_used) {
+  if (count == 0)
+    return false;
+  if (!read && !grace_used) {
+    grace_used = true;
+    return false;
+  }
+  const bool unread = --count == 0 && !read;
+  read = grace_used = false;
+  return unread;
 }
 
 struct MouseState {
@@ -120,22 +124,13 @@ struct KeyHold {
   float remaining = 0.0f;
 };
 // Drained destructively by pop_key_pressed, like GetKeyPressed.
-struct QueuedPress {
-  int key = 0;
-  // Always 0 for keys, which land in their injecting frame. The field
-  // stays because reset_frame's queue walk is shared shape with the
-  // gamepad delay, and removing the queue's cost is its own change.
-  int delay = 0;
-};
-inline std::queue<QueuedPress> key_press_queue{};
+inline std::queue<int> key_press_queue{};
 inline KeyHold key_hold;
 
 struct GamepadState {
   bool available = false;
   std::array<bool, GAMEPAD_BUTTON_COUNT> down{};
   std::array<uint8_t, GAMEPAD_BUTTON_COUNT> press_count{};
-  // Buttons land in their injecting frame too, with the same one-reset
-  // grace keys and the mouse get.
   std::array<bool, GAMEPAD_BUTTON_COUNT> press_read{};
   std::array<bool, GAMEPAD_BUTTON_COUNT> press_grace_used{};
   std::array<int, GAMEPAD_BUTTON_COUNT> release_in{};
@@ -152,15 +147,11 @@ inline void require(bool ok, const char *what) {
 } // namespace detail
 
 /// Set a key as synthetically held down.
-///
-/// The press edge is visible in this frame, to every reader, and an
-/// unread one survives one reset_frame. Pressing twice queues two press
-/// frames rather than merging them.
 inline void set_key_down(int key) {
   if (key >= 0 && key < 512) {
     detail::synthetic_keys[key] = true;
     detail::synthetic_press_count[key]++;
-    detail::key_press_queue.push({key, 0});
+    detail::key_press_queue.push(key);
     detail::synthetic_press_read[key] = false;
     detail::synthetic_press_grace_used[key] = false;
   }
@@ -180,10 +171,7 @@ inline void set_key_up(int key) {
   if (key >= 0 && key < 512) {
     if (detail::synthetic_keys[key]) {
       detail::synthetic_release_count[key]++;
-      // A held key releases in this frame. A key whose press is still in
-      // flight keeps its release for the frame after the press frame, so
-      // a tap reads as a tap; if the press itself went unread, both edges
-      // arrive together next frame rather than either one vanishing.
+      // Whole tap: release waits out the press frame.
       detail::synthetic_release_delay[key] =
           detail::synthetic_press_count[key] > 0 ? 1 : 0;
       detail::synthetic_release_read[key] = false;
@@ -220,12 +208,11 @@ inline bool consume_press(int key) {
   return pressed;
 }
 
-/// Pop the next injected key press, or 0 when none is queued.
 inline int pop_key_pressed() {
   auto &q = detail::key_press_queue;
-  if (q.empty() || q.front().delay > 0)
+  if (q.empty())
     return 0;
-  int key = q.front().key;
+  int key = q.front();
   q.pop();
   return key;
 }
@@ -519,59 +506,26 @@ inline void reset_frame() {
     detail::pinch = 0.0f;
     detail::pinching = false;
   }
-  // Settle key edges. Counts only move here, so an edge is available for
-  // the whole frame it fires on; an unread edge spends its one grace
-  // frame first, and a queued second press becomes next frame's edge.
   for (int i = 0; i < 512; i++) {
-    if (detail::synthetic_press_count[i] > 0) {
-      if (!detail::synthetic_press_read[i] &&
-          !detail::synthetic_press_grace_used[i]) {
-        detail::synthetic_press_grace_used[i] = true;
-      } else {
-        if (--detail::synthetic_press_count[i] == 0 &&
-            !detail::synthetic_press_read[i])
-          detail::note_unread_press("key '" + key_to_name(i) + "'");
-        detail::synthetic_press_read[i] = false;
-        detail::synthetic_press_grace_used[i] = false;
-      }
-    }
-    if (detail::synthetic_release_delay[i] > 0) {
+    if (detail::age_edge(detail::synthetic_press_count[i],
+                         detail::synthetic_press_read[i],
+                         detail::synthetic_press_grace_used[i]))
+      detail::note_unread_press("key '" + key_to_name(i) + "'");
+    if (detail::synthetic_release_delay[i] > 0)
       detail::synthetic_release_delay[i]--;
-    } else if (detail::synthetic_release_count[i] > 0) {
-      if (!detail::synthetic_release_read[i] &&
-          !detail::synthetic_release_grace_used[i]) {
-        detail::synthetic_release_grace_used[i] = true;
-      } else {
-        detail::synthetic_release_count[i]--;
-        detail::synthetic_release_read[i] = false;
-        detail::synthetic_release_grace_used[i] = false;
-      }
-    }
+    else
+      detail::age_edge(detail::synthetic_release_count[i],
+                       detail::synthetic_release_read[i],
+                       detail::synthetic_release_grace_used[i]);
   }
   for (auto &pad : detail::gamepads) {
     for (int b = 0; b < GAMEPAD_BUTTON_COUNT; b++) {
-      if (pad.press_count[b] > 0) {
-        if (!pad.press_read[b] && !pad.press_grace_used[b]) {
-          pad.press_grace_used[b] = true;
-        } else {
-          pad.press_count[b]--;
-          pad.press_read[b] = false;
-          pad.press_grace_used[b] = false;
-        }
-      }
+      detail::age_edge(pad.press_count[b], pad.press_read[b],
+                       pad.press_grace_used[b]);
       if (pad.release_in[b] > 0 && --pad.release_in[b] == 0)
         pad.down[b] = false;
     }
   }
-  std::queue<detail::QueuedPress> matured;
-  while (!detail::key_press_queue.empty()) {
-    detail::QueuedPress p = detail::key_press_queue.front();
-    detail::key_press_queue.pop();
-    if (p.delay > 0)
-      p.delay--;
-    matured.push(p);
-  }
-  detail::key_press_queue = std::move(matured);
 }
 
 inline std::vector<std::string> take_unread_presses() {
@@ -589,7 +543,7 @@ inline void reset_all() {
   detail::synthetic_release_delay.fill(0);
   detail::synthetic_release_read.fill(false);
   detail::synthetic_release_grace_used.fill(false);
-  std::queue<detail::QueuedPress>().swap(detail::key_press_queue);
+  detail::key_press_queue = {};
   detail::synthetic_press_read.fill(false);
   detail::unread_presses.clear();
   detail::mouse = {};

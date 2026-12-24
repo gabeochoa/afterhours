@@ -1,9 +1,4 @@
 // press_delay_test.cpp
-// This file used to pin the delay it was named for: an injected press
-// wasn't readable until the next frame, undocumented and load-bearing,
-// and cartographer lost time to it twice. The press now lands in its
-// injecting frame, so the test pins the contract that replaced it. The
-// frame-rate comparison lives in key_press_timing_test.
 
 #include <afterhours/src/plugins/e2e_testing/input_injector.h>
 
@@ -48,7 +43,6 @@ int main() {
     check(!next, "a read press is spent after its frame");
   }
 
-  // A reader before the injecting command still gets its one grace.
   inj::reset_all();
   inj::set_key_down(kKey);
   inj::reset_frame();
