@@ -138,10 +138,6 @@ constexpr std::array<std::string_view, 9> no_arg_commands = {
 };
 // clang-format on
 
-// Install the visible-text clear at SystemManager's render boundary,
-// chaining whatever hook was there first. Once per process: several
-// runners in a row arm the same registry, and stacking the clear would
-// only make the later copies find nothing armed.
 inline void install_render_boundary() {
     static bool installed = false;
     if (installed) return;
@@ -438,22 +434,13 @@ class E2ERunner {
                           std::filesystem::path(script_path_).stem().string()};
     }
 
-    // Injection is the runner's own mechanism, not a game choice, so
-    // loading calls this and tick() keeps it true. It stays public for
-    // a host that dispatches commands by hand before any load, and for
-    // anyone who wants the wiring visible at their own call site.
     void enable_test_input() {
         test_input::detail::test_mode = true;
         VisibleTextRegistry::instance().mark_render_boundary_owned();
         detail::install_render_boundary();
     }
 
-    // The render boundary for a loop that renders through no
-    // SystemManager. Call it immediately before drawing: it clears the
-    // visible-text registry outright and moves the generation the text
-    // assertions wait on. A loop that renders through a manager does
-    // not need it, and calling it anyway is harmless, because the
-    // manager then finds no armed clear left to spend.
+    // For loops rendering through no SystemManager; call before drawing.
     void begin_render() { VisibleTextRegistry::instance().clear(); }
 
     void load_script(const std::string &path) {
@@ -903,13 +890,7 @@ class E2ERunner {
     void printResults() const { print_results(); }
 
    private:
-    // The two boundaries a frame owes the runner. The input reset ages
-    // injected presses, including through a wait, which is why it runs
-    // before the wait early-out rather than beside dispatch. A host
-    // that still calls test_input::reset_frame() itself is detected by
-    // the count and left alone, so adopting this runner cannot age a
-    // press twice. The text clear is only armed here; the render spends
-    // it (see VisibleTextRegistry::arm_render_clear).
+    // Reset input unless the host did; arm (not spend) the text clear.
     void begin_frame() {
         if (!test_input::detail::test_mode) {
             if (!warned_test_mode_off_) {

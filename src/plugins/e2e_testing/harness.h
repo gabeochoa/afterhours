@@ -83,9 +83,6 @@ inline E2EArgs parse_e2e_args(int argc, char *argv[]) {
     if (key == "--e2e" || key == "--test-mode") {
       args.enabled = true;
     } else if (key == "--test-script" || key == "-f") {
-      // -f/-d are what older games already document for their scripts.
-      // Accepting them here is what lets one of those games take E2EApp
-      // without renaming flags its own README and CI spell.
       args.script_path = value();
       args.enabled = true;
     } else if (key == "--test-script-dir" || key == "-d") {

@@ -1,8 +1,3 @@
-// A hand-wired, non-UI game loop: E2ERunner plus the game's own
-// SystemManager, with no E2EApp and none of the wiring calls toss had to
-// rediscover (no set_test_mode, no reset_frame, no registry clear in the
-// loop). Injected input has to reach gameplay, and expect_text has to
-// judge the text the hand-drawn HUD registered.
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include <afterhours/src/plugins/e2e_testing/app.h>
 
@@ -41,7 +36,6 @@ struct TempDir {
   }
 };
 
-// Between cases only. The loops under test never call any of this.
 static void isolate() {
   test_input::detail::test_mode = false;
   test_input::reset_all();
@@ -55,9 +49,6 @@ int main() {
   EntityCollection collection;
   EntityHelper::set_default_collection(&collection);
 
-  // The toss shape, in a fresh process state: handlers and gameplay on one
-  // manager, a render system that registers its own HUD text, and a loop
-  // that only ticks the runner and runs the manager.
   {
     E2ERunner runner;
     runner.load_script(tmp.script("hand_wired",
@@ -107,8 +98,6 @@ int main() {
           "every frame either of them drew");
   }
 
-  // Honest timeouts: no render at all is a different fault from a render
-  // that did not contain the text, and the message says which one happened.
   {
     isolate();
     Entity &e = collection.createEntity();
@@ -156,9 +145,6 @@ int main() {
     collection.cleanup();
   }
 
-  // A host that already pumps reset_frame() itself keeps working: a
-  // second reset in the same frame would spend the press before
-  // gameplay reads it, so the score proves the runner stood down.
   {
     isolate();
     E2ERunner runner;
@@ -179,7 +165,6 @@ int main() {
           "a host-owned reset is not repeated by the runner");
   }
 
-  // No manager renders at all: begin_render() is the boundary.
   {
     isolate();
     E2ERunner runner;
@@ -196,7 +181,6 @@ int main() {
           "begin_render lets a manager-free render satisfy expect_text");
   }
 
-  // E2EApp handlers in the caller's manager, where the caller put them.
   {
     isolate();
     std::string path = tmp.script("caller_manager", "stamp\n");
@@ -237,7 +221,6 @@ int main() {
           "a missing script leaves the caller's manager untouched");
   }
 
-  // Legacy spellings older games document.
   {
     char a0[] = "game", a1[] = "-f", a2[] = "boot.e2e";
     char *argv[] = {a0, a1, a2};

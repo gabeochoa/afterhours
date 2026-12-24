@@ -24,9 +24,6 @@ inline std::queue<KeyPress> key_queue;
 inline bool test_mode = false;
 inline bool key_consumed = false;
 inline bool char_consumed = false;
-// How many times reset_frame() has run. The runner reads it to tell a
-// host that still pumps the reset itself from one that never learned
-// it had to, so it can own the reset without ageing a press twice.
 inline std::uint64_t reset_frame_count = 0;
 } // namespace detail
 

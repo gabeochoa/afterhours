@@ -1443,10 +1443,6 @@ struct E2ECommandCleanupSystem : System<PendingE2ECommand> {
                 cmd.seen_render ==
                     static_cast<long long>(
                         VisibleTextRegistry::instance().generation())) {
-                // The registry can even contain the text here, registered
-                // dozens of times by a HUD nobody clears for, and calling
-                // that "not found" sent toss reading its own HUD instead
-                // of the missing boundary. Name the fault that happened.
                 error_msg = std::format(
                     "No render happened since '{}' was dispatched, so '{}' "
                     "was never judged: the visible-text generation is still "

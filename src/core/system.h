@@ -638,11 +638,7 @@ struct SystemManager {
         profile_hook() = std::move(hook);
     }
 
-    // Called once at the start of render(), before any render list, and
-    // only when this manager has render systems at all. Core knows where
-    // a render begins but not what a plugin wants done there, so the
-    // e2e runner installs its visible-text clear here instead of core
-    // including a plugin header to do it itself.
+    // Run at render() start, only if this manager has render systems.
     static std::function<void()> &render_boundary_hook() {
         static std::function<void()> hook;
         return hook;

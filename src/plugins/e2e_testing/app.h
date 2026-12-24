@@ -28,8 +28,6 @@ struct E2EApp {
   int exit_code = 0;
   bool external_handlers = false;
 
-  // Handlers on the app's own manager, ticked by tick() before whatever
-  // the game does next. create_in() is the other shape.
   static std::unique_ptr<E2EApp>
   create(int argc, char *argv[],
          const std::function<void(SystemManager &)> &register_custom = {},
@@ -38,17 +36,7 @@ struct E2EApp {
                          default_screenshot_dir);
   }
 
-  // Handlers in the caller's manager, at the point the caller calls this.
-  // Ticking them in a manager of their own before gameplay shifts every
-  // command by a frame relative to the systems that read it, which is
-  // why toss kept its own wiring; register the app where the commands
-  // belong in your update list instead, and tick() then only advances
-  // the runner. Custom handlers arrive through register_custom, because
-  // they have to land before the unknown-command handler and cleanup,
-  // and those two close the pack this call registers. Gameplay you
-  // register after this call reads injected input on the frame the
-  // command handlers produced it. A missing script returns nullptr
-  // without registering anything in your manager.
+  // Handlers in the caller's manager; missing script registers nothing.
   static std::unique_ptr<E2EApp>
   create_in(SystemManager &systems, int argc, char *argv[],
             const std::function<void(SystemManager &)> &register_custom = {},
@@ -65,9 +53,6 @@ struct E2EApp {
                          default_screenshot_dir);
   }
 
-  // attach(), with the handlers in the caller's manager. cfg.frame is
-  // expected to run that manager; the runner ticks first, so a command
-  // dispatched this frame is handled by the frame that follows it.
   static std::shared_ptr<E2EApp>
   attach_in(SystemManager &systems, graphics::RunConfig &cfg, int argc,
             char *argv[],
@@ -83,7 +68,6 @@ struct E2EApp {
   }
 
   void tick(float dt) {
-    // The runner pumps the input reset and arms the render clear itself.
     runner.tick(dt);
     if (external_handlers)
       return; // the caller's manager runs them, where the caller put them
@@ -131,8 +115,6 @@ private:
     app->default_screenshot_dir = default_screenshot_dir;
     app->external_handlers = external != nullptr;
     configure_runner(app->runner, app->args);
-    // Load first: a missing script must not leave a handler pack behind
-    // in a manager the caller goes on using.
     if (!app->args.script_dir.empty())
       app->runner.load_scripts_from_directory(app->args.script_dir);
     else if (!app->args.script_path.empty())
@@ -142,6 +124,7 @@ private:
                 app->args.script_dir, app->args.script_path);
       return nullptr;
     }
+    // Load first, so a missing script leaves no handlers behind.
     SystemManager &target = external ? *external : app->handlers;
     E2EApp *self = app.get();
     register_builtin_handlers(target);
