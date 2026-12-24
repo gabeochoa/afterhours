@@ -1,8 +1,3 @@
-// sequence::Sequence: exact time logic (both overshoot policies, the done
-// predicate, reset) plus a caller-drawn boot list rendered headlessly. The
-// old IntroSequence card is rendered too, since the pair is the point: one
-// fading card with alpha pinned at 1, versus a list the caller keeps on
-// screen with real per-module progress.
 #define FMT_HEADER_ONLY
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
@@ -53,7 +48,6 @@ static bool same(Color a, Color b) {
   return a.r == b.r && a.g == b.g && a.b == b.b;
 }
 
-// Bar geometry, shared by the draw and the pixel checks.
 static constexpr float bar_x = 250.f, bar_w = 300.f, row0 = 92.f, row_h = 46.f;
 
 static RGBACapture render_boot(const BootSeq &boot) {
@@ -88,7 +82,6 @@ static RGBACapture render_boot(const BootSeq &boot) {
 }
 
 int main() {
-  // Carry: one update crosses two boundaries and the leftover lands exactly.
   {
     std::vector<Boot> completed;
     std::vector<std::string> events;
@@ -133,8 +126,6 @@ int main() {
     check(finished == 1 && near(boot.overall_progress(), 1.f),
           "stays finished");
   }
-  // Discard: the same feed completes one timed step and drops the rest. This
-  // is toss's measured difference, so the numbers are pinned, not bounded.
   {
     BootSeq boot({{Boot::Crt, 1.2f}, {Boot::Camera, 2.4f}, {Boot::Hands, 1.f}},
                  Overshoot::Discard);
@@ -143,14 +134,12 @@ int main() {
     check(boot.current() == Boot::Camera && near(boot.step_elapsed(), 0.f),
           "discard completes one timed step and starts the next at 0");
     check(near(boot.elapsed(), 1.2f), "discarded overshoot isn't elapsed");
-    // Frame-rate dependence in the small: 0.5s frames over a 1.2s step.
     BootSeq carry({{Boot::Crt, 1.2f}, {Boot::Camera, 1.f}});
     BootSeq drop({{Boot::Crt, 1.2f}, {Boot::Camera, 1.f}},
                  Overshoot::Discard);
     for (int i = 0; i < 3; ++i) { carry.update(0.5f); drop.update(0.5f); }
     check(near(carry.step_elapsed(), 0.3f) && near(drop.step_elapsed(), 0.f),
           "3x0.5s: carry is 0.3s in, discard has just started");
-    // A zero-duration step isn't a timed boundary, so it doesn't eat a frame.
     BootSeq instant({{Boot::Crt, 0.f}, {Boot::Camera, 1.f}},
                     Overshoot::Discard);
     instant.update(0.25f);
@@ -158,7 +147,6 @@ int main() {
               near(instant.step_elapsed(), 0.25f),
           "zero-duration steps chain without eating the update");
   }
-  // Done predicate: duration is a minimum, then the work decides.
   {
     bool loaded = false;
     BootSeq boot({{Boot::Crt, 1.0f, [&] { return loaded; }},
@@ -195,7 +183,6 @@ int main() {
     wait.update(0.f);
     check(wait.current() == Boot::Camera, "a dt=0 update releases the wait");
   }
-  // Reset, empty, and adding after the finish.
   {
     int starts = 0, dones = 0, finished = 0;
     BootSeq boot({{Boot::Crt, 1.f, nullptr, [&] { ++starts; },
@@ -228,7 +215,6 @@ int main() {
     negative.update(-3.f);
     check(near(negative.elapsed(), 0.f), "negative dt goes nowhere");
   }
-  // Int ids and strings work too; nothing here knows about enums.
   {
     Sequence<std::string> s({{"a", 1.f}, {"b", 1.f}});
     s.update(1.5f);
@@ -246,9 +232,6 @@ int main() {
     return failures ? 1 : 0;
   }
 
-  // Before: the old path at the same moment of boot. IntroSequence has faded
-  // the camera card in and alpha() is 1 for the whole hold, so the caller's
-  // draw callback can show a card and nothing that moves.
   {
     IntroSequence old;
     old.add({.fade_in = .25f, .hold = 1.2f, .fade_out = .25f});
@@ -259,8 +242,6 @@ int main() {
                               Color{45, 58, 72, a});
                draw_text("CAMERA FEED", 230, 165, 28, Color{230, 240, 245, a});
              }});
-    // Two updates: IntroSequence zeroes phase_time at a step boundary, so
-    // one big update would throw away everything past the first card.
     old.update(1.7f);
     old.update(1.44f); // well into the camera hold
     const float a_early = old.alpha();
@@ -285,8 +266,6 @@ int main() {
           "0.8s later alpha hasn't moved: nothing to drive the scene with");
   }
 
-  // After: the caller draws the whole list from is_complete/progress(id).
-  // Two moments, so the current bar visibly belongs to a different module.
   BootSeq boot({{Boot::Crt, 1.2f},
                 {Boot::Camera, 2.4f},
                 {Boot::Hands, 1.6f},
