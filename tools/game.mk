@@ -1,6 +1,4 @@
-# afterhours/tools/game.mk — the shared desktop build for a game.
-#
-# A game's whole Makefile is its own facts, then this include:
+# Shared desktop build. Game facts, then include:
 #
 #   APP_NAME := my_game
 #   BACKEND := sokol
@@ -19,16 +17,11 @@
 #   OUTPUT_DIR        default output (Windows gets output/win)
 #   OPT               default -O0        COVERAGE=1  native, own object tree
 #   EXTRA_CXXFLAGS / EXTRA_INCLUDES / EXTRA_LDFLAGS / EXTRA_OBJECT_DEPS
-#                     the seams a game (or a PCH, or ccache wrapper) uses;
-#                     this file does not build a PCH or a compiled core
 #   ENTITLEMENTS      passed to codesign by `make sign` / `make package`
 #   RAYLIB_WINDOWS_DIR  vendored Windows raylib (headers + libraylibdll.a);
 #                     required for a raylib Windows build, no path is guessed
 #
-# Targets: all (default), run, clean, sign, windows, package, package-windows.
-# `make windows` cross-compiles from macOS with `zig c++ -target
-# x86_64-windows-gnu`; sokol becomes Vulkan there, which is the only backend
-# that needs no vendored library. Web is tools/web.mk.
+# Targets: all, run, clean, sign, windows, package, package-windows. Web: web.mk.
 
 ifeq ($(strip $(APP_NAME)),)
 $(error APP_NAME is required — set it before including afterhours/tools/game.mk (it names the binary, so a copied Makefile cannot keep another game's name))
@@ -79,8 +72,7 @@ AH_GAME_TOOLS := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 AH_GAME_ROOT := $(abspath $(AH_GAME_TOOLS)..)
 AH_GAME_UNAME := $(shell uname -s)
 
-# Private symlink root, so <afterhours/...> is this checkout even when the
-# clone or submodule directory has another name (examples/catalog/common.mk).
+# Pin <afterhours/...> to this checkout.
 AH_GAME_INCLUDE_ROOT := $(abspath $(OUTPUT_DIR))/.afh-include
 $(shell mkdir -p '$(AH_GAME_INCLUDE_ROOT)' && ln -sfn '$(AH_GAME_ROOT)' '$(AH_GAME_INCLUDE_ROOT)/afterhours')
 
@@ -109,8 +101,7 @@ AH_GAME_OBJ := $(AH_GAME_OUT)/objs
 endif
 
 BUILD_ID ?= $(shell h=$$(git rev-parse --short HEAD 2>/dev/null); if [ -n "$$h" ]; then git diff --quiet 2>/dev/null || h=$$h-dirty; echo $$h; else echo dev; fi)
-# Objects depend on this file, so a new commit cannot leave the old build id
-# stamped into a binary that never recompiled. It is rewritten only on change.
+# Stamp dependency prevents stale build ids; rewritten only on change.
 AH_GAME_STAMP := $(AH_GAME_OBJ)/.build-stamp
 $(shell mkdir -p '$(AH_GAME_OBJ)'; s='$(APP_NAME) $(APP_VERSION) $(BUILD_ID) $(BACKEND) $(TARGET) $(OPT) $(COVERAGE)'; [ "$$(cat '$(AH_GAME_STAMP)' 2>/dev/null)" = "$$s" ] || printf '%s' "$$s" > '$(AH_GAME_STAMP)')
 
@@ -138,14 +129,12 @@ BREW_PREFIX ?= $(shell brew --prefix 2>/dev/null)
 ifeq ($(strip $(BREW_PREFIX)),)
 BREW_PREFIX := /opt/homebrew
 endif
-# fmt lives here. Native only: Homebrew headers have no business in a
-# Windows cross-compile, where the game vendors what it uses under vendor/.
+# Native fmt only; Windows vendors its headers.
 ifneq ($(wildcard $(BREW_PREFIX)/include),)
 AH_GAME_PLATFORM_INCLUDES += -isystem $(BREW_PREFIX)/include
 endif
 endif
 
-# ---- Backend ---------------------------------------------------------------
 ifeq ($(BACKEND),none)
 AH_GAME_BACKEND_DEFINE := -DAFTER_HOURS_USE_NONE
 else ifeq ($(BACKEND),sokol)
@@ -213,12 +202,10 @@ endif
 endif
 
 ifeq ($(TARGET),windows)
-# files.cpp (sago) and sokol_audio both call COM; the old examples never
-# linked files.cpp, which is why nobody had hit the missing ole32.
+# files.cpp and sokol_audio call COM.
 AH_GAME_LDFLAGS += -lole32 -lshell32
 endif
 
-# ---- Objects ---------------------------------------------------------------
 ifneq ($(filter settings,$(PLUGINS)),)
 PLUGINS += files
 endif
@@ -233,9 +220,6 @@ ifneq ($(filter settings,$(PLUGINS)),)
 AH_GAME_OBJECTS += $(AH_GAME_OBJ)/afterhours/yyjson.o
 endif
 ifeq ($(BACKEND),sokol)
-# The one sokol implementation TU, shared with the web example and the tests
-# rather than copied again. Its Objective-C++ window half stays with the
-# entry floatinghotel already filed.
 SOKOL_IMPL ?= $(AH_GAME_ROOT)/examples/web/sokol_impl.cc
 AH_GAME_OBJECTS += $(AH_GAME_OBJ)/afterhours/sokol_impl.o
 endif
@@ -259,17 +243,12 @@ $(AH_GAME_OBJ)/game/%.o: %.cpp $(AH_GAME_STAMP) $(EXTRA_OBJECT_DEPS)
 # Library TUs are not the game's code to keep warning-clean.
 $(AH_GAME_OBJ)/afterhours/%.o: AH_GAME_WARNINGS += -Wno-error
 
-# files.cpp forces the none backend on Windows, so passing the game's
-# backend define too would trip config.h's mutual-exclusion error.
+# files.cpp forces none on Windows; another backend define would conflict.
 $(AH_GAME_OBJ)/afterhours/files.o: $(AH_GAME_ROOT)/src/plugins/files.cpp $(AH_GAME_STAMP)
 	@mkdir -p $(dir $@)
 	$(AH_GAME_CXX) $(filter-out $(AH_GAME_BACKEND_DEFINE),$(AH_GAME_CXXFLAGS)) $(if $(filter windows,$(TARGET)),-DAFTER_HOURS_USE_NONE,$(AH_GAME_BACKEND_DEFINE)) $(AH_GAME_INCLUDES) $(AH_GAME_DEPFLAGS) -c $< -o $@
 
-$(AH_GAME_OBJ)/afterhours/settings.o: $(AH_GAME_ROOT)/src/plugins/settings.cpp $(AH_GAME_STAMP)
-	@mkdir -p $(dir $@)
-	$(AH_GAME_COMPILE)
-
-$(AH_GAME_OBJ)/afterhours/file_watcher.o: $(AH_GAME_ROOT)/src/plugins/file_watcher.cpp $(AH_GAME_STAMP)
+$(AH_GAME_OBJ)/afterhours/%.o: $(AH_GAME_ROOT)/src/plugins/%.cpp $(AH_GAME_STAMP)
 	@mkdir -p $(dir $@)
 	$(AH_GAME_COMPILE)
 

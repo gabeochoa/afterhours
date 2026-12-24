@@ -1,10 +1,4 @@
-// game_mk_test.cpp
-// tools/game.mk and the Windows half of tools/mk_bundle.sh.
-//
-// CI has no zig, so nothing here compiles a game: each case writes a small
-// consumer Makefile into a temp directory and asks make to print what it
-// would run. Refusals are real make runs, and the packaging case runs the
-// real script. examples/game_mk is the fixture that gets built for real.
+// Make -n cases plus real bundle script; CI has no zig.
 
 #include <array>
 #include <cstdio>

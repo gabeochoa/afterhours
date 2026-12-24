@@ -9,9 +9,7 @@
 #   	@vendor/afterhours/tools/mk_bundle.sh --exe $(EXE) \
 #   	    --name MyApp --id com.example.myapp --resources output/resources
 #
-# macOS makes a .app; Windows makes the folder a zip or Steam depot wants
-# (the .exe, its DLLs, and resources/ beside it). Linux .desktop is still a
-# stub -- see todo.md.
+# macOS .app; Windows exe/DLL/resources folder; Linux stub.
 #
 # Pairs with the files plugin: a .app puts the binary in Contents/MacOS, which
 # is exactly what files::ProvidesResourcePaths keys on to find
