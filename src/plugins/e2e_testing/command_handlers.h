@@ -1505,9 +1505,6 @@ struct E2ECommandCleanupSystem : System<PendingE2ECommand> {
                     cmd.recognised ? ""
                                    : "; nothing consumed or retried it, is its "
                                      "handler registered on this SystemManager?");
-            // Terminal, not just failed. See budget_expired: the runner
-            // reads it before dispatching anything else. Set it before the
-            // failure is logged, so the line can say the script stopped.
             cmd.budget_expired = true;
             cmd.fail(std::format("{} {}s: {}",
                                  cmd.wall_deadline ? "wait_until_wall"

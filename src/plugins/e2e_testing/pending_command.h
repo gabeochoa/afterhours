@@ -74,11 +74,7 @@ struct PendingE2ECommand : BaseComponent {
   // until this many seconds run out. 0 = an ordinary command.
   float wait_until_seconds = 0.f;
   float retry_budget = 0.f;
-  // The budget ran out. Cleanup sets this and the runner ends the script on
-  // its next tick, because everything below a wait_until was written on the
-  // assumption that the state arrived -- running it anyway produces
-  // assertions against a state that never happened, and the real failure
-  // drowns in them.
+  // Budget ran out: runner ends script next tick (lines below assumed it).
   bool budget_expired = false;
   std::optional<std::chrono::steady_clock::time_point> wall_deadline;
   // Some handler called retry() or retry_with(), so the command is known
