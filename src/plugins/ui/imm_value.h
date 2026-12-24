@@ -251,9 +251,6 @@ ElementResult slider(HasUIContext auto &ctx, EntityParent ep_pair,
   slider_bg.addComponentIfMissing<ui::HasDragListener>(
       [apply_slider_value, &sliderState, &ctx, styled, knob_size](Entity &draggable) {
         UIComponent &cmp = draggable.get<UIComponent>();
-        // A scaled track is drawn in layout space, so the pointer comes
-        // back there and the track keeps its layout rect. Rotation alone
-        // keeps the older rect-plus-unrotate path below.
         const auto matrix =
             ::afterhours::ui::detail::resolve_matrix_transform(draggable);
         Rectangle rect = cmp.rect();

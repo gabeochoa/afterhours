@@ -958,19 +958,7 @@ static inline WorldTransform resolve_world_transform(const Entity &entity,
   return out;
 }
 
-// Does this element's chain need a matrix, rather than a moved rect?
-//
-// Translation, scroll and rotation already compose exactly into
-// (rect, rotation, pivot), and that path keeps every existing pixel: a
-// label still clips to its own box, origins still snap, and nothing pays
-// for a matrix. Scale is the one that never composed. The rect grew and
-// the glyphs, border thickness, shadows and custom draws inside it did
-// not, so a panel at 2x held 1x text in a 2x box.
-//
-// When a chain does scale, the element draws in layout coordinates under
-// this matrix instead. Layout space is shared by the whole tree, which is
-// what makes an ancestor's transform a plain composition rather than a
-// change of basis per level.
+// Only scale needs a matrix; translation/scroll/rotation keep the exact legacy path.
 inline bool modifiers_need_matrix(const HasUIModifiers &mods) {
   return mods.has_scale();
 }
@@ -992,8 +980,6 @@ resolve_matrix_transform(const Entity &entity) {
     if (!opt_parent.valid() || !opt_parent.asE().has<UIComponent>())
       break;
     Entity &parent = opt_parent.asE();
-    // A scroll view shifts its children before its own transform applies,
-    // the order apply_ancestor_steps uses for rects.
     Transform2D step;
     if (parent.has<HasScrollView>()) {
       const HasScrollView &sv = parent.get<HasScrollView>();
@@ -1014,10 +1000,6 @@ resolve_matrix_transform(const Entity &entity) {
   return total;
 }
 
-// Where an element's layout rect actually is, as the axis-aligned box
-// round it. Exact for scale and translation; for rotation it's the box
-// round the turned corners, which is what a scissor or an overlap audit
-// wants and what the old rect (unturned, centre moved) wasn't.
 static inline RectangleType screen_bounds(const Entity &entity,
                                           RectangleType rect) {
   if (const auto matrix = resolve_matrix_transform(entity))
@@ -1035,10 +1017,6 @@ static inline RectangleType screen_bounds(const Entity &entity,
 
 } // namespace detail
 
-// The box an element occupies on screen, transforms and ancestors
-// included. Layout audits, overlap checks and anything placing something
-// beside a widget want this rather than cmp.rect(), which is where layout
-// put it before anyone scaled or turned its parent.
 inline RectangleType transformed_bounds(const Entity &entity) {
   if (!entity.has<UIComponent>())
     return {};

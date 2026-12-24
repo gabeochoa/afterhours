@@ -373,8 +373,6 @@ inline std::vector<BlurRequest> &blur_requests() {
 
 struct HasUIModifiers : BaseComponent {
   float scale = 1.0f;
-  // Per-axis scale, multiplied by `scale`. A card that squashes on press
-  // and a drawer that grows from one edge both need the axes apart.
   float scale_x = 1.0f;
   float scale_y = 1.0f;
   float translate_x = 0.f;
@@ -406,11 +404,6 @@ struct HasUIModifiers : BaseComponent {
     return total_scale_x() != 1.0f || total_scale_y() != 1.0f;
   }
 
-  // This element's own transform of its layout space, in the order the
-  // rect path always used: scale about the origin, then rotation about
-  // the same origin, then translation. Keeping the order is what lets a
-  // scaled-and-rotated panel land where the old maths put its box while
-  // its contents finally follow.
   [[nodiscard]] Transform2D local_transform(RectangleType rect) const {
     const Vector2Type pivot{rect.x + rect.width * origin_x,
                             rect.y + rect.height * origin_y};

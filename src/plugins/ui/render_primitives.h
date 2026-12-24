@@ -138,15 +138,8 @@ struct RenderPrimitive {
   using CustomDrawFn = std::function<void(RectangleType)>;
 
   struct DrawContext {
-    // The space to draw in. For a widget whose chain carries a matrix
-    // that's layout space, and the callback already runs under the
-    // transform, so a 10px square in a 2x panel paints 20px without the
-    // callback knowing anything about it.
     RectangleType rect;
     float scale = 1.f;
-    // Layout to screen, for the callback that does need to know: one
-    // placing something in screen space, or handing a point back to game
-    // code. Identity when nothing transformed the widget.
     Transform2D transform{};
     [[nodiscard]] Vector2Type to_screen(Vector2Type p) const {
       return transform.map(p);
@@ -324,8 +317,6 @@ struct RenderPrimitive {
     } nine_slice;
 
     struct {
-      // Inline rather than arena-held: nine floats fit in the union the
-      // text command already sets the size of.
       float m[9];
     } transform;
 
@@ -517,9 +508,6 @@ public:
     return RenderPrimitive(RenderPrimitiveType::BlendEnd, layer, entity_id);
   }
 
-  // Everything until the matching end draws in layout coordinates under
-  // this matrix. The pair carries the entity's layer, so the stable
-  // layer sort can't move another widget's draws inside it.
   static RenderPrimitive transform_start(const Transform2D &t, int layer,
                                          EntityID entity_id = -1) {
     RenderPrimitive cmd(RenderPrimitiveType::TransformStart, layer, entity_id);

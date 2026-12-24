@@ -1,18 +1,5 @@
 #pragma once
 
-// One 2D transform, as a 3x3 matrix over homogeneous coordinates.
-//
-// The UI used to carry scale in a rect, rotation in a separate float and
-// translation in the rect again, which only composes while every step is
-// axis-aligned: a scaled parent moved a child's box but not its glyphs,
-// borders or custom draws, and there was nowhere for skew or perspective to
-// go at all. A homography holds all of them, so render, hit-testing and
-// bounds can ask one object the same question.
-//
-// Rows are m[0..2], m[3..5], m[6..8]. `a * b` applies b first, then a.
-// map() divides by w, so a projective transform maps points the way the
-// GPU will; bounds() is the axis-aligned box round the mapped corners,
-// which is exact while no edge crosses the eye plane (w keeps its sign).
 
 #include <algorithm>
 #include <array>
@@ -24,6 +11,7 @@
 
 namespace afterhours {
 
+// Rows m[0..2], m[3..5], m[6..8]; a*b applies b first. Bounds assume w keeps its sign.
 struct Transform2D {
   std::array<float, 9> m{1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f};
 
@@ -50,7 +38,6 @@ struct Transform2D {
     t.m[4] = c;
     return t;
   }
-  // The same transform, with `pivot` held still instead of the origin.
   static Transform2D about(Vector2Type pivot, const Transform2D &t) {
     return translation(pivot.x, pivot.y) * t *
            translation(-pivot.x, -pivot.y);
@@ -73,9 +60,6 @@ struct Transform2D {
   }
   [[nodiscard]] bool is_identity() const { return m == Transform2D{}.m; }
 
-  // A point on the eye plane has no screen position. Callers that must
-  // answer anyway (bounds, capture) get the unmapped point from map(),
-  // and callers that can refuse (hit-testing) use try_map().
   [[nodiscard]] std::optional<Vector2Type> try_map(Vector2Type p) const {
     const float w = m[6] * p.x + m[7] * p.y + m[8];
     if (!std::isfinite(w) || std::abs(w) < 1e-9f)
@@ -121,12 +105,7 @@ struct Transform2D {
     return r;
   }
 
-  // The 4x4 a backend multiplies into its modelview or hands a shader.
-  // The z row is zero on purpose: a projected vertex that kept z=0 in
-  // clip space after the ortho would land outside the depth range on
-  // whichever side of the panel came toward the eye, and half the widget
-  // would clip away. Zeroing z makes the ortho produce a constant depth
-  // once w divides.
+  // Z row is zero so projected vertices keep constant depth after w divides.
   [[nodiscard]] MatrixType to_matrix() const {
     MatrixType r{};
     r.m0 = m[0];
@@ -142,10 +121,6 @@ struct Transform2D {
   }
 };
 
-// What push_transform() has stacked, composed. Capture reads it so a
-// recorded draw says where the draw went rather than where layout put it,
-// and a custom-draw callback reads it to map its own points to screen.
-// Backends own the GPU half; this is the half they all share.
 namespace detail_transform {
 inline std::vector<Transform2D> &stack() {
   static std::vector<Transform2D> s;

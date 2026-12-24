@@ -652,9 +652,6 @@ inline void push_rotation(float centerX, float centerY, float rotation) {
 // Pop rotation transform
 inline void pop_rotation() { raylib::rlPopMatrix(); }
 
-// Push a whole 2D transform. rlgl applies its matrix on the CPU while it
-// batches, which is exact for anything affine and keeps a caller's own
-// shader working underneath it.
 inline void push_transform(const Transform2D &t) {
   detail_transform::push(t);
   raylib::rlPushMatrix();

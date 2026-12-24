@@ -86,10 +86,6 @@ compute_intersected_clip_rect(const Entity &entity, bool include_self = true) {
         }
       }
 
-      // A scissor is axis-aligned, so a turned or scaled clip container
-      // clips to the box round it. That's wider than the quad at the
-      // corners, and it's the same box hit-testing uses, so the two can't
-      // disagree about what's visible.
       RectangleType ancestor_rect =
           screen_bounds(parent, parent.get<UIComponent>().rect());
       if (!found) {
@@ -189,9 +185,6 @@ static inline bool point_in_hit_rect(const Entity &entity,
   auto [has_clip, clip] = compute_intersected_clip_rect(entity);
   if (has_clip && !is_mouse_inside(pos, clip))
     return false;
-  // A matrix chain answers by taking the pointer back into layout space,
-  // where the widget is still a rectangle. Testing the screen box instead
-  // would accept the corners a turned, scaled panel doesn't cover.
   if (const auto matrix = resolve_matrix_transform(entity)) {
     const auto inv = matrix->inverse();
     if (!inv)
@@ -222,10 +215,6 @@ static inline bool point_in_hit_rect(const Entity &entity,
   return rotated.contains_rotated(rect, pos.x, pos.y);
 }
 
-// The pointer in an entity's layout space, for anything that maps it onto
-// its own geometry (a slider track, a text selection). Unchanged when the
-// chain carries no matrix, because those callers already work in the
-// moved rect the legacy path hands them.
 static inline std::optional<Vector2Type>
 pointer_in_layout(const Entity &entity, Vector2Type screen) {
   const auto matrix = resolve_matrix_transform(entity);
@@ -1443,9 +1432,6 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
     if (label.label.empty())
       return;
 
-    // Under a matrix the glyphs are laid out in layout space and the
-    // pointer comes back to them; mapping a screen pointer onto a scaled
-    // rect with unscaled font metrics selects the wrong character.
     const std::optional<Vector2Type> layout_pointer =
         detail::pointer_in_layout(
             entity, {context->mouse.pos.x, context->mouse.pos.y});

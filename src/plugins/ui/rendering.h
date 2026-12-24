@@ -67,14 +67,6 @@ static inline RectangleType apply_text_offset(RectangleType rect,
 
 static inline float compute_effective_opacity(const Entity &entity);
 
-// The space an entity draws in, resolved once for both renderers.
-//
-// Without a matrix this is what it always was: the rect with own and
-// ancestor scale, translation and scroll folded in, plus one rotation
-// about one pivot. With one, the rect stays the layout rect and the
-// matrix carries everything, which is the only way the glyphs, border
-// thickness, shadow offsets and custom draws inside the box can follow
-// the box -- they're all computed from the rect, in its units.
 struct DrawSpace {
   RectangleType rect{};
   float rotation = 0.f;
@@ -94,8 +86,6 @@ draw_space(const Entity &entity, RectangleType layout_rect,
   return {world.rect, world.rotation, world.rot_center, std::nullopt};
 }
 
-// Runs `fn` under whatever the space needs. The matrix and the rotation
-// never both apply: a matrix already holds the rotation.
 template <typename Fn>
 static inline void with_draw_space(const DrawSpace &space, Fn &&fn) {
   if (space.matrix) {
@@ -361,10 +351,6 @@ struct FocusRing {
   int segments = 8;
   std::bitset<4> corners;
   bool contrast_edges = true;
-  // Set when the widget's chain carries a matrix. `rect` is then in
-  // layout space and this is what takes it to screen, so a caller drawing
-  // its own ring pushes the transform rather than guessing a screen rect
-  // for a panel that isn't axis-aligned any more.
   std::optional<Transform2D> transform;
 
   // Outward expansion `t` of the main ring.
@@ -547,8 +533,6 @@ inline void draw_focus_paint(const FocusPaint &paint) {
     draw_rectangle_rounded_lines(ring.inner_contrast(), ring.roundness_at(-1.f),
                                  ring.segments, ring.contrast, ring.corners);
   if (ring.transform) {
-    // A stroke built from 1px lines one layout pixel apart has gaps in it
-    // at 2x. The border strip is geometry, so it scales as a solid.
     draw_uniform_border(ring.expanded(ring.thickness),
                         ring.roundness_at(ring.thickness), ring.segments,
                         ring.corners, ring.thickness, ring.color);
@@ -1729,8 +1713,6 @@ void draw_layer_scrollbars(UIContext<InputAction> &context, size_t begin,
     if (!cmp.was_rendered_to_screen || detail::is_hidden_for_render(entity)) continue;
     const auto &scroll = entity.get<HasScrollView>();
     // Ride an outer view's scroll the same way the frame around us does.
-    // A scaled view's bar scales with it, so the geometry comes from the
-    // layout rect and the draw runs under the matrix.
     const auto matrix = detail::resolve_matrix_transform(entity);
     const RectangleType view =
         matrix ? cmp.rect()
@@ -2201,9 +2183,6 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
       return;
     const UIComponent &cmp = entity.get<UIComponent>();
     const float effective_opacity = detail::compute_effective_opacity(entity);
-    // A matrix chain draws the layout rect itself: snapping its origin
-    // first would move it away from the pivot the matrix was built round,
-    // and a scaled panel can't land on whole pixels anyway.
     const auto space = detail::draw_space(
         entity, cmp.rect(),
         detail::snap_origin(cmp.rect(), cmp.resolved_scaling_mode,
@@ -2414,10 +2393,6 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
         ancestor_clip = clip_rect;
         label_clip = detail::intersect_rects(label_clip, clip_rect);
       }
-      // A matrix label is exempt for the same reason a rotated one is,
-      // and one more: its box is in layout space, so an axis-aligned
-      // scissor built from it would clip somewhere else entirely. Any
-      // ancestor clip is already scissored in screen space around us.
       const bool clip_label = !space.matrix && rotation == 0.f &&
                               label_clip.width > 0.f &&
                               label_clip.height > 0.f;
@@ -2919,9 +2894,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     float rotation = space.rotation;
     const float world_center_x = space.center.x;
     const float world_center_y = space.center.y;
-    // The pair wraps this entity's commands and nothing else. A scissor
-    // for its label would sit inside, which is why a matrix label doesn't
-    // emit one: scissors are screen space and the label isn't.
     if (space.matrix)
       buffer.add_transform_start(*space.matrix, layer, entity.id);
 
@@ -3155,10 +3127,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
         ancestor_clip = clip_rect;
         label_clip = detail::intersect_rects(label_clip, clip_rect);
       }
-      // A matrix label is exempt for the same reason a rotated one is,
-      // and one more: its box is in layout space, so an axis-aligned
-      // scissor built from it would clip somewhere else entirely. Any
-      // ancestor clip is already scissored in screen space around us.
       const bool clip_label = !space.matrix && rotation == 0.f &&
                               label_clip.width > 0.f &&
                               label_clip.height > 0.f;

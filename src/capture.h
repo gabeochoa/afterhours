@@ -102,9 +102,6 @@ inline void record(const char *op, const RectangleType &rect,
     calls().clear();
     frame_clear_pending() = false;
   }
-  // A draw under push_transform records where it landed, as the box round
-  // its mapped corners. Without this the none backend would report the
-  // layout rect of a scaled subtree, which is the one place nothing drew.
   const RectangleType drawn = detail_transform::stack().empty()
                                   ? rect
                                   : active_transform().bounds(rect);

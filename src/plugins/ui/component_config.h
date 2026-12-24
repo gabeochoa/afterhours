@@ -913,8 +913,6 @@ struct ComponentConfig {
     scale = s;
     return *this;
   }
-  /// Scale the axes apart: a squash, or a panel that grows one way.
-  /// The whole subtree follows, glyphs and custom draws included.
   ComponentConfig &with_scale_xy(float x, float y) {
     scale_x = x;
     scale_y = y;

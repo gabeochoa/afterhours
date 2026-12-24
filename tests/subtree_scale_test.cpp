@@ -1,7 +1,3 @@
-// A scaled parent used to move a child's box and leave everything inside
-// the box at 1x: glyphs, border thickness, custom draws. These drive the
-// real renderers and read pixels, because the rect was never the part
-// that was wrong.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/ui_motion.h>
@@ -44,7 +40,6 @@ RGBACapture render(ui_test::ImmTestHarness &h, bool batched) {
   return cap.value_or(RGBACapture{});
 }
 
-// The box round every pixel near `color`, or an empty rect.
 RectangleType ink_bounds(const RGBACapture &cap, Color color,
                          RectangleType within = {0, 0, 800, 600}) {
   int x0 = 10000, y0 = 10000, x1 = -1, y1 = -1;
@@ -71,9 +66,6 @@ Entity &named(ui_test::ImmTestHarness &h, const char *name) {
   std::abort();
 }
 
-// Parent at (50,50), 2x about its top-left, so layout (x,y) lands at
-// (50 + 2(x-50), 50 + 2(y-50)) and every expected pixel below is that
-// arithmetic rather than anything the library told us.
 void build_scaled(ui_test::ImmTestHarness &h) {
   h.begin_frame();
   auto parent = div(h.context(), mk(h.root(), 0),
@@ -90,8 +82,6 @@ void build_scaled(ui_test::ImmTestHarness &h) {
           .with_absolute_position(10, 10)
           .with_custom_background(Color{255, 0, 0, 255})
           .with_on_draw_fg([](RenderPrimitive::DrawContext d) {
-            // 10x10 in layout space. The callback knows nothing about the
-            // panel's scale, and shouldn't have to.
             draw_rectangle({d.rect.x, d.rect.y, 10.f, 10.f},
                            Color{0, 255, 0, 255});
           })
@@ -113,17 +103,12 @@ void check_scaled_pixels(bool batched) {
   ui_test::ImmTestHarness h;
   build_scaled(h);
   const auto cap = render(h, batched);
-  // Child layout (60,60)-(120,90) -> screen (70,70)-(190,130).
     CHECK(near_color(pixel_at(cap, 180, 115), Color{255, 0, 0, 255}));
   CHECK(!near_color(pixel_at(cap, 65, 100), Color{255, 0, 0, 255}));
-  // The custom 10px square paints 20px: (70,70)-(90,90). Before the
-  // matrix it painted 10, in a box that had already doubled.
   CHECK(near_color(pixel_at(cap, 87, 87), Color{0, 255, 0, 255}));
   CHECK(near_color(pixel_at(cap, 93, 87), Color{255, 0, 0, 255}));
-  // A 4px top border at layout y=60 is 8px of blue from y=70.
   CHECK(near_color(pixel_at(cap, 260, 76), Color{0, 0, 255, 255}));
   CHECK(!near_color(pixel_at(cap, 260, 82), Color{0, 0, 255, 255}));
-  // Over-paint: layout (140,80) 10x10 -> screen (230,110) 20x20.
   CHECK(near_color(pixel_at(cap, 247, 127), Color{255, 255, 0, 255}));
 }
 
@@ -156,8 +141,6 @@ void check_glyphs_scale(bool batched) {
   const RectangleType plain = ink_bounds(cap, Color{255, 255, 255, 255},
                                          {400, 300, 400, 300});
   CHECK(plain.height > 8.f);
-  // An explicit font size is the case that broke: auto-fit text grew with
-  // its box by accident, a sized label didn't grow at all.
   CHECK(scaled.height > plain.height * 1.7f);
   CHECK(scaled.height < plain.height * 2.4f);
   CHECK(scaled.width > plain.width * 1.7f);
@@ -184,7 +167,6 @@ void check_non_uniform(bool batched) {
   CHECK_APPROX(bounds.width, 200.f);
   CHECK_APPROX(bounds.height, 50.f);
   CHECK(afterhours::ui::detail::point_in_hit_rect(e, e.get<UIComponent>(), {290.f, 140.f}));
-  // Inside the layout box, outside what painted.
   CHECK(!afterhours::ui::detail::point_in_hit_rect(e, e.get<UIComponent>(), {150.f, 190.f}));
 }
 
@@ -214,15 +196,12 @@ TEST(hit_follows_nested_scale_and_rotation) {
           .with_debug_name("child"));
   h.layout_only();
   Entity &c = named(h, "child");
-  // Pivot (300,250). Child centre in layout is (230,220): scaled about
-  // the pivot that's (160,190), turned 90 degrees about it, (360,110).
   CHECK(afterhours::ui::detail::point_in_hit_rect(c, c.get<UIComponent>(), {360.f, 110.f}));
   CHECK(!afterhours::ui::detail::point_in_hit_rect(c, c.get<UIComponent>(), {230.f, 220.f}));
   const RectangleType b = transformed_bounds(c);
   CHECK_APPROX(b.width, 40.f);  // 20 tall, doubled, now across
   CHECK_APPROX(b.height, 80.f); // 40 wide, doubled, now down
 
-  // A turned panel doesn't cover the corners of its own bounding box.
   ui_test::ImmTestHarness h2;
   h2.begin_frame();
   auto turned = div(h2.context(), mk(h2.root(), 0),
@@ -260,9 +239,6 @@ TEST(scroll_and_scale_compose) {
   auto &sv = named(h, "parent").addComponent<HasScrollView>();
   sv.scroll_offset = {0.f, 30.f};
   Entity &c = named(h, "child");
-  // Layout y=160, scrolled up 30 to 130, then doubled about (100,100):
-  // the child occupies screen y 160..200, not the 220.. an unscaled
-  // scroll offset applied after the scale would give.
   CHECK(afterhours::ui::detail::point_in_hit_rect(c, c.get<UIComponent>(), {160.f, 180.f}));
   CHECK(!afterhours::ui::detail::point_in_hit_rect(c, c.get<UIComponent>(), {160.f, 230.f}));
 }
@@ -309,7 +285,6 @@ TEST(slider_drag_maps_through_a_scaled_panel) {
   const float handle_w = tr.width * 0.25f;
   const float layout_x =
       tr.x + handle_w * 0.5f + 0.25f * (tr.width - handle_w);
-  // Screen is layout doubled about (50,50).
   h.context().mouse.pos = {50.f + 2.f * (layout_x - 50.f),
                            50.f + 2.f * (tr.y + tr.height * 0.5f - 50.f)};
   h.context().mouse.just_pressed = true;
@@ -329,8 +304,6 @@ TEST(focus_ring_scales_with_the_widget) {
     if (c.b > 150 && c.r > 80) // the focus colour, not panel or child
       ++ring_rows;
   }
-  // The theme's ring is a few pixels; under a 2x panel it's twice that,
-  // and it lands on the child's doubled edge rather than its layout one.
   CHECK(ring_rows >= 5);
 }
 
