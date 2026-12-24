@@ -163,9 +163,6 @@ static Padding chip_inset() {
                  .right = pixels(28)};
 }
 
-// Hanabi's row is the case: 32px of pitch, a chip that is neither the
-// full height nor as close to the trailing edge as to the leading one.
-// Neither renderer gets a symmetric stand-in.
 TEST(four_sides_are_independent_in_both_renderers) {
   for (bool batched : {false, true}) {
     const Painted p =
@@ -191,10 +188,6 @@ TEST(unset_sides_are_zero) {
                {p.box.x, p.box.y, p.box.width - 28.f, p.box.height});
 }
 
-// A Size has to mean what Sizes mean elsewhere, not have its raw value
-// read off it: percent is the box being inset, and screen_pct reads the
-// axis it insets, so the same share of an 800x600 screen is 40px across
-// and 30px down.
 TEST(percent_and_screen_sides_resolve_against_their_axis) {
   const Painted p = paint(
       ComponentConfig{}
@@ -212,7 +205,6 @@ TEST(percent_and_screen_sides_resolve_against_their_axis) {
     check_rect(fills[0].rect,
                {p.box.x + 40.f, p.box.y + 30.f, 140.f, 60.f});
 
-  // Nothing a fill can measure, so zero rather than the raw value.
   const Painted unsupported = paint(
       row().with_background_inset(Padding{.left = children(40),
                                           .right = pixels(28)}));
@@ -224,10 +216,6 @@ TEST(percent_and_screen_sides_resolve_against_their_axis) {
                               unsupported.box.height});
 }
 
-// pixels() on an Adaptive widget is logical, as it is for that widget's
-// padding and border. The old float spelling goes through the same
-// Padding, so it zooms with the box instead of staying device pixels
-// while the chip around it grows.
 TEST(adaptive_pixels_zoom_with_the_widget) {
   const auto adaptive = [] {
     return ComponentConfig{}
@@ -276,9 +264,6 @@ TEST(oversized_sides_collapse_and_negative_sides_grow) {
                                grown.box.width - 23.f, grown.box.height + 2.f});
 }
 
-// Hover is the fill with another colour, and a selected row is a custom
-// fill, so both have to land on the chip. The hot widget here is really
-// hot; the earlier hover case only configured a colour nobody painted.
 TEST(hover_paints_the_asymmetric_chip_in_both_renderers) {
   for (bool batched : {false, true}) {
     const Painted p = paint(row()
@@ -293,9 +278,6 @@ TEST(hover_paints_the_asymmetric_chip_in_both_renderers) {
   }
 }
 
-// The radius belongs to the shape the designer drew. Converted against
-// the 60px box and drawn on the 40px chip, a 10px radius came out at
-// 6.7px, which is the second half of hanabi's corner measurement.
 TEST(gradient_and_pixel_radius_belong_to_the_chip) {
   for (bool batched : {false, true}) {
     const Painted p = paint(
@@ -321,9 +303,6 @@ TEST(gradient_and_pixel_radius_belong_to_the_chip) {
   }
 }
 
-// Everything that is not the fill stays where layout put it. That is the
-// whole reason the inset exists: dropping the chip a pixel must not move
-// the label, the pitch or the border with it.
 TEST(border_shadow_glow_and_label_keep_the_widget_rect) {
   const Color border{210, 30, 90, 255};
   const Color shadow{20, 200, 90, 120};
@@ -358,7 +337,6 @@ TEST(border_shadow_glow_and_label_keep_the_widget_rect) {
                     std::fabs(call.rect.width - (p.box.width + 18.f)) < 1.5f);
     CHECK(outer_glow);
 
-    // Top side across the full box, left side down it.
     const auto sides = calls_in(p, border);
     bool top = false, left = false;
     for (const auto &call : sides) {
@@ -381,9 +359,6 @@ TEST(border_shadow_glow_and_label_keep_the_widget_rect) {
   }
 }
 
-// In the RTL pseudo-locale the trailing edge is the left one, so the
-// roomy side has to travel with padding and margin rather than stay
-// pinned to the right.
 TEST(rtl_mirrors_the_horizontal_sides) {
   struct Guard {
     Guard() { UIStylingDefaults::get().set_pseudo_locale(PseudoLocale::RtlWords); }

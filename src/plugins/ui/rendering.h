@@ -97,18 +97,7 @@ static inline std::optional<std::pair<BorderEdge, BorderSide>> border_stroke(
   return edge;
 }
 
-// The rect the background fill paints, and only that: the widget rect
-// shrunk by the inset each side asked for. Both renderers call this once
-// and paint hover, flat and gradient fills into what it returns, so there
-// is no second spelling for one of them to keep the old symmetric answer.
-// Border, shadow, glow and content keep the widget rect on purpose --
-// the point of an inset chip is that everything else stays put.
-//
-// A side resolves the way the border next to it does, with two additions
-// a border never needed: percent() is a share of the box being inset,
-// and an unset side is zero rather than a warning. Text, children and
-// expand name nothing a fill can measure, so they are ignored out loud
-// once instead of quietly reading as their raw value.
+// Fill rect only, both renderers. Text/Children/Expand warn once, zero.
 static inline RectangleType fill_rect_for(const Entity &entity,
                                           const UIComponent &cmp,
                                           const RectangleType &draw_rect,
@@ -145,18 +134,12 @@ static inline RectangleType fill_rect_for(const Entity &entity,
   const float right = side(inset->right, draw_rect.width, screen_width);
   const float top = side(inset->top, draw_rect.height, screen_height);
   const float bottom = side(inset->bottom, draw_rect.height, screen_height);
-  // Past the box on an axis the fill is empty there. It does not invert,
-  // and it is not dragged back inside either: the leading inset is where
-  // the caller put it, exactly as the symmetric spelling behaved.
   return {draw_rect.x + left, draw_rect.y + top,
           std::max(0.f, draw_rect.width - left - right),
           std::max(0.f, draw_rect.height - top - bottom)};
 }
 
-// Roundness for one rect of a widget. The box and its inset fill ask
-// separately: a pixel radius converted against the box and then drawn on
-// a shorter chip is not that radius any more, which is half of what
-// hanabi measured on its selected row.
+// Box and inset fill separately: pixel radius is per shape.
 static inline float roundness_for(const Entity &entity, RectangleType rect) {
   return entity.has<HasRoundedCorners>()
              ? resolve_roundness(entity.get<HasRoundedCorners>().radius_px,
