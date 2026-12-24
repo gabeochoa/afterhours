@@ -101,7 +101,7 @@ and the installed Emscripten header.
   cross-check our output through raylib. Extend the shared
   `tests/files_misc_test.cpp` with a save-shaped payload and incompressible
   data across a block boundary.
-- [ ] Give headless raylib a frame time and FPS. Its simulated clock works,
+- [x] Give headless raylib a frame time and FPS. Its simulated clock works,
   but `get_frame_time()` and `get_fps()` still ask a window that never
   opened and read zero, forcing consumers to keep a second clock for HUDs
   and E2E expectations. Derive both from the simulated step and extend
