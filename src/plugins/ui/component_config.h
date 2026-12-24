@@ -236,6 +236,11 @@ struct ComponentConfig {
   // is a bullet and a char cannot hold one.
   std::optional<std::string> mask_char;
 
+  // Text input/area: most codepoints the field will accept by typing or
+  // paste, 0 for unlimited. Unset keeps the widget's own default (256 for
+  // a field, unlimited for an area).
+  std::optional<size_t> max_length;
+
   // Text input: readonly mode (focusable, selectable, but not editable)
   bool text_readonly = false;
 
@@ -520,6 +525,14 @@ struct ComponentConfig {
       mask_char.reset();
     else
       mask_char = clean.substr(0, next_grapheme_end(clean, 0));
+    return *this;
+  }
+  // Codepoints, not bytes: a 10-character name field holds ten Japanese
+  // characters, where the old byte count stopped it at three and a bit.
+  // Host text longer than the limit isn't truncated -- the field just
+  // won't take more -- because silently eating a bound string is worse.
+  ComponentConfig &with_max_length(size_t codepoints) {
+    max_length = codepoints;
     return *this;
   }
   ComponentConfig &with_readonly(bool ro = true) {
@@ -1715,6 +1728,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
     // Text input and text area
     if (overrides.mask_char.has_value())
       merged.mask_char = overrides.mask_char;
+    if (overrides.max_length.has_value())
+      merged.max_length = overrides.max_length;
     if (overrides.text_readonly)
       merged.text_readonly = true;
     if (overrides.text_selectable)

@@ -185,6 +185,64 @@ struct WrappedLine {
   float width = 0.f;
 };
 
+// A place a line may end, and where the next one starts. They differ when
+// the break consumes something: the spaces it broke on, or a zero-width
+// space, which has done its job by being broken at.
+struct BreakOpportunity {
+  size_t line_end;
+  size_t next_begin;
+};
+
+// Break opportunities inside one source line, in order.
+//
+// Spaces are the familiar one, and they now include the ideographic space
+// and the rest of Zs rather than only ' '. U+200B is how Thai text carries
+// its own breaks, since Thai doesn't use spaces and this library doesn't
+// carry a dictionary. A hyphen or slash breaks after itself. CJK breaks
+// between characters, with the prohibitions in unicode_text.h keeping
+// closing punctuation and small kana off the start of a line and opening
+// punctuation off the end of one. NBSP holds its neighbours together.
+inline std::vector<BreakOpportunity>
+break_opportunities(std::string_view text, size_t begin, size_t end) {
+  std::vector<UnitSpan> graphemes;
+  split_graphemes(text.substr(begin, end - begin), graphemes);
+  for (UnitSpan &g : graphemes) {
+    g.begin += begin;
+    g.end += begin;
+  }
+  const auto cp_of = [&](size_t i) {
+    return unicode::codepoint_at(text, graphemes[i].begin);
+  };
+  std::vector<BreakOpportunity> out;
+  for (size_t i = 0; i < graphemes.size();) {
+    const uint32_t cp = cp_of(i);
+    if (unicode::is_breakable_space(cp)) {
+      size_t j = i;
+      while (j < graphemes.size() && unicode::is_breakable_space(cp_of(j)))
+        ++j;
+      if (graphemes[i].begin > begin)
+        out.push_back({graphemes[i].begin,
+                       j < graphemes.size() ? graphemes[j].begin : end});
+      i = j;
+      continue;
+    }
+    if (cp == 0x200B) { // zero-width space
+      if (graphemes[i].begin > begin)
+        out.push_back({graphemes[i].begin, graphemes[i].end});
+      ++i;
+      continue;
+    }
+    if (i + 1 < graphemes.size()) {
+      const uint32_t next = cp_of(i + 1);
+      if (!unicode::is_breakable_space(next) && next != 0x200B &&
+          unicode::may_break_between(cp, next))
+        out.push_back({graphemes[i].end, graphemes[i + 1].begin});
+    }
+    ++i;
+  }
+  return out;
+}
+
 template <typename MeasureRangeFn>
 static inline std::vector<WrappedLine>
 wrap_ranges(const std::string &text, float max_width,
@@ -196,58 +254,70 @@ wrap_ranges(const std::string &text, float max_width,
     const size_t source_end = nl == std::string::npos ? text.size() : nl;
     if (measure_range(source_begin, source_end) <= max_width) {
       lines.push_back({source_begin, source_end});
-      if (nl == std::string::npos)
-        return lines;
-      source_begin = nl + 1;
-      continue;
-    }
-    size_t begin = source_begin;
-    size_t end = source_begin;
-    size_t i = source_begin;
-    while (i < source_end) {
-      size_t word = i;
-      while (word < source_end && text[word] == ' ')
-        word++;
-      if (word == source_end)
-        break;
-      size_t word_end = word;
-      while (word_end < source_end && text[word_end] != ' ')
-        word_end++;
-      if (end > begin && measure_range(begin, word_end) > max_width) {
-        lines.push_back({begin, end});
-        begin = word;
-      }
-      if ((end <= begin || begin == word) &&
-          measure_range(begin, word_end) > max_width) {
-        const size_t base = begin;
-        std::vector<UnitSpan> graphemes;
-        split_graphemes(std::string_view(text).substr(base, word_end - base),
-                        graphemes);
-        size_t first = 0;
-        while (measure_range(base + graphemes[first].begin, word_end) >
-               max_width) {
-          size_t lo = first + 1;
-          size_t hi = graphemes.size();
-          while (lo < hi) {
-            const size_t mid = lo + (hi - lo + 1) / 2;
-            if (measure_range(base + graphemes[first].begin,
-                              base + graphemes[mid - 1].end) <= max_width)
-              lo = mid;
-            else
-              hi = mid - 1;
-          }
-          if (lo == graphemes.size())
-            break;
-          lines.push_back({base + graphemes[first].begin,
-                           base + graphemes[lo - 1].end});
-          first = lo;
+    } else {
+      const std::vector<BreakOpportunity> breaks =
+          break_opportunities(text, source_begin, source_end);
+      size_t begin = source_begin;
+      while (begin < source_end) {
+        if (measure_range(begin, source_end) <= max_width) {
+          lines.push_back({begin, source_end});
+          break;
         }
-        begin = base + graphemes[first].begin;
+        // The furthest real break that fits. Width only grows as the line
+        // does, so this is a binary search rather than a measure per word.
+        size_t first = 0;
+        while (first < breaks.size() &&
+               (breaks[first].line_end <= begin ||
+                breaks[first].next_begin <= begin))
+          ++first;
+        size_t lo = first, hi = breaks.size();
+        while (lo < hi) {
+          const size_t mid = lo + (hi - lo + 1) / 2;
+          if (measure_range(begin, breaks[mid - 1].line_end) <= max_width)
+            lo = mid;
+          else
+            hi = mid - 1;
+        }
+        if (lo > first) {
+          lines.push_back({begin, breaks[lo - 1].line_end});
+          begin = breaks[lo - 1].next_begin;
+          continue;
+        }
+        // Nothing real fits: one very long word, Thai without zero-width
+        // spaces, or a box narrower than a glyph. Break between graphemes
+        // so the text still makes progress, and never inside one.
+        std::vector<UnitSpan> graphemes;
+        split_graphemes(
+            std::string_view(text).substr(begin, source_end - begin),
+            graphemes);
+        if (graphemes.empty())
+          break;
+        size_t glo = 1, ghi = graphemes.size();
+        while (glo < ghi) {
+          const size_t mid = glo + (ghi - glo + 1) / 2;
+          if (measure_range(begin, begin + graphemes[mid - 1].end) <=
+              max_width)
+            glo = mid;
+          else
+            ghi = mid - 1;
+        }
+        const size_t line_end = begin + graphemes[glo - 1].end;
+        lines.push_back({begin, line_end});
+        const bool only_spaces =
+            std::string_view(text).substr(begin, line_end - begin).find_first_not_of(" \t") ==
+            std::string_view::npos;
+        begin = line_end;
+        // Spaces at the emergency break are still separators, not
+        // indentation for the line after them -- unless spaces are all
+        // this line had, in which case eating the rest loses source bytes.
+        while (!only_spaces && begin < source_end &&
+               unicode::is_breakable_space(
+                   unicode::codepoint_at(text, begin)))
+          begin += unicode::decode(text, begin).length;
       }
-      end = word_end;
-      i = word_end;
+      if (lines.empty() || lines.back().end < source_begin)
+        lines.push_back({source_begin, source_end});
     }
-    lines.push_back({begin, source_end});
     if (nl == std::string::npos)
       return lines;
     source_begin = nl + 1;
@@ -541,28 +611,38 @@ inline bool is_word_char(char c, WordPolicy policy = WordPolicy::Prose) {
   return false;
 }
 
+// Word motion reads the shared segments in text_units.h. The old version
+// walked bytes and called every non-ASCII one a word character, so a
+// Chinese sentence was a single word, ideographic punctuation joined
+// whatever it touched, and a caret could stop inside a grapheme.
+namespace detail_sel_words {
+inline std::vector<WordSegment> segments(std::string_view text,
+                                         WordPolicy policy) {
+  return split_word_segments(text, policy == WordPolicy::Identifier,
+                             policy == WordPolicy::Path);
+}
+} // namespace detail_sel_words
+
 inline size_t find_word_start(std::string_view text, size_t pos,
                               WordPolicy policy = WordPolicy::Prose) {
-  if (pos == 0 || text.empty())
-    return 0;
-  size_t p = pos;
-  while (p > 0 && !is_word_char(text[p - 1], policy))
-    --p;
-  while (p > 0 && is_word_char(text[p - 1], policy))
-    --p;
-  return p;
+  pos = std::min(pos, text.size());
+  size_t start = 0;
+  for (const WordSegment &seg : detail_sel_words::segments(text, policy)) {
+    if (seg.begin >= pos)
+      break;
+    if (seg.word)
+      start = seg.begin;
+  }
+  return start;
 }
 
 inline size_t find_word_end(std::string_view text, size_t pos,
                             WordPolicy policy = WordPolicy::Prose) {
-  if (pos >= text.size())
-    return text.size();
-  size_t p = pos;
-  while (p < text.size() && !is_word_char(text[p], policy))
-    ++p;
-  while (p < text.size() && is_word_char(text[p], policy))
-    ++p;
-  return p;
+  pos = std::min(pos, text.size());
+  for (const WordSegment &seg : detail_sel_words::segments(text, policy))
+    if (seg.word && seg.end > pos)
+      return seg.end;
+  return text.size();
 }
 
 inline std::pair<size_t, size_t>
@@ -571,15 +651,19 @@ select_word_at(std::string_view text, size_t pos,
   if (text.empty())
     return {0, 0};
   pos = std::min(pos, text.size() - 1);
-  if (!is_word_char(text[pos], policy))
-    return {pos, pos + 1};
-  size_t start = pos;
-  while (start > 0 && is_word_char(text[start - 1], policy))
-    --start;
-  size_t end = pos;
-  while (end < text.size() && is_word_char(text[end], policy))
-    ++end;
-  return {start, end};
+  for (const WordSegment &seg : detail_sel_words::segments(text, policy)) {
+    if (pos < seg.begin || pos >= seg.end)
+      continue;
+    if (seg.word)
+      return {seg.begin, seg.end};
+    // A click on a separator selects that grapheme, never a byte of it
+    // and never the whole run of spaces around it.
+    size_t at = seg.begin;
+    while (at < seg.end && next_grapheme_end(text, at) <= pos)
+      at = next_grapheme_end(text, at);
+    return {at, std::min(next_grapheme_end(text, at), seg.end)};
+  }
+  return {text.size(), text.size()};
 }
 
 // The text of a wrapped line, runs concatenated.
@@ -735,25 +819,10 @@ inline int register_click(ClickStreak &streak, float now, size_t pos) {
   return streak.count;
 }
 
-namespace detail_sel {
-inline bool is_word_separator(char c) {
-  return std::isspace(static_cast<unsigned char>(c)) ||
-         std::ispunct(static_cast<unsigned char>(c));
-}
-}
-
 inline Range word_range_at(const std::string &text, size_t pos) {
-  if (text.empty())
-    return Range{0, 0};
-  pos = std::min(pos, text.size() - 1);
-  if (detail_sel::is_word_separator(text[pos]))
-    return Range{pos, pos + 1};
-  size_t start = pos;
-  while (start > 0 && !detail_sel::is_word_separator(text[start - 1]))
-    start--;
-  size_t end = pos;
-  while (end < text.size() && !detail_sel::is_word_separator(text[end]))
-    end++;
+  // One answer for double-click everywhere; a second byte-walking copy
+  // here is exactly how the label and the field disagreed about Japanese.
+  const auto [start, end] = select_word_at(text, pos);
   return Range{start, end};
 }
 
