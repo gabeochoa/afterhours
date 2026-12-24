@@ -85,6 +85,7 @@ struct EntityCollection {
     std::size_t bucket_resolves = 0; // handles turned back into entities
     std::size_t membership_rebuilds = 0;
     std::size_t membership_candidates = 0;
+    std::size_t tag_membership_rebuilds = 0;
   };
   static Stats &stats() {
     static Stats s;
@@ -259,6 +260,41 @@ struct EntityCollection {
     if (id >= membership_lists_.size())
       return none;
     return membership_lists_[id];
+  }
+
+  // Entities carrying one tag, cached the way membership_for caches a
+  // component. Cleanup-marked entities stay in the list, as they do there:
+  // a caller asking "is this feature present" gets a conservative yes for
+  // the rest of the frame the entity died in, never a wrong no.
+  //
+  // Writes that bypass enableTag/disableTag (assigning Entity::tags by
+  // hand) are invisible here, the same boundary componentSet has.
+  mutable std::vector<Entities> tag_lists_;
+  mutable std::vector<MembershipStamp> tag_stamps_;
+
+  const Entities &tagged_for(TagId id) const {
+    static const Entities none;
+    if (id >= AFTER_HOURS_MAX_ENTITY_TAGS)
+      return none;
+    if (tag_lists_.size() != AFTER_HOURS_MAX_ENTITY_TAGS) {
+      tag_lists_.assign(AFTER_HOURS_MAX_ENTITY_TAGS, Entities{});
+      tag_stamps_.assign(AFTER_HOURS_MAX_ENTITY_TAGS, MembershipStamp{});
+    }
+    const MembershipStamp &s = tag_stamps_[id];
+    if (s.version == version &&
+        s.component_gen == tag_mutation_gen(id) &&
+        s.entity_size == entities_DO_NOT_USE.size())
+      return tag_lists_[id];
+    Entities &list = tag_lists_[id];
+    list.clear();
+    ++stats().tag_membership_rebuilds;
+    for (const auto &sp : entities_DO_NOT_USE)
+      if (sp && sp->tags.test(id))
+        list.push_back(sp);
+    // global_gen is unused for tags; the stamp shape is shared anyway.
+    tag_stamps_[id] = {version, 0, tag_mutation_gen(id),
+                       entities_DO_NOT_USE.size()};
+    return list;
   }
 
   Entities membership_candidates(
@@ -745,6 +781,7 @@ private:
     const bool owned = owns(*removed);
     if (destroy_components && owned) {
       removed->clear_components();
+      note_tag_mutations(removed->tags);
       removed->tags.reset();
       removed->level_scope_id = NO_LEVEL_SCOPE;
     }

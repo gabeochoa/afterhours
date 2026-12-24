@@ -414,6 +414,7 @@ lighting_zones_test \
 	scroll_smoothing_test \
 	scrollbar_gutter_test \
 	setup_test \
+	ui_pass_skip_test \
 	slot_at_creation_test \
 	size_constraints_test \
 	theme_scope_test \
@@ -622,6 +623,7 @@ RAYLIB_TESTS := \
 	progress_bar_test \
 	render_order_test \
 	setup_test \
+	ui_pass_skip_test \
 	size_constraints_test \
 	slider_test \
 	form_binding_test \

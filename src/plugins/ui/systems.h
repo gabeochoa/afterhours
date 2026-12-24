@@ -31,6 +31,125 @@ namespace afterhours {
 
 namespace ui {
 
+// ---- Which optional passes this frame actually needs ----------------------
+//
+// The post-build bridge runs about twenty-five passes and merges after each
+// one. A plain screen of buttons needs almost none of the optional ones,
+// but it still paid for their candidate lists, and for two full scans
+// hiding inside once() where the membership cache could not help: the
+// drag-group query ran on every frame including idle ones, and input
+// exclusivity is a tag, so its candidate list was every UIComponent.
+//
+// mailboy asked for a bitmask from the build pass. That snapshot is the one
+// spelling that isn't safe here, because the build isn't the whole story:
+//
+//   - a widget nothing built keeps its entity for ui_retire_grace_frames,
+//     and several passes still act on it (scroll sync doesn't check
+//     was_rendered_to_screen, an open dropdown still closes on an outside
+//     click, a drag in flight keeps firing);
+//   - callbacks run between passes, so a click handler can add the very
+//     component a later pass looks for;
+//   - some passes carry state across frames in once() -- the dropdown
+//     closer's previous mouse button, exclusivity's gates from last frame
+//     -- and skipping one wholesale loses an edge.
+//
+// So each gated pass asks the collection itself, immediately before it
+// runs, through the same membership lists its iteration would have walked.
+// Reading a fresh list is a stamp check; reading a stale one rebuilds the
+// list the pass was about to rebuild anyway. Cleanup-marked entities stay
+// in those lists, which makes every answer conservative in the safe
+// direction. The bridge already calls should_run() through
+// advance_lifecycle(), so no runner change was needed, and
+// merge_entity_arrays() already early-outs on an empty temp list.
+enum class UIFeature : unsigned {
+  Scroll = 1u << 0,
+  Dropdown = 1u << 1,
+  DragListeners = 1u << 2,
+  DragGroups = 1u << 3,
+  Tray = 1u << 4,
+  Shortcuts = 1u << 5,
+  InputExclusivity = 1u << 6,
+};
+using UIFeatureMask = unsigned;
+inline constexpr int UI_FEATURE_COUNT = 7;
+
+inline int ui_feature_index(UIFeature feature) {
+  int index = 0;
+  while ((static_cast<unsigned>(feature) >> index) > 1u)
+    ++index;
+  return index;
+}
+
+// One feature, read from the list the pass would iterate. Not the whole
+// mask: a pass should pay for its own question, not six others.
+inline bool ui_feature_present(UIFeature feature) {
+  const auto &coll = UICollectionHolder::get().collection;
+  const auto has = [&coll]<typename C> {
+    return !coll.membership_for(components::get_type_id<C>()).empty();
+  };
+  switch (feature) {
+  case UIFeature::Scroll: return has.template operator()<HasScrollView>();
+  case UIFeature::Dropdown:
+    return has.template operator()<HasDropdownState>();
+  case UIFeature::DragListeners:
+    return has.template operator()<HasDragListener>();
+  case UIFeature::DragGroups:
+    return !coll.tagged_for(static_cast<TagId>(DragTag::Group)).empty();
+  case UIFeature::Tray: return has.template operator()<HasTray>();
+  case UIFeature::Shortcuts: return has.template operator()<HasShortcuts>();
+  case UIFeature::InputExclusivity:
+    return !coll.tagged_for(static_cast<TagId>(UITag::InputExclusivity))
+                .empty();
+  }
+  return true;
+}
+
+// The whole mask, for a profiler, a debug overlay, or a test that wants to
+// say what a screen uses. The passes themselves don't snapshot it.
+inline UIFeatureMask ui_features_present() {
+  UIFeatureMask mask = 0;
+  for (int i = 0; i < UI_FEATURE_COUNT; ++i) {
+    const auto feature = static_cast<UIFeature>(1u << i);
+    if (ui_feature_present(feature))
+      mask |= static_cast<unsigned>(feature);
+  }
+  return mask;
+}
+
+// Counted rather than claimed. A pass decision is cheap to count and it's
+// the number a test can assert without flaking on a loaded CI box, where a
+// timing assertion would.
+struct UIPassGateStats {
+  std::size_t ran[UI_FEATURE_COUNT]{};
+  std::size_t skipped[UI_FEATURE_COUNT]{};
+  [[nodiscard]] std::size_t total_ran() const {
+    std::size_t n = 0;
+    for (std::size_t v : ran) n += v;
+    return n;
+  }
+  [[nodiscard]] std::size_t total_skipped() const {
+    std::size_t n = 0;
+    for (std::size_t v : skipped) n += v;
+    return n;
+  }
+  void clear() { *this = UIPassGateStats{}; }
+};
+inline UIPassGateStats &ui_pass_gate_stats() {
+  static UIPassGateStats stats;
+  return stats;
+}
+
+// `needed` is the feature OR whatever state outlives it, decided by the
+// pass that owns that state.
+inline bool gate_ui_pass(UIFeature feature, bool needed) {
+  auto &stats = ui_pass_gate_stats();
+  (needed ? stats.ran : stats.skipped)[ui_feature_index(feature)]++;
+  return needed;
+}
+inline bool gate_ui_pass(UIFeature feature) {
+  return gate_ui_pass(feature, ui_feature_present(feature));
+}
+
 namespace detail {
 static inline RectangleType intersect_rects(const RectangleType &a,
                                             const RectangleType &b) {
@@ -537,6 +656,7 @@ inline Vector2Type measure_scroll_content(const UIComponent &cmp, const HasScrol
 /// Measures each scroll view's viewport and content size. After RunAutoLayout,
 /// which now positions overflowing children itself rather than stacking them.
 struct MeasureScrollViews : System<HasScrollView, UIComponent> {
+  bool should_run(float) override { return gate_ui_pass(UIFeature::Scroll); }
   virtual void for_each_with(Entity &, HasScrollView &scroll, UIComponent &cmp,
                              float) override {
     // Not built this frame: children are cleared for every widget each
@@ -871,6 +991,11 @@ template <typename InputAction>
 struct ResolveHitTarget : SystemWithUIContext<> {
   UIContext<InputAction> *context = nullptr;
 
+  // once() walks the tree itself and for_each_with below is empty, so the
+  // per-entity pass copied every UIComponent into a candidate list in
+  // order to do nothing with each one.
+  bool should_iterate() const override { return false; }
+
   virtual void once(float) override {
     context = EntityHelper::get_singleton_cmp<ui::UIContext<InputAction>>();
     resolve();
@@ -1061,6 +1186,14 @@ struct InputExclusivitySystem
   UIContext<InputAction> *context = nullptr;
   std::vector<std::string> active_gates;
 
+  bool should_run(float) override {
+    // once() removes last frame's gates, so the pass still has to run on
+    // the first frame nothing is exclusive any more.
+    return gate_ui_pass(UIFeature::InputExclusivity,
+                        !active_gates.empty() ||
+                            ui_feature_present(UIFeature::InputExclusivity));
+  }
+
   virtual ~InputExclusivitySystem() {}
 
   virtual void once(float) override {
@@ -1127,6 +1260,18 @@ struct CloseDropdownOnClickOutside : System<HasDropdownState, UIComponent> {
   bool prev_mouse_down = false;
   bool should_close_dropdowns = false;
   input::MousePosition click_pos;
+
+  bool should_run(float) override {
+    if (gate_ui_pass(UIFeature::Dropdown))
+      return true;
+    // The edge is the state that outlives the feature. A dropdown built
+    // while the button is already down has to see that press when the
+    // button comes up, or it stays open through the outside click that
+    // should have closed it.
+    if (auto *ctx = EntityHelper::get_singleton_cmp<UIContext<InputAction>>())
+      prev_mouse_down = ctx->mouse.left_down;
+    return false;
+  }
 
   virtual void once(float) override {
     this->context =
@@ -1198,6 +1343,11 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
 
 template <typename InputAction>
 struct DispatchShortcuts : System<UIContext<InputAction>> {
+  // dispatch_focused_shortcut walks the focus chain looking for
+  // HasShortcuts; with none anywhere it can only come back empty.
+  bool should_run(float) override {
+    return gate_ui_pass(UIFeature::Shortcuts);
+  }
   virtual void for_each_with(Entity &, UIContext<InputAction> &context,
                              float) override {
     if (context.last_action == InputAction::None)
@@ -1207,6 +1357,7 @@ struct DispatchShortcuts : System<UIContext<InputAction>> {
 };
 template <typename InputAction>
 struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
+  bool should_run(float) override { return gate_ui_pass(UIFeature::Tray); }
   UIContext<InputAction> *context;
 
   virtual void once(float) override {
@@ -1323,6 +1474,11 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
 
 template <typename InputAction>
 struct HandleDrags : SystemWithUIContext<ui::HasDragListener> {
+  // A drag in flight is not a reason to run without listeners: active_id
+  // pointing at an entity whose listener went away matches nothing.
+  bool should_run(float) override {
+    return gate_ui_pass(UIFeature::DragListeners);
+  }
   UIContext<InputAction> *context;
 
   virtual void once(float) override {
@@ -1644,6 +1800,7 @@ private:
 template <typename InputAction>
 struct UpdateDropdownOptions
     : SystemWithUIContext<HasDropdownState, HasChildrenComponent> {
+  bool should_run(float) override { return gate_ui_pass(UIFeature::Dropdown); }
   UIContext<InputAction> *context;
 
   virtual void once(float) override {
@@ -2014,6 +2171,11 @@ inline void create_or_update_drag_spacer(DragGroupState &state) {
 template <typename InputAction> struct HandleDragGroupsPreLayout : System<> {
   bool should_iterate() const override { return false; }
 
+  bool should_run(float) override {
+    const auto *state = EntityHelper::get_singleton_cmp<DragGroupState>();
+    return gate_ui_pass(UIFeature::DragGroups, state && state->dragging);
+  }
+
   /// runs BEFORE RunAutoLayout.
   /// - Hides the dragged entity (should_hide) so layout skips it.
   /// - Inserts a spacer entity at the current hover position so the layout
@@ -2047,6 +2209,16 @@ template <typename InputAction> struct HandleDragGroupsPreLayout : System<> {
 
 template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
   bool should_iterate() const override { return false; }
+
+  bool should_run(float) override {
+    // Armed or dragging runs whatever the tags say now: releasing,
+    // cancelling and cleaning up the overlay are this pass's job, and a
+    // group that stopped being built mid-drag must not strand them.
+    const auto *state = EntityHelper::get_singleton_cmp<DragGroupState>();
+    return gate_ui_pass(UIFeature::DragGroups,
+                        state && (state->dragging || state->armed ||
+                                  ui_feature_present(UIFeature::DragGroups)));
+  }
 
   /// runs AFTER RunAutoLayout and HandleDrags.
   /// - Detects drag start (mouse press inside a drag_group child).
@@ -2160,11 +2332,19 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     // because newly created entities aren't in the slot map until the next
     // merge, making them invisible to getEntityForID at render time.
 
-    // --- Query all drag groups ---
-    auto groups = EntityQuery(ui_coll, {.ignore_temp_warning = true})
-                      .whereHasTag(DragTag::Group)
-                      .whereHasComponent<UIComponent>()
-                      .gen();
+    // --- Query all drag groups, but only once something needs them ---
+    // This used to run at the top, ahead of every early return below, so an
+    // idle screen with a drag group somewhere in it scanned every
+    // UIComponent through a filter chain each frame to learn nothing.
+    std::optional<RefEntities> groups_cache;
+    const auto groups = [&]() -> const RefEntities & {
+      if (!groups_cache)
+        groups_cache = EntityQuery(ui_coll, {.ignore_temp_warning = true})
+                           .whereHasTag(DragTag::Group)
+                           .whereHasComponent<UIComponent>()
+                           .gen();
+      return *groups_cache;
+    };
 
     // ---- Not dragging: arm on press, start on movement -------------------
     if (!state->dragging) {
@@ -2195,7 +2375,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
         if (!ctx->mouse.just_pressed)
           return;
 
-        for (Entity &group : groups) {
+        for (Entity &group : groups()) {
           auto &group_cmp = group.get<UIComponent>();
           for (int i = 0; i < static_cast<int>(group_cmp.children.size());
                i++) {
@@ -2280,7 +2460,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
       state->hover_index = state->drag_source_index;
     }
 
-    for (Entity &group : groups) {
+    for (Entity &group : groups()) {
       auto &group_cmp = group.get<UIComponent>();
       if (!detail::point_in_hit_rect(group, group_cmp, ctx->mouse.pos))
         continue;
@@ -2347,6 +2527,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
 // otherwise grabbing the thumb would also click whatever row is behind it.
 template <typename InputAction>
 struct HandleScrollbarDrag : SystemWithUIContext<HasScrollView> {
+  bool should_run(float) override { return gate_ui_pass(UIFeature::Scroll); }
   UIContext<InputAction> *context = nullptr;
 
   virtual void once(float) override {
@@ -2474,6 +2655,16 @@ struct SyncScrollViews : System<HasScrollView> {
   std::map<size_t, Position> drivers;
   std::vector<std::reference_wrapper<HasScrollView>> members;
 
+  bool should_run(float) override {
+    if (gate_ui_pass(UIFeature::Scroll))
+      return true;
+    // once() would have cleared these. Holding references to views that
+    // no longer exist until some later frame is not a state worth keeping.
+    drivers.clear();
+    members.clear();
+    return false;
+  }
+
   virtual void once(float) override {
     drivers.clear();
     members.clear();
@@ -2517,6 +2708,9 @@ struct SyncScrollViews : System<HasScrollView> {
 
 template <typename InputAction>
 struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
+  // Scroll momentum lives on the view, so a gliding view is a present
+  // view; easing can't be stranded by this gate.
+  bool should_run(float) override { return gate_ui_pass(UIFeature::Scroll); }
   UIContext<InputAction> *context;
 
   virtual ~HandleScrollInput() {}
