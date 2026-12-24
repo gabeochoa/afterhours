@@ -490,8 +490,6 @@ inline void set_texture_filter(TextureType &, int) {
   log_error("@notimplemented set_texture_filter");
 }
 
-// No GPU, so no sampler to put this on. It says so rather than accepting the
-// call, and the getters answer with what a texture here really carries.
 inline void set_texture_anisotropy(TextureType &, int) {
   warn_once(0, "@notimplemented set_texture_anisotropy on the none backend");
 }

@@ -793,8 +793,6 @@ struct OwnedTexture {
     return read_texture_rgba(handle, rect, flip);
   }
   void set_filter(int filter) { set_texture_filter(handle, filter); }
-  // 1 is off. Anything above that promotes the filter to trilinear, since
-  // anisotropy needs mip levels to sample between; see texture_sampling.h.
   void set_anisotropy(int anisotropy) {
     set_texture_anisotropy(handle, anisotropy);
   }

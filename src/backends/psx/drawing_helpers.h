@@ -483,8 +483,6 @@ inline void set_texture_filter(TextureType &, int) {
   log_error("@notimplemented set_texture_filter (no console equivalent)");
 }
 
-// The console has no mip chain to sample a stretched footprint from, so this
-// refuses out loud instead of pretending.
 inline void set_texture_anisotropy(TextureType &, int) {
   warn_once(0, "@notimplemented set_texture_anisotropy (no console equivalent)");
 }

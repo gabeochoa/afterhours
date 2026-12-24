@@ -979,8 +979,6 @@ $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 
-# One suite, both GPU backends: the sampling failures differ per backend, and
-# parity is only worth claiming if the same pixels are measured the same way.
 $(OUT)/texture_sampling_test: texture_sampling_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 

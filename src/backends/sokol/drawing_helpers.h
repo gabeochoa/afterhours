@@ -1815,11 +1815,6 @@ inline void draw_texture_pro(TextureType tex, RectangleType src,
   sg_view tv = {tex.view_id};
   sg_sampler smp = {tex.sampler_id};
   if (filter >= 0) {
-    // Keyed on the whole sampling state and the wrap, not the filter alone.
-    // A per-draw override used to hand back a clamped linear sampler whatever
-    // the texture carried, so it quietly dropped a repeat wrap and would
-    // have dropped anisotropy too. The cache is small by construction: three
-    // filters, the trilinear one carrying up to sixteen levels, three wraps.
     static std::map<std::tuple<int, int, int>, sg_sampler> cache;
     const sg_wrap wrap = tex.sampler_id
                              ? sg_query_sampler_desc(smp).wrap_u
@@ -2001,16 +1996,6 @@ inline constexpr int TEXTURE_WRAP_MIRROR_REPEAT = 2;
 
 namespace metal_texture_detail {
 
-// One place builds a texture sampler, from a state sampling:: has already
-// made legal. Point is nearest on every axis; bilinear is linear within the
-// closest mip level; trilinear blends between two levels, which our textures
-// can do because they ship a chain, and it's the only one that can carry
-// anisotropy.
-//
-// Point used to come out linear here, since the old mapping only ever looked
-// at the mipmap filter. Nobody could ask for nearest-neighbour texture
-// sampling on sokol at all, and a pixel-art caller setting POINT got bilinear
-// and no way to tell.
 inline sg_sampler sampler_for(sampling::State state, sg_wrap wrap) {
   sg_sampler_desc sd{};
   const bool point = state.filter == sampling::kFilterPoint;
@@ -2026,9 +2011,7 @@ inline sg_sampler sampler_for(sampling::State state, sg_wrap wrap) {
   return sg_make_sampler(&sd);
 }
 
-// The state a live sampler carries, read back off the GPU object rather than
-// remembered beside it. A side table would have to survive unload, a copied
-// handle and a texture someone else built; sokol already knows.
+// Read the live sampler back; no side table to go stale.
 inline sampling::State state_of(sg_sampler smp) {
   if (smp.id == 0)
     return {};
@@ -2042,10 +2025,6 @@ inline sampling::State state_of(sg_sampler smp) {
                       static_cast<int>(sd.max_anisotropy))};
 }
 
-inline sg_sampler make_sampler_for_filter(int filter,
-                                          sg_wrap wrap = SG_WRAP_CLAMP_TO_EDGE) {
-  return sampler_for(sampling::from_filter(filter), wrap);
-}
 
 // Box-filter mip chain for a tightly-packed RGBA8 buffer, smallest level last.
 // sokol has no runtime mipmap generation -- levels have to be supplied at image
@@ -2197,7 +2176,8 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
     return TextureType{};
   }
 
-  sg_sampler smp = make_sampler_for_filter(filter);
+  sg_sampler smp =
+      sampler_for(sampling::from_filter(filter), SG_WRAP_CLAMP_TO_EDGE);
   // Checked like the image and the view. Without this a texture past the
   // sampler pool came back with a real width, real height, valid image and
   // view ids and sampler_id 0, which every "did it load?" a caller can write
@@ -2223,15 +2203,6 @@ inline TextureType load_texture_from_pixels(const unsigned char *rgba, int w,
 
 } // namespace metal_texture_detail
 
-// Trilinear by default, and the loaders below with it. Every texture here
-// ships a full mip chain, so blending between two levels costs a little
-// bandwidth and no memory at all, where the nearest level puts a visible
-// change of sharpness wherever the chosen level flips -- down a receding
-// floor, or across an icon as a window resizes. Nearest-mip was never a
-// decision anyone wrote down; it was what the sampler said before there was a
-// chain to blend. Pass TEXTURE_FILTER_POINT for pixel art that wants its
-// texels square, which now works, and TEXTURE_FILTER_BILINEAR if you want the
-// old behaviour back exactly.
 inline TextureType load_texture(const char *path) {
   int w = 0, h = 0, comp = 0;
   // Force 4 channels (RGBA8) to match the fixed pixel format below.
@@ -2429,8 +2400,6 @@ inline void gen_texture_mipmaps(TextureType &) {
 }
 
 namespace metal_texture_detail {
-// Recreate the sampler in a new state, keeping the wrap. The old sampler is
-// destroyed to avoid leaking a GPU sampler object.
 inline void resample(TextureType &texture, sampling::State wanted) {
   sg_wrap wrap = SG_WRAP_CLAMP_TO_EDGE;
   if (texture.sampler_id) {
@@ -2443,13 +2412,6 @@ inline void resample(TextureType &texture, sampling::State wanted) {
 }
 } // namespace metal_texture_detail
 
-// Filter and anisotropy can't be set independently, because sokol requires
-// linear min, mag and mipmap for any anisotropy above 1. So asking for
-// trilinear keeps the anisotropy you had, asking for point or bilinear turns
-// it off -- you just asked for the thing it can't coexist with -- and asking
-// for anisotropy promotes the filter to trilinear. texture_anisotropy() and
-// texture_filter() read the live sampler, so none of that is silent if you
-// want to check. texture_sampling.h has the policy on its own.
 inline void set_texture_filter(TextureType &texture, int filter) {
   if (texture.img_id == 0)
     return;
@@ -2459,9 +2421,6 @@ inline void set_texture_filter(TextureType &texture, int filter) {
                    filter));
 }
 
-// 1 is off, 16 is the ceiling both backends can ask for. The hardware clamps
-// again underneath, since neither sokol nor raylib will tell us the device's
-// own limit.
 inline void set_texture_anisotropy(TextureType &texture, int anisotropy) {
   if (texture.img_id == 0)
     return;

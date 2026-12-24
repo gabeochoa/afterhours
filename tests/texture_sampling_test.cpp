@@ -1,27 +1,4 @@
-// texture_sampling_test.cpp
-// Hanabi #14, residue. The mip chain already shipped and trilinear was
-// reachable, but load_texture defaulted to the nearest mip level and there
-// was no anisotropy anywhere in src/. This suite builds twice, once per
-// GPU backend, because the interesting failures are different on each: sokol
-// mapped POINT to a linear sampler, and raylib left a fresh texture
-// point-sampled with one mip level while its ANISOTROPIC enum cases don't
-// touch the min or mag filter at all.
-//
-// On what the pixels here can actually show. Anisotropy only bites when a
-// pixel's footprint in the texture is stretched along one axis, so a head-on
-// minification proves mips and trilinear and says nothing about anisotropy.
-// The squashed quad below is the honest version of the oblique case: drawing
-// a 512x512 atlas into 512x32 gives every pixel a footprint one texel wide
-// and sixteen tall, which is exactly the shape a receding floor produces,
-// without needing a camera to arrange it. Isotropic filtering has to pick
-// one mip level for that footprint and picks the coarse one, so vertical
-// detail survives by throwing horizontal detail away. Anisotropy samples
-// along the long axis and keeps both.
-//
-// The atlas is built to make that measurable rather than visible-only: fine
-// vertical stripes, so horizontal detail is the thing at stake, over a slow
-// vertical ramp that has to come through either way.
-
+// Squashed-quad pixels, built per GPU backend: head-on proves mips only.
 #include <afterhours/src/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/texture_sampling.h>
@@ -48,9 +25,6 @@ static constexpr int W = 512;
 static constexpr int H = 256;
 static constexpr int kAtlas = 512;
 
-// Vertical stripes four texels wide, black and white, with a vertical ramp
-// in green. Squashed 16:1 vertically, the stripes are what isotropic
-// filtering loses and the ramp is what proves the right rows were sampled.
 static std::vector<uint8_t> striped_atlas() {
   std::vector<uint8_t> px(static_cast<size_t>(kAtlas) * kAtlas * 4);
   for (int y = 0; y < kAtlas; y++)
@@ -87,10 +61,6 @@ static int channel(const std::vector<uint8_t> &px, int x, int y, int c) {
   return px[(static_cast<size_t>(y) * W + x) * 4 + c];
 }
 
-// How much horizontal detail survived on one scanline: the spread between
-// the darkest and brightest red, and how often the stripes change sign.
-// Spread alone could come from a single edge; crossings say the stripes are
-// still stripes.
 static void stripe_detail(const std::vector<uint8_t> &px, int y, int &spread,
                           int &crossings) {
   int lo = 255, hi = 0;
@@ -115,7 +85,6 @@ static std::vector<uint8_t> squashed(TextureType tex, int filter = -1) {
 }
 
 int main() {
-  // The policy on its own first, since it's what four backends share.
   using namespace sampling;
   check(clamp_anisotropy(0) == 1 && clamp_anisotropy(-8) == 1 &&
             clamp_anisotropy(8) == 8 && clamp_anisotropy(64) == 16,
@@ -160,8 +129,6 @@ int main() {
             texture_anisotropy(tex) == 1,
         "#14 a loaded texture defaults to trilinear, anisotropy off");
 
-  // Isotropic first: the stripes wash out, because one mip level has to serve
-  // a footprint sixteen times taller than it is wide.
   int iso_spread = 0, iso_cross = 0;
   auto iso = squashed(tex);
   stripe_detail(iso, 16, iso_spread, iso_cross);
@@ -179,21 +146,16 @@ int main() {
   check(aniso_spread > iso_spread + 60,
         "#14 anisotropy keeps the horizontal detail isotropic loses");
   check(aniso_cross > 80, "#14 and the stripes are still stripes");
-  // The vertical ramp has to come through both, or the squashed quad sampled
-  // the wrong rows and the stripe result means nothing.
   check(channel(aniso, 256, 2, 1) < 60 && channel(aniso, 256, 29, 1) > 190 &&
             channel(iso, 256, 2, 1) < 60 && channel(iso, 256, 29, 1) > 190,
         "#14 both sampled the full height of the atlas");
 
-  // Turning it back off returns the isotropic picture, which is what says the
-  // difference above was the anisotropy and not a stale frame.
   set_texture_anisotropy(tex, 1);
   int off_spread = 0, off_cross = 0;
   stripe_detail(squashed(tex), 16, off_spread, off_cross);
   check(texture_anisotropy(tex) == 1 && off_spread == iso_spread,
         "#14 turning anisotropy off gives the old pixels back");
 
-  // The interactions, on a live texture rather than on the policy function.
   set_texture_anisotropy(tex, 8);
   set_texture_filter(tex, TEXTURE_FILTER_TRILINEAR);
   check(texture_anisotropy(tex) == 8,
@@ -209,9 +171,6 @@ int main() {
         "#14 and the pixels agree, not just the remembered state");
   set_texture_wrap(tex, TEXTURE_WRAP_CLAMP);
 
-  // A per-draw override carries the whole state. This is the sampler cache:
-  // keyed on the filter alone, a trilinear override handed back a plain
-  // clamped sampler and the anisotropy went with it.
   int override_spread = 0, override_cross = 0;
   stripe_detail(squashed(tex, TEXTURE_FILTER_TRILINEAR), 16, override_spread,
                 override_cross);
@@ -232,8 +191,6 @@ int main() {
             texture_filter(tex) == TEXTURE_FILTER_TRILINEAR,
         "#14 a request past the ceiling clamps and promotes");
 
-  // Point really is nearest now. Sokol mapped it to a linear sampler, so
-  // magnifying two texels blended across the boundary however hard you asked.
   const uint8_t two[8] = {0, 0, 0, 255, 255, 255, 255, 255};
   TextureType small = load_texture_from_rgba(two, 2, 1, TEXTURE_FILTER_POINT);
   check(texture_filter(small) == TEXTURE_FILTER_POINT, "#14 point is point");
@@ -243,29 +200,23 @@ int main() {
                        Vector2Type{0, 0}, 0.f, Color{255, 255, 255, 255});
     });
   };
-  auto point_px = magnified(small);
-  int point_mid = 0;
-  for (int x = 0; x < 200; x++) {
-    const int v = channel(point_px, x, 20, 0);
-    if (v > 16 && v < 239) point_mid++;
-  }
+  const auto blended = [&](const std::vector<uint8_t> &px) {
+    int n = 0;
+    for (int x = 0; x < 200; x++) {
+      const int v = channel(px, x, 20, 0);
+      if (v > 16 && v < 239) n++;
+    }
+    return n;
+  };
+  const int point_mid = blended(magnified(small));
   set_texture_filter(small, TEXTURE_FILTER_BILINEAR);
-  auto linear_px = magnified(small);
-  int linear_mid = 0;
-  for (int x = 0; x < 200; x++) {
-    const int v = channel(linear_px, x, 20, 0);
-    if (v > 16 && v < 239) linear_mid++;
-  }
+  const int linear_mid = blended(magnified(small));
   std::printf("  magnified 2 texels: point %d blended px, bilinear %d\n",
               point_mid, linear_mid);
   check(point_mid == 0, "#14 point sampling blends nothing");
   check(linear_mid > 20, "#14 bilinear blends across the boundary");
   unload_texture(small);
 
-  // Head-on minification, which is hanabi's actual icon case and a claim
-  // about mips rather than anisotropy: a 512 atlas drawn at 32px should come
-  // back near the atlas's own average instead of aliasing to whichever texels
-  // the sample points happened to land on.
   set_texture_anisotropy(tex, 1);
   auto tiny = render([&] {
     draw_texture_pro(tex, RectangleType{0, 0, kAtlas, kAtlas},
@@ -283,7 +234,6 @@ int main() {
   check(lo > 90 && hi < 165,
         "#14 a minified atlas averages instead of aliasing");
 
-  // OwnedTexture carries the same calls, and its default matches the loaders.
   {
     auto owned = OwnedTexture::from_rgba(atlas, kAtlas, kAtlas);
     check(owned.valid() && owned.filter() == TEXTURE_FILTER_TRILINEAR,

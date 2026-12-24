@@ -493,8 +493,6 @@ inline std::optional<Layer> upload(const std::vector<unsigned char> &rgba,
     raylib::SetTextureFilter(out.texture, raylib::TEXTURE_FILTER_BILINEAR);
 #else
   out.texture =
-      // Bilinear, matching the raylib arm above: a text layer draws at the
-      // size it was rasterised for, so a mip chain buys it nothing.
       metal_texture_detail::load_texture_from_pixels(rgba.data(), width, height,
                                                      TEXTURE_FILTER_BILINEAR);
 #endif
