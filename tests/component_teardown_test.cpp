@@ -1,6 +1,3 @@
-// A component that owns a GPU or OS resource can ask cleanup() to run its
-// destructor at removal time. Components that do not ask keep the pooled
-// shell and destructor timing they always had.
 #include <cstdio>
 #include <functional>
 #include <string>

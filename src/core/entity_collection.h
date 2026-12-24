@@ -568,8 +568,7 @@ struct EntityCollection {
       assign_slot_to_entity(entity);
     }
     temp_entities.clear();
-    // Dropped here rather than reaching cleanup()'s sweep. Retire them only
-    // once both lists are consistent, and keep the old no-pool behaviour.
+    // Retire dropped temps only once both lists are consistent.
     if (!dropped.empty()) {
       std::unordered_set<Entity *> singleton_entities = singleton_entity_set();
       for (auto &entity : dropped)
@@ -720,8 +719,7 @@ private:
 
   // Finish removing one entity both sweeps share: deregister its
   // singletons, stale its handle, free its id, and pool the shell.
-  // Level cleanup destroys every component. The ordinary sweep destroys
-  // only destroy_on_cleanup components and pools the rest untouched.
+  // Ordinary cleanup destroys only destroy_on_cleanup components.
   void retire_removed_entity(
       EntityType removed,
       std::unordered_set<Entity *> &singleton_entities,
@@ -743,8 +741,7 @@ private:
     }
     permanent_ids.erase(removed->id);
     invalidate_entity_slot_if_any(removed);
-    // An alias collection only drops its local references above. Destroying
-    // components, pooling, or freeing the ID could recycle a live entity.
+    // An alias must not destroy, pool, or free its owner's live entity.
     const bool owned = owns(*removed);
     if (owned && destroy_components) {
       removed->clear_components();
@@ -814,8 +811,7 @@ public:
         removed.push_back(std::move(entities[read]));
     }
     entities.resize(write);
-    // A destructor can create a temp entity or read the survivors, so it
-    // runs after compaction rather than through a list with moved-from holes.
+    // Destructors run after compaction, so they see a consistent list.
     for (auto &sp : removed)
       retire_removed_entity(std::move(sp), singleton_entities,
                             /*destroy_components=*/false);

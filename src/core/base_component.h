@@ -41,8 +41,7 @@ inline bool &any_destroy_on_cleanup() {
 }
 } // namespace internal
 
-// `static constexpr bool destroy_on_cleanup = true;` in a component asks
-// cleanup() to run its destructor then; an inherited true can be reset false.
+// `static constexpr bool destroy_on_cleanup = true;` opts a component in.
 template <typename T, typename = void>
 struct destroys_on_cleanup : std::false_type {};
 template <typename T>
