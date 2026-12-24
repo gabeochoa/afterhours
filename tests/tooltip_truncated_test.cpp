@@ -98,42 +98,42 @@ TEST(renderer_records_truncation_in_batched_path) {
   CHECK(!wide.ent().get<HasLabel>().truncated);
 }
 
+namespace {
+// A row carrying the tooltip for its (possibly ellipsized) child label.
+std::pair<Entity *, Entity *> row_with_label(ImmTestHarness &h,
+                                             const std::string &tip,
+                                             const std::string &text,
+                                             float label_w) {
+  auto row = div(h.context(), mk(h.root(), 0),
+                 ComponentConfig{}
+                     .with_size({pixels(400), pixels(32)})
+                     .with_tooltip(tip, 0.1f));
+  auto label = div(h.context(), mk(row.ent(), 0),
+                   ComponentConfig{}
+                       .with_size({pixels(label_w), pixels(20)})
+                       .with_label(text)
+                       .with_text_overflow(TextOverflow::Ellipsis));
+  return {&row.ent(), &label.ent()};
+}
+} // namespace
+
 TEST(row_tooltip_follows_its_truncated_child_label) {
   ImmTestHarness h;
   auto &state = fresh_state();
-  const std::string title =
-      "src/a/really/quite/long/parent/path/to/the/file.cpp";
-  auto row = div(h.context(), mk(h.root(), 0),
-                 ComponentConfig{}
-                     .with_size({pixels(300), pixels(32)})
-                     .with_tooltip(title, 0.1f));
-  auto label = div(h.context(), mk(row.ent(), 0),
-                   ComponentConfig{}
-                       .with_size({pixels(120), pixels(20)})
-                       .with_label(title)
-                       .with_text_overflow(TextOverflow::Ellipsis));
+  const std::string title = "src/a/really/quite/long/parent/path/to/the/file.cpp";
+  auto [row, label] = row_with_label(h, title, title, 120);
   h.render();
-  CHECK(label.ent().get<HasLabel>().truncated);
-  hover_and_update(h, row.ent());
-  CHECK(state.is_showing());
-  CHECK(state.text == title);
-  CHECK(state.showing == row.ent().id);
+  CHECK(label->get<HasLabel>().truncated);
+  hover_and_update(h, *row);
+  CHECK(state.is_showing() && state.text == title && state.showing == row->id);
 }
 
 TEST(row_tooltip_stays_down_when_the_child_label_fits) {
   ImmTestHarness h;
   auto &state = fresh_state();
-  auto row = div(h.context(), mk(h.root(), 0),
-                 ComponentConfig{}
-                     .with_size({pixels(300), pixels(32)})
-                     .with_tooltip("short.cpp", 0.1f));
-  div(h.context(), mk(row.ent(), 0),
-      ComponentConfig{}
-          .with_size({pixels(200), pixels(20)})
-          .with_label("short.cpp")
-          .with_text_overflow(TextOverflow::Ellipsis));
+  auto [row, label] = row_with_label(h, "short.cpp", "short.cpp", 200);
   h.render();
-  hover_and_update(h, row.ent());
+  hover_and_update(h, *row);
   CHECK(!state.is_showing());
 }
 
@@ -141,19 +141,13 @@ TEST(explicit_label_entity_decides_when_the_text_differs) {
   for (const bool narrow : {true, false}) {
     ImmTestHarness h;
     auto &state = fresh_state();
-    auto row = div(h.context(), mk(h.root(), 0),
-                   ComponentConfig{}
-                       .with_size({pixels(400), pixels(32)})
-                       .with_tooltip("Full subject, with the hash", 0.1f));
-    auto label = div(
-        h.context(), mk(row.ent(), 0),
-        ComponentConfig{}
-            .with_size({pixels(narrow ? 100.f : 380.f), pixels(20)})
-            .with_label("a subject long enough to be ellipsized here")
-            .with_text_overflow(TextOverflow::Ellipsis));
-    set_tooltip_label(row.ent(), label.ent().id);
+    auto [row, label] =
+        row_with_label(h, "Full subject, with the hash",
+                       "a subject long enough to be ellipsized here",
+                       narrow ? 100.f : 380.f);
+    set_tooltip_label(*row, label->id);
     h.render();
-    hover_and_update(h, row.ent());
+    hover_and_update(h, *row);
     CHECK(state.is_showing() == narrow);
   }
 }
@@ -161,15 +155,8 @@ TEST(explicit_label_entity_decides_when_the_text_differs) {
 TEST(a_tooltip_with_no_matching_label_still_shows) {
   ImmTestHarness h;
   auto &state = fresh_state();
-  auto row = div(h.context(), mk(h.root(), 0),
-                 ComponentConfig{}
-                     .with_size({pixels(300), pixels(32)})
-                     .with_tooltip("Stage this hunk", 0.1f));
-  div(h.context(), mk(row.ent(), 0),
-      ComponentConfig{}
-          .with_size({pixels(200), pixels(20)})
-          .with_label("short.cpp"));
+  auto [row, label] = row_with_label(h, "Stage this hunk", "short.cpp", 200);
   h.render();
-  hover_and_update(h, row.ent());
+  hover_and_update(h, *row);
   CHECK(state.is_showing());
 }
