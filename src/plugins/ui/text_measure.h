@@ -64,10 +64,6 @@ wrap_text_lines(const std::string &text, float max_width,
   });
 }
 
-/// How many lines `text` would occupy at `max_width`, without building them.
-/// The same break rule wrap_text collects from, so a box sized by this and
-/// drawn wrapped cannot disagree by a line. Honors hard '\n'; a word wider
-/// than max_width breaks between grapheme clusters.
 inline std::size_t wrapped_line_count(const std::string &text, float max_width,
                                       const std::string &font_name,
                                       float font_size, float spacing = 1.f) {

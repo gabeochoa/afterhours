@@ -382,15 +382,7 @@ TEST(public_wrap_text_lines_matches_the_detail_helper) {
           got[i].width == want[i].width);
 }
 
-// ---------------------------------------------------------------------------
-// hanabi #135: counting the lines, and finding a break without measuring the
-// growing prefix at every word.
-//
-// The reference is the word-by-word implementation this replaced, kept
-// verbatim. A count that is merely plausible clips a message, so the
-// property is agreement with it line for line, not a dozen cases that look
-// right.
-// ---------------------------------------------------------------------------
+// Reference is the replaced word-by-word walk, kept verbatim.
 namespace {
 template <typename MeasureRangeFn>
 static inline std::vector<afterhours::ui::detail::WrappedLine>
@@ -461,7 +453,6 @@ wrap_ranges_word_by_word(const std::string &text, float max_width,
   }
 }
 
-
 float proportional(const std::string &s) {
   float width = 0.f;
   for (size_t i = 0; i < s.size(); i++) {
@@ -472,8 +463,6 @@ float proportional(const std::string &s) {
                                                             : 8.f;
     if (i > 0)
       width += 1.f; // spacing lives between characters
-    // Kerning at the join, which is why a candidate is measured whole and
-    // never as a delta added to the last width.
     if (i > 0 && ((s[i - 1] == 'A' && c == 'V') ||
                   (s[i - 1] == 'T' && c == 'o') ||
                   (s[i - 1] == 'y' && c == 'e')))
@@ -489,6 +478,26 @@ float per_codepoint(const std::string &s) {
       points++;
   return points == 0 ? 0.f : static_cast<float>(points) * 12.f +
                                    static_cast<float>(points - 1) * 2.f;
+}
+struct WrapWork {
+  std::size_t lines, want, fast_calls, fast_bytes, slow_calls, slow_bytes;
+};
+WrapWork compare_wrap_work(const std::string &text, float width) {
+  size_t calls = 0, bytes = 0;
+  const auto counted = [&](const std::string &s) {
+    calls++;
+    bytes += s.size();
+    return measure10(s);
+  };
+  const auto lines =
+      afterhours::ui::detail::wrapped_line_count(text, width, counted);
+  const size_t fast_calls = calls, fast_bytes = bytes;
+  calls = bytes = 0;
+  const auto want = wrap_ranges_word_by_word(
+      text, width, [&](size_t b, size_t e) {
+        return counted(text.substr(b, e - b));
+      });
+  return {lines, want.size(), fast_calls, fast_bytes, calls, bytes};
 }
 } // namespace
 
@@ -544,37 +553,19 @@ TEST(galloping_wrap_agrees_with_the_word_by_word_walk) {
   CHECK(disagreements == 0);
 }
 
-// The count a walk cannot pass: measures, and the bytes handed to them.
 TEST(wrapped_line_count_measures_far_less_than_a_walk) {
   std::string text;
   for (int i = 0; i < 400; i++)
     text += i ? " word" : "word";
-  size_t calls = 0;
-  size_t bytes = 0;
-  const auto counted = [&](const std::string &s) {
-    calls++;
-    bytes += s.size();
-    return measure10(s);
-  };
-  const std::size_t lines =
-      afterhours::ui::detail::wrapped_line_count(text, 1000.f, counted);
-  const size_t fast_calls = calls;
-  const size_t fast_bytes = bytes;
-
-  calls = 0;
-  bytes = 0;
-  const auto want = wrap_ranges_word_by_word(
-      text, 1000.f, [&](size_t begin, size_t end) {
-        return counted(text.substr(begin, end - begin));
-      });
-  CHECK(lines == want.size());
-  CHECK(lines == 20);
+  const auto uniform = compare_wrap_work(text, 1000.f);
+  CHECK(uniform.lines == uniform.want);
+  CHECK(uniform.lines == 20);
   printf("        400 words: %zu measures / %zu bytes against %zu / %zu\n",
-         fast_calls, fast_bytes, calls, bytes);
-  CHECK(fast_calls * 2 < calls);
-  CHECK(fast_bytes * 2 < bytes);
+         uniform.fast_calls, uniform.fast_bytes, uniform.slow_calls,
+         uniform.slow_bytes);
+  CHECK(uniform.fast_calls * 2 < uniform.slow_calls);
+  CHECK(uniform.fast_bytes * 2 < uniform.slow_bytes);
 
-  // And on words of uneven length, where the guess is only a guess.
   std::string prose;
   const char *vocabulary[] = {"a", "transcript", "of", "messages",
                               "wrapping", "in", "a", "column", "whose",
@@ -584,26 +575,19 @@ TEST(wrapped_line_count_measures_far_less_than_a_walk) {
       prose += ' ';
     prose += vocabulary[(i * 7 + i / 13) % 13];
   }
-  calls = 0;
-  bytes = 0;
-  const std::size_t prose_lines =
-      afterhours::ui::detail::wrapped_line_count(prose, 700.f, counted);
-  const size_t prose_calls = calls;
-  const size_t prose_bytes = bytes;
-  calls = 0;
-  bytes = 0;
-  const auto prose_want = wrap_ranges_word_by_word(
-      prose, 700.f, [&](size_t begin, size_t end) {
-        return counted(prose.substr(begin, end - begin));
-      });
-  CHECK(prose_lines == prose_want.size());
+  const auto uneven = compare_wrap_work(prose, 700.f);
+  CHECK(uneven.lines == uneven.want);
   printf("        uneven: %zu measures / %zu bytes against %zu / %zu\n",
-         prose_calls, prose_bytes, calls, bytes);
-  CHECK(prose_calls * 2 < calls);
-  CHECK(prose_bytes < bytes);
+         uneven.fast_calls, uneven.fast_bytes, uneven.slow_calls,
+         uneven.slow_bytes);
+  CHECK(uneven.fast_calls * 2 < uneven.slow_calls);
+  CHECK(uneven.fast_bytes < uneven.slow_bytes);
 
-  // A source line that fits is one probe however many words it has.
-  calls = 0;
+  size_t calls = 0;
+  const auto counted = [&](const std::string &s) {
+    calls++;
+    return measure10(s);
+  };
   CHECK(afterhours::ui::detail::wrapped_line_count(text, 100000.f, counted) ==
         1);
   CHECK(calls == 1);

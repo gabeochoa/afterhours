@@ -284,22 +284,7 @@ struct WrappedLine {
   float width = 0.f;
 };
 
-// The one break rule, reported to `emit` rather than collected, so counting
-// the lines and building them cannot disagree.
-//
-// The break point is found by galloping over word boundaries and bisecting
-// the last step, not by measuring the growing prefix at every word: an
-// N-word line used to cost N measures on N strings averaging N/2 bytes, and
-// the cache saved the font call but not the hashing of every candidate. A
-// candidate is still measured whole, never as a delta added to the last
-// width -- spacing lives between characters and kerning at the join, so
-// summing pieces drifts, and a count that comes out low clips a message.
-//
-// Galloping assumes prefix width does not shrink as words are added. The
-// grapheme bisection below and the resumable chunk wrapper already assume
-// it; hanabi checked it at runtime over 75,234 calls with a real font and
-// saw no disagreement. A metric that dips mid-line can break a line early
-// here where the word-by-word walk would have kept going.
+// Candidates are measured whole; this assumes prefix width doesn't shrink.
 template <typename MeasureRangeFn, typename EmitFn>
 static inline void wrap_ranges_into(const std::string &text, float max_width,
                                     MeasureRangeFn &&measure_range,
@@ -310,8 +295,6 @@ static inline void wrap_ranges_into(const std::string &text, float max_width,
   while (true) {
     const size_t nl = text.find('\n', source_begin);
     const size_t source_end = nl == std::string::npos ? text.size() : nl;
-    // The whole source line first, so a line that fits costs one probe
-    // however many words it has, and a dipping metric cannot break it.
     const float source_width = measure_range(source_begin, source_end);
     if (source_width <= max_width) {
       emit(source_begin, source_end);
@@ -329,15 +312,11 @@ static inline void wrap_ranges_into(const std::string &text, float max_width,
         i = word_end;
       }
       if (words.empty()) {
-        // Spaces wider than the column are still one line, as they were.
         emit(source_begin, source_end);
       } else {
         const size_t last = words.size() - 1;
         size_t begin = source_begin;
         size_t first = 0;
-        // Words a line probably holds: the whole source line was just
-        // measured, so the first guess is arithmetic rather than a search,
-        // and each line after it guesses from the line before.
         size_t hint = std::max<size_t>(
             1, static_cast<size_t>(static_cast<float>(words.size()) *
                                    max_width / source_width));
@@ -369,11 +348,6 @@ static inline void wrap_ranges_into(const std::string &text, float max_width,
             begin = base + graphemes[at].begin;
           }
 
-          // The last word that fits beside `begin`, searched out from the
-          // guess. Galloping from there rather than bisecting the rest of
-          // the paragraph keeps the probes within about twice the line
-          // being filled, instead of hashing a candidate most of a
-          // paragraph long to learn it does not fit.
           size_t lo = first;
           size_t hi = last;
           bool hi_overflows = false;
@@ -406,7 +380,6 @@ static inline void wrap_ranges_into(const std::string &text, float max_width,
           }
           hint = lo - first + 1;
           if (lo == last) {
-            // Trailing whitespace has width and stays on the line it ends.
             emit(begin, source_end);
             break;
           }
@@ -567,6 +540,16 @@ text_run_offsets(const TextRunLine &line, MeasureFn &&measure,
   return offsets;
 }
 
+template <typename MeasureFn> struct RangeProbe {
+  const std::string &text;
+  MeasureFn &measure;
+  std::string probe;
+  float operator()(size_t begin, size_t end) {
+    probe.assign(text, begin, end - begin);
+    return measure(probe);
+  }
+};
+
 template <typename MeasureFn>
 static inline std::vector<std::string>
 wrap_text_to_width(const std::string &text, float max_width,
@@ -574,29 +557,17 @@ wrap_text_to_width(const std::string &text, float max_width,
   if (text.empty() || max_width <= 0.f)
     return {text};
   std::vector<std::string> lines;
-  // One scratch buffer for every probe: a candidate is a contiguous range,
-  // so naming one never had to allocate.
-  std::string probe;
-  wrap_ranges_into(
-      text, max_width,
-      [&](size_t begin, size_t end) {
-        probe.assign(text, begin, end - begin);
-        return measure(probe);
-      },
-      [&](size_t begin, size_t end) {
-        lines.push_back(text.substr(begin, end - begin));
-      });
+  RangeProbe probe{text, measure};
+  wrap_ranges_into(text, max_width, probe, [&](size_t begin, size_t end) {
+    lines.push_back(text.substr(begin, end - begin));
+  });
   return lines;
 }
 
 template <typename MeasureFn>
 static inline std::vector<WrappedLine>
 wrap_lines(const std::string &text, float max_width, MeasureFn &&measure) {
-  std::string probe;
-  const auto measure_range = [&](size_t begin, size_t end) {
-    probe.assign(text, begin, end - begin);
-    return measure(probe);
-  };
+  RangeProbe measure_range{text, measure};
   std::vector<WrappedLine> lines =
       max_width <= 0.f ? std::vector<WrappedLine>{{0, text.size()}}
                        : wrap_ranges(text, max_width, measure_range);
@@ -606,28 +577,16 @@ wrap_lines(const std::string &text, float max_width, MeasureFn &&measure) {
   return lines;
 }
 
-// How many lines, without building any of them.
-//
-// The same core wrap_text_to_width collects from, so a box sized by this and
-// then drawn wrapped cannot disagree by a line -- which an estimate, or a
-// second implementation in the app, eventually does. Nothing is allocated
-// per word or per line: one scratch probe, and the word boundaries of the
-// source line being broken.
 template <typename MeasureFn>
 static inline std::size_t
 wrapped_line_count(const std::string &text, float max_width,
                    MeasureFn &&measure) {
   if (text.empty() || max_width <= 0.f)
     return 1;
-  std::string probe;
+  RangeProbe probe{text, measure};
   std::size_t lines = 0;
-  wrap_ranges_into(
-      text, max_width,
-      [&](size_t begin, size_t end) {
-        probe.assign(text, begin, end - begin);
-        return measure(probe);
-      },
-      [&](size_t, size_t) { lines++; });
+  wrap_ranges_into(text, max_width, probe,
+                   [&](size_t, size_t) { lines++; });
   return lines;
 }
 
