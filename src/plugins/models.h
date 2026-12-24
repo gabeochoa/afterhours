@@ -160,6 +160,32 @@ inline void set_model_shader(ModelType &model, ShaderType shader) {
     model.materials[i].shader = shader;
 }
 
+// The screen-door half of a dithered LOD swap (lod_chain.h). A shader built
+// with detail_models::LOD_DITHER_GLSL reads an int uniform `lodDither`:
+// In keeps the pixels whose pattern value is under the swap's t, Out keeps
+// exactly the rest, so the incoming and outgoing representations partition
+// the screen instead of overlapping or leaving holes.
+enum struct LodDither { Off = 0, In = 1, Out = 2 };
+
+namespace detail_models {
+// 4x4 Bayer pattern on gl_FragCoord, shared by load_instancing_shader and
+// the house_of_cards card shader: both halves of a swap have to agree on
+// which pixels are whose, so there is one copy of the pattern.
+inline const char *LOD_DITHER_GLSL = R"(
+uniform int lodDither;
+float lod_bayer() {
+  int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+  int x = int(gl_FragCoord.x) % 4;
+  int y = int(gl_FragCoord.y) % 4;
+  return (float(m[y * 4 + x]) + 0.5) / 16.0;
+}
+void lod_discard_dithered(float t) {
+  if (lodDither == 1 && lod_bayer() >= t) discard;
+  if (lodDither == 2 && lod_bayer() < t) discard;
+}
+)";
+} // namespace detail_models
+
 // raylib's default shader has no per-instance transform, so
 // draw_model_instanced needs this one (or any shader reading the
 // instanceTransform attribute). Unlit, diffuse texture times colour, the same
@@ -179,15 +205,22 @@ void main() {
   fragTint = instanceTint;
   gl_Position = mvp * instanceTransform * vec4(vertexPosition, 1.0);
 })";
-  const char *fs = R"(#version 330
+  std::string fs = std::string(R"(#version 330
 in vec2 fragTexCoord;
 in vec4 fragTint;
 uniform sampler2D texture0;
 uniform vec4 colDiffuse;
 out vec4 finalColor;
-void main() { finalColor = texture(texture0, fragTexCoord) * colDiffuse * fragTint; })";
+)") + detail_models::LOD_DITHER_GLSL + R"(
+void main() {
+  // Dithered, the tint's alpha is the swap's t rather than a blend factor,
+  // and the pixel that survives draws opaque.
+  lod_discard_dithered(fragTint.a);
+  vec4 tint = vec4(fragTint.rgb, lodDither == 0 ? fragTint.a : 1.0);
+  finalColor = texture(texture0, fragTexCoord) * colDiffuse * tint;
+})";
   ShaderType shader = graphics::load_shader_from_memory_named(
-      "afterhours.instancing_shader", vs, fs);
+      "afterhours.instancing_shader", vs, fs.c_str());
   // raylib 5.5 looks the instance attribute up under MATRIX_MODEL; 5.6 moves
   // it to raylib::SHADER_LOC_VERTEX_INSTANCE_TX. A compile failure comes
   // back with no location table at all, so don't write through it.
@@ -195,6 +228,18 @@ void main() { finalColor = texture(texture0, fragTexCoord) * colDiffuse * fragTi
     shader.locs[raylib::SHADER_LOC_MATRIX_MODEL] =
         raylib::GetShaderLocationAttrib(shader, "instanceTransform");
   return shader;
+}
+
+// Points a shader's `lodDither` uniform at one half of a dithered swap, or
+// back to Off. False when the shader has no such uniform (a game's own
+// instancing shader that never included the snippet), so the caller can say
+// so instead of quietly drawing both representations whole.
+inline bool set_lod_dither(ShaderType shader, LodDither mode) {
+  int loc = raylib::GetShaderLocation(shader, "lodDither");
+  if (loc < 0) return false;
+  int v = static_cast<int>(mode);
+  raylib::SetShaderValue(shader, loc, &v, raylib::SHADER_UNIFORM_INT);
+  return true;
 }
 
 // A shader for draw_model that lights each pixel with `lighting` (see
