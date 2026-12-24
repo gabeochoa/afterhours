@@ -849,21 +849,12 @@ inline void clear_cache() {
 #endif
 }
 
-// Masks, blurs, and gradients are all derived from glyphs the app still
-// owns, so Critical drops them and the next draw rebuilds what it needs.
-// Warning keeps them: a separable Gaussian per display line is the most
-// expensive rebuild in the UI, and the CPU memos already went by then.
-// Distribution happens at the start of a tick, before any render pass
-// queues draws against these textures.
+// Critical only: Gaussian rebuild is the UI's most expensive.
 inline void subscribe_to_memory_pressure() {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
-  static const bool subscribed = [] {
-    memory_pressure::subscribe([](memory_pressure::Level level) {
-      if (level == memory_pressure::Level::Critical) clear_cache();
-    });
-    return true;
-  }();
-  (void)subscribed;
+  memory_pressure::subscribe_once([](memory_pressure::Level level) {
+    if (level == memory_pressure::Level::Critical) clear_cache();
+  });
 #endif
 }
 

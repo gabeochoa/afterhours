@@ -859,12 +859,7 @@ struct SystemManager {
     }
 
     void tick(Entities &entities, const float dt) {
-        // Pressure handlers run here, on the manager's thread and before
-        // any system, however the event arrived. The dispatch queue that
-        // noticed it never touches app code, and the first manager to
-        // tick takes the queue, so several managers can't deliver one
-        // event several times. With nothing pending this is one atomic
-        // load.
+        // Before any system, manager thread; one atomic load if empty.
         memory_pressure::distribute();
         run_update_list(pre_update_systems, entities, dt, SystemPhase::Update,
                         true);

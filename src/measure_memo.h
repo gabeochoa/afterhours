@@ -129,8 +129,6 @@ inline bool lookup(const Key &key, Vector2Type &out) {
   return true;
 }
 
-// Defined below clear(); store() is where the subscription gets made,
-// because a cache nobody has filled has nothing to give back.
 inline void subscribe_to_memory_pressure();
 
 inline void store(const Key &key, const Vector2Type &size) {
@@ -168,18 +166,11 @@ inline void invalidate() {
   generation()++;
 }
 
-// Every entry is a measurement the backend can take again, so Warning is
-// enough to let them go. clear() rather than invalidate(): the wrap memo
-// subscribes for itself, and bumping the generation here would make that
-// look like a font reload.
+// clear(), not invalidate(): generation bump looks like a font reload.
 inline void subscribe_to_memory_pressure() {
-  static const bool subscribed = [] {
-    memory_pressure::subscribe([](memory_pressure::Level level) {
-      if (level != memory_pressure::Level::Normal) clear();
-    });
-    return true;
-  }();
-  (void)subscribed;
+  memory_pressure::subscribe_once([](memory_pressure::Level level) {
+    if (level != memory_pressure::Level::Normal) clear();
+  });
 }
 
 } // namespace measure_memo

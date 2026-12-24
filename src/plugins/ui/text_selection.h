@@ -177,16 +177,10 @@ inline void clear() {
   index().clear();
 }
 
-// Wrapped lines re-wrap on the next draw, so Warning lets them go, the
-// same call the measure memo makes for itself.
 inline void subscribe_to_memory_pressure() {
-  static const bool subscribed = [] {
-    memory_pressure::subscribe([](memory_pressure::Level level) {
-      if (level != memory_pressure::Level::Normal) clear();
-    });
-    return true;
-  }();
-  (void)subscribed;
+  memory_pressure::subscribe_once([](memory_pressure::Level level) {
+    if (level != memory_pressure::Level::Normal) clear();
+  });
 }
 
 } // namespace wrap_memo

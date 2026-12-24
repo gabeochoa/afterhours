@@ -1,8 +1,3 @@
-// Memory pressure: the queue, the manager distribution, and the library
-// caches that subscribe for themselves. simulate() is the public seam an
-// app tests its own handlers with, so nothing here pressures a real
-// machine; the platform source itself only gets started and stopped.
-
 #include "ui_test_harness.h"
 
 #include <thread>
@@ -27,7 +22,6 @@ TEST(events_queue_then_distribute_once_on_the_manager_thread) {
   });
   frame_loop::reset_stats();
 
-  // Whatever thread noticed the pressure, handlers don't run on it.
   std::thread noticer([] { mp::simulate(mp::Level::Warning); });
   const auto noticer_id = noticer.get_id();
   noticer.join();
@@ -71,8 +65,6 @@ TEST(handlers_may_change_the_list_and_simulate_again) {
   const auto id = mp::subscribe([&](mp::Level level) {
     seen.push_back(level);
     if (level == mp::Level::Warning) {
-      // Neither of these disturbs the event being delivered; the new
-      // handler and the new event both belong to the next tick.
       late = mp::subscribe(
           [&](mp::Level next) { seen.push_back(next); });
       mp::simulate(mp::Level::Critical);
@@ -126,13 +118,11 @@ TEST(library_text_caches_purge_and_rebuild) {
   CHECK(!measure_memo::lookup(key, out));
   CHECK(wm::lookup(wrap_key) == nullptr);
 
-  // Measurement still works, and the answer is the one from before.
   const auto again = cache->measure("pressure probe", "face", 20.f);
   CHECK_APPROX(again.x, measured.x);
   CHECK_APPROX(again.y, measured.y);
   CHECK(cache->size() == 1);
 
-  // So does rendering: nothing the purge dropped was state.
   div(h.context(), mk(h.root(), 0),
       ComponentConfig{}
           .with_size({pixels(200), pixels(48)})
@@ -163,8 +153,6 @@ TEST(platform_source_reports_honestly) {
     CHECK(!mp::running());
     mp::stop();
   }
-  // A real event may have queued while the source lived; it isn't this
-  // test's to assert on, only to not leak into another suite.
   (void)mp::distribute();
 }
 

@@ -360,20 +360,12 @@ inline void begin_frame() {}
 inline void clear_cache() {}
 #endif
 
-// Outline atlases are rasterised from a face the app still owns, so they
-// rebuild on the next draw -- but rebuilding costs a distance transform
-// per line, which is why this one waits for Critical where the CPU memos
-// go at Warning. The font atlas itself isn't the library's to drop:
-// nothing here knows how to reload a face an app handed in.
+// Critical only (distance transform per line); font atlas is app's.
 inline void subscribe_to_memory_pressure() {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
-  static const bool subscribed = [] {
-    memory_pressure::subscribe([](memory_pressure::Level level) {
-      if (level == memory_pressure::Level::Critical) clear_cache();
-    });
-    return true;
-  }();
-  (void)subscribed;
+  memory_pressure::subscribe_once([](memory_pressure::Level level) {
+    if (level == memory_pressure::Level::Critical) clear_cache();
+  });
 #endif
 }
 

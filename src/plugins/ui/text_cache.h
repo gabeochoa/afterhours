@@ -182,21 +182,13 @@ public:
   }
 
 private:
-  // The singleton cache gives its entries back at Warning; every one is a
-  // measurement the installed function can take again. The handler looks
-  // the singleton up when pressure arrives rather than capturing this,
-  // because a session reset can retire the entity that held it. A cache
-  // an app keeps outside the singleton is the app's to subscribe.
+  // Look singleton up at pressure time: reset can retire its entity.
   static void subscribe_to_memory_pressure() {
-    static const bool subscribed = [] {
-      memory_pressure::subscribe([](memory_pressure::Level level) {
-        if (level == memory_pressure::Level::Normal) return;
-        if (auto *cache = EntityHelper::get_singleton_cmp<TextMeasureCache>())
-          cache->clear();
-      });
-      return true;
-    }();
-    (void)subscribed;
+    memory_pressure::subscribe_once([](memory_pressure::Level level) {
+      if (level == memory_pressure::Level::Normal) return;
+      if (auto *cache = EntityHelper::get_singleton_cmp<TextMeasureCache>())
+        cache->clear();
+    });
   }
 
   void prune_stale_entries() {
