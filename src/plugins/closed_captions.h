@@ -1,17 +1,7 @@
 #pragma once
 
-// Directional closed captions for sound_system. Attach the queue once and
-// every captioned sound the game already registered shows up on its own:
-//
-//   closed_captions::attach();
-//   sounds.set_caption("chirp", "[birdsong]", 2.6f);
-//   closed_captions::draw(width, height);   // once a frame, screen space
-//
-// Repeats merge into "[birdsong] x3" instead of stacking, music can't push
-// an important sound off screen, and a positional play gets a chevron
-// pointing left, right, ahead or behind the listener. Games can also push
-// captions for sounds they play themselves, which is how cartographer's
-// sound_captions.h channel calls map onto this.
+// Directional closed captions: attach() once and captioned sounds show
+// themselves; draw() renders the stack, visible() feeds themed UI.
 
 #include <algorithm>
 #include <bitset>
@@ -34,11 +24,11 @@ namespace closed_captions {
 enum class Direction { None, Left, Right, Ahead, Behind };
 
 struct Config {
-  float min_duration = 1.2f; // a blink isn't readable
+  float min_duration = 1.2f;
   float max_duration = 6.f;
   std::size_t max_visible = 4;
   std::size_t max_queued = 8;
-  float near_distance = 1.25f; // closer than this, direction means nothing
+  float near_distance = 1.25f;
 };
 
 struct Entry {
@@ -57,13 +47,12 @@ struct Entry {
 
 struct Queue {
   Config config;
-  bool enabled = true; // the game's captions setting, mirrored here
+  bool enabled = true;
 
   Queue() = default;
   explicit Queue(Config cfg) : config(cfg) {}
 
-  // Seconds. Tests inject a fake clock; a game with a pausable clock
-  // should hand that in too, so captions don't age through a pause menu.
+  // Seconds; hand in a pausable game clock so pauses don't age captions.
   void set_clock(std::function<float()> fn) { clock = std::move(fn); }
 
   [[nodiscard]] float now() const {
@@ -75,8 +64,7 @@ struct Queue {
 
   void clear() { entries.clear(); }
 
-  // False when the queue is off, the text is empty, or a full queue holds
-  // nothing this caption outranks. Ambience losing that contest is the point.
+  // False when off, empty, or outranked by everything in a full queue.
   bool push(std::string_view channel, std::string_view text,
             std::optional<Vector3Type> position = std::nullopt,
             float duration = 2.6f, float priority = 1.f) {
@@ -90,8 +78,6 @@ struct Queue {
       if (entry.channel != channel)
         continue;
       if (entry.text != text) {
-        // Same source, new sound: the breeze becoming a gust replaces the
-        // line rather than counting as another breeze.
         entry.text = text;
         entry.count = 1;
         entry.shown_at = at;
@@ -121,9 +107,7 @@ struct Queue {
     return true;
   }
 
-  // Everything still alive, important first. Entries past max_visible keep
-  // ageing rather than waiting their turn: they name sounds that already
-  // happened, so a late caption would describe the wrong moment.
+  // Entries past max_visible keep ageing; a late caption names the wrong moment.
   [[nodiscard]] std::vector<Entry> visible() {
     prune(now());
     std::vector<Entry> out = entries;
@@ -141,7 +125,6 @@ struct Queue {
     return entries.size();
   }
 
-  // Substring over the live text, which is what expect_caption wants.
   [[nodiscard]] bool contains(std::string_view text) {
     prune(now());
     return std::any_of(entries.begin(), entries.end(), [&](const Entry &e) {
@@ -164,9 +147,7 @@ inline Queue &queue() {
   return shared;
 }
 
-// Wire a queue to sound_system. The sink holds the queue by reference, so an
-// owned queue has to outlive the attachment; attach() with no argument uses
-// the shared one and has no lifetime to think about.
+// The sink holds target by reference, so target must outlive the attachment.
 inline void attach(Queue &target) {
   sound_system::SoundLibrary::get().set_caption_sink(
       [&target](const std::string &name,
@@ -188,8 +169,7 @@ inline Direction direction_of(const Queue &target,
   const float distance = vector3_length(to);
   if (distance < target.config.near_distance)
     return Direction::None;
-  // sound_system already owns the left/right convention, pan included, so
-  // the chevron can't end up disagreeing with the ear.
+  // Same side value the pan uses, so chevron and ear agree.
   const float side = sound_system::spatial_gain(listener, *position,
                                                 distance + 1.f)
                          .side;
@@ -243,8 +223,6 @@ inline void draw_chevron(Direction direction, float cx, float cy, float size,
   }
 }
 
-// A plain draw helper rather than UI widgets: captions sit over a finished
-// frame, and a game that wants themed widgets can read visible() instead.
 inline void draw(Queue &target, float screen_width, float screen_height,
                  const sound_system::Listener &listener = sound_system::listener(),
                  Style style = {}) {

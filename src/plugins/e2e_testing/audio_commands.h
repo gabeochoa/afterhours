@@ -267,9 +267,7 @@ struct HandleExpectSoundPanCommand : System<PendingE2ECommand> {
     }
 };
 
-// expect_caption [birdsong]: the rest of the line is the text, matched as a
-// substring of a live caption. It retries like the level commands, so a
-// script can walk the player somewhere and wait for the sound to happen.
+// expect_caption [birdsong]: substring of a live caption, retried until live.
 struct HandleExpectCaptionCommand : System<PendingE2ECommand> {
     void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
         if (cmd.is_consumed() || !cmd.is("expect_caption")) return;

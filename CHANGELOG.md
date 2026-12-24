@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Directional closed captions (`src/plugins/closed_captions.h`).** Attach the queue once and captioned sounds show themselves: repeats merge with a count, ambience can't push important sounds out, and positional plays carry a left/right/ahead/behind chevron that agrees with the pan. `set_caption` gained an optional priority and `last_caption()` behaves as before, so existing caption code doesn't change. `expect_caption` joins the audio E2E commands.
+- **Directional closed captions (`closed_captions.h`).** Captioned sounds merge repeats with a count, ambience can't push out important sounds, and positional plays carry a chevron that agrees with the pan; `expect_caption` joins the audio E2E commands.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

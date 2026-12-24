@@ -267,8 +267,7 @@ park.unload();
 
 Cleanup merges pending entities, releases resources while the level still exists, clears borrowed references, and then destroys the load's entities with their component destructors. Callbacks run newest first inside a phase and never fire twice, so loading Park again as a fresh scope is safe. `cancel()` does the same work for a partial load and restores the level underneath. The name-only constructor tracks the default collection when a game has just one. `app_states`, `shutdown()`, and `reset_for_new_session()` keep their existing behavior, and deleting everything clears the scope stack so nothing stamps the next session.
 
+
 ## Closed captions
 
-Include `src/plugins/closed_captions.h` and call `closed_captions::attach()` once. Every sound registered with `set_caption(name, "[birdsong]", seconds, priority)` then captions itself when it plays, and `closed_captions::draw(width, height)` puts the stack over a finished frame. Sounds a game plays itself go through `queue().push(channel, text, position, seconds, priority)`.
-
-Repeats on one channel merge into `[birdsong] x3`, a different sound on that channel replaces the line, and durations clamp to a readable minimum and a maximum that merging can't bank past. A full queue drops ambience before it drops anything that matters, and positional plays get a chevron from the same left/right value sound_system pans with. Mirror your captions setting into `queue().enabled`, and hand in your game clock with `set_clock` if captions shouldn't age through a pause. `expect_caption [birdsong]` joins the audio E2E commands and retries until the caption is live.
+Include `src/plugins/closed_captions.h` and call `closed_captions::attach()` once; sounds registered with `set_caption(name, "[birdsong]", seconds, priority)` then caption themselves, and `draw(width, height)` puts the stack over a finished frame. Sounds you play yourself go through `queue().push(...)`. Repeats merge into `[birdsong] x3`, a full queue drops ambience first, and chevrons come from the same value the pan uses. Mirror your setting into `queue().enabled`; `set_clock` hands in a pausable clock.

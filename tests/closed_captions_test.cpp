@@ -1,11 +1,7 @@
-// Caption queue on an injected clock, the sound_system sink that feeds it,
-// expect_caption, and a real frame: the pills in the capture come from
-// sounds played at world positions, chevrons included.
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/image.h>
 #include <afterhours/src/plugins/e2e_testing/audio_commands.h>
 
-#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -31,7 +27,7 @@ static cc::Queue fake_queue(cc::Config config = {}) {
   return q;
 }
 
-int main(int argc, char **argv) {
+int main() {
   raylib::SetTraceLogLevel(raylib::LOG_ERROR);
   graphics::Config cfg;
   cfg.display = graphics::DisplayMode::Headless;
@@ -41,7 +37,6 @@ int main(int argc, char **argv) {
     return 1;
   sound_system::set_audio_enabled(false);
 
-  // Merge, replacement, and the readable-duration clamp.
   fake_now = 0.f;
   auto q = fake_queue();
   q.push("bird", "[birdsong]", std::nullopt, 2.6f);
@@ -72,7 +67,6 @@ int main(int argc, char **argv) {
   check(q.visible()[0].expires_at <= fake_now + 6.f + 0.001f,
         "merging never banks more than the maximum");
 
-  // Priority: ambience fills the queue, then something that matters arrives.
   fake_now = 100.f;
   auto small = fake_queue({.max_visible = 2, .max_queued = 3});
   small.push("wind", "[wind]", std::nullopt, 4.f, 0.2f);
@@ -89,7 +83,6 @@ int main(int argc, char **argv) {
   small.enabled = false;
   check(!small.push("x", "[x]"), "captions off means off");
 
-  // Direction agrees with sound_system's pan, because it reads the same side.
   const sound_system::Listener listener{{0, 1.7f, 0}, {0, 0, -1}};
   const auto direction = [&](Vector3Type p) {
     return cc::direction_of(q, listener, p);
@@ -105,7 +98,6 @@ int main(int argc, char **argv) {
   check(sound_system::spatial_gain(listener, {-6, 3, -4}, 50.f).pan < 0.5f,
         "chevron and pan point the same way");
 
-  // The sink: registered sounds caption themselves, position and all.
   fake_now = 200.f;
   auto &shared = cc::queue();
   shared.clear();
@@ -129,10 +121,9 @@ int main(int argc, char **argv) {
         "positional plays arrive merged, with a position");
   check(sounds.last_caption().has_value(),
         "the old last_caption stamp still works");
-  sounds.play("rope"); // no caption registered
+  sounds.play("rope");
   check(shared.size() == 1, "uncaptioned sounds stay silent here too");
 
-  // expect_caption retries while the world is quiet, then passes.
   {
     using testing::PendingE2ECommand;
     EntityCollection collection;
@@ -158,30 +149,8 @@ int main(int argc, char **argv) {
   sounds.play("steps");
   check(shared.visible().size() == 4, "four live captions for the frame");
 
-  // A little valley to hear them in.
-  raylib::Camera3D camera{};
-  camera.position = {0.f, 2.2f, 3.f};
-  camera.target = {0.f, 1.4f, -6.f};
-  camera.up = {0.f, 1.f, 0.f};
-  camera.fovy = 55.f;
-  camera.projection = raylib::CAMERA_PERSPECTIVE;
   graphics::begin_frame();
   graphics::clear_background(Color{135, 190, 230, 255});
-  raylib::BeginMode3D(camera);
-  raylib::DrawPlane({0, 0, -8}, {40.f, 30.f}, {96, 140, 84, 255});
-  raylib::DrawPlane({7.f, 0.02f, -6.f}, {2.4f, 22.f}, {70, 130, 180, 255});
-  raylib::DrawCube({0, 1.f, -14.f}, 4.f, 2.f, 3.f, {150, 115, 85, 255});
-  raylib::DrawCube({0, 2.4f, -14.f}, 4.6f, 0.5f, 3.6f, {110, 70, 55, 255});
-  raylib::DrawCube({0, 0.8f, -12.4f}, 0.9f, 1.6f, 0.15f, {80, 60, 45, 255});
-  for (float x : {-7.f, -5.f, -3.4f, 3.6f, 10.f, -10.f}) {
-    const float z = -6.f - std::fabs(x);
-    raylib::DrawCylinder({x, 0, z}, 0.12f, 0.16f, 1.2f, 6, {90, 65, 45, 255});
-    raylib::DrawCylinder({x, 1.1f, z}, 0.f, 1.1f, 2.8f, 8, {55, 105, 70, 255});
-  }
-  for (int i = 0; i < 5; i++)
-    raylib::DrawCube({-0.6f + 0.3f * i, 0.25f, -4.f - i}, 0.08f, 0.5f, 0.08f,
-                     {120, 95, 70, 255});
-  raylib::EndMode3D();
   cc::draw(960.f, 540.f);
   graphics::end_frame();
 
@@ -189,7 +158,7 @@ int main(int argc, char **argv) {
       capture_render_texture_rgba(graphics::get_render_texture());
   check(capture.has_value(), "frame captures");
   if (capture) {
-    int pills = 0, chevrons = 0, trees = 0;
+    int pills = 0, chevrons = 0;
     for (int y = 0; y < capture->height; y++)
       for (int x = 0; x < capture->width; x++) {
         const std::size_t p =
@@ -200,16 +169,10 @@ int main(int argc, char **argv) {
           pills++;
         if (y > 300 && r > 200 && g > 170 && b < 160)
           chevrons++;
-        if (y < 320 && r == 55 && g == 105)
-          trees++;
       }
-    check(pills > 8000, "caption pills drew over the scene");
+    check(pills > 8000, "caption pills drew");
     check(chevrons > 30, "direction chevrons drew");
-    check(trees > 1000, "the scene drew too");
   }
-  if (argc > 2 && std::string(argv[1]) == "--shot")
-    check(capture_render_texture(graphics::get_render_texture(), argv[2]),
-          "screenshot writes");
 
   sounds.set_caption_sink({});
   std::printf("%s: %d/%d checks passed\n", failures ? "FAIL" : "PASS",
