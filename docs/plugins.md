@@ -269,7 +269,7 @@ Cleanup merges pending entities, releases resources while the level still exists
 
 ## Colour-vision simulation and contrast
 
-Include `src/plugins/accessibility_post.h` and own an `accessibility::PostProcess`. Render the frame into a render texture as usual, call `apply(frame)` after `end_texture_mode()`, then present it. Typical vision at contrast 1 allocates nothing, so leaving the call in the frame loop costs nothing until a setting turns it on.
+Own an `accessibility::PostProcess` from `src/plugins/accessibility_post.h`, call `apply(frame)` after `end_texture_mode()`, then present. Typical vision at contrast 1 allocates nothing, so the call can stay in the frame loop.
 
 ```cpp
 accessibility::PostProcess post;
@@ -278,6 +278,6 @@ post.settings = {accessibility::Vision::Deuteranopia, 1.f};
 post.apply(graphics::get_render_texture());
 ```
 
-The matrices are Machado, Oliveira and Fernandes (2009) at severity 1.0, applied in linear sRGB; contrast comes last, on encoded values, and clamps to 0..3. Simulation is for checking whether colour coding survives. It isn't a correction, and it doesn't move colours apart for a player who can't tell them apart. `accessibility::transform_color(color, settings)` runs the same maths on one colour, which suits a settings preview that shouldn't need a frame.
+The matrices are Machado, Oliveira and Fernandes (2009) at severity 1.0, in linear sRGB; contrast comes last and clamps to 0..3. This simulates, it doesn't correct. `transform_color(color, settings)` runs the same maths on one colour for a settings preview.
 
-Raylib loads the shipped `resources/shaders/accessibility.fs` through `effects::Effect`, so ship that file beside `blur.fs`. Sokol uses a Metal twin of the same shader and reads no file. The none, PSX, and Vulkan paths refuse with `@notimplemented` and leave the frame alone; `apply` returns false there, and also when a pass is still active on sokol.
+Raylib loads the shipped `resources/shaders/accessibility.fs`, so ship it beside `blur.fs`; sokol uses a Metal twin and reads no file. None, PSX, and Vulkan refuse with `@notimplemented` and leave the frame alone, as does sokol while a pass is active — `apply` returns false in those cases.

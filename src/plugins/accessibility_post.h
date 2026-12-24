@@ -1,17 +1,6 @@
 #pragma once
 
-// Colour-vision simulation and contrast over a finished frame. The caller
-// sets `settings`, renders into a render texture as usual, then calls
-// `apply(frame)` after `end_texture_mode()` and before presenting. Typical
-// vision at contrast 1 allocates nothing and `apply` returns immediately.
-//
-// The simulation matrices are Machado, Oliveira and Fernandes (2009),
-// "A Physiologically-based Model for Simulation of Color Vision Deficiency",
-// at severity 1.0. They apply in linear sRGB, so both shaders decode the
-// frame, map it, then encode it again; contrast comes last, on the encoded
-// values a player actually sees. This is a simulation for checking whether
-// a screen's colour coding survives, not a correction: it doesn't move
-// colours apart for a player who can't tell them apart.
+// Machado et al. (2009) severity-1.0 simulation in linear sRGB; a check, not a correction.
 
 #include <algorithm>
 #include <array>
@@ -57,23 +46,9 @@ matrix_for(Vision vision) {
              {-0.078411f, 0.930809f, 0.147602f},
              {0.004733f, 0.691367f, 0.303900f}}};
   case Vision::Typical:
-    return {{{1.f, 0.f, 0.f}, {0.f, 1.f, 0.f}, {0.f, 0.f, 1.f}}};
+    break;
   }
   return {{{1.f, 0.f, 0.f}, {0.f, 1.f, 0.f}, {0.f, 0.f, 1.f}}};
-}
-
-inline const char *vision_name(Vision vision) {
-  switch (vision) {
-  case Vision::Typical:
-    return "Typical";
-  case Vision::Protanopia:
-    return "Protanopia";
-  case Vision::Deuteranopia:
-    return "Deuteranopia";
-  case Vision::Tritanopia:
-    return "Tritanopia";
-  }
-  return "Typical";
 }
 
 inline float clamped_contrast(Settings settings) {
@@ -82,10 +57,10 @@ inline float clamped_contrast(Settings settings) {
              : 1.f;
 }
 
-// One colour through the same maths the shaders run, for a settings
-// preview swatch or a palette check that shouldn't need a frame.
+// One colour through the shader maths, for previews and palette checks.
 inline Color transform_color(Color color, Settings settings) {
   const auto row = matrix_for(settings.vision);
+  const float contrast = clamped_contrast(settings);
   const float encoded[3] = {color.r / 255.f, color.g / 255.f,
                             color.b / 255.f};
   float linear[3];
@@ -102,7 +77,7 @@ inline Color transform_color(Color color, Settings settings) {
     float value = mapped <= 0.0031308f
                       ? mapped * 12.92f
                       : 1.055f * std::pow(mapped, 1.f / 2.4f) - 0.055f;
-    value = std::clamp((value - 0.5f) * clamped_contrast(settings) + 0.5f,
+    value = std::clamp((value - 0.5f) * contrast + 0.5f,
                        0.f, 1.f);
     out[i] = static_cast<std::uint8_t>(std::lround(value * 255.f));
   }
@@ -114,7 +89,6 @@ struct PostProcess {
 
   [[nodiscard]] bool has_resources() const { return scratch_.valid(); }
 
-  // Transforms the frame in place through a scratch target the same size.
   // False means the backend refused and the frame is untouched.
   bool apply(graphics::RenderTextureType &frame) {
     if (!settings.active())

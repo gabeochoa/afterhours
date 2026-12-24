@@ -1,6 +1,3 @@
-// None backend: transform_color still checks a palette, and the frame
-// pass refuses instead of pretending. graphics.h doesn't exist here, so
-// this also keeps the header's real-backend includes honest.
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
 #include <afterhours/src/plugins/accessibility_post.h>

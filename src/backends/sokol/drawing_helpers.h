@@ -1602,9 +1602,7 @@ inline void end_texture_mode() {
   graphics::metal_detail::g_in_texture_mode = false;
 }
 
-// sokol_gl only rewinds its command queue at sg_commit, so a custom
-// pipeline pass after ordinary drawing would get that drawing replayed
-// over it at end_texture_mode. Commit first, as capture already does.
+// Commit before a custom pass, or sokol_gl replays its queue over the result.
 inline bool commit_pending_gpu_work() {
   if (graphics::metal_detail::g_pass_active)
     return false;
@@ -1736,9 +1734,7 @@ inline bool blur_render_texture(const graphics::RenderTextureType &src,
   return textured_quad_render_texture(src, dst, params);
 }
 
-
-// Full-target colour matrix in linear sRGB, then contrast on the encoded
-// result; the Metal twin of resources/shaders/accessibility.fs.
+// The Metal twin of resources/shaders/accessibility.fs.
 struct ColorQuadParams {
   float dst_pos[2];
   float dst_size[2];

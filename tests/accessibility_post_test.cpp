@@ -1,13 +1,4 @@
-// Colour-vision simulation and contrast over a real frame, headless.
-// The same checks run on raylib (resources/shaders/accessibility.fs) and
-// sokol (the Metal colour-matrix pipeline); expected pixels come from the
-// published Machado et al. (2009) severity-1.0 matrices in linear sRGB,
-// computed outside this code, so a transposed row or a skipped decode
-// fails here rather than agreeing with itself.
-//
-// PUZ_SHOT_DIR=<dir> also writes the raylib contact sheet: the same board
-// before the pass and under every mode, composed from the transformed
-// render textures themselves.
+// Expected pixels come from the published matrices, computed outside this code.
 
 #define FMT_HEADER_ONLY
 #include <afterhours/src/drawing_helpers.h>
@@ -99,10 +90,7 @@ static void describe(const char *what, std::array<int, 3> got) {
 struct ModeCase {
   const char *name;
   acc::Settings settings;
-  Color red;
-  Color green;
-  Color blue;
-  Color yellow;
+  std::array<Color, 4> tiles; // red, green, blue, yellow
 };
 
 int main() {
@@ -111,21 +99,18 @@ int main() {
   check(std::filesystem::exists("resources/shaders/accessibility.fs"),
         "shipped accessibility.fs exists");
 
-  // CPU mirror against values worked out from the published matrices.
-  check(near_pixel({acc::transform_color(TILE_RED, {acc::Vision::Deuteranopia, 1.f}).r,
-                    acc::transform_color(TILE_RED, {acc::Vision::Deuteranopia, 1.f}).g,
-                    acc::transform_color(TILE_RED, {acc::Vision::Deuteranopia, 1.f}).b},
+  const Color deutan_red =
+      acc::transform_color(TILE_RED, {acc::Vision::Deuteranopia, 1.f});
+  check(near_pixel({deutan_red.r, deutan_red.g, deutan_red.b},
                    Color{143, 128, 30, 255}, 2),
         "transform_color deutan red");
   check(acc::transform_color(TILE_GREY, {acc::Vision::Tritanopia, 1.f}).r == 128,
         "a neutral grey stays neutral");
   check(acc::transform_color(TILE_DIM, acc::Settings::high_contrast()).r == 36,
         "high contrast pushes a dim red channel down");
-  check(acc::transform_color(TILE_RED, {}).r == TILE_RED.r &&
-            acc::transform_color(TILE_RED, {}).g == TILE_RED.g,
+  const Color identity = acc::transform_color(TILE_RED, {});
+  check(identity.r == TILE_RED.r && identity.g == TILE_RED.g,
         "default settings are the identity");
-  // Red and green are far apart typically and close under deuteranopia,
-  // which is the whole point of checking a board this way.
   const auto distance = [](Color a, Color b) {
     const int r = a.r - b.r, g = a.g - b.g, bl = a.b - b.b;
     return std::sqrt(static_cast<double>(r * r + g * g + bl * bl));
@@ -163,28 +148,28 @@ int main() {
   const std::array<ModeCase, 4> modes = {{
       {"protanopia",
        {acc::Vision::Protanopia, 1.f},
-       {100, 89, 37, 255},
-       {193, 172, 56, 255},
-       {0, 109, 224, 255},
-       {223, 197, 0, 255}},
+       {{{100, 89, 37, 255},
+        {193, 172, 56, 255},
+        {0, 109, 224, 255},
+        {223, 197, 0, 255}}}},
       {"deuteranopia",
        {acc::Vision::Deuteranopia, 1.f},
-       {143, 128, 30, 255},
-       {177, 161, 80, 255},
-       {0, 93, 218, 255},
-       {233, 208, 53, 255}},
+       {{{143, 128, 30, 255},
+        {177, 161, 80, 255},
+        {0, 93, 218, 255},
+        {233, 208, 53, 255}}}},
       {"tritanopia",
        {acc::Vision::Tritanopia, 1.f},
-       {243, 0, 43, 255},
-       {0, 185, 165, 255},
-       {0, 123, 146, 255},
-       {255, 183, 172, 255}},
+       {{{243, 0, 43, 255},
+        {0, 185, 165, 255},
+        {0, 123, 146, 255},
+        {255, 183, 172, 255}}}},
       {"high contrast",
        acc::Settings::high_contrast(),
-       {255, 0, 0, 255},
-       {0, 228, 36, 255},
-       {0, 68, 255, 255},
-       {255, 243, 0, 255}},
+       {{{255, 0, 0, 255},
+        {0, 228, 36, 255},
+        {0, 68, 255, 255},
+        {255, 243, 0, 255}}}},
   }};
 
   acc::PostProcess post;
@@ -196,23 +181,18 @@ int main() {
     check(shot.has_value(), std::string(mode.name) + " captures");
     if (shot) {
       std::printf("  %s\n", mode.name);
-      describe("red tile", pixel(*shot, 30, 66));
-      describe("green tile", pixel(*shot, 114, 66));
-      describe("blue tile", pixel(*shot, 198, 66));
-      describe("yellow tile", pixel(*shot, 282, 66));
+      const std::array<const char *, 4> tile_names = {"red", "green", "blue",
+                                                      "yellow"};
+      for (size_t i = 0; i < mode.tiles.size(); i++) {
+        const auto got = pixel(*shot, 30 + static_cast<int>(i) * 84, 66);
+        describe(tile_names[i], got);
+        check(near_pixel(got, mode.tiles[i]),
+              std::string(mode.name) + " " + tile_names[i] +
+                  " matches the published matrix");
+      }
       describe("grey", pixel(*shot, 50, 165));
-      check(near_pixel(pixel(*shot, 30, 66), mode.red),
-            std::string(mode.name) + " red matches the published matrix");
-      check(near_pixel(pixel(*shot, 114, 66), mode.green),
-            std::string(mode.name) + " green matches");
-      check(near_pixel(pixel(*shot, 198, 66), mode.blue),
-            std::string(mode.name) + " blue matches");
-      check(near_pixel(pixel(*shot, 282, 66), mode.yellow),
-            std::string(mode.name) + " yellow matches");
       check(near_pixel(pixel(*shot, 50, 165), TILE_GREY),
             std::string(mode.name) + " keeps neutral grey neutral");
-      // Asymmetric corners: a flipped blit would put the health bar on top
-      // of the title and fail the tile checks too, but this says it plainly.
       check(!near_pixel(pixel(*shot, 30, 66), acc::transform_color(TILE_GREEN, mode.settings), 8) ||
                 mode.settings.vision == acc::Vision::Deuteranopia,
             std::string(mode.name) + " isn't mirrored");
@@ -224,8 +204,6 @@ int main() {
   }
   check(post.has_resources(), "an enabled pass owns its scratch target");
 
-  // Dim and pale patches move apart only under contrast, and a simulation
-  // plus contrast composes in that order.
   {
     auto frame = board_frame();
     post.settings = acc::Settings::high_contrast();
@@ -248,8 +226,6 @@ int main() {
     unload_render_texture(both);
   }
 
-  // A smaller frame after a larger one resizes the scratch instead of
-  // sampling a corner of it.
   {
     auto small = board_frame(180, 130);
     post.settings = {acc::Vision::Tritanopia, 1.f};
