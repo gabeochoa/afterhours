@@ -1,8 +1,7 @@
 #define AFTERHOURS_FILES_CPP_COMPILED
 
 // No graphics needed in this TU; none backend keeps <raylib.h> out of this Windows TU.
-// Every graphics backend has to come off, not just raylib, or a Vulkan build
-// trips config.h's mutual-exclusion error.
+// All graphics backends, or Vulkan trips the mutual-exclusion error.
 #if defined(_WIN32)
 #undef AFTER_HOURS_USE_RAYLIB
 #undef AFTER_HOURS_USE_SOKOL

@@ -1,14 +1,4 @@
-// Prints what the Vulkan loader here can actually offer, and answers the
-// one question CI needs: is there a device afterhours' headless backend
-// would accept? The requirements mirror vulkan_device.h exactly -- 1.3,
-// VK_EXT_descriptor_buffer, a graphics/compute/transfer queue and the
-// features device creation enables unconditionally -- so a probe that
-// says yes and a backend that then fails is a real bug rather than a
-// machine that never qualified.
-//
-// Exit 0: a suitable device exists. Exit 2: the loader works and no
-// device qualifies. Exit 1: no loader or no devices at all.
-
+// Mirrors vulkan_device.h. Exit 0 suitable, 2 none qualifies, 1 no loader/devices.
 #include <vulkan/vulkan.h>
 
 #include <cstdio>
@@ -118,7 +108,7 @@ int main() {
                 VK_API_VERSION_MINOR(props.driverVersion),
                 VK_API_VERSION_PATCH(props.driverVersion),
                 missing.empty() ? "suitable" : ("missing " + missing).c_str());
-    any_suitable = any_suitable || missing.empty();
+    any_suitable |= missing.empty();
   }
   vkDestroyInstance(instance, nullptr);
   return any_suitable ? 0 : 2;

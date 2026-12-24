@@ -37,10 +37,7 @@ inline void set_trace_log_callback(void (*callback)(int, const char *)) {
   trace_log_callback = callback;
 }
 
-// <syslog.h> defines LOG_DEBUG, LOG_INFO and friends as macros, and
-// sokol_log.h includes it on Linux and Apple -- so the Vulkan implementation
-// TU, which reaches this header only after the sokol ones, couldn't name its
-// own log levels at all. The macros lose; nothing here calls syslog.
+// <syslog.h> (via sokol_log.h) macros would hijack our log levels.
 #undef LOG_TRACE
 #undef LOG_DEBUG
 #undef LOG_INFO

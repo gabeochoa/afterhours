@@ -1,13 +1,5 @@
 #!/bin/bash
-# Run the headless Vulkan tests that read pixels back, if this machine has
-# a device the backend would accept.
-#
-# The probe decides, because "lavapipe is installed" and "lavapipe here
-# supports VK_EXT_descriptor_buffer" are different claims and only the
-# second one lets a test mean anything. No suitable device is a loud
-# warning rather than a green tick; a suitable device makes a SKIP from
-# any test a failure, since those tests skip when init fails and init has
-# no excuse left.
+# No suitable device warns loudly; with one, a test SKIP is a failure.
 set -u
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

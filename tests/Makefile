@@ -983,24 +983,16 @@ $(OUT)/texture_usable_raylib_test: texture_usable_test.cpp
 $(OUT)/per_draw_filter_test: per_draw_filter_test.cpp
 	$(CXX) $(CXXFLAGS_RAYLIB) $(DEPFLAGS) $(INCLUDES_RAYLIB) $< $(LDFLAGS_RAYLIB) -o $@
 
-# Vulkan test builds. Windows cross-builds via zig from macOS or Linux and
-# the .exes run wherever a real driver is; Linux builds natively and runs
-# headless against whatever ICD is installed (CI uses lavapipe, after
-# vulkan_probe confirms the device qualifies). Linking is the Windows
-# check, because a hosted runner has no GPU and no driver.
-# Not part of `all`. Header edits don't rebuild these (no .d tracking here,
-# same trap as the Metal rules); delete output/win or output/linux to force.
+# Vulkan tests: Windows cross-links via zig, Linux runs headless. Not in `all`;
+# no .d tracking, so delete output/win or output/linux to force a rebuild.
 VULKAN_TESTS := sokol_blend_test sokol_geometry_test sokol_raw_draw_test sokol_effect_uniforms_test sokol_texture_raii_test sokol_cpu_image_test sokol_mesh3d_test sokol_audio_engine_test sokol_graphics_window_test sokol_files_misc_test sokol_math3d_test sokol_low_level_draw_test sokol_vao_test sokol_hidpi_test \
 	sokol_resize_test sokol_include_order_test sokol_screenshot_test
 VULKAN_INCLUDES := $(INCLUDES) -isystem $(AFTERHOURS_ROOT)/vendor/vulkan/include
-# sokol_raw_draw_test reads a fixture font; without this it never compiled
-# in the Windows list at all.
 VULKAN_DEFINES := -DAFTER_HOURS_USE_VULKAN \
 	-DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 
 WIN_VULKAN_OUT := $(OUT)/win
-WIN_VULKAN_TESTS := $(VULKAN_TESTS)
-WIN_VULKAN_BINS := $(addprefix $(WIN_VULKAN_OUT)/,$(addsuffix .exe,$(WIN_VULKAN_TESTS))) \
+WIN_VULKAN_BINS := $(addprefix $(WIN_VULKAN_OUT)/,$(addsuffix .exe,$(VULKAN_TESTS))) \
 	$(WIN_VULKAN_OUT)/render_capture_vulkan_test.exe $(WIN_VULKAN_OUT)/vulkan_probe.exe
 WIN_VULKAN_CXXFLAGS := -std=c++20 -Wall -Wextra -g -target x86_64-windows-gnu \
 	$(VULKAN_DEFINES)
@@ -1010,13 +1002,9 @@ $(WIN_VULKAN_OUT)/libvulkan-1.a: $(AFTERHOURS_ROOT)/vendor/vulkan/vulkan-1.def
 	@mkdir -p $(WIN_VULKAN_OUT)
 	zig dlltool -d $< -l $@ -m i386:x86-64
 
-# The sokol implementation is the expensive half of every one of these, so
-# compile it once per platform instead of once per test.
 $(WIN_VULKAN_OUT)/sokol_impl.o: ../examples/web/sokol_impl.cc
-	@mkdir -p $(WIN_VULKAN_OUT)
-	zig c++ $(WIN_VULKAN_CXXFLAGS) $(VULKAN_INCLUDES) -c $< -o $@
-
 $(WIN_VULKAN_OUT)/files.o: ../src/plugins/files.cpp
+$(WIN_VULKAN_OUT)/sokol_impl.o $(WIN_VULKAN_OUT)/files.o:
 	@mkdir -p $(WIN_VULKAN_OUT)
 	zig c++ $(WIN_VULKAN_CXXFLAGS) $(VULKAN_INCLUDES) -c $< -o $@
 
@@ -1032,9 +1020,7 @@ $(WIN_VULKAN_OUT)/render_capture_vulkan_test.exe: render_capture_test.cpp $(WIN_
 win-vulkan: $(WIN_VULKAN_BINS)
 .PHONY: win-vulkan
 
-# Linux is the same backend with X11 under sokol_app and PulseAudio under
-# sokol_audio, neither of which headless rendering opens -- but both are
-# included and linked, so the dev packages have to be there.
+# X11/PulseAudio dev packages are needed even though headless opens neither.
 LINUX_VULKAN_OUT := $(OUT)/linux
 LINUX_VULKAN_BINS := $(addprefix $(LINUX_VULKAN_OUT)/,$(VULKAN_TESTS)) \
 	$(LINUX_VULKAN_OUT)/render_capture_vulkan_test $(LINUX_VULKAN_OUT)/vulkan_probe
@@ -1042,10 +1028,8 @@ LINUX_VULKAN_CXXFLAGS := -std=c++20 -Wall -Wextra -g $(VULKAN_DEFINES)
 LINUX_VULKAN_LDFLAGS := -lvulkan -lX11 -lXi -lXcursor -lpulse-simple -lpulse -ldl -lpthread -lm
 
 $(LINUX_VULKAN_OUT)/sokol_impl.o: ../examples/web/sokol_impl.cc
-	@mkdir -p $(LINUX_VULKAN_OUT)
-	$(CXX) $(LINUX_VULKAN_CXXFLAGS) $(VULKAN_INCLUDES) -c $< -o $@
-
 $(LINUX_VULKAN_OUT)/files.o: ../src/plugins/files.cpp
+$(LINUX_VULKAN_OUT)/sokol_impl.o $(LINUX_VULKAN_OUT)/files.o:
 	@mkdir -p $(LINUX_VULKAN_OUT)
 	$(CXX) $(LINUX_VULKAN_CXXFLAGS) $(VULKAN_INCLUDES) -c $< -o $@
 

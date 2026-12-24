@@ -98,12 +98,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Mesa's lavapipe has listed VK_EXT_descriptor_buffer as done since
-      # the 24.0 branch, and 24.04 ships Mesa 25.2, so software Vulkan
-      # isn't the blocker the plan feared. The probe still checks the
-      # runner rather than trusting that, and vulkan-validationlayers is
-      # here because debug builds ask for VK_LAYER_KHRONOS_validation and
-      # device creation fails without it.
+      # Validation layers: debug device creation fails without them.
       - name: Install Vulkan, X11 and PulseAudio
         run: |
           sudo apt-get update
@@ -128,11 +123,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Linking is the check here: a hosted runner has no GPU and no
-      # Vulkan driver, so nothing can run the .exes. What this catches is
-      # the Win32 sokol_app, the zig/MinGW build and the .exe packaging,
-      # which is exactly what had rotted -- main didn't cross-build at all
-      # when this job was added.
+      # Link only: hosted runners have no Vulkan driver.
       - name: Install zig
         run: |
           curl -fsSL -o /tmp/zig.tar.xz \
