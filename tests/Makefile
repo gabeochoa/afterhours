@@ -431,6 +431,7 @@ lighting_zones_test \
 	slider_test \
 	rating_test \
 	form_binding_test \
+	form_screen_test \
 	split_test \
 	downstream_gaps_test \
 	headless_fallback_test \
@@ -625,6 +626,7 @@ RAYLIB_TESTS := \
 	size_constraints_test \
 	slider_test \
 	form_binding_test \
+	form_screen_test \
 	split_test \
 	stepper_test \
 	styling_test \
@@ -1081,3 +1083,5 @@ $(OUT)/sokol_mouse_pre_init_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mouse_pre_init_test: ../src/backends/sokol/backend.h
 
 $(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+
+$(OUT)/form_screen_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
