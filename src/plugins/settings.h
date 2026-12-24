@@ -88,12 +88,7 @@ struct settings : developer::Plugin {
     std::string settings_file;
     std::string raw_settings_text;
     std::vector<std::function<void(const SettingsData &)>> on_change_callbacks;
-    // What makes the systems safe to register. load_attempted stops the load
-    // system re-reading (and re-warning about) the file every frame, loaded
-    // says whether there was one, and dirty is the only reason the save
-    // system writes. Dirty is explicit rather than detected, because
-    // SettingsData needn't be comparable and serializing it every frame to
-    // find out would cost more than the save.
+    // Dirty is explicit; a failed write keeps it set.
     bool load_attempted = false;
     bool loaded = false;
     bool dirty = false;
@@ -280,10 +275,6 @@ struct settings : developer::Plugin {
     }
   }
 
-  // Loads once, on the first frame it runs. A missing file warns that once
-  // and leaves the defaults in place; settings::load() is there for a game
-  // that really does want to read the file again, and it resets the flags
-  // honestly either way.
   template <typename SettingsData>
   struct SettingsLoadSystem : System<ProvidesSettings<SettingsData>> {
     virtual void once(float) override {
@@ -297,11 +288,6 @@ struct settings : developer::Plugin {
     }
   };
 
-  // Writes when the data is marked dirty, and flushes what's left when the
-  // system goes away, which is the shutdown a game gets from dropping its
-  // SystemManager. A clean provider isn't touched at all, so registering
-  // this doesn't churn the file's mtime or fight an external editor. A
-  // failed write leaves dirty set, because the change still isn't on disk.
   template <typename SettingsData>
   struct SettingsSaveSystem : System<ProvidesSettings<SettingsData>> {
     ~SettingsSaveSystem() override { flush(); }
@@ -477,15 +463,10 @@ struct settings : developer::Plugin {
     return saved;
   }
 
-  // Tell the save system there's something to write. Mutating get_data()
-  // doesn't do it for you, for the reason on ProvidesSettings::dirty.
   template <typename SettingsData> static void mark_dirty() {
     if (auto *provider = get_provider<SettingsData>()) provider->mark_dirty();
   }
 
-  // The explicit shutdown flush, for a game that tears its entities down
-  // before its SystemManager (the save system's destructor covers the other
-  // order). True when nothing was dirty, because then the disk is current.
   template <typename SettingsData> static bool shutdown() {
     auto *provider = get_provider<SettingsData>();
     if (!provider || !provider->dirty) return true;

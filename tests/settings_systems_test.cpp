@@ -1,6 +1,3 @@
-// The settings systems against real files in a temp directory: load once,
-// warn once, write only when dirty, and flush on shutdown. Each scenario gets
-// its own settings type, because the provider singleton is per type.
 #define FMT_HEADER_ONLY
 #include <istream>
 #include <string>
@@ -59,7 +56,6 @@ int main() {
     if (std::strstr(message, "Failed to find settings")) ++missing_warnings;
   };
 
-  // A missing file: one attempt and one warning, however long the game runs.
   {
     using T = Data<0>;
     settings::init<T>("test", "missing.txt");
@@ -84,7 +80,6 @@ int main() {
     check(!provider->dirty, "a successful write clears dirty");
   }
 
-  // A present file: read once, left alone while clean.
   {
     using T = Data<1>;
     write_file(dir / "present.txt", "from disk");
@@ -106,8 +101,6 @@ int main() {
           "a clean save system touches neither mtime nor content");
     check(missing_warnings == 1, "and it never warned about this one");
 
-    // The explicit door still re-reads, and clears a pending dirty flag
-    // because the disk just won.
     settings::mark_dirty<T>();
     check(settings::load<T>() &&
               settings::get_data<T>().value == "edited behind our back" &&
@@ -115,7 +108,6 @@ int main() {
           "settings::load() re-reads on request");
   }
 
-  // Shutdown, both teardown orders.
   {
     using T = Data<2>;
     settings::init<T>("test", "shutdown.txt");
@@ -125,7 +117,6 @@ int main() {
       tick<T>(sm);
       settings::get_data<T>().value = "last change before quit";
       settings::mark_dirty<T>();
-      // No further frame: only the destructor can save this.
     }
     check(read_file(dir / "shutdown.txt") == "last change before quit",
           "dropping the SystemManager flushes the dirty change");
@@ -137,7 +128,6 @@ int main() {
     check(settings::shutdown<T>(), "a clean shutdown is already current");
   }
 
-  // A write that can't happen leaves the change marked dirty.
   {
     using T = Data<3>;
     write_file(dir / "blocker", "not a directory");
