@@ -1,15 +1,4 @@
-// ui_namespace_aliases_test.cpp
-// ui::ComponentConfig should work.
-//
-// Layout and theme types live in afterhours::ui while ComponentConfig and
-// the widget option enums live in afterhours::ui::imm, so writing the
-// obvious spelling for one half of a call and the other half in the same
-// expression didn't compile. Mailboy filed it after hitting exactly that.
-//
-// Two halves here, and the compile is most of the test: the ui:: spellings
-// on their own, and then the same names unqualified with both namespaces
-// open, which is how most of this repo's own tests write UI. An alias that
-// made the second half ambiguous would be worse than no alias.
+// Compile is most of the test: ui:: spellings, then both namespaces open.
 
 #ifndef AFTER_HOURS_USE_NONE
 #define AFTER_HOURS_USE_NONE 1
@@ -35,8 +24,6 @@ static void check(bool cond, const char *expr, int line) {
 
 namespace ui = afterhours::ui;
 
-// Aliases, not copies: one type with two spellings, so a config built
-// through ui:: is the config an imm:: widget takes.
 static_assert(std::is_same_v<ui::ComponentConfig, ui::imm::ComponentConfig>);
 static_assert(std::is_same_v<ui::SliderHandleValueLabelPosition,
                              ui::imm::SliderHandleValueLabelPosition>);
@@ -46,10 +33,6 @@ static_assert(std::is_same_v<ui::AlertLevel, ui::imm::AlertLevel>);
 int main() {
   printf("=== ui namespace aliases ===\n\n");
 
-  // The call mailboy couldn't write, in ui:: spellings only. The argument
-  // types matter as much as the config: aliasing ComponentConfig alone
-  // would have left with_slider_style and with_rounded_corners asking for
-  // imm:: types.
   ui::ComponentConfig config =
       ui::ComponentConfig{}
           .with_size({ui::pixels(200), ui::pixels(40)})
@@ -72,7 +55,6 @@ int main() {
   (void)texture;
   CHECK(corner == ui::CornerState::ROUND);
 
-  // Every widget option enum that only lived in imm::.
   CHECK(ui::SliderHandleValueLabelPosition::OnHandle !=
         ui::SliderHandleValueLabelPosition::None);
   CHECK(ui::ComponentType::Slider != ui::ComponentType::Button);
@@ -86,10 +68,7 @@ int main() {
   CHECK(ui::SettingRowControlType::Toggle !=
         ui::SettingRowControlType::Display);
 
-  // Both namespaces open, names unqualified. A using-declaration names the
-  // same entity rather than introducing a second one, so this shouldn't be
-  // ambiguous -- but that's the kind of thing worth compiling rather than
-  // reasoning about, because 150-odd test files here do it.
+  // Same entity, so unqualified names must not be ambiguous.
   {
     using namespace afterhours::ui;
     using namespace afterhours::ui::imm;
