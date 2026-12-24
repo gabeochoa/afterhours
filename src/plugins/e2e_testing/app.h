@@ -26,18 +26,7 @@ struct E2EApp {
   std::string pending_screenshot;
   bool pending_screenshot_geometry = false;
   std::function<const graphics::RenderTextureType *()> screenshot_source;
-  // The geometry of the frame that's currently on screen, as JSON, for
-  // `screenshot <name> --geometry` and for --screenshot-geometry. Leave it
-  // unset and a geometry request fails its command rather than producing a
-  // PNG whose sidecar never arrives.
-  //
-  //   test->geometry_source = ui_commands::screenshot_geometry_json;
-  //
-  // It's a callback because the rects live with the UI commands, and an app
-  // that doesn't use the UI plugin shouldn't have to include them to get a
-  // screenshot. post_render() calls it in the same breath as the capture,
-  // before anything ticks or draws again, which is what makes the table
-  // describe the pixels rather than a frame that merely resembles them.
+  // Assign ui_commands::screenshot_geometry_json; a callback keeps app.h independent of the UI commands.
   std::function<std::string()> geometry_source;
   int exit_code = 0;
 
@@ -146,12 +135,7 @@ struct E2EApp {
     handlers.tick_all(EntityHelper::get_entities_for_mod(), dt);
   }
 
-  // Capture whatever a script queued. Call it once the frame has been drawn
-  // and before the next tick: attach() does that at the top of the following
-  // frame, when the target still holds the last render and nothing has moved
-  // the UI since. A hand-written loop owes geometry the same timing, since a
-  // table collected after the next tick describes a different frame than the
-  // pixels beside it.
+  // Call after drawing and before the next tick, or geometry describes another frame.
   void post_render(const graphics::RenderTextureType &target) {
     if (pending_screenshot.empty())
       return;
@@ -165,15 +149,10 @@ struct E2EApp {
       std::filesystem::create_directories(path.parent_path());
     const auto png = capture_render_texture_png(target);
     if (!png) {
-      // No new pixels, so whatever pair was already on disk still agrees
-      // with itself and stays where it is.
       log_warn("e2e: screenshot '{}' failed to capture", name);
       return;
     }
-    // Collect before writing anything, while the target and the UI are still
-    // the same frame. The file waits until the PNG has landed, though,
-    // because geometry for pixels that never made it to disk is worse than
-    // none at all.
+    // Collect with the pixels, but write only after the PNG lands; a plain recapture drops any stale sidecar.
     const std::string table =
         geometry && geometry_source ? geometry_source() : std::string{};
     {
@@ -189,9 +168,6 @@ struct E2EApp {
     const std::filesystem::path sidecar =
         screenshot_geometry_path(args, name, default_screenshot_dir);
     if (table.empty()) {
-      // A fresh PNG invalidates any table left beside the old one. Leaving a
-      // stale sidecar in place would hand a parity harness rectangles for a
-      // frame it isn't looking at, with nothing to say so.
       std::error_code ignored;
       std::filesystem::remove(sidecar, ignored);
       if (geometry)

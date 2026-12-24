@@ -850,15 +850,8 @@ inline void register_command(SystemManager &sm, std::string name, Fn fn) {
     });
 }
 
-// Handle 'screenshot name [--geometry]' - takes screenshot, and optionally
-// writes the geometry of the frame it captured beside it as <name>.json.
 using ScreenshotFn = std::function<bool(const std::string &)>;
 
-// What a script actually asked for. A host that can capture geometry takes
-// this; one that only ever wanted the name keeps taking a string, and a
-// --geometry request reaching it fails instead of quietly producing a PNG
-// with no sidecar, which looks exactly like a capture whose geometry went
-// missing somewhere downstream.
 struct ScreenshotRequest {
     std::string name;
     bool geometry = false;
@@ -880,9 +873,7 @@ template <typename F> ScreenshotFn as_screenshot_fn(F fn) {
 
 struct ScreenshotCallback {
     ScreenshotRequestFn fn;
-    // Whether the host asked for the whole request, and can therefore honour
-    // --geometry. A string callback can't: it never sees the flag.
-    bool supports_geometry = false;
+    bool supports_geometry = false; // string callbacks never see the flag
     explicit operator bool() const { return static_cast<bool>(fn); }
 };
 
@@ -910,10 +901,6 @@ template <typename F> ScreenshotCallback as_screenshot_callback(F fn) {
     }
 }
 
-// The request a command spells, or the reason it doesn't spell one. Unknown
-// trailing tokens fail here the way they do for dump_profile --json: the
-// parser used to drop everything after the name, so a typo'd flag produced a
-// plain screenshot and a missing file nobody could account for.
 inline std::optional<ScreenshotRequest>
 screenshot_request(const PendingE2ECommand &cmd, std::string &error) {
     if (cmd.args.empty()) return std::nullopt;

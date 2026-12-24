@@ -1462,11 +1462,7 @@ inline std::string format_dim(float v) {
   return s;
 }
 
-// What one rendered widget resolved to. dump_ui and the screenshot sidecar
-// both read it from here, so the tree a script dumps and the table beside a
-// PNG can't drift into disagreeing about where something landed. `name` is
-// absent unless the app chose one with with_debug_name, since a name derived
-// from label text isn't an address anyone agreed to.
+// Only an explicit debug name counts; label-derived names are not addresses.
 struct UINodeGeometry {
   std::optional<std::string> name;
   RectangleType rect{};
@@ -1562,17 +1558,6 @@ inline void dump_ui_node(std::string &out, const Entity &entity, int depth) {
   }
 }
 
-// ============================================================================
-// Screenshot geometry - the flat name-to-rect table beside a PNG
-// ============================================================================
-
-// Every named widget the UI rendered, in a stable order. Flat on purpose:
-// dump_ui already answers "how is this nested", while a capture's companion
-// has to answer "where is the composer" without anyone walking a tree or
-// correlating two commands by hand. Widgets the UI didn't render aren't
-// listed at all, which keeps stale rects from an inactive screen out of the
-// table, and duplicate names each get their own row rather than one quietly
-// winning.
 inline std::vector<UINodeGeometry> collect_screenshot_geometry() {
   std::vector<UINodeGeometry> nodes;
   for (Entity &entity : ui_query()
@@ -1586,9 +1571,6 @@ inline std::vector<UINodeGeometry> collect_screenshot_geometry() {
     if (node.name && !node.name->empty())
       nodes.push_back(std::move(node));
   }
-  // Entity order is an allocation accident. Sorting means two captures of
-  // the same screen diff cleanly, and rows sharing a name stay in reading
-  // order.
   std::sort(nodes.begin(), nodes.end(),
             [](const UINodeGeometry &a, const UINodeGeometry &b) {
               if (*a.name != *b.name) return *a.name < *b.name;
@@ -1598,29 +1580,11 @@ inline std::vector<UINodeGeometry> collect_screenshot_geometry() {
   return nodes;
 }
 
-// A dimension as JSON. format_dim already refuses to round subpixel layout
-// away, which matters more here than it does in a dump someone reads by eye,
-// and a non-finite rect becomes null rather than the `nan` that would make
-// the whole file unparseable.
 inline std::string json_dim(float v) {
   return std::isfinite(v) ? format_dim(v) : "null";
 }
 
-// The sidecar itself, ready to assign to E2EApp::geometry_source.
-//
-//   {"screen": {"width": 640, "height": 400},
-//    "elements": [{"name": "composer", "x": 40, "y": 318, "w": 560,
-//                  "h": 64, "hidden": false, "scroll_x": 0,
-//                  "scroll_y": 42.7}]}
-//
-// Rects are the logical coordinates assert_ui and dump_ui speak, not capture
-// pixels, so `screen` says what they were resolved against. A PNG taken at
-// --capture-scale 2 is twice that size, and a consumer can see the ratio
-// instead of guessing at it. `screen` is null when no resolution singleton
-// is registered, rather than the 1280x720 the coordinate fallback invents.
-// Scroll offsets appear only on widgets that have a scroll view, while
-// `hidden` is always there, because a consumer shouldn't have to read an
-// absent field as false.
+// Logical rects, not capture pixels; screen says what they were resolved against.
 inline std::string screenshot_geometry_json() {
   const auto nodes = collect_screenshot_geometry();
   const auto *resolution = EntityHelper::get_singleton_cmp<

@@ -85,11 +85,7 @@ inline void disable() { profiling::default_collector().stop(); }
 
 } // namespace builtin_profile
 
-// Shared with the other e2e headers that write JSON; kept under this name
-// because consumers may already call it here.
-inline std::string escape_json_string(std::string_view in) {
-    return testing::escape_json_string(in);
-}
+using testing::escape_json_string;
 
 inline const char *phase_name(SystemPhase phase) {
     switch (phase) {

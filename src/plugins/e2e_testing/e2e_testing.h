@@ -169,13 +169,7 @@ inline void register_shared_handlers(SystemManager &sm, SystemManager &pack) {
 // Semantic actions (preferred):  action WidgetLeft, hold WidgetLeft, release
 // Component commands:  click_ui, click_button, toggle_checkbox, set_slider
 // Raw key fallbacks:  tab, enter, escape, arrow
-//
-// `screenshot <name> --geometry` also writes <name>.json beside the PNG: the
-// flat name-to-rect table for the frame that was captured, with hidden and
-// scroll offsets. E2EApp needs geometry_source assigned to
-// ui_commands::screenshot_geometry_json first, since app.h doesn't depend on
-// the UI commands, and --screenshot-geometry asks for the sidecar on every
-// capture in a run. dump_ui is still the command for how a screen nests.
+// Screenshots: add --geometry, or --screenshot-geometry for a run, to write a JSON sidecar.
 
 } // namespace testing
 } // namespace afterhours

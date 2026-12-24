@@ -306,9 +306,6 @@ inline std::vector<ParsedCommand> parse_script(const std::string &path) {
         } else if (cmd.name == "screenshot" ||
                    cmd.name == "screenshot_fresh" ||
                    cmd.name == "screenshot_presented") {
-            // The name, then whatever options follow it (--geometry today).
-            // screenshot_presented used to fall through to the single-argument
-            // rules, which glued the whole rest of the line into the name.
             cmd.args.push_back(args.next());
             while (!args.empty()) cmd.args.push_back(args.next());
             cmd.wait_seconds = 1 * frame;
@@ -754,7 +751,6 @@ class E2ERunner {
     }
 
     bool write_results_json(const std::string &path) const {
-        const auto quote = [](const std::string &text) { return json_quote(text); };
         const auto records = results();
         int passed = 0;
         std::string scripts;
@@ -763,7 +759,7 @@ class E2ERunner {
             scripts += std::format(
                 "{}\n    {{\"name\": {}, \"path\": {}, \"passed\": {}, "
                 "\"expected_to_pass\": {}, \"errors\": {}, \"timed_out\": {}}}",
-                scripts.empty() ? "" : ",", quote(r.name), quote(r.path),
+                scripts.empty() ? "" : ",", json_quote(r.name), json_quote(r.path),
                 r.passed, r.expected_to_pass, r.error_count, r.timed_out);
         }
         const std::string json = std::format(
@@ -908,14 +904,7 @@ class E2ERunner {
             (cmd.args.empty() || cmd.args[0].empty())) {
             pending.fail("screenshot_fresh requires a name");
         }
-        // No runner callback doesn't mean nobody can capture this. E2EApp
-        // registers HandleScreenshotCommand and leaves the runner's callback
-        // unset, the same split plain screenshot already relies on, so the
-        // command stays pending for the handlers. Failing it here made
-        // screenshot_fresh unusable through E2EApp at all, and
-        // screenshot_presented had the same problem for a host that gave the
-        // handler a presented-frame callback. A handler with nothing to
-        // capture with still fails both, with the same words.
+        // No runner callback leaves the command for a registered handler, as E2EApp uses.
         if (cmd.name == "screenshot_presented" && presented_screenshot_fn_ &&
             !cmd.args.empty())
             take_screenshot(presented_screenshot_fn_, pending);
@@ -949,7 +938,6 @@ class E2ERunner {
             const ScreenshotCallback &fn = presented_screenshot_fn_
                                          ? presented_screenshot_fn_
                                          : screenshot_fn_;
-            // A handler may own this one; see dispatch_command.
             if (fn)
                 take_screenshot(fn, cmd);
         }

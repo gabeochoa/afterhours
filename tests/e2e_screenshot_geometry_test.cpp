@@ -1,15 +1,4 @@
-// The geometry sidecar a screenshot writes beside its PNG.
-//
-// This runs a real headless raylib frame rather than the recorded draw calls
-// the none backend gives, because the claim under test is that the table and
-// the pixels describe the same frame. Only a capture that actually reads a
-// render target back can show that, so the scene moves between two captures
-// and each PNG is sampled where its own JSON says the composer is.
-//
-// The JSON is parsed back with the library's yyjson plugin. The shipped code
-// escapes strings by hand to stay header-only, and an independent parser is
-// the only thing that can tell it whether it got that right.
-
+// Headless raylib: each PNG is sampled where its own yyjson-parsed table points.
 #define FMT_HEADER_ONLY
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #define AFTER_HOURS_IMM_UI
@@ -50,8 +39,6 @@ void check(bool cond, const std::string &what) {
 
 bool near(float a, float b) { return std::fabs(a - b) < 0.01f; }
 
-// Quotes, a backslash, the control characters a debug name could carry, and
-// non-ASCII text, in one name the parser has to hand back byte for byte.
 const std::string kAwkwardName = "quote\"slash\\line\n\ttab \x01 \xce\xbb";
 
 struct SceneState {
@@ -68,41 +55,28 @@ struct Scene : System<DefaultUIContext> {
                               .with_size(ComponentSize{pixels(560), pixels(150)})
                               .with_absolute_position(40, 30)
                               .with_debug_name("transcript"));
-    // Taller content than the viewport, or the UI quite reasonably clamps
-    // the scroll back to the top.
     div(ctx, mk(transcript.ent(), 0),
         ComponentConfig{}.with_size(ComponentSize{pixels(560), pixels(600)}));
     auto &scroll = transcript.ent().addComponentIfMissing<HasScrollView>();
     scroll.content_size = {560.f, 600.f};
     scroll.scroll_to({0.f, 42.7f});
-    // Two rows sharing a name, because a list doesn't stop being a list just
-    // because its rows weren't named individually.
-    div(ctx, mk(entity, 1),
-        ComponentConfig{}
-            .with_size(ComponentSize{pixels(200), pixels(20)})
-            .with_absolute_position(40, 214)
-            .with_debug_name("row"));
-    div(ctx, mk(entity, 2),
-        ComponentConfig{}
-            .with_size(ComponentSize{pixels(200), pixels(20)})
-            .with_absolute_position(40, 190)
-            .with_debug_name("row"));
-    div(ctx, mk(entity, 3),
-        ComponentConfig{}
-            .with_size(ComponentSize{pixels(100), pixels(20)})
-            .with_absolute_position(400, 190)
-            .with_debug_name(kAwkwardName));
-    // No debug name of its own, only a label to derive one from.
+    const auto named = [&](int index, float w, float h, float x, float y,
+                           const std::string &name) {
+      div(ctx, mk(entity, index),
+          ComponentConfig{}
+              .with_size(ComponentSize{pixels(w), pixels(h)})
+              .with_absolute_position(x, y)
+              .with_debug_name(name));
+    };
+    named(1, 200, 20, 40, 214, "row");
+    named(2, 200, 20, 40, 190, "row");
+    named(3, 100, 20, 400, 190, kAwkwardName);
     div(ctx, mk(entity, 4),
         ComponentConfig{}
             .with_label("Unnamed")
             .with_size(ComponentSize{pixels(100), pixels(20)})
             .with_absolute_position(400, 220));
-    div(ctx, mk(entity, 5),
-        ComponentConfig{}
-            .with_size(ComponentSize{pixels(100.6f), pixels(25.6f)})
-            .with_absolute_position(10.40625f, 244.40625f)
-            .with_debug_name("subpixel_row"));
+    named(5, 100.6f, 25.6f, 10.40625f, 244.40625f, "subpixel_row");
     div(ctx, mk(entity, 6),
         ComponentConfig{}
             .with_custom_background(Color{210, 30, 30, 255})
@@ -131,7 +105,6 @@ std::vector<Json> elements_named(const Json &table, const std::string &name) {
   return found;
 }
 
-// One pixel of a PNG on disk, decoded by raylib rather than trusted.
 Color pixel_at(const std::filesystem::path &path, int x, int y) {
   const std::string bytes = read_file(path);
   raylib::Image image = raylib::LoadImageFromMemory(
@@ -172,8 +145,6 @@ struct Host {
     graphics::end_frame();
   }
 
-  // The loop attach() runs, spelled out: tick the runner, draw the frame it
-  // asked about, then capture before anything ticks again.
   void run(E2EApp &app) {
     for (int frame = 0; frame < 200; ++frame) {
       if (app.finished() && app.pending_screenshot.empty())
@@ -215,8 +186,6 @@ struct Host {
 };
 
 void command_syntax() {
-  // A host that only ever wanted the name can't honour the flag, and saying
-  // so beats a PNG whose sidecar never arrives.
   EntityCollection coll;
   Entity &entity = coll.createEntity();
   PendingE2ECommand legacy;
@@ -247,7 +216,6 @@ void command_syntax() {
             typo.error_message.find("unknown option") != std::string::npos,
         "a typo'd option fails instead of being dropped by the parser");
 
-  // screenshot_presented used to take the rest of the line as its name.
   const auto path = work_dir() / "presented.e2e";
   std::ofstream(path) << "screenshot_presented menu --geometry\n";
   const auto parsed = parse_script(path.string());
@@ -315,8 +283,6 @@ int main() {
           "its rect is the one the UI resolved that frame");
     check(!rect["hidden"].get<bool>() && !rect.contains("scroll_y"),
           "hidden is explicit, and scroll only appears on scroll views");
-    // The pixels and the table, checked against each other rather than
-    // against the constants above.
     const int x = static_cast<int>(rect["x"].get<float>() +
                                    rect["w"].get<float>() / 2);
     const int y = static_cast<int>(rect["y"].get<float>() +
@@ -356,8 +322,6 @@ int main() {
             near(subpixel[0]["w"].get<float>(), 100.6f),
         "subpixel layout isn't rounded away on its way out");
 
-  // hidden, the way dump_ui_test reaches it: the UI doesn't mark a hidden
-  // widget rendered, so this flips one that was.
   for (const auto &entity :
        UICollectionHolder::get().collection.get_entities())
     if (entity && entity->has<UIComponentDebug>() &&
@@ -374,8 +338,6 @@ int main() {
       entity->get<UIComponent>().should_hide = false;
   host.render();
 
-  // Off by default, and a plain recapture doesn't leave the old table beside
-  // new pixels.
   auto plain = host.script("plain", "screenshot plain\nscreenshot first\n");
   if (plain)
     host.run(*plain);
@@ -387,7 +349,6 @@ int main() {
         "recapturing without geometry drops the table that described the "
         "old pixels");
 
-  // The run-level flag, for scripts that don't spell it.
   auto whole_run = host.script("whole", "screenshot whole\n",
                                {"--screenshot-geometry"});
   if (whole_run)
@@ -398,7 +359,6 @@ int main() {
                  .empty(),
         "--screenshot-geometry covers a script that never asked per capture");
 
-  // The flag survives screenshot_fresh's wait for a newer render.
   auto fresh = host.script("fresh", "screenshot_fresh fresh --geometry\n");
   if (fresh)
     host.run(*fresh);
@@ -407,7 +367,6 @@ int main() {
             std::filesystem::exists(work_dir() / "fresh.json"),
         "screenshot_fresh writes the pair too");
 
-  // Asking a host that can't answer.
   auto unwired = host.script("unwired", "screenshot unwired --geometry\n", {},
                              false);
   if (unwired)
