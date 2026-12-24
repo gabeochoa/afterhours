@@ -410,10 +410,7 @@ ElementResult radio_group(HasUIContext auto &ctx, EntityParent ep_pair,
       selected_index = i;
       changed = true;
     }
-    // The row is a wordless button as far as init_component can tell, and
-    // the words sit on a label child layout put there. A radio with no
-    // name is the one widget a screen reader user can't do anything with,
-    // so the row says what it is itself.
+    // The words sit on a label child, so the row names itself.
     detail::apply_accessibility(row.ent(), ComponentConfig{},
                                 AccessibleRole::Radio, labels[i],
                                 i == selected_index ? "on" : "off");

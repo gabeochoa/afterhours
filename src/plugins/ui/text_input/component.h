@@ -824,11 +824,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   }
 
   text = state.text();
-  // init_component saw a config whose label had already been taken out,
-  // so it stamped a text field with no name and no value. The value is
-  // what's on screen rather than what's in the field: a masked field
-  // says its bullets, and an empty one doesn't pass its placeholder off
-  // as text somebody typed.
+  // Value is what's on screen: bullets when masked, never the placeholder.
   std::string accessible_value = state.text();
   if (config.mask_char)
     accessible_value = std::string(

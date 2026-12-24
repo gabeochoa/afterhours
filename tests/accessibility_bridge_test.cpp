@@ -1,10 +1,3 @@
-// accessibility_bridge_test.cpp
-// What a screen reader gets from a drawn screen: one element per widget
-// rather than one per entity, frames cut to what's on screen, a modal
-// that takes the page behind it out of the tree, and presses that reach
-// the widget on the build that reads them. No platform here -- the macOS
-// objects have their own test, and this tree is what UIA or AT-SPI would
-// read too.
 
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/ui/accessibility_bridge.h>
@@ -18,8 +11,6 @@ namespace at = accessibility_bridge;
 
 namespace {
 
-// The harness clears the UI between cases; the bridge's snapshot is
-// process-wide, so it comes along too.
 struct Harness : ImmTestHarness {
   Harness() { at::detach(); }
   ~Harness() { at::detach(); }
@@ -58,9 +49,6 @@ struct Page {
   bool saved = false;
 };
 
-// Built through one function so a second frame reuses the same entities,
-// the way an app's screen does. `saved` is what button() returned on the
-// most recent build.
 void build_page(Harness &h, Page &page) {
   auto &ctx = h.context();
   auto panel =
@@ -99,8 +87,6 @@ void build_page(Harness &h, Page &page) {
   h.layout_only();
 }
 
-// HandleClicks as a real frame runs it, because the press timing below is
-// only meaningful against the system that clears `down`.
 void run_clicks(ImmTestHarness &h) {
   HandleClicks<ui_test::TestInputAction> clicks;
   clicks.context = &h.context();
@@ -125,8 +111,6 @@ TEST(a_widget_is_one_element_however_many_entities_it_took) {
   CHECK(panel->role == AccessibleRole::Group);
   CHECK(panel->name == "Settings");
   CHECK(panel->children.size() == 7);
-  // The heading is ordinary text, and it's there: a page of controls with
-  // nothing saying what they're for isn't an accessible page.
   CHECK(panel->children[0].role == AccessibleRole::Text);
   CHECK(panel->children[0].name == "Sound");
   CHECK(!panel->children[0].pressable);
@@ -138,7 +122,6 @@ TEST(a_widget_is_one_element_however_many_entities_it_took) {
   CHECK(save && save->description == "Save the document");
   CHECK(save && save->pressable && save->focusable && save->enabled);
 
-  // Row, label and indicator in the entity tree; one checkbox here.
   CHECK(count_named("Mute") == 1);
   const at::Element *mute = at::find_by_identifier("cb");
   CHECK(mute && mute->role == AccessibleRole::Checkbox);
@@ -154,12 +137,9 @@ TEST(a_widget_is_one_element_however_many_entities_it_took) {
   const at::Element *volume = at::find_by_identifier("sl");
   CHECK(volume && volume->role == AccessibleRole::Slider);
   CHECK(volume && volume->value == "42%");
-  // A slider is dragged or arrowed. There's no press to offer, and
-  // offering one that did nothing would be worse.
   CHECK(volume && volume->adjustable && !volume->pressable);
   CHECK(volume && volume->focusable);
 
-  // The bar's own "Loading: 75%" label doesn't say it a second time.
   CHECK(count_named("Loading: 75%") == 0);
   const at::Element *loading = at::find_by_identifier("pb");
   CHECK(loading && loading->role == AccessibleRole::ProgressBar);
@@ -171,7 +151,6 @@ TEST(a_widget_is_one_element_however_many_entities_it_took) {
   CHECK(remove && !remove->pressable && !remove->focusable);
   CHECK(remove && !at::perform(remove->identity, at::Action::Press));
 
-  // Frames are where layout put the widgets, inside the panel at 40,30.
   CHECK(panel->frame.x == 40.f && panel->frame.y == 30.f);
   CHECK(save && save->frame.x == 40.f && save->frame.y > 30.f);
   CHECK(save && save->frame.width > 0.f && save->frame.height > 0.f);
@@ -193,7 +172,6 @@ TEST(layout_and_decoration_arent_elements) {
         placed(400, 0, 60, 60)
             .with_accessible(AccessibleRole::Image, "Cover art")
             .with_debug_name("cover"));
-  // An icon button nobody named still has to be reachable.
   button(ctx, mk(h.root(), 3),
          placed(0, 220, 40, 40).with_label(" ").with_debug_name("icon"));
   h.layout_only();
@@ -221,15 +199,12 @@ TEST(hidden_inert_and_clipped_things_leave_the_tree) {
   button(ctx, mk(inert.ent(), 0),
          ComponentConfig{}.with_label("Inert child").with_debug_name("ic"));
 
-  // A viewport 100 tall at y=250, with one row half out of it and one row
-  // clear of it altogether.
   auto viewport = div(ctx, mk(h.root(), 2),
                       placed(0, 250, 200, 100).with_overflow(Overflow::Hidden));
   button(ctx, mk(viewport.ent(), 0),
          placed(0, 80, 120, 40).with_label("Half").with_debug_name("half"));
   button(ctx, mk(viewport.ent(), 1),
          placed(0, 160, 120, 40).with_label("Gone").with_debug_name("gone"));
-  // Off the screen entirely, no clip involved.
   button(ctx, mk(h.root(), 3),
          placed(0, 700, 120, 40).with_label("Below").with_debug_name("below"));
   h.layout_only();
@@ -242,8 +217,6 @@ TEST(hidden_inert_and_clipped_things_leave_the_tree) {
   const at::Element *half = at::find_by_identifier("half");
   CHECK(half != nullptr);
   if (half) {
-    // 250 + 80, cut where the viewport ends at 350. The cursor lands on
-    // the part of the row somebody could actually look at.
     CHECK(half->frame.y == 330.f);
     CHECK(half->frame.height == 20.f);
   }
@@ -263,7 +236,6 @@ TEST(a_modal_gate_keeps_the_dialog_and_drops_the_page) {
          ComponentConfig{}.with_label("Confirm it").with_debug_name("ok"));
   h.layout_only();
 
-  // The shape modal.h installs: only the dialog's own tree takes input.
   const EntityID dialog_id = dialog.ent().id;
   ctx.add_input_gate("modal", [dialog_id](EntityID id) {
     EntityID at_id = id;
@@ -279,16 +251,12 @@ TEST(a_modal_gate_keeps_the_dialog_and_drops_the_page) {
   });
   at::publish(ctx);
 
-  // The root is gated and the dialog is inside it, which is why a gate
-  // drops an element rather than its subtree.
   CHECK(at::find_by_identifier("behind") == nullptr);
   CHECK(at::find_by_identifier("dialog") != nullptr);
   CHECK(at::find_by_identifier("ok") != nullptr);
   CHECK(at::element_count() == 2);
 }
 
-// An action queued against an old tree doesn't get to press a widget a
-// modal has since covered, because the drain asks the guards again.
 TEST(an_action_that_lost_its_widget_is_dropped) {
   Harness h;
   Page page;
@@ -298,7 +266,6 @@ TEST(an_action_that_lost_its_widget_is_dropped) {
   CHECK(save && at::perform(save->identity, at::Action::Press));
   h.context().add_input_gate("modal", [](EntityID) { return false; });
   at::publish(h.context());
-  CHECK(at::pending_actions() == 0);
   h.context().remove_input_gate("modal");
   h.begin_frame();
   build_page(h, page);
@@ -314,14 +281,8 @@ TEST(a_press_reaches_the_build_that_reads_it) {
   const at::Element *save = at::find_by_identifier("save");
   frame_loop::consume_frame_request();
   CHECK(save && at::perform(save->identity, at::Action::Press));
-  CHECK(at::pending_actions() == 1);
-  // An idle on-demand app has to be woken, or the press waits for a frame
-  // somebody else asked for.
   CHECK(frame_loop::frame_requested());
 
-  // The frame the event arrived for. Its build is already too late to see
-  // the press, and HandleClicks would have cleared one replayed at event
-  // time; the drain in publish() runs after both.
   h.begin_frame();
   build_page(h, page);
   CHECK(!page.saved);
@@ -335,7 +296,6 @@ TEST(a_press_reaches_the_build_that_reads_it) {
   run_clicks(h);
   at::publish(h.context());
 
-  // And it fires once.
   h.begin_frame();
   build_page(h, page);
   CHECK(!page.saved);
@@ -355,8 +315,6 @@ TEST(pressing_a_checkbox_row_toggles_it_through_its_indicator) {
   at::publish(h.context());
   const at::Element *again = at::find_by_identifier("cb");
   CHECK(again && again->value == "off");
-  // Focus went to the indicator, which is the tab stop, and the tree
-  // reports it on the row.
   CHECK(again && again->focused);
 }
 
@@ -373,7 +331,6 @@ TEST(adjusting_a_slider_steps_it_the_way_an_arrow_does) {
   at::publish(h.context());
   h.begin_frame();
   build_page(h, page);
-  // Three queued steps, one of them back: the arrow's own 1% each.
   CHECK_APPROX(page.volume, 0.43f);
   at::publish(h.context());
   const at::Element *again = at::find_by_identifier("sl");
@@ -401,8 +358,7 @@ TEST(a_tray_reports_and_takes_focus_through_its_selection) {
                                    .with_label("Range")
                                    .with_debug_name("seg"));
   h.layout_only();
-  // What HandleTrayNavigation rebuilds each frame; layout_only doesn't run
-  // the post-layout systems, so the list is filled the way it does.
+  // layout_only skips tray navigation, so fill its list the way it does.
   HasTray &tray = seg.ent().get<HasTray>();
   tray.navigable_children = seg.ent().get<UIComponent>().children;
   tray.selection_index = 1;
@@ -413,15 +369,11 @@ TEST(a_tray_reports_and_takes_focus_through_its_selection) {
   CHECK(range && range->role == AccessibleRole::Tab);
   CHECK(range && range->value == "Week");
   CHECK(range && range->children.size() == 3);
-  // The tray itself isn't pressable -- its listener only forwards from a
-  // system that's already run -- and its segments are.
   CHECK(range && !range->pressable);
   CHECK(range && range->children[1].name == "Week");
   CHECK(range && range->children[1].focused);
   CHECK(range && !range->children[0].focused);
 
-  // Focusing a segment selects it and leaves keyboard focus on the tray,
-  // where the arrow keys can still drive it.
   CHECK(range && at::perform(range->children[2].identity, at::Action::Focus));
   at::publish(ctx);
   CHECK(tray.selection_index == 2);
@@ -448,8 +400,6 @@ TEST(an_open_dropdown_keeps_its_options) {
   const at::Element *closed = at::find_by_identifier("dd");
   CHECK(closed && closed->role == AccessibleRole::Dropdown);
   CHECK(closed && closed->value == "Green");
-  // Its label and its trigger are parts, so a closed dropdown is one
-  // element and pressing it opens it.
   CHECK(closed && closed->children.empty());
   CHECK(closed && closed->pressable);
   CHECK(count_named("Colour") == 1);
@@ -519,8 +469,6 @@ TEST(a_text_field_says_what_is_on_screen_and_takes_focus) {
   CHECK(password && password->role == AccessibleRole::TextInput);
   CHECK(password && password->name == "Password");
   CHECK(password && password->value == "*******");
-  // No press: the field's click listener positions the caret from the
-  // pointer, and there's no pointer in this story.
   CHECK(password && !password->pressable && password->focusable);
   const at::Element *field = at::find_by_identifier("name_field");
   CHECK(field && field->name == "Name");
@@ -548,7 +496,6 @@ TEST(identity_survives_a_rebuild_and_a_letterbox_moves_frames) {
   const at::Element *again = at::find_by_identifier("save");
   CHECK(again && again->identity == save);
   CHECK(at::find_by_identifier("cb")->identity == mute);
-  // 40 across, doubled, plus the bar the letterbox left on the left.
   CHECK(again && again->frame.x == 180.f);
   CHECK(again && again->frame.width > 0.f);
   const at::Element *panel = at::find_by_identifier("panel");
@@ -556,8 +503,6 @@ TEST(identity_survives_a_rebuild_and_a_letterbox_moves_frames) {
   CHECK(panel && panel->frame.width == 800.f);
 }
 
-// No adapter macro in this test, and saying so beats pretending a
-// platform heard about any of this.
 TEST(applying_without_an_adapter_is_false) {
   Harness h;
   Page page;

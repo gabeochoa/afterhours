@@ -43,7 +43,6 @@
 //   AFTER_HOURS_ENABLE_RANDOM        seedable RandomEngine (see below)
 //   AFTER_HOURS_ENABLE_MACOS_ACCESSIBILITY
 //                                    macOS AT adapter in an app's own .mm
-//                                    (sokol on Metal has it already)
 // ---------------------------------------------------------------------------
 
 // Derived: backend selection. Define your backend macro before including

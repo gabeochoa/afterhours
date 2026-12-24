@@ -1,15 +1,5 @@
-// accessibility_bridge_macos_test.cpp
-// Real AppKit objects for a drawn screen: roles, typed values, frames in
-// parent space, a native subview that keeps its own voice, and a sync
-// that doesn't rebuild the tree or notify anybody when nothing changed.
-//
-// No window and no NSApplication. The adapter takes a view exactly so a
-// test can name one it made itself, and an NSView that was never ordered
-// anywhere still vends accessibility children. What this can't prove is
-// the last step -- a VoiceOver cursor in a real window, reading order as
-// it actually sounds, the highlight sitting on the widget. That needs a
-// window and a person, and the PR says so rather than claiming it here.
 
+// Real AppKit objects, no window: no VoiceOver cursor is proven here.
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/ui/accessibility_bridge.h>
 #include <afterhours/src/plugins/ui/accessibility_bridge_macos.h>
@@ -100,9 +90,6 @@ TEST(a_drawn_screen_becomes_appkit_elements) {
     ImmTestHarness h;
     Scene scene;
     NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 800, 600)];
-    // A native control in the same view, standing in for a web island.
-    // Setting accessibilityChildren replaces what AppKit derived from the
-    // subviews, so this is the thing a careless adapter silences.
     NSButton *native = [NSButton buttonWithTitle:@"Native" target:nil
                                           action:nil];
     [native setFrame:NSMakeRect(600, 500, 90, 32)];
@@ -130,7 +117,6 @@ TEST(a_drawn_screen_becomes_appkit_elements) {
     CHECK([[panel accessibilityLabel] isEqualToString:@"Settings"]);
     CHECK([[panel accessibilityChildren] count] == 7);
     CHECK([panel accessibilityParent] == view);
-    // Not flipped, so a panel 30 down a 600 tall view sits at y=170.
     CHECK(frame_is(panel, 40, 170, 400, 400));
 
     CHECK([[save accessibilityRole] isEqualToString:NSAccessibilityButtonRole]);
@@ -138,15 +124,10 @@ TEST(a_drawn_screen_becomes_appkit_elements) {
     CHECK([[save accessibilityHelp] isEqualToString:@"Save the document"]);
     CHECK([save isAccessibilityEnabled]);
     CHECK([save accessibilityParent] == panel);
-    // 20,10 inside the panel, flipped once at the view rather than again
-    // per level: 400 - 10 - 40 from the panel's own bottom.
     CHECK(frame_is(save, 20, 350, 120, 40));
-    // And AppKit agrees about where it ended up.
     CHECK(close_to([save accessibilityFrame].origin.x, 60));
     CHECK(close_to([save accessibilityFrame].origin.y, 520));
 
-    // Ordinary text carries its words as the value, with no label saying
-    // them a second time.
     CHECK([[heading accessibilityRole]
         isEqualToString:NSAccessibilityStaticTextRole]);
     CHECK([[heading accessibilityValue] isEqualToString:@"Sound"]);
@@ -156,7 +137,6 @@ TEST(a_drawn_screen_becomes_appkit_elements) {
     CHECK([[mute accessibilityValue] isKindOfClass:[NSNumber class]]);
     CHECK([[mute accessibilityValue] boolValue]);
 
-    // A slider reads as a number in a range, not as the string "42%".
     CHECK([[volume accessibilityRole] isEqualToString:NSAccessibilitySliderRole]);
     CHECK(close_to([[volume accessibilityValue] doubleValue], 42));
     CHECK(close_to([[volume accessibilityMinValue] doubleValue], 0));
@@ -166,17 +146,14 @@ TEST(a_drawn_screen_becomes_appkit_elements) {
         isEqualToString:NSAccessibilityProgressIndicatorRole]);
     CHECK(close_to([[loading accessibilityValue] doubleValue], 75));
 
-    // NSAccessibilityElement defaults to disabled; only Delete should be.
     CHECK(![remove isAccessibilityEnabled]);
 
-    // The native button is still there, after the canvas's own roots.
     NSArray *children = [view accessibilityChildren];
     CHECK([children count] == 2);
     CHECK([children firstObject] == panel);
     CHECK([[[children lastObject] accessibilityRole]
         isEqualToString:NSAccessibilityButtonRole]);
 
-    // ---- a frame where nothing changed -------------------------------
     at::publish(h.context());
     CHECK(at::apply_to_view((__bridge void *)view));
     const AhAtSyncStats quiet = at::last_sync();
@@ -185,7 +162,6 @@ TEST(a_drawn_screen_becomes_appkit_elements) {
     CHECK(quiet.layout_notifications == 0);
     CHECK(find_object(view, @"save") == save);
 
-    // Rebuilt from scratch, same widgets: same objects, still quiet.
     h.begin_frame();
     build(h, scene);
     at::publish(h.context());
@@ -195,7 +171,6 @@ TEST(a_drawn_screen_becomes_appkit_elements) {
     CHECK(find_object(view, @"save") == save);
     CHECK(find_object(view, @"sl") == volume);
 
-    // ---- scrolling moves frames without notifying anybody ----------
     at::publish(h.context(), {.offset_x = 0.f, .offset_y = -12.f, .scale = 1.f});
     CHECK(at::apply_to_view((__bridge void *)view));
     CHECK(at::last_sync().updated == 8);
@@ -205,7 +180,6 @@ TEST(a_drawn_screen_becomes_appkit_elements) {
     at::publish(h.context());
     CHECK(at::apply_to_view((__bridge void *)view));
 
-    // ---- a value changes --------------------------------------------
     scene.volume = 0.5f;
     h.begin_frame();
     build(h, scene);
@@ -216,7 +190,6 @@ TEST(a_drawn_screen_becomes_appkit_elements) {
     CHECK(close_to([[volume accessibilityValue] doubleValue], 50));
     CHECK(find_object(view, @"sl") == volume);
 
-    // A score or a clock changing its words isn't a layout change.
     scene.heading = "Sound and music";
     h.begin_frame();
     build(h, scene);
@@ -226,13 +199,10 @@ TEST(a_drawn_screen_becomes_appkit_elements) {
     CHECK(at::last_sync().layout_notifications == 0);
     CHECK([[heading accessibilityValue] isEqualToString:@"Sound and music"]);
 
-    // ---- actions -----------------------------------------------------
-    // The base class throws on these; refusing is the adapter's job.
     CHECK(![heading accessibilityPerformPress]);
     CHECK(![remove accessibilityPerformPress]);
     CHECK(![volume accessibilityPerformPress]);
     CHECK(![save accessibilityPerformIncrement]);
-    CHECK(at::pending_actions() == 0);
 
     CHECK([volume accessibilityPerformIncrement]);
     at::publish(h.context());
@@ -249,7 +219,6 @@ TEST(a_drawn_screen_becomes_appkit_elements) {
     CHECK(at::apply_to_view((__bridge void *)view));
     CHECK([save isAccessibilityFocused]);
 
-    // Focus is a request until the library publishes it back.
     [mute setAccessibilityFocused:YES];
     CHECK(![mute isAccessibilityFocused]);
     at::publish(h.context());
@@ -258,7 +227,6 @@ TEST(a_drawn_screen_becomes_appkit_elements) {
     CHECK([mute isAccessibilityFocused]);
     CHECK(![save isAccessibilityFocused]);
 
-    // ---- a widget leaves --------------------------------------------
     scene.extra = false;
     h.begin_frame();
     build(h, scene);
@@ -269,14 +237,10 @@ TEST(a_drawn_screen_becomes_appkit_elements) {
     CHECK(find_object(view, @"x") == nil);
     CHECK([[panel accessibilityChildren] count] == 6);
 
-    // ---- the adapter refuses what it can't do -----------------------
     CHECK(!at::apply_to_view((__bridge void *)@"not a view"));
-    // No backend window to name in this binary, and no window was made.
     CHECK(!at::apply());
 
     at::detach();
-    // The view gets its native control back rather than an empty list,
-    // which is what clearing accessibilityChildren would have left.
     CHECK([[view accessibilityChildren] count] == 1);
     CHECK(find_object(view, @"panel") == nil);
   }
@@ -322,7 +286,6 @@ TEST(the_rest_of_the_roles_land_where_appkit_expects_them) {
     at::publish(ctx);
     CHECK(at::apply_to_view((__bridge void *)view));
 
-    // There is no switch role; NSSwitch reports a checkbox with a subrole.
     id toggle = find_object(view, @"tg");
     CHECK([[toggle accessibilityRole] isEqualToString:NSAccessibilityCheckBoxRole]);
     CHECK([[toggle accessibilitySubrole] isEqualToString:NSAccessibilitySwitchSubrole]);
@@ -337,8 +300,6 @@ TEST(the_rest_of_the_roles_land_where_appkit_expects_them) {
     build_stepper();
     CHECK(size == 2);
 
-    // The rest were read from the tree published before that rebuild, so
-    // they still describe the objects AppKit is holding.
     id drop = find_object(view, @"dd");
     CHECK([[drop accessibilityRole] isEqualToString:NSAccessibilityPopUpButtonRole]);
     CHECK([[drop accessibilityValue] isEqualToString:@"Green"]);

@@ -36,9 +36,8 @@ before `sapp_run` reaches its init callback) and treat the result as borrowed:
 sokol owns the window. On the raylib backend there is no equivalent afterhours
 accessor — `raylib::GetWindowHandle()` is raylib's, and `src/gestures_macos.h` already
 warns not to assume what it hands back on macOS. The accessibility adapter
-is the one library bridge that takes a window from either backend, and it
-checks the kind of thing it was handed before believing it; a bridge that
-can't check is still a sokol-backend bridge, and should say so in its header.
+takes a window from either backend because it checks the kind first; a
+bridge that can't check should say it's sokol-only.
 
 ### Waking the frame loop from a native callback
 
