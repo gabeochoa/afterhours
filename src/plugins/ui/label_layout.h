@@ -956,6 +956,23 @@ static inline LabelLayout layout_label(FontManager &fonts,
   return out;
 }
 
+// Explicit override, else auto-contrast, else theme font; disabled in each.
+// Shared by RenderImm and RenderBatched, which had identical copies.
+// Disabled text darkens by 0.5 while disabled backgrounds use
+// Theme::disabled_variant -- kept as-is, see todo.md D14b.
+inline Color resolve_label_color(const HasLabel &hasLabel, const Theme &theme) {
+  if (hasLabel.explicit_text_color.has_value()) {
+    const Color c = hasLabel.explicit_text_color.value();
+    return hasLabel.is_disabled ? colors::darken(c, 0.5f) : c;
+  }
+  if (hasLabel.background_hint.has_value()) {
+    const Color c = colors::auto_text_color(hasLabel.background_hint.value(),
+                                            theme.font, theme.darkfont);
+    return hasLabel.is_disabled ? colors::darken(c, 0.5f) : c;
+  }
+  return theme.from_usage(Theme::Usage::Font, hasLabel.is_disabled);
+}
+
 // The box a widget's text is laid out in: where its ancestors, scroll
 // and modifiers put it on screen, with the caller's text offset applied.
 // Rotation rides along separately, because an axis-aligned rect cannot

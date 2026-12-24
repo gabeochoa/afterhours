@@ -29,6 +29,7 @@
 #include "components.h"
 #include "context.h"
 #include "label_layout.h"
+#include "prepared_text.h"
 #include "fmt/format.h"
 #include "render_primitives.h"
 #include "systems.h"
@@ -634,22 +635,6 @@ inline void register_label_for_testing(const Entity &entity,
 }
 #endif
 
-// Explicit override, else auto-contrast, else theme font; disabled in each.
-// Shared by RenderImm and RenderBatched, which had identical copies.
-// Disabled text darkens by 0.5 while disabled backgrounds use
-// Theme::disabled_variant -- kept as-is, see todo.md D14b.
-inline Color resolve_label_color(const HasLabel &hasLabel, const Theme &theme) {
-  if (hasLabel.explicit_text_color.has_value()) {
-    const Color c = hasLabel.explicit_text_color.value();
-    return hasLabel.is_disabled ? colors::darken(c, 0.5f) : c;
-  }
-  if (hasLabel.background_hint.has_value()) {
-    const Color c = colors::auto_text_color(hasLabel.background_hint.value(),
-                                            theme.font, theme.darkfont);
-    return hasLabel.is_disabled ? colors::darken(c, 0.5f) : c;
-  }
-  return theme.from_usage(Theme::Usage::Font, hasLabel.is_disabled);
-}
 } // namespace detail
 
 // Public wrap-aware text measurement. Returns the {width, height, line_count}
@@ -887,7 +872,99 @@ inline void collect_label_layout(RenderCommandBuffer &buffer,
   }
 }
 
+
 } // namespace detail
+
+/// Draw a prepared layout with its box's top left at `origin`, without
+/// laying anything out again. The glyphs land where the layout put
+/// them, which is where a label would have drawn them, because it's the
+/// same layout -- the only difference is when it ran.
+///
+/// Nothing clips this to the prepared box. A label gets an own-box
+/// scissor from the renderer that owns its widget, and a stored layout
+/// has no widget, so an over-wide line draws past its box the way its
+/// rects say it does. Scissor it yourself if that's wrong for the
+/// surface. A stale layout still draws, in faces that may have moved;
+/// check stale() or go through PreparedTextCache, which does.
+inline void draw_prepared_text(FontManager &fonts, const PreparedText &text,
+                               Vector2Type origin,
+                               const std::optional<TextStroke> &stroke =
+                                   std::nullopt,
+                               float rotation = 0.f, float rot_center_x = 0.f,
+                               float rot_center_y = 0.f) {
+  const float center_x = rot_center_x != 0.f || rot_center_y != 0.f
+                             ? rot_center_x
+                             : origin.x + text.box.width * 0.5f;
+  const float center_y = rot_center_x != 0.f || rot_center_y != 0.f
+                             ? rot_center_y
+                             : origin.y + text.box.height * 0.5f;
+  for (const PreparedTextLine &line : text.lines) {
+    if (!line.drawn)
+      continue;
+    for (const PreparedTextRun &run : line.runs) {
+      const RectangleType rect{origin.x + run.rect.x, origin.y + run.rect.y,
+                               run.rect.width, run.rect.height};
+      if (run.object()) {
+        if (const auto tex = inline_object_texture(*run.span.object))
+          texture_manager::draw_texture_pro(
+              tex->texture, tex->source,
+              {rect.x + rect.width,
+               rect.y + (text.line_height + text.font_size) * 0.5f,
+               rect.width, text.font_size},
+              Vector2Type{rect.width, text.font_size}, 0.f, run.span.color);
+        continue;
+      }
+      if (run.text.empty())
+        continue;
+      text_effect::draw_layers(
+          fonts.get_font(run.font_name), run.text,
+          {origin.x + run.glyph.x, origin.y + run.glyph.y}, text.font_size,
+          text.spacing, run.span.color, stroke, run.effects, rotation,
+          center_x, center_y);
+    }
+  }
+}
+
+/// The batched half: the same runs as commands, at the layer and entity
+/// the caller is painting for. The rect a run hands over is its glyphs'
+/// own box read left, exactly as collect_label_layout does, so the
+/// executor lands them where the layout put them.
+inline void collect_prepared_text(RenderCommandBuffer &buffer,
+                                  const PreparedText &text, Vector2Type origin,
+                                  int layer, EntityID entity_id = -1,
+                                  const std::optional<TextStroke> &stroke =
+                                      std::nullopt,
+                                  float rotation = 0.f,
+                                  float rot_center_x = 0.f,
+                                  float rot_center_y = 0.f) {
+  for (const PreparedTextLine &line : text.lines) {
+    if (!line.drawn)
+      continue;
+    for (const PreparedTextRun &run : line.runs) {
+      const RectangleType rect{origin.x + run.rect.x, origin.y + run.rect.y,
+                               run.rect.width, run.rect.height};
+      if (run.object()) {
+        if (const auto tex = inline_object_texture(*run.span.object))
+          buffer.add_image(
+              {rect.x + rect.width,
+               rect.y + (text.line_height + text.font_size) * 0.5f,
+               rect.width, text.font_size},
+              tex->source, tex->texture, run.span.color, layer, entity_id, -1,
+              rotation, rot_center_x, rot_center_y);
+        continue;
+      }
+      if (run.text.empty())
+        continue;
+      buffer.add_text(
+          RectangleType{origin.x + run.glyph.x, origin.y + run.glyph.y,
+                        run.rect.width, run.measured_height},
+          run.text, run.font_name, text.font_size, run.span.color,
+          TextAlignment::Left, layer, entity_id, stroke, std::nullopt,
+          rotation, rot_center_x, rot_center_y, text.spacing - 1.f,
+          run.effects);
+    }
+  }
+}
 
 static inline bool draw_text_in_rect(
     const ui::FontManager &fm, const std::string &text, RectangleType rect,
