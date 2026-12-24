@@ -24,21 +24,16 @@ struct Options {
     bool sample_process = true;
     double spike_threshold_ms = 0;
     std::size_t spike_capacity = 4;
-    // ThreadCpu where a threshold has to mean something on a busy
-    // box; start() refuses it where the platform has no such clock
-    // rather than handing back wall numbers under a CPU name.
+    // start() refuses ThreadCpu without platform clock.
     ClockKind clock = ClockKind::Wall;
 };
 struct SystemSample {
     std::string name;
     SystemPhase phase = SystemPhase::Update;
-    // Who opened it, and how deep. The same zone under layout and
-    // under the renderer is two rows, because it is two costs.
     std::string parent;
     int depth = 0;
     double total_ms = 0;
-    // Inclusive total above, and what is left when every scope opened
-    // inside it is taken back out. Sum self, never total.
+    // Sum self, never inclusive total.
     double self_total_ms = 0;
     double last_frame_ms = 0;
     double last_frame_self_ms = 0;
@@ -67,9 +62,7 @@ struct Snapshot {
     std::uint64_t dropped_system_samples = 0;
     double fps = 0, average_frame_ms = 0, p50_ms = 0, p95_ms = 0, p99_ms = 0;
     std::optional<double> cpu_percent, resident_mb;
-    // What every ms in here is. Frame times included: a thread-CPU
-    // collector's end_frame() measures CPU granted, so its fps is
-    // arithmetic on that and not a present rate.
+    // Thread-CPU fps is arithmetic, not present rate.
     ClockKind clock = ClockKind::Wall;
 };
 
@@ -134,12 +127,7 @@ inline std::string snapshot_to_collapsed(const Snapshot &snapshot) {
                 if (c == ';' || c == '\n' || c == '\r') c = '_';
             return name;
         };
-        // Self time, or a flamegraph counts a zone once as itself and
-        // again inside its system. A hand-built snapshot with totals
-        // and no self times keeps the old reading, which is what its
-        // author meant. One parent deep: a sample names who opened
-        // it, not the whole chain, so a zone inside a zone inside a
-        // system folds under its zone.
+        // Self time; hand-built totals-only kept. One parent deep.
         const double ms = sample.self_total_ms > 0 ? sample.self_total_ms
                           : sample.parent.empty()  ? sample.total_ms
                                                    : 0;
@@ -437,26 +425,11 @@ inline Collector &default_collector() {
     return collector;
 }
 
-class ScopedZone {
+class ScopedZone : public ZoneScope {
  public:
-#if AFTERHOURS_ENABLE_PROFILING
-    explicit ScopedZone(std::string_view name, SystemPhase phase = SystemPhase::Update)
-        : timing_(name, phase) {}
-    ScopedZone(const ScopedZone &) = delete;
-    ScopedZone &operator=(const ScopedZone &) = delete;
-    ScopedZone(ScopedZone &&) = delete;
-    ScopedZone &operator=(ScopedZone &&) = delete;
-    ~ScopedZone() = default;
- private:
-    detail::TimingScope timing_;
-#else
-    explicit ScopedZone(std::string_view, SystemPhase = SystemPhase::Update) {}
-    ScopedZone(const ScopedZone &) = delete;
-    ScopedZone &operator=(const ScopedZone &) = delete;
-    ScopedZone(ScopedZone &&) = delete;
-    ScopedZone &operator=(ScopedZone &&) = delete;
-    ~ScopedZone() = default;
-#endif
+    explicit ScopedZone(std::string_view name,
+                        SystemPhase phase = SystemPhase::Update)
+        : ZoneScope(name, phase) {}
 };
 
 }

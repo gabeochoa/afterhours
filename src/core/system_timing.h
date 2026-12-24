@@ -28,23 +28,9 @@ inline const char *running_system() { return detail::running_system(); }
 
 namespace profiling {
 
-// Which clock a collector's numbers are in. Wall is what a person
-// waits through, present and GPU included. Thread CPU is the CPU
-// this thread was actually given, so being descheduled costs nothing
-// and a neighbour's build cannot move the reading: Hanabi measured
-// the same fixture at 4.5ms in its best wall bucket and 10.6ms at its
-// median, and an A/B came out with the faster binary 50% slower, so
-// no threshold built on wall zones can gate anything on a contended
-// laptop. Neither replaces the other, and a snapshot says which one
-// it is rather than leaving a gate to guess.
+// Wall = waited (GPU incl.); ThreadCpu = CPU granted (threshold clock).
 enum struct ClockKind { Wall, ThreadCpu };
 
-// CPU this thread was actually given, so being descheduled costs
-// nothing and a neighbour's build can't move the reading. Wall clock
-// keeps the other meaning: what a person waits through. Here rather
-// than beside the process metrics because the timing scope below is
-// its other reader, and one clock with two spellings is two clocks
-// the first time one of them is fixed.
 inline std::optional<double> thread_cpu_seconds() {
 #if defined(__APPLE__) || defined(__linux__)
     timespec ts{};
@@ -69,10 +55,6 @@ namespace afterhours {
 namespace profiling::detail {
 using Clock = std::chrono::steady_clock;
 
-// One finished scope, in the receiving collector's clock. `ms` is
-// inclusive and `self_ms` has every scope opened inside it taken
-// back out, because a flat name-and-phase table double counts a zone
-// inside a system and then invites somebody to sum it.
 struct Sample {
     std::string_view name;
     SystemPhase phase;
@@ -112,14 +94,7 @@ inline void unsubscribe(std::uint64_t token) {
     }
 }
 
-// A system, or a zone inside one. Scopes nest the way C++ scopes do
-// and are expected to: the parent is whoever was open, its children
-// hand their time back to it, and a scope kept alive past its parent
-// has no parent left to hand anything to.
-//
-// Only the clocks somebody subscribed for are read. With no
-// collectors an open scope is one thread-local test, which is what
-// lets the library place zones inside a frame and leave them there.
+// Nest as C++ scopes; only subscribed clocks read, none = one test.
 struct TimingScope {
     std::array<std::uint64_t, 8> tokens{};
     Clock::time_point wall_start{};
@@ -140,9 +115,7 @@ struct TimingScope {
         return scope;
     }
 
-    // `inherit_phase` is for the library's own zones: text wrapping
-    // is update work when layout calls it and render work when the
-    // renderer does, and the call site cannot know which.
+    // Library zones take caller phase.
     TimingScope(std::string_view label, SystemPhase p,
                 bool inherit_phase = false)
         : name(label), phase(p) {
@@ -204,10 +177,7 @@ struct TimingScope {
 #endif
 
 namespace afterhours::profiling {
-// A zone whose end is not a brace, for the renderers: command build
-// hands variables to draw, so the two cannot each be a block without
-// restructuring both around the profiler. finish() is the end;
-// destruction without it ends it too.
+// Zone ended by finish(), not brace (renderers hand variables over).
 class ZoneScope {
  public:
   ZoneScope(std::string_view name, SystemPhase phase)
@@ -235,10 +205,7 @@ class ZoneScope {
 };
 } // namespace afterhours::profiling
 
-// Here rather than in profiling.h so the library can place its own
-// zones without every UI header including the collector. The phase
-// is inherited from whoever is open; a zone opened outside a system
-// is update work.
+// Here so UI need not include collector; phase inherited, else Update.
 #if AFTERHOURS_ENABLE_PROFILING
 #define AFTERHOURS_PROFILE_ZONE(name) \
     const auto afterhours_zone_##__LINE__ = \

@@ -90,10 +90,7 @@ public:
     }
 
     cache_misses_++;
-    // The miss only: a zone around a hash lookup would cost more than
-    // the lookup and call the collector's own map text measurement.
-    // Calls on this row are misses, and the cache's hit rate is
-    // already a number of its own.
+    // Miss only; calls are misses.
     AFTERHOURS_PROFILE_ZONE("ui.text_measure");
     Vector2Type size = measure_fn_(text, font_name, font_size, spacing);
     if (cache.put(key, size))

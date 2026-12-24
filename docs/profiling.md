@@ -7,53 +7,28 @@ milliseconds in the collector's clock, not simulation dt. Multiple managers can 
 
 ## Which clock
 
-`Options::clock` is `ClockKind::Wall` by default: what a person waits through, present
-and GPU included. `ClockKind::ThreadCpu` is the CPU this thread was actually given, so
-being descheduled costs nothing and a neighbour's build cannot move the reading — the
-clock to put a threshold on, because the same fixture can read 4.5ms in its best wall
-bucket and 10.6ms at its median on a contended laptop. Systems, zones, and `end_frame()`
-all follow the choice, two collectors in different clocks can record the same frame, and
-only the clocks somebody subscribed for are read. `start()` returns false for thread CPU
-where the platform has no such clock (it is `CLOCK_THREAD_CPUTIME_ID`, so macOS and Linux
-today) rather than handing back wall numbers under a CPU name. `Snapshot::clock` and
-`dump_profile --json`'s `"clock"` say which one a snapshot is in; a thread-CPU frame time
-is CPU granted, so its fps is arithmetic on that and not a present rate, and GPU time is
-not in it at all. `profiling::thread_cpu_seconds()` is the clock itself.
+`Options::clock`: `Wall` (default; present/GPU included) or `ThreadCpu`
+(CPU granted this thread; descheduling free, so use it for thresholds).
+Systems, zones, and `end_frame()` follow it; collectors in different clocks
+can share a frame, and only subscribed clocks are read. `start()` returns
+false for thread CPU without `CLOCK_THREAD_CPUTIME_ID` (macOS/Linux today).
+`Snapshot::clock` / JSON `"clock"` name it; thread-CPU fps is not a present
+rate and excludes GPU. `profiling::thread_cpu_seconds()` is the clock.
 
 ## Scoped zones
 
-Any code can open a nested zone with
-`AFTERHOURS_PROFILE_ZONE("name")` (or `profiling::ScopedZone zone{name};`),
-optionally with a `SystemPhase`. The macro inherits the phase of whoever is
-open, because text wrapping is update work when layout calls it and render
-work when the renderer does; `ScopedZone` keeps the phase it was given. At
-destruction the zone's milliseconds are delivered to every subscribed
-`Collector` in that collector's clock, exactly like a system sample. Scopes
-nest the way C++ scopes do and are expected to: a row carries `parent` and
-`depth`, an inclusive `total_ms`, and `self_total_ms` with every scope opened
-inside it taken back out, so self sums to the scoped work and total does not.
-The same zone under two parents is two rows. With no collector recording a
-zone is one thread-local test, and with profiling compiled out the macro and
-class are inert no-ops, so zone calls need no `#if` at their call sites.
-`AFTERHOURS_PROFILE_COUNTER` already covers spot values; zones are for whole
-blocks of work.
+`AFTERHOURS_PROFILE_ZONE("name")` inherits the open phase; `ScopedZone` keeps
+its given phase. Rows carry `parent`, `depth`, inclusive `total_ms`, and
+`self_total_ms`; same zone under two parents is two rows. No collector: one
+thread-local test. Compiled out: no-ops, no `#if` needed.
 
-The library places its own, because a consumer who wants to know whether a
-frame went on layout or on text has nowhere to put one: `ui.layout` with
-`prepare`, `standalone`, `parents`, `children`, `violations`, `relative`,
-and `bounds` inside it (`ui.layout.subtree` for a scoped re-layout),
-`ui.text_measure`, `ui.text_wrap`, `ui.hit_resolution`, and
-`ui.render_command_build` and `ui.render_draw` in both renderers.
-`ui.text_measure` is a cache miss only — a zone around a hash lookup would
-cost more than the lookup and call the collector's own map text measurement —
-so its calls are misses and the cache's hit rate stays the other number.
-`ui.text_wrap` is the one wrapping primitive, so memo hits never reach it.
-The immediate renderer's command build is its sort and the paints prepared
-against it, since its commands were queued one widget at a time while the app
-built its UI; the batched renderer builds a real buffer and its row says so.
-Recording is not free where a zone is small and frequent: a text-heavy frame
-opens a scope per wrap and per measure miss, each a clock read and a map
-lookup, so compare a recording run with a recording run.
+Library zones: `ui.layout` (`prepare`, `standalone`, `parents`, `children`,
+`violations`, `relative`, `bounds`; `ui.layout.subtree` scoped),
+`ui.text_measure` (cache misses only), `ui.text_wrap` (memo hits excluded),
+`ui.hit_resolution`, `ui.render_command_build`, `ui.render_draw` (immediate
+build is its sort/prepared paints; batched builds a buffer). Recording small
+frequent zones costs a clock read and map lookup each: compare recording runs
+with recording runs.
 
 ## Collection contract
 

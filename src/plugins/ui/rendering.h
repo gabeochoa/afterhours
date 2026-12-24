@@ -2520,11 +2520,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
                                      UIContext<InputAction> &context,
                                      FontManager &font_manager,
                                      float) override {
-    // Command build here is the sort and the paints prepared against
-    // it: the commands themselves were queued one widget at a time
-    // while the app built its UI, where no zone can bracket them
-    // without charging every widget a scope. The batched renderer
-    // below builds a real buffer, and its row says so.
+    // Imm build = sort+prepared paints (commands queued during UI build).
     profiling::ZoneScope build_zone("ui.render_command_build",
                                     SystemPhase::Render);
     text_effect::begin_frame();

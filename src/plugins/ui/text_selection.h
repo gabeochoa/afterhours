@@ -185,8 +185,6 @@ template <typename MeasureRangeFn>
 static inline std::vector<WrappedLine>
 wrap_ranges(const std::string &text, float max_width,
             MeasureRangeFn &&measure_range) {
-  // The one wrapping primitive, so plain, styled, and editable text
-  // answer together; memo hits above it never reach here.
   AFTERHOURS_PROFILE_ZONE("ui.text_wrap");
   std::vector<WrappedLine> lines;
   size_t source_begin = 0;

@@ -1,10 +1,3 @@
-// A clock a gate can use, and zones where the library's own work is.
-//
-// The clock case is a sleep: wall time has to see it and thread CPU
-// must not, in the same frame and the same zone, or one of the two
-// collectors is lying about which clock it is. The zone case runs a
-// real UI frame -- layout, text, hit resolution, both renderers --
-// because a zone no library code reaches is a name in a header.
 #define AFTERHOURS_ENABLE_PROFILING 1
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/e2e_testing/perf_commands.h>
@@ -64,8 +57,6 @@ TEST(a_sleep_costs_wall_time_and_no_thread_cpu) {
   CHECK(wall_sleep && cpu_sleep && cpu_burn);
   if (!wall_sleep || !cpu_sleep || !cpu_burn) return;
   CHECK(wall_sleep->total_ms >= 30);
-  // Descheduled is not work. Generous, because a loaded box still
-  // grants the wakeup, and nowhere near the sleep.
   CHECK(cpu_sleep->total_ms < 10);
   CHECK(cpu_burn->total_ms > 0);
   CHECK(wall_snapshot.frame_ms.front() >= 30);
@@ -103,8 +94,6 @@ TEST(self_time_is_what_is_left_after_the_children) {
   CHECK(outer->self_total_ms < outer->total_ms - 5);
   CHECK(outer->self_total_ms > 0);
   CHECK(outer->frame_self_history.size() == 1);
-  // Summing self is the frame's scoped work; summing total would
-  // count the inner sleep three times.
   double self = 0;
   for (const auto &sample : snapshot.systems) self += sample.self_total_ms;
   CHECK(self <= outer->total_ms + 1);
