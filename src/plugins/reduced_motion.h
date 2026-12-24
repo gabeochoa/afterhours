@@ -1,17 +1,5 @@
 #pragma once
 
-// The OS accessibility display settings, for seeding an app's own options
-// on first run and re-reading them when the window comes back. Read-only
-// and safe to call before any window exists; nothing is cached.
-//
-// macOS reads NSWorkspace through the Objective-C runtime C API, following
-// gestures_macos.h: header-only, so no .mm is forced on consumers. Windows
-// asks SystemParametersInfo and the Personalize registry key. Linux reads
-// GNOME's documented keys through gsettings and answers "do not know" on a
-// desktop that does not have them. The *_known() forms carry that
-// distinction; the plain bools answer false for unknown, so callers must
-// only seed when the app has no stored value yet.
-
 #include "os_queries.h"
 
 namespace afterhours {
@@ -21,8 +9,7 @@ inline std::optional<bool> reduced_motion_known() {
 #if defined(__APPLE__)
   return detail::mac_workspace_bool("accessibilityDisplayShouldReduceMotion");
 #elif defined(_WIN32)
-  // SPI_GETCLIENTAREAANIMATION: the "animation effects" switch.
-  const auto animation = detail::win_spi_bool(0x1042);
+  const auto animation = detail::win_spi_bool(0x1042) /* SPI_GETCLIENTAREAANIMATION */;
   return animation ? std::optional<bool>(!*animation) : std::nullopt;
 #elif defined(__linux__)
   const auto animation =
@@ -61,8 +48,7 @@ inline std::optional<bool> increase_contrast_known() {
     unsigned flags;
     wchar_t *scheme;
   } hc{sizeof(HighContrast), 0, nullptr};
-  // SPI_GETHIGHCONTRAST, HCF_HIGHCONTRASTON
-  return SystemParametersInfoW(0x0042, sizeof(hc), &hc, 0)
+  return SystemParametersInfoW(0x0042 /* SPI_GETHIGHCONTRAST */, sizeof(hc), &hc, 0)
              ? std::optional<bool>((hc.flags & 0x1) != 0)
              : std::nullopt;
 #elif defined(__linux__)
@@ -88,10 +74,6 @@ inline Accessibility accessibility() {
           increase_contrast_known()};
 }
 
-// The settings change in System Settings while the app is in the
-// background, which is exactly when the user went to change them. Call
-// with the window's focus each frame; returns true once, on the gain that
-// brought different answers, so the app re-seeds what it did not store.
 inline bool refresh_accessibility_on_focus(bool focused, bool &was_focused,
                                            Accessibility &cache) {
   const bool gained = focused && !was_focused;

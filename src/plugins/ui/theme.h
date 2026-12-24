@@ -420,17 +420,12 @@ struct Theme {
 
   Color subtle_border() const {
     if (border_muted && !high_contrast) return *border_muted;
-    // A 16% mix is a suggestion of a border; high contrast asks for one.
     return high_contrast ? control_border(surface)
                          : colors::mix(surface,
                                        colors::auto_text_color(surface, font, darkfont),
                                        0.16f);
   }
 
-  // OS accessibility switches (os::accessibility()). Flags alone would be
-  // a promise the renderer does not keep, so applying them moves the
-  // colours: transparency becomes opaque, text and focus are pushed to a
-  // measured contrast against the surfaces they sit on.
   bool reduce_transparency = false;
   bool high_contrast = false;
 

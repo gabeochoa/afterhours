@@ -1,17 +1,5 @@
 #pragma once
 
-// The platform calls behind appearance.h and reduced_motion.h, in one
-// place so Windows and Linux are not each implemented twice.
-//
-// Windows is declared, not included: <windows.h> in a header-only library
-// leaks its macros into every consumer TU that wanted a bool. The three
-// calls used here are stable user32/advapi32 exports.
-//
-// Linux has no one API. GNOME's settings are the ones with a stable,
-// documented key for each question, read through gsettings; no gsettings,
-// no key, or a desktop that is not GNOME answers "do not know" rather than
-// a guessed false, and callers only seed from an answer. Nothing is cached:
-// re-reading on focus is the point.
 
 #include <cstdio>
 #include <optional>
@@ -35,6 +23,7 @@ __declspec(dllimport) long __stdcall RegGetValueW(
 }
 #endif
 
+// Windows declared, not included: <windows.h> leaks macros into consumers.
 namespace afterhours {
 namespace os {
 namespace detail {
@@ -82,7 +71,7 @@ inline std::optional<bool> win_spi_bool(unsigned action) {
 }
 #elif defined(__linux__)
 inline std::optional<std::string> gsettings_get(const char *schema_key) {
-  // schema_key is always one of our literals, never caller text.
+  // schema_key is always our literal, never caller text.
   std::string command = "gsettings get ";
   command += schema_key;
   command += " 2>/dev/null";

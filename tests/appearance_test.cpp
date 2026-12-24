@@ -29,13 +29,7 @@ int main() {
         "dark_mode_enabled agrees with appearance");
 #if defined(__APPLE__)
   check(first != Appearance::Unknown, "macOS always resolves light or dark");
-#elif defined(_WIN32) || defined(__linux__)
-  // A registry key / GNOME key may genuinely be absent; Unknown is the
-  // honest answer there, never a guessed Light.
-  check(first == Appearance::Unknown || first == Appearance::Light ||
-            first == Appearance::Dark,
-        "windows/linux answer or say unknown");
-#else
+#elif !defined(_WIN32) && !defined(__linux__)
   check(first == Appearance::Unknown,
         "unsupported platforms report unknown appearance");
 #endif
