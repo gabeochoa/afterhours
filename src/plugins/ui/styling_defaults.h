@@ -86,6 +86,7 @@ enum struct ComponentType {
   Dropdown,
   Pagination,
   NavigationBar,
+  Breadcrumbs,
   CheckboxGroup,
   Image,
   Separator,

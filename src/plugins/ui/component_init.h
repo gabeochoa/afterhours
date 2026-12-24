@@ -193,6 +193,7 @@ inline AccessibleRole default_accessible_role(ComponentType type) {
   case ComponentType::CircularProgress: return AccessibleRole::ProgressBar;
   case ComponentType::Image: return AccessibleRole::Image;
   case ComponentType::SegmentedControl: return AccessibleRole::Tab;
+  case ComponentType::Breadcrumbs: return AccessibleRole::Group;
   case ComponentType::ButtonGroup:
   case ComponentType::Div:
   case ComponentType::Pagination:
