@@ -35,8 +35,6 @@ void one_frame(ImmTestHarness &h, const std::function<void()> &emit) {
   h.layout_only();
 }
 
-// pressed() reads last_action; Shift is a held key, so that half goes
-// through the injector the way text_area_test does it.
 void press_enter(ImmTestHarness &h, const std::function<void()> &emit,
                  bool shift = false) {
   testing::input_injector::reset_all();
@@ -154,10 +152,6 @@ TEST(text_area_on_submit_fires_without_newline) {
   CHECK(!submitted);
 }
 
-
-// hanabi #45 remainder: with_on_submit landed, but the result-style read
-// didn't, so Enter was only visible to a callback or to whoever dug
-// IsSubmittable off the entity.
 TEST(text_input_result_keeps_changed_and_submitted_apart) {
   ImmTestHarness h;
   std::string text = "hi";
@@ -177,8 +171,6 @@ TEST(text_input_result_keeps_changed_and_submitted_apart) {
   if (!field) return;
   h.context().set_focus(field->id);
 
-  // Enter on its own submits and changes nothing. The bool has to stay
-  // false here: existing callers read it as "the text changed".
   press_enter(h, emit);
   CHECK(last.submitted);
   CHECK(!last.changed);
@@ -187,7 +179,6 @@ TEST(text_input_result_keeps_changed_and_submitted_apart) {
   one_frame(h, emit);
   CHECK(!last.submitted && !last.changed && !last.as_bool);
 
-  // A typed character is the mirror image.
   testing::test_input::detail::test_mode = true;
   testing::test_input::reset_all();
   testing::test_input::push_text("!");
@@ -199,7 +190,6 @@ TEST(text_input_result_keeps_changed_and_submitted_apart) {
   one_frame(h, emit);
   CHECK(!last.changed && !last.as_bool && !last.submitted);
 
-  // Both in one frame, because a fast typist really does that.
   testing::test_input::detail::test_mode = true;
   testing::test_input::push_text("?");
   press_enter(h, emit);
@@ -212,7 +202,6 @@ TEST(text_input_result_keeps_changed_and_submitted_apart) {
 }
 
 namespace {
-// One focused text area, driven frame by frame by the caller.
 struct AreaProbe {
   ImmTestHarness h;
   std::string text = "ab";
@@ -238,8 +227,6 @@ struct AreaProbe {
 };
 } // namespace
 
-// submitted() mirrors on_submit, so it inherits the area's Enter rules
-// instead of inventing a Cmd/Ctrl+Enter the callback doesn't have.
 TEST(text_area_result_follows_its_enter_rules) {
   {
     AreaProbe plain{ComponentConfig{}};
@@ -283,8 +270,6 @@ TEST(other_widgets_report_neither_text_fact) {
   h.begin_frame();
   auto box = imm::div(h.context(), mk(h.root(), 0),
                       ComponentConfig{}.with_size({pixels(100), pixels(40)}));
-  // A div's bool is true and still means whatever it always meant. It
-  // hasn't changed text, and it certainly hasn't submitted any.
   CHECK(static_cast<bool>(box));
   CHECK(!box.changed());
   CHECK(!box.submitted());

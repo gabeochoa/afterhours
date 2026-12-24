@@ -99,13 +99,7 @@ inline Vector2Type field_local_point(const UIComponent &cmp,
 ///                          .with_submit_on_enter());
 /// if (res.submitted()) { /* send draft, with live state in scope */ }
 /// ```
-/// submitted() mirrors with_on_submit exactly, so it inherits this
-/// widget's Enter rules rather than inventing its own: by default Enter
-/// breaks the line and nothing submits, with_submit_on_enter() submits on
-/// Enter and breaks on Shift+Enter, and with_single_line() submits on
-/// both. There is no Cmd/Ctrl+Enter submit to report, because on_submit
-/// doesn't have one either. The bool and changed() still mean the text
-/// changed, so a Shift+Enter newline reports changed, not submitted.
+/// submitted() mirrors with_on_submit Enter rules exactly (no Cmd/Ctrl+Enter).
 ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
                         std::string &text,
                         ComponentConfig config = ComponentConfig()) {

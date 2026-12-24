@@ -32,10 +32,7 @@ struct ElementResult {
 
   ElementResult(Entity &ent) : result(true), element(ent) {}
 
-  // A text field's two facts, kept apart. The bool stays what it has always
-  // been for these widgets -- the text changed during this call -- because
-  // folding submit into it would make every existing `if (text_input(...))`
-  // start firing on Enter as well.
+  // Bool stays text-changed; submit kept apart.
   static ElementResult for_text_field(Entity &ref, bool changed,
                                       bool submitted) {
     ElementResult out{changed, ref};
@@ -46,11 +43,7 @@ struct ElementResult {
 
   operator bool() const { return result; }
 
-  // Text fields only; every other widget leaves both false and keeps its own
-  // meaning for the bool above, so a div that reports true hasn't "changed".
-  // submitted() is this call's submit and nothing stickier: text_input and
-  // text_area clear IsSubmittable at the top of the widget call, set it in
-  // the branch that fires on_submit, and copy it here on the way out.
+  // Text fields only (others false); submitted is this call only.
   bool changed() const { return text_changed; }
   bool submitted() const { return text_submitted; }
   EntityID id() const { return element.id; }
