@@ -504,14 +504,7 @@ ElementResult pagination(HasUIContext auto &ctx, EntityParent ep_pair,
 }
 
 
-
-// ---------------------------------------------------------------------------
-// Value motion, shared by the two progress widgets
-// ---------------------------------------------------------------------------
-
-// The track a progress widget owns. It is deliberately not in HasTracks:
-// AdvanceTracks would advance it as well as the build pass, and the bar
-// would run at twice the speed in an app that includes ui_motion.
+// Not in HasTracks: AdvanceTracks would double-advance it.
 struct HasValueMotionState : BaseComponent {
   motion::AnimatedValue<float> displayed;
   float phase = 0.f; // indeterminate sweep, 0..1
@@ -519,16 +512,10 @@ struct HasValueMotionState : BaseComponent {
 };
 
 namespace detail {
-// Motion time, not wall time: pause, time_scale and the hitch ceiling all
-// apply, exactly as they do to AdvanceTracks.
 inline float widget_dt(float dt) {
   return std::isfinite(dt) ? motion::scaled_dt(std::max(dt, 0.f)) : 0.f;
 }
 
-// A changed value is a new goal, never a jump. The first sighting snaps --
-// a bar that opens at 80% and fills from nothing is lying about the work.
-// Reduced and instant motion land on the goal in the track itself, so there
-// is no second rule here to disagree with that one.
 inline HasValueMotionState &advance_value_motion(Entity &entity,
                                                  const ValueMotion &m,
                                                  float goal, float dt) {
@@ -541,8 +528,6 @@ inline HasValueMotionState &advance_value_motion(Entity &entity,
   st.displayed.set(goal, motion::ease(std::max(m.seconds, 0.f),
                                       motion::ease_out_strong()));
   st.displayed.advance(step);
-  // A spinner is the information, so the sweep runs under reduced motion
-  // the way essential tracks do. Pause still freezes it, through widget_dt.
   const float period =
       std::isfinite(m.period) && m.period > 0.f ? m.period : 1.f;
   st.phase = std::fmod(st.phase + step / period, 1.f);
@@ -588,9 +573,6 @@ ElementResult progress_bar(
   if (invalid)
     normalized = 0.f;
 
-  // Opt-in motion moves what is DRAWN. The returned value and the accessible
-  // value stay the caller's, because a screen reader should not have to wait
-  // out a tween to hear where the work actually is.
   const ValueMotion *vm = extensions_of<ValueMotion>(config);
   const bool indeterminate = vm && vm->indeterminate;
   float displayed = normalized;
@@ -613,7 +595,6 @@ ElementResult progress_bar(
   std::string label_text;
   switch (label_style) {
   case ProgressBarLabelStyle::Percentage:
-    // Indeterminate means nobody knows a percentage to print.
     label_text = indeterminate ? ""
                  : invalid     ? "—"
                                : fmt::format("{}%",
@@ -662,9 +643,6 @@ ElementResult progress_bar(
   // (e.g. a percent height of 0.7 * 0.7), leaving the fill shorter/narrower
   // than the track and offset from it. Pixel-sized tracks still work because
   // percent-of-track resolves to the right pixels.
-  // A determinate fill starts at the left edge. An indeterminate one is a
-  // segment that travels in one side and out the other, clipped here to the
-  // track rather than by the renderer, so its rounded ends stay inside.
   float fill_from = 0.f, fill_to = displayed;
   if (indeterminate) {
     constexpr float segment = 0.35f;
@@ -676,8 +654,6 @@ ElementResult progress_bar(
   // Something to show, and not just a repaint of the whole track.
   if (fill_to - fill_from > 0.001f && !full) {
     auto fill_corners = RoundedCorners(track_corners);
-    // An edge in the middle of the track is sharp; one at the track's own
-    // end keeps the track's rounding.
     if (fill_to < 0.99f)
       fill_corners.sharp(TOP_RIGHT).sharp(BOTTOM_RIGHT);
     if (fill_from > 0.01f)
@@ -781,9 +757,6 @@ ElementResult circular_progress(HasUIContext auto &ctx, EntityParent ep_pair,
                                   screen_height);
   }
 
-  // Same opt-in as the bar, in the ring's own terms: a changed value tweens
-  // the arc, and indeterminate is a quarter arc that keeps turning instead
-  // of a value nobody has.
   const ValueMotion *vm = extensions_of<ValueMotion>(config);
   float displayed = normalized;
   float start = Degrees::top().value;
@@ -804,8 +777,6 @@ ElementResult circular_progress(HasUIContext auto &ctx, EntityParent ep_pair,
       .set_thickness(thickness)
       .set_fill_color(fill_color)
       .set_track_color(track_color);
-  // Only motion owns the start angle. Without it a caller who set one on the
-  // state by hand keeps it, as they always have.
   if (vm)
     state.set_start_angle(Degrees(start));
 
@@ -884,12 +855,6 @@ struct HasSkeletonState : BaseComponent {
   float phase = 0.f;
 };
 
-/// A placeholder block for content that has not arrived: a flat surface with
-/// a soft band travelling across it. Size it like the thing it stands in for
-/// and the layout does not move when the real content lands.
-///
-/// The band is decoration, so reduced and instant motion drop it and leave
-/// the block. A screen that wants a label on it wants a progress bar.
 ElementResult skeleton(HasUIContext auto &ctx, EntityParent ep_pair,
                        ComponentConfig config = ComponentConfig(),
                        float period = 1.0f) {
@@ -931,23 +896,12 @@ struct HasHoldButtonState : BaseComponent {
   bool fired = false;
 };
 
-/// A button that has to be held. The fill reaches the far edge after
-/// `seconds` of holding and drains when the press ends, which is how a
-/// destructive confirm asks for intent without a second dialog.
-///
-/// Truthy on the one frame the hold completes; `.as<float>()` is the fill,
-/// 0..1. Letting go, or sliding off the button, cancels it. Holding
-/// WidgetPress while it has focus works too, so the control is not
-/// pointer-only. The fill is essential motion -- it is the timer, so reduced
-/// motion does not get to land it early.
 ElementResult hold_button(HasUIContext auto &ctx, EntityParent ep_pair,
                           float seconds,
                           ComponentConfig config = ComponentConfig()) {
   auto [entity, parent] = deref(ep_pair);
   const std::string label = config.label;
   config.label = "";
-  // The fill is a fraction of the button, and the label is its own child, so
-  // button padding would only leave a rim the fill never reaches.
   config.with_padding(Padding::all(pixels(0)));
   button(ctx, ep_pair, config);
 
@@ -967,8 +921,6 @@ ElementResult hold_button(HasUIContext auto &ctx, EntityParent ep_pair,
 
   const float span = std::isfinite(seconds) ? std::max(seconds, 0.f) : 0.f;
   if (held && !st.holding && st.fill.value() < 1.f) {
-    // Remaining time, not the whole span: a press that resumes a half-drained
-    // fill keeps the same rate instead of suddenly crawling.
     st.fill.essential(true).to(
         1.f, motion::ease(span * (1.f - st.fill.value()), motion::linear()));
   } else if (!held && st.holding) {

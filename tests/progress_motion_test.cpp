@@ -1,8 +1,3 @@
-// progress_motion_test.cpp
-// Opt-in value motion for progress_bar / circular_progress, the skeleton
-// shimmer, and hold_button. Every multi-frame case builds from one call site,
-// because mk() hashes the source location and a widget written on two lines
-// is two entities.
 
 #include "ui_test_harness.h"
 
@@ -71,7 +66,6 @@ TEST(progress_bar_tweens_and_lands) {
   CHECK(mid_w > 110.f && mid_w < 290.f);
   CHECK_APPROX(mid.as<float>(), 0.75f); // caller value, not the tween
 
-  // Retargeting mid-flight starts from where the fill is.
   v = 0.5f;
   h.begin_frame();
   frame();
@@ -246,7 +240,6 @@ TEST(hold_button_cancels_off_the_button_and_takes_the_keyboard) {
     frame();
     h.layout_only();
   }
-  // Slide off while still down: the press is still active, the hold is not.
   h.context().mouse.pos = {500.f, 300.f};
   float after = 1.f;
   for (int i = 0; i < 6; i++) {
@@ -256,7 +249,6 @@ TEST(hold_button_cancels_off_the_button_and_takes_the_keyboard) {
   }
   CHECK_APPROX(after, 0.f);
 
-  // Reduced motion must not land the timer early, and the keyboard holds it.
   motion::set_reduced(true);
   h.context().mouse.left_down = false;
   h.context().set_focus(btn.ent().id);

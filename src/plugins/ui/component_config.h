@@ -60,10 +60,6 @@ struct SliderStyle {
 };
 enum struct IconPosition { Left, Right };
 
-// How a progress widget moves its displayed value. Plain data on purpose:
-// config is a leaf, so the tween itself lives with the widget. Carried as an
-// extension rather than a field, because ComponentConfig is already large
-// and only two widgets read this.
 struct ValueMotion {
   float seconds = 0.3f;       // determinate tween, the smooth spring's pace
   bool indeterminate = false; // sweep instead of showing the value
@@ -941,10 +937,6 @@ struct ComponentConfig {
     unit_motion = m;
     return *this;
   }
-  // progress_bar / circular_progress tween to a changed value instead of
-  // jumping, and sweep when the caller does not know one yet. Off unless
-  // asked: existing callers keep the value they wrote, exactly. Both calls
-  // edit the one extension, in whichever order they come.
   ComponentConfig &with_value_motion(float seconds = 0.3f) {
     value_motion().seconds = seconds;
     return *this;
