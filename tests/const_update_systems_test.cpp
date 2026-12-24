@@ -45,8 +45,6 @@ struct Calls {
   std::vector<float> xs;
 };
 
-// Only the const hooks: the wordproc shape that used to run an empty
-// iteration every frame and say nothing about it.
 struct ReadOnly : System<Pos> {
   Calls *c;
   explicit ReadOnly(Calls &calls) : c(&calls) {}
@@ -61,7 +59,6 @@ struct ReadOnly : System<Pos> {
   void after(float) const override { ++c->con_after; }
 };
 
-// Both spellings of everything, with a gate on each side.
 struct Both : System<Pos> {
   Calls *c;
   bool *open;
@@ -69,7 +66,7 @@ struct Both : System<Pos> {
   std::string_view name() const override { return "both"; }
   bool should_run(float) override {
     ++c->mut_should;
-    return true; // deliberately not the gate
+    return true;
   }
   bool should_run(float) const override {
     ++c->con_should;
@@ -98,26 +95,30 @@ struct Both : System<Pos> {
   void after(float) const override { ++c->con_after; }
 };
 
-static void populate(EntityCollection &world, std::vector<EntityID> &with_pos) {
+struct BothOpen : Both {
+  using Both::Both;
+  bool should_run(float) override { return true; }
+};
+
+static std::vector<EntityID> populate(EntityCollection &world) {
+  std::vector<EntityID> with_pos;
   Entity &a = world.createEntity();
   a.addComponent<Pos>(1.f);
   with_pos.push_back(a.id);
-  world.createEntity().addComponent<Health>(5); // never matches
+  world.createEntity().addComponent<Health>(5);
   Entity &b = world.createEntity();
   b.addComponent<Pos>(2.f);
   b.addComponent<Health>(6);
   with_pos.push_back(b.id);
   world.merge_entity_arrays();
+  return with_pos;
 }
 
 int main() {
-  // WP-S08, the regression: ordinary registration of a const-only system.
-  // On main this was once=0 each=0 after=0, with nothing said anywhere.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
-    std::vector<EntityID> expect;
-    populate(world, expect);
+    const auto expect = populate(world);
     Calls update, fixed, pre, post;
     SystemManager sm;
     sm.register_update_system(std::make_unique<ReadOnly>(update));
@@ -132,18 +133,14 @@ int main() {
       CHECK(c->ids == expect);
       CHECK((c->xs == std::vector<float>{1.f, 2.f}));
     }
-    // And it keeps running, rather than working once on some first-probe.
     sm.tick(world.get_entities_for_mod(), 0.016f);
     CHECK(update.con_each == 4 && update.con_once == 2);
   }
 
-  // The stronger promise: nothing mutable runs for a const-registered
-  // system, including the gate and the activation hooks.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
-    std::vector<EntityID> expect;
-    populate(world, expect);
+    const auto expect = populate(world);
     Calls c;
     bool open = true;
     auto sys = std::make_unique<Both>(c, open);
@@ -158,10 +155,8 @@ int main() {
           c.con_each == 2 && c.con_end == 1 && c.con_after == 1);
     CHECK(c.ids == expect);
     CHECK(raw->is_active());
-    // The mutable for_each_with adds 100 to every x. It did not run.
     CHECK(world.get_entities()[0]->get<Pos>().x == 1.f);
 
-    // The const gate closes it, though the mutable should_run says yes.
     open = false;
     sm.tick(world.get_entities_for_mod(), 0.016f);
     CHECK(c.con_deactivate == 1 && c.con_each == 2 && c.mutable_total() == 0);
@@ -172,7 +167,6 @@ int main() {
     sm.tick(world.get_entities_for_mod(), 0.016f);
     CHECK(c.con_activate == 2 && c.con_each == 4 && c.mutable_total() == 0);
 
-    // Groups still gate it, and a disabled group asks it nothing at all.
     const int should = c.con_should;
     sm.set_group_enabled("audit", false);
     sm.tick(world.get_entities_for_mod(), 0.016f);
@@ -182,12 +176,10 @@ int main() {
     CHECK(c.con_each == 6 && c.mutable_total() == 0);
   }
 
-  // Fixed and the stage spelling, const.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
-    std::vector<EntityID> expect;
-    populate(world, expect);
+    const auto expect = populate(world);
     Calls fixed, pre, post;
     bool open = true;
     SystemManager sm;
@@ -206,19 +198,12 @@ int main() {
     CHECK(sm.systems_in_group("early").size() == 1);
   }
 
-  // A system that overrides both keeps the mutable one under ordinary
-  // registration, which is what every existing consumer already gets.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
-    std::vector<EntityID> expect;
-    populate(world, expect);
+    const auto expect = populate(world);
     Calls c;
     bool open = true;
-    struct BothOpen : Both {
-      using Both::Both;
-      bool should_run(float) override { return true; }
-    };
     SystemManager sm;
     sm.register_update_system(std::make_unique<BothOpen>(c, open));
     sm.tick(world.get_entities_for_mod(), 0.016f);
@@ -227,13 +212,10 @@ int main() {
     CHECK(world.get_entities()[0]->get<Pos>().x == 101.f);
   }
 
-  // The forwarding is per hook: a mutable once() that clears a cache sits
-  // happily beside a const for_each_with() that fills it.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
-    std::vector<EntityID> expect;
-    populate(world, expect);
+    const auto expect = populate(world);
     struct Mixed : System<Pos> {
       Calls *c;
       explicit Mixed(Calls &calls) : c(&calls) {}
@@ -250,20 +232,12 @@ int main() {
     CHECK(c.mut_once == 1 && c.con_each == 2 && c.mut_after == 1);
   }
 
-  // Render is untouched, and this is the check that says so: a read-only
-  // render system draws once per entity, not once in each pass. Both
-  // passes still run for a system that overrides both.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
-    std::vector<EntityID> expect;
-    populate(world, expect);
+    const auto expect = populate(world);
     Calls read_only, both;
     bool open = true;
-    struct BothOpen : Both {
-      using Both::Both;
-      bool should_run(float) override { return true; }
-    };
     SystemManager sm;
     sm.register_render_system(std::make_unique<ReadOnly>(read_only));
     sm.register_render_system(std::make_unique<BothOpen>(both, open));
@@ -278,14 +252,10 @@ int main() {
 #endif
   }
 
-  // A render list reached from inside an update system is still a render
-  // list, so it doesn't inherit forwarding and draw twice. Update systems
-  // after it still forward, since the depth is restored.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
-    std::vector<EntityID> expect;
-    populate(world, expect);
+    const auto expect = populate(world);
     Calls drawn, later;
     SystemManager renderer;
     renderer.register_render_system(std::make_unique<ReadOnly>(drawn));
@@ -301,12 +271,10 @@ int main() {
     CHECK(later.con_each == 2);
   }
 
-  // Derived children, both spellings.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
-    std::vector<EntityID> expect;
-    populate(world, expect);
+    const auto expect = populate(world);
     struct DerivedReadOnly : System<Pos> {
       Calls *c;
       explicit DerivedReadOnly(Calls &calls) : c(&calls) {
@@ -326,12 +294,10 @@ int main() {
     CHECK(pinned.con_derived == 2);
   }
 
-  // No components, and no iteration at all.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
-    std::vector<EntityID> expect;
-    populate(world, expect);
+    const auto expect = populate(world);
     struct Everything : System<> {
       Calls *c;
       explicit Everything(Calls &calls) : c(&calls) {}
@@ -353,13 +319,10 @@ int main() {
     CHECK(once.con_once == 1 && once.con_each == 0);
   }
 
-  // A direct SystemBase subclass has no default for_each to forward from,
-  // so the explicit spelling is its remedy.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
-    std::vector<EntityID> expect;
-    populate(world, expect);
+    const auto expect = populate(world);
     struct Direct : SystemBase {
       Calls *c;
       explicit Direct(Calls &calls) : c(&calls) {}
@@ -378,13 +341,10 @@ int main() {
     CHECK(c.con_once == 1 && c.con_each == 3 && c.mutable_total() == 0);
   }
 
-  // Const systems profile under their own name and phase, with the entity
-  // count the iteration actually visited.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
-    std::vector<EntityID> expect;
-    populate(world, expect);
+    const auto expect = populate(world);
     std::vector<std::string> seen;
     SystemManager::set_profile_hook(
         {[&](std::string_view n, SystemPhase p) {
@@ -405,18 +365,15 @@ int main() {
     CHECK(seen[1] == "entities=2");
   }
 
-  // run() as a whole: fixed and update forward, cleanup runs, and the
-  // render pass at the end still draws once.
   {
     EntityCollection world;
     EntityHelper::ScopedCollection bind(world);
-    std::vector<EntityID> expect;
-    populate(world, expect);
+    const auto expect = populate(world);
     Calls update, drawn;
     SystemManager sm;
     sm.register_update_system(std::make_unique<ReadOnly>(update));
     sm.register_render_system(std::make_unique<ReadOnly>(drawn));
-    world.get_entities()[1]->cleanup = true; // the Health-only entity
+    world.get_entities()[1]->cleanup = true;
     sm.run(0.016f);
     CHECK(update.con_each == 2);
     CHECK(world.get_entities().size() == 2);
