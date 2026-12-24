@@ -39,44 +39,33 @@ in the mode it was asked for; skipped scripts do not fail the run.
 
 ## Results a reader can check
 
-Both runners write the same schema, version 1: a `manifest` next to
-`scripts[]`, where the manifest lists every test discovery found (`id`,
-`kind`, name, path, `expected_to_pass`, skip reason) and the requested
-and actual mode. The file goes out before anything runs with every test
-`not_run` and `"complete": false`, then gets rewritten atomically at the
-end, so a runner that dies mid-suite leaves a file that says what it owed
-instead of last week's green one. Empty discovery writes too, and fails.
-
-Statuses are `pass`, `fail`, `error`, `timeout`, `skip`, and `not_run`.
-`passed` is true only for `pass` — a skip used to read as passed in this
-runner's JSON, so check `status` if you counted skips that way. Times
-appear only where a runner measured one.
+Both runners write schema version 1: a `manifest` (every test discovery
+found, with skip reasons and the requested/actual mode) next to
+`scripts[]`. The file goes out before anything runs with everything
+`not_run` and `"complete": false`, then gets rewritten atomically, so a
+crashed run can't read as last week's green one. Empty discovery writes
+too, and fails. Statuses are `pass`, `fail`, `error`, `timeout`, `skip`,
+and `not_run`; `passed` is true only for `pass`, and times appear only
+where a runner measured one.
 
 ```sh
 python3 tools/e2e_parallel_runner.py --check-results results.json
 ```
 
-The check exits 1 when a file can't be taken as a complete run: truncated
-bytes, a manifest test with no result, a result discovery never found,
-counts that don't match the results under them, a reasonless skip, or a
-mode nobody asked for. A failing test isn't a problem there; that's a
-result, and `success` already says so. `testing::check_test_results_json`
-(`src/plugins/e2e_testing/test_results_reader.h`) is the same check in C++.
+The check exits 1 when a file isn't a complete run: truncated bytes, a
+missing or unknown id, counts that don't match, a reasonless skip, or a
+mode nobody asked for. A failing test isn't a problem there — that's a
+result. `testing::check_test_results_json` is the same check in C++.
+JUnit maps assertion failures to failures and timeouts, errors, and
+unrun tests to errors, with a synthetic `afterhours.runner` testcase for
+an empty or mis-moded run.
 
-JUnit maps an assertion that didn't hold to a failure, and timeouts,
-errors, and tests the run never reached to errors, because those tests
-didn't get to say anything about the game. An empty or mis-moded run gets
-a synthetic `afterhours.runner` error testcase so CI can't read it as
-green.
-
-The single-process runner also takes registered native tests
-(`runner.register_native_test(name, [](NativeTestContext &t) { ... })`,
-then `run_native_tests()`), which share the manifest, both writers, and
-the exit code with the scripts. Exceptions become errors. An abort or a
-segfault can't be caught in-process, and nothing pretends otherwise — the
-manifest was already on disk with that test `not_run`, so the run reads as
-unfinished. Tests that must survive a crash belong in their own process,
-which is what this runner is for.
+The single-process runner also takes native tests
+(`runner.register_native_test(name, fn)`, then `run_native_tests()`),
+which share the manifest, writers, and exit code. Exceptions become
+errors; an abort can't be caught in-process, so the manifest leaves that
+test `not_run`. Tests that must survive a crash belong in their own
+process, which is what this runner is for.
 
 ## Per-script headers
 

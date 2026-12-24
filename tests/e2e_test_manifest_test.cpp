@@ -80,7 +80,7 @@ TEST(manifest_lands_at_discovery_and_the_run_completes_it) {
   runner.set_results_path(dir.path("results.json"));
   runner.load_scripts_from_directory(dir.directory.string());
 
-  // This is the file a crashed run leaves behind.
+  // The file a crashed run leaves behind.
   const std::string early = dir.read("results.json");
   const auto early_check = check_test_results_json(early);
   CHECK(early.find("\"version\": 1") != std::string::npos);
@@ -115,14 +115,12 @@ TEST(truncated_missing_and_unknown_results_dont_pass_the_reader) {
   const auto cut = check_test_results_json(valid.substr(0, valid.size() / 2));
   CHECK(!cut.ok() && mentions(cut, "don't parse"));
 
-  // Written whole, but one result is gone: the manifest still knows.
   std::string missing = valid;
   const auto scripts_at = missing.find("\"scripts\"");
   const auto line_at = missing.find("\"name\": \"b_good\"", scripts_at);
   const auto line_start = missing.rfind('\n', line_at);
   const auto line_end = missing.find('\n', line_at);
   missing.erase(line_start, line_end - line_start);
-  // Drop the comma the removed line left behind, so the bytes still parse.
   const auto comma = missing.rfind(',', missing.find("\n  ],", scripts_at));
   if (comma != std::string::npos && comma > scripts_at)
     missing.erase(comma, 1);
@@ -192,8 +190,6 @@ TEST(skips_dont_run_and_their_reasons_survive_both_writers) {
 
   CHECK(markers_run == 0);
   const auto report = runner.report();
-  // The reasonless skip attempt is a run error, so this run isn't green;
-  // the skip itself is.
   CHECK(report.tests[0].status == TestStatus::Skipped);
   CHECK(report.tests[0].skip_reason == "no GPU on this box");
   CHECK(report.tests[1].passed);
@@ -235,7 +231,6 @@ TEST(native_tests_share_the_suite_and_the_exit_code) {
     t.skip("no display");
   }));
   run(runner);
-  // Scripts done, native tests owed: not complete, not green.
   CHECK(runner.is_finished());
   CHECK(!runner.has_failed());
   CHECK(!runner.report().is_complete());
@@ -255,7 +250,6 @@ TEST(native_tests_share_the_suite_and_the_exit_code) {
             .find("classname=\"native\" name=\"save_roundtrip\"") !=
         std::string::npos);
 
-  // Running them again doesn't rerun anything.
   runner.run_native_tests();
   CHECK(runner.exit_code() == 0);
 }
@@ -411,7 +405,6 @@ TEST(junit_output_is_exact_including_escaping) {
   if (got != expected)
     std::fprintf(stderr, "        got:\n%s\n", got.c_str());
   CHECK(got == expected);
-  // No suite time: two tests weren't timed, and a partial sum would lie.
   CHECK(got.find("skipped=\"1\" time=") == std::string::npos);
 }
 

@@ -19,9 +19,6 @@
 namespace afterhours {
 namespace testing {
 
-// ScriptResult lives in test_results.h with the rest of the results model,
-// because the JSON and JUnit writers shouldn't need the command handlers.
-
 struct ParsedCommand {
     std::string name;  // Command name (e.g., "type", "click", "my_custom_cmd")
     std::vector<std::string> args;
@@ -424,7 +421,6 @@ class E2ERunner {
         discovery_errors_.clear();
         single_skip_reason_.clear();
         scripts_discovered_ = true;
-        single_id_.clear();
         single_id_ = test_id(TestKind::E2E,
                              std::filesystem::path(path).stem().string());
         single_unreadable_ = commands_.empty();
@@ -437,8 +433,7 @@ class E2ERunner {
             failed_ = true;
             finished_ = true;
         }
-        // The manifest goes out now, before anything runs, so a process
-        // that dies mid-suite leaves a file that says what it owed.
+        // Manifest first: a crash leaves what was owed.
         refresh_result_files();
     }
 
@@ -481,9 +476,7 @@ class E2ERunner {
 
             auto script_cmds = parse_script(script_path);
             if (script_cmds.empty()) {
-                // An empty script in a batch used to pass, because its only
-                // command was the separator. Discovery is where we know,
-                // so discovery is where it fails.
+                // Empty at discovery, so it fails at discovery.
                 result.set_status(TestStatus::Error);
                 result.error_count = 1;
                 result.message = "script has no commands or cannot be read";
@@ -512,13 +505,7 @@ class E2ERunner {
         refresh_result_files();
     }
 
-    // ---- The run as a whole: mode, native tests, and skips ----
-
-    // What the caller asked the backend for. configure_runner() sets this
-    // from --headless; the host sets the actual mode once the backend says
-    // what it really got, because the runner can't see that and echoing the
-    // request back would be a lie with good manners. A known mismatch fails
-    // the run.
+    // Host sets actual mode; the runner never echoes the request as fact.
     void set_requested_mode(std::string mode) {
         requested_mode_ = mode.empty() ? "unknown" : std::move(mode);
         refresh_result_files();
@@ -528,26 +515,16 @@ class E2ERunner {
         refresh_result_files();
     }
 
-    // A plain function in the same suite as the scripts: same manifest,
-    // same JSON and JUnit, same exit code. Registration problems fail the
-    // run instead of quietly dropping a test, which is the whole point of
-    // having a manifest.
+    // Same manifest and exit code; registration problems fail the run.
     bool register_native_test(std::string name, NativeTestFn fn) {
         if (name.empty() || !fn) {
-            other_errors_.push_back(
-                "native test registration needs a name and a function");
-            log_error("[E2E] {}", other_errors_.back());
-            refresh_result_files();
-            return false;
+            return reject("native test registration needs a name and a "
+                          "function");
         }
         const std::string id = "native:" + name;
         for (const auto &native : native_tests_) {
             if (native.result.id != id) continue;
-            other_errors_.push_back("native test '" + name +
-                                    "' was registered twice");
-            log_error("[E2E] {}", other_errors_.back());
-            refresh_result_files();
-            return false;
+            return reject("native test '" + name + "' was registered twice");
         }
         NativeTest native;
         native.result.id = id;
@@ -559,13 +536,7 @@ class E2ERunner {
         return true;
     }
 
-    // Runs every native test that hasn't run yet, in registration order.
-    // Exceptions become errors with their message. An abort, a segfault, or
-    // a failing assert can't be caught in-process -- nothing here pretends
-    // otherwise -- but the manifest was already on disk with this test
-    // marked not_run, so the run still reads as unfinished rather than
-    // green. Tests that must survive a crash belong in their own process,
-    // which is what the parallel runner is for.
+    // Exceptions become errors; an abort leaves the test not_run on disk.
     void run_native_tests() {
         for (auto &native : native_tests_) {
             auto &result = native.result;
@@ -612,30 +583,20 @@ class E2ERunner {
         refresh_result_files();
     }
 
-    // Skip a discovered script or a registered native test by id, with the
-    // reason the reader will need. Only tests that haven't started: a
-    // running script goes through skip_current_script(reason) instead. A
-    // typo here fails the run, because silently running a test the caller
-    // meant to skip is no better than silently skipping one they didn't.
+    // Unstarted tests only; a typo fails the run.
     bool skip_test(std::string_view id, std::string reason) {
         if (reason.empty()) {
-            other_errors_.push_back("skip_test('" + std::string(id) +
-                                    "') gave no reason");
-            log_error("[E2E] {}", other_errors_.back());
-            refresh_result_files();
-            return false;
+            return reject("skip_test('" + std::string(id) +
+                          "') gave no reason");
         }
         for (std::size_t i = 0; i < script_results_.size(); ++i) {
             auto &result = script_results_[i];
             if (result.id != id) continue;
             if (result.status != TestStatus::NotRun ||
                 (i == current_script_idx_ && current_script_started_)) {
-                other_errors_.push_back("test '" + std::string(id) +
-                                        "' already started, so it can't be "
-                                        "skipped before the run");
-                log_error("[E2E] {}", other_errors_.back());
-                refresh_result_files();
-                return false;
+                return reject("test '" + std::string(id) +
+                              "' already started, so it can't be skipped "
+                              "before the run");
             }
             result.set_status(TestStatus::Skipped);
             result.skip_reason = std::move(reason);
@@ -658,11 +619,8 @@ class E2ERunner {
             refresh_result_files();
             return true;
         }
-        other_errors_.push_back("skip_test named '" + std::string(id) +
-                                "', which discovery never found");
-        log_error("[E2E] {}", other_errors_.back());
-        refresh_result_files();
-        return false;
+        return reject("skip_test named '" + std::string(id) +
+                      "', which discovery never found");
     }
 
     std::optional<std::string> expected_unread;
@@ -741,8 +699,6 @@ class E2ERunner {
     void set_reset_callback(std::function<void(const ScriptInfo &)> fn) {
         clear_with_info_fn = std::move(fn);
     }
-    // Setting a path after discovery writes the run as it stands, manifest
-    // and all, rather than leaving whatever file was there before.
     void set_results_path(std::string path) {
         results_path_ = std::move(path);
         refresh_result_files();
@@ -891,16 +847,10 @@ class E2ERunner {
     void tick() { tick(1.0f / 60.0f); }
 
     bool is_finished() const { return finished_; }
-    // Something that ran went red, or the run itself is broken. A test
-    // that hasn't run yet isn't a failure here -- hosts poll this mid-suite
-    // -- but report().success() and exit_code() want it accounted for.
+    // Polled mid-suite, so unrun tests aren't failures here.
     bool has_failed() const {
         if (!discovery_errors_.empty() || !other_errors_.empty()) return true;
-        // Hosts poll this every frame, so don't build a whole report for it.
-        TestRunReport modes;
-        modes.requested_mode = requested_mode_;
-        modes.actual_mode = actual_mode_;
-        if (modes.mode_mismatch()) return true;
+        if (modes_mismatch(requested_mode_, actual_mode_)) return true;
         for (const auto &native : native_tests_)
             if (native.result.is_red()) return true;
         if (!script_results_.empty()) {
@@ -956,8 +906,6 @@ class E2ERunner {
     }
     float elapsed_time() const { return elapsed_time_; }
 
-    // Every test the run accounts for, scripts in discovery order and then
-    // native tests in registration order.
     std::vector<ScriptResult> results() const {
         std::vector<ScriptResult> all = script_results_;
         if (all.empty() && !script_path_.empty())
@@ -974,17 +922,12 @@ class E2ERunner {
         run.run_errors = discovery_errors_;
         run.run_errors.insert(run.run_errors.end(), other_errors_.begin(),
                               other_errors_.end());
-        // A native-only runner has no script side to wait for. Anything
-        // that loaded scripts wants them finished, and is_complete() wants
-        // the native tests run too, whichever order the host chose.
         run.finished =
             scripts_discovered_ ? finished_ : !native_tests_.empty();
         return run;
     }
 
-    // 0 only when the run finished, found something to run, ran in the
-    // mode it was asked for, and nothing went red. Tests that never ran
-    // count against it, which has_failed() deliberately doesn't do.
+    // Unlike has_failed(), unrun tests count against this.
     int exit_code() const { return report().exit_code(); }
 
     bool write_results_json(const std::string &path) const {
@@ -1046,9 +989,6 @@ class E2ERunner {
 
     bool is_batch_mode() const { return !script_results_.empty(); }
 
-    // Ends the running script and tallies what it did so far. Callers that
-    // mean "this one can't run here" want the reason-taking overload below,
-    // which reports a skip instead of a pass built from no errors yet.
     void skip_current_script() {
         cancel_all_pending_commands("script skipped");
         finalize_current_script();
@@ -1061,8 +1001,7 @@ class E2ERunner {
     void skip_current_script(std::string reason) {
         if (reason.empty()) reason = "skipped by the caller";
         cancel_all_pending_commands("script skipped");
-        // Errors the script already earned still count; a skip isn't a way
-        // to take them back.
+        // A skip can't take back errors already earned.
         if (!script_results_.empty() &&
             current_script_idx_ < script_results_.size() &&
             script_results_[current_script_idx_].status ==
@@ -1104,8 +1043,7 @@ class E2ERunner {
                      cmd.line_number, cmd.name, cmd.parse_error);
             failed_ = true;
             current_script_errors_++;
-            // A script that wouldn't parse never got to assert anything,
-            // so it reports as an error rather than a failure.
+            // Never asserted anything: an error, not a failure.
             current_script_hard_errors_++;
             return;
         }
@@ -1323,10 +1261,7 @@ class E2ERunner {
         elapsed_time_ = 0.0f;
     }
 
-    // Scripts that were settled before they started -- skipped by the
-    // caller, or empty at discovery -- keep their place in the command
-    // stream so the other scripts' boundaries still line up, and the tick
-    // steps over them without dispatching anything.
+    // Settled scripts keep their stream place; the tick steps over them.
     void advance_past_settled_scripts() {
         while (current_script_idx_ < script_results_.size() &&
                script_results_[current_script_idx_].status !=
@@ -1354,6 +1289,13 @@ class E2ERunner {
             if (!taken) return id;
             id = base + "#" + std::to_string(suffix);
         }
+    }
+
+    bool reject(std::string error) {
+        other_errors_.push_back(std::move(error));
+        log_error("[E2E] {}", other_errors_.back());
+        refresh_result_files();
+        return false;
     }
 
     void refresh_result_files() const {
@@ -1429,8 +1371,7 @@ class E2ERunner {
         result.duration_seconds = script_wall_seconds();
         const bool was_timed_out = result.timed_out;
         if (was_timed_out) {
-            // A hang isn't the failure a fail_ script promised, so it
-            // doesn't get to pass as one.
+            // A hang isn't the failure a fail_ script promised.
             result.set_status(TestStatus::TimedOut);
             result.message = "timed out";
         } else if (current_script_hard_errors_ > 0) {
@@ -1493,9 +1434,7 @@ class E2ERunner {
     std::vector<NativeTest> native_tests_;
     std::string requested_mode_ = "unknown";
     std::string actual_mode_ = "unknown";
-    // Discovery errors belong to the last load; the others -- a duplicate
-    // registration, a skip that named nothing -- belong to the runner, so
-    // loading scripts after registering tests doesn't forgive them.
+    // Discovery errors reset per load; other_errors_ belong to the runner.
     std::vector<std::string> discovery_errors_;
     std::vector<std::string> other_errors_;
     bool scripts_discovered_ = false;

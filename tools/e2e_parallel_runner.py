@@ -35,12 +35,8 @@ server can bind the port and the client can connect to it. Output is
 captured per process; failures print a unified tail (--tail lines).
 Exit code is 0 only when nothing failed or timed out (skips pass).
 
---results-json and --results-junit carry a discovery manifest (schema
-version 1, the same one src/plugins/e2e_testing/test_results.h writes),
-written before anything runs and rewritten at the end, so a runner that
-dies mid-suite leaves a file that says what it owed. --check-results PATH
-checks a file against its own manifest and exits 1 when it can't be taken
-as a complete run.
+Results carry a discovery manifest (schema v1, same as test_results.h),
+written before anything runs. --check-results PATH validates a file.
 
 Deferred on purpose: screenshot baseline diffing
 (expect_screenshot / --update-baselines) and networked-multiplayer
@@ -62,6 +58,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -424,25 +421,24 @@ def assign_test_ids(jobs: list[Job]) -> None:
 
 
 def mode_mismatch(requested: str, actual: str) -> bool:
-    known = lambda m: bool(m) and m != "unknown"  # noqa: E731
-    return known(requested) and known(actual) and requested != actual
+    return bool(requested and actual and "unknown" not in (requested, actual)
+                and requested != actual)
 
 
 def results_payload(results: list[Result], requested_mode: str = "unknown",
                     actual_mode: str = "unknown", finished: bool = True,
                     run_errors: list[str] | None = None) -> dict:
     run_errors = run_errors or []
-    red = any(r.status in ("FAIL", "TIMEOUT", "ERROR") for r in results)
-    not_run = sum(1 for r in results if r.status == "NOT_RUN")
+    counts = Counter(r.status for r in results)
+    red = any(counts[s] for s in ("FAIL", "TIMEOUT", "ERROR"))
+    not_run = counts["NOT_RUN"]
     complete = finished and not_run == 0
     return {
         "manifest": {
             "version": MANIFEST_VERSION,
             "requested_mode": requested_mode,
             "actual_mode": actual_mode,
-            # This runner doesn't implement the in-process fail_ convention:
-            # a nonzero exit is a failure here, so expected_to_pass says so
-            # rather than copying a promise nothing keeps.
+            # No fail_ convention here: a nonzero exit is a failure.
             "tests": [{
                 "id": r.job.test_id,
                 "kind": "e2e",
@@ -455,8 +451,6 @@ def results_payload(results: list[Result], requested_mode: str = "unknown",
         "scripts": [{
             "name": r.job.name,
             "path": str(r.job.script),
-            # Only a pass. A skip used to read as passed here, which made
-            # "how many passed" depend on which key you believed.
             "passed": r.status == "PASS",
             "expected_to_pass": True,
             "errors": 0 if r.status in ("PASS", "SKIP", "NOT_RUN") else 1,
@@ -474,10 +468,9 @@ def results_payload(results: list[Result], requested_mode: str = "unknown",
             "reason": r.reason,
         } for r in results],
         "run": len(results),
-        "passed": sum(1 for r in results if r.status == "PASS"),
-        "failed": sum(1 for r in results
-                      if r.status in ("FAIL", "TIMEOUT", "ERROR")),
-        "skipped": sum(1 for r in results if r.status == "SKIP"),
+        "passed": counts["PASS"],
+        "failed": counts["FAIL"] + counts["TIMEOUT"] + counts["ERROR"],
+        "skipped": counts["SKIP"],
         "not_run": not_run,
         "run_errors": run_errors,
         "success": bool(complete and results and not run_errors and not red
@@ -492,6 +485,10 @@ def write_atomically(path: str, text: str) -> None:
     tmp.replace(path)
 
 
+XML_ENTITIES = {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
+                "'": "&apos;", "\t": "&#9;", "\n": "&#10;", "\r": "&#13;"}
+
+
 def xml_escape(text: str) -> str:
     out = []
     for ch in text:
@@ -499,9 +496,7 @@ def xml_escape(text: str) -> str:
         if not (cp in (0x9, 0xA, 0xD) or 0x20 <= cp <= 0xD7FF
                 or 0xE000 <= cp <= 0xFFFD or 0x10000 <= cp <= 0x10FFFF):
             ch = "\ufffd"
-        out.append({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;",
-                    "'": "&apos;", "\t": "&#9;", "\n": "&#10;",
-                    "\r": "&#13;"}.get(ch, ch))
+        out.append(XML_ENTITIES.get(ch, ch))
     return "".join(out)
 
 
@@ -516,8 +511,8 @@ def junit_xml(payload: dict) -> str:
                         f"ran in {manifest['actual_mode']} mode")
     if not payload["complete"] and scripts and payload["not_run"] == 0:
         problems.append("the run did not finish")
-    count = lambda *names: sum(1 for r in scripts  # noqa: E731
-                               if r["status"] in names)
+    statuses = Counter(r["status"] for r in scripts)
+    count = lambda *names: sum(statuses[n] for n in names)  # noqa: E731
     errors = count("error", "timeout", "not_run") + (1 if problems else 0)
     timed = [r["duration_seconds"] for r in scripts]
     total = (sum(timed) if scripts and not problems
@@ -581,12 +576,7 @@ def write_results_junit(results: list[Result], path: str, **kwargs) -> None:
 
 
 def check_results(text: str) -> list[str]:
-    """Reasons a results file can't be taken as a complete run.
-
-    A failing test isn't one of them; that's a result. Mirror of
-    testing::check_test_results_json, so CI can check either runner's file
-    without building C++.
-    """
+    """Reasons this isn't a complete run (mirror of the C++ checker)."""
     try:
         root = json.loads(text)
     except ValueError as exc:
@@ -729,8 +719,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("give --binary or --command")
     scripts = collect_scripts(args)
     if not scripts:
-        # A stale green file is worse than no file, so the empty run still
-        # overwrites whatever was there before the error below.
+        # Overwrite any stale green file before erroring.
         write_both([], run_errors=["no scripts: pass files or --script-dir"])
         parser.error("no scripts: pass files or --script-dir")
 
@@ -744,9 +733,7 @@ def main(argv: list[str] | None = None) -> int:
         jobs.append(Job(index=index, script=script, headers=headers))
 
     assign_test_ids(jobs)
-    # The manifest goes out before anything runs, so a runner that gets
-    # killed mid-suite leaves not_run tests behind instead of last week's
-    # green file.
+    # Manifest first: a killed runner leaves not_run tests.
     write_both([Result(job=job, status="NOT_RUN") for job in jobs],
                finished=False)
 

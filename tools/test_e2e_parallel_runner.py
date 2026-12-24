@@ -87,7 +87,7 @@ class HeaderTests(unittest.TestCase):
         self.assertTrue(h.errors)
 
 
-class RunnerTests(unittest.TestCase):
+class RunnerCase(unittest.TestCase):
     def setUp(self) -> None:
         self._td = tempfile.TemporaryDirectory()
         self.dir = Path(self._td.name)
@@ -118,6 +118,8 @@ class RunnerTests(unittest.TestCase):
         proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
         return proc, time.monotonic() - started
 
+
+class RunnerTests(RunnerCase):
     def test_parallel_pass_and_summary(self) -> None:
         scripts = [self.script(f"s{i}", "fixture_sleep 0.6\nfixture_print ok\n")
                    for i in range(4)]
@@ -182,43 +184,17 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(data["success"])
         self.assertEqual(data["scripts"][0]["name"], "good")
 
-
-if __name__ == "__main__":
-    unittest.main()
-
-
-class ManifestTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._td = tempfile.TemporaryDirectory()
-        self.dir = Path(self._td.name)
-        self.fixture = self.dir / "fixture.py"
-        self.fixture.write_text(FIXTURE, encoding="utf-8")
-
-    def tearDown(self) -> None:
-        self._td.cleanup()
-
-    def script(self, name: str, body: str) -> Path:
-        path = self.dir / f"{name}.e2e"
-        path.write_text(body, encoding="utf-8")
-        return path
-
-    def run_runner(self, scripts, *extra):
-        cmd = [sys.executable, str(RUNNER), "--jobs", "2",
-               "--tmp-root", str(self.dir / "tmp"),
-               "--command", f"{sys.executable} {self.fixture} {{script}}",
-               *[str(s) for s in scripts], *extra]
-        return subprocess.run(cmd, capture_output=True, text=True)
-
+class ManifestTests(RunnerCase):
     def test_manifest_junit_and_the_checker_agree(self) -> None:
         good = self.script("good", "fixture_print fine\n")
         needy = self.script(
             "needy", "# requires: cmd:definitely-not-a-real-cmd-xyz\n"
                      "fixture_print hi\n")
         out, xml = self.dir / "r.json", self.dir / "r.xml"
-        proc = self.run_runner([good, needy], "--results-json", str(out),
-                               "--results-junit", str(xml),
-                               "--requested-mode", "headless",
-                               "--actual-mode", "headless")
+        proc, _ = self.run_runner([good, needy], "--results-json", str(out),
+                                  "--results-junit", str(xml),
+                                  "--requested-mode", "headless",
+                                  "--actual-mode", "headless")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         data = json.loads(out.read_text(encoding="utf-8"))
         self.assertEqual(data["manifest"]["version"], 1)
@@ -254,7 +230,6 @@ class ManifestTests(unittest.TestCase):
         data["scripts"][0]["id"] = "e2e:ghost"
         problems = runner_mod.check_results(json.dumps(data))
         self.assertTrue(any("isn't in the manifest" in p for p in problems))
-        # The file the runner writes before anything runs.
         jobs = [runner_mod.Job(index=0, script=good,
                                headers=runner_mod.Headers())]
         runner_mod.assign_test_ids(jobs)
@@ -280,9 +255,9 @@ class ManifestTests(unittest.TestCase):
         self.assertTrue(runner_mod.check_results(json.dumps(data)))
 
         good = self.script("good", "fixture_print fine\n")
-        proc = self.run_runner([good], "--results-json", str(out),
-                               "--requested-mode", "headless",
-                               "--actual-mode", "windowed")
+        proc, _ = self.run_runner([good], "--results-json", str(out),
+                                  "--requested-mode", "headless",
+                                  "--actual-mode", "windowed")
         self.assertEqual(proc.returncode, 1, proc.stdout)
         self.assertFalse(json.loads(out.read_text())["success"])
 
@@ -300,3 +275,7 @@ class ManifestTests(unittest.TestCase):
                       xml)
         self.assertIn('<failure message="x\ufffd&#9;y" type="failure"/>',
                       xml)
+
+
+if __name__ == "__main__":
+    unittest.main()

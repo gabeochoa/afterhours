@@ -1,9 +1,4 @@
-// Checking a results file against its own manifest.
-//
-// Separate from test_results.h because reading JSON pulls in yyjson, and a
-// game that only writes results shouldn't pay for a parser. Targets that
-// include this must also compile vendor/yyjson/yyjson.c as C, the same deal
-// as plugins/json.h.
+// Manifest checker. Separate header: includers must compile yyjson.c as C.
 #pragma once
 
 #include <map>
@@ -20,8 +15,7 @@ namespace afterhours {
 namespace testing {
 
 struct TestResultsCheck {
-    // Reasons this file can't be taken as a complete run. A failing test
-    // isn't one of them: that's a result, and `success` already says so.
+    // Why this isn't a complete run; a failing test isn't one.
     std::vector<std::string> problems;
     bool success = false;
     bool complete = false;
@@ -29,18 +23,10 @@ struct TestResultsCheck {
     bool ok() const { return problems.empty(); }
 };
 
-// What a reader can tell without trusting the writer: the bytes parse at
-// all, the manifest is a version this reader knows, every manifest id has
-// exactly one result and no result names an id discovery never found, the
-// counts and the success/complete flags agree with the results under them,
-// skips carry reasons, and the run happened in the mode that was asked for.
-// A truncated file fails the parse; a file that was written whole but lost
-// tests along the way fails the id check, which is the case a bare list of
-// scripts could never catch.
+// Checks ids, counts, flags, skip reasons, and mode against the manifest.
 inline TestResultsCheck check_test_results_json(std::string_view text) {
     TestResultsCheck check;
-    // Const from here on: the mutable operator[] would insert the keys
-    // this reader is checking for.
+    // Const: mutable operator[] would insert checked keys.
     std::optional<Json> parsed;
     try {
         parsed = Json::parse(text);
@@ -80,10 +66,7 @@ inline TestResultsCheck check_test_results_json(std::string_view text) {
     }
     const std::string requested = string_at(manifest, "requested_mode");
     const std::string actual = string_at(manifest, "actual_mode");
-    const auto known = [](const std::string &mode) {
-        return !mode.empty() && mode != "unknown";
-    };
-    if (known(requested) && known(actual) && requested != actual)
+    if (modes_mismatch(requested, actual))
         problem(std::format("requested {} mode, ran in {} mode", requested,
                             actual));
 
@@ -179,8 +162,7 @@ inline TestResultsCheck check_test_results_json(std::string_view text) {
     const bool should_succeed = check.complete && declared.size() > 0 &&
                                 !has_run_errors && !any_red &&
                                 counted["not_run"] == 0 &&
-                                !(known(requested) && known(actual) &&
-                                  requested != actual);
+                                !modes_mismatch(requested, actual);
     if (check.success != should_succeed)
         problem(std::format("\"success\" is {} but the results say {}",
                                 check.success, should_succeed));
