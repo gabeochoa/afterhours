@@ -133,11 +133,7 @@ struct AdvanceTracks : System<HasTracks> {
       delay = next;
   }
 
-  // Motion says so itself, instead of a host enumerating the animated things
-  // by hand and missing the one that was added last. A track still in its
-  // delay is a deadline rather than a continuous demand, and a paused or
-  // zero-scaled clock declares neither, because nothing here will change
-  // however long the host waits.
+  // Delayed=deadline; paused/zero scale declares neither.
   bool wants_continuous_frames() const override {
     return moving && !is_paused() && time_scale() > 0.f;
   }

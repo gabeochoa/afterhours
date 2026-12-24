@@ -218,11 +218,7 @@ inline void move_cursor_right(AnyTextInputState auto &s) {
     s.cursor_position = ui::next_grapheme_end(s.text(), s.cursor_position);
 }
 
-// When the caret next changes, said out loud. A blinking caret was the
-// measured case for a deadline registry: at a two-frame-a-second idle pulse a
-// 530ms half-cycle blinks unevenly, and at the 100ms cadence that fixes it an
-// idle app draws five frames for every one that shows anything new. One key,
-// because one field has the caret.
+// One key: one caret.
 inline void publish_caret_deadline(const AnyTextInputState auto &s) {
   if (motion::is_instant() || !(s.cursor_blink_rate > 0.0f))
     return;
@@ -247,9 +243,7 @@ inline bool update_blink(AnyTextInputState auto &s, float dt) {
 
 inline void reset_blink(AnyTextInputState auto &s) {
   s.cursor_blink_timer = 0.0f;
-  // Typing resets the blink after the field already published the old
-  // deadline, and the same key replaces it rather than drawing an early
-  // frame to find out.
+  // Same key replaces old deadline.
   publish_caret_deadline(s);
 }
 

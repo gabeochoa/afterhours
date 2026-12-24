@@ -114,8 +114,6 @@ struct AdmissionInput {
       periodic_interval = interval_seconds;
     periodic_reasons |= reason;
   }
-  // The earliest deadline anyone declared, on now_seconds()'s clock, and
-  // the reasons of the deadlines that share it.
   std::optional<double> next_deadline;
   FrameReason deadline_reasons = FrameReason::None;
 
@@ -173,10 +171,7 @@ struct State {
   Mode mode = Mode::Continuous;
   FrameReason pending = FrameReason::None;
   std::map<std::string, CadenceDemand> demands;
-  // Declared by systems and widgets during a frame, cleared when the next
-  // one is admitted. Frame-scoped on purpose: a widget that stopped being
-  // built has nothing to withdraw, and a standing continuous demand from a
-  // spinner nobody draws any more is an app that never idles again.
+  // Frame-scoped: unbuilt widget has nothing to withdraw.
   std::map<std::string, CadenceDemand> frame_demands;
   std::map<std::string, std::pair<double, FrameReason>> deadlines;
   bool frame_in_progress = false;
@@ -212,14 +207,11 @@ inline void notify_wake() {
 inline AdmissionInput input_locked(const State &s) {
   AdmissionInput input;
   input.immediate_reasons = s.pending;
-  for (const auto &[key, demand] : s.demands) {
-    (void)key;
-    input.add_demand(demand);
-  }
-  for (const auto &[key, demand] : s.frame_demands) {
-    (void)key;
-    input.add_demand(demand);
-  }
+  for (const auto *demands : {&s.demands, &s.frame_demands})
+    for (const auto &[key, demand] : *demands) {
+      (void)key;
+      input.add_demand(demand);
+    }
   for (const auto &[key, deadline] : s.deadlines) {
     (void)key;
     input.add_deadline(deadline.first, deadline.second);
@@ -367,19 +359,8 @@ inline std::map<std::string, CadenceDemand> cadence_demands() {
   return s.demands;
 }
 
-// Frame declarations: what a system or widget says about itself while it
-// runs. A caret knows when it blinks, a tween knows it is moving until it
-// lands, a toast knows when it expires, and none of them had anywhere to say
-// so -- so a host gave all timed work a conservative periodic cadence, or
-// enumerated the animated things by hand and missed the backdrop.
-//
-// They last until the next admitted frame, which clears them before it runs
-// and collects whatever that frame declares. Publish from the system or
-// widget that owns the state, every frame it is true; a declaration made once
-// from a worker and never repeated is a standing demand or a request, not
-// this. Outside a frame a declaration wakes the host, because a paused
-// display link with nothing booked would not produce the callback that reads
-// it; inside one it does not, because the backend schedules on its way out.
+// Frame declarations, cleared at next admitted frame; publish every
+// frame true. Outside frame wakes host; inside, backend schedules exit.
 namespace detail {
 inline void declared() {
   bool in_frame = false;
@@ -389,6 +370,23 @@ inline void declared() {
   }
   if (!in_frame)
     notify_wake();
+}
+inline bool declare_frame_demand(std::string_view key, CadenceDemand demand) {
+  if (key.empty() || (demand.cadence == CadenceClass::Periodic &&
+                      !(demand.interval_seconds > 0.0)))
+    return false;
+  if (!any(demand.reason))
+    demand.reason = demand.cadence == CadenceClass::Periodic
+                        ? FrameReason::Timer
+                        : FrameReason::Animation;
+  auto &s = state();
+  {
+    std::lock_guard lock(s.mutex);
+    s.frame_demands[std::string(key)] = demand;
+    s.generation++;
+  }
+  declared();
+  return true;
 }
 } // namespace detail
 
@@ -414,39 +412,16 @@ inline bool declare_next_frame_in(std::string_view key, double delay_seconds,
   return declare_next_frame_at(key, now_seconds() + delay_seconds, reason);
 }
 
-// Continuous until the frame that stops declaring it, which is how an
-// animation says "until my terminal frame" without knowing when that is.
 inline bool declare_continuous(
     std::string_view key, FrameReason reason = FrameReason::Animation) {
-  if (key.empty())
-    return false;
-  auto &s = detail::state();
-  {
-    std::lock_guard lock(s.mutex);
-    s.frame_demands[std::string(key)] = {CadenceClass::Continuous, 0.0,
-                                         any(reason) ? reason
-                                                     : FrameReason::Animation};
-    s.generation++;
-  }
-  detail::declared();
-  return true;
+  return detail::declare_frame_demand(
+      key, {CadenceClass::Continuous, 0.0, reason});
 }
 
 inline bool declare_periodic(std::string_view key, double interval_seconds,
                              FrameReason reason = FrameReason::Timer) {
-  if (key.empty() || !(interval_seconds > 0.0))
-    return false;
-  auto &s = detail::state();
-  {
-    std::lock_guard lock(s.mutex);
-    s.frame_demands[std::string(key)] = {CadenceClass::Periodic,
-                                         interval_seconds,
-                                         any(reason) ? reason
-                                                     : FrameReason::Timer};
-    s.generation++;
-  }
-  detail::declared();
-  return true;
+  return detail::declare_frame_demand(
+      key, {CadenceClass::Periodic, interval_seconds, reason});
 }
 
 inline std::map<std::string, std::pair<double, FrameReason>> frame_deadlines() {
@@ -462,8 +437,6 @@ inline void clear_frame_declarations() {
   s.deadlines.clear();
 }
 
-// The backend's half of the bargain, and a host with its own loop owes the
-// same two calls around a frame it admitted.
 inline void begin_admitted_frame() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
@@ -702,9 +675,7 @@ private:
       admission = Admission::Immediate;
       reasons = input.immediate_reasons;
     } else if (input.next_deadline && now_ >= *input.next_deadline - 1e-12) {
-      // Before the regular cadence, and past the cap: a deadline is a time
-      // something visual changes, and a caret that blinks at the next cap
-      // boundary instead is the uneven blink the periodic cadence gave.
+      // Past cap: deadline is when visual changes.
       admission = Admission::Deadline;
       reasons = input.deadline_reasons;
     } else if (const auto regular = regular_period(input);

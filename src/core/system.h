@@ -172,19 +172,11 @@ class SystemBase {
     virtual void after(const float) const {}
     virtual bool should_iterate() const { return true; }
 
-    // When this system will next change something visual, on
-    // frame_loop::now_seconds()'s clock, or nothing. Asked after the system
-    // runs and merged with everyone else's, so a toast, a debounce and an
-    // auth poll can each say their own time instead of the host giving all
-    // timed work a conservative periodic cadence and hoping. Return a time,
-    // not a duration: a system that knows it expires at T should not have to
-    // know what the host thinks now is.
+    // Absolute now_seconds() time, asked after run.
     virtual std::optional<double> next_frame_at() const {
         return std::nullopt;
     }
-    // Something here is moving and wants regular frames until it stops
-    // saying so. The terminal frame is the one that no longer declares it,
-    // which is why this is asked every frame rather than registered once.
+    // Asked every frame; terminal frame stops declaring.
     virtual bool wants_continuous_frames() const { return false; }
     virtual frame_loop::FrameReason frame_reason() const {
         return frame_loop::FrameReason::Timer;
@@ -648,10 +640,7 @@ inline int run_system_over(Sys &system, Entities &entities, const float dt,
     return visited;
 }
 
-// Collect one system's schedule. The manager does this for its own lists and
-// the UI bridges for theirs, because a bridge child with a deadline is still
-// a system with a deadline. Keyed by instance, not by type: two toasts are
-// two deadlines.
+// Manager + UI bridges; keyed by instance.
 inline void publish_frame_schedule(const SystemBase &system) {
     const auto at = system.next_frame_at();
     const bool continuous = system.wants_continuous_frames();

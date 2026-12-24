@@ -1,6 +1,3 @@
-// Deadlines and frame declarations: a caret, a tween and a system that knows
-// when it expires, against synthetic callback time where the counts are exact.
-
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
 #include <afterhours/src/plugins/animation.h>
@@ -44,7 +41,6 @@ int main() {
   printf("Running frame_deadlines tests...\n\n");
   reset();
 
-  // A deadline lands at its time, past the cap and before a periodic demand.
   {
     fl::CadenceDriver driver(fl::Mode::OnDemand, 10);
     fl::AdmissionInput input;
@@ -65,8 +61,6 @@ int main() {
           "and draws at it, though the cap and the pulse are both later");
   }
 
-  // Ten seconds of caret, the measured case. A 100ms periodic cadence is a
-  // hundred frames; the blink itself changes nineteen times.
   {
     reset();
     fl::CadenceDriver driver(fl::Mode::OnDemand, 60);
@@ -88,8 +82,6 @@ int main() {
     reset();
   }
 
-  // Declarations last one frame. A spinner that stopped being built has
-  // nothing to withdraw.
   {
     fl::begin_admitted_frame();
     fl::declare_continuous("spinner");
@@ -110,7 +102,6 @@ int main() {
     reset();
   }
 
-  // A system returning next_frame_at, collected by the manager.
   {
     SystemManager manager;
     auto toast = std::make_unique<Toast>();
@@ -126,7 +117,6 @@ int main() {
     reset();
   }
 
-  // The caret itself.
   {
     text_input::HasTextInputState state;
     const double before = fl::now_seconds();
@@ -145,8 +135,6 @@ int main() {
     reset();
   }
 
-  // Motion tracks: continuous while moving, a deadline while delayed, and
-  // nothing once landed.
   {
     Entity entity;
     motion::HasTracks tracks;
