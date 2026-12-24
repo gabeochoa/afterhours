@@ -1,13 +1,6 @@
 #pragma once
 
-// The non-template half of rendering: snap and offset geometry, clip,
-// scroll and opacity walks, focus and over-paint submission, text
-// positioning and overflow reporting, wrap measurement, label colour,
-// text and run drawing, texture placement and the radial glow.
-// Included by rendering.h in header-only mode, and by
-// src/lib/rendering.cpp in compiled mode. The bodies are the ones that
-// were in the header, in the same order, so the text path still inlines
-// the helpers it calls on itself at -O2.
+// Same order: text path inlines its helpers at -O2.
 
 #include "rendering.h"
 

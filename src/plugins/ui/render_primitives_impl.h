@@ -1,12 +1,6 @@
 #pragma once
 
-// Collecting render commands into an arena and executing them in
-// batches, with the text effect packing only those two need. Included
-// by render_primitives.h in header-only mode, and by
-// src/lib/render_primitives.cpp in compiled mode. The bodies are the
-// ones that were in the header, in the same order, so the render loop
-// still inlines its own batch helpers and its profiling counter at -O2
-// and a disabled profiling build still pays nothing per draw.
+// Same order: render loop inlines batch helpers at -O2.
 
 #include "render_primitives.h"
 

@@ -10,17 +10,7 @@
 #include "../../memory/arena.h"
 #include "render_types.h"
 
-// The command buffer and the renderer that executes it, declared over
-// render_types.h. Collecting text into an arena, batching, scissors,
-// shaders, blends and the text, image, ring and nine-slice draws are
-// bodies in render_primitives_impl.h, and capture, the render counters,
-// profiling and the text effect rasteriser are only included there.
-//
-// The buffer's constructor and its size, empty, clear and commands
-// accessors stay inline, with the renderer's stats and the rotation
-// template. Everything that adds a command moved, thin forwards to a
-// factory included, so a compiled unit that only collects commands does
-// not parse the factories either.
+// Accessors inline; everything adding a command moved.
 
 namespace afterhours {
 namespace ui {

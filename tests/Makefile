@@ -1065,7 +1065,7 @@ $(OUT)/config_fingerprint_test: config_fingerprint_check.py ../src/config.h ../s
 $(OUT)/compiled_library_test: CXXFLAGS_T += -DAFTERHOURS_REPO_ROOT=\"$(AFTERHOURS_ROOT)\" -DAFTERHOURS_TEST_CXX=\"$(CXX)\"
 $(OUT)/compiled_library_test: compiled_library_check.py ../tools/afterhours_lib.mk ../tools/afterhours_lib_sources.txt
 $(OUT)/compiled_rendering_test: CXXFLAGS_T += -DAFTERHOURS_REPO_ROOT=\"$(AFTERHOURS_ROOT)\" -DAFTERHOURS_TEST_CXX=\"$(CXX)\" -DAFTERHOURS_BREW_INCLUDE=\"$(BREW_PREFIX)/include\" -DAFTERHOURS_RAYLIB_PREFIX=\"$(RAYLIB_PREFIX)\"
-$(OUT)/compiled_rendering_test: compiled_rendering_check.py ui_test_harness.h ../tools/afterhours_lib.mk ../tools/afterhours_lib_sources.txt ../src/plugins/ui/render_types.h ../src/plugins/ui/render_types_impl.h ../src/plugins/ui/render_primitives.h ../src/plugins/ui/render_primitives_impl.h ../src/plugins/ui/rendering.h ../src/plugins/ui/rendering_impl.h ../src/plugins/ui/component_config.h
+$(OUT)/compiled_rendering_test: compiled_rendering_check.py ui_test_harness.h ../tools/afterhours_lib.mk ../tools/afterhours_lib_sources.txt ../src/plugins/ui/render_types.h ../src/plugins/ui/render_types_impl.h ../src/plugins/ui/render_primitives.h ../src/plugins/ui/render_primitives_impl.h ../src/plugins/ui/rendering.h ../src/plugins/ui/rendering_impl.h ../src/plugins/ui/component_config.h compiled_library_check.py
 
 $(OUT)/font_atlas_measure_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/font_prewarm_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"

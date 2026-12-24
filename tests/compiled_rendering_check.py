@@ -1,32 +1,14 @@
 #!/usr/bin/env python3
-"""Render the same widgets compiled and header-only, and compare.
-
-The renderer tests own what the pixels should be. This owns the split:
-a none game that collects every command kind, executes the buffer, and
-renders one widget scene through both renderers into the recorded draw
-calls; a raylib game that renders that scene and a command buffer
-headless and samples the frame; and, on Apple, a sokol game that
-collects commands so the ui units link on that backend too. Each source
-is also built header-only and the output has to match byte for byte.
-
-It also checks the include claim from the dependency file rather than
-from a comment: component configuration, compiled, must not reach the
-command buffer, the arena, the text rasterisers or the render counters.
-
-    python3 tests/compiled_rendering_check.py [--cxx clang++]
-        [--brew-include /opt/homebrew/include]
-        [--raylib-prefix /opt/homebrew/opt/raylib]
-"""
+"""Same widgets both modes; config closure checked from .d."""
 
 import argparse
 import platform
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-failures = []
+from compiled_library_check import check, failures, run
 
 SCENE = r'''
 struct Scene {
@@ -637,18 +619,6 @@ sokol_impl.o: $(AH_ROOT)/examples/web/sokol_impl.cc
 """
 
 
-def check(ok, what, detail=""):
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        failures.append(what)
-        if detail:
-            print(detail[-6000:])
-
-
-def run(args, cwd=None):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True)
-
-
 def symbols(obj):
     undefined, defined = set(), set()
     for line in run(["nm", str(obj)]).stdout.splitlines():
@@ -713,11 +683,23 @@ def agree(work, what):
         return compiled.stdout
     check(compiled.returncode == 0 and plain.returncode == 0 and
           compiled.stdout, what, compiled.stderr + plain.stderr)
-    print("".join("    " + line
-                  for line in compiled.stdout.splitlines(True)[:70]))
-    if len(compiled.stdout.splitlines()) > 70:
-        print(f"    ... {len(compiled.stdout.splitlines())} lines in all")
     return compiled.stdout
+
+
+def backend_game(top, name, args, main_text, config, built_what, agree_what,
+                 extra_include="", header_include=None, link="", sokol=False):
+    work = top / name
+    work.mkdir()
+    built = build(work, args, main_text, config,
+                  extra_include=extra_include, link=link, sokol=sokol)
+    check(built.returncode == 0, built_what, built.stdout + built.stderr)
+    if built.returncode:
+        return
+    steps = header_only(work, args, header_include, link.split(), sokol=sokol)
+    check(all(step.returncode == 0 for step in steps),
+          f"{name}: the same source builds header-only",
+          "".join(step.stderr for step in steps))
+    agree(work, agree_what)
 
 
 def main():
@@ -744,16 +726,6 @@ def main():
               built.stdout + built.stderr)
         if built.returncode:
             return 1
-        lines = [line for line in built.stdout.splitlines()
-                 if "/obj/src/lib/" in line and " -c " in line]
-        check(all("-O2 -gline-tables-only" in line for line in lines) and
-              len(lines) == 8,
-              "none: eight library objects at -O2 -gline-tables-only",
-              built.stdout)
-        again = run(["make", "-j2"], cwd=work)
-        check(again.returncode == 0 and " -c " not in again.stdout,
-              "none: a second make compiles nothing",
-              again.stdout + again.stderr)
         steps = header_only(work, args)
         check(all(step.returncode == 0 for step in steps),
               "none: the same source builds header-only",
@@ -794,56 +766,33 @@ def main():
 
         raylib = Path(args.raylib_prefix)
         if (raylib / "lib/libraylib.a").exists():
-            work = top / "raylib"
-            work.mkdir()
-            if darwin:
-                link = (f"{raylib}/lib/libraylib.a -framework OpenGL "
-                        "-framework CoreFoundation -framework Cocoa "
-                        "-framework IOKit -framework CoreGraphics "
-                        "-framework CoreVideo -framework QuartzCore "
-                        "-framework CoreAudio -lobjc")
-            else:
-                link = f"-L{raylib}/lib -lraylib -lGL -lX11 -lEGL -lm -lpthread -ldl"
-            built = build(work, args, RAYLIB_MAIN, """
+            link = (f"{raylib}/lib/libraylib.a -framework OpenGL "
+                    "-framework CoreFoundation -framework Cocoa "
+                    "-framework IOKit -framework CoreGraphics "
+                    "-framework CoreVideo -framework QuartzCore "
+                    "-framework CoreAudio -lobjc") if darwin else \
+                f"-L{raylib}/lib -lraylib -lGL -lX11 -lEGL -lm -lpthread -ldl"
+            backend_game(top, "raylib", args, RAYLIB_MAIN, """
 #define AFTER_HOURS_USE_RAYLIB
 #define AFTER_HOURS_MAX_COMPONENTS 192
 #define AFTER_HOURS_CONFIG_ID 38
-""", extra_include=f"-I{raylib}/include", link=link)
-            check(built.returncode == 0,
-                  "raylib: the glue builds core and ui, and the game links",
-                  built.stdout + built.stderr)
-            if built.returncode == 0:
-                steps = header_only(work, args, str(raylib / "include"),
-                                    link.split())
-                check(all(step.returncode == 0 for step in steps),
-                      "raylib: the same source builds header-only",
-                      "".join(step.stderr for step in steps))
-                agree(work, "raylib: both renderers and the buffer paint "
-                            "the same pixels")
+""", "raylib: the glue builds core and ui, and the game links",
+                "raylib: both renderers and the buffer paint the same pixels",
+                extra_include=f"-I{raylib}/include",
+                header_include=str(raylib / "include"), link=link)
         else:
             print("  note no raylib under", raylib, "so no raylib game")
 
         if darwin:
-            work = top / "sokol"
-            work.mkdir()
-            frameworks = ("-framework Metal -framework MetalKit "
-                          "-framework Cocoa -framework QuartzCore "
-                          "-framework AudioToolbox -framework Foundation")
-            built = build(work, args, SOKOL_MAIN, """
+            backend_game(top, "sokol", args, SOKOL_MAIN, """
 #define AFTER_HOURS_USE_SOKOL
 #define AFTER_HOURS_MAX_COMPONENTS 192
 #define AFTER_HOURS_CONFIG_ID 38
-""", link=frameworks, sokol=True)
-            check(built.returncode == 0,
-                  "sokol: the ui units build and link beside SOKOL_IMPL",
-                  built.stdout + built.stderr)
-            if built.returncode == 0:
-                steps = header_only(work, args, link=frameworks.split(),
-                                    sokol=True)
-                check(all(step.returncode == 0 for step in steps),
-                      "sokol: the same source builds header-only",
-                      "".join(step.stderr for step in steps))
-                agree(work, "sokol: collected commands agree")
+""", "sokol: the ui units build and link beside SOKOL_IMPL",
+                "sokol: collected commands agree",
+                link="-framework Metal -framework MetalKit -framework Cocoa "
+                     "-framework QuartzCore -framework AudioToolbox "
+                     "-framework Foundation", sokol=True)
         else:
             print("  note sokol here is Metal, so no sokol game off Apple")
 

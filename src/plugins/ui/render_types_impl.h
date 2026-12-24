@@ -1,10 +1,5 @@
 #pragma once
 
-// The render command factories, a gradient's stops, and the colour
-// auto-contrast judges a gradient by. Included by render_types.h in
-// header-only mode, and by src/lib/render_types.cpp in compiled mode.
-// The bodies are the ones that were in render_primitives.h, in the same
-// order.
 
 #include "render_types.h"
 

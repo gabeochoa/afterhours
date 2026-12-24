@@ -33,26 +33,7 @@
 #include "systems.h"
 #include "theme.h"
 
-// The two renderers, and declarations for everything under them that is
-// not a template.
-//
-// RenderImm, RenderBatched, the debug roots and the focus, over-paint,
-// glow, scrollbar and selection templates stay here, because they are
-// templated on the host action enum or on a caller's sink. Snap and
-// offset geometry, clip and scroll walks, focus and over-paint
-// submission, text positioning, wrapping measurement, label colour,
-// text and run drawing
-// and the texture helpers are bodies in rendering_impl.h. The focus
-// ring's own geometry, text insets, the one-call forwards and the glow
-// alpha stayed inline.
-//
-// Several of those bodies were static inline, which gave every unit its
-// own copy and, for the overflow warnings in position_text_ex, its own
-// idea of what had already been reported. They are ordinary functions
-// now, so a warning fires once per process in both modes. This header
-// still does not compile alone: the templates name UIStylingDefaults
-// and HasTextUnitMotion, which arrive through component configuration,
-// as they did before this split.
+// Ordinary functions now: overflow warning once/process. Not self-contained.
 
 namespace afterhours {
 
@@ -184,8 +165,6 @@ void draw_drag_preview(Entity &overlay, Draw draw) {
   if (had_opacity) source.asE().get<HasOpacity>().value = original_opacity;
   else source.asE().removeComponent<HasOpacity>();
 }
-
-float compute_effective_opacity(const Entity &entity);
 
 // Find the nearest ancestor with HasScrollView or HasClipChildren
 // Returns invalid OptEntity if no clipping ancestor exists

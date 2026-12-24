@@ -14,22 +14,7 @@
 #include "border_rendering.h"
 #include "ui_core_components.h"
 
-// What a render command is, without anything that executes one.
-//
-// Component configuration needs a draw callback, a gradient and a line,
-// and it used to get them by including the command buffer, the batched
-// renderer, the arena, capture, profiling and the text effect and
-// stroke rasterisers. Those are in render_primitives.h now, over these
-// types. The layout is the layout that was there, union and all, because
-// commands live in arena memory and a split is not a reason to change
-// what a frame costs.
-//
-// The factory bodies and the gradient contrast search are in
-// render_types_impl.h. Constructors, the draw callback, any_visible_stop
-// and line_point stay inline: they are what filling in a command and
-// asking about a fill are made of. ui_core_components.h is included for
-// TextAlignment, which the text command carries and the old header only
-// had by accident of include order, so this one compiles alone.
+// Command types, same arena layout; compiles alone.
 
 namespace afterhours {
 namespace ui {

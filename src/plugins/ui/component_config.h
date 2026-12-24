@@ -46,9 +46,7 @@ struct TextureConfig {
 // - Make it obvious which components need new features when adding them
 // See: https://en.cppreference.com/w/cpp/language/constraints
 
-// Defined beside the components that carry them, in render_types.h. A
-// callback, a gradient and a line are all this file needs, so it does
-// not include the command buffer or the renderer that executes one.
+// Render types only, not buffer/renderer.
 using afterhours::ui::GradientFill;
 using afterhours::ui::LineStroke;
 enum struct ButtonVariant { Filled, Outline, Ghost };
