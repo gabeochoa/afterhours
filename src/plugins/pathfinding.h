@@ -28,10 +28,7 @@ namespace afterhours {
 struct pathfinding : developer::Plugin {
   using Vec2 = Vector2Type;
 
-  // Ours, not std::hash<Vector2Type>: Vector2Type is raylib::Vector2 on that
-  // backend, so a std specialization here collides with any host that
-  // already spelled one (pharmasea mig-M03). Safe as an unordered key
-  // because A*/BFS never iterate these tables in sorted order.
+  // Ours, not std::hash: a host may already specialize that for raylib::Vector2.
   struct Vec2Hash {
     size_t operator()(const Vec2 &v) const noexcept {
       const size_t hx = std::hash<float>{}(v.x);
@@ -39,8 +36,6 @@ struct pathfinding : developer::Plugin {
       return hx ^ (hy + 0x9e3779b97f4a7c15ULL + (hx << 6) + (hx >> 2));
     }
   };
-  // raylib::Vector2 is a C struct with no operators at all, which is why
-  // this header only ever compiled on the none backend.
   struct Vec2Equal {
     bool operator()(const Vec2 &a, const Vec2 &b) const noexcept {
       return a.x == b.x && a.y == b.y;
@@ -95,10 +90,6 @@ struct pathfinding : developer::Plugin {
     mutable std::mutex m_mutex;
   };
 
-  // A mover's path as plain data: what a save or a network snapshot carries.
-  // The callback and the queue entry behind has_active_request cannot
-  // serialize, so the flag rides along as "this mover wanted a path to goal"
-  // and restore() clears the live flag -- re-request from goal if it was set.
   struct SerializedPath {
     Vec2 start{};
     Vec2 goal{};
@@ -141,10 +132,6 @@ struct pathfinding : developer::Plugin {
     }
   };
 
-  // SerializedPath as bytes, for hosts whose archive wants a blob rather
-  // than a struct (a zpp::bits component can carry the struct's fields, or
-  // this). Fixed little-endian, length-checked: decode of a truncated or
-  // foreign buffer is nullopt, never a half path.
   static std::vector<std::uint8_t> encode_path(const SerializedPath &s) {
     std::vector<std::uint8_t> out{'A', 'F', 'P', 1};
     auto u32 = [&](std::uint32_t v) {
@@ -203,7 +190,6 @@ struct pathfinding : developer::Plugin {
     if (!start || !goal || !count) return std::nullopt;
     s.start = *start;
     s.goal = *goal;
-    // A corrupt count must not allocate for it before the bytes prove it.
     if (*count > (bytes.size() - at) / 8) return std::nullopt;
     for (std::uint32_t i = 0; i < *count; ++i) {
       auto v = vec();
@@ -218,11 +204,6 @@ struct pathfinding : developer::Plugin {
     return s;
   }
 
-  // Grid movers: snap to tile centres and step tile to tile, instead of the
-  // unit-space defaults. Walkability is asked at tile centres in world
-  // coordinates, which is the question a tile game already answers.
-  // Diagonals never cut a corner: both orthogonal neighbours must be
-  // walkable too.
   static Vec2 snap_to_grid(Vec2 pos, float tile_size) {
     if (!(tile_size > 0.f)) return pos;
     auto axis = [&](float v) {
@@ -254,7 +235,6 @@ struct pathfinding : developer::Plugin {
     auto distance = [](Vec2 a, Vec2 b) {
       return std::hypot(a.x - b.x, a.y - b.y);
     };
-    // A*'s arrival test is in world units; exact tile centres arrive at 0.
     return find_path_astar(from, to, is_walkable, neighbors, distance,
                            distance);
   }
@@ -443,9 +423,6 @@ struct pathfinding : developer::Plugin {
       float current_dist = distance(current, end);
       if (current_dist < 0.5f) {
         auto path = reconstruct_path(parent_map, current);
-        // reconstruct already ends at `current`; only a start that was
-        // already there needs the goal spelled out. This used to duplicate
-        // the last tile of every path.
         if (path.empty() || !Vec2Equal{}(path.back(), end))
           path.push_back(end);
         return path;
@@ -453,9 +430,6 @@ struct pathfinding : developer::Plugin {
 
       auto neighbors = get_neighbors(current);
       for (const auto &neighbor : neighbors) {
-        // The end was checked up front; every step onto a tile is checked
-        // here. Without this A* walked through walls whenever the caller's
-        // neighbour function did not filter for it (the default does not).
         if (!is_walkable(neighbor))
           continue;
         float tentative_g =

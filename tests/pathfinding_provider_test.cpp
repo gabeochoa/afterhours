@@ -7,8 +7,6 @@
 #define AFTER_HOURS_SYSTEM
 #include <afterhours/ah.h>
 #include <afterhours/src/developer.h>
-// The host's own hash, spelled before the plugin: mig-M03 was the plugin
-// specializing std::hash<Vector2Type> itself, so this file did not compile.
 template <> struct std::hash<Vector2Type> {
   size_t operator()(const Vector2Type &v) const noexcept {
     return std::hash<float>{}(v.x * 31.f + v.y);
@@ -122,9 +120,6 @@ int main() {
   CHECK(euclidean(bfs_path.front(), end) < 4.0f);
 
 
-  // The parity map a grid game checks before migrating: a fixed ASCII bar,
-  // 48px tiles, and the exact route around the counter. This is also the
-  // wall test A* never had -- it used to check walkability only at the end.
   {
     const std::vector<std::string> map = {
         "..........",
@@ -142,14 +137,12 @@ int main() {
       return y >= 0 && y < (int)map.size() && x >= 0 &&
              x < (int)map[y].size() && map[y][x] == '.';
     };
-    // Off-centre world positions, as a mover actually holds them.
     auto path = pathfinding::find_path_grid({10, 10}, {9 * tile + 5, 6 * tile + 40},
                                             tile, walkable);
     std::string route;
     for (Vec2 v : path)
       route += "(" + std::to_string((int)(v.x / tile)) + "," +
                std::to_string((int)(v.y / tile)) + ")";
-    printf("  parity route: %s\n", route.c_str());
     CHECK(!path.empty());
     CHECK(path.back().x == 9.5f * tile && path.back().y == 6.5f * tile);
     bool clean = true, centred = true, adjacent = true;
@@ -163,15 +156,13 @@ int main() {
     }
     CHECK(clean);    // no step lands in a wall
     CHECK(centred);  // every step is a tile centre
-    CHECK(adjacent); // four-way, one tile at a time
-    CHECK(path.size() == 15); // Manhattan 15: the counter costs nothing here
+    CHECK(adjacent);
+    CHECK(path.size() == 15);
     CHECK(route == "(0,1)(0,2)(0,3)(0,4)(0,5)(1,5)(2,5)(2,6)(3,6)(4,6)"
                    "(5,6)(6,6)(7,6)(8,6)(9,6)");
-    // A walled-off goal and a goal in a wall are both no path, not a hang.
     CHECK(pathfinding::find_path_grid({10, 10}, {1.5f * tile, 1.5f * tile},
                                        tile, walkable)
               .empty());
-    // Diagonals shorten an open run and never cut the counter's corner.
     auto diag = pathfinding::find_path_grid({10, 6.5f * tile}, {9.5f * tile, 10},
                                             tile, walkable, true);
     bool diag_clean = !diag.empty();
@@ -181,11 +172,9 @@ int main() {
     CHECK(pathfinding::snap_to_grid({47.9f, 48.1f}, tile).y == 72.f);
     CHECK(pathfinding::snap_to_grid({-5.f, -5.f}, tile).x == -24.f);
 
-    // The host hash above is the one std sees.
     std::unordered_set<Vec2> host_set{{1, 2}, {1, 2}, {3, 4}};
     CHECK(host_set.size() == 2);
 
-    // Save a mover mid-path and bring it back.
     pathfinding::CanPathfind mover;
     mover.start = {24, 24};
     mover.goal = {9.5f * tile, 6.5f * tile};
@@ -209,7 +198,6 @@ int main() {
     restored.restore(*back);
     CHECK(restored.path.size() == snap.path.size() &&
           !restored.has_active_request && restored.goal.x == snap.goal.x);
-    // Truncated, foreign, trailing, and absurd-count buffers are refused.
     CHECK(!pathfinding::decode_path(
         std::vector<std::uint8_t>(bytes.begin(), bytes.end() - 3)));
     CHECK(!pathfinding::decode_path({'n', 'o', 'p', 'e'}));
