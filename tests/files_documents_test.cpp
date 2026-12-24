@@ -36,6 +36,52 @@ int main() {
 
   std::error_code ec;
   const fs::path base = fs::temp_directory_path(ec) / "afh-documents-probe";
+  const fs::path desktop = files::get_desktop_path();
+  printf("  desktop: %s\n", desktop.string().c_str());
+#if defined(__EMSCRIPTEN__)
+  check(desktop.empty(), "Emscripten has no desktop folder");
+#else
+  check(!desktop.empty(), "a desktop path is set");
+  check(desktop != docs, "the desktop is not the documents folder");
+#if defined(__APPLE__)
+  check(desktop.filename() == "Desktop",
+        "it ends in the Desktop folder");
+#endif
+#endif
+
+  {
+    files::TestRoots roots;
+    files::init("afterhours-files-paths-test");
+    const fs::path save = files::get_save_path();
+    check(save == roots.save, "the scoped save folder is the root");
+    const auto slot = files::get_save_path(fs::path("slots") / "one.json");
+    check(slot && slot->filename() == "one.json" &&
+              slot->parent_path().filename() == "slots",
+          "a relative save path lands under the save folder");
+    check(slot && files::path_within_root(
+                      fs::weakly_canonical(fs::absolute(save, ec), ec), *slot),
+          "and stays inside it");
+    check(files::get_save_path(fs::path()).has_value(),
+          "an empty relative path is the save folder");
+    check(files::get_save_path(fs::path(".")).has_value(),
+          "dot is the save folder");
+    check(!files::get_save_path(fs::path("..") / "escape.json"),
+          "dot-dot past the root is refused");
+    check(!files::get_save_path(fs::path("a") / ".." / ".." / "escape.json"),
+          "climbing back out through a child is refused");
+    check(!files::get_save_path(fs::absolute(save, ec) / "abs.json"),
+          "an absolute path is refused even when it points inside");
+    const auto inside = files::get_save_path(fs::path("a") / ".." / "b.json");
+    check(inside && inside->filename() == "b.json",
+          "dot-dot that stays inside still resolves");
+#if !defined(_WIN32)
+    fs::create_directory_symlink(roots.temp, save / "link-out", ec);
+    check(!ec, "the escaping symlink was planted");
+    check(!files::get_save_path(fs::path("link-out") / "x.json"),
+          "a symlink out of the save folder is refused");
+#endif
+  }
+
   fs::remove_all(base, ec);
   fs::create_directories(base / "has space", ec);
   const fs::path file = base / "has space" / "note.txt";

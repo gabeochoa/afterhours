@@ -216,6 +216,9 @@ struct files : developer::Plugin {
 
   static fs::path get_save_path();
 
+  // nullopt if relative is absolute or escapes (.., symlink); ""/"." is the root.
+  static std::optional<fs::path> get_save_path(const fs::path &relative);
+
   static fs::path get_config_path();
 
   static fs::path get_cache_path();
@@ -227,6 +230,9 @@ struct files : developer::Plugin {
   // The user's Documents folder (~/Documents etc.), or empty on Emscripten.
   // Available before init(); the caller adds its own subfolder.
   static fs::path get_documents_path();
+
+  // Empty on Emscripten; available before init().
+  static fs::path get_desktop_path();
 
   // Show path in the platform file manager (Finder/Explorer/open folder).
   // False when the path does not exist or the platform is unsupported
