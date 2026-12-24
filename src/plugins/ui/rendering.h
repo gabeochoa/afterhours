@@ -153,20 +153,8 @@ gradient_fill_for(const UIContext<InputAction> &context, const Entity &entity,
   return fill;
 }
 
-// Which edge a widget wears this frame, resolved once so the two renderers
-// can't disagree about the state. Pressed wins per edge over hover, hover
-// over the resting edge, and a set-but-empty slot takes the edge away in
-// that state rather than falling through (see StateEdges).
-//
-// The states are the ones the fill already reads, with two deliberate
-// differences. Hover is Split-only like the fill, because the ring is the
-// only highlight in FollowsMostRecentInput, but skip_hover_override doesn't
-// reach here: it names the fill, and an edge that rises without a colour
-// change is the toolbar case this exists for. Pressed paints in either mode
-// -- a press is the most recent input by definition -- and it needs active
-// AND hot, so a future hysteresis that clears hot on a drag away un-presses
-// the button visually instead of leaving it sunken. A disabled widget
-// doesn't react at all, even though the hit resolver still lets it be hot.
+// Pressed needs active AND hot, so clearing hot on a drag away un-presses
+// the button instead of leaving it sunken. Disabled widgets never react.
 template <typename InputAction>
 static inline std::pair<bool, bool>
 edge_states(const UIContext<InputAction> &context, const Entity &entity) {
@@ -180,41 +168,39 @@ edge_states(const UIContext<InputAction> &context, const Entity &entity) {
   return {hovered, pressed};
 }
 
+template <typename InputAction, typename T, typename Resting>
+static inline std::optional<T>
+resolve_edge(const UIContext<InputAction> &context, const Entity &entity,
+             std::optional<T> StateEdges::*hover,
+             std::optional<T> StateEdges::*pressed, T Resting::*resting) {
+  if (entity.has<HasStateEdges>()) {
+    const auto &[hovered, is_pressed] = edge_states(context, entity);
+    const StateEdges &edges = entity.get<HasStateEdges>().edges;
+    if (is_pressed && edges.*pressed)
+      return edges.*pressed;
+    if (hovered && edges.*hover)
+      return edges.*hover;
+  }
+  if (entity.has<Resting>())
+    return entity.get<Resting>().*resting;
+  return {};
+}
+
 template <typename InputAction>
 static inline std::optional<Border>
 border_for(const UIContext<InputAction> &context, const Entity &entity) {
-  if (entity.has<HasStateEdges>()) {
-    const auto &[hovered, pressed] = edge_states(context, entity);
-    const StateEdges &edges = entity.get<HasStateEdges>().edges;
-    if (pressed && edges.pressed_border)
-      return *edges.pressed_border;
-    if (hovered && edges.hover_border)
-      return *edges.hover_border;
-  }
-  if (entity.has<HasBorder>())
-    return entity.get<HasBorder>().border;
-  return {};
+  return resolve_edge(context, entity, &StateEdges::hover_border,
+                      &StateEdges::pressed_border, &HasBorder::border);
 }
 
 template <typename InputAction>
 static inline std::optional<BevelBorder>
 bevel_for(const UIContext<InputAction> &context, const Entity &entity) {
-  if (entity.has<HasStateEdges>()) {
-    const auto &[hovered, pressed] = edge_states(context, entity);
-    const StateEdges &edges = entity.get<HasStateEdges>().edges;
-    if (pressed && edges.pressed_bevel)
-      return *edges.pressed_bevel;
-    if (hovered && edges.hover_bevel)
-      return *edges.hover_bevel;
-  }
-  if (entity.has<HasBevelBorder>())
-    return entity.get<HasBevelBorder>().bevel;
-  return {};
+  return resolve_edge(context, entity, &StateEdges::hover_bevel,
+                      &StateEdges::pressed_bevel, &HasBevelBorder::bevel);
 }
 
-// Every rect a bevel inks, outer layer first. The renderers each carried
-// this loop, which was fine while a bevel couldn't change with the state and
-// is exactly how the two would drift now that it can.
+// Every rect a bevel inks, outer layer first; both renderers share it.
 template <typename Fn>
 void for_each_bevel_rect(const Entity &entity, const BevelBorder &bevel,
                          RectangleType draw_rect, float effective_opacity,

@@ -1,7 +1,3 @@
-// Wordproc FR03b: a toolbar button is flat at rest, raised under the mouse
-// and sunken under the press. The library had a bevel and a hover fill, but
-// no way for the edge itself to follow the pointer, so classic chrome was
-// hand-drawn or absent.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 
@@ -21,7 +17,7 @@ constexpr Color HOVER_BLUE{0, 0, 200, 255};
 constexpr Color PRESS_RED{200, 0, 0, 255};
 constexpr Color BACK{0, 90, 90, 255};
 
-ComponentConfig toolbar() {
+ComponentConfig button_config() {
   return ComponentConfig{}
       .with_size(ComponentSize{pixels(160), pixels(60)})
       .with_absolute_position(100, 100)
@@ -29,23 +25,19 @@ ComponentConfig toolbar() {
       .disable_rounded_corners()
       .with_custom_background(FILL)
       // The point of the combination: the edge moves, the colour does not.
-      .with_skip_hover_override()
+      .with_skip_hover_override();
+}
+ComponentConfig toolbar() {
+  return button_config()
       .with_hover_bevel(BevelStyle::Raised, LIGHT, DARK, 2.f)
       .with_pressed_bevel(BevelStyle::Sunken, LIGHT, DARK, 2.f);
 }
 ComponentConfig bordered() {
-  return ComponentConfig{}
-      .with_size(ComponentSize{pixels(160), pixels(60)})
-      .with_absolute_position(100, 100)
-      .with_skip_grid_snap(true)
-      .disable_rounded_corners()
-      .with_custom_background(FILL)
-      .with_skip_hover_override()
+  return button_config()
       .with_border(DARK, pixels(1))
       .with_hover_border(HOVER_BLUE, pixels(3))
       .with_pressed_border(PRESS_RED, pixels(3));
 }
-
 void point(ImmTestHarness &h, float x, float y, bool down) {
   h.context().mouse.pos = Vector2Type{x, y};
   h.context().mouse.left_down = down;
@@ -77,8 +69,7 @@ struct Frame {
   }
 };
 enum class Pointer { Away, Hover, Pressed };
-// One real button through the real hit resolver: hot and active are what
-// ResolveHitTarget grants for this pointer, not ids the test wrote in.
+// Hot and active come from ResolveHitTarget, not ids the test wrote in.
 Frame render(bool batched, ComponentConfig config, Pointer pointer,
              HighlightMode mode = HighlightMode::Split) {
   ImmTestHarness h;
@@ -121,7 +112,6 @@ TEST(flat_raised_sunken_in_both_renderers) {
     CHECK(hover.is(259, 130, DARK));
     CHECK(hover.is(180, 130, FILL)); // skip_hover_override held the fill
     const Frame pressed = render(batched, toolbar(), Pointer::Pressed);
-    // Active and hot at once, and pressed is the one that paints.
     CHECK(pressed.is(180, 100, DARK));
     CHECK(pressed.is(100, 130, DARK));
     CHECK(pressed.is(180, 159, LIGHT));
@@ -142,8 +132,7 @@ TEST(border_states_cascade_per_edge) {
     CHECK(hover.is(180, 103, FILL));
     CHECK(render(batched, bordered(), Pointer::Pressed).is(180, 102, PRESS_RED));
 
-    // A hover border beside only a pressed bevel keeps its border while
-    // pressed, the way CSS cascades; an empty pressed border removes it.
+    // Per-edge cascade; an empty pressed border then removes it.
     ComponentConfig mixed = bordered();
     mixed.state_edges_for_write().pressed_border.reset();
     mixed.with_pressed_bevel(BevelStyle::Sunken, LIGHT, DARK, 2.f);
@@ -153,8 +142,6 @@ TEST(border_states_cascade_per_edge) {
     CHECK(bare.is(180, 100, DARK)); // the sunken bevel, no border over it
     CHECK(bare.is(180, 103, FILL));
 
-    // Per-side state borders go through the same border value as resting
-    // ones, so a top rule on hover is expressible.
     Border top;
     top.top = BorderSide{HOVER_BLUE, pixels(4), BorderStyle::Solid};
     ComponentConfig rule = toolbar();
@@ -168,16 +155,14 @@ TEST(border_states_cascade_per_edge) {
 
 TEST(disabled_and_highlight_modes) {
   for (bool batched : {false, true}) {
-    // The resolver still lets a disabled button be hot; the edge must not
-    // react to it.
+    // The resolver still lets a disabled button be hot.
     ComponentConfig off = toolbar();
     off.with_disabled(true);
     const Frame disabled = render(batched, off, Pointer::Hover);
     CHECK(!disabled.is(180, 100, LIGHT));
     CHECK(disabled.pixel(180, 100).r == disabled.pixel(180, 130).r);
 
-    // The ring is the only highlight here, so hover is suppressed with the
-    // fill. A press is the most recent input by definition and still shows.
+    // The ring is the only highlight here, but a press still shows.
     const auto recent = HighlightMode::FollowsMostRecentInput;
     CHECK(render(batched, toolbar(), Pointer::Hover, recent).is(180, 100, FILL));
     CHECK(render(batched, toolbar(), Pointer::Pressed, recent).is(180, 100, DARK));
@@ -211,9 +196,8 @@ TEST(no_state_edges_moves_nothing) {
 }
 
 TEST(screenshot) {
-  // Hot and active name one widget each, so three states cannot coexist in
-  // one frame of a real app. Each button below is its own real render with
-  // its own pointer, composed into one capture. Nothing is faked at rest.
+  // Hot and active name one widget each, so each button is its own real
+  // render with its own pointer, composed into one capture.
   graphics::begin_frame();
   graphics::clear_background(Color{0, 128, 128, 255});
   const auto label = [](ImmTestHarness &h, int i, const char *text, float x,
