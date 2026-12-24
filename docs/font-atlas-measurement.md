@@ -48,11 +48,6 @@ per-codepoint run splitting for fallback, and which has no dynamic atlas to
 recover. Direct Fontstash bounds/drawing APIs and the Sokol spacing argument
 retain their existing behavior.
 
-The legacy integer `graphics::measure_text(text, fontSize)` was the last caller
-left on `fonsTextBounds`, so at the atlas cap it still returned a width short by
-the refused glyphs (hanabi #350). It now goes through the same advance and memo
-as the UI, which means it rasterises nothing and an uncovered codepoint measures
-the placeholder that will draw. No checked variant was added: a measurement that
-cannot drop a glyph has no completeness left to report. Covered by
-`sokol_legacy_measure_test`, which also asserts bounds is short in the same
-state so the fixture cannot pass by having room.
+The legacy `graphics::measure_text(text, fontSize)` now uses the same advance
+and memo as the UI instead of `fonsTextBounds`, so it rasterises nothing and
+cannot drop a refused glyph. Covered by `sokol_legacy_measure_test`.

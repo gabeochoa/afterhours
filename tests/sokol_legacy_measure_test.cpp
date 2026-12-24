@@ -1,10 +1,3 @@
-// graphics::measure_text(text, fontSize) at a full atlas (hanabi #350).
-//
-// The UI measurement was fixed earlier and this one was left on
-// fonsTextBounds, which asks the atlas for each glyph and omits the refused
-// ones. The fixture has to prove the atlas really is refusing glyphs, or a
-// correct width proves nothing, so the test also reads the short answer
-// bounds still gives for the same string.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -30,9 +23,7 @@ static void check(bool cond, const std::string &what) {
   }
 }
 
-// Rasterise through the iterator rather than fonsDrawText: this context has
-// sokol's render callbacks, and drawing outside a pass would leave vertices
-// in a sokol_gl context for a frame nobody asked for.
+// Iterator, not fonsDrawText: no vertices outside a pass.
 static void pack(FONScontext *ctx, const char *text) {
   FONStextIter iter;
   FONSquad quad{};
@@ -66,8 +57,6 @@ int main() {
                         afterhours::measure_text(font, text, 32.f, 1.f).x)),
         "and it is the width the UI measures");
 
-  // An atlas far too small for the string, with the expanding error callback
-  // replaced by a counter: this is the 4096 cap, at a size a test can reach.
   check(fonsResetAtlas(ctx, 32, 32) != 0, "atlas resets tiny");
   int refused = 0;
   fonsSetErrorCallback(
@@ -84,8 +73,6 @@ int main() {
   pack(ctx, text);
   check(refused > 0, "the atlas really is refusing glyphs");
 
-  // Not the memo answering: clear it, then measure cold against the full
-  // atlas.
   afterhours::measure_memo::clear();
   const int refused_before = refused;
   check(g::measure_text(text, 32) == expected,
@@ -97,7 +84,6 @@ int main() {
   check(afterhours::measure_memo::hits() == hits + 1,
         "the legacy call shares the UI memo instead of memoising nothing");
 
-  // The control: what this used to return, from the same state.
   fonsSetFont(ctx, font.id);
   fonsSetSize(ctx, 32.f);
   fonsSetSpacing(ctx, 0.f);
@@ -105,7 +91,6 @@ int main() {
   check(bounds > 0.f && bounds < static_cast<float>(expected),
         "bounds is still short here, so the fixture could have failed");
 
-  // A codepoint the face does not cover measures the placeholder that draws.
   const char *snowman = "a\xE2\x98\x83" "b";
   afterhours::measure_memo::clear();
   check(g::measure_text(snowman, 32) ==

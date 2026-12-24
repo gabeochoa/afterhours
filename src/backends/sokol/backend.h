@@ -1013,16 +1013,8 @@ struct MetalPlatformAPI {
   }
 
   // ── Text measurement ──
-  // The same advance the UI measures with, not fonsTextBounds. Bounds asks
-  // the atlas for each glyph and quietly leaves out the ones it refuses, so
-  // at the 4096 cap this returned a plausible width that was short by the
-  // missing characters -- and nothing in the answer said so, which is how a
-  // poisoned measurement gets memoised as readily as a good one (hanabi
-  // #350). Advances are read from the font whether or not a glyph image ever
-  // fitted, so the width cannot drop one, and there is no per-call "was that
-  // complete?" left to ask. It also means this call rasterises nothing and
-  // shares the UI memo, and that a codepoint no face covers measures the
-  // placeholder that will actually draw rather than the face's .notdef.
+  // UI advances, not fonsTextBounds: bounds omits atlas-refused glyphs.
+  // Rasterises nothing; uncovered codepoints measure the placeholder.
   static int measure_text(const char *text, int font_size) {
     if (!text || font_size <= 0)
       return 0;
