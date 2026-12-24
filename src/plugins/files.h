@@ -126,6 +126,18 @@ inline bool process_alive(long pid) {
   return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno != ESRCH;
 }
 #endif
+// Disk only, never the virtual-file seam.
+inline std::optional<std::vector<std::uint8_t>>
+read_disk_bytes(const fs::path &path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in)
+    return std::nullopt;
+  std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),
+                                  std::istreambuf_iterator<char>());
+  if (in.bad())
+    return std::nullopt;
+  return bytes;
+}
 }
 
 struct files : developer::Plugin {
@@ -446,6 +458,71 @@ struct files : developer::Plugin {
 
   static bool save_file_text(const fs::path &path, std::string_view text) {
     return write_string_atomic(path, text);
+  }
+
+  static fs::path backup_path(const fs::path &path) {
+    fs::path backup = path;
+    backup += ".bak";
+    return backup;
+  }
+
+  // Backup is copied first; failure replaces nothing.
+  static bool write_bytes_atomic(const fs::path &path,
+                                 std::span<const std::uint8_t> bytes,
+                                 bool keep_backup = false) {
+    std::error_code ec;
+    if (fs::is_directory(path, ec)) {
+      log_warn("write_bytes_atomic: {} is a directory", path.string());
+      return false;
+    }
+    if (keep_backup && fs::is_regular_file(path, ec)) {
+      const auto previous = files_plugin_internal::read_disk_bytes(path);
+      if (!previous) {
+        log_warn("write_bytes_atomic: can't read {} to back it up, so "
+                 "nothing was replaced",
+                 path.string());
+        return false;
+      }
+      if (!write_string_atomic(
+              backup_path(path),
+              std::string_view(
+                  reinterpret_cast<const char *>(previous->data()),
+                  previous->size()))) {
+        log_warn("write_bytes_atomic: backup of {} failed, so nothing "
+                 "was replaced",
+                 path.string());
+        return false;
+      }
+    }
+    return write_string_atomic(
+        path, std::string_view(reinterpret_cast<const char *>(bytes.data()),
+                               bytes.size()));
+  }
+
+  struct BackupRead {
+    std::vector<std::uint8_t> bytes;
+    bool from_backup = false;
+  };
+  using BytesValidator =
+      std::function<bool(std::span<const std::uint8_t>)>;
+
+  static std::optional<BackupRead>
+  read_with_backup(const fs::path &path, const BytesValidator &valid = {}) {
+    const auto acceptable = [&](const std::vector<std::uint8_t> &bytes) {
+      return !valid || valid(bytes);
+    };
+    if (auto primary = files_plugin_internal::read_disk_bytes(path);
+        primary && acceptable(*primary))
+      return BackupRead{std::move(*primary), false};
+    if (auto backup =
+            files_plugin_internal::read_disk_bytes(backup_path(path));
+        backup && acceptable(*backup)) {
+      log_warn("read_with_backup: {} was missing or didn't validate, so "
+               "the backup is what loaded",
+               path.string());
+      return BackupRead{std::move(*backup), true};
+    }
+    return std::nullopt;
   }
 
   // A recoverable group of file writes, for saves where several files only
