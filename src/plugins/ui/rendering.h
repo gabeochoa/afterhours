@@ -1127,21 +1127,7 @@ inline TextEffects effects_for_part(TextEffects effects, float begin,
   return effects;
 }
 
-// The lines of a label an ancestor clip can show, by arithmetic.
-//
-// Both renderers computed that clip and used it only as a scissor, then
-// handed the label's own rect to the text loops, which skip a line only past
-// the label's own box -- which for a label sized to its content never
-// happens. A scroll view showing a few dozen lines of a 1,500-line message
-// paid for a few thousand, and the picture looked right until the vertices
-// ran out and the rest of the frame vanished. The pitch is uniform, so the
-// span is two divisions rather than a walk, and a line the clip cuts through
-// is left to the scissor.
-//
-// paint is what a line paints past its row: a shadow or a stroke, and the
-// glyphs of a face taller than a pinned pitch. Without it a line whose row
-// is just outside and whose shadow is just inside would lose the shadow the
-// frame it crossed the edge.
+// Paint extent keeps a shadow/stroke that reaches into the clip.
 struct LineSpan {
   std::size_t first = 0;
   std::size_t last = 0; // one past
@@ -1171,8 +1157,6 @@ inline LineSpan visible_line_span(RectangleType rect, float y0, float line_h,
     return static_cast<std::size_t>(
         std::clamp(at, 0.0, static_cast<double>(count)));
   };
-  // A line ending exactly where the clip starts shows nothing, and neither
-  // does one starting exactly where it ends.
   const std::size_t first =
       clamp(std::floor((clip->y - paint.bottom - y0) / line_h));
   const std::size_t last = clamp(
@@ -1317,9 +1301,6 @@ static inline bool draw_text_in_rect(
     // Pinned row height; 0 means the measured one. It stacks the multiline
     // split and, with a pinned font size, decides whether the text fits.
     float line_height_px = 0.0f, TextEffects effects = {},
-    // The ancestor clip the caller is already scissoring to, where it has
-    // one. Lines it cannot show are not drawn; unset draws them all, which
-    // is what a caller with no clip around it means.
     std::optional<RectangleType> clip = std::nullopt) {
   if (!effects.shadow.has_value())
     effects.shadow = shadow;
@@ -1501,8 +1482,6 @@ static inline bool draw_runs_in_rect(
     bool register_text = true,
     // Pinned row height; 0 means the measured one.
     float line_height_px = 0.0f, TextEffects effects = {},
-    // The ancestor clip, as in draw_text_in_rect. Inline objects are on the
-    // line that carries them, so they are culled with it.
     std::optional<RectangleType> clip = std::nullopt) {
   if (runs.empty() || rect.width <= 0.f)
     return false;

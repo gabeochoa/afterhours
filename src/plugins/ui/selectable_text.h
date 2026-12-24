@@ -88,9 +88,6 @@ selection_rects(const text_input::TextLayoutCache &cache,
   std::vector<RectangleType> rects;
   if (range.empty())
     return rects;
-  // The rows a clip can show, where the caller knows one. A culled label
-  // that still painted every band of a 1,500-line selection would have kept
-  // half the cost and all of the vertices.
   const size_t end = std::min(last_row, cache.line_count());
   for (size_t row = std::min(first_row, end); row < end; row++) {
     const text_input::VisualLine &line = cache.line(row);
