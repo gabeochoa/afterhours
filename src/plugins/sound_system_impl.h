@@ -1,12 +1,6 @@
 #pragma once
 
-// The sound and music libraries, fades, spatial voice evaluation and
-// allocation, the playback, fade, voice and music systems, and plugin
-// installation. Included by sound_system.h in header-only mode, and by
-// src/lib/sound_system.cpp in compiled mode. The bodies are the ones
-// that were in the header, in the same order, including the raylib arms
-// inside them: the other backends keep recording, captioning and
-// evaluating voices without sending a play anywhere, as before.
+// Same bodies/order; non-raylib keeps recording/captioning.
 
 #include "sound_system.h"
 
@@ -74,10 +68,7 @@ AH_DEF void sound_system::SoundLibrary::set_bus_volume(const std::string &bus, f
     }
 }
 
-} // namespace afterhours
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-
-namespace afterhours {
 
 AH_DEF std::vector<std::string> sound_system::SoundLibrary::known_buses() const {
     std::set<std::string> out{"effects"};
@@ -86,10 +77,7 @@ AH_DEF std::vector<std::string> sound_system::SoundLibrary::known_buses() const 
     return {out.begin(), out.end()};
 }
 
-} // namespace afterhours
 #endif
-
-namespace afterhours {
 
 AH_DEF void sound_system::SoundLibrary::apply_volume(const std::string &name) {
 #ifdef AFTER_HOURS_USE_RAYLIB
@@ -380,10 +368,7 @@ AH_DEF void sound_system::MusicLibrary::set_bus_volume(const std::string &bus, f
         if (bus_of(kv.first) == bus) apply_volume(kv.first);
 }
 
-} // namespace afterhours
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-
-namespace afterhours {
 
 AH_DEF std::vector<std::string> sound_system::MusicLibrary::known_buses() const {
     std::set<std::string> out{"music"};
@@ -392,10 +377,7 @@ AH_DEF std::vector<std::string> sound_system::MusicLibrary::known_buses() const 
     return {out.begin(), out.end()};
 }
 
-} // namespace afterhours
 #endif
-
-namespace afterhours {
 
 AH_DEF void sound_system::MusicLibrary::apply_volume(const std::string &name) {
 #ifdef AFTER_HOURS_USE_RAYLIB
@@ -772,10 +754,7 @@ AH_DEF float sound_system::fade_level(const std::string &name) {
     return 1.f;
 }
 
-} // namespace afterhours
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-
-namespace afterhours {
 
 AH_DEF std::vector<std::string> sound_system::known_buses() {
     std::set<std::string> out{"effects", "music"};
@@ -792,10 +771,7 @@ AH_DEF bool sound_system::has_bus(const std::string &bus) {
     return false;
 }
 
-} // namespace afterhours
 #endif
-
-namespace afterhours {
 
 AH_DEF int sound_system::play_count(const std::string &name) {
     int n = 0;

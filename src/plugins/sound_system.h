@@ -21,12 +21,7 @@
 #include "../singleton.h"
 #include "audio_helpers.h"
 
-// The types and the calls, with the libraries, fades, spatial voices
-// and systems themselves in sound_system_impl.h. What stays inline is
-// what a caller touches constantly and a compiler would not thank us
-// for hiding: library lookups, bus and volume reads, the voice handle's
-// forwards, the thin play and fade overloads, and <chrono>, which the
-// caption clock's default lambda still names in a field initializer.
+// Hot lookups/reads inline; <chrono> in caption default lambda.
 
 namespace afterhours {
 

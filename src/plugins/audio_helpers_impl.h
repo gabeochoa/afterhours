@@ -1,16 +1,6 @@
 #pragma once
 
-// The audio bodies: raylib forwards, the sokol mixer and its decoders,
-// sample loading, WAV export and the synthesized beep. Included by
-// audio_helpers.h in header-only mode, and by src/lib/audio_helpers.cpp
-// in compiled mode. The bodies are the ones that were in the header, in
-// the same order, so the mixer still inlines its own voice loop at -O2.
-//
-// The decoders are declarations here and nowhere else in this library:
-// sokol_audio, stb_vorbis and dr_mp3 are implemented by the one
-// SOKOL_IMPL translation unit a sokol game already has (see
-// examples/web/sokol_impl.cc), exactly as they were when these bodies
-// were in the header. Nothing here defines an implementation macro.
+// Decoders implemented by game's SOKOL_IMPL unit only.
 
 #include "audio_helpers.h"
 

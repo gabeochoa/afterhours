@@ -107,10 +107,7 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-The proof modules that established the mode, and audio, image decoding
-and capture encoding. Autolayout, drawing, graphics, input, files and
-theme I/O, JSON and settings, the ECS non-template half,
-`ComponentConfig` and rendering still move separately.
+Proof modules plus audio/image/capture; the rest move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -124,34 +121,8 @@ theme I/O, JSON and settings, the ECS non-template half,
 | `capture_async` | PNG encoding, the synchronous save and the async entry points, and stb_image_write and `<fstream>` with them | `SaveJob`, because `<future>` is in its public API |
 | `stb_image` | the stb implementation, on the backends that do not already have one | nothing |
 
-The first four are `core`. Colour lives under `plugins/` and is core
-anyway, because the drawing helpers call it and a backend-only game
-should not have to build the UI to get a colour. The device and the
-sound system are `audio`, in two units so a game that only plays samples
-does not pull the ECS libraries in. Image, capture and stb are
-`backend`: the texture bridges and text into an image call the drawing
-helpers, so that unit is only as portable as the backend a game already
-chose, and capture shares its encoder. A game that asks for no groups
-now builds all of them, with the backend and fmt include paths its own
-units already had; a game with no sound should say which groups it wants.
-
-Stb has exactly one home per backend, and `src/lib/stb_image.cpp` is
-where that is written down. Raylib ships `stbi_*` in its own library, a
-sokol game already has one `SOKOL_IMPL` unit and stb rides it, and on
-none and psx the library unit is the file a header-only game used to
-have to remember `AFTERHOURS_STB_IMAGE_IMPLEMENTATION` in. That macro is
-ignored in compiled mode rather than honoured twice, so a game still
-carrying it gets no second decoder. A psx game therefore takes its
-decoder from the `backend` group, which its drawing helpers already
-need. The sokol audio decoders did not move at all in this sense:
-sokol_audio, stb_vorbis and dr_mp3 are declarations in the audio unit
-and implementations in that same `SOKOL_IMPL` unit. The one sokol name
-that stayed declared in `audio_helpers.h` is `audio_detail::stream_cb`,
-because sokol_audio is handed it at setup and a test drives the mixer
-through it without a device; the engine behind it is impl-only.
-
-Logging is not here: moving it out of the core template path is its own
-change, with its own sink design.
+Audio API declared once; stb has one home per backend (raylib's library,
+SOKOL_IMPL, or the library unit on none/psx).
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a

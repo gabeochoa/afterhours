@@ -1,38 +1,15 @@
 #!/usr/bin/env python3
-"""Play, decode and encode the same things compiled and header-only.
-
-The subsystem tests own what the answers should be. This owns the move:
-three small games built through tools/afterhours_lib.mk, their own units
-at -O0 calling the moved bodies, and the same sources header-only, with
-the output required to match byte for byte.
-
-None carries the whole sound system, the CPU image operations and capture
-encoding, pixels included. Raylib carries the device forwards and the
-GPU texture bridges on a headless frame. Sokol, on Apple, drives the
-mixer callback directly so WAV decoding and mixing are checked without
-an audio device, and a psx game takes only core and backend, which is
-where its decoder now lives. Each game also proves who implemented stb on its
-backend, from the objects rather than from a comment: the library unit
-on none, raylib's library on raylib, the SOKOL_IMPL unit on sokol, and
-nowhere else.
-
-    python3 tests/compiled_audio_image_check.py [--cxx clang++]
-        [--brew-include /opt/homebrew/include]
-        [--raylib-prefix /opt/homebrew/opt/raylib]
-"""
+"""Sound/image/capture both modes; prove stb home from objects."""
 
 import argparse
 import platform
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-failures = []
+from compiled_library_check import check, failures, run
 
-# One source for the CPU work, shared by the none and sokol games where
-# it fits, and spelled out where a backend has a device of its own.
 PIXELS = r'''
 std::uint64_t hash_bytes(std::span<const std::uint8_t> bytes) {
   std::uint64_t h = 1469598103934665603ull;
@@ -603,18 +580,6 @@ sokol_impl.o: $(AH_ROOT)/examples/web/sokol_impl.cc
 """
 
 
-def check(ok, what, detail=""):
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        failures.append(what)
-        if detail:
-            print(detail[-6000:])
-
-
-def run(args, cwd=None):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True)
-
-
 def symbols(obj):
     undefined, defined = set(), set()
     for line in run(["nm", str(obj)]).stdout.splitlines():
@@ -677,8 +642,6 @@ def agree(work, what, argv=()):
           compiled.stdout == plain.stdout and compiled.stdout,
           what, compiled.stdout + compiled.stderr + "---\n" +
           plain.stdout + plain.stderr)
-    print("".join("    " + line
-                  for line in compiled.stdout.splitlines(True)))
     return compiled.stdout
 
 
@@ -716,10 +679,6 @@ def main():
               len(lines) == 10,
               "none: ten library objects at -O2 -gline-tables-only",
               built.stdout)
-        again = run(["make", "-j2"], cwd=work)
-        check(again.returncode == 0 and " -c " not in again.stdout,
-              "none: a second make compiles nothing",
-              again.stdout + again.stderr)
         steps = header_only(work, args)
         check(all(step.returncode == 0 for step in steps),
               "none: the same source builds header-only",

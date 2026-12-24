@@ -9,15 +9,7 @@
 #include "../developer.h"
 #include "../warn_once.h"
 
-// The audio device, sounds, music and callback streams, in the raylib
-// spelling every backend answers to. Only the types and declarations
-// are here: the raylib forwards, the whole sokol mixer with its WAV,
-// OGG and MP3 decoders, and the sample and synth helpers are bodies in
-// audio_helpers_impl.h, so a compiled unit never sees sokol_audio,
-// dr_mp3 or stb_vorbis. The stub backend is the exception and stays
-// inline below, because there is no body to compile and a none game
-// should not acquire a link dependency for a no-op. The raw stream's
-// field accessors and one-call controls stay inline too.
+// Stub backend inline: no link dependency for a no-op.
 
 namespace afterhours {
 
@@ -25,123 +17,10 @@ namespace afterhours {
 using SoundType = raylib::Sound;
 using MusicType = raylib::Music;
 using WaveType = raylib::Wave;
-
-void InitAudioDevice();
-void CloseAudioDevice();
-bool IsAudioDeviceReady();
-void SetMasterVolume(float volume);
-float GetMasterVolume();
-void SetAudioStreamBufferSizeDefault(int size);
-
-void PlaySound(raylib::Sound sound);
-void StopSound(raylib::Sound sound);
-void PauseSound(raylib::Sound sound);
-void ResumeSound(raylib::Sound sound);
-void SetSoundPitch(raylib::Sound sound, float pitch);
-void SetSoundPan(raylib::Sound sound, float pan);
-bool IsSoundPlaying(raylib::Sound sound);
-void SetSoundVolume(raylib::Sound sound, float volume);
-void UnloadSound(raylib::Sound sound);
-raylib::Sound LoadSound(const char *filename);
-raylib::Sound LoadSoundFromWave(raylib::Wave wave);
-SoundType LoadSoundAlias(SoundType source);
-void UnloadSoundAlias(SoundType alias);
-
-raylib::Wave LoadWave(const char *filename);
-void UnloadWave(raylib::Wave wave);
-bool ExportWave(raylib::Wave wave, const char *path);
-
-void PlayMusicStream(raylib::Music music);
-void StopMusicStream(raylib::Music music);
-bool IsMusicStreamPlaying(raylib::Music music);
-void UpdateMusicStream(raylib::Music music);
-void SetMusicVolume(raylib::Music music, float volume);
-
-void PauseMusicStream(raylib::Music music);
-
-void ResumeMusicStream(raylib::Music music);
-
-void SetMusicPitch(raylib::Music music, float pitch);
-
-void SetMusicPan(raylib::Music music, float pan);
-
-float GetMusicTimePlayed(raylib::Music music);
-
-float GetMusicTimeLength(raylib::Music music);
-
-void SeekMusicStream(raylib::Music music, float position);
-
-void UnloadMusicStream(raylib::Music music);
-raylib::Music LoadMusicStream(const char *filename);
-raylib::Music LoadMusicStreamFromMemory(
-    const char *fileType, std::span<const std::uint8_t> data);
-
 using AudioStreamType = raylib::AudioStream;
 // Fill callback: buffer is interleaved 32-bit float, frames*channels long.
 using StreamFillCallback = raylib::AudioCallback;
-
-AudioStreamType LoadAudioStream(unsigned int sample_rate,
-                                unsigned int sample_size,
-                                unsigned int channels);
-bool IsAudioStreamValid(AudioStreamType stream);
-void UnloadAudioStream(AudioStreamType stream);
-void PlayAudioStream(AudioStreamType stream);
-void PauseAudioStream(AudioStreamType stream);
-void ResumeAudioStream(AudioStreamType stream);
-void StopAudioStream(AudioStreamType stream);
-bool IsAudioStreamPlaying(AudioStreamType stream);
-void SetAudioStreamCallback(AudioStreamType stream,
-                            StreamFillCallback callback);
-void SetAudioStreamVolume(AudioStreamType stream, float volume);
-void SetAudioStreamPitch(AudioStreamType stream, float pitch);
-void SetAudioStreamPan(AudioStreamType stream, float pan);
 using AudioProcessor = raylib::AudioCallback;
-void AttachAudioMixedProcessor(AudioProcessor processor);
-void DetachAudioMixedProcessor(AudioProcessor processor);
-
-// RAII raw stream; format is fixed at creation. No non-raylib version:
-// raylib has no userdata for the callback, so it must be a plain function.
-class AudioStream {
- public:
-  AudioStream() = default;
-  AudioStream(int sample_rate, int channels, StreamFillCallback fill);
-  ~AudioStream();
-  AudioStream(const AudioStream &) = delete;
-  AudioStream &operator=(const AudioStream &) = delete;
-  AudioStream(AudioStream &&other) noexcept;
-  AudioStream &operator=(AudioStream &&other) noexcept;
-
-  bool open(int sample_rate, int channels, StreamFillCallback fill);
-  void close();
-  [[nodiscard]] bool valid() const {
-    return stream_.buffer != nullptr && raylib::IsAudioStreamValid(stream_);
-  }
-  void start() {
-    if (valid()) raylib::PlayAudioStream(stream_);
-  }
-  void pause() {
-    if (valid()) raylib::PauseAudioStream(stream_);
-  }
-  void resume() {
-    if (valid()) raylib::ResumeAudioStream(stream_);
-  }
-  void stop() {
-    if (valid()) raylib::StopAudioStream(stream_);
-  }
-  [[nodiscard]] bool is_playing() const {
-    return valid() && raylib::IsAudioStreamPlaying(stream_);
-  }
-  [[nodiscard]] int sample_rate() const {
-    return static_cast<int>(stream_.sampleRate);
-  }
-  [[nodiscard]] int channels() const {
-    return static_cast<int>(stream_.channels);
-  }
-  [[nodiscard]] AudioStreamType native() const { return stream_; }
-
- private:
-  AudioStreamType stream_{};
-};
 #elif defined(AFTER_HOURS_SOKOL)
 // Sokol audio engine over sokol_audio: decoded sounds/music mix in the
 // saudio stream callback; callback streams fill through the same mixer.
@@ -170,14 +49,14 @@ using AudioProcessor = void (*)(void *buffer, unsigned int frames);
 
 namespace audio_detail {
 
-// The sokol mixer callback. The engine behind it (voices, streams, the
-// decoders) lives in audio_helpers_impl.h; this one name stays declared
-// because sokol_audio is handed it at setup and the audio test drives
-// the mixer through it without a device.
+// Declared: sokol_audio gets it, test drives mixer device-free.
 void stream_cb(float *buffer, int num_frames, int num_channels);
 
 } // namespace audio_detail
 
+#endif
+
+#if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
 void InitAudioDevice();
 void CloseAudioDevice();
 bool IsAudioDeviceReady();
@@ -238,6 +117,51 @@ void SetAudioStreamVolume(AudioStreamType stream, float volume);
 void SetAudioStreamPitch(AudioStreamType stream, float pitch);
 void SetAudioStreamPan(AudioStreamType stream, float pan);
 
+#ifdef AFTER_HOURS_USE_RAYLIB
+// RAII raw stream; format is fixed at creation. No non-raylib version:
+// raylib has no userdata for the callback, so it must be a plain function.
+class AudioStream {
+ public:
+  AudioStream() = default;
+  AudioStream(int sample_rate, int channels, StreamFillCallback fill);
+  ~AudioStream();
+  AudioStream(const AudioStream &) = delete;
+  AudioStream &operator=(const AudioStream &) = delete;
+  AudioStream(AudioStream &&other) noexcept;
+  AudioStream &operator=(AudioStream &&other) noexcept;
+
+  bool open(int sample_rate, int channels, StreamFillCallback fill);
+  void close();
+  [[nodiscard]] bool valid() const {
+    return stream_.buffer != nullptr && raylib::IsAudioStreamValid(stream_);
+  }
+  void start() {
+    if (valid()) raylib::PlayAudioStream(stream_);
+  }
+  void pause() {
+    if (valid()) raylib::PauseAudioStream(stream_);
+  }
+  void resume() {
+    if (valid()) raylib::ResumeAudioStream(stream_);
+  }
+  void stop() {
+    if (valid()) raylib::StopAudioStream(stream_);
+  }
+  [[nodiscard]] bool is_playing() const {
+    return valid() && raylib::IsAudioStreamPlaying(stream_);
+  }
+  [[nodiscard]] int sample_rate() const {
+    return static_cast<int>(stream_.sampleRate);
+  }
+  [[nodiscard]] int channels() const {
+    return static_cast<int>(stream_.channels);
+  }
+  [[nodiscard]] AudioStreamType native() const { return stream_; }
+
+ private:
+  AudioStreamType stream_{};
+};
+#else
 // RAII raw stream (sokol mixer counterpart of the raylib AudioStream).
 class AudioStream {
  public:
@@ -268,6 +192,7 @@ class AudioStream {
   int rate_ = 0;
   int channels_ = 0;
 };
+#endif
 #else
 struct SoundStub {};
 struct MusicStub {

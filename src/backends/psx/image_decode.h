@@ -2,9 +2,7 @@
 
 #include "../../config.h"
 
-// Header-only, one game unit remembers the macro. In compiled mode
-// src/lib/stb_image.cpp is that unit, so the macro is ignored rather
-// than producing a second decoder in whichever file still carries it.
+// Compiled: stb_image.cpp is that unit; macro ignored, no second decoder.
 #if !defined(AH_COMPILED) && defined(AFTERHOURS_STB_IMAGE_IMPLEMENTATION)
 #ifndef STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_IMPLEMENTATION

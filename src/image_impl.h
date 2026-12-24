@@ -1,16 +1,6 @@
 #pragma once
 
-// Image decoding and encoding, the CPU pixel operations, generators,
-// format conversions and texture bridges. Included by image.h in
-// header-only mode, and by src/lib/image.cpp in compiled mode. The
-// bodies are the ones that were in the header, in the same order.
-//
-// stb is declarations here. In compiled mode its implementation has
-// exactly one home per backend (src/lib/stb_image.cpp says which), so
-// the header-only define is not translated: a game that still carries
-// AFTERHOURS_STB_IMAGE_IMPLEMENTATION from its header-only days gets
-// no second copy. On sokol the declarations arrive through the
-// backend's image_decode.h, as they always did.
+// stb declarations; compiled macro ignored, no second copy.
 
 #include "image.h"
 
@@ -29,11 +19,7 @@
 #if !defined(AH_COMPILED) && defined(AFTERHOURS_STB_IMAGE_IMPLEMENTATION) && !defined(STB_IMAGE_WRITE_IMPLEMENTATION)
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #endif
-// Tracked by us, because stb guards its declarations and not its
-// implementation: the psx drawing helpers have already included the
-// decoder by the time this file is reached, and capture may have
-// included the writer's declarations before the macro that implements
-// it. Both of those orders failed header-only before this move.
+// stb guards declarations, not implementation; both orders failed before.
 #ifndef AFTER_HOURS_STB_IMAGE_IMPLEMENTATION_INCLUDED
 #include <stb/stb_image.h>
 #ifdef STB_IMAGE_IMPLEMENTATION

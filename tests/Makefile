@@ -1065,7 +1065,7 @@ $(OUT)/config_fingerprint_test: config_fingerprint_check.py ../src/config.h ../s
 $(OUT)/compiled_library_test: CXXFLAGS_T += -DAFTERHOURS_REPO_ROOT=\"$(AFTERHOURS_ROOT)\" -DAFTERHOURS_TEST_CXX=\"$(CXX)\"
 $(OUT)/compiled_library_test: compiled_library_check.py ../tools/afterhours_lib.mk ../tools/afterhours_lib_sources.txt
 $(OUT)/compiled_audio_image_test: CXXFLAGS_T += -DAFTERHOURS_REPO_ROOT=\"$(AFTERHOURS_ROOT)\" -DAFTERHOURS_TEST_CXX=\"$(CXX)\" -DAFTERHOURS_BREW_INCLUDE=\"$(BREW_PREFIX)/include\" -DAFTERHOURS_RAYLIB_PREFIX=\"$(RAYLIB_PREFIX)\"
-$(OUT)/compiled_audio_image_test: compiled_audio_image_check.py ../tools/afterhours_lib.mk ../tools/afterhours_lib_sources.txt ../src/plugins/audio_helpers.h ../src/plugins/audio_helpers_impl.h ../src/plugins/sound_system.h ../src/plugins/sound_system_impl.h ../src/image.h ../src/image_impl.h ../src/capture_async.h ../src/capture_async_impl.h
+$(OUT)/compiled_audio_image_test: compiled_audio_image_check.py ../tools/afterhours_lib.mk ../tools/afterhours_lib_sources.txt ../src/plugins/audio_helpers.h ../src/plugins/audio_helpers_impl.h ../src/plugins/sound_system.h ../src/plugins/sound_system_impl.h ../src/image.h ../src/image_impl.h ../src/capture_async.h ../src/capture_async_impl.h compiled_library_check.py
 
 $(OUT)/font_atlas_measure_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/font_prewarm_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"

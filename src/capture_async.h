@@ -9,11 +9,7 @@
 
 #include "render_capture.h"
 
-// PNG encoding and saving, declared; the encoder and its file I/O are
-// in capture_async_impl.h, so stb_image_write and <fstream> leave the
-// units that only hand a capture to a job. <future> stays, because
-// SaveJob and encode_async() put it in the public API, and SaveJob's
-// three forwards stay with it.
+// <future> stays: SaveJob/encode_async put it in public API.
 
 namespace afterhours::capture_async {
 

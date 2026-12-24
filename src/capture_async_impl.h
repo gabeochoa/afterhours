@@ -1,12 +1,6 @@
 #pragma once
 
-// Capture encoding: PNG bytes, the synchronous save, and the two async
-// entry points. Included by capture_async.h in header-only mode, and
-// by src/lib/capture_async.cpp in compiled mode.
-//
-// stb_image_write is declarations here in compiled mode, for the reason
-// image_impl.h gives: one implementation home per backend, named in
-// src/lib/stb_image.cpp.
+// stb_image_write declarations only; stb_image.cpp names the home.
 
 #include "capture_async.h"
 

@@ -13,18 +13,7 @@
 #include "drawing_helpers.h"
 #include "logging.h"
 
-// CPU images, declared. Decoding, encoding, the pixel operations, the
-// generators and the texture bridges are bodies in image_impl.h, and
-// stb_image is only ever included there, so a compiled unit does not
-// parse a decoder to name an Image. Per-pixel access stays inline --
-// pixel(), try_pixel(), draw_pixel() and image_valid() are what a
-// game's own pixel loop is made of -- with the format table and the
-// thin overloads.
-//
-// Who implements stb is in src/lib/stb_image.cpp: raylib's own library,
-// the sokol implementation unit, or that one library unit, and in
-// header-only mode the AFTERHOURS_STB_IMAGE_IMPLEMENTATION spelling
-// in image_impl.h, as before.
+// Per-pixel access inline; stb home in src/lib/stb_image.cpp.
 
 namespace afterhours {
 
