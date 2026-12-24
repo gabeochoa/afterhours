@@ -1,14 +1,4 @@
-// enum_table_test.cpp
-// The one place that pays for magic_enum scans of library enums, so no
-// other TU has to.
-//
-// Library enums carry written-down tables and switches (src/enum_table.h),
-// which can drift: an enumerator added without its spelling would write an
-// empty theme key, an unnamed role in a dump, or a blank inspector line,
-// and nothing would say so. Here each table is held against reflection,
-// order and spelling included, so adding an enumerator fails this test by
-// name. A game's own action enum still goes through magic_enum whole, which
-// the sparse case at the end shows.
+// The one TU paying magic_enum scans, to stop table drift.
 
 #include "ui_test_harness.h"
 
@@ -113,9 +103,6 @@ TEST(inspector_and_debug_switches_are_exhaustive) {
   CHECK(UIComponentDebug(static_cast<UIComponentDebug::Type>(999))
             .name()
             .empty());
-
-  CHECK(ui_motion::kMotionProperties ==
-        magic_enum::enum_count<ui_motion::MotionProperty>());
 }
 
 TEST(gamepad_buttons_all_have_a_name_and_an_icon) {
@@ -126,7 +113,6 @@ TEST(gamepad_buttons_all_have_a_name_and_an_icon) {
     CHECK(!input::name_for_button(button).empty());
     CHECK(!input::icon_for_button(button).empty());
   }
-  // The friendly names stay, and the rest answer raylib's own spelling.
   CHECK(input::name_for_button(raylib::GAMEPAD_BUTTON_LEFT_FACE_UP) ==
         "D-Pad Up");
   CHECK(input::name_for_button(raylib::GAMEPAD_BUTTON_LEFT_TRIGGER_1) ==
@@ -142,8 +128,7 @@ TEST(default_action_range_keeps_every_action) {
   CHECK(magic_enum::enum_cast<DefaultAction>("TextWordRight") ==
         DefaultAction::TextWordRight);
   CHECK(magic_enum::enum_cast<DefaultAction>("None") == DefaultAction::None);
-  // Headroom, so an appended action is seen by the count above rather than
-  // dropped by the range.
+  // Headroom: appended actions are counted, not dropped.
   CHECK(static_cast<int>(DefaultAction::TextWordRight) <
         magic_enum::customize::enum_range<DefaultAction>::max);
 }

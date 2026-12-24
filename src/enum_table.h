@@ -1,16 +1,6 @@
 #pragma once
 
-// Names for the library's own enums, written down.
-//
-// magic_enum is for enums a game supplies, where the library cannot know the
-// enumerators. For its own it scans -128 to 128 in every TU that asks for a
-// name: seven library enums were about 0.52s of instantiation self-time in
-// hello, and the header itself parses in 0.009s, so the scan is the whole
-// cost. A table beside the enum costs nothing to instantiate and says what
-// the spellings are, which matters where they reach a file or a test script.
-//
-// The tables can drift from the enums, so tests/enum_table_test.cpp holds
-// each one against magic_enum, where the scan is paid once.
+// Library enum names, written down; enum_table_test checks them vs magic_enum.
 
 #include <cstddef>
 #include <string_view>

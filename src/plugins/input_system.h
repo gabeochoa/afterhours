@@ -342,10 +342,7 @@ struct input : developer::Plugin {
     }
 
    private:
-    // Raylib's own spellings, for the buttons below with no friendlier name
-    // or icon. A switch rather than a magic_enum scan of a C enum in every
-    // TU that includes input; a button raylib adds answers empty here and
-    // enum_table_test fails on it.
+    // Raylib spellings; enum_table_test fails if raylib adds a button.
     static std::string gamepad_button_name(const GamepadButton input) {
         switch (input) {
             case raylib::GAMEPAD_BUTTON_UNKNOWN:

@@ -84,9 +84,7 @@ struct LayoutInspector : SystemWithUIContext<> {
     return "None";
   }
 
-  // The four enums the panel prints. Switches rather than reflection, so a
-  // new enumerator is a -Wswitch warning here instead of a scan in every TU
-  // that includes the inspector.
+  // Switches, so new enumerators warn here instead of scanning per TU.
   std::string enum_str(JustifyContent value) const {
     switch (value) {
     case JustifyContent::FlexStart:
