@@ -704,9 +704,6 @@ $(RAYLIB_BINS): LDFLAGS_T  = $(LDFLAGS_RAYLIB)
 
 $(OUT)/crash_handler_web_sim_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__
 $(OUT)/crash_handler_web_sim_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
-# Compiled as the web build against tests/web_sim, with the real files.cpp
-# and settings.cpp beside it. The Node probe runs the EM_ASM bodies the
-# simulation fakes, so it's a prerequisite too.
 $(OUT)/files_web_storage_test: CXXFLAGS_T = $(CXXFLAGS) -D__EMSCRIPTEN__ -DAFTERHOURS_TEST_ROOT=\"$(AFTERHOURS_ROOT)\"
 $(OUT)/files_web_storage_test: INCLUDES_T = -Iweb_sim $(INCLUDES)
 $(OUT)/files_web_storage_test: ../src/plugins/files.cpp ../src/plugins/settings.cpp $(OUT)/yyjson.o web_sim/emscripten.h web_sim/local_storage_js_probe.mjs

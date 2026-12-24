@@ -1,16 +1,4 @@
-// Settings and small saves surviving a web reload, compiled as
-// __EMSCRIPTEN__ against tests/web_sim.
-//
-// Only the two JavaScript calls are faked here. Keys, encoding, the mirror
-// in write_string_atomic, the read order in read_bytes, and settings' own
-// save and load are the code that ships. A "reload" deletes the filesystem
-// copy outright, which is what Emscripten's in-memory filesystem does to a
-// save directory, and leaves the fake localStorage standing. The real
-// JavaScript runs separately under Node, at the end of this file, because a
-// fake can't tell you whether the EM_ASM body it replaced was any good.
-//
-// There's still no emcc behind any of this. Nothing here has been compiled
-// by Emscripten or linked into wasm.
+// Only the two JS calls are faked; a reload deletes the filesystem copy. No emcc.
 
 #define AFTERHOURS_SETTINGS_OUTPUT_JSON
 #include <afterhours/src/plugins/settings.h>
@@ -68,9 +56,6 @@ struct Data {
 
 } // namespace
 
-// The fake browser. Same contract the EM_ASM bodies implement: UTF-8 byte
-// lengths, -1 for a key that isn't there, and a refusal that leaves the old
-// value alone.
 namespace afterhours::files_plugin_internal {
 int web_local_storage_set(const char *key, const char *value) {
   if (refuse_writes) return 0;
@@ -92,9 +77,7 @@ int web_local_storage_get(const char *key, char *out, int capacity) {
 
 int main() {
   std::error_code ec;
-  // Canonical, because macOS hands back /var/... and then reports the
-  // working directory as /private/var/... Web paths have no symlinks in
-  // them, and the relative-path check below shouldn't be about that.
+  // Canonical: macOS /var vs /private/var is not the subject.
   fs::create_directories(fs::temp_directory_path() / "afterhours-web-storage");
   const fs::path base =
       fs::canonical(fs::temp_directory_path() / "afterhours-web-storage", ec);
@@ -106,7 +89,6 @@ int main() {
     fs::create_directories(save);
   };
 
-  // --- The row itself: settings out, reload, settings back -----------------
   settings::set_path_override(save);
   settings::init<Data>("mailboy", "settings.json");
   settings::get_data<Data>() = {80, "héllo 📬", true};
@@ -132,15 +114,12 @@ int main() {
   check(files::file_exists(save / "settings.json"),
         "file_exists knows about a file only localStorage has");
 
-  // The load system used to check the filesystem before calling the loader,
-  // which would have turned this save away.
   settings::get_data<Data>() = Data{};
   settings::SettingsLoadSystem<Data> load_system;
   load_system.once(0.0f);
   check(settings::get_data<Data>().volume == 80,
         "SettingsLoadSystem finds it too, with no filesystem precheck");
 
-  // --- Contents that aren't text --------------------------------------------
   for (const std::size_t size : {0u, 1u, 2u, 3u, 4u, 255u, 4096u}) {
     std::vector<std::uint8_t> bytes(size);
     for (std::size_t i = 0; i < size; i++)
@@ -154,8 +133,6 @@ int main() {
           std::to_string(size) + " binary bytes come back exactly");
   }
   {
-    // Overlong UTF-8, a surrogate, and a truncated sequence. JavaScript
-    // would replace all three, so none of them may travel as text.
     const std::string nasty = "\xc0\x80\xed\xa0\x80\xf0\x9f\x93";
     const fs::path path = save / "nasty";
     check(files::write_string_atomic(path, nasty), "invalid UTF-8 writes");
@@ -166,7 +143,6 @@ int main() {
     check(files::read_string(path) == nasty, "so it comes back byte for byte");
   }
 
-  // --- Who wins, and what's left alone --------------------------------------
   {
     const fs::path preloaded = base / "resources" / "level.json";
     fs::create_directories(preloaded.parent_path());
@@ -200,7 +176,6 @@ int main() {
           "and the absolute spelling finds the same key");
   }
 
-  // --- Refusals and damage --------------------------------------------------
   {
     const fs::path path = save / "too-big.bin";
     refuse_writes = true;
@@ -222,7 +197,6 @@ int main() {
     check(!files::read_string(path), "nor is base64 that doesn't decode");
   }
 
-  // --- File groups keep the promise they made -------------------------------
   {
     const fs::path journal = save / "slot1.afh-journal";
     const fs::path sheet = save / "sheet.png";
@@ -242,7 +216,6 @@ int main() {
           "and recovery sees no journal, exactly as Dec 19 promised");
   }
 
-  // --- The JavaScript itself ------------------------------------------------
   if (std::system("command -v node >/dev/null 2>&1") != 0) {
     std::printf("SKIP: node isn't on PATH, so the EM_ASM bodies didn't run\n");
   } else {

@@ -1,11 +1,4 @@
-// Runs the actual JavaScript from the two EM_ASM_INT bodies in files.h.
-//
-// The simulated C++ build replaces those calls with a fake, which proves
-// the C++ around them and says nothing about the JavaScript itself. That's
-// the trap crash_handler fell into, where a mock hid a call that never
-// compiled under real Emscripten. So this pulls the bodies out of the
-// header by name, turns $0/$1/$2 into arguments, and executes them against
-// a localStorage that behaves like a browser's, quota errors included.
+// Runs the real EM_ASM_INT bodies from files.h against a browser-like store.
 
 import { readFileSync } from "node:fs";
 
@@ -26,9 +19,7 @@ function check(ok, what) {
   }
 }
 
-// The body of the EM_ASM_INT inside the named C++ function, brace-matched
-// rather than pattern-matched, so reformatting the header can't quietly
-// point this at something else.
+// Brace-matched, so reformatting cannot point this elsewhere.
 function jsBody(cppName) {
   const at = header.indexOf(`inline int ${cppName}(`);
   if (at < 0) throw new Error(`files.h has no ${cppName}`);
@@ -65,9 +56,7 @@ const localStorage = {
 };
 const HEAPU8 = new Uint8Array(4096);
 
-// Emscripten passes pointers; the string arguments arrive here as the
-// strings themselves, so UTF8ToString is the identity. The output buffer
-// is a real offset into HEAPU8, because that's the part worth checking.
+// Strings arrive as strings; the output buffer is a real HEAPU8 offset.
 function compile(cppName) {
   const body = jsBody(cppName).replace(/\$(\d+)/g, "args[$1]");
   return new Function("localStorage", "UTF8ToString", "HEAPU8", "TextEncoder", "...args", body);

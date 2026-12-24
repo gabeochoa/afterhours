@@ -140,10 +140,8 @@ files::ProvidesResourcePaths::ProvidesResourcePaths(
     : game_name(game_name), root_folder(root_folder) {
 #ifdef __EMSCRIPTEN__
   // Emscripten virtual filesystem: files preloaded with --preload-file are
-  // available at the mount point. Save/config are in-memory directories,
-  // which is why write_string_atomic also mirrors into localStorage under
-  // these paths; the game name in them is what keeps two games on one
-  // origin from reading each other's settings.
+  // available at the mount point. Save/config are in-memory, hence the
+  // localStorage mirror; the game name keeps origins' games apart.
   std::tie(save_folder_path, config_folder_path) = default_roots(game_name);
   resource_folder_path = fs::path("/") / fs::path(root_folder);
   cache_folder_path = fs::path("/cache") / fs::path(game_name);

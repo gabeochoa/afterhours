@@ -122,13 +122,7 @@ struct settings : developer::Plugin {
     return root_path() / fs::path(provider->settings_file);
   }
 
-  // Every loader reads through files::read_string rather than opening an
-  // ifstream of its own. Saving already went through write_string_atomic,
-  // and on the web that function mirrors into localStorage because the
-  // filesystem doesn't survive a reload; a loader that went straight to
-  // the filesystem would find an empty save directory and call it a first
-  // run. Routing both halves through the same seam is what makes settings
-  // round-trip there, and it costs native builds nothing.
+  // Through files::read_string, or a web loader misses the localStorage mirror.
   static std::optional<std::string>
   read_settings_file(const fs::path &settings_path) {
     std::optional<std::string> content = files::read_string(settings_path);
@@ -287,10 +281,7 @@ struct settings : developer::Plugin {
 
       const fs::path settings_path = resolve_path<SettingsData>(provider);
 
-      // No existence check of our own here. The loader reads through
-      // files::read_string and says so when there's nothing there, and a
-      // filesystem check in front of it would turn away a web save that
-      // only exists in localStorage.
+      // No filesystem precheck: a web save may exist only in localStorage.
       log_trace("Reading settings file: {}", settings_path.string().c_str());
 
 #if defined(AFTERHOURS_SETTINGS_OUTPUT_JSON)
