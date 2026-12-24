@@ -88,25 +88,14 @@ struct toast : developer::Plugin {
     };
 
     struct detail {
-        // Toasts are UI entities, so they live where every other UI entity
-        // does, whatever collection happens to be default at the call site.
-        // EntityHelper::createEntity() put a toast scheduled from a scoped
-        // game collection somewhere no UI pass ever looks, and the render
-        // bridge's fallback to the current default only hid that while the
-        // toast's collection stayed default. Under
-        // AFTER_HOURS_UI_SINGLE_COLLECTION this is the default collection
-        // and nothing changes.
+        // UI entities, whatever collection is scoped default at the call site.
         static EntityCollection &collection() {
             return ui::UICollectionHolder::get().collection;
         }
 
-        // init_ui_plugin() registers the context in both collections, but a
-        // harness may only register it in one, and the resolution singleton
-        // only ever lands in the default. UI first, then default.
+        // Context may be in either map, resolution only in default.
         template<typename T> static T *singleton() {
-            // has_singleton() first: get_singleton_cmp() warns about a
-            // missing singleton, and missing from one of the two maps is
-            // the normal case here.
+            // has_singleton first: missing from one map is normal.
             if (collection().has_singleton<T>())
                 return collection().get_singleton_cmp<T>();
             if (EntityHelper::has_singleton<T>())
@@ -114,11 +103,7 @@ struct toast : developer::Plugin {
             return nullptr;
         }
 
-        // The toast queries all go through here, and they all merge. A toast
-        // scheduled earlier in the frame is still in temp at this point, and
-        // a query that misses it stacks a duplicate, ignores the cap, or
-        // leaves it unlaid-out until some later pass merges for its own
-        // reasons.
+        // Always merge: a toast scheduled this frame is still in temp.
         static RefEntities live_and_dead_toasts() {
             return EntityQuery(collection(), {.force_merge = true})
                 .whereHasComponent<Toast>()
@@ -154,10 +139,7 @@ struct toast : developer::Plugin {
             register_root_singleton(singleton);
         }
 
-        // Both maps, the way init_ui_plugin() registers its own singletons:
-        // a call made while some other collection is scoped default still
-        // has to be findable afterwards, and one made from a harness that
-        // only ever looks in the default has to work too.
+        // Both singleton maps, as init_ui_plugin registers its own.
         static void register_root_singleton(Entity &singleton) {
             if (!collection().has_singleton<ToastRoot>())
                 collection().registerSingleton<ToastRoot>(singleton);
@@ -248,9 +230,7 @@ struct toast : developer::Plugin {
             }
         }
 
-        // Create independent entity (not through IMM mk()). No imm record,
-        // so retire_unbuilt_ui_elements() leaves it alone and the toast
-        // update owns its lifetime.
+        // No imm record, so toast update owns its lifetime.
         Entity &entity = detail::collection().createEntity();
 
         // Determine background color
@@ -350,10 +330,7 @@ struct toast : developer::Plugin {
     }
 
     struct ToastUpdateSystem : System<Toast> {
-        // The manager this sits in iterates the default collection, which
-        // holds no toasts, so the per-entity pass would never see one. It
-        // queries the UI collection itself instead; for_each_with() below
-        // stays the unit of work, and callers may still drive it by hand.
+        // The manager iterates default, which holds no toasts; query UI here.
         bool should_iterate() const override { return false; }
         void once(float dt) override {
             for (Entity &entity : detail::live_and_dead_toasts())
@@ -466,9 +443,7 @@ struct toast : developer::Plugin {
     }
 
     static void enforce_singletons(SystemManager &) {
-        // Create singleton immediately if it doesn't exist. In the UI
-        // collection, so a scoped game collection at this call can't walk
-        // off with it.
+        // UI collection, so a scoped game collection cannot walk off with it.
         if (detail::singleton<ToastRoot>()) return;
         Entity &singleton = detail::collection().createPermanentEntity();
         detail::init_singleton(singleton);
@@ -478,12 +453,7 @@ struct toast : developer::Plugin {
         sm.register_update_system(std::make_unique<ToastUpdateSystem>());
     }
 
-    // PreRender, not Render. Layout queues render commands, so it has to
-    // run before UIPluginRenderBridge flushes them, and a stage says that
-    // out loud where registration order only implied it. In the render
-    // stage, calling this after ui::register_render_systems() queued every
-    // toast one frame too late and BeginUIContextManager cleared the queue
-    // before anything read it. ToastPlugin always did it this way.
+    // PreRender: layout must queue before the bridge flushes, any registration order.
     template<typename InputAction>
     static void register_layout_systems(SystemManager &sm) {
         sm.register_system(
@@ -495,10 +465,7 @@ struct toast : developer::Plugin {
 template <typename InputAction> struct ToastPlugin {
     void install(PluginContext &ctx) const {
         auto &root = ctx.ensure_singleton<toast::ToastRoot>();
-        // ctx.collection may be somebody's game collection. The root is a UI
-        // entity like the toasts it stands for, and the singleton has to be
-        // reachable from the UI side as well as from wherever the plugin was
-        // installed.
+        // ctx.collection may be a game collection; root and singleton are UI-side.
         toast::detail::register_root_singleton(
             ctx.collection.get_singleton<toast::ToastRoot>().get());
         if (root.entity_id < 0) {

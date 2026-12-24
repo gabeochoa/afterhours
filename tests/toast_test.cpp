@@ -104,7 +104,6 @@ TEST(toast_snaps_under_instant_mode) {
 namespace {
 int live_toast_count() {
   int n = 0;
-  // Toasts live with the rest of the UI, not in the default collection.
   for (Entity &e : EntityQuery(UICollectionHolder::get().collection,
                                {.force_merge = true})
                        .whereHasComponent<toast::Toast>()

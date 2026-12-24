@@ -1,25 +1,4 @@
-// toast_multi_collection_test.cpp
-// A toast scheduled while the game collection is the scoped default has to
-// end up in the UI collection all the same, and the order an app happens to
-// register the toast layout in can't be allowed to eat it.
-//
-// Both halves were broken at once. schedule() used
-// EntityHelper::createEntity(), so the toast landed in whatever collection
-// was default at the call site; ToastLayoutSystem then queried that same
-// default and the render bridge resolved the queued id against the UI
-// collection first. Entity ids are global and UICollectionHolder falls back
-// to the current default, which papered over the plain two-collection case
-// -- but only while the toast's collection stayed default. Scope a game
-// collection for the call, the way a game system would, and the toast was
-// created in a collection nothing in the UI pass ever looks at again.
-// register_layout_systems() also put layout in the render stage, so calling
-// it after ui::register_render_systems() queued the toast after the bridge
-// had flushed, and BeginUIContextManager cleared the queue next frame.
-//
-// This drives the real loop (setup_with_resolution + SystemManager::run)
-// headless and counts the toast's background colour in the captured frame,
-// because "queued an id" is exactly the claim that used to pass while
-// nothing reached the screen.
+// Real headless loop and captured pixels: queued an id used to pass while nothing rendered.
 
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
@@ -38,8 +17,6 @@ namespace {
 constexpr Color kToastBg{18, 170, 92, 255};
 constexpr Color kClear{16, 20, 34, 255};
 
-// Game-side state. It lives in its own collection, which is the whole point:
-// no UI pass iterates it, and nothing UI-owned may leak into it.
 struct MailStop : BaseComponent {
   int parcels = 0;
 };
@@ -82,8 +59,7 @@ int count_colour(const RGBACapture &c, Color want, int tol = 6) {
   return n;
 }
 
-// Tight bounds of a colour, so a failure says where the toast went instead
-// of only that the count was wrong.
+// Tight bounds, so failures say where it went.
 Rectangle colour_bounds(const RGBACapture &c, Color want, int tol = 6) {
   int x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
   for (int y = 0; y < c.height; y++)
@@ -132,8 +108,7 @@ TEST(toast_scheduled_from_a_game_collection_renders_in_the_ui_one) {
     game.createEntity().addComponent<MailStop>().parcels = i;
   game.merge_entity_arrays();
 
-  // What ui::run() sets up before setup(): the debug render system reads
-  // the collector without asking whether one exists.
+  // Debug render reads the collector without asking whether one exists.
   input::add_singleton_components(EntityHelper::createEntity(),
                                   ui::default_keymap<DefaultAction>());
   SystemManager systems;
@@ -141,8 +116,7 @@ TEST(toast_scheduled_from_a_game_collection_renders_in_the_ui_one) {
                                                 std::make_unique<BuildUI>());
   toast::enforce_singletons(systems);
   toast::register_update_systems(systems);
-  // The order mailboy hit: UI render first, toast layout after it. Layout
-  // has to run before the bridge no matter which call came first.
+  // UI render first, toast layout after: the broken order.
   ui::register_render_systems<DefaultAction>(systems);
   toast::register_layout_systems<DefaultAction>(systems);
 
@@ -150,7 +124,6 @@ TEST(toast_scheduled_from_a_game_collection_renders_in_the_ui_one) {
   EntityID toast_id = -1;
   EntityID duplicate_id = -1;
   {
-    // A game system reporting what it just did.
     EntityHelper::ScopedCollection scope(game);
     toast_id = toast::send_custom(ctx, "Route saved - 12 parcels", kToastBg,
                                   30.f)
@@ -167,12 +140,8 @@ TEST(toast_scheduled_from_a_game_collection_renders_in_the_ui_one) {
     CHECK(opt.asE().ah_owner_collection == &ui_coll);
   else
     CHECK(false);
-  // The root is UI-owned too, or a default-collection wipe takes it out
-  // from under a singleton that's still pointing at it.
   CHECK(toast::get_root().ah_owner_collection == &ui_coll);
 
-  // Same message again from inside the game scope: the duplicate check has
-  // to find the live toast where it actually lives, not stack a second one.
   {
     EntityHelper::ScopedCollection scope(game);
     duplicate_id = toast::send_custom(ctx, "Route saved - 12 parcels",
@@ -183,9 +152,7 @@ TEST(toast_scheduled_from_a_game_collection_renders_in_the_ui_one) {
   CHECK(duplicate_id == toast_id);
   CHECK(toasts_in(ui_coll) == 1);
 
-  // Three real frames. One would do for the pixels, but the old ordering
-  // bug cleared the queue at the *next* begin, so stay long enough that a
-  // one-frame-late toast would have shown up if that's all it was.
+  // Three frames: the old bug cleared the queue at the next begin.
   std::optional<RGBACapture> capture;
   for (int frame = 0; frame < 3; frame++) {
     graphics::begin_frame();
@@ -205,31 +172,22 @@ TEST(toast_scheduled_from_a_game_collection_renders_in_the_ui_one) {
          "(frame %dx%d)\n",
          toast_px, bounds.x, bounds.y, bounds.width, bounds.height,
          capture->width, capture->height);
-  // 283x40 at this resolution, less the rounded corners and the label.
   CHECK(toast_px > 6000);
   CHECK(bounds.width > 240.f);
   CHECK(bounds.height > 30.f);
-  // Bottom centre, where toast::position says it goes.
   CHECK_APPROX(bounds.x + bounds.width / 2.f, 400.f);
   CHECK(bounds.y > 480.f);
 
-  // Expiry runs over the UI collection as well. The update system sits in
-  // the default manager, whose own iteration never sees a UI entity, so a
-  // System<Toast> pass would leave this toast young forever.
   auto live = ui_coll.getEntityForID(toast_id);
   CHECK(live.valid());
   if (live.valid())
     CHECK(live.asE().get<toast::Toast>().elapsed > 0.f);
 
-  // Wiping the game side is what a screen change does. The toast and its
-  // root have to survive that.
   game.delete_all_entities(true);
   CHECK(ui_coll.getEntityForID(toast_id).valid());
   CHECK(toast::get_root().id >= 0);
 
-  // Run it out. The post-update bridge does the UI collection's cleanup, and
-  // it's registered ahead of the toast update here, so the toast gets marked
-  // on one tick and freed on the next.
+  // Cleanup bridge is ahead of update: marked one tick, freed the next.
   auto &entities = EntityHelper::get_entities_for_mod();
   systems.tick(entities, 31.f);
   systems.tick(entities, 1.f / 60.f);
