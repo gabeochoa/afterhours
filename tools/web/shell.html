@@ -69,10 +69,7 @@
       if (ex && document.fullscreenElement) ex.call(document);
     }
 
-    // Saves and config survive a reload. Mounted before main() and held
-    // with a run dependency, because a game that reads its save in main
-    // must not race IndexedDB. Needs -lidbfs.js (tools/web.mk has it);
-    // without it this says so and the game runs on volatile MEMFS.
+    // Run dependency: main() must not read a save before IndexedDB loads.
     function mountPersistentStorage() {
       if (typeof IDBFS === 'undefined') {
         console.error('afterhours: IDBFS not linked (-lidbfs.js); saves will not survive a reload');

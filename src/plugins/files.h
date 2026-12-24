@@ -239,14 +239,8 @@ struct files : developer::Plugin {
   reveal_command(const fs::path &path);
   static bool reveal(const fs::path &path);
 
-  // Web saves live at /save and /config, which are volatile MEMFS unless
-  // somebody mounts IDBFS and syncs it. tools/web/shell.html mounts both
-  // before main() and waits for the first sync; this is the other half,
-  // called after writes. write_string_atomic calls it itself for paths
-  // under those roots, so settings and saves through it need no new code.
-  // Asynchronous, because IndexedDB is: true means the sync started, and
-  // persistent_storage_synced() goes true when it lands. Native is already
-  // durable and answers true at once.
+  // Async IDBFS sync (shell.html mounts /save + /config; write_string_atomic
+  // calls this for those roots). True = started; native is already durable.
   static std::atomic<int> &persistent_sync_state() {
     static std::atomic<int> state{0}; // 0 idle, 1 running, 2 done, 3 failed
     return state;
@@ -276,9 +270,7 @@ struct files : developer::Plugin {
 #endif
   }
 
-  // Hand the player a file the browser downloads: a save backup, a
-  // screenshot, a feedback bundle. MEMFS is not a place a player can zip.
-  // False off the web, where reveal() and a real path exist.
+  // Browser download; false off the web.
   static bool download_bytes(const std::string &filename,
                              std::span<const std::uint8_t> bytes,
                              const std::string &mime = "application/octet-stream") {
@@ -306,9 +298,7 @@ struct files : developer::Plugin {
 #endif
   }
 
-  // POST bytes to a URL the game names, for feedback a player should not
-  // have to attach by hand. Fire and forget with the result in the console;
-  // a game that needs retries and a queue wants telemetry, not this.
+  // Fire-and-forget POST; false off the web or for a non-http(s) URL.
   static bool post_bytes(const std::string &url,
                          std::span<const std::uint8_t> bytes,
                          const std::string &mime = "application/octet-stream") {
@@ -462,7 +452,6 @@ struct files : developer::Plugin {
       log_warn("write_string_atomic: wrote {} but fsync of {} failed: {}",
                path.string(), dir.string(), why);
 #if defined(__EMSCRIPTEN__)
-    // fsync into MEMFS proves nothing across a reload; IDBFS is the save.
     const std::string text = path.string();
     if (text.starts_with("/save/") || text.starts_with("/config/"))
       sync_persistent_storage();
@@ -1156,8 +1145,7 @@ static_assert(InstallablePlugin<FilesPlugin>);
 } // namespace afterhours
 
 #if defined(__EMSCRIPTEN__)
-// Called from the IDBFS sync callback above. Weak and inline so several
-// translation units including files.h do not collide in wasm-ld.
+// Weak/inline: several TUs including files.h must not collide in wasm-ld.
 extern "C" EMSCRIPTEN_KEEPALIVE inline __attribute__((weak)) void
 afterhours_idbfs_synced(int ok) {
   afterhours::files::persistent_sync_state() = ok ? 2 : 3;
