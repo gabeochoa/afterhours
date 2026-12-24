@@ -210,6 +210,8 @@ ALL_TESTS := \
 	blur_shader_test \
 	user_shader_test \
 	shader_uniforms_test \
+	element_shader_test \
+	element_shader_none_test \
 	shader_fallback_test \
 	e2e_shader_commands_test \
 	rect_test \
@@ -514,6 +516,7 @@ ALL_TESTS += sokol_raw_draw_test
 ALL_TESTS += sokol_effect_uniforms_test
 ALL_TESTS += sokol_user_shader_test
 ALL_TESTS += sokol_shader_uniforms_test
+ALL_TESTS += sokol_element_shader_test
 ALL_TESTS += sokol_shader_fallback_test
 ALL_TESTS += sokol_texture_raii_test
 ALL_TESTS += sokol_cpu_image_test
@@ -598,6 +601,7 @@ RAYLIB_TESTS := \
 	blur_shader_test \
 	user_shader_test \
 	shader_uniforms_test \
+	element_shader_test \
 	shader_fallback_test \
 	rounded_outline_mask_test \
 	clipboard_test \
@@ -848,6 +852,10 @@ $(OUT)/sokol_shader_uniforms_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_shader_uniforms_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_shader_uniforms_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_shader_uniforms_test: ../src/shader_source.h ../src/backends/sokol/backend.h ../src/backends/sokol/drawing_helpers.h
+$(OUT)/sokol_element_shader_test: ../examples/web/sokol_impl.cc
+$(OUT)/sokol_element_shader_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
+$(OUT)/sokol_element_shader_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
+$(OUT)/sokol_element_shader_test: ../src/shader_source.h ../src/backends/sokol/backend.h ../src/plugins/ui/rendering.h
 $(OUT)/sokol_shader_fallback_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_shader_fallback_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++
 $(OUT)/sokol_shader_fallback_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
