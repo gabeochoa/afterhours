@@ -1,31 +1,5 @@
 #pragma once
 
-// A dockable workspace, opt-in: include this header and keep a
-// dock::Workspace<Ctx> in your screen. One layout tree (splits, tab groups,
-// leaves) plus a floating layer, an animated camera that frames any subtree,
-// drag-to-dock with live previews, divider resizing, semantic-zoom tiles,
-// spatial history and a serializable document. Panel state lives in the app,
-// keyed by panel id, so panels never lose state when they move.
-//
-// This came from wm_afterhours (origin/main bbcd09d8,
-// src/plugins/dock_workspace/DockWorkspace.h), where four Trellis screens
-// drive it. The promotion drops what belonged to that app: the gallery
-// launcher safe area, the Fredoka chrome and its fixed colours, and direct
-// raylib input. Chrome comes from ctx.theme now, the toolbar takes the
-// reserve it should stay left of, and Escape and the wheel go through
-// afterhours::input, so e2e injection reaches them and no backend is assumed.
-//
-//   dock::Workspace<Ctx> ws;
-//   ws.defs["editor"] = {.title = "Editor", .color = ..., .draw = ...};
-//   ws.doc.root = dock::Node::splitv(false, {0.3f, 0.7f},
-//                                    dock::Node::leaf("files"),
-//                                    dock::Node::tabs({"editor", "notes"}));
-//   ws.render(ctx, parent, area, dt);   // area in screen coords
-//
-// Tabs drag inside their strip, out to split or float, and onto another
-// panel's header at a tab position. That tab model is the workspace's own,
-// because splitting and floating are things only a workspace can offer.
-
 #include "../animation/instant.h"
 #include "../color.h"
 #include "../input_system.h"
@@ -121,9 +95,6 @@ inline void heal_weights(Node &n) {
   for (float &w : n.weights) w = std::max(w, 0.05f) / sum;
 }
 
-// Remove a panel from the tree; collapses single-child splits and
-// single-tab groups (to a leaf). Returns false if the subtree became empty
-// and should itself be removed by the caller.
 inline bool remove_panel_from(std::unique_ptr<Node> &node,
                               const std::string &id) {
   if (!node) return false;
@@ -170,8 +141,7 @@ inline Node *find_host(Node *n, const std::string &panel_id) {
   return nullptr;
 }
 
-// Insert `moving` (a fresh leaf node) beside/into the node hosting target.
-// edge: 0 left, 1 right, 2 top, 3 bottom, 4 center (tabify).
+// Edge: 0 left, 1 right, 2 top, 3 bottom, 4 center (tabify).
 inline bool insert_beside(std::unique_ptr<Node> &slot,
                           const std::string &target,
                           std::unique_ptr<Node> moving, int edge) {
@@ -241,9 +211,7 @@ inline std::string serialize_doc(const Doc &d) {
   return s;
 }
 
-// Move a tab within its Tabs node. `insertion` is counted against the
-// original strip (0 = before the first tab), matching pointer-over-centers
-// hit testing during a tab drag.
+// Insertion is counted against the original strip.
 inline bool move_tab_to(Node &tabs, const std::string &panel, int insertion) {
   if (tabs.kind != Node::Kind::Tabs) return false;
   auto it = std::find(tabs.panels.begin(), tabs.panels.end(), panel);
@@ -258,25 +226,13 @@ inline bool move_tab_to(Node &tabs, const std::string &panel, int insertion) {
   return true;
 }
 
-inline bool rects_intersect(RectangleType a, RectangleType b) {
-  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height &&
-         a.y + a.height > b.y;
-}
-// Where a toolbar of `toolbar_w` can start when the caller wants it at
-// `desired_x` but something else owns the screen from `reserve_left` on.
-// The app knows what that something is (a launcher, a HUD); the workspace
-// only needs the number.
 inline float toolbar_x_ending_before(float desired_x, float reserve_left,
                                      float toolbar_w) {
   return std::clamp(std::min(desired_x, reserve_left - 12.f - toolbar_w), 0.f,
                     std::max(desired_x, 0.f));
 }
-// How many tab-strip pixels are usable before header controls (F/x) start.
 inline constexpr float kHeaderControlsReserve = 80.f;
 
-// Chrome the caller may name, and the colours derived from their theme when
-// they do not. A workspace that shipped its own palette looked right in
-// exactly one app.
 struct Style {
   std::string font; // empty takes the UI default font
   std::optional<Color> preview;
@@ -312,8 +268,7 @@ inline Chrome chrome_for(const ui::Theme &theme, const Style &style) {
 }
 
 namespace detail {
-// The no-backend input stubs log an error per call, and a workspace asks
-// every frame. Apps there set escape_pressed themselves.
+// No-backend input stubs log per call; those apps set escape_pressed.
 inline bool key_pressed(int key) {
 #if defined(AFTER_HOURS_USE_RAYLIB) || defined(AFTER_HOURS_SOKOL)
   return input::is_key_pressed(key);
@@ -342,12 +297,7 @@ inline float wheel_move() {
 template <typename Ctx> struct PanelDef {
   std::string title;
   Color color{120, 140, 200, 255};
-  // Draw panel content as children of `parent` inside `content` (screen
-  // coords). `k` is the camera scale (1 = unzoomed). Use mk(parent, n) with
-  // panel-local ids.
   std::function<void(Ctx &, Entity &, RectangleType, float)> draw;
-  // Screen-space size below which the panel becomes a semantic-zoom tile
-  // instead of drawing fixed-size content that would spill or be cut off.
   float min_w = 220.f;
   float min_h = 150.f;
 };
@@ -357,9 +307,6 @@ template <typename Ctx> struct Workspace {
   std::map<std::string, PanelDef<Ctx>> defs;
   std::string focused;
   Style style;
-  // Set before render() when the app maps Escape through its own actions.
-  // Read with the real key and cleared every render, so a stale true cannot
-  // cancel the next drag as well.
   bool escape_pressed = false;
 
   RectangleType view{0, 0, 1280, 720};         // camera rect (workspace units)
@@ -369,7 +316,6 @@ template <typename Ctx> struct Workspace {
   std::vector<RectangleType> history;
   int hist_at = -1;
 
-  // solved layout, rebuilt each render
   std::map<std::string, RectangleType> rects;  // panel -> workspace rect
   std::map<std::string, Node *> hosts;         // panel -> host node
   struct Divider {
@@ -380,7 +326,6 @@ template <typename Ctx> struct Workspace {
   };
   std::vector<Divider> dividers;
 
-  // drag state
   bool dragging = false;
   std::string drag_panel;
   Vector2Type drag_grab{0, 0};
@@ -391,21 +336,11 @@ template <typename Ctx> struct Workspace {
   RectangleType drop_preview{0, 0, 0, 0};
   Node *drag_divider_split = nullptr;
   int drag_divider_index = -1;
-  bool drag_float_move = false;
   float last_click_t = -10.f;
   std::string last_click_panel;
   float clock_s = 0.f;
-  // Hysteresis: the last committed drop target; a new candidate only wins
-  // once the pointer leaves the committed preview (inflated), so targets
-  // don't flicker while dragging across a panel.
-  int stable_drop_edge = -1;
-  std::string stable_drop_target;
-  RectangleType stable_drop_preview{0, 0, 0, 0};
-  // Tab-strip dragging: the grabbed tab may differ from the panel that was
-  // active when layout was solved, so track its host/index explicitly.
   bool drag_from_tab = false;
   Node *drag_tab_host = nullptr;
-  int drag_tab_index = -1;
   float drag_tab_width = 0.f;
   Vector2Type drag_start{0, 0};
   Node *drop_tab_host = nullptr;
@@ -414,57 +349,27 @@ template <typename Ctx> struct Workspace {
 
   static constexpr float kToolbarWidth = 452.f;  // 5 buttons * 84 + 4 * 8
 
-  // Full workspace reset: layout is the caller's job (each app rebuilds its
-  // own tree); this clears everything the workspace itself remembers so a
-  // full app reset truly returns to defaults.
   void reset_camera_history() {
-    view = root_rect;
-    view_target = root_rect;
+    view = view_target = root_rect;
     history.clear();
     hist_at = -1;
     focused.clear();
-    dragging = false;
-    drag_panel.clear();
-    drag_moved = false;
-    drop_target.clear();
-    drop_edge = -1;
-    drop_preview = {0, 0, 0, 0};
-    stable_drop_edge = -1;
-    stable_drop_target.clear();
-    stable_drop_preview = {0, 0, 0, 0};
-    drag_from_tab = false;
-    drag_tab_host = nullptr;
-    drag_tab_index = -1;
-    drag_tab_width = 0.f;
+    clear_drag_state();
     drag_start = {0, 0};
-    drop_tab_host = nullptr;
-    drop_tab_index = -1;
     suppress_tab_click = false;
     drag_divider_split = nullptr;
     drag_divider_index = -1;
-    drag_float_move = false;
     last_click_t = -10.f;
     last_click_panel.clear();
   }
 
   std::string drop_label() const {
-    const char *edge = "Float";
-    switch (drop_edge) {
-      case 0: edge = "Split left"; break;
-      case 1: edge = "Split right"; break;
-      case 2: edge = "Split top"; break;
-      case 3: edge = "Split bottom"; break;
-      case 4: edge = "Tab"; break;
-      case 5: edge = "Float"; break;
-      case 6: edge = "Dock left"; break;
-      case 7: edge = "Dock right"; break;
-      case 8: edge = "Dock top"; break;
-      case 9: edge = "Dock bottom"; break;
-      case 10: edge = "Reorder tab"; break;
-      case 11: edge = "Tab"; break;
-      default: break;
-    }
-    std::string label = edge;
+    static constexpr const char *kEdges[] = {
+        "Split left", "Split right", "Split top", "Split bottom", "Tab",
+        "Float", "Dock left", "Dock right", "Dock top", "Dock bottom",
+        "Reorder tab", "Tab"};
+    std::string label = drop_edge >= 0 && drop_edge < 12 ? kEdges[drop_edge]
+                                                         : "Float";
     if (!drop_target.empty()) label += " onto " + drop_target;
     return label;
   }
@@ -475,8 +380,6 @@ template <typename Ctx> struct Workspace {
     RectangleType rect{0, 0, 0, 0};  // screen coords
   };
 
-  // One source of tab-strip geometry for both drawing and input. Only the
-  // tabs that fit before the header-controls reserve are hit-testable.
   std::vector<TabHit> tab_strip_hits(Node *host, RectangleType sr, float k,
                                      float header_h) const {
     std::vector<TabHit> hits;
@@ -519,15 +422,10 @@ template <typename Ctx> struct Workspace {
     drag_panel.clear();
     drag_from_tab = false;
     drag_tab_host = nullptr;
-    drag_tab_index = -1;
     drag_tab_width = 0.f;
-    drag_float_move = false;
     drop_edge = -1;
     drop_target.clear();
     drop_preview = {0, 0, 0, 0};
-    stable_drop_edge = -1;
-    stable_drop_target.clear();
-    stable_drop_preview = {0, 0, 0, 0};
     drop_tab_host = nullptr;
     drop_tab_index = -1;
   }
@@ -545,11 +443,6 @@ template <typename Ctx> struct Workspace {
     }
   }
 
-  // Apps build/reset before the first render, when root_rect is still the
-  // 1280x720 default. Adopt the real render area as the workspace root on
-  // first use (and rescale workspace-space state on later area changes), so
-  // the overview camera is exactly the root (k=1) instead of a mismatched
-  // 1280x720 view squeezed into a shorter area.
   void sync_root_to_area(RectangleType area) {
     const RectangleType desired{0, 0, area.width, area.height};
     if (!root_ready) {
@@ -650,7 +543,6 @@ template <typename Ctx> struct Workspace {
     if (it != rects.end()) frame_rect(it->second);
   }
   void step_out() {
-    // grow view to the parent framing: double around center, clamp to root
     RectangleType v = view_target;
     float cx = v.x + v.width / 2.f, cy = v.y + v.height / 2.f;
     float w = std::min(v.width * 1.7f, root_rect.width);
@@ -675,13 +567,13 @@ template <typename Ctx> struct Workspace {
       if (f.id == id) return true;
     return false;
   }
-  void float_panel(const std::string &id, RectangleType ws_rect) {
-    if (doc.root) {
-      if (!remove_panel_from(doc.root, id)) doc.root.reset();
-    }
+  void detach_panel(const std::string &id) {
     std::erase_if(doc.floating,
                   [&](const FloatWin &f) { return f.id == id; });
-    // Never lose a window: keep floats fully inside the workspace.
+    if (doc.root && !remove_panel_from(doc.root, id)) doc.root.reset();
+  }
+  void float_panel(const std::string &id, RectangleType ws_rect) {
+    detach_panel(id);
     ws_rect.width = std::min(ws_rect.width, root_rect.width);
     ws_rect.height = std::min(ws_rect.height, root_rect.height);
     ws_rect.x = std::clamp(ws_rect.x, root_rect.x,
@@ -691,9 +583,7 @@ template <typename Ctx> struct Workspace {
     doc.floating.push_back({id, ws_rect});
   }
   void close_panel(const std::string &id) {
-    std::erase_if(doc.floating,
-                  [&](const FloatWin &f) { return f.id == id; });
-    if (doc.root && !remove_panel_from(doc.root, id)) doc.root.reset();
+    detach_panel(id);
     if (focused == id) focused = "";
   }
   void raise_float(const std::string &id) {
@@ -706,8 +596,6 @@ template <typename Ctx> struct Workspace {
     }
   }
 
-  // Render the whole workspace into `area` (screen coords) as children of
-  // `parent`. `ui_scale` converts workspace design px for chrome text.
   void render(Ctx &ctx, Entity &parent, RectangleType area,
               float dt) {
     using namespace ui;
@@ -715,8 +603,6 @@ template <typename Ctx> struct Workspace {
     clock_s += dt;
     sync_root_to_area(area);
 
-    // camera animation (one house motion: fast exp settle ~460ms feel).
-    // Reduced motion frames the panel without flying to it.
     const float blend = motion::is_reduced() || motion::is_instant()
                             ? 1.f
                             : 1.f - std::exp(-dt * 9.f);
@@ -739,10 +625,8 @@ template <typename Ctx> struct Workspace {
     const Vector2Type mpos = ctx.mouse.pos;
     const Vector2Type mws = to_ws(area, mpos);
 
-    // --- input: dividers, headers, floating windows (manual hit tests) ---
     handle_input(ctx, area, mpos, mws, k, header_h);
 
-    // --- draw tiled panels ---
     std::vector<std::string> order;
     std::function<void(Node *)> collect = [&](Node *n) {
       if (!n) return;
@@ -758,11 +642,9 @@ template <typename Ctx> struct Workspace {
     for (auto &f : doc.floating)
       draw_panel(ctx, parent, f.id, area, k, header_h, seq);
 
-    // --- dividers (recomputed in screen space for hit tests next frame) ---
     dividers.clear();
     collect_dividers(doc.root.get(), area);
 
-    // --- drop preview + drag ghost ---
     if (dragging && drop_edge >= 0) {
       div(ctx, mk(parent, 9000),
           ComponentConfig{}
@@ -774,9 +656,6 @@ template <typename Ctx> struct Workspace {
               .with_corner_radius(6.f)
               .with_ignore_pointer_events()
               .with_debug_name("dock_preview"));
-      // Readable target label, centered in the preview. Tab insertion
-      // previews are only a few px wide, so give the label a minimum width
-      // and keep it inside the workspace area.
       if (drop_edge != 10 && drop_edge != 11) {
         const float label_w = std::clamp(drop_preview.width, 140.f, 300.f);
         const float label_x = std::clamp(
@@ -832,9 +711,6 @@ template <typename Ctx> struct Workspace {
 
   void collect_dividers(Node *n, RectangleType area) {
     if (!n || n->kind != Node::Kind::Split) return;
-    // recompute child rects the same way solve() does
-    // (walk again with stored rects of first/last leaves is complex; instead
-    // derive divider lines from child subtree bounds)
     std::vector<RectangleType> bounds;
     for (auto &c : n->children) bounds.push_back(subtree_bounds(c.get()));
     for (size_t i = 0; i + 1 < bounds.size(); ++i) {
@@ -845,7 +721,6 @@ template <typename Ctx> struct Workspace {
                               : RectangleType{a.x + a.width, a.y,
                                               b.x - (a.x + a.width), a.height};
       RectangleType srect = to_screen(area, gap);
-      // widen hit area (20px: the 6px gap plus a generous grab margin)
       if (n->vertical) {
         srect.y -= 7;
         srect.height += 14;
@@ -882,9 +757,34 @@ template <typename Ctx> struct Workspace {
            p.y <= r.y + r.height;
   }
 
+  bool double_click(const std::string &id, RectangleType wr) {
+    if (last_click_panel == id && clock_s - last_click_t < 0.35f) {
+      if (std::abs(view_target.x - wr.x) < 2.f &&
+          std::abs(view_target.width - wr.width) < 2.f)
+        step_out();
+      else
+        frame_rect(wr);
+      last_click_t = -10.f;
+      return true;
+    }
+    last_click_t = clock_s;
+    last_click_panel = id;
+    return false;
+  }
+  void start_drag(const std::string &id, Node *tab_host, float tab_width,
+                  Vector2Type grab, Vector2Type mpos) {
+    dragging = true;
+    drag_panel = id;
+    drag_from_tab = tab_host != nullptr;
+    drag_tab_host = tab_host;
+    drag_tab_width = tab_width;
+    drag_moved = false;
+    drag_grab = grab;
+    drag_start = drag_pos = mpos;
+  }
+
   void handle_input(Ctx &ctx, RectangleType area, Vector2Type mpos,
                     Vector2Type mws, float k, float header_h) {
-    // Esc: cancel drag or step out
     const bool escaped = escape_pressed || detail::key_pressed(keys::ESCAPE);
     escape_pressed = false;
     if (escaped) {
@@ -894,7 +794,6 @@ template <typename Ctx> struct Workspace {
         step_out();
       }
     }
-    // ctrl+wheel zoom to pointer, plain wheel over stage edge also zooms
     const float wheel = detail::wheel_move();
     if (wheel != 0.f &&
         (detail::key_down(keys::LEFT_CONTROL) ||
@@ -920,34 +819,24 @@ template <typename Ctx> struct Workspace {
         drag_divider_split = nullptr;
       } else {
         Node *sp = drag_divider_split;
-        // recompute weights from pointer along split axis
-        // (bounds from subtree rects)
         std::vector<RectangleType> bounds;
         for (auto &c : sp->children) bounds.push_back(subtree_bounds(c.get()));
         if (drag_divider_index + 1 < (int)bounds.size()) {
           RectangleType all = subtree_bounds(sp);
-          float gap = 6.f;
-          if (sp->vertical) {
-            float avail = all.height - gap * float(sp->children.size() - 1);
-            float before = 0.f;
-            for (int i = 0; i < drag_divider_index; ++i)
-              before += avail * sp->weights[static_cast<size_t>(i)] + gap;
-            float pair = avail * (sp->weights[drag_divider_index] +
-                                  sp->weights[drag_divider_index + 1]);
-            float want = std::clamp(mws.y - all.y - before, 40.f, pair - 40.f);
-            sp->weights[drag_divider_index] = want / avail;
-            sp->weights[drag_divider_index + 1] = (pair - want) / avail;
-          } else {
-            float avail = all.width - gap * float(sp->children.size() - 1);
-            float before = 0.f;
-            for (int i = 0; i < drag_divider_index; ++i)
-              before += avail * sp->weights[static_cast<size_t>(i)] + gap;
-            float pair = avail * (sp->weights[drag_divider_index] +
-                                  sp->weights[drag_divider_index + 1]);
-            float want = std::clamp(mws.x - all.x - before, 40.f, pair - 40.f);
-            sp->weights[drag_divider_index] = want / avail;
-            sp->weights[drag_divider_index + 1] = (pair - want) / avail;
-          }
+          const float gap = 6.f;
+          const float avail =
+              (sp->vertical ? all.height : all.width) -
+              gap * float(sp->children.size() - 1);
+          float before = 0.f;
+          for (int i = 0; i < drag_divider_index; ++i)
+            before += avail * sp->weights[static_cast<size_t>(i)] + gap;
+          const float pair = avail * (sp->weights[drag_divider_index] +
+                                      sp->weights[drag_divider_index + 1]);
+          const float want = std::clamp(
+              (sp->vertical ? mws.y - all.y : mws.x - all.x) - before, 40.f,
+              pair - 40.f);
+          sp->weights[drag_divider_index] = want / avail;
+          sp->weights[drag_divider_index + 1] = (pair - want) / avail;
         }
       }
       return;
@@ -972,7 +861,6 @@ template <typename Ctx> struct Workspace {
 
     if (!ctx.mouse.just_pressed) return;
 
-    // divider grab?
     for (auto &d : dividers) {
       if (inside(mpos, d.rect)) {
         drag_divider_split = d.split;
@@ -981,7 +869,6 @@ template <typename Ctx> struct Workspace {
       }
     }
 
-    // header grab? floating first (topmost last)
     std::vector<std::string> try_order;
     for (auto it = doc.floating.rbegin(); it != doc.floating.rend(); ++it)
       try_order.push_back(it->id);
@@ -994,7 +881,6 @@ template <typename Ctx> struct Workspace {
       RectangleType sr = to_screen(area, it->second);
       RectangleType header{sr.x, sr.y, sr.width, header_h};
       if (!inside(mpos, header)) continue;
-      // let header buttons (right side) have their clicks
       if (mpos.x > sr.x + sr.width - kHeaderControlsReserve) continue;
 
       Node *host = hosts.count(id) ? hosts[id] : nullptr;
@@ -1002,31 +888,9 @@ template <typename Ctx> struct Workspace {
         for (const TabHit &hit : tab_strip_hits(host, sr, k, header_h)) {
           if (!inside(mpos, hit.rect)) continue;
           focused = hit.panel;
-          if (last_click_panel == hit.panel && clock_s - last_click_t < 0.35f) {
-            RectangleType wr = it->second;
-            const bool framed =
-                std::abs(view_target.x - wr.x) < 2.f &&
-                std::abs(view_target.width - wr.width) < 2.f;
-            if (framed)
-              step_out();
-            else
-              frame_rect(wr);
-            last_click_t = -10.f;
-            return;
-          }
-          last_click_t = clock_s;
-          last_click_panel = hit.panel;
-          dragging = true;
-          drag_panel = hit.panel;
-          drag_from_tab = true;
-          drag_tab_host = host;
-          drag_tab_index = hit.index;
-          drag_tab_width = hit.rect.width;
-          drag_moved = false;
-          drag_float_move = false;
-          drag_grab = {mpos.x - hit.rect.x, mpos.y - hit.rect.y};
-          drag_start = mpos;
-          drag_pos = mpos;
+          if (double_click(hit.panel, it->second)) return;
+          start_drag(hit.panel, host, hit.rect.width,
+                     {mpos.x - hit.rect.x, mpos.y - hit.rect.y}, mpos);
           return;
         }
       }
@@ -1034,33 +898,8 @@ template <typename Ctx> struct Workspace {
       focused = id;
       if (is_floating(id)) raise_float(id);
 
-      // double-click = frame / step back
-      if (last_click_panel == id && clock_s - last_click_t < 0.35f) {
-        RectangleType wr = it->second;
-        const bool framed =
-            std::abs(view_target.x - wr.x) < 2.f &&
-            std::abs(view_target.width - wr.width) < 2.f;
-        if (framed)
-          step_out();
-        else
-          frame_rect(wr);
-        last_click_t = -10.f;
-        return;
-      }
-      last_click_t = clock_s;
-      last_click_panel = id;
-
-      dragging = true;
-      drag_panel = id;
-      drag_from_tab = false;
-      drag_tab_host = nullptr;
-      drag_tab_index = -1;
-      drag_tab_width = 0.f;
-      drag_moved = false;
-      drag_float_move = is_floating(id);
-      drag_grab = {mpos.x - sr.x, mpos.y - sr.y};
-      drag_start = mpos;
-      drag_pos = mpos;
+      if (double_click(id, it->second)) return;
+      start_drag(id, nullptr, 0.f, {mpos.x - sr.x, mpos.y - sr.y}, mpos);
       return;
     }
   }
@@ -1078,9 +917,6 @@ template <typename Ctx> struct Workspace {
       drop_edge = -1;
       drop_target.clear();
       drop_preview = {0, 0, 0, 0};
-      stable_drop_edge = -1;
-      stable_drop_target.clear();
-      stable_drop_preview = drop_preview;
       return;
     }
 
@@ -1127,7 +963,6 @@ template <typename Ctx> struct Workspace {
     }
 
     if (!header_target) {
-      // workspace edges -> dock to root (44px bands: easy to hit at 720p)
       const float edge_band = 44.f;
       if (mpos.x < area.x + edge_band) { drop_edge = 6; drop_preview = {area.x, area.y, area.width * 0.3f, area.height}; }
       else if (mpos.x > area.x + area.width - edge_band) { drop_edge = 7; drop_preview = {area.x + area.width * 0.7f, area.y, area.width * 0.3f, area.height}; }
@@ -1145,7 +980,6 @@ template <typename Ctx> struct Workspace {
           const float fy = (mpos.y - sr.y) / std::max(sr.height, 1.f);
           const float dmin = std::min({fx, 1.f - fx, fy, 1.f - fy});
           drop_target = id;
-          // Wide center zone (34%): tabify is the default drop, edges split.
           if (dmin > 0.34f) {
             drop_edge = 4;
             drop_preview = sr;
@@ -1167,12 +1001,8 @@ template <typename Ctx> struct Workspace {
       }
     }
 
-    // Hysteresis: while the pointer stays inside the committed preview
-    // (inflated 14px), keep that target even if raw geometry now prefers a
-    // neighbour — no twitchy switching near boundaries. Zones of one panel
-    // are exempt. A tabify preview is the whole panel, so holding it made
-    // every split edge unreachable until the pointer left the panel and came
-    // back, which is exactly what a slow drag through the centre does.
+    // Hysteresis, except zones of one panel: holding a tabify preview
+    // would make its split edges unreachable.
     const bool same_panel_zones = drop_target == prev_target &&
                                   !drop_target.empty() && prev_edge >= 0 &&
                                   prev_edge <= 4 && drop_edge >= 0 &&
@@ -1192,9 +1022,6 @@ template <typename Ctx> struct Workspace {
         drop_tab_index = prev_tab_index;
       }
     }
-    stable_drop_edge = drop_edge;
-    stable_drop_target = drop_target;
-    stable_drop_preview = drop_preview;
   }
 
   void apply_drop(RectangleType area) {
@@ -1215,9 +1042,7 @@ template <typename Ctx> struct Workspace {
       const std::string target_panel = drop_target;
       const int insertion = drop_tab_index;
       if (target_panel.empty()) return;
-      std::erase_if(doc.floating,
-                    [&](const FloatWin &f) { return f.id == id; });
-      if (doc.root && !remove_panel_from(doc.root, id)) doc.root.reset();
+      detach_panel(id);
       if (!doc.root) {
         doc.root = Node::leaf(id);
         focused = id;
@@ -1251,9 +1076,7 @@ template <typename Ctx> struct Workspace {
       float_panel(id, wr);
       return;
     }
-    // remove from current home first
-    std::erase_if(doc.floating, [&](const FloatWin &f) { return f.id == id; });
-    if (doc.root && !remove_panel_from(doc.root, id)) doc.root.reset();
+    detach_panel(id);
     auto leaf = Node::leaf(id);
     if (drop_edge >= 6) {  // root edges
       const int edge = drop_edge - 6;  // 0 left 1 right 2 top 3 bottom
@@ -1290,9 +1113,6 @@ template <typename Ctx> struct Workspace {
   }
 
 
-  // Small chrome row: title-agnostic navigation for the workspace.
-  // `reserve_left` is where something else starts owning the screen; the row
-  // slides left to end before it. Leave it alone when nothing else is there.
   void toolbar(Ctx &ctx, Entity &parent, float x, float y,
                const std::function<void()> &on_reset, float ui_scale = 1.f,
                float reserve_left = std::numeric_limits<float>::max()) {
@@ -1381,7 +1201,6 @@ template <typename Ctx> struct Workspace {
     const bool tabbed = host && host->kind == Node::Kind::Tabs &&
                         host->panels.size() > 1;
 
-    // header strip
     div(ctx, mk(frame.ent(), 2),
         ComponentConfig{}
             .with_absolute_position(0.f, 0.f)
@@ -1393,9 +1212,6 @@ template <typename Ctx> struct Workspace {
             .with_debug_name("dock_header_" + id));
 
     if (tabbed) {
-      // Truncate the strip before the header controls (F/x, 80px reserve)
-      // so tabs never run under them; remaining tabs stay reachable by
-      // dragging the panel wider or tabifying elsewhere.
       for (const TabHit &hit : tab_strip_hits(host, sr, k, header_h)) {
         const std::string &pid = hit.panel;
         auto pd = defs.find(pid);
@@ -1442,7 +1258,6 @@ template <typename Ctx> struct Workspace {
               .with_debug_name("dock_title_" + id));
     }
 
-    // header buttons: float/dock toggle + close
     auto float_btn = button(
         ctx, mk(frame.ent(), 30),
         ComponentConfig{}
@@ -1460,7 +1275,6 @@ template <typename Ctx> struct Workspace {
         std::erase_if(doc.floating,
                       [&](const FloatWin &f) { return f.id == id; });
         if (doc.root) {
-          // dock to the right of root
           std::vector<std::unique_ptr<Node>> kids;
           kids.push_back(std::move(doc.root));
           kids.push_back(Node::leaf(id));
@@ -1486,7 +1300,6 @@ template <typename Ctx> struct Workspace {
             .with_debug_name("dock_close_" + id));
     if (close_btn) close_panel(id);
 
-    // content
     RectangleType content{sr.x + 6.f, sr.y + header_h + 4.f,
                           std::max(sr.width - 12.f, 10.f),
                           std::max(sr.height - header_h - 10.f, 10.f)};

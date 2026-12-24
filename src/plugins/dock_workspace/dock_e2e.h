@@ -1,25 +1,5 @@
 #pragma once
 
-// Script commands for a dock workspace, kept out of dock_workspace.h so the
-// workspace does not drag the e2e framework into every app that docks a
-// panel. Register them beside your other commands; the workspace has to
-// outlive the SystemManager, which it normally does by living in a screen.
-//
-//   dock::register_dock_commands(sm, ws);
-//
-//   dock_overview
-//   dock_frame editor
-//   dock_float notes
-//   dock_close notes
-//   dock_expect_panel editor
-//   dock_expect_focused editor
-//   dock_expect_layout H(0.300:L(files),0.700:T0(editor,notes))
-//
-// The expectations retry, like the built-in ones, so a layout that lands a
-// frame after the drag still passes. dock_expect_layout compares the whole
-// serialized document, weights included: paste what serialize_doc() prints
-// rather than writing it by hand, and use the panel checks when the exact
-// split is not the point.
 
 #include "../e2e_testing/command_handlers.h"
 #include "dock_workspace.h"
@@ -27,6 +7,7 @@
 namespace afterhours {
 namespace dock {
 
+// The workspace must outlive the SystemManager.
 template <typename Ctx>
 inline void register_dock_commands(SystemManager &sm, Workspace<Ctx> &ws) {
   auto known = [&ws](testing::PendingE2ECommand &cmd, const std::string &id) {

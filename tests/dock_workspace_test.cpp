@@ -1,10 +1,3 @@
-// The promoted Trellis workspace: its tree on its own, then real pointer
-// sequences through render(), which is where the drag model lives.
-//
-// The unit cases came with the donor (wm_afterhours bbcd09d8,
-// tests/dock_workspace_test.cpp), minus the gallery-launcher geometry that
-// did not make the trip. The pointer cases are new, because upstream the
-// Trellis e2e scripts that used to cover dragging are not here.
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/dock_workspace/dock_e2e.h>
@@ -78,8 +71,6 @@ struct Env {
   void press(float x, float y) { frame(x, y, true, true); }
   void release() { frame(px, py, false, false, true); }
 
-  // Aim at the strip the workspace itself hit-tests, rather than reproducing
-  // its tab widths here and then agreeing with myself.
   Vector2Type tab_center(const std::string &active, const std::string &tab) {
     auto *host = ws.hosts.at(active);
     const RectangleType sr = ws.to_screen(kArea, ws.rects.at(active));
@@ -123,8 +114,6 @@ TEST(the_tree_splits_tabs_and_serializes) {
   CHECK(dock::Workspace<Dummy>::tab_insertion_index(hits, 10.f) == 0);
   CHECK(dock::Workspace<Dummy>::tab_insertion_index(hits, 60.f) == 1);
   CHECK(dock::Workspace<Dummy>::tab_insertion_index(hits, 260.f) == 3);
-  CHECK(dock::kHeaderControlsReserve == 80.f);
-  CHECK(!dock::rects_intersect({0, 0, 10, 10}, {10, 0, 10, 10}));
 }
 
 TEST(reset_and_area_sync_keep_the_camera_honest) {
@@ -143,8 +132,6 @@ TEST(reset_and_area_sync_keep_the_camera_honest) {
   CHECK(ws.history.empty() && ws.hist_at == -1);
   CHECK(ws.focused.empty() && !ws.dragging && ws.drag_panel.empty());
 
-  // First render adopts the real area instead of the 1280x720 default the
-  // app built its layout against, and later areas rescale the camera.
   dock::Workspace<Dummy> sized;
   sized.doc.floating = {{"gallery", {300, 380, 420, 260}}};
   sized.sync_root_to_area({12, 52, 1256, 620});
@@ -160,8 +147,6 @@ TEST(reset_and_area_sync_keep_the_camera_honest) {
   sized.drop_edge = 5;
   sized.drop_target.clear();
   CHECK(sized.drop_label() == "Float");
-  // The toolbar slides left of whatever the caller reserved, and otherwise
-  // stays exactly where it was put.
   CHECK(dock::toolbar_x_ending_before(760, 1068, 452) == 604.f);
   CHECK(dock::toolbar_x_ending_before(
             760, std::numeric_limits<float>::max(), 452) == 760.f);
@@ -211,7 +196,6 @@ TEST(a_panel_header_drags_to_a_split_and_escape_cancels) {
   CHECK(dock::serialize_doc(f.ws.doc) != before);
   CHECK(f.ws.doc.root->contains("files"));
   CHECK(f.ws.doc.root->contains("editor"));
-  // Files now shares a split with the tab group rather than sitting beside it.
   CHECK(dock::serialize_doc(f.ws.doc).find("L(files)") >
         dock::serialize_doc(f.ws.doc).find("T"));
 
@@ -243,7 +227,6 @@ TEST(a_divider_drags_and_the_camera_frames_a_panel) {
   CHECK_APPROX(f.ws.view.width, f.ws.view_target.width);
   CHECK(f.ws.view.width < 800);
   f.ws.nav_back();
-  // Reduced motion frames without flying there.
   motion::set_reduced(true);
   f.ws.frame_all();
   f.frame(0, 0, false);
@@ -266,8 +249,6 @@ TEST(e2e_commands_drive_and_check_the_layout) {
     cmd.args = std::move(args);
     collection.merge_entity_arrays();
     systems.run(1.f / 60.f);
-    // Otherwise every later run re-dispatches this one and the handler warns
-    // that something consumed it first.
     e.cleanup = true;
     return &cmd;
   };
