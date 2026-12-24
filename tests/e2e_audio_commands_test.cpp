@@ -155,9 +155,6 @@ int main() {
         EntityHelper::set_default_collection(nullptr);
     }
 
-    // Mixed capture commands. This backend has no mixer, so the recorder
-    // is fed directly -- the handlers' job is grading and refusing, and
-    // sokol_mixed_capture_test proves a real mixer fills it.
     {
         auto empty = run<audio::HandleExpectMixedCommand<true>>(
             "expect_mixed_peak", {"0.0", "1.0"});

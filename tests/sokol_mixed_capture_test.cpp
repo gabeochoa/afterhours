@@ -1,7 +1,3 @@
-// Mixed-audio capture against the real sokol mixer, driven by hand.
-// No device is opened and nothing is heard: stream_cb is the exact code
-// sokol_audio calls on its own thread, so a level measured here is a
-// level a player would have been sent, master volume included.
 
 #include <afterhours/src/plugins/audio_helpers.h>
 
@@ -48,7 +44,6 @@ static void mix(int frames) {
 int main() {
   SoundType sound = constant_sound(0.5f);
 
-  // An empty capture is not silence.
   check(start_mixed_capture(44100), "sokol capture starts with no device");
   auto stats = mixed_capture::recorder().stats();
   check(stats.frames == 0 && stats.peak == 0.f,
@@ -65,7 +60,6 @@ int main() {
   near(stats.peak_left, stats.peak_right, "centred means both channels");
   near(stats.rms, stats.peak, "a constant signal's RMS is its level");
 
-  // Hard right, and the channels say so separately.
   StopSound(sound);
   SetSoundPan(sound, 1.f);
   check(start_mixed_capture(44100), "capture restarts clean");
@@ -79,8 +73,6 @@ int main() {
   check(mixed_capture::recorder().stats().frames == 4410,
         "a stopped capture records nothing more");
 
-  // The point of capturing after master: a muted game captures silence
-  // with frames in it, instead of passing on the pre-master buffer.
   SetMasterVolume(0.f);
   check(start_mixed_capture(44100), "muted capture starts");
   PlaySound(sound);
@@ -90,7 +82,6 @@ int main() {
         "master at zero captures real silence, frames and all");
   SetMasterVolume(1.f);
 
-  // Bounded: overflow drops whole frames and counts them.
   SetSoundPan(sound, 0.5f);
   check(start_mixed_capture(100), "small capture starts");
   PlaySound(sound);
@@ -99,7 +90,6 @@ int main() {
   check(stats.frames == 100 && stats.dropped_frames == 200,
         "overflow is counted, not stored or hidden");
 
-  // A WAV a person can listen to, read back through the same decoder.
   const auto path =
       std::filesystem::temp_directory_path() / "ah_mixed_capture_test.wav";
   check(export_mixed_capture_wav(path.string().c_str()), "capture exports");
@@ -111,7 +101,6 @@ int main() {
         "and its samples, to 16 bits");
   std::filesystem::remove(path);
 
-  // A game's own mixed processor still sees its pre-master buffer.
   static int processed = 0;
   AttachAudioMixedProcessor(
       [](void *, unsigned int frames) { processed += static_cast<int>(frames); });

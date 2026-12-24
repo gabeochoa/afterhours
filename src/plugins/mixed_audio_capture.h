@@ -1,24 +1,5 @@
 #pragma once
 
-// A bounded recorder for what the mixer actually produced.
-//
-// A play log says a game asked for a sound. It cannot say the sound
-// reached a buffer, at what level, or in which channel -- which is how a
-// silent sokol build passed its own telemetry for months. This is the
-// sink a test points at the mix: interleaved frames in, peak and RMS
-// out, a WAV when a person wants to hear the evidence.
-//
-// The recorder itself is backend-free. Sokol feeds it at the end of its
-// stream callback, after master volume and clamping, so a muted game
-// captures silence rather than passing; raylib feeds it from a mixed
-// processor, which is the last buffer raylib shows anyone. If nothing
-// drives a mixer, nothing is captured: an empty capture is not silence,
-// and the e2e commands refuse to grade one.
-//
-// Bounded and preallocated at start(), because write() runs on an audio
-// thread. Overflow drops whole frames and counts them; stats cover what
-// was stored, and dropped_frames says what was not.
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -62,10 +43,7 @@ class Recorder {
     return active_;
   }
 
-  // Audio-thread side. No allocation: start() reserved the capacity, and
-  // anything past it is counted instead of stored. A mono mix into a
-  // stereo capture duplicates the channel; extra channels are dropped,
-  // because peak_left/peak_right are the questions tests ask.
+  // Audio thread: preallocated, overflow counted not stored.
   void write(const float *interleaved, std::size_t frames, int channels) {
     if (!interleaved || frames == 0 || channels <= 0) return;
     std::lock_guard<std::mutex> lock(mutex_);

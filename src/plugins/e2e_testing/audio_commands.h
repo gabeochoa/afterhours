@@ -266,10 +266,6 @@ struct HandleExpectSoundPanCommand : System<PendingE2ECommand> {
     }
 };
 
-// What the mixer produced, as opposed to what the play log says was
-// asked for. start_audio_capture [seconds] begins a bounded capture;
-// expect_mixed_peak / expect_mixed_rms grade it and refuse an empty one,
-// because a capture nobody drove is not silence and must not pass as it.
 struct HandleStartAudioCaptureCommand : System<PendingE2ECommand> {
     void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {
         if (cmd.is_consumed() || !cmd.is("start_audio_capture")) return;
@@ -282,8 +278,6 @@ struct HandleStartAudioCaptureCommand : System<PendingE2ECommand> {
             }
             seconds = *parsed;
         }
-        // Capacity at 48kHz so the seconds asked for fit at either
-        // common device rate; the capture records the real rate.
         if (!start_mixed_capture(
                 static_cast<std::size_t>(seconds * 48000.f))) {
             cmd.fail("start_audio_capture: this backend has no mixer to "
