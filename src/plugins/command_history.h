@@ -173,15 +173,8 @@ make_command(std::function<void(State &)> do_fn,
       std::move(do_fn), std::move(undo_fn), std::move(desc));
 }
 
-/// Undo over whole-state snapshots, for tools that have no commands to
-/// record: a theme builder, a tuning panel, a level's settings. Feed it the
-/// state at the start and end of each frame and consecutive changed frames
-/// become one gesture, so a slider drag undoes in one step instead of sixty.
-/// An unchanged frame closes the gesture, and so does a different `target`,
-/// which is what stops two sliders dragged back to back merging into one step.
-///
-/// `Equal` exists because plenty of snapshots can't spell operator== -- the
-/// theme builder compares colours field by field.
+/// A pause or a different target breaks coalescing.
+/// `Equal` covers snapshots that can't spell operator==.
 template <typename Snapshot, typename Equal = std::equal_to<Snapshot>>
 struct SnapshotHistory {
   std::vector<Snapshot> undo_stack;
@@ -199,9 +192,7 @@ struct SnapshotHistory {
   [[nodiscard]] size_t redo_count() const { return redo_stack.size(); }
   [[nodiscard]] bool gesture_open() const { return open; }
 
-  /// The per-frame step. `suppressed` marks a frame whose change wasn't the
-  /// person's -- undo itself, an import, a preset load -- and leaves the
-  /// history, open gesture included, exactly as it was.
+  /// `suppressed` (undo, an import) leaves the open gesture as it was.
   void record_edit(const Snapshot &frame_start, const Snapshot &frame_end,
                    bool suppressed = false, std::string_view target = {}) {
     if (suppressed)
@@ -220,29 +211,10 @@ struct SnapshotHistory {
     open_target = target;
   }
 
-  /// For a tool that knows the gesture ended -- the pointer came up -- and
-  /// doesn't want to wait for an unchanged frame to notice.
   void close_gesture() { open = false; }
 
-  bool undo(Snapshot &current) {
-    if (undo_stack.empty())
-      return false;
-    redo_stack.push_back(current);
-    current = undo_stack.back();
-    undo_stack.pop_back();
-    open = false;
-    return true;
-  }
-
-  bool redo(Snapshot &current) {
-    if (redo_stack.empty())
-      return false;
-    undo_stack.push_back(current);
-    current = redo_stack.back();
-    redo_stack.pop_back();
-    open = false;
-    return true;
-  }
+  bool undo(Snapshot &current) { return apply(undo_stack, redo_stack, current); }
+  bool redo(Snapshot &current) { return apply(redo_stack, undo_stack, current); }
 
   void clear() {
     undo_stack.clear();
@@ -251,6 +223,16 @@ struct SnapshotHistory {
   }
 
 private:
+  bool apply(std::vector<Snapshot> &from, std::vector<Snapshot> &to,
+             Snapshot &current) {
+    if (from.empty())
+      return false;
+    to.push_back(current);
+    current = from.back();
+    from.pop_back();
+    open = false;
+    return true;
+  }
   bool open = false;
   std::string open_target;
 };

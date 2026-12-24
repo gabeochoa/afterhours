@@ -253,15 +253,7 @@ Uniform UI borders draw inside the component bounds at their configured width, w
 
 ## Snapshot undo
 
-`SnapshotHistory<Snapshot>` in `src/plugins/command_history.h` is undo for a tool with no commands to record. Capture the state before the frame's widgets run, then hand over both ends:
-
-```cpp
-afterhours::SnapshotHistory<Theme> history;
-const Theme frame_start = theme;
-draw_theme_builder(theme);              // sliders mutate it in place
-history.record_edit(frame_start, theme, importing, dragged_slider);
-if (undo_pressed) history.undo(theme);
-```
+`SnapshotHistory<Snapshot>` in `src/plugins/command_history.h` is undo for a tool with no commands to record. Capture the state before the frame's widgets run, then hand over both ends with `record_edit(frame_start, theme, suppressed, target)`, and call `undo(theme)` to step back.
 
 Consecutive changed frames are one gesture, so a drag undoes in one step instead of sixty. An unchanged frame closes the gesture, a different target name closes it too, and `close_gesture()` covers a tool that knows the pointer came up. The suppressed flag leaves the history alone for frames that weren't the person's doing, like undo itself or an import. Snapshots that can't spell `operator==` pass their comparison as the second template argument.
 

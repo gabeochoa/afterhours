@@ -27,7 +27,6 @@ int main() {
   check(!history.undo(current) && !history.redo(current),
         "an empty history refuses both directions");
 
-  // A drag: sixty frames, each one changed.
   for (int frame = 0; frame < 60; ++frame) {
     const Theme start = current;
     current.radius += 0.01f;
@@ -42,14 +41,12 @@ int main() {
   check(history.redo(current) && current.radius == dragged,
         "redo puts the whole drag back");
 
-  // A pause is a boundary the person can feel.
   history.record_edit(current, current, false, "radius");
   Theme start = current;
   current.radius = 2.f;
   history.record_edit(start, current, false, "radius");
   check(history.undo_count() == 2, "an unchanged frame breaks the coalescing");
 
-  // No pause, but a different slider.
   start = current;
   current.ring = 5.f;
   history.record_edit(start, current, false, "ring");
@@ -60,7 +57,6 @@ int main() {
   check(history.undo(current) && current.ring == 0.f && current.radius == 2.f,
         "undoing the second slider leaves the first alone");
 
-  // An import isn't the person's edit, and it must not close their gesture.
   start = current;
   current.accent = 7;
   history.record_edit(start, current, false, "accent");
@@ -77,13 +73,11 @@ int main() {
   check(history.undo_count() == depth + 1,
         "close_gesture ends a drag without waiting for a pause");
 
-  // Unnamed targets keep the donor's behaviour: consecutive frames merge.
   SnapshotHistory<int> plain;
   plain.record_edit(0, 1);
   plain.record_edit(1, 2);
   check(plain.undo_count() == 1, "without a target, consecutive frames merge");
 
-  // The cap drops the oldest step, not the newest.
   SnapshotHistory<int> capped(3);
   for (int i = 0; i < 5; ++i) {
     capped.record_edit(i, i + 1);
@@ -96,7 +90,6 @@ int main() {
   }
   check(value == 2, "undo stops at the oldest step that survived");
 
-  // A snapshot with no operator==, which is why Equal is a parameter.
   struct Opaque {
     int r, g, b;
   };
