@@ -50,6 +50,14 @@ enum class LogSeverity {
   LOG_ERROR = 4,
 };
 
+// The one category the library itself logs under: the "Registered
+// singleton ..." line per singleton at startup. Errors and warnings about
+// singletons stay uncategorized, so quieting this category can never hide a
+// problem. set_log_category_level(singleton_log_category, LogSeverity::LOG_WARN)
+// is the whole recipe; the name is a constant so a typo can't quietly do
+// nothing.
+inline constexpr const char *singleton_log_category = "ecs.singleton";
+
 } // namespace afterhours
 
 // The level argument to log_once_per, including for hosts that replace
@@ -76,6 +84,26 @@ inline void log_v(LogSeverity, std::string_view) {}
 
 template <typename... Args>
 inline void log_v(LogSeverity, const char *, Args &&...) {}
+
+inline void set_log_category_level(std::string_view, LogSeverity) {}
+
+inline void clear_log_category_level(std::string_view) {}
+
+inline LogSeverity get_log_category_level(std::string_view) {
+  return get_log_level();
+}
+
+inline void set_log_source_location(bool) {}
+
+inline bool log_source_location_shown() { return false; }
+
+inline void set_log_category_prefix(bool) {}
+
+inline bool log_category_prefix_shown() { return false; }
+
+template <typename... Args>
+inline void log_in_category(LogSeverity, std::string_view, const char *,
+                            Args &&...) {}
 
 } // namespace afterhours
 
@@ -116,8 +144,68 @@ inline LogSeverity get_log_level() {
   return min_log_level_storage().load(std::memory_order_relaxed);
 }
 
-inline void log_v(LogSeverity level, std::string_view message) {
-  if (level < get_log_level())
+namespace detail {
+
+// A format string that also remembers where it was written. The location
+// rides along on every log call, but nothing prints it until
+// set_log_source_location(true) asks, so a game that changes nothing sees
+// exactly the lines it saw before. The non-template constructor keeps a
+// caller that stored a std::format_string compiling; its location is that
+// call, which is the closest honest answer available.
+template <typename... Args> struct located_format_string {
+  std::format_string<Args...> fmt;
+  std::source_location loc;
+  template <typename T>
+    requires(!std::same_as<std::decay_t<T>, located_format_string> &&
+             !std::same_as<std::decay_t<T>, std::format_string<Args...>>)
+  consteval located_format_string(
+      T &&s, std::source_location l = std::source_location::current())
+      : fmt(std::forward<T>(s)), loc(l) {}
+  located_format_string(
+      std::format_string<Args...> f,
+      std::source_location l = std::source_location::current())
+      : fmt(f), loc(l) {}
+};
+
+inline std::atomic<bool> &log_source_location_storage() {
+  static std::atomic<bool> shown{false};
+  return shown;
+}
+
+inline std::atomic<bool> &log_category_prefix_storage() {
+  static std::atomic<bool> shown{false};
+  return shown;
+}
+
+inline std::mutex &log_category_mutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+inline std::unordered_map<std::string, LogSeverity> &log_category_levels() {
+  static std::unordered_map<std::string, LogSeverity> levels;
+  return levels;
+}
+
+// The threshold a line has to clear. A category with its own level uses
+// that level INSTEAD of the global one, in both directions: raising
+// ecs.singleton to LOG_WARN quiets startup chatter while the game's info
+// lines keep flowing, and lowering one category to LOG_TRACE debugs that
+// subsystem without turning the whole log up.
+inline LogSeverity log_threshold(std::string_view category) {
+  if (!category.empty()) {
+    std::lock_guard<std::mutex> lock(log_category_mutex());
+    const auto it = log_category_levels().find(std::string(category));
+    if (it != log_category_levels().end())
+      return it->second;
+  }
+  return get_log_level();
+}
+
+inline void emit_log(LogSeverity level, std::string_view category,
+                     const std::source_location *loc,
+                     std::string_view message) {
+  if (level < log_threshold(category))
     return;
   const char *tag = "[INFO]";
   std::FILE *stream = stdout;
@@ -139,7 +227,23 @@ inline void log_v(LogSeverity level, std::string_view message) {
     stream = stderr;
     break;
   }
-  const std::string text{message};
+  std::string text;
+  // Both prefixes default off, separately: source location is for finding
+  // the call, the category tag is for reading a mixed log, and plenty of
+  // games want one without the other.
+  if (loc && log_source_location_storage().load(std::memory_order_relaxed)) {
+    text += loc->file_name();
+    text += ":";
+    text += std::to_string(loc->line());
+    text += ": ";
+  }
+  if (!category.empty() &&
+      log_category_prefix_storage().load(std::memory_order_relaxed)) {
+    text += "[";
+    text += category;
+    text += "] ";
+  }
+  text += message;
   static std::recursive_mutex mutex;
   std::lock_guard<std::recursive_mutex> lock(mutex);
   std::fprintf(stream, "%s %s\n", tag, text.c_str());
@@ -147,39 +251,135 @@ inline void log_v(LogSeverity level, std::string_view message) {
     log_sink_fn(tag, text.c_str());
 }
 
+} // namespace detail
+
+// Category levels. A category is any string a game likes ("audio",
+// "ecs.singleton"); an unset category follows the global level, and the
+// empty category is the uncategorized line every existing call makes, so
+// setting a level for "" does nothing rather than becoming a second global.
+inline void set_log_category_level(std::string_view category,
+                                   LogSeverity level) {
+  if (category.empty())
+    return;
+  std::lock_guard<std::mutex> lock(detail::log_category_mutex());
+  detail::log_category_levels()[std::string(category)] = level;
+}
+
+inline void clear_log_category_level(std::string_view category) {
+  std::lock_guard<std::mutex> lock(detail::log_category_mutex());
+  detail::log_category_levels().erase(std::string(category));
+}
+
+// The level a category effectively logs at: its own when set, the global
+// level when not.
+inline LogSeverity get_log_category_level(std::string_view category) {
+  return detail::log_threshold(category);
+}
+
+// Prefix every line that knows its call site with "file:line: ". Off by
+// default. Lines handed over already formatted (log_v with a string_view,
+// a backend's routed log) have no call site worth printing and stay bare.
+inline void set_log_source_location(bool shown) {
+  detail::log_source_location_storage().store(shown,
+                                              std::memory_order_relaxed);
+}
+
+inline bool log_source_location_shown() {
+  return detail::log_source_location_storage().load(
+      std::memory_order_relaxed);
+}
+
+// Prefix categorized lines with "[category] ". Off by default; the
+// category still filters either way.
+inline void set_log_category_prefix(bool shown) {
+  detail::log_category_prefix_storage().store(shown,
+                                              std::memory_order_relaxed);
+}
+
+inline bool log_category_prefix_shown() {
+  return detail::log_category_prefix_storage().load(
+      std::memory_order_relaxed);
+}
+
+inline void log_v(LogSeverity level, std::string_view message) {
+  detail::emit_log(level, {}, nullptr, message);
+}
+
 template <typename... Args>
-inline void log_v(LogSeverity level, std::format_string<Args...> fmt,
+inline void log_v(LogSeverity level,
+                  detail::located_format_string<std::type_identity_t<Args>...>
+                      fmt,
                   Args &&...args) {
   if (level < get_log_level())
     return;
-  const std::string message = std::format(fmt, std::forward<Args>(args)...);
-  log_v(level, std::string_view{message});
+  const std::string message =
+      std::format(fmt.fmt, std::forward<Args>(args)...);
+  detail::emit_log(level, {}, &fmt.loc, message);
+}
+
+// Log one line under a category, filtered by that category's level when it
+// has one. This is the only categorized entry point on purpose: four more
+// global log_* names would collide with the macros replaced-logging hosts
+// define, and the level reads fine at the call site.
+template <typename... Args>
+inline void log_in_category(
+    LogSeverity level, std::string_view category,
+    detail::located_format_string<std::type_identity_t<Args>...> fmt,
+    Args &&...args) {
+  if (level < detail::log_threshold(category))
+    return;
+  const std::string message =
+      std::format(fmt.fmt, std::forward<Args>(args)...);
+  detail::emit_log(level, category, &fmt.loc, message);
 }
 
 } // namespace afterhours
 
 template <typename... Args>
-inline void log_trace(std::format_string<Args...> fmt, Args &&...args) {
+inline void log_trace(
+    afterhours::detail::located_format_string<
+        std::type_identity_t<Args>...> fmt,
+    Args &&...args) {
   afterhours::log_v(afterhours::LogSeverity::LOG_TRACE, fmt,
                     std::forward<Args>(args)...);
 }
 
 template <typename... Args>
-inline void log_info(std::format_string<Args...> fmt, Args &&...args) {
+inline void log_info(
+    afterhours::detail::located_format_string<
+        std::type_identity_t<Args>...> fmt,
+    Args &&...args) {
   afterhours::log_v(afterhours::LogSeverity::LOG_INFO, fmt,
                     std::forward<Args>(args)...);
 }
 
 template <typename... Args>
-inline void log_warn(std::format_string<Args...> fmt, Args &&...args) {
+inline void log_warn(
+    afterhours::detail::located_format_string<
+        std::type_identity_t<Args>...> fmt,
+    Args &&...args) {
   afterhours::log_v(afterhours::LogSeverity::LOG_WARN, fmt,
                     std::forward<Args>(args)...);
 }
 
 template <typename... Args>
-inline void log_error(std::format_string<Args...> fmt, Args &&...args) {
+inline void log_error(
+    afterhours::detail::located_format_string<
+        std::type_identity_t<Args>...> fmt,
+    Args &&...args) {
   afterhours::log_v(afterhours::LogSeverity::LOG_ERROR, fmt,
                     std::forward<Args>(args)...);
+#if defined(AFTER_HOURS_LOG_ERROR_ABORTS)
+  // Opt-in, off by default, and only here. A game whose own logger
+  // asserted on errors loses that quietly when it adopts this one, and
+  // this restores it: the line prints and reaches the sink first, then the
+  // process aborts. log_v at LOG_ERROR does not abort, because routed
+  // backend errors arrive that way and nobody asked for raylib to kill the
+  // game; VALIDATE and missing singletons abort on their own either way.
+  std::fflush(stderr);
+  std::fflush(stdout);
+  std::abort();
+#endif
 }
 
 template <typename... Args>
@@ -187,28 +387,13 @@ inline void log_clean(std::format_string<Args...>, Args &&...) {
   // For now, clean logging is disabled
 }
 
-namespace afterhours::detail {
-
-// A format string that also remembers where it was written, so
-// log_once_per can throttle each call site on its own.
-template <typename... Args> struct once_format_string {
-  std::format_string<Args...> fmt;
-  std::source_location loc;
-  template <typename T>
-  consteval once_format_string(
-      T &&s, std::source_location l = std::source_location::current())
-      : fmt(std::forward<T>(s)), loc(l) {}
-};
-
-} // namespace afterhours::detail
-
 // The int is a VENDOR_LOG_* level. Throttling keys on the call site and
 // the format text, so two warnings never share a window just because
 // they share a level.
 template <typename Duration, typename... Args>
 inline void log_once_per(
     Duration interval, int vendor_level,
-    afterhours::detail::once_format_string<std::type_identity_t<Args>...> fmt,
+    afterhours::detail::located_format_string<std::type_identity_t<Args>...> fmt,
     Args &&...args) {
   using afterhours::LogSeverity;
   const LogSeverity level = vendor_level >= VENDOR_LOG_ERROR ? LogSeverity::LOG_ERROR
@@ -231,7 +416,9 @@ inline void log_once_per(
       return;
     last[key] = now;
   }
-  afterhours::log_v(level, fmt.fmt, std::forward<Args>(args)...);
+  const std::string message =
+      std::format(fmt.fmt, std::forward<Args>(args)...);
+  afterhours::detail::emit_log(level, {}, &fmt.loc, message);
 }
 
 #else
@@ -248,6 +435,26 @@ inline void log_v(LogSeverity, std::string_view) {}
 
 template <typename... Args>
 inline void log_v(LogSeverity, const char *, Args &&...) {}
+
+inline void set_log_category_level(std::string_view, LogSeverity) {}
+
+inline void clear_log_category_level(std::string_view) {}
+
+inline LogSeverity get_log_category_level(std::string_view) {
+  return get_log_level();
+}
+
+inline void set_log_source_location(bool) {}
+
+inline bool log_source_location_shown() { return false; }
+
+inline void set_log_category_prefix(bool) {}
+
+inline bool log_category_prefix_shown() { return false; }
+
+template <typename... Args>
+inline void log_in_category(LogSeverity, std::string_view, const char *,
+                            Args &&...) {}
 
 } // namespace afterhours
 
