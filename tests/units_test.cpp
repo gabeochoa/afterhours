@@ -29,7 +29,6 @@ int main() {
   eq(format_distance(0.3048, UnitSystem::Imperial), "1.0 ft");
   eq(format_distance(3.048, UnitSystem::Imperial), "10 ft");
   eq(format_distance(1609.344, UnitSystem::Imperial), "1.0 mi");
-  // One foot short of a mile, rounded to no decimals, is a mile.
   eq(format_distance(1609.344 - 0.1, UnitSystem::Imperial), "1.0 mi");
   eq(format_distance(1500, UnitSystem::Imperial), "4921 ft");
   eq(format_distance(1234.5, UnitSystem::Metric, 2), "1.23 km");
