@@ -1,21 +1,5 @@
 #!/usr/bin/env python3
-"""Break every gate on purpose, and say which row went red.
-
-A gate that cannot fail is worse than no gate, because it costs the run
-and it gets read as evidence. This tool reintroduces named defects from a
-project table, runs the gate each defect should turn red, and checks that
-the row the defect aimed at is the row that failed. The project supplies
-only the table: its builds, its gates (the scenes live in those commands),
-and its defects. See docs/gate_audit.md for the table shape.
-
-    python3 tools/gate_audit.py scripts/gate_audit_table.py --list
-    python3 tools/gate_audit.py scripts/gate_audit_table.py
-    python3 tools/gate_audit.py scripts/gate_audit_table.py soak.cpu
-
-Exit codes: 0 when every defect matched, 1 when a gate failed the audit,
-2 when nothing failed but something could not be measured. A table or
-usage error is also 2.
-"""
+"""Plant defects and verify named gate rows; see docs/gate_audit.md."""
 
 from __future__ import annotations
 
@@ -29,9 +13,7 @@ import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-# The soak watchdog kills a run that takes too long, and the gate then
-# reports that the run never reached a verdict. That red proves nothing
-# about the arm under test, so it can never count as a caught defect.
+# No verdict can never count as caught.
 DEFAULT_INCONCLUSIVE_PATTERNS = [
     r"ended before it reached a verdict",
     r"nothing was measured",
@@ -107,8 +89,7 @@ def _is_env(value) -> bool:
 
 
 def load_table(path: str | Path) -> Table:
-    """Load and validate a project table. The table is trusted project
-    code, the same way the builds and gates it names are."""
+    """Load trusted project table and validate it."""
     path = Path(path).resolve()
     if not path.is_file():
         raise TableError(f"no gate audit table at {path}")
@@ -378,7 +359,6 @@ def run_audit(table: Table, names: list[str] | None = None,
         try:
             saved = _apply(table, defect)
         except _AnchorError as error:
-            # One stale anchor must not skip the rest of the table.
             result = Result(name, gate.name, "fail", "stale-anchor",
                             str(error), expected_rc=defect.expected_rc)
             results.append(result)
@@ -410,8 +390,7 @@ def run_audit(table: Table, names: list[str] | None = None,
             _restore(table, saved)
             build = table.builds.get(defect.build) if defect.build else None
             if build:
-                # Rebuild on the way out, or the next clean run reads a
-                # defective binary as a catastrophic regression.
+                # Clean rebuild prevents defective binary contaminating next run.
                 rc, out, _ = _run(build, table.root, timeout=BUILD_TIMEOUT)
                 if rc != 0:
                     contaminated = (

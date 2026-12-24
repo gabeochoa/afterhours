@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""Fixture-project tests for gate_audit.py.
-
-The fixture is a tiny game: a build that copies src/ into output/, gates
-that read the built copy, and a defect table with known answers. One gate
-in it is deliberately toothless, because reporting that gate is the whole
-point of the tool.
-
-Run: python3 -m unittest test_gate_audit (in tools/).
-"""
+"""Fixture project with one deliberately toothless gate."""
 
 import json
 import sys
@@ -68,14 +60,13 @@ GATES = {
 class FixtureProject(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         (self.root / "src").mkdir()
         (self.root / "src/app.txt").write_text(APP)
         (self.root / "build.py").write_text(BUILD)
         (self.root / "gate.py").write_text(GATE)
 
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def table(self, defects, gates=GATES):
         path = self.root / "gate_table.py"
@@ -131,14 +122,12 @@ class AuditTests(FixtureProject):
         self.assertEqual(by_name["scaling.cap"].kind, "blind-spot")
         self.assertEqual(by_name["scaling.cap"].blind_spot["covered_by"],
                          "soak-gate")
-        # The stale anchor came first and cost the table nothing after it.
         self.assertEqual(by_name["soak.stale"].kind, "stale-anchor")
         self.assertEqual(by_name["soak.env"].status, "pass")
         self.assertEqual(len(results), 7)
         self.assertEqual(gate_audit.exit_code(results), 1)
         self.assertEqual((self.root / "src/app.txt").read_text(), APP)
-        # The last defect rebuilt output/ with the leak in it, so a clean
-        # copy here proves the restore rebuilds too.
+        # Clean output proves restore rebuilt.
         self.assertEqual((self.root / "output/app.txt").read_text(), APP)
 
     def test_a_gate_that_is_already_red_proves_nothing(self):
@@ -195,7 +184,6 @@ GATES = {"soak-gate": [sys.executable, "gate.py", "always-red"]}
         self.assertEqual(
             gate_audit.classify(table, leak, None, "", timed_out=True)[:2],
             ("inconclusive", "timeout"))
-        # A blind spot the gate learned to catch is a stale table.
         cap = table.defects["scaling.cap"]
         self.assertEqual(gate_audit.classify(table, cap, 1, "FAIL")[:2],
                          ("fail", "blind-spot-changed"))

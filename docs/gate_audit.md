@@ -1,11 +1,6 @@
 # Gate audit
 
-`tools/gate_audit.py` breaks every gate on purpose and says which row went
-red. A gate that cannot fail occupies the run and gets read as evidence, and
-the only way to show a gate works is to plant the defect it exists to catch.
-
-The project supplies one table, trusted project code like the builds it
-names. Scenes stay where they already live, inside the gate commands.
+`tools/gate_audit.py` plants each defect and checks the named gate row goes red. Project supplies one trusted table; scenes live in gate commands.
 
 ```python
 # scripts/gate_table.py
@@ -36,40 +31,12 @@ python3 ../afterhours/tools/gate_audit.py scripts/gate_table.py soak.bytes
 python3 ../afterhours/tools/gate_audit.py scripts/gate_table.py --out /tmp/audit
 ```
 
-Gates follow one convention: 0 passes, 1 means a measured failure, and 2
-means infrastructure could not answer. Wrap a gate that speaks something
-else, the way a screenshot summary needs wrapping before its exit code means
-anything. Defects can also be env-only, can patch several places, and can
-set their own timeout. A gate can carry a default `expect`, extra `env`, or
-extra `inconclusive_patterns`.
+Gate codes: 0 pass, 1 measured failure, 2 infrastructure. Wrap other conventions. Defects may be env-only, multi-patch, own timeout; gates may default `expect`, `env`, `inconclusive_patterns`.
 
-## What the audit refuses to count
+## Verdicts
 
-`expect` names the row that must fail, because "the gate went red" isn't the
-result. Hanabi learned that one the expensive way: an unbounded defect grew
-the app until the soak watchdog killed it, and the red row said the run
-never reached a verdict. That run is `INCONCLUSIVE` here, never a pass, and
-so are timeouts, crashes, infrastructure codes, and defects that don't
-build. Size a defect so the gate survives measuring it.
+`expect` names failing row. Timeout, crash, watchdog/no-verdict, infrastructure, and build failure are `INCONCLUSIVE`, never caught; size defects so gate survives measuring them. Green is vacuous, red without row is wrong-row. Clean baseline runs first unless `--no-baseline`, because already-red proves nothing.
 
-The rest of the verdicts stay just as plain. A gate that stays green with
-the defect planted is reported as vacuous. A red gate whose expected row
-didn't fail is a wrong-row failure, since something else broke and the arm
-under test may still be toothless. Before planting anything, the audit runs
-each gate once on the clean tree, because a gate that was already red proves
-nothing when it's red again. `--no-baseline` exists, and it buys speed with
-exactly that certainty.
+Stale anchor fails only its defect. Bytes restore and clean rebuild runs on exit. Full run refuses gates with no defect. `expected_rc=0` blind spots must state missed, rationale, covered_by; later catch means stale table.
 
-One stale anchor fails its own defect and costs the table nothing after it.
-The audit restores every patched byte and rebuilds on the way out, so the
-next clean run can't read a defective binary as a regression. A full run
-also refuses a table where some gate has no defect at all.
-
-Known blind spots are first-class rather than folklore. An `expected_rc=0`
-defect must say what the gate misses, why, and which gate covers it. If that
-gate learns to catch the defect later, the audit says the table is stale
-instead of quietly enjoying the good news.
-
-Exit codes match the gates: 0 means everything matched, 1 means a gate
-failed the audit, and 2 means nothing failed but something couldn't be
-measured. Table and usage errors are 2 too.
+Exit 0 matched, 1 gate failed, 2 unmeasured/table/usage error.
