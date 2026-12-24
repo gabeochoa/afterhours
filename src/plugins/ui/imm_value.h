@@ -810,14 +810,9 @@ delayed_busy(HasUIContext auto &ctx, EntityParent ep_pair,
 /// // Show prev/current/next:
 /// if (stepper(ctx, mk(parent), opts, idx, {}, 3)) { /* changed */ }
 /// ```
-// How a stepper draws the values beside the current one. Every field is
-// optional: leave the struct empty and neighbors keep the muted theme colour
-// at the stepper's own font size and opacity, exactly as before.
 struct StepperNeighborStyle {
   std::optional<Color> text_color;
   std::optional<Size> font_size;
-  // Clamped to 0..1 when applied, so a caller animating past the ends
-  // doesn't get a wrapped alpha.
   std::optional<float> opacity;
 };
 

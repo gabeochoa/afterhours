@@ -96,8 +96,6 @@ TEST(image_tint_merges_and_visual_overlays_preserve_it) {
   CHECK(!item.ent().has<HasImageTint>());
 }
 
-// InnerLeft/InnerRight pin a texture inside its box; the historical Left and
-// Right put it wholly beside the box, and that hasn't changed.
 static void check_inner_alignment(bool batched) {
   auto bitmap = raylib::GenImageColor(20, 20, Color{220, 40, 40, 255});
   const auto texture = raylib::LoadTextureFromImage(bitmap);
@@ -127,8 +125,6 @@ static void check_inner_alignment(bool batched) {
   const auto capture = capture_render_texture_rgba(graphics::get_render_texture());
   CHECK(capture.has_value());
   if (capture) {
-    // The texture scales to the box height (24px), so each row's red run is
-    // 24px wide: at the left edge, centred, then at the right edge.
     auto red = [&](int x, int y) {
       const size_t o = (static_cast<size_t>(y) * static_cast<size_t>(capture->width) +
                         static_cast<size_t>(x)) * 4;
@@ -143,7 +139,6 @@ static void check_inner_alignment(bool batched) {
     CHECK(!red(156, 80));
     CHECK(!red(90, 80));
   }
-  // The placement maths itself, including the outer pair left alone.
   const RectangleType box{30, 10, 120, 24};
   const Vector2Type size{24, 24};
   CHECK_APPROX(position_texture(texture, size, box, Align::InnerLeft).x, 54.f);

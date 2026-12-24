@@ -436,10 +436,6 @@ struct Entity {
 };
 
 using RefEntity = std::reference_wrapper<Entity>;
-// The component spelling of RefEntity, for collect-then-apply systems that
-// gather components in one pass and mutate them in another. Same warning as
-// the entity one: a wrapper does not keep anything alive, so a collection
-// reset or a removed component leaves it dangling.
 template <typename T> using RefComponent = std::reference_wrapper<T>;
 template <typename T> using RefComponents = std::vector<RefComponent<T>>;
 using OptEntityType = std::optional<std::reference_wrapper<Entity>>;

@@ -109,10 +109,6 @@ struct HasTexture : BaseComponent {
   Texture texture;
 
   enum struct Alignment {
-    // Left and Right are the historical outer placements: the texture sits
-    // wholly beside the box, which is what a badge next to a row wants.
-    // InnerLeft and InnerRight pin it inside the box's own edge instead.
-    // All four keep the top edge (plus any margin); Center centres both axes.
     Left,
     Center,
     Right,

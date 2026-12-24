@@ -1606,9 +1606,7 @@ position_texture(texture_manager::Texture, Vector2Type size,
         .y = container.y + margin_px.y + size.y,
     };
     break;
-  // position is the bottom-right corner (draw_texture_pro gets the whole
-  // size as its origin), so an inner-left texture ends one width in from
-  // the box's left edge and an inner-right one ends on its right edge.
+  // position is the bottom-right corner (whole size is the draw origin).
   case texture_manager::HasTexture::Alignment::InnerLeft:
     position = Vector2Type{
         .x = container.x + margin_px.x + size.x,

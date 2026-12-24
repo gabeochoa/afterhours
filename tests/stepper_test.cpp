@@ -365,7 +365,6 @@ TEST(stepper_neighbor_style_reaches_only_the_neighbors) {
                 .with_size(ComponentSize{pixels(420), pixels(56)})
                 .with_font(UIComponent::DEFAULT_FONT, pixels(20))
                 .with_debug_name("st"),
-            /*num_visible=*/3, style);
     h.layout_only();
     UIComponent *labels = h.find("stepper_labels");
     CHECK(labels != nullptr && labels->children.size() == 3);
@@ -384,16 +383,13 @@ TEST(stepper_neighbor_style_reaches_only_the_neighbors) {
     CHECK(styled[i]->has<HasOpacity>());
     CHECK_APPROX(styled[i]->get<HasOpacity>().value, 0.5f);
   }
-  // The current value keeps the stepper's own size and full opacity.
   CHECK_APPROX(styled[1]->get<UIComponent>().font_size.value, 20.f);
   CHECK(!same_color(styled[1]->get<HasLabel>().explicit_text_color, neighbor_color));
   CHECK(!styled[1]->has<HasOpacity>() ||
         styled[1]->get<HasOpacity>().value == 1.f);
-  // Neighbors are measurably smaller, not just recoloured.
   CHECK(styled[0]->get<UIComponent>().rect().width <
         styled[1]->get<UIComponent>().rect().width);
 
-  // An empty style is the old behaviour, field for field.
   auto plain = build({});
   CHECK_APPROX(plain[0]->get<UIComponent>().font_size.value, 20.f);
   CHECK(same_color(plain[0]->get<HasLabel>().explicit_text_color,
@@ -401,15 +397,11 @@ TEST(stepper_neighbor_style_reaches_only_the_neighbors) {
   CHECK(!plain[0]->has<HasOpacity>() ||
         plain[0]->get<HasOpacity>().value == 1.f);
 
-  // Out-of-range opacity clamps instead of wrapping the alpha.
   auto over = build({.opacity = 4.f});
   CHECK(!over[0]->has<HasOpacity>() || over[0]->get<HasOpacity>().value <= 1.f);
 }
 
 TEST(ref_components_collect_then_apply_and_tag_stream) {
-  // WMT:382 plus the two rows that turned out to be done already: the bool
-  // tag setter and for_each_stream as the tag gen_for_each. This pins all
-  // three through the query a system would actually write.
   EntityCollection ec;
   struct Health : BaseComponent { int hp = 10; };
   enum class Mark : TagId { Hurt = 3 };
@@ -430,7 +422,6 @@ TEST(ref_components_collect_then_apply_and_tag_stream) {
   EntityQuery(ec).whereHasTag(Mark::Hurt).for_each_stream(
       [&](Entity &e) { total += e.get<Health>().hp; });
   CHECK(total == 5 + 7);
-  // Untouched entities kept their health.
   CHECK(EntityQuery(ec).gen_count() == 4);
 }
 
