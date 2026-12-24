@@ -290,7 +290,158 @@ extern "C" int metal_capture_render_texture_png_to_memory(
   return 1;
 }
 
+#include "metal_census_bridge.h"
 #include "window_macos.h"
+
+
+// ── Graphics census ──
+//
+// Metal's own allocatedSize for every live buffer and image in sokol-gfx's
+// pools, sokol's uniform rings, and the window textures the last frame drew
+// into. This lives here because the pools are private to the translation
+// unit that compiles sokol, which is the consumer's problem today: an app
+// that wants to know why the device holds 155 MB reads _sg itself and breaks
+// whenever a sokol pin moves a field. A pin that moves one now breaks this
+// file instead, at compile time, where the backend can fix it once.
+//
+// Live resources only. Sokol defers a destroyed resource's release past the
+// frames in flight, so the device total can hold a few megabytes the census
+// does not name for a frame or two after a resize; naming them would report
+// buffers nothing can draw with.
+
+static void metal_census_copy(char *dst, size_t size, const char *src) {
+  if (!src)
+    return;
+  strncpy(dst, src, size - 1);
+  dst[size - 1] = '\0';
+}
+
+static void metal_census_label(char *dst, size_t size, NSString *label) {
+  if (label)
+    metal_census_copy(dst, size, [label UTF8String]);
+}
+
+// The last frame's window textures, as numbers. See metal_note_swapchain.
+static metal_census_entry g_window_textures[3];
+static bool g_window_texture_present[3];
+
+static void metal_note_window_texture(int at, int kind, const char *use,
+                                      id<MTLTexture> texture) {
+  g_window_texture_present[at] = texture != nil;
+  if (!texture)
+    return;
+  metal_census_entry entry{};
+  entry.kind = kind;
+  entry.allocated_bytes = [texture allocatedSize];
+  entry.width = static_cast<int>([texture width]);
+  entry.height = static_cast<int>([texture height]);
+  entry.sample_count = static_cast<int>([texture sampleCount]);
+  metal_census_copy(entry.use, sizeof(entry.use), use);
+  metal_census_label(entry.label, sizeof(entry.label), [texture label]);
+  g_window_textures[at] = entry;
+}
+
+extern "C" void metal_note_swapchain(const void *current_drawable,
+                                     const void *depth_stencil_texture,
+                                     const void *msaa_color_texture) {
+  id<CAMetalDrawable> drawable =
+      (__bridge id<CAMetalDrawable>)current_drawable;
+  metal_note_window_texture(0, METAL_CENSUS_WINDOW_DRAWABLE, "window drawable",
+                            drawable ? drawable.texture : nil);
+  metal_note_window_texture(1, METAL_CENSUS_WINDOW_DEPTH, "window depth",
+                            (__bridge id<MTLTexture>)depth_stencil_texture);
+  metal_note_window_texture(2, METAL_CENSUS_WINDOW_MSAA_COLOR,
+                            "window msaa color",
+                            (__bridge id<MTLTexture>)msaa_color_texture);
+}
+
+extern "C" metal_census_summary metal_graphics_census(
+    void (*visit)(const metal_census_entry *entry, void *user), void *user) {
+  metal_census_summary summary{};
+  if (!_sg.valid || !_sg.mtl.device || !visit)
+    return summary;
+  summary.available = true;
+  summary.device_allocated_bytes = [_sg.mtl.device currentAllocatedSize];
+  summary.drawable_count =
+      afterhours::graphics::window_macos_detail::current_drawable_count();
+
+  for (int i = 1; i < _sg.pools.buffer_pool.size; i++) {
+    const _sg_buffer_t *buf = &_sg.pools.buffers[i];
+    if (buf->slot.state != SG_RESOURCESTATE_VALID)
+      continue;
+    for (int slot = 0; slot < buf->cmn.num_slots; slot++) {
+      if (buf->mtl.buf[slot] == 0)
+        continue;
+      id<MTLBuffer> buffer = _sg_mtl_id(buf->mtl.buf[slot]);
+      if (!buffer || (id)buffer == [NSNull null])
+        continue;
+      metal_census_entry entry{};
+      entry.kind = METAL_CENSUS_BUFFER;
+      entry.id = buf->slot.id;
+      entry.slot = slot;
+      entry.allocated_bytes = [buffer allocatedSize];
+      entry.sample_count = 1;
+      const sg_buffer_usage &use = buf->cmn.usage;
+      metal_census_copy(entry.use, sizeof(entry.use),
+                        use.vertex_buffer  ? "vertex buffer"
+                        : use.index_buffer ? "index buffer"
+                        : use.storage_buffer ? "storage buffer"
+                                             : "buffer");
+      metal_census_label(entry.label, sizeof(entry.label), [buffer label]);
+      visit(&entry, user);
+    }
+  }
+
+  for (int i = 1; i < _sg.pools.image_pool.size; i++) {
+    const _sg_image_t *img = &_sg.pools.images[i];
+    if (img->slot.state != SG_RESOURCESTATE_VALID)
+      continue;
+    for (int slot = 0; slot < img->cmn.num_slots; slot++) {
+      if (img->mtl.tex[slot] == 0)
+        continue;
+      id<MTLTexture> texture = _sg_mtl_id(img->mtl.tex[slot]);
+      if (!texture || (id)texture == [NSNull null])
+        continue;
+      metal_census_entry entry{};
+      entry.kind = METAL_CENSUS_IMAGE;
+      entry.id = img->slot.id;
+      entry.slot = slot;
+      entry.allocated_bytes = [texture allocatedSize];
+      entry.width = img->cmn.width;
+      entry.height = img->cmn.height;
+      entry.sample_count = img->cmn.sample_count;
+      const sg_image_usage &use = img->cmn.usage;
+      metal_census_copy(
+          entry.use, sizeof(entry.use),
+          use.depth_stencil_attachment ? "depth attachment"
+          : use.color_attachment       ? "color attachment"
+          : use.resolve_attachment     ? "resolve attachment"
+          : use.storage_image          ? "storage image"
+                                       : "texture");
+      metal_census_label(entry.label, sizeof(entry.label), [texture label]);
+      visit(&entry, user);
+    }
+  }
+
+  for (int i = 0; i < SG_NUM_INFLIGHT_FRAMES; i++) {
+    id<MTLBuffer> buffer = _sg.mtl.uniform_buffers[i];
+    if (!buffer)
+      continue;
+    metal_census_entry entry{};
+    entry.kind = METAL_CENSUS_UNIFORM_BUFFER;
+    entry.slot = i;
+    entry.allocated_bytes = [buffer allocatedSize];
+    entry.sample_count = 1;
+    metal_census_copy(entry.use, sizeof(entry.use), "uniform ring");
+    metal_census_label(entry.label, sizeof(entry.label), [buffer label]);
+    visit(&entry, user);
+  }
+
+  for (int i = 0; i < 3; i++)
+    if (g_window_texture_present[i])
+      visit(&g_window_textures[i], user);
+  return summary;
+}
 
 // Create the system default Metal device for headless (windowless) rendering,
 // where there is no sokol_app to hand us one. Returned as a retained void* fed

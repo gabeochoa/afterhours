@@ -1311,20 +1311,30 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
     return rt; // empty (only width/height set) — caller sees invalid ids
   }
 
-  sg_image_desc dd{};
-  dd.usage.depth_stencil_attachment = true;
-  dd.usage.immutable = true;
-  dd.width = w;
-  dd.height = h;
-  dd.pixel_format = depth_fmt;
-  dd.sample_count = sc;
-  dd.label = "rt-depth";
-  sg_image depth = sg_make_image(&dd);
-  if (sg_query_image_state(depth) != SG_RESOURCESTATE_VALID) {
-    log_error("load_render_texture: depth image creation failed ({}x{})", w, h);
-    sg_destroy_image(depth);
-    sg_destroy_image(color);
-    return rt;
+  // A window that declined depth does not get one back on every render
+  // texture it makes. Declining it there and keeping it here would have left
+  // most of the memory in place, since a two-dimensional app's targets are
+  // window-sized more often than not. An explicit framebuffer can still ask
+  // for depth through load_texture_depth, and begin_texture_mode reads the
+  // attachment that is actually there.
+  sg_image depth{};
+  if (depth_fmt != SG_PIXELFORMAT_NONE) {
+    sg_image_desc dd{};
+    dd.usage.depth_stencil_attachment = true;
+    dd.usage.immutable = true;
+    dd.width = w;
+    dd.height = h;
+    dd.pixel_format = depth_fmt;
+    dd.sample_count = sc;
+    dd.label = "rt-depth";
+    depth = sg_make_image(&dd);
+    if (sg_query_image_state(depth) != SG_RESOURCESTATE_VALID) {
+      log_error("load_render_texture: depth image creation failed ({}x{})", w,
+                h);
+      sg_destroy_image(depth);
+      sg_destroy_image(color);
+      return rt;
+    }
   }
 
   sg_view_desc cvd{};
@@ -1339,17 +1349,20 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
     return rt;
   }
 
-  sg_view_desc dvd{};
-  dvd.depth_stencil_attachment.image = depth;
-  dvd.label = "rt-depth-view";
-  sg_view depth_view = sg_make_view(&dvd);
-  if (sg_query_view_state(depth_view) != SG_RESOURCESTATE_VALID) {
-    log_error("load_render_texture: depth view creation failed");
-    sg_destroy_view(depth_view);
-    sg_destroy_view(color_view);
-    sg_destroy_image(depth);
-    sg_destroy_image(color);
-    return rt;
+  sg_view depth_view{};
+  if (depth.id != 0) {
+    sg_view_desc dvd{};
+    dvd.depth_stencil_attachment.image = depth;
+    dvd.label = "rt-depth-view";
+    depth_view = sg_make_view(&dvd);
+    if (sg_query_view_state(depth_view) != SG_RESOURCESTATE_VALID) {
+      log_error("load_render_texture: depth view creation failed");
+      sg_destroy_view(depth_view);
+      sg_destroy_view(color_view);
+      sg_destroy_image(depth);
+      sg_destroy_image(color);
+      return rt;
+    }
   }
 
   // sokol validates that pairing: tex/capture read the 1x resolve image.
@@ -1482,9 +1495,15 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
   if (rt.sgl_ctx_id == 0) {
     const auto cdesc = sg_query_image_desc({rt.color_img_id});
-    const auto ddesc = sg_query_image_desc({rt.depth_img_id});
+    // No depth attachment is a format, not a missing answer: querying a
+    // handle that does not exist gives back the zero default, and sokol-gfx
+    // would fill that in from the environment and build pipelines for a
+    // texture this pass does not have.
+    const sg_pixel_format depth_fmt =
+        rt.depth_img_id ? sg_query_image_desc({rt.depth_img_id}).pixel_format
+                        : SG_PIXELFORMAT_NONE;
     const sgl_context ctx =
-        sgl_context_for(cdesc.pixel_format, ddesc.pixel_format, cdesc.sample_count);
+        sgl_context_for(cdesc.pixel_format, depth_fmt, cdesc.sample_count);
     if (ctx.id == SG_INVALID_ID) {
       log_error("begin_texture_mode: sgl context creation failed");
       return;
@@ -1522,8 +1541,10 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
 
   sg_pass pass{};
   pass.action.colors[0].load_action = SG_LOADACTION_LOAD;
-  pass.action.depth.load_action = SG_LOADACTION_CLEAR;
-  pass.action.depth.clear_value = 1.0f;
+  if (rt.depth_view_id) {
+    pass.action.depth.load_action = SG_LOADACTION_CLEAR;
+    pass.action.depth.clear_value = 1.0f;
+  }
   pass.attachments.colors[0] = {rt.color_view_id};
   if (rt.resolve_view_id) {
     pass.attachments.resolves[0] = {rt.resolve_view_id};
@@ -1536,24 +1557,11 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   graphics::metal_detail::g_active_rt_color_view_id = rt.color_view_id;
 
   sgl_defaults();
-  if (rt.sample_count > 1) {
-    // sokol checks sample counts: blend here, not g_blend_pip.
-    static std::unordered_map<uint32_t, uint32_t> msaa_blend_pips;
-    auto it = msaa_blend_pips.find(rt.sgl_ctx_id);
-    if (it == msaa_blend_pips.end()) {
-      sg_pipeline_desc bd{};
-      bd.colors[0].blend.enabled = true;
-      bd.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
-      bd.colors[0].blend.dst_factor_rgb = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-      bd.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
-      bd.colors[0].blend.dst_factor_alpha = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-      const sgl_pipeline pip = sgl_make_pipeline(&bd);
-      it = msaa_blend_pips.emplace(rt.sgl_ctx_id, pip.id).first;
-    }
-    sgl_load_pipeline({it->second});
-  } else {
-    sgl_load_pipeline(graphics::metal_detail::g_blend_pip);
-  }
+  // Sokol checks a pipeline against the pass, so this is the current
+  // context's blend pipeline rather than the window's. It used to special-
+  // case MSAA and borrow the window's otherwise, which held only while every
+  // target shared the window's depth format.
+  sgl_load_pipeline(graphics::metal_detail::blend_pipeline());
   sgl_matrix_mode_projection();
   // Apply GL→Metal clip-space Z fixup before the ortho projection.
   // clang-format off
@@ -1686,28 +1694,42 @@ fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
       log_error("textured_quad_render_texture: shader creation failed");
       return false;
     }
-    const auto dst_desc = sg_query_image_desc({dst.color_img_id});
+    state.ready = true;
+  }
+  // The shader is shared; the pipeline cannot be. It was built once, from
+  // whichever destination came first and with a depth-stencil attachment
+  // named outright, so a blur into a target with no depth -- or with another
+  // sample count -- applied a pipeline the pass does not match.
+  const auto dst_desc = sg_query_image_desc({dst.color_img_id});
+  const sg_pixel_format depth_fmt =
+      dst.depth_img_id ? sg_query_image_desc({dst.depth_img_id}).pixel_format
+                       : SG_PIXELFORMAT_NONE;
+  const std::string key = std::to_string(static_cast<int>(dst_desc.pixel_format)) +
+                          "|" + std::to_string(static_cast<int>(depth_fmt)) +
+                          "|" + std::to_string(dst_desc.sample_count);
+  static std::unordered_map<std::string, sg_pipeline> pipelines;
+  auto found = pipelines.find(key);
+  if (found == pipelines.end()) {
     sg_pipeline_desc pd{};
     pd.shader = state.shader;
     pd.primitive_type = SG_PRIMITIVETYPE_TRIANGLE_STRIP;
     pd.colors[0].pixel_format = dst_desc.pixel_format;
-    pd.depth.pixel_format = SG_PIXELFORMAT_DEPTH_STENCIL;
+    pd.depth.pixel_format = depth_fmt;
     pd.depth.write_enabled = false;
     pd.depth.compare = SG_COMPAREFUNC_ALWAYS;
     pd.sample_count = dst_desc.sample_count;
     pd.label = "ah-textured-quad-pipeline";
-    state.pip = sg_make_pipeline(&pd);
-    if (sg_query_pipeline_state(state.pip) != SG_RESOURCESTATE_VALID) {
-      state.failed = true;
+    const sg_pipeline pip = sg_make_pipeline(&pd);
+    if (sg_query_pipeline_state(pip) != SG_RESOURCESTATE_VALID) {
       log_error("textured_quad_render_texture: pipeline creation failed");
       return false;
     }
-    state.ready = true;
+    found = pipelines.emplace(key, pip).first;
   }
   // A flush, not a draw: what is recorded has to land before this quad, and
   // what is recorded after it must not redraw it.
   graphics::metal_detail::draw_queued(true);
-  sg_apply_pipeline(state.pip);
+  sg_apply_pipeline(found->second);
   sg_bindings bind{};
   bind.views[0] = {src.tex_view_id};
   bind.samplers[0] = {src.sampler_id};
@@ -2462,7 +2484,11 @@ inline sgl_pipeline state_pipeline() {
   const GlState &st = gl_state();
   const blend::Mode mode = blend::current();
   const blend::Separate sep = blend::current_separate();
+  // The context leads the key, for the reason blend_pipeline gives: depth
+  // state in a framebuffer that has depth is not the pipeline a window
+  // without it can draw with.
   const std::string key =
+      std::to_string(sgl_get_context().id) + "|" +
       graphics::metal_detail::separate_key(sep) + "|" +
       std::to_string(static_cast<int>(mode)) + "|" +
       (st.depth_test ? "1" : "0") + (st.depth_write ? "1" : "0") +

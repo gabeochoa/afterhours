@@ -56,7 +56,28 @@ inline void close_audio() {
   audio_opened() = false;
 }
 
+// Raylib creates the window through GLFW and its render textures through
+// rlgl, and neither takes a depth format or a drawable count from here.
+// Saying so beats accepting the fields and keeping the memory.
+template <typename Cfg>
+inline void warn_unsupported_resources(const Cfg &cfg) {
+  if (cfg.depth_format != DepthFormat::DepthStencil ||
+      cfg.drawable_count != 0)
+    log_warn("depth_format and drawable_count are only honoured by sokol on "
+             "Metal; raylib keeps the framebuffer GLFW made for it");
+}
+
+inline GraphicsCensus raylib_census() {
+  GraphicsCensus census;
+  census.unavailable_reason =
+      "OpenGL does not report what an allocation cost the device, so a "
+      "raylib census could only estimate from descriptors, and an estimate "
+      "labelled as a measurement is worse than no number";
+  return census;
+}
+
 inline bool raylib_init(const Config &cfg) {
+  warn_unsupported_resources(cfg);
   bool ok = false;
   if (cfg.display == DisplayMode::Headless) {
     storage() = RaylibHeadless{};
@@ -277,6 +298,7 @@ inline void ensure_registered() {
     iface.is_headless = raylib_is_headless;
     iface.get_render_texture = raylib_get_render_texture;
     iface.resize_render_target = raylib_resize_render_target;
+    iface.census = raylib_census;
     register_backend(iface);
     registered = true;
   }
@@ -722,6 +744,7 @@ struct RaylibPlatformAPI {
 
   // ── Unified run loop ──
   static void run(const RunConfig &cfg) {
+    raylib_backend::warn_unsupported_resources(cfg);
     quit_flag() = false;
     file_drop::set_enabled(cfg.enable_file_drop);
     const bool headless = cfg.display == DisplayMode::Headless;
