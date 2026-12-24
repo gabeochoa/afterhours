@@ -1,22 +1,4 @@
-// widget_debug_names_test.cpp
-// Two labelled sliders on one screen have to be addressable separately by
-// an e2e script, without the caller naming every instance by hand.
-//
-// add_missing_components() already derived "<label> <kind>" when no
-// explicit debug name was set, but composite widgets clear config.label
-// before init_component() — the label becomes a child div — so that branch
-// never fired for them. Every slider answered to "slider", every checkbox
-// to "checkbox_row", and a dropdown got no fallback at all, which left it
-// unaddressable. Name lookup in ui_commands.h is exact on
-// UIComponentDebug::name(), so set_slider / expect_slider /
-// expect_checkbox / select_dropdown failed ambiguous or not-found, and
-// kart set with_debug_name on every volume slider, dropdown, checkbox and
-// debug-screen slider to work around it.
-//
-// The first case drives the real e2e handlers rather than only reading the
-// name back, because the name is only half of it: the handlers filter on
-// widget state as well, and a name that resolves to the wrong entity in
-// the composite still fails a script.
+// Real e2e handlers: a resolving name can still point at the wrong composite entity.
 
 #include "ui_test_harness.h"
 #include <afterhours/src/plugins/ui/disclosure.h>
@@ -64,8 +46,6 @@ TEST(two_labelled_sliders_answer_separately_to_e2e) {
   CHECK(name_of(a.ent()) == "master volume slider");
   CHECK(name_of(b.ent()) == "music volume slider");
 
-  // The script kart couldn't write. Before the fix both of these failed
-  // with two elements matching 'slider', and neither name existed at all.
   auto ok_master =
       pending_for("expect_slider", {"master volume slider", "0.8"});
   ui_commands::HandleExpectSliderCommand<ui_test::TestInputAction>{}
@@ -76,8 +56,6 @@ TEST(two_labelled_sliders_answer_separately_to_e2e) {
       .for_each_with(h.root(), ok_music, 0.f);
   CHECK(ok_music.is_consumed() && ok_music.error_message.empty());
 
-  // And they really are separate widgets: master's value doesn't satisfy
-  // an expectation about music.
   auto crossed = pending_for("expect_slider", {"music volume slider", "0.8"});
   ui_commands::HandleExpectSliderCommand<ui_test::TestInputAction>{}
       .for_each_with(h.root(), crossed, 0.f);
@@ -117,17 +95,13 @@ TEST(labelled_checkbox_and_dropdown_answer_to_e2e) {
       .for_each_with(h.root(), off, 0.f);
   CHECK(off.is_consumed() && off.error_message.empty());
 
-  // select_dropdown only needs to resolve one rendered dropdown; a
-  // nameless one used to be unreachable however the script spelled it.
   auto pick = pending_for("select_dropdown", {"resolution dropdown", "1920x1080"});
   ui_commands::HandleSelectDropdownCommand<ui_test::TestInputAction>{}
       .for_each_with(h.root(), pick, 0.f);
   CHECK(pick.is_consumed() && pick.error_message.empty());
 }
 
-// Every other composite that clears its label, plus the three that take the
-// label somewhere other than config.label. A stepper isn't in this list
-// because it never cleared anything — the case below pins that.
+// Stepper pinned separately below.
 TEST(the_rest_of_the_composite_family_derives_a_name) {
   ui_test::ImmTestHarness h;
   h.begin_frame();
@@ -230,8 +204,6 @@ TEST(an_explicit_debug_name_still_wins) {
   CHECK(name_of(radios.ent()) == "team_picker");
 }
 
-// Unlabelled widgets keep the names scripts already know. A dropdown is
-// the one change here, and it had no name to keep.
 TEST(unlabelled_widgets_keep_their_old_fallback) {
   ui_test::ImmTestHarness h;
   h.begin_frame();
@@ -258,9 +230,6 @@ TEST(unlabelled_widgets_keep_their_old_fallback) {
   CHECK(name_of(banner.ent()) == "alert");
 }
 
-// A reused mk() slot has to follow its label. Naming only at creation
-// would have left a relabelled slider answering to last screen's name, and
-// a widget that lost its explicit name would have kept that too.
 TEST(a_relabelled_widget_follows_its_label) {
   ui_test::ImmTestHarness h;
   float volume = 0.5f;
@@ -282,9 +251,7 @@ TEST(a_relabelled_widget_follows_its_label) {
   CHECK(build(ComponentConfig{}) == "slider");
 }
 
-// Checked and left alone: a stepper never cleared config.label, so
-// add_missing_components() was already naming it. Pinned here so the audit
-// doesn't have to be redone from scratch.
+// Already named; pinned so audit need not be redone.
 TEST(a_stepper_was_already_named_from_its_label) {
   ui_test::ImmTestHarness h;
   h.begin_frame();

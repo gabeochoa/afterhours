@@ -38,10 +38,7 @@ ElementResult disclosure(HasUIContext auto &ctx, EntityParent ep_pair,
     config.with_size(ComponentSize{percent(1.f), children()});
   }
   config.with_flex_direction(FlexDirection::Column);
-  // The label arrives as an argument rather than in the config, so
-  // add_missing_components() couldn't derive anything from it. A caller
-  // who did set config.label keeps that branch, which appends the kind
-  // itself.
+  // Argument label; config.label keeps its own branch.
   init_component(ctx, ep_pair, config, ComponentType::Div, false,
                  config.label.empty()
                      ? detail::labelled_debug_name(label, "disclosure")

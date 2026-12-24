@@ -34,9 +34,6 @@ bool icon_color_is(ImmTestHarness &h, Color expected) {
   return false;
 }
 
-// A titled alert answers to "<title> alert" now, so the caller says which
-// alert it means. Finding a bare "alert" only worked while every alert on
-// a screen shared that name.
 void check_inside_root(ImmTestHarness &h, const std::string &name,
                        const std::string &root_name = "alert") {
   UIComponent *root = h.find(root_name);

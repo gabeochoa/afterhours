@@ -70,8 +70,6 @@ ElementResult dropdown(HasUIContext auto &ctx, EntityParent ep_pair,
   config.label = "";
   config.flex_direction = FlexDirection::Row;
 
-  // No fallback at all before this, so a dropdown without an explicit
-  // name wasn't addressable however a script spelled it.
   init_component(ctx, ep_pair, config, ComponentType::Dropdown, false,
                  detail::labelled_debug_name(label_str, "dropdown"));
 
