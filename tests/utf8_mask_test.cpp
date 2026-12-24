@@ -1,12 +1,3 @@
-// utf8_mask_test.cpp
-// mask_char was optional<char>, so the mask every password field wants --
-// a bullet, three bytes of UTF-8 -- could not be stored at all. Storing a
-// string is the easy half; the caret, the selection band and the click
-// mapping all treated a codepoint index as a byte offset, which a
-// three-byte mask breaks in three different places.
-//
-// Real font and both renderers, headless. AH_MASK_SHOT=<path> dumps the
-// bullet field beside the old '*' spelling.
 
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
@@ -28,8 +19,6 @@ const Color kBg{236, 238, 242, 255};
 const Color kInk{18, 22, 30, 255};
 const std::string kBullet = "\xE2\x80\xA2"; // U+2022
 
-// Password fields stacked with captions, so state, pixels and the PNG all
-// come from the one scene a person would recognise.
 struct Scene {
   ImmTestHarness h;
   std::string text;
@@ -137,28 +126,8 @@ float bullets_w(size_t n) {
       .x;
 }
 
-void dump_shot(const RGBACapture &c) {
-  const char *path = std::getenv("AH_MASK_SHOT");
-  if (!path || c.width == 0)
-    return;
-  RGBACapture out;
-  out.width = 440;
-  out.height = 280;
-  out.pixels.resize(static_cast<size_t>(out.width) * out.height * 4);
-  for (int y = 0; y < out.height; y++)
-    for (int x = 0; x < out.width; x++)
-      for (int k = 0; k < 4; k++)
-        out.pixels[(static_cast<size_t>(y) * out.width + x) * 4 + k] =
-            c.pixels[(static_cast<size_t>(y) * c.width + x) * 4 + k];
-  raylib::Image img{out.pixels.data(), out.width, out.height, 1,
-                    raylib::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
-  raylib::ExportImage(img, path);
-}
 } // namespace
 
-// Bullets, painted by both renderers. A tofu box or a missing glyph would
-// still be dark pixels, so the ink count is checked against what seven
-// bullets should cost and the PNG gets read by a person as well.
 TEST(a_bullet_mask_renders_in_both_renderers) {
   for (bool batched : {false, true}) {
     Scene s("hunter2", ComponentConfig{}.with_mask_char(kBullet));
@@ -178,13 +147,9 @@ TEST(a_bullet_mask_renders_in_both_renderers) {
            batched ? "batched" : "immediate", ink, bullets_w(7));
     CHECK(ink > 70 && ink < 900); // seven dots, not seven boxes
     CHECK(bullets_w(7) > 40.f);     // the font has the glyph
-    if (!batched)
-      dump_shot(img);
   }
 }
 
-// One bullet per codepoint of the real text, however many bytes those
-// codepoints take. Counting bytes here would leak the password's shape.
 TEST(one_bullet_per_codepoint_not_per_byte) {
   Scene s("contrase\xC3\xB1" "a\xF0\x9F\x94\x91", // 11 codepoints, 15 bytes
           ComponentConfig{}.with_mask_char(kBullet));
@@ -217,7 +182,6 @@ TEST(the_caret_measures_bullets_not_bytes) {
   const float x1 = caret->get<UIComponent>().rect().x;
   printf("    caret travelled %.0fpx for %.0fpx of bullets\n", x1 - x0,
          bullets_w(7));
-  // The byte-index bug would have moved it by two bullets and a bit.
   CHECK(std::fabs((x1 - x0) - bullets_w(7)) < 3.f);
 }
 
@@ -244,8 +208,6 @@ TEST(the_selection_band_covers_the_bullets_it_selected) {
   }
 }
 
-// Clicks come back through the same mapping. Passing the bullet byte
-// offset off as a codepoint index used to land three times too far along.
 TEST(clicks_through_bullets_land_on_real_bytes) {
   Scene s("contrase\xC3\xB1" "a", ComponentConfig{}.with_mask_char(kBullet));
   s.frames();
@@ -261,7 +223,6 @@ TEST(clicks_through_bullets_land_on_real_bytes) {
   CHECK(ti::insert_char(*st, '!'));
   CHECK(st->text() == std::string("contrase\xC3\xB1" "a!"));
 
-  // And a click just past the first bullet or two stays near the start.
   st->last_click_time = -1.f;
   s.h.context().mouse.pos = {fr.x + f->get<UIComponent>().computed_padd[Axis::left] + bullets_w(2),
                              fr.y + fr.height / 2};
@@ -273,7 +234,6 @@ TEST(the_old_char_spelling_keeps_working) {
   Scene s("hunter2", ComponentConfig{}.with_mask_char('*'));
   s.frames();
   CHECK(s.shown() == "*******");
-  // Overrides carry the string through, same as they carried the char.
   ComponentConfig base;
   base.apply_overrides_from(ComponentConfig{}.with_mask_char(kBullet));
   CHECK(base.mask_char.has_value() && *base.mask_char == kBullet);
@@ -284,7 +244,6 @@ TEST(the_setter_keeps_one_cluster_and_refuses_junk) {
   two.with_mask_char(kBullet + kBullet);
   CHECK(two.mask_char.has_value() && *two.mask_char == kBullet);
 
-  // A combining sequence stays one mask rather than losing its accent.
   ComponentConfig cluster;
   cluster.with_mask_char(std::string("e\xCC\x81") + "x");
   CHECK(cluster.mask_char.has_value() && *cluster.mask_char == "e\xCC\x81");

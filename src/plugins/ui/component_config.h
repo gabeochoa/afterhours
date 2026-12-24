@@ -227,9 +227,6 @@ struct ComponentConfig {
   // tell "not set" from "set to no effects".
   std::optional<TextEffects> text_effects_config;
 
-  // Text input: what to display instead of the real text (for passwords).
-  // One grapheme cluster of UTF-8, because the mask people actually want
-  // is a bullet and a char cannot hold one.
   std::optional<std::string> mask_char;
 
   // Text input: readonly mode (focusable, selectable, but not editable)
@@ -500,16 +497,10 @@ struct ComponentConfig {
     auto_text_color = enabled;
     return *this;
   }
-  // The original spelling, unchanged: with_mask_char('*').
   ComponentConfig &with_mask_char(char c) {
     return c == '\0' ? with_mask_char(std::string_view{})
                       : with_mask_char(std::string_view(&c, 1));
   }
-  // A UTF-8 mask, so with_mask_char("\u2022") paints bullets. Only the
-  // first grapheme cluster is kept -- the field repeats it once per
-  // codepoint of the real text, and a two-character mask would make the
-  // caret maths lie about where characters are. Empty clears the mask,
-  // and invalid UTF-8 sanitizes the way pasted text does.
   ComponentConfig &with_mask_char(std::string_view mask) {
     const std::string clean = sanitize_utf8(mask);
     if (clean.empty())
