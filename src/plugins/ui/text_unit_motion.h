@@ -50,13 +50,13 @@ inline float stagger_delay(size_t index, size_t count, float step, StaggerOrder 
       h = (h ^ (h >> 27)) * 0x94d049bb133111ebULL;
       return h ^ (h >> 31);
     };
-    std::vector<size_t> order(count);
+    std::vector<size_t> shuffled(count);
     for (size_t i = 0; i < count; ++i)
-      order[i] = i;
+      shuffled[i] = i;
     for (size_t i = count - 1; i > 0; --i)
-      std::swap(order[i], order[next() % (i + 1)]);
+      std::swap(shuffled[i], shuffled[next() % (i + 1)]);
     for (size_t i = 0; i < count; ++i)
-      if (order[i] == index)
+      if (shuffled[i] == index)
         rank = i;
     break;
   }
