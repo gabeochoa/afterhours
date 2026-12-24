@@ -58,10 +58,6 @@ inline constexpr int kNoMenuSelection = -1;
 // Tracks the opening edge, panel, and focus to restore on dismissal.
 struct HasMenuState : BaseComponent {
   bool was_open_last_frame = false;
-  // The press that's closing this panel began on its anchor while it was
-  // open, so the click that press turns into must not toggle it back.
-  // `ended` bounds the memory: the click arrives by the build after the
-  // release, or it isn't coming (the pointer dragged off).
   bool anchor_press_began_while_open = false;
   bool anchor_press_ended = false;
   EntityID panel = -1;
@@ -100,19 +96,9 @@ template <typename Ctx> bool focus_within(Ctx &ctx, EntityID id) {
   return ctx.focus_in_subtree(id);
 }
 
-// Own the anchor's toggle, so re-clicking the anchor closes a panel instead
-// of dismissing and reopening it. Dismissal happens on the press (it's an
-// outside press as far as the panel is concerned) while the anchor's click
-// only becomes visible on a later build -- the next one in press mode, the
-// one after the release in release mode -- and every caller who toggled on
-// that click reopened what the press had just closed. Color swatch kept a
-// private latch for this; it cleared on the release, which is one build too
-// early in release mode, where the click hasn't arrived yet.
-//
-// Call before dismissal runs, and don't toggle `open` for the anchor's click
-// anywhere else. `state` is null until the panel first opens, which is also
-// why a closed popover still creates no menu state.
 template <typename Ctx>
+// Dismissal is on the press; the click lands a build or two later (release
+// mode latest). The latch suppresses that click, then expires if dragged off.
 void apply_anchor_toggle(Ctx &ctx, HasMenuState *state, Entity &anchor,
                          bool &open) {
   if (!anchor.template has<HasClickListener>()) {
@@ -130,26 +116,15 @@ void apply_anchor_toggle(Ctx &ctx, HasMenuState *state, Entity &anchor,
       open = !open;
     return;
   }
-  // The click first: it belongs to the previous gesture, and a press that
-  // starts this same frame must not claim or suppress it.
   if (clicked) {
     if (state->anchor_press_began_while_open)
       state->anchor_press_began_while_open = state->anchor_press_ended = false;
     else
       open = !open;
   } else if (state->anchor_press_ended) {
-    // A build has passed since the release with no click, so the press
-    // dragged off. Forgetting here is what lets a later keyboard press on
-    // the anchor toggle normally.
     state->anchor_press_began_while_open = state->anchor_press_ended = false;
   }
   if (ctx.mouse.just_pressed) {
-    // was_open_last_frame, not just open: a panel opened programmatically
-    // this frame hasn't been through dismissal, so a press on its anchor
-    // closes nothing and the click should toggle for real.
-    // Latch, never overwrite: a press edge can stay raised into a build
-    // after dismissal already set open false, and re-recording then would
-    // clear the memory this guard exists to keep.
     if (!state->anchor_press_began_while_open) {
       state->anchor_press_began_while_open =
           open && state->was_open_last_frame && !disabled &&
@@ -161,9 +136,6 @@ void apply_anchor_toggle(Ctx &ctx, HasMenuState *state, Entity &anchor,
     state->anchor_press_ended = true;
 }
 
-// The anchor in screen space, modifiers and ancestor transforms included --
-// where hit-testing and rendering already put it. Callers who passed
-// rect() themselves got the untransformed box.
 inline RectangleType anchor_screen_rect(const Entity &anchor) {
   RectangleType rect = anchor.get<UIComponent>().rect();
   if (anchor.has<HasUIModifiers>())
@@ -472,11 +444,6 @@ int dropdown_menu(HasUIContext auto &ctx, EntityParent ep_pair,
                  .disable_rounded_corners()
                  .with_label(label));
 
-  // The menu's own state, reached through the pair menu_list is about to
-  // build: mk() is location-sensitive, so asking twice would name a second
-  // entity. This is the same toggle popover's anchor spelling owns -- the
-  // trigger used to flip `open` on its click, which reopened a menu the
-  // press half of that click had just dismissed.
   auto menu_pair = mk(entity, 1);
   auto [menu_entity, menu_parent] = deref(menu_pair);
   (void)menu_parent;
@@ -579,22 +546,6 @@ popover(HasUIContext auto &ctx, EntityParent ep_pair,
   return ElementResult{true, panel.ent()};
 }
 
-// The same popover, anchored to the element that opens it. This spelling
-// owns the toggle: build the anchor, hand it over, and don't flip `open`
-// for its click yourself.
-//
-//   auto anchor = button(ctx, mk(entity, 0), config.with_label("Colour"));
-//   if (auto pop = popover(ctx, mk(entity, 1), anchor, open)) { ... }
-//
-// Re-clicking the anchor then closes the panel. With the rect spelling
-// the press half of that click is an outside press that dismisses, and
-// the click arrives a build or two later as a fresh toggle, so the panel
-// reopened unless the caller hand-tracked press-began-while-open. The
-// anchor needs a click listener (a button, usually); a plain div warns
-// once and toggles nothing, which beats reading a div's always-true bool.
-// Placement uses the anchor's screen rect, transforms included. Keep the
-// rect spelling when there's no anchor element -- a point, a caret, a
-// thing another system drew -- and own `open` there.
 inline ElementResult
 popover(HasUIContext auto &ctx, EntityParent ep_pair, Entity &anchor,
         bool &open, overlay::Placement preferred = overlay::Placement::Below,

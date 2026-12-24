@@ -6,7 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **`popover` can take the element that opens it, and re-clicking that anchor closes the panel.** The rect spelling couldn't know whose press dismissed the panel, so the click that followed reopened it unless the caller hand-tracked press-began-while-open. Hand the anchor button over instead and don't flip `open` yourself; placement uses its screen rect, transforms included. `dropdown_menu`'s trigger and both colour swatch panels get the same fix, and the swatch's private latch is gone — it cleared on the release, a build too early in release mode. The rect spelling still works for points and carets. Covered by `popover_anchor_test`.
+- **`popover` can take the element that opens it, and re-clicking closes it.** Don't flip `open` yourself; placement uses the anchor's screen rect. `dropdown_menu` and both colour swatches get the same fix; rect spelling remains for points.
 
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 

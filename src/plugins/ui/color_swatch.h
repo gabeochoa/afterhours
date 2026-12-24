@@ -766,8 +766,6 @@ ElementResult color_swatch_presets(HasUIContext auto &ctx,
       ComponentSize{percent(1.f), pixels(item_h)});
   auto btn =
       color_swatch_button(ctx, mk(container.ent(), 0), shown, button_config);
-  // popover's anchor spelling owns the toggle, including not reopening
-  // on the click whose press dismissed the panel.
 
   const auto layout =
       color_swatch_detail::preset_layout(item_h, presets.size());
@@ -823,8 +821,6 @@ ElementResult color_swatch_editor(HasUIContext auto &ctx,
       ComponentSize{percent(1.f), pixels(item_h)});
   auto btn =
       color_swatch_button(ctx, mk(container.ent(), 0), value, button_config);
-  // popover's anchor spelling owns the toggle, including not reopening
-  // on the click whose press dismissed the panel.
 
   const auto layout = color_swatch_detail::editor_layout(item_h);
   auto pop_config =

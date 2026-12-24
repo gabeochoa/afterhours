@@ -1,9 +1,3 @@
-// popover_anchor_test.cpp
-// The exact re-click sequence the rect spelling gets wrong. Dismissal runs on
-// the press, the anchor's click becomes visible on a later build, and a
-// caller toggling on that click reopens the panel the press just closed.
-// These drive real frames -- mouse set before the build, hit resolution and
-// clicks after layout -- because the bug is entirely in that ordering.
 #include "ui_test_harness.h"
 
 #include <afterhours/src/plugins/ui/color_swatch.h>
@@ -27,8 +21,6 @@ Mouse release(float x, float y, bool moved = false) {
   return {x, y, false, false, true, moved};
 }
 
-// One app frame: the mouse edges are already sampled when the screen builds,
-// and the systems that turn them into clicks run after layout.
 template <typename Emit> void frame(ImmTestHarness &h, Emit &&emit, Mouse m) {
   auto &ctx = h.context();
   ctx.mouse.pos = {m.x, m.y};
@@ -234,8 +226,6 @@ TEST(the_dropdown_trigger_and_the_swatch_close_their_own_panels) {
           ComponentConfig{}
               .with_size(ComponentSize{pixels(180), pixels(28)})
               .with_absolute_position(60, 40)
-              // Release mode is the case the swatch's private latch got
-              // wrong, since it cleared on the release build.
               .with_click_activation(ClickActivationMode::Release));
     };
     frame(h, emit, {});
@@ -306,7 +296,6 @@ TEST(placement_uses_the_anchors_screen_rect) {
   auto *panel = h.find("popover_panel");
   CHECK(panel != nullptr);
   if (panel) {
-    // rect() alone would say 100/130, ignoring the parent's translate.
     CHECK_APPROX(panel->rect().x, 150.f);
     CHECK_APPROX(panel->rect().y, 170.f);
   }
