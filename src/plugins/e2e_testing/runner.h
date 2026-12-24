@@ -567,9 +567,6 @@ class E2ERunner {
         property_getter_ = fn;
     }
 
-    // window.__afterhoursE2E on the web, the same state in-process
-    // elsewhere. Published on load and on every change of answer, so a
-    // harness polling it never has to guess whether silence means running.
     void publish_exit_status() {
         E2EExitStatus state;
         state.status = !finished_ ? "running"
@@ -586,8 +583,6 @@ class E2ERunner {
                     result.timed_out ? ", timed out" : ""));
             }
         }
-        if (finished_ && state.failed && state.errors.empty())
-            state.errors.push_back("suite failed before any script reported");
         publish_e2e_exit_status(std::move(state));
     }
 
@@ -787,20 +782,6 @@ public:
     }
 
     bool write_results_json(const std::string &path) const {
-        const auto quote = [](const std::string &text) {
-            std::string out = "\"";
-            for (char c : text) {
-                if (c == '"' || c == '\\') {
-                    out += '\\';
-                    out += c;
-                } else if (static_cast<unsigned char>(c) < 0x20) {
-                    out += std::format("\\u{:04x}", static_cast<int>(c));
-                } else {
-                    out += c;
-                }
-            }
-            return out + "\"";
-        };
         const auto records = results();
         int passed = 0;
         std::string scripts;
@@ -809,7 +790,8 @@ public:
             scripts += std::format(
                 "{}\n    {{\"name\": {}, \"path\": {}, \"passed\": {}, "
                 "\"expected_to_pass\": {}, \"errors\": {}, \"timed_out\": {}}}",
-                scripts.empty() ? "" : ",", quote(r.name), quote(r.path),
+                scripts.empty() ? "" : ",", json_quote(r.name),
+                json_quote(r.path),
                 r.passed, r.expected_to_pass, r.error_count, r.timed_out);
         }
         const std::string json = std::format(
