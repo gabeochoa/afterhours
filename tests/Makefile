@@ -168,6 +168,7 @@ ALL_TESTS := \
 	storage_codec_test \
 	settings_path_test \
 	settings_table_test \
+	settings_remap_test \
 	files_test_roots_test \
 	files_e2e_temp_roots_test \
 	files_e2e_tmpdir_env_test \
@@ -625,6 +626,7 @@ RAYLIB_TESTS := \
 	size_constraints_test \
 	slider_test \
 	form_binding_test \
+	settings_remap_test \
 	split_test \
 	stepper_test \
 	styling_test \
@@ -1081,3 +1083,6 @@ $(OUT)/sokol_mouse_pre_init_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/sokol_mouse_pre_init_test: ../src/backends/sokol/backend.h
 
 $(OUT)/mouse_injection_parity_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
+
+$(OUT)/settings_remap_test: $(YYJSON_OBJ) ../src/plugins/files.cpp
+$(OUT)/settings_remap_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB) -DAFTER_HOURS_ENABLE_E2E_TESTING
