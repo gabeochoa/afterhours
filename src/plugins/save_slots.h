@@ -20,9 +20,7 @@
 
 namespace afterhours::saves {
 
-// What a slot list needs, kept apart from the payload so listing never
-// decodes a world. The thumbnail is opaque bytes (usually a PNG) and the
-// numbers are whatever the game shows beside a name: days, coins, stars.
+// Thumbnail is opaque bytes; numbers are whatever the game shows.
 struct SaveHeader {
   std::string display_name;
   std::string summary;
@@ -35,8 +33,7 @@ struct SaveHeader {
   bool operator==(const SaveHeader &) const = default;
 };
 
-// Present means the header decoded and a payload file sits beside it.
-// The payload itself isn't read until load, which is the point.
+// Present = header decoded and a payload sits beside it, still unread.
 enum class SlotState { Empty, Present, Corrupt };
 
 struct SlotInfo {
@@ -80,11 +77,9 @@ inline bool slot_header_fits(const SaveHeader &header) {
       header.thumbnail.size() > SLOT_MAX_THUMBNAIL ||
       header.numbers.size() > 64)
     return false;
-  for (const auto &[key, value] : header.numbers) {
-    (void)value;
-    if (key.empty() || key.size() > 128)
+  for (const auto &entry : header.numbers)
+    if (entry.first.empty() || entry.first.size() > 128)
       return false;
-  }
   return true;
 }
 
@@ -185,8 +180,7 @@ inline std::optional<SlotHeaderFile> slot_decode_header(std::string_view bytes) 
   return out;
 }
 
-// Straight from disk, never the virtual-file callbacks: an asset pack
-// shouldn't be able to invent a save or hide a real one.
+// Straight from disk: virtual files mustn't invent or hide a save.
 inline std::optional<std::string> slot_read_file(const std::filesystem::path &path,
                                                  std::uint64_t cap) {
   std::error_code ec;
@@ -202,14 +196,10 @@ inline std::optional<std::string> slot_read_file(const std::filesystem::path &pa
     return std::nullopt;
   return bytes;
 }
-} // namespace detail
+}
 
-// Manual slots plus rotating autosaves as data, leaving the screen to the
-// game. Each save is a header file and a payload file written as one file
-// group, so a kill partway reloads the previous pair or the new pair after
-// the journal replays. Every call recovers its journal first, and a journal
-// that can't be trusted makes the save read as corrupt rather than guess.
-// One process should own a root at a time, the same promise file groups make.
+// Header+payload move as one file group, so a kill reloads one whole pair.
+// An untrusted journal reads as corrupt. One process should own a root.
 class SaveSlots {
 public:
   SaveSlots(std::filesystem::path root, int slot_count = 8,
@@ -283,7 +273,6 @@ public:
     return true;
   }
 
-  // Newest first, corrupt entries included so a UI can say so.
   std::vector<AutosaveInfo> list_autosaves() {
     if (!recover(AUTOSAVE_JOURNAL))
       return {{0, SlotState::Corrupt, std::nullopt}};
@@ -377,8 +366,7 @@ private:
     return LoadedSave{found->second->header, *payload};
   }
 
-  // Names carry the sequence, so a corrupt header still holds its place
-  // in the rotation instead of being overwritten as if it never existed.
+  // Names carry the sequence, so a corrupt header holds its place.
   std::set<std::uint64_t> autosave_sequences() {
     std::set<std::uint64_t> out;
     std::error_code ec;
@@ -417,4 +405,4 @@ private:
   int autosave_keep;
 };
 
-} // namespace afterhours::saves
+}

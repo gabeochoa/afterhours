@@ -122,17 +122,8 @@ English text is the default. `format_binding(binding, key_name)` accepts an app-
 
 ## Save slots and autosaves
 
-Include `src/plugins/save_slots.h` for manual slots and rotating autosaves as data. The screen stays yours, since a save room and a file dialog want the same catalogue and nothing else in common.
+Include `src/plugins/save_slots.h` for manual slots and rotating autosaves as data. The screen stays yours. `saves::SaveSlots(root, slots, autosaves)` offers `write_slot`/`list_slots`/`load_slot` and `write_autosave`/`list_autosaves`/`load_latest_autosave`, with a `SaveHeader` beside each payload.
 
-```cpp
-saves::SaveSlots slots(files::get_save_path() / "saves", 8, 3);
-saves::SaveHeader header{.display_name = "Park", .written_at = now,
-                         .numbers = {{"stars", 3}}, .thumbnail = png_bytes};
-slots.write_slot(2, header, world_payload);
-slots.write_autosave(header, world_payload);
-for (const auto &info : slots.list_slots()) draw_slot(info);
-if (auto loaded = slots.load_latest_autosave()) apply(loaded->payload);
-```
 
 Each save is a header file beside a payload file, written as one file group. Listing reads headers, thumbnails included, and stats the payload without opening it, so a torn world doesn't slow down or break the catalogue; `Present` means exactly that much and no more. Loading checks the payload's size and checksum before handing it over.
 

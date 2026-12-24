@@ -51,7 +51,7 @@ std::string slurp(const fs::path &path) {
   std::ifstream in(path, std::ios::binary);
   return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
-} // namespace
+}
 
 int main() {
   std::error_code ec;
@@ -75,8 +75,6 @@ int main() {
               listed[1].header->playtime_seconds == 3601,
           "the catalogue carries preview numbers");
 
-    // Corrupt the payload beyond recognition. Listing must still work,
-    // which it can only do by not reading that file.
     overwrite(root / "manual" / "slot_02.payload", std::string("garbage\0\0\0", 10));
     const auto still = slots.list_slots();
     check(still[1].state == SlotState::Present && still[1].header &&
@@ -146,10 +144,7 @@ int main() {
           "a corrupt header held its sequence instead of being reused");
   }
 
-  // Kill a child at every journal boundary of a second autosave in the
-  // rotation, then reload in the parent. Before the journal commits the
-  // previous pair must load; from the commit on, recovery finishes the new
-  // pair. Either way the header and payload belong to one generation.
+  // Kill at every journal boundary: the reload must be one whole generation.
   using Stage = files::FileGroupStage;
   const struct {
     Stage stage;
