@@ -1,8 +1,3 @@
-// ECS counters, checked against counts known by construction. The world
-// gets built before anything records, and the measured work avoids filters
-// whose library internals would make the arithmetic somebody else's
-// business, except in the one phase that pins those internals on purpose.
-
 #define AFTERHOURS_ENABLE_PROFILING 1
 
 #define FMT_HEADER_ONLY
@@ -52,7 +47,6 @@ int main() {
   profiling::Collector collector({.sample_process = false});
   CHECK(collector.start());
 
-  // Frame one: direct component access and plain queries only.
   Entity &first = *ec.get_entities()[0];
   const Entity &first_const = first;
   (void)first.get<Pos>();
@@ -71,13 +65,10 @@ int main() {
   int seen = 0;
   EntityQuery(ec).for_each_stream([&](const Entity &) { ++seen; });
   CHECK(seen == 4);
-  // A stored query answers from its cache the second time on this branch,
-  // and a cache hit executed nothing.
   auto stored = EntityQuery(ec);
   CHECK(stored.gen().size() == 4);
   CHECK(stored.gen().size() == 4);
 
-  // Snapshots exclude unfinished work.
   CHECK(collector.snapshot().ecs.total == EcsCounterTotals{});
   collector.end_frame(10);
   {
@@ -95,8 +86,6 @@ int main() {
     CHECK(ecs.components.size() == 2);
   }
 
-  // Frame two: merges. Two bare temp entities, one of them marked for
-  // cleanup before the merge, plus an empty merge that isn't a merge.
   Entity &extra = ec.createEntity();
   Entity &doomed = ec.createEntity();
   doomed.cleanup = true;
@@ -117,10 +106,6 @@ int main() {
     CHECK(ecs.last_frame.component_gets == 0);
   }
 
-  // Frame three: the library's own accesses count too. The membership list
-  // holds the four Pos entities, so the filter checks has<Pos> four times
-  // (the rebuild itself tests the bitset directly and isn't counted), and
-  // the predicate form gets the component for each of them.
   CHECK(EntityQuery(ec).whereHasComponent<Pos>().gen().size() == 4);
   CHECK(EntityQuery(ec)
             .whereComponentAndLambda<Pos>([](const Pos &p) { return p.x > 1; })
@@ -135,18 +120,11 @@ int main() {
     CHECK(ecs.last_frame.component_gets == 4);
   }
 
-  // Ordered queries and ordered gen_first each execute once.
-  CHECK(EntityQuery(ec)
-            .orderByLambda([](const Entity &a, const Entity &b) {
-              return a.id > b.id;
-            })
-            .gen_count() == 5);
-  CHECK(EntityQuery(ec)
-            .orderByLambda([](const Entity &a, const Entity &b) {
-              return a.id > b.id;
-            })
-            .gen_first()
-            .has_value());
+  const auto by_id_desc = [](const Entity &a, const Entity &b) {
+    return a.id > b.id;
+  };
+  CHECK(EntityQuery(ec).orderByLambda(by_id_desc).gen_count() == 5);
+  CHECK(EntityQuery(ec).orderByLambda(by_id_desc).gen_first().has_value());
   CHECK(EntityQuery(ec)
             .whereLambda([](const Entity &) { return false; })
             .gen()
@@ -155,7 +133,6 @@ int main() {
   CHECK(collector.snapshot().ecs.last_frame.queries == 3);
   CHECK(collector.snapshot().ecs.last_frame.query_results == 6);
 
-  // Stopped work belongs to nobody, and restarting doesn't adopt it.
   collector.stop();
   CHECK(EntityQuery(ec).gen().size() == 5);
   (void)first.get<Pos>();
@@ -163,14 +140,12 @@ int main() {
   collector.end_frame(10);
   CHECK(collector.snapshot().ecs.last_frame == EcsCounterTotals{});
 
-  // Reset clears the counters with everything else and keeps recording.
   collector.reset();
   CHECK(collector.recording());
   CHECK(collector.snapshot().ecs.total == EcsCounterTotals{});
   CHECK(collector.snapshot().ecs.components.empty());
   collector.stop();
 
-  // Overlapping collectors on one thread each cover only their own window.
   {
     profiling::Collector a({.sample_process = false});
     profiling::Collector b({.sample_process = false});
@@ -189,8 +164,6 @@ int main() {
     b.stop();
   }
 
-  // A world on another thread counts into its own collector and leaves this
-  // thread's alone, which is what per-thread counters buy over atomics.
   {
     profiling::Collector mine({.sample_process = false});
     CHECK(mine.start());

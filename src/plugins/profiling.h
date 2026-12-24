@@ -50,8 +50,6 @@ struct Snapshot {
     std::vector<Spike> spikes;
     std::vector<SystemSample> systems;
     std::vector<Counter> counters;
-    // ECS work the completed frames asked for. The console commands and the
-    // text dump can read this without the collector knowing about either.
     EcsCounters ecs;
     std::uint64_t frames = 0;
     std::uint64_t dropped_system_samples = 0;
@@ -142,8 +140,7 @@ class Collector {
             static_cast<Collector *>(context)->record(name, phase, ms, entity_count);
         });
         if (token_) {
-            // Work done while stopped isn't this collector's, and counting
-            // starts only now that somebody is listening.
+            // Stopped work isn't this collector's.
             ecs_baseline_ = ::afterhours::detail::ecs_counters_now();
             ::afterhours::detail::ecs_counters_begin_recording();
         }
@@ -158,7 +155,6 @@ class Collector {
         if (!token_) return;
         detail::unsubscribe(token_);
         token_ = 0;
-        // Pending counters go the way pending system samples do.
         ::afterhours::detail::ecs_counters_end_recording();
         for (auto &[key, value] : systems_) {
             value.frame_ms = 0;

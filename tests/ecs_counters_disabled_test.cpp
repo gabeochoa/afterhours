@@ -1,8 +1,3 @@
-// With profiling compiled out the ECS counters don't exist: the collector
-// is still one byte, it won't start, and doing real ECS work leaves the
-// snapshot at zero. The disassembly check in the PR body is what proves the
-// note calls themselves are gone rather than merely quiet.
-
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
 
