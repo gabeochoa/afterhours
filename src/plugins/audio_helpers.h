@@ -69,6 +69,17 @@ inline void UnloadSoundAlias(SoundType alias) {
   raylib::UnloadSoundAlias(alias);
 }
 
+// Did a load actually produce something playable? Libraries ask this
+// before registering, because a name that contains() but can't play loses
+// the diagnostic a game needed (toss). The stub backend answers false --
+// nothing failed there, there's just no audio, and logic that records
+// plays still wants its names.
+inline bool sound_load_failed(SoundType sound) {
+  return !raylib::IsSoundValid(sound);
+}
+inline bool music_load_failed(MusicType music) {
+  return !raylib::IsMusicValid(music);
+}
 inline raylib::Wave LoadWave(const char *filename) {
   return raylib::LoadWave(filename);
 }
@@ -620,6 +631,8 @@ inline void UnloadSoundAlias(SoundType alias) {
   audio_detail::engine().sounds.erase(alias.id);
 }
 inline void UnloadSound(SoundType sound) { UnloadSoundAlias(sound); }
+inline bool sound_load_failed(SoundType sound) { return sound.id == 0; }
+inline bool music_load_failed(MusicType music) { return music.id == 0; }
 inline void PlaySound(SoundType sound) {
   std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
   if (auto *v = audio_detail::find_sound(sound.id)) {
@@ -967,6 +980,8 @@ inline SoundType LoadSoundFromWave(WaveType) { return {}; }
 inline SoundType LoadSoundAlias(SoundType) { return {}; }
 inline void UnloadSoundAlias(SoundType) {}
 inline void UnloadSound(SoundType) {}
+inline bool sound_load_failed(SoundType) { return false; }
+inline bool music_load_failed(MusicType) { return false; }
 inline void PlaySound(SoundType) {}
 inline void StopSound(SoundType) {}
 inline void PauseSound(SoundType) {}

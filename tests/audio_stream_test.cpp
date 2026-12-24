@@ -42,6 +42,7 @@ Sound LoadSound(const char *) { return Sound{.frameCount = next_id++}; }
 Sound LoadSoundFromWave(Wave) { return Sound{.frameCount = next_id++}; }
 Sound LoadSoundAlias(Sound) { return Sound{.frameCount = next_id++}; }
 void UnloadSoundAlias(Sound) {}
+bool IsSoundValid(Sound s) { return s.frameCount != 0; }
 void UnloadSound(Sound) {}
 void SetSoundVolume(Sound, float) {}
 void SetSoundPan(Sound, float) {}
@@ -53,6 +54,7 @@ void ResumeSound(Sound) {}
 bool IsSoundPlaying(Sound) { return false; }
 Music LoadMusicStream(const char *) { return Music{.frameCount = next_id++}; }
 void SetMusicVolume(Music, float) {}
+bool IsMusicValid(Music m) { return m.frameCount != 0; }
 void UnloadMusicStream(Music) {}
 void PlayMusicStream(Music) {}
 void StopMusicStream(Music) {}
