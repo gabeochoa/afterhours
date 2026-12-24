@@ -16,17 +16,14 @@ static long long epoch(std::string_view s) {
 }
 int main() {
   auto chars = [](const std::string &s){ return static_cast<float>(s.size()); };
-  // Middle ellipsis keeps head + extension (ellipsis is 3 bytes, so width counts it)
   CHECK(ui::ellipsize_middle("short.txt", 20, chars) == "short.txt");
   CHECK(ui::ellipsize_middle("abcdefghij.txt", 11, chars) == "abcd….txt");
   CHECK(ui::ellipsize_middle("abcdefghij.txt", 2, chars) == "…");
   CHECK(ui::ellipsize_middle("", 2, chars).empty());
-  // Grapheme safety: e+combining acute is one unit, never split
   std::string accented = "e\xcc\x81xxxxxxxxxx.png";
   auto out = ui::ellipsize_middle(accented, 13, chars);
   CHECK(out.rfind("e\xcc\x81", 0) == 0);
   CHECK(out.ends_with(".png"));
-  // Width function, not length: wide glyphs cost more
   auto wide = [](const std::string &s){ float w=0; for(char c:s) w += c=='W'?3.f:1.f; return w; };
   CHECK(ui::ellipsize_middle("WWWWaaaa", 8, wide, ".") != "WWWWaaaa");
   CHECK(wide(ui::ellipsize_middle("WWWWaaaa", 8, wide, ".")) <= 8);

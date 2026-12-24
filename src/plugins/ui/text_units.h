@@ -201,8 +201,7 @@ std::string ellipsize_text(std::string_view text, float max_width,
   return std::string(text.substr(0, fit_text_prefix(text, room, width))) + tail;
 }
 
-// Filenames need both ends: the head says which file, the tail keeps the
-// extension. Graphemes, not bytes, so an emoji or combining accent survives.
+// Graphemes, not bytes; head and extension survive.
 template <typename Width>
 std::string ellipsize_middle(std::string_view text, float max_width,
                              Width &&width, std::string_view ellipsis = "…") {

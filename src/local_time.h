@@ -73,12 +73,9 @@ inline std::int64_t days_from_civil(int y, int m, int d) {
   const int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
   return static_cast<std::int64_t>(era) * 146097 + doe - 719468;
 }
-} // namespace local_time_detail
+}
 
-// Strict ISO 8601: 2026-02-17T14:30:00, optional fraction, then Z or an
-// offset (+05:00, +0500, +05). No zone means UTC, as floatinghotel's git
-// dates assumed. Anything else, including February 30, is nullopt rather
-// than a silently normalized date.
+// Strict ISO 8601, optional fraction/offset; no zone is UTC, invalid dates nullopt.
 [[nodiscard]] inline std::optional<std::chrono::system_clock::time_point>
 parse_iso8601(std::string_view s) {
   using namespace local_time_detail;
@@ -129,9 +126,7 @@ parse_iso8601(std::string_view s) {
       std::chrono::seconds(epoch) + std::chrono::milliseconds(millis));
 }
 
-// Compact age ("now", "5m", "3h", "2d", "4w", "3mo", "1y") against an
-// explicit now, so a frame's rows agree and tests need no clock. Future
-// times read "now"; the epoch and earlier read empty, for unset stamps.
+// Explicit now; future is now, epoch/earlier empty.
 [[nodiscard]] inline std::string
 relative_time(std::chrono::system_clock::time_point when,
               std::chrono::system_clock::time_point now) {

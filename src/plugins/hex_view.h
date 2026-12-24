@@ -58,4 +58,4 @@ inline std::string summary(const Preview &preview) {
                      preview.loaded, preview.truncated ? " (truncated)" : "");
 }
 
-} // namespace afterhours::hex_view
+}
