@@ -9,7 +9,6 @@
 
 namespace afterhours::terminal {
 
-// For hand-drawn games: the panel owns this input when the imm UI is present.
 struct RawInput {
   bool open = false;
   int toggle_key = keys::GRAVE;
@@ -45,7 +44,7 @@ inline std::string encode_utf8(int cp) {
   }
   return out;
 }
-} // namespace raw_input_detail
+}
 
 inline bool update_raw_input(RawInput &state, Console &console,
                              const RawInputKeys &keys) {
@@ -90,4 +89,4 @@ inline bool update_raw_input(RawInput &state, Console &console,
   return true;
 }
 
-} // namespace afterhours::terminal
+}
