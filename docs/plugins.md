@@ -269,6 +269,4 @@ Cleanup merges pending entities, releases resources while the level still exists
 
 ## Animated models
 
-Include `src/plugins/animated_model.h` (raylib only). `AnimatedModel::load(path)` loads a skinned model and its clips together and fails when either is missing, so a static prop can't pose as a character. Play by name with `play("wave", {.loop = false, .crossfade = 0.25f})`, call `update(dt)`, and `draw(pos, yaw_deg, scale)` inside your own 3D pass. `HasAnimatedModel` plus `AnimatedModelUpdateSystem` keep the clocks moving for entities; drawing stays yours, because only the game knows when its 3D pass is open.
-
-Raylib takes an integer frame and drops clip timing on load, so the header blends the frames around the current time itself and takes an fps at load (60 by default, what raylib's glTF loader resamples to). A crossfade is the same blend one level up, and the old clip keeps playing while it fades out. Skinning is CPU work in raylib, so each `AnimatedModel` owns its model: characters out of step with each other are separate loads, and instanced crowds aren't here yet.
+`src/plugins/animated_model.h` (raylib only): `AnimatedModel::load(path)` loads a skinned model with its clips and fails when either is missing. `play("wave", {.loop = false, .crossfade = 0.25f})`, `update(dt)`, then `draw(...)` inside your 3D pass; `HasAnimatedModel`/`AnimatedModelUpdateSystem` cover entities. Raylib drops clip timing, so load takes an fps (60 by default), and CPU skinning means each character owns its model copy.

@@ -1,8 +1,3 @@
-// The repo has no animated model and cartographer's farmers carry a skin
-// with zero clips, so this test writes its own tiny glTF: eleven bones, a
-// box per bone, and wave and bow clips. Raylib loads and skins that for
-// real, which keeps the crossfade check honest without vendoring an asset
-// nobody can license.
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/image.h>
 #include <afterhours/src/plugins/animated_model.h>
@@ -10,7 +5,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -102,8 +96,7 @@ inline std::vector<float> quat(Vec3 axis, float degrees) {
   return {q.x, q.y, q.z, q.w};
 }
 
-// Rotation-only tracks are all this figure needs: (bone, axis, degrees at
-// start/middle/end).
+// Rotation-only tracks: (bone, axis, degrees at the middle).
 inline std::string clip(Builder &b, const char *name, float duration,
                         const std::vector<std::tuple<int, Vec3, float>> &tracks) {
   std::vector<std::string> channels, samplers;
@@ -231,7 +224,7 @@ inline std::filesystem::path write() {
 
 } // namespace fixture
 
-int main(int argc, char **argv) {
+int main() {
   raylib::SetTraceLogLevel(raylib::LOG_ERROR);
   graphics::Config cfg;
   cfg.display = graphics::DisplayMode::Headless;
@@ -260,7 +253,6 @@ int main(int argc, char **argv) {
   check(!missing.load("/nonexistent/figure.glb") && !missing.valid(),
         "missing file fails the load");
 
-  // Poses: the arm starts out flat and is up by the middle of the wave.
   figure.play("wave");
   const Vec3 flat = figure.posed_bones().local[6].pos;
   figure.seek(0.5f);
@@ -269,7 +261,6 @@ int main(int argc, char **argv) {
   check(raised.y > 1.9f && raised.x < 0.2f, "forearm rises mid-wave");
   check(figure.model().meshes[0].animVertices != nullptr,
         "raylib skinned the mesh, not just the pose");
-  // Between two of raylib's frames the pose moves, rather than stepping.
   figure.seek(10.f / 60.f);
   const Vec3 frame10 = figure.posed_bones().local[6].pos;
   figure.seek(10.5f / 60.f);
@@ -300,8 +291,6 @@ int main(int argc, char **argv) {
   figure.update(0.5f);
   check(figure.time() == 0.f, "pause holds the clock");
 
-  // Crossfade midpoint must be the bone-by-bone midpoint of the two clips
-  // at the times they had reached, which is what makes it a real blend.
   figure.play("wave");
   figure.seek(0.5f);
   figure.play("bow", {.start_time = 0.6f, .crossfade = 0.4f});
@@ -329,7 +318,6 @@ int main(int argc, char **argv) {
   check(figure.crossfade_weight() == 1.f && figure.current_clip() == "bow",
         "fade lands on the new clip");
 
-  // The component and its update system.
   EntityCollection collection;
   Entity &entity = collection.createEntity();
   auto &animated = entity.addComponent<HasAnimatedModel>();
@@ -338,7 +326,6 @@ int main(int argc, char **argv) {
   check(near(animated.animator.time(), 0.25f, 0.001f),
         "update system advances the component");
 
-  // One frame holding five moments of the same figure.
   struct Moment {
     const char *label;
     std::function<void(AnimatedModel &)> pose;
@@ -361,29 +348,18 @@ int main(int argc, char **argv) {
   camera.up = {0.f, 1.f, 0.f};
   camera.fovy = 42.f;
   camera.projection = raylib::CAMERA_PERSPECTIVE;
-  std::vector<Vector2Type> label_at;
+  std::vector<Vector2Type> at;
   graphics::begin_frame();
   graphics::clear_background(Color{135, 190, 230, 255});
   raylib::BeginMode3D(camera);
-  raylib::DrawPlane({0, 0, 0}, {14.f, 8.f}, {96, 140, 84, 255});
-  raylib::DrawGrid(14, 1.f);
   for (std::size_t i = 0; i < moments.size(); i++) {
     const float x = -3.1f + 1.55f * static_cast<float>(i);
     moments[i].pose(figure);
     figure.draw({x, 0.f, 0.f}, -28.f, {1.f, 1.f, 1.f});
-    label_at.push_back(raylib::GetWorldToScreenEx({x, -0.15f, 0.f}, camera,
-                                                  960, 540));
+    at.push_back(
+        raylib::GetWorldToScreenEx({x, -0.15f, 0.f}, camera, 960, 540));
   }
   raylib::EndMode3D();
-  raylib::DrawText("AnimatedModel: generated glTF, raylib CPU skinning", 24,
-                   20, 20, {30, 40, 55, 255});
-  for (std::size_t i = 0; i < moments.size(); i++) {
-    const int w = raylib::MeasureText(moments[i].label, 18);
-    raylib::DrawText(moments[i].label,
-                     static_cast<int>(label_at[i].x) - w / 2,
-                     static_cast<int>(label_at[i].y) + 8, 18,
-                     {25, 35, 30, 255});
-  }
   graphics::end_frame();
   const auto capture =
       capture_render_texture_rgba(graphics::get_render_texture());
@@ -391,7 +367,7 @@ int main(int argc, char **argv) {
   if (capture) {
     for (std::size_t i = 0; i < moments.size(); i++) {
       int figure_pixels = 0;
-      const int cx = static_cast<int>(label_at[i].x);
+      const int cx = static_cast<int>(at[i].x);
       for (int y = 60; y < 380; y++)
         for (int x = cx - 70; x < cx + 70; x++) {
           if (x < 0 || y < 0 || x >= capture->width || y >= capture->height)
@@ -400,9 +376,7 @@ int main(int argc, char **argv) {
               (static_cast<std::size_t>(y) * capture->width + x) * 4;
           const bool sky = capture->pixels[p] == 135 &&
                            capture->pixels[p + 1] == 190;
-          const bool ground = capture->pixels[p] == 96 &&
-                              capture->pixels[p + 1] == 140;
-          if (!sky && !ground)
+          if (!sky)
             figure_pixels++;
         }
       check(figure_pixels > 800,
@@ -410,10 +384,6 @@ int main(int argc, char **argv) {
                         figure_pixels));
     }
   }
-  if (argc > 2 && std::string(argv[1]) == "--shot")
-    check(capture_render_texture(graphics::get_render_texture(), argv[2]),
-          "screenshot writes");
-
   std::printf("%s: %d/%d checks passed\n", failures ? "FAIL" : "PASS",
               checks - failures, checks);
   return failures ? 1 : 0;

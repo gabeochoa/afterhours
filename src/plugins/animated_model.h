@@ -1,18 +1,7 @@
 #pragma once
 
-// Skinned models over raylib's ModelAnimation: load a model and its clips
-// together, then play a clip by name with a speed, looping, and a crossfade
-// from whatever is playing.
-//
-//   AnimatedModel farmer;
-//   if (farmer.load("resources/farmer.glb")) farmer.play("idle");
-//   farmer.update(dt);                 // advances and skins the mesh
-//   farmer.play("wave", {.loop = false, .crossfade = 0.25f});
-//   farmer.draw(pos, yaw_deg, {1, 1, 1});   // inside your 3D pass
-//
-// Raylib only, like models.h and skeletal.h: the header is empty elsewhere.
-// Skinning is raylib's CPU UpdateModelAnimation, so every AnimatedModel owns
-// its own copy of the model. Two farmers waving out of step are two loads.
+// Skinned raylib models: clips by name, with speed, looping, crossfades.
+// CPU skinning means each AnimatedModel owns its model copy.
 
 #include "models.h"
 #include "skeletal.h"
@@ -72,9 +61,7 @@ struct AnimatedModel {
     return *this;
   }
 
-  // Raylib drops clip timing when it loads: ModelAnimation is frames with no
-  // rate. Its glTF loader resamples at about 60 a second, which is the
-  // default here; pass fps for files authored at another rate.
+  // Raylib drops clip timing; its glTF loader resamples at about 60/s.
   bool load(const std::string &path, float clip_fps = 60.f) {
     unload();
     if (clip_fps <= 0.f)
@@ -136,10 +123,8 @@ struct AnimatedModel {
     return out;
   }
 
-  // A name nobody loaded changes nothing and answers false, so a typo leaves
-  // the character doing what it was doing instead of freezing in bind pose.
+  // An unknown name changes nothing and answers false.
   bool play(std::string_view name) { return play(name, PlayOptions{}); }
-
   bool play(std::string_view name, PlayOptions options) {
     const int i = find(name);
     if (i < 0)
@@ -163,7 +148,6 @@ struct AnimatedModel {
   void resume() { playing_value = current.has_value(); }
   [[nodiscard]] bool playing() const { return playing_value; }
 
-  // A clip that doesn't loop holds its last frame once it gets there.
   [[nodiscard]] bool finished() const {
     return current && !current->loop && !playing_value &&
            current->time >= duration_of(current->clip);
@@ -203,9 +187,7 @@ struct AnimatedModel {
     apply();
   }
 
-  // The bone transforms last handed to raylib, in the space raylib loaded
-  // them (model space for glTF). Useful for attaching a prop or drawing a
-  // skeleton; skeletal::Pose so compute_world and friends take it as is.
+  // Last bone transforms handed to raylib (model space for glTF).
   [[nodiscard]] const skeletal::Pose &posed_bones() const { return pose; }
 
   [[nodiscard]] ModelType &model() { return model_value; }
@@ -264,8 +246,7 @@ private:
       playing_value = false;
   }
 
-  // Raylib takes an integer frame, so smoothness has to happen here: blend
-  // the two frames around the time, bone by bone, with skeletal's slerp.
+  // Raylib takes an integer frame, so blend the frames around the time.
   [[nodiscard]] skeletal::Pose pose_at(const Playback &p) const {
     const auto &clip = clips[p.clip];
     const float frame = p.time * fps;
@@ -287,9 +268,7 @@ private:
             slerp(a.rotation, b.rotation, f), lerp(a.scale, b.scale, f)};
   }
 
-  // A crossfade is the same blend one level up: pose both clips at their own
-  // times, then mix every bone. Raylib gets the result as a one-frame
-  // animation, so its skinning never knows two clips were involved.
+  // Crossfade: mix both poses, hand raylib one frame.
   void apply() {
     if (!current)
       return;
@@ -326,8 +305,7 @@ struct HasAnimatedModel : BaseComponent {
   }
 };
 
-// Drawing stays with the game, because only it knows when its 3D pass is
-// open. This just keeps every character's clock moving.
+// Clocks only; drawing stays with the game and its 3D pass.
 struct AnimatedModelUpdateSystem : System<HasAnimatedModel> {
   void for_each_with(Entity &, HasAnimatedModel &animated, float dt) override {
     animated.animator.update(dt);

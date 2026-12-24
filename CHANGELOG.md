@@ -6,8 +6,7 @@ Started partway through the project's life, so it does not go all the way back.
 
 ## Unreleased
 
-- **Animated models with crossfades (`src/plugins/animated_model.h`).** `AnimatedModel` loads a skinned raylib model with its clips, plays them by name with speed, looping and a bone-by-bone crossfade, and fails the load when a file has no clips. Nothing existing changes; the header is opt-in and empty off raylib. Covered by `animated_model_test`, which generates its own eleven-bone glTF because no animated asset here can be vendored.
-
+- **Animated models with crossfades** (`src/plugins/animated_model.h`, raylib only): skinned model plus clips, play by name with speed/looping/crossfade, load fails without clips.
 - **Inline models and icons in text.** `with_rich_label("Click the [model:watermelon] to go home")` puts a spinning model in a sentence, and `[icon:coin]` does the same for a texture. The token stays in the string, so translations move it freely and `inline_token_problems` catches a locale that dropped one. Layout reserves a box measured in ems, wrapping and ellipsis move the whole thing, and one render target per model means ten mentions cost one small 3D pass. Models are raylib-only; elsewhere the box and alt text remain. `mesh_sphere` and `mesh_torus` also got real UVs, since every quad used to carry the whole texture.
 
 - **Batched rotation now covers borders, custom draws, decorations, and slider dragging.** The immediate renderer already rotated whole widgets, while the batched path shifted custom-draw rects and left borders, shadows, bevels, nine-slices, checkbox marks, and selection rectangles unturned; over-paint missed rotation in both renderers. A slider also unrotates the pointer into its track's frame, so a rotated settings panel no longer needs its own pointer maths. Covered by the new pixel and drag cases in `subtree_rotation_test`.
