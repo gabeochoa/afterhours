@@ -979,10 +979,7 @@ public:
 
   [[nodiscard]] const Stats &stats() const { return statistics; }
 
-  // Draw one primitive under whatever clip/blend/shader state is already
-  // active. State commands draw nothing and answer false, so a caller that
-  // flattens state itself (the tile cache) replays through the same code
-  // render() uses instead of a second copy that can drift from it.
+  // Active state only; state commands return false.
   bool render_primitive(const RenderPrimitive &cmd, FontManager &fonts) {
     capture::Scope attribute(cmd.entity_id, cmd.layer);
     switch (cmd.type) {
@@ -1000,10 +997,10 @@ public:
       return true;
     }
     case RenderPrimitiveType::Rectangle:
-      draw_rectangle_primitive(cmd);
+      draw_rectangle_primitive(cmd, false);
       return true;
     case RenderPrimitiveType::RoundedRectangle:
-      draw_rounded_rectangle_primitive(cmd);
+      draw_rectangle_primitive(cmd, true);
       return true;
     case RenderPrimitiveType::RectangleOutline:
       draw_outline_primitive(cmd);
@@ -1082,7 +1079,7 @@ private:
     return end;
   }
 
-  void draw_rectangle_primitive(const RenderPrimitive &cmd) {
+  void draw_rectangle_primitive(const RenderPrimitive &cmd, bool rounded) {
     capture::Scope attribute(cmd.entity_id, cmd.layer);
     const auto &rect = cmd.data.rectangle;
     const bool has_center = rect.rot_center_x != 0.f || rect.rot_center_y != 0.f;
@@ -1090,39 +1087,19 @@ private:
                                 : rect.rect.x + rect.rect.width * .5f;
     const float cy = has_center ? rect.rot_center_y
                                 : rect.rect.y + rect.rect.height * .5f;
+    const float roundness = rounded ? rect.roundness : 0.f;
+    const int segments = rounded ? rect.segments : 0;
+    const auto corners = rounded ? rect.corners : std::bitset<4>().reset();
     if (rect.rotation != 0.f && has_center &&
         (cx != rect.rect.x + rect.rect.width * .5f ||
          cy != rect.rect.y + rect.rect.height * .5f)) {
       push_rotation(cx, cy, rect.rotation);
-      draw_rectangle_rounded(rect.rect, 0.0f, 0, rect.fill_color,
-                             std::bitset<4>().reset());
+      draw_rectangle_rounded(rect.rect, roundness, segments, rect.fill_color,
+                             corners);
       pop_rotation();
     } else {
-      draw_rectangle_rounded_rotated(rect.rect, 0.0f, 0, rect.fill_color,
-                                     std::bitset<4>().reset(), rect.rotation);
-    }
-    note_draw();
-  }
-
-  void draw_rounded_rectangle_primitive(const RenderPrimitive &cmd) {
-    capture::Scope attribute(cmd.entity_id, cmd.layer);
-    const auto &rect = cmd.data.rectangle;
-    const bool has_center = rect.rot_center_x != 0.f || rect.rot_center_y != 0.f;
-    const float cx = has_center ? rect.rot_center_x
-                                : rect.rect.x + rect.rect.width * .5f;
-    const float cy = has_center ? rect.rot_center_y
-                                : rect.rect.y + rect.rect.height * .5f;
-    if (rect.rotation != 0.f && has_center &&
-        (cx != rect.rect.x + rect.rect.width * .5f ||
-         cy != rect.rect.y + rect.rect.height * .5f)) {
-      push_rotation(cx, cy, rect.rotation);
-      draw_rectangle_rounded(rect.rect, rect.roundness, rect.segments,
-                             rect.fill_color, rect.corners);
-      pop_rotation();
-    } else {
-      draw_rectangle_rounded_rotated(rect.rect, rect.roundness, rect.segments,
-                                     rect.fill_color, rect.corners,
-                                     rect.rotation);
+      draw_rectangle_rounded_rotated(rect.rect, roundness, segments,
+                                     rect.fill_color, corners, rect.rotation);
     }
     note_draw();
   }
@@ -1140,7 +1117,6 @@ private:
                         : outline.rect.y + outline.rect.height * .5f,
                     outline.rotation);
     if (outline.thickness > 1.0f) {
-      // Draw multiple outlines for thickness effect
       for (float t = 0; t < outline.thickness; t += 1.0f) {
         RectangleType thickRect = {outline.rect.x - t, outline.rect.y - t,
                                    outline.rect.width + t * 2.0f,
@@ -1167,10 +1143,7 @@ private:
                       : outline.rect.y + outline.rect.height * .5f,
                   outline.rotation);
     if (outline.thickness > 1.0f) {
-      // roundness is a FRACTION of the shorter side, so reusing it on the
-      // grown rect grows the radius too and the rings bow apart at the
-      // corners. An outward offset of t keeps them concentric only if the
-      // radius also grows by t.
+      // Fractional roundness: radius must grow with outward offset.
       const float base =
           std::min(outline.rect.width, outline.rect.height);
       const float r0 = outline.roundness * 0.5f * base;
@@ -1199,13 +1172,13 @@ private:
 
   void render_rectangle_batch(const ArenaVector<RenderPrimitive> &cmds,
                               size_t start, size_t end) {
-    for (size_t i = start; i < end; ++i) draw_rectangle_primitive(cmds[i]);
+    for (size_t i = start; i < end; ++i) draw_rectangle_primitive(cmds[i], false);
   }
 
   void render_rounded_rectangle_batch(const ArenaVector<RenderPrimitive> &cmds,
                                       size_t start, size_t end) {
     for (size_t i = start; i < end; ++i)
-      draw_rounded_rectangle_primitive(cmds[i]);
+      draw_rectangle_primitive(cmds[i], true);
   }
 
   void render_outline_batch(const ArenaVector<RenderPrimitive> &cmds,

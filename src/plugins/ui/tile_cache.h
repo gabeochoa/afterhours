@@ -1,41 +1,13 @@
 #pragma once
 
-// An opt-in paint cache for the batched UI renderer, after Moritz Falk's
-// Blick talk (https://www.youtube.com/watch?v=k7wUI4Fn-3o&t=661s): hash every
-// draw command, bin the hashes into screen tiles, compare each tile with the
-// previous frame, and repaint only the tiles whose hash changed. Immediate
-// mode keeps rebuilding the UI; the cache is what makes that cheap to paint.
-//
-// Blick does this in compute shaders over SDF shapes. Here the same shape of
-// pipeline runs on the CPU over the existing RenderCommandBuffer, because
-// the default raylib/macOS backend is OpenGL 4.1 (no compute, no SSBOs) and
-// the measured cost in this library is CPU submission, not GPU fill. Text,
-// which the talk explicitly leaves out, is just another hashable command.
-//
-// Contract:
-// - Call it inside the usual graphics::begin_frame()/end_frame() flow (or
-//   against the default framebuffer), with no scissor or shader of your own
-//   active. The command buffer's clips and blend pairs are flattened per
-//   primitive. Any other bound framebuffer falls back to uncached rendering.
-// - The cache texture is premultiplied and single-sample, like the graphics
-//   render texture. Drawing straight into an MSAA window instead loses that
-//   MSAA for the UI. Its alpha is real coverage, where raylib's default
-//   blend squares alpha into the target (a 50% pixel over an opaque clear
-//   leaves 191): RGB matches uncached rendering, and presenting the frame
-//   texture no longer fades translucent UI a second time.
-// - A hash covers command fields, not the pixels behind an id. Mutating a
-//   texture's contents or filter, or replacing the face behind a font name,
-//   needs invalidate(). Resize and render-scale changes are handled.
-// - Custom callbacks, shaders, blur requests, background-dependent blend
-//   modes (additive, multiplied, custom separate), capture::enable() and
-//   non-finite commands render the whole frame uncached and dirty the cache,
-//   rather than guessing at hidden state. Stats say which one it was.
-// - E2E visible text is registered while collecting, so expect_text still
-//   works on cached frames. capture::calls() is filled while drawing, which
-//   is why capture bypasses the cache.
-// - Raylib only for now. Sokol's render-target passes clear on begin and its
-//   scissor is pipeline state, so a correct port is its own piece of work;
-//   sokol, none and psx render uncached.
+// Tile hash cache after Blick: https://www.youtube.com/watch?v=k7wUI4Fn-3o&t=661s
+// CPU commands, because raylib/macOS OpenGL 4.1 lacks compute/SSBOs.
+// Inside begin/end or default framebuffer, no caller scissor/shader; other FBOs fall back.
+// Premultiplied single-sample real alpha; direct MSAA window loses UI MSAA.
+// Hashes fields, not texture/font pixels: mutation needs invalidate().
+// Custom/shader/blur/background blend/capture/non-finite render whole frame uncached.
+// E2E text registers at collect; capture calls fill at draw, hence bypass.
+// Raylib only: sokol clears targets and scissor is pipeline state.
 
 #include <algorithm>
 #include <array>
@@ -52,9 +24,7 @@ namespace afterhours {
 namespace ui {
 
 struct TileCacheConfig {
-  // Logical pixels. 128 makes 1280x720 sixty tiles: a hovered row repaints
-  // one to four of them, while a full repaint pays sixty scissor flushes
-  // rather than the 240 a 64px grid would. 256 repaints too much per hover.
+  // Logical px; 128 balances hover repaint against scissor flushes.
   int tile_size = 128;
   bool debug_overlay = false;
 };
@@ -227,8 +197,7 @@ inline std::uint64_t hash_primitive(const RenderPrimitive &cmd,
                     d.has_shadow, d.shadow_offset_x, d.shadow_offset_y,
                     d.shadow_color);
     h.real(d.letter_spacing);
-    // An empty font name means "whatever is active", which a tile repaint
-    // cannot know. The collector always resolves a name.
+    // Empty font means active font, unknown during repaint.
     if (!d.font_name || !d.font_name[0] || d.font_size <= 0.f) h.ok = false;
     break;
   }
@@ -371,9 +340,7 @@ inline Vector2Type center_or(float cx, float cy, RectangleType r) {
   return {r.x + r.width * .5f, r.y + r.height * .5f};
 }
 
-// Measured ink, padded for bearings and italic overhang the advance box
-// does not cover, plus stroke and shadow. Only unclipped text pays the
-// measure: a scissor is already a hard bound, and labels carry their own.
+// Ink plus bearings/italic/stroke/shadow; clipped text uses scissor.
 inline RectangleType text_ink(Vector2Type position, Vector2Type size,
                               float font_size, bool has_stroke,
                               float stroke_thickness, bool has_shadow,
@@ -431,10 +398,7 @@ inline RectangleType unclipped_text_units_bounds(const RenderPrimitive &cmd,
   return bounds.value_or(RectangleType{});
 }
 
-// Conservative, pre-clip: two logical pixels of antialiasing slack on
-// shapes, real expansion where a draw grows its rect (outline thickness
-// rings, line width, ring radius, text stroke/shadow). Overestimating
-// repaints a tile; underestimating leaves stale pixels.
+// Conservative: overestimate repaints, underestimate leaves stale pixels.
 inline RectangleType primitive_bounds(
     const RenderPrimitive &cmd, FontManager &fonts,
     const std::optional<std::array<int, 4>> &clip) {
@@ -476,10 +440,7 @@ inline RectangleType primitive_bounds(
     return unclipped_text_units_bounds(cmd, fonts);
   case RenderPrimitiveType::Image: {
     const auto &d = cmd.data.image;
-    // render_image passes the dest size as the texture origin, so the quad
-    // lands a whole dest up and to the left of dest_rect (position_texture
-    // compensates when it builds the command). Rotation still defaults to
-    // dest_rect's centre.
+    // Texture origin shifts quad up-left; rotation defaults to dest centre.
     const RectangleType drawn{d.dest_rect.x - d.dest_rect.width,
                               d.dest_rect.y - d.dest_rect.height,
                               d.dest_rect.width, d.dest_rect.height};
@@ -519,9 +480,7 @@ struct Flattened {
   size_t primitives = 0;
 };
 
-// One pass in paint order, with the buffer's own state rules: a scissor
-// start replaces the active clip, an end clears it, and a blend end returns
-// to Alpha. None of them is a stack in BatchedRenderer either.
+// Paint order; clip/blend are replacements, not stacks.
 inline Flattened flatten(const RenderCommandBuffer &buffer, FontManager &fonts,
                          int width, int height, std::vector<Entry> &entries) {
   Flattened out;
@@ -535,7 +494,6 @@ inline Flattened flatten(const RenderCommandBuffer &buffer, FontManager &fonts,
     const RenderPrimitive &cmd = commands[i];
     switch (cmd.type) {
     case RenderPrimitiveType::ScissorStart: {
-      // Clamped to the surface, which is all of a clip that can paint.
       const std::int64_t left =
           std::clamp<std::int64_t>(cmd.data.scissor.x, 0, width);
       const std::int64_t top =
@@ -581,8 +539,7 @@ inline Flattened flatten(const RenderCommandBuffer &buffer, FontManager &fonts,
     ++out.primitives;
     if (blend_mode != blend::Mode::Alpha &&
         blend_mode != blend::Mode::AlphaPremultiply) {
-      // Additive and multiplied read the background the tile does not have;
-      // custom separate factors are not even in the command.
+      // Background-dependent/custom factors are unavailable.
       out.fallback = TileCacheFallback::BlendMode;
       return out;
     }
@@ -614,8 +571,7 @@ inline Flattened flatten(const RenderCommandBuffer &buffer, FontManager &fonts,
                                     static_cast<float>((*clip)[1]),
                                     static_cast<float>((*clip)[2]),
                                     static_cast<float>((*clip)[3])};
-      // Text is excluded: its clipped bounds are the clip, so containment
-      // would prove nothing about the glyphs.
+      // Clipped text bounds prove nothing about glyph containment.
       if (cmd.type != RenderPrimitiveType::Text &&
           cmd.type != RenderPrimitiveType::TextUnits &&
           bounds.x >= clip_rect.x && bounds.y >= clip_rect.y &&
@@ -631,7 +587,7 @@ inline Flattened flatten(const RenderCommandBuffer &buffer, FontManager &fonts,
   return out;
 }
 
-} // namespace tile_cache_detail
+}
 
 class TileCachedRenderer {
 public:
@@ -703,8 +659,7 @@ public:
     composite();
     if (config.debug_overlay) draw_overlay();
 
-    // Drawing text sets the active font; a fully cached frame must leave the
-    // same one behind for tooltips and debug overlays.
+    // Cached frame must leave active font as drawing would.
     if (flat.last_font) fonts.set_active(flat.last_font);
     std::swap(previous_hashes, current_hashes);
     all_dirty = false;
@@ -812,8 +767,7 @@ private:
       for (int i : bins[static_cast<size_t>(t)]) {
         const tile_cache_detail::Entry &entry =
             entries[static_cast<size_t>(i)];
-        // Clip lazily: the tile scissor alone serves until a primitive's own
-        // clip actually cuts the tile.
+        // Tile scissor suffices until primitive clip cuts it.
         std::array<int, 4> wanted = tile_rect;
         if (entry.clip) {
           const int left = std::max(tile_rect[0], (*entry.clip)[0]);
@@ -830,9 +784,7 @@ private:
           active_scissor = wanted;
         }
         if (active_blend != entry.blend_mode) {
-          // Straight alpha in, premultiplied stored: alpha accumulates as
-          // coverage (One) rather than coverage squared, so compositing
-          // does not multiply translucent UI twice.
+          // Premultiplied storage keeps alpha as coverage, not squared.
           blend::Separate separate;
           if (entry.blend_mode == blend::Mode::AlphaPremultiply)
             separate.src_rgb = blend::Factor::One;
@@ -847,8 +799,7 @@ private:
     set_blend_mode(blend::Mode::Alpha);
     end_texture_mode();
     if (outer_is_render_texture) {
-      // end_texture_mode goes to the default framebuffer; the frame's own
-      // render texture and its logical projection have to come back.
+      // Restore frame render texture and logical projection.
       begin_texture_mode(outer);
       logical_projection(outer.texture.width / scale,
                          outer.texture.height / scale);
@@ -914,5 +865,5 @@ private:
 #endif
 };
 
-} // namespace ui
-} // namespace afterhours
+}
+}

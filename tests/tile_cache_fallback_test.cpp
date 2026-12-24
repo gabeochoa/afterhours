@@ -1,7 +1,4 @@
-// tile_cache_fallback_test.cpp
-// The tile cache is raylib-only. On a backend without it, asking for one must
-// still draw the whole frame, every frame, and say why in stats -- not draw
-// nothing, and not warn once a frame about being unimplemented.
+// Unsupported backend still draws every frame and reports why.
 
 #include "ui_test_harness.h"
 

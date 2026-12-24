@@ -2433,8 +2433,7 @@ struct RenderImm : System<UIContext<InputAction>, FontManager> {
 // then executes them all at once for better batching opportunities
 template <typename InputAction>
 struct RenderBatched : System<UIContext<InputAction>, FontManager> {
-  // Null renders every command every frame, as before. A shared cache keeps
-  // invalidate() and stats() reachable from the app that registered it.
+  // Null is uncached; shared cache keeps invalidate()/stats() reachable.
   std::shared_ptr<TileCachedRenderer> tile_cache;
 
   explicit RenderBatched(std::shared_ptr<TileCachedRenderer> cache = nullptr)
@@ -3236,11 +3235,8 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
     }
   }
 
-  // The two halves of a frame, split so a benchmark (or a host with its own
-  // cache) can time and drive them separately. collect_frame consumes
-  // context.render_cmds and answers whether anything asked for blur, a side
-  // channel the command buffer does not carry. The buffer's arena is the
-  // caller's: reset it before collecting, keep it alive until executed.
+  // collect consumes render_cmds and reports blur side channel.
+  // Caller resets arena first and keeps it alive until execute.
   bool collect_frame(RenderCommandBuffer &buffer,
                      UIContext<InputAction> &context,
                      FontManager &font_manager) {

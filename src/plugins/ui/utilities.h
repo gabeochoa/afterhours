@@ -485,13 +485,8 @@ static void register_batched_render_systems(
     sm.register_render_system(std::make_unique<ui::RenderTooltip<InputAction>>());
 }
 
-/// Batched rendering behind a tile hash cache: unchanged tiles are not
-/// repainted (src/plugins/ui/tile_cache.h has the contract and the fallbacks).
-/// Keep the cache to call invalidate() after mutating a texture or a font
-/// face, and to read stats(). Tooltips and debug overlays stay uncached,
-/// after the cached UI, as they are on the other paths.
-///
-///     auto cache = std::make_shared<ui::TileCachedRenderer>();
+/// Tile-cached batched UI; tile_cache.h has fallbacks. Keep cache for
+/// invalidate()/stats(). Tooltips/debug stay uncached after it.
 ///     ui::register_tile_cached_render_systems<>(systems, cache);
 template<typename InputAction>
 static void register_tile_cached_render_systems(

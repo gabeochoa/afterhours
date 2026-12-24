@@ -1,19 +1,6 @@
-// tile_cache_test.cpp
-// The tile hash cache against the uncached batched renderer, in pixels.
-// A cache bug is a stale tile, so every case renders the same commands both
-// ways and compares the whole surface: static, moved, retexted, translucent,
-// clipped, across tile borders, resized, hidpi, and the fallbacks.
-//
-// RGB tolerance is 3/255 a channel. Tiles store premultiplied 8-bit colour,
-// so a translucent pixel rounds once going in and once coming out; opaque
-// pixels are exact. Anything structural -- a stale tile, a flipped scissor,
-// double alpha -- is off by tens at least.
-//
-// Alpha is compared separately, on purpose. Raylib's default blend applies
-// SrcAlpha to the alpha channel too, so uncached translucent UI punches the
-// render texture's alpha down (a 50% pixel over an opaque clear leaves 191,
-// not 255) and presenting that texture then fades it again. The cache stores
-// real coverage, so its alpha is the correct one and cannot match the bug.
+// Cached versus uncached whole-surface pixels.
+// RGB tolerance 3: premultiplied 8-bit rounds translucent pixels twice.
+// Alpha separate: cache is real coverage, raylib default squares it.
 
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
@@ -183,7 +170,6 @@ TEST(shader_is_uncacheable_before_any_draw) {
 
 TEST(bounds_are_conservative) {
   const auto rotated = flattened([](RenderCommandBuffer &b) {
-    // 100x20 at 90 degrees around its centre is 20x100.
     b.add_rectangle({206, 182, 100, 20}, Color{255, 0, 0, 255}, 0, -1, 90.f);
   });
   CHECK(rotated[0].bounds.width > 18.f && rotated[0].bounds.width < 30.f);
@@ -217,7 +203,6 @@ TEST(bounds_are_conservative) {
   });
   CHECK(ring[0].bounds.x <= 208.f && ring[0].bounds.width >= 96.f);
 
-  // The image quad lands up-left of dest_rect; bounds follow the quad.
   const auto image = flattened([](RenderCommandBuffer &b) {
     TextureType texture{};
     texture.id = 7;
@@ -255,7 +240,7 @@ TEST(moved_element_erases_its_old_tiles) {
   };
   cached(cache, before);
   const auto got = cached(cache, after);
-  // Old tiles and new tiles both have to be dirty, or the card ghosts.
+  // Old and new tiles dirty, or card ghosts.
   CHECK(cache.stats().tiles_changed >= 2);
   CHECK(cache.stats().tiles_changed < cache.stats().tiles_total);
   check_same(uncached(after), got, "moved");
@@ -266,7 +251,6 @@ TEST(text_change_and_tile_borders) {
   const auto make = [](const char *label, Color fill) {
     return [label, fill](RenderCommandBuffer &b) {
       scene(b);
-      // Straddles the vertical and horizontal tile borders at once.
       card(b, 92, 96, 120, 72, fill, label);
     };
   };
@@ -343,7 +327,6 @@ TEST(invalidate_resize_and_hidpi) {
   cached(cache, [](RenderCommandBuffer &b) { scene(b); });
   CHECK(cache.stats().tiles_changed == cache.stats().tiles_total);
 
-  // A smaller surface through the real resize path, then back.
   CHECK(graphics::resize_render_target(384, 256, 1));
   const auto small = [](RenderCommandBuffer &b) {
     card(b, 20, 20, 180, 90, Color{60, 130, 170, 255}, "resized");
@@ -356,7 +339,6 @@ TEST(invalidate_resize_and_hidpi) {
              "resized static");
   CHECK(cache.stats().tiles_changed == 0);
 
-  // Same logical size at twice the device pixels: the talk's hi-res case.
   CHECK(graphics::resize_render_target(WIDTH, HEIGHT, 2));
   CHECK(graphics::render_scale() == 2);
   const auto want = uncached([](RenderCommandBuffer &b) { scene(b); });
@@ -389,7 +371,6 @@ TEST(uncacheable_frames_fall_back_whole) {
   CHECK(cache.stats().fallback == TileCacheFallback::CustomCallback);
   CHECK(callbacks == 1);
   check_same(uncached(custom), got, "custom fallback");
-  // The fallback dirtied the cache, so the next plain frame repaints all.
   cached(cache, [](RenderCommandBuffer &b) { scene(b); });
   CHECK(cache.stats().tiles_changed == cache.stats().tiles_total);
 
@@ -450,7 +431,6 @@ TEST(every_primitive_kind) {
       b.add_rounded_rectangle_outline({390, 36, 90, 60},
                                       Color{255, 200, 160, 255}, .4f, 8,
                                       std::bitset<4>(0b1010), 0, -1, 4.f);
-      // Dest is a size past the quad, as the collector builds it.
       b.add_image({150 + shift, 210, 72, 72}, {0, 0, 32, 32}, texture,
                   Color{255, 255, 255, 230}, 0);
       b.add_nine_slice({190, 140, 120, 80}, texture, 8, 8, 8, 8,
@@ -503,7 +483,7 @@ TEST(real_ui_through_begin_frame) {
     graphics::begin_frame();
     graphics::clear_background(BACKGROUND);
     renderer.for_each_with_derived(h.root(), h.context(), test_fonts(), 0.f);
-    // Drawing after the UI proves the frame target was restored.
+    // Proves frame target restored.
     draw_rectangle({WIDTH - 18.f, HEIGHT - 18.f, 12.f, 12.f},
                    Color{255, 0, 255, 255});
     graphics::end_frame();

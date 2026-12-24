@@ -1,29 +1,8 @@
-// tile_cache_benchmark.cpp
-// What a tile hash cache is worth, measured through the real UI: every frame
-// rebuilds the elements with imm, lays them out, collects them with
-// RenderBatched, then executes. Build, collect and execute are timed apart
-// because the cache only removes the last one, and a benchmark that only
-// showed execute would be advertising.
-//
-// Scenes are labelled, bordered, rounded elements over a full-surface panel,
-// on screen at every count (cells shrink; nothing is culled for free). Cases
-// toggle fills between frames (the 10% scattered, not one lucky column), so
-// every measured changed frame really does
-// change against the previous one. Execute is submit (batch flushed) and
-// submit+glFinish. Nothing is presented and no vsync flag is set, so windowed
-// and headless differ only in the GL context. Numbers are best-of-reps, with
-// the execute median beside it: a scissor flush is a GPU stall, so on a
-// shared machine the median mostly measures other people's work.
-//
+// Real imm build/collect/execute timed apart; cache removes only execute.
+// On-screen scenes toggle scattered fills; submit and submit+glFinish, best+median.
 //   make -C tests tile-cache-benchmark
 //   ./output/tile_cache_benchmark mode=windowed counts=100,500,1500
-//   ./output/tile_cache_benchmark mode=headless counts=500 scale=2
-//   ./output/tile_cache_benchmark mode=headless shot=/tmp/tile-cache.png
-//
-// 1500 is the largest scene because 2000 labelled elements are 10,001
-// commands and segfault the 2 MB render arena in uncached collect on main
-// (ArenaVector::grow does not check the allocation). That cap is the
-// library's, not the cache's, and this benchmark stays inside it.
+// Cap 1500: 2000 segfaults unchecked 2 MB render arena on main.
 
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
@@ -138,7 +117,6 @@ struct Bench {
     h.layout_only(false, {width, height});
   }
 
-  // A dashboard for the screenshot, through the same imm path.
   void build_dashboard(bool changed) {
     h.begin_frame();
     const auto panel = [&](int id, float x, float y, float w, float hgt,
@@ -259,8 +237,7 @@ int main(int argc, char **argv) {
   }
 
   for (int count : counts) {
-    // Prime entities, measure memos and the font atlas before any case is
-    // timed, so the first case does not pay for the scene existing.
+    // Prime entities/memos/atlas before timing.
     for (int i = 0; i < 3; ++i) {
       bench.build(count, Case::Uncached, i % 2 == 0);
       graphics::begin_frame();
@@ -275,9 +252,7 @@ int main(int argc, char **argv) {
       glFinish();
       graphics::end_frame();
     }
-    // Cases interleave a frame at a time: a scissor flush stalls on the GPU
-    // process, whose mood drifts over seconds, and running one case to
-    // completion would hand that drift to whichever case ran then.
+    // Interleave cases so GPU drift cannot favour one.
     struct Run {
       Case c;
       std::shared_ptr<TileCachedRenderer> cache;
