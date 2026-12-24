@@ -1,26 +1,7 @@
 #pragma once
 
-// A nonactivating floating panel: a second surface the library draws
-// into, with its own size, backing scale and input queue, that joins
-// other apps' spaces and stays up while the reader works elsewhere.
-//
-// This is the first step of a second window, and docs/second_window.md
-// says which step and what the rest costs. The short version: sokol_app
-// is a single-window library and the UI plugin keeps one collection and
-// one context, so a torn-off tab needs the window globals, the input
-// state and the UI root all made per-window. A panel needs none of that
-// to be real. It owns an offscreen target the ordinary drawing calls
-// render into and presents it in a window of its own, so a Catch Up or
-// a Live Agents surface can float beside another app today, and the
-// per-window work lands behind an interface that already has a caller.
-//
-// What it is not: a second UI root. Drawing is the drawing helpers, and
-// input is a queue the app reads, because the UI systems lay out one
-// tree against one screen size and one pointer. Saying otherwise would
-// be a panel that looks finished and eats the main window's clicks.
-//
-// macOS on sokol today. Elsewhere open() returns nothing and supported()
-// says so, rather than a panel that never appears.
+// A nonactivating panel, not a second UI root: drawing helpers in, an
+// input queue out. docs/second_window.md prices the rest.
 
 #include <algorithm>
 #include <cstdint>
@@ -37,9 +18,7 @@
 namespace afterhours {
 
 #if defined(AFTER_HOURS_SOKOL)
-// Defined in the sokol drawing helpers, which a caller drawing into the
-// panel includes anyway. Declared rather than included so this header
-// stays a window and not the whole backend.
+// From the sokol drawing helpers; declared here, not included.
 graphics::RenderTextureType load_render_texture(int width, int height);
 void unload_render_texture(graphics::RenderTextureType &rt);
 void begin_texture_mode(graphics::RenderTextureType &rt);
@@ -63,14 +42,8 @@ struct Config {
   int y = -1;
   bool resizable = true;
   bool closable = true;
-  // A nonactivating panel can still be the key window, which is how a
-  // palette takes typing without bringing its app forward. Off by
-  // default: a status panel that steals the keyboard when it appears is
-  // worse than no panel.
-  bool takes_keyboard = false;
+  bool takes_keyboard = false; // a palette asks; a status panel shouldn't
   bool always_on_top = true;
-  // Join every space, including another app's full screen. The reason
-  // this exists rather than a popover drawn in the window.
   bool joins_all_spaces = true;
 };
 
@@ -110,8 +83,6 @@ inline bool supported() {
 #endif
 }
 
-// The bridge enum is this one, offset. Pinned so adding a kind to one
-// side alone is a compile error rather than a scroll that closes a panel.
 static_assert(static_cast<int>(EventKind::FocusLost) ==
               AH_PANEL_FOCUS_LOST - AH_PANEL_MOUSE_MOVED);
 
@@ -136,9 +107,6 @@ public:
   }
   ~FloatingPanel() { close(); }
 
-  // Nothing where there is no implementation, and nothing where there is
-  // no window server: a headless capture run that asks for a panel
-  // should find out here, not at the first present.
   static std::optional<FloatingPanel> open(const Config &config) {
 #ifdef AFTERHOURS_FLOATING_PANEL_LIVE
     if (config.width <= 0 || config.height <= 0) {
@@ -216,9 +184,6 @@ public:
 #endif
   }
 
-  // Everything the panel was handed since the last call, oldest first.
-  // A queue rather than callbacks: the app reads it where it reads the
-  // main window's input, and a press between frames is not lost.
   std::vector<Event> poll_events() {
     std::vector<Event> out;
 #ifdef AFTERHOURS_FLOATING_PANEL_LIVE
@@ -249,12 +214,8 @@ public:
     return out;
   }
 
-  // Starts a frame in the panel's own target, at its backing scale, and
-  // says the logical size to draw in. Draw it outside the main window's
-  // pass -- before begin_drawing or after end_drawing -- because a
-  // texture pass ends the pass it finds and nothing puts the swapchain
-  // back. That is a sokol pass rule, not a panel one, and it is the same
-  // rule an offscreen capture already lives by.
+  // Draw outside the main window's pass: a texture pass ends the pass it
+  // finds, and nothing puts the swapchain back.
   std::optional<std::pair<int, int>> begin() {
 #ifdef AFTERHOURS_FLOATING_PANEL_LIVE
     if (!panel_ || drawing_)
@@ -283,9 +244,7 @@ public:
 #endif
   }
 
-  // Ends the frame and puts it on the panel. False when the drawable
-  // could not be had, which happens while a panel is off screen; the
-  // next frame tries again and nothing is queued in between.
+  // False while off screen, when there's no drawable; retry next frame.
   bool end_and_present() {
 #ifdef AFTERHOURS_FLOATING_PANEL_LIVE
     if (!panel_ || !drawing_)
@@ -301,7 +260,6 @@ public:
 #endif
   }
 
-  // The target the last frame went into, for a capture or a readback.
   const graphics::RenderTextureType &target() const { return target_; }
 
   void close() {
@@ -313,8 +271,6 @@ public:
     if (target_.color_img_id)
       unload_render_texture(target_);
     target_ = {};
-#endif
-#ifdef AFTERHOURS_FLOATING_PANEL_LIVE
     if (panel_)
       ah_panel_close(panel_);
 #endif

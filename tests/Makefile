@@ -829,7 +829,7 @@ $(OUT)/text_effects_pixel_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CUR
 $(OUT)/sokol_geometry_test: ../src/backends/sokol/drawing_helpers.h
 $(OUT)/floating_panel_test: ../examples/web/sokol_impl.cc
 $(OUT)/floating_panel_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
-$(OUT)/floating_panel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS) -framework ImageIO -framework UniformTypeIdentifiers
+$(OUT)/floating_panel_test: LDFLAGS_T += $(SOKOL_FRAMEWORKS)
 $(OUT)/floating_panel_test: ../src/plugins/floating_panel.h ../src/plugins/floating_panel_bridge.h ../src/backends/sokol/floating_panel_macos.h
 $(OUT)/sokol_raw_draw_test: ../examples/web/sokol_impl.cc
 $(OUT)/sokol_raw_draw_test: CXXFLAGS_T += -DAFTER_HOURS_USE_SOKOL -x objective-c++ -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"

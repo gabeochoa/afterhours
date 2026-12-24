@@ -1882,10 +1882,8 @@ inline bool capture_render_texture(const graphics::RenderTextureType &rt,
 }
 
 namespace graphics::metal_detail {
-// Sokol pass work reaches the GPU at sg_commit, and sg_commit with no
-// pass behind it asserts on a command buffer that does not exist. One
-// place knows whether there is anything pending, so a readback, a
-// capture and a panel present cannot each decide differently.
+// Sokol asserts on a commit with no command buffer, so commit only
+// when a pass actually reached it.
 inline void commit_pending_frame() {
   if (!g_pass_active && g_frame_dirty) {
     sg_commit();

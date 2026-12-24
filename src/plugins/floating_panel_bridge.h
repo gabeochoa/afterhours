@@ -1,13 +1,7 @@
 #pragma once
 
-// The C seam between floating_panel.h and the platform unit that owns
-// the window. Light on purpose: the macOS side is included by the sokol
-// implementation unit, which must not be handed the graphics headers to
-// make a panel, and the public side must not be handed AppKit.
-//
-// Everything through here is logical points with y down from the top of
-// the content, which is what the drawing code speaks. The platform
-// converts at its own edge.
+// Light C seam, so the platform unit doesn't get the graphics headers and
+// the public side doesn't get AppKit. Logical points, y down, throughout.
 
 #include <cstdint>
 
@@ -74,22 +68,16 @@ struct AhPanelGeometry {
 
 extern "C" {
 
-// Null when there is no window server to make a panel on.
 void *ah_panel_open(const AhPanelConfig *config);
 void ah_panel_close(void *panel); // also frees it
 void ah_panel_set_visible(void *panel, bool visible);
 void ah_panel_set_title(void *panel, const char *title);
 void ah_panel_resize(void *panel, int width, int height);
 AhPanelGeometry ah_panel_geometry(void *panel);
-// Drains up to capacity events, oldest first. Returns how many.
 int ah_panel_poll(void *panel, AhPanelEvent *out, int capacity);
-// Puts a sokol image on the panel, blitting into the layer's drawable
-// on sokol's own queue. The caller commits sokol first: the pass that
-// drew it has not reached the GPU until then.
+// The caller commits sokol first, or the pass hasn't reached the GPU.
 bool ah_panel_present(void *panel, std::uint32_t sokol_image_id, int width,
                       int height);
-// The native window, for an app that has to ask the platform something
-// this header does not know about. NSWindow* on macOS.
 void *ah_panel_native_window(void *panel);
 
 } // extern "C"

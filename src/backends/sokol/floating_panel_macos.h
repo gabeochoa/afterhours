@@ -1,17 +1,6 @@
 #pragma once
 
-// The macOS half of floating_panel.h: an NSPanel that does not activate
-// its app, a CAMetalLayer the library's offscreen target is blitted
-// into, and a queue of everything the panel was handed.
-//
-// Included by capture_impl.h, the sokol implementation unit, for the
-// same reason the capture and window code is: it is the one unit a sokol
-// game compiles as Objective-C++.
-//
-// Nothing here knows about the UI plugin, and nothing here touches
-// sokol_app's window. The panel is a surface and a queue; making the UI
-// systems lay out a second tree into it is the work docs/second_window.md
-// prices, and it does not start by pretending this file did it.
+// Included by capture_impl.h, the one sokol unit compiled as Objective-C++.
 
 #if defined(__APPLE__) && defined(AFTER_HOURS_USE_METAL)
 
@@ -34,10 +23,7 @@ struct AhPanelState {
   bool takes_keyboard = false;
 
   void push(AhPanelEvent event) {
-    // A panel nobody polls -- hidden behind a modal, an app that stopped
-    // drawing it -- must not grow a queue of mouse moves for an hour.
-    // Moves are the flood and the least interesting, so they are what
-    // goes; a press is never dropped to keep a hover.
+    // Moves go first when nobody polls; a press is never dropped for a hover.
     if (events.size() >= 512) {
       const auto move = std::find_if(events.begin(), events.end(),
                                      [](const AhPanelEvent &e) {
@@ -65,9 +51,6 @@ static std::uint32_t ah_panel_modifiers(NSEventModifierFlags flags) {
   return out;
 }
 
-// Nonactivating is the whole point, and AppKit still asks: a panel that
-// takes the keyboard has to say it can be key, and no panel is ever the
-// main window of an app it is floating beside.
 @interface AhFloatingPanel : NSPanel {
  @public
   BOOL takesKeyboard;
@@ -91,8 +74,6 @@ static std::uint32_t ah_panel_modifiers(NSEventModifierFlags flags) {
 
 @implementation AhPanelView
 
-// Y down from the top, like every rect the library draws. Converted
-// here once rather than in each event.
 - (BOOL)isFlipped {
   return YES;
 }
@@ -100,15 +81,11 @@ static std::uint32_t ah_panel_modifiers(NSEventModifierFlags flags) {
   return YES;
 }
 - (BOOL)acceptsFirstMouse:(NSEvent *)event {
-  (void)event;
-  // The press that finds the panel is a press on the panel. Without
-  // this the first click on a floating surface only raises it, which for
-  // a panel that never activates its app is every click after any other.
+  (void)event; // or the first click only raises a panel that never activates
   return YES;
 }
 - (CALayer *)makeBackingLayer {
   CAMetalLayer *layer = [CAMetalLayer layer];
-  // Blitted into, not rendered into by a pass of its own.
   layer.framebufferOnly = NO;
   layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
   return layer;
@@ -176,8 +153,6 @@ static std::uint32_t ah_panel_modifiers(NSEventModifierFlags flags) {
   if (!state)
     return;
   AhPanelEvent out = [self eventFor:e kind:AH_PANEL_SCROLL];
-  // Points, with a wheel notch already the points AppKit says it is, so
-  // the app does not need to know which device it was.
   out.dx = static_cast<float>([e scrollingDeltaX]);
   out.dy = static_cast<float>([e scrollingDeltaY]);
   state->push(out);
@@ -189,8 +164,7 @@ static std::uint32_t ah_panel_modifiers(NSEventModifierFlags flags) {
   out.kind = kind;
   out.key_code = [e keyCode];
   out.modifiers = ah_panel_modifiers([e modifierFlags]);
-  // Text is what the key typed, and a chord typed nothing. Control
-  // characters are the key code's business too.
+  // A chord typed nothing; control characters belong to the key code.
   if (!(out.modifiers & (AH_PANEL_COMMAND | AH_PANEL_CONTROL))) {
     NSString *characters = [e characters];
     if ([characters length] && [characters characterAtIndex:0] >= 0x20 &&
@@ -220,9 +194,7 @@ static std::uint32_t ah_panel_modifiers(NSEventModifierFlags flags) {
   }
 }
 
-// The reader closing a panel is an event, not a destruction. The app
-// owns the object and may show it again; AppKit releasing it under a
-// C++ handle is how a close button becomes a crash.
+// Closing is an event, not destruction; the app may show it again.
 - (BOOL)windowShouldClose:(NSWindow *)window {
   if (state) {
     state->open = false;
@@ -310,7 +282,6 @@ void *ah_panel_open(const AhPanelConfig *config) {
   const NSSize frame = [panel frame].size;
   NSPoint origin;
   if (config->x >= 0 && config->y >= 0) {
-    // Given y down from the top of the screen, as drawn.
     origin = NSMakePoint([screen frame].origin.x + config->x,
                          NSMaxY([screen frame]) - config->y - frame.height);
   } else {
@@ -396,10 +367,7 @@ bool ah_panel_present(void *handle, std::uint32_t sokol_image_id, int width,
   auto *state = static_cast<AhPanelState *>(handle);
   if (!state || !sokol_image_id || width <= 0 || height <= 0 || !sg_isvalid())
     return false;
-  // The caller has committed sokol: the pass that drew the panel reaches
-  // the GPU at commit, and the blit below is on sokol's queue behind it.
-  // Committing here again would be a commit with no command buffer,
-  // which sokol asserts on rather than ignores.
+  // The caller committed sokol already; committing again would assert.
   const sg_mtl_image_info info = sg_mtl_query_image_info({sokol_image_id});
   id<MTLTexture> source = (__bridge id<MTLTexture>)info.tex[info.active_slot];
   CAMetalLayer *layer = (CAMetalLayer *)[state->view layer];

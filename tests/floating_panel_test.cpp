@@ -1,16 +1,6 @@
-// floating_panel_test.cpp
-// A real nonactivating panel on a real window server: its own target at
-// its own backing scale, its own input queue, and the main surface
-// unharmed by drawing it. Sokol itself is headless here, which is the
-// interesting half -- there is no sokol_app window at all, and the panel
-// still appears, because it never was sokol_app's.
-//
-// With --png <path> it photographs the panel window itself,
-// chrome and all, and falls back to the target
-// it presented where the window server refuses. That is the screenshot
-// in the pull request.
-//
-// It skips where there is no GPU or no window server. macOS only.
+// Opens real panels on a real window server (sokol stays headless), so
+// don't run it on a shared desktop. Skips with no GPU or window server;
+// --png <path> also photographs the panel.
 
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) &&    \
     !defined(AFTER_HOURS_USE_SOKOL)
@@ -23,8 +13,6 @@
 
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
-#import <ImageIO/ImageIO.h>
-#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -104,11 +92,7 @@ static void scene(int w, int h) {
 }
 
 static bool write_window_png(NSWindow *window, const char *path) {
-  // CGWindowListCreateImage was obsoleted in macOS 15 and
-  // ScreenCaptureKit is an async permission flow, which is a lot of
-  // machinery for a screenshot. screencapture by window id is the same
-  // picture, and where the machine refuses it the target is written
-  // instead and the test says which.
+  // ScreenCaptureKit is an async permission flow; this is one command.
   const std::string command = "/usr/sbin/screencapture -x -o -l " +
                               std::to_string([window windowNumber]) + " '" +
                               path + "' 2>/dev/null";
@@ -174,8 +158,6 @@ int main(int argc, char **argv) {
   std::printf("  panel %dx%d at %.1f, main surface 320x200\n", panel->width(),
               panel->height(), static_cast<double>(panel->backing_scale()));
 
-  // Draw and present, then read the target back: the pixels are the
-  // scene's, at the panel's size rather than the main surface's.
   const auto size = panel->begin();
   check(size && size->first == 380 && size->second == 460,
         "begin says the logical size to draw in");
@@ -196,8 +178,6 @@ int main(int argc, char **argv) {
     check(green > 20, "the status dot drew");
   }
 
-  // The main surface is still its own: a panel pass between frames does
-  // not take the swapchain, the size or the next frame with it.
   g::begin_drawing();
   afterhours::draw_rectangle(RectangleType{0, 0, 320, 200},
                              Color{200, 40, 40, 255});
@@ -208,8 +188,6 @@ int main(int argc, char **argv) {
             main_pixels->pixels[0] > 150 && main_pixels->pixels[1] < 90,
         "the main surface drew its own frame afterwards");
 
-  // Input, handed to the view the way AppKit hands it, read back as a
-  // queue in logical points with y down.
   (void)panel->poll_events();
   NSView *view = [window contentView];
   const NSPoint at = [view convertPoint:NSMakePoint(40, 50) toView:nil];
@@ -267,7 +245,6 @@ int main(int argc, char **argv) {
   }
   check(panel->poll_events().empty(), "the queue drains");
 
-  // Resize is an event and a new target, not a stretched old one.
   panel->resize(420, 320);
   pump(0.1);
   events = panel->poll_events();
@@ -283,7 +260,6 @@ int main(int argc, char **argv) {
   check(panel->end_and_present(), "presented at the new size");
   pump();
 
-  // Back to the photographed size, and a keyboard panel beside it.
   panel->resize(380, 460);
   pump(0.1);
   if (const auto again = panel->begin()) {
@@ -306,7 +282,6 @@ int main(int argc, char **argv) {
     }
   }
 
-  // The reader closing it is an event; the object survives to be shown.
   (void)panel->poll_events();
   [[window delegate] windowShouldClose:window];
   events = panel->poll_events();
