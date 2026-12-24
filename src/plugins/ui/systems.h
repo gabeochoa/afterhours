@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bit>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -31,36 +32,10 @@ namespace afterhours {
 
 namespace ui {
 
-// ---- Which optional passes this frame actually needs ----------------------
-//
-// The post-build bridge runs about twenty-five passes and merges after each
-// one. A plain screen of buttons needs almost none of the optional ones,
-// but it still paid for their candidate lists, and for two full scans
-// hiding inside once() where the membership cache could not help: the
-// drag-group query ran on every frame including idle ones, and input
-// exclusivity is a tag, so its candidate list was every UIComponent.
-//
-// mailboy asked for a bitmask from the build pass. That snapshot is the one
-// spelling that isn't safe here, because the build isn't the whole story:
-//
-//   - a widget nothing built keeps its entity for ui_retire_grace_frames,
-//     and several passes still act on it (scroll sync doesn't check
-//     was_rendered_to_screen, an open dropdown still closes on an outside
-//     click, a drag in flight keeps firing);
-//   - callbacks run between passes, so a click handler can add the very
-//     component a later pass looks for;
-//   - some passes carry state across frames in once() -- the dropdown
-//     closer's previous mouse button, exclusivity's gates from last frame
-//     -- and skipping one wholesale loses an edge.
-//
-// So each gated pass asks the collection itself, immediately before it
-// runs, through the same membership lists its iteration would have walked.
-// Reading a fresh list is a stamp check; reading a stale one rebuilds the
-// list the pass was about to rebuild anyway. Cleanup-marked entities stay
-// in those lists, which makes every answer conservative in the safe
-// direction. The bridge already calls should_run() through
-// advance_lifecycle(), so no runner change was needed, and
-// merge_entity_arrays() already early-outs on an empty temp list.
+// No build-pass snapshot: retirement grace, callbacks between passes, and
+// cross-frame pass state all make one unsafe. Each gated pass asks the
+// collection immediately before running, through the list it would iterate;
+// cleanup-marked entities make every answer conservative.
 enum class UIFeature : unsigned {
   Scroll = 1u << 0,
   Dropdown = 1u << 1,
@@ -74,14 +49,10 @@ using UIFeatureMask = unsigned;
 inline constexpr int UI_FEATURE_COUNT = 7;
 
 inline int ui_feature_index(UIFeature feature) {
-  int index = 0;
-  while ((static_cast<unsigned>(feature) >> index) > 1u)
-    ++index;
-  return index;
+  return std::countr_zero(static_cast<unsigned>(feature));
 }
 
-// One feature, read from the list the pass would iterate. Not the whole
-// mask: a pass should pay for its own question, not six others.
+// One feature only; a pass pays for its own question.
 inline bool ui_feature_present(UIFeature feature) {
   const auto &coll = UICollectionHolder::get().collection;
   const auto has = [&coll]<typename C> {
@@ -104,8 +75,7 @@ inline bool ui_feature_present(UIFeature feature) {
   return true;
 }
 
-// The whole mask, for a profiler, a debug overlay, or a test that wants to
-// say what a screen uses. The passes themselves don't snapshot it.
+// For profilers and tests; passes do not snapshot it.
 inline UIFeatureMask ui_features_present() {
   UIFeatureMask mask = 0;
   for (int i = 0; i < UI_FEATURE_COUNT; ++i) {
@@ -116,9 +86,7 @@ inline UIFeatureMask ui_features_present() {
   return mask;
 }
 
-// Counted rather than claimed. A pass decision is cheap to count and it's
-// the number a test can assert without flaking on a loaded CI box, where a
-// timing assertion would.
+// Counts tests can assert without CI timing flakes.
 struct UIPassGateStats {
   std::size_t ran[UI_FEATURE_COUNT]{};
   std::size_t skipped[UI_FEATURE_COUNT]{};
@@ -139,8 +107,7 @@ inline UIPassGateStats &ui_pass_gate_stats() {
   return stats;
 }
 
-// `needed` is the feature OR whatever state outlives it, decided by the
-// pass that owns that state.
+// needed includes whatever state outlives the feature.
 inline bool gate_ui_pass(UIFeature feature, bool needed) {
   auto &stats = ui_pass_gate_stats();
   (needed ? stats.ran : stats.skipped)[ui_feature_index(feature)]++;
@@ -991,9 +958,7 @@ template <typename InputAction>
 struct ResolveHitTarget : SystemWithUIContext<> {
   UIContext<InputAction> *context = nullptr;
 
-  // once() walks the tree itself and for_each_with below is empty, so the
-  // per-entity pass copied every UIComponent into a candidate list in
-  // order to do nothing with each one.
+  // once() walks the tree; iterating UIComponents would do nothing each.
   bool should_iterate() const override { return false; }
 
   virtual void once(float) override {
@@ -1187,8 +1152,7 @@ struct InputExclusivitySystem
   std::vector<std::string> active_gates;
 
   bool should_run(float) override {
-    // once() removes last frame's gates, so the pass still has to run on
-    // the first frame nothing is exclusive any more.
+    // Run once more to remove last frame's gates.
     return gate_ui_pass(UIFeature::InputExclusivity,
                         !active_gates.empty() ||
                             ui_feature_present(UIFeature::InputExclusivity));
@@ -1264,10 +1228,7 @@ struct CloseDropdownOnClickOutside : System<HasDropdownState, UIComponent> {
   bool should_run(float) override {
     if (gate_ui_pass(UIFeature::Dropdown))
       return true;
-    // The edge is the state that outlives the feature. A dropdown built
-    // while the button is already down has to see that press when the
-    // button comes up, or it stays open through the outside click that
-    // should have closed it.
+    // Keep the mouse edge, or a dropdown built button-down stays open.
     if (auto *ctx = EntityHelper::get_singleton_cmp<UIContext<InputAction>>())
       prev_mouse_down = ctx->mouse.left_down;
     return false;
@@ -1343,8 +1304,6 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
 
 template <typename InputAction>
 struct DispatchShortcuts : System<UIContext<InputAction>> {
-  // dispatch_focused_shortcut walks the focus chain looking for
-  // HasShortcuts; with none anywhere it can only come back empty.
   bool should_run(float) override {
     return gate_ui_pass(UIFeature::Shortcuts);
   }
@@ -1474,8 +1433,7 @@ struct HandleTrayNavigation : SystemWithUIContext<ui::HasTray> {
 
 template <typename InputAction>
 struct HandleDrags : SystemWithUIContext<ui::HasDragListener> {
-  // A drag in flight is not a reason to run without listeners: active_id
-  // pointing at an entity whose listener went away matches nothing.
+  // A drag whose listener went away matches nothing.
   bool should_run(float) override {
     return gate_ui_pass(UIFeature::DragListeners);
   }
@@ -2211,9 +2169,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
   bool should_iterate() const override { return false; }
 
   bool should_run(float) override {
-    // Armed or dragging runs whatever the tags say now: releasing,
-    // cancelling and cleaning up the overlay are this pass's job, and a
-    // group that stopped being built mid-drag must not strand them.
+    // Armed or dragging runs whatever tags say, so cleanup is not stranded.
     const auto *state = EntityHelper::get_singleton_cmp<DragGroupState>();
     return gate_ui_pass(UIFeature::DragGroups,
                         state && (state->dragging || state->armed ||
@@ -2332,10 +2288,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     // because newly created entities aren't in the slot map until the next
     // merge, making them invisible to getEntityForID at render time.
 
-    // --- Query all drag groups, but only once something needs them ---
-    // This used to run at the top, ahead of every early return below, so an
-    // idle screen with a drag group somewhere in it scanned every
-    // UIComponent through a filter chain each frame to learn nothing.
+    // Queried lazily: idle screens do not scan every UIComponent.
     std::optional<RefEntities> groups_cache;
     const auto groups = [&]() -> const RefEntities & {
       if (!groups_cache)
@@ -2658,8 +2611,7 @@ struct SyncScrollViews : System<HasScrollView> {
   bool should_run(float) override {
     if (gate_ui_pass(UIFeature::Scroll))
       return true;
-    // once() would have cleared these. Holding references to views that
-    // no longer exist until some later frame is not a state worth keeping.
+    // once() would have cleared references to views that no longer exist.
     drivers.clear();
     members.clear();
     return false;
@@ -2708,8 +2660,7 @@ struct SyncScrollViews : System<HasScrollView> {
 
 template <typename InputAction>
 struct HandleScrollInput : SystemWithUIContext<HasScrollView> {
-  // Scroll momentum lives on the view, so a gliding view is a present
-  // view; easing can't be stranded by this gate.
+  // Momentum lives on the view, so gliding cannot be stranded.
   bool should_run(float) override { return gate_ui_pass(UIFeature::Scroll); }
   UIContext<InputAction> *context;
 

@@ -101,11 +101,7 @@ template <typename T>
   return component_generation(components::get_type_id<T>());
 }
 
-// The tag counterpart. Tags had no membership cache at all, so a pass
-// gated on a tag (UI input exclusivity, drag groups) could only find its
-// entities by scanning everything carrying a UIComponent. Only an actual
-// change bumps the generation: UI init toggles DrawOnly on every widget
-// every frame, and a bump per call would rebuild the list every frame too.
+// Only an actual tag change bumps this; UI init toggles tags every frame.
 inline std::array<std::atomic<std::size_t>, AFTER_HOURS_MAX_ENTITY_TAGS>
     TAG_MUTATION_GENS{};
 inline void note_tag_mutation(TagId id) {

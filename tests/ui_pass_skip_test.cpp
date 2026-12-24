@@ -1,17 +1,4 @@
-// ui_pass_skip_test.cpp
-// The optional UI passes skip a screen that doesn't use them, and a screen
-// that starts using one mid-run gets it in that same frame.
-//
-// Everything here goes through ui::setup_with_resolution() and
-// SystemManager::run(), because the thing under test is which passes the
-// bridge decides to run. Calling a system directly would bypass the gate
-// and prove nothing. Counts are asserted, timings aren't: a timing
-// threshold on a loaded CI box is a flake with extra steps.
-//
-// The mouse and the last action are scripted from inside the build system,
-// which runs after BeginUIContextManager has read the real backend and
-// before the post-build bridge runs. That's the same place a game's own
-// input lands.
+// Through setup and SystemManager::run(): direct calls would bypass the gate. Counts, not timings.
 
 #define FMT_HEADER_ONLY
 #include <fmt/format.h>
@@ -44,7 +31,6 @@ static void check(bool cond, const char *expr, int line) {
 namespace {
 
 struct Script {
-  // Which optional widget the screen builds this frame.
   std::string scene = "plain";
   float mouse_x = -10.f, mouse_y = -10.f;
   bool down = false, just_pressed = false, just_released = false;
@@ -52,7 +38,6 @@ struct Script {
   DefaultAction action = DefaultAction::None;
   bool focus_scene_widget = false;
 
-  // What the build saw, for the assertions.
   EntityID widget_id = -1;
   EntityID second_id = -1;
   EntityID callback_target_id = -1;
@@ -77,8 +62,6 @@ struct BuildUI : System<DefaultUIContext> {
     ctx.mouse.press_moved = g.press_moved;
     ctx.mouse.moved_this_frame = g.press_moved;
 
-    // A plain screen under everything: buttons and labels, no optional
-    // feature anywhere in it.
     for (int i = 0; i < 10; ++i) {
       button(ctx, mk(entity, 100 + i),
              ComponentConfig{}
@@ -135,9 +118,7 @@ struct BuildUI : System<DefaultUIContext> {
               .with_absolute_position(20, 20));
       g.widget_id = result.id();
     } else if (g.scene == "raw_dropdown") {
-      // HasDropdownState without imm dropdown()'s own outside-press
-      // handling, so CloseDropdownOnClickOutside is the only thing that can
-      // close it.
+      // No imm outside-press handling, so only the pass can close it.
       auto d = div(ctx, mk(entity, 0),
                    ComponentConfig{}
                        .with_size({pixels(200), pixels(40)})
@@ -178,9 +159,7 @@ struct BuildUI : System<DefaultUIContext> {
         div(ctx, mk(group.ent(), i),
             ComponentConfig{}.with_size({pixels(200), pixels(50)}));
     } else if (g.scene == "callback_scroll") {
-      // The feature doesn't exist when the layout passes run. A click
-      // handler creates it, and the scroll passes after HandleClicks have
-      // to see it -- this is the case a build-pass snapshot gets wrong.
+      // Created by a click; a build snapshot gets this wrong.
       auto target = div(ctx, mk(entity, 0),
                         ComponentConfig{}
                             .with_size({pixels(200), pixels(80)})
@@ -218,8 +197,6 @@ void frame(float x = -10.f, float y = -10.f, bool down = false,
   g.action = DefaultAction::None;
 }
 
-// Stop building the scene and wait out the retirement grace, so the next
-// scene starts from a screen that really doesn't have the feature.
 void retire_scene() {
   g.scene = "plain";
   g.focus_scene_widget = false;
@@ -243,7 +220,6 @@ int main() {
   ui::setup_with_resolution<>(systems, {800, 600},
                               std::make_unique<BuildUI>());
 
-  // --- A plain screen skips every optional pass ---------------------------
   frame();
   frame();
   clear_stats();
@@ -256,16 +232,10 @@ int main() {
          candidates, ui_features_present());
   CHECK(ui_features_present() == 0);
   CHECK(ui_pass_gate_stats().total_ran() == 0);
-  // Measure, dropdown options and drag-group pre-layout in the layout half;
-  // shortcuts, exclusivity, scrollbar drag, tray, scroll input, scroll
-  // sync, dropdown close, drags and drag groups after it.
   CHECK(ui_pass_gate_stats().total_skipped() == 12);
   CHECK(skipped(UIFeature::Scroll) == 4);
   CHECK(skipped(UIFeature::Dropdown) == 2);
   CHECK(skipped(UIFeature::DragGroups) == 2);
-  // The candidate lists that are left are the passes a plain screen needs:
-  // three UIComponent walks, the clicks, and the layout root. Exclusivity
-  // and hit resolution used to add two more full UIComponent copies.
   {
     std::size_t ui_components = 0, clicks = 0;
     for (auto &e : UICollectionHolder::get().collection.get_entities()) {
@@ -277,7 +247,6 @@ int main() {
     CHECK(candidates == 3 * ui_components + clicks + 1);
   }
 
-  // --- Scroll appears mid-run, glides, syncs, and outlives the build -----
   g.scene = "scroll";
   clear_stats();
   frame();
@@ -290,7 +259,6 @@ int main() {
   if (view && follower) {
     auto &scroll = view->get<HasScrollView>();
     CHECK(scroll.content_size.y > scroll.viewport_or_zero().y);
-    // Momentum: the target moves, the offset eases toward it over frames.
     scroll.scroll_target.y = 120.f;
     frame();
     const float after_one = view->get<HasScrollView>().scroll_offset.y;
@@ -300,10 +268,7 @@ int main() {
     CHECK(after_two > after_one);
     CHECK(follower->get<HasScrollView>().scroll_target.y == 120.f);
 
-    // Nothing builds the views now, but their entities are inside the
-    // retirement grace and sync never checked was_rendered_to_screen. A
-    // build-pass mask would call this screen scroll-free and strand the
-    // follower.
+    // Inside retirement grace; a build mask would strand the follower.
     g.scene = "plain";
     view->get<HasScrollView>().scroll_target.y = 60.f;
     clear_stats();
@@ -316,21 +281,18 @@ int main() {
   frame();
   CHECK(ran(UIFeature::Scroll) == 0);
 
-  // --- A click handler creates the feature a later pass needs ------------
   g.scene = "callback_scroll";
   frame();
   clear_stats();
   frame(60, 38, true, true); // press the button
   printf("  callback scroll: ran=%zu skipped=%zu\n", ran(UIFeature::Scroll),
          skipped(UIFeature::Scroll));
-  // Measure and scrollbar drag ran before the click existed, so they
-  // skipped. Scroll input and sync come after HandleClicks and ran.
+  // Passes before the click skipped; later ones ran.
   CHECK(skipped(UIFeature::Scroll) == 2);
   CHECK(ran(UIFeature::Scroll) == 2);
   frame(60, 38, false, false, true);
   retire_scene();
 
-  // --- Slider drag, from a screen that had no drag listeners --------------
   g.scene = "slider";
   g.slider_value = 0.25f;
   frame();
@@ -345,7 +307,6 @@ int main() {
   CHECK(g.slider_value > 0.7f);
   retire_scene();
 
-  // --- Tray arrows ---------------------------------------------------------
   g.scene = "tray";
   g.focus_scene_widget = true;
   frame();
@@ -359,7 +320,6 @@ int main() {
     CHECK(tray_entity->get<HasTray>().selection_index == 1);
   retire_scene();
 
-  // --- Shortcuts, and an action nobody handles ----------------------------
   g.scene = "shortcut";
   g.focus_scene_widget = true;
   g.shortcut_calls = 0;
@@ -376,19 +336,13 @@ int main() {
   CHECK(skipped(UIFeature::Shortcuts) == 1);
   CHECK(g.shortcut_calls == 1);
 
-  // --- The dropdown closer keeps its mouse edge while skipped ------------
-  // Press on a dropdown-free screen, build an open dropdown with the
-  // button still down, then release outside it. If the skipped pass had
-  // dropped prev_mouse_down, the release wouldn't read as a click and the
-  // dropdown would stay open.
+  // Press dropdown-free, build open button-down, release outside.
   frame(500, 300, true, true);
   g.scene = "raw_dropdown";
   g.raw_dropdown_open = true;
   frame(500, 300, true);
   Entity *raw = entity_of(g.widget_id);
   CHECK(raw != nullptr && raw->get<HasDropdownState>().on);
-  // UpdateDropdownOptions built the option entities on the frame the
-  // dropdown first appeared.
   CHECK(raw != nullptr &&
         raw->get<HasChildrenComponent>().children.size() == 2);
   g.raw_dropdown_open = true; // build would reopen it; the pass runs after
@@ -399,7 +353,6 @@ int main() {
     CHECK(!raw->get<HasDropdownState>().on);
   retire_scene();
 
-  // --- A real dropdown opens, claims input, and gives it back -------------
   g.scene = "dropdown";
   g.dropdown_index = 0;
   frame();
@@ -412,7 +365,6 @@ int main() {
       dropdown_entity && dropdown_entity->get<HasDropdownState>().on;
   printf("  dropdown open=%d mask=%u\n", open, ui_features_present());
   CHECK(open);
-  // Open means an options tray, a scroll view inside it, and exclusivity.
   CHECK((ui_features_present() &
          static_cast<unsigned>(UIFeature::InputExclusivity)) != 0);
   clear_stats();
@@ -420,14 +372,10 @@ int main() {
   CHECK(ran(UIFeature::InputExclusivity) == 1);
   auto *ctx = EntityHelper::get_singleton_cmp<DefaultUIContext>();
   CHECK(ctx != nullptr && ctx->input_gates.size() == 1);
-  // Outside press closes it in the build; exclusivity still runs that
-  // frame to remove the gate it added, then stops.
   frame(600, 400, true, true);
   dropdown_entity = entity_of(g.widget_id);
   CHECK(dropdown_entity != nullptr &&
         !dropdown_entity->get<HasDropdownState>().on);
-  // The gate is gone in the same frame the tag went away, not a frame
-  // later and not never.
   CHECK(ctx != nullptr && ctx->input_gates.empty());
   clear_stats();
   frame(600, 400, false, false, true);
@@ -439,7 +387,6 @@ int main() {
   CHECK(skipped(UIFeature::InputExclusivity) == 1);
   retire_scene();
 
-  // --- Drag groups: idle costs nothing, a drag still reorders -------------
   g.scene = "drag_group";
   frame();
   clear_stats();
@@ -458,8 +405,7 @@ int main() {
   printf("  drag: dragging=%d hover=%d\n", state ? state->dragging : 0,
          state ? state->hover_index : -1);
   CHECK(state && state->dragging);
-  // The group stops being built mid-drag. Releasing and cleaning up the
-  // overlay are the post-layout pass's job, so it has to keep running.
+  // Group stops being built mid-drag; cleanup must keep running.
   g.scene = "plain";
   clear_stats();
   frame(120, 180, false, false, true);
@@ -467,7 +413,6 @@ int main() {
   CHECK(state && !state->dragging);
   retire_scene();
 
-  // --- Back to plain, and the passes go quiet again ------------------------
   clear_stats();
   frame();
   printf("  plain again: ran=%zu skipped=%zu mask=%u\n",
@@ -476,7 +421,6 @@ int main() {
   CHECK(ui_pass_gate_stats().total_ran() == 0);
   CHECK(ui_pass_gate_stats().total_skipped() == 12);
 
-  // --- Tag membership follows a toggle in the same frame ------------------
   {
     auto &coll = UICollectionHolder::get().collection;
     Entity *some = nullptr;
@@ -491,7 +435,6 @@ int main() {
       CHECK(coll.tagged_for(tag).empty());
       some->enableTag(tag);
       CHECK(coll.tagged_for(tag).size() == 1);
-      // Toggling a tag it already has isn't a change, so it isn't a rebuild.
       const auto rebuilds = EntityCollection::stats().tag_membership_rebuilds;
       some->enableTag(tag);
       CHECK(coll.tagged_for(tag).size() == 1);

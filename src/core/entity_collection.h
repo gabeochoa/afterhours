@@ -262,13 +262,8 @@ struct EntityCollection {
     return membership_lists_[id];
   }
 
-  // Entities carrying one tag, cached the way membership_for caches a
-  // component. Cleanup-marked entities stay in the list, as they do there:
-  // a caller asking "is this feature present" gets a conservative yes for
-  // the rest of the frame the entity died in, never a wrong no.
-  //
-  // Writes that bypass enableTag/disableTag (assigning Entity::tags by
-  // hand) are invisible here, the same boundary componentSet has.
+  // Cleanup-marked entities stay: conservative yes, never a wrong no.
+  // Hand-assigned Entity::tags are invisible, as with componentSet.
   mutable std::vector<Entities> tag_lists_;
   mutable std::vector<MembershipStamp> tag_stamps_;
 
@@ -291,7 +286,6 @@ struct EntityCollection {
     for (const auto &sp : entities_DO_NOT_USE)
       if (sp && sp->tags.test(id))
         list.push_back(sp);
-    // global_gen is unused for tags; the stamp shape is shared anyway.
     tag_stamps_[id] = {version, 0, tag_mutation_gen(id),
                        entities_DO_NOT_USE.size()};
     return list;
