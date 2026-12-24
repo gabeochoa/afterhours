@@ -1,11 +1,6 @@
 #pragma once
 
-// The matrix operations draw state itself needs: the identity every
-// backend stack starts from, the multiply that turns modelview and
-// projection into a transform, and the flat spelling sokol loads. math3d.h builds vectors, quaternions, and
-// projections on top; a widget that reaches drawing helpers should not
-// parse those to see a matrix stack. A host MatrixType already owes the
-// raylib m0..m15 layout the rest of the library uses.
+// Matrix ops draw state needs; math3d.h builds on top.
 
 #include <array>
 

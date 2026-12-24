@@ -14,10 +14,7 @@
 #include "../core/entity_query.h"
 #include "../core/system.h"
 #include "../developer.h"
-// No graphics bodies. Raylib branches call raylib itself, which arrived
-// with the host types, and the sokol branches need only the headless state
-// and resize request in metal_state.h. graphics.h also #errors without a
-// backend, so backend-agnostic consumers (the layout tests) build too.
+// No graphics bodies; graphics.h #errors without a backend.
 #ifdef AFTER_HOURS_SOKOL
 #include "../backends/sokol/metal_state.h"
 #endif
@@ -25,8 +22,7 @@
 #include "../warn_once.h"
 #include "../window_helpers.h"
 
-// The Cocoa resize helper, defined in the app's .mm translation unit
-// (Metal only). sapp_* declarations arrive with metal_state.h.
+// Cocoa resize helper, defined in the app's .mm TU.
 #ifdef AFTER_HOURS_USE_METAL
 extern "C" void metal_set_window_size(int width, int height);
 #endif
@@ -200,8 +196,7 @@ struct window_manager : developer::Plugin {
   }
 
   // Windowed resize is Cocoa-only (sokol_impl.mm) on Metal. Headless
-  // asks the offscreen render target to resize at the next frame boundary,
-  // the same request MetalPlatformAPI::set_window_size makes.
+  // asks the offscreen target to resize at the next frame.
   static void set_window_size(const int width, const int height) {
     if (graphics::metal_detail::g_headless) {
       graphics::metal_detail::request_headless_resize(width, height);

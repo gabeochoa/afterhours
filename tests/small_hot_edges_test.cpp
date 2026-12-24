@@ -1,8 +1,4 @@
-// Four small edges, one TU. A sprite timer wants the animation clock, draw
-// state wants an identity matrix, a counter site wants nothing when
-// profiling is off, and the window manager wants no graphics body. The
-// dependency file is the claim: no track store, math3d, profiling, or
-// graphics.h below.
+// Four cut edges; the dependency file is the claim.
 
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
@@ -19,22 +15,13 @@
 
 using namespace afterhours;
 
-static int checks = 0;
-static int failures = 0;
-
-static void check(bool cond, const char *expr, int line) {
-  checks++;
-  if (!cond) {
-    failures++;
-    std::fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-  }
-}
-#define CHECK(expr) check((expr), #expr, __LINE__)
+static int checks = 0, failures = 0;
+#define CHECK(e) do { ++checks; if (!(e)) { ++failures; \
+  std::fprintf(stderr, "  FAIL: %s  (line %d)\n", #e, __LINE__); } } while (0)
 
 static bool near(float a, float b) { return std::fabs(a - b) < 1e-4f; }
 
 int main() {
-  // The clock the texture manager actually reads.
   motion::set_time_scale(2.f);
   CHECK(near(motion::scaled_dt(0.25f), 0.5f));
   motion::pause(true);
@@ -45,7 +32,6 @@ int main() {
   motion::set_time_scale(1.f);
   CHECK(texture_manager::idx_to_sprite_frame(2, 3).x > 0.f);
 
-  // Identity, and the stacks that start from it.
   const MatrixType identity = matrix_identity();
   CHECK(identity.m0 == 1.f && identity.m5 == 1.f && identity.m10 == 1.f &&
         identity.m15 == 1.f);
@@ -66,8 +52,7 @@ int main() {
   ui::RenderCommandBuffer buffer(arena);
   CHECK(buffer.empty());
 
-  // Resolution spelling is what the stringstream used to write, stream
-  // operator included.
+  // Same spelling the stringstream wrote.
   const window_manager::Resolution rez{1920, 1080};
   CHECK(std::string(rez) == "(1920,1080)");
   std::ostringstream out;

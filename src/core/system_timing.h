@@ -4,10 +4,7 @@
 #define AFTERHOURS_ENABLE_PROFILING 0
 #endif
 
-// Off is the common case, and a counter site should not parse the whole
-// collector to discover it does nothing. profiling.h defines the real
-// macros when profiling is on; headers with counter sites include it
-// only under that macro.
+// Off by default: counter sites shouldn't parse the collector.
 #if !AFTERHOURS_ENABLE_PROFILING
 #define AFTERHOURS_PROFILE_COUNTER(collector, name, unit, value) do {} while (false)
 #define AFTERHOURS_PROFILE_ZONE(name) do {} while (false)

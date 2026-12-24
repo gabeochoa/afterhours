@@ -1,8 +1,6 @@
 #pragma once
 
-// How fast motion time runs, and whether it runs at all. Split from the
-// track store the way instant.h was: a sprite timer that wants scaled_dt
-// should not parse tracks, systems, and profiling to get it.
+// Motion clock only, no track store.
 
 #include <algorithm>
 
