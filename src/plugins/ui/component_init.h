@@ -793,9 +793,6 @@ Entity &parent, const ComponentConfig &config,
                            : fmt::format("{} {}", config.label, debug_name));
   }
 
-  // The build is the tree. A reused entity kept the parent it was created
-  // under, so a card mk_item() moved to another list laid out there and then
-  // painted through the old list's transform, on top of whatever was below.
   entity.get<UIComponent>().set_parent(parent.id);
   UIComponent &parent_cmp = parent.get<UIComponent>();
   parent_cmp.add_child(entity.id);

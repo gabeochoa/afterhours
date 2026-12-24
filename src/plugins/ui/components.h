@@ -906,10 +906,6 @@ enum class UITag : TagId {
 // entities can be discovered via queries instead of storing EntityIDs.
 struct HasDragPreview : BaseComponent {
   EntityID source;
-  // Applied to the source subtree for the length of the draw and put back
-  // afterwards, so a lifted card tilts with its children and the card in
-  // the list never learns about it. source_opacity is what the item's own
-  // opacity was before a settling drop hid it; -1 leaves it alone.
   float scale = 1.f;
   float rotation = 0.f;
   bool shadow = false;
@@ -917,12 +913,6 @@ struct HasDragPreview : BaseComponent {
   explicit HasDragPreview(EntityID source_) : source(source_) {}
 };
 
-// The drag composite, opt-in per group with with_drag_motion(). The preview
-// lifts and leans into the throw, the gap grows when it opens in a new
-// group, siblings glide to their new places instead of jumping, and the
-// dropped item flies into the gap carrying the pointer's release velocity.
-// Timings are the library's own springs, so there is nothing to tune here
-// except how far the lift and the lean go.
 struct DragMotion {
   float lift_scale = 1.05f; // what hover_lift already uses
   float max_tilt_degrees = 4.f;
@@ -989,9 +979,6 @@ struct DragGroupState : BaseComponent {
     RectangleType source_rect{};
     RectangleType release_rect{};
     RectangleType target_rect{};
-    // Pointer velocity at release, px/s, from the last 100ms of samples.
-    // The settle spring starts with it; a screen that floats or throws the
-    // item itself can do the same.
     Vector2Type release_velocity{};
   };
 
@@ -1029,9 +1016,6 @@ struct DragGroupState : BaseComponent {
   // -1; a tab strip floats the panel, a list usually just drops the item.
   std::vector<Event> drag_outs;
 
-  // --- the composite, all of it empty unless the source group opted in ---
-  // Captured at press, so a group rebuilt without motion mid-drag cannot
-  // strand a preview that is already flying.
   std::optional<DragMotion> active_motion;
   float drag_clock = 0.f;
   struct PointerSample { Vector2Type pos; float t; };
@@ -1041,10 +1025,6 @@ struct DragGroupState : BaseComponent {
   float spacer_progress = 1.f, spacer_velocity = 0.f;
   EntityID spacer_group = -1;
 
-  // One sibling on its way to where layout put it. Visual position and
-  // velocity are the state; the applied/expected pair lets the system take
-  // its own offset back off a frame that was not rebuilt, without touching
-  // a transform the caller wrote.
   struct Glide {
     Vector2Type visual{};
     Vector2Type velocity{};
@@ -1054,9 +1034,6 @@ struct DragGroupState : BaseComponent {
   };
   std::unordered_map<EntityID, Glide> glides;
 
-  // The preview is still up after release, flying to the item. The item
-  // itself is in layout (the gap is real) but painted at zero opacity
-  // until the preview arrives.
   bool settling = false;
   bool settle_fresh = false;
   EntityID settle_item = -1;

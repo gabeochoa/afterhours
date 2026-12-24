@@ -198,8 +198,6 @@ void draw_drag_preview(Entity &overlay, Draw draw) {
   const bool had_opacity = source.asE().has<HasOpacity>();
   const float original_opacity = had_opacity ? source.asE().get<HasOpacity>().value : 1.f;
   const auto &preview = overlay.get<HasDragPreview>();
-  // A settling drop hides the landed item, so put its own opacity back for
-  // the effective walk rather than painting an invisible preview.
   if (preview.source_opacity >= 0.f)
     source.asE().addComponentIfMissing<HasOpacity>().value = preview.source_opacity;
   const float opacity = compute_effective_opacity(source.asE());

@@ -1056,23 +1056,12 @@ struct ComponentConfig {
     return *this;
   }
 
-  /// Animate drags that start in this group: the preview lifts and leans,
-  /// siblings glide, and the drop flies into place with the throw in it.
-  /// Off unless asked, and skipped whole under reduced or instant motion,
-  /// so no existing caller moves a pixel. Give each draggable child a
-  /// mk_item(parent, item_key) rather than its index, or the flying preview
-  /// will be whatever the reorder moved into that index, and a card dropped
-  /// in another group will not even be the same entity.
   ComponentConfig &with_drag_motion(DragMotion motion = {}) {
     drag_motion = motion;
     draggable_children = true;
     return *this;
   }
 
-  /// tab_container: tabs drag to reorder, and out of the strip. Reorders
-  /// arrive in DragGroupState::events and a release outside the strip in
-  /// drag_outs, which is where a workspace floats the panel. A strip takes
-  /// only its own tabs unless with_drag_accept_from says otherwise.
   ComponentConfig &with_draggable_tabs(bool enabled = true) {
     draggable_tabs = enabled;
     return *this;

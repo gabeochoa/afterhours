@@ -1,10 +1,3 @@
-// The drag composite and tab-strip drag, driven by real pointer sequences.
-//
-// Each frame rebuilds the screen, runs pre-layout, layout and post-layout at a
-// fixed dt, and the screen consumes drop events the way an app does. That
-// matters here more than usual: the flying preview has to survive the model
-// reordering underneath it, which a test that pokes the state directly would
-// never find out.
 #include "ui_test_harness.h"
 
 using namespace afterhours;
@@ -174,7 +167,6 @@ TEST(the_preview_lifts_and_leans_into_the_throw) {
   CHECK(p->rotation > 0.5f);
   CHECK(p->rotation <= 4.5f);
   CHECK(p->shadow);
-  // Holding still lets the lean out again; the lift stays.
   for (int i = 0; i < 60; i++) f.frame(f.px, f.py, true);
   CHECK(std::abs(f.preview()->rotation) < 0.2f);
   CHECK(f.preview()->scale > 1.04f);
@@ -189,7 +181,6 @@ TEST(siblings_glide_to_their_new_places_instead_of_jumping) {
   f.frame(kShop, 48, true);
   f.drag_to(kShop, 230, 6);
   f.frame(kShop, 230, true);
-  // Layout has B at the top already. What is painted is still on its way.
   auto *b = f.h.find("card_B");
   CHECK(b->rect().y < b_home);
   auto opt = ui::UICollectionHolder::getEntityForID(b->id);
@@ -197,7 +188,6 @@ TEST(siblings_glide_to_their_new_places_instead_of_jumping) {
   const float offset = opt.asE().get<HasUIModifiers>().translate_y;
   CHECK(offset > 2.f);
   CHECK(b->rect().y + offset <= b_home + 1.f);
-  // And it arrives, exactly, with nothing left applied.
   for (int i = 0; i < 180; i++) f.frame(kShop, 230, true);
   auto settled = ui::UICollectionHolder::getEntityForID(f.h.find("card_B")->id);
   const float left = settled.asE().has<HasUIModifiers>()
@@ -231,9 +221,6 @@ TEST(the_gap_grows_when_it_opens_in_another_group) {
   f.drag_to(kLoot, 230, 10); // let go well away from the gap
   f.frame(kLoot, 230, false);
   f.frame(kLoot, 230, false); // the model moves A into loot on this build
-  // mk_item: the card in the other group is the same entity, hidden while
-  // its preview flies. mk() hashed the parent, so this used to be a blank
-  // preview next to a fully painted card.
   CHECK(f.h.find("card_A")->id == card);
   CHECK(f.h.find("card_A")->parent == f.h.find("loot")->id);
   CHECK(ui::UICollectionHolder::getEntityForID(card)
@@ -253,8 +240,6 @@ TEST(a_dropped_card_flies_into_the_gap_while_the_model_reorders) {
   f.frame(kShop, 230, false);
   CHECK(f.state->settling);
   CHECK(f.preview() != nullptr);
-  // The screen reorders on the next build. The item is back in layout, but
-  // only the preview paints until it arrives.
   f.frame(kShop, 230, false);
   CHECK(f.model["shop"] == std::vector<std::string>({"B", "C", "D", "A"}));
   auto item = ui::UICollectionHolder::getEntityForID(f.h.find("card_A")->id);
@@ -284,14 +269,11 @@ TEST(a_throw_carries_into_the_settle_before_it_lands) {
     f.frame(kShop, 235, false);
     furthest = std::max(furthest, f.state->settle_pos.y);
   }
-  // The gap is above where the pointer let go, and it still travelled down
-  // first. Starting the spring from rest would have gone straight up.
   CHECK(furthest > released + 4.f);
   f.run_until_settled();
   CHECK(f.model["shop"] == std::vector<std::string>({"B", "C", "D", "A"}));
   CHECK(!find_drag_tagged(DragTag::Overlay).valid());
 
-  // A refused drop comes home off the same spring.
   f.reset();
   f.pick_up(kShop, 48);
   f.drag_to(kVault, 48, 16);
@@ -347,7 +329,6 @@ TEST(tabs_drag_to_reorder_and_out_of_the_strip) {
   CHECK(f.tabs == std::vector<std::string>(
                       {"ui.cpp", "notes.md", "build.log", "main.cpp"}));
 
-  // Out of the strip: the workspace decides what that means.
   f.reset(true);
   f.pick_up(100, 44);
   f.drag_to(300, 320, 16);

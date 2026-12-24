@@ -1897,8 +1897,6 @@ inline OptEntity find_drag_tagged(DragTag tag) {
   auto &ui_coll = UICollectionHolder::get().collection;
   return EntityQuery(ui_coll, {.ignore_temp_warning = true})
       .whereHasTag(tag)
-      // A cleaned-up overlay stays in the collection until the next merge,
-      // and reusing it would put the new drag on an entity about to go.
       .whereLambda([](const Entity &e) { return !e.cleanup; })
       .gen_first();
 }
@@ -1981,10 +1979,6 @@ inline void create_or_update_drag_spacer(DragGroupState &state) {
 
   auto &group_cmp = hover_opt.asE().get<UIComponent>();
 
-  // The gap grows along the group's own axis when it opens in a group that
-  // did not have one. Moving inside a group keeps it full size on purpose:
-  // the siblings glide, which is the gap travelling, and a spacer that also
-  // shrank would drag the child midpoints the hover index is read from.
   const bool row = group_cmp.flex_direction == FlexDirection::Row;
   const float progress = std::clamp(state.spacer_progress, 0.f, 1.f);
   const float spacer_w = state.dragged_width * (row ? progress : 1.f);
@@ -2032,17 +2026,11 @@ inline void create_or_update_drag_spacer(DragGroupState &state) {
                             spacer_ptr->id);
 }
 
-// Reduced motion lands transforms, and a drag is all transform, so the
-// composite is skipped whole rather than shortened. The drag itself still
-// works: it is the old instant spacer and preview.
 inline bool drag_motion_on(const DragGroupState &state) {
   return state.active_motion.has_value() && !motion::is_reduced() &&
          !motion::is_instant();
 }
 
-// One frame of an analytic spring, re-aimed at whatever the target is now.
-// Carrying position and velocity across a re-aim is what keeps a sibling
-// from snapping when the gap moves again while it is still travelling.
 inline void drag_spring_step(float &x, float &v, float target,
                              motion::Spring spring, float dt) {
   if (dt <= 0.f)
@@ -2052,12 +2040,9 @@ inline void drag_spring_step(float &x, float &v, float target,
   v = out.v;
 }
 inline float drag_motion_dt(float dt) {
-  // The ceiling motion tracks use, so a hitch does not teleport a drag.
   return std::clamp(dt, 0.f, 0.1f);
 }
 
-// Pointer velocity over the last 100ms. One frame's delta is mostly polling
-// jitter, and anything older than that is a throw the hand already took back.
 inline Vector2Type drag_pointer_velocity(const DragGroupState &state) {
   if (state.pointer_samples.size() < 2)
     return {};
@@ -2141,7 +2126,6 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     auto dragged_opt = find_drag_tagged(DragTag::DraggedItem);
     if (dragged_opt && dragged_opt.asE().has<UIComponent>())
       dragged_opt.asE().get<UIComponent>().should_hide = false;
-    // Escape springs home like a refused drop, rather than vanishing.
     if (ctx && drag_motion_on(*state) && find_drag_tagged(DragTag::Overlay)) {
       begin_settle(state,
                    {ctx->mouse.pos.x - state->grab_offset_x,
@@ -2230,10 +2214,6 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     state->settle_item = -1;
   }
 
-  // Release, refusal and Escape all end here: the item goes back into layout
-  // at once, so the list is honest, and the preview flies to wherever that
-  // turned out to be. The target is read again every frame, which is what
-  // lets the screen reorder, scroll or resize underneath the flight.
   void begin_settle(DragGroupState *state, Vector2Type from,
                     Vector2Type target) {
     auto dragged = find_drag_tagged(DragTag::DraggedItem);
@@ -2273,8 +2253,6 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     }
   }
 
-  // Init resets modifiers on a rebuilt frame. On a frame nobody rebuilt, our
-  // offset is still sitting there, so take exactly that back off.
   void undo_glide_offsets(DragGroupState *state) {
     for (auto &[id, glide] : state->glides) {
       if (!glide.has_applied)
@@ -2316,8 +2294,6 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
       }
       drag_spring_step(state->lift, state->lift_velocity, motion.lift_scale,
                        motion::Spring::snappy(), dt);
-      // Lean into the movement, capped: a card thrown sideways tilts, one
-      // placed carefully stays square.
       const float lean = std::clamp(drag_pointer_velocity(*state).x / 1200.f,
                                     -1.f, 1.f) *
                          motion.max_tilt_degrees;
@@ -2335,8 +2311,6 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
 
     if (state->settling) {
       if (state->settle_fresh) {
-        // Layout still has the item hidden this frame, so its rect means
-        // nothing yet. Show the preview where the pointer left it.
         state->settle_fresh = false;
       } else {
         if (auto item = ui::UICollectionHolder::getEntityForID(state->settle_item);
@@ -2389,9 +2363,6 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
       }
     }
 
-    // Siblings. This is drag-local FLIP: layout is the target every frame
-    // and a modifier carries the difference, so children, clips and hit
-    // tests all follow the painted card.
     EntityID excluded = state->settle_item;
     if (auto dragged = find_drag_tagged(DragTag::DraggedItem))
       excluded = dragged.asE().id;
@@ -2458,8 +2429,6 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     auto *ctx = EntityHelper::get_singleton_cmp<UIContext<InputAction>>();
     if (!ctx)
       return;
-    // The motion tail runs on every frame the pointer handler returns early
-    // from, which is most of a settle.
     state->drag_clock += std::max(dt, 0.f);
     undo_glide_offsets(state);
     if (ctx->mouse.just_pressed) {
@@ -2635,9 +2604,6 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
         dragged_opt.asE().get<UIComponent>().should_hide = false;
       }
 
-      // The preview flies into the gap, or home when the drop was refused.
-      // A drag-out ends it here instead: what happens next is the screen's
-      // (a floating panel, usually), and flying home would contradict it.
       if (drag_motion_on(*state) && !state->pointer_outside &&
           find_drag_tagged(DragTag::Overlay)) {
         const RectangleType landing =
