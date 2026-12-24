@@ -1,16 +1,10 @@
-// The one application file, and only setup.h to get there.
-//
-// Screens include imm.h; this TU is the expensive one on purpose. It has to
-// instantiate what templates would otherwise hide: init, the layout and
-// post-layout bridges, hit targeting, and both renderers, on a backend with
-// no window, and the widget it builds has to come out laid out and drawn.
+// setup.h alone must init, lay out and draw with both renderers.
 
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
 
 #include <afterhours/src/plugins/ui/setup.h>
 
-#include <cmath>
 #include <cstdio>
 #include <memory>
 
@@ -18,17 +12,9 @@ using namespace afterhours;
 using namespace afterhours::ui;
 using namespace afterhours::ui::imm;
 
-static int checks = 0;
-static int failures = 0;
-
-static void check(bool cond, const char *expr, int line) {
-  checks++;
-  if (!cond) {
-    failures++;
-    std::fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-  }
-}
-#define CHECK(expr) check((expr), #expr, __LINE__)
+static int checks = 0, failures = 0;
+#define CHECK(e) do { ++checks; if (!(e)) { ++failures; \
+  std::fprintf(stderr, "  FAIL: %s  (line %d)\n", #e, __LINE__); } } while (0)
 
 namespace {
 EntityID button_id = -1;
@@ -45,8 +31,7 @@ struct Screen : System<DefaultUIContext> {
 } // namespace
 
 int main() {
-  // What ui::run() wires before setup: an input collector with the
-  // conventional chords. The debug renderer reads it every frame.
+  // What ui::run() wires: input collector, read by debug renderer.
   input::add_singleton_components(EntityHelper::createEntity(),
                                   ui::default_keymap<DefaultAction>());
   SystemManager systems;
@@ -55,8 +40,7 @@ int main() {
                               std::make_unique<Screen>());
   ui::register_render_systems<DefaultAction>(systems);
 
-  // The batched bridge is instantiated too, in its own manager: an app picks
-  // one renderer, and the header owes both.
+  // Batched bridge too: the header owes both renderers.
   SystemManager batched;
   ui::register_batched_render_systems<DefaultAction>(batched);
   ui::register_layout_systems<DefaultAction>(batched);
@@ -77,11 +61,8 @@ int main() {
             .rect();
     CHECK(rect.width > 0.f && rect.height > 0.f);
   }
-  // Layout ran and then a renderer did, which is the whole claim setup.h
-  // makes over imm.h.
   CHECK(!draw_calls().empty());
 
-  // Theme file I/O is in the application header, not on every screen.
   theme_io::HotReloadTheme theme("afterhours-setup-entry-test.theme");
   (void)theme;
 

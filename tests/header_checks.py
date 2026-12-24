@@ -1,30 +1,5 @@
 #!/usr/bin/env python3
-"""Self-contained headers and compile budgets for the headers people include.
-
-The lite header cuts are only worth anything if they cannot silently come
-back. A widget header that includes the renderer again still compiles, every
-test still passes, and every screen file just gets slower. So this checks
-three things a normal test cannot:
-
-  1. Each header below compiles alone, on each backend it claims. Include
-     order in an umbrella hides missing edges for years.
-  2. Entry headers stay inside a closure budget: afterhours source files,
-     afterhours preprocessed bytes, and named headers that must not be there
-     at all. Bytes count only lines the preprocessor attributes to this
-     repo, so an SDK or libc++ update does not move the number.
-  3. The gate can fail. A deliberately broken header must not compile, and
-     setup.h must violate the imm.h budget it exists to be heavier than.
-
-This is the entry and lite-path surface, not all 320 headers in src/. Backend
-internals and one-off plugins are compiled by the tests that use them; adding
-a header here is one line when it becomes something people include directly.
-
-Run by `make -C tests check-boundaries`, which CI already runs. Directly:
-
-    python3 tests/header_checks.py            # everything
-    python3 tests/header_checks.py --measure  # print closures, check nothing
-    python3 tests/header_checks.py --jobs 8
-"""
+"""Self-contained headers + closure budgets. --measure prints closures."""
 
 import concurrent.futures
 import os
@@ -44,75 +19,36 @@ BACKENDS = {
 ALL = tuple(BACKENDS)
 WINDOWED = ("raylib", "sokol")
 
-# (header, backends, extra defines)
-HEADERS = [
-    ("ah.h", ALL, ()),
-    ("src/ecs.h", ALL, ()),
-    ("src/clock.h", ALL, ()),
-    ("src/developer.h", ALL, ()),
-    ("src/drawing_helpers.h", ALL, ()),
-    ("src/graphics_types.h", ALL, ()),
-    ("src/host_types.h", ALL, ()),
-    ("src/logging.h", ALL, ()),
-    ("src/low_level_state.h", ALL, ()),
-    ("src/matrix.h", ALL, ()),
-    ("src/graphics.h", WINDOWED, ()),
-    ("src/plugins/animation/clock.h", ALL, ()),
-    ("src/plugins/autolayout.h", ALL, ()),
-    ("src/plugins/input_system.h", ALL, ()),
-    ("src/plugins/input_types.h", ALL, ()),
-    ("src/plugins/texture_manager.h", ALL, ()),
-    ("src/plugins/window_manager.h", ALL, ()),
-    ("src/plugins/ui.h", ALL, ()),
-    ("src/plugins/ui/component_config.h", ALL, ()),
-    ("src/plugins/ui/component_init.h", ALL, ()),
-    ("src/plugins/ui/components.h", ALL, ()),
-    ("src/plugins/ui/context.h", ALL, ()),
-    ("src/plugins/ui/debug_overlay.h", ALL, ()),
-    ("src/plugins/ui/default_keymap.h", ALL, ()),
-    ("src/plugins/ui/grid.h", ALL, ()),
-    ("src/plugins/ui/hit_geometry.h", ALL, ()),
-    ("src/plugins/ui/imm.h", ALL, ()),
-    ("src/plugins/ui/imm_components.h", ALL, ()),
-    ("src/plugins/ui/label_color.h", ALL, ()),
-    ("src/plugins/ui/layout_inspector.h", ALL, ()),
-    ("src/plugins/ui/prompt_bar.h", ALL, ()),
-    ("src/plugins/ui/rendering.h", ALL, ()),
-    ("src/plugins/ui/setting_row.h", ALL, ()),
-    ("src/plugins/ui/setup.h", ALL, ()),
-    ("src/plugins/ui/styling_defaults.h", ALL, ()),
-    ("src/plugins/ui/systems.h", ALL, ()),
-    ("src/plugins/ui/text_input/text_input.h", ALL, ()),
-    ("src/plugins/ui/text_position.h", ALL, ()),
-    ("src/plugins/ui/text_unit_motion.h", ALL, ()),
-    ("src/plugins/ui/text_unit_motion_types.h", ALL, ()),
-    ("src/plugins/ui/tooltip.h", ALL, ()),
-    ("src/plugins/ui/utilities.h", ALL, ()),
-    ("src/plugins/ui/validation_systems.h", ALL, ()),
-    ("src/plugins/e2e_testing/command_handlers.h", ALL, ()),
-    ("src/plugins/e2e_testing/e2e_testing.h", ALL, ()),
-    ("src/plugins/e2e_testing/runner.h", ALL, ()),
-    ("src/plugins/e2e_testing/runner_only.h", ALL, ()),
-    ("src/plugins/e2e_testing/ui_commands.h", ALL,
-     ("AFTER_HOURS_ENABLE_E2E_TESTING",)),
-]
+def _h(prefix, names):
+    return [f"{prefix}{n}.h" for n in names.split()]
 
-# name: header, backend, source-file ceiling, afterhours-byte ceiling,
-# headers that must not be in the closure. Ceilings sit a little over the
-# measured closure so ordinary edits pass and a subsystem coming back does
-# not. The forbidden list is the sharp edge; raise a ceiling in the PR that
-# earns it, with the before and after in the body.
+HEADERS = [(h, ALL, ()) for h in [
+    "ah.h",
+    *_h("src/", "ecs clock developer drawing_helpers graphics_types host_types "
+                "logging low_level_state matrix"),
+    *_h("src/plugins/", "animation/clock autolayout input_system input_types "
+                        "texture_manager window_manager ui"),
+    *_h("src/plugins/ui/", "component_config component_init components context "
+                           "debug_overlay default_keymap grid hit_geometry imm "
+                           "imm_components label_color layout_inspector prompt_bar "
+                           "rendering setting_row setup styling_defaults systems "
+                           "text_input/text_input text_position text_unit_motion "
+                           "text_unit_motion_types tooltip utilities validation_systems"),
+    *_h("src/plugins/e2e_testing/", "command_handlers e2e_testing runner runner_only"),
+]] + [
+    ("src/graphics.h", WINDOWED, ()),
+    ("src/plugins/e2e_testing/ui_commands.h", ALL, ("AFTER_HOURS_ENABLE_E2E_TESTING",)),
+]
+IMM_FORBIDDEN = ("src/plugins/ui/rendering.h", "src/plugins/ui/systems.h",
+                 "src/plugins/autolayout.h", "src/plugins/ui/theme_io.h",
+                 "src/plugins/files.h", "src/plugins/ui/utilities.h")
+
+# Ceilings just over measured; forbidden list is the sharp edge.
 BUDGETS = {
     "ah": ("ah.h", "none", 21, 110000, ()),
     "imm": ("src/plugins/ui/imm.h", "none", 108, 889000,
-            ("src/plugins/ui/rendering.h", "src/plugins/ui/systems.h",
-             "src/plugins/autolayout.h", "src/plugins/ui/theme_io.h",
-             "src/plugins/files.h", "src/plugins/ui/utilities.h",
-             "src/plugins/profiling.h")),
-    "imm-raylib": ("src/plugins/ui/imm.h", "raylib", 119, 1042000,
-                   ("src/plugins/ui/rendering.h", "src/plugins/ui/systems.h",
-                    "src/plugins/autolayout.h", "src/plugins/ui/theme_io.h",
-                    "src/plugins/files.h", "src/plugins/ui/utilities.h")),
+            (*IMM_FORBIDDEN, "src/plugins/profiling.h")),
+    "imm-raylib": ("src/plugins/ui/imm.h", "raylib", 119, 1042000, IMM_FORBIDDEN),
     "setup": ("src/plugins/ui/setup.h", "none", 123, 1285000, ()),
     "context": ("src/plugins/ui/context.h", "none", 49, 313000,
                 ("src/plugins/input_system.h", "src/plugins/window_manager.h",
@@ -258,9 +194,7 @@ def main():
                 failures += budget_failures(name, budget, files, size)
 
         if not measure:
-            # setup.h is imm.h plus the machinery, so it must break the
-            # screen budget. If it ever does not, the forbidden list has
-            # stopped naming anything real.
+            # setup.h must break the imm.h budget, or the list names nothing real.
             files, size = measured["setup"]
             if not budget_failures("imm", BUDGETS["imm"], files, size):
                 failures.append("self-test: setup.h passes the imm.h budget")

@@ -133,10 +133,7 @@ struct UIStylingDefaults {
   // Validation configuration for design rule enforcement
   ValidationConfig validation;
 
-  // Out of line in component_config.h: component_configs holds a
-  // ComponentConfig by value, and that type is not complete here. A TU
-  // that only reads these defaults still needs the config header to link
-  // get(), the same way set_component_config has always needed init.
+  // Out of line: ComponentConfig isn't complete here.
   UIStylingDefaults();
   ~UIStylingDefaults();
 

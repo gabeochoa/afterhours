@@ -62,12 +62,7 @@ AFTER_HOURS_USE_PSX
   own loads. It validates that rendering fits a console; it does not emit
   a console binary. See examples/catalog/utility/psx_budget.
 
-There is no UI opt-in macro. `AFTER_HOURS_IMM_UI`, `AFTER_HOURS_ENTITY_HELPER`,
-`AFTER_HOURS_SYSTEM`, and `AFTER_HOURS_INCLUDE_DERIVED_CHILDREN` were documented
-here for years and read nowhere in the library; the immediate-mode helpers,
-entity helper, systems, and `for_each_with_derived` are simply always there.
-Defining one still compiles, because a macro nobody reads cannot break a
-build, but no example needs it.
+No UI opt-in macro: `AFTER_HOURS_IMM_UI` and friends are read nowhere.
 
 Screen files should include `src/plugins/ui/imm.h` and the one application
 file `src/plugins/ui/setup.h`. `src/plugins/ui.h` keeps its old meaning.

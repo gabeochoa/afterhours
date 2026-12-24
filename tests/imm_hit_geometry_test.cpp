@@ -7,8 +7,7 @@
 #define AFTER_HOURS_USE_NONE 1
 #define FMT_HEADER_ONLY
 
-// The screen entry on its own. If imm.h ever takes the renderer, the
-// systems, or the solver back, header_checks.py says so by name.
+// header_checks.py names any renderer/systems/solver return.
 #include <afterhours/src/plugins/ui/imm.h>
 
 #include <cstdio>

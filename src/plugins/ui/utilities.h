@@ -34,8 +34,7 @@
 #include "tooltip.h"
 #include "ui_collection.h"
 #if defined(AFTER_HOURS_USE_RAYLIB)
-// ui::run() below is the raylib frame loop. Other backends drive their own,
-// and graphics.h #errors on none and PSX.
+// raylib frame loop only; graphics.h #errors on none/PSX.
 #include "../../drawing_helpers.h"
 #include "../../graphics.h"
 #endif
