@@ -8,10 +8,7 @@
 // AFTER_HOURS_EXAMPLE_TEST_INPUT for synthetic clicks in headless UI tests.
 // Define AFTER_HOURS_EXAMPLE_E2E for the script-runner harness.
 // Examples should only opt into the sections they actually demonstrate.
-//
-// The build file must put afterhours on the include path (-isystem, as
-// examples/Makefile and examples/catalog/common.mk do): the library includes
-// below are <afterhours/...> so an example's warnings grade the example.
+// Build file must put afterhours on the path (-isystem).
 
 #include <cmath>
 #include <cstdio>

@@ -40,8 +40,7 @@ endif
 # it as the sole afterhours root.
 AFTERHOURS_ROOT := $(realpath ..)
 INCLUDE_ROOT := $(CURDIR)/.afh-include
-# Once, as in catalog/common.mk: refreshing a correct link unlinks it under
-# a parallel compile already reading the headers through it.
+# Create once: refreshing the link unlinks headers under parallel compiles.
 $(shell mkdir -p $(INCLUDE_ROOT); \
     [ -L $(INCLUDE_ROOT)/afterhours ] || ln -s $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours 2>/dev/null; \
     [ "$$(readlink $(INCLUDE_ROOT)/afterhours)" = "$(AFTERHOURS_ROOT)" ] || ln -sfn $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours)

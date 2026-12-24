@@ -2,9 +2,7 @@
 #include <cstdio>
 #include <string>
 
-// The one relative library include left in the catalog, on purpose:
-// <afterhours/...> arrives via -isystem, which would silence the pedantic
-// warnings this example exists to promote to errors.
+// Relative on purpose: -isystem would silence the pedantic warnings.
 #include "../../../../src/graphics_common.h"
 
 int main() {

@@ -8,9 +8,7 @@
 #
 # The import lib is a build output, not checked in.
 
-# Pin <afterhours/...> to THIS checkout (the examples/Makefile pattern): a
-# bare `-isystem ../../..` only resolves when the checkout is literally named
-# `afterhours`, and picks up a sibling checkout when it is not.
+# Pin <afterhours/...> to this checkout, not a sibling.
 AFTERHOURS_ROOT := $(realpath ../..)
 INCLUDE_ROOT := $(CURDIR)/.afh-include
 $(shell mkdir -p $(INCLUDE_ROOT) && ln -sfn $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours)

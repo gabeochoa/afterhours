@@ -5,13 +5,10 @@
 #   make serve  - build web, then serve it on :8000
 #   make clean  - remove build artifacts
 #
-# Sokol targets WebGL natively, so `make web` is a single em++ invocation
-# (em++, not emcc: this is C++, and emcc does not link libc++) and
+# `make web` is one em++ invocation (emcc doesn't link libc++) and
 # needs nothing but the Emscripten SDK (see README).
 
-# Pin <afterhours/...> to THIS checkout (the examples/Makefile pattern): a
-# bare `-isystem ../../..` only resolves when the checkout is literally named
-# `afterhours`, and picks up a sibling checkout when it is not.
+# Pin <afterhours/...> to this checkout, not a sibling.
 AFTERHOURS_ROOT := $(realpath ../..)
 INCLUDE_ROOT := $(CURDIR)/.afh-include
 $(shell mkdir -p $(INCLUDE_ROOT) && ln -sfn $(AFTERHOURS_ROOT) $(INCLUDE_ROOT)/afterhours)
