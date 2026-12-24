@@ -107,10 +107,7 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-The proof modules that established the mode, and files and theme I/O.
-Autolayout, drawing, graphics, input, JSON and settings, audio and
-capture, the ECS non-template half, `ComponentConfig` and rendering
-still move separately.
+Proof modules plus files/theme I/O; the rest move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -122,18 +119,8 @@ still move separately.
 | `theme_io` | theme parsing, writing, load, save and hot reload, and `<sstream>` | the field table, `enum_from`, the `HotReloadTheme` constructor |
 | `files` | confined paths, the file-group journal and recovery, the temp sweep, in the `files.cpp` that already held platform folders | the seam forwards, path getters, dropped files |
 
-The first four and `file_io` are `core`. Colour lives under `plugins/`
-and is core anyway, because the drawing helpers call it and a
-backend-only game should not have to build the UI to get a colour. The
-file seam is core for the same reason read twice: theme loading and the
-files plugin both call it, so it cannot be in a group either can leave
-out, and that is what lets a UI game link no files unit for a theme. The
-virtual-file callbacks live in the seam, so a pack registered through
-the files spelling still serves a theme. `theme_io` is `ui` and `files`
-is the pre-existing `src/plugins/files.cpp` in the `files` group, rather
-than a second unit a files game has to be told about. Logging is not
-here: moving it out of the core template path is its own change, with its
-own sink design.
+`file_io` is `core` (theme and files both call it; pack callbacks serve
+themes), `theme_io` is `ui`, `files` is the existing files.cpp.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a

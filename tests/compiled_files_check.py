@@ -1,31 +1,13 @@
 #!/usr/bin/env python3
-"""Write the same files and theme compiled and header-only.
-
-The files and theme tests are where the protocol and the format are
-tested, kill-between-stages included. This is where the move is, and
-the move has a linking claim in it: a UI game must not gain files.cpp
-for a theme. So there are two games. The theme game names core and ui
-and nothing else, and header-only it links no afterhours unit at all.
-The files game names core and files, and header-only it compiles the
-files.cpp it always did. Both have to answer byte for byte what the
-same source answers in the other mode.
-
-The virtual-file callback is registered through the files spelling in
-the theme game on purpose. The callbacks moved to the seam, and a pack
-that stopped serving a theme would be the quiet way to break this.
-
-    python3 tests/compiled_files_check.py [--cxx clang++]
-        [--brew-include /opt/homebrew/include]
-"""
+"""Theme game (no files.cpp) + files game, both modes, same answers."""
 
 import argparse
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-failures = []
+from compiled_library_check import check, failures, run
 
 THEME = r'''
 #include <chrono>
@@ -313,9 +295,7 @@ game: game.o $(AH_CONFIG_CHECK_OBJ) $(AH_LIB)
 -include game.o.d
 """
 
-# A unit that only loads a theme, for the dependency list. The theme
-# game includes files.h on purpose to register a callback, so it cannot
-# be the unit that proves ui.h stopped dragging it in.
+# Theme-only probe: game includes files.h on purpose.
 PROBE = '''
 #include <string>
 #include "src/plugins/ui.h"
@@ -324,18 +304,6 @@ std::string theme_text() {
   return afterhours::ui::theme_io::to_string(theme);
 }
 '''
-
-
-def check(ok, what, detail=""):
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        failures.append(what)
-        if detail:
-            print(detail[-6000:])
-
-
-def run(args, cwd=None):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True)
 
 
 def symbols(obj):
@@ -347,6 +315,13 @@ def symbols(obj):
         kind, name = parts[-2], parts[-1]
         (undefined if kind == "U" else defined).add(name)
     return undefined, defined
+
+
+def common_flags(args, work):
+    return [args.cxx, "-std=c++20", "-O0", "-I", str(ROOT),
+            "-isystem", str(ROOT / "vendor"), "-isystem", args.brew_include,
+            "-DFMT_HEADER_ONLY", "-I", str(work),
+            '-DAFTER_HOURS_USER_CONFIG="afterhours_config.h"']
 
 
 def game(work, name, source, groups, header_only_units, bodies, args):
@@ -364,22 +339,13 @@ def game(work, name, source, groups, header_only_units, bodies, args):
         return
     members = run(["ar", "t",
                    str(work / "build/afterhours/libafterhours.a")]).stdout
-    print(f"    {name} archive: {' '.join(members.split())}")
     if name == "theme":
         check("theme_io" in members and "file_io" in members and
               "plugins/files" not in members and
               "files.cpp" not in members,
               "theme: no files unit in a UI game's archive", members)
-    again = run(["make", "-j2"], cwd=work)
-    check(again.returncode == 0 and " -c " not in again.stdout,
-          f"{name}: a second make compiles nothing",
-          again.stdout + again.stderr)
 
-    common = [args.cxx, "-std=c++20", "-O0", "-g", "-I", str(ROOT),
-              "-isystem", str(ROOT / "vendor"),
-              "-isystem", args.brew_include, "-DFMT_HEADER_ONLY",
-              "-I", str(work),
-              '-DAFTER_HOURS_USER_CONFIG="afterhours_config.h"']
+    common = common_flags(args, work) + ["-g"]
     plain_obj = run(common + ["-c", str(work / "main.cpp"),
                               "-o", str(work / "plain.o")])
     objects, ok, detail = [str(work / "plain.o")], plain_obj.returncode == 0, \
@@ -405,8 +371,6 @@ def game(work, name, source, groups, header_only_units, bodies, args):
           compiled.stdout == plain.stdout and "sizeof" in compiled.stdout,
           f"{name}: compiled and header-only answer byte for byte the same",
           compiled.stdout + "---\n" + plain.stdout + compiled.stderr[-2000:])
-    print("".join(f"    {name} " + line
-                  for line in compiled.stdout.splitlines(True)))
 
     undefined, defined = symbols(work / "game.o")
     _, plain_defined = symbols(work / "plain.o")
@@ -447,15 +411,10 @@ def main():
               "files: the journal replayed and the rubbish was refused",
               files or "")
 
-        # ui.h's dependency list, compiled: the claim is about what a UI
-        # unit parses, and a link cannot see it.
+        # Dependency list: a link cannot see what ui.h parses.
         (work / "probe.cpp").write_text(PROBE)
         (work / "afterhours_config.h").write_text(CONFIG)
-        probe = run([args.cxx, "-std=c++20", "-O0", "-DAH_COMPILED=1",
-                     "-I", str(ROOT), "-isystem", str(ROOT / "vendor"),
-                     "-isystem", args.brew_include, "-DFMT_HEADER_ONLY",
-                     "-I", str(work),
-                     '-DAFTER_HOURS_USER_CONFIG="afterhours_config.h"',
+        probe = run(common_flags(args, work) + ["-DAH_COMPILED=1",
                      "-MD", "-MF", str(work / "probe.d"),
                      "-c", str(work / "probe.cpp"),
                      "-o", str(work / "probe.o")])

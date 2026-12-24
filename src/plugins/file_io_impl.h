@@ -1,11 +1,6 @@
 #pragma once
 
-// The seam's bodies, and the platform spelling under them: POSIX fd
-// work with a full fsync where the platform has one, Win32 wide paths
-// and MoveFileExW where it does not. Included by file_io.h in
-// header-only mode, and by src/lib/file_io.cpp in compiled mode.
-// <fcntl.h>, <unistd.h> and <fstream> are here because only these
-// bodies name them.
+// POSIX fsync / Win32 wide paths+MoveFileExW.
 
 #include "file_io.h"
 

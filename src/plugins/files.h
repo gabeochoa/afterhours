@@ -20,8 +20,7 @@
 
 // Compile-time check: ensure files.cpp is compiled in your project
 // If you see a linker error about ProvidesResourcePaths constructor,
-// make sure to compile vendor/afterhours/src/plugins/files.cpp, or name
-// the files group of the optional library, which is that same unit.
+// compile src/plugins/files.cpp, or name the files group.
 #ifndef AFTERHOURS_FILES_CPP_COMPILED
 // This will cause a linker error if files.cpp is not compiled
 // The error message will guide you to compile the .cpp file
@@ -164,10 +163,7 @@ struct files : developer::Plugin {
   // caller's own .tmp file.
   static constexpr const char *TEMP_SUFFIX = file_io::TEMP_SUFFIX;
 
-  // Plain std::filesystem helpers with no singleton or platform_folders
-  // dependency. Reading and atomic writing are the file_io seam below,
-  // which is what theme_io (pulled in by ui.h) uses, so no UI consumer
-  // links files.cpp for a theme.
+  // No singleton/platform_folders; theme_io uses file_io seam.
 
   static bool path_within_root(const fs::path &base, const fs::path &p);
 
@@ -181,8 +177,7 @@ struct files : developer::Plugin {
 
   // Virtual-file seam: registered callbacks serve bytes/text for paths
   // before disk is consulted (asset packs, embedded resources). Return
-  // nullopt to fall through to disk. These are file_io's callbacks under
-  // the files spelling, so a pack registered here also serves a theme.
+  // nullopt falls through; file_io callbacks, so packs serve themes.
   using LoadDataCallback = file_io::LoadDataCallback;
   using LoadTextCallback = file_io::LoadTextCallback;
 

@@ -1,13 +1,6 @@
 #pragma once
 
-// The files bodies that are not platform folders: confined paths, the
-// recoverable file group with its journal, and the temp sweep. Included
-// by files.h in header-only mode, and by src/plugins/files.cpp in
-// compiled mode, because that unit already exists and a files game
-// already links it. The journal helpers were private members; they are
-// a detail namespace here, so a unit that includes the header does not
-// parse 366 lines of protocol to name a save path, and the class layout
-// is what it was.
+// Journal helpers in detail, not 366 lines in the header.
 
 #include "files.h"
 

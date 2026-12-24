@@ -1,17 +1,6 @@
 #pragma once
 
-// The small file-I/O seam under the files plugin and theme loading:
-// read a whole file, replace one atomically, and the virtual-file
-// callbacks that get to answer first.
-//
-// It is its own header because theme_io, which ui.h pulls in, needs
-// exactly this and nothing else from files. Before the seam, every UI
-// unit parsed the files plugin, its POSIX and Win32 bodies and its
-// streams, and the only thing keeping files.cpp off a UI game's link
-// line was that the bodies were inline. Core, in the optional library,
-// for the colour reason: the UI and the files plugin both call it, so
-// it cannot live in a group either of them can leave out. It names no
-// ECS, no singleton and no platform folders.
+// File seam under files+theme; core, no ECS/platform folders.
 
 #include <cstdint>
 #include <filesystem>
@@ -28,15 +17,10 @@ namespace file_io {
 
 namespace fs = std::filesystem;
 
-// Suffix for in-progress writes. Distinctive so the sweep never deletes a
-// caller's own .tmp file.
+// Distinctive so sweep never deletes caller's .tmp.
 inline constexpr const char *TEMP_SUFFIX = ".afh-tmp";
 
-// Virtual-file seam: registered callbacks serve bytes/text for paths
-// before disk is consulted (asset packs, embedded resources). Return
-// nullopt to fall through to disk. The callbacks live here rather than
-// in the files plugin so a theme served from a pack is still served,
-// whichever spelling registered them.
+// Callbacks answer before disk; nullopt falls through. Themes included.
 using LoadDataCallback =
     std::function<std::optional<std::vector<std::uint8_t>>(const fs::path &)>;
 using LoadTextCallback =
@@ -55,10 +39,7 @@ bool write_string_atomic(const fs::path &path, std::string_view content);
 
 namespace detail {
 
-// The two platform pieces the files plugin's group journal and temp
-// sweep also need, so the POSIX and Win32 spelling has one home. Both
-// return an empty string or a plain answer rather than logging: what a
-// failed directory sync means is the caller's to say.
+// One POSIX/Win32 home; caller says what failure means.
 std::string sync_dir(const fs::path &dir);
 
 bool process_alive(long pid);

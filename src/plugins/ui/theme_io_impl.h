@@ -1,11 +1,6 @@
 #pragma once
 
-// Theme reading, writing and hot reload. Included by theme_io.h in
-// header-only mode, and by src/lib/theme_io.cpp in compiled mode. The
-// file work goes through the file_io seam, never the files plugin, so
-// a UI game links no platform folders and no journal for a theme, and
-// a theme served by a registered virtual-file callback still is.
-// <sstream> is here because only the writer names it.
+// Through file_io seam, never files plugin.
 
 #include "theme_io.h"
 
@@ -20,10 +15,7 @@ namespace afterhours {
 namespace ui {
 namespace theme_io {
 
-// ---------------------------------------------------------------------------
-// Key matching. A hand-edited file should not care about case or underscores,
-// so "font_muted", "FontMuted" and "fontmuted" all name Usage::FontMuted.
-// ---------------------------------------------------------------------------
+// Case/underscore-insensitive keys: font_muted = FontMuted.
 AH_DEF std::string normalize(std::string_view s) {
   std::string out;
   out.reserve(s.size());
@@ -52,9 +44,6 @@ AH_DEF std::string to_snake(std::string_view camel) {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// Scalars
-// ---------------------------------------------------------------------------
 
 /// #RGB is not accepted; only #RRGGBB and #RRGGBBAA. Alpha defaults to opaque.
 AH_DEF std::optional<Color> parse_color(std::string_view text) {
@@ -93,8 +82,7 @@ AH_DEF std::string format_color(const Color &c) {
   return std::string(buf);
 }
 
-/// Rejects trailing garbage ("1.0abc"), which strtof would silently accept,
-/// and the non-finite spellings ("nan", "inf") strtof also accepts.
+/// Rejects trailing garbage and nan/inf strtof accepts.
 AH_DEF std::optional<float> parse_float(std::string_view text) {
   const std::string owned(text);
   try {
@@ -229,9 +217,6 @@ AH_DEF ApplyResult read_into(std::string_view text, Theme &theme) {
   return result;
 }
 
-// ---------------------------------------------------------------------------
-// Write
-// ---------------------------------------------------------------------------
 
 AH_DEF std::string to_string(const Theme &theme) {
   std::ostringstream out;
@@ -259,9 +244,6 @@ AH_DEF std::string to_string(const Theme &theme) {
   return out.str();
 }
 
-// ---------------------------------------------------------------------------
-// Files
-// ---------------------------------------------------------------------------
 
 AH_DEF bool save(const Theme &theme, const std::filesystem::path &path) {
   if (!file_io::write_string_atomic(path, to_string(theme))) {
