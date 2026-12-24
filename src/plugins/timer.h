@@ -17,9 +17,7 @@ struct timer : developer::Plugin {
     float current_time = 0.0f;
     bool auto_reset = false;
     bool paused = false;
-    // Fires the update system recorded and the game has not consumed yet.
-    // An auto-reset timer resets itself in the same call that fires it, so
-    // without this a system-driven timer was never observable at all.
+    // Unconsumed system fires; auto-reset alone would hide them.
     int pending = 0;
     bool fired_since_reset = false;
 
@@ -69,24 +67,13 @@ struct timer : developer::Plugin {
 
     void resume() { paused = false; }
 
-    // Advance and record every fire for consume_fires(). This is what the
-    // update system calls. Overshoot carries: a 1s auto-reset timer
-    // stepped 2.5s owes two fires and sits at 0.5s, instead of owing one
-    // and losing the half second. A timer without auto-reset fires once
-    // and stays ready.
+    // Record every fire for consume_fires(), carrying overshoot.
     int advance(float delta) {
       if (paused)
         return 0;
       current_time += delta;
-      if (reset_time <= 0.0f) {
-        if (fired_since_reset)
-          return 0;
-        fired_since_reset = true;
-        pending += 1;
-        return 1;
-      }
-      if (!auto_reset) {
-        if (!is_ready() || fired_since_reset)
+      if (reset_time <= 0.0f || !auto_reset) {
+        if (fired_since_reset || (reset_time > 0.0f && !is_ready()))
           return 0;
         fired_since_reset = true;
         pending += 1;
@@ -100,9 +87,7 @@ struct timer : developer::Plugin {
       return fires;
     }
 
-    // Manual use: advance and report the fire to this caller, so the same
-    // fire is not also waiting in pending_fires(). A ready timer without
-    // auto-reset still answers true, as it always has.
+    // Manual: report this call's fire instead of leaving it pending.
     bool update(float delta) {
       if (paused)
         return false;
@@ -116,7 +101,6 @@ struct timer : developer::Plugin {
   struct TriggerOnDt : BaseComponent {
     float reset;
     float current;
-    // Fires the update system recorded and the game has not consumed yet.
     int pending = 0;
 
     explicit TriggerOnDt(float time_to_pass)
@@ -130,9 +114,7 @@ struct timer : developer::Plugin {
       return fires;
     }
 
-    // Advance and record every fire for consume_fires(), carrying the
-    // overshoot instead of zeroing it, so a trigger stepped past its
-    // deadline does not drift later every cycle.
+    // Record every fire for consume_fires(), carrying overshoot.
     int advance(float dt) {
       current += dt;
       if (reset <= 0.0f) {
@@ -148,10 +130,7 @@ struct timer : developer::Plugin {
       return fires;
     }
 
-    // Manual use: the caller sees the fire it caused, so it is not also
-    // left pending. Do not call this and run TriggerUpdateSystem on the
-    // same trigger; that advances it twice a frame, which is how the
-    // catalog example's 1.5s trigger used to fire at 0.8s.
+    // Manual only: also running the update system advances it twice a frame.
     [[nodiscard]] bool test(float dt) {
       const int fires = advance(dt);
       pending -= fires;

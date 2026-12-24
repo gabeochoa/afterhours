@@ -30,8 +30,7 @@ int main(int, char **) {
     std::cout << "Entity 2: 1.5s trigger" << std::endl;
     std::cout << std::endl;
 
-    // Both entities have to be in the collection before the first tick, or
-    // whichever system merges first gives one of them a frame's head start.
+    // Merge first, or one entity gets a frame's head start.
     EntityHelper::merge_entity_arrays();
 
     const float dt = 0.1f;  // 100ms per frame
@@ -39,10 +38,7 @@ int main(int, char **) {
     std::vector<float> trigger_fires;
 
     for (int frame = 1; frame <= 50; ++frame) {
-        // The systems advance both; the game consumes the fires they
-        // recorded. Calling trigger.test(dt) here as well advanced the
-        // trigger twice a frame, so the 1.5s trigger fired at 0.8s while
-        // the final count still looked right.
+        // The systems advance both; don't also call test()/update() here.
         systems.run(dt);
         const float total_time = static_cast<float>(frame) * dt;
         if (entity1.get<timer::HasTimer>().consume_fires()) {
@@ -57,8 +53,6 @@ int main(int, char **) {
         }
     }
 
-    // Timing, not just counts: a double advance keeps the count plausible
-    // and moves every fire.
     auto near = [](float a, float b) { return std::fabs(a - b) < 1e-4f; };
     assert(trigger_fires.size() == 3);
     assert(near(trigger_fires[0], 1.5f) && near(trigger_fires[1], 3.0f) &&
