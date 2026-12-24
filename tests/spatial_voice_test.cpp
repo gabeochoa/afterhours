@@ -64,6 +64,7 @@ Sound LoadSoundFromWave(Wave) { return LoadSound(""); }
 Sound LoadSoundAlias(Sound) { return LoadSound(""); }
 void UnloadSoundAlias(Sound) {}
 void UnloadSound(Sound) {}
+bool IsAudioDeviceReady() { return true; }
 void SetSoundVolume(Sound s, float v) { gains[s.frameCount] = v; }
 void SetSoundPan(Sound s, float p) { pans[s.frameCount] = p; }
 void SetSoundPitch(Sound s, float p) { pitches[s.frameCount] = p; }
