@@ -29,10 +29,8 @@ def read_pcm(path):
 class WavTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def test_rms_is_the_convention_and_peak_only_limits(self):
         sine = [math.sin(2 * math.pi * i / 64) for i in range(6400)]
@@ -40,7 +38,6 @@ class WavTest(unittest.TestCase):
                                       [s * 0.01 for s in sine], 22050)
         loud = audio_tools.write_wav(self.dir / "b.wav",
                                      [s * 30 for s in sine], 22050)
-        # Input level doesn't matter, which is the whole point.
         self.assertEqual((self.dir / "a.wav").read_bytes(),
                          (self.dir / "b.wav").read_bytes())
         self.assertAlmostEqual(quiet["rms_db"], -20.0, delta=0.05)
@@ -81,12 +78,11 @@ class WavTest(unittest.TestCase):
 class SpriteTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
         Image.new("RGB", (200, 100), (9, 9, 9)).save(self.dir / "wide.png")
         Image.new("RGB", (50, 100), (9, 9, 9)).save(self.dir / "tall.png")
 
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def sprites(self):
         return [("SPRITE_ASPECT_WIDE", self.dir / "wide.png"),

@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""The one write_wav, with one loudness convention.
-
-    from audio_tools import write_wav
-    write_wav("resources/audio/step.wav", samples, 22050, rms_db=-20)
-
-RMS means the root mean square of every sample handed in, silence
-included, in dB relative to float full scale. The samples get scaled
-to that RMS, then scaled back down if the peak would pass the ceiling,
-and the report says which happened and what landed on disk.
-"""
+"""RMS-normalized write_wav; silence counts, peak ceiling reported."""
 
 import math
 import os
@@ -20,13 +11,7 @@ PEAK_CEILING = 0.92
 
 def write_wav(path, samples, sample_rate, rms_db=-20.0,
               peak_ceiling=PEAK_CEILING):
-    """Write mono 16-bit PCM and return what was actually written.
-
-    Peak-normalizing and writing pre-scaled samples through a clip are
-    deliberately not modes here: they're why fourteen scripts in one
-    game disagreed about how loud a sound is. A sound that needs to sit
-    quieter says so in rms_db.
-    """
+    """Write mono 16-bit PCM; quieter sounds use rms_db, not clipping."""
     samples = [float(s) for s in samples]
     if not samples:
         raise ValueError(f"no samples for {path}")

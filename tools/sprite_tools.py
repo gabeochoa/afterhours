@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""Sprite dimensions for headless code, and cutouts from opaque art.
-
-    python3 tools/sprite_tools.py dims --out generated/sprite_dims.h \
-        --sprite SPRITE_ASPECT_PUMPKIN=resources/sprites/pumpkin.png \
-        --order-source src/rules.h \
-        --order-regex '"resources/sprites/([^"]+\\.png)"'
-    python3 tools/sprite_tools.py cut generated.png sprites/pumpkin.png
-
-The dims header exists because hand-copied aspects rot whenever art
-changes, and a headless build that never loads a texture still has to
-clamp a wide sprite to the screen.
-"""
+"""Sprite dimensions and cutouts; see docs/content_tools.md."""
 
 import argparse
 import re
@@ -34,11 +23,7 @@ def png_size(path):
 
 
 def check_order(sprites, source, pattern):
-    """Fail when the sprite list and the code that indexes it diverge.
-
-    sprites is [(constant, path)]; the pattern's first group names each
-    sprite in the source, in the order the game walks them.
-    """
+    """Fail when sprite list and indexing source diverge."""
     found = re.findall(pattern, Path(source).read_text())
     expected = [Path(p).name for _, p in sprites]
     if found != expected:
@@ -78,13 +63,7 @@ def write_dims(sprites, out, order_source=None, order_regex=None):
 
 
 def cutout(src_path, max_width=None, threshold=30):
-    """Remove a near-white background and trim to content.
-
-    The fill starts at the corners, so white enclosed by an outline
-    survives -- beachball panels, collars, whipped cream. It won't
-    work when the subject touches a corner in the background colour,
-    because there's no boundary for the fill to stop at.
-    """
+    """Corner fill preserves enclosed white; subject touching corner has no boundary."""
     img = Image.open(src_path).convert("RGB")
     w, h = img.size
     raw = img.tobytes()
