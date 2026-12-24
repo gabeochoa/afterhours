@@ -2408,7 +2408,7 @@ static int _sfons_render_create(void* user_ptr, int width, int height) {
     }
 
     // create or re-create font atlas image and texture view
-    _sfons_destroy_atlases(sfons);
+    _sfons_destroy_atlases(sfons); /* AFTERHOURS LOCAL PATCH */
     sfons->img_updated = false;
     sfons->cur_width = width;
     sfons->cur_height = height;
@@ -2549,7 +2549,7 @@ SOKOL_API_IMPL void sfons_flush(FONScontext* ctx) {
         data.mip_levels[0].ptr = ctx->texData;
         data.mip_levels[0].size = (size_t) (sfons->cur_width * sfons->cur_height);
         sg_update_image(sfons->img, &data);
-        sfons->img_updated = true;
+        sfons->img_updated = true; /* AFTERHOURS LOCAL PATCH */
     }
 }
 

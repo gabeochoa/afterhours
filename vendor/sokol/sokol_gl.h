@@ -3641,7 +3641,7 @@ static void _sgl_ensure_vertex_buffer(_sgl_context_t* ctx) {
 }
 
 static void _sgl_begin(_sgl_context_t* ctx, _sgl_primitive_type_t mode) {
-    if (_sgl.begin_cb) {
+    if (_sgl.begin_cb) { /* AFTERHOURS LOCAL PATCH */
         _sgl.begin_cb();
     }
     _sgl_ensure_vertex_buffer(ctx);
@@ -3660,7 +3660,7 @@ static void _sgl_rewind(_sgl_context_t* ctx) {
     ctx->error = _sgl_error_defaults();
     ctx->layer_id = 0;
     ctx->matrix_dirty = true;
-    if (ctx->vbuf_count > 0) {
+    if (ctx->vbuf_count > 0) { /* AFTERHOURS LOCAL PATCH */
         ctx->vbuf_index = 0;
         ctx->vbuf = ctx->vbufs[0];
         ctx->bind.vertex_buffers[0] = ctx->vbuf;
