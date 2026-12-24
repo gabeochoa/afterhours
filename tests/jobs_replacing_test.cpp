@@ -18,12 +18,8 @@ static void check(bool c, const char *what) {
   else std::fprintf(stderr, "  FAIL: %s\n", what);
 }
 
-// No sleep is synchronisation here. A Gate's work says it started, then
-// waits on a condition variable until the test releases it or its stop
-// token fires a callback. Every wait is bounded so a regression fails the
-// test instead of hanging CI, but the bound never decides a race: with one
-// worker, a blocked sentinel starting proves everything queued before it
-// already finished and the mailbox already accepted or refused it.
+// No sleeps: gates and a one-worker sentinel make order deterministic;
+// waits are bounded so a regression fails instead of hanging.
 struct Gate {
   std::mutex mutex;
   std::condition_variable cv;
@@ -77,9 +73,6 @@ static auto value_work(int v, std::atomic<int> *ran = nullptr) {
   };
 }
 
-// A blocked unkeyed sentinel behind everything else in a one-worker pool.
-// Its start is the barrier; the caller drains while it still holds the
-// worker, so the mailbox cannot change under drain().
 static bool barrier(jobs::Pool &pool, Gate &sentinel,
                     std::vector<int> &sentinels, int mark = -1) {
   if (!pool.submit(sentinel.work(mark),
@@ -136,9 +129,7 @@ static void running_supersede_stops_and_drops() {
 }
 
 static void a_b_a_delivers_only_last_a() {
-  // Each load finishes into the mailbox before the next switch, which is
-  // the hard case: the old A's result exists, undrained, when the key
-  // comes back around to A.
+  // Each result sits undrained in the mailbox when its key is replaced.
   Gate s1, s2, s3;
   std::vector<int> panes, sentinels;
   jobs::Pool pool(1, 8);
@@ -166,13 +157,10 @@ static void shared_key_table() {
   jobs::Pool pool(1, 8);
   pool.submit(blocker.work(), [](int) {});
   check(blocker.wait_started(), "blocker starts");
-  // submit_replacing supersedes a live submit_keyed job.
   pool.submit_keyed("k1", value_work(1, &keyed_old),
                     [&](int v) { delivered.push_back(v); });
   pool.submit_replacing("k1", value_work(2),
                         [&](int v) { delivered.push_back(v); });
-  // submit_keyed on a live replacing key keeps first-wins: same id back,
-  // its own work dropped.
   auto replacing = pool.submit_replacing(
       "k2", value_work(3), [&](int v) { delivered.push_back(v); });
   auto dup = pool.submit_keyed("k2", value_work(4, &duplicate),
@@ -192,7 +180,7 @@ static void shared_key_table() {
 static void capacity_refusal_claims_nothing() {
   {
     Gate running, tail;
-    std::vector<int> delivered, sentinels;
+    std::vector<int> delivered;
     jobs::Pool pool(1, 2);
     auto first = pool.submit_replacing("pane", running.work(1),
                                        [&](int v) { delivered.push_back(v); });
@@ -216,10 +204,8 @@ static void capacity_refusal_claims_nothing() {
     check(delivered == std::vector<int>({1, 50}),
           "the unreplaced original still delivers");
     tail.release();
-    (void)sentinels;
   }
   {
-    // The one slot the replacement needs is the superseded job's own.
     Gate blocker, replacement, sentinel;
     std::atomic<int> old_ran{0};
     std::vector<int> delivered, sentinels;
@@ -236,7 +222,6 @@ static void capacity_refusal_claims_nothing() {
           "the queue really was full");
     blocker.release();
     check(replacement.wait_started(), "the replacement takes the worker");
-    // Only now is there a queue slot for the sentinel.
     auto sentinel_id = pool.submit(sentinel.work(-1),
                                    [&](int v) { sentinels.push_back(v); });
     check(sentinel_id.has_value(), "sentinel queues behind the replacement");
@@ -269,7 +254,7 @@ static void empty_key_and_resubmit_from_delivery() {
   s1.release();
   check(barrier(pool, s2, sentinels), "second load ran");
   pool.drain();
-  check(delivered == std::vector<int>({1, 2}), "both generations deliver in order");
+  check(delivered == std::vector<int>({1, 2}), "both deliver in order");
   s2.release();
 }
 
