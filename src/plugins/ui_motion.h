@@ -15,6 +15,7 @@
 #include "ui/context.h"
 #include "ui/component_config.h"
 #include "ui/components.h"
+#include "ui/overlay.h"
 
 namespace afterhours {
 namespace ui_motion {
@@ -28,6 +29,14 @@ struct MotionProp {
   MotionProp(float value) : set(true), to(value) {}
   MotionProp(float start, float end)
       : set(true), has_from(true), from(start), to(end) {}
+  // Translate in design units: .translate_y = {h720(24), h720(0)} resolves
+  // against the screen in the hook, instead of raw pixels that are wrong
+  // at every resolution but the one they were tuned on.
+  std::optional<ui::Size> from_size;
+  std::optional<ui::Size> to_size;
+  MotionProp(ui::Size value) : set(true), to_size(value) {}
+  MotionProp(ui::Size start, ui::Size end)
+      : set(true), has_from(true), from_size(start), to_size(end) {}
 };
 
 struct MotionColor {
@@ -50,6 +59,8 @@ struct MotionProps {
   MotionProp corner_radius;
   MotionProp blur;
   MotionColor background;
+  MotionColor text;
+  MotionColor border;
 };
 
 enum struct MotionProperty : size_t {
@@ -63,7 +74,7 @@ enum struct MotionProperty : size_t {
 };
 constexpr size_t kMotionProperties = magic_enum::enum_count<MotionProperty>();
 
-enum struct MotionTrigger { Appear, State, Focus, Hover, Press, Change };
+enum struct MotionTrigger { Appear, State, Focus, Hover, Press, Change, Initial, Loop };
 
 struct MotionRule {
   MotionTrigger trigger = MotionTrigger::Hover;
@@ -152,6 +163,9 @@ inline const MotionProp &motion_prop(const MotionProps &p, size_t i) {
   return p.opacity;
 }
 
+inline const MotionColor &motion_colour(const MotionProps &p, size_t i) {
+  return i == 0 ? p.background : i == 1 ? p.text : p.border;
+}
 inline float motion_default_rest(size_t i) {
   const auto p = static_cast<MotionProperty>(i);
   return (p == MotionProperty::Scale || p == MotionProperty::Opacity) ? 1.f
@@ -166,8 +180,10 @@ struct HasMotionState : BaseComponent {
   std::vector<std::optional<size_t>> stamps;
   std::array<float, kMotionProperties> rest{};
   std::array<motion::Mode, kMotionProperties> release_mode{};
-  motion::Mode background_release = motion::Spring::smooth();
-  std::optional<ColorType> background_rest;
+  std::array<motion::Mode, 3> colour_release{motion::Spring::smooth(),
+                                              motion::Spring::smooth(),
+                                              motion::Spring::smooth()};
+  std::array<std::optional<ColorType>, 3> colour_rest{};
   HasMotionState() {
     for (size_t i = 0; i < kMotionProperties; ++i) {
       rest[i] = motion_default_rest(i);
@@ -190,6 +206,7 @@ struct MotionTarget {
   motion::Mode mode = motion::Spring::smooth();
   float delay = 0.f;
   bool essential = false;
+  std::optional<float> initial;
 };
 
 struct MotionColorTarget {
@@ -202,11 +219,20 @@ struct MotionColorTarget {
   motion::Mode mode = motion::Spring::smooth();
   float delay = 0.f;
   bool essential = false;
+  std::optional<ColorType> initial;
 };
 
 struct MotionTargets {
   std::array<MotionTarget, kMotionProperties> props{};
   MotionColorTarget background;
+  MotionColorTarget text;
+  MotionColorTarget border;
+  std::array<MotionColorTarget *, 3> colours() {
+    return {&background, &text, &border};
+  }
+  std::array<const MotionColorTarget *, 3> colours() const {
+    return {&background, &text, &border};
+  }
   MotionTarget &operator[](size_t i) { return props[i]; }
   const MotionTarget &operator[](size_t i) const { return props[i]; }
 };
@@ -244,26 +270,49 @@ inline MotionTargets resolve_motion(const std::vector<MotionRule> &rules,
       st.release_mode[i] =
           sanitise_mode(r.release.value_or(r.property_modes[i].value_or(r.mode)), i);
     }
-    const MotionColor &c = r.props.background;
-    if (c.set) {
-      MotionColorTarget &t = out.background;
+    for (size_t ci = 0; ci < 3; ++ci) {
+      const MotionColor &c = motion_colour(r.props, ci);
+      if (!c.set)
+        continue;
+      MotionColorTarget &t = *out.colours()[ci];
       t.set = true;
       t.value = c.to;
-      t.mode = sanitise_colour_mode(r.background_mode.value_or(rule_mode));
+      t.mode = sanitise_colour_mode(
+          ci == 0 ? r.background_mode.value_or(rule_mode) : rule_mode);
       t.delay = with_delay ? r.delay : 0.f;
       t.essential = r.essential;
       if (with_reset && c.has_from)
         t.reset_to = c.from;
-      st.background_release =
-          sanitise_colour_mode(r.release.value_or(r.background_mode.value_or(r.mode)));
+      st.colour_release[ci] = sanitise_colour_mode(r.release.value_or(
+          ci == 0 ? r.background_mode.value_or(r.mode) : r.mode));
     }
   };
 
   for (const MotionRule &r : rules) {
+    if (r.trigger == MotionTrigger::Initial)
+      continue;
     for (size_t i = 0; i < kMotionProperties; ++i)
       mentioned[i] = mentioned[i] || motion_prop(r.props, i).set;
-    out.background.mentioned = out.background.mentioned || r.props.background.set;
+    for (size_t ci = 0; ci < 3; ++ci)
+      out.colours()[ci]->mentioned =
+          out.colours()[ci]->mentioned || motion_colour(r.props, ci).set;
   }
+
+  for (const MotionRule &r : rules) {
+    if (r.trigger != MotionTrigger::Initial || !first_frame)
+      continue;
+    for (size_t i = 0; i < kMotionProperties; ++i)
+      if (motion_prop(r.props, i).set)
+        out[i].initial = motion_prop(r.props, i).to;
+    for (size_t ci = 0; ci < 3; ++ci)
+      if (motion_colour(r.props, ci).set) {
+        out.colours()[ci]->initial = motion_colour(r.props, ci).to;
+        out.colours()[ci]->mentioned = true;
+      }
+  }
+  for (const MotionRule &r : rules)
+    if (r.trigger == MotionTrigger::Loop)
+      assign(r, [](const MotionProp &p, size_t) { return p.to; }, true, true);
 
   for (const MotionRule &r : rules) {
     if (r.trigger != MotionTrigger::Appear)
@@ -271,8 +320,9 @@ inline MotionTargets resolve_motion(const std::vector<MotionRule> &rules,
     for (size_t i = 0; i < kMotionProperties; ++i)
       if (motion_prop(r.props, i).set)
         st.rest[i] = motion_prop(r.props, i).to;
-    if (r.props.background.set)
-      st.background_rest = r.props.background.to;
+    for (size_t ci = 0; ci < 3; ++ci)
+      if (motion_colour(r.props, ci).set)
+        st.colour_rest[ci] = motion_colour(r.props, ci).to;
     if (first_frame)
       assign(r, [](const MotionProp &p, size_t) { return p.to; }, true, true);
   }
@@ -290,12 +340,16 @@ inline MotionTargets resolve_motion(const std::vector<MotionRule> &rules,
         true, false,
         r.state ? std::nullopt
                 : std::optional<motion::Mode>(r.exit_mode.value_or(r.mode)));
-    if (!r.state && r.props.background.set) {
-      if (r.props.background.has_from)
-        out.background.value = r.props.background.from;
-      else
-        out.background.set = false;
-    }
+    if (!r.state)
+      for (size_t ci = 0; ci < 3; ++ci) {
+        const MotionColor &c = motion_colour(r.props, ci);
+        if (!c.set)
+          continue;
+        if (c.has_from)
+          out.colours()[ci]->value = c.from;
+        else
+          out.colours()[ci]->set = false;
+      }
     st.had_state = true;
     st.last_state = r.state;
   }
@@ -329,9 +383,11 @@ inline MotionTargets resolve_motion(const std::vector<MotionRule> &rules,
         if (p.set && !p.has_from)
           out[i].pulse_rest = st.rest[i];
       }
-      if (r.props.background.set && !r.props.background.has_from &&
-          st.background_rest.has_value())
-        out.background.pulse_rest = st.background_rest;
+      for (size_t ci = 0; ci < 3; ++ci)
+        if (motion_colour(r.props, ci).set &&
+            !motion_colour(r.props, ci).has_from &&
+            st.colour_rest[ci].has_value())
+          out.colours()[ci]->pulse_rest = st.colour_rest[ci];
     }
   }
 
@@ -342,15 +398,20 @@ inline MotionTargets resolve_motion(const std::vector<MotionRule> &rules,
     out[i].value = st.rest[i];
     out[i].mode = st.release_mode[i];
   }
-  if (out.background.mentioned && !out.background.set)
-    out.background.mode = st.background_release;
-  out.background.rest = st.background_rest;
+  for (size_t ci = 0; ci < 3; ++ci) {
+    MotionColorTarget &t = *out.colours()[ci];
+    if (t.mentioned && !t.set)
+      t.mode = st.colour_release[ci];
+    t.rest = st.colour_rest[ci];
+  }
   return out;
 }
 
 struct MotionRests {
   float corner_radius = 0.f;
   ColorType background{};
+  ColorType text{};
+  ColorType border{};
 };
 
 struct MotionValues {
@@ -362,6 +423,8 @@ struct MotionValues {
   std::optional<float> corner_radius;
   std::optional<float> blur;
   std::optional<ColorType> background;
+  std::optional<ColorType> text;
+  std::optional<ColorType> border;
 };
 
 inline bool colors_match(ColorType a, ColorType b) {
@@ -387,16 +450,28 @@ inline MotionValues apply_motion_inputs(MotionInputs in, Entity &entity,
   const bool reduced = motion::is_reduced();
   const motion::Mode fade = motion::ease(0.15f, motion::ease_out_strong());
 
-  if (targets.background.mentioned) {
-    const MotionColorTarget &t = targets.background;
-    auto &tr = tracks.track<ColorType>(0);
+  const std::array<ColorType, 3> colour_rests{rests.background, rests.text,
+                                               rests.border};
+  std::array<std::optional<ColorType> *, 3> colour_out{&out.background,
+                                                        &out.text, &out.border};
+  for (size_t ci = 0; ci < 3; ++ci) {
+    const MotionColorTarget &t = *targets.colours()[ci];
+    if (!t.mentioned && !t.initial.has_value())
+      continue;
+    auto &tr = tracks.track<ColorType>(ci);
+    if (t.initial.has_value() && !tr.started())
+      tr.from(*t.initial);
+    if (!t.mentioned) {
+      *colour_out[ci] = tr.value();
+      continue;
+    }
     tr.essential(t.essential).reduced_fade(true);
     const motion::Mode mode = reduced && !t.essential ? fade : t.mode;
-    const ColorType goal = t.set ? t.value : t.rest.value_or(rests.background);
+    const ColorType goal = t.set ? t.value : t.rest.value_or(colour_rests[ci]);
     if (t.reset_to.has_value() && !tr.active())
       tr.from(*t.reset_to);
     else if (!tr.started())
-      tr.from(rests.background);
+      tr.from(colour_rests[ci]);
     if (t.pulse_rest.has_value() && t.set) {
       if (!tr.active() || (!colors_match(tr.target(), goal) &&
                            !colors_match(tr.target(), *t.pulse_rest))) {
@@ -410,11 +485,13 @@ inline MotionValues apply_motion_inputs(MotionInputs in, Entity &entity,
       if (t.delay > 0.f)
         tr.delay(t.delay);
     }
-    out.background = tr.value();
+    *colour_out[ci] = tr.value();
   }
 
   for (size_t i = 0; i < kMotionProperties; ++i) {
     const MotionTarget &t = targets[i];
+    if (t.initial.has_value() && !tracks.track<float>(i).started())
+      tracks.track<float>(i).from(*t.initial);
     if (!t.set)
       continue;
     auto &tr = tracks.track<float>(i);
@@ -569,6 +646,44 @@ inline MotionExt on_change(size_t stamp, MotionProps props,
   return {r};
 }
 
+// The pose it is in before anything drives it. Snapped on the first
+// build only; other rules move it from there.
+inline MotionExt initial(MotionProps props) {
+  return {{MotionTrigger::Initial, props}};
+}
+// A cycle: props are the from/to of each property, the timeline is the
+// shape of one pass (Loop or PingPong; Once is taken as Loop, because a
+// loop that plays once is an appear).
+inline MotionExt loop(MotionProps props, motion::Timeline cycle) {
+  if (cycle.repeat == motion::Timeline::Repeat::Once)
+    cycle.repeat = motion::Timeline::Repeat::Loop;
+  MotionRule r{MotionTrigger::Loop, props, std::move(cycle)};
+  return {r};
+}
+
+// Where a placed overlay should grow from: the edge touching its anchor.
+// Below the anchor it scales from its top, above from its bottom, and so
+// on -- Placed.used already knows which side won the flip.
+inline Vector2Type origin_for(ui::overlay::Placement used) {
+  using P = ui::overlay::Placement;
+  switch (used) {
+  case P::Below: return {0.5f, 0.f};
+  case P::Above: return {0.5f, 1.f};
+  case P::Right: return {0.f, 0.5f};
+  case P::Left: return {1.f, 0.5f};
+  }
+  return {0.5f, 0.5f};
+}
+inline Vector2Type origin_for(const ui::overlay::Placed &placed) {
+  return origin_for(placed.used);
+}
+struct OriginExt {
+  Vector2Type origin{0.5f, 0.5f};
+};
+inline OriginExt with_origin_from(const ui::overlay::Placed &placed) {
+  return {origin_for(placed)};
+}
+
 // Parent says how its children arrive: .with(with_child_stagger(0.04f)) on
 // the container, an ordinary on_appear on each child. Forward needs no
 // count; Reverse/CenterOut/Random rank against a total, so pass it.
@@ -623,10 +738,43 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
           r.delay += extra;
     }
   }
+  // Design-unit translation resolves here, against the same screen and
+  // scaling the config's own translate used.
+  {
+    float sw = 1280.f, sh = 720.f;
+    if (EntityHelper::has_singleton<window_manager::ProvidesCurrentResolution>())
+      if (auto *pcr = EntityHelper::get_singleton_cmp<
+              window_manager::ProvidesCurrentResolution>()) {
+      sw = float(pcr->current_resolution.width);
+      sh = float(pcr->current_resolution.height);
+    }
+    const auto scaling = entity.has<ui::UIComponent>()
+                             ? entity.get<ui::UIComponent>().resolved_scaling_mode
+                             : ui::ScalingMode::Proportional;
+    const float uis = entity.has<ui::HasThemeSnapshot>()
+                          ? entity.get<ui::HasThemeSnapshot>().theme.ui_scale
+                          : 1.f;
+    for (auto &r : rules)
+      for (auto [prop, dim] : {std::pair{&r.props.translate_x, sw},
+                               std::pair{&r.props.translate_y, sh}}) {
+        if (prop->from_size)
+          prop->from = ui::resolve_to_pixels(*prop->from_size, dim, scaling,
+                                              uis, sh);
+        if (prop->to_size)
+          prop->to = ui::resolve_to_pixels(*prop->to_size, dim, scaling, uis, sh);
+      }
+  }
   MotionRests rests;
   rests.corner_radius = config.corner_radius.value_or(0.f);
   if (entity.has<HasColor>())
     rests.background = entity.get<HasColor>().color();
+  if (entity.has<ui::HasLabel>() &&
+      entity.get<ui::HasLabel>().explicit_text_color.has_value())
+    rests.text = *entity.get<ui::HasLabel>().explicit_text_color;
+  else if (config.custom_text_color.has_value())
+    rests.text = *config.custom_text_color;
+  if (entity.has<ui::HasBorder>())
+    rests.border = entity.get<ui::HasBorder>().border.uniform_color();
   const MotionValues mv = apply_motion_inputs(in, entity, rules, rests);
   auto &mods = entity.addComponentIfMissing<ui::HasUIModifiers>();
   mods.scale *= mv.scale;
@@ -646,8 +794,31 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
     hc.set(*mv.background);
     hc.skip_hover_override = true;
   }
-  if (mv.blur.has_value())
-    entity.toggleComponent<ui::HasBlur>(true)->radius = *mv.blur;
+  if (const OriginExt *oe = ui::imm::extensions_of<OriginExt>(config)) {
+    mods.origin_x = oe->origin.x;
+    mods.origin_y = oe->origin.y;
+  }
+  if (mv.text.has_value() && entity.has<ui::HasLabel>())
+    entity.get<ui::HasLabel>().set_explicit_text_color(*mv.text);
+  if (mv.border.has_value() && entity.has<ui::HasBorder>()) {
+    auto &border = entity.get<ui::HasBorder>().border;
+    border.top.color = border.right.color = border.bottom.color =
+        border.left.color = *mv.border;
+  }
+  if (mv.blur.has_value()) {
+    // 64 is the theme's own ceiling; reduced motion skips blur entirely,
+    // because a blurred panel is vestibular load with no information in it.
+    const float radius = std::isfinite(*mv.blur)
+                             ? std::clamp(*mv.blur, 0.f, 64.f)
+                             : 0.f;
+    if (radius != *mv.blur)
+      warn_once(1, "ui_motion: blur radius {} clamped to {}", *mv.blur,
+                radius);
+    if (motion::is_reduced() || radius == 0.f)
+      entity.toggleComponent<ui::HasBlur>(false);
+    else
+      entity.toggleComponent<ui::HasBlur>(true)->radius = radius;
+  }
   else if (config.blur == 0.f)
     entity.toggleComponent<ui::HasBlur>(false);
 }
@@ -669,7 +840,7 @@ inline void ensure_bridge() {
   if (bridge_registered())
     return;
   bridge_registered() = true;
-  ui::imm::register_init_hook([](void *, Entity &entity,
+  ui::imm::register_post_init_hook([](void *, Entity &entity,
                                  const ui::imm::ComponentConfig &config) {
     const auto in = ui::imm::current_init_inputs();
     apply_motion_hook_inputs({in.hot, in.active, in.focus}, entity, config);

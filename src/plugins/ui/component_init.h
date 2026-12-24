@@ -817,6 +817,7 @@ Entity &parent, const ComponentConfig &config,
   apply_on_draw(entity, config);
   apply_gradient_line(entity, config);
   apply_render_layer(ctx, entity, parent, config);
+  run_post_init_hooks(ctx, entity, config);
   return created;
 }
 

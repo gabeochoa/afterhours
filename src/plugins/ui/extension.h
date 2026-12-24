@@ -48,6 +48,24 @@ inline void run_init_hooks(Ctx &ctx, Entity &entity, const ComponentConfig &conf
     hook(static_cast<void *>(&ctx), entity, config);
 }
 
+// After label, border and the rest of init: a hook that paints text or a
+// border is overwritten if it runs with the early hooks.
+inline std::vector<InitHook> &post_init_hooks() {
+  static std::vector<InitHook> hooks;
+  return hooks;
+}
+inline void register_post_init_hook(InitHook hook) {
+  post_init_hooks().push_back(std::move(hook));
+}
+template <typename Ctx>
+inline void run_post_init_hooks(Ctx &ctx, Entity &entity,
+                                const ComponentConfig &config) {
+  current_init_inputs() = {ctx.was_hot(entity.id), ctx.was_active(entity.id),
+                           ctx.has_focus(entity.id)};
+  for (const InitHook &hook : post_init_hooks())
+    hook(static_cast<void *>(&ctx), entity, config);
+}
+
 inline std::vector<UIExtensionSystemFactory> &ui_extension_system_factories() {
   static std::vector<UIExtensionSystemFactory> factories;
   return factories;
