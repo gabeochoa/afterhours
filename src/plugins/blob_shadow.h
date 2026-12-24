@@ -1,7 +1,7 @@
 #pragma once
 
 // Blob shadows: soft dark ellipse on the ground under an object.
-// ShadowMap pass deferred (needs renderer integration decisions).
+// For real cast shadows see shadow_map.h; blobs stay the cheap contact cue.
 // draw_blob_shadow must be called inside begin_3d/end_3d.
 
 #include <algorithm>
