@@ -35,10 +35,7 @@ inline int &live_resize_draw_count() {
   static int s = 0;
   return s;
 }
-// One schedule at a time. A timer booked for a frame that an input event then
-// brought forward must not draw a second one when it fires, so every new
-// schedule invalidates the old by number rather than by cancelling a block
-// dispatch has no handle for.
+// New schedule invalidates old timer by generation.
 inline std::atomic<int> &frame_schedule_generation() {
   static std::atomic<int> s = 0;
   return s;
@@ -56,11 +53,7 @@ inline MTKView *metal_view() {
   return [content isKindOfClass:[MTKView class]] ? (MTKView *)content : nil;
 }
 
-// Draw one frame now, on the main thread. A paused MTKView still draws when
-// told to, which is the whole reason pausing it is safe: events keep arriving
-// through AppKit, and a request turns into this. Refused while a scheduled
-// draw is already running -- the request stays pending, and the schedule the
-// running callback books on its way out will pick it up.
+// Paused MTKView draws when told; refused re-entrantly, request stays.
 inline void draw_scheduled_frame(bool only_if_paused = false) {
   if (drawing_scheduled_frame() || drawing_for_resize())
     return;
@@ -189,31 +182,21 @@ extern "C" int metal_live_resize_draw_count(void) {
   return afterhours::graphics::window_macos_detail::live_resize_draw_count();
 }
 
-// A frame was requested from some thread. Hop to the main queue rather than
-// drawing inside whatever event or worker callback asked: sokol's event
-// callback is midway through recording the very input the frame is for.
+// Main queue: event callback may be mid-recording this input.
 extern "C" void metal_frame_wake(void) {
   dispatch_async(dispatch_get_main_queue(), ^{
     afterhours::graphics::window_macos_detail::draw_scheduled_frame();
   });
 }
 
-// A pointer move needs a callback only when the link is not already
-// producing them. Drawing for every move event on a running link would add a
-// callback per event for admission to decline.
 extern "C" void metal_frame_wake_if_paused(void) {
   dispatch_async(dispatch_get_main_queue(), ^{
     afterhours::graphics::window_macos_detail::draw_scheduled_frame(true);
   });
 }
 
-// Put the display link where the scheduler wants it. Running, for a frame due
-// at a vsync rate -- a timer cannot land on a refresh and the judder shows.
-// Paused with a one-shot timer, for a frame due further out than that, and
-// paused with nothing booked when no frame is scheduled at all. Lowering
-// preferredFramesPerSecond instead would keep the callbacks and lose the
-// phase: a 10 fps link whose callbacks fall 99ms after the last frame skips
-// one and draws at 199ms.
+// Link for vsync, paused+timer beyond, paused alone if nothing due.
+// Lowering FPS would lose phase.
 extern "C" void metal_frame_schedule(double seconds_until_next,
                                      bool pause_link) {
   using namespace afterhours::graphics::window_macos_detail;

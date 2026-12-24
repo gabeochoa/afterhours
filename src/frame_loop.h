@@ -13,42 +13,13 @@
 
 namespace afterhours::frame_loop {
 
-// The frame scheduler both windowed backends run.
-//
-// A host used to have one bool and one mode: either every callback was a
-// candidate at the target rate, or nothing ran without a request. That cannot
-// say the thing a desktop app actually means -- input and a worker completion
-// draw now, timers tick a few times a second, something moving gets the
-// display rate until it stops, and the rest of the time nothing runs at all --
-// so consumers kept their own policy in front of a continuous callback.
-//
-// The model here is three cadence classes over one base:
-//
-//   Immediate   one frame at the next callback, whatever the cap says.
-//               Input edges, window events, async completions, an explicit
-//               request_frame(). Coalesced: ten requests are one frame, with
-//               every reason still on it.
-//   Periodic    a standing demand with an interval, for timers that have no
-//               exact deadline to publish.
-//   Continuous  a standing demand for every regular frame while it lasts,
-//               for motion. Clear it when the motion ends.
-//
-// Mode is only the base under those: Continuous adds a continuous demand of
-// its own, OnDemand adds nothing. target_fps is the ceiling on *regular*
-// frames in both modes, so an on-demand app that wants 60 fps animation and a
-// 2 fps idle pulse says target_fps = 60, a periodic demand at 0.5s, and a
-// continuous demand while something moves -- rather than capping itself at
-// 10 and then finding its animation capped too. An immediate request is the
-// one thing that lands early, and it lands once.
-//
-// Standing demands are keyed so a system can replace or withdraw its own
-// without knowing anyone else's. Everything in this header is thread-safe
-// except CadenceDriver, which belongs to the host loop.
+// Frame scheduler: Immediate (coalesced, lands early once), Periodic and
+// Continuous keyed standing demands, over Mode base (Continuous adds its
+// own, OnDemand nothing). target_fps caps regular frames in both modes.
+// Thread-safe except CadenceDriver (host loop).
 
 enum class Mode { Continuous, OnDemand };
 
-// Why a frame was asked for. A bitmask, because requests coalesce and a host
-// logging its wakeups wants all of them, not whichever arrived last.
 enum class FrameReason : std::uint32_t {
   None = 0,
   Explicit = 1u << 0,  // request_frame() with nothing more specific to say
@@ -79,9 +50,7 @@ constexpr bool contains(FrameReason reasons, FrameReason flag) {
 
 enum class CadenceClass { Immediate, Periodic, Continuous };
 
-// What admitted a frame. Base is Mode::Continuous with nobody asking for
-// anything, kept apart from Continuous so an idle-cost log can tell a host
-// that is simply running from one an animation is holding open.
+// Base = Continuous mode nobody asked for, apart for idle logs.
 enum class Admission { None, Immediate, Periodic, Continuous, Base };
 
 struct CadenceDemand {
@@ -90,14 +59,10 @@ struct CadenceDemand {
   FrameReason reason = FrameReason::Explicit;
 };
 
-// One callback's worth of asking, reduced from the global requests and
-// demands plus whatever the backend knows locally (a held key, say). Pure
-// data, so CadenceDriver can be driven headlessly with scripted inputs.
 struct AdmissionInput {
   FrameReason immediate_reasons = FrameReason::None;
   bool continuous = false;
   FrameReason continuous_reasons = FrameReason::None;
-  // The shortest periodic interval anyone asked for; 0 is none.
   double periodic_interval = 0.0;
   FrameReason periodic_reasons = FrameReason::None;
 
@@ -129,9 +94,6 @@ struct Stats {
   uint64_t frames_skipped = 0;
 };
 
-// Monotonic seconds on the scheduler's clock. Backends stamp callbacks with
-// it and anything publishing a time reads it, so the two cannot drift apart
-// the way a display-link duration and a wall clock do.
 inline double now_seconds() {
   static const auto origin = std::chrono::steady_clock::now();
   return std::chrono::duration<double>(std::chrono::steady_clock::now() -
@@ -159,9 +121,6 @@ struct State {
   Mode mode = Mode::Continuous;
   FrameReason pending = FrameReason::None;
   std::map<std::string, CadenceDemand> demands;
-  // Bumped on every request, demand change and mode change, so a host
-  // sleeping until its next scheduled frame can tell that the schedule it
-  // went to sleep on is no longer the schedule.
   uint64_t generation = 0;
   std::function<void()> wake_handler;
   Stats stats;
@@ -172,10 +131,7 @@ inline State &state() {
   return s;
 }
 
-// Called with the mutex released. The condition variable wakes a host that
-// sleeps in its own loop (raylib); the handler wakes one whose callbacks come
-// from the platform (a paused MTKView has to be told to draw, and only the
-// backend knows how).
+// Mutex released: CV for sleeping hosts, handler for platform callbacks.
 inline void notify_wake() {
   auto &s = state();
   s.cv.notify_all();
@@ -215,9 +171,7 @@ inline Mode mode() {
   return s.mode;
 }
 
-// The backend's "a callback is needed now" hook. One host, one handler; a
-// later run() replaces it. It may be called from any thread that requests a
-// frame, so it must do its own hop to the UI thread.
+// One handler; any thread, so it hops to UI itself.
 inline void set_wake_handler(std::function<void()> handler) {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
@@ -230,11 +184,7 @@ inline uint64_t generation() {
   return s.generation;
 }
 
-// Ask for one frame at the next callback, in every mode. This is the wake
-// token a future, a stream sink, a file watcher or a native notification
-// calls when its result is ready to be drawn; it never touches ECS state, so
-// it is safe from a worker thread. Jobs finishing in jobs::Pool already call
-// it.
+// One frame next callback, every mode; worker-safe, no ECS.
 inline void request_frame(FrameReason reason = FrameReason::Explicit) {
   auto &s = detail::state();
   {
@@ -270,9 +220,7 @@ inline bool consume_frame_request() {
   return any(consume_frame_reasons());
 }
 
-// Standing demands. Immediate is refused here rather than stored: a standing
-// "now" is a request_frame() that forgot to happen, and storing it would
-// admit every callback forever.
+// Standing Immediate refused: it would admit forever.
 inline bool set_cadence_demand(std::string_view key, CadenceDemand demand) {
   if (key.empty() || demand.cadence == CadenceClass::Immediate)
     return false;
@@ -313,8 +261,6 @@ inline bool clear_cadence_demand(std::string_view key) {
     if (existed)
       s.generation++;
   }
-  // Withdrawing the last demand is what lets a paused display link stay
-  // paused, so the host has to hear about it as much as about a new one.
   if (existed)
     detail::notify_wake();
   return existed;
@@ -338,16 +284,12 @@ inline std::map<std::string, CadenceDemand> cadence_demands() {
   return s.demands;
 }
 
-// What is being asked for right now, without consuming any of it.
 inline AdmissionInput admission_input() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
   return detail::input_locked(s);
 }
 
-// The same, with the immediate requests consumed. A host takes this at a
-// callback: an immediate request always admits, so there is no callback that
-// consumes one and then declines to run it.
 inline AdmissionInput take_admission_input() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
@@ -366,9 +308,6 @@ inline bool wait_for_frame_request(int timeout_ms) {
   return ready();
 }
 
-// Sleep until the schedule changes or the timeout runs out. True when it
-// changed, which is the host's cue to work out its next frame again rather
-// than trust the one it went to sleep on.
 inline bool wait_for_change(int timeout_ms, uint64_t since) {
   auto &s = detail::state();
   std::unique_lock lock(s.mutex);
@@ -384,10 +323,6 @@ inline void note_frame(bool ran) {
   (ran ? s.stats.frames_run : s.stats.frames_skipped)++;
 }
 
-// A backend records each callback here. The admitted decision is kept so a
-// frame can ask why it is running and how long it has actually been, which a
-// backend frame timer cannot answer after an idle stretch: raylib's still
-// holds the duration of the frame before the stretch.
 inline void note_decision(const CadenceDecision &decision) {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
@@ -408,8 +343,7 @@ inline Stats stats() {
   return s.stats;
 }
 
-// Counters and the pending request only. Standing demands belong to whoever
-// set them and a test resetting counters must not withdraw an app's timers.
+// Demands survive: counters reset must not withdraw timers.
 inline void reset_stats() {
   auto &s = detail::state();
   std::lock_guard lock(s.mutex);
@@ -417,7 +351,6 @@ inline void reset_stats() {
   s.pending = FrameReason::None;
 }
 
-// Pure admission decision from the backend callback, driven headlessly.
 class CadenceDriver {
 public:
   CadenceDriver() = default;
@@ -438,9 +371,6 @@ public:
       elapsed_ = cap_period();
   }
 
-  // The host's live mode and cap, which a frame may have changed. Scheduling
-  // the next frame has to read them as they are now, not as the callback that
-  // just ran found them.
   void retarget(Mode mode, int target_fps) {
     mode_ = mode;
     target_fps_ = target_fps;
@@ -468,10 +398,7 @@ public:
     return decide(input);
   }
 
-  // The same decision stamped with an absolute time from now_seconds(), which
-  // is what a backend with a real clock has. The first stamp anchors the
-  // driver and credits no elapsed time: a process that took five seconds to
-  // open its window has not been idle for five seconds.
+  // First stamp anchors, credits no startup time.
   CadenceDecision on_callback_at(double now, const AdmissionInput &input) {
     if (!anchored_) {
       anchored_ = true;
@@ -490,10 +417,7 @@ public:
     return on_callback_at(now, input);
   }
 
-  // How long the host may sleep before the next frame is due, or nothing when
-  // no frame is scheduled at all and only a request can produce one. This is
-  // the number a paused display link and a sleeping loop both need, and the
-  // reason admission is a pure driver rather than a check inside a callback.
+  // Sleep length, or nullopt if only a request can produce a frame.
   [[nodiscard]] std::optional<double>
   seconds_until_next_frame(const AdmissionInput &input) const {
     if (any(input.immediate_reasons))
@@ -522,10 +446,6 @@ private:
     return target_fps_ > 0 ? 1.0 / static_cast<double>(target_fps_) : 0.0;
   }
 
-  // The fastest regular cadence anyone wants, held to the cap. Continuous
-  // wants every callback, so the cap is the whole answer there; a periodic
-  // demand faster than the cap gets the cap, and one slower keeps its own
-  // interval rather than being rounded up to a frame rate.
   [[nodiscard]] std::optional<Regular>
   regular_period(const AdmissionInput &input) const {
     Regular regular;
@@ -549,9 +469,7 @@ private:
     Admission admission = Admission::None;
     FrameReason reasons = FrameReason::None;
     if (any(input.immediate_reasons)) {
-      // Early, once, and the regular clock restarts from the frame that ran:
-      // leaving the elapsed time banked would admit a second frame at the
-      // next callback for no reason anyone asked for.
+      // Clock restarts: banked elapsed would admit a second frame.
       admission = Admission::Immediate;
       reasons = input.immediate_reasons;
     } else if (const auto regular = regular_period(input);
@@ -591,9 +509,6 @@ inline CadenceStats drive_headless_cadence(CadenceDriver &driver,
   return driver.cadence_stats();
 }
 
-// Typed injection, where the bool above could only say that something
-// happened: a scripted run can hold an animation open for ten callbacks,
-// drop a worker completion into a capped stretch, and count what ran.
 template <typename FrameFn>
 inline CadenceStats
 drive_headless_admission(CadenceDriver &driver,

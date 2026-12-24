@@ -1,9 +1,3 @@
-// The sokol callback itself, with typed events: a click lands before the cap,
-// a held key and a pointer move run at it, and a timer demand is the only
-// thing running in between. No window -- sokol_frame_cb and sokol_event_cb are
-// the production functions, and the display-link schedule no-ops until the
-// backend is initialised.
-
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
 #endif
@@ -47,7 +41,6 @@ int main() {
   fl::clear_cadence_demands();
   fl::reset_stats();
 
-  // Capped at 20, which is the host that used to discard every wake.
   fl::set_mode(fl::Mode::Continuous);
   md::g_target_fps = 20;
   md::g_cadence.configure(fl::Mode::Continuous, 20);
@@ -74,7 +67,6 @@ int main() {
   md::sokol_frame_cb();
   check(frames == 4, "releasing it is an edge of its own");
 
-  // On demand: a timer, then nothing, then a pointer move the cap defers.
   fl::set_mode(fl::Mode::OnDemand);
   md::g_cadence.configure(fl::Mode::OnDemand, 20);
   fl::request_periodic("timers", 0.08);

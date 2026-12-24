@@ -1,6 +1,3 @@
-// Mixed frame admission: immediate, periodic and continuous demands over one
-// base, driven with synthetic callback time so the counts are exact.
-
 #include <afterhours/src/frame_loop.h>
 
 #include <atomic>
@@ -26,7 +23,6 @@ int main() {
   using namespace afterhours::frame_loop;
   printf("Running mixed_frame_admission tests...\n\n");
 
-  // A capped continuous host is woken early, once.
   {
     CadenceDriver driver(Mode::Continuous, 10);
     driver.prime();
@@ -47,7 +43,6 @@ int main() {
           "and the base comes due a whole period after it");
   }
 
-  // The cap is a ceiling on regular frames, in both modes.
   {
     CadenceDriver driver(Mode::OnDemand, 60);
     AdmissionInput moving;
@@ -75,9 +70,6 @@ int main() {
           "and says a timer admitted it");
   }
 
-  // All three at once, which is the app the bool could not express: a 2 fps
-  // idle pulse, motion at 60 for a stretch in the middle, and a worker
-  // finishing in a quiet part.
   {
     CadenceDriver driver(Mode::OnDemand, 60);
     std::vector<double> dts;
@@ -106,8 +98,6 @@ int main() {
            immediate);
     check(immediate == 1, "the worker completion drew exactly one frame");
     check(continuous == 60, "the second of motion ran at the display rate");
-    // 18 pulses would be ten seconds at 2 fps with nothing else in it; the
-    // motion and the completion each restart the clock, so fewer are due.
     check(periodic > 0 && periodic < 20,
           "the rest is the idle pulse, not the display rate");
     check(stats.admitted ==
@@ -115,8 +105,6 @@ int main() {
           "every admitted frame says what admitted it");
   }
 
-  // Nothing scheduled is a different answer from something scheduled soon:
-  // it is what lets a display link pause with no timer booked.
   {
     CadenceDriver driver(Mode::OnDemand, 60);
     check(!driver.seconds_until_next_frame({}).has_value(),
@@ -136,7 +124,6 @@ int main() {
           "an uncapped continuous host is always due");
   }
 
-  // Absolute stamps anchor rather than credit the process's startup time.
   {
     CadenceDriver driver(Mode::OnDemand, 60);
     AdmissionInput periodic;
@@ -148,7 +135,6 @@ int main() {
     check(near(driver.now(), 5000.5), "the driver knows what time it is");
   }
 
-  // The global scheduler: keyed demands, coalesced reasons, worker wakes.
   {
     clear_cadence_demands();
     reset_stats();
