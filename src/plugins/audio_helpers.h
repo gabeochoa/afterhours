@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../audio_device_hook.h"
 #include "../developer.h"
 #ifdef AFTER_HOURS_SOKOL
 #include <sokol/sokol_audio.h>
@@ -571,6 +572,17 @@ inline void CloseAudioDevice() {
   e.device_ready = false;
 }
 inline bool IsAudioDeviceReady() { return audio_detail::engine().device_ready; }
+
+// Including this header is what gives the sokol backend a device to open
+// for Config::audio / RunConfig::audio (see audio_device_hook.h: the
+// backend cannot include the plugin). Registration is three pointers; no
+// device is touched until a config asks for one.
+inline const bool audio_device_hook_registered = audio_device::register_hooks(
+    {[] {
+       InitAudioDevice();
+       return IsAudioDeviceReady();
+     },
+     [] { CloseAudioDevice(); }, [] { return IsAudioDeviceReady(); }});
 inline void SetMasterVolume(float volume) {
   audio_detail::engine().master_volume = std::clamp(volume, 0.f, 1.f);
 }
