@@ -1311,12 +1311,6 @@ inline graphics::RenderTextureType load_render_texture_with_samples(int w,
     return rt; // empty (only width/height set) — caller sees invalid ids
   }
 
-  // A window that declined depth does not get one back on every render
-  // texture it makes. Declining it there and keeping it here would have left
-  // most of the memory in place, since a two-dimensional app's targets are
-  // window-sized more often than not. An explicit framebuffer can still ask
-  // for depth through load_texture_depth, and begin_texture_mode reads the
-  // attachment that is actually there.
   sg_image depth{};
   if (depth_fmt != SG_PIXELFORMAT_NONE) {
     sg_image_desc dd{};
@@ -1495,10 +1489,7 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   graphics::metal_detail::ensure_sokol_gl_and_fonts();
   if (rt.sgl_ctx_id == 0) {
     const auto cdesc = sg_query_image_desc({rt.color_img_id});
-    // No depth attachment is a format, not a missing answer: querying a
-    // handle that does not exist gives back the zero default, and sokol-gfx
-    // would fill that in from the environment and build pipelines for a
-    // texture this pass does not have.
+    // No depth is NONE, not a zero default sokol would fill in.
     const sg_pixel_format depth_fmt =
         rt.depth_img_id ? sg_query_image_desc({rt.depth_img_id}).pixel_format
                         : SG_PIXELFORMAT_NONE;
@@ -1557,10 +1548,6 @@ inline void begin_texture_mode(graphics::RenderTextureType &rt) {
   graphics::metal_detail::g_active_rt_color_view_id = rt.color_view_id;
 
   sgl_defaults();
-  // Sokol checks a pipeline against the pass, so this is the current
-  // context's blend pipeline rather than the window's. It used to special-
-  // case MSAA and borrow the window's otherwise, which held only while every
-  // target shared the window's depth format.
   sgl_load_pipeline(graphics::metal_detail::blend_pipeline());
   sgl_matrix_mode_projection();
   // Apply GL→Metal clip-space Z fixup before the ortho projection.
@@ -1696,10 +1683,7 @@ fragment float4 _main(FsIn in [[stage_in]], texture2d<float> tex [[texture(0)]],
     }
     state.ready = true;
   }
-  // The shader is shared; the pipeline cannot be. It was built once, from
-  // whichever destination came first and with a depth-stencil attachment
-  // named outright, so a blur into a target with no depth -- or with another
-  // sample count -- applied a pipeline the pass does not match.
+  // Pipeline cache is per destination format; the shader is shared.
   const auto dst_desc = sg_query_image_desc({dst.color_img_id});
   const sg_pixel_format depth_fmt =
       dst.depth_img_id ? sg_query_image_desc({dst.depth_img_id}).pixel_format
@@ -2484,9 +2468,6 @@ inline sgl_pipeline state_pipeline() {
   const GlState &st = gl_state();
   const blend::Mode mode = blend::current();
   const blend::Separate sep = blend::current_separate();
-  // The context leads the key, for the reason blend_pipeline gives: depth
-  // state in a framebuffer that has depth is not the pipeline a window
-  // without it can draw with.
   const std::string key =
       std::to_string(sgl_get_context().id) + "|" +
       graphics::metal_detail::separate_key(sep) + "|" +

@@ -50,9 +50,6 @@ inline bool &drawable_observers_installed() {
   return s;
 }
 
-// The layer's count right now, 0 where there is no window to ask. Asking the
-// layer is free; asking it for a drawable is not, which is why the census
-// takes this and the last frame's textures rather than looking for itself.
 inline int current_drawable_count() {
   if (!_sapp.valid)
     return 0;
@@ -161,9 +158,6 @@ inline void window_did_resize_and_draw(id delegate, SEL selector,
   MTKView *view = (MTKView *)window.contentView;
   if (!view)
     return;
-  // The will-start observer should already have done this. Doing it again
-  // here costs a property write and covers a drag whose notification this
-  // process installed its observers too late to hear.
   apply_drawable_count(window, true);
   drawing_for_resize() = true;
   [view draw];
@@ -215,9 +209,6 @@ extern "C" void metal_install_live_resize_draw(void) {
 
 extern "C" int metal_drawable_count_policy(int configured, bool live_resize,
                                            bool third_during_live_resize) {
-  // metal_set_drawable_policy validates, so an unusable count here means a
-  // caller asking the policy directly. Answering 0 keeps it away from a
-  // property that throws outside [2, 3].
   if (configured != 2 && configured != 3)
     return 0;
   return live_resize && third_during_live_resize ? 3 : configured;
@@ -232,14 +223,9 @@ extern "C" void metal_set_drawable_policy(int configured,
   if (configured_drawable_count() == 0 || drawable_observers_installed())
     return;
   drawable_observers_installed() = true;
-  // The tokens are kept for the life of the process, as the early-draw
-  // observers in capture_impl.h are: dropping one unregisters it.
+  // Tokens stay for the process; dropping one unregisters it.
   static id will_start = nil;
   static id did_end = nil;
-  // AppKit sends will-start before the window's size first changes and
-  // did-end after it last did, which is exactly the span the third drawable
-  // is worth holding for: a drag applies sizes faster than two drawables
-  // come back from the compositor, so the window paints some of them late.
   will_start = [[NSNotificationCenter defaultCenter]
       addObserverForName:NSWindowWillStartLiveResizeNotification
                   object:nil

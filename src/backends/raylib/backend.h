@@ -56,9 +56,6 @@ inline void close_audio() {
   audio_opened() = false;
 }
 
-// Raylib creates the window through GLFW and its render textures through
-// rlgl, and neither takes a depth format or a drawable count from here.
-// Saying so beats accepting the fields and keeping the memory.
 template <typename Cfg>
 inline void warn_unsupported_resources(const Cfg &cfg) {
   if (cfg.depth_format != DepthFormat::DepthStencil ||
@@ -68,12 +65,8 @@ inline void warn_unsupported_resources(const Cfg &cfg) {
 }
 
 inline GraphicsCensus raylib_census() {
-  GraphicsCensus census;
-  census.unavailable_reason =
-      "OpenGL does not report what an allocation cost the device, so a "
-      "raylib census could only estimate from descriptors, and an estimate "
-      "labelled as a measurement is worse than no number";
-  return census;
+  return {.unavailable_reason =
+              "OpenGL does not report per-allocation device sizes"};
 }
 
 inline bool raylib_init(const Config &cfg) {

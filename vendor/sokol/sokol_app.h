@@ -2025,20 +2025,7 @@ typedef struct sapp_ios_desc {
     bool keyboard_resizes_canvas; // if true, showing the iOS keyboard shrinks the canvas
 } sapp_ios_desc;
 
-/* AFTERHOURS LOCAL PATCH (hanabi #674): what the Metal view is created
-    with. A two-dimensional window whose pipelines test depth with ALWAYS
-    still paid for a Depth32Float_Stencil8 texture the size of the drawable,
-    and for CAMetalLayer's default three drawables although sokol-gfx admits
-    two frames in flight. Neither can be declined from outside in time: the
-    init callback runs inside the first drawRect, after the view exists, and
-    sapp_depth_format() answered DEPTH_STENCIL whatever the view held, so the
-    environment, the swapchain and any pipeline built from them would have
-    disagreed with the texture.
-
-    depth_format is SAPP_PIXELFORMAT_NONE, _DEPTH or _DEPTH_STENCIL; the
-    zero default keeps Depth32Float_Stencil8. drawable_count is CAMetalLayer's
-    maximumDrawableCount, 2 or 3, and 0 leaves the layer's own default of 3.
-    Anything else is ignored rather than handed to a property that throws. */
+/* AFTERHOURS LOCAL PATCH: view-creation depth/drawable; 0 keeps defaults. */
 typedef struct sapp_metal_desc {
     sapp_pixel_format depth_format;
     int drawable_count;
@@ -3562,8 +3549,7 @@ _SOKOL_PRIVATE bool _sapp_strcpy(const char* src, char* dst, size_t dst_buf_len)
     return _sapp_strcpy_range(src, 0, dst, dst_buf_len);
 }
 
-/* AFTERHOURS LOCAL PATCH: the depth format the Metal view will really have,
-   which is also the only honest answer sapp_depth_format() can give. */
+/* AFTERHOURS LOCAL PATCH */
 _SOKOL_PRIVATE sapp_pixel_format _sapp_metal_depth_format(void) {
     #if defined(SOKOL_METAL)
         switch (_sapp.desc.metal.depth_format) {
@@ -3580,11 +3566,7 @@ _SOKOL_PRIVATE sapp_pixel_format _sapp_metal_depth_format(void) {
 }
 
 #if defined(SOKOL_METAL) && defined(_SAPP_APPLE)
-/* AFTERHOURS LOCAL PATCH: applied where the view is created, before the
-   window is shown and long before a drawable is acquired, so declining the
-   depth texture means MTKView never makes one (its depthStencilTexture is
-   nil for MTLPixelFormatInvalid) and the layer starts with the count the
-   caller asked for instead of shedding a drawable it already took. */
+/* AFTERHOURS LOCAL PATCH */
 _SOKOL_PRIVATE void _sapp_metal_configure_view(MTKView* view) {
     switch (_sapp_metal_depth_format()) {
         case SAPP_PIXELFORMAT_NONE:
@@ -13712,10 +13694,6 @@ SOKOL_API_IMPL sapp_pixel_format sapp_color_format(void) {
 }
 
 SOKOL_API_IMPL sapp_pixel_format sapp_depth_format(void) {
-    /* AFTERHOURS LOCAL PATCH: what the view was created with, so the
-       environment defaults, the swapchain and the texture cannot disagree.
-       Backends that do not honour the field keep answering DEPTH_STENCIL,
-       because that is what they made. */
     return _sapp_metal_depth_format();
 }
 

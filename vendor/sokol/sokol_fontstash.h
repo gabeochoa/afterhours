@@ -2198,11 +2198,7 @@ static const char* _sfons_fs_source_dummy = "";
 typedef struct _sfons_t {
     sfons_desc_t desc;
     sg_shader shd;
-    /* AFTERHOURS LOCAL PATCH (hanabi #674): one pipeline per sgl context.
-       The single pipeline was made in whichever context was current when
-       the atlas was created -- the window's -- and then used in every
-       render texture, whose depth format and sample count it may not
-       share. Text was the one draw that could not follow a target. */
+    /* AFTERHOURS LOCAL PATCH: one pipeline per sgl context. */
     uint32_t* pip_contexts;
     sgl_pipeline* pips;
     int pip_count;
@@ -2466,7 +2462,7 @@ static void _sfons_ensure_atlas(_sfons_t* sfons) {
     _sfons_use_atlas(sfons, next);
 }
 
-/* AFTERHOURS LOCAL PATCH: see pip_contexts above. */
+/* AFTERHOURS LOCAL PATCH */
 static sgl_pipeline _sfons_pipeline(_sfons_t* sfons) {
     const uint32_t context = sgl_get_context().id;
     for (int i = 0; i < sfons->pip_count; i++) {

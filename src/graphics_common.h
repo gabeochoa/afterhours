@@ -194,25 +194,9 @@ inline FrameDrawStats frame_draw_stats() {
   return detail::frame_draw_stats_last();
 }
 
-// The depth attachment a window asks for. DepthStencil is what every backend
-// has always made, so it stays the default. A two-dimensional interface whose
-// pipelines test depth with ALWAYS -- draw order and scissors do the work --
-// can say None and keep neither the window's depth texture nor one on the
-// render textures the backend creates for it. Depth keeps depth and drops the
-// stencil nobody asked for.
-//
-// Honoured by sokol on Metal, windowed and headless. Raylib owns its window's
-// framebuffer through GLFW and the other sokol APIs create their swapchains
-// elsewhere, so they warn and keep what they had rather than pretending.
+// Depth/drawable settings are sokol-Metal only; other backends warn.
 enum class DepthFormat { DepthStencil, Depth, None };
 
-// Where sokol-gl's segment sizes come from. Fixed takes the two numbers in the
-// config. WindowArea derives them from the logical window and re-derives them
-// when a resize crosses a size bucket, which is the only version that is
-// right on a laptop and a tall external display without keeping the tall
-// display's buffers on the laptop. Since a full segment flushes, neither
-// setting decides how much a frame may draw: they decide how often a big frame
-// flushes and how much memory sits there while nothing does.
 enum class DrawBufferSizing { Fixed, WindowArea };
 
 struct DrawBufferSizes {
@@ -221,18 +205,7 @@ struct DrawBufferSizes {
   bool operator==(const DrawBufferSizes &) const = default;
 };
 
-// The WindowArea policy, as a function a caller can ask before it commits to
-// it. Logical pixels, not drawable pixels: content density follows the layout,
-// and a Retina window draws the same interface into four times the pixels.
-//
-// A vertex for every sixteen logical pixels and a command for every 256, each
-// rounded up to a power of two so a drag does not reallocate per point, and
-// neither above the old fixed default. That ceiling is what the flush bought:
-// a frame bigger than the segment continues in another one, so sizing a
-// segment to the densest frame anyone measured would only hold memory to save
-// a flush. At 1710x1074 this gives 131,072 vertices and 8,192 commands, half
-// and an eighth of the fixed default; at 1890x3360 it gives 262,144 and
-// 32,768, because a tall display runs out of commands first.
+// Logical pixels, power-of-two buckets, capped at the old fixed default.
 inline DrawBufferSizes draw_buffer_sizes_for_window(int width, int height) {
   const long long area =
       width > 0 && height > 0 ? 1LL * width * height : 0;
@@ -246,21 +219,10 @@ inline DrawBufferSizes draw_buffer_sizes_for_window(int width, int height) {
           bucket(area / 256, 1 << 12, 1 << 16)};
 }
 
-// What the graphics device is holding, item by item. A device total says
-// "graphics" and nothing else, and memory work cannot attribute it: one census
-// of a 3420x2148 drawable found 155 MB allocated where the app's own textures
-// were 3.4 MB, the rest being a depth texture nobody sampled, a third drawable
-// and draw buffers sized for no particular window.
 enum class GraphicsAllocationKind {
   Buffer,
   Image,
-  // Sokol-gfx's own uniform rings, which are in no pool and are large enough
-  // that leaving them out would make the sum lie by megabytes.
   UniformBuffer,
-  // The window's textures, read from the swapchain the last frame drew into.
-  // A census must not acquire a drawable to look at one, so the drawable here
-  // is that frame's, and drawable_count says how many the layer may hold --
-  // multiplying the two would claim memory the layer may not have taken yet.
   WindowDrawable,
   WindowDepth,
   WindowMsaaColor
@@ -268,17 +230,12 @@ enum class GraphicsAllocationKind {
 
 struct GraphicsAllocation {
   GraphicsAllocationKind kind = GraphicsAllocationKind::Buffer;
-  // The sokol handle, or 0 for an allocation sokol does not name. Slot is the
-  // in-flight copy: a streamed buffer has two, and both are real memory.
   std::uint32_t id = 0;
   int slot = 0;
   std::uint64_t allocated_bytes = 0;
   int width = 0;
   int height = 0;
   int sample_count = 1;
-  // What it is for ("depth attachment", "vertex buffer"), and Metal's label
-  // where there is one. Sokol only labels resources in a debug build, so a
-  // release census identifies an allocation by use, size and handle.
   std::string use;
   std::string label;
 };
@@ -286,11 +243,8 @@ struct GraphicsAllocation {
 struct GraphicsCensus {
   bool available = false;
   std::string unavailable_reason;
-  // The device's own total. It will not equal the sum below: the driver holds
-  // command buffers, pipeline state and the layer's other drawables, and none
-  // of those is an allocation this backend can name.
+  // Device total need not equal named allocations (driver, other drawables).
   std::uint64_t device_allocated_bytes = 0;
-  // How many drawables the window's layer may hold right now, 0 with no window.
   int drawable_count = 0;
   std::vector<GraphicsAllocation> allocations;
   [[nodiscard]] std::uint64_t bytes(GraphicsAllocationKind kind) const {
@@ -332,21 +286,9 @@ struct Config {
   // still has to fit. Ignored where there is no such buffer.
   int draw_buffer_vertices = 1 << 18;
   int draw_buffer_commands = 1 << 16;
-  // As above: where those two numbers come from, and whether a frame that
-  // overran a whole segment doubles the buffer that ran out at the next frame
-  // boundary. Growth is for the case a flush cannot help -- one primitive
-  // bigger than a segment -- so the frame that overran still lost draws and
-  // said so in frame_draw_stats(); the next one fits.
   DrawBufferSizing draw_buffer_sizing = DrawBufferSizing::Fixed;
   bool grow_draw_buffers_on_overrun = false;
   DepthFormat depth_format = DepthFormat::DepthStencil;
-  // Drawables the window's layer may hold, 0 for the backend's default.
-  // Metal takes 2 or 3 and defaults to 3, although sokol's semaphore admits
-  // two frames in flight; the third is a whole drawable held for a frame
-  // nobody submits. A live resize needs it back for its length -- with two
-  // throughout, a drag paints about half the sizes it applies and lags the
-  // window -- so the backend raises the count when a drag starts and lowers
-  // it again when the drag ends, unless this says not to.
   int drawable_count = 0;
   bool third_drawable_during_live_resize = true;
 };
@@ -517,8 +459,6 @@ struct RunConfig {
 
   int capture_scale = 1;
 
-  // As Config: sokol's immediate-mode buffer sizes per segment, where they
-  // come from, the depth attachment, and the drawable count.
   int draw_buffer_vertices = 1 << 18;
   int draw_buffer_commands = 1 << 16;
   DrawBufferSizing draw_buffer_sizing = DrawBufferSizing::Fixed;
@@ -759,17 +699,11 @@ inline bool resize_render_target(int logical_w, int logical_h, int scale = 0) {
   return false;
 }
 
-// Metal's own allocatedSize for every buffer, image and window texture the
-// backend can name. Other backends say why they cannot answer instead of
-// returning an empty list that reads as "nothing allocated".
 inline GraphicsCensus graphics_census() {
   auto &backend = get_backend();
   if (backend.census)
     return backend.census();
-  GraphicsCensus census;
-  census.unavailable_reason =
-      "no graphics backend is registered, so there is no device to ask";
-  return census;
+  return {.unavailable_reason = "no graphics backend is registered"};
 }
 
 } // namespace afterhours::graphics

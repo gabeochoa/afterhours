@@ -874,22 +874,7 @@ SOKOL_GL_API_DECL int sgl_max_commands(void);
 SOKOL_GL_API_DECL bool sgl_flush(void);
 SOKOL_GL_API_DECL void sgl_set_begin_callback(void (*callback)(void));
 
-/* AFTERHOURS LOCAL PATCH (hanabi #674): resize every context's buffers at a
-   frame boundary. The sizes a context was created with were for the window
-   it was created on, and a window that moves to a tall display -- or one
-   primitive that never fit a segment -- had no way to say so short of
-   tearing sokol-gl down and losing every pipeline with it.
-
-   Pipelines, matrices and texture state survive, because none of them lives
-   in these buffers. Every retained vertex buffer goes, including the ones a
-   flush made, and one new buffer takes their place: sokol-gfx defers the
-   release past the frames in flight, so a frame still on the GPU keeps the
-   buffer it was submitted with. Uniforms are sized with commands, as they
-   are at creation.
-
-   It refuses while any context is inside sgl_begin or holds recorded work,
-   and it checks that for every context before it changes the first one, so a
-   refusal never leaves contexts at two sizes. Call it after sg_commit(). */
+/* AFTERHOURS LOCAL PATCH: after sg_commit(); refuses if any context holds work. */
 SOKOL_GL_API_DECL bool sgl_resize_buffers(int max_vertices, int max_commands);
 
 /* draw recorded commands (call inside a sokol-gfx render pass) */
@@ -4269,7 +4254,7 @@ static bool _sgl_flush(_sgl_context_t* ctx) {
     return true;
 }
 
-/* AFTERHOURS LOCAL PATCH: see sgl_resize_buffers() in the declarations. */
+/* AFTERHOURS LOCAL PATCH */
 static bool _sgl_resize_buffers(int max_vertices, int max_commands) {
     if ((max_vertices <= 0) || (max_commands <= 0)) {
         return false;
@@ -4316,8 +4301,6 @@ static bool _sgl_resize_buffers(int max_vertices, int max_commands) {
         ctx->vbuf = ctx->vbufs[0];
         ctx->bind.vertex_buffers[0] = ctx->vbuf;
         ctx->error = _sgl_error_defaults();
-        /* The new buffer has had no upload, and the uniform that carried the
-           matrices went with the old commands. */
         ctx->frame_id++;
         ctx->matrix_dirty = true;
     }
