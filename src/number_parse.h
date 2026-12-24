@@ -1,15 +1,6 @@
 #pragma once
 
-// Number parsing that returns its error instead of throwing it.
-//
-// This is std::stoi/stof and friends taken apart, not a new grammar: the C
-// strto* function underneath is the same one they call, so leading
-// whitespace, a sign, hex floats ("0x1p3"), "inf"/"nan", the current C
-// locale's decimal point, and where a prefix parse stops ("12abc" is 12,
-// "0x" in base 16 is 0) all mean what they meant before. No conversion is
-// Invalid; errno ERANGE or a value outside T is OutOfRange, which includes
-// a float too small to represent normally, exactly as std::stof throws for
-// 1e-40. An unsigned parse keeps strtoull's rule that "-1" wraps.
+// std::sto* via strto*: same grammar, ERANGE, unsigned -1 wraps.
 
 #include <cerrno>
 #include <cstddef>
@@ -35,15 +26,13 @@ template <typename T> struct ParsedNumber {
   [[nodiscard]] bool ok() const { return value.has_value(); }
 };
 
-// What std::sto* does: parse a prefix and say how much of the text it was.
-// base applies to integers only, as it does for std::stoul.
+// Prefix + length; base integers only.
 template <typename T>
 inline ParsedNumber<T> parse_number_prefix(std::string_view text,
                                            int base = 10) {
   static_assert(std::is_arithmetic_v<T> && !std::is_same_v<T, bool>,
                 "parse_number_prefix needs a numeric type");
-  // strto* needs a terminator, and a view into a script line has none. An
-  // embedded NUL stops the parse here just as it stops std::stoi.
+  // strto* needs terminator; embedded NUL stops as std::stoi.
   const std::string owned(text);
   const char *begin = owned.c_str();
   char *end = nullptr;
@@ -95,8 +84,7 @@ inline ParsedNumber<T> parse_number_prefix(std::string_view text,
   return result;
 }
 
-// The whole text or nothing. Trailing whitespace is trailing text, which is
-// what the used == size() checks this replaces already said.
+// Whole text; trailing whitespace is trailing text.
 template <typename T>
 inline std::optional<T> parse_number(std::string_view text, int base = 10) {
   const ParsedNumber<T> parsed = parse_number_prefix<T>(text, base);
@@ -105,9 +93,7 @@ inline std::optional<T> parse_number(std::string_view text, int base = 10) {
   return parsed.value;
 }
 
-// For the call sites with no error channel, such as a command-line flag:
-// the same exception types std::sto* threw, and a fatal error without
-// exceptions. Script and file input should use the two functions above.
+// No error channel only; script/file use functions above.
 template <typename T>
 inline T require_number(std::string_view text, int base = 10) {
   const ParsedNumber<T> parsed = parse_number_prefix<T>(text, base);

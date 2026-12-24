@@ -1,13 +1,6 @@
 #pragma once
 
-// The one place that decides what a programmer error does in each profile.
-//
-// With exceptions, callers see the exception type they saw before this header
-// existed. Without them there is no channel left for an error whose
-// API returns a reference, a widget, or nothing, so the process says what
-// happened and aborts. Recoverable input never comes through here: JSON and
-// settings parsing, e2e scripts, snapshot/codec validation, and filesystem
-// operations return their errors instead. See docs/lite-profile.md.
+// Programmer errors only; recoverable input returns errors.
 
 #include <cstdio>
 #include <exception>
@@ -15,12 +8,7 @@
 #include <string_view>
 #include <utility>
 
-// Whether this TU is compiled with C++ exceptions. The compiler flag is
-// the switch (-fno-exceptions, MSVC /EHs-c-); there is no separate
-// afterhours define to keep in sync with it, and this header deliberately
-// does not include config.h, so asking the question cannot pick a backend
-// for a TU that had not picked one yet. Do not mix exception settings
-// across TUs that share inline or polymorphic types.
+// Compiler flag is switch; no config.h (mustn't pick backend). Don't mix TUs.
 #if defined(_MSC_VER) && !defined(__clang__)
 #if defined(_CPPUNWIND)
 #define AFTER_HOURS_EXCEPTIONS 1
@@ -42,8 +30,7 @@ namespace afterhours {
   std::abort();
 }
 
-// E is a std::exception with what(). Constructing it is fine without
-// exceptions; only throwing it is not.
+// Constructing E is fine without exceptions; throwing isn't.
 template <typename E> [[noreturn]] inline void throw_or_fatal(const E &error) {
 #if AFTER_HOURS_EXCEPTIONS
   throw error;
@@ -52,10 +39,7 @@ template <typename E> [[noreturn]] inline void throw_or_fatal(const E &error) {
 #endif
 }
 
-// A game callback that may throw std::exception, where the caller already
-// has an error to return. Without exceptions the callback simply cannot
-// throw, so the guard is the call. Anything else a callback throws still
-// propagates, as it did at every site this replaces.
+// std::exception guarded; anything else propagates as before.
 template <typename Fn, typename OnError>
 inline auto call_catching_std_exception(Fn &&fn, OnError &&on_error)
     -> decltype(fn()) {

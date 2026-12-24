@@ -335,12 +335,7 @@ SOFTWARE.
 #include <iostream>
 #include <stdexcept>
 
-// afterhours local patch: this vendored copy also builds with
-// -fno-exceptions. A user with no home directory, a relative XDG path, or
-// a Windows known folder that will not resolve has no path to return, and
-// the files plugin constructor asking has no error channel, so without
-// exceptions it says what happened and aborts instead of inventing a
-// folder. With exceptions the std::runtime_error is the one upstream threw.
+// afterhours patch: -fno-exceptions aborts rather than inventing folder.
 #if defined(_MSC_VER) && !defined(__clang__)
 #if defined(_CPPUNWIND)
 #define SAGO_PLATFORM_FOLDERS_EXCEPTIONS 1
@@ -627,9 +622,7 @@ static void PlatformFoldersAddFromFile(
             line.find("_DIR") == std::string::npos) {
             continue;
         }
-        // afterhours local patch: bounds rather than catching the
-        // substr that went past them, so a malformed user-dirs line is
-        // skipped in both profiles.
+        // afterhours patch: bounds, malformed line skipped both profiles.
         const std::size_t splitPos = line.find('=');
         const std::size_t valueStart =
             splitPos == std::string::npos ? std::string::npos

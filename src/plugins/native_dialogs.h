@@ -69,8 +69,7 @@ class Queue {
             if (async_backend) {
                 start_async(id, request);
             } else {
-                // The backend reports failure as Error without
-                // exceptions; with them, a thrown one becomes Error too.
+                // Thrown backend failure becomes Error too.
                 call_catching_std_exception(
                     [&] {
                         auto result = backend_ ? backend_(request)

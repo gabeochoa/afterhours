@@ -1619,9 +1619,7 @@ inline bool textured_quad_render_texture(const graphics::RenderTextureType &src,
   if (state.failed)
     return false;
 #ifdef AFTER_HOURS_USE_VULKAN
-  // The function already returns bool and its callers already have a
-  // no-blur path. failed stops the error repeating every frame, which
-  // the throw used to do by ending the process.
+  // bool+no-blur path exist; failed stops per-frame error.
   log_error("@notimplemented textured_quad_render_texture on the Vulkan backend");
   state.failed = true;
   return false;

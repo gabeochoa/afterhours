@@ -172,50 +172,46 @@ files::ProvidesResourcePaths::ProvidesResourcePaths(
 #endif
 }
 
-void files::ProvidesResourcePaths::for_resources_in_group(
-    const std::string &group,
-    const std::function<void(std::string, std::string, std::string)> &cb)
-    const {
-  auto folder_path = resource_folder_path / fs::path(group);
-
-  // The directory reports through error_code; the callback is the
-  // game's, so it keeps the guard it had where exceptions exist.
+namespace {
+// error_code directory; game callback keeps guard.
+template <typename Cb>
+void for_resources(const fs::path &folder_path, const std::string &what,
+                   Cb &&cb) {
   call_catching_std_exception(
       [&] {
         std::error_code ec;
         for (fs::directory_iterator it(folder_path, ec), end;
              !ec && it != end; it.increment(ec))
-          cb(it->path().stem().string(), it->path().string(),
-             it->path().extension().string());
+          cb(it->path());
         if (ec)
-          log_warn("Could not iterate over group resources %s: %s",
-                   group.c_str(), ec.message().c_str());
+          log_warn("Could not iterate over %s: %s", what.c_str(),
+                   ec.message().c_str());
       },
-      [&](const char *what) {
-        log_warn("Exception while iterating over group resources %s: %s",
-                 group.c_str(), what);
+      [&](const char *error) {
+        log_warn("Exception while iterating over %s: %s", what.c_str(), error);
       });
+}
+} // namespace
+
+void files::ProvidesResourcePaths::for_resources_in_group(
+    const std::string &group,
+    const std::function<void(std::string, std::string, std::string)> &cb)
+    const {
+  for_resources(resource_folder_path / fs::path(group),
+                "group resources " + group, [&](const fs::path &path) {
+                  cb(path.stem().string(), path.string(),
+                     path.extension().string());
+                });
 }
 
 void files::ProvidesResourcePaths::for_resources_in_folder(
     const std::string &group, const std::string &folder,
     const std::function<void(std::string, std::string)> &cb) const {
-  auto folder_path = resource_folder_path / fs::path(group) / fs::path(folder);
-
-  call_catching_std_exception(
-      [&] {
-        std::error_code ec;
-        for (fs::directory_iterator it(folder_path, ec), end;
-             !ec && it != end; it.increment(ec))
-          cb(it->path().stem().string(), it->path().string());
-        if (ec)
-          log_warn("Could not iterate over folder resources %s/%s: %s",
-                   group.c_str(), folder.c_str(), ec.message().c_str());
-      },
-      [&](const char *what) {
-        log_warn("Exception while iterating over folder resources %s/%s: %s",
-                 group.c_str(), folder.c_str(), what);
-      });
+  for_resources(resource_folder_path / fs::path(group) / fs::path(folder),
+                "folder resources " + group + "/" + folder,
+                [&](const fs::path &path) {
+                  cb(path.stem().string(), path.string());
+                });
 }
 
 bool files::ProvidesResourcePaths::ensure_directory_exists(

@@ -52,8 +52,7 @@ struct JsonParseResult;
 class Json {
   struct Doc {
     yyjson_mut_doc *doc = nullptr;
-    // Document-level because handles are: every copy and child of a
-    // document sees the same last error.
+    // Document-level: copies/children share last error.
     std::string error;
     ~Doc() {
       if (doc) yyjson_mut_doc_free(doc);
@@ -160,10 +159,7 @@ class Json {
     throw_or_fatal(error);
   }
 
-  // A type error has no sentinel to return: get<int>() on a string and
-  // at() on a missing key are programmer errors, so they throw normally
-  // and abort without exceptions. Check is_*()/contains() first, or read
-  // untrusted documents through parse_result() and a settings table.
+  // Programmer error; check is_*()/contains() first.
   [[noreturn]] void type_error(const char *wanted) const {
     fail(JsonError(std::string("JSON type error: expected ") + wanted +
                    ", got " + type_name()));
@@ -317,15 +313,11 @@ public:
     return Json(init, Force::Array);
   }
 
-  // The recoverable parse: on failure value is the same null Json the
-  // allow_exceptions=false spelling always returned, error says why, and
-  // position is where yyjson stopped. Allocation failure is not dressed
-  // up as a parse error; it throws normally and aborts without exceptions.
+  // Null Json+error+position; allocation failure not parse error.
   static JsonParseResult parse_result(std::string_view text,
                                       JsonParseOptions options = {});
 
-  // The last parse, write, or access error recorded on this document, or
-  // empty. A successful dump() clears it.
+  // Last document error; successful dump() clears.
   std::string_view error() const {
     return doc_ ? std::string_view(doc_->error) : std::string_view{};
   }
@@ -400,9 +392,7 @@ public:
     throw_or_fatal(JsonError(std::string(error())));
   }
 
-  // dump() without the throw: yyjson refuses values JSON cannot spell,
-  // such as an infinity a game computed, and a settings save should
-  // report that rather than die on it. error() carries the reason.
+  // Infinity is failed save, not death; error() has reason.
   std::optional<std::string> try_dump(int indent = -1,
                                       char indent_char = ' ',
                                       bool ensure_ascii = false) const {

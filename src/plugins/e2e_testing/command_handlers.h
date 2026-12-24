@@ -38,8 +38,7 @@ inline std::pair<float, float> e2e_screen_size() {
     return {1280.f, 720.f};  // fallback
 }
 
-// A script typo fails its command. It used to throw out of std::stof,
-// past the command and usually past the runner.
+// Script typo fails command, not runner.
 inline bool coord_args_are_numbers(PendingE2ECommand &cmd, size_t count) {
     for (size_t i = 0; i < count; ++i) {
         if (cmd.maybe_coord_arg(i, 1.f)) continue;

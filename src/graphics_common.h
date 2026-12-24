@@ -511,8 +511,7 @@ inline void capture_every_n_frames(int n, const std::filesystem::path &dir) {
   state.interval = n;
   state.directory = dir;
   state.enabled = true;
-  // A directory that cannot be made fails the capture that writes into
-  // it, with that path in the message. Throwing here named neither.
+  // Capture fails with path; throwing named neither.
   std::error_code ec;
   std::filesystem::create_directories(dir, ec);
 }

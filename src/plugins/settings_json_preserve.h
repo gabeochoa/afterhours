@@ -184,8 +184,7 @@ inline std::string splice(const std::string &original, const Json &newj) {
   if (!collect(original, parsed.value, newj, vs, ve, edits)) return "";
   std::sort(edits.begin(), edits.end(),
             [](const Edit &a, const Edit &b) { return a.b > b.b; });
-  // The old catch-all also hid a scanner disagreeing with yyjson about
-  // where a value ends. Say so with a bound instead.
+  // Bound, not catch-all hiding scanner/yyjson disagreement.
   for (auto &e : edits)
     if (e.b > e.e || e.e > original.size()) return "";
   std::string out = original;

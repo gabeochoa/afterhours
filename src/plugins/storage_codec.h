@@ -101,9 +101,7 @@ public:
       migration(static_cast<int>(i) + 1, std::move(migrations[i]));
   }
 
-  // The constructors above for a caller whose version or migrations come
-  // from data: the same checks, returned instead of thrown, and no codec
-  // at all when one fails.
+  // Data-driven version/migrations: checks returned, no codec.
   [[nodiscard]] static CodecResult<T>
   try_create(int current_version, EncodeFn encode, DecodeFn decode,
              std::vector<MigrationFn> migrations = {}) {

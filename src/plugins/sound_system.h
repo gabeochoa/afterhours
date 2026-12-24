@@ -1666,9 +1666,7 @@ struct sound_system : developer::Plugin {
                 if (rest.empty() ||
                     rest.find_first_not_of("0123456789") != std::string::npos)
                     continue;
-                // Digits only, above, so the only failure left is an
-                // alias number too large for a long. Skip that sound
-                // rather than throw out of a lookup.
+                // Too-large alias: skip sound, don't throw lookup.
                 if (const std::optional<long> n = parse_number<long>(rest))
                     aliases.emplace_back(*n, kv.first);
             }

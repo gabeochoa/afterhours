@@ -292,8 +292,7 @@ private:
         log_error("LevelScope '{}' {} callback threw", name_, phase);
       }
 #else
-      // A callback in this profile cannot throw, so there is no failure
-      // to count and cleanup still runs in order.
+      // Callback cannot throw here; cleanup still in order.
       (void)failures;
       (void)phase;
       (*it)();

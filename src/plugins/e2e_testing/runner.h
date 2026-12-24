@@ -441,8 +441,7 @@ class E2ERunner {
 
         std::vector<std::string> scripts;
         std::error_code ec;
-        // increment(ec), not a range-for: directory_iterator::operator++
-        // is the throwing overload even when the constructor was not.
+        // increment(ec): operator++ is throwing overload.
         for (std::filesystem::directory_iterator it(dir, ec), end;
              !ec && it != end; it.increment(ec)) {
             if (it->path().extension() == ".e2e") {

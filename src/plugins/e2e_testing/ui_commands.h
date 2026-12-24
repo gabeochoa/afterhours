@@ -1354,8 +1354,7 @@ struct HandlePointerUICommand : System<PendingE2ECommand> {
     } else {
       test_input::set_mouse_position(r.point->x, r.point->y);
       if (wheel) {
-        // Each on its own, as the one try block behaved: a good dx
-        // survived a bad dy.
+        // Each alone: good dx survives bad dy.
         const float dx = parse_number_prefix<float>(pos[1]).value.value_or(0.f);
         const float dy = parse_number_prefix<float>(pos[2]).value.value_or(0.f);
         input_injector::set_mouse_wheel(dx, dy);

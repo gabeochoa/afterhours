@@ -1,12 +1,4 @@
-// The catalog hello, headless, with -fno-exceptions.
-//
-// This is examples/catalog/ui/hello with its test-frames path taken
-// unconditionally, because that main opens a window when the environment
-// does not say otherwise and a CI binary must not. A button, ui::setup,
-// theme I/O in the include closure, and three real frames on the raylib
-// backend: the audit found exactly one exception blocker in this
-// translation unit, the try around std::stof in theme_io.h, and this is
-// the binary that keeps it gone. docs/lite-profile.md has the scope.
+// Hello headless -fno-exceptions; keeps theme_io blocker gone.
 
 #define FMT_HEADER_ONLY
 #include <cstdio>

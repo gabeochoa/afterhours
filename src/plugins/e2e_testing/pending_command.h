@@ -19,9 +19,7 @@ namespace testing {
 
 namespace detail {
 
-// A script argument as T, or nothing when it is not one. Numbers parse a
-// prefix, as std::stoi did: "12abc" is 12, and scripts in the wild may
-// be leaning on that.
+// Prefix as std::stoi: "12abc" is 12.
 template <typename T> std::optional<T> try_parse_string(const std::string &s) {
   if constexpr (std::is_same_v<T, std::string>)
     return s;
@@ -251,8 +249,7 @@ struct PendingE2ECommand : BaseComponent {
     return detail::try_parse_string<T>(args[idx]).value_or(def);
   }
 
-  // Get arg as type T with custom parser. A parser may throw where
-  // exceptions exist; without them it has to return something.
+  // Parser may throw only where exceptions exist.
   template <typename T, typename Parser>
   T arg_as(size_t idx, T def, Parser parser) const {
     if (idx >= args.size())
@@ -310,19 +307,18 @@ struct PendingE2ECommand : BaseComponent {
     return parse_number_prefix<float>(s).value;
   }
 
-  // Missing is 0, as it was. Present but not a number threw out of
-  // std::stof, so it still throws normally and is fatal without
-  // exceptions; a handler reading a script checks maybe_coord_arg first,
-  // which every built-in one now does.
+  // Missing=0; handlers check maybe_coord_arg first.
   float coord_arg(size_t idx, float screen_dim) const {
+    if (const auto value = maybe_coord_arg(idx, screen_dim))
+      return *value;
     if (idx >= args.size())
       return 0.f;
     const std::string &s = args[idx];
-    if (!s.empty() && s.back() == '%')
-      return (require_number<float>(std::string_view(s).substr(0, s.size() - 1)) /
-              100.0f) *
-             screen_dim;
-    return require_number<float>(s);
+    // Failure path only: preserves invalid vs out-of-range.
+    return require_number<float>(
+        !s.empty() && s.back() == '%'
+            ? std::string_view(s).substr(0, s.size() - 1)
+            : std::string_view(s));
   }
 
 private:

@@ -1,13 +1,4 @@
-// The no-exceptions profile, compiled the way the profile is used.
-//
-// tests/Makefile builds this with -fno-exceptions and the static_assert
-// below refuses anything else, so CI cannot quietly lose the flag and
-// keep the green tick. It is deliberately one translation unit holding
-// the profile's whole claim at once: instantiated ECS, the UI harness
-// and its e2e UI commands, JSON, settings and their table, snapshot and
-// codec, the e2e parsers, files.cpp with sago, and settings.cpp. The
-// raylib hello has its own binary because it wants a window backend.
-// docs/lite-profile.md says what is not in here and why.
+// Whole profile one TU; static_assert refuses lost flag.
 
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #define AFTERHOURS_STB_IMAGE_IMPLEMENTATION
@@ -85,9 +76,7 @@ const std::vector<SettingField<Prefs>> &prefs_fields() {
 json Prefs::to_json() const { return settings_to_json(*this, prefs_fields()); }
 
 Prefs Prefs::from_json(const json &j) {
-  // The checked way in. from_json that reaches straight for
-  // j["width"].get<int>() is a programmer error on a string, and
-  // programmer errors abort in this profile.
+  // Checked way in; direct get<int>() abort is programmer error.
   Prefs out;
   std::string error;
   if (!settings_from_json(out, prefs_fields(), j, &error))
@@ -156,8 +145,7 @@ TEST(json_errors_come_back) {
   CHECK(good.ok() && good.value["a"][1] == 2);
   CHECK(!good.value.has_error());
 
-  // The spelling that already meant "do not throw" still returns null,
-  // and now says why.
+  // Do-not-throw spelling returns null, now says why.
   const Json allowed = Json::parse("{bad", nullptr, false);
   CHECK(allowed.is_null() && allowed.has_error());
 
@@ -192,8 +180,7 @@ TEST(settings_file_errors_come_back) {
                       std::string::npos);
   CHECK(saved && saved->find("1920") != std::string::npos);
 
-  // An infinity a game computed is a failed save, not a dead process,
-  // and the last good file stays.
+  // Infinity = failed save; last good file stays.
   provider.data.volume = std::numeric_limits<float>::infinity();
   CHECK(!settings::save_to_json(&provider, path));
   CHECK(files::read_string(path) == saved);
@@ -340,7 +327,6 @@ TEST(files_and_callbacks) {
   CHECK(std::filesystem::is_directory(roots.save));
   files::ProvidesResourcePaths provider("profile-game", "resources");
   CHECK(provider.save_folder_path == roots.save);
-  // sago resolved a real cache folder without throwing its way there.
   CHECK(provider.cache_folder_path.filename() == "profile-game");
 
   provider.resource_folder_path = roots.temp;

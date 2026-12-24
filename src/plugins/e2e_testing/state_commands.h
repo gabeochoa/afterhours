@@ -12,8 +12,7 @@ namespace state_commands {
 
 struct StateSource {
     std::function<std::string()> get;
-    // The error, or empty, so a script setting an int state to "abc"
-    // fails its command instead of throwing out of std::stoi.
+    // Error or empty: bad script int fails command.
     std::function<std::string(const std::string &)> set;
 };
 

@@ -765,11 +765,7 @@ $(OUT)/spatial_voice_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/audio_stream_test: CXXFLAGS_T = $(CXXFLAGS_RAYLIB)
 $(OUT)/audio_stream_test: INCLUDES_T = $(INCLUDES_RAYLIB)
 $(OUT)/json_test: $(YYJSON_OBJ)
-# The no-exceptions profile is a compiler flag, so its CI is these two
-# binaries in the ordinary suite: make all builds them and the test loop
-# runs them, with no workflow file to keep in sync. Each source
-# static_asserts the flag, so losing it here fails the build instead of
-# passing quietly. See docs/lite-profile.md for what they cover.
+# Flag in ordinary suite; sources static_assert it.
 $(OUT)/no_exceptions_profile_test: ../src/plugins/files.cpp ../src/plugins/file_watcher.cpp ../src/plugins/settings.cpp $(YYJSON_OBJ)
 $(OUT)/no_exceptions_profile_test: CXXFLAGS_T += -fno-exceptions -DAFTER_HOURS_USE_NONE
 $(OUT)/no_exceptions_hello_test: CXXFLAGS_T += -fno-exceptions

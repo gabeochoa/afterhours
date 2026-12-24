@@ -160,9 +160,7 @@ struct CanonicalResult {
   explicit operator bool() const { return ok(); }
 };
 
-// IdentityFn: std::string(const EntityHandle &). An empty or duplicate
-// stable identity is the caller's data, so it comes back as an error here
-// and canonicalize() below keeps throwing it for existing callers.
+// Caller data error returned; canonicalize() still throws.
 template <typename IdentityFn>
 CanonicalResult try_canonicalize(const std::vector<EntityRecord> &records,
                                  IdentityFn &&identity_of) {
@@ -199,10 +197,7 @@ CanonicalSnapshot canonicalize(const std::vector<EntityRecord> &records,
   return std::move(*result.value);
 }
 
-// FieldsFn: std::vector<Field>(const Serializable &). Names are prefixed
-// "<name>.". Returns the error, or empty, and leaves the snapshot alone
-// when there is one: every identity is checked before any field lands, so
-// a bad record cannot leave half a component type behind.
+// Check all identities first: no half component type.
 template <typename Serializable, typename IdentityFn, typename FieldsFn>
 std::string try_add_components(
     CanonicalSnapshot &snap,

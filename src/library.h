@@ -117,9 +117,7 @@ template <typename T> struct Library {
     name_for_handle.assign(name_for_handle.size(), std::nullopt);
   }
 
-  // contains() is the recoverable question. Asking anyway threw
-  // std::out_of_range out of map::at, and still does, with our message;
-  // without exceptions it is fatal rather than a made-up T.
+  // contains() is recoverable; missing is fatal, not made-up T.
   [[nodiscard]] T &get(const std::string &name) {
     const auto it = storage.find(name);
     if (it == storage.end()) {

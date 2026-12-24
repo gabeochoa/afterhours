@@ -51,9 +51,7 @@ inline bool parse_setting_bool(std::string_view s, bool &out) {
 }
 
 template <typename M> bool parse_setting_number(std::string_view s, M &out) {
-  // Through double/long long and then the member's own type, as before:
-  // a float setting written 1e100 still becomes an infinity rather than
-  // a parse error, and an int setting still wraps the way the cast did.
+  // Via double/long long: 1e100=inf, int wraps as cast did.
   if constexpr (std::is_floating_point_v<M>) {
     const std::optional<double> value = parse_number<double>(s);
     if (!value)
