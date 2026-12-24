@@ -1,14 +1,4 @@
-// nested_shop_layout_test.cpp
-//
-// break-ross's shop through imm::, which no test reproduced before: the
-// autolayout suite pins absolute subtrees built from raw UIComponents, but
-// the tree that actually broke had a title, a column container and percent
-// buttons built the way a game builds them. The scene is the catalog
-// example's own header, so this file and the example can't drift apart.
-//
-// Set AH_SHOT_PATH (with AH_SHOT_WIDTH / AH_SHOT_HEIGHT) to also render the
-// shop headless at that size and write a PNG there. Unset, nothing is
-// written.
+// Set AH_SHOT_PATH (with AH_SHOT_WIDTH/HEIGHT) to also write a headless PNG.
 
 #include "ui_test_harness.h"
 
@@ -31,10 +21,7 @@ int shot_width = 1280;
 int shot_height = 720;
 const char *shot_path = nullptr;
 
-// The harness registers an 800x600 root, context and resolution singleton.
-// Component init resolves w1280/h720 offsets against that singleton while
-// autolayout takes its resolution as an argument, so all three have to move
-// together or the test measures a combination no app ever runs.
+// Root, context and resolution singleton have to move together.
 void use_resolution(ImmTestHarness &h, int width, int height) {
   h.context().screen_width = static_cast<float>(width);
   h.context().screen_height = static_cast<float>(height);
@@ -46,6 +33,13 @@ void use_resolution(ImmTestHarness &h, int width, int height) {
     res->current_resolution = {width, height};
 }
 
+void build_at(ImmTestHarness &h, int width, int height) {
+  use_resolution(h, width, height);
+  h.begin_frame();
+  nested_shop_layout::build_shop(h.context(), h.root());
+  h.layout_only(false, {width, height});
+}
+
 bool inside(RectangleType inner, RectangleType outer) {
   return inner.x >= outer.x - 0.5f && inner.y >= outer.y - 0.5f &&
          inner.x + inner.width <= outer.x + outer.width + 0.5f &&
@@ -54,10 +48,7 @@ bool inside(RectangleType inner, RectangleType outer) {
 
 void check_shop(int width, int height) {
   ImmTestHarness h;
-  use_resolution(h, width, height);
-  h.begin_frame();
-  nested_shop_layout::build_shop(h.context(), h.root());
-  h.layout_only(false, {width, height});
+  build_at(h, width, height);
 
   const float sx = static_cast<float>(width) / 1280.f;
   const float sy = static_cast<float>(height) / 720.f;
@@ -76,7 +67,6 @@ void check_shop(int width, int height) {
       !summary || !checkout)
     return;
 
-  // The panel: 64% x 82% of the root, put there by its absolute offset.
   const RectangleType p = panel->rect();
   CHECK_APPROX(p.x, 230.f * sx);
   CHECK_APPROX(p.y, 64.f * sy);
@@ -91,8 +81,6 @@ void check_shop(int width, int height) {
   const float content_h = p.height - 2.f * pad_y;
   const float gap = 12.f * sy;
 
-  // percent() reads the content area. A title measured against the whole
-  // panel would be 48*sx wider and run under the coin badge.
   CHECK_APPROX(title->rect().x, content_x);
   CHECK_APPROX(title->rect().y, content_y);
   CHECK_APPROX(title->rect().width, 0.70f * content_w);
@@ -100,14 +88,10 @@ void check_shop(int width, int height) {
   CHECK_APPROX(subtitle->rect().width, content_w);
   CHECK_APPROX(subtitle->rect().y, content_y + 42.f * sy + gap);
 
-  // The badge anchors to the trailing edge of the same content box, so its
-  // right edge lines up with the column below it rather than with the
-  // panel's border.
   CHECK_APPROX(coins->rect().x + coins->rect().width, content_x + content_w);
   CHECK_APPROX(coins->rect().y, content_y);
   CHECK(inside(coins->rect(), p));
 
-  // expand() gets exactly what title, subtitle, footer and three gaps leave.
   const float footer_h = 50.f * sy;
   const RectangleType box = items->rect();
   CHECK_APPROX(box.x, content_x);
@@ -116,9 +100,6 @@ void check_shop(int width, int height) {
   CHECK_APPROX(box.height,
                content_h - 42.f * sy - 24.f * sy - footer_h - 3.f * gap);
 
-  // The buttons themselves, which is the whole point of the exercise: inside
-  // the column, inside the panel, stacked in order with the column's gap
-  // between them, and as wide as the column's content area.
   const float item_pad_x = 16.f * sx;
   const float item_pad_y = 14.f * sy;
   RectangleType previous{};
@@ -141,8 +122,6 @@ void check_shop(int width, int height) {
     previous = r;
   }
 
-  // children() height takes the tallest flow child, and the expand() inside
-  // the row absorbs the width the checkout button and the gap don't use.
   CHECK_APPROX(footer->rect().height, footer_h);
   CHECK_APPROX(footer->rect().y, box.y + box.height + gap);
   CHECK_APPROX(footer->rect().y + footer->rect().height,
@@ -152,7 +131,6 @@ void check_shop(int width, int height) {
                content_x + content_w);
   CHECK(inside(footer->rect(), p));
 
-  // Nothing in the tree resolved to a negative or empty box.
   for (UIComponent *cmp :
        {panel, title, subtitle, coins, items, footer, summary, checkout})
     CHECK(cmp->rect().width > 0.f && cmp->rect().height > 0.f);
@@ -164,15 +142,9 @@ TEST(shop_nests_inside_its_absolute_panel_at_720p) { check_shop(1280, 720); }
 
 TEST(shop_keeps_its_proportions_on_a_small_window) { check_shop(800, 500); }
 
-// with_absolute_position stores the offset as layout position and clears the
-// modifier translate, so the renderer can't apply it a second time on top of
-// a subtree that already followed it.
 TEST(absolute_offset_is_not_also_a_render_translate) {
   ImmTestHarness h;
-  use_resolution(h, 1280, 720);
-  h.begin_frame();
-  nested_shop_layout::build_shop(h.context(), h.root());
-  h.layout_only(false, {1280, 720});
+  build_at(h, 1280, 720);
   UIComponent *panel = h.find("shop_panel");
   CHECK(panel != nullptr);
   if (!panel)
@@ -190,10 +162,7 @@ TEST(render_the_shop_when_a_screenshot_is_requested) {
   if (!shot_path)
     return;
   ImmTestHarness h;
-  use_resolution(h, shot_width, shot_height);
-  h.begin_frame();
-  nested_shop_layout::build_shop(h.context(), h.root());
-  h.layout_only(false, {shot_width, shot_height});
+  build_at(h, shot_width, shot_height);
 
   FontManager fonts;
   fonts.load_font(UIComponent::DEFAULT_FONT, get_default_font());

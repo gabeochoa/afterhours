@@ -1,15 +1,4 @@
-// nested_shop_layout — an absolute shop panel whose contents are ordinary
-// flow: a title, an expanding column of percent-width buttons, and a footer
-// sized by its children. This is break-ross's shop, the tree that originally
-// fell apart; shop_scene.h explains each sizing choice where it's made, and
-// tests/nested_shop_layout_test.cpp pins the solved rects at two resolutions.
-//
-// Resize the window and the panel keeps its proportions while the buttons
-// stay inside it, because no size in the tree is measured against anything
-// but its parent or the reference resolution.
-//
-// With AFTERHOURS_TEST_FRAMES=N set, the same UI runs headless for N frames
-// and exits 0 only if the shop was built every frame (used by `make test`).
+// Break-ross's shop; AFTERHOURS_TEST_FRAMES=N runs it headless for `make test`.
 
 #include <cstdio>
 #include <cstdlib>
