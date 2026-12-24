@@ -186,6 +186,10 @@ static inline bool point_in_hit_rect(const Entity &entity,
   auto [has_clip, clip] = compute_intersected_clip_rect(entity);
   if (has_clip && !is_mouse_inside(pos, clip))
     return false;
+  if (const Entity *root = clip_path_root(entity);
+      root && !clip_path_contains(clip_path_screen_points(*root),
+                                  Vector2Type{pos.x, pos.y}))
+    return false;
   if (world.rotation == 0.f)
     return is_mouse_inside(pos, rect);
   HasUIModifiers rotated;

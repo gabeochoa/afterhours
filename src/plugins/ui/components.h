@@ -11,6 +11,7 @@
 #endif
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <string>
@@ -416,6 +417,35 @@ struct HasUIModifiers : BaseComponent {
     }
     return rect;
   }
+};
+
+// A polygon clip for one subtree, points normalized to the box (0,0 is its
+// top-left, values outside 0..1 are fine, which is how a sweep front moves
+// past the edge). The renderer paints the subtree offscreen and composites
+// only the polygon; hit testing asks the same polygon, so clipped-away
+// corners don't take clicks.
+struct ClipPath {
+  std::vector<Vector2Type> points;
+};
+
+inline bool clip_path_contains(const std::vector<Vector2Type> &points,
+                               Vector2Type p) {
+  bool inside = false;
+  for (size_t i = 0, j = points.empty() ? 0 : points.size() - 1;
+       i < points.size(); j = i++) {
+    const Vector2Type a = points[i], b = points[j];
+    if ((a.y > p.y) != (b.y > p.y) &&
+        p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x)
+      inside = !inside;
+  }
+  return inside;
+}
+
+struct HasClipPath : BaseComponent {
+  ClipPath path;
+  // Screen-sized, cached on the entity so an animated sweep doesn't
+  // allocate a framebuffer per frame.
+  std::shared_ptr<RenderTarget> target;
 };
 
 struct HasHitExpand : BaseComponent {
