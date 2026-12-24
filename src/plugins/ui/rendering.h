@@ -1579,42 +1579,42 @@ static inline bool draw_runs_in_rect(
   return truncated;
 }
 
+// The bottom-right corner of where the texture paints, not the top-left.
+// Both renderers pass the whole size as draw_texture_pro's origin, so the
+// destination rect's x/y are that corner and the painted top-left is
+// (x - size.x, y - size.y).
+//
+// Left and Right used to be written as if this returned the top-left,
+// which put a texture one full texture width outside its div on whichever
+// side it named. with_texture() defaults to Alignment::None and None is
+// Left, so a plain div.with_texture(tex) painted left of the box layout
+// had given it — the div centred fine in a Column, the picture didn't.
+// Left's y came from size.x besides, so a non-square texture sat low too.
+// Center was right all along, which is why image() and sprite() looked
+// fine: they pass Center explicitly.
 static inline Vector2Type
 position_texture(texture_manager::Texture, Vector2Type size,
                  RectangleType container,
                  texture_manager::HasTexture::Alignment alignment,
                  Vector2Type margin_px = {0.f, 0.f}) {
-  // Calculate the text position based on the alignment and margins
-  Vector2Type position;
-
   switch (alignment) {
-  case texture_manager::HasTexture::Alignment::Left:
-    position = Vector2Type{
-        .x = container.x + margin_px.x,
-        .y = container.y + margin_px.y + size.x,
-    };
-    break;
   case texture_manager::HasTexture::Alignment::Center:
-    position = Vector2Type{
+    return {
         .x = container.x + margin_px.x + (container.width / 2) + (size.x / 2),
         .y = container.y + margin_px.y + (container.height / 2) + (size.y / 2),
     };
-    break;
   case texture_manager::HasTexture::Alignment::Right:
-    position = Vector2Type{
-        .x = container.x + container.width - margin_px.x + size.x,
+    return {
+        .x = container.x + container.width - margin_px.x,
         .y = container.y + margin_px.y + size.y,
     };
-    break;
+  case texture_manager::HasTexture::Alignment::Left:
   default:
-    // Handle unknown alignment (shouldn't happen)
-    break;
+    return {
+        .x = container.x + margin_px.x + size.x,
+        .y = container.y + margin_px.y + size.y,
+    };
   }
-
-  return Vector2Type{
-      .x = position.x,
-      .y = position.y,
-  };
 }
 
 static inline void
