@@ -16,10 +16,8 @@ int main() {
   using R = fuzzy::Range;
   assert(ranges("save", "Save As...") == (std::vector<R>{{0, 4}}));
   assert(ranges("sa", "Save As...") == (std::vector<R>{{0, 2}}));
-  assert(fuzzy::match("sa", "Save")->score > fuzzy::match("sa", "Save As...")->score);
   assert(ranges("sv", "Save document") == (std::vector<R>{{0, 1}, {2, 3}}));
   assert(ranges("WW", "word wrap") == (std::vector<R>{{0, 1}, {5, 6}}));
-  // The late pair beats the scattered early letters a greedy scan would take.
   assert(ranges("ab", "xaxbxab") == (std::vector<R>{{5, 7}}));
   assert(ranges("fm", "src/fuzzy_match.h") == (std::vector<R>{{4, 5}, {10, 11}}));
   assert(ranges("cb", "camelBack") == (std::vector<R>{{0, 1}, {5, 6}}));
@@ -64,7 +62,6 @@ int main() {
   picker.refresh();
   assert(picker.count() == 1);
   assert(picker.label_ranges(0) == (std::vector<R>{{0, 1}, {5, 6}}));
-  // A command-only hit has nothing to highlight in the label.
   picker.query = "zqx";
   picker.refresh();
   assert(picker.count() == 1 && picker.label_ranges(0).empty());

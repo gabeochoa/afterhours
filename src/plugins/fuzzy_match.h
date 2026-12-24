@@ -22,13 +22,8 @@ struct Match {
 
 namespace detail {
 
-struct Codepoint {
-  size_t begin;
-  size_t end;
-};
-
-inline std::vector<Codepoint> codepoints(std::string_view text) {
-  std::vector<Codepoint> out;
+inline std::vector<Range> codepoints(std::string_view text) {
+  std::vector<Range> out;
   for (size_t at = 0; at < text.size();) {
     size_t end = at + 1;
     while (end < text.size() &&
@@ -44,7 +39,7 @@ inline char fold(char c) {
   return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
 }
 
-} // namespace detail
+}
 
 // Best subsequence alignment, not the greedy leftmost; only ASCII folds case.
 inline std::optional<Match> match(std::string_view query, std::string_view text) {
@@ -52,7 +47,7 @@ inline std::optional<Match> match(std::string_view query, std::string_view text)
   const auto held = detail::codepoints(text);
   if (wanted.empty()) return Match{};
   if (held.size() < wanted.size()) return std::nullopt;
-  const auto piece = [](std::string_view whole, detail::Codepoint at) {
+  const auto piece = [](std::string_view whole, Range at) {
     return whole.substr(at.begin, at.end - at.begin);
   };
   const auto same = [&](size_t i, size_t j) {
@@ -129,4 +124,4 @@ inline std::optional<Match> match(std::string_view query, std::string_view text)
   return out;
 }
 
-} // namespace afterhours::fuzzy
+}

@@ -47,13 +47,7 @@ Include `src/plugins/command_picker/command_picker.h`. Own a `command_picker::Pi
 
 Search matches command lines, labels and categories as subsequences, and the panel bolds the matched letters in each label. Spaces you type don't have to exist in the label. Up/Down select, Enter or clicking executes, and Escape clears search. The virtual list reveals keyboard selection. Unavailable commands remain discoverable and show their reason. Execution respects `console.execution`; queued results remain in `console.output()` after the app calls `drain()`. The panel returns true when execution succeeds or is queued. It preserves the terminal input draft.
 
-The matcher is its own header, `src/plugins/fuzzy_match.h`, because file pickers and settings search want the same thing. `fuzzy::match(query, text)` returns a score and the byte ranges it matched, or nothing when the query doesn't fit in order; an empty query matches everything with no ranges. It picks the best alignment rather than the first letters it can grab, so "ab" in "xaxbxab" highlights the pair at the end, and it weighs a prefix above a word boundary above scattered letters, with shorter candidates winning ties. Ranges land on codepoint boundaries and runs merge, so they're safe to hand to `with_styled_label()`. Only ASCII folds case. `É` won't match `é`, since folding that properly means shipping Unicode tables. Custom picker rendering gets the same ranges from `picker.label_ranges(row)`.
-
-```cpp
-if (const auto found = fuzzy::match("sv", "Save document")) {
-  // found->ranges is {{0, 1}, {2, 3}}; higher found->score sorts first
-}
-```
+`src/plugins/fuzzy_match.h` exposes the matcher for other pickers: `fuzzy::match(query, text)` returns the best alignment's score and merged byte ranges (empty query matches everything, no ranges; only ASCII folds case, so `É` won't match `é`). Prefixes beat word boundaries, which beat scattered letters, and shorter candidates win ties. `picker.label_ranges(row)` gives custom rendering the same ranges.
 
 `picker.query`, `set_entries()`, and `result` support app control. `Style` provides search, row, selected-row and detail overrides. For custom rendering, include only `picker.h` and use `refresh()`, `count()`, `entry()`, `select()` / `move()` and `activate(console)`. WM's `command_picker` screen demonstrates counter, color, grid and zoom commands.
 
