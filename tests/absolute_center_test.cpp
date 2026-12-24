@@ -1,13 +1,4 @@
-// absolute_center_test.cpp
-//
-// Center and edge absolute anchors. Every case pins an exact solved rect,
-// because "roughly in the middle" is the thing callers were already able to
-// do by hand; the interesting failures are a panel off by its padding, by
-// half of what wrapping added to it, or by an RTL mirror it shouldn't have.
-//
-// Set AH_SHOT_PATH to also render a fixed and a children()-sized panel, each
-// centered in its own container, and write a PNG there. Unset, nothing is
-// written.
+// Exact rects for center/edge anchors. AH_SHOT_PATH also renders a PNG.
 
 #include "ui_test_harness.h"
 
@@ -16,6 +7,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 
 using namespace afterhours;
 using namespace afterhours::ui;
@@ -35,9 +27,7 @@ struct PseudoGuard {
   }
 };
 
-// A 400x300 parent with 20px of padding, so its content box is 360x260 at
-// (20, 20). Anchors measure from that box rather than from the border, and
-// the padding is what makes the two readings differ.
+// 400x300 with 20px padding: a 360x260 content box at (20, 20).
 Entity &padded_parent(ImmTestHarness &h) {
   auto parent = div(h.context(), mk(h.root(), 0),
                     ComponentConfig{}
@@ -58,6 +48,28 @@ void check_rect(ImmTestHarness &h, const char *name, float x, float y,
   CHECK_APPROX(r.y, y);
   CHECK_APPROX(r.width, width);
   CHECK_APPROX(r.height, height);
+}
+
+struct AnchorCase {
+  AbsoluteAnchor anchor;
+  const char *name;
+  float ox, oy, x, y;
+};
+
+void check_anchors(std::initializer_list<AnchorCase> cases) {
+  ImmTestHarness h;
+  h.begin_frame();
+  Entity &parent = padded_parent(h);
+  int i = 0;
+  for (const auto &c : cases)
+    div(h.context(), mk(parent, i++),
+        ComponentConfig{}
+            .with_size({pixels(80), pixels(40)})
+            .with_absolute_position(c.anchor, c.ox, c.oy)
+            .with_debug_name(c.name));
+  h.layout_only();
+  for (const auto &c : cases)
+    check_rect(h, c.name, c.x, c.y, 80.f, 40.f);
 }
 
 } // namespace
@@ -91,7 +103,6 @@ TEST(center_offset_shifts_right_and_down) {
           .with_debug_name("shifted_by_percent"));
   h.layout_only();
   check_rect(h, "shifted", 175.f, 120.f, 80.f, 40.f);
-  // A percent offset is a fraction of the content box: 36 across, 26 down.
   check_rect(h, "shifted_by_percent", 196.f, 156.f, 80.f, 40.f);
 }
 
@@ -108,8 +119,6 @@ TEST(center_percent_sized_panel) {
   check_rect(h, "percent_panel", 110.f, 117.5f, 180.f, 65.f);
 }
 
-// The case manual half-size math couldn't do: nobody knows this panel's size
-// when the config is written, because its children haven't been measured yet.
 TEST(center_children_sized_panel) {
   ImmTestHarness h;
   h.begin_frame();
@@ -130,15 +139,11 @@ TEST(center_children_sized_panel) {
   div(h.context(), mk(panel.ent(), 1),
       ComponentConfig{}.with_size({pixels(80), pixels(20)}));
   h.layout_only();
-  // 120 wide plus padding, and 30 + gap + 20 plus padding tall.
   check_rect(h, "shrink_wrapped", 130.f, 110.f, 140.f, 80.f);
-  // The subtree followed the panel rather than staying at the origin.
   check_rect(h, "panel_title", 140.f, 120.f, 120.f, 30.f);
 }
 
-// A wrapping row only learns its final height while its children are being
-// placed, which is after the first absolute resolve. Centering it from the
-// height it had before wrapping would leave it 15px low.
+// Wrapping sets the final height after the first absolute resolve.
 TEST(center_wrapped_children_sized_panel) {
   ImmTestHarness h;
   h.begin_frame();
@@ -158,80 +163,32 @@ TEST(center_wrapped_children_sized_panel) {
     div(h.context(), mk(panel.ent(), i),
         ComponentConfig{}.with_size({pixels(80), pixels(30)}));
   h.layout_only();
-  UIComponent *cmp = h.find("wrapped");
-  CHECK(cmp != nullptr);
-  if (!cmp)
-    return;
-  printf("    wrapped rect x=%.1f y=%.1f w=%.1f h=%.1f\n", cmp->rect().x,
-         cmp->rect().y, cmp->rect().width, cmp->rect().height);
-  // Two rows of 30; the gap runs along the main axis, so it separates the
-  // columns and adds nothing between the rows.
   check_rect(h, "wrapped", 110.f, 120.f, 180.f, 60.f);
 }
 
 TEST(edge_anchors_inset_from_their_edge) {
-  ImmTestHarness h;
-  h.begin_frame();
-  Entity &parent = padded_parent(h);
-  const struct {
-    AbsoluteAnchor anchor;
-    const char *name;
-    float x, y;
-  } cases[] = {
-      {AbsoluteAnchor::CenterTop, "center_top", 160.f, 32.f},
-      {AbsoluteAnchor::CenterBottom, "center_bottom", 160.f, 228.f},
-      {AbsoluteAnchor::LeadingCenter, "leading_center", 32.f, 130.f},
-      {AbsoluteAnchor::TrailingCenter, "trailing_center", 288.f, 130.f},
-  };
-  int i = 0;
-  for (const auto &c : cases) {
-    // The centered axis takes a 0 shift and the pinned axis a 12px inset.
-    const bool vertical_edge = c.anchor == AbsoluteAnchor::CenterTop ||
-                               c.anchor == AbsoluteAnchor::CenterBottom;
-    div(h.context(), mk(parent, i++),
-        ComponentConfig{}
-            .with_size({pixels(80), pixels(40)})
-            .with_absolute_position(c.anchor,
-                                    vertical_edge ? 0.f : 12.f,
-                                    vertical_edge ? 12.f : 0.f)
-            .with_debug_name(c.name));
-  }
-  h.layout_only();
-  for (const auto &c : cases)
-    check_rect(h, c.name, c.x, c.y, 80.f, 40.f);
+  check_anchors({
+      {AbsoluteAnchor::CenterTop, "center_top", 0.f, 12.f, 160.f, 32.f},
+      {AbsoluteAnchor::CenterBottom, "center_bottom", 0.f, 12.f, 160.f,
+       228.f},
+      {AbsoluteAnchor::LeadingCenter, "leading_center", 12.f, 0.f, 32.f,
+       130.f},
+      {AbsoluteAnchor::TrailingCenter, "trailing_center", 12.f, 0.f, 288.f,
+       130.f},
+  });
 }
 
-// The corners keep the rects they always had, now that one decomposition
-// drives all nine anchors.
 TEST(corners_are_unchanged) {
-  ImmTestHarness h;
-  h.begin_frame();
-  Entity &parent = padded_parent(h);
-  const struct {
-    AbsoluteAnchor anchor;
-    const char *name;
-    float x, y;
-  } cases[] = {
-      {AbsoluteAnchor::LeadingTop, "leading_top", 32.f, 32.f},
-      {AbsoluteAnchor::TrailingTop, "trailing_top", 288.f, 32.f},
-      {AbsoluteAnchor::LeadingBottom, "leading_bottom", 32.f, 228.f},
-      {AbsoluteAnchor::TrailingBottom, "trailing_bottom", 288.f, 228.f},
-  };
-  int i = 0;
-  for (const auto &c : cases)
-    div(h.context(), mk(parent, i++),
-        ComponentConfig{}
-            .with_size({pixels(80), pixels(40)})
-            .with_absolute_position(c.anchor, 12.f, 12.f)
-            .with_debug_name(c.name));
-  h.layout_only();
-  for (const auto &c : cases)
-    check_rect(h, c.name, c.x, c.y, 80.f, 40.f);
+  check_anchors({
+      {AbsoluteAnchor::LeadingTop, "leading_top", 12.f, 12.f, 32.f, 32.f},
+      {AbsoluteAnchor::TrailingTop, "trailing_top", 12.f, 12.f, 288.f, 32.f},
+      {AbsoluteAnchor::LeadingBottom, "leading_bottom", 12.f, 12.f, 32.f,
+       228.f},
+      {AbsoluteAnchor::TrailingBottom, "trailing_bottom", 12.f, 12.f, 288.f,
+       228.f},
+  });
 }
 
-// The same entities, rebuilt against a bigger parent. Centering is a layout
-// answer rather than a position baked in at build time, so the panel moves
-// with the window instead of staying where the first frame put it.
 TEST(centered_panel_follows_a_resize) {
   ImmTestHarness h;
   const auto build = [&](float width, float height) {
@@ -257,9 +214,6 @@ TEST(centered_panel_follows_a_resize) {
   check_rect(h, "panel", 230.f, 160.f, 140.f, 80.f);
 }
 
-// RTL follows the rule the corners already had. A leading edge moves to the
-// other side, a trailing edge keeps counting back from the far edge, and the
-// center doesn't move at all, offset included.
 TEST(rtl_mirrors_leading_edges_and_leaves_the_center_alone) {
   const auto rects = [](PseudoLocale mode) {
     PseudoGuard guard(mode);
@@ -298,8 +252,6 @@ TEST(rtl_mirrors_leading_edges_and_leaves_the_center_alone) {
   CHECK_APPROX(rtl[2], 308.f);
 }
 
-// Anchoring is layout position, so hit testing and the focus ring read the
-// same rect the renderer draws. There's no second transform to disagree with.
 TEST(hit_testing_agrees_with_the_centered_rect) {
   ImmTestHarness h;
   h.begin_frame();
@@ -322,7 +274,6 @@ TEST(hit_testing_agrees_with_the_centered_rect) {
       target.ent(), cmp, {r.x + r.width * 0.5f, r.y + r.height * 0.5f}));
   CHECK(ui::detail::point_in_hit_rect(target.ent(), cmp,
                                       {r.x + 2.f, r.y + 2.f}));
-  // The parent's corner, where an unanchored absolute button would have sat.
   CHECK(!ui::detail::point_in_hit_rect(target.ent(), cmp, {24.f, 24.f}));
   const RectangleType ring = cmp.focus_rect(4.f);
   CHECK_APPROX(ring.x + ring.width * 0.5f, r.x + r.width * 0.5f);
@@ -331,8 +282,6 @@ TEST(hit_testing_agrees_with_the_centered_rect) {
 
 namespace {
 
-// Two containers of the same size, each with a crosshair through its middle,
-// so a panel that's off by its own padding is obvious rather than arguable.
 void build_shot(ImmTestHarness &h) {
   auto &ctx = h.context();
   div(ctx, mk(h.root(), 0),
@@ -487,8 +436,7 @@ TEST(render_centered_panels_when_a_screenshot_is_requested) {
   build_shot(h);
   h.layout_only(false, {1280, 720});
 
-  // The picture has to be true, not just plausible: both panels sit with
-  // equal space on either side of their container.
+  // Assert equal space on both sides before capturing.
   for (const auto &[box_name, panel_name] :
        {std::pair{"shot_left", "shot_fixed"},
         std::pair{"shot_right", "shot_children"}}) {

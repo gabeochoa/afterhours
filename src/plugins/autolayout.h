@@ -147,8 +147,6 @@ struct AutoLayout {
     };
     const float ox = offset(Axis::X, container_w);
     const float oy = offset(Axis::Y, container_h);
-    // One decomposition for all nine anchors, so a corner, an edge and the
-    // center can't drift into three different ideas of what an offset means.
     enum struct Place { Start, Center, End };
     Place place_x = Place::Start;
     Place place_y = Place::Start;
@@ -198,12 +196,7 @@ struct AutoLayout {
     child.computed_rel[Axis::X] = place(container_w, ox, extent_x, place_x);
     child.computed_rel[Axis::Y] =
         place(container_h, oy, snapped_extent(child, Axis::Y), place_y);
-    // RTL mirroring follows the corners, which is where the rule already
-    // lived: a leading anchor moves to the other side because the start side
-    // is the right, while a trailing one keeps counting back from the far
-    // edge and doesn't move. The center is the same place in either
-    // direction, offset included, so it's exempt rather than mirrored into a
-    // shift the other way.
+    // RTL mirrors only leading anchors; trailing and center stay put.
     if (child.rtl_mirrored && place_x == Place::Start)
       child.computed_rel[Axis::X] =
           container_w - child.computed_rel[Axis::X] - extent_x;
@@ -1930,13 +1923,7 @@ struct AutoLayout {
       if (child.absolute) {
         resolve_absolute_rel(child, container_w, container_h);
         compute_relative_positions(child);
-        // Again, now that the child's size is really final. A wrapped
-        // children()-sized box only learns its height while its own children
-        // are being placed, and grid snapping rounds it in the same pass, so
-        // a centered or trailing panel positioned from the earlier size ends
-        // up off by half of whatever it grew. Descendants are still relative
-        // to the child here -- compute_rect_bounds adds the parent offset
-        // later -- so moving the child now moves the whole subtree with it.
+        // Again: wrapping may have resized it; descendants stay relative.
         resolve_absolute_rel(child, container_w, container_h);
         continue;
       }
@@ -2306,10 +2293,7 @@ struct AutoLayout {
     };
     place_self();
     al.compute_relative_positions(widget);
-    // Same second resolve as the full pass: wrapping and snapping finish
-    // inside compute_relative_positions, and a parentless widget also has
-    // its position zeroed in there, which quietly dropped the offset of a
-    // rootless absolute subtree.
+    // Again, as above; this also restores a rootless zeroed offset.
     place_self();
     al.compute_rect_bounds(widget);
   }

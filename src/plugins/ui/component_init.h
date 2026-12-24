@@ -677,10 +677,7 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     auto &uic = entity.get<UIComponent>();
     auto scaling = uic.resolved_scaling_mode;
     float uis = ctx.theme.ui_scale;
-    // A percent absolute offset means a fraction of the parent's content
-    // box, which only the solver knows, so it's stored as a Size below and
-    // resolved there. Running it through resolve_to_pixels first warned
-    // about a dim it can't handle and kept the raw fraction as a position.
+    // Percent absolute offsets are left for the solver, which knows the parent.
     const auto resolved = [&](const Size &size, float screen) {
       return uic.absolute && size.dim == Dim::Percent
                  ? 0.f
