@@ -90,6 +90,7 @@ ALL_TESTS := \
 	wheel_delta_kind_test \
 	command_picker_test \
 	command_picker_ui_test \
+	command_palette_test \
 	terminal_test \
 	terminal_commands_test \
 	three_d_commands_test \
@@ -574,6 +575,7 @@ RAYLIB_TESTS := \
 	wheel_input_test \
 	wheel_delta_kind_test \
 	command_picker_ui_test \
+	command_palette_test \
 	terminal_ui_test \
 	text_stroke_render_test \
 	text_effects_pixel_test \
