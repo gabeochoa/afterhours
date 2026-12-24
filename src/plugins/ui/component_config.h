@@ -160,6 +160,7 @@ struct ComponentConfig {
   float opacity = 1.0f;
   float scale = 1.0f; // Visual scale applied after layout (smooth animations)
   float rotation = 0.0f;
+  std::optional<PerspectiveTransform> perspective;
   Size translate_x = pixels(0.0f);
   Size translate_y = pixels(0.0f);
   // Trailing: (x,y) insets from far edges; explicit size grows inward.
@@ -915,6 +916,17 @@ struct ComponentConfig {
     rotation = deg;
     return *this;
   }
+  /// Tilt this whole subtree in 3D. Positive rotate_y turns the right edge
+  /// away, positive rotate_x the top edge; distance is the viewer distance
+  /// in pixels and with_origin picks the hinge. The subtree paints
+  /// offscreen and composites over the flat UI (raylib; other backends log
+  /// @notimplemented and draw it flat), cropped to this box. Clicks are
+  /// inverse-projected, so children stay clickable where they look.
+  ComponentConfig &with_perspective(float rotate_x_deg, float rotate_y_deg,
+                                    float distance = 900.f) {
+    perspective = PerspectiveTransform{rotate_x_deg, rotate_y_deg, distance};
+    return *this;
+  }
   ComponentConfig &with_shader(graphics::ShaderType &s) {
     shader = &s;
     return *this;
@@ -1546,6 +1558,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.scale = overrides.scale;
     if (overrides.rotation != 0.0f)
       merged.rotation = overrides.rotation;
+    if (overrides.perspective.has_value())
+      merged.perspective = overrides.perspective;
     if (overrides.translate_x.value != 0.0f)
       merged.translate_x = overrides.translate_x;
     if (overrides.translate_y.value != 0.0f)
