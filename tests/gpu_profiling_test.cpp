@@ -18,7 +18,7 @@ static void check(bool c, const std::string &what) {
   else std::fprintf(stderr, "  FAIL: %s\n", what.c_str());
 }
 
-// A GPU that finishes when the test says so, two polls after a pass ends.
+// Finishes two polls after a pass ends.
 struct FakeGl : gpu::QueryBackend {
   std::uint32_t next = 1, active = 0;
   std::map<std::uint32_t, int> polls_left;
@@ -70,7 +70,6 @@ int main() {
     check(gl->flushes == 2, "batch flushed at both boundaries");
     check(gl->finishes == 0, "async never finishes");
 
-    // Pending bound: two waiting, the third is dropped and counted.
     { auto p = profiler.pass("a"); }
     { auto p = profiler.pass("b"); }
     { auto p = profiler.pass("c"); check(!p.open, "over the bound is dropped"); }
@@ -78,7 +77,6 @@ int main() {
 
     profiler.set_mode(gpu::Mode::Sync);
     gl->next_ns = 500000;
-    // Drain first so sync measures its own pass.
     while (profiler.pending()) profiler.poll();
     { auto p = profiler.pass("composite"); }
     check(gl->finishes == 1, "sync finishes after the pass");
@@ -124,9 +122,6 @@ int main() {
     }
     const auto *fill = profiler.sample("fill");
     check(fill && fill->last_ms > 0.0, "a real pass measured above zero");
-    std::printf("  real GL fill pass: %.3f ms over %llu samples\n",
-                fill ? fill->average_ms() : 0.0,
-                (unsigned long long)(fill ? fill->samples : 0));
     profiler.shutdown();
   }
   graphics::shutdown();

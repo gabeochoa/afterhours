@@ -83,4 +83,7 @@ see [measurements](profiling-measurements.md) for the exact runs and limits.
 
 ## GPU passes
 
-`src/plugins/gpu_profiling.h`: own a `profiling::gpu::Profiler`, `start()` with a live GL context, bracket passes with `auto world = profiler.pass("world")`, and `end_frame()` once a frame. Async mode harvests timer queries frames later and never waits; `Mode::Sync` finishes after every pass for the afternoon you need to know which pass the CPU waits on. Passes cannot nest (GL has one active time-elapsed query), boundaries flush raylib's batch, and `publish(collector)` puts `gpu.<pass>` counters into the CPU snapshot. macOS raylib only so far; elsewhere `start()` is false and `reason()` says why. `shutdown()` before the context dies.
+`gpu::Profiler`: `start()` with a live GL context, `auto p = profiler.pass("world")`
+per pass, `end_frame()` each frame, `publish(collector)` for `gpu.<pass>` counters.
+Passes can't nest; macOS raylib only, elsewhere `reason()` says why. `shutdown()`
+before the context dies.

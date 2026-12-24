@@ -1,22 +1,9 @@
 #pragma once
 
-// GPU time per render pass, so a CPU-bound frame and a GPU-bound one stop
-// looking alike. GL_TIME_ELAPSED queries, harvested frames later: normal
-// mode never waits, because a profiler that stalls the pipeline measures
-// the stall. Sync mode is the deliberate exception, glFinish after every
-// pass, for the afternoon when you need to know which pass the CPU is
-// actually waiting on and do not care that the frame is ruined.
-//
-// Passes are sequential, not nested. GL has one active time-elapsed query,
-// so a pass opened inside another is refused and counted rather than
-// silently ending its parent. Beginning and ending a pass flushes
-// raylib's draw batch, or the work would still be in a CPU buffer when the
-// query closed; that flush is a real cost of turning this on.
-//
-// Real backend: raylib on macOS, where the GL 3.3+ headers and timer
-// queries are there. Sokol/Metal, WebGL2 (its timer extension is a
-// different API with disjoint results), none and Windows/Linux raylib
-// report unavailable with a reason. Unavailable never reads as 0 ms.
+// GPU time per render pass via GL_TIME_ELAPSED queries, harvested frames
+// later so async mode never stalls. Passes are sequential (GL has one active
+// query) and boundaries flush raylib's batch. macOS raylib only; elsewhere
+// start() fails with reason(), never 0 ms.
 
 #include "profiling.h"
 
@@ -52,8 +39,7 @@ struct PassSample {
   }
 };
 
-// The query calls, behind an interface so the ring, the dropped frames and
-// the sync arm can be tested without a GPU deciding when results are ready.
+// Interface so tests decide when results are ready, not a real GPU.
 struct QueryBackend {
   virtual ~QueryBackend() = default;
   virtual bool supported(std::string &reason) = 0;
@@ -70,8 +56,7 @@ struct QueryBackend {
 #if AFTERHOURS_GPU_PROFILING_GL
 struct GlQueryBackend : QueryBackend {
   bool supported(std::string &reason) override {
-    // Startup shader and target work can leave a stray error queued;
-    // draining it here keeps it from permanently disabling timing.
+    // Drain stray startup errors, or they'd disable timing permanently.
     while (glGetError() != GL_NO_ERROR) {
     }
     GLint bits = 0;
@@ -130,10 +115,7 @@ inline std::unique_ptr<QueryBackend> default_backend(std::string &reason) {
 
 struct ProfilerOptions {
   Mode mode = Mode::Async;
-  // Passes waiting on the GPU before new ones are dropped. At four
-  // passes a frame this is eight frames of slack; a GPU further behind
-  // than that is the finding, and queueing queries forever hides it.
-  std::size_t max_pending = 32;
+  std::size_t max_pending = 32; // beyond this, passes drop and count
 };
 
 class Profiler {
@@ -149,8 +131,7 @@ class Profiler {
   Profiler &operator=(const Profiler &) = delete;
   ~Profiler() { shutdown(); }
 
-  // Call with a live GL context. False, with reason(), where there is no
-  // timer to be had.
+  // Needs a live GL context.
   bool start() {
     if (running_) return true;
     if (!backend_) return false;
@@ -166,8 +147,7 @@ class Profiler {
   std::uint64_t refused_nested() const { return refused_nested_; }
   std::size_t pending() const { return pending_.size(); }
 
-  // Delete query objects. Call before the GL context dies; the destructor
-  // is a backstop, not a plan.
+  // Call before the GL context dies.
   void shutdown() {
     if (backend_) {
       for (const auto &p : pending_) backend_->destroy(p.query);
@@ -216,7 +196,6 @@ class Profiler {
   struct Pass {
     Profiler *profiler = nullptr;
     bool open = false;
-    Pass() = default;
     Pass(Profiler &p, std::string_view name) : profiler(&p) {
       open = profiler->begin_pass(name);
     }
@@ -232,9 +211,7 @@ class Profiler {
   };
   Pass pass(std::string_view name) { return Pass(*this, name); }
 
-  // Harvest what the GPU has finished, oldest first, stopping at the
-  // first result that is not ready. Out-of-order harvesting would let an
-  // old frame overwrite last_ms after a newer one landed.
+  // Oldest first, stop at first unready: no old frame overwriting last_ms.
   std::size_t poll() {
     std::size_t harvested = 0;
     while (!pending_.empty() && backend_->ready(pending_.front().query)) {
@@ -252,7 +229,6 @@ class Profiler {
     }
     return harvested;
   }
-  // Once a frame, after the last pass.
   void end_frame() {
     if (running_) poll();
   }
@@ -267,8 +243,6 @@ class Profiler {
     return it == samples_.end() ? nullptr : &it->second;
   }
 
-  // Into a CPU collector as counters, so dump_profile --json carries both
-  // halves of the frame in one file.
   void publish(Collector &collector) const {
     for (const auto &[name, sample] : samples_)
       collector.counter("gpu." + name, "ms", sample.average_ms());
