@@ -19,8 +19,6 @@ int callstack_maxbytes = 0;
 bool callstack_out_was_null = false;
 } // namespace
 
-// Same contract as the real function: write a NUL-terminated callstack into
-// the caller's buffer, never past maxbytes, and return how much was written.
 extern "C" int emscripten_get_callstack(int flags, char *out, int maxbytes) {
   callstack_calls++;
   callstack_flags = flags;
@@ -68,8 +66,6 @@ int main() {
   check(captured.find("wasm callstack (simulated)") != std::string::npos,
         "and reports the emscripten callstack");
 
-  // The report-file path is the second call site; exercise it directly so
-  // a fix to only one of the two cannot pass. tmpfile() keeps this off disk.
   const int calls_before = callstack_calls;
   std::FILE *out = std::tmpfile();
   check(out != nullptr, "tmpfile for the report-file path");

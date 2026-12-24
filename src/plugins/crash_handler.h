@@ -54,27 +54,16 @@ inline volatile std::sig_atomic_t &reporting() {
 }
 
 #ifdef AFTER_HOURS_HAS_EMSCRIPTEN_STACK
-// A mock that declared a friendlier signature once hid a build break here
-// (plant G1), so say the contract out loud: current Emscripten provides
-// int emscripten_get_callstack(int flags, char *out, int maxbytes), writing
-// a NUL-terminated callstack into the caller's buffer. If a header -- real
-// or simulated -- ever disagrees, this fails with a sentence instead of a
-// cascade at the call sites.
 static_assert(std::is_invocable_r_v<int, decltype(emscripten_get_callstack),
                                     int, char *, int>,
               "emscripten_get_callstack must be the 3-arg "
               "int(int flags, char *out, int maxbytes) API");
 
-// One buffer, shared by both report paths. The reporting() guard already
-// keeps a crash from re-entering the report, and a crash handler shouldn't
-// be spending 8 KiB of stack when the stack may be what just ran out.
 inline const char *emscripten_callstack() {
   static char buffer[8192] = {};
   buffer[0] = '\0';
   const int written = emscripten_get_callstack(
       EM_LOG_C_STACK, buffer, static_cast<int>(sizeof(buffer)));
-  // Terminate it ourselves as well: the contract promises NUL termination,
-  // but this runs during a crash, which is a bad time to be trusting.
   buffer[sizeof(buffer) - 1] = '\0';
   if (written <= 0 || buffer[0] == '\0')
     return nullptr;
