@@ -52,14 +52,8 @@ inline void mesh_font_fallbacks(FONScontext *ctx, int new_id);
 inline const char *drawable_text(int font_id, const char *text,
                                  std::string &storage);
 
-// Everything keyed on a fontstash id, dropped together. Shutdown calls this
-// rather than leaving the next context to notice it is new, because a freed
-// context's address comes straight back from the allocator: the pointer
-// comparison in register_loaded_font cannot tell a recreated context from
-// the one it replaced, and the new context would inherit fallback pairs and
-// cmap coverage for faces it never loaded. Coverage is the part that bites
-// quietly -- a missing arrow comes back covered by a font that no longer
-// exists, so nothing substitutes and nothing warns.
+// Shutdown resets: freed context address can be reused, pointer
+// comparison cannot tell, stale coverage would silently cover glyphs.
 inline void reset_font_tracking() {
   graphics::metal_detail::g_font_fallback_ctx = nullptr;
   graphics::metal_detail::g_font_fallback_pairs.clear();
@@ -429,24 +423,8 @@ inline bool font_has_glyph(const Font font, int codepoint) {
                                static_cast<uint32_t>(codepoint));
 }
 
-// The string as it will actually draw, with a replacement glyph standing in
-// for anything no loaded face covers, and one warning per codepoint that
-// needed one. Raylib has warned since warn_on_missing_glyphs; sokol
-// substituted silently, which left hanabi -- the app that filed it -- with a
-// box on screen and nothing in the terminal naming the character.
-//
-// Once per codepoint, not once per (font, codepoint), to match raylib's
-// warn_once(0x110000 + cp): the reader's question is "which character is
-// that box", and the same character in a second label is the same answer.
-//
-// The warning rides the substitution pass, so it costs no second decode of
-// the string and needs no memo per string -- raylib keeps one because its
-// warning is a separate walk. Riding the pass also means the warning agrees
-// with the pixels by construction. It stays quiet for a codepoint a fallback
-// face draws, and for the modifiers and joiners the pass drops on purpose.
-// Raylib asks only the requested face, so it can warn about a character its
-// own fallback chain drew correctly; that is worth fixing there rather than
-// copying here.
+// Replacement pass + one warning per codepoint (fallback-covered and
+// deliberately dropped characters stay quiet).
 inline const char *drawable_text(int font_id, const char *text,
                                  std::string &storage) {
   const auto covered = [&](uint32_t cp) {
@@ -458,8 +436,7 @@ inline const char *drawable_text(int font_id, const char *text,
         return true;
     return false;
   };
-  // An explicit set rather than warn_once, whose gate is process-wide and
-  // cannot be dropped when the fontstash context is recreated.
+  // Set, not warn_once: context recreation must drop it.
   const auto missing = [](uint32_t cp) {
     if (!graphics::metal_detail::g_missing_glyphs_warned.insert(cp).second)
       return;

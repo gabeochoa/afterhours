@@ -219,12 +219,7 @@ inline uint32_t decode_utf8(const unsigned char *s, size_t &len) {
   return cp;
 }
 
-// `missing` is called with each codepoint this pass had to stand in for --
-// the ones a reader sees a replacement glyph for, not every uncovered
-// codepoint. A skin-tone modifier, a zero-width joiner's tail and the second
-// half of a flag are all dropped on purpose, so warning about them would
-// teach people to ignore the warning. It rides this walk rather than
-// decoding the string again, since the draw path runs it every frame.
+// missing: only codepoints stood in for, not dropped modifiers/joiners.
 template <typename Covered, typename Missing>
 inline bool visible_text(const char *text, Covered &&covered,
                          std::string &out, Missing &&missing) {
