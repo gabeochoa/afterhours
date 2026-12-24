@@ -1,15 +1,20 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cctype>
 #include <cstdint>
+#include <cstdio>
 #include <deque>
+#include <filesystem>
 #include <memory>
 #include <random>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #if __has_include("httplib.h")
 #include "httplib.h"
@@ -260,6 +265,101 @@ struct HttpGetTelemetryProvider : TelemetryProvider {
     return false;
 #endif
   }
+};
+
+// Flushed per event, because the crashed session is the one worth reading.
+struct FileTelemetryProvider : TelemetryProvider {
+  explicit FileTelemetryProvider(std::string path = {}, bool append = true)
+      : path_(std::move(path)), append_(append) {}
+  ~FileTelemetryProvider() override {
+    if (handle_) std::fclose(handle_);
+  }
+
+  bool send_get(const std::string &endpoint,
+                const TelemetryFields &query) override {
+    if (!handle_ && !open(path_.empty() ? endpoint : path_)) return false;
+    const std::string line = to_json_line(query);
+    if (std::fwrite(line.data(), 1, line.size(), handle_) != line.size() ||
+        std::fflush(handle_) != 0) {
+      if (first_warning())
+        log_warn("telemetry(File): write failed for {}", path_);
+      return false;
+    }
+    return true;
+  }
+
+  void flush() override {
+    if (handle_) std::fflush(handle_);
+  }
+
+  [[nodiscard]] const std::string &path() const { return path_; }
+
+  static std::string to_json_line(const TelemetryFields &query) {
+    std::vector<std::string> keys;
+    keys.reserve(query.size());
+    for (const auto &[k, v] : query) keys.push_back(k);
+    std::sort(keys.begin(), keys.end());
+    std::string out = "{";
+    bool first = true;
+    for (const auto &k : keys) {
+      if (!first) out += ",";
+      first = false;
+      append_escaped(out, k);
+      out += ":";
+      append_escaped(out, query.at(k));
+    }
+    out += "}\n";
+    return out;
+  }
+
+ private:
+  bool first_warning() { return !std::exchange(warned_, true); }
+
+  static void append_escaped(std::string &out, std::string_view text) {
+    static constexpr char hex[] = "0123456789abcdef";
+    out += '"';
+    for (const unsigned char c : text) {
+      switch (c) {
+      case '"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      case '\b': out += "\\b"; break;
+      case '\f': out += "\\f"; break;
+      default:
+        if (c < 0x20) {
+          out += "\\u00";
+          out += hex[c >> 4];
+          out += hex[c & 0x0F];
+        } else {
+          out += static_cast<char>(c);
+        }
+      }
+    }
+    out += '"';
+  }
+
+  bool open(const std::string &path) {
+    if (path.empty()) {
+      if (first_warning())
+        log_warn("telemetry(File): no path and no endpoint to use as one");
+      return false;
+    }
+    path_ = path;
+    std::error_code ec;
+    const std::filesystem::path parent = std::filesystem::path(path).parent_path();
+    if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+    handle_ = std::fopen(path.c_str(), append_ ? "a" : "w");
+    if (!handle_ && first_warning())
+      log_warn("telemetry(File): cannot open {}", path);
+    return handle_ != nullptr;
+  }
+
+  std::string path_;
+  bool append_;
+  bool warned_ = false;
+  std::FILE *handle_ = nullptr;
 };
 
 namespace telemetry_detail {
