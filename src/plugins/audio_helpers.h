@@ -69,11 +69,6 @@ inline void UnloadSoundAlias(SoundType alias) {
   raylib::UnloadSoundAlias(alias);
 }
 
-// Did a load actually produce something playable? Libraries ask this
-// before registering, because a name that contains() but can't play loses
-// the diagnostic a game needed (toss). The stub backend answers false --
-// nothing failed there, there's just no audio, and logic that records
-// plays still wants its names.
 inline bool sound_load_failed(SoundType sound) {
   return !raylib::IsSoundValid(sound);
 }

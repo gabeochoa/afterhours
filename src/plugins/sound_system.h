@@ -20,14 +20,6 @@
 #include "../singleton.h"
 #include "audio_helpers.h"
 
-// Everything here talks to the thin wrappers in audio_helpers.h, and only
-// to them. That used to come with a raylib gate around nearly every call,
-// which left sokol with a working mixer and a silent plugin: no aliases,
-// bus volumes that moved nothing, spatial voices that evaluated gains for
-// a backend nobody started (plant G4). The wrappers already answer safely
-// on the stub backend, so the gates bought nothing. backend_pan is the one
-// conditional left, because the mixers genuinely disagree about pan.
-
 namespace afterhours {
 
 struct sound_system : developer::Plugin {
@@ -278,10 +270,6 @@ struct sound_system : developer::Plugin {
                                voice_scale_for(VoiceKind::Sound, name));
         }
 
-        // A load that fails registers nothing and says which file let
-        // you down. It used to register the empty handle anyway, so
-        // contains() said yes, play said nothing, and the diagnostic
-        // was gone by the time anyone wondered (toss).
         bool load(const char *filename, const char *name) {
             return load_on_bus(filename, name, bus_of(name));
         }
@@ -340,11 +328,7 @@ struct sound_system : developer::Plugin {
             return true;
         }
 
-        // Give a sound it already has `copies` alias voices, then
-        // remember the rotation. Separate from load_pool because the
-        // sounds that retrigger fastest are often synthesized, and a
-        // pool you can only get from a file doesn't help those. Returns
-        // how many aliases the pool holds.
+        // Failed loads register nothing; pools rotate free voices.
         int make_pool(const std::string &name, int copies) {
             if (!contains(name)) {
                 log_warn("SoundLibrary::make_pool: no sound loaded named "
@@ -376,10 +360,6 @@ struct sound_system : developer::Plugin {
             return pools_.contains(name);
         }
 
-        // Play the rotation's next free voice, and name it. When every
-        // voice is busy this reuses the one the rotation reached, which
-        // is the oldest, rather than dropping the sound. An unpooled
-        // name just plays itself, so callers don't have to know.
         std::string play_pooled(const std::string &name,
                                 float volume_scale = 1.f, float pan = 0.5f,
                                 float pitch = 1.f) {
@@ -463,9 +443,6 @@ struct sound_system : developer::Plugin {
             last_->started_at = now();
         }
 
-        // A pooled sound rotates its voices here, which is the whole
-        // point of pooling it. play_loaded stays exact: name an alias
-        // there and you get that alias, restarting it if it was playing.
         void play(const char *const name) {
             if (pools_.contains(name)) play_pooled(name);
             else play_loaded(name);
