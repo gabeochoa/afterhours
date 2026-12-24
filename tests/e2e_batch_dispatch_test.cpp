@@ -1,7 +1,3 @@
-// Several commands in one frame, hanabi #646. A host loop, not a unit test
-// of a classifier: dispatch, run the real handler pack, render (which is
-// what refills the visible text and moves the checkpoint), and count the
-// update passes a script actually cost.
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "ui_test_harness.h"
 
@@ -61,13 +57,17 @@ struct Fixture {
       runner.tick(1.f / 60.f);
       collection.merge_entity_arrays();
       systems.run(1.f / 60.f);
-      // The render pass: fresh visible text, new generation.
       auto &registry = VisibleTextRegistry::instance();
       registry.clear();
       for (const auto &t : texts) registry.register_text(t);
       if (on_render) on_render(frame);
     }
     return frame;
+  }
+  int run_script(const std::string &text) {
+    finish_registration();
+    runner.load_script(script(text));
+    return run();
   }
   std::function<void(int)> on_render;
 };
@@ -84,23 +84,18 @@ TEST(a_check_run_costs_one_dispatch_and_one_settle) {
   int batched = 0, serial = 0;
   {
     Fixture f;
-    f.finish_registration();
-    f.runner.load_script(f.script(repeat("expect_text Alpha", 12)));
-    batched = f.run();
+    batched = f.run_script(repeat("expect_text Alpha", 12));
     CHECK(f.runner.is_finished() && !f.runner.has_failed());
     CHECK(f.runner.largest_batch() == 12);
     CHECK(f.runner.batched_ticks() == 1);
   }
   {
     Fixture f;
-    f.finish_registration();
     f.runner.set_batch_dispatch(false);
-    f.runner.load_script(f.script(repeat("expect_text Alpha", 12)));
-    serial = f.run();
+    serial = f.run_script(repeat("expect_text Alpha", 12));
     CHECK(f.runner.is_finished() && !f.runner.has_failed());
     CHECK(f.runner.largest_batch() == 1);
   }
-  // The floor the gap is about, measured in update passes.
   std::printf("  12 checks: batched %d frames, serial %d frames\n", batched,
               serial);
   CHECK(batched * 3 < serial);
@@ -114,13 +109,11 @@ TEST(a_retrying_check_holds_the_barrier_behind_it) {
     marked_early = f.frame < 5;
     cmd.consume();
   });
-  f.finish_registration();
   f.on_render = [&](int frame) {
     if (frame == 5) f.texts.push_back("Beta");
   };
-  f.runner.load_script(f.script(
-      "expect_text Alpha\nexpect_text Beta\nexpect_text Alpha\nmark_after\n"));
-  f.run();
+  f.run_script(
+      "expect_text Alpha\nexpect_text Beta\nexpect_text Alpha\nmark_after\n");
   CHECK(f.runner.largest_batch() == 3);
   CHECK(marked && !marked_early);
   CHECK(!f.runner.has_failed());
@@ -137,10 +130,7 @@ TEST(each_check_times_out_on_its_own_budget) {
     marked = true;
     cmd.consume();
   });
-  f.finish_registration();
-  f.runner.load_script(
-      f.script("expect_text Alpha\nexpect_never\nmark_after\n"));
-  f.run();
+  f.run_script("expect_text Alpha\nexpect_never\nmark_after\n");
   CHECK(f.runner.is_finished());
   CHECK(f.runner.has_failed());
   CHECK(get_command_error_count() == 1);
@@ -148,34 +138,17 @@ TEST(each_check_times_out_on_its_own_budget) {
 }
 
 TEST(absence_and_wait_until_are_barriers) {
-  {
+  // Third case fails unknown (no assert_ui_text handler here); size is the point.
+  const std::pair<const char *, bool> cases[] = {
+      {"expect_text Alpha\nexpect_no_text Beta\nexpect_text Alpha\n", true},
+      {"wait_until 2 expect_text Alpha\nexpect_text Alpha\n", true},
+      {"expect_text Alpha\nassert_ui_text \"Beta\" absent\nexpect_text Alpha\n",
+       false}};
+  for (auto [text, passes] : cases) {
     Fixture f;
-    f.finish_registration();
-    f.runner.load_script(f.script("expect_text Alpha\nexpect_no_text Beta\n"
-                                  "expect_text Alpha\n"));
-    f.run();
+    f.run_script(text);
     CHECK(f.runner.largest_batch() == 1);
-    CHECK(!f.runner.has_failed());
-  }
-  {
-    Fixture f;
-    f.finish_registration();
-    f.runner.load_script(
-        f.script("wait_until 2 expect_text Alpha\nexpect_text Alpha\n"));
-    f.run();
-    CHECK(f.runner.largest_batch() == 1);
-    CHECK(!f.runner.has_failed());
-  }
-  {
-    Fixture f;
-    f.finish_registration();
-    f.runner.load_script(f.script(
-        "expect_text Alpha\nassert_ui_text \"Beta\" absent\nexpect_text "
-        "Alpha\n"));
-    // assert_ui_text has no handler in this pack, so it fails unknown --
-    // the point is only that it dispatched alone.
-    f.run();
-    CHECK(f.runner.largest_batch() == 1);
+    if (passes) CHECK(!f.runner.has_failed());
   }
 }
 
@@ -196,13 +169,9 @@ TEST(instant_knobs_run_in_script_order) {
     if (check_frame < 0) check_frame = f.frame;
     cmd.expect(b == 4, "b is not 4");
   });
-  f.finish_registration();
-  f.runner.load_script(f.script(
-      "set_a 3\nderive_b\nwait_frames 0\nvalidate b=4\nexpect_b\n"));
-  f.run();
+  f.run_script("set_a 3\nderive_b\nwait_frames 0\nvalidate b=4\nexpect_b\n");
   CHECK(a == 3 && b == 4);
   CHECK(f.runner.largest_batch() == 4);
-  // A knob run and a check never share a tick.
   CHECK(check_frame > instant_frame);
   CHECK(!f.runner.has_failed());
 }
@@ -211,9 +180,7 @@ TEST(an_instant_command_that_retries_fails_by_name) {
   Fixture f;
   f.runner.register_instant_command("not_instant",
                                     [](PendingE2ECommand &cmd) { cmd.retry(); });
-  f.finish_registration();
-  f.runner.load_script(f.script("not_instant\n"));
-  f.run();
+  f.run_script("not_instant\n");
   CHECK(f.runner.is_finished());
   CHECK(f.runner.has_failed());
 }
@@ -225,10 +192,8 @@ TEST(a_barrier_between_checks_splits_the_run) {
     ++marks;
     cmd.consume();
   });
-  f.finish_registration();
-  f.runner.load_script(f.script(repeat("expect_text Alpha", 3) + "poke\n" +
-                                repeat("expect_text Alpha", 2)));
-  f.run();
+  f.run_script(repeat("expect_text Alpha", 3) + "poke\n" +
+               repeat("expect_text Alpha", 2));
   CHECK(f.runner.largest_batch() == 3);
   CHECK(f.runner.batched_ticks() == 2);
   CHECK(marks == 1);
@@ -238,19 +203,15 @@ TEST(a_barrier_between_checks_splits_the_run) {
 TEST(the_cap_and_slow_mode_hold) {
   {
     Fixture f;
-    f.finish_registration();
     f.runner.set_batch_dispatch(true, 2);
-    f.runner.load_script(f.script(repeat("expect_text Alpha", 5)));
-    f.run();
+    f.run_script(repeat("expect_text Alpha", 5));
     CHECK(f.runner.largest_batch() == 2);
     CHECK(!f.runner.has_failed());
   }
   {
     Fixture f;
-    f.finish_registration();
     f.runner.set_slow_mode(true, 0.f);
-    f.runner.load_script(f.script(repeat("expect_text Alpha", 4)));
-    f.run();
+    f.run_script(repeat("expect_text Alpha", 4));
     CHECK(f.runner.largest_batch() == 1);
   }
 }
@@ -258,10 +219,7 @@ TEST(the_cap_and_slow_mode_hold) {
 TEST(an_unknown_declared_check_fails_without_taking_its_neighbours) {
   Fixture f;
   f.runner.declare_check_command("expect_ghost");
-  f.finish_registration();
-  f.runner.load_script(
-      f.script("expect_text Alpha\nexpect_ghost\nexpect_text Alpha\n"));
-  f.run();
+  f.run_script("expect_text Alpha\nexpect_ghost\nexpect_text Alpha\n");
   CHECK(f.runner.largest_batch() == 3);
   CHECK(f.runner.has_failed());
   CHECK(get_command_error_count() == 1);
