@@ -52,10 +52,6 @@ inline RectangleType get_screen_rect(const Entity &entity) {
   return ui::detail::apply_ancestor_transform(entity, rect);
 }
 
-// The part of an element a user could actually hit: its hit rect through
-// every clipping ancestor and then the window. The clip half shipped
-// first; without the window a target off-screen with no clip ancestor
-// still answered with a centre outside it (hanabi #603).
 inline std::optional<RectangleType> visible_rect(const Entity &entity) {
   auto rect = ui::detail::hit_rect(entity, entity.get<ui::UIComponent>());
   const auto [screen_w, screen_h] = e2e_screen_size();
@@ -71,14 +67,13 @@ inline std::optional<Position> visible_center(const Entity &entity) {
   return Position{rect->x + rect->width / 2, rect->y + rect->height / 2};
 }
 
-// Why there is no visible rect, in the words a script author can act on.
+// Call only when visible_rect() is empty.
 inline std::string unreachable_reason(const Entity &entity) {
   const auto clipped =
       ui::detail::hit_rect(entity, entity.get<ui::UIComponent>());
-  if (clipped.width <= 0.f || clipped.height <= 0.f)
-    return "clipped out of view";
-  if (!visible_rect(entity)) return "off-screen";
-  return {};
+  return clipped.width <= 0.f || clipped.height <= 0.f
+             ? "clipped out of view"
+             : "off-screen";
 }
 
 enum struct UIMatchKind {
@@ -319,19 +314,8 @@ inline ElementPointResult element_point(
                      rect.y + off_at(2, rect.height)};
   return r;
 }
-// A point a click by name can honestly use, or why there is none.
-//
-// Visible is not enough: an overlay with a listener, or a modal's input
-// gate, takes the click instead, and the script used to pass having
-// clicked whatever was painted there. Who would receive the click is
-// asked of ResolveHitTarget itself, so this cannot disagree with the
-// click. The centre is tried first, then the rest of the visible rect,
-// because clicking the exposed part is what a user would do; only a
-// target with no exposed point fails, naming what covers its centre.
-// A winner in the target's own subtree, or an ancestor of it (a label
-// inside its button), is the target receiving the click. No winner at
-// all means nothing hit-testable is in the way, so the point stands:
-// custom input handling still gets its coordinates.
+// Centre first, then other visible points; ResolveHitTarget decides who
+// receives each, and ROOT (nothing hit-testable) still gets the point.
 template <typename InputAction>
 ElementPointResult click_point(Entity &target) {
   ElementPointResult r;
@@ -370,14 +354,11 @@ ElementPointResult click_point(Entity &target) {
     const EntityID winner =
         resolver.hit_target_at(input::MousePosition{point.x, point.y});
     if (fx == 0.5f && fy == 0.5f) centre_winner = winner;
-    if (winner == ctx->ROOT || winner == target.id) {
-      r.point = point;
-      return r;
-    }
     OptEntity winner_entity = ui::UICollectionHolder::getEntityForID(winner);
-    if (winner_entity.valid() &&
-        (is_within_scope(winner_entity.asE(), target.id) ||
-         is_within_scope(target, winner))) {
+    if (winner == ctx->ROOT || winner == target.id ||
+        (winner_entity.valid() &&
+         (is_within_scope(winner_entity.asE(), target.id) ||
+          is_within_scope(target, winner)))) {
       r.point = point;
       return r;
     }
@@ -403,9 +384,7 @@ std::optional<Position> click_point_or_fail(PendingE2ECommand &cmd,
   return result.point;
 }
 
-// Clickable first, so a visible match wins over a hidden namesake; when
-// nothing is clickable, a rendered match still gets to say why, instead
-// of the script reading "not found" for an element that is right there.
+// The Rendered fallback lets a hidden match say why, not "not found".
 inline UIResolution resolve_click_target(const std::string &needle,
                                          EntityID scope, UIMatchKind kind) {
   UIResolution res =
@@ -776,12 +755,7 @@ struct HandleExpectHoveredCommand : System<PendingE2ECommand> {
   }
 };
 
-// exact label, but only if the click would land on its centre. The other
-// by-name clicks use any exposed point and fail when there is none; this
-// one keeps the stricter contract scripts were written against, resolving
-// the hit target the way a real click would (same ResolveHitTarget walk,
-// including modal gates) and retrying while a different element covers
-// the centre.
+// Centre-only and retries, unlike the other by-name clicks.
 template <typename InputAction>
 struct HandleClickLabelCommand : System<PendingE2ECommand> {
   virtual void for_each_with(Entity &, PendingE2ECommand &cmd, float) override {

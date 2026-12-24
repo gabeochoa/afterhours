@@ -919,19 +919,12 @@ struct ResolveHitTarget : SystemWithUIContext<> {
     // All the work happens in once(); this needs the whole tree at once.
   }
 
-  // Who a click at this point would actually reach: the topmost eligible
-  // element, or ROOT for none. Public and point-shaped so a caller aiming
-  // a click by name can ask before it clicks, with the same guards the
-  // click itself will use, rather than growing a second occlusion model.
   EntityID hit_target_at(const input::MousePosition &pos) {
     if (!context)
       return -1;
     EntityID winner = context->ROOT;
     int best_layer = std::numeric_limits<int>::min();
-
-    // Pre-order is paint order, so a later visit is drawn on top. Walked over
-    // the tree rather than the entity array because array order is creation
-    // order, which drifts from tree order as imm entities are reused.
+    // Tree pre-order is paint order; entity-array order drifts on reuse.
     for (const auto &e : UICollectionHolder::get().collection.get_entities()) {
       if (!e || !e->has<UIComponent>())
         continue;

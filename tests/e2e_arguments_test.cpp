@@ -1002,8 +1002,6 @@ TEST(click_ui_clicks_the_visible_centre_of_a_clipped_element) {
 }
 
 TEST(click_by_name_stays_on_screen_and_off_overlays) {
-  // Hanabi #603, the half the clip fix left: nothing intersected the
-  // window, and nothing asked what was painted on top.
   auto setup = [](ui_test::ImmTestHarness &h) {
     reset_ui_context_singleton();
     EntityHelper::registerSingleton<ui::UIContext<ui_test::TestInputAction>>(
@@ -1011,14 +1009,14 @@ TEST(click_by_name_stays_on_screen_and_off_overlays) {
     h.begin_frame();
   };
   auto named = [](ui_test::ImmTestHarness &h, int id, float x, float y,
-                  float w, const char *name, bool listener = true) {
+                  float w, const char *name) {
     auto e = ui::imm::div(h.context(), ui::imm::mk(h.root(), id),
                           ui::imm::ComponentConfig{}
                               .with_absolute_position(x, y)
                               .with_size({ui::pixels(w), ui::pixels(40)})
                               .with_label(name)
                               .with_debug_name(name));
-    if (listener) e.ent().addComponent<ui::HasClickListener>([](Entity &) {});
+    e.ent().addComponent<ui::HasClickListener>([](Entity &) {});
     return e;
   };
   auto click = [](ui_test::ImmTestHarness &h, const char *name) {
@@ -1041,7 +1039,6 @@ TEST(click_by_name_stays_on_screen_and_off_overlays) {
     auto cmd = click(h, "off_screen");
     CHECK(cmd.is_consumed() && cmd.error_message.find("off-screen") !=
                                    std::string::npos);
-    // Partly off: the visible strip is 760-800, so 780, not 810.
     auto partly = ui_commands::find_component_center<ui_test::TestInputAction>(
         "partly_off");
     CHECK(partly.has_value() && partly->x == 780.f && partly->y == 120.f);
