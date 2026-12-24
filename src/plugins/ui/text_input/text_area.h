@@ -183,7 +183,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
         pixels(static_cast<float>(capped) * line_height + vertical_padding);
   }
 
-  // As text_input: the bevel is the field's, or the opaque field covers it.
   const auto requested_bevel = config.bevel_config;
   config.bevel_config.reset();
 
@@ -313,8 +312,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   const bool gained_focus = !state.is_focused && (field_has_focus || parent_has_focus);
   state.is_focused = !state.disabled && (field_has_focus || parent_has_focus);
 
-  // The focused border text_input has always had, from the same resolver,
-  // so the two widgets can't answer a theme differently.
   if (state.is_focused) {
     if (const auto border = config.resolved_text_focus_border(ctx.theme)) {
       field_entity.template addComponentIfMissing<HasBorder>();

@@ -249,7 +249,6 @@ struct ComponentConfig {
   std::string placeholder;
   // Hint ink override; unset keeps theme.font_muted on both text widgets.
   std::optional<Color> placeholder_color;
-  // This field's focused border, over the theme's. Unset is the theme.
   std::optional<TextFocusBorder> text_focus_border;
 
   std::optional<std::string> checkbox_checked_indicator;
@@ -983,15 +982,11 @@ struct ComponentConfig {
       BorderStyle style = BorderStyle::Solid) {
     return with_text_focus_border(color, pixels(thickness), style);
   }
-  // Focus doesn't touch the edge. A sunken field stays sunken and the caret
-  // carries the state, which is how the chrome this exists for behaves.
+  // Focus leaves the resting edge alone.
   ComponentConfig &without_text_focus_border() {
     text_focus_border = TextFocusBorder{Color{}, pixels(0.f)};
     return *this;
   }
-  // The border to paint over a focused field, or nothing when focus leaves
-  // the resting edge alone. One answer for text_input and text_area, which
-  // each hard-coded their own copy of it.
   std::optional<Border> resolved_text_focus_border(const Theme &theme) const {
     if (text_focus_border) {
       if (!text_focus_border->enabled())

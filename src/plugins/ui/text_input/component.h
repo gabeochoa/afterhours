@@ -167,9 +167,7 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   if (caller_set_padding)
     config.padding = Padding{};
 
-  // The bevel belongs to the field, not the wrapper around it. On the
-  // wrapper it painted a layer below an opaque field of the same size, so a
-  // sunken text input was accepted and never seen.
+  // On the wrapper, the opaque field would cover the bevel.
   const auto requested_bevel = config.bevel_config;
   config.bevel_config.reset();
 

@@ -1,7 +1,3 @@
-// Wordproc FR17: both text widgets wrote Border::all(accent, 2px) into the
-// field on focus, so a sunken square field grew a modern accent outline the
-// moment you clicked it. The bevel was worse -- it stayed on the wrapper,
-// under an opaque field of the same size, and never painted at all.
 #include "ui_test_harness.h"
 #include <afterhours/src/graphics.h>
 #include <afterhours/src/plugins/ui/text_input/component.h>
@@ -19,7 +15,6 @@ using ui_test::ImmTestHarness;
 namespace {
 constexpr Color ACCENT{200, 0, 0, 255};
 constexpr Color SECONDARY{40, 50, 70, 255};
-constexpr Color WHITE_FILL{255, 255, 255, 255};
 constexpr Color LIGHT{255, 255, 255, 255};
 constexpr Color DARK{64, 64, 64, 255};
 constexpr Color FOCUS_GREEN{0, 180, 0, 255};
@@ -65,14 +60,12 @@ ComponentConfig plain(bool area) {
 }
 ComponentConfig sunken(bool area) {
   return plain(area)
-      .with_custom_background(WHITE_FILL)
+      .with_custom_background(LIGHT)
       .with_custom_text_color(Color{10, 10, 10, 255})
       .with_bevel(BevelStyle::Sunken, LIGHT, DARK, 2.f)
       .without_text_focus_border();
 }
-// Emit, lay out, focus the inner field the way a click would, emit again.
-// One frame wouldn't do: the widget reads focus while it builds, and its
-// font and padding come from the previous frame's height.
+// Widget reads focus while building, so focus needs another emit.
 void build(ImmTestHarness &h, bool area, ComponentConfig config, bool focused,
            std::string &text) {
   const auto emit = [&] {
@@ -101,7 +94,7 @@ Frame render(bool batched, bool area, ComponentConfig config, bool focused,
   auto &theme = h.context().theme;
   theme.accent = ACCENT;
   theme.secondary = SECONDARY;
-  theme.focus_ring_thickness = 0.f; // the border is what's under test
+  theme.focus_ring_thickness = 0.f;
   if (style)
     style(theme);
   std::string text = area ? "First line\nSecond line" : "hello";
@@ -123,7 +116,7 @@ TEST(default_is_exactly_the_border_both_widgets_hard_coded) {
     for (bool area : {false, true}) {
       const Frame rest = render(batched, area, plain(area), false);
       CHECK(!rest.is(220, 100, ACCENT));
-      CHECK(rest.is(220, 101, SECONDARY)); // 1px resting border, then fill
+      CHECK(rest.is(220, 101, SECONDARY));
       const Frame f = render(batched, area, plain(area), true);
       CHECK(f.is(220, 100, ACCENT));
       CHECK(f.is(220, 101, ACCENT));
@@ -143,7 +136,6 @@ TEST(theme_and_field_can_each_state_the_border) {
       });
       CHECK(themed.is(220, 103, FOCUS_GREEN));
       CHECK(themed.is(220, 104, SECONDARY));
-      // The field wins over the theme, style included.
       ComponentConfig dotted = plain(area);
       dotted.with_text_focus_border(FOCUS_GREEN, pixels(3), BorderStyle::Dotted);
       const Frame f = render(batched, area, dotted, true, [](Theme &t) {
@@ -153,7 +145,6 @@ TEST(theme_and_field_can_each_state_the_border) {
       const int ink = f.count(100, 100, 340, 101, FOCUS_GREEN);
       CHECK(ink > 80 && ink < 200);
       CHECK(f.count(100, 100, 340, 110, ACCENT) == 0);
-      // A dotted theme reaches both widgets too.
       const Frame theme_dots =
           render(batched, area, plain(area), true, [](Theme &t) {
             t.text_focus_border_color = FOCUS_GREEN;
@@ -169,19 +160,16 @@ TEST(a_sunken_field_stays_sunken_under_focus) {
     for (bool area : {false, true}) {
       const int bottom = area ? 199 : 147;
       const Frame rest = render(batched, area, sunken(area), false);
-      // Visible at all is half the fix: this bevel used to sit on the wrapper.
       CHECK(rest.is(220, 100, DARK));
       CHECK(rest.is(220, bottom, LIGHT));
       const Frame f = render(batched, area, sunken(area), true);
       CHECK(f.is(220, 100, DARK));
       CHECK(f.is(220, bottom, LIGHT));
       CHECK(f.count(96, 96, 344, 204, ACCENT) == 0);
-      // Edge strips identical to rest. The caret inside is the state.
       for (int x = 100; x < 340; x += 17) {
         CHECK(f.pixel(x, 100).r == rest.pixel(x, 100).r);
         CHECK(f.pixel(x, bottom).r == rest.pixel(x, bottom).r);
       }
-      // Thickness 0 in the theme is the app-wide spelling of the same thing.
       ComponentConfig bevelled = sunken(area);
       bevelled.text_focus_border.reset();
       const Frame off = render(batched, area, bevelled, true, [](Theme &t) {
@@ -206,7 +194,6 @@ TEST(disabled_does_not_focus_and_readonly_does) {
       ComponentConfig{}.with_text_focus_border(FOCUS_GREEN, pixels(3)));
   CHECK(base.text_focus_border.has_value());
   CHECK(base.text_focus_border->thickness.value == 3.f);
-  // Off survives an override too, since it's a set value and not an absence.
   ComponentConfig off;
   off.apply_overrides_from(ComponentConfig{}.without_text_focus_border());
   CHECK(off.text_focus_border.has_value() && !off.text_focus_border->enabled());
