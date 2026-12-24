@@ -1,21 +1,5 @@
 #!/usr/bin/env python3
-"""Procedural low-poly models: polygon primitives, one shared palette
-texture, and a hand-written glTF 2.0 writer. Pure Python plus Pillow.
-
-The game supplies the palette, the models, and the units; this module
-supplies the mechanism. A model is one mesh whose colour comes from
-palette UVs, plus optional decal and alpha-cutout card primitives.
-
-    palette = Palette("palette", [("wood", (150, 102, 62)), ...])
-    m = Model("crate", palette)
-    m.add(cbox(0, 0, 0, 1, 1, 1), "wood")
-    write_model(m, "resources/models/generated")
-
-Conventions the donors shared: y up, base at y=0 after ground(),
-centred on x/z, front facing +z. Model.add orients faces outward from
-the part centroid unless fix=False, which bent tubes and open lathes
-need because their winding is already outward.
-"""
+"""Polygon primitives, palette UVs, glTF 2.0; y-up, +z front, see docs/model_kit.md."""
 
 import json
 import math
@@ -29,9 +13,7 @@ GENERATOR = "afterhours tools/model_kit.py"
 
 
 class Palette:
-    """Named swatches in a grid; U picks the colour and V runs light
-    at the top of a part to dark at the bottom. gradient=False writes
-    flat swatches instead."""
+    """Named grid swatches; V light-to-dark unless gradient=False."""
 
     def __init__(self, name, colors, cols=8, rows=8, cell=32,
                  gradient=True):
@@ -251,14 +233,7 @@ def frustum(y0, y1, r0, r1, n, phase=0.0, bottom=True, top=True):
 
 
 def tube(points, radii, n, phase=0.0, caps=True):
-    """One continuous tube through points, one radius per point.
-
-    Unlike a cyl per segment there is a single ring shared by both
-    segments at each joint, in the plane perpendicular to the bisector
-    of the two directions, and the ring frame is parallel-transported
-    along the path so it never twists or flips axis. Winding is already
-    outward, so callers add it with fix=False (the centroid fix in
-    Model.add is unsafe for a bent tube)."""
+    """Shared parallel-transported joint rings; already outward, add fix=False."""
     if isinstance(radii, (int, float)):
         radii = [radii] * len(points)
     if len(points) < 2 or len(radii) != len(points):
@@ -387,8 +362,7 @@ def bevel_box(x0, y0, z0, x1, y1, z1, bevel=0.04):
 
 
 def lathe(profile, segs=12, center=(0.0, 0.0, 0.0)):
-    """Surface of revolution from [(r, y), ...]. Outward normals assume profile
-    walks from bottom to top on the outside (or top to bottom on an inside wall)."""
+    """Revolution of [(r, y)]; outward profile bottom-to-top, inside wall reverse."""
     cx, cy, cz = center
     rings = []
     for r, y in profile:
@@ -416,8 +390,7 @@ def cyl(p0, p1, r0, r1=None, n=8, phase=0.0, caps=True):
 
 def blob(center, radii, rng=None, subdiv=1, jitter=0.18, flat_bottom=0.0,
          seed=7):
-    """A lumpy icosphere. Pass rng to share a stream, or seed for a
-    blob that rebuilds the same way on its own."""
+    """Lumpy icosphere; rng shares stream, seed rebuilds alone."""
     rng = random.Random(seed) if rng is None else rng
     verts, faces = icosphere(subdiv)
     out = []
@@ -443,15 +416,7 @@ _MODEL_DEFAULT = object()
 
 
 class Model:
-    """Polygons in, one glTF mesh out.
-
-    smooth_deg picks the normal convention per model: None keeps flat
-    shading, a number averages face normals that meet within that
-    angle, so curved surfaces smooth while box edges stay crisp.
-    flag_b and add(sway=...) travel in COLOR_0 when either is used:
-    green = 255 - 64 * sway weight, blue = the flag_b snapshot, red
-    and alpha 255. A shader that ignores COLOR_0 loses nothing.
-    """
+    """smooth_deg averages near normals; COLOR_0 green=255-64*sway, blue=flag_b."""
 
     def __init__(self, name, palette, group=None, smooth_deg=None,
                  generator=GENERATOR, roughness=0.6):
@@ -498,8 +463,7 @@ class Model:
 
     def add_card(self, poly, uvs, image, writer, sway=None,
                  double_sided=True, soft=None):
-        """Alpha-cutout (MASK) textured geometry, with optional sway,
-        smooth outward normals from soft=center, and back faces."""
+        """Alpha-cutout MASK geometry, optional sway/soft normals/back faces."""
         self._textured(poly, uvs, image, "card")
         self.card_image, self.card_writer = image, writer
         self.track(poly)
@@ -786,9 +750,7 @@ def _structural_problems(m):
 
 
 def check_coplanar_zfight(m, eps=1e-3):
-    """Count axis-aligned coplanar triangle pairs from different
-    palette cells whose bounds overlap. Same-cell neighbours are the
-    ordinary halves of a quad, so they don't count."""
+    """Overlapping axis-aligned coplanar pairs from different palette cells."""
     planes = {}
     for k in range(0, len(m.I), 3):
         idx = m.I[k:k + 3]
@@ -818,8 +780,7 @@ def check_coplanar_zfight(m, eps=1e-3):
 
 
 def validate_model(m):
-    """Problems worth failing a build over; [] means clean. Degenerate
-    polygons add() dropped count here rather than vanishing."""
+    """Build problems, including degenerates add() dropped; [] is clean."""
     problems = _structural_problems(m)
     if problems:
         return problems
@@ -852,9 +813,7 @@ def validate_model(m):
 
 def write_model(m, out_dir, ground=False, nearest=False, unindexed=False,
                 strict=False):
-    """Write the model, its palette, and any decal/card textures into
-    out_dir[/group], and return a report dict. strict=True turns
-    validate_model problems into an error instead of warnings."""
+    """Write model/textures to out_dir[/group]; strict makes problems errors."""
     if ground:
         m.ground()
     warnings = validate_model(m)

@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild only stale asset stages, by real file mtimes.
-
-A stage is a dict with name, cmd, inputs, and outputs. It's stale when
-an output is missing or an input -- the newest file under a directory
-input counts -- is newer than the oldest output.
-
-    STAGES = [{"name": "models",
-               "cmd": ["python3", "scripts/make_models.py"],
-               "inputs": ["scripts/make_models.py", "scripts/models"],
-               "outputs": ["resources/models/crate.gltf"]}]
-    sys.exit(run_stages(STAGES, root=REPO, check=args.check))
-"""
+"""Rebuild asset stages whose inputs are newer than oldest output."""
 
 import os
 import subprocess
@@ -32,8 +21,7 @@ def _mtime(p, newest):
 
 
 def stage_stale(stage, root=Path(".")):
-    """(stale, why). A stage with no inputs or no outputs is a check
-    that scans nothing, so it raises instead of reporting fresh."""
+    """(stale, why); no inputs/outputs raises, never fresh."""
     root = Path(root)
     if not stage.get("inputs") or not stage.get("outputs"):
         raise ValueError(
@@ -64,8 +52,7 @@ def stage_stale(stage, root=Path(".")):
 
 def run_stages(stages, root=Path("."), check=False, dry_run=False,
                force=False):
-    """0 when everything's fresh or rebuilt; 1 when check finds a
-    stale stage; otherwise the failing command's exit code."""
+    """0 fresh/rebuilt, 1 stale check, else failing command code."""
     if not stages:
         raise ValueError("no stages to run")
     root = Path(root)

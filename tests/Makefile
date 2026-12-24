@@ -1074,8 +1074,7 @@ $(OUT)/raylib_fallback_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR
 # Shares the examples' Kenney tree rather than checking in a second copy.
 $(OUT)/models_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_FIXTURE=\"$(realpath ../examples/catalog/3d/tree-large.glb)\"
 $(OUT)/model_kit_fixture_test: CXXFLAGS_T += -DAFTERHOURS_MODEL_KIT_FIXTURE=\"$(CURDIR)/fixtures/model_kit/kit_lamp.gltf\"
-# The kit itself is Python and needs Pillow, which CI doesn't install; its
-# checked-in fixture covers the loader there. `make test` runs both halves.
+# Python kit needs Pillow, absent in CI; fixture covers loader there.
 test: test-model-kit-python
 .PHONY: test-model-kit-python
 test-model-kit-python:

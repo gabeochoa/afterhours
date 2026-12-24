@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""Offscreen contact sheets for glTF/GLB models, in pure Python.
-
-    python3 tools/model_preview.py contact.png model.gltf ...
-    python3 tools/model_preview.py contact.png --dir resources/models
-
-The rasterizer is an orthographic 3/4 view with a z-buffer and Lambert
-shading. It culls back faces by default, so inside-out geometry shows
-up as holes rather than as a plausible solid; --double-sided draws
-both sides for models that mean to have them.
-"""
+"""Pure-Python glTF/GLB contact sheets; back faces cull unless --double-sided."""
 
 import argparse
 import base64
@@ -103,8 +94,7 @@ def read_gltf(path):
 
 
 def load_triangles(path):
-    """[(a, b, c, normal, rgb)] in world space. Colour comes from the
-    primitive's own material, never from the first image in the file."""
+    """World triangles coloured from each primitive own material."""
     g, buffers, accessor = read_gltf(path)
     base = os.path.dirname(path)
     textures = {}

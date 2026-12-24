@@ -1,8 +1,4 @@
-// The model kit's own output, loaded by the library. tools/test_model_kit.py
-// proves the checked-in lamp still matches what tools/model_kit.py writes,
-// so this catches a writer raylib won't read even though CI has no Pillow.
-//
-// Opens a hidden window: LoadModel uploads meshes and needs a GL context.
+// Kit fixture through raylib; hidden window supplies GL context.
 
 #include <cmath>
 #include <cstdio>

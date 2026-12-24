@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for model_kit, model_preview, and asset_stages.
-
-The lamp fixture is also checked in under tests/fixtures/model_kit, so
-tests/model_kit_fixture_test.cpp can load exactly these bytes through
-the library's model loader in CI, where Pillow isn't installed.
-Regenerate it with: python3 tools/test_model_kit.py --write-fixture
-"""
+"""Model kit tests; --write-fixture regenerates checked-in lamp."""
 
 import json
 import os
@@ -47,10 +41,8 @@ def write_fixture(out):
 class KitTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def test_palette_rejects_what_wont_fit(self):
         with self.assertRaises(ValueError):
@@ -79,7 +71,6 @@ class KitTest(unittest.TestCase):
                          kit.blob((0, 0, 0), (1, 1, 1), seed=3))
         self.assertNotEqual(kit.blob((0, 0, 0), (1, 1, 1), seed=3),
                             kit.blob((0, 0, 0), (1, 1, 1), seed=4))
-        # The caller asked for 12 segments; no donor clamp takes four away.
         self.assertEqual(len(kit.cyl((0, 0, 0), (0, 1, 0), 0.2, n=12)), 14)
         with self.assertRaises(ValueError):
             kit.tube([(0, 0, 0)], [0.1], 6)
@@ -193,7 +184,6 @@ class KitTest(unittest.TestCase):
         collider = json.loads((self.dir / "sign.collider.json").read_text())
         self.assertEqual(collider, {"boxes": [[-0.5, 0, -0.1, 0.5, 2, 0.1]],
                                     "slope_exempt": False})
-        # Each primitive reads its own texture, not images[0].
         seen = {t[4] for t in preview.load_triangles(str(self.dir / "sign.gltf"))}
         self.assertIn((200, 30, 30), seen)
         self.assertIn((30, 160, 60), seen)
@@ -214,6 +204,7 @@ class KitTest(unittest.TestCase):
 class StagesTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
         (self.dir / "in.txt").write_text("v1")
         (self.dir / "out.txt").write_text("out")
@@ -224,8 +215,6 @@ class StagesTest(unittest.TestCase):
                       "cmd": [sys.executable, "-c",
                               "open('ran.txt','w').write('yes')"]}
 
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def test_fresh_skips_and_changed_input_rebuilds(self):
         self.assertEqual(asset_stages.run_stages([self.stage], self.dir), 0)
@@ -268,12 +257,11 @@ class StagesTest(unittest.TestCase):
 class PreviewTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
         write_fixture(self.dir)
         kit.write_model(lamp("second"), str(self.dir))
 
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def test_contact_sheet_dimensions_and_pixels(self):
         sheet = preview.contact_sheet(
