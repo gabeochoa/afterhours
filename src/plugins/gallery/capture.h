@@ -28,9 +28,7 @@ template <typename InputAction> struct CaptureSetup {
   Navigator<InputAction> &navigator;
 };
 
-// One named stop on a tour. The seed lands before the screen is created, so
-// a screen that rolls in its constructor rolls the same way every run, and
-// setup runs after the reset and before settling.
+// Seed before construction; setup after reset, before settling.
 template <typename InputAction> struct TourStop {
   std::string screen;
   std::string name;
@@ -68,12 +66,7 @@ template <typename InputAction> struct CaptureOptions {
   std::function<void(SystemManager &)> add_systems;
 };
 
-// Captures screens to PNGs in one headless graphics session, resizing the
-// render target between resolutions rather than tearing the backend down.
-// The harness owns graphics: call it before graphics::init, and it shuts
-// the backend down when it's done. A stop that names no screen, or a
-// resolution that can't be a texture, comes back as a failed result while
-// the rest of the tour still runs.
+// Owns graphics: call before init. Bad stops fail without stopping tour.
 template <typename InputAction>
 std::vector<CaptureResult>
 capture_gallery(Gallery &screens,
@@ -83,16 +76,21 @@ capture_gallery(Gallery &screens,
     for (const std::string &name : screens.names())
       tour.push_back({.screen = name});
   std::vector<CaptureResult> results;
+  const auto make_result = [&](const CaptureResolution &res,
+                               const TourStop<InputAction> &stop,
+                               std::string error = {}) {
+    return CaptureResult{.screen = stop.screen,
+                         .name = stop.name.empty() ? stop.screen : stop.name,
+                         .label = res.label,
+                         .width = res.width,
+                         .height = res.height,
+                         .seed = stop.seed.value_or(options.seed),
+                         .error = std::move(error)};
+  };
   const auto fail_all = [&](const std::string &why) {
     for (const auto &res : options.resolutions)
       for (const auto &stop : tour)
-        results.push_back({.screen = stop.screen,
-                           .name = stop.name.empty() ? stop.screen : stop.name,
-                           .label = res.label,
-                           .width = res.width,
-                           .height = res.height,
-                           .seed = stop.seed.value_or(options.seed),
-                           .error = why});
+        results.push_back(make_result(res, stop, why));
     return results;
   };
   if (tour.empty() || options.resolutions.empty())
@@ -151,24 +149,13 @@ capture_gallery(Gallery &screens,
         !graphics::resize_render_target(res.width, res.height, 1)) {
       for (const auto &stop : tour)
         results.push_back(
-            {.screen = stop.screen,
-             .name = stop.name.empty() ? stop.screen : stop.name,
-             .label = res.label,
-             .width = res.width,
-             .height = res.height,
-             .seed = stop.seed.value_or(options.seed),
-             .error = "resolution can't be a render target"});
+            make_result(res, stop, "resolution can't be a render target"));
       continue;
     }
     EntityHelper::get_singleton_cmp<window_manager::ProvidesCurrentResolution>()
         ->current_resolution = {res.width, res.height};
     for (const TourStop<InputAction> &stop : tour) {
-      CaptureResult result{.screen = stop.screen,
-                           .name = stop.name.empty() ? stop.screen : stop.name,
-                           .label = res.label,
-                           .width = res.width,
-                           .height = res.height,
-                           .seed = stop.seed.value_or(options.seed)};
+      CaptureResult result = make_result(res, stop);
       result.file = options.output_dir /
                     std::format("{}_{}.png", result.name, res.label);
       RandomEngine::get().set_seed(result.seed);
@@ -201,5 +188,5 @@ capture_gallery(Gallery &screens,
   return results;
 }
 
-} // namespace gallery
-} // namespace afterhours
+}
+}

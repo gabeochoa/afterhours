@@ -303,7 +303,7 @@ Only the current screen's system runs, so a screen doesn't check whether it's cu
 
 ## Gallery capture and scene tours
 
-`src/plugins/gallery/capture.h` photographs a gallery headlessly, in one graphics session that resizes its render target between resolutions. Each screen gets a session reset and a fixed number of settling frames at a fixed dt, with animations instant unless the host says otherwise.
+`src/plugins/gallery/capture.h`: one headless session, resized per resolution, reset and fixed settling per screen.
 
 ```cpp
 gallery::CaptureOptions<MyAction> options;
@@ -319,4 +319,4 @@ options.tour = {
 const auto results = gallery::capture_gallery(screens, options);
 ```
 
-An empty tour captures every screen in name order. A stop can name its own file, run setup after the reset, settle longer, and carry a seed, which lands in `RandomEngine` before the screen is created so a constructor that rolls gets the same roll every run. Unknown screens and impossible resolutions come back as failed results while the rest of the tour runs. The harness owns graphics, so call it before `graphics::init`. Baseline comparison already lives in the E2E screenshot code, and a video sink isn't part of this.
+Empty tour means every screen in name order. Stops can name files, setup after reset, settle longer, and seed before construction. Unknown/impossible stops fail without stopping tour. Call before `graphics::init`; baselines stay E2E, no video sink.
