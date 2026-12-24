@@ -378,6 +378,7 @@ lighting_zones_test \
 	component_toggle_test \
 	query_extreme_by_test \
 	query_filters_test \
+	query_rerun_test \
 	typed_entity_handle_test \
 	input_injector_mouse_delta_test \
 	keymap_test \

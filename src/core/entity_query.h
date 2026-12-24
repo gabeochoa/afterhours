@@ -26,6 +26,19 @@
 #endif
 namespace afterhours {
 
+// A query is a description, not a result. Every terminal (gen, gen_first,
+// gen_count, for_each_stream, and the rest) runs the pipeline again against
+// the merged entities as they are at that moment, so a query you store sees
+// entities created, merged, or deleted since you built it, components and
+// tags coming and going, and fields edited under its predicates. It has to
+// work that way: get<T>() hands out a mutable reference, and nothing in the
+// ECS can see a write through one, so no version stamp could ever tell a
+// cached result it had gone stale. Pending temp entities stay invisible
+// until they merge, exactly as they are to a fresh query, and an indexed
+// field keeps the index contract (call invalidate_indexes() after writing
+// one). When you want a result that holds still, keep the vector gen()
+// returned; its references don't keep entities alive, so long-lived handles
+// want gen_handles().
 template<typename Derived = void>  //
 struct EntityQuery {
     using TReturn =
@@ -58,30 +71,38 @@ struct EntityQuery {
     struct Modification {
         virtual ~Modification() = default;
         virtual bool operator()(const Entity &) const = 0;
+        // Called before every run. A modification that remembers something
+        // between entities clears it here, or the next run starts from
+        // whatever the last one left behind.
+        virtual void reset() {}
     };
 
-    // add_mod: accepts a heap-allocated Modification* and wraps it into a
-    // FilterFn so that the internal filter pipeline is always uniform.
-    // Custom EntityQuery subclasses should continue to use this.
+    // add_mod: accepts a heap-allocated Modification* and takes ownership of
+    // it. Custom EntityQuery subclasses should continue to use this.
     TReturn &add_mod(Modification *mod) {
-        auto sp = std::shared_ptr<Modification>(mod);
-        mods.push_back([sp](const Entity &e) { return (*sp)(e); });
+        mods.push_back(
+            Mod{.modification = std::shared_ptr<Modification>(mod)});
         return static_cast<TReturn &>(*this);
     }
 
     // add_filter: preferred way to register filters in new code.
     TReturn &add_filter(FilterFn fn) {
-        mods.push_back(std::move(fn));
+        mods.push_back(Mod{.fn = std::move(fn)});
         return static_cast<TReturn &>(*this);
     }
 
-    // Seeds the candidate set from the O(1) id lookup instead of scanning every id.
+    // Seeds the candidate set from the O(1) id lookup instead of scanning
+    // every id. Only the id is remembered; begin_run() resolves it again, so
+    // a deleted entity can't stay alive in a seed taken before it died.
     void seed_from_id(const int id) {
-        if (!source || !source_temp_empty || seed.has_value()) return;
-        seed.emplace();
-        const OptEntity found = source->getEntityForID(id);
-        if (found)
-            seed->push_back(source->getEntityAsSharedPtr(found.asE()));
+        if (!source || seed_fn) return;
+        seed_fn = [id](const EntityCollection &collection) {
+            Entities seeded;
+            const OptEntity found = collection.getEntityForID(id);
+            if (found)
+                seeded.push_back(collection.getEntityAsSharedPtr(found.asE()));
+            return seeded;
+        };
     }
 
     // -----------------------------------------------------------------------
@@ -97,6 +118,7 @@ struct EntityQuery {
         bool operator()(const Entity &entity) const override {
             return !((*mod)(entity));
         }
+        void reset() override { mod->reset(); }
     };
 
     struct Limit : Modification {
@@ -110,8 +132,9 @@ struct EntityQuery {
             amount_taken++;
             return true;
         }
+        void reset() override { amount_taken = 0; }
     };
-    TReturn &take(const int amount) { return add_mod(new Limit(amount)); }
+    TReturn &take(const int amount) { return add_limit(amount); }
     TReturn &first() { return take(1); }
 
     // The entities registered under `key` in an index built by
@@ -124,15 +147,22 @@ struct EntityQuery {
             log_error("whereIndexed needs a query built from a collection");
             return add_filter([](const Entity &) { return false; });
         }
-        if (source_temp_empty && !seed.has_value()) {
-            seed.emplace();
-            for (const EntityHandle h : source->indexed<C, Key>(key)) {
-                ++EntityCollection::stats().bucket_resolves;
-                // A row whose entity died since the last rebuild resolves to
-                // nothing and is dropped, which is why buckets hold handles.
-                if (const OptEntity e = source->resolve(h))
-                    seed->push_back(source->getEntityAsSharedPtr(e.asE()));
-            }
+        if (!seed_fn) {
+            // Resolved again on every run, for the same reason whereID is:
+            // the index itself is refreshed by version, and a bucket copied
+            // out of it at chain time would not be.
+            seed_fn = [key](const EntityCollection &collection) {
+                Entities seeded;
+                for (const EntityHandle h : collection.indexed<C, Key>(key)) {
+                    ++EntityCollection::stats().bucket_resolves;
+                    // A row whose entity died since the last rebuild
+                    // resolves to nothing and is dropped, which is why
+                    // buckets hold handles.
+                    if (const OptEntity e = collection.resolve(h))
+                        seeded.push_back(collection.getEntityAsSharedPtr(e.asE()));
+                }
+                return seeded;
+            };
         }
         return add_filter(source->index_predicate<C, Key>(key));
     }
@@ -275,15 +305,7 @@ struct EntityQuery {
 
 #else  // SKIP_ENTITY_QUERY_MODIFICATIONS -- optimized direct-lambda path
 
-    TReturn &take(const int amount) {
-        auto taken = std::make_shared<int>(0);
-        return add_filter([amount, taken](const Entity &) {
-            // Use >= so take(n) yields exactly n (first()==take(1) yields 1).
-            if (*taken >= amount) return false;
-            (*taken)++;
-            return true;
-        });
-    }
+    TReturn &take(const int amount) { return add_limit(amount); }
     TReturn &first() { return take(1); }
 
     TReturn &whereID(const int id) {
@@ -455,29 +477,22 @@ struct EntityQuery {
         return whereHasNoTags(mask);
     }
 
+   private:
+    // Plumbing for run_query, not part of the surface. gen_with_options()
+    // below still takes a braced {.stop_on_first = true} without anyone
+    // having to name this type.
     struct UnderlyingOptions {
         bool stop_on_first = false;
     };
 
+   public:
     [[nodiscard]] bool has_values() const {
-        // If we've already materialized results, don't re-run.
-        if (ran_query) return !ents.empty();
         return !run_query({.stop_on_first = true}).empty();
     }
 
     [[nodiscard]] bool is_empty() const { return !has_values(); }
 
-    [[nodiscard]] RefEntities values_ignore_cache(
-        const UnderlyingOptions options) const {
-        ents = run_query(options);
-        ran_query = true;
-        return ents;
-    }
-
-    [[nodiscard]] RefEntities gen() const {
-        if (!ran_query) return values_ignore_cache({});
-        return ents;
-    }
+    [[nodiscard]] RefEntities gen() const { return run_query({}); }
 
     // Materializes into caller-owned scratch (not lazy).
     RefEntities &gen_into(RefEntities &scratch) const {
@@ -502,17 +517,11 @@ struct EntityQuery {
             }
             return;
         }
+        begin_run();
         for (const auto &e_ptr : pool()) {
             if (!e_ptr) continue;
             Entity &e = *e_ptr;
-            bool ok = true;
-            for (const auto &mod : mods) {
-                if (!mod(e)) {
-                    ok = false;
-                    break;
-                }
-            }
-            if (ok) std::invoke(fn, e);
+            if (passes(e, 0, mods.size())) std::invoke(fn, e);
         }
     }
 
@@ -530,8 +539,7 @@ struct EntityQuery {
 
     [[nodiscard]] RefEntities gen_with_options(
         const UnderlyingOptions options) const {
-        if (!ran_query) return values_ignore_cache(options);
-        return ents;
+        return run_query(options);
     }
 
     [[nodiscard]] OptEntity gen_first() const {
@@ -601,17 +609,16 @@ struct EntityQuery {
     }
 
     [[nodiscard]] size_t gen_count() const {
-        if (ran_query) return ents.size();
         // Ordered queries keep the materializing path: post-sort mods are
         // stateful and order-sensitive.
-        if (orderby) return values_ignore_cache({}).size();
+        if (orderby) return run_query({}).size();
         size_t n = 0;
         for_each_stream([&n](const Entity &) { ++n; });
         return n;
     }
 
     [[nodiscard]] std::vector<int> gen_ids() const {
-        const auto results = ran_query ? ents : values_ignore_cache({});
+        const auto results = gen();
         std::vector<int> ids;
         std::transform(results.begin(), results.end(), std::back_inserter(ids),
                        [](const Entity &ent) -> int { return ent.id; });
@@ -675,8 +682,7 @@ struct EntityQuery {
 #endif
                          )
         : entities(init_entities_ref(collection, options)),
-          source(&collection),
-          source_temp_empty(collection.get_temp().empty()) {
+          source(&collection) {
         const size_t size = collection.get_temp().size();
         if (size == 0) return;
 
@@ -718,10 +724,17 @@ struct EntityQuery {
     const EntityCollection *source = nullptr;
     // A shortcut may only answer from the slot table when the scan would have
     // seen the same entities. The slot table includes temp; `entities` does
-    // not, so a pending temp entity makes the two disagree.
-    bool source_temp_empty = true;
-    // A candidate set to walk instead of the whole collection. Empty-but-set
-    // means "provably nothing matches", which is different from unset.
+    // not, so a pending temp entity makes the two disagree. Asked at run
+    // time, because temp fills and merges while a stored query sits around.
+    bool source_temp_empty() const {
+        return !source || source->get_temp().empty();
+    }
+    // How to narrow the walk, remembered from whereID/whereIndexed. The
+    // first one registered wins, as it always has; the filter pipeline is
+    // what makes the answer right either way.
+    std::function<Entities(const EntityCollection &)> seed_fn;
+    // This run's candidate set. Empty-but-set means "provably nothing
+    // matches", which is different from unset.
     mutable std::optional<Entities> seed;
 
     std::array<std::uint16_t, 4> required_ids{};
@@ -737,7 +750,7 @@ struct EntityQuery {
 
     const Entities &pool() const {
         if (seed) return *seed;
-        if (required_count && source && source_temp_empty) {
+        if (required_count && source && source_temp_empty()) {
             if (required_count == 1)
                 return source->membership_for(required_ids[0]);
             seed = source->membership_candidates(std::vector<ComponentID>(
@@ -763,14 +776,52 @@ struct EntityQuery {
     // How many mods were registered before the orderby; they run before the
     // sort.
     std::optional<size_t> orderby_index;
-    std::vector<FilterFn> mods;
-    mutable RefEntities ents;
-    mutable bool ran_query = false;
+
+    // One step of the chain, in chain order. A limit keeps its amount and
+    // counter here rather than inside a lambda, because the counter has to
+    // go back to zero before the next run; hidden in a capture, nothing
+    // could reach it, and has_values() could spend a take(2) that the gen()
+    // after it needed.
+    struct Mod {
+        FilterFn fn;
+        std::shared_ptr<Modification> modification;
+        std::optional<int> limit;
+        mutable int taken = 0;
+    };
+    std::vector<Mod> mods;
+
+    TReturn &add_limit(const int amount) {
+        mods.push_back(Mod{.limit = amount});
+        return static_cast<TReturn &>(*this);
+    }
+
+    // Everything a run leaves behind goes back to how it started, and the
+    // seed is resolved against the collection as it is now. A terminal
+    // called from inside this same query's own predicate would reset the
+    // run it interrupted, so don't do that; a separate query is fine.
+    void begin_run() const {
+        for (const Mod &mod : mods) {
+            mod.taken = 0;
+            if (mod.modification) mod.modification->reset();
+        }
+        seed.reset();
+        if (seed_fn && source && source_temp_empty()) seed = seed_fn(*source);
+    }
 
     // Runs mods[begin, end) in order, short-circuiting like the streaming pass.
     [[nodiscard]] bool passes(const Entity &e, size_t begin, size_t end) const {
         for (size_t i = begin; i < end; i++) {
-            if (!mods[i](e)) return false;
+            const Mod &mod = mods[i];
+            if (mod.limit) {
+                // >= so take(n) yields exactly n, and take(0) or less
+                // yields nothing.
+                if (mod.taken >= *mod.limit) return false;
+                mod.taken++;
+            } else if (mod.modification) {
+                if (!(*mod.modification)(e)) return false;
+            } else if (!mod.fn(e)) {
+                return false;
+            }
         }
         return true;
     }
@@ -790,17 +841,11 @@ struct EntityQuery {
         Entity *best = nullptr;
         std::optional<Key> best_key;
 
+        begin_run();
         for (const auto &e_ptr : pool()) {
             if (!e_ptr) continue;
             Entity &e = *e_ptr;
-            bool ok = true;
-            for (const auto &mod : mods) {
-                if (!mod(e)) {
-                    ok = false;
-                    break;
-                }
-            }
-            if (!ok) continue;
+            if (!passes(e, 0, mods.size())) continue;
 
             Key key = std::invoke(key_fn, static_cast<const Entity &>(e));
             if (!best_key || cmp(key, *best_key)) {
@@ -821,6 +866,7 @@ struct EntityQuery {
 
     void run_query_into(const UnderlyingOptions options,
                         RefEntities &out) const {
+        begin_run();
         out.clear();
         // Fast path: if we only need to know whether *any* entity matches (or
         // to return the first match), we can short-circuit as long as we aren't
@@ -829,14 +875,7 @@ struct EntityQuery {
             for (const auto &e_ptr : pool()) {
                 if (!e_ptr) continue;
                 const Entity &e = *e_ptr;
-                bool ok = true;
-                for (const auto &mod : mods) {
-                    if (!mod(e)) {
-                        ok = false;
-                        break;
-                    }
-                }
-                if (ok) {
+                if (passes(e, 0, mods.size())) {
                     out.push_back(const_cast<Entity &>(e));
                     return;
                 }
