@@ -326,13 +326,7 @@ struct RunConfig {
   bool enable_file_drop = false;
   bool macos_forward_cmd_chords = false;
 
-  // Draw a frame inside windowDidResize: while a corner is being dragged,
-  // so the content matches the window on the same step (macOS sokol/Metal;
-  // inert elsewhere). Turning it off is mostly for a resize gate planting
-  // its negative control, which can also do it to a shipped binary with
-  // AFTERHOURS_LIVE_RESIZE_SYNC_DRAW=0 -- the environment wins over this
-  // field. See src/live_resize.h.
-  bool live_resize_sync_draw = true;
+  bool live_resize_sync_draw = true; // env wins; see live_resize.h
 
   float fixed_dt = 0.f;
   int sim_steps = 1;

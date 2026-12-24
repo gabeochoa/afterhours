@@ -1,25 +1,7 @@
-// Gap #626: the same-step live-resize draw can be turned off, so a
-// consumer's resize gate can plant its negative control.
-//
-// The switch itself is checked here without a window. The half that matters
-// -- a real corner drag drawing on the step, and the same drag drawing
-// nothing with the switch off -- is opt-in, because it opens a window:
-//
-//   AFTERHOURS_WINDOWED_TEST=1 ./sokol_live_resize_switch_test
-//   AFTERHOURS_WINDOWED_TEST=1 AFTERHOURS_LIVE_RESIZE_SYNC_DRAW=0 \
-//       ./sokol_live_resize_switch_test
-//
-// Two processes, because sokol runs one window per process and because that
-// is how a gate runs its two arms. Each arm asserts its own counts, so the
-// off arm cannot pass on a drag that never happened: suppressed steps are
-// counted only once a step would otherwise have drawn.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
 #endif
-// The window code installs under AFTER_HOURS_USE_METAL, which is how the
-// consumer this gap came from builds; USE_SOKOL alone gets no same-step
-// draw to switch off.
 #ifndef AFTER_HOURS_USE_METAL
 #define AFTER_HOURS_USE_METAL
 #endif
@@ -52,8 +34,6 @@ static void check(bool condition, const char *message) {
 }
 
 static void check_switch() {
-  // Whatever the caller launched us with is restored at the end: the
-  // windowed half below is one of the two arms and reads it.
   const char *launched = std::getenv(lr::kSyncDrawEnv);
   const std::string saved = launched ? launched : "";
   const bool had = launched != nullptr;
@@ -66,8 +46,6 @@ static void check_switch() {
   check(!lr::sync_draw_enabled(), "the app's own setting turns it off");
   check(!lr::sync_draw_configured(), "and says so");
 
-  // The environment beats the app in both directions, because a gate
-  // driving a shipped binary cannot reconfigure it.
   setenv(lr::kSyncDrawEnv, "1", 1);
   check(lr::sync_draw_enabled(), "environment 1 beats a configured off");
   lr::set_sync_draw_enabled(true);
@@ -87,16 +65,12 @@ static void check_switch() {
     setenv(lr::kSyncDrawEnv, on, 1);
     check(lr::sync_draw_enabled(), "every on spelling is on");
   }
-  // A typo is not a setting. Guessing at it would give a gate a green arm
-  // it believes is red, which is the failure this switch exists to avoid.
   for (const char *junk : {"", "maybe", "2", "disabled", "offf"}) {
     setenv(lr::kSyncDrawEnv, junk, 1);
     check(!lr::sync_draw_env_override(), "unreadable values have no opinion");
     check(!lr::sync_draw_enabled(), "so the app's setting stands");
   }
 
-  // Read on every ask, not cached: a harness that sets it after launch
-  // still gets the arm it asked for.
   setenv(lr::kSyncDrawEnv, "1", 1);
   check(lr::sync_draw_enabled(), "moving it after launch is seen");
 
@@ -130,10 +104,6 @@ static void check_windowed() {
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(20);
 
-  // sapp_run never returns on macOS -- it terminates the app -- so the
-  // verdict is reached inside a frame, printed, and a failure exits
-  // nonzero on the spot rather than being carried out of a call that
-  // does not come back.
   auto finish = [&] {
     std::printf("windowed arm %s: frames=%d content %.0fx%.0f -> %.0fx%.0f "
                 "live=%d sync_draws=%d suppressed=%d\n",

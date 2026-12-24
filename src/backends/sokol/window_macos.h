@@ -13,7 +13,6 @@
 
 #include "../../live_resize.h"
 
-
 namespace afterhours::graphics::window_macos_detail {
 
 inline std::optional<std::pair<int, int>> &pending_size() {
@@ -112,9 +111,7 @@ inline void window_did_resize_and_draw(id delegate, SEL selector,
 
   if (drawing_for_resize())
     return;
-  // Asked last, once this step would otherwise draw, so the suppressed
-  // count means "the switch turned a real draw away" and not merely
-  // "a resize notification arrived" (gap #626).
+  // Asked last: suppressed means a real draw turned away.
   if (!afterhours::live_resize::sync_draw_enabled()) {
     afterhours::live_resize::detail::note_sync_draw_suppressed();
     return;
