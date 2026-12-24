@@ -1,7 +1,3 @@
-// Hanabi #335: focus per scope, with the app naming the active one. The
-// rig runs HandleTabbing and EndUIContextManager around every build, so
-// initial focus, Tab, frame-end memory and focus retention are the real
-// systems rather than a model of them.
 #include "ui_test_harness.h"
 
 using namespace afterhours;
@@ -27,12 +23,11 @@ struct Rig {
     for (const auto &e : UICollectionHolder::get().collection.get_entities())
       if (e && e->has<UIComponent>())
         tabbing.for_each_with(*e, e->get<UIComponent>(), 0.f);
-    HandleSelectOnFocus<TestInputAction> &select = select_system();
-    select.context = &ctx();
+    select_.context = &ctx();
     for (const auto &e : UICollectionHolder::get().collection.get_entities())
       if (e && e->has<UIComponent>() && e->has<SelectOnFocus>() &&
           e->has<HasClickListener>())
-        select.for_each_with(*e, e->get<UIComponent>(),
+        select_.for_each_with(*e, e->get<UIComponent>(),
                              e->get<SelectOnFocus>(),
                              e->get<HasClickListener>(), 0.f);
     EndUIContextManager<TestInputAction> end;
@@ -42,21 +37,10 @@ struct Rig {
 
   void tab() { ctx().last_action = TestInputAction::WidgetNext; }
 
-private:
-  // It tracks who was focused last frame, so it has to be the same system
-  // every frame, as the registered one is.
-  HandleSelectOnFocus<TestInputAction> &select_system() {
-    if (!select_)
-      select_ = std::make_unique<HandleSelectOnFocus<TestInputAction>>();
-    return *select_;
-  }
-  std::unique_ptr<HandleSelectOnFocus<TestInputAction>> select_;
+  HandleSelectOnFocus<TestInputAction> select_; // tracks last frame
 };
 
-// Two panes and a sidebar, rebuilt from the same call sites every frame.
-// `activate` is the pane index to name while building, -1 for none, and it
-// is named after the pane div and before its children -- the order an app
-// that knows which pane is focused actually has.
+// Pane named after its div, before its children, as an app would.
 struct Panes {
   EntityID sidebar = -1, pane[2] = {-1, -1};
   EntityID button_id[2][3] = {{-1, -1, -1}, {-1, -1, -1}};
@@ -65,6 +49,7 @@ struct Panes {
   bool hide_left_second = false;
   bool scope[2] = {true, true};
 
+  void frame(Rig &r) { r.frame([&] { build(r); }); }
   void build(Rig &r) {
     sidebar = button(r.ctx(), mk(r.h.root(), 9),
                      ComponentConfig{}
@@ -102,11 +87,11 @@ TEST(initial_focus_goes_to_the_active_pane) {
   Rig r;
   Panes p;
   p.activate = 1;
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   CHECK(r.ctx().active_focus_scope() == p.pane[1]);
   CHECK(r.ctx().has_focus(p.button_id[1][0])); // not the sidebar, not left
   r.tab();
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   CHECK(r.ctx().has_focus(p.button_id[1][1])); // and Tab stays there
 }
 
@@ -114,26 +99,23 @@ TEST(each_pane_gets_its_caret_back) {
   Rig r;
   Panes p;
   p.activate = 0;
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   r.ctx().set_focus(p.button_id[0][2]);
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   CHECK(r.ctx().remembered_focus(p.pane[0]) == p.button_id[0][2]);
 
   p.activate = 1;
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   CHECK(r.ctx().has_focus(p.button_id[1][0])); // first visit: first stop
   r.tab();
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   CHECK(r.ctx().has_focus(p.button_id[1][1]));
 
-  // Restored by the switch itself, before any system runs, so a composer
-  // built later in the pass knows it has the caret.
   CHECK(r.ctx().set_active_focus_scope(p.pane[0]));
   CHECK(r.ctx().has_focus(p.button_id[0][2]));
   CHECK(r.ctx().set_active_focus_scope(p.pane[1]));
   CHECK(r.ctx().has_focus(p.button_id[1][1]));
 
-  // Naming the same pane every frame undoes nothing.
   r.ctx().set_focus(p.button_id[1][2]);
   CHECK(r.ctx().set_active_focus_scope(p.pane[1]));
   CHECK(r.ctx().has_focus(p.button_id[1][2]));
@@ -143,18 +125,14 @@ TEST(a_click_in_the_other_pane_is_not_undone) {
   Rig r;
   Panes p;
   p.activate = 0;
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   r.ctx().set_focus(p.button_id[0][1]);
-  r.frame([&] { p.build(r); });
+  p.frame(r);
 
-  // The person clicks the right pane; the app has not agreed yet, and the
-  // library does not yank focus back to the active scope.
   r.ctx().set_focus(p.button_id[1][2], FocusSource::Pointer);
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   CHECK(r.ctx().has_focus(p.button_id[1][2]));
 
-  // Then the app names it, and keeps what was pressed rather than
-  // restoring an older memory over it.
   CHECK(r.ctx().set_active_focus_scope(p.pane[1]));
   CHECK(r.ctx().has_focus(p.button_id[1][2]));
   CHECK(r.ctx().set_active_focus_scope(p.pane[0]));
@@ -169,10 +147,10 @@ TEST(an_empty_pane_stays_pending_and_no_initial_focus_waits_for_tab) {
     Panes p;
     p.activate = 1;
     p.children[1] = false;
-    r.frame([&] { p.build(r); });
+    p.frame(r);
     CHECK(r.ctx().has_focus(r.ctx().ROOT)); // not the sidebar
     p.children[1] = true;
-    r.frame([&] { p.build(r); });
+    p.frame(r);
     CHECK(r.ctx().has_focus(p.button_id[1][0]));
   }
   {
@@ -180,10 +158,10 @@ TEST(an_empty_pane_stays_pending_and_no_initial_focus_waits_for_tab) {
     Panes p;
     p.activate = 1;
     r.ctx().grab_initial_focus = false;
-    r.frame([&] { p.build(r); });
+    p.frame(r);
     CHECK(r.ctx().has_focus(r.ctx().ROOT));
     r.tab();
-    r.frame([&] { p.build(r); });
+    p.frame(r);
     CHECK(r.ctx().has_focus(p.button_id[1][0]));
   }
 }
@@ -214,15 +192,12 @@ TEST(a_modal_keeps_focus_and_does_not_overwrite_the_pane) {
     return id == -1 || r.ctx().contains_in_subtree(modal_button, id);
   });
   r.ctx().set_focus(modal_button);
-  // Switching panes under the modal moves nothing yet.
   p.activate = 1;
   CHECK(r.ctx().set_active_focus_scope(p.pane[1]));
   r.frame(build);
   CHECK(r.ctx().has_focus(modal_button));
   CHECK(r.ctx().remembered_focus(p.pane[0]) == p.button_id[0][2]);
 
-  // The modal closes and hands focus back where it found it; the pending
-  // switch then lands in the pane the app named.
   r.ctx().remove_input_gate("modal");
   modal = false;
   r.ctx().set_focus(p.button_id[0][2]);
@@ -237,17 +212,15 @@ TEST(hidden_dead_and_forgotten_scopes) {
   Rig r;
   Panes p;
   p.activate = 0;
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   r.ctx().set_focus(p.button_id[0][1]);
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   p.activate = 1;
-  r.frame([&] { p.build(r); });
+  p.frame(r);
 
-  // The remembered widget is hidden now: the pane's first stop, not a
-  // caret in something nobody can see.
   p.hide_left_second = true;
   p.activate = 0;
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   CHECK(r.ctx().has_focus(p.button_id[0][0]));
   p.hide_left_second = false;
 
@@ -257,13 +230,12 @@ TEST(hidden_dead_and_forgotten_scopes) {
   CHECK(r.ctx().active_focus_scope() == r.ctx().ROOT);
   CHECK(r.ctx().remembered_focus(p.pane[0]) == r.ctx().ROOT);
 
-  // A pane that stops being a scope is pruned with its memory.
   p.activate = 1;
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   CHECK(r.ctx().active_focus_scope() == p.pane[1]);
   p.scope[1] = false;
   p.activate = -1;
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   CHECK(r.ctx().active_focus_scope() == r.ctx().ROOT);
   CHECK(r.ctx().remembered_focus(p.pane[1]) == r.ctx().ROOT);
 }
@@ -272,9 +244,9 @@ TEST(a_dead_scope_does_not_hand_its_caret_to_the_next_pane) {
   Rig r;
   Panes p;
   p.activate = 0;
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   r.ctx().set_focus(p.button_id[0][2]);
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   const EntityID dead = p.pane[0];
   UICollectionHolder::getEntityForIDEnforce(dead).cleanup = true;
   r.h.coll.cleanup();
@@ -335,7 +307,7 @@ TEST(reset_and_clearing_the_active_scope) {
   Rig r;
   Panes p;
   p.activate = 0;
-  r.frame([&] { p.build(r); });
+  p.frame(r);
   CHECK(r.ctx().set_active_focus_scope(r.ctx().ROOT));
   CHECK(r.ctx().active_focus_scope() == r.ctx().ROOT);
   CHECK(r.ctx().has_focus(p.button_id[0][0])); // moves nothing

@@ -1179,8 +1179,7 @@ template <typename InputAction> struct HandleTabbing : SystemWithUIContext<> {
     begin_frame();
   }
 
-  // Separate from once() so it can be driven with a context assigned
-  // directly, as ResolveHitTarget::resolve is.
+  // Separate so tests can assign a context directly.
   void begin_frame() {
     if (!context)
       return;
@@ -1635,7 +1634,7 @@ private:
 
       if (currently_focused && !was_focused &&
           context->focus_modality != FocusSource::Pointer &&
-        context->focus_modality != FocusSource::Restore) {
+          context->focus_modality != FocusSource::Restore) {
         child_hasClickListener.cb(child);
         child_hasClickListener.down = true;
       }

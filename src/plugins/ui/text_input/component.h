@@ -316,8 +316,6 @@ ElementResult text_input(HasUIContext auto &ctx, EntityParent ep_pair,
   // Mouse clicks position the cursor via the click listener instead.
   if (state.is_focused && !state.was_focused) {
     bool mouse_caused_focus = ctx.focus_modality == FocusSource::Pointer;
-    // A restore is the caret coming back, not an arrival: selecting all
-    // would throw away exactly what the pane remembered.
     if (!mouse_caused_focus && ctx.focus_modality != FocusSource::Restore &&
         state.text_size() > 0) {
       state.selection_anchor = 0;

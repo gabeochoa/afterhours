@@ -102,8 +102,6 @@ TEST(text_input_selects_all_only_for_non_pointer_focus) {
 }
 
 TEST(restored_focus_keeps_the_caret_where_it_was) {
-  // Hanabi #335: a pane switch gives the composer back, and selecting all
-  // would throw away exactly what was remembered.
   ImmTestHarness h;
   std::string text = "left draft";
   Entity *outer = nullptr;

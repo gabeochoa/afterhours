@@ -821,9 +821,7 @@ struct ComponentConfig {
     skip_when_tabbing = skip;
     return *this;
   }
-  /// Tab stays in this subtree, and UIContext remembers which widget in it
-  /// had focus: ctx.set_active_focus_scope(pane.id()) gives a split view
-  /// each pane's caret back on a switch (hanabi #335).
+  /// Confines Tab here; set_active_focus_scope() remembers its focus.
   ComponentConfig &with_focus_scope(bool scope = true) {
     focus_scope = scope;
     return *this;
