@@ -62,9 +62,7 @@ class Console {
     draft_.clear();
   }
 
-  // Keep a line recallable without running or echoing it, for a consumer
-  // that answers some lines itself. Same limit and consecutive-duplicate
-  // rules as execute(); false when nothing was recorded.
+  // Record without running/echoing; false if limit/duplicate rules drop it.
   bool record_history(std::string_view line) {
     if (!history_limit_ ||
         line.find_first_not_of(" \t\r\n") == std::string_view::npos)
