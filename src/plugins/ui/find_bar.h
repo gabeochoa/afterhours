@@ -315,7 +315,9 @@ ElementResult find_bar(HasUIContext auto &ctx, EntityParent ep_pair,
   const uint8_t shift = input::KeyChord::MOD_SHIFT;
 
   const auto give_focus_back = [&] {
-    give_focus_back();
+    const auto remembered = session.remembered_focus();
+    if (!remembered || !ctx.restore_focus(*remembered))
+      ctx.set_focus(ctx.FAKE);
   };
   session.take_registrations();
 
