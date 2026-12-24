@@ -43,8 +43,6 @@ static bool m_near(Mat4 a, Mat4 b) {
 }
 
 int main() {
-  // raylib's macro here, the library's own std::numbers spelling on the
-  // other backends, and the sokol variant of this test checks that one.
   check(PI == std::numbers::pi_v<float>, "PI is std::numbers::pi_v<float>");
   check(near(DEG2RAD * RAD2DEG, 1.f, 1e-6f) && near(180.f * DEG2RAD, PI, 1e-6f),
         "degree conversions round trip through PI");

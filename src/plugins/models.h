@@ -751,17 +751,9 @@ private:
              (std::hash<uint32_t>{}(id.key) * 0x9e3779b97f4a7c15ull);
     }
   };
-  // Groups draw in the order they were first seen, for the batcher's whole
-  // life rather than per frame, and the map finds a group without scanning.
-  // The todo row that asked for the map also asked for a measurement, and it
-  // never got one, so: 200,000 adds picked at random, best of five, -O2,
-  // repeated on a shared M4 Max and quoted as ranges because the machine was
-  // busy. At 500 distinct models the old linear scan costs 1.0-1.4us an add
-  // against the map's 11-94ns, and at 2,000 models about 4-5us against
-  // 35-86ns. With four models the scan sometimes wins by a few nanoseconds,
-  // which is not a frame anyone can measure. A last-group cache on top was
-  // considered and left out: the map lookup is already lost in the copy of
-  // the transform next to it.
+  // First-seen order for the batcher's life; the map avoids scanning.
+  // Measured (200k random adds, -O2, busy M4 Max): at 500 models the old
+  // scan was 1.0-1.4us/add vs the map's 11-94ns; at 2,000, 4-5us vs 35-86ns.
   std::vector<Group> groups;
   std::unordered_map<GroupId, size_t, GroupIdHash> index;
 

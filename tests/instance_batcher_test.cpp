@@ -3,8 +3,6 @@
 //   - model_transform matches raymath's scale * rotateY * translate, the
 //     composition DrawModelEx uses
 //   - copies of two models land in two groups, and flush empties them
-//   - six hundred distinct models still drain in first-seen order, which is
-//     the property the hash map had to keep when it replaced the linear scan
 //   - a batched frame renders the same pixels as one draw_model per copy
 //
 // Opens a hidden window: models and render targets need a GL context.
@@ -607,13 +605,8 @@ int main() {
 
   raylib::UnloadRenderTexture(rt);
   raylib::UnloadShader(shader);
-  // Hundreds of distinct models, the scene the map exists for. These are
-  // empty ModelType objects drained rather than drawn: grouping and order
-  // are what is under test, and six hundred real files would test the disk.
   {
     std::vector<ModelType> many(600);
-    // A deterministic shuffle, so first-seen order is neither address order
-    // nor bucket order and a map iteration could not pass by luck.
     std::vector<size_t> order;
     for (size_t i = 0; i < many.size(); i++) order.push_back((i * 137) % many.size());
     InstanceBatcher wide;
@@ -644,8 +637,6 @@ int main() {
     check(counts_right, "each group kept exactly its own copies");
     check(keyed.size() == 6, "keyed groups stay separate at this width");
 
-    // Groups outlive a flush, so the next frame keeps the order the batcher
-    // learned rather than reshuffling draw order under a steady scene.
     for (auto it = order.rbegin(); it != order.rend(); ++it)
       wide.add(many[*it], {0, 0, 0}, 0.f, {1, 1, 1});
     std::vector<size_t> again;

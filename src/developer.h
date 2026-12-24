@@ -62,10 +62,6 @@ namespace raylib {
 #endif // AFTER_HOURS_USE_RAYLIB
 
 namespace afterhours {
-// raylib defines all three as macros, so these are the none, sokol and PSX
-// spellings. audio_helpers.h, animation/spring.h and effect_presets.h all
-// read PI from here or from raylib, which is why todo:479 found no literals
-// left in them: this was the literal they were sharing.
 #ifndef PI
 constexpr float PI = std::numbers::pi_v<float>;
 #endif
