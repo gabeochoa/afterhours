@@ -14,6 +14,7 @@
 #include <cctype>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace afterhours {
@@ -25,6 +26,17 @@ using afterhours::ui::utf8_char_length;
 using afterhours::ui::is_valid_utf8;
 using afterhours::ui::sanitize_utf8;
 
+namespace detail {
+
+// Default states use the non-template cores below; custom storage keeps the templates.
+template <typename State>
+constexpr bool default_input_state =
+    std::is_base_of_v<HasTextInputState, std::remove_reference_t<State>>;
+template <typename State>
+constexpr bool default_area_state =
+    std::is_base_of_v<HasTextAreaState, std::remove_reference_t<State>>;
+
+} // namespace detail
 
 // Get number of bytes in a UTF-8 character starting at pos
 // Find start of previous UTF-8 character
@@ -119,7 +131,9 @@ inline size_t codepoint_index_for_byte_offset(const std::string &text,
 }
 
 // Delete the selected range and collapse cursor to selection start.
-inline bool delete_selection(AnyTextInputState auto &s) {
+namespace detail {
+
+template <typename State> bool delete_selection_impl(State &s) {
   if (!s.has_selection()) return false;
   size_t start = s.selection_start();
   size_t len = s.selection_end() - start;
@@ -128,6 +142,19 @@ inline bool delete_selection(AnyTextInputState auto &s) {
   s.clear_selection();
   s.changed_since = true;
   return true;
+}
+
+inline bool delete_selection_core(HasTextInputState &s) {
+  return delete_selection_impl(s);
+}
+
+} // namespace detail
+
+inline bool delete_selection(AnyTextInputState auto &s) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    return detail::delete_selection_core(s);
+  else
+    return detail::delete_selection_impl(s);
 }
 
 // True for a codepoint that is a control character, not text: C0, DEL, and C1.
@@ -140,7 +167,9 @@ inline bool is_control_codepoint(int codepoint) {
 }
 
 // Insert codepoint at cursor, returns true if inserted
-inline bool insert_char(AnyTextInputState auto &s, int codepoint) {
+namespace detail {
+
+template <typename State> bool insert_char_impl(State &s, int codepoint) {
   if (is_control_codepoint(codepoint))
     return false;
   std::string utf8 = codepoint_to_utf8(codepoint);
@@ -159,14 +188,29 @@ inline bool insert_char(AnyTextInputState auto &s, int codepoint) {
   return true;
 }
 
+inline bool insert_char_core(HasTextInputState &s, int codepoint) {
+  return insert_char_impl(s, codepoint);
+}
+
+} // namespace detail
+
+inline bool insert_char(AnyTextInputState auto &s, int codepoint) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    return detail::insert_char_core(s, codepoint);
+  else
+    return detail::insert_char_impl(s, codepoint);
+}
+
 /// The host replaced the bound text between frames (per-frame normalization
 /// like uppercase/digits-only, or a different string bound to the same
 /// field). Keep the caret where it was (clamped, snapped off a codepoint
 /// middle) instead of yanking it to the end, and drop the selection and undo
 /// history: both index text that no longer exists, and undo would resurrect
 /// the pre-replacement text.
+namespace detail {
+
 template <typename State>
-inline void replace_text_externally(State &s, const std::string &text) {
+void replace_text_externally_impl(State &s, const std::string &text) {
   s.storage.clear();
   s.storage.insert(0, sanitize_utf8(text));
   s.cursor_position = std::min(s.cursor_position, s.text_size());
@@ -181,8 +225,30 @@ inline void replace_text_externally(State &s, const std::string &text) {
     s.rebuild_line_index();
 }
 
+inline void replace_text_externally_core(HasTextInputState &s,
+                                         const std::string &text) {
+  replace_text_externally_impl(s, text);
+}
+
+inline void replace_text_externally_core(HasTextAreaState &s,
+                                         const std::string &text) {
+  replace_text_externally_impl(s, text);
+}
+
+} // namespace detail
+
+template <typename State>
+inline void replace_text_externally(State &s, const std::string &text) {
+  if constexpr (detail::default_input_state<State>)
+    detail::replace_text_externally_core(s, text);
+  else
+    detail::replace_text_externally_impl(s, text);
+}
+
 // Delete char before cursor (backspace)
-inline bool delete_before_cursor(AnyTextInputState auto &s) {
+namespace detail {
+
+template <typename State> bool delete_before_cursor_impl(State &s) {
   if (s.cursor_position == 0 || s.text_size() == 0)
     return false;
   std::string txt = s.text();
@@ -193,8 +259,23 @@ inline bool delete_before_cursor(AnyTextInputState auto &s) {
   return true;
 }
 
+inline bool delete_before_cursor_core(HasTextInputState &s) {
+  return delete_before_cursor_impl(s);
+}
+
+} // namespace detail
+
+inline bool delete_before_cursor(AnyTextInputState auto &s) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    return detail::delete_before_cursor_core(s);
+  else
+    return detail::delete_before_cursor_impl(s);
+}
+
 // Delete char at cursor (delete key)
-inline bool delete_at_cursor(AnyTextInputState auto &s) {
+namespace detail {
+
+template <typename State> bool delete_at_cursor_impl(State &s) {
   if (s.cursor_position >= s.text_size())
     return false;
   std::string txt = s.text();
@@ -205,20 +286,65 @@ inline bool delete_at_cursor(AnyTextInputState auto &s) {
   return true;
 }
 
+inline bool delete_at_cursor_core(HasTextInputState &s) {
+  return delete_at_cursor_impl(s);
+}
+
+} // namespace detail
+
+inline bool delete_at_cursor(AnyTextInputState auto &s) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    return detail::delete_at_cursor_core(s);
+  else
+    return detail::delete_at_cursor_impl(s);
+}
+
 // Move cursor left by one UTF-8 char
-inline void move_cursor_left(AnyTextInputState auto &s) {
+namespace detail {
+
+template <typename State> void move_cursor_left_impl(State &s) {
   if (s.cursor_position > 0)
     s.cursor_position = ui::prev_grapheme_start(s.text(), s.cursor_position);
 }
 
+inline void move_cursor_left_core(HasTextInputState &s) {
+  move_cursor_left_impl(s);
+}
+
+} // namespace detail
+
+inline void move_cursor_left(AnyTextInputState auto &s) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    detail::move_cursor_left_core(s);
+  else
+    detail::move_cursor_left_impl(s);
+}
+
 // Move cursor right by one UTF-8 char
-inline void move_cursor_right(AnyTextInputState auto &s) {
+namespace detail {
+
+template <typename State> void move_cursor_right_impl(State &s) {
   if (s.cursor_position < s.text_size())
     s.cursor_position = ui::next_grapheme_end(s.text(), s.cursor_position);
 }
 
+inline void move_cursor_right_core(HasTextInputState &s) {
+  move_cursor_right_impl(s);
+}
+
+} // namespace detail
+
+inline void move_cursor_right(AnyTextInputState auto &s) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    detail::move_cursor_right_core(s);
+  else
+    detail::move_cursor_right_impl(s);
+}
+
 // Update blink timer, returns true if cursor visible
-inline bool update_blink(AnyTextInputState auto &s, float dt) {
+namespace detail {
+
+template <typename State> bool update_blink_impl(State &s, float dt) {
   if (motion::is_instant())
     return true;
   s.cursor_blink_timer += dt;
@@ -227,8 +353,36 @@ inline bool update_blink(AnyTextInputState auto &s, float dt) {
   return s.cursor_blink_timer < s.cursor_blink_rate;
 }
 
-inline void reset_blink(AnyTextInputState auto &s) {
+inline bool update_blink_core(HasTextInputState &s, float dt) {
+  return update_blink_impl(s, dt);
+}
+
+} // namespace detail
+
+inline bool update_blink(AnyTextInputState auto &s, float dt) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    return detail::update_blink_core(s, dt);
+  else
+    return detail::update_blink_impl(s, dt);
+}
+
+namespace detail {
+
+template <typename State> void reset_blink_impl(State &s) {
   s.cursor_blink_timer = 0.0f;
+}
+
+inline void reset_blink_core(HasTextInputState &s) {
+  reset_blink_impl(s);
+}
+
+} // namespace detail
+
+inline void reset_blink(AnyTextInputState auto &s) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    detail::reset_blink_core(s);
+  else
+    detail::reset_blink_impl(s);
 }
 
 // Enhanced CJK detection with more precise Unicode range checking
@@ -276,17 +430,49 @@ inline std::pair<size_t, size_t> select_word_at(
 }
 
 // Move cursor left by one word
-inline void move_cursor_word_left(AnyTextInputState auto &s) {
+namespace detail {
+
+template <typename State> void move_cursor_word_left_impl(State &s) {
   s.cursor_position = find_word_start(s.text(), s.cursor_position);
 }
 
+inline void move_cursor_word_left_core(HasTextInputState &s) {
+  move_cursor_word_left_impl(s);
+}
+
+} // namespace detail
+
+inline void move_cursor_word_left(AnyTextInputState auto &s) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    detail::move_cursor_word_left_core(s);
+  else
+    detail::move_cursor_word_left_impl(s);
+}
+
 // Move cursor right by one word
-inline void move_cursor_word_right(AnyTextInputState auto &s) {
+namespace detail {
+
+template <typename State> void move_cursor_word_right_impl(State &s) {
   s.cursor_position = find_word_end(s.text(), s.cursor_position);
 }
 
+inline void move_cursor_word_right_core(HasTextInputState &s) {
+  move_cursor_word_right_impl(s);
+}
+
+} // namespace detail
+
+inline void move_cursor_word_right(AnyTextInputState auto &s) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    detail::move_cursor_word_right_core(s);
+  else
+    detail::move_cursor_word_right_impl(s);
+}
+
 // Delete word before cursor (Ctrl+Backspace / Alt+Backspace)
-inline bool delete_word_before_cursor(AnyTextInputState auto &s) {
+namespace detail {
+
+template <typename State> bool delete_word_before_cursor_impl(State &s) {
   if (s.cursor_position == 0 || s.text_size() == 0)
     return false;
   size_t ws = find_word_start(s.text(), s.cursor_position);
@@ -296,14 +482,42 @@ inline bool delete_word_before_cursor(AnyTextInputState auto &s) {
   return true;
 }
 
+inline bool delete_word_before_cursor_core(HasTextInputState &s) {
+  return delete_word_before_cursor_impl(s);
+}
+
+} // namespace detail
+
+inline bool delete_word_before_cursor(AnyTextInputState auto &s) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    return detail::delete_word_before_cursor_core(s);
+  else
+    return detail::delete_word_before_cursor_impl(s);
+}
+
 // Delete word after cursor (Ctrl+Delete / Alt+Delete)
-inline bool delete_word_after_cursor(AnyTextInputState auto &s) {
+namespace detail {
+
+template <typename State> bool delete_word_after_cursor_impl(State &s) {
   if (s.cursor_position >= s.text_size())
     return false;
   size_t we = find_word_end(s.text(), s.cursor_position);
   s.storage.erase(s.cursor_position, we - s.cursor_position);
   s.changed_since = true;
   return true;
+}
+
+inline bool delete_word_after_cursor_core(HasTextInputState &s) {
+  return delete_word_after_cursor_impl(s);
+}
+
+} // namespace detail
+
+inline bool delete_word_after_cursor(AnyTextInputState auto &s) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    return detail::delete_word_after_cursor_core(s);
+  else
+    return detail::delete_word_after_cursor_impl(s);
 }
 
 /// Start of the source line containing pos: one past the previous newline.
@@ -327,7 +541,9 @@ inline size_t find_line_end(std::string_view text, size_t pos) {
 }
 
 // Delete from cursor to the start of its line (macOS Cmd+Backspace).
-inline bool delete_to_line_start(AnyTextInputState auto &s) {
+namespace detail {
+
+template <typename State> bool delete_to_line_start_impl(State &s) {
   const size_t start = find_line_start(s.text(), s.cursor_position);
   if (start == s.cursor_position)
     return false;
@@ -337,9 +553,24 @@ inline bool delete_to_line_start(AnyTextInputState auto &s) {
   return true;
 }
 
+inline bool delete_to_line_start_core(HasTextInputState &s) {
+  return delete_to_line_start_impl(s);
+}
+
+} // namespace detail
+
+inline bool delete_to_line_start(AnyTextInputState auto &s) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    return detail::delete_to_line_start_core(s);
+  else
+    return detail::delete_to_line_start_impl(s);
+}
+
 // Delete from cursor to the end of its line (macOS Ctrl+K). The newline
 // itself is not consumed, matching deleteToEndOfLine.
-inline bool delete_to_line_end(AnyTextInputState auto &s) {
+namespace detail {
+
+template <typename State> bool delete_to_line_end_impl(State &s) {
   const size_t end = find_line_end(s.text(), s.cursor_position);
   if (end == s.cursor_position)
     return false;
@@ -348,12 +579,27 @@ inline bool delete_to_line_end(AnyTextInputState auto &s) {
   return true;
 }
 
+inline bool delete_to_line_end_core(HasTextInputState &s) {
+  return delete_to_line_end_impl(s);
+}
+
+} // namespace detail
+
+inline bool delete_to_line_end(AnyTextInputState auto &s) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    return detail::delete_to_line_end_core(s);
+  else
+    return detail::delete_to_line_end_impl(s);
+}
+
 // ============ Multiline Text Area Utilities ============
 
 /// Insert a newline at cursor position.
 /// Returns true if newline was inserted.
 /// Respects max_lines limit if set in area_config.
-inline bool insert_newline(AnyTextAreaState auto &s) {
+namespace detail {
+
+template <typename State> bool insert_newline_impl(State &s) {
   // Check max_lines limit
   if (s.area_config.max_lines > 0 &&
       s.line_count() >= s.area_config.max_lines) {
@@ -374,9 +620,24 @@ inline bool insert_newline(AnyTextAreaState auto &s) {
   return true;
 }
 
+inline bool insert_newline_core(HasTextAreaState &s) {
+  return insert_newline_impl(s);
+}
+
+} // namespace detail
+
+inline bool insert_newline(AnyTextAreaState auto &s) {
+  if constexpr (detail::default_area_state<decltype(s)>)
+    return detail::insert_newline_core(s);
+  else
+    return detail::insert_newline_impl(s);
+}
+
 /// Move cursor up one line, preserving column position.
 /// Uses preferred_column to maintain horizontal position across lines.
-inline void move_cursor_up(AnyTextAreaState auto &s) {
+namespace detail {
+
+template <typename State> void move_cursor_up_impl(State &s) {
   auto pos = s.cursor_position_rc();
 
   // Can't move up if on first line
@@ -394,9 +655,24 @@ inline void move_cursor_up(AnyTextAreaState auto &s) {
   s.cursor_position = s.line_index.position_to_offset(target_row, target_col);
 }
 
+inline void move_cursor_up_core(HasTextAreaState &s) {
+  move_cursor_up_impl(s);
+}
+
+} // namespace detail
+
+inline void move_cursor_up(AnyTextAreaState auto &s) {
+  if constexpr (detail::default_area_state<decltype(s)>)
+    detail::move_cursor_up_core(s);
+  else
+    detail::move_cursor_up_impl(s);
+}
+
 /// Move cursor down one line, preserving column position.
 /// Uses preferred_column to maintain horizontal position across lines.
-inline void move_cursor_down(AnyTextAreaState auto &s) {
+namespace detail {
+
+template <typename State> void move_cursor_down_impl(State &s) {
   auto pos = s.cursor_position_rc();
 
   // Can't move down if on last line
@@ -414,14 +690,28 @@ inline void move_cursor_down(AnyTextAreaState auto &s) {
   s.cursor_position = s.line_index.position_to_offset(target_row, target_col);
 }
 
+inline void move_cursor_down_core(HasTextAreaState &s) {
+  move_cursor_down_impl(s);
+}
+
+} // namespace detail
+
+inline void move_cursor_down(AnyTextAreaState auto &s) {
+  if constexpr (detail::default_area_state<decltype(s)>)
+    detail::move_cursor_down_core(s);
+  else
+    detail::move_cursor_down_impl(s);
+}
+
 /// Move the cursor one VISUAL row, keeping its x position.
 /// `delta` is -1 for up, +1 for down. Columns are useless across a wrap --
 /// proportional glyphs mean column 8 of one row is not under column 8 of the
 /// next -- so this preserves the pixel x and picks the nearest byte to it,
 /// which is what a caret dragged straight up the screen should land on.
-template <typename MeasureFn>
-inline void move_cursor_visual_row(AnyTextAreaState auto &s, int delta,
-                                   MeasureFn &&measure) {
+namespace detail {
+
+template <typename State>
+void move_cursor_visual_row_impl(State &s, int delta, ViewMeasureRef measure) {
   const auto &cache = s.layout_cache;
   if (cache.line_count() == 0)
     return;
@@ -456,24 +746,72 @@ inline void move_cursor_visual_row(AnyTextAreaState auto &s, int delta,
   s.cursor_position = cache.line(target).source_offset + best;
 }
 
+inline void move_cursor_visual_row_core(HasTextAreaState &s, int delta,
+                                        ViewMeasureRef measure) {
+  move_cursor_visual_row_impl(s, delta, measure);
+}
+
+} // namespace detail
+
+template <typename MeasureFn>
+inline void move_cursor_visual_row(AnyTextAreaState auto &s, int delta,
+                                   MeasureFn &&measure) {
+  if constexpr (detail::default_area_state<decltype(s)>)
+    detail::move_cursor_visual_row_core(s, delta, measure);
+  else
+    detail::move_cursor_visual_row_impl(s, delta, measure);
+}
+
 /// Move cursor to the start of the current line.
-inline void move_to_line_start(AnyTextAreaState auto &s) {
+namespace detail {
+
+template <typename State> void move_to_line_start_impl(State &s) {
   auto pos = s.cursor_position_rc();
   s.cursor_position = s.line_index.line_start(pos.row);
   s.preferred_column = 0;
 }
 
+inline void move_to_line_start_core(HasTextAreaState &s) {
+  move_to_line_start_impl(s);
+}
+
+} // namespace detail
+
+inline void move_to_line_start(AnyTextAreaState auto &s) {
+  if constexpr (detail::default_area_state<decltype(s)>)
+    detail::move_to_line_start_core(s);
+  else
+    detail::move_to_line_start_impl(s);
+}
+
 /// Move cursor to the end of the current line.
-inline void move_to_line_end(AnyTextAreaState auto &s) {
+namespace detail {
+
+template <typename State> void move_to_line_end_impl(State &s) {
   auto pos = s.cursor_position_rc();
   s.cursor_position = s.line_index.line_end(pos.row);
   s.preferred_column = s.line_index.line_length(pos.row);
 }
 
+inline void move_to_line_end_core(HasTextAreaState &s) {
+  move_to_line_end_impl(s);
+}
+
+} // namespace detail
+
+inline void move_to_line_end(AnyTextAreaState auto &s) {
+  if constexpr (detail::default_area_state<decltype(s)>)
+    detail::move_to_line_end_core(s);
+  else
+    detail::move_to_line_end_impl(s);
+}
+
 /// Home/End on the VISUAL line, which is where the eye expects them: on a
 /// wrapped paragraph the source-line versions above jump to the far end of the
 /// whole paragraph instead of the end of the row you are looking at.
-inline void move_to_visual_line_start(AnyTextAreaState auto &s) {
+namespace detail {
+
+template <typename State> void move_to_visual_line_start_impl(State &s) {
   const auto &cache = s.layout_cache;
   if (cache.line_count() == 0)
     return move_to_line_start(s);
@@ -482,7 +820,22 @@ inline void move_to_visual_line_start(AnyTextAreaState auto &s) {
   s.preferred_column = 0;
 }
 
-inline void move_to_visual_line_end(AnyTextAreaState auto &s) {
+inline void move_to_visual_line_start_core(HasTextAreaState &s) {
+  move_to_visual_line_start_impl(s);
+}
+
+} // namespace detail
+
+inline void move_to_visual_line_start(AnyTextAreaState auto &s) {
+  if constexpr (detail::default_area_state<decltype(s)>)
+    detail::move_to_visual_line_start_core(s);
+  else
+    detail::move_to_visual_line_start_impl(s);
+}
+
+namespace detail {
+
+template <typename State> void move_to_visual_line_end_impl(State &s) {
   const auto &cache = s.layout_cache;
   if (cache.line_count() == 0)
     return move_to_line_end(s);
@@ -491,15 +844,45 @@ inline void move_to_visual_line_end(AnyTextAreaState auto &s) {
   s.preferred_column = l.length;
 }
 
+inline void move_to_visual_line_end_core(HasTextAreaState &s) {
+  move_to_visual_line_end_impl(s);
+}
+
+} // namespace detail
+
+inline void move_to_visual_line_end(AnyTextAreaState auto &s) {
+  if constexpr (detail::default_area_state<decltype(s)>)
+    detail::move_to_visual_line_end_core(s);
+  else
+    detail::move_to_visual_line_end_impl(s);
+}
+
 /// Reset preferred column when moving left/right.
 /// Call this after move_cursor_left/right to reset up/down behavior.
-inline void reset_preferred_column(AnyTextAreaState auto &s) {
+namespace detail {
+
+template <typename State> void reset_preferred_column_impl(State &s) {
   s.preferred_column = 0;
+}
+
+inline void reset_preferred_column_core(HasTextAreaState &s) {
+  reset_preferred_column_impl(s);
+}
+
+} // namespace detail
+
+inline void reset_preferred_column(AnyTextAreaState auto &s) {
+  if constexpr (detail::default_area_state<decltype(s)>)
+    detail::reset_preferred_column_core(s);
+  else
+    detail::reset_preferred_column_impl(s);
 }
 
 /// Delete character before cursor (backspace) for text area.
 /// Also rebuilds line index if a newline was deleted.
-inline bool delete_before_cursor_multiline(AnyTextAreaState auto &s) {
+namespace detail {
+
+template <typename State> bool delete_before_cursor_multiline_impl(State &s) {
   if (s.cursor_position == 0 || s.text_size() == 0)
     return false;
 
@@ -522,9 +905,24 @@ inline bool delete_before_cursor_multiline(AnyTextAreaState auto &s) {
   return true;
 }
 
+inline bool delete_before_cursor_multiline_core(HasTextAreaState &s) {
+  return delete_before_cursor_multiline_impl(s);
+}
+
+} // namespace detail
+
+inline bool delete_before_cursor_multiline(AnyTextAreaState auto &s) {
+  if constexpr (detail::default_area_state<decltype(s)>)
+    return detail::delete_before_cursor_multiline_core(s);
+  else
+    return detail::delete_before_cursor_multiline_impl(s);
+}
+
 /// Delete character at cursor (delete key) for text area.
 /// Also rebuilds line index if a newline was deleted.
-inline bool delete_at_cursor_multiline(AnyTextAreaState auto &s) {
+namespace detail {
+
+template <typename State> bool delete_at_cursor_multiline_impl(State &s) {
   if (s.cursor_position >= s.text_size())
     return false;
 
@@ -545,6 +943,19 @@ inline bool delete_at_cursor_multiline(AnyTextAreaState auto &s) {
 
   s.preferred_column = 0;
   return true;
+}
+
+inline bool delete_at_cursor_multiline_core(HasTextAreaState &s) {
+  return delete_at_cursor_multiline_impl(s);
+}
+
+} // namespace detail
+
+inline bool delete_at_cursor_multiline(AnyTextAreaState auto &s) {
+  if constexpr (detail::default_area_state<decltype(s)>)
+    return detail::delete_at_cursor_multiline_core(s);
+  else
+    return detail::delete_at_cursor_multiline_impl(s);
 }
 
 /// Both widgets keep their state on the OUTER entity and hang their pointer
@@ -577,8 +988,10 @@ template <typename State> inline void insert_newline_if_multiline(State &s) {
 /// break (CRLF counts once) and each tab to one space, so pasting two lines
 /// cannot join the words around the break. Other controls stay dropped via
 /// insert_char.
+namespace detail {
+
 template <typename State>
-inline void insert_pasted_text(State &s, const std::string &clip) {
+void insert_pasted_text_impl(State &s, const std::string &clip) {
   std::string sanitized;
   const std::string &text =
       is_valid_utf8(clip) ? clip : (sanitized = sanitize_utf8(clip));
@@ -608,6 +1021,26 @@ inline void insert_pasted_text(State &s, const std::string &clip) {
         insert_char(s, cp);
     }
   }
+}
+
+inline void insert_pasted_text_core(HasTextInputState &s,
+                                    const std::string &clip) {
+  insert_pasted_text_impl(s, clip);
+}
+
+inline void insert_pasted_text_core(HasTextAreaState &s,
+                                    const std::string &clip) {
+  insert_pasted_text_impl(s, clip);
+}
+
+} // namespace detail
+
+template <typename State>
+inline void insert_pasted_text(State &s, const std::string &clip) {
+  if constexpr (detail::default_input_state<State>)
+    detail::insert_pasted_text_core(s, clip);
+  else
+    detail::insert_pasted_text_impl(s, clip);
 }
 
 inline const auto &default_text_chord_table() {
@@ -688,8 +1121,10 @@ inline bool text_action_pressed(auto &ctx, std::string_view name,
 }
 
 /// Falls back to library defaults for actions the host enum lacks.
+namespace detail {
+
 template <typename Ctx, typename State>
-inline bool handle_clipboard_and_undo(Ctx &ctx, State &s, bool editable) {
+bool handle_clipboard_and_undo_impl(Ctx &ctx, State &s, bool editable) {
   using InputAction = typename std::remove_reference_t<Ctx>::value_type;
   bool changed = false;
 
@@ -742,6 +1177,28 @@ inline bool handle_clipboard_and_undo(Ctx &ctx, State &s, bool editable) {
   return changed;
 }
 
+template <typename Ctx>
+bool handle_clipboard_and_undo_core(Ctx &ctx, HasTextInputState &s,
+                                    bool editable) {
+  return handle_clipboard_and_undo_impl(ctx, s, editable);
+}
+
+template <typename Ctx>
+bool handle_clipboard_and_undo_core(Ctx &ctx, HasTextAreaState &s,
+                                    bool editable) {
+  return handle_clipboard_and_undo_impl(ctx, s, editable);
+}
+
+} // namespace detail
+
+template <typename Ctx, typename State>
+inline bool handle_clipboard_and_undo(Ctx &ctx, State &s, bool editable) {
+  if constexpr (detail::default_input_state<State>)
+    return detail::handle_clipboard_and_undo_core(ctx, s, editable);
+  else
+    return detail::handle_clipboard_and_undo_impl(ctx, s, editable);
+}
+
 /// An editing operation an app can send imperatively -- from a menu item, a
 /// toolbar button, or its own key handling -- instead of waiting for the
 /// widget to see a key. The responder counterpart to the bound actions: a
@@ -768,7 +1225,9 @@ enum class EditCommand {
 /// Returns true if the command did
 /// something (for Paste: the clipboard was non-empty; for Copy: there was
 /// a selection to copy).
-inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
+namespace detail {
+
+template <typename State> bool apply_edit_command_impl(State &s, EditCommand cmd) {
   const bool mutation = cmd != EditCommand::Copy && cmd != EditCommand::SelectAll;
   if (mutation && s.readonly)
     return false;
@@ -842,6 +1301,23 @@ inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
   }
   }
   return false;
+}
+
+inline bool apply_edit_command_core(HasTextInputState &s, EditCommand cmd) {
+  return apply_edit_command_impl(s, cmd);
+}
+
+inline bool apply_edit_command_core(HasTextAreaState &s, EditCommand cmd) {
+  return apply_edit_command_impl(s, cmd);
+}
+
+} // namespace detail
+
+inline bool apply_edit_command(AnyTextInputState auto &s, EditCommand cmd) {
+  if constexpr (detail::default_input_state<decltype(s)>)
+    return detail::apply_edit_command_core(s, cmd);
+  else
+    return detail::apply_edit_command_impl(s, cmd);
 }
 
 /// Dispatch a command onto whichever text state an entity carries -- the

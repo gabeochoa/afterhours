@@ -8,6 +8,7 @@
 #include <string>
 
 #include "../../drawing_helpers.h"
+#include "../../function_ref.h"
 #include "../../graphics.h"
 #include "../../random_engine.h"
 #include "e2e_testing.h"
@@ -29,7 +30,7 @@ struct E2EApp {
 
   static std::unique_ptr<E2EApp>
   create(int argc, char *argv[],
-         const std::function<void(SystemManager &)> &register_custom = {},
+         FunctionRef<void(SystemManager &)> register_custom = {},
          const std::string &default_screenshot_dir = "") {
     if (!should_run_e2e(argc, argv))
       return nullptr;
@@ -67,7 +68,7 @@ struct E2EApp {
 
   static std::shared_ptr<E2EApp>
   attach(graphics::RunConfig &cfg, int argc, char *argv[],
-         const std::function<void(SystemManager &)> &register_custom = {},
+         FunctionRef<void(SystemManager &)> register_custom = {},
          const std::string &default_screenshot_dir = "") {
     if (!should_run_e2e(argc, argv))
       return nullptr;

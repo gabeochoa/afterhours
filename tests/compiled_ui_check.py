@@ -39,13 +39,13 @@ failures = []
 # Suites whose bodies live in the library in compiled mode. A subsystem
 # that moves adds its suite here rather than writing a second script.
 NONE_SUITES = ["ui_context_core_test.cpp", "imm_core_test.cpp"]
-RAYLIB_SUITES = ["imm_color_core_test.cpp"]
+RAYLIB_SUITES = ["imm_color_core_test.cpp", "compiled_residual_test.cpp"]
 
 MAKEFILE = """
 AH_ROOT := {root}
 AH_CONFIG := afterhours_config.h
 AH_BUILD_DIR := build/afterhours
-AH_LIB_GROUPS := core ui
+AH_LIB_GROUPS := core ui e2e
 AH_COMMON_FLAGS := -isystem $(CURDIR)/include -isystem $(AH_ROOT)/vendor \\
 \t{include} -DFMT_HEADER_ONLY
 CXX := {cxx}
@@ -77,10 +77,14 @@ def ui_units():
     return units
 
 
-def phase(work, args, name, suites, config, include, ldflags, define):
+def link_root(work):
     work.mkdir()
     (work / "include").mkdir()
     (work / "include/afterhours").symlink_to(ROOT)
+
+
+def phase(work, args, name, suites, config, include, ldflags, define):
+    link_root(work)
     (work / "afterhours_config.h").write_text(config)
 
     rules = []
@@ -113,6 +117,23 @@ def phase(work, args, name, suites, config, include, ldflags, define):
           f"{name}: the archive holds every ui unit ({len(ui_units())})",
           f"missing {missing}\n{members}")
 
+    # Linking isn't enough: an inline body links fine, once per screen file.
+    if "compiled_residual_test.cpp" in suites:
+        bodies = ["modal::detail::modal_impl",
+                  "modal::detail::create_prompt_content",
+                  "toast::schedule", "toast::detail::layout_toasts",
+                  "virtual_list_impl", "wrap_ranges_core",
+                  "split_graphemes"]
+        archive = run(["nm", "-C",
+                       str(work / "build/afterhours/libafterhours.a")]).stdout
+        consumer = run(["nm", "-C", str(work / "compiled_residual_test.o")]).stdout
+        defined = [line for line in consumer.splitlines()
+                   if " T " in line or " t " in line]
+        for body in bodies:
+            check(body in archive
+                  and not any(body in line for line in defined),
+                  f"{body}: in the archive, not in the consumer unit")
+
     for suite in suites:
         stem = Path(suite).stem
         compiled = run([str(work / stem)])
@@ -140,6 +161,30 @@ def phase(work, args, name, suites, config, include, ldflags, define):
         print("    " + " ".join(tail))
 
 
+def sokol_units(work, args, include):
+    """Residual units under sokol+e2e, compile only (a game links its own app)."""
+    if platform.system() != "Darwin":
+        return
+    link_root(work)
+    for unit in ["ui_text", "ui_virtual_list", "ui_toast", "ui_modal",
+                 "e2e_ui_commands"]:
+        built = run([
+            args.cxx, "-std=c++20", "-O0", "-DAH_COMPILED=1",
+            "-DAFTER_HOURS_USE_SOKOL", "-DAFTER_HOURS_ENABLE_E2E_TESTING",
+            "-DFMT_HEADER_ONLY", "-isystem", str(work / "include"),
+            "-isystem", str(ROOT / "vendor"), *include.split(),
+            "-c", str(ROOT / f"src/lib/{unit}.cpp"),
+            "-o", str(work / f"{unit}.o"),
+        ])
+        check(built.returncode == 0,
+              f"sokol+e2e: {unit} compiles as an archive unit",
+              built.stdout + built.stderr)
+    symbols = run(["nm", "-C", str(work / "e2e_ui_commands.o")]).stdout
+    check("register_ui_commands_core" in symbols
+          and "HandleClickUICommand" in symbols,
+          "sokol+e2e: the registration unit holds the command systems")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cxx", default=os.environ.get("CXX", "clang++"))
@@ -157,6 +202,7 @@ def main():
               "\n#define AFTER_HOURS_USE_NONE 1\n"
               "#define AFTER_HOURS_CONFIG_ID 39\n",
               include, "", "-DAFTER_HOURS_USE_NONE=1")
+        sokol_units(work / "sokol", args, include)
         if args.raylib_prefix:
             prefix = args.raylib_prefix
             if platform.system() == "Darwin":

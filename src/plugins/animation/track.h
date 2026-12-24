@@ -91,10 +91,11 @@ template <> struct Components<ColorType> {
 
 using Mode = std::variant<Spring, Timeline>;
 
-template <typename T> struct Track {
-  using C = Components<T>;
-  static constexpr size_t N = C::N;
-  using Vec = std::array<float, N>;
+namespace detail {
+
+// Shipped types share TrackCore<4>; a wider custom Components gets its own core.
+template <size_t Capacity> struct TrackCore {
+  using Vec = std::array<float, Capacity>;
 
   struct Step {
     Vec target{};
@@ -102,58 +103,58 @@ template <typename T> struct Track {
     float delay = 0.f;
   };
 
-  T value() const { return C::from(pos); }
-  T value_or(T fallback) const { return has_started ? value() : fallback; }
+  explicit TrackCore(size_t components) : n(components) {}
+
+  Vec value() const { return pos; }
   bool started() const { return has_started; }
   float elapsed() const { return time; }
-  T target() const {
+
+  Vec target() const {
     if (!queue.empty())
-      return C::from(queue.back().target);
-    return C::from(has_step ? step.target : pos);
+      return queue.back().target;
+    return has_step ? step.target : pos;
   }
+
   bool active() const { return is_active; }
   bool reversed() const { return dir < 0.f; }
 
-  Track &from(T v) {
+  void from(Vec v) {
     has_started = true;
     has_step = false;
-    pos = C::to(v);
+    pos = v;
     vel.fill(0.f);
     queue.clear();
     chain.clear();
     is_active = false;
     repeating = false;
     dir = 1.f;
-    return *this;
   }
 
-  Track &to(T v, Mode mode = Spring{}) {
+  void to(Vec v, Mode mode) {
     has_started = true;
     queue.clear();
     chain.clear();
     repeating = false;
     is_active = false;
-    Step s{C::to(v), std::move(mode), 0.f};
+    Step s{v, std::move(mode), 0.f};
     chain.push_back(s);
     begin(s);
     if (instant_flag() && !is_essential) {
       pos = step.target;
       vel.fill(0.f);
     }
-    return *this;
   }
 
-  Track &then(T v, Mode mode = Spring{}) {
-    Step s{C::to(v), std::move(mode), 0.f};
+  void then(Vec v, Mode mode) {
+    Step s{v, std::move(mode), 0.f};
     chain.push_back(s);
     if (!is_active)
       begin(s);
     else
       queue.push_back(s);
-    return *this;
   }
 
-  Track &delay(float seconds) {
+  void delay(float seconds) {
     if (!chain.empty())
       chain.back().delay = seconds;
     if (!queue.empty())
@@ -163,27 +164,15 @@ template <typename T> struct Track {
     else
       log_error("motion::Track::delay() called before any to()/then(); "
                 "the delay has no step to attach to and does nothing");
-    return *this;
   }
 
-  Track &repeat(bool on = true) {
-    repeating = on;
-    return *this;
-  }
+  void repeat(bool on) { repeating = on; }
+  void essential(bool on) { is_essential = on; }
+  void on_complete(std::function<void()> fn) { complete_cb = std::move(fn); }
 
-  Track &essential(bool on = true) {
-    is_essential = on;
-    return *this;
-  }
-
-  Track &on_complete(std::function<void()> fn) {
-    complete_cb = std::move(fn);
-    return *this;
-  }
-
-  Track &reverse() {
+  void reverse() {
     if (!std::holds_alternative<Timeline>(step.mode))
-      return *this;
+      return;
     dir = -dir;
     if (!is_active && has_step) {
       const auto &tl = std::get<Timeline>(step.mode);
@@ -194,7 +183,6 @@ template <typename T> struct Track {
         sample();
       }
     }
-    return *this;
   }
 
   void seek(float t) {
@@ -208,20 +196,10 @@ template <typename T> struct Track {
     notify();
   }
 
-  Track &on_change(std::function<int(float)> quantize,
-                   std::function<void(int)> cb)
-    requires(N == 1)
-  {
+  void on_change(std::function<int(float)> quantize,
+                 std::function<void(int)> cb) {
     watchers.push_back(Watcher{std::move(quantize), std::nullopt,
-                                std::move(cb)});
-    return *this;
-  }
-  Track &on_step(float step, std::function<void(int)> cb)
-    requires(N == 1)
-  {
-    return on_change(
-        [step](float v) { return static_cast<int>(std::floor(v / step)); },
-        std::move(cb));
+                               std::move(cb)});
   }
 
   void advance(float dt) {
@@ -323,7 +301,7 @@ private:
           using M = std::decay_t<decltype(m)>;
           if constexpr (std::is_same_v<M, Spring>) {
             float worst = 0.f;
-            for (size_t i = 0; i < N; ++i)
+            for (size_t i = 0; i < n; ++i)
               worst = std::max(
                   worst, spring_settle_time(
                              m, SpringState{start_pos[i], start_vel[i], step.target[i]}));
@@ -343,7 +321,7 @@ private:
         [&](const auto &m) {
           using M = std::decay_t<decltype(m)>;
           if constexpr (std::is_same_v<M, Spring>) {
-            for (size_t i = 0; i < N; ++i) {
+            for (size_t i = 0; i < n; ++i) {
               const auto smp =
                   spring_solve(m, SpringState{start_pos[i], start_vel[i], step.target[i]}, time);
               pos[i] = smp.x;
@@ -351,7 +329,7 @@ private:
             }
           } else {
             const float p = m.at(time);
-            for (size_t i = 0; i < N; ++i)
+            for (size_t i = 0; i < n; ++i)
               pos[i] = std::lerp(start_pos[i], step.target[i], p);
           }
         },
@@ -359,14 +337,14 @@ private:
   }
 
   void notify() {
-    if constexpr (N == 1) {
-      for (auto &w : watchers) {
-        const int q = w.quantize(pos[0]);
-        if (!w.last_value.has_value() || q != *w.last_value) {
-          w.last_value = q;
-          if (w.callback)
-            w.callback(q);
-        }
+    if (n != 1)
+      return;
+    for (auto &w : watchers) {
+      const int q = w.quantize(pos[0]);
+      if (!w.last_value.has_value() || q != *w.last_value) {
+        w.last_value = q;
+        if (w.callback)
+          w.callback(q);
       }
     }
   }
@@ -378,6 +356,7 @@ private:
       complete_cb();
   }
 
+  size_t n;
   Vec pos{}, vel{}, start_pos{}, start_vel{}, chain_start{};
   Step step{};
   std::deque<Step> queue;
@@ -393,6 +372,101 @@ private:
   bool is_essential = false;
   std::function<void()> complete_cb;
   std::vector<Watcher> watchers;
+};
+
+} // namespace detail
+
+template <typename T> struct Track {
+  using C = Components<T>;
+  static constexpr size_t N = C::N;
+  using Vec = std::array<float, N>;
+
+  struct Step {
+    Vec target{};
+    Mode mode{Spring{}};
+    float delay = 0.f;
+  };
+
+  T value() const { return C::from(unpad(core.value())); }
+  T value_or(T fallback) const { return core.started() ? value() : fallback; }
+  bool started() const { return core.started(); }
+  float elapsed() const { return core.elapsed(); }
+  T target() const { return C::from(unpad(core.target())); }
+  bool active() const { return core.active(); }
+  bool reversed() const { return core.reversed(); }
+
+  Track &from(T v) {
+    core.from(pad(C::to(v)));
+    return *this;
+  }
+
+  Track &to(T v, Mode mode = Spring{}) {
+    core.to(pad(C::to(v)), std::move(mode));
+    return *this;
+  }
+
+  Track &then(T v, Mode mode = Spring{}) {
+    core.then(pad(C::to(v)), std::move(mode));
+    return *this;
+  }
+
+  Track &delay(float seconds) {
+    core.delay(seconds);
+    return *this;
+  }
+
+  Track &repeat(bool on = true) {
+    core.repeat(on);
+    return *this;
+  }
+
+  Track &essential(bool on = true) {
+    core.essential(on);
+    return *this;
+  }
+
+  Track &on_complete(std::function<void()> fn) {
+    core.on_complete(std::move(fn));
+    return *this;
+  }
+
+  Track &reverse() {
+    core.reverse();
+    return *this;
+  }
+
+  void seek(float t) { core.seek(t); }
+
+  Track &on_change(std::function<int(float)> quantize,
+                   std::function<void(int)> cb)
+    requires(N == 1)
+  {
+    core.on_change(std::move(quantize), std::move(cb));
+    return *this;
+  }
+
+  Track &on_step(float step, std::function<void(int)> cb)
+    requires(N == 1)
+  {
+    return on_change(
+        [step](float v) { return static_cast<int>(std::floor(v / step)); },
+        std::move(cb));
+  }
+
+  void advance(float dt) { core.advance(dt); }
+
+private:
+  using Core = detail::TrackCore<(N <= 4 ? 4 : N)>;
+
+  template <typename To, typename From> static To first_n(const From &v) {
+    To out{};
+    std::copy_n(v.begin(), N, out.begin());
+    return out;
+  }
+  static typename Core::Vec pad(Vec v) { return first_n<typename Core::Vec>(v); }
+  static Vec unpad(const typename Core::Vec &v) { return first_n<Vec>(v); }
+
+  Core core{N};
 };
 
 } // namespace motion

@@ -11,6 +11,7 @@
 #include "../../vendor/magic_enum/magic_enum.hpp"
 
 #include "../core/base_component.h"
+#include "../function_ref.h"
 #include "../core/entity_query.h"
 #include "key_codes.h"
 #include "wheel_delta.h"
@@ -1098,8 +1099,7 @@ struct input : developer::Plugin {
         return mods;
     }
 
-    template <typename KeyCheckFn>
-    static uint8_t modifiers_from(KeyCheckFn key_check) {
+    static uint8_t modifiers_from(FunctionRef<bool(KeyCode)> key_check) {
         uint8_t mods = 0;
         if (key_check(keys::LEFT_SHIFT) || key_check(keys::RIGHT_SHIFT))
             mods |= KeyChord::MOD_SHIFT;
@@ -1255,12 +1255,12 @@ struct input : developer::Plugin {
         BindingActivity activity;
     };
 
-    template <typename KeyCheckFn, typename ButtonCheckFn, typename AxisCheckFn,
-              typename ModCheckFn>
-    static ActionCheckResult check_single_action_impl(
+    static ActionCheckResult check_single_action_core(
         const GamepadID id, const ValidInputs &valid_inputs,
-        KeyCheckFn key_check, ButtonCheckFn button_check, AxisCheckFn axis_check,
-        ModCheckFn mod_check) {
+        FunctionRef<bool(KeyCode)> key_check,
+        FunctionRef<float(GamepadID, GamepadButton)> button_check,
+        FunctionRef<float(GamepadID, GamepadAxisWithDir)> axis_check,
+        FunctionRef<bool(KeyCode)> mod_check) {
         ActionCheckResult result;
         uint8_t current_mods = modifiers_from(mod_check);
         for (const auto &inp : valid_inputs) {
@@ -1312,30 +1312,40 @@ struct input : developer::Plugin {
         return result;
     }
 
+    template <typename KeyCheckFn, typename ButtonCheckFn, typename AxisCheckFn,
+              typename ModCheckFn>
+    static ActionCheckResult check_single_action_impl(
+        const GamepadID id, const ValidInputs &valid_inputs,
+        KeyCheckFn key_check, ButtonCheckFn button_check, AxisCheckFn axis_check,
+        ModCheckFn mod_check) {
+        return check_single_action_core(id, valid_inputs, key_check,
+                                        button_check, axis_check, mod_check);
+    }
+
     template <typename KeyCheckFn, typename ButtonCheckFn, typename AxisCheckFn>
     static ActionCheckResult check_single_action_impl(
         const GamepadID id, const ValidInputs &valid_inputs,
         KeyCheckFn key_check, ButtonCheckFn button_check, AxisCheckFn axis_check) {
-        return check_single_action_impl(id, valid_inputs, key_check,
+        return check_single_action_core(id, valid_inputs, key_check,
                                         button_check, axis_check, key_check);
     }
 
     static ActionCheckResult check_single_action_down(
         const GamepadID id, const ValidInputs &vis, const AxisEdges &) {
-        return check_single_action_impl(id, vis, is_key_down,
+        return check_single_action_core(id, vis, is_key_down,
             [](GamepadID gid, auto btn) { return visit_button_down(gid, btn); },
             visit_axis, is_key_down);
     }
     static ActionCheckResult check_single_action_pressed(
         const GamepadID id, const ValidInputs &vis, const AxisEdges &edges) {
-        return check_single_action_impl(id, vis, is_key_pressed,
+        return check_single_action_core(id, vis, is_key_pressed,
             [](GamepadID gid, auto btn) { return is_gamepad_button_pressed(gid, btn) ? 1.f : 0.f; },
             [&](GamepadID gid, GamepadAxisWithDir a) { return edges.pressed(gid, a) ? visit_axis(gid, a) : 0.f; },
             is_key_down);
     }
     static ActionCheckResult check_single_action_pressed_repeat(
         const GamepadID id, const ValidInputs &vis, const AxisEdges &edges) {
-        return check_single_action_impl(id, vis, is_key_pressed_repeat,
+        return check_single_action_core(id, vis, is_key_pressed_repeat,
             [](GamepadID gid, auto btn) { return is_gamepad_button_pressed(gid, btn) ? 1.f : 0.f; },
             [&](GamepadID gid, GamepadAxisWithDir a) { return edges.pressed(gid, a) ? visit_axis(gid, a) : 0.f; },
             is_key_down);
@@ -1547,24 +1557,40 @@ struct input : developer::Plugin {
         return collector.input_activity();
     }
 
+    static bool action_done_in(int action,
+                               const std::vector<ActionDone> &done) {
+        return std::ranges::any_of(done, [action](const ActionDone &entry) {
+            return entry.action == action;
+        });
+    }
+
+    static bool is_held_id(int action) {
+        auto collector = get_input_collector();
+        return collector.has_value() && action_done_in(action, collector.inputs());
+    }
+
+    static bool is_pressed_id(int action) {
+        auto collector = get_input_collector();
+        return collector.has_value() &&
+               action_done_in(action, collector.inputs_pressed());
+    }
+
+    static bool is_cancelled_id(int action) {
+        auto collector = get_input_collector();
+        return collector.has_value() &&
+               action_done_in(action, collector.inputs_cancelled());
+    }
+
     template <typename Action>
         requires std::is_enum_v<Action>
     static bool is_held(Action action) {
-        auto collector = get_input_collector();
-        return collector.has_value() &&
-               std::ranges::any_of(collector.inputs(), [&](const ActionDone &done) {
-                   return done.action == static_cast<int>(action);
-               });
+        return is_held_id(static_cast<int>(action));
     }
 
     template <typename Action>
         requires std::is_enum_v<Action>
     static bool is_pressed(Action action) {
-        auto collector = get_input_collector();
-        return collector.has_value() &&
-               std::ranges::any_of(collector.inputs_pressed(), [&](const ActionDone &done) {
-                   return done.action == static_cast<int>(action);
-               });
+        return is_pressed_id(static_cast<int>(action));
     }
 
     // True for the one frame in which the layered system cut a held
@@ -1572,11 +1598,13 @@ struct input : developer::Plugin {
     template <typename Action>
         requires std::is_enum_v<Action>
     static bool is_cancelled(Action action) {
-        auto collector = get_input_collector();
-        return collector.has_value() &&
-               std::ranges::any_of(collector.inputs_cancelled(), [&](const ActionDone &done) {
-                   return done.action == static_cast<int>(action);
-               });
+        return is_cancelled_id(static_cast<int>(action));
+    }
+
+    static int fetch_max_gamepad_id() {
+        for (int i = 0; i < MAX_GAMEPAD_ID; i++)
+            if (!is_gamepad_available(i)) return i - 1;
+        return MAX_GAMEPAD_ID - 1;
     }
 
     static bool is_gamepad_axis_pressed(GamepadID id, GamepadAxis axis, int dir) {
@@ -1589,13 +1617,7 @@ struct input : developer::Plugin {
     // at some point
     struct InputSystem
         : System<InputCollector, ProvidesMaxGamepadID, ProvidesInputMapping> {
-        int fetch_max_gampad_id() {
-            // Pads are contiguous, so the first missing id ends the run.
-            // Every pad present is the case the old loop reported as none.
-            for (int i = 0; i < ::afterhours::input::MAX_GAMEPAD_ID; i++)
-                if (!is_gamepad_available(i)) return i - 1;
-            return ::afterhours::input::MAX_GAMEPAD_ID - 1;
-        }
+        int fetch_max_gampad_id() { return input::fetch_max_gamepad_id(); }
 
         virtual void for_each_with(Entity &, InputCollector &collector,
                                    ProvidesMaxGamepadID &mxGamepadID,
@@ -1611,8 +1633,11 @@ struct input : developer::Plugin {
             collector.device_activity.begin_frame();
             collector.axis_edges.update(mxGamepadID.max_gamepad_available);
 
-            auto collect = [&](auto check_fn, std::vector<ActionDone> &dest,
-                               int gid, int action, const ValidInputs &vis) {
+            auto collect = [&](ActionCheckResult (*check_fn)(
+                                   GamepadID, const ValidInputs &,
+                                   const AxisEdges &),
+                               std::vector<ActionDone> &dest, int gid,
+                               int action, const ValidInputs &vis) {
                 const auto r = check_fn(gid, vis, collector.axis_edges);
                 if (&dest == &collector.inputs_pressed) collector.device_activity.observe(gid, r.activity);
                 if (r.value > 0.f)
@@ -1943,10 +1968,10 @@ inline bool still_fed(const HeldAction &held, const LayerMapping &effective,
     return false;
 }
 
-template <typename Affected>
-void cancel_affected(const CollectState &state, const LayerMapping &effective,
-                     std::vector<input::ActionDone> &cancelled,
-                     Affected affected) {
+inline void cancel_affected(
+    const CollectState &state, const LayerMapping &effective,
+    std::vector<input::ActionDone> &cancelled,
+    FunctionRef<bool(const HeldAction &, Control)> affected) {
     for (const auto &held : state.held_actions) {
         const bool touched = std::ranges::any_of(
             held.controls,
@@ -1957,6 +1982,162 @@ void cancel_affected(const CollectState &state, const LayerMapping &effective,
                 return done.action == held.done.action && done.id == held.done.id;
             });
         if (!already) cancelled.push_back(held.done);
+    }
+}
+
+inline void collect_layered_input(
+    input::InputCollector &collector, input::ProvidesMaxGamepadID &maxGamepad,
+    CollectState &state, const LayerMapping *active,
+    const LayerMapping *overlay, const std::vector<Control> &all_controls,
+    bool overlay_layer_changed, float dt) {
+    input::update_mouse_button_edges();
+    // Raw maximum for which pads exist; clamped below so the keyboard still polls pad 0.
+    const int max_available = input::fetch_max_gamepad_id();
+    maxGamepad.max_gamepad_available = std::max(0, max_available);
+    collector.inputs.clear();
+    collector.inputs_pressed.clear();
+    collector.inputs_pressed_repeat.clear();
+    collector.inputs_cancelled.clear();
+    collector.device_activity.begin_frame();
+    collector.axis_edges.update(maxGamepad.max_gamepad_available);
+
+    const LayerMapping overlay_mapping = overlay ? *overlay : LayerMapping{};
+    const std::vector<Control> borrowed = controls_in(overlay_mapping);
+    LayerMapping merged;
+    if (overlay) merged = merge_overlay(active, overlay, borrowed);
+    const LayerMapping &effective =
+        overlay ? merged : (active ? *active : merged);
+
+    std::vector<int> disconnected;
+    for (int i = 0; i < input::MAX_GAMEPAD_ID; ++i) {
+        const bool available = i <= max_available;
+        if (state.pads_available[i] && !available) disconnected.push_back(i);
+        state.pads_available[i] = available;
+    }
+
+    // Only a window that reported focus can lose it, so headless runs keep polling.
+    bool focus_lost = false, refocused = false;
+    if (input::is_window_focused()) {
+        refocused = state.unfocused;
+        state.unfocused = false;
+        state.seen_focused = true;
+    } else if (state.seen_focused && !state.unfocused) {
+        state.unfocused = true;
+        focus_lost = true;
+    }
+
+    const bool overlay_changed = overlay_layer_changed ||
+                                 overlay_mapping != state.overlay_mapping;
+    std::vector<Control> involved = state.borrowed;
+    for (const Control control : borrowed) add_unique(involved, control);
+
+    if (focus_lost) {
+        for (const auto &held : state.held_actions)
+            if (!held.controls.empty())
+                collector.inputs_cancelled.push_back(held.done);
+    } else if (!state.unfocused) {
+        // Suppress first, then prune released controls, or a natural release cancels.
+        if (overlay_changed)
+            for (const auto &instance : state.held_controls)
+                if (contains(involved, instance.control))
+                    add_unique(state.suppressed, instance);
+        for (const auto &instance : state.held_controls)
+            if (instance.control.gamepad() &&
+                contains(disconnected, instance.gamepad_id))
+                add_unique(state.suppressed, instance);
+        if (refocused)
+            // Still-held keys may have been released unseen, so they need a fresh press.
+            for (const auto &instance :
+                 sample_held_controls(all_controls, max_available))
+                add_unique(state.suppressed, instance);
+        prune_suppressed(state, max_available);
+
+        if (overlay_changed)
+            cancel_affected(
+                state, effective, collector.inputs_cancelled,
+                [&](const HeldAction &held, Control control) {
+                    return contains(involved, control) &&
+                           control_active(control, held.done.id);
+                });
+        if (!disconnected.empty())
+            cancel_affected(
+                state, effective, collector.inputs_cancelled,
+                [&](const HeldAction &held, Control control) {
+                    return control.gamepad() &&
+                           contains(disconnected, held.done.id);
+                });
+    }
+
+    auto collect = [&](input::ActionCheckResult (*check_fn)(
+                           input::GamepadID, const input::ValidInputs &,
+                           const input::AxisEdges &),
+                       std::vector<input::ActionDone> &dest, int gid,
+                       int action, const input::ValidInputs &vis) {
+        const auto r = check_fn(gid, vis, collector.axis_edges);
+        if (&dest == &collector.inputs_pressed) collector.device_activity.observe(gid, r.activity);
+        if (r.value > 0.f)
+            dest.push_back(input::ActionDone(r.medium, gid, action, r.value,
+                                             dt, r.matched_key,
+                                             r.matched_modifiers,
+                                             r.matched_explicit));
+        return r.value > 0.f;
+    };
+
+    std::map<std::pair<int, int>, std::vector<Control>> held_by_action;
+    if (!state.unfocused) {
+        const uint8_t modifiers = input::get_current_modifiers();
+        for (const auto &[action, valid_inputs] : effective) {
+            for (int gamepad_id = 0;
+                 gamepad_id <= maxGamepad.max_gamepad_available; gamepad_id++) {
+                input::ValidInputs filtered;
+                const input::ValidInputs *vis = &valid_inputs;
+                if (!state.suppressed.empty()) {
+                    for (const auto &binding : valid_inputs)
+                        if (!contains(state.suppressed,
+                                      instance_of(control_of(binding), gamepad_id)))
+                            filtered.push_back(binding);
+                    if (filtered.empty()) continue;
+                    vis = &filtered;
+                }
+                if (collect(input::check_single_action_down, collector.inputs, gamepad_id, action, *vis))
+                    for (const auto &binding : *vis)
+                        if (binding_held(binding, gamepad_id, modifiers))
+                            add_unique(held_by_action[{action, gamepad_id}],
+                                       control_of(binding));
+                collect(input::check_single_action_pressed, collector.inputs_pressed, gamepad_id, action, *vis);
+                collect(input::check_single_action_pressed_repeat, collector.inputs_pressed_repeat, gamepad_id, action, *vis);
+            }
+        }
+    }
+
+    collector.device_activity.end_frame(
+        !state.unfocused &&
+        (input::is_mouse_button_down(0) || input::is_mouse_button_down(1)));
+    input::suppress_permissive_duplicates(collector.inputs);
+    input::suppress_permissive_duplicates(collector.inputs_pressed);
+    input::suppress_permissive_duplicates(collector.inputs_pressed_repeat);
+
+    // Delivered actions plus every held bound control, including overlay-only triggers.
+    state.held_actions.clear();
+    for (const auto &done : collector.inputs) {
+        const auto controls = held_by_action.find({done.action, done.id});
+        state.held_actions.push_back(
+            {done, controls == held_by_action.end()
+                       ? std::vector<Control>{}
+                       : controls->second});
+    }
+    state.held_controls =
+        state.unfocused
+            ? std::vector<ControlInstance>{}
+            : sample_held_controls(all_controls, max_available);
+    state.borrowed = borrowed;
+    state.overlay_mapping = overlay_mapping;
+
+    collector.note_activity_frame();
+    if (collector.inputs.empty()) {
+        collector.since_last_input += dt;
+    } else {
+        collector.since_last_input = 0.f;
     }
 }
 
@@ -2086,188 +2267,29 @@ template<typename LayerEnum>
 struct LayeredInputSystem
     : System<input::InputCollector, input::ProvidesMaxGamepadID,
              ProvidesLayeredInputMapping<LayerEnum>> {
-    int fetch_max_gamepad_id() {
-        for (int i = 0; i < input::MAX_GAMEPAD_ID; i++)
-            if (!input::is_gamepad_available(i)) return i - 1;
-        return input::MAX_GAMEPAD_ID - 1;
-    }
+    int fetch_max_gamepad_id() { return input::fetch_max_gamepad_id(); }
 
     virtual void for_each_with(Entity &, input::InputCollector &collector,
                                input::ProvidesMaxGamepadID &maxGamepad,
                                ProvidesLayeredInputMapping<LayerEnum> &mapper,
                                float dt) override {
         using namespace layered_input_detail;
-        input::update_mouse_button_edges();
-        // The raw maximum says which pads exist; the clamped one keeps the
-        // keyboard polling on pad 0 when none do, as it always has. Pads
-        // are contiguous here, because fetch stops at the first missing id.
-        const int max_available = fetch_max_gamepad_id();
-        maxGamepad.max_gamepad_available = std::max(0, max_available);
-        collector.inputs.clear();
-        collector.inputs_pressed.clear();
-        collector.inputs_pressed_repeat.clear();
-        collector.inputs_cancelled.clear();
-        collector.device_activity.begin_frame();
-        collector.axis_edges.update(maxGamepad.max_gamepad_available);
-
-        auto &state = mapper.collect_state_;
         // A layer erased after it was opened as an overlay counts as
         // closing it, so its held actions are cancelled rather than lost.
         if (mapper.overlay_ && !mapper.find_layer(*mapper.overlay_))
             mapper.overlay_.reset();
-        const LayerMapping *active = mapper.find_layer(mapper.active_layer);
-        const LayerMapping *overlay =
-            mapper.overlay_ ? mapper.find_layer(*mapper.overlay_) : nullptr;
-        const LayerMapping overlay_mapping = overlay ? *overlay : LayerMapping{};
-        const std::vector<Control> borrowed = controls_in(overlay_mapping);
-        LayerMapping merged;
-        if (overlay) merged = merge_overlay(active, overlay, borrowed);
-        const LayerMapping &effective =
-            overlay ? merged : (active ? *active : merged);
-
         std::vector<Control> all_controls;
         for (const auto &[layer, mapping] : mapper.layers) {
             (void)layer;
             for (const Control control : controls_in(mapping))
                 add_unique(all_controls, control);
         }
-
-        std::vector<int> disconnected;
-        for (int i = 0; i < input::MAX_GAMEPAD_ID; ++i) {
-            const bool available = i <= max_available;
-            if (state.pads_available[i] && !available) disconnected.push_back(i);
-            state.pads_available[i] = available;
-        }
-
-        // Only a window that has reported focus can lose it. Headless and
-        // E2E runs never do, so they keep polling exactly as before.
-        bool focus_lost = false, refocused = false;
-        if (input::is_window_focused()) {
-            refocused = state.unfocused;
-            state.unfocused = false;
-            state.seen_focused = true;
-        } else if (state.seen_focused && !state.unfocused) {
-            state.unfocused = true;
-            focus_lost = true;
-        }
-
-        const bool overlay_changed =
-            mapper.overlay_ != mapper.collected_overlay_ ||
-            overlay_mapping != state.overlay_mapping;
-        std::vector<Control> involved = state.borrowed;
-        for (const Control control : borrowed) add_unique(involved, control);
-
-        if (focus_lost) {
-            for (const auto &held : state.held_actions)
-                if (!held.controls.empty())
-                    collector.inputs_cancelled.push_back(held.done);
-        } else if (!state.unfocused) {
-            // Suppress first and prune what the player has already let go
-            // of, so a natural release between frames isn't reported as a
-            // cancellation and doesn't leave a control latched.
-            if (overlay_changed)
-                for (const auto &instance : state.held_controls)
-                    if (contains(involved, instance.control))
-                        add_unique(state.suppressed, instance);
-            for (const auto &instance : state.held_controls)
-                if (instance.control.gamepad() &&
-                    contains(disconnected, instance.gamepad_id))
-                    add_unique(state.suppressed, instance);
-            if (refocused)
-                // Anything still held may be a key the backend never saw
-                // released, so it needs a fresh press either way.
-                for (const auto &instance :
-                     sample_held_controls(all_controls, max_available))
-                    add_unique(state.suppressed, instance);
-            prune_suppressed(state, max_available);
-
-            if (overlay_changed)
-                cancel_affected(
-                    state, effective, collector.inputs_cancelled,
-                    [&](const HeldAction &held, Control control) {
-                        return contains(involved, control) &&
-                               control_active(control, held.done.id);
-                    });
-            if (!disconnected.empty())
-                cancel_affected(
-                    state, effective, collector.inputs_cancelled,
-                    [&](const HeldAction &held, Control control) {
-                        return control.gamepad() &&
-                               contains(disconnected, held.done.id);
-                    });
-        }
-
-        auto collect = [&](auto check_fn, std::vector<input::ActionDone> &dest,
-                           int gid, int action, const input::ValidInputs &vis) {
-            const auto r = check_fn(gid, vis, collector.axis_edges);
-            if (&dest == &collector.inputs_pressed) collector.device_activity.observe(gid, r.activity);
-            if (r.value > 0.f)
-                dest.push_back(input::ActionDone(r.medium, gid, action, r.value,
-                                                 dt, r.matched_key,
-                                                 r.matched_modifiers,
-                                                 r.matched_explicit));
-            return r.value > 0.f;
-        };
-
-        std::map<std::pair<int, int>, std::vector<Control>> held_by_action;
-        if (!state.unfocused) {
-            const uint8_t modifiers = input::get_current_modifiers();
-            for (const auto &[action, valid_inputs] : effective) {
-                for (int gamepad_id = 0;
-                     gamepad_id <= maxGamepad.max_gamepad_available; gamepad_id++) {
-                    input::ValidInputs filtered;
-                    const input::ValidInputs *vis = &valid_inputs;
-                    if (!state.suppressed.empty()) {
-                        for (const auto &binding : valid_inputs)
-                            if (!contains(state.suppressed,
-                                          instance_of(control_of(binding), gamepad_id)))
-                                filtered.push_back(binding);
-                        if (filtered.empty()) continue;
-                        vis = &filtered;
-                    }
-                    if (collect(input::check_single_action_down, collector.inputs, gamepad_id, action, *vis))
-                        for (const auto &binding : *vis)
-                            if (binding_held(binding, gamepad_id, modifiers))
-                                add_unique(held_by_action[{action, gamepad_id}],
-                                           control_of(binding));
-                    collect(input::check_single_action_pressed, collector.inputs_pressed, gamepad_id, action, *vis);
-                    collect(input::check_single_action_pressed_repeat, collector.inputs_pressed_repeat, gamepad_id, action, *vis);
-                }
-            }
-        }
-
-        collector.device_activity.end_frame(
-            !state.unfocused &&
-            (input::is_mouse_button_down(0) || input::is_mouse_button_down(1)));
-        input::suppress_permissive_duplicates(collector.inputs);
-        input::suppress_permissive_duplicates(collector.inputs_pressed);
-        input::suppress_permissive_duplicates(collector.inputs_pressed_repeat);
-
-        // Remember what this collection actually delivered, plus every
-        // bound control that's physically held. The second part covers a
-        // trigger only the overlay binds, held before the overlay opened.
-        state.held_actions.clear();
-        for (const auto &done : collector.inputs) {
-            const auto controls = held_by_action.find({done.action, done.id});
-            state.held_actions.push_back(
-                {done, controls == held_by_action.end()
-                           ? std::vector<Control>{}
-                           : controls->second});
-        }
-        state.held_controls =
-            state.unfocused
-                ? std::vector<ControlInstance>{}
-                : sample_held_controls(all_controls, max_available);
-        state.borrowed = borrowed;
-        state.overlay_mapping = overlay_mapping;
+        collect_layered_input(
+            collector, maxGamepad, mapper.collect_state_,
+            mapper.find_layer(mapper.active_layer),
+            mapper.overlay_ ? mapper.find_layer(*mapper.overlay_) : nullptr,
+            all_controls, mapper.overlay_ != mapper.collected_overlay_, dt);
         mapper.collected_overlay_ = mapper.overlay_;
-
-        collector.note_activity_frame();
-        if (collector.inputs.empty()) {
-            collector.since_last_input += dt;
-        } else {
-            collector.since_last_input = 0.f;
-        }
     }
 };
 

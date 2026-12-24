@@ -121,8 +121,11 @@ settings, audio and capture, the ECS non-template half,
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
 | `ui_context` | `UIContextCore`: focus and its origin, tabbing and scopes, input gates, selection, deferred work, the shortcut walk | trivial accessors, `is_input_allowed`, the mouse press and click questions hit testing asks per widget, and everything that names the host enum |
 | `ui_component_init` | defaults, label, visuals, layout, accessibility, config validation | the one-line `apply_*` helpers the compiled `apply_visuals` inlines, and `UIStylingDefaults` accessors |
-| `ui_imm_primitives`, `ui_imm_layout`, `ui_imm_controls`, `ui_imm_value`, `ui_imm_containers` | div through dropdown: stacks, tray, alert, button, checkbox, slider, stepper, rating, tabs, segmented control | `vsplit`/`hsplit`, whose N is the return type; `checkbox_group`, whose Size is the caller's bitset; the virtual list, whose callbacks are the caller's |
+| `ui_imm_primitives`, `ui_imm_layout`, `ui_imm_controls`, `ui_imm_value`, `ui_imm_containers` | div through dropdown: stacks, tray, alert, button, checkbox, slider, stepper, rating, tabs, segmented control | `vsplit`/`hsplit`, whose N is the return type; `checkbox_group`, whose Size is the caller's bitset |
 | `ui_menu`, `ui_color_swatch`, `ui_grid`, `ui_prompt_bar`, `ui_line_chart`, `ui_setting_row`, `ui_profiler` | menus and popovers, colour panels and editor surfaces, grid, prompt bar, chart, the named setting rows, profiler panel | disclosure, tree view and settings presets, which are the caller's data and callbacks; decorators, which return a lambda; the colour hex field, which is a text input |
+| `ui_text`, `ui_virtual_list` | graphemes, UTF-8 validity, wrap, ellipsis, selection geometry and the wrap memo; the windowed list and its retained index | the decode helpers a hot loop calls; `JoinedRuns`, whose slice the compiled wrap inlines; the list forwards, which are the caller's callbacks becoming borrowed ones |
+| `ui_modal`, `ui_toast` | the modal panel and every dialog preset; toast creation and layout | escape, backdrop and focus-trap systems, which name the host enum; the prompt's text field, which arrives as a function pointer |
+| `e2e_ui_commands` | UI command registration, and the command systems it constructs | the command headers themselves, which a consumer still parses; every other command pack |
 
 The first four are `core`. Colour lives under `plugins/` and is core anyway,
 because the drawing helpers call it and a backend-only game should not
@@ -168,6 +171,19 @@ function pointer the shell fills in. `ui_color_swatch` is also empty on
 none and PSX, because text input includes `graphics.h` for its clock and
 those backends have no graphics API; a game there could not include the
 header before the unit existed either.
+
+Text, the windowed list, modal, toast and e2e registration are archive
+units too. The list needed both parallel moves — borrowed callbacks and
+an enum-free context — and the borrowed `StringList` stayed, since a span
+adapter allocates views per frame. `compiled_ui_check.py` reads the
+consumer object to prove these bodies aren't in it, and compiles the units
+under sokol with e2e on.
+
+Still typed or inline: the text widgets and their editing cores, form's
+text field, terminal, the command picker, the modal systems that ask
+`MenuBack`, and the e2e command headers. There's no consumer-enum
+`extern template` seam, because an archive can't pre-instantiate an enum
+it has never seen.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a

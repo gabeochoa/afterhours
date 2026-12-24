@@ -355,10 +355,8 @@ inline bool init_component(HasUIContext auto &ctx, EntityParent ep_pair,
                         enable_color, debug_name);
 }
 
-template <typename Component, typename... CArgs>
-Component &init_state(Entity &entity,
-                      const std::function<void(Component &)> &cb,
-                      CArgs &&...args) {
+template <typename Component, typename Cb, typename... CArgs>
+Component &init_state(Entity &entity, Cb &&cb, CArgs &&...args) {
   auto &cmp =
       entity.addComponentIfMissing<Component>(std::forward<CArgs>(args)...);
   cb(cmp);

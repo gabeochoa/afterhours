@@ -43,3 +43,8 @@ ui src/lib/ui_menu.cpp
 ui src/lib/ui_profiler.cpp
 ui src/lib/ui_prompt_bar.cpp
 ui src/lib/ui_setting_row.cpp
+ui src/lib/ui_modal.cpp
+ui src/lib/ui_text.cpp
+ui src/lib/ui_virtual_list.cpp
+ui src/lib/ui_toast.cpp
+e2e src/lib/e2e_ui_commands.cpp
