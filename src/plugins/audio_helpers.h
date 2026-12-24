@@ -40,11 +40,6 @@ inline void SetAudioStreamBufferSizeDefault(int size) {
   raylib::SetAudioStreamBufferSizeDefault(size);
 }
 
-// Raylib exposes no Sound playhead, so ours is bookkeeping over the
-// calls below, keyed by the sound's audio buffer -- the one stable
-// identity a Sound value carries (aliases get their own buffer, test
-// doubles with a null buffer are simply not tracked). See
-// sound_playhead.h for what that can and cannot promise.
 inline SoundPlayheads &sound_playheads() {
   static SoundPlayheads playheads;
   return playheads;
@@ -88,8 +83,6 @@ inline void SetSoundVolume(raylib::Sound sound, float volume) {
   raylib::SetSoundVolume(sound, volume);
 }
 inline void UnloadSound(raylib::Sound sound) {
-  // Before raylib frees the buffer the playhead is keyed by: a later
-  // sound allocated at the same address must not inherit this position.
   sound_playheads().forget(sound.stream.buffer);
   raylib::UnloadSound(sound);
 }
@@ -703,9 +696,6 @@ inline void SetSoundPan(SoundType sound, float pan) {
   if (auto *v = audio_detail::find_sound(sound.id))
     v->pan = std::clamp(pan, 0.f, 1.f);
 }
-// The mixer's own playhead, not bookkeeping: Voice::pos is where the
-// next callback will read, so pause freezes it for free and a sound
-// nobody has mixed yet honestly reads zero.
 inline float GetSoundTimeLength(SoundType sound) {
   std::lock_guard<std::mutex> lock(audio_detail::engine().mutex);
   auto *v = audio_detail::find_sound(sound.id);
@@ -1033,7 +1023,6 @@ inline bool IsSoundPlaying(SoundType) { return false; }
 inline void SetSoundVolume(SoundType, float) {}
 inline void SetSoundPitch(SoundType, float) {}
 inline void SetSoundPan(SoundType, float) {}
-// No device, no decoded sound, no playhead: zero rather than a guess.
 inline float GetSoundTimePlayed(SoundType) { return 0.f; }
 inline float GetSoundTimeLength(SoundType) { return 0.f; }
 inline WaveType LoadWave(const char *) { return {}; }

@@ -1,24 +1,5 @@
 #pragma once
 
-// Playhead bookkeeping for a backend that will not say where a sound is.
-//
-// Raylib's Sound has no position query (Music does), so text that syncs to
-// a rendered voice line had to trust accumulated dt, and dt drifts from
-// the audio clock every time a frame hitches, a pause lands mid-frame, or
-// pitch changes. This tracks the calls that move a playhead -- play,
-// pause, resume, stop, pitch -- against a monotonic clock, anchored so a
-// pitch change bends the slope from where the sound is instead of jumping
-// it.
-//
-// It is bookkeeping, and the header says so rather than dressing it as a
-// device query: it knows what our wrappers were asked to do, not when the
-// device's buffer actually reached a speaker, and a direct
-// raylib::PlaySound call bypasses it entirely. Sokol needs none of this;
-// its mixer owns Voice::pos and answers from there.
-//
-// Backend-free on purpose, with the clock injected, so the arithmetic is
-// testable without raylib, a device, or sleeping.
-
 #include <algorithm>
 #include <chrono>
 #include <functional>
@@ -27,6 +8,7 @@
 
 namespace afterhours {
 
+// Bookkeeping, not a device query: direct raylib::PlaySound bypasses it.
 class SoundPlayheads {
  public:
   using Key = const void *;
@@ -39,8 +21,6 @@ class SoundPlayheads {
               .count();
         }}) {}
 
-  // A pitch set before play (the usual order: volume, pan, pitch, play)
-  // belongs to the play that follows, so play keeps it.
   void play(Key key, double length_seconds) {
     if (!key) return;
     Entry &e = entries_[key];
@@ -77,8 +57,6 @@ class SoundPlayheads {
   void set_pitch(Key key, float pitch) {
     if (!key) return;
     Entry &e = entries_[key];
-    // Anchor at the current position first: pitch is a slope, and
-    // changing it must not move where the sound already is.
     e.position = position_of(e);
     e.anchor = clock_();
     e.pitch = std::max(0.01f, pitch);
@@ -86,9 +64,6 @@ class SoundPlayheads {
 
   void forget(Key key) { entries_.erase(key); }
 
-  // Seconds into the sound. A finished sound reads its length (that is
-  // where it stopped, and what a reveal sync wants), a stopped one reads
-  // zero, and a sound these wrappers never played reads zero.
   [[nodiscard]] double position(Key key) const {
     const auto it = entries_.find(key);
     return it == entries_.end() ? 0.0 : position_of(it->second);

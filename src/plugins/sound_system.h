@@ -441,11 +441,6 @@ struct sound_system : developer::Plugin {
 #endif
         }
 
-        // Seconds into a named sound, and its length, so text can sync
-        // to the sound instead of accumulated dt. Ungated on purpose:
-        // the wrappers answer safely on every backend (the sokol mixer's
-        // own playhead, raylib bookkeeping, zero on the stub), and an
-        // unknown name is zero rather than a warning per frame.
         [[nodiscard]] float time_played(const std::string &name) {
             return contains(name) ? ::afterhours::GetSoundTimePlayed(get(name))
                                   : 0.f;

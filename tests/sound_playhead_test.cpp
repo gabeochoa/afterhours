@@ -1,7 +1,3 @@
-// Sound playback position, both halves. The raylib bookkeeping arithmetic
-// runs against a fake clock (no raylib, no device, no sleeping); the
-// sokol variant additionally drives the real mixer callback headless and
-// reads the mixer's own playhead. Nothing here opens an audio device.
 
 #include <afterhours/src/plugins/sound_playhead.h>
 
@@ -49,7 +45,6 @@ int main() {
   now += 0.25;
   near(heads.position(&a), 0.75, "resume continues from the pause");
 
-  // Pitch is a slope: changing it bends from here, it does not jump.
   heads.set_pitch(&a, 2.f);
   near(heads.position(&a), 0.75, "a pitch change moves nothing by itself");
   now += 0.25;
@@ -80,7 +75,6 @@ int main() {
   near(heads.position(nullptr), 0, "a null identity is not tracked");
 
 #ifdef AFTER_HOURS_SOKOL
-  // One second of constant signal at the device rate, mixed by hand.
   WaveType wave;
   wave.frameCount = 44100;
   wave.sampleRate = 44100;
