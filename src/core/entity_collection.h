@@ -21,16 +21,7 @@
 #include "entity.h"
 #include "entity_handle.h"
 
-// Membership, indexes, slots, creation, merge, cleanup, level scopes,
-// sessions and the handle store are defined in entity_collection_impl.h:
-// inline in header-only mode, once in the static library in compiled mode
-// (see docs/compiled_mode.md). What stays is what a frame calls per entity
-// or per widget: slot_for, handle_for, resolve and getEntityForID with its
-// O(1) fast path, the freshness predicates, and the one-line accessors and
-// creation forwards. The index and singleton templates stay because they
-// are templates; the component-id cores under the singleton templates are
-// item 45's, and singleton_entity_if_registered stays with them so that
-// change and this one do not both rewrite that seam.
+// Collection work out of line; per-entity accessors/templates stay.
 
 namespace afterhours {
 

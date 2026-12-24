@@ -1,6 +1,5 @@
 #pragma once
 
-// The two EntityHelper bodies that are a walk rather than a forward.
 
 #include "entity_helper.h"
 

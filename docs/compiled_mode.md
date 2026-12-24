@@ -107,10 +107,7 @@ and flag names. Nothing here compiles a game unit either way.
 
 ### What is in it today
 
-The proof modules that established the mode, and the ECS non-template
-half. Autolayout, drawing, graphics, input, files and theme I/O, JSON and
-settings, audio and capture, `ComponentConfig` and rendering still move
-separately.
+Proof modules plus ECS; the rest move separately.
 
 | Unit | Bodies | Stayed inline |
 |---|---|---|
@@ -120,13 +117,8 @@ separately.
 | `local_time` | `to_local_time`, `local_time_now`, and `<ctime>` with them | weekday and month names |
 | `ecs` | the id free list, `Entity` special members and cleanup, membership and indexes, slots, creation, merge, cleanup, level scopes, sessions, the handle store, demangling, a system's name and lifecycle, and the whole `SystemManager` | `has` and `get`, tags, mutation generations, `slot_for`, `handle_for`, `resolve` and `getEntityForID`, the freshness predicates, `EntityHelper`'s forwards, queries, `System<...>` and `run_system_over` |
 
-All five are `core`. Colour lives under `plugins/` and is core anyway,
-because the drawing helpers call it and a backend-only game should not
-have to build the UI to get a colour. The ECS is one unit rather than four,
-with an impl header per public header: core is never optional, so four
-units would parse the same headers four times for a granularity no game
-can use. Logging is not here: moving it out of the core template path is
-its own change, with its own sink design.
+ECS non-template half is `core`, one unit; templates and frame-path
+accessors stay in headers.
 
 `examples/catalog/utility/compiled_hello` builds hello both ways from one
 source and one config, runs both, and times a clean build against a

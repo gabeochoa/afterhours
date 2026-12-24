@@ -16,10 +16,7 @@
 // Include entity_collection.h first so EntityCollection is fully defined
 #include "entity_collection.h"
 
-// Almost all of EntityHelper is a one-line forward to the default
-// collection, and those stay inline: moving them would add a call to every
-// create and lookup to save a declaration of the same length. The two
-// bodies that walk the entity list are in entity_helper_impl.h.
+// One-line forwards stay; two walks in impl.
 
 namespace afterhours {
 using EntityType = std::shared_ptr<Entity>;

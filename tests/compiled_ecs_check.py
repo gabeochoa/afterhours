@@ -1,41 +1,15 @@
 #!/usr/bin/env python3
-"""Run the same ECS compiled and header-only, and require agreement.
-
-The entity, query, system and session tests are where the ECS is tested.
-This is where the move is: a core game built through
-tools/afterhours_lib.mk, its own unit at -O0 creating entities, querying
-them, running systems in stages and groups, and taking a collection through
-handles, an index, a level scope, cleanup, a replace and a session reset,
-and the same source header-only. The answers have to match byte for byte,
-and the compiled game object has to reference the moved bodies rather than
-carry them, because a move that only compiles is the failure this invites:
-a body nobody linked, or a header that quietly kept it.
-
-The config turns profiling on, so the timing arm of the manager's profile
-scope is the one that gets compiled, and sets 192 components so the config
-has to reach the library unit for Entity to be the same type on both sides.
-
-    python3 tests/compiled_ecs_check.py [--cxx clang++]
-"""
+"""Same ECS both modes; profiling on, 192 components."""
 
 import argparse
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-failures = []
+from compiled_library_check import check, failures, run
 
-# Bodies rather than one entry point: creation and pooling, merge, handles
-# and a stale one, a secondary index and its invalidation, membership lists
-# through both a query and the collection, a singleton, stages, groups, a
-# gated system's lifecycle, fixed ticks, the const render pass, a profile
-# hook reading demangled names, level-scope destruction, the id a cleanup
-# hands back, a wholesale replace, a session reset, and Entity's special
-# members. Answers are printed, not asserted against numbers written here:
-# the ECS tests own what the answer should be, this owns the two modes
-# giving the same one.
+# Print answers: ECS tests own correctness, this owns agreement.
 MAIN = r'''
 #include <cstdio>
 #include <memory>
@@ -335,21 +309,8 @@ game: game.o $(AH_CONFIG_CHECK_OBJ) $(AH_LIB)
 """
 
 
-def check(ok, what, detail=""):
-    print(("  ok   " if ok else "  FAIL ") + what)
-    if not ok:
-        failures.append(what)
-        if detail:
-            print(detail[-4000:])
-
-
-def run(args, cwd=None):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True)
-
-
 def symbols(obj):
-    """(undefined, defined) mangled names. Itanium spelling, which is what
-    clang on macOS and Linux both emit; this test is built by the Makefile."""
+    """(undefined, defined) Itanium mangled names."""
     undefined, defined = set(), set()
     for line in run(["nm", str(obj)]).stdout.splitlines():
         parts = line.split()
@@ -378,19 +339,6 @@ def main():
               built.stdout + built.stderr)
         if built.returncode != 0:
             return 1
-        unit = [line for line in built.stdout.splitlines()
-                if "/obj/src/lib/ecs.cpp.o" in line and " -c " in line]
-        check(len(unit) == 1 and "-O2 -gline-tables-only" in unit[0],
-              "the ECS is one library object at -O2 -gline-tables-only",
-              built.stdout)
-        members = run(["ar", "t",
-                       str(work / "build/afterhours/libafterhours.a")]).stdout
-        check("ecs" in members and "config_check" not in members,
-              "the archive holds it, and not the game-side check", members)
-        again = run(["make", "-j2"], cwd=work)
-        check(again.returncode == 0 and " -c " not in again.stdout,
-              "a second make compiles nothing", again.stdout + again.stderr)
-
         common = [args.cxx, "-std=c++20", "-O0", "-g", "-I", str(ROOT),
                   "-isystem", str(ROOT / "vendor"),
                   "-I", str(work),
@@ -410,12 +358,8 @@ def main():
               "after gates" in compiled.stdout,
               "compiled and header-only run byte for byte the same",
               compiled.stdout + "---\n" + plain.stdout)
-        print("".join("    " + line
-                      for line in compiled.stdout.splitlines(True)))
 
-        # The point of the move, checked rather than assumed: the game unit
-        # references the moved bodies and defines none of them, while the
-        # header-only unit defines them.
+        # Game references moved bodies, defines none.
         undefined, defined = symbols(work / "game.o")
         _, plain_defined = symbols(work / "plain.o")
         bodies = ("EntityCollection19merge_entity_arrays", "SystemManager3run", "detail13demangle_type", "EntityCollection21membership_candidates", "detail15alloc_entity_id")

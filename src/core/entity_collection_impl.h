@@ -1,11 +1,6 @@
 #pragma once
 
-// The collection's work: rebuilding membership lists and secondary
-// indexes, the slot table, pooling and creating entities, merging the
-// temp list, cleanup and retirement, level-scope destruction, session
-// reset, and rebuilding the handle store after a wholesale replace. In the
-// order the header had them, so the library object at -O2 still sees its
-// own helpers above each caller.
+// Header order, so -O2 object sees helpers above callers.
 
 #include "entity_collection.h"
 

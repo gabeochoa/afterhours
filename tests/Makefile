@@ -1065,7 +1065,7 @@ $(OUT)/config_fingerprint_test: config_fingerprint_check.py ../src/config.h ../s
 $(OUT)/compiled_library_test: CXXFLAGS_T += -DAFTERHOURS_REPO_ROOT=\"$(AFTERHOURS_ROOT)\" -DAFTERHOURS_TEST_CXX=\"$(CXX)\"
 $(OUT)/compiled_library_test: compiled_library_check.py ../tools/afterhours_lib.mk ../tools/afterhours_lib_sources.txt
 $(OUT)/compiled_ecs_test: CXXFLAGS_T += -DAFTERHOURS_REPO_ROOT=\"$(AFTERHOURS_ROOT)\" -DAFTERHOURS_TEST_CXX=\"$(CXX)\"
-$(OUT)/compiled_ecs_test: compiled_ecs_check.py ../tools/afterhours_lib.mk ../tools/afterhours_lib_sources.txt ../src/core/entity_impl.h ../src/core/entity_collection_impl.h ../src/core/entity_helper_impl.h ../src/core/system_impl.h
+$(OUT)/compiled_ecs_test: compiled_ecs_check.py ../tools/afterhours_lib.mk ../tools/afterhours_lib_sources.txt ../src/core/entity_impl.h ../src/core/entity_collection_impl.h ../src/core/entity_helper_impl.h ../src/core/system_impl.h compiled_library_check.py
 
 $(OUT)/font_atlas_measure_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"
 $(OUT)/font_prewarm_test: CXXFLAGS_T += -DAFTERHOURS_TEST_FIXTURES=\"$(CURDIR)/fixtures\"

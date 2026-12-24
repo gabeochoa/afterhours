@@ -1,15 +1,6 @@
 #pragma once
 
-// Demangling and the system manager: registration by stage and group, the
-// profile scope, the update and render lists, fixed ticks and run().
-// Registration is startup work and the lists run once a frame, so the small
-// forwards moved with the rest rather than staying as a second copy of the
-// manager in every unit that registered a system.
-//
-// <cxxabi.h>, <typeinfo>, <cstdlib>, <algorithm> and <cmath> are here
-// because only these bodies name them. Whether cxxabi exists is a property
-// of the compiler and standard library, both of which are already
-// fingerprint axes, so AFTER_HOURS_HAS_CXXABI needs no axis of its own.
+// cxxabi presence follows compiler/stdlib fingerprint axes.
 
 #include "system.h"
 

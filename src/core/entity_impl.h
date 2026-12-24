@@ -1,15 +1,6 @@
 #pragma once
 
-// The process-wide id free list and the Entity bodies that are not an
-// accessor. The constructors and destructor are here for what they imply
-// rather than what they say: a component array of AFTER_HOURS_MAX_COMPONENTS
-// unique_ptrs to build and tear down, which every unit that made an Entity
-// was generating. ~Entity is the key function, so the vtable is emitted
-// once too. The free list's mutex and vector were function-local statics in
-// inline functions and still are; in compiled mode there is one of each by
-// construction instead of one vague-linkage copy for the linker to fold,
-// which matters more here than most places, because two free lists would
-// hand the same id out twice.
+// ~Entity is key function; one free list (two would reuse ids).
 
 #include "entity.h"
 

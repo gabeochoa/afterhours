@@ -21,15 +21,7 @@
 #include "entity_helper.h"
 #include "system_timing.h"
 
-// Demangling, a system's name and lifecycle, and the whole SystemManager
-// are defined in system_impl.h: inline in header-only mode, once in the
-// static library in compiled mode (see docs/compiled_mode.md).
-// System<...>, the type lists under it and run_system_over stay here.
-// run_system_over is a template today and de-templating it is item 45's;
-// the manager bodies below instantiate it for SystemBase in the library
-// unit either way, and after item 45 its erased pass is the obvious next
-// body for system_impl.h. The empty virtual defaults stay inline, and so
-// does frame_count(), which is one read of the mouse-edge clock.
+// Manager out of line; System templates/empty defaults stay.
 
 namespace afterhours {
 
@@ -109,8 +101,7 @@ struct filter_components<T, Rest...> {
                                     typename list_prepend<prev, T>::type, prev>;
 };
 namespace detail {
-// typeid hands back a mangled name. Called once per system, off the frame
-// path, and the only reason this subsystem wanted <cxxabi.h> and <typeinfo>.
+// Once per system; only reason for <cxxabi.h>/<typeinfo>.
 std::string demangle_type(const char *mangled);
 } // namespace detail
 

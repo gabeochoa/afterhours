@@ -25,10 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 failures = []
 
-# The proof modules, called for real. A subsystem that moves should add
-# its own line here or in its own test: compiling is not the failure a move
-# invites, an unlinked body is. The ECS has its own check, because a game
-# that runs systems is a different game from this one.
+# Proof modules; ECS has own check.
 MAIN = r'''
 #include <chrono>
 #include <cstdint>

@@ -17,12 +17,7 @@
 #include "entity_handle.h"
 #include "pointer_policy.h"
 
-// The id free list, Entity's special members and its cleanup walk are
-// defined in entity_impl.h: inline in header-only mode, once in the static
-// library in compiled mode (see docs/compiled_mode.md). The component and
-// tag accessors stay here. has() and get() are the frame path and are
-// templates besides, the tag predicates are a bitset test each, and the
-// mutation generations are relaxed atomics a query reads per check.
+// Special members/cleanup out of line; has()/get() frame path stays.
 
 namespace afterhours {
 using TagId = std::uint8_t;
