@@ -50,6 +50,16 @@ struct MotionColor {
       : set(true), has_from(true), from(start), to(end) {}
 };
 
+// A clip inset as five tracks, CSS order. Animating one side is a wipe;
+// animating the feather with it is the soft version.
+struct MotionClip {
+  MotionProp top;
+  MotionProp right;
+  MotionProp bottom;
+  MotionProp left;
+  MotionProp feather;
+};
+
 struct MotionProps {
   MotionProp scale;
   MotionProp scale_x;
@@ -60,6 +70,12 @@ struct MotionProps {
   MotionProp opacity;
   MotionProp corner_radius;
   MotionProp blur;
+  MotionProp skew_x;
+  MotionProp skew_y;
+  MotionProp rotate_x;
+  MotionProp rotate_y;
+  MotionProp perspective;
+  MotionClip clip_inset;
   MotionColor background;
   MotionColor text;
   MotionColor border;
@@ -74,7 +90,17 @@ enum struct MotionProperty : size_t {
   Rotation,
   Opacity,
   CornerRadius,
-  Blur
+  Blur,
+  SkewX,
+  SkewY,
+  RotateX,
+  RotateY,
+  Perspective,
+  ClipTop,
+  ClipRight,
+  ClipBottom,
+  ClipLeft,
+  ClipFeather
 };
 constexpr size_t kMotionProperties = magic_enum::enum_count<MotionProperty>();
 
@@ -131,7 +157,11 @@ inline motion::Mode sanitise_mode(motion::Mode mode, size_t i) {
     case MotionProperty::ScaleX:
     case MotionProperty::ScaleY: sp->rest_delta = 0.001f; break;
       case MotionProperty::Opacity: sp->rest_delta = 0.005f; break;
-      case MotionProperty::Rotation: sp->rest_delta = 0.05f; break;
+      case MotionProperty::Rotation:
+    case MotionProperty::SkewX:
+    case MotionProperty::SkewY:
+    case MotionProperty::RotateX:
+    case MotionProperty::RotateY: sp->rest_delta = 0.05f; break;
       case MotionProperty::Blur: sp->rest_delta = 0.1f; break;
       default: sp->rest_delta = 0.5f; break; // translate / radius, px
       }
@@ -167,6 +197,26 @@ inline const MotionProp &motion_prop(const MotionProps &p, size_t i) {
     return p.corner_radius;
   case MotionProperty::Blur:
     return p.blur;
+  case MotionProperty::SkewX:
+    return p.skew_x;
+  case MotionProperty::SkewY:
+    return p.skew_y;
+  case MotionProperty::RotateX:
+    return p.rotate_x;
+  case MotionProperty::RotateY:
+    return p.rotate_y;
+  case MotionProperty::Perspective:
+    return p.perspective;
+  case MotionProperty::ClipTop:
+    return p.clip_inset.top;
+  case MotionProperty::ClipRight:
+    return p.clip_inset.right;
+  case MotionProperty::ClipBottom:
+    return p.clip_inset.bottom;
+  case MotionProperty::ClipLeft:
+    return p.clip_inset.left;
+  case MotionProperty::ClipFeather:
+    return p.clip_inset.feather;
   case MotionProperty::Opacity:
     break;
   }
@@ -436,6 +486,12 @@ struct MotionValues {
   float opacity = 1.f;
   std::optional<float> corner_radius;
   std::optional<float> blur;
+  float skew_x = 0.f;
+  float skew_y = 0.f;
+  float rotate_x = 0.f;
+  float rotate_y = 0.f;
+  std::optional<float> perspective;
+  std::optional<ui::ClipInset> clip_inset;
   std::optional<ColorType> background;
   std::optional<ColorType> text;
   std::optional<ColorType> border;
@@ -557,6 +613,34 @@ inline MotionValues apply_motion_inputs(MotionInputs in, Entity &entity,
   if (auto it = tracks.floats.find(static_cast<size_t>(MotionProperty::Blur));
       it != tracks.floats.end())
     out.blur = it->second.value();
+  read(MotionProperty::SkewX, out.skew_x, false);
+  read(MotionProperty::SkewY, out.skew_y, false);
+  read(MotionProperty::RotateX, out.rotate_x, false);
+  read(MotionProperty::RotateY, out.rotate_y, false);
+  if (auto it =
+          tracks.floats.find(static_cast<size_t>(MotionProperty::Perspective));
+      it != tracks.floats.end())
+    out.perspective = it->second.value();
+  // One mentioned side makes the whole inset live, with the rest at zero:
+  // a wipe from the left shouldn't need three tracks saying nothing.
+  {
+    ui::ClipInset clip;
+    bool any = false;
+    const auto side = [&](MotionProperty p, float &into) {
+      auto it = tracks.floats.find(static_cast<size_t>(p));
+      if (it != tracks.floats.end()) {
+        any = true;
+        into = it->second.value();
+      }
+    };
+    side(MotionProperty::ClipTop, clip.top);
+    side(MotionProperty::ClipRight, clip.right);
+    side(MotionProperty::ClipBottom, clip.bottom);
+    side(MotionProperty::ClipLeft, clip.left);
+    side(MotionProperty::ClipFeather, clip.feather);
+    if (any)
+      out.clip_inset = clip;
+  }
   return out;
 }
 
@@ -631,7 +715,9 @@ inline MotionExt on_focus(MotionProps props,
                           motion::Mode mode = motion::Spring::snappy(),
                           float delay = 0.f) {
   if (props.scale.set || props.scale_x.set || props.scale_y.set ||
-      props.translate_x.set || props.translate_y.set || props.rotation.set) {
+      props.translate_x.set || props.translate_y.set || props.rotation.set ||
+      props.skew_x.set || props.skew_y.set || props.rotate_x.set ||
+      props.rotate_y.set) {
     warn_once(1, "ui_motion: on_focus transform dropped (focus takes "
                  "background/opacity; use a raw MotionRule to mean it)");
     props.scale = {};
@@ -640,6 +726,10 @@ inline MotionExt on_focus(MotionProps props,
     props.translate_x = {};
     props.translate_y = {};
     props.rotation = {};
+    props.skew_x = {};
+    props.skew_y = {};
+    props.rotate_x = {};
+    props.rotate_y = {};
   }
   return {{MotionTrigger::Focus, props, std::move(mode), delay}};
 }
@@ -801,6 +891,23 @@ inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
   mods.translate_x += mv.translate_x;
   mods.translate_y += mv.translate_y;
   mods.rotation += mv.rotation;
+  mods.skew_x += mv.skew_x;
+  mods.skew_y += mv.skew_y;
+  mods.rotate_x += mv.rotate_x;
+  mods.rotate_y += mv.rotate_y;
+  if (mv.perspective.has_value())
+    mods.perspective = *mv.perspective;
+  if (mv.clip_inset.has_value()) {
+    // Motion insets add to a static one, so a panel can sit clipped and
+    // still wipe further.
+    ui::ClipInset clip = mods.clip_inset.value_or(ui::ClipInset{});
+    clip.top += mv.clip_inset->top;
+    clip.right += mv.clip_inset->right;
+    clip.bottom += mv.clip_inset->bottom;
+    clip.left += mv.clip_inset->left;
+    clip.feather += mv.clip_inset->feather;
+    mods.clip_inset = clip;
+  }
   if (mv.opacity != 1.f)
     entity.addComponentIfMissing<ui::HasOpacity>().value *= mv.opacity;
   if (mv.corner_radius.has_value()) {

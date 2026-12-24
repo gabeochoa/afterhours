@@ -327,6 +327,8 @@ struct RenderPrimitive {
       // Inline rather than arena-held: nine floats fit in the union the
       // text command already sets the size of.
       float m[9];
+      const ClipMask *clips; // arena-held, like gradient stops
+      int clip_count;
     } transform;
 
     struct {
@@ -521,10 +523,14 @@ public:
   // this matrix. The pair carries the entity's layer, so the stable
   // layer sort can't move another widget's draws inside it.
   static RenderPrimitive transform_start(const Transform2D &t, int layer,
-                                         EntityID entity_id = -1) {
+                                         EntityID entity_id = -1,
+                                         const ClipMask *clips = nullptr,
+                                         int clip_count = 0) {
     RenderPrimitive cmd(RenderPrimitiveType::TransformStart, layer, entity_id);
     for (int i = 0; i < 9; ++i)
       cmd.data.transform.m[i] = t.m[i];
+    cmd.data.transform.clips = clips;
+    cmd.data.transform.clip_count = clip_count;
     return cmd;
   }
   static RenderPrimitive transform_end(int layer, EntityID entity_id = -1) {
@@ -992,8 +998,20 @@ public:
     commands_.push_back(RenderPrimitive::blend_end(layer, entity_id));
   }
   void add_transform_start(const Transform2D &t, int layer,
-                           EntityID entity_id = -1) {
-    commands_.push_back(RenderPrimitive::transform_start(t, layer, entity_id));
+                           EntityID entity_id = -1,
+                           std::span<const ClipMask> clips = {}) {
+    ClipMask *copy = nullptr;
+    if (!clips.empty()) {
+      copy = arena_->create_array_uninitialized<ClipMask>(clips.size());
+      if (!copy) {
+        log_arena_exhausted("clip masks", clips.size() * sizeof(ClipMask));
+        clips = {};
+      } else {
+        std::copy(clips.begin(), clips.end(), copy);
+      }
+    }
+    commands_.push_back(RenderPrimitive::transform_start(
+        t, layer, entity_id, copy, static_cast<int>(clips.size())));
   }
   void add_transform_end(int layer, EntityID entity_id = -1) {
     commands_.push_back(RenderPrimitive::transform_end(layer, entity_id));
@@ -1293,7 +1311,11 @@ public:
         Transform2D t;
         for (int k = 0; k < 9; ++k)
           t.m[k] = cmd.data.transform.m[k];
-        push_transform(t);
+        push_transform(
+            t, cmd.data.transform.clip_count > 0
+                   ? std::span<const ClipMask>(cmd.data.transform.clips,
+                                               cmd.data.transform.clip_count)
+                   : std::span<const ClipMask>{});
         i++;
         break;
       }

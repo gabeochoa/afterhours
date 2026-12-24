@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "developer.h"
@@ -48,6 +49,39 @@ struct Transform2D {
     t.m[1] = -s;
     t.m[3] = s;
     t.m[4] = c;
+    return t;
+  }
+  // CSS skewX/skewY, in degrees: x grows with y, y grows with x.
+  static Transform2D skew_deg(float x, float y) {
+    const float k = 3.14159265358979323846f / 180.f;
+    Transform2D t;
+    t.m[1] = std::tan(x * k);
+    t.m[3] = std::tan(y * k);
+    return t;
+  }
+  // A plane turned about the vertical then the horizontal axis, seen
+  // from `distance` pixels away. Distance 0 is the orthographic tilt,
+  // which foreshortens without any convergence -- a card flip wants a
+  // distance, a subtle lean often doesn't.
+  //
+  // Signs match CSS: a positive rotate_y sends the right edge away, a
+  // positive rotate_x sends the top away. There's no backface culling,
+  // so past 90 degrees you see the widget mirrored, which is what a
+  // flip animation crossing the middle needs you to be able to decide
+  // about yourself.
+  static Transform2D perspective_deg(float rotate_x, float rotate_y,
+                                     float distance) {
+    const float k = 3.14159265358979323846f / 180.f;
+    const float ca = std::cos(rotate_x * k), sa = std::sin(rotate_x * k);
+    const float cb = std::cos(rotate_y * k), sb = std::sin(rotate_y * k);
+    Transform2D t;
+    t.m[0] = cb;
+    t.m[3] = sb * sa;
+    t.m[4] = ca;
+    if (distance > 0.f) {
+      t.m[6] = sb * ca / distance;
+      t.m[7] = -sa / distance;
+    }
     return t;
   }
   // The same transform, with `pivot` held still instead of the origin.
@@ -140,6 +174,16 @@ struct Transform2D {
     r.m15 = m[8];
     return r;
   }
+};
+
+// A rectangle the draw is masked to, in the same layout space the draw
+// uses, with an optional soft edge measured inward from that rectangle.
+// Feather inside rather than either side, because a clip that leaked
+// half its feather outside the box it was asked for would be wrong in
+// the one way that matters for a reveal.
+struct ClipMask {
+  RectangleType rect{};
+  float feather = 0.f;
 };
 
 // What push_transform() has stacked, composed. Capture reads it so a

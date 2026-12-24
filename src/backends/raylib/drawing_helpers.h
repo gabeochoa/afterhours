@@ -652,11 +652,127 @@ inline void push_rotation(float centerX, float centerY, float rotation) {
 // Pop rotation transform
 inline void pop_rotation() { raylib::rlPopMatrix(); }
 
-// Push a whole 2D transform. rlgl applies its matrix on the CPU while it
-// batches, which is exact for anything affine and keeps a caller's own
-// shader working underneath it.
-inline void push_transform(const Transform2D &t) {
+// Push a whole 2D transform, with up to four clip masks in layout space.
+//
+// rlgl applies its matrix on the CPU while it batches. That's exact for
+// anything affine and keeps a caller's own shader working underneath, so
+// scale, rotation and skew go that way. It can't do perspective at all:
+// the CPU path drops w instead of dividing by it, which I measured
+// before writing this -- a card turned 60 degrees came out sheared at
+// full width rather than foreshortened. Projective work and clip masks
+// therefore run through a small shader, where the GPU divides and the
+// fragment stage can feather an edge the scissor never could.
+//
+// The cost is honest: that shader replaces a caller's own for as long as
+// it's up, and each push flushes the batch. Affine pushes inside it (a
+// skewed label in a flipped card) still go to the CPU matrix, which
+// composes correctly because the vertices are skewed before the shader
+// projects them.
+namespace detail_transform_shader {
+struct Level {
+  bool shader = false;
+  Transform2D transform;
+  std::vector<ClipMask> clips;
+};
+inline std::vector<Level> &levels() {
+  static std::vector<Level> v;
+  return v;
+}
+inline graphics::ShaderType *program() {
+  static graphics::ShaderType shader = [] {
+    const char *vs = R"(#version 330
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+in vec4 vertexColor;
+uniform mat4 mvp;
+uniform mat4 uiTransform;
+out vec2 fragTexCoord;
+out vec4 fragColor;
+out vec2 fragLocal;
+void main() {
+  fragTexCoord = vertexTexCoord;
+  fragColor = vertexColor;
+  // Interpolated with perspective correction, so this is the exact
+  // layout position of the fragment and not an approximation of it.
+  fragLocal = vertexPosition.xy;
+  vec4 p = uiTransform * vec4(vertexPosition, 1.0);
+  gl_Position = mvp * vec4(p.xy, 0.0, p.w);
+})";
+    const char *fs = R"(#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+in vec2 fragLocal;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+uniform int uiClipCount;
+uniform vec4 uiClip[4];
+uniform float uiFeather[4];
+out vec4 finalColor;
+void main() {
+  vec4 color = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
+  for (int i = 0; i < uiClipCount; i++) {
+    vec2 lo = uiClip[i].xy;
+    vec2 hi = lo + uiClip[i].zw;
+    vec2 d = min(fragLocal - lo, hi - fragLocal);
+    float inside = min(d.x, d.y);
+    float feather = uiFeather[i];
+    color.a *= feather > 0.0 ? clamp(inside / feather, 0.0, 1.0)
+                             : step(0.0, inside);
+  }
+  if (color.a <= 0.0) discard;
+  finalColor = color;
+})";
+    return graphics::load_shader_from_memory_named("afterhours.ui_transform",
+                                                   vs, fs);
+  }();
+  return graphics::is_shader_valid(shader) ? &shader : nullptr;
+}
+inline void apply(const Level &level) {
+  graphics::ShaderType *shader = program();
+  if (!shader)
+    return;
+  graphics::begin_shader_mode(*shader);
+  graphics::set_shader_value_matrix(
+      *shader, graphics::get_shader_location(*shader, "uiTransform"),
+      level.transform.to_matrix());
+  const int count = static_cast<int>(std::min<size_t>(level.clips.size(), 4));
+  graphics::set_shader_value(*shader,
+                             graphics::get_shader_location(*shader, "uiClipCount"),
+                             &count, graphics::SHADER_UNIFORM_INT);
+  if (count > 0) {
+    float rects[16]{};
+    float feathers[4]{};
+    for (int i = 0; i < count; ++i) {
+      rects[i * 4] = level.clips[i].rect.x;
+      rects[i * 4 + 1] = level.clips[i].rect.y;
+      rects[i * 4 + 2] = level.clips[i].rect.width;
+      rects[i * 4 + 3] = level.clips[i].rect.height;
+      feathers[i] = level.clips[i].feather;
+    }
+    graphics::set_shader_value_v(
+        *shader, graphics::get_shader_location(*shader, "uiClip"), rects,
+        graphics::SHADER_UNIFORM_VEC4, count);
+    graphics::set_shader_value_v(
+        *shader, graphics::get_shader_location(*shader, "uiFeather"), feathers,
+        graphics::SHADER_UNIFORM_FLOAT, count);
+  }
+}
+} // namespace detail_transform_shader
+
+inline bool clip_masks_supported() { return true; }
+
+inline void push_transform(const Transform2D &t,
+                           std::span<const ClipMask> clips = {}) {
   detail_transform::push(t);
+  auto &levels = detail_transform_shader::levels();
+  const bool shader =
+      (!t.is_affine() || !clips.empty()) &&
+      detail_transform_shader::program() != nullptr;
+  levels.push_back({shader, t, {clips.begin(), clips.end()}});
+  if (shader) {
+    detail_transform_shader::apply(levels.back());
+    return;
+  }
   raylib::rlPushMatrix();
   const MatrixType m = t.to_matrix();
   const float matf[16] = {m.m0, m.m1, m.m2,  m.m3,  m.m4,  m.m5,
@@ -666,7 +782,23 @@ inline void push_transform(const Transform2D &t) {
 }
 inline void pop_transform() {
   detail_transform::pop();
-  raylib::rlPopMatrix();
+  auto &levels = detail_transform_shader::levels();
+  if (levels.empty())
+    return;
+  const bool shader = levels.back().shader;
+  levels.pop_back();
+  if (!shader) {
+    raylib::rlPopMatrix();
+    return;
+  }
+  graphics::end_shader_mode();
+  // A shader level further out was replaced by this one, so put it back
+  // rather than leaving the rest of that widget unprojected.
+  for (auto it = levels.rbegin(); it != levels.rend(); ++it)
+    if (it->shader) {
+      detail_transform_shader::apply(*it);
+      break;
+    }
 }
 
 // Line drawing primitives

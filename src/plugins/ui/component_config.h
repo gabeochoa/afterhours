@@ -161,6 +161,12 @@ struct ComponentConfig {
   float scale = 1.0f; // Visual scale applied after layout (smooth animations)
   float scale_x = 1.0f; // Per-axis, multiplied by scale
   float scale_y = 1.0f;
+  float skew_x = 0.0f;
+  float skew_y = 0.0f;
+  float rotate_x = 0.0f;
+  float rotate_y = 0.0f;
+  float perspective = 0.0f;
+  std::optional<ClipInset> clip_inset;
   float rotation = 0.0f;
   Size translate_x = pixels(0.0f);
   Size translate_y = pixels(0.0f);
@@ -928,6 +934,48 @@ struct ComponentConfig {
     scale_y = y;
     return *this;
   }
+  /// Lean the whole subtree, in degrees. A speed-lines panel, a tab that
+  /// isn't a rectangle, an italic that includes the box.
+  ComponentConfig &with_skew(float x, float y) {
+    skew_x = x;
+    skew_y = y;
+    return *this;
+  }
+  ComponentConfig &with_skew_x(float deg) {
+    skew_x = deg;
+    return *this;
+  }
+  ComponentConfig &with_skew_y(float deg) {
+    skew_y = deg;
+    return *this;
+  }
+  /// Turn the plane the subtree is painted on. Pair it with
+  /// with_perspective for real convergence; without one it's the
+  /// orthographic tilt, which foreshortens and doesn't converge.
+  ComponentConfig &with_rotate_x(float deg) {
+    rotate_x = deg;
+    return *this;
+  }
+  ComponentConfig &with_rotate_y(float deg) {
+    rotate_y = deg;
+    return *this;
+  }
+  ComponentConfig &with_perspective(float distance) {
+    perspective = distance;
+    return *this;
+  }
+  /// Mask this element and its children to its own box, inset per side,
+  /// with an optional feather measured inward. The reveal a scissor
+  /// can't soften, and it follows the panel through a flip.
+  ComponentConfig &with_clip_inset(ClipInset inset) {
+    clip_inset = inset;
+    return *this;
+  }
+  ComponentConfig &with_clip_inset(float top, float right, float bottom,
+                                   float left, float feather = 0.f) {
+    clip_inset = ClipInset{top, right, bottom, left, feather};
+    return *this;
+  }
   ComponentConfig &with_rotation(float deg) {
     rotation = deg;
     return *this;
@@ -1322,6 +1370,14 @@ struct ComponentConfig {
     text_effects_config = effects;
     return *this;
   }
+  /// Lean the glyphs without leaning the box. Negative is the italic
+  /// direction.
+  ComponentConfig &with_label_skew(float degrees) {
+    TextEffects effects = text_effects_config.value_or(TextEffects{});
+    effects.skew_x = degrees;
+    text_effects_config = effects;
+    return *this;
+  }
 
   TextEffects text_effects() const {
     TextEffects out = text_effects_config.value_or(TextEffects{});
@@ -1565,6 +1621,18 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.scale_x = overrides.scale_x;
     if (overrides.scale_y != 1.0f)
       merged.scale_y = overrides.scale_y;
+    if (overrides.skew_x != 0.0f)
+      merged.skew_x = overrides.skew_x;
+    if (overrides.skew_y != 0.0f)
+      merged.skew_y = overrides.skew_y;
+    if (overrides.rotate_x != 0.0f)
+      merged.rotate_x = overrides.rotate_x;
+    if (overrides.rotate_y != 0.0f)
+      merged.rotate_y = overrides.rotate_y;
+    if (overrides.perspective != 0.0f)
+      merged.perspective = overrides.perspective;
+    if (overrides.clip_inset.has_value())
+      merged.clip_inset = overrides.clip_inset;
     if (overrides.rotation != 0.0f)
       merged.rotation = overrides.rotation;
     if (overrides.translate_x.value != 0.0f)

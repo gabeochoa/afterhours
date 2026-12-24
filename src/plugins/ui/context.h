@@ -972,7 +972,39 @@ static inline WorldTransform resolve_world_transform(const Entity &entity,
 // what makes an ancestor's transform a plain composition rather than a
 // change of basis per level.
 inline bool modifiers_need_matrix(const HasUIModifiers &mods) {
-  return mods.has_scale();
+  return mods.has_scale() || mods.skew_x != 0.f || mods.skew_y != 0.f ||
+         mods.rotate_x != 0.f || mods.rotate_y != 0.f ||
+         mods.clip_inset.has_value();
+}
+
+// Every clip inset in the chain, nearest first, as rectangles in the
+// shared layout space. That's the payoff for keeping one space: an
+// ancestor's mask needs no change of basis to apply to a descendant,
+// even through a flip, because the fragment knows its layout position.
+//
+// Four is what the shader carries. A deeper stack keeps the nearest
+// four and says so, rather than quietly dropping the closest clip,
+// which is the one a reveal is usually animating.
+static inline std::vector<ClipMask> clip_masks(const Entity &entity) {
+  std::vector<ClipMask> out;
+  const Entity *current = &entity;
+  for (int guard = 0; current && guard < 64; ++guard) {
+    if (current->has<HasUIModifiers>() && current->has<UIComponent>())
+      if (const auto &inset = current->get<HasUIModifiers>().clip_inset)
+        out.push_back({inset->apply(current->get<UIComponent>().rect()),
+                       std::max(0.f, inset->feather)});
+    if (!current->has<UIComponent>())
+      break;
+    OptEntity parent =
+        UICollectionHolder::getEntityForID(current->get<UIComponent>().parent);
+    current = parent.valid() ? &parent.asE() : nullptr;
+  }
+  if (out.size() > 4) {
+    warn_once(1, "ui: {} clip insets in one chain, keeping the nearest 4",
+              out.size());
+    out.resize(4);
+  }
+  return out;
 }
 
 static inline std::optional<Transform2D>

@@ -792,7 +792,10 @@ inline void pop_rotation() { sgl_pop_matrix(); }
 
 // Push a whole 2D transform into sokol_gl's modelview, which the GPU
 // applies, so a projective matrix divides by w here as it should.
-inline void push_transform(const Transform2D &t) {
+inline bool clip_masks_supported() { return false; }
+
+inline void push_transform(const Transform2D &t,
+                           std::span<const ClipMask> = {}) {
   detail_transform::push(t);
   sgl_push_matrix();
   const MatrixType m = t.to_matrix();
