@@ -9,6 +9,7 @@
 #include "../../ecs.h"
 #include "../../logging.h"
 #include "../../rect.h"
+#include "../animation/spring.h"
 #include "../autolayout.h"
 #include "../clipboard.h"
 #include "../input_system.h"
@@ -1896,6 +1897,9 @@ inline OptEntity find_drag_tagged(DragTag tag) {
   auto &ui_coll = UICollectionHolder::get().collection;
   return EntityQuery(ui_coll, {.ignore_temp_warning = true})
       .whereHasTag(tag)
+      // A cleaned-up overlay stays in the collection until the next merge,
+      // and reusing it would put the new drag on an entity about to go.
+      .whereLambda([](const Entity &e) { return !e.cleanup; })
       .gen_first();
 }
 
@@ -1977,6 +1981,15 @@ inline void create_or_update_drag_spacer(DragGroupState &state) {
 
   auto &group_cmp = hover_opt.asE().get<UIComponent>();
 
+  // The gap grows along the group's own axis when it opens in a group that
+  // did not have one. Moving inside a group keeps it full size on purpose:
+  // the siblings glide, which is the gap travelling, and a spacer that also
+  // shrank would drag the child midpoints the hover index is read from.
+  const bool row = group_cmp.flex_direction == FlexDirection::Row;
+  const float progress = std::clamp(state.spacer_progress, 0.f, 1.f);
+  const float spacer_w = state.dragged_width * (row ? progress : 1.f);
+  const float spacer_h = state.dragged_height * (row ? 1.f : progress);
+
   // --- Reuse existing spacer or create a new one ---
   auto existing = find_drag_tagged(DragTag::Spacer);
   Entity *spacer_ptr = nullptr;
@@ -1985,8 +1998,8 @@ inline void create_or_update_drag_spacer(DragGroupState &state) {
     auto &spacer_cmp = spacer_ptr->get<UIComponent>();
     spacer_cmp.should_hide = false;
     spacer_cmp.set_parent(hover_opt.asE().id);
-    spacer_cmp.set_desired_width(pixels(state.dragged_width));
-    spacer_cmp.set_desired_height(pixels(state.dragged_height));
+    spacer_cmp.set_desired_width(pixels(spacer_w));
+    spacer_cmp.set_desired_height(pixels(spacer_h));
   } else {
     auto &ui_coll = UICollectionHolder::get().collection;
     Entity &spacer = ui_coll.createEntity();
@@ -1994,8 +2007,8 @@ inline void create_or_update_drag_spacer(DragGroupState &state) {
     spacer.addComponent<UIComponentDebug>("drag_spacer");
     auto &spacer_cmp = spacer.addComponent<UIComponent>(spacer.id);
     spacer_cmp.set_parent(hover_opt.asE().id);
-    spacer_cmp.set_desired_width(pixels(state.dragged_width));
-    spacer_cmp.set_desired_height(pixels(state.dragged_height));
+    spacer_cmp.set_desired_width(pixels(spacer_w));
+    spacer_cmp.set_desired_height(pixels(spacer_h));
     spacer_ptr = &spacer;
   }
 
@@ -2019,6 +2032,55 @@ inline void create_or_update_drag_spacer(DragGroupState &state) {
                             spacer_ptr->id);
 }
 
+// Reduced motion lands transforms, and a drag is all transform, so the
+// composite is skipped whole rather than shortened. The drag itself still
+// works: it is the old instant spacer and preview.
+inline bool drag_motion_on(const DragGroupState &state) {
+  return state.active_motion.has_value() && !motion::is_reduced() &&
+         !motion::is_instant();
+}
+
+// One frame of an analytic spring, re-aimed at whatever the target is now.
+// Carrying position and velocity across a re-aim is what keeps a sibling
+// from snapping when the gap moves again while it is still travelling.
+inline void drag_spring_step(float &x, float &v, float target,
+                             motion::Spring spring, float dt) {
+  if (dt <= 0.f)
+    return;
+  const auto out = motion::spring_solve(spring, {x, v, target}, dt);
+  x = out.x;
+  v = out.v;
+}
+inline float drag_motion_dt(float dt) {
+  // The ceiling motion tracks use, so a hitch does not teleport a drag.
+  return std::clamp(dt, 0.f, 0.1f);
+}
+
+// Pointer velocity over the last 100ms. One frame's delta is mostly polling
+// jitter, and anything older than that is a throw the hand already took back.
+inline Vector2Type drag_pointer_velocity(const DragGroupState &state) {
+  if (state.pointer_samples.size() < 2)
+    return {};
+  const auto &last = state.pointer_samples.back();
+  const DragGroupState::PointerSample *first = &state.pointer_samples.front();
+  for (const auto &s : state.pointer_samples)
+    if (last.t - s.t <= 0.1f) {
+      first = &s;
+      break;
+    }
+  const float span = last.t - first->t;
+  if (span <= 0.001f)
+    return {};
+  Vector2Type v{(last.pos.x - first->pos.x) / span,
+                (last.pos.y - first->pos.y) / span};
+  const float speed = std::sqrt(v.x * v.x + v.y * v.y);
+  if (speed > 2500.f) { // a flick across the screen is not a throw that far
+    v.x *= 2500.f / speed;
+    v.y *= 2500.f / speed;
+  }
+  return v;
+}
+
 template <typename InputAction> struct HandleDragGroupsPreLayout : System<> {
   bool should_iterate() const override { return false; }
 
@@ -2028,10 +2090,15 @@ template <typename InputAction> struct HandleDragGroupsPreLayout : System<> {
   ///   reserves a gap.
   virtual ~HandleDragGroupsPreLayout() {}
 
-  virtual void once(float) override {
+  virtual void once(float dt) override {
     auto *state = EntityHelper::get_singleton_cmp<DragGroupState>();
     if (!state || !state->dragging)
       return;
+    if (drag_motion_on(*state))
+      drag_spring_step(state->spacer_progress, state->spacer_velocity, 1.f,
+                       motion::Spring::smooth(), drag_motion_dt(dt));
+    else
+      state->spacer_progress = 1.f;
 
     // --- Hide the dragged entity ---
     auto dragged_opt = find_drag_tagged(DragTag::DraggedItem);
@@ -2070,10 +2137,18 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     return false;
   }
 
-  void cancel_drag(DragGroupState *state) {
+  void cancel_drag(DragGroupState *state, UIContext<InputAction> *ctx = nullptr) {
     auto dragged_opt = find_drag_tagged(DragTag::DraggedItem);
     if (dragged_opt && dragged_opt.asE().has<UIComponent>())
       dragged_opt.asE().get<UIComponent>().should_hide = false;
+    // Escape springs home like a refused drop, rather than vanishing.
+    if (ctx && drag_motion_on(*state) && find_drag_tagged(DragTag::Overlay)) {
+      begin_settle(state,
+                   {ctx->mouse.pos.x - state->grab_offset_x,
+                    ctx->mouse.pos.y - state->grab_offset_y},
+                   {state->drag_source_rect.x, state->drag_source_rect.y});
+      return;
+    }
     clear_all_drag_tags(state);
   }
 
@@ -2145,18 +2220,269 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
     state->reset_drag();
   }
 
+  void finish_settle(DragGroupState *state) {
+    if (auto item = ui::UICollectionHolder::getEntityForID(state->settle_item);
+        item.has_value() && item.asE().has<HasOpacity>())
+      item.asE().get<HasOpacity>().value = state->settle_item_opacity;
+    cleanup_drag_tagged(DragTag::Overlay);
+    state->settling = false;
+    state->settle_fresh = false;
+    state->settle_item = -1;
+  }
+
+  // Release, refusal and Escape all end here: the item goes back into layout
+  // at once, so the list is honest, and the preview flies to wherever that
+  // turned out to be. The target is read again every frame, which is what
+  // lets the screen reorder, scroll or resize underneath the flight.
+  void begin_settle(DragGroupState *state, Vector2Type from,
+                    Vector2Type target) {
+    auto dragged = find_drag_tagged(DragTag::DraggedItem);
+    auto overlay = find_drag_tagged(DragTag::Overlay);
+    if (!dragged || !overlay) {
+      clear_all_drag_tags(state);
+      return;
+    }
+    EntityID item = dragged.asE().id;
+    float opacity = dragged.asE().has<HasOpacity>()
+                        ? dragged.asE().get<HasOpacity>().value
+                        : 1.f;
+    Vector2Type velocity = drag_pointer_velocity(*state);
+    if (dragged.asE().has<UIComponent>())
+      dragged.asE().get<UIComponent>().should_hide = false;
+    dragged.asE().addComponentIfMissing<HasOpacity>().value = 0.f;
+    state->glides.erase(item);
+    cleanup_drag_tagged(DragTag::Spacer);
+    untag_all(DragTag::DraggedItem);
+    untag_all(DragTag::SourceGroup);
+    untag_all(DragTag::HoverGroup);
+    state->reset_drag();
+    state->settling = true;
+    state->settle_fresh = true;
+    state->settle_item = item;
+    state->settle_pos = from;
+    state->settle_velocity = velocity;
+    state->settle_target = target;
+    state->settle_item_opacity = opacity;
+    if (overlay.asE().has<HasDragPreview>())
+      overlay.asE().get<HasDragPreview>().source_opacity = opacity;
+    if (overlay.asE().has<UIComponent>()) {
+      auto &cmp = overlay.asE().get<UIComponent>();
+      cmp.was_rendered_to_screen = true;
+      cmp.computed_rel[Axis::X] = from.x;
+      cmp.computed_rel[Axis::Y] = from.y;
+    }
+  }
+
+  // Init resets modifiers on a rebuilt frame. On a frame nobody rebuilt, our
+  // offset is still sitting there, so take exactly that back off.
+  void undo_glide_offsets(DragGroupState *state) {
+    for (auto &[id, glide] : state->glides) {
+      if (!glide.has_applied)
+        continue;
+      glide.has_applied = false;
+      auto opt = ui::UICollectionHolder::getEntityForID(id);
+      if (!opt.has_value() || !opt.asE().has<HasUIModifiers>())
+        continue;
+      auto &mods = opt.asE().get<HasUIModifiers>();
+      if (mods.translate_x == glide.expected.x &&
+          mods.translate_y == glide.expected.y) {
+        mods.translate_x -= glide.applied.x;
+        mods.translate_y -= glide.applied.y;
+      }
+    }
+  }
+
+  void update_drag_motion(DragGroupState *state, UIContext<InputAction> *ctx,
+                          float raw_dt) {
+    if (!drag_motion_on(*state)) {
+      if (state->settling)
+        finish_settle(state);
+      state->glides.clear();
+      return;
+    }
+    if (!state->dragging && !state->settling && state->glides.empty())
+      return;
+    const float dt = drag_motion_dt(raw_dt);
+    const DragMotion &motion = *state->active_motion;
+
+    if (state->dragging) {
+      auto hover = find_drag_tagged(DragTag::HoverGroup);
+      if (!hover)
+        state->spacer_group = -1;
+      else if (hover.asE().id != state->spacer_group) {
+        state->spacer_group = hover.asE().id;
+        state->spacer_progress = 0.f;
+        state->spacer_velocity = 0.f;
+      }
+      drag_spring_step(state->lift, state->lift_velocity, motion.lift_scale,
+                       motion::Spring::snappy(), dt);
+      // Lean into the movement, capped: a card thrown sideways tilts, one
+      // placed carefully stays square.
+      const float lean = std::clamp(drag_pointer_velocity(*state).x / 1200.f,
+                                    -1.f, 1.f) *
+                         motion.max_tilt_degrees;
+      drag_spring_step(state->tilt, state->tilt_velocity, lean,
+                       motion::Spring::snappy(), dt);
+      if (auto overlay = find_drag_tagged(DragTag::Overlay);
+          overlay && overlay.asE().has<HasDragPreview>()) {
+        auto &preview = overlay.asE().get<HasDragPreview>();
+        preview.scale = state->lift;
+        preview.rotation = state->tilt;
+        preview.shadow = motion.shadow;
+        preview.source_opacity = -1.f;
+      }
+    }
+
+    if (state->settling) {
+      if (state->settle_fresh) {
+        // Layout still has the item hidden this frame, so its rect means
+        // nothing yet. Show the preview where the pointer left it.
+        state->settle_fresh = false;
+      } else {
+        if (auto item = ui::UICollectionHolder::getEntityForID(state->settle_item);
+            item.has_value() && item.asE().has<UIComponent>() &&
+            !item.asE().get<UIComponent>().should_hide) {
+          const RectangleType drawn = detail::apply_ancestor_transform(
+              item.asE(), item.asE().get<UIComponent>().rect());
+          state->settle_target = {drawn.x, drawn.y};
+          if (item.asE().has<HasOpacity>() &&
+              item.asE().get<HasOpacity>().value > 0.f)
+            state->settle_item_opacity = item.asE().get<HasOpacity>().value;
+        }
+        drag_spring_step(state->settle_pos.x, state->settle_velocity.x,
+                         state->settle_target.x, motion::Spring::smooth(), dt);
+        drag_spring_step(state->settle_pos.y, state->settle_velocity.y,
+                         state->settle_target.y, motion::Spring::smooth(), dt);
+        drag_spring_step(state->lift, state->lift_velocity, 1.f,
+                         motion::Spring::snappy(), dt);
+        drag_spring_step(state->tilt, state->tilt_velocity, 0.f,
+                         motion::Spring::snappy(), dt);
+        const float dx = state->settle_target.x - state->settle_pos.x;
+        const float dy = state->settle_target.y - state->settle_pos.y;
+        const float speed = std::sqrt(state->settle_velocity.x * state->settle_velocity.x +
+                                      state->settle_velocity.y * state->settle_velocity.y);
+        if (dx * dx + dy * dy < 0.25f && speed < 20.f)
+          finish_settle(state);
+      }
+      if (state->settling) {
+        if (auto item = ui::UICollectionHolder::getEntityForID(state->settle_item);
+            item.has_value())
+          item.asE().addComponentIfMissing<HasOpacity>().value = 0.f;
+        if (auto overlay = find_drag_tagged(DragTag::Overlay)) {
+          if (overlay.asE().has<UIComponent>()) {
+            auto &cmp = overlay.asE().get<UIComponent>();
+            cmp.was_rendered_to_screen = true;
+            cmp.computed_rel[Axis::X] = state->settle_pos.x;
+            cmp.computed_rel[Axis::Y] = state->settle_pos.y;
+          }
+          if (overlay.asE().has<HasDragPreview>()) {
+            auto &preview = overlay.asE().get<HasDragPreview>();
+            preview.scale = state->lift;
+            preview.rotation = state->tilt;
+            preview.shadow = motion.shadow;
+            preview.source_opacity = state->settle_item_opacity;
+          }
+          ctx->queue_render(RenderInfo{overlay.asE().id, 1000});
+        } else {
+          finish_settle(state);
+        }
+      }
+    }
+
+    // Siblings. This is drag-local FLIP: layout is the target every frame
+    // and a modifier carries the difference, so children, clips and hit
+    // tests all follow the painted card.
+    EntityID excluded = state->settle_item;
+    if (auto dragged = find_drag_tagged(DragTag::DraggedItem))
+      excluded = dragged.asE().id;
+    if (state->dragging || state->settling) {
+      auto &ui_coll = UICollectionHolder::get().collection;
+      auto groups = EntityQuery(ui_coll, {.ignore_temp_warning = true})
+                        .whereHasTag(DragTag::Group)
+                        .whereHasComponent<UIComponent>()
+                        .gen();
+      for (Entity &group : groups)
+        for (EntityID id : group.get<UIComponent>().children) {
+          if (id == excluded || state->glides.contains(id))
+            continue;
+          auto opt = ui::UICollectionHolder::getEntityForID(id);
+          if (!opt.has_value() || !opt.asE().has<UIComponent>() ||
+              opt.asE().hasTag(DragTag::Spacer) ||
+              opt.asE().get<UIComponent>().should_hide)
+            continue;
+          const RectangleType r = opt.asE().get<UIComponent>().rect();
+          state->glides[id] = DragGroupState::Glide{{r.x, r.y}, {}, {}, {}, false};
+        }
+    }
+    bool all_home = true;
+    for (auto it = state->glides.begin(); it != state->glides.end();) {
+      auto opt = ui::UICollectionHolder::getEntityForID(it->first);
+      if (!opt.has_value() || !opt.asE().has<UIComponent>() ||
+          opt.asE().get<UIComponent>().should_hide || it->first == excluded) {
+        it = state->glides.erase(it);
+        continue;
+      }
+      const RectangleType r = opt.asE().get<UIComponent>().rect();
+      auto &glide = it->second;
+      drag_spring_step(glide.visual.x, glide.velocity.x, r.x,
+                       motion::Spring::smooth(), dt);
+      drag_spring_step(glide.visual.y, glide.velocity.y, r.y,
+                       motion::Spring::smooth(), dt);
+      Vector2Type offset{glide.visual.x - r.x, glide.visual.y - r.y};
+      if (std::abs(offset.x) < 0.5f && std::abs(offset.y) < 0.5f &&
+          std::abs(glide.velocity.x) < 10.f && std::abs(glide.velocity.y) < 10.f) {
+        glide.visual = {r.x, r.y};
+        glide.velocity = {};
+        offset = {};
+      } else {
+        all_home = false;
+      }
+      if (offset.x != 0.f || offset.y != 0.f) {
+        auto &mods = opt.asE().addComponentIfMissing<HasUIModifiers>();
+        mods.translate_x += offset.x;
+        mods.translate_y += offset.y;
+        glide.applied = offset;
+        glide.expected = {mods.translate_x, mods.translate_y};
+        glide.has_applied = true;
+      }
+      ++it;
+    }
+    if (!state->dragging && !state->settling && all_home)
+      state->glides.clear();
+  }
+
   virtual void once(float dt) override {
     auto *state = EntityHelper::get_singleton_cmp<DragGroupState>();
     if (!state)
       return;
-
     auto *ctx = EntityHelper::get_singleton_cmp<UIContext<InputAction>>();
     if (!ctx)
       return;
+    // The motion tail runs on every frame the pointer handler returns early
+    // from, which is most of a settle.
+    state->drag_clock += std::max(dt, 0.f);
+    undo_glide_offsets(state);
+    if (ctx->mouse.just_pressed) {
+      state->pointer_samples.clear();
+      if (state->settling)
+        finish_settle(state); // a new press owns the screen now
+    }
+    if (ctx->mouse.left_down || state->dragging) {
+      state->pointer_samples.push_back(
+          {{ctx->mouse.pos.x, ctx->mouse.pos.y}, state->drag_clock});
+      std::erase_if(state->pointer_samples, [&](const auto &s) {
+        return state->drag_clock - s.t > 0.25f;
+      });
+    }
+    handle_pointer(state, ctx, dt);
+    update_drag_motion(state, ctx, dt);
+  }
 
+  void handle_pointer(DragGroupState *state, UIContext<InputAction> *ctx,
+                      float dt) {
     if ((state->dragging || state->armed) && cancel_requested(*ctx)) {
       if (state->dragging)
-        cancel_drag(state);
+        cancel_drag(state, ctx);
       else
         state->reset_drag();
       return;
@@ -2199,6 +2525,14 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
         group_opt.asE().enableTag(DragTag::SourceGroup);
         group_opt.asE().enableTag(DragTag::HoverGroup);
         child_opt.asE().get<UIComponent>().should_hide = true;
+        state->lift = 1.f;
+        state->lift_velocity = 0.f;
+        state->tilt = 0.f;
+        state->tilt_velocity = 0.f;
+        state->spacer_progress = 1.f;
+        state->spacer_velocity = 0.f;
+        state->spacer_group = group_opt.asE().id;
+        state->glides.erase(child_opt.asE().id);
       } else {
         if (!ctx->mouse.just_pressed)
           return;
@@ -2233,6 +2567,9 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
               state->grab_offset_x = ctx->mouse.pos.x - drawn.x;
               state->grab_offset_y = ctx->mouse.pos.y - drawn.y;
               state->drag_source_rect = drawn;
+              state->active_motion = group.has<HasDragGroup>()
+                                         ? group.get<HasDragGroup>().motion
+                                         : std::nullopt;
               break;
             }
           }
@@ -2270,6 +2607,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
             .source_rect = state->drag_source_rect,
             .release_rect = release_rect,
             .target_rect = state->drag_source_rect,
+            .release_velocity = drag_pointer_velocity(*state),
         });
       } else if (source_opt && hover_opt && !state->drop_blocked) {
         EntityID source_id = source_opt.asE().id;
@@ -2286,6 +2624,7 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
               .source_rect = state->drag_source_rect,
               .release_rect = release_rect,
               .target_rect = target_rect,
+              .release_velocity = drag_pointer_velocity(*state),
           });
         }
       }
@@ -2296,6 +2635,17 @@ template <typename InputAction> struct HandleDragGroupsPostLayout : System<> {
         dragged_opt.asE().get<UIComponent>().should_hide = false;
       }
 
+      // The preview flies into the gap, or home when the drop was refused.
+      // A drag-out ends it here instead: what happens next is the screen's
+      // (a floating panel, usually), and flying home would contradict it.
+      if (drag_motion_on(*state) && !state->pointer_outside &&
+          find_drag_tagged(DragTag::Overlay)) {
+        const RectangleType landing =
+            state->drop_blocked ? state->drag_source_rect : target_rect;
+        begin_settle(state, {release_rect.x, release_rect.y},
+                     {landing.x, landing.y});
+        return;
+      }
       clear_all_drag_tags(state);
       return;
     }

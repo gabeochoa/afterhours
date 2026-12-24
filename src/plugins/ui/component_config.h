@@ -91,6 +91,8 @@ struct ComponentConfig {
   std::string drag_group_id;
   // Unset takes drops from every group; see HasDragGroup.
   std::optional<std::vector<std::string>> drag_accept_from;
+  std::optional<DragMotion> drag_motion;
+  bool draggable_tabs = false; // tab_container only
 
   // Per-component scaling mode override.
   // If set, overrides the screen/app-level scaling mode for this component.
@@ -1054,6 +1056,28 @@ struct ComponentConfig {
     return *this;
   }
 
+  /// Animate drags that start in this group: the preview lifts and leans,
+  /// siblings glide, and the drop flies into place with the throw in it.
+  /// Off unless asked, and skipped whole under reduced or instant motion,
+  /// so no existing caller moves a pixel. Give each draggable child a
+  /// mk_item(parent, item_key) rather than its index, or the flying preview
+  /// will be whatever the reorder moved into that index, and a card dropped
+  /// in another group will not even be the same entity.
+  ComponentConfig &with_drag_motion(DragMotion motion = {}) {
+    drag_motion = motion;
+    draggable_children = true;
+    return *this;
+  }
+
+  /// tab_container: tabs drag to reorder, and out of the strip. Reorders
+  /// arrive in DragGroupState::events and a release outside the strip in
+  /// drag_outs, which is where a workspace floats the panel. A strip takes
+  /// only its own tabs unless with_drag_accept_from says otherwise.
+  ComponentConfig &with_draggable_tabs(bool enabled = true) {
+    draggable_tabs = enabled;
+    return *this;
+  }
+
   /// Override the scaling mode for this specific component.
   /// Proportional: pixels() = fixed hardware pixels (ignores ui_scale).
   /// Adaptive: pixels() = logical pixels * ui_scale (web-like zoom).
@@ -1625,6 +1649,10 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.drag_group_id = overrides.drag_group_id;
     if (overrides.drag_accept_from.has_value())
       merged.drag_accept_from = overrides.drag_accept_from;
+    if (overrides.drag_motion.has_value())
+      merged.drag_motion = overrides.drag_motion;
+    if (overrides.draggable_tabs)
+      merged.draggable_tabs = true;
     if (overrides.scaling_mode.has_value())
       merged.scaling_mode = overrides.scaling_mode;
     if (overrides.overflow_x != Overflow::Visible)
