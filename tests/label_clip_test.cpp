@@ -90,11 +90,6 @@ TEST(label_clip_restores_the_ancestor_clip) {
   CHECK(end_at > restore_at);
 }
 
-// A line that partly fits is clipped, not dropped. This test used to assert
-// the opposite -- every drawn line wholly inside the box -- which is how a
-// label sized tighter than its face came to draw its bubble and none of its
-// text: the scissor installed by the same change would have shown the line
-// with a pixel or two shaved, and the drop showed nothing and said nothing.
 TEST(wrapped_lines_that_partly_fit_are_clipped_not_dropped) {
   ImmTestHarness h;
   auto box = div(h.context(), mk(h.root(), 0),
@@ -116,8 +111,6 @@ TEST(wrapped_lines_that_partly_fit_are_clipped_not_dropped) {
       last_text_at = i;
     }
   }
-  // Two 18px lines in a 28px box: the second starts inside it and ends past
-  // it, so it draws, under the scissor that clips it.
   CHECK(texts.size() == 2);
   if (texts.size() != 2)
     return;
@@ -127,16 +120,18 @@ TEST(wrapped_lines_that_partly_fit_are_clipped_not_dropped) {
   CHECK(scissor_at >= 0 && scissor_at < last_text_at);
 }
 
-namespace {
-
 struct Painted {
   std::vector<std::string> lines;
   bool truncated = false;
 };
 
-// One label, either renderer, at the arithmetic the harness measures with:
-// a line is as tall as its font size.
-Painted paint(bool batched, ComponentConfig config) {
+// The harness measures a line as tall as its font size.
+static ComponentConfig label_box(float height, float font_size) {
+  return positioned(10, 10, 220, height)
+      .with_font(UIComponent::DEFAULT_FONT, pixels(font_size));
+}
+
+static Painted paint(bool batched, ComponentConfig config) {
   ImmTestHarness h;
   auto box = div(h.context(), mk(h.root(), 0), config);
   if (batched)
@@ -150,76 +145,49 @@ Painted paint(bool batched, ComponentConfig config) {
   return out;
 }
 
-} // namespace
-
-// The gap's own geometry. A paragraph sized to its own pitch with a 5px text
-// inset leaves a 6px box for one 13px line and 22px for two, and every
-// styled label takes the runs loop whether it has one line or many.
 TEST(a_styled_line_taller_than_its_box_still_draws_in_both_renderers) {
   for (const bool batched : {false, true}) {
     const Painted one = paint(
-        batched, positioned(10, 10, 220, 6)
-                     .with_styled_label({TextSpan{"the only line",
-                                                  Color{255, 255, 255, 255}}})
-                     .with_font(UIComponent::DEFAULT_FONT, pixels(13)));
-    CHECK(one.lines.size() == 1);
-    CHECK(!one.lines.empty() && one.lines[0] == "the only line");
+        batched, label_box(6, 13).with_styled_label(
+                     {TextSpan{"the only line", Color{255, 255, 255, 255}}}));
+    CHECK(one.lines == std::vector<std::string>{"the only line"});
     CHECK(one.truncated);
 
-    const Painted two = paint(
-        batched,
-        positioned(10, 10, 220, 22)
-            .with_styled_label(
-                {TextSpan{"first\n", Color{255, 255, 255, 255}},
-                 TextSpan{"second", Color{200, 200, 200, 255}}})
-            .with_font(UIComponent::DEFAULT_FONT, pixels(13)));
-    CHECK(two.lines.size() == 2);
+    const Painted two =
+        paint(batched,
+              label_box(22, 13).with_styled_label(
+                  {TextSpan{"first\n", Color{255, 255, 255, 255}},
+                   TextSpan{"second", Color{200, 200, 200, 255}}}));
     CHECK(two.lines.size() == 2 && two.lines[1] == "second");
   }
 }
 
-// Only a top past the box has nothing to show, and that line is still not
-// paid for. A box exactly one line tall is the edge: the next line starts
-// where the box ends.
 TEST(a_line_whose_top_is_past_the_box_is_the_one_dropped) {
   for (const bool batched : {false, true}) {
-    const Painted painted = paint(
-        batched, positioned(10, 10, 220, 28)
-                     .with_label("one\ntwo\nthree\nfour")
-                     .with_font(UIComponent::DEFAULT_FONT, pixels(18)));
-    CHECK(painted.lines.size() == 2);
-    CHECK(painted.lines.size() == 2 && painted.lines[0] == "one" &&
-          painted.lines[1] == "two");
+    const Painted painted =
+        paint(batched, label_box(28, 18).with_label("one\ntwo\nthree\nfour"));
+    CHECK(painted.lines == (std::vector<std::string>{"one", "two"}));
     CHECK(painted.truncated);
 
-    const Painted exact = paint(
-        batched, positioned(10, 10, 220, 18)
-                     .with_label("one\ntwo")
-                     .with_font(UIComponent::DEFAULT_FONT, pixels(18)));
+    const Painted exact =
+        paint(batched, label_box(18, 18).with_label("one\ntwo"));
     CHECK(exact.lines.size() == 1);
 
-    // And a block that fits is untouched, truncation included.
-    const Painted fits = paint(
-        batched, positioned(10, 10, 220, 36)
-                     .with_label("one\ntwo")
-                     .with_font(UIComponent::DEFAULT_FONT, pixels(18)));
+    const Painted fits =
+        paint(batched, label_box(36, 18).with_label("one\ntwo"));
     CHECK(fits.lines.size() == 2);
     CHECK(!fits.truncated);
   }
 }
 
-// A caller who pinned the pitch has said what a line is. A row tighter than
-// the face draws every row that starts in the box, rather than failing a fit
-// check against a height it never asked for.
 TEST(a_pinned_pitch_tighter_than_the_face_draws_its_rows) {
   for (const bool batched : {false, true}) {
     const Painted painted = paint(
-        batched, positioned(10, 10, 220, 20)
-                     .with_styled_label(
-                         {TextSpan{"one\ntwo\nthree",
-                                   Color{255, 255, 255, 255}}})
-                     .with_font(UIComponent::DEFAULT_FONT, pixels(18))
-                     .with_line_height(pixels(12)));
+        batched,
+        label_box(20, 18)
+            .with_styled_label(
+                {TextSpan{"one\ntwo\nthree", Color{255, 255, 255, 255}}})
+            .with_line_height(pixels(12)));
     CHECK(painted.lines.size() == 2);
   }
 }

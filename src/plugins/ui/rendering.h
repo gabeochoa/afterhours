@@ -1343,12 +1343,7 @@ static inline bool draw_text_in_rect(
       float y = rect.y + std::max(0.f, (rect.height - total_h) * 0.5f);
       bool truncated = !parent->text_fits;
       for (const auto &ln : lines) {
-        // A line that partly fits is drawn and left to the own-box scissor,
-        // which is what a clip is. Dropping it whole meant a label sized
-        // tighter than its face's line height -- a paragraph at its own
-        // pitch, a heading, a caption -- drew its bubble and none of its
-        // text, and reported nothing. Only a line whose top is past the box
-        // has nothing to show.
+        // Draw a line that partly fits; the own-box scissor clips it.
         if (y < rect.y + rect.height) {
           truncated = truncated || y + line_h > rect.y + rect.height + 0.5f;
           RectangleType line_rect{rect.x, y, rect.width, line_h};
@@ -1523,9 +1518,6 @@ static inline bool draw_runs_in_rect(
       y += line_h; // blank line from a "\n\n"
       continue;
     }
-    // Partly fitting lines draw and the scissor clips them, as in the plain
-    // path above. Every styled label comes through here, one line or many, so
-    // this is the loop that emptied a one-line paragraph.
     if (y >= rect.y + rect.height) {
       truncated = true;
       y += line_h;
@@ -3220,9 +3212,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                   y += line_h; // blank line from a "\n\n"
                   continue;
                 }
-                // Partly fitting lines draw and the scissor clips them, as
-                // in both immediate loops; only a top past the box is
-                // dropped. Truncation was already answered for the label.
                 if (y >= label_rect.y + label_rect.height) {
                   y += line_h;
                   continue;
