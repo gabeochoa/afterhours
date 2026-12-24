@@ -1402,10 +1402,6 @@ struct HandleSelectableText : SystemWithUIContext<ui::HasSelectableText> {
     if (label.label.empty())
       return;
 
-    // The layout the renderers draw, not a plainer one kept here. This
-    // header couldn't see the renderer's arithmetic before, so a drag
-    // measured the label at its configured size in one face while the
-    // screen showed it auto-fitted, ellipsised or bold in places.
     FontManager fallback;
     FontManager *fonts = EntityHelper::get_singleton_cmp<FontManager>();
     if (!fonts) {

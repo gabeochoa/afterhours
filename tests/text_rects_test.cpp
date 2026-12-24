@@ -1,18 +1,3 @@
-// text_rects_test.cpp
-// Where a byte range of a label landed (hanabi #51).
-//
-// The claim worth testing isn't any particular coordinate -- it's that
-// the rects, the glyphs and the selection band are one layout. So most
-// cases here render the label for real in both renderers and pin the
-// rects to what was drawn: the band the renderer painted for the same
-// range, and the origins of the runs the range starts and ends in. A
-// second layout implementation would pass arithmetic restated from
-// itself and fail these.
-//
-// The recording backend measures half the font size a byte, which is why
-// the grapheme and letter-spacing cases install their own measure: they
-// need a face that knows a glyph from a byte.
-
 #include "ui_test_harness.h"
 
 #include <cmath>
@@ -40,8 +25,7 @@ void check_rect(const RectangleType &got, const RectangleType &want) {
   check_near(got.height, want.height, "rect height");
 }
 
-// A face that charges a glyph, not a byte, and charges the spacing
-// between glyphs the way a real backend does.
+// The recording backend charges a byte; these cases need a glyph face.
 void install_glyph_measure() {
 #ifdef AFTER_HOURS_BACKEND_NONE
   set_measure_text_fn([](const char *text, float size, float spacing) {
@@ -111,8 +95,6 @@ Scene run(ComponentConfig cfg, size_t begin, size_t end, bool batched,
       continue;
     if (call.op == "text")
       out.texts.push_back(call);
-    // The batched executor paints a plain rectangle through the rounded
-    // primitive at zero roundness, so the colour is the identifier.
     if ((call.op == "rectangle" || call.op == "rectangle_rounded") &&
         call.color.r == 70 && call.color.g == 130 && call.color.b == 220)
       out.bands.push_back(call);
@@ -120,8 +102,6 @@ Scene run(ComponentConfig cfg, size_t begin, size_t end, bool batched,
   return out;
 }
 
-// The band the renderer painted for a range is the rects for that range,
-// and both renderers draw the same runs in the same places.
 Scene check_agreement(ComponentConfig cfg, size_t begin, size_t end,
                       bool glyph_measure = false) {
   Scene imm = run(cfg, begin, end, false, true, glyph_measure);
@@ -159,9 +139,6 @@ const DrawCall *drawn(const Scene &s, const std::string &text) {
 } // namespace
 
 TEST(a_styled_phrase_split_across_a_wrap_answers_with_both_lines) {
-  // 16 bytes fit the 160px between the insets, so the break falls inside
-  // "gamma delta" and eats the space between them. That phrase is the
-  // case hanabi couldn't paint at any scroll position.
   const std::string text = "alpha beta gamma delta epsilon";
   auto cfg = label_box(180, 90)
                  .with_styled_label({
@@ -180,18 +157,14 @@ TEST(a_styled_phrase_split_across_a_wrap_answers_with_both_lines) {
   CHECK(bold != nullptr && second != nullptr);
   if (s.rects.size() != 2 || !bold || !second)
     return;
-  // Halfway into the bold run the renderer actually drew, then from the
-  // first glyph of the next line.
   check_near(s.rects[0].x, bold->rect.x + 50.f, "band starts inside the run");
   check_near(s.rects[0].width, 50.f, "five bytes of the first line");
   check_near(s.rects[1].x, second->rect.x, "band resumes at the line");
   check_near(s.rects[1].width, 50.f, "five bytes of the second");
-  // A line box tall, with the glyphs centred in the pinned row.
   check_near(s.rects[0].height, 30.f, "pinned line height");
   check_near(bold->rect.y, s.rects[0].y + 5.f, "glyphs centred in the row");
   check_near(s.rects[1].y - s.rects[0].y, 30.f, "rows stack at the pin");
 
-  // The space the break consumed belongs to neither line.
   CHECK(run(cfg, begin + 5, begin + 6, false).rects.empty());
 }
 
@@ -228,9 +201,6 @@ TEST(alignment_inset_and_offset_are_the_renderers) {
                  "the range starts six glyphs into what was drawn");
   }
 
-  // An over-wide right-aligned line keeps its right edge. The batched
-  // executor used to clamp it to the inset, so flipping use_batched
-  // showed the start of the line instead of its end.
   Scene wide = check_agreement(label_box(120, 60)
                                    .with_label("alpha beta gamma delta")
                                    .with_alignment(TextAlignment::Right),
@@ -282,13 +252,10 @@ TEST(an_ellipsis_gives_the_cut_bytes_no_rect) {
   CHECK(!all.texts.empty());
   if (all.rects.size() != 1 || all.texts.empty())
     return;
-  // Centred by what was drawn, not by the string that didn't fit.
   check_near(all.rects[0].x, all.texts.front().rect.x,
              "band starts at the first glyph");
   const std::string &last = all.texts.back().text;
   CHECK(last.size() >= 3 && last.substr(last.size() - 3) == "...");
-  // The dots belong to no byte, so the band stops three glyphs short of
-  // the end of the run that carries them.
   const float drawn_end = all.texts.back().rect.x +
                           static_cast<float>(last.size()) * 10.f;
   check_near(all.rects[0].x + all.rects[0].width, drawn_end - 30.f,
@@ -305,7 +272,6 @@ TEST(boundaries_clamp_and_take_the_whole_grapheme) {
   auto cfg = label_box(240, 60).with_label(text);
   Scene whole = run(cfg, 0, text.size(), false, false, true);
   CHECK(whole.rects.size() == 1);
-  // Inside the emoji's four bytes, in and out.
   Scene emoji = run(cfg, 4, 6, false, false, true);
   CHECK(emoji.rects.size() == 1);
   if (whole.rects.size() == 1 && emoji.rects.size() == 1) {
@@ -467,8 +433,6 @@ TEST(a_drag_lands_on_the_bytes_it_looks_like_it_lands_on) {
   FontManager &fonts = *h.render_font();
   fonts.load_font(std::string(UIComponent::DEFAULT_FONT) + "@bold",
                   get_default_font());
-  // Aim at the middle of the rects the public call gives for the phrase,
-  // which is the only honest way to state where the pointer is.
   const size_t begin = text.find("gamma");
   const auto rects = text_rects(ent, begin, begin + 11, fonts, ctx.theme, 600.f);
   CHECK(rects.size() == 2);

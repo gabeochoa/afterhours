@@ -76,11 +76,7 @@ struct WrappedLine {
   float width = 0.f;
 };
 
-// Wrapped runs and where each line came from. The ranges are the half a
-// caller mapping bytes back to the screen cannot do without: a soft break
-// consumes the whitespace it broke at, so the lines alone do not add up to
-// the source and every app that needed the mapping was reconstructing it
-// with ordered substring searches.
+// Ranges matter: a soft break consumes whitespace the lines don't add up to.
 struct WrappedRuns {
   std::vector<TextRunLine> lines;
   std::vector<WrappedLine> ranges;
@@ -169,9 +165,7 @@ inline std::uint64_t key_for(const std::vector<TextSpan> &runs,
                             horizontal_scale, h);
 }
 
-// A plain label is the one-run case, and this is that key without first
-// copying the whole label into a span to ask. The render path asks every
-// frame, so the copy would cost more than the memo saves.
+// The one-run key without copying the label into a span every frame.
 inline std::uint64_t key_for_text(std::string_view text, Color color,
                                   float max_width, float font_size,
                                   float spacing, const std::string &font_name,
@@ -390,9 +384,7 @@ wrap_runs_to_width(const std::vector<TextSpan> &runs, float max_width,
   return wrap_runs_to_width_ex(runs, max_width, measure, em_px).lines;
 }
 
-// Ellipsised runs, plus how many source bytes survived. The tail is not
-// source text, and a caller painting a byte range has to know where the
-// real bytes stop or the band runs on under the dots.
+// keep is where real source bytes stop; the dots belong to none.
 struct EllipsizedRuns {
   std::vector<TextSpan> runs;
   size_t keep = 0;

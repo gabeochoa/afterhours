@@ -738,12 +738,11 @@ resolved_text_origin(const Entity &entity,
   const UIComponent &cmp = entity.get<UIComponent>();
   const detail::LabelScreenBox where =
       detail::label_screen_box(entity, cmp, theme.ui_scale);
-  // The layout borrows the active face for the length of one question
-  // and puts it back, which is why a const manager can still answer.
+  // The layout only borrows the active face and restores it, hence the cast.
   const detail::LabelLayout layout = detail::layout_entity_label(
       entity, const_cast<ui::FontManager &>(fm), theme, screen_height,
       where.draw_rect, Color{}, hasLabel.effects(), false);
-  Vector2Type origin{layout.positioned.rect.x, layout.positioned.rect.y};
+  Vector2Type origin = layout.origin;
   for (const detail::LaidOutLine &line : layout.lines) {
     if (line.drawn && !line.runs.empty()) {
       origin = line.runs.front().glyph;
@@ -779,11 +778,6 @@ void render_checkbox_mark(RectangleType rect, const HasLabel &style,
   draw(joint, end, size / 11.f, color);
 }
 
-// Selection is a byte range like any other, so it paints the rects the
-// label's own layout gives that range. It kept a plain-text cache of its
-// own before, which put the band in the wrong place under a bold run, an
-// ellipsis or an auto-fitted size -- exactly the labels where a caller
-// could least afford to guess.
 template <typename InputAction, typename DrawRect>
 inline void paint_label_text_selection(UIContext<InputAction> &context,
                                        Entity &entity,
@@ -799,94 +793,83 @@ inline void paint_label_text_selection(UIContext<InputAction> &context,
 
 namespace detail {
 
-// The immediate sink for a laid-out label. Every run already knows its
-// face and where its glyphs start, so nothing here measures or aligns.
+template <typename Fn>
+inline void for_each_drawn_run(const LabelLayout &layout, Fn &&fn) {
+  for (const LaidOutLine &line : layout.lines)
+    if (line.drawn)
+      for (const LaidOutRun &run : line.runs)
+        if (run.object() || !run.text.empty())
+          fn(run);
+}
+
+// Dest is the bottom-right, because the origin passed along is the size.
+inline RectangleType inline_object_dest(const LabelLayout &layout,
+                                        const LaidOutRun &run) {
+  return {run.rect.x + run.rect.width,
+          run.rect.y + (layout.line_height + layout.font_size) * 0.5f,
+          run.rect.width, layout.font_size};
+}
+
 inline void draw_label_layout(FontManager &fonts, const LabelLayout &layout,
                               const std::optional<TextStroke> &stroke,
                               float rotation, float rot_center_x,
                               float rot_center_y, bool register_runs = false) {
-  const float center_x = rot_center_x != 0.f || rot_center_y != 0.f
-                             ? rot_center_x
-                             : layout.box.x + layout.box.width * 0.5f;
-  const float center_y = rot_center_x != 0.f || rot_center_y != 0.f
-                             ? rot_center_y
-                             : layout.box.y + layout.box.height * 0.5f;
-  for (const LaidOutLine &line : layout.lines) {
-    if (!line.drawn)
-      continue;
-    for (const LaidOutRun &run : line.runs) {
-      if (run.object()) {
-        if (const auto tex = inline_object_texture(*run.span->object))
-          // position_texture's convention: dest is the bottom-right,
-          // because the origin passed along is the whole size.
-          texture_manager::draw_texture_pro(
-              tex->texture, tex->source,
-              {run.rect.x + run.rect.width,
-               run.rect.y + (layout.line_height + layout.font_size) * 0.5f,
-               run.rect.width, layout.font_size},
-              Vector2Type{run.rect.width, layout.font_size}, 0.f, run.color);
-        continue;
-      }
-      if (run.text.empty())
-        continue;
-#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
-      if (register_runs && testing::test_input::detail::test_mode) {
-        auto *pcr = EntityHelper::get_singleton_cmp<
-            window_manager::ProvidesCurrentResolution>();
-        testing::VisibleTextRegistry::instance().register_text_if_visible(
-            std::string(run.text), run.rect.x, run.rect.y, run.rect.width,
-            run.rect.height, pcr ? static_cast<float>(pcr->width()) : 1280.f,
-            pcr ? static_cast<float>(pcr->height()) : 720.f);
-      }
-#else
-      (void)register_runs;
-#endif
-      text_effect::draw_layers(fonts.get_font(run.font_name),
-                               std::string(run.text), run.glyph,
-                               layout.font_size, layout.spacing, run.color,
-                               stroke, run.effects, rotation, center_x,
-                               center_y);
+  const bool has_center = rot_center_x != 0.f || rot_center_y != 0.f;
+  const float center_x =
+      has_center ? rot_center_x : layout.box.x + layout.box.width * 0.5f;
+  const float center_y =
+      has_center ? rot_center_y : layout.box.y + layout.box.height * 0.5f;
+  for_each_drawn_run(layout, [&](const LaidOutRun &run) {
+    if (run.object()) {
+      if (const auto tex = inline_object_texture(*run.span->object))
+        texture_manager::draw_texture_pro(
+            tex->texture, tex->source, inline_object_dest(layout, run),
+            Vector2Type{run.rect.width, layout.font_size}, 0.f, run.color);
+      return;
     }
-  }
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+    if (register_runs && testing::test_input::detail::test_mode) {
+      auto *pcr = EntityHelper::get_singleton_cmp<
+          window_manager::ProvidesCurrentResolution>();
+      testing::VisibleTextRegistry::instance().register_text_if_visible(
+          std::string(run.text), run.rect.x, run.rect.y, run.rect.width,
+          run.rect.height, pcr ? static_cast<float>(pcr->width()) : 1280.f,
+          pcr ? static_cast<float>(pcr->height()) : 720.f);
+    }
+#else
+    (void)register_runs;
+#endif
+    text_effect::draw_layers(fonts.get_font(run.font_name),
+                             std::string(run.text), run.glyph,
+                             layout.font_size, layout.spacing, run.color,
+                             stroke, run.effects, rotation, center_x, center_y);
+  });
 }
 
-// The batched sink, over the same lines. A text command carries a rect
-// and an alignment and the executor centres the glyphs in it, so the
-// rect handed over is the glyphs' own box read left: the executor then
-// lands them where the layout put them instead of aligning a second time.
+// The text command gets the glyphs' own box, read left, so the executor
+// doesn't align a second time.
 inline void collect_label_layout(RenderCommandBuffer &buffer,
                                  const LabelLayout &layout, int layer,
                                  EntityID entity_id,
                                  const std::optional<TextStroke> &stroke,
                                  float rotation, float rot_center_x,
                                  float rot_center_y) {
-  for (const LaidOutLine &line : layout.lines) {
-    if (!line.drawn)
-      continue;
-    for (const LaidOutRun &run : line.runs) {
-      if (run.object()) {
-        if (const auto tex = inline_object_texture(*run.span->object))
-          buffer.add_image(
-              {run.rect.x + run.rect.width,
-               run.rect.y + (layout.line_height + layout.font_size) * 0.5f,
-               run.rect.width, layout.font_size},
-              tex->source, tex->texture, run.color, layer, entity_id, -1,
-              rotation, rot_center_x, rot_center_y);
-        continue;
-      }
-      if (run.text.empty())
-        continue;
-      buffer.add_text(
-          RectangleType{run.glyph.x, run.glyph.y, run.rect.width,
-                        run.measured_height},
-          std::string(run.text), run.font_name, layout.font_size, run.color,
-          TextAlignment::Left, layer, entity_id, stroke, std::nullopt,
-          rotation, rot_center_x, rot_center_y, layout.spacing - 1.f,
-          run.effects);
+  for_each_drawn_run(layout, [&](const LaidOutRun &run) {
+    if (run.object()) {
+      if (const auto tex = inline_object_texture(*run.span->object))
+        buffer.add_image(inline_object_dest(layout, run), tex->source,
+                         tex->texture, run.color, layer, entity_id, -1,
+                         rotation, rot_center_x, rot_center_y);
+      return;
     }
-  }
+    buffer.add_text(
+        RectangleType{run.glyph.x, run.glyph.y, run.rect.width,
+                      run.measured_height},
+        std::string(run.text), run.font_name, layout.font_size, run.color,
+        TextAlignment::Left, layer, entity_id, stroke, std::nullopt, rotation,
+        rot_center_x, rot_center_y, layout.spacing - 1.f, run.effects);
+  });
 }
-
 } // namespace detail
 
 static inline bool draw_text_in_rect(
@@ -898,8 +881,6 @@ static inline bool draw_text_in_rect(
     TextOverflow text_overflow = TextOverflow::Clip,
     float letter_spacing = 0.0f,
     float explicit_font_size = 0.0f,
-    // False for a caller that clips on purpose, or is only asking where
-    // the text would land.
     bool report_overflow = true,
     Vector2Type inset = default_text_inset(),
     bool register_text = true,
@@ -932,7 +913,6 @@ static inline bool draw_text_in_rect(
   req.base_font = fm.active_font;
   req.plain_color = color;
   req.report_overflow = report_overflow;
-  // As in resolved_text_origin: the active face is borrowed and restored.
   auto &fonts = const_cast<ui::FontManager &>(fm);
   const detail::LabelLayout layout = detail::layout_label(fonts, req);
   if (show_debug_indicator && !layout.text_fits)
@@ -942,9 +922,6 @@ static inline bool draw_text_in_rect(
   return layout.truncated;
 }
 
-// Coloured runs through the label layout, so a free call and a widget
-// break, align and ellipsise in the same places. `joined` may be empty;
-// the layout joins the runs itself when it is.
 static inline bool draw_runs_in_rect(
     ui::FontManager &fm, const std::vector<TextSpan> &runs,
     RectangleType rect, TextAlignment alignment,
@@ -2367,8 +2344,6 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
       // See render_me: the slice is already in text_inset.
       RectangleType text_rect = draw_rect;
 
-      // An element that clips on purpose has already answered the
-      // question the overflow warning asks.
       const detail::LabelLayout layout = detail::layout_entity_label(
           entity, font_manager, context.theme, context.screen_height,
           text_rect, font_col, effects,
@@ -2431,19 +2406,12 @@ struct RenderBatched : System<UIContext<InputAction>, FontManager> {
                      "(entity {}); the label draws without unit animation",
                      entity.id);
         }
-        // Per-unit motion is the one label this layout doesn't describe:
-        // the glyphs are deliberately away from rest, which is also why
-        // text_rects() answers nothing for it. Everything else collects
-        // the shared lines.
+        // !block already excludes hard breaks and styled runs.
         const bool per_unit =
             !layout.block && entity.template has<HasTextUnitMotion>() &&
             hasLabel.alignment == TextAlignment::Left &&
             layout.lines.size() == 1 &&
-            layout.lines.front().end == hasLabel.label.size() &&
-            !layout.lines.front().runs.empty() &&
-            layout.lines.front().runs.front().text.size() ==
-                hasLabel.label.size() &&
-            hasLabel.label.find('\n') == std::string::npos;
+            layout.lines.front().end == hasLabel.label.size();
         if (per_unit) {
           const auto &units = entity.template get<HasTextUnitMotion>();
           const std::string resolved =

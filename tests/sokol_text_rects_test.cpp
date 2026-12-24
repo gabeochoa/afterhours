@@ -1,18 +1,8 @@
-// sokol_text_rects_test.cpp
-// text_rects() against real faces and real pixels (hanabi #51).
-//
-// The recording backend can't tell one face from another -- its measure
-// seam never sees the font -- so the weight half of the claim needs a
-// backend that can. Atkinson and Archivo Narrow stand in for a regular
-// and a bold here because the repo carries no bold, and they measure
-// far enough apart that laying a run out in the wrong one is visible in
-// where the next run starts. Headless Metal, in the style of
-// sokol_geometry_test; macOS only, registered behind Darwin.
-
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
 #endif
 
+// Real faces and pixels: the recording backend can't tell faces apart.
 #include <afterhours/src/backends/sokol/drawing_helpers.h>
 #include <afterhours/src/graphics.h>
 
@@ -88,7 +78,6 @@ int main() {
         .with_skip_grid_snap(true);
   };
 
-  // The faces really do disagree, or nothing below can tell them apart.
   const float bold_word =
       measure_text(fonts.get_font("face@bold"), "beta gamma", 28.f, 1.f).x;
   const float regular_word =
@@ -136,8 +125,7 @@ int main() {
         continue;
       if (call.op == "text")
         texts.push_back(call);
-      // A zero-roundness rounded rect records itself and the plain
-      // rectangle it falls through to, so count the plain one.
+      // Zero-roundness rects record twice, so count the plain one.
       if (call.op == "rectangle" && call.color.r == 70 && call.color.g == 130 && call.color.b == 220)
         bands.push_back(call);
     }
@@ -158,8 +146,6 @@ int main() {
                 std::fabs(bands[i].rect.height - rects[i].height) < 0.01f,
             std::string("the painted band is the rect (") + path + ")");
 
-    // The bold run's rect is as wide as the bold face drew it, which the
-    // regular face couldn't have produced.
     check(bold_rects.size() == 1,
           std::string("the bold run sits on one line (") + path + ")");
     if (bold_rects.size() == 1) {
@@ -176,8 +162,6 @@ int main() {
       return Color{shot->pixels[i], shot->pixels[i + 1], shot->pixels[i + 2],
                    shot->pixels[i + 3]};
     };
-    // The top of a line box is band and nothing else, so it says plainly
-    // whether the band is where the rect says it is.
     for (const RectangleType &r : rects) {
       const int y = static_cast<int>(r.y) + 2;
       const int mid = static_cast<int>(r.x + r.width * 0.5f);
@@ -188,8 +172,6 @@ int main() {
       check(before.b < 25,
             std::string("and none just before it (") + path + ")");
     }
-    // Ink inside the band: a rect that landed on empty space would pass
-    // every check above and still be useless.
     long ink = 0;
     for (const RectangleType &r : rects)
       for (int y = static_cast<int>(r.y); y < r.y + r.height; ++y)
