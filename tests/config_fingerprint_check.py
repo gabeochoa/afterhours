@@ -1,21 +1,5 @@
 #!/usr/bin/env python3
-"""Prove the compiled-mode config contract by compiling real units.
-
-A link failure cannot be asserted from inside a binary that had to link
-first, so this drives the compiler in a temp directory:
-config_fingerprint_test.cpp runs it in the suite, and it stands alone for
-anyone changing src/config.h or src/config_fingerprint.h.
-
-    python3 tests/config_fingerprint_check.py [--cxx clang++]
-        [--raylib-include /path/to/raylib/include]
-
-Covered: AH_DEF in both modes, a user config reaching layout and a
-replaced logger, a matching archive linking, and one axis at a time
-changed on the game side failing to link. Compiler and raylib version
-cannot be changed by a flag here, so the standard is changed for real and
-the undefined symbol is checked for the compiler, standard library and
-raylib axes.
-"""
+"""Prove config contract by compiling/linking real units in a temp dir."""
 
 import argparse
 import os
@@ -28,9 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Every axis label, checked against a real undefined symbol so an axis
-# dropped from the alias in config_fingerprint.h is a failure here rather
-# than a stale archive that links.
+# Checked vs real undefined symbol: dropped axes fail here.
 AXES = [
     "compiled_abi_version", "config_id", "backend", "max_components",
     "max_entity_tags", "entity_alloc_debug", "skip_query_modifications",
@@ -80,8 +62,7 @@ class Build:
         return self.run([*self.base, *flags, "-c", str(source), "-o", str(out)])
 
     def link(self, out, inputs, flags=()):
-        # Dead stripping is the case an uncalled check function loses, so
-        # ask for it where the linker spells it this way.
+        # Dead stripping is the case an uncalled check loses.
         strip = ["-Wl,-dead_strip"] if platform.system() == "Darwin" else []
         return self.run([*self.base, *flags, *strip,
                          *[str(i) for i in inputs], "-o", str(out)])
@@ -129,8 +110,7 @@ int other() {{ return compiled_probe::scale(2, 3); }}
           "the same module links compiled, bodies only in the archive",
           result.stderr + archived.stderr + linked.stderr + ran.stderr)
 
-    # The point of the exercise: without the archive there is nothing to
-    # fall back to, which is how we know the bodies really left the header.
+    # No archive, no fallback: bodies really left the header.
     missing = build.link(build.work / "probe_missing", [main, other],
                          ["-DAH_COMPILED"])
     check(missing.returncode != 0 and "compiled_probe" in missing.stderr,
@@ -160,8 +140,7 @@ def user_config(build):
              "-I", str(config_dir)]
     library = fingerprint_object(build, "fingerprint_game.o", flags)
 
-    # ah.h alone: no host types, so this unit has no anchor of its own and
-    # the game-side check unit is what carries the reference.
+    # ah.h alone has no anchor; game-side check carries it.
     main = build.write("ecs_only_main.cpp", """
 #include "ah.h"
 static_assert(afterhours::max_num_components == 192);
@@ -178,8 +157,7 @@ int main() { return 0; }
           "user config reaches layout, and the check unit covers ah.h alone",
           made.stderr + linked.stderr)
 
-    # The same game against the default archive: 192 components is exactly
-    # the downstream case that must never link silently.
+    # 192 components must never link silently vs default.
     default = fingerprint_object(
         build, "fingerprint_default.o",
         ["-DAH_COMPILED", "-DAFTER_HOURS_USE_NONE"])
@@ -244,8 +222,6 @@ int main() { return 0; }
          "font_atlas_size"),
         ("C++ standard", ["-std=c++23"], "cxx_standard"),
     ]
-    # Independent compiles of the same unit, and the suite runs binaries
-    # one at a time, so this is where the wall time goes.
     def attempt(case):
         what, flags, axis = case
         return what, axis, build.link(build.work / ("bad_" + axis),
@@ -284,8 +260,7 @@ struct Vec2 { float x; float y; float z; };
     check(host.returncode != 0 and "host_vector2" in host.stderr,
           "a bigger host Vector2 does not link", host.stderr)
 
-    # One rogue unit beside a matching one. This is why the anchor is per
-    # unit and internal: a check unit alone would pass this build.
+    # Rogue beside matching: per-unit anchor must catch it.
     rogue = build.write("rogue.cpp", """
 #define AFTER_HOURS_ENABLE_E2E_TESTING
 #include "src/developer.h"

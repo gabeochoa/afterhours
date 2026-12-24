@@ -1,8 +1,6 @@
 #pragma once
 
-// The smallest module that follows docs/compiled_mode.md, so the docs have
-// something compiling behind them: config first, plain declarations, the
-// impl header at the bottom only in header-only mode.
+// Smallest docs/compiled_mode.md module, compiling.
 
 #include "../../../src/config.h"
 

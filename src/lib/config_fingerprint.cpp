@@ -1,10 +1,4 @@
-// The library half of the config fingerprint: the one definition of the
-// sentinel for the config this archive was built with.
-//
-// This is a library translation unit, not a module with an impl header,
-// because there is no header-only version of it to keep. It is also the
-// one unit every compiled build includes, whatever module groups it
-// picked, so the check cannot be left out by picking fewer groups.
+// Library half: sentinel definition, in every compiled build.
 
 #include "../config.h"
 

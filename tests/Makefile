@@ -1056,8 +1056,7 @@ profiling-render-benchmark: $(OUT)/profiling_render_benchmark_on $(OUT)/profilin
 	$(OUT)/profiling_render_benchmark_on record 3000 "$(PROFILING_FONT)"
 	$(OUT)/profiling_render_benchmark_on panel 3000 "$(PROFILING_FONT)"
 
-# Drives the compiler itself (tests/config_fingerprint_check.py), so it
-# needs the tree it is testing and the compiler this suite was built with.
+# Drives the compiler itself; needs tree and suite compiler.
 $(OUT)/config_fingerprint_test: CXXFLAGS_T += -DAFTERHOURS_REPO_ROOT=\"$(AFTERHOURS_ROOT)\" -DAFTERHOURS_TEST_CXX=\"$(CXX)\" -DAFTERHOURS_RAYLIB_INCLUDE=\"$(RAYLIB_INCLUDE)\"
 $(OUT)/config_fingerprint_test: config_fingerprint_check.py ../src/config.h ../src/config_fingerprint.h
 

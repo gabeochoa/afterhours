@@ -1,35 +1,6 @@
 #pragma once
 
-// The link-time config fingerprint for compiled mode.
-//
-// A static library built inside one game is only valid for that game's
-// config: backend and component limits change layouts, host types sit
-// inside components, E2E and profiling change bodies, and std::function
-// and friends in public layouts mean the compiler and standard library
-// have to match too. Nothing in a plain archive says any of that, so a
-// stale or borrowed libafterhours.a would otherwise be read through the
-// wrong headers and fail later, somewhere unrelated.
-//
-// So the library defines one sentinel whose type encodes the whole config,
-// and every compiled-mode translation unit that sees the host types
-// references the sentinel for its own config. A mismatch is one undefined
-// symbol at link time, with every axis labelled in the demangled name:
-//
-//   afterhours::detail::AFTERHOURS_config_fingerprint__...(
-//       afterhours::detail::config_fingerprint<
-//           afterhours::detail::backend<8>,
-//           afterhours::detail::max_components<192>, ...>*)
-//
-// To see the other side, demangle the same symbol in the archive:
-// `nm -C libafterhours.a | grep config_fingerprint` (c++filt on ELF).
-//
-// Axes are template arguments rather than text pasted into a name, because
-// sizeof a host type is not a preprocessor value and a limit need not be a
-// plain literal. Add an axis here in the same change that adds a macro a
-// compiled body or layout can see; docs/compiled_mode.md says how.
-//
-// Header-only mode pays nothing for this: the whole header is empty
-// without AH_COMPILED.
+// Link-time fingerprint: mismatch = one undefined symbol (docs/compiled_mode.md).
 
 #include "config.h"
 #include "developer.h"
@@ -41,8 +12,7 @@
 #include <bit>
 #include <cstdint>
 
-// Backend, with the sokol graphics API spelled out: Metal and GLES3 sokol
-// do not share texture or drawing bodies.
+// Sokol API spelled out: Metal and GLES3 bodies differ.
 #if defined(AFTER_HOURS_USE_RAYLIB)
 #define AH_FP_BACKEND 1
 #elif defined(AFTER_HOURS_SOKOL) && defined(SOKOL_METAL)
@@ -130,9 +100,7 @@
 #define AH_FP_MACOS_GESTURES 0
 #endif
 
-// Logging the way logging.h resolves it: replaced beats lean, and a
-// standard library without <format> is lean whether asked for or not.
-// 0 normal, 1 lean, 2 replaced.
+// 0 normal, 1 lean, 2 replaced (replaced beats lean).
 #if defined(AFTER_HOURS_REPLACE_LOGGING)
 #define AH_FP_LOGGING 2
 #elif defined(AFTER_HOURS_LEAN_LOGGING) || !AFTER_HOURS_HAS_FORMAT
@@ -147,8 +115,7 @@
 #define AH_FP_REPLACE_VALIDATE 0
 #endif
 
-// 0 none, 1 log only, 2 assert, matching the resolution in ui/utilities.h
-// including its default.
+// 0 none, 1 log, 2 assert, as ui/utilities.h resolves it.
 #if defined(AFTER_HOURS_INPUT_VALIDATION_ASSERT)
 #define AH_FP_INPUT_VALIDATION 2
 #elif defined(AFTER_HOURS_INPUT_VALIDATION_NONE) &&                           \
@@ -158,9 +125,7 @@
 #define AH_FP_INPUT_VALIDATION 1
 #endif
 
-// Settings output, defaulting to JSON as settings.h does. JSON_TYPE itself
-// is not named here: it can name a type this translation unit has not
-// included, so a custom one needs its own AFTER_HOURS_CONFIG_ID.
+// Custom JSON_TYPE needs its own AFTER_HOURS_CONFIG_ID.
 #if defined(AFTERHOURS_SETTINGS_OUTPUT_BITSERY)
 #define AH_FP_SETTINGS_OUTPUT 2
 #elif defined(AFTERHOURS_SETTINGS_OUTPUT_RAW_STRING) &&                        \
@@ -176,11 +141,7 @@
 #define AH_FP_CUSTOM_JSON_TYPE 0
 #endif
 
-// Tunables whose defaults live in the subsystem that reads them. Those
-// headers are included after developer.h, so at this point only a value
-// from the command line or the user config is visible, which is the point:
-// an unset tunable fingerprints as the shared default in every translation
-// unit, however much of the library that unit included.
+// Unset tunables fingerprint as shared default in every TU.
 #ifndef AFTERHOURS_FONT_ATLAS_SIZE
 #define AH_FP_FONT_ATLAS_SIZE 2048
 #else
@@ -235,9 +196,7 @@
 #define AH_FP_SPRING_REST_RATIO AFTERHOURS_SPRING_REST_RATIO
 #endif
 
-// Raylib only when it is the backend. Another backend's translation unit
-// may have included raylib.h for its own reasons, and that must not make
-// it disagree with the library.
+// Raylib only as backend; stray raylib.h must not disagree.
 #if defined(AFTER_HOURS_USE_RAYLIB) && defined(RAYLIB_VERSION_MAJOR)
 #define AH_FP_RAYLIB_VERSION                                                   \
   (RAYLIB_VERSION_MAJOR * 10000 + RAYLIB_VERSION_MINOR * 100 +                \
@@ -246,8 +205,7 @@
 #define AH_FP_RAYLIB_VERSION 0
 #endif
 
-// 1 Apple clang, 2 clang, 3 gcc, 4 MSVC. Clang also defines __GNUC__ and,
-// on Windows, _MSC_VER, so the order is the test.
+// 1 Apple clang, 2 clang, 3 gcc, 4 MSVC; order is the test.
 #if defined(__clang__) && defined(__apple_build_version__)
 #define AH_FP_COMPILER 1
 #define AH_FP_COMPILER_VERSION __apple_build_version__
@@ -319,10 +277,7 @@
 #define AH_FP_RTTI 0
 #endif
 
-// NDEBUG is an axis on purpose, even though the library is built at -O2
-// and the game at -O0: optimisation and debug level are not config, but
-// NDEBUG changes VALIDATE and assert bodies, so one build picks one value
-// and the glue passes it to both sides.
+// NDEBUG is config (VALIDATE/assert bodies), optimisation is not.
 #ifdef NDEBUG
 #define AH_FP_NDEBUG 1
 #else
@@ -416,8 +371,7 @@ AH_FP_AXIS(thread_sanitizer);
 
 #undef AH_FP_AXIS
 
-// The type itself as well as its size: two host types can be the same size
-// and mean different things, and one name can be defined two ways.
+// Type plus size: same size can mean different things.
 #define AH_FP_HOST(name)                                                       \
   template <typename Type, long long Size, long long Alignment> struct name
 
@@ -488,8 +442,7 @@ using current_config_fingerprint = config_fingerprint<
     address_sanitizer<AH_FP_ADDRESS_SANITIZER>,
     thread_sanitizer<AH_FP_THREAD_SANITIZER>>;
 
-// Defined by src/lib/config_fingerprint.cpp, the one library translation
-// unit every compiled build includes. Never define it in a header.
+// Defined by src/lib/config_fingerprint.cpp; never in a header.
 // clang-format off
 int AFTERHOURS_config_fingerprint__link_libafterhours_built_with_exactly_this_config(current_config_fingerprint *);
 // clang-format on
@@ -497,18 +450,7 @@ int AFTERHOURS_config_fingerprint__link_libafterhours_built_with_exactly_this_co
 #ifndef AFTER_HOURS_CONFIG_FINGERPRINT_EXEMPT
 namespace {
 
-// Per translation unit, and internal on purpose. An inline variable is one
-// COMDAT the linker may satisfy from a matching unit and discard from the
-// unit that disagrees, which is the one this exists to catch. A static
-// initializer is also a linker root, so dead stripping keeps the reference
-// where an uncalled function would lose it. The sentinel reads no globals,
-// so initialisation order cannot matter.
-//
-// AFTER_HOURS_CONFIG_FINGERPRINT_EXEMPT, defined before the first
-// afterhours header, is for a unit that deliberately compiles a slice of
-// the library under another config and shares no layout with the rest.
-// It is a claim the author of that unit has to be able to defend, not a
-// way to quiet a mismatch.
+// Per-TU internal anchor: COMDAT/uncalled checks get discarded or stripped.
 [[maybe_unused]] const int config_fingerprint_anchor =
     AFTERHOURS_config_fingerprint__link_libafterhours_built_with_exactly_this_config(
         nullptr);
@@ -517,18 +459,6 @@ namespace {
 #endif
 
 } // namespace afterhours::detail
-
-namespace afterhours {
-
-// The explicit spelling of what the anchor above already does, for a build
-// that would rather say so. Returns 0; the check is that it links.
-inline int config_fingerprint_check() {
-  return detail::
-      AFTERHOURS_config_fingerprint__link_libafterhours_built_with_exactly_this_config(
-          nullptr);
-}
-
-} // namespace afterhours
 
 #undef AH_FP_BACKEND
 #undef AH_FP_ENTITY_ALLOC_DEBUG

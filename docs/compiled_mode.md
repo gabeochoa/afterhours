@@ -1,14 +1,8 @@
 # Compiled mode
 
-Afterhours is header-only by default and stays that way. Compiled mode is
-the opt-in alternative: non-template bodies are built once into a static
-library inside the game that uses them, with that game's config, and the
-headers only declare them. There is no shipped binary and there cannot be
-one. Backend, component limits, host types, a replaced logger, compiler,
-standard library and raylib version all change what the bodies are.
-
-This file is the contract for both sides: a game turning it on, and a
-subsystem moving its bodies out of its header.
+Header-only by default. Compiled mode builds non-template bodies once into
+a static library inside the game, with its config; no shipped binary can
+exist (backend, limits, host types, compiler all change the bodies).
 
 ## One config file
 
@@ -77,45 +71,17 @@ in the archive:
 nm -C libafterhours.a | grep config_fingerprint   # c++filt on ELF
 ```
 
-Axes: compiled ABI version, your `AFTER_HOURS_CONFIG_ID`, backend with the
-sokol graphics API, component and tag limits, entity allocation debug,
-query modifications, random, single collection, single render pass, E2E,
-MCP, profiling, debug, text overflow debug, macOS gestures, logging mode,
-replaced `VALIDATE`, input validation, settings output, a custom
-`JSON_TYPE`, sprite geometry, font atlas, sokol pool sizes, the float
-tunables by their bits, all ten host types with size and alignment, raylib
-version, compiler and version, standard library and version, C++ standard,
-target OS, deployment target, pointer width, exceptions, RTTI, `NDEBUG`,
-MSVC iterator debug level, and the address and thread sanitizers.
+Axes are the labelled structs in `src/config_fingerprint.h`.
 
-Three things to know about it:
+Per unit: one stray define fails by itself. `src/lib/config_check.cpp`
+(game flags, plain object) covers games with no `developer.h` unit.
+Optimisation/debug are not axes; `NDEBUG` is. It sees defines at
+`developer.h` include time, and type sizes not header text, so custom
+types/loggers set `AFTER_HOURS_CONFIG_ID`.
 
-* It is per unit. One file with a stray `#define AFTER_HOURS_ENABLE_E2E_TESTING`
-  at the top fails by itself, dead stripping and all, which a single check
-  unit would have waved through. `src/lib/config_check.cpp` is compiled
-  with the game's flags and linked as a plain object on top of that, for
-  the game where no unit includes `developer.h` at all. A precompiled
-  header containing `developer.h` carries the anchor into the units that
-  use it, checked with clang rather than assumed.
-* Optimisation and debug level are not axes, because the library is built
-  at `-O2 -gline-tables-only` and the game at `-O0` on purpose. `NDEBUG`
-  is an axis, because it changes `VALIDATE` and assert bodies. One build
-  picks one value and passes it to both sides.
-* It sees what was defined when `developer.h` was included. A macro
-  defined after that, or one a subsystem header derives for itself, is not
-  in it. Config belongs in the config file. It also sees host type sizes
-  and the logging mode rather than header text, so a game with its own
-  types or logger should set `AFTER_HOURS_CONFIG_ID`.
-
-`AFTER_HOURS_CONFIG_FINGERPRINT_EXEMPT`, defined before the first
-afterhours header, drops the reference from one unit. It is for a unit that
-deliberately compiles a slice of the library under another config and
-shares no layout with the rest, and it is a claim its author has to be able
-to defend. `src/plugins/files.cpp` on Windows is the known case in this
-tree: it drops raylib and takes the none backend while including the ECS.
-It is not exempted here, because that would be hiding a real disagreement
-rather than fixing it; moving files into the library is where that gets
-resolved.
+`AFTER_HOURS_CONFIG_FINGERPRINT_EXEMPT` drops one unit's reference: only
+for a slice under another config sharing no layout, never to quiet a
+mismatch (`files.cpp` on Windows is fixed by moving files, not exempting).
 
 ## Moving a subsystem
 

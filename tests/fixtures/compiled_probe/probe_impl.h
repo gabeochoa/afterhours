@@ -1,15 +1,12 @@
 #pragma once
 
-// Included by probe.h in header-only mode, and by exactly one library
-// translation unit in compiled mode.
+// Header-only via probe.h; compiled via exactly one library TU.
 
 #include "probe.h"
 
 namespace compiled_probe {
 
-// Impl-only helpers get a named detail namespace of their own and AH_DEF,
-// not an anonymous namespace or static: those are a different entity in
-// every header-only translation unit that includes this file.
+// Named detail + AH_DEF, not anonymous/static (different per TU).
 namespace detail {
 
 AH_DEF int add_impl(int a, int b) { return a + b; }
