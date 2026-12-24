@@ -63,31 +63,16 @@ struct HasTextAreaStateT : HasTextInputStateT<Storage> {
     return line_index.offset_to_position(this->cursor_position);
   }
 
-  /// Get number of lines in the text. SOURCE lines: hard breaks only, so a
-  /// long paragraph that wraps onto five rows is still one.
+  /// Source lines (hard breaks only); see rows().
   size_t line_count() const { return line_index.line_count(); }
 
-  /// Visual rows the text last wrapped to, hard breaks and soft wraps both.
-  ///
-  /// This is the number app-drawn chrome around the field needs, and its
-  /// timing matters. `text_area` rebuilds the wrap inside the call, so
-  /// after a call `rows()` is the CURRENT text at the current width. The
-  /// auto-grow height that same call chose was sized from the cache as it
-  /// stood on entry, one frame behind -- so on the frame the text or width
-  /// changes, `rows()` leads the field, and from the next frame the two
-  /// agree. A box sized from the value read after last frame's call
-  /// therefore always matches the field inside it.
-  ///
-  /// Before the first `text_area` call nothing has wrapped yet and this is
-  /// 1, the same floor auto-grow sizes to.
+  /// Visual rows, wraps included; 1 before the first call. Rebuilt inside
+  /// text_area(), so on a change it leads auto-grow height by one frame.
   size_t rows() const {
     return std::max<size_t>(1, layout_cache.line_count());
   }
 
-  /// `rows()` under the configured cap (`with_max_lines`, or 1 for a
-  /// single-line field; no cap when max_lines is 0). This is the exact
-  /// arithmetic `with_auto_grow` sizes the field with, so chrome built on
-  /// it cannot disagree with the field by a row.
+  /// rows() under the max_lines cap (0 = no cap); what auto-grow uses.
   size_t capped_rows() const {
     return area_config.max_lines > 0 ? std::min(rows(), area_config.max_lines)
                                      : rows();

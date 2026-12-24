@@ -175,8 +175,6 @@ ElementResult text_area(HasUIContext auto &ctx, EntityParent ep_pair,
   // exists while the tree is being built. It converges in a frame, the same
   // deal text_input's height-derived font size makes.
   if (config.text_area_auto_grow) {
-    // capped_rows(), not a local copy of it: the accessor callers size
-    // their own chrome with has to be this arithmetic, cap included.
     config.size.y_axis = pixels(static_cast<float>(state.capped_rows()) *
                                     line_height +
                                 vertical_padding);
