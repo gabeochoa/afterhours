@@ -1,10 +1,4 @@
-// E2E Testing Framework - the one built-in command that reads the UI tree
-//
-// assert_no_overflow walks rendered elements and measures their labels, so
-// it needs components and a font. Everything else in command_handlers.h is
-// keys, clicks, waits, and text a renderer already reported, and a
-// script-only runner should not parse the UI for this one walk.
-// e2e_testing.h includes this and registers it with the builtins, as before.
+// assert_no_overflow: the one built-in needing components+font.
 #pragma once
 
 #include <algorithm>

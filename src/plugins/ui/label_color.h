@@ -1,9 +1,6 @@
 #pragma once
 
-// The colour a label actually paints, and the opacity its ancestors leave
-// it. Both renderers ask, validation asks, and an e2e colour assertion has
-// to read the same answer or it asserts against a colour nobody drew. None
-// of that needs a renderer.
+// Painted label colour/opacity, shared so e2e asserts what was drawn.
 
 #include <algorithm>
 

@@ -39,8 +39,7 @@ namespace afterhours {
 namespace testing {
 
 // Register built-in command handlers (type, click, key, wait, expect_text,
-// assert_no_overflow, etc.). The script-only list plus the one command
-// that walks the UI tree; runner_only.h is the same list without it.
+// assert_no_overflow, etc.); runner_only.h omits the UI walk.
 inline void register_builtin_handlers(SystemManager &sm) {
   register_script_handlers(sm);
   sm.register_update_system(std::make_unique<HandleAssertNoOverflowCommand>());

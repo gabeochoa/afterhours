@@ -1,16 +1,4 @@
-// E2E Testing Framework - the script runner, without the UI
-//
-//   #include <afterhours/src/plugins/e2e_testing/runner_only.h>
-//   testing::register_script_handlers(systems);
-//   testing::register_unknown_handler(systems);
-//   testing::register_cleanup(systems);
-//
-// Keys, clicks, waits, visible-text assertions, window size, shader
-// failures, and the DSL itself. No components, no font, no renderer, so a
-// game with its own UI, or none, can run scripts without parsing ours.
-// assert_no_overflow and the widget commands are the UI half:
-// e2e_testing.h keeps the old full include and registration names, and
-// ui_commands.h adds the widget commands on top.
+// Script runner without UI; e2e_testing.h keeps the full entry.
 #pragma once
 
 #include "../key_codes.h"
@@ -37,10 +25,7 @@ void register_before_builtins(SystemManager &sm, std::unique_ptr<S> sys) {
   sm.register_update_system(std::move(sys));
 }
 
-// Register the handlers a script needs with no UI tree behind it (type,
-// click, key, wait, expect_text, shader failures, and the rest). The one
-// built-in missing is assert_no_overflow, which walks rendered elements;
-// e2e_testing.h adds it back as register_builtin_handlers.
+// All built-ins except assert_no_overflow (walks rendered elements).
 inline void register_script_handlers(SystemManager &sm) {
   sm.register_update_system(
       std::make_unique<HandleKeyReleaseSystem>()); // Must be first to release
@@ -108,9 +93,7 @@ inline void register_cleanup(SystemManager &sm) {
   sm.register_update_system(std::make_unique<E2ECommandCleanupSystem>());
 }
 
-// Script handlers, unknown, and cleanup at once. Custom handlers that must
-// run before the unknown warning register between the first two calls
-// instead.
+// Custom handlers before unknown-warning register between the calls.
 inline void register_all_script_handlers(SystemManager &sm) {
   register_script_handlers(sm);
   register_unknown_handler(sm);

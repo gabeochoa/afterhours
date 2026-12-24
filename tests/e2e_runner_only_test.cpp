@@ -1,10 +1,4 @@
-// A script with no UI behind it.
-//
-// This TU includes the runner-only entry and nothing else from the library:
-// keys, waits, a custom command, visible-text assertions, and the animation
-// knob all work, and the dependency file has no components, font, renderer,
-// or UI umbrella in it. assert_no_overflow is the one built-in that walks a
-// UI tree, so here it is unknown, which is the point.
+// Runner only; assert_no_overflow is unknown here, on purpose.
 
 #define AFTER_HOURS_USE_NONE 1
 #define AFTER_HOURS_ENABLE_E2E_TESTING 1
@@ -20,17 +14,9 @@
 using namespace afterhours;
 using namespace afterhours::testing;
 
-static int checks = 0;
-static int failures = 0;
-
-static void check(bool cond, const char *expr, int line) {
-  checks++;
-  if (!cond) {
-    failures++;
-    std::fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-  }
-}
-#define CHECK(expr) check((expr), #expr, __LINE__)
+static int checks = 0, failures = 0;
+#define CHECK(e) do { ++checks; if (!(e)) { ++failures; \
+  std::fprintf(stderr, "  FAIL: %s  (line %d)\n", #e, __LINE__); } } while (0)
 
 namespace {
 struct Fixture {
