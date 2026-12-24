@@ -473,6 +473,12 @@ struct Theme {
   float focus_ring_thickness =
       3.0f; // Thickness of focus ring outline (2-3px for visibility)
   bool focus_ring_contrast = true;
+  // The classic dotted focus rect, following rounded corners as one run.
+  // A bool rather than BorderStyle: theme.h can't see that enum, since
+  // components.h includes this file, and a dashed ring would also need a
+  // pattern nobody has asked for. Contrast edges take the same dots, or
+  // the hairlines would fence them in solid.
+  bool focus_ring_dotted = false;
   float focus_ring_offset =
       4.0f; // Distance from element edge to focus ring. Positive insets (ring
             // inside bounds); negative outsets, for a halo around small

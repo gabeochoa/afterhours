@@ -141,6 +141,8 @@ struct ComponentConfig {
   // Per-component ring thickness, overriding Theme::focus_ring_thickness.
   // Unset means the theme's value; 0 opts this component out of the ring.
   std::optional<float> focus_ring_thickness;
+  // Per-component dotted ring, overriding Theme::focus_ring_dotted.
+  std::optional<bool> focus_ring_dotted;
   bool ignore_pointer_events = false; // invisible to hit-testing
   bool inert = false;
   bool draw_only = false;
@@ -377,6 +379,17 @@ struct ComponentConfig {
     border_config = Border::all(color, thickness, style);
     return *this;
   }
+  // A stated on/off pattern, drawn as one run around the rounded outline:
+  // with_border(c, pixels(1), BorderDashPattern{{3, 3}}).
+  ComponentConfig &with_border(Color color, Size thickness,
+                               BorderDashPattern dash) {
+    border_config = Border::all(color, thickness, dash);
+    return *this;
+  }
+  ComponentConfig &with_border(Color color, float thickness,
+                               BorderDashPattern dash) {
+    return with_border(color, pixels(thickness), dash);
+  }
   // Per-side border methods
   // For composites: the caller's edge belongs on the outer panel, not on
   // every child that inherits from the same config.
@@ -392,11 +405,25 @@ struct ComponentConfig {
     border_config->top = BorderSide{color, thickness, style};
     return *this;
   }
+  ComponentConfig &with_border_top(Color color, Size thickness,
+                                     BorderDashPattern dash) {
+    if (!border_config.has_value())
+      border_config = Border{};
+    border_config->top = BorderSide{color, thickness, BorderStyle::Dashed, dash};
+    return *this;
+  }
   ComponentConfig &with_border_right(Color color, Size thickness = pixels(1.0f),
                                      BorderStyle style = BorderStyle::Solid) {
     if (!border_config.has_value())
       border_config = Border{};
     border_config->right = BorderSide{color, thickness, style};
+    return *this;
+  }
+  ComponentConfig &with_border_right(Color color, Size thickness,
+                                     BorderDashPattern dash) {
+    if (!border_config.has_value())
+      border_config = Border{};
+    border_config->right = BorderSide{color, thickness, BorderStyle::Dashed, dash};
     return *this;
   }
   ComponentConfig &with_border_bottom(Color color,
@@ -407,11 +434,25 @@ struct ComponentConfig {
     border_config->bottom = BorderSide{color, thickness, style};
     return *this;
   }
+  ComponentConfig &with_border_bottom(Color color, Size thickness,
+                                     BorderDashPattern dash) {
+    if (!border_config.has_value())
+      border_config = Border{};
+    border_config->bottom = BorderSide{color, thickness, BorderStyle::Dashed, dash};
+    return *this;
+  }
   ComponentConfig &with_border_left(Color color, Size thickness = pixels(1.0f),
                                     BorderStyle style = BorderStyle::Solid) {
     if (!border_config.has_value())
       border_config = Border{};
     border_config->left = BorderSide{color, thickness, style};
+    return *this;
+  }
+  ComponentConfig &with_border_left(Color color, Size thickness,
+                                     BorderDashPattern dash) {
+    if (!border_config.has_value())
+      border_config = Border{};
+    border_config->left = BorderSide{color, thickness, BorderStyle::Dashed, dash};
     return *this;
   }
   ComponentConfig &with_bevel(const BevelBorder &bevel) {
@@ -831,6 +872,10 @@ struct ComponentConfig {
   }
   ComponentConfig &with_focus_ring_thickness(float thickness) {
     focus_ring_thickness = thickness;
+    return *this;
+  }
+  ComponentConfig &with_focus_ring_dotted(bool dotted = true) {
+    focus_ring_dotted = dotted;
     return *this;
   }
   /// While focused, WidgetUp/WidgetDown belong to this widget (a value to
@@ -1460,6 +1505,8 @@ struct ComponentConfig {
       merged.focus_ring_offset = overrides.focus_ring_offset;
     if (overrides.focus_ring_thickness.has_value())
       merged.focus_ring_thickness = overrides.focus_ring_thickness;
+    if (overrides.focus_ring_dotted.has_value())
+      merged.focus_ring_dotted = overrides.focus_ring_dotted;
     // Only when asked for: an unconditional copy would clear a base config's
     // opt-out every time it is overridden.
     if (overrides.ignore_pointer_events)
