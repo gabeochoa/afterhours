@@ -1,10 +1,6 @@
 #pragma once
 
-// What a widget can ask for when its text arrives a unit at a time, and
-// the state that request leaves behind. No tracks: ComponentConfig holds
-// one optional TextUnitMotion, and describing a stagger should not cost
-// springs, timelines, the track store, and profiling. The functions that
-// drive tracks live in text_unit_motion.h.
+// Text-unit request/state, no tracks (text_unit_motion.h drives them).
 
 #include <cmath>
 #include <cstddef>

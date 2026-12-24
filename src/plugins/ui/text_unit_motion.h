@@ -1,9 +1,6 @@
 #pragma once
 
-// Driving text units: the half that really owns animation tracks. Component
-// init calls update_text_units when a config carries unit motion, and the
-// renderer reads the tracks back, so those two include this header and a
-// config-only TU does not.
+// Track-driving half; only init and renderer include this.
 
 #include <cstddef>
 #include <string>

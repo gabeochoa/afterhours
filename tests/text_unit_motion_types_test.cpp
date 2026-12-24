@@ -1,6 +1,4 @@
-// Describing staggered text names no track. This TU includes only the
-// types header, so its dependency file is the claim: no animation store,
-// track, spring, timeline, plugin, reveal, or profiling header.
+// Types only; the dependency file is the claim.
 
 #define AFTER_HOURS_USE_NONE 1
 
@@ -8,22 +6,13 @@
 
 #include <cmath>
 #include <cstdio>
-#include <string>
 
 using namespace afterhours;
 using namespace afterhours::ui;
 
-static int checks = 0;
-static int failures = 0;
-
-static void check(bool cond, const char *expr, int line) {
-  checks++;
-  if (!cond) {
-    failures++;
-    std::fprintf(stderr, "  FAIL: %s  (line %d)\n", expr, line);
-  }
-}
-#define CHECK(expr) check((expr), #expr, __LINE__)
+static int checks = 0, failures = 0;
+#define CHECK(e) do { ++checks; if (!(e)) { ++failures; \
+  std::fprintf(stderr, "  FAIL: %s  (line %d)\n", #e, __LINE__); } } while (0)
 
 static bool near(float a, float b) { return std::fabs(a - b) < 1e-4f; }
 
