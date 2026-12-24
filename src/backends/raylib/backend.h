@@ -218,9 +218,7 @@ inline RenderTextureType &raylib_get_render_texture() {
 inline bool raylib_flush_deleted_resources() {
   if (std::holds_alternative<std::monostate>(storage()))
     return false;
-  // glDeleteTextures is not deferred the way sokol's Metal release queue is,
-  // but the driver keeps the storage until the work that reads it is done.
-  // Drawing the pending batch first is what makes that work exist to finish.
+  // Draw pending batch first, then finish work reading deleted textures.
   raylib::rlDrawRenderBatchActive();
   glFinish();
   return true;

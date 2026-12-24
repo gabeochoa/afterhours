@@ -555,21 +555,9 @@ inline RenderTextureType &get_render_texture() {
   return detail::dummy_texture();
 }
 
-// Release the GPU objects unload_* deferred, now rather than at some later
-// frame. On sokol a destroyed Metal object stays in a private release queue
-// until garbage collection runs in sg_commit a few frames on, because the GPU
-// may still be reading it -- so a cache eviction reclaims nothing for the rest
-// of the frame, and enough create/destroy with no frame between them asserts
-// inside sokol's pool rather than reporting anything (hanabi #212). This runs
-// the empty offscreen passes that drain the queue, presents nothing, and
-// leaves the frame count, simulated time and the headless target's colour as
-// they were. Raylib has no queue to drain, so it finishes the GL work that
-// could still be reading a deleted texture.
-//
-// False means nothing was flushed: no live GPU, or a pass is open or uncommitted
-// work is waiting. Call it between frames, in the bulk reload, warm-up or
-// probe that destroys things in a loop. It is a drain, not a frame: it costs
-// several commits, so it does not belong in a frame loop that submits anyway.
+// Drain deferred GPU releases between frames; presents nothing, keeps
+// frame count/time/target colour. False: no GPU, pass open, or
+// uncommitted work. Several commits; not for a submitting frame loop.
 inline bool flush_deleted_resources() {
   auto &backend = get_backend();
   return backend.flush_deleted_resources &&

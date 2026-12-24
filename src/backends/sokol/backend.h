@@ -131,9 +131,7 @@ inline uint32_t g_active_shader_id = 0;
 
 // Offscreen render target for headless (windowless) mode, created in metal_init.
 inline RenderTextureType g_headless_rt{};
-// The 1x1 target flush_deleted_resources opens empty passes against when
-// there is a swapchain it must not present. Made on the first flush and kept:
-// making one per flush would defer its own release into the queue just drained.
+// Kept 1x1 flush target; per-flush target would re-defer its release.
 inline RenderTextureType g_flush_rt{};
 inline std::optional<std::pair<int, int>> g_pending_headless_size;
 inline std::optional<std::pair<int, int>> g_headless_min_size;
@@ -1566,9 +1564,6 @@ inline bool metal_flush_deleted_resources() {
   if (!metal_detail::g_initialized || !sg_isvalid() ||
       metal_detail::g_pass_active || metal_detail::g_frame_dirty)
     return false;
-  // Headless already owns an offscreen target whose colour a load-action pass
-  // preserves. Windowed needs one of its own: an empty swapchain pass would
-  // present a drawable nobody drew.
   RenderTextureType *target = &metal_detail::g_headless_rt;
   if (!metal_detail::g_headless) {
     if (metal_detail::g_flush_rt.color_img_id == 0)
@@ -1577,13 +1572,8 @@ inline bool metal_flush_deleted_resources() {
   }
   if (target->color_img_id == 0)
     return false;
-  // Sokol marks a released Metal object safe at frame_index +
-  // SG_NUM_INFLIGHT_FRAMES + 1 and collects in sg_commit before that index
-  // advances, so draining takes one commit more than the distance. A bare
-  // sg_commit is not an option at any count: with no pass since the last
-  // commit there is no command buffer, and sokol asserts on the nil one.
-  // Vulkan's delete queue is frame-stamped the same way; GL discarded the
-  // objects already and the passes are empty.
+  // Safe at +INFLIGHT+1, collected before index advances: +2 commits.
+  // Bare sg_commit asserts (no command buffer); empty passes required.
   for (int i = 0; i < SG_NUM_INFLIGHT_FRAMES + 2; ++i) {
 #if defined(__APPLE__)
     void *pool = objc_autoreleasePoolPush();

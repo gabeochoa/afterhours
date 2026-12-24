@@ -1,9 +1,3 @@
-// graphics::flush_deleted_resources (hanabi #212).
-//
-// The bulk loop is the point. Sokol's Metal id pool is sized from the resource
-// pools -- a few thousand slots -- and a dynamic texture defers three of them,
-// so a few thousand create/destroy pairs with no frame between them assert
-// inside sokol. Flushing every 128 is what a bulk reload would do.
 #if !defined(AFTER_HOURS_USE_RAYLIB) && !defined(AFTER_HOURS_USE_VULKAN) && \
     !defined(AFTER_HOURS_USE_SOKOL)
 #define AFTER_HOURS_USE_SOKOL
@@ -62,8 +56,6 @@ int main() {
   }
   check(g::flush_deleted_resources(), "the deferred queue drains between frames");
 #ifdef AFTER_HOURS_SOKOL
-  // Sokol's own count, from the commit that collected them: a flush that ran
-  // one pass too few would leave these in the queue and say true anyway.
   const auto collected = sg_query_stats().prev_frame.metal.idpool.num_garbage_collected;
   std::printf("garbage collected by the flush: %u\n", collected);
   check(collected >= 64, "and sokol collected what was destroyed");
