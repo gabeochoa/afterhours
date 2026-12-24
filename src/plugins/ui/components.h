@@ -629,6 +629,18 @@ struct HasCircularProgressState : BaseComponent {
 //             When content fits, behaves like Visible (no clipping, no scroll).
 enum class Overflow { Visible, Hidden, Scroll, Auto };
 
+// A decoration in a scrollbar's track: a search hit, an error, a bookmark.
+// Offset and extent are content pixels on `axis`, because the caller knows
+// where its lines are and shouldn't have to know how tall the track ended
+// up. Colour is the caller's, alpha included -- marks paint last, so a
+// translucent colour is how you keep the thumb readable under them.
+struct ScrollMark {
+  float offset = 0.f;
+  float extent = 0.f; // 0: the two-pixel floor
+  ColorType color{};
+  Axis axis = Axis::Y;
+};
+
 // Scroll view state - enables scrolling content within a clipped viewport
 struct HasScrollView : BaseComponent {
   Vector2Type scroll_offset = {0, 0}; // Current (rendered) scroll position
@@ -823,6 +835,9 @@ struct HasScrollView : BaseComponent {
   bool scrollbar_arrow_vertical = true;
   float scrollbar_arrow_hold_seconds = 0.f;
   float scrollbar_arrow_repeat_seconds = 0.f;
+  // Replaced wholesale when a config states marks; a rebuild with no
+  // opinion leaves them, like the scrollbar style.
+  std::vector<ScrollMark> scroll_marks;
 };
 
 // A scrollbar a preset can state, instead of a panel built first and poked
@@ -1017,6 +1032,34 @@ inline ScrollbarGeometry scrollbar_geometry(const HasScrollView &scroll,
   return scrollbar_geometry(
       scroll, view, vertical,
       ScrollbarMetrics{.thickness = thickness_px, .min_thumb = min_thumb_px});
+}
+
+// Where one mark goes in a track, or nothing when it doesn't belong there.
+// Proportional to the content, not to thumb travel: the track is a map of
+// the document, and a minimum-size thumb must not bend that map. Pure for
+// the same reason scrollbar_geometry is.
+inline std::optional<RectangleType>
+scroll_mark_rect(const ScrollMark &mark, const HasScrollView &scroll,
+                 bool vertical, const ScrollbarGeometry &geometry) {
+  if (!geometry.visible || !std::isfinite(mark.offset) ||
+      !std::isfinite(mark.extent) ||
+      mark.axis != (vertical ? Axis::Y : Axis::X))
+    return std::nullopt;
+  const float content = vertical ? scroll.content_size.y : scroll.content_size.x;
+  const float track_len = vertical ? geometry.track.height : geometry.track.width;
+  if (content <= 0.f || track_len <= 0.f)
+    return std::nullopt;
+  const float extent = std::max(mark.extent, 0.f);
+  if (mark.offset + extent < 0.f || mark.offset > content)
+    return std::nullopt; // entirely past an end, not clamped into a lie
+  const float scale = track_len / content;
+  float len = std::clamp(extent * scale, 2.f, track_len);
+  float along = std::clamp(mark.offset * scale, 0.f, track_len - len);
+  if (vertical)
+    return RectangleType{geometry.track.x, geometry.track.y + along,
+                         geometry.track.width, len};
+  return RectangleType{geometry.track.x + along, geometry.track.y, len,
+                       geometry.track.height};
 }
 
 // Marker component that enables scissor clipping for children

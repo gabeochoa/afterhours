@@ -99,6 +99,7 @@ struct ComponentConfig {
   Overflow overflow_y = Overflow::Visible;
   bool scrollbar_gutter = false;
   std::optional<ScrollbarStyle> scrollbar_style;
+  std::optional<std::vector<ScrollMark>> scroll_marks;
 
   // Background color settings
   Theme::Usage color_usage = Theme::Usage::Default;
@@ -1028,6 +1029,14 @@ struct ComponentConfig {
     return *this;
   }
 
+  // Search hits, errors and bookmarks in the track, in content pixels.
+  // Stating marks replaces them, an empty vector clears them, and not
+  // stating them leaves whatever the app set on HasScrollView.
+  ComponentConfig &with_scroll_marks(std::vector<ScrollMark> marks) {
+    scroll_marks = std::move(marks);
+    return *this;
+  }
+
   /// Enable drag-and-drop reordering of this container's children.
   /// Equivalent to what drag_group() used to do.
   ComponentConfig &with_draggable_children(bool enabled = true) {
@@ -1612,6 +1621,8 @@ if (merged.debug_name != overrides.debug_name) merged.debug_name = overrides.deb
       merged.scrollbar_gutter = true;
     if (overrides.scrollbar_style.has_value())
       merged.scrollbar_style = overrides.scrollbar_style;
+    if (overrides.scroll_marks.has_value())
+      merged.scroll_marks = overrides.scroll_marks;
 
     // Colour and corner detail
     if (overrides.hover_color.has_value())
