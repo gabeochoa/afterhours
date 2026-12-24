@@ -11,6 +11,7 @@
 
 #include "../ecs.h"
 #include "../library.h"
+#include "../core/hash.h"
 #include "../type_name.h"
 
 namespace afterhours::prefabs {
@@ -18,21 +19,6 @@ namespace afterhours::prefabs {
 using ApplyFn = std::function<void(Entity &)>;
 
 
-// ---------------------------------------------------------------------------
-// Bundles: a prefab as data about components, not only a lambda.
-//
-//   auto furniture = prefabs::bundle(
-//       prefabs::component<Transform>(), prefabs::component<IsSolid>());
-//   prefabs::define_bundle("ice_machine", prefabs::bundle(
-//       furniture, prefabs::component_with<ItemContainer>([](auto &c) { c.slots = 4; }),
-//       prefabs::component_with<HasWork>([](HasWork &w) { w.speed = 1.5f; })));
-//
-// Composition is by value and later wins per component, so a variant is the
-// base bundle plus the one component it changes. What a bundle contains is
-// inspectable (component_names, signature) -- the question save and network
-// code asks -- and spawning adds the real components, so an existing
-// serialize field list sees exactly what a hand-written maker produced.
-// prefabs_json.h is the same bundle from a file.
 struct ComponentSpec {
   std::string name;
   ComponentID id = 0;
@@ -68,18 +54,15 @@ struct Bundle {
       if (part.name == name) return true;
     return false;
   }
-  // FNV-1a over component and field names: a bundle that gains a component
-  // changes signature, which is the tripwire a save checksum wants. Values
-  // are not in it -- retuning a speed is not a format change.
   [[nodiscard]] std::uint64_t signature() const {
-    std::uint64_t h = 1469598103934665603ull;
+    std::uint64_t h = CORE_HASH_OFFSET_BASIS;
     auto mix = [&](std::string_view s) {
       for (char c : s) {
         h ^= static_cast<unsigned char>(c);
-        h *= 1099511628211ull;
+        h *= CORE_HASH_PRIME;
       }
       h ^= 0xff;
-      h *= 1099511628211ull;
+      h *= CORE_HASH_PRIME;
     };
     for (const auto &part : parts) {
       mix(part.name);
@@ -96,25 +79,12 @@ template <typename T> void replace(Entity &entity, T value) {
 }
 } // namespace detail_bundle
 
-// Components are move-only (BaseComponent), so a prototype value cannot be
-// copied per spawn: a bundle holds how to make one, never one itself.
 template <typename T>
 ComponentSpec component(std::vector<std::string> fields = {}) {
   return {std::string(type_name<T>()), components::get_type_id<T>(),
           std::move(fields),
           [](Entity &e) { detail_bundle::replace<T>(e, T{}); }};
 }
-template <typename T, typename Factory>
-ComponentSpec component_from(Factory &&make,
-                             std::vector<std::string> fields = {}) {
-  return {std::string(type_name<T>()), components::get_type_id<T>(),
-          std::move(fields),
-          [make = std::forward<Factory>(make)](Entity &e) mutable {
-            detail_bundle::replace<T>(e, make());
-          }};
-}
-// For components a value cannot spell: a work callback, a renderer chosen by
-// what loaded, anything non-copyable in spirit.
 template <typename T, typename Fn>
 ComponentSpec component_with(Fn &&init,
                              std::vector<std::string> fields = {}) {
@@ -152,8 +122,6 @@ struct Registry {
     bundles_[std::move(name)] = std::move(kept);
   }
 
-  // The bundle behind a name, when it was defined as one. A plain builder
-  // lambda answers nullopt rather than pretending to be inspectable.
   [[nodiscard]] std::optional<Bundle> bundle_of(std::string_view name) const {
     const auto it = bundles_.find(std::string(name));
     return it == bundles_.end() ? std::nullopt

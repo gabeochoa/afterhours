@@ -1,25 +1,5 @@
 #pragma once
 
-// Prefab bundles from a file, over a catalog the game registers once.
-//
-//   prefabs::Catalog catalog;
-//   catalog.component<Transform>("transform",
-//       prefabs::json_field("x", &Transform::x),
-//       prefabs::json_field("y", &Transform::y));
-//   catalog.component<Health>("health", prefabs::json_field("hp", &Health::hp));
-//   std::string error;
-//   prefabs::load_json(registry, catalog, json::parse(text), &error);
-//
-//   { "furniture":   { "components": { "transform": {} } },
-//     "ice_machine": { "includes": ["furniture"],
-//                      "components": { "health": { "hp": 5 } } } }
-//
-// Only catalogued components and fields can be spelled, so a typo is a load
-// error naming the prefab, not a silently missing component at spawn. The
-// whole document is validated before anything is defined. Field lists in the
-// catalog are the same lists a serialize checksum wants; they ride into the
-// bundle signature.
-
 #include <functional>
 #include <map>
 #include <set>
@@ -51,9 +31,6 @@ JsonField<T> json_field(std::string name, M T::*member) {
 
 struct Catalog {
   struct Entry {
-    ComponentID id = 0;
-    std::vector<std::string> fields;
-    // Validates and captures one component object; false with a reason.
     std::function<bool(const Json &, ComponentSpec &, std::string &)> make;
   };
   std::map<std::string, Entry> entries;
@@ -62,8 +39,6 @@ struct Catalog {
   void component(std::string name, Fields... fields) {
     std::vector<JsonField<T>> table{std::move(fields)...};
     Entry entry;
-    entry.id = components::get_type_id<T>();
-    for (const auto &f : table) entry.fields.push_back(f.name);
     entry.make = [name, table](const Json &doc, ComponentSpec &out,
                                std::string &error) {
       if (!doc.is_object()) {
@@ -84,8 +59,6 @@ struct Catalog {
           error = "field '" + name + "." + key + "' has the wrong type";
           return false;
         }
-        // Rebuilt per spawn: components are move-only, so there is no
-        // prototype to copy.
         assignments.push_back(
             [set = field->set, raw](T &obj) { (void)set(obj, raw); });
       }

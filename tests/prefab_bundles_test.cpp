@@ -36,7 +36,6 @@ int main() {
                         w.speed = 1.5f;
                         w.work = [&] { worked++; };
                       })));
-  // A variant is the base plus the one component it changes.
   registry.define_bundle(
       "big_ice_machine",
       prefabs::bundle(*registry.bundle_of("ice_machine"),
@@ -56,7 +55,6 @@ int main() {
   const auto described = registry.bundle_of("ice_machine");
   CHECK(described && described->parts.size() == 4);
   CHECK(described && described->contains("Transform"));
-  // Retuning is not a format change; gaining a component is.
   const auto retuned = prefabs::bundle(*described, prefabs::component_with<Container>([](Container &c) { c.slots = 99; }));
   CHECK(retuned.signature() == described->signature());
   const auto grown = prefabs::bundle(*described, prefabs::component<Health>());
@@ -64,7 +62,6 @@ int main() {
   registry.define("lambda_only", [](Entity &ent) { ent.addComponent<Health>(); });
   CHECK(!registry.bundle_of("lambda_only").has_value());
 
-  // The same bundles from a file.
   prefabs::Catalog catalog;
   catalog.component<Transform>("transform",
                                prefabs::json_field("x", &Transform::x),
@@ -89,7 +86,6 @@ int main() {
         reg.asE().get<Container>().holds == "coins");
   CHECK(registry.bundle_of("register")->component_names().size() == 4);
 
-  // Typos, cycles, and wrong types define nothing at all.
   for (const char *bad : {
            R"({"x": {"components": {"helth": {}}}})",
            R"({"x": {"components": {"health": {"hpp": 1}}}})",
@@ -100,7 +96,6 @@ int main() {
        }) {
     error.clear();
     CHECK(!prefabs::load_json(registry, catalog, Json::parse(bad), &error));
-    printf("  refused: %s\n", error.c_str());
     CHECK(!error.empty() && !registry.has("x") && !registry.has("good"));
   }
 
