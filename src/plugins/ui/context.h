@@ -318,7 +318,10 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   void set_hot(EntityID id) { hot_id = id; }
   void set_active(EntityID id) { active_id = id; }
 
-  bool has_focus(EntityID id) const { return focus_id == id; }
+  bool has_focus(EntityID id) const {
+    return focus_id == id ||
+           (id >= 0 && focus_id >= 0 && focus_id == resolve_focus_target(id));
+  }
 
   [[nodiscard]] EntityID entity_by_debug_name(std::string_view name) const {
     const auto entity = EntityQuery<>(UICollectionHolder::get().collection,
@@ -345,18 +348,23 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   // which follows focus clusters, trays and :focus-visible).
   [[nodiscard]] bool is_focus_visible(std::string_view name) const {
     const EntityID id = entity_by_debug_name(name);
-    return id != ROOT && visual_focus_id == id;
+    return id != ROOT &&
+           (visual_focus_id == id || visual_focus_id == resolve_focus_target(id));
   }
   // Records WHERE focus was set, not just that it was. A screen whose Tab
   // order breaks has to find the last writer, and nothing reported it: the
   // search was guess-and-rebuild. File and line rather than a built string,
   // so this stays free enough to leave on.
   EntityID resolve_focus_target(EntityID id) const {
-    if (id < 0)
-      return id;
-    OptEntity e = UICollectionHolder::getEntityForID(id);
-    if (e.has_value() && e.asE().has<FocusProxy>())
-      return e.asE().get<FocusProxy>().target;
+    for (int depth = 0; depth < 8 && id >= 0; ++depth) {
+      OptEntity e = UICollectionHolder::getEntityForID(id);
+      if (!e.has_value() || !e.asE().has<FocusProxy>())
+        return id;
+      const EntityID target = e.asE().get<FocusProxy>().target;
+      if (target == id)
+        return id;
+      id = target;
+    }
     return id;
   }
 
@@ -496,6 +504,10 @@ template <typename InputAction> struct UIContext final : BaseComponent {
   /// Does focus sit on this element or anything inside it?
   [[nodiscard]] bool focus_in_subtree(EntityID id) const {
     return contains_in_subtree(id, focus_id);
+  }
+  [[nodiscard]] bool focus_in_subtree(std::string_view name) const {
+    const EntityID id = entity_by_debug_name(name);
+    return id != ROOT && focus_in_subtree(id);
   }
 
   void active_if_mouse_inside(EntityID id, RectangleType rect) {

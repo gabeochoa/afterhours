@@ -731,4 +731,54 @@ TEST(down_arrow_stays_in_a_focused_text_input) {
   CHECK(h.context().has_focus(field->id));
 }
 
+TEST(the_returned_wrapper_answers_for_its_field) {
+  ImmTestHarness h;
+  std::string text = "query";
+  EntityID panel = -1;
+  EntityID wrapper = -1;
+  auto emit = [&] {
+    auto made = div(h.context(), mk(h.root(), 0),
+                    ComponentConfig{}
+                        .with_size({pixels(400), pixels(80)})
+                        .with_debug_name("search_panel"));
+    panel = made.id();
+    wrapper = imm::text_input(h.context(), mk(made.ent(), 0), text,
+                              ComponentConfig{}
+                                  .with_size({pixels(220), pixels(40)})
+                                  .with_debug_name("search"))
+                  .id();
+  };
+  two_frames(h, emit);
+  auto *field = find_field_entity();
+  CHECK(field != nullptr);
+  if (!field) return;
+  h.context().set_focus(field->id);
+  h.context().visual_focus_id = field->id;
+  CHECK(h.context().has_focus(wrapper));
+  CHECK(h.context().has_focus(field->id));
+  CHECK(h.context().is_focused("search"));
+  CHECK(h.context().is_focus_visible("search"));
+  CHECK(!h.context().has_focus(panel));
+  CHECK(h.context().focus_in_subtree(panel));
+  CHECK(h.context().focus_in_subtree("search_panel"));
+
+  auto outer = div(h.context(), mk(h.root(), 1),
+                   ComponentConfig{}.with_size({pixels(10), pixels(10)}));
+  outer.ent().addComponent<FocusProxy>().target = wrapper;
+  h.coll.merge_entity_arrays();
+  CHECK(h.context().has_focus(outer.id()));
+
+  auto first = div(h.context(), mk(h.root(), 2),
+                   ComponentConfig{}.with_size({pixels(10), pixels(10)}));
+  auto second = div(h.context(), mk(h.root(), 3),
+                    ComponentConfig{}.with_size({pixels(10), pixels(10)}));
+  first.ent().addComponent<FocusProxy>().target = second.id();
+  second.ent().addComponent<FocusProxy>().target = first.id();
+  h.coll.merge_entity_arrays();
+  CHECK(!h.context().has_focus(first.id()));
+
+  h.context().set_focus(panel);
+  CHECK(!h.context().has_focus(wrapper));
+}
+
 int main() { return ui_test::run_registered_tests("text_input"); }
