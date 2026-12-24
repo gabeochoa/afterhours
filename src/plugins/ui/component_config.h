@@ -173,6 +173,7 @@ struct ComponentConfig {
   // Layers above the parent, resolved in apply_render_layer where the parent
   // is known. An absolute number cannot say "above whatever contains me".
   int render_layer_offset = 0;
+  int order = 0;
 
   // Custom-draw callbacks (see HasOnDraw): bg draws behind the widget's fill,
   // fg on top of all its primitives, both receiving the widget's final rect.
@@ -734,6 +735,30 @@ struct ComponentConfig {
   // or nested inside it, takes the click.
   ComponentConfig &with_render_layer(int layer) {
     render_layer = layer;
+    return *this;
+  }
+  /// Where this element sits among its siblings, whatever order the code
+  /// built them in. Lower first, negatives allowed, and siblings that tie
+  /// keep build order, so the default 0 everywhere changes nothing.
+  ///
+  /// This is the property `mk(parent, index)` looks like and isn't: that
+  /// index only feeds an identity hash, so moving a row above an input used
+  /// to mean moving its source past everything it was written after, hoisted
+  /// variables and all. Now the row says `with_order(-1)` and stays put in
+  /// the function.
+  ///
+  /// Autolayout sorts the child list itself, once, before measuring. That
+  /// choice is the whole design: layout, paint, hit-testing, the inspector
+  /// and tab order all walk that list, so they cannot come to different
+  /// conclusions about where an element is. Tab order following what's on
+  /// screen is a deliberate break from CSS, where `order` leaves navigation
+  /// in document order and focus jumps backwards across the screen; there's
+  /// no document here to stay faithful to, only a source file. An absolute
+  /// child keeps its position and only changes who paints and hits on top
+  /// when siblings overlap. Order is per parent, never inherited, and it
+  /// doesn't belong inside a drag-reorder group, where the drag owns order.
+  ComponentConfig &with_order(int sibling_order) {
+    order = sibling_order;
     return *this;
   }
   // bg: behind fill; fg: over own primitives; over: over whole subtree.
@@ -1512,6 +1537,8 @@ struct ComponentConfig {
       merged.render_layer = overrides.render_layer;
     if (overrides.render_layer_offset != 0)
       merged.render_layer_offset = overrides.render_layer_offset;
+    if (overrides.order != 0)
+      merged.order = overrides.order;
     if (!overrides.tooltip_text.empty()) {
       if (merged.tooltip_text != overrides.tooltip_text) merged.tooltip_text = overrides.tooltip_text;
       merged.tooltip_delay = overrides.tooltip_delay;
