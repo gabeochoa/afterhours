@@ -2,6 +2,7 @@
 
 #include <array>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 #if __has_include(<magic_enum/magic_enum.hpp>)
@@ -819,11 +820,210 @@ inline std::vector<MotionRule> motion_rules(const ui::imm::ComponentConfig &conf
   return rules;
 }
 
+// ---------------------------------------------------------------------
+// Layout animation (FLIP) and shared elements
+//
+// A widget that asks for this glides when autolayout moves it, instead of
+// arriving. Nothing about layout changes: the new rect is final on the
+// first frame, and a transform holds the widget where it used to be while
+// a track walks that transform back to nothing. That's why a list can
+// reorder without a single row knowing what a reorder is, and why the
+// text inside a resizing card stretches for a moment, which is the trade
+// FLIP always makes and the reason animate_size is a knob.
+//
+// A shared id is the same move with the start rect remembered by name
+// rather than by entity, so a thumbnail on one screen can become the
+// hero on the next even though they're different widgets.
+
+struct LayoutAnimationExt {
+  motion::Mode mode = motion::Spring::smooth();
+  bool animate_size = true;
+  std::string shared_key;
+};
+
+inline LayoutAnimationExt
+with_layout_animation(motion::Mode mode = motion::Spring::smooth(),
+                      bool animate_size = true) {
+  return {std::move(mode), animate_size, {}};
+}
+// The same move, started from wherever this key was last seen. The
+// destination has to exist: there's no ghost kept alive for a widget
+// whose replacement never arrives, because a library that invents one
+// has to also invent where it goes.
+inline LayoutAnimationExt
+with_shared_id(std::string key, motion::Mode mode = motion::Spring::smooth(),
+               bool animate_size = true) {
+  return {std::move(mode), animate_size, std::move(key)};
+}
+
+struct HasLayoutMotion : BaseComponent {
+  LayoutAnimationExt cfg;
+  // Built this frame, not yet laid out. A widget nobody built isn't
+  // moved, however long its entity lingers.
+  bool pending = false;
+  std::optional<RectangleType> last_layout;
+  std::string active_key;
+  long long last_seen_frame = -1;
+};
+
+// Reserved so a caller's own rect tracks can't land on it.
+inline constexpr size_t kLayoutTrack = 0x464c4950u; // "FLIP"
+
+struct SharedElement {
+  RectangleType rect{};
+  EntityID owner = -1;
+};
+inline std::unordered_map<std::string, SharedElement> &shared_elements() {
+  static std::unordered_map<std::string, SharedElement> v;
+  return v;
+}
+// Forget every remembered rect: a new game, a new save, a test. Without
+// it the first card of a fresh run flies in from wherever the last run
+// left one.
+inline void clear_shared_elements() { shared_elements().clear(); }
+
+inline long long &layout_animation_frame() {
+  static long long v = 0;
+  return v;
+}
+
+inline void apply_layout_animations() {
+  const long long this_frame = layout_animation_frame()++;
+  std::vector<Entity *> pending;
+  for (auto &e : ui::UICollectionHolder::get().collection.get_entities())
+    if (e && e->has<HasLayoutMotion>() && e->get<HasLayoutMotion>().pending)
+      pending.push_back(e.get());
+  if (pending.empty())
+    return;
+  // Parents first, because a child has to know what correction its
+  // ancestors already applied before it works out its own.
+  const auto depth = [](const Entity *e) {
+    int n = 0;
+    while (e && e->has<ui::UIComponent>() && n < 64) {
+      OptEntity parent = ui::UICollectionHolder::getEntityForID(
+          e->get<ui::UIComponent>().parent);
+      if (!parent.valid())
+        break;
+      e = &parent.asE();
+      ++n;
+    }
+    return n;
+  };
+  std::stable_sort(pending.begin(), pending.end(),
+                   [&](Entity *a, Entity *b) { return depth(a) < depth(b); });
+
+  for (Entity *entity : pending) {
+    auto &state = entity->get<HasLayoutMotion>();
+    state.pending = false;
+    if (!entity->has<ui::UIComponent>())
+      continue;
+    if (entity->has<ui::ShouldHide>()) {
+      // Hidden isn't a place. Showing it again starts fresh rather than
+      // gliding in from wherever it was three screens ago.
+      state.last_layout.reset();
+      continue;
+    }
+    const RectangleType layout = entity->get<ui::UIComponent>().rect();
+    if (layout.width <= 0.f || layout.height <= 0.f)
+      continue;
+    auto &track = entity->addComponentIfMissing<motion::HasTracks>()
+                      .track<RectangleType>(kLayoutTrack);
+    motion::Mode mode = state.cfg.mode;
+    if (auto *sp = std::get_if<motion::Spring>(&mode);
+        sp && sp->rest_delta == 0.f)
+      sp->rest_delta = 0.5f; // pixels
+
+    // An entity nobody built last frame is arriving, however familiar
+    // its rect looks. Going back to a list is the ordinary case: the
+    // thumbnail's layout hasn't changed since you left, and it should
+    // still fly home from the hero.
+    const bool arriving = !state.last_layout ||
+                          state.last_seen_frame < this_frame - 1 ||
+                          state.active_key != state.cfg.shared_key;
+    state.last_seen_frame = this_frame;
+    if (motion::is_reduced()) {
+      track.from(layout); // transforms land
+    } else if (arriving) {
+      const auto remembered = state.cfg.shared_key.empty()
+                                  ? shared_elements().end()
+                                  : shared_elements().find(state.cfg.shared_key);
+      if (remembered != shared_elements().end() &&
+          remembered->second.owner != entity->id) {
+        track.from(remembered->second.rect);
+        track.to(layout, mode);
+      } else {
+        track.from(layout); // a first appearance isn't a move
+      }
+    } else if (layout.x != state.last_layout->x ||
+               layout.y != state.last_layout->y ||
+               layout.width != state.last_layout->width ||
+               layout.height != state.last_layout->height) {
+      // Retarget rather than restart, so a list shuffled twice in quick
+      // succession keeps the velocity it already had.
+      track.to(layout, mode);
+    }
+    state.last_layout = layout;
+    state.active_key = state.cfg.shared_key;
+
+    RectangleType shown = track.started() ? track.value() : layout;
+    if (!state.cfg.animate_size) {
+      shown.width = layout.width;
+      shown.height = layout.height;
+    }
+    shown.width = std::max(shown.width, 0.f);
+    shown.height = std::max(shown.height, 0.f);
+    if (!state.cfg.shared_key.empty())
+      shared_elements()[state.cfg.shared_key] = {shown, entity->id};
+
+    const bool settled = !track.active() && shown.x == layout.x &&
+                         shown.y == layout.y && shown.width == layout.width &&
+                         shown.height == layout.height;
+    if (settled)
+      continue; // no transform at all, so the fast path stays fast
+
+    Transform2D flip =
+        Transform2D::translation(shown.x, shown.y) *
+        Transform2D::scaling(shown.width / layout.width,
+                             shown.height / layout.height) *
+        Transform2D::translation(-layout.x, -layout.y);
+    // A child of a gliding parent also changed layout, because its parent
+    // moved it. Correcting both in full would move it twice, so the
+    // child only carries what's left over after its ancestors' share.
+    Transform2D ancestors;
+    EntityID pid = entity->get<ui::UIComponent>().parent;
+    for (int guard = 0; pid >= 0 && guard < 64; ++guard) {
+      OptEntity parent = ui::UICollectionHolder::getEntityForID(pid);
+      if (!parent.valid() || !parent.asE().has<ui::UIComponent>())
+        break;
+      if (parent.asE().has<ui::HasUIModifiers>())
+        if (const auto &outer =
+                parent.asE().get<ui::HasUIModifiers>().layout_transform)
+          ancestors = *outer * ancestors;
+      pid = parent.asE().get<ui::UIComponent>().parent;
+    }
+    if (!ancestors.is_identity())
+      if (const auto inv = ancestors.inverse())
+        flip = *inv * flip;
+    entity->addComponentIfMissing<ui::HasUIModifiers>().layout_transform = flip;
+  }
+}
+
+struct LayoutAnimationSystem : System<> {
+  bool should_iterate() const override { return false; }
+  void once(float) override { apply_layout_animations(); }
+};
+
 inline void apply_motion_hook_inputs(MotionInputs in, Entity &entity,
                                      const ui::imm::ComponentConfig &config) {
   if (const ChildStaggerExt *ext =
           ui::imm::extensions_of<ChildStaggerExt>(config))
     entity.addComponentIfMissing<HasChildStagger>().cfg = *ext;
+  if (const LayoutAnimationExt *ext =
+          ui::imm::extensions_of<LayoutAnimationExt>(config)) {
+    auto &state = entity.addComponentIfMissing<HasLayoutMotion>();
+    state.cfg = *ext;
+    state.pending = true;
+  }
   std::vector<MotionRule> rules = motion_rules(config);
   if (rules.empty())
     return;
@@ -959,6 +1159,7 @@ inline void apply_motion_hook(Ctx &ctx, Entity &entity,
       entity, config);
 }
 
+
 inline bool &bridge_registered() {
   static bool v = false;
   return v;
@@ -974,6 +1175,8 @@ inline void ensure_bridge() {
   });
   ui::imm::register_ui_extension_system(
       [] { return std::make_unique<motion::AdvanceTracks>(); });
+  ui::imm::register_ui_post_layout_system(
+      [] { return std::make_unique<LayoutAnimationSystem>(); });
 }
 // Including this header is the registration. Before, a consumer that used
 // on_hover without calling register_bridge<TheirContext>() got tracks that

@@ -650,6 +650,7 @@ inline void apply_visuals(HasUIContext auto &ctx, Entity &entity,
     prior.skew_x = prior.skew_y = 0.f;
     prior.rotate_x = prior.rotate_y = prior.perspective = 0.f;
     prior.clip_inset.reset();
+    prior.layout_transform.reset();
     prior.translate_x = 0.f;
     prior.translate_y = 0.f;
     prior.rotation = 0.f;
